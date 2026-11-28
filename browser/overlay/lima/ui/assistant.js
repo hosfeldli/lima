@@ -75,6 +75,27 @@ export async function renderAssistant(app, _initialWorkspace, { home = false } =
       el("button", { class: "ghost icon-only", title: "Daily briefing", "aria-label": "Daily briefing", onclick: () => bridge.openTab("about:lima?view=briefing") }, icon("calendar")),
       el("button", { class: "ghost icon-only", title: "Close Companion", "aria-label": "Close Companion", onclick: close }, icon("close")));
   if (!home) listView.append(el("section", { class: "pip-stage" }, character, bubble));
+  // Agents working on their own (Autonomous mode), and one Stop for all of them.
+  const autonomousStrip = el("section", { class: "companion-autonomous", hidden: true, "aria-label": "Autonomous agents" });
+  listView.append(autonomousStrip);
+  async function paintAutonomous() {
+    const chats = await call("chat.autonomous").catch(() => []);
+    const working = chats.filter(chat => chat.running);
+    autonomousStrip.hidden = !chats.length;
+    if (!chats.length) return;
+    autonomousStrip.replaceChildren(
+      el("div", { class: "row" }, el("strong", { text: `⚡ ${working.length ? `${working.length} working on their own` : `${chats.length} autonomous chat${chats.length === 1 ? "" : "s"}`}` }), el("span", { class: "spacer" }),
+        working.length ? el("button", { class: "ghost", onclick: async () => { if (confirm("Stop every autonomous agent now? Their helpers stop too.")) { await call("chat.stopAll", { autonomous: true }).catch(() => {}); paintAutonomous(); } } }, "Stop all") : null),
+      el("ul", {}, chats.map(chat => el("li", {}, el("button", { class: "ghost", onclick: () => bridge.openTab(`about:lima?chat=${encodeURIComponent(chat.id)}`) },
+        chat.running ? "● " : "", chat.title)))));
+  }
+  paintAutonomous();
+  let autonomousTimer = 0;
+  onEvent(({ event }) => {
+    if (event !== "chat.autonomy" && event !== "chat.updated") return;
+    clearTimeout(autonomousTimer);
+    autonomousTimer = setTimeout(paintAutonomous, 600);
+  });
   listView.append(
     el("div", { class: "handoff-composer composer-box" }, input,
       el("div", { class: "composer-row handoff-controls" }, agent.provider, agent.model, agent.effort,

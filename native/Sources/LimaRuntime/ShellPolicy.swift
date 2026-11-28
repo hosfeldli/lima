@@ -21,6 +21,7 @@ public enum ShellPolicy {
     }
 
     private static let rules: [(kind: String, reason: String, pattern: String)] = [
+        ("payment", "moves money (a payment, purchase or trade)", paymentPattern),
         ("download-run", "runs a script straight from the internet",
          #"\b(curl|wget)\b[^|;&]*\|\s*(sudo\s+)?(ba|z|da|k|fi)?sh\b|\b(curl|wget)\b[^|;&]*\|\s*(python3?|perl|ruby|node|osascript)\b|\b(ba|z)?sh\s+(-c\s+)?["']?\$\(\s*(curl|wget)\b|\b(ba|z)?sh\s+<\(\s*(curl|wget)\b"#),
         ("upload", "sends data to another computer",

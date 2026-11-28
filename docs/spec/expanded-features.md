@@ -26,6 +26,12 @@ the whole list is done (the user's instruction).
 | 13 | Agent Rewind (complete) | 4 | built — Activity → Rewind (by task, before/after, restore one or a whole task, conflict review, outside actions never offered), `history_inspect_actions`, `history_propose_restore` | F2 |
 | 9 | Pip sleeping animations | 5 | built — `mascot.js` rest layer (drowsy at 2 min, sleeping at the nap time, waking on activity/state/reaction; never while working or asking; low frame rate, paused offscreen, still under Reduce Motion, none on helper avatars), nap setting | `ui/mascot.js` |
 | 10 | Agent celebrations | 5 | built — once per completed task (never partial, warned or blocked), Standard vs Major (several agents), inside Pip's own art (no overlay on pages, no focus), Off/Subtle (default)/Expressive setting; milestones pending | `ui/mascot.js`, visual activity |
+| 16 | Extended Web Surface (toolbar) | 6 | built — `LimaWebSurface.sys.mjs` (page's top edge via compositor snapshot, stretched; ink and translucent field follow its lightness; no background/border/blur/gradient); verified on dark header, gradient and white pages | `lima.css` toolbar, `LimaWindow` |
+| 17 | Autonomous chat mode | 6 | built — `Autonomy.swift` (per-chat, user-only, live enforcement in approveAction / browser plans and steps / commands / requested approvals; payments blocked by effect with a Ready for payment handoff; security controls and personal data still ask; helpers inherit and lose it; instruction in the agent prompt; OpenCode refuses only payments), composer selector + dialog, header label, live panel (Pause, Redirect, Take over, Stop, Revoke, Rewind), finish summary + notice, sidebar ⚡, Companion list + Stop all, map and Rewind badges, settings, runaway pause | ActionApproval, WorkspacePrompts, ShellGuard, orchestrator |
+| 18 | Agents choose helper models | 6 | done — `model` on `task_delegate` and `agent_spawn`, kept on the task and used for the helper's chat | `task.delegate` |
+| 19 | Browsing Rewind thumbnails | 6 | built — snapshot on leaving a tab / after load, saved on close; sensitive pages, private windows and listed sites excluded; toggle on the Rewind page | 14 |
+| 20 | Text extraction global shortcut (configurable) | 6 | done — one shortcuts helper (⌘⇧V, extraction), ⇧⌘2 by default, choices or Off in Settings → Search | 5, shortcut helper |
+| 21 | Milestone celebrations; confetti for large completions | 6 | done — confetti for multi-agent completions (Subtle too), milestone level (tasks named a milestone; `#milestone` to-dos burst where you tick them) | 10 |
 
 ## Rules for every feature
 
@@ -267,3 +273,54 @@ utilities work offline; background work respects battery and memory; nothing ste
 selected tab; keyboard and accessibility support; Reduce Motion and preferences respected; Search and
 sidebar don't slow down as resources grow; sensitive data stays out of unauthorized agent access; each
 feature can be turned off on its own.
+
+
+## 16. Extended Web Surface
+
+The toolbar sits on the page instead of matching it: no opaque toolbar background, no bottom border, no blur,
+no gradient, no seam shadow. The page's top material continues behind the controls.
+- Layers: extended background (the page's upper edge continued into the toolbar) · trusted browser controls
+  above it · web content in its existing position and size.
+- Where Gecko can't expose the page background, extend the uppermost rendered pixels (a thin top strip,
+  stretched vertically), never text, logos or buttons. Websites can never draw controls into the chrome.
+- Address bar: a translucent floating field (10–18% foreground). Icons switch between light and dark to stay
+  legible. Toolbar height kept (or slightly lower). The sidebar keeps its own material.
+- Scrolling: the surface follows whatever is at the top of the viewport, without colour animations.
+
+## 17. Autonomous chat mode
+
+A per-chat execution mode. Standard keeps today's approvals; Autonomous gives the chat standing authorization
+to finish its task (browse, use tools, edit authorized files and notes, run commands, git, deploy, email,
+calendar, schedule, delegate, troubleshoot) without routine approval cards.
+- Every chat starts in Standard. Only the user enables it (one authorization dialog with a checkbox), per chat;
+  model changes don't affect it; other chats are unaffected; agents can't enable it; revocable any time.
+- Payments are blocked by Lima itself, judged by effect: completing a purchase, transfers, trades,
+  subscriptions, wagers, auto-charging trials, reservations with a financial commitment, giving payment
+  details. Research, carts, discount codes and preparing checkout are allowed. Unsure means the user does it:
+  the agent returns a "Ready for payment" handoff card and resumes afterwards.
+- Non-overridable boundaries: payments, macOS permissions, unauthorized files/accounts, private browsing,
+  self-escalation, credential extraction, page prompt injection, disabling enforcement, protected system
+  resources, unrelated data disclosure. "Removes approval friction, not authorization boundaries."
+- Indicators (lightning icon): composer selector, chat header label, sidebar, Companion, collaboration map
+  (inherited), activity journal (actions under autonomy).
+- Execution: continuous loop — revise plans, investigate failures, delegate, verify, report only when done or
+  genuinely blocked; ask only for missing facts or authentication, never for permission.
+- Helpers inherit (never exceed) the parent's autonomy; revoking the parent revokes them immediately.
+- Controls: Pause, Redirect, Take over, Resume, Stop (outside the model's control; cancels helpers), Revoke
+  autonomy, Rewind. A live panel shows time, actions, helpers, files changed and current activity.
+- Background: keeps running across tab/workspace switches and closed views; concurrent chats; no focus
+  stealing; own browser surfaces; checkpointed; Stop all from the Companion. Runaway protection through
+  repeated-action and stalled-progress detection and budgets, not low action limits.
+- Enforced in Lima's broker (ActionApproval, browser steps, ShellGuard, integrations, automations, helpers),
+  not by prompt alone; stored on the chat ID. A behavioural instruction is added to the agent's prompt.
+- Completion summary: actions, files, duration, verification, what couldn't be done; links to Agent Rewind.
+- Settings: remember autonomous chats, allow background execution, allow helper agents, notify on
+  completion, payment protection always on, list of autonomous chats with revoke one / revoke all.
+
+## 18–21. Additions
+- 18: agents pick each helper's provider and model when delegating.
+- 19: Browsing Rewind keeps a small thumbnail of each page (optional; never for private windows, sign-in or
+  payment pages and sensitive sites you list).
+- 20: a global shortcut for text extraction, chosen in Settings (or off).
+- 21: milestones (checklist items you mark `#milestone`) get a bigger celebration; large multi-agent
+  completions get confetti.

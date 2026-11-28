@@ -20,7 +20,7 @@ const ALLOWED_PREFIXES = [
   "assistant.", "agents.", "integrations.", "mcp.grants.", "storage.", "background.", "capabilities.", "workspace.", "agent.", "agents.", "fs.", "dictation.", "task.", "image.", "vector.", "animation.",
 ];
 const ALLOWED_METHODS = new Set(["quickAsk", "auth.approve", "auth.evaluate", "system.openApp", "host.hello"]);
-const PERSONAL_METHODS = new Set(["clipboard.settings", "clipboard.clear", "personalMemory.get", "personalMemory.save", "companionMemory.get", "companionMemory.update", "companionMemory.run",
+const PERSONAL_METHODS = new Set(["clipboard.settings", "clipboard.clear", "shortcuts.extract", "autonomy.settings", "personalMemory.get", "personalMemory.save", "companionMemory.get", "companionMemory.update", "companionMemory.run",
   "system.permissions", "support.report", "data.export", "storage.restoreSnapshot"]);
 // The walkthrough may save the optional details it asks for, and set the
 // Companion's memory on or off; nothing else personal.
@@ -318,13 +318,17 @@ export class LimaParent extends JSWindowActorParent {
           searchTabs: ["lima.search.sources.tabs", true], searchHistory: ["lima.search.sources.history", true],
           searchNotes: ["lima.search.sources.notes", true], searchFiles: ["lima.search.sources.files", false],
           searchWorkspaces: ["lima.search.sources.workspaces", true], searchTools: ["lima.search.tools", true],
-          searchRecent: ["lima.search.recent", true], searchSuggest: ["browser.search.suggest.enabled", true] };
+          searchRecent: ["lima.search.recent", true], searchSuggest: ["browser.search.suggest.enabled", true],
+          rewindThumbnails: ["lima.rewind.thumbnails", true] };
         const { key, value } = payload ?? {};
         if (key === "searchDefaults") {
           for (const name of ["searchWebSuggestions", "searchDimming"]) Services.prefs.clearUserPref(ints[name][0]);
           for (const name of Object.keys(bools).filter(name => name.startsWith("search") && name !== "searchAsAddressBar")) Services.prefs.clearUserPref(bools[name][0]);
         }
         const ENGINES = ["google", "bing", "duckduckgo", "yahoo", "brave"];
+        if (key === "rewindExclusions" && typeof value === "string") {
+          Services.prefs.setStringPref("lima.rewind.thumbnailExclusions", value.split(/[\s,]+/).map(item => item.trim().toLowerCase()).filter(item => /^[a-z0-9.-]{1,100}$/.test(item)).slice(0, 100).join(","));
+        }
         if (key === "cleanEngines" && Array.isArray(value)) {
           Services.prefs.setStringPref("lima.search.cleanEngines", ENGINES.filter(name => value.includes(name)).join(","));
         }
@@ -336,6 +340,7 @@ export class LimaParent extends JSWindowActorParent {
           ...Object.entries(ints).map(([name, [pref, , , fallback]]) => [name, Services.prefs.getIntPref(pref, fallback)]),
           ...Object.entries(bools).map(([name, [pref, fallback]]) => [name, Services.prefs.getBoolPref(pref, fallback)]),
           ["cleanEngines", Services.prefs.getStringPref("lima.search.cleanEngines", ENGINES.join(",")).split(",").filter(Boolean)],
+          ["rewindExclusions", Services.prefs.getStringPref("lima.rewind.thumbnailExclusions", "")],
         ]);
       }
       case "themeChanged": {

@@ -222,6 +222,7 @@ export async function renderIntegrations(app, section) {
     ["agents", "AI providers", "claude codex opencode sign in install default model setup limits steps minutes guardrails", [
       card("AI providers", providerSettings(), policyLinks([["AI Usage Policy", "ai-usage"], ["Acceptable Use", "acceptable-use"]])),
       card("Limits for one run", limitSettings()),
+      card("Autonomous execution", autonomySettings()),
     ]],
     ["image-generation", "Image Generation", "local ComfyUI checkpoints model artwork generator", [card("Local provider", generationSettings())]],
     ["writing", "Writing tools", "grammar accessibility global shortcut ai replace", [card("Grammar checker", grammarSettings())]],
@@ -344,6 +345,49 @@ function tabSizeSettings() {
     el("p", { class: "muted", text: "Unloaded tabs stay in your sidebar and load again when you click them. Tabs playing sound, sharing your camera or holding unsaved input stay loaded." }));
 }
 
+/** Autonomous mode, Lima-wide: what autonomous chats may do and the list of
+ * chats that have it (revoke one or all). Payments are always protected. */
+function autonomySettings() {
+  const box = (key, label, detail) => {
+    const input = el("input", { type: "checkbox" });
+    input.addEventListener("change", async () => { current[key] = input.checked; current = await call("autonomy.settings", { settings: current }).catch(() => current); });
+    return [key, input, el("label", { class: "row appearance-checkbox setting-check" }, input, el("span", {}, el("strong", { text: label }), el("small", { class: "muted", text: detail })))];
+  };
+  let current = { remember: true, helpers: true, notify: true };
+  const boxes = [
+    box("remember", "Remember autonomous chats", "Keep a chat's mode across restarts. Interrupted work isn't restarted on its own."),
+    box("helpers", "Allow helper agents", "Helpers an autonomous chat starts inherit its authorization (never more)."),
+    box("notify", "Notify when tasks complete", "One notice when an autonomous chat finishes."),
+  ];
+  const list = el("ul", { class: "list" });
+  const paintList = async () => {
+    const chats = await call("chat.autonomous").catch(() => []);
+    list.replaceChildren(...(chats.length ? chats.map(chat => el("li", {},
+      el("span", { class: "grow" }, el("strong", { text: `⚡ ${chat.title}` }), el("span", { class: "muted", text: chat.running ? " · working" : "" })),
+      el("button", { class: "ghost", onclick: () => bridge.openTab(`about:lima?chat=${encodeURIComponent(chat.id)}`) }, "Open"),
+      el("button", { class: "ghost", onclick: async () => { await call("chat.setAutonomy", { id: chat.id, on: false }); paintList(); } }, "Revoke")))
+      : [el("li", { class: "muted", text: "No chat has Autonomous mode. Turn it on from a workspace chat's composer." })]));
+  };
+  call("autonomy.settings", {}).then(settings => { current = settings ?? current; for (const [key, input] of boxes) input.checked = current[key] !== false; }).catch(() => {});
+  paintList();
+  return el("div", {}, ...boxes.map(([, , row]) => row),
+    el("p", { class: "row" }, el("strong", { text: "Payment protection" }), el("span", { class: "badge", text: "Always enforced" })),
+    el("p", { class: "muted", text: "Autonomous chats never pay, buy, subscribe, trade or bet: they prepare everything and hand the payment to you. Lima's security settings, your clipboard and other personal data still ask, and the sandbox still applies. Background work continues while you browse; closing Lima stops it unless background running is on." }),
+    el("h3", { text: "Autonomous chats" }), list,
+    el("div", { class: "row" }, el("button", { class: "danger", onclick: async () => { if (confirm("Return every chat to Standard mode?")) { await call("chat.revokeAllAutonomy"); paintList(); } } }, "Revoke all autonomous authorizations")));
+}
+
+/** The global shortcut that reads text from any part of the screen. */
+function extractionSettings() {
+  const choices = [["cmd+shift+2", "⇧⌘2"], ["ctrl+cmd+e", "⌃⌘E"], ["alt+cmd+t", "⌥⌘T"], ["ctrl+shift+cmd+x", "⌃⇧⌘X"], ["", "Off"]];
+  const select = el("select", { "aria-label": "Text extraction shortcut", onchange: () => call("shortcuts.extract", { value: select.value }).catch(error => alert(errorText(error))) },
+    choices.map(([value, text]) => el("option", { value, text })));
+  call("shortcuts.extract", {}).then(value => { select.value = typeof value === "string" ? value : "cmd+shift+2"; }).catch(() => {});
+  return card("Text from the screen",
+    el("label", { class: "row" }, "Shortcut, anywhere on your Mac", select),
+    el("p", { class: "muted", text: "Press it, drag over any part of the screen, and Lima shows the text, tables, links, QR codes and numbers it reads there, on your Mac. The first time, macOS asks to allow Screen Recording for Lima." }));
+}
+
 /** Clipboard history: off until you turn it on; kept encrypted on this Mac. */
 function clipboardSettings() {
   let current = null;
@@ -452,6 +496,7 @@ function searchSettings() {
         el("button", { onclick: async () => { await call("search.resetLearning"); alert("Learned ranking reset."); } }, "Reset learned ranking"),
         el("button", { onclick: async () => { const n = await call("search.rebuild", { source: "app" }); alert(`Index rebuilt (${n} items).`); } }, "Rebuild app index"))),
     clipboardSettings(),
+    extractionSettings(),
     card("Search result pages", aiRow, adsRow,
       el("p", { class: "settings-subhead", text: "Filter results on" }), engines,
       el("p", { class: "muted", text: "Lima only hides these blocks on your Mac. Your searches and results are unchanged and nothing is sent anywhere. If a results page ever looks wrong, turn its engine off here and reload the page." })),

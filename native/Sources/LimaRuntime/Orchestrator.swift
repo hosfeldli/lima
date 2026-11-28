@@ -97,6 +97,8 @@ public struct OrchestratedTask: Codable, Sendable, Equatable {
     public var conversationID: String?
     public var agentName: String?
     public var provider: String?
+    /// The model the delegating agent chose for this helper (nil: its own).
+    public var model: String? = nil
     public var browserURL: String?
     public var dependsOn: [String]
     public var state: State
@@ -282,7 +284,7 @@ public actor Orchestrator {
     /// `dependsOn` names sibling task IDs or helper names; the helper starts
     /// only after they succeed.
     public func delegate(fromWorkspace workspaceID: String, name: String, objective: String, role: OrchestratedTask.Role,
-                         dependsOn: [String] = [], successCriteria: [String] = [], provider: String? = nil, browserURL: String? = nil) async throws -> OrchestratedTask {
+                         dependsOn: [String] = [], successCriteria: [String] = [], provider: String? = nil, model: String? = nil, browserURL: String? = nil) async throws -> OrchestratedTask {
         guard let owner = activeTask(forWorkspace: workspaceID) else { throw OrchestratorError.noActiveTask }
         let root = owner.parentID.flatMap { tasks[$0] } ?? owner
         guard root.id == owner.id else { throw OrchestratorError.invalid("Helper agents report to the workspace agent; ask it to delegate instead.") }
@@ -307,6 +309,7 @@ public actor Orchestrator {
         task.dependsOn = resolved
         task.successCriteria = successCriteria
         task.provider = provider
+        task.model = model.map { String($0.prefix(120)) }.flatMap { $0.isEmpty ? nil : $0 }
         task.browserURL = browserURL
         task.constraints = root.constraints
         append(&task, "accepted", "\(role.agentName.capitalizedFirst) requested: \(task.title)")

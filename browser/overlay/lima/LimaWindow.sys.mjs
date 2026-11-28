@@ -6,6 +6,7 @@ const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaBrowsingRewind: "resource://lima/LimaBrowsingRewind.sys.mjs",
   LimaTeach: "resource://lima/LimaTeach.sys.mjs",
+  LimaWebSurface: "resource://lima/LimaWebSurface.sys.mjs",
   LimaAssistant: "resource://lima/LimaAssistant.sys.mjs",
   LimaAppearance: "resource://lima/LimaAppearance.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
@@ -75,6 +76,7 @@ export const LimaWindow = {
     try { lazy.LimaSidebarModes.install(win); } catch (error) { Services.console.logStringMessage(`[lima] sidebar modes: ${error}`); }
     try { lazy.LimaMemory.install(win); } catch (error) { Services.console.logStringMessage(`[lima] memory: ${error}`); }
     try { lazy.LimaBrowsingRewind.install(win); } catch (error) { Services.console.logStringMessage(`[lima] rewind: ${error}`); }
+    try { lazy.LimaWebSurface.install(win); } catch (error) { Services.console.logStringMessage(`[lima] web surface: ${error}`); }
     try { lazy.LimaTeach.install(win); } catch (error) { Services.console.logStringMessage(`[lima] teach: ${error}`); }
     lazy.installSidebarRows(win, { privateWindow: lazy.PrivateBrowsingUtils.isWindowPrivate(win) });
     lazy.LimaAssistant.attach(win);

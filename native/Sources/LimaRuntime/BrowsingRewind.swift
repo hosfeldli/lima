@@ -11,6 +11,8 @@ struct BrowsingEntry: Codable, Equatable, Sendable {
     var url: String
     var title: String
     var icon: String?
+    /// A small JPEG of the page when you last saw it (optional).
+    var thumbnail: String?
     var at: Double
     var space: String?
     var spaceName: String?
@@ -40,6 +42,7 @@ extension Runtime {
                 guard let url = URL(string: entry.url), ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.user == nil, entry.url.count <= 4096 else { continue }
                 entry.title = String(entry.title.prefix(300))
                 entry.icon = entry.icon.flatMap { $0.count <= 8000 && ($0.hasPrefix("data:image/") || $0.hasPrefix("https://")) ? $0 : nil }
+                entry.thumbnail = entry.thumbnail.flatMap { $0.count <= 60_000 && $0.hasPrefix("data:image/jpeg;base64,") ? $0 : nil }
                 try await self.store.put(entry, collection: Self.browsingCollection, id: entry.id)
             }
             // 30 days and 3,000 pages.
@@ -73,7 +76,7 @@ extension Runtime {
         register("tabs.analyze") { [unowned self] _, context in
             guard context.origin != .browser else { throw BridgeError(.badRequest, "use the cleanup page") }
             _ = try await self.approveAction(context, question: "Let \(await self.journalAgent(context).name) look at the tabs in your current space?",
-                facts: [.init(label: "Shares", value: "Tab titles and addresses, to suggest a cleanup")], risk: "access", allowTask: true)
+                facts: [.init(label: "Shares", value: "Tab titles and addresses, to suggest a cleanup")], risk: "access", allowTask: true, autonomy: false)
             return try await self.browserCalls.call(self, kind: "tabsAnalyze", workspaceID: context.workspaceID ?? "", payload: [:])
         }
         register("tabs.proposeCleanup") { [unowned self] _, context in

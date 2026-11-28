@@ -208,6 +208,14 @@ export function mountChat(app, chatId, { compact = false, initialChat } = {}) {
 
 async function initializeChat(app, chatId, compact, signal, initialChat) {
   const watching = bridge.browser("watchChat", { id: chatId });
+  // A helper shows the autonomy it inherits from its lead's chat.
+  async function refreshInherited() {
+    if (!workspace?.parentID) return;
+    const lead = await call("workspace.get", { id: workspace.parentID }).catch(() => null);
+    const leadChat = lead?.conversationID ? await call("chat.get", { id: lead.conversationID }).catch(() => null) : null;
+    helperAutonomous = leadChat?.autonomous === true;
+    paintMode();
+  }
   let conversation;
   let workspace = null;
   let modulesRequest = 0;
@@ -353,18 +361,113 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
   new MutationObserver(paintModelSummary).observe(controls.model, { childList: true });
   new MutationObserver(paintModelSummary).observe(controls.provider, { childList: true });
   const keysHint = el("span", { class: "composer-keys", text: "↩ to send · ⇧↩ new line" });
+  /* Autonomous mode (Autonomy.swift): per chat, set only by you. The
+   * selector sits in the composer; the header and sidebar show a lightning
+   * mark; while it works, a small panel keeps you in control. */
+  const modeButton = el("button", { type: "button", class: "ghost composer-mode", "aria-haspopup": "dialog", "aria-label": "Execution mode", hidden: true, onclick: () => chooseMode() }, "Standard");
+  const autonomyLabel = el("span", { class: "chat-autonomy", hidden: true, title: "Autonomous mode: standing authorization for this chat. Payments stay with you." }, "⚡ Autonomous");
+  const autonomyPanel = el("section", { class: "autonomy-panel", hidden: true, "aria-label": "Autonomous execution" });
+  const autonomySummary = el("section", { class: "autonomy-summary", hidden: true });
+  const inherited = () => !!workspace?.parentID;
+  function paintMode() {
+    const on = conversation?.autonomous === true;
+    modeButton.hidden = !conversation?.workspaceID || inherited();
+    modeButton.replaceChildren(on ? "⚡ Autonomous" : "Standard");
+    modeButton.setAttribute("aria-label", on ? "Execution mode: Autonomous" : "Execution mode: Standard");
+    modeButton.setAttribute("aria-pressed", String(on));
+    modeButton.title = on ? "Autonomous: works without routine approvals. Payments stay with you. Click to return to Standard." : "Standard: asks before sensitive actions. Click for Autonomous mode.";
+    autonomyLabel.hidden = !on && !(inherited() && helperAutonomous);
+    autonomyLabel.textContent = inherited() ? "⚡ Inherited autonomy" : "⚡ Autonomous";
+    paintAutonomyPanel();
+  }
+  let helperAutonomous = false;
+  async function setAutonomy(on) {
+    try { conversation = await call("chat.setAutonomy", { id: chatId, on, acknowledged: on }); paintMode(); draw(); }
+    catch (error) { reportError(error); }
+  }
+  function chooseMode() {
+    if (conversation?.autonomous) {
+      if (confirm("Return this chat to Standard mode? Its standing authorization (and its helpers') ends now; it asks before sensitive actions again.")) setAutonomy(false);
+      return;
+    }
+    const understood = el("input", { type: "checkbox" });
+    const enable = el("button", { type: "button", class: "primary", disabled: true }, "Enable Autonomous mode");
+    understood.addEventListener("change", () => { enable.disabled = !understood.checked; });
+    const close = () => { sheet.remove(); modeButton.focus(); };
+    const sheet = el("div", { class: "autonomy-sheet", role: "dialog", "aria-modal": "true", "aria-label": "Enable Autonomous mode" },
+      el("div", { class: "autonomy-dialog" },
+        el("h2", { text: "Enable Autonomous mode?" }),
+        el("p", { text: "This chat will work independently to complete your requests without asking for routine approval." }),
+        el("ul", { class: "autonomy-grants" }, ["Browse websites and use available tools", "Read and modify authorized files and resources",
+          "Execute commands and complete workflows", "Submit forms and perform authorized external actions", "Create and coordinate helper agents"].map(text => el("li", { text }))),
+        el("p", { class: "autonomy-limits" }, el("strong", { text: "Restrictions remain active. " }), "Payments, unauthorized access and protected system operations stay with you, and Lima's sandbox still applies."),
+        el("label", { class: "autonomy-ack" }, understood, el("span", { text: "I understand that this chat can make changes without asking me first." })),
+        el("div", { class: "row" }, el("button", { type: "button", class: "ghost", onclick: close }, "Cancel"), el("span", { class: "spacer" }), enable),
+        el("p", { class: "muted", text: "Applies only to this chat. You can stop it or return to Standard at any time." })));
+    enable.addEventListener("click", () => { close(); setAutonomy(true); });
+    sheet.addEventListener("keydown", event => { if (event.key === "Escape") { event.preventDefault(); close(); } });
+    sheet.addEventListener("click", event => { if (event.target === sheet) close(); });
+    document.body.append(sheet);
+    understood.focus();
+  }
+  let autonomyTimer = 0;
+  async function paintAutonomyPanel() {
+    clearTimeout(autonomyTimer);
+    const running = runningReply();
+    const on = conversation?.autonomous === true;
+    autonomyPanel.hidden = !(on && running);
+    if (on && !running) paintAutonomySummary();
+    if (!on || !running) return;
+    const status = await call("chat.autonomyStatus", { id: chatId }).catch(() => ({ actions: 0, files: 0, helpers: 0 }));
+    const minutes = Math.max(0, Math.round((Date.now() - (running.createdAt ?? Date.now())) / 60000));
+    const stat = (label, value) => el("div", { class: "autonomy-stat" }, el("span", { class: "muted", text: label }), el("strong", { text: String(value) }));
+    const control = (label, run, primary = false) => el("button", { type: "button", class: primary ? "primary" : "ghost", onclick: run }, label);
+    autonomyPanel.replaceChildren(
+      el("div", { class: "autonomy-head" }, el("strong", { text: "⚡ Working autonomously" }), el("span", { class: "muted", text: ` · ${minutes ? `${minutes} min` : "just started"}` })),
+      el("div", { class: "autonomy-stats" }, stat("Actions", status.actions), stat("Helpers", status.helpers), stat("Files changed", status.files)),
+      el("p", { class: "autonomy-now", text: visualActivity?.label ? `Now: ${visualActivity.label}` : "Working…" }),
+      el("div", { class: "row autonomy-controls" },
+        control("Pause", async () => { try { const task = shownTaskID; if (task) await call("task.pause", { id: task }); await call("chat.cancel", { id: chatId }); } catch (error) { reportError(error); } }),
+        control("Redirect", () => { input.placeholder = "New direction, sent right away…"; input.focus(); input.dataset.redirect = "true"; }),
+        control("Take over", async () => {
+          await call("chat.cancel", { id: chatId }).catch(() => {});
+          const page = workspace?.tabs?.at(-1)?.url;
+          if (page) bridge.openTab(page);
+        }),
+        control("Stop", async () => { try { await call("chat.stopAll", { id: chatId }); } catch (error) { reportError(error); } }),
+        control("Revoke autonomy", () => setAutonomy(false)),
+        control("Rewind", () => bridge.openTab("about:lima?view=activity&tab=rewind"))));
+    autonomyTimer = setTimeout(paintAutonomyPanel, 5000);
+  }
+  let summarized = null;
+  async function paintAutonomySummary() {
+    const last = conversation?.messages.filter(message => message.role === "assistant").at(-1);
+    if (!last || last.status !== "complete" || summarized === last.id) return;
+    summarized = last.id;
+    const status = await call("chat.autonomyStatus", { id: chatId }).catch(() => null);
+    if (!status?.actions) { autonomySummary.hidden = true; return; }
+    const minutes = Math.max(1, Math.round(((last.createdAt ?? Date.now()) - (status.since || last.createdAt || Date.now())) / 60000));
+    autonomySummary.hidden = false;
+    autonomySummary.replaceChildren(el("strong", { text: "Autonomous task finished" }),
+      el("div", { class: "autonomy-stats" },
+        el("div", { class: "autonomy-stat" }, el("span", { class: "muted", text: "Actions" }), el("strong", { text: String(status.actions) })),
+        el("div", { class: "autonomy-stat" }, el("span", { class: "muted", text: "Files modified" }), el("strong", { text: String(status.files) })),
+        el("div", { class: "autonomy-stat" }, el("span", { class: "muted", text: "Since enabled" }), el("strong", { text: `${minutes}m` }))),
+      status.outside ? el("p", { class: "muted", text: `${status.outside} action${status.outside === 1 ? "" : "s"} happened outside Lima (publishing, sending, deleting) and can't be undone here.` }) : null,
+      el("button", { type: "button", class: "ghost", onclick: () => bridge.openTab("about:lima?view=activity&tab=rewind") }, "Review changes in Agent Rewind"));
+  }
   const body = el("div", { class: "chat-body solo" },
     el("section", { class: "chat-main" },
       messages, progress, agents, steps, files,
-      el("div", { class: "composer" }, prompts.node, permissions, activity.node, recovery,
+      el("div", { class: "composer" }, autonomySummary, autonomyPanel, prompts.node, permissions, activity.node, recovery,
         el("div", { class: "composer-box" }, tray.node, input, completionMenu.node,
-          el("div", { class: "composer-row" }, el("div", { class: "model-anchor" }, modelButton, modelPopover), keysHint,
+          el("div", { class: "composer-row" }, el("div", { class: "model-anchor" }, modelButton, modelPopover), modeButton, keysHint,
             el("span", { class: "spacer" }), stopButton, nowButton, sendButton)), queueHint,
         el("p", { class: "ai-disclaimer", text: "AI can make mistakes. Check important details." }))));
   // Two rows: the workspace's chats (above, in the workspace) and this one:
   // who it is, then its views. Nothing pinned beside the conversation.
   app.replaceChildren(el("div", { class: compact ? "chat-page assistant-chat" : "chat-page" },
-    el("header", { class: "chat-head" }, character, el("div", { class: "chat-identity" }, title, subtitle), el("span", { class: "spacer" }),
+    el("header", { class: "chat-head" }, character, el("div", { class: "chat-identity" }, title, subtitle), autonomyLabel, el("span", { class: "spacer" }),
       el("nav", { class: "chat-views", role: "tablist", "aria-label": "Views" }, chatTab, progressTab, agentsTab, stepsTab, filesTab)),
     body));
 
@@ -392,6 +495,8 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
   }
 
   async function send(mode = "queue") {
+    // Redirect (autonomous panel): the new direction goes in right away.
+    if (input.dataset.redirect) { mode = "interrupt"; delete input.dataset.redirect; input.placeholder = "Message…"; }
     const text = input.value.trim() || (tray.count ? "See the attached files." : "");
     if (!text || !loaded || pendingRequest || completionMenu.handle(text) || !controls.settings().provider) return;
     let attachments;
@@ -670,7 +775,7 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
           ["paused", "blocked", "failed"].includes(task.state) ? control(task.state === "paused" ? "Resume" : "Retry", "task.resume") : null,
           task.attention && !task.attention.dismissed ? control("Dismiss", "task.dismiss") : null)),
       children.length ? el("h3", { text: "How the agents work together" }) : null,
-      children.length ? collaborationMap(record, { onChanged: drawProgress }) : null,
+      children.length ? collaborationMap(record, { onChanged: drawProgress, autonomous: conversation?.autonomous === true || helperAutonomous }) : null,
       children.length ? el("details", { class: "agent-list-details" }, el("summary", {}, "As a list"), el("ul", { class: "list" }, children.map(child => el("li", {
         class: child.conversationID ? "clickable" : "", title: child.objective,
         onclick: () => { if (child.conversationID) bridge.openTab(`about:lima?chat=${encodeURIComponent(child.conversationID)}`); },
@@ -789,6 +894,10 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
 
   const unsubscribe = onEvent(message => {
     const data = message.data;
+    if (message.event === "chat.autonomy") {
+      if (data?.id === chatId) call("chat.get", { id: chatId }).then(next => { conversation = next; draw(); }).catch(() => {});
+      else if (workspace?.parentID) refreshInherited();
+    }
     if (message.event === "workspace.permissionsChanged") refreshPermissions();
     if (message.event === "task.updated" && workspace && (data?.workspaceID === (workspace.parentID ?? workspace.id) ||
         (!!shownTaskID && (data?.id === shownTaskID || data?.parentID === shownTaskID)))) {
@@ -865,7 +974,7 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
         const opened = await (initial ?? call("chat.get", { id: chatId }));
         conversation ??= opened;
       }
-      if (conversation.workspaceID) workspace = await call("workspace.get", { id: conversation.workspaceID });
+      if (conversation.workspaceID) { workspace = await call("workspace.get", { id: conversation.workspaceID }); refreshInherited(); }
       // The workspace's own mascot (or this chat's, outside a workspace).
       setCompanionSeed(character, conversation.workspaceID ?? conversation.id);
     } catch (error) {

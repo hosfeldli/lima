@@ -2222,3 +2222,37 @@ a.note-link:hover { border-bottom-style: solid; }
 .note-value-refresh { height: 18px; padding: 0 4px; border: 0; border-radius: 4px; background: transparent; color: var(--ink-3); font: 600 12px/1 var(--font); cursor: pointer; }
 .note-value-refresh:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
 .note-value.live[data-loading] .note-value-refresh { animation: pip-z 1s linear infinite; }
+/* Milestone confetti: above the page, never in the way. */
+.lima-confetti { position: fixed; inset: 0; z-index: 2000; pointer-events: none; overflow: hidden; }
+.lima-confetti i { position: absolute; width: 7px; height: 11px; margin: -5px 0 0 -3px; border-radius: 2px; }
+.browsing-thumb { width: 72px; height: 45px; flex: none; border-radius: 6px; object-fit: cover; object-position: top; border: 1px solid var(--line); }
+.browsing-settings { font-size: 12.5px; }
+.browsing-settings > summary { cursor: pointer; color: var(--ink-2); }
+.browsing-settings input[type=text] { flex: 1; min-width: 200px; }
+
+/* Autonomous mode: composer selector, header label, panel, dialog. */
+.composer-mode { height: 26px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.composer-mode[aria-pressed="true"] { background: color-mix(in srgb, #e0a100 18%, transparent); color: var(--ink); }
+.composer-mode[hidden] { display: none; }
+.chat-autonomy { margin-inline-start: 8px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, #e0a100 16%, transparent); font-size: 11.5px; font-weight: 650; white-space: nowrap; }
+.chat-autonomy[hidden] { display: none; }
+.autonomy-panel, .autonomy-summary { display: grid; gap: 8px; margin-bottom: 8px; padding: 10px 12px; border: 1px solid color-mix(in srgb, #e0a100 35%, var(--line)); border-radius: 12px; background: var(--paper); }
+.autonomy-panel[hidden], .autonomy-summary[hidden] { display: none; }
+.autonomy-stats { display: flex; gap: 18px; }
+.autonomy-stat { display: grid; }
+.autonomy-stat .muted { font-size: 11px; }
+.autonomy-stat strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+.autonomy-now { margin: 0; font-size: 12.5px; color: var(--ink-2); }
+.autonomy-controls { flex-wrap: wrap; gap: 4px; }
+.autonomy-controls button { height: 26px; font-size: 12px; }
+.autonomy-sheet { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: rgb(0 0 0 / .28); }
+.autonomy-dialog { display: grid; gap: 10px; width: min(460px, calc(100vw - 32px)); padding: 20px; border-radius: 16px; background: var(--paper); color: var(--ink); box-shadow: 0 24px 60px rgb(0 0 0 / .25); }
+.autonomy-dialog h2 { margin: 0; font-size: 18px; }
+.autonomy-dialog p { margin: 0; }
+.autonomy-grants { margin: 0; padding-inline-start: 18px; display: grid; gap: 3px; font-size: 13.5px; }
+.autonomy-limits { padding: 8px 10px; border-radius: 8px; background: var(--panel); font-size: 12.5px; }
+.companion-autonomous { display: grid; gap: 4px; margin: 6px 0; padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, #e0a100 10%, var(--paper)); font-size: 12.5px; }
+.companion-autonomous[hidden] { display: none; }
+.companion-autonomous ul { list-style: none; margin: 0; padding: 0; }
+.agent-autonomous, .rewind-autonomous { color: #b07d00; }
+.autonomy-ack { display: flex; align-items: flex-start; gap: 8px; font-size: 13.5px; } .autonomy-ack input { margin-top: 3px; flex: none; }

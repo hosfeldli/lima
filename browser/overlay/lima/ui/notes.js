@@ -1,5 +1,6 @@
 /* Notes: index (organized by the bookmark tree), classic editor and canvas. */
 import { bar, bridge, call, debounce, el, errorText, hydrateEmbeds, imageCache, icon, installEmbedActions, markdown, noteEmbed, onEvent, relativeTime, setPage } from "./lib.js";
+import { confetti } from "./mascot.js";
 import { artifactFromBlock, CALCULATOR_TEMPLATE, evaluateFormula, linkedValues, renderers, noteFacts, noteScope, parseValueSource, valueChip, valuesInMarkdown, wireValues } from "./rich-content.js";
 
 installEmbedActions();
@@ -1248,6 +1249,15 @@ async function renderClassic(app, note) {
     selection.removeAllRanges();
     selection.addRange(range);
     if (!document.execCommand("delete", false) || body.contains(card)) { card.remove(); markDirty(); }
+  });
+  // A milestone (a to-do with #milestone) ticked off: a celebration where you ticked it.
+  body.addEventListener("change", event => {
+    const box = event.target;
+    if (!box.matches?.("input[type=checkbox]") || !box.checked) return;
+    const item = box.closest("li");
+    if (!item || !/#milestone\b|🏁/i.test(item.textContent)) return;
+    const rect = box.getBoundingClientRect();
+    confetti(rect.left + rect.width / 2, rect.top + rect.height / 2);
   });
   body.addEventListener("input", event => {
     // Typing a number into a calculator isn't an edit of the note (its Save is).

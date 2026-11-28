@@ -47,4 +47,11 @@ struct ClipboardTests {
         try await history.update(settings)
         #expect(try await history.entries().isEmpty)
     }
+
+    @MainActor @Test func shortcutsNeedCommandOrControl() {
+        #expect(ClipboardShortcut.parse("cmd+shift+2") != nil)
+        #expect(ClipboardShortcut.parse("ctrl+cmd+e") != nil)
+        #expect(ClipboardShortcut.parse("shift+e") == nil, "plain typing is never a global shortcut")
+        #expect(ClipboardShortcut.parse("cmd+shift") == nil)
+    }
 }

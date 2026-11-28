@@ -49,6 +49,8 @@ struct JournalAction: Codable, Equatable, Sendable {
     /// How to undo it: restoreNote, untrashNote, archiveNote, restoreFile, reopenTab.
     var recovery: String?
     var restoredAt: Double?
+    /// Done under a chat's Autonomous mode (no approval asked).
+    var autonomous: Bool? = nil
 }
 
 struct JournalSnapshot: Codable, Sendable {
@@ -72,8 +74,9 @@ actor ActivityJournal {
     }
 
     @discardableResult
-    func record(_ action: JournalAction, before content: String? = nil) async -> JournalAction {
+    func record(_ action: JournalAction, before content: String? = nil, autonomous: Bool = false) async -> JournalAction {
         var action = action
+        if autonomous { action.autonomous = true }
         if let content {
             let snapshot = JournalSnapshot(id: UUID().uuidString, content: content)
             try? await store.put(snapshot, collection: Self.snapshots, id: snapshot.id)
@@ -175,7 +178,8 @@ extension Runtime {
         let snapshot = NoteSnapshot(before)
         await journal.record(JournalAction(id: UUID().uuidString, at: Date().timeIntervalSince1970 * 1000, taskId: agent.task, agent: agent.id, agentName: agent.name,
             kind: "note.edit", summary: summary ?? "Edited “\(after.title)”", resource: .init(type: "note", id: id, title: after.title), result: "done",
-            reversibility: .reversible, permission: "notes:write", afterHash: ActivityJournal.hash(NoteSnapshot(after).json), recovery: "restoreNote"), before: snapshot.json)
+            reversibility: .reversible, permission: "notes:write", afterHash: ActivityJournal.hash(NoteSnapshot(after).json), recovery: "restoreNote"), before: snapshot.json,
+            autonomous: await isAutonomous(context))
         return after
     }
 
@@ -184,7 +188,8 @@ extension Runtime {
         guard context.origin != .browser else { return }
         let agent = await journalAgent(context)
         await journal.record(JournalAction(id: UUID().uuidString, at: Date().timeIntervalSince1970 * 1000, taskId: agent.task, agent: agent.id, agentName: agent.name,
-            kind: kind, summary: summary, resource: resource, result: result, reversibility: reversibility, permission: permission, afterHash: afterHash, recovery: recovery), before: before)
+            kind: kind, summary: summary, resource: resource, result: result, reversibility: reversibility, permission: permission, afterHash: afterHash, recovery: recovery), before: before,
+            autonomous: await isAutonomous(context))
     }
 
     func registerJournal() {
@@ -337,6 +342,13 @@ extension Runtime {
                 case "upload": .external
                 case "delete": .irreversible
                 default: .historyOnly
+                }
+                // Runaway protection: the same command over and over pauses the task.
+                let recent = await self.journal.list(taskId: workspace.parentID ?? workspace.id, limit: 40)
+                    .filter { $0.kind == "shell.run" && $0.resource.title == String(command.prefix(120)) && $0.at > Date().timeIntervalSince1970 * 1000 - 600_000 }
+                if recent.count >= 12, let task = await self.orchestrator.activeTask(forWorkspace: workspace.id) {
+                    try? await self.orchestrator.pause(task.parentID ?? task.id)
+                    self.broadcast("autonomy.stalled", .object(["workspaceId": .string(workspace.id), "reason": .string("It ran the same command 12 times in 10 minutes.")]))
                 }
                 await self.journalSimple(context, kind: "shell.run", summary: "Ran \(command.split(separator: "\n").first.map(String.init) ?? command)",
                     resource: .init(type: "command", id: UUID().uuidString, title: String(command.prefix(120))), reversibility: reversibility, permission: risk.map { "approved: \($0)" })

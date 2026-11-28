@@ -46,6 +46,8 @@ public final class Runtime: @unchecked Sendable {
     public let store: EncryptedStore
     /// Universal Clipboard (off until you turn it on).
     lazy var clipboardHistory = ClipboardHistory(store: store)
+    /// Lima's global shortcuts helper (clipboard, text extraction).
+    lazy var shortcuts = ClipboardShortcutProcess()
     /// What agents did, with before-snapshots for Agent Rewind.
     lazy var journal = ActivityJournal(store: store)
     public let notes: NotesService
@@ -173,6 +175,7 @@ public final class Runtime: @unchecked Sendable {
         registerAutomations()
         registerResources()
         registerLiveValues()
+        registerAutonomy()
         registerSystemSettings()
         registerMessages()
         registerFrontApps()

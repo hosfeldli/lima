@@ -138,5 +138,6 @@ export function celebrateTask(character, task, children = []) {
   try { done = JSON.parse(prefs.get("celebrated", "[]")); } catch {}
   if (done.includes(task.id)) return;
   prefs.set("celebrated", JSON.stringify([...done, task.id].slice(-200)));
-  celebrate(character, children.length >= 2 ? "major" : "standard");
+  // A task you called a milestone, or a team effort, gets the bigger one.
+  celebrate(character, /#?milestone\b/i.test(`${task.title} ${task.request ?? ""}`) ? "milestone" : children.length >= 2 ? "major" : "standard");
 }

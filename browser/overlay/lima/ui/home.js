@@ -209,6 +209,7 @@ async function renderRewind(body) {
           el("button", { class: `rewind-item${action.restoredAt ? " restored" : ""}`, onclick: () => inspect(action) },
             el("span", { class: "num", text: time(action.at) }),
             el("span", { class: "grow", text: action.summary }),
+            action.autonomous ? el("span", { class: "rewind-autonomous", title: "Done under Autonomous mode, without an approval", text: "⚡" }) : null,
             el("span", { class: `badge rewind-${action.reversibility}`, title: REVERSIBILITY[action.reversibility]?.[1] ?? "", text: action.restoredAt ? "Restored" : REVERSIBILITY[action.reversibility]?.[0] ?? action.reversibility }))))));
     }));
   }
@@ -219,7 +220,8 @@ async function renderRewind(body) {
     if (info.error) { detail.replaceChildren(el("p", { class: "error", text: errorText(info.error) })); return; }
     const [label, meaning] = REVERSIBILITY[action.reversibility] ?? [action.reversibility, ""];
     const facts = [["When", new Date(action.at).toLocaleString()], ["Agent", action.agentName], [action.resource.type === "page" ? "Page" : action.resource.type === "file" ? "File" : "Resource", action.resource.type === "file" ? action.resource.id : action.resource.title],
-      ["Result", action.result], action.permission ? ["Permission", action.permission] : null].filter(Boolean);
+      ["Result", action.result], action.permission ? ["Permission", action.permission] : null,
+      action.autonomous ? ["Authorization", "Autonomous mode (standing authorization for its chat)"] : null].filter(Boolean);
     detail.replaceChildren(
       el("h2", { text: action.summary }),
       el("p", {}, el("span", { class: `badge rewind-${action.reversibility}`, text: label }), " ", el("span", { class: "muted", text: meaning })),
@@ -274,7 +276,8 @@ export async function renderBrowsingRewind(app) {
   }
   app.replaceChildren(bar("Browsing Rewind", range, search, reason, space,
       el("button", { class: "ghost", onclick: async () => { if (confirm("Forget every closed page in Browsing Rewind?")) { await call("browsing.delete", { all: true }); load(); } } }, "Clear")),
-    el("main", { class: "page browsing-page" }, el("p", { class: "muted", text: "Pages you closed in the last 30 days, with the space and folder they were in. Private windows are never recorded." }), list));
+    el("main", { class: "page browsing-page" }, el("p", { class: "muted", text: "Pages you closed in the last 30 days, with the space and folder they were in. Private windows are never recorded." }),
+      thumbnailSettings(), list));
   let entries = [];
   const dayStart = offset => { const date = new Date(); date.setHours(0, 0, 0, 0); date.setDate(date.getDate() - offset); return date.getTime(); };
   async function load() {
@@ -319,7 +322,8 @@ export async function renderBrowsingRewind(app) {
     try { host = new URL(entry.url).host.replace(/^www\./, ""); } catch {}
     const where = [entry.spaceName, entry.folder].filter(Boolean).join(" / ");
     return el("li", { class: `browsing-entry${entry.restoredAt ? " restored" : ""}` },
-      entry.icon ? el("img", { class: "browsing-icon", src: entry.icon, alt: "" }) : el("span", { class: "browsing-icon" }, icon("globe")),
+      entry.thumbnail ? el("img", { class: "browsing-thumb", src: entry.thumbnail, alt: "" })
+        : entry.icon ? el("img", { class: "browsing-icon", src: entry.icon, alt: "" }) : el("span", { class: "browsing-icon" }, icon("globe")),
       el("span", { class: "browsing-copy" }, el("strong", { text: entry.title }), el("span", { class: "muted", text: [host, where, REASONS[entry.reason]].filter(Boolean).join(" · ") })),
       el("span", { class: "num", text: new Date(entry.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) }),
       el("button", { class: "ghost", onclick: () => restore([entry.id]) }, entry.restoredAt ? "Open again" : "Restore"),
@@ -333,6 +337,19 @@ export async function renderBrowsingRewind(app) {
   reason.addEventListener("change", draw);
   space.addEventListener("change", draw);
   load();
+}
+
+/** Thumbnails in Browsing Rewind: on by default, never for sensitive pages. */
+function thumbnailSettings() {
+  const on = el("input", { type: "checkbox" });
+  const exclusions = el("input", { type: "text", placeholder: "Sites to skip, e.g. example.com, intranet.work", "aria-label": "Sites without thumbnails" });
+  bridge.browser("browsingPrefs", {}).then(prefs => { on.checked = prefs?.rewindThumbnails !== false; exclusions.value = (prefs?.rewindExclusions ?? "").split(",").filter(Boolean).join(", "); }).catch(() => {});
+  on.addEventListener("change", () => bridge.browser("browsingPrefs", { key: "rewindThumbnails", value: on.checked }).catch(() => {}));
+  exclusions.addEventListener("change", () => bridge.browser("browsingPrefs", { key: "rewindExclusions", value: exclusions.value }).catch(() => {}));
+  return el("details", { class: "browsing-settings" }, el("summary", {}, "Thumbnails"),
+    el("label", { class: "row" }, on, "Keep a small picture of each page"),
+    el("label", { class: "row" }, "Never for", exclusions),
+    el("p", { class: "muted", text: "Never taken in private windows or on sign-in, checkout, banking, mail or health pages. Kept on your Mac, encrypted, with the page." }));
 }
 
 // MARK: Smart Tab Cleanup

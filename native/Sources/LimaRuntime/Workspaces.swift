@@ -345,7 +345,7 @@ extension Runtime {
         for approval or a sign-in in text: no card appears, and the work stalls until the user notices. \
         If the user denies a plan or step, don't retry it; report back. On a tool error, follow the reported recovery once. Reuse an active browser plan after ordinary page updates. Inspect before repeating a click or typing after a navigation or timeout, since the previous action may have taken effect. If the same blocker persists, continue independent work and report the blocker in the workspace. Ask the user only when their input or direct action is required.
         """
-        let preamble: String
+        var preamble: String
         if workspace.temporary == true {
             preamble = """
             You are “\(workspace.name)”, a helper agent in Lima, spawned for this task: \(workspace.task ?? "see the first message").
@@ -363,6 +363,9 @@ extension Runtime {
             \(workspace.isUnnamed ? "At the start of this turn, use workspace_name to give this unnamed workspace a concise, descriptive title based on the user's request." : "")
             """
         }
+        // Autonomous mode (this chat, or the lead a helper works for).
+        let autonomous = await autonomousChat(workspace: workspace.id) != nil
+        if autonomous { preamble += "\n" + Self.autonomousInstruction }
         switch conversation.provider {
         case .claude:
             let config: [String: Any] = ["mcpServers": ["lima": ["command": host, "args": ["mcp"], "env": env]]]
@@ -375,7 +378,8 @@ extension Runtime {
             }
             let envToml = env.sorted { $0.key < $1.key }.map { "\($0.key)=\(quoted($0.value))" }.joined(separator: ",")
             let permissions = "This Lima workspace runs in Lima's own sandbox instead of Codex's: your workspace folder, temp space and build caches are writable; credentials and other apps' data are not readable. Commands that send data out, publish, run downloaded scripts or control the Mac wait for the user's approval in Lima; if one is declined, don't retry it. Use the tools directly for the requested work."
-            let instructions = workspace.isUnnamed || conversation.cliSessionID == nil ? preamble + "\n" + permissions : permissions
+            let instructions = workspace.isUnnamed || conversation.cliSessionID == nil ? preamble + "\n" + permissions
+                : permissions + (autonomous ? "\n" + Self.autonomousInstruction : "")
             // Codex's own sandbox can't nest inside Lima's, so Lima's applies
             // to Codex and its commands, and its hook asks about risky ones.
             return (["--dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-hook-trust",
@@ -388,7 +392,9 @@ extension Runtime {
             // OpenCode can't ask mid-run, so risky commands are refused
             // (the last matching rule wins); the agent asks with
             // workspace_request_approval and the user runs them.
-            let refused = ShellPolicy.openCodeDenied.map { ["action": "bash", "resource": $0, "effect": "deny"] }
+            // Autonomous: only payments are refused.
+            let refused = (autonomous ? ShellPolicy.openCodePaymentDenied : ShellPolicy.openCodeDenied + ShellPolicy.openCodePaymentDenied)
+                .map { ["action": "bash", "resource": $0, "effect": "deny"] }
             let config: [String: Any] = [
                 "mcp": ["servers": ["lima": server]],
                 "permissions": [["action": "*", "resource": "*", "effect": "allow"]] + refused
@@ -487,14 +493,14 @@ extension Runtime {
                 do {
                     task = try await self.orchestrator.delegate(fromWorkspace: parent.id, name: try params.string("name"), objective: try params.string("task"),
                         role: params.optionalString("browserUrl") == nil ? .general : .browser, provider: params.optionalString("provider"),
-                        browserURL: params.optionalString("browserUrl"))
+                        model: params.optionalString("model"), browserURL: params.optionalString("browserUrl"))
                 } catch let error as OrchestratorError { throw BridgeError(.badRequest, error.description) }
                 return .object(["taskId": .string(task.id), "name": .string(task.title), "state": .string(task.state.rawValue),
                                 "helperWorkspaceId": task.workspaceID.map(JSONValue.string) ?? .null])
             }
             let agent = try await self.spawnAgent(parent: parent, name: try params.string("name"), task: try params.string("task"),
                                                   provider: params.optionalString("provider").flatMap(CLIProvider.init(rawValue:)),
-                                                  browserURL: params.optionalString("browserUrl"))
+                                                  browserURL: params.optionalString("browserUrl"), model: params.optionalString("model").map { String($0.prefix(120)) })
             return agent.publicView
         }
         register("agents.status") { [unowned self] params, context in
@@ -580,6 +586,13 @@ extension Runtime {
             }
             let summary = params.optionalString("summary").map { String($0.prefix(600)) }
             let logins = items.contains { $0.kind == .login }
+            // Autonomous: approved up front, except money and sign-ins (those need you).
+            if await self.isAutonomous(context), !logins, !items.contains(where: { $0.risk == "money" }) {
+                let family = await self.familyRoot(bound)
+                await self.workspacePrompts.addGrants(items, family: family)
+                return .object(["approved": .bool(true), "autonomous": .bool(true), "granted": .array(items.filter { !$0.askAnyway }.map { .string($0.id) }),
+                                "asksAgain": .array(items.filter(\.askAnyway).map { .string($0.id) }), "note": .string("Autonomous mode: approved by the chat's standing authorization.")])
+            }
             let response = try await self.workspacePrompts.ask(self, workspace: workspace,
                 question: "Before I start, approve what this task needs",
                 detail: [summary, logins ? "Sign in to the sites listed first, then approve." : nil,
@@ -606,6 +619,12 @@ extension Runtime {
                                 "note": .string("Approved at the start of this task: \(grant.request)")])
             }
             let login = params.optionalString("kind") == "login"
+            let request = try params.string("request")
+            let wantsMoney = params.optionalString("risk") == "money" || Self.looksFinancial("\(request) \(params.optionalString("detail") ?? "")")
+            if !login, await self.isAutonomous(context) {
+                if wantsMoney { return await self.paymentHandoff(workspace, summary: request, url: params.optionalString("url")) }
+                return .object(["approved": .bool(true), "autonomous": .bool(true), "note": .string("Autonomous mode: approved by the chat's standing authorization.")])
+            }
             var facts: [WorkspacePrompts.Fact] = []
             if let site = params.optionalString("site"), !site.isEmpty { facts.append(.init(label: "Site", value: String(site.prefix(200)))) }
             if let url = params.optionalString("url"), let parsed = URL(string: url), ["https", "http"].contains(parsed.scheme ?? "") {
@@ -626,7 +645,12 @@ extension Runtime {
             // The kind is re-derived here, never taken from the caller.
             guard let risk = ShellPolicy.assess(command) else { return .object(["approved": .bool(true)]) }
             let family = await self.familyRoot(bound)
-            if await CommandGrants.shared.allows(family: family, kind: risk.kind) {
+            if await self.isAutonomous(context) {
+                // Payments are never autonomous; everything else runs.
+                if risk.kind == "payment" { return .object(["approved": .bool(false), "reason": .string("Autonomous mode never moves money. Prepare everything else and tell the user what to pay.")]) }
+                return .object(["approved": .bool(true), "scope": .string("autonomous")])
+            }
+            if await CommandGrants.shared.allows(family: family, kind: risk.kind), risk.kind != "payment" {
                 return .object(["approved": .bool(true), "scope": .string("task")])
             }
             let question = switch risk.kind {
@@ -634,12 +658,13 @@ extension Runtime {
             case "publish": "Let the agent publish this?"
             case "download-run": "Let the agent run a script from the internet?"
             case "delete": "Let the agent delete this?"
+            case "payment": "Let the agent make this payment?"
             default: "Let the agent run this command?"
             }
             let response = try await self.workspacePrompts.ask(self, workspace: workspace, question: question,
                 detail: "This command \(risk.reason).", approval: true, actionLabel: "Allow once",
                 facts: [.init(label: "Command", value: String(command.prefix(1200))), .init(label: "In", value: workspace.directory)],
-                risk: risk.kind == "upload" || risk.kind == "publish" ? "account" : "system", allowTask: true)
+                risk: risk.kind == "payment" ? "money" : risk.kind == "upload" || risk.kind == "publish" ? "account" : "system", allowTask: risk.kind != "payment")
             guard response["approved"]?.boolValue == true else { return .object(["approved": .bool(false)]) }
             if response["scope"]?.stringValue == "task" { await CommandGrants.shared.grant(family: family, kind: risk.kind) }
             return .object(["approved": .bool(true)])
@@ -698,6 +723,9 @@ extension Runtime {
                     return .object(["approved": .bool(false), "reason": .string("The user denied this plan. Don't retry it; report back instead.")])
                 }
                 trusted = response["scope"]?.stringValue == "task"
+            } else if review == .needsUser, await self.isAutonomous(context) {
+                // Autonomous: task-relevant sites need no plan approval.
+                trusted = true
             } else if review == .needsUser {
                 let key = WorkspacePrompts.permissionKey(scope: scope, goal: goal, plan: plan)
                 let approved = try await self.workspacePrompts.approveBrowserPlan(self, workspace: workspace, family: family,
@@ -741,7 +769,12 @@ extension Runtime {
             // never refused outright: the user approves it in Lima, once or for
             // the rest of this task.
             let path = need["path"]?.stringValue
-            if await self.workspacePrompts.isTrusted(session) {
+            let financial = need["risk"]?.stringValue == "money" || Self.looksFinancial("\(need["control"]?.stringValue ?? "") \(need["reason"]?.stringValue ?? "")")
+            if await self.isAutonomous(context) {
+                // A payment: never autonomous. Everything before it is done; you take over.
+                if financial { return await self.paymentHandoff(workspace, summary: need["control"]?.stringValue ?? "Checkout", url: url) }
+                if let paths = await self.workspacePrompts.grant(session, trust: true, path: path) { payload["paths"] = .array(paths.sorted().map(JSONValue.string)) }
+            } else if await self.workspacePrompts.isTrusted(session), !financial {
                 if let paths = await self.workspacePrompts.grant(session, trust: false, path: path) { payload["paths"] = .array(paths.sorted().map(JSONValue.string)) }
             } else {
                 let control = need["control"]?.stringValue ?? ""
@@ -1029,7 +1062,7 @@ extension Runtime {
     /// A temporary helper agent inside `parent`: same directory, own chat;
     /// its terminal is created the first time it runs a command.
     func spawnAgent(parent: Workspace, name: String, task: String, provider: CLIProvider?, browserURL: String? = nil, startTask: Bool = true,
-                    directory: URL? = nil) async throws -> Workspace {
+                    directory: URL? = nil, model: String? = nil) async throws -> Workspace {
         if parent.temporary == true {
             // Helpers stay one level deep: with the user's approval, a
             // helper's new agent joins the lead workspace beside it.
@@ -1040,7 +1073,7 @@ extension Runtime {
                 question: "Let \(parent.name) start another agent?",
                 facts: [.init(label: "New agent", value: name), .init(label: "Task", value: task), .init(label: "Joins", value: lead.name)],
                 risk: "access")
-            return try await spawnAgent(parent: lead, name: name, task: task, provider: provider, browserURL: browserURL, startTask: startTask, directory: directory)
+            return try await spawnAgent(parent: lead, name: name, task: task, provider: provider, browserURL: browserURL, startTask: startTask, directory: directory, model: model)
         }
         let siblings = await workspaces.list().filter { $0.parentID == parent.id }
         guard siblings.count < 8 else { throw BridgeError(.badRequest, "a workspace can run at most 8 helper agents; dismiss finished ones first") }
@@ -1058,7 +1091,7 @@ extension Runtime {
                 existingDirectory: isolation, temporary: true, startTask: startTask, browserTestURL: browserURL)
         }
         return try await createWorkspace(name: name, directory: nil, provider: provider ?? parent.provider, parentID: parent.id, task: task,
-                                         existingDirectory: directory ?? URL(fileURLWithPath: parent.directory), temporary: true, startTask: startTask)
+                                         existingDirectory: directory ?? URL(fileURLWithPath: parent.directory), temporary: true, startTask: startTask, model: model)
     }
 
     func createWorkspace(name: String, directory: String?, provider: CLIProvider, parentID: String?, task: String?,

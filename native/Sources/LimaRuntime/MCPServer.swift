@@ -550,10 +550,11 @@ extension MCPServer {
             try client.call("workspace.note", params: .object(["title": args?["title"] ?? .null, "markdown": args?["markdown"] ?? .null]))
         },
         Tool(name: "agent_spawn", description: "Start an independent helper and track it with agents_status. For browser-only work, open the HTTPS or loopback page in the workspace, then pass it as browser_url with provider=claude. Use workspace_browser_plan to negotiate site access. Tool-only helpers cannot access project files, shell or other tabs.",
-             properties: ["name": ["type": "string"], "task": ["type": "string"], "browser_url": ["type": "string"], "provider": ["type": "string"]],
+             properties: ["name": ["type": "string"], "task": ["type": "string"], "browser_url": ["type": "string"], "provider": ["type": "string"],
+                          "model": ["type": "string", "description": "The helper's model, chosen for its task; omit to use yours"]],
              required: ["name", "task"]) { args, client in
             try client.call("agent.spawn", params: .object(["name": args?["name"] ?? .null, "task": args?["task"] ?? .null,
-                "browserUrl": args?["browser_url"] ?? .null, "provider": args?["provider"] ?? .null]))
+                "browserUrl": args?["browser_url"] ?? .null, "provider": args?["provider"] ?? .null, "model": args?["model"] ?? .null]))
         },
         Tool(name: "agents_status", description: "What each helper agent you spawned is doing: state, current surface, recent tools and its latest reply.", properties: [:], required: []) { _, client in
             try client.call("agents.status")
@@ -573,12 +574,13 @@ extension MCPServer {
         "role": ["type": "string", "description": "research, implementation, testing, review, browser or general"],
         "depends_on": ["type": "string", "description": "Comma-separated names or task IDs of helpers whose results this one needs"],
         "success_criteria": ["type": "string", "description": "One criterion per line"],
-        "provider": ["type": "string"],
+        "provider": ["type": "string", "description": "claude, codex or opencode; omit to use yours"],
+        "model": ["type": "string", "description": "The model for this helper, chosen for its work (a fast, cheap model for simple lookups, a stronger one for hard implementation); omit to use your own"],
         "browser_url": ["type": "string"],
     ]
     static let delegateArguments: [(String, String)] = [
         ("name", "name"), ("objective", "objective"), ("role", "role"), ("depends_on", "dependsOn"),
-        ("success_criteria", "successCriteria"), ("provider", "provider"), ("browser_url", "browserUrl"),
+        ("success_criteria", "successCriteria"), ("provider", "provider"), ("model", "model"), ("browser_url", "browserUrl"),
     ]
 
     /// The orchestrator's task tools for workspace agents.

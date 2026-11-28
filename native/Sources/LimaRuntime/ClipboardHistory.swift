@@ -257,49 +257,95 @@ actor ClipboardHistory {
     }
 }
 
-/// `lima-host clipboard-shortcut`: ⌘⇧V anywhere opens clipboard history in
-/// Lima. Started by the runtime only while clipboard history is on.
+/// `lima-host clipboard-shortcut [--clipboard] [--extract cmd+shift+2]`: Lima's
+/// global shortcuts. ⌘⇧V opens clipboard history (while it's on); the
+/// extraction shortcut (Settings → Search) captures a region and reads it.
+/// Started by the runtime with whichever shortcuts are turned on.
 @MainActor
 public final class ClipboardShortcut: NSObject {
-    private static var hotKey: EventHotKeyRef?
+    private static var hotKeys: [EventHotKeyRef?] = []
     private static var handler: EventHandlerRef?
+
+    /// "cmd+shift+2" → (key code, Carbon modifiers).
+    nonisolated static func parse(_ spec: String) -> (UInt32, UInt32)? {
+        let keys: [String: Int] = ["a": kVK_ANSI_A, "b": kVK_ANSI_B, "c": kVK_ANSI_C, "d": kVK_ANSI_D, "e": kVK_ANSI_E, "f": kVK_ANSI_F, "g": kVK_ANSI_G,
+            "h": kVK_ANSI_H, "i": kVK_ANSI_I, "j": kVK_ANSI_J, "k": kVK_ANSI_K, "l": kVK_ANSI_L, "m": kVK_ANSI_M, "n": kVK_ANSI_N, "o": kVK_ANSI_O,
+            "p": kVK_ANSI_P, "q": kVK_ANSI_Q, "r": kVK_ANSI_R, "s": kVK_ANSI_S, "t": kVK_ANSI_T, "u": kVK_ANSI_U, "v": kVK_ANSI_V, "w": kVK_ANSI_W,
+            "x": kVK_ANSI_X, "y": kVK_ANSI_Y, "z": kVK_ANSI_Z, "1": kVK_ANSI_1, "2": kVK_ANSI_2, "3": kVK_ANSI_3, "4": kVK_ANSI_4, "5": kVK_ANSI_5,
+            "6": kVK_ANSI_6, "7": kVK_ANSI_7, "8": kVK_ANSI_8, "9": kVK_ANSI_9, "0": kVK_ANSI_0]
+        var modifiers: UInt32 = 0
+        var key: Int?
+        for part in spec.lowercased().split(separator: "+").map(String.init) {
+            switch part {
+            case "cmd", "command": modifiers |= UInt32(cmdKey)
+            case "shift": modifiers |= UInt32(shiftKey)
+            case "alt", "option": modifiers |= UInt32(optionKey)
+            case "ctrl", "control": modifiers |= UInt32(controlKey)
+            default: key = keys[part]
+            }
+        }
+        // A global shortcut needs ⌘ or ⌃, so it never steals ordinary typing.
+        guard let key, modifiers & UInt32(cmdKey | controlKey) != 0 else { return nil }
+        return (UInt32(key), modifiers)
+    }
 
     public static func run() -> Never {
         guard CodeTrust.parentIsLimaHost() else {
             FileHandle.standardError.write(Data("lima-host clipboard-shortcut is started by the Lima runtime.\n".utf8))
             exit(64)
         }
+        let arguments = Array(CommandLine.arguments.dropFirst(2))
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         let parent = getppid()
         let lock = Darwin.open(NSTemporaryDirectory() + "lima-clipboard-\(getuid()).lock", O_CREAT | O_RDWR, 0o600)
         guard lock >= 0, flock(lock, LOCK_EX | LOCK_NB) == 0 else { exit(0) }
         var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        guard InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+        guard InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+            var id = EventHotKeyID()
+            GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
+            let method = id.id == 3 ? "extract.summon" : "clipboard.summon"
             DispatchQueue.global().async {
                 guard let client = try? RuntimeClient.connect(origin: .browser) else { return }
                 defer { Darwin.close(client.fd) }
-                _ = try? client.call("clipboard.summon")
+                _ = try? client.call(method)
             }
             return noErr
-        }, 1, &type, nil, &handler) == noErr,
-              RegisterEventHotKey(UInt32(kVK_ANSI_V), UInt32(cmdKey | shiftKey), EventHotKeyID(signature: 0x4C494D43, id: 2),
-                                  GetApplicationEventTarget(), 0, &hotKey) == noErr else { exit(2) }
+        }, 1, &type, nil, &handler) == noErr else { exit(2) }
+        func add(_ key: UInt32, _ modifiers: UInt32, _ id: UInt32) {
+            var ref: EventHotKeyRef?
+            if RegisterEventHotKey(key, modifiers, EventHotKeyID(signature: 0x4C494D43, id: id), GetApplicationEventTarget(), 0, &ref) == noErr { hotKeys.append(ref) }
+        }
+        if arguments.contains("--clipboard") { add(UInt32(kVK_ANSI_V), UInt32(cmdKey | shiftKey), 2) }
+        if let index = arguments.firstIndex(of: "--extract"), index + 1 < arguments.count, let (key, modifiers) = parse(arguments[index + 1]) { add(key, modifiers, 3) }
+        guard !hotKeys.isEmpty else { exit(0) }
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in if getppid() != parent { exit(0) } }
         app.run()
         exit(0)
     }
 }
 
+/// The shortcuts helper, restarted when the set of shortcuts changes.
 actor ClipboardShortcutProcess {
     private var task: Process?
+    private var clipboard = false
+    private var extract: String?
+    private var running: [String] = []
 
-    func configure(_ enabled: Bool) {
-        if !enabled { if task?.isRunning == true { task?.terminate() }; task = nil; return }
-        if task?.isRunning == true { return }
+    func configure(clipboard: Bool? = nil, extract: String?? = nil) {
+        if let clipboard { self.clipboard = clipboard }
+        if let extract { self.extract = extract }
+        var arguments = ["clipboard-shortcut"]
+        if self.clipboard { arguments.append("--clipboard") }
+        if let spec = self.extract, ClipboardShortcut.parse(spec) != nil { arguments += ["--extract", spec] }
+        if task?.isRunning == true, arguments == running { return }
+        if task?.isRunning == true { task?.terminate(); task?.waitUntilExit() }
+        task = nil
+        running = arguments
+        guard arguments.count > 1 else { return }
         let process = Process()
         process.executableURL = Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])
-        process.arguments = ["clipboard-shortcut"]
+        process.arguments = arguments
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
@@ -311,12 +357,13 @@ actor ClipboardShortcutProcess {
 extension Runtime {
     func registerClipboard() {
         let history = clipboardHistory
-        let shortcut = ClipboardShortcutProcess()
-        Task {
+        let shortcut = shortcuts
+        Task { [weak self] in
             await history.setOnChange { [weak self] in self?.broadcast("clipboard.changed", .object([:])) }
             await history.start()
             let settings = await history.current()
-            await shortcut.configure(settings.enabled && !settings.paused)
+            let extract = (try? await self?.store.get(String.self, collection: "settings", id: "shortcuts.extract")) ?? Self.defaultExtractShortcut
+            await shortcut.configure(clipboard: settings.enabled && !settings.paused, extract: .some(extract.isEmpty ? nil : extract))
         }
         let owner = Self.clipboardOwner
         register("clipboard.settings") { params, context in
@@ -324,7 +371,7 @@ extension Runtime {
             if let value = params?["settings"], value != .null {
                 try await history.update(try value.decode(as: ClipboardSettings.self))
                 let settings = await history.current()
-                await shortcut.configure(settings.enabled && !settings.paused)
+                await shortcut.configure(clipboard: settings.enabled && !settings.paused)
             }
             return try JSONValue.from(await history.current())
         }
@@ -386,6 +433,29 @@ extension Runtime {
             try await history.clear(keepPinned: params?["keepPinned"]?.boolValue == true)
             return .null
         }
+        // The text extraction shortcut: read it, or change it ("" turns it off).
+        register("shortcuts.extract") { [unowned self] params, context in
+            try owner(context)
+            if let value = params.optionalString("value") {
+                guard value.isEmpty || ClipboardShortcut.parse(value) != nil else { throw BridgeError(.badRequest, "A shortcut needs ⌘ or ⌃ and one letter or number.") }
+                try await self.store.put(value, collection: "settings", id: "shortcuts.extract")
+                await shortcut.configure(extract: .some(value.isEmpty ? nil : value))
+            }
+            return .string((try? await self.store.get(String.self, collection: "settings", id: "shortcuts.extract")) ?? Self.defaultExtractShortcut)
+        }
+        // The shortcut pressed anywhere: pick a region (macOS's own selection),
+        // then Lima comes forward with what it read.
+        register("extract.summon") { [unowned self] _, context in
+            try owner(context)
+            let record = try await CaptureService.shared.capture(.region)
+            await MainActor.run {
+                for bundle in FrontApps.limaBundles {
+                    if let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first { app.activate(); break }
+                }
+            }
+            self.broadcast("ui.extractOpen", .object(["id": .string(record.id)]))
+            return .null
+        }
         // ⌘⇧V from the shortcut helper: bring Lima forward with the history open.
         register("clipboard.summon") { [unowned self] _, context in
             try owner(context)
@@ -412,6 +482,11 @@ extension Runtime {
     @Sendable static func clipboardOwner(_ context: CallContext) throws {
         guard context.origin == .browser else { throw BridgeError(.notAuthorized, "only you can change your clipboard history") }
     }
+}
+
+extension Runtime {
+    /// ⌘⇧2: free on macOS (⌘⇧3, 4 and 5 are screenshots).
+    static let defaultExtractShortcut = "cmd+shift+2"
 }
 
 extension ClipboardHistory {

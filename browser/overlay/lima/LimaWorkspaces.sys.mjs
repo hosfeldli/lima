@@ -276,7 +276,57 @@ class Workspaces {
   }
 
   /** Tells open Lima pages (the Companion) when folders move or are renamed. */
+  /** Autonomous workspaces carry a lightning mark in the sidebar; you take
+   * over a payment from its card; a runaway task is paused and said so. */
+  watchAutonomy(win) {
+    if (win.limaAutonomyWatch || lazy.PrivateBrowsingUtils?.isWindowPrivate?.(win)) return;
+    win.limaAutonomyWatch = true;
+    const mark = (workspaceId, on) => {
+      const folder = workspaceId && this.folderFor(workspaceId, "folder", win);
+      if (folder) folder.toggleAttribute("lima-autonomous", on);
+    };
+    const refresh = () => lazy.LimaBridge.request("chat.autonomous").then(chats => {
+      for (const folder of win.document.querySelectorAll("zen-folder[lima-autonomous]")) folder.removeAttribute("lima-autonomous");
+      for (const chat of chats ?? []) mark(chat.workspaceID, true);
+    }).catch(() => {});
+    refresh();
+    const off = lazy.LimaBridge.onEvent(message => {
+      if (message.event === "chat.autonomy") { if (message.data?.workspaceId) mark(message.data.workspaceId, message.data.on === true); else refresh(); }
+      if (message.event === "workspace.created") win.setTimeout(refresh, 800);
+      if (Services.wm.getMostRecentWindow("navigator:browser") !== win) return;
+      if (message.event === "workspace.takeControl" && /^https?:/.test(message.data?.url ?? "")) {
+        // You chose to take over: the checkout tab comes forward for you.
+        const tab = [...win.gBrowser.tabs].find(entry => tabURL(entry) === message.data.url);
+        if (tab) win.gBrowser.selectedTab = tab;
+        else win.gBrowser.selectedTab = win.gBrowser.addTab(message.data.url, { triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({}) });
+      }
+      // One notice when an autonomous chat finishes (Settings → Agents → Autonomous).
+      if (message.event === "chat.updated" && message.data?.autonomous === true) {
+        const chat = message.data;
+        const last = chat.messages?.filter(entry => entry.role === "assistant").at(-1);
+        const working = ["streaming", "pending", "queued"].includes(last?.status);
+        win.limaAutonomyRunning ??= new Map();
+        const was = win.limaAutonomyRunning.get(chat.id);
+        win.limaAutonomyRunning.set(chat.id, working);
+        if (was && !working && last?.status === "complete") {
+          lazy.LimaBridge.request("autonomy.settings", {}).then(settings => {
+            if (settings?.notify === false) return;
+            import("resource://lima/LimaSidebar.sys.mjs").then(({ showSidebarNotice }) => showSidebarNotice(win, { title: `⚡ ${chat.title} finished`, detail: "Its summary and Agent Rewind are in the chat.", tone: "ok",
+              actions: [["Open", () => lazy.LimaTabs.openOrFocus(win, `about:lima?chat=${encodeURIComponent(chat.id)}`)]] }));
+          }).catch(() => {});
+        }
+      }
+      if (message.event === "autonomy.stalled") {
+        const name = message.data?.workspaceId ? this.folderFor(message.data.workspaceId, "folder", win)?.label : null;
+        lazy.sidebarCard && import("resource://lima/LimaSidebar.sys.mjs").then(({ showSidebarNotice }) => showSidebarNotice(win,
+          { title: `Paused ${name ?? "an autonomous task"}`, detail: `${message.data?.reason ?? "It stopped making progress."} Open its chat to redirect or resume it.`, tone: "ask" }));
+      }
+    });
+    win.addEventListener("unload", off, { once: true });
+  }
+
   watchLayout(win) {
+    this.watchAutonomy(win);
     if (win.limaLayoutWatch || lazy.PrivateBrowsingUtils?.isWindowPrivate?.(win)) return;
     let last = "";
     let timer = null;

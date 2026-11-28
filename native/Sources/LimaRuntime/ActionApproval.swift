@@ -15,9 +15,12 @@ extension Runtime {
     /// "declined" error the agent can report if the user says no.
     @discardableResult
     func approveAction(_ context: CallContext, question: String, facts: [WorkspacePrompts.Fact], detail: String? = nil,
-                       risk: String = "system", allowTask: Bool = false) async throws -> ApprovalScope {
+                       risk: String = "system", allowTask: Bool = false, autonomy: Bool = true) async throws -> ApprovalScope {
         // The user acting in Lima's own interface is the approval.
         if context.origin == .browser { return .once }
+        // Autonomous mode: standing authorization replaces routine approvals,
+        // never payments or Lima's own security controls (autonomy: false).
+        if autonomy, risk != "money", !Self.looksFinancial("\(question) \(detail ?? "")"), await isAutonomous(context) { return .task }
         let response: JSONValue
         if let id = context.workspaceID, let workspace = try? await workspaces.get(id) {
             response = try await workspacePrompts.ask(self, workspace: workspace, question: question, detail: detail, approval: true,
@@ -50,7 +53,7 @@ extension Runtime {
         guard applies, !(context.origin == .mcp && MCPGrants.shared.allows(scope: scope, session: context.session)) else { return }
         let reach = try await approveAction(context, question: "Let \(Self.callerName(context.origin).lowercased().replacingOccurrences(of: "ai", with: "AI")) \(action)?",
             facts: [.init(label: "Permission", value: scope), .init(label: "Always allow", value: "Lima → Integrations → MCP")],
-            risk: "access", allowTask: context.session != nil)
+            risk: "access", allowTask: context.session != nil, autonomy: !["clipboard:read"].contains(scope))
         // Covers this outside tool's session only, never other MCP clients.
         if reach == .task, context.origin == .mcp, let session = context.session { MCPGrants.shared.grant(scope, session: session) }
     }

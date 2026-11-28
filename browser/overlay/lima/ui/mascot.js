@@ -193,15 +193,18 @@ export function celebrate(character, level = "standard") {
   try {
     if (level === "major") { PERFORM.spin(character); setTimeout(() => character.isConnected && PERFORM.celebrate(character), 450); }
     else { IDLES.hop(character); PERFORM.celebrate(character); }
-    if (celebrations === "expressive") {
+    // Large completions (several agents) and milestones get confetti at
+    // either setting; Expressive adds it to every completion.
+    if (level === "major" || level === "milestone" || celebrations === "expressive") {
+      if (level === "milestone") PERFORM.heart(character);
       overlay(character, group => {
-        for (let i = 0; i < (level === "major" ? 14 : 9); i++) {
+        for (let i = 0; i < (level === "milestone" ? 18 : level === "major" ? 14 : 9); i++) {
           const angle = (i / 9) * Math.PI * 2;
           group.append(svg("rect", { x: 50 + Math.cos(angle) * 30, y: 40 + Math.sin(angle) * 22, width: 4, height: 7, rx: 1,
             transform: `rotate(${i * 37} ${50 + Math.cos(angle) * 30} ${40 + Math.sin(angle) * 22})`,
             fill: i % 3 === 0 ? "var(--mascot-accent, var(--ink-2))" : i % 3 === 1 ? "var(--ink)" : "var(--ink-3, #999)" }));
         }
-      }, [{ opacity: 0, transform: "scale(.5)" }, { opacity: 1, transform: "scale(1.1)", offset: .3 }, { opacity: 0, transform: "scale(1.35) translateY(-6px)" }], level === "major" ? 1800 : 1300);
+      }, [{ opacity: 0, transform: "scale(.5)" }, { opacity: 1, transform: "scale(1.1)", offset: .3 }, { opacity: 0, transform: "scale(1.35) translateY(-6px)" }], level === "milestone" ? 2000 : level === "major" ? 1800 : 1300);
     }
   } catch {}
 }
@@ -245,3 +248,27 @@ const restTimer = setInterval(checkRest, 10_000);
 for (const type of ["pointerdown", "keydown", "wheel"]) addEventListener(type, () => { if (Date.now() - lastActivity > 1000) wake(); }, { passive: true, capture: true });
 
 addEventListener("pagehide", () => { clearTimeout(idleTimer); clearInterval(restTimer); }, { once: true });
+
+/** Confetti from a point on the page (a ticked milestone): drawn above the
+ * page for under two seconds, never taking clicks or focus. */
+export function confetti(x, y, { count = 28 } = {}) {
+  if (celebrations === "off" || matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.dataset.limaPersonality === "off") return;
+  const layer = document.createElement("div");
+  layer.className = "lima-confetti";
+  layer.setAttribute("aria-hidden", "true");
+  document.body.append(layer);
+  const colors = ["var(--ink)", "var(--mascot-accent, #e0a100)", "#d0435f", "#2f8f4e", "#6586a6"];
+  for (let i = 0; i < count; i++) {
+    const piece = document.createElement("i");
+    piece.style.left = `${x}px`;
+    piece.style.top = `${y}px`;
+    piece.style.background = colors[i % colors.length];
+    layer.append(piece);
+    const angle = Math.random() * Math.PI * 2, distance = 60 + Math.random() * 120;
+    piece.animate([{ transform: "translate(0, 0) rotate(0)", opacity: 1 },
+      { transform: `translate(${Math.cos(angle) * distance}px, ${Math.sin(angle) * distance - 40}px) rotate(${Math.random() * 540}deg)`, opacity: 1, offset: .6 },
+      { transform: `translate(${Math.cos(angle) * distance * 1.1}px, ${Math.sin(angle) * distance + 60}px) rotate(${Math.random() * 720}deg)`, opacity: 0 }],
+      { duration: 1400 + Math.random() * 400, easing: "cubic-bezier(.2, .7, .3, 1)", fill: "forwards" });
+  }
+  setTimeout(() => layer.remove(), 2000);
+}

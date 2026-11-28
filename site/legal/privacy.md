@@ -10,7 +10,7 @@ Notes, chats, workspace history, recorded activity, Companion memory and the per
 The same encrypted store keeps what newer features record, all on your Mac:
 - **Clipboard history**, only if you turn it on: what you copy, for 7 days by default. Password managers, items apps mark as passwords or one-time codes, and text that looks like a key or token are never kept. Agents can't read it unless you allow them.
 - **The agent activity journal**: what agents did and, for notes and workspace files they changed, the earlier version so you can restore it.
-- **Browsing Rewind**: pages you closed, with the space and folder they were in, for 30 days. Private windows are never recorded.
+- **Browsing Rewind**: pages you closed, with the space and folder they were in and a small thumbnail (you can turn thumbnails off; never for sign-in, payment, bank, mail or health pages), for 30 days. Private windows are never recorded.
 - **Automations** you teach Lima, with their run history, and your **Daily Briefings**.
 
 Text extraction, recipe import, tab cleanup and note relationships are computed on your Mac; nothing is uploaded for them.

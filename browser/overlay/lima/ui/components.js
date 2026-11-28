@@ -260,7 +260,7 @@ const ROLE_NAMES = { coordinator: "Workspace agent", research: "Research", imple
  * and who waits on whom. A node opens its agent's chat; its buttons pause,
  * resume, retry or stop it through the Companion's orchestration (the map
  * only shows it). Filter by state; zoom for large teams. */
-export function collaborationMap(record, { onChanged = () => {}, compact = false } = {}) {
+export function collaborationMap(record, { onChanged = () => {}, compact = false, autonomous = false } = {}) {
   let filter = "all";
   let zoom = 1;
   const expanded = new Set();
@@ -299,7 +299,8 @@ export function collaborationMap(record, { onChanged = () => {}, compact = false
         onclick: () => task.conversationID && bridge.openTab(`about:lima?chat=${encodeURIComponent(task.conversationID)}`) },
         avatar,
         el("span", { class: "agent-node-copy" },
-          el("strong", { text: node.coordinator ? (task.agentName ?? "Workspace agent") : (task.agentName ?? ROLE_NAMES[task.role] ?? "Agent") }),
+          el("strong", { text: node.coordinator ? (task.agentName ?? "Workspace agent") : (task.agentName ?? ROLE_NAMES[task.role] ?? "Agent") },
+            autonomous ? el("span", { class: "agent-autonomous", title: node.coordinator ? "Autonomous" : "Inherited autonomy from its lead", text: " ⚡" }) : null),
           el("span", { class: "agent-node-task", text: task.title }),
           el("span", { class: "agent-node-meta" }, el("span", { class: "agent-state", text: MAP_LABELS[group] }), elapsed(task) ? ` · ${elapsed(task)}` : "",
             task.browserURL ? " · browser" : ""),

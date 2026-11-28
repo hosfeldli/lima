@@ -37,8 +37,10 @@ final class RuntimeTaskExecutor: TaskExecutor, @unchecked Sendable {
                 notes.append("Another agent is editing this project and no separate worktree was possible; edits share one folder.")
             }
         }
+        // The model the delegating agent picked, when it's for this provider.
+        let model = provider.rawValue == (task.provider ?? provider.rawValue) ? task.model : nil
         let helper = try await runtime.spawnAgent(parent: owner, name: task.title, task: task.objective, provider: provider,
-                                                  browserURL: task.browserURL, startTask: false, directory: directory)
+                                                  browserURL: task.browserURL, startTask: false, directory: directory, model: model)
         guard let conversation = helper.conversationID else { throw BridgeError(.internalError, "The helper agent has no conversation.") }
         return TaskAssignment(workspaceID: helper.id, conversationID: conversation, agentName: helper.name,
                               provider: helper.provider.rawValue, note: notes.isEmpty ? nil : notes.joined(separator: " "))
@@ -177,7 +179,7 @@ extension Runtime {
             let task = try await Self.bridged {
                 try await self.orchestrator.delegate(fromWorkspace: workspace, name: try params.string("name"), objective: try params.string("objective"),
                     role: role, dependsOn: dependencies, successCriteria: criteria, provider: params.optionalString("provider"),
-                    browserURL: params.optionalString("browserUrl"))
+                    model: params.optionalString("model"), browserURL: params.optionalString("browserUrl"))
             }
             return .object(["taskId": .string(task.id), "name": .string(task.title), "state": .string(task.state.rawValue),
                             "helperWorkspaceId": task.workspaceID.map(JSONValue.string) ?? .null])

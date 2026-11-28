@@ -37,7 +37,7 @@ function entryFor(win, tab, reason, groupId = null) {
   const space = spaceOf(win, tab);
   const folder = tab.group?.isZenFolder ? tab.group : null;
   const image = typeof tab.image === "string" && tab.image.startsWith("data:image/") && tab.image.length < 8000 ? tab.image : null;
-  return { id: uuid(), url, title: tab.label || url, icon: image, at: Date.now(), space: space.id, spaceName: space.name,
+  return { id: uuid(), url, title: tab.label || url, icon: image, thumbnail: tab.limaThumbnail?.url === url ? tab.limaThumbnail.data : null, at: Date.now(), space: space.id, spaceName: space.name,
     folder: folder?.label ?? null, folderId: folder?.id ?? null, workspaceId: tab.closest?.("zen-folder[lima-workspace]")?.getAttribute("lima-workspace") ?? null,
     reason, groupId };
 }
@@ -56,6 +56,40 @@ export function tabId(tab) {
   return tab.limaId;
 }
 
+/* Thumbnails: a small picture of a page as you leave it (or once it has
+ * loaded), kept with its tab and saved only if you close it. Never for
+ * private windows, sign-in, checkout, bank, mail or health pages, or sites
+ * you exclude; Browsing Rewind's page turns them off. */
+const SENSITIVE = /(log-?in|sign-?in|signin|auth|account|password|checkout|payment|billing|wallet|bank|banking|mail\.|webmail|inbox|health|patient|medical|tax)/i;
+export const thumbnailsOn = () => Services.prefs.getBoolPref("lima.rewind.thumbnails", true);
+function excluded(url) {
+  if (SENSITIVE.test(url)) return true;
+  let host = "";
+  try { host = new URL(url).hostname.replace(/^www\./, ""); } catch { return true; }
+  return Services.prefs.getStringPref("lima.rewind.thumbnailExclusions", "").split(",").map(item => item.trim().replace(/^www\./, "")).filter(Boolean)
+    .some(item => host === item || host.endsWith(`.${item}`));
+}
+async function captureThumbnail(win, tab) {
+  try {
+    if (!thumbnailsOn() || tab.closing || !tab.linkedPanel) return;
+    const url = lazy.tabURL(tab) ?? "";
+    if (!/^https?:/.test(url) || excluded(url)) { tab.limaThumbnail = null; return; }
+    const browser = tab.linkedBrowser;
+    const global = browser?.browsingContext?.currentWindowGlobal;
+    const width = browser.clientWidth || 1200, height = browser.clientHeight || 800;
+    if (!global || width < 50) return;
+    const scale = 240 / width;
+    const bitmap = await global.drawSnapshot(new win.DOMRect(0, 0, width, Math.min(height, width * 0.625)), scale, "white");
+    const canvas = win.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    canvas.getContext("2d").drawImage(bitmap, 0, 0);
+    bitmap.close?.();
+    const data = canvas.toDataURL("image/jpeg", 0.6);
+    if (data.length <= 60_000) tab.limaThumbnail = { url, data };
+  } catch {}
+}
+
 export const LimaBrowsingRewind = {
   install(win) {
     if (win.limaRewind || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return;
@@ -70,6 +104,15 @@ export const LimaBrowsingRewind = {
       const reason = win.limaCleanupGroup ? "cleanup" : tab.hasAttribute("lima-ai") ? "agent" : mini ? "dismissed" : closingFolder ? "folder" : "closed";
       const group = win.limaCleanupGroup ?? (closingFolder ? `${folder.id}:${Math.floor(Date.now() / 5000)}` : null);
       record(win, tab, reason, group);
+    });
+    // Thumbnails as you leave a tab, and once the tab you're on has loaded.
+    win.gBrowser.tabContainer.addEventListener("TabSelect", event => {
+      const previous = event.detail?.previousTab;
+      if (previous) captureThumbnail(win, previous);
+    });
+    win.gBrowser.tabContainer.addEventListener("TabAttrModified", event => {
+      const tab = event.target;
+      if (tab.selected && event.detail?.changed?.includes("busy") && !tab.hasAttribute("busy")) win.setTimeout(() => captureThumbnail(win, tab), 1200);
     });
     // Dismissing Mini Lima closes its window, not its tabs one by one.
     if (mini) win.addEventListener("unload", () => {

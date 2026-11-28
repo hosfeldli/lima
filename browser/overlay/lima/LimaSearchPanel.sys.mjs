@@ -959,13 +959,7 @@ class Panel {
       } },
       { id: "extract", title: "Extract text from screen", icon: "paragraph", aliases: ["ocr", "copy text from screen", "read screen", "scan qr", "qr code", "screenshot text"], run: async () => {
         const record = await lazy.LimaBridge.request("capture.take", { mode: "region" });
-        const url = `about:lima?view=extract&capture=${encodeURIComponent(record.id)}`;
-        const system = Services.scriptSecurityManager.getSystemPrincipal();
-        const glance = this.win.gZenGlanceManager;
-        if (glance?.openGlance) {
-          const rect = this.win.gBrowser.selectedBrowser.getBoundingClientRect();
-          glance.openGlance({ url, triggeringPrincipal: system, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2, width: 0, height: 0 });
-        } else lazy.LimaTabs.openOrFocus(this.win, url);
+        openExtraction(this.win, record.id);
       } },
       { id: "teach", title: "Teach Lima a task", icon: "spark", aliases: ["record", "automate", "automation", "macro", "teach", "repeat this"], run: () => lazy.LimaTeach.start(this.win) },
       { id: "automations", title: "Your automations", icon: "bolt", aliases: ["automations", "recorded tasks", "macros"], run: () => lazy.LimaTabs.openOrFocus(this.win, "about:lima?view=automations") },
@@ -1657,6 +1651,17 @@ class Panel {
   }
 }
 
+/** What a capture says, in Glance over the current page. */
+function openExtraction(win, id) {
+  const url = `about:lima?view=extract&capture=${encodeURIComponent(id)}`;
+  const system = Services.scriptSecurityManager.getSystemPrincipal();
+  const glance = win.gZenGlanceManager;
+  if (glance?.openGlance) {
+    const rect = win.gBrowser.selectedBrowser.getBoundingClientRect();
+    glance.openGlance({ url, triggeringPrincipal: system, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2, width: 0, height: 0 });
+  } else lazy.LimaTabs.openOrFocus(win, url);
+}
+
 const panels = new WeakMap();
 
 export const LimaSearchPanel = {
@@ -1751,12 +1756,13 @@ export const LimaSearchPanel = {
     if (!win.limaClipboardListener && !lazy.PrivateBrowsingUtils.isWindowPrivate(win)) {
       win.limaClipboardListener = true;
       const off = lazy.LimaBridge.onEvent(message => {
-        if (message.event !== "ui.clipboardOpen") return;
+        if (message.event !== "ui.clipboardOpen" && message.event !== "ui.extractOpen") return;
         const front = Services.wm.getMostRecentWindow("navigator:browser");
         const main = front && !front.document.documentElement.hasAttribute("lima-mini") && !lazy.PrivateBrowsingUtils.isWindowPrivate(front) ? front
           : [...Services.wm.getEnumerator("navigator:browser")].find(other => !other.document.documentElement.hasAttribute("lima-mini") && !lazy.PrivateBrowsingUtils.isWindowPrivate(other));
         if (main !== win) return;
         win.focus();
+        if (message.event === "ui.extractOpen") { if (typeof message.data?.id === "string") openExtraction(win, message.data.id); return; }
         LimaSearchPanel.open(win, "", { target: "clipboard", summoned: true });
       });
       win.addEventListener("unload", off, { once: true });

@@ -1555,24 +1555,48 @@ zen-folder[lima-workspace][lima-scheduled] > .tab-group-label-container > .tab-g
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Ccircle cx='6' cy='6' r='5' fill='%23222' stroke='%23ccc' stroke-width='1.2'/%3E%3Cpath d='M6 3.4V6l1.8 1.1' fill='none' stroke='%23ccc' stroke-width='1.2' stroke-linecap='round'/%3E%3C/svg%3E") !important;
 }
 
-/* MARK: The top toolbar melts into the page: a short blurred fade hangs
-   over the page's top edge, so the bar keeps its row but has no hard line. */
+/* MARK: Extended Web Surface (LimaWebSurface.sys.mjs). The toolbar sits on
+   the page: the page's top edge continues behind the controls, with no
+   toolbar background, border, blur, gradient or seam shadow. */
 :root[lima-window]:not([lima-mini]):not([inDOMFullscreen="true"]) #zen-appcontent-navbar-wrapper {
   position: relative !important;
   z-index: 3 !important;
 }
-:root[lima-window]:not([lima-mini]):not([inDOMFullscreen="true"]) #zen-appcontent-navbar-wrapper::after {
-  content: "";
-  position: absolute;
-  inset-inline: 0;
-  top: 100%;
-  height: 14px;
-  pointer-events: none;
-  background: linear-gradient(to bottom, color-mix(in srgb, var(--lima-bg) 72%, transparent), transparent);
-  backdrop-filter: blur(6px);
-  mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, .55) 45%, transparent 100%);
+#lima-web-surface {
+  position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; pointer-events: none;
+  image-rendering: auto;
 }
-:root[lima-window]:not([lima-mini])[zen-private-window="true"] #zen-appcontent-navbar-wrapper::after { display: none; }
+#lima-web-surface[hidden] { display: none; }
+:root[lima-window][lima-surface] #zen-appcontent-navbar-wrapper > :not(#lima-web-surface) { position: relative; z-index: 1; }
+:root[lima-window][lima-surface]:not([zen-private-window="true"]) :is(#zen-appcontent-navbar-wrapper, #zen-appcontent-navbar-container, #zen-appcontent-wrapper #nav-bar) {
+  background: transparent !important;
+}
+/* Ink that reads on the page: dark on light pages, light on dark ones. */
+:root[lima-window][lima-surface="light"] :is(#zen-appcontent-navbar-wrapper, #nav-bar) {
+  --toolbar-color: rgb(28 28 30) !important; --toolbarbutton-icon-fill: rgb(28 28 30 / .72) !important;
+  --toolbar-field-color: rgb(28 28 30) !important; --urlbar-box-text-color: rgb(28 28 30 / .6) !important;
+  --lima-surface-field: rgb(0 0 0 / .1); --lima-surface-field-hover: rgb(0 0 0 / .15);
+  color: rgb(28 28 30) !important; color-scheme: light !important;
+}
+:root[lima-window][lima-surface="dark"] :is(#zen-appcontent-navbar-wrapper, #nav-bar) {
+  --toolbar-color: rgb(245 245 247) !important; --toolbarbutton-icon-fill: rgb(245 245 247 / .78) !important;
+  --toolbar-field-color: rgb(245 245 247) !important; --urlbar-box-text-color: rgb(245 245 247 / .65) !important;
+  --lima-surface-field: rgb(255 255 255 / .14); --lima-surface-field-hover: rgb(255 255 255 / .2);
+  color: rgb(245 245 247) !important; color-scheme: dark !important;
+}
+/* The address bar floats on the page as a translucent field. */
+:root[lima-window][lima-surface] :is(#zen-appcontent-navbar-wrapper, #nav-bar) {
+  --toolbar-field-background-color: var(--lima-surface-field) !important;
+  --toolbar-field-focus-background-color: var(--lima-surface-field-hover) !important;
+  --zen-urlbar-background: var(--lima-surface-field) !important;
+  --zen-toolbar-element-bg: var(--lima-surface-field) !important;
+}
+:root[lima-window][lima-surface] #urlbar:not([open]) #urlbar-background,
+:root[lima-window][lima-surface] #urlbar:not([open]) > #urlbar-background {
+  background: var(--lima-surface-field) !important; border: 0 !important; box-shadow: none !important; backdrop-filter: none !important;
+}
+:root[lima-window][lima-surface] #urlbar:not([open]):hover > #urlbar-background { background: var(--lima-surface-field-hover) !important; }
+:root[lima-window][lima-surface] #nav-bar toolbarbutton:hover > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) { background: var(--lima-surface-field) !important; }
 
 /* MARK: Picture-in-Picture. Close and Back to Tab stay softly in view, not
    only on hover, so a video that followed you is easy to dismiss or return. */
@@ -1628,3 +1652,7 @@ zen-folder[lima-workspace][lima-scheduled] > .tab-group-label-container > .tab-g
 #lima-teach button { appearance: none; height: 20px; padding: 0 9px; border: 0; border-radius: 999px; background: var(--lima-ink); color: var(--lima-bg); font: 600 11.5px/1 -apple-system, sans-serif; }
 #lima-teach button.ghost { background: transparent; color: var(--lima-ink-2); }
 @media (prefers-reduced-motion: reduce) { .lima-teach-dot { animation: none; } }
+/* An autonomous workspace: a small lightning mark after its name. */
+zen-folder[lima-workspace][lima-autonomous] > .tab-group-label-container .tab-group-label::after {
+  content: " ⚡"; font-size: .85em; color: var(--lima-ink-2);
+}

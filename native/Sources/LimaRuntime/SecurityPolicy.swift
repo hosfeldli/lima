@@ -69,7 +69,7 @@ enum SecurityPolicy {
             if let id = context.workspaceID, let workspace = try? await runtime.workspaces.get(id) { asker = workspace.name }
             try await runtime.approveAction(context, question: "Let \(asker) \(rule.question)?",
                 facts: [.init(label: "Asked by", value: asker), .init(label: "Lima method", value: method)],
-                detail: "Only you can do this from Lima's own windows. Allow it once if you asked for it.", risk: rule.risk)
+                detail: "Only you can do this from Lima's own windows. Allow it once if you asked for it.", risk: rule.risk, autonomy: false)
         }
     }
 }

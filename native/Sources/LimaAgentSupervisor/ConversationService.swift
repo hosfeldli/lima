@@ -103,6 +103,10 @@ public struct Conversation: Codable, Equatable, Sendable {
     public var companion: Bool? = nil
     /// Orchestrator tasks this Companion thread handed off.
     public var taskIDs: [String]? = nil
+    /// Autonomous mode: standing authorization for this chat, set only by
+    /// the user (Lima enforces it; the agent can't change it).
+    public var autonomous: Bool? = nil
+    public var autonomousSince: Double? = nil
 }
 
 public enum ChatMascot: String, Codable, Sendable {
@@ -136,6 +140,7 @@ public struct ConversationSummary: Codable, Equatable, Sendable {
     public var companion: Bool? = nil
     public var taskIDs: [String]? = nil
     public var createdAt: Double? = nil
+    public var autonomous: Bool? = nil
     /// Companion threads: the latest reply, shortened, for the chat list.
     public var preview: String? = nil
     public var lastResult: String? = nil
@@ -243,7 +248,7 @@ public actor ConversationService {
                 updatedAt: conversation.updatedAt, running: running[conversation.id] != nil, workspaceID: conversation.workspaceID,
                 lastStatus: reply?.status, lastMessageID: reply?.id, lastCreatedAt: reply?.createdAt,
                 lastErrorKind: reply?.error?.kind, lastProgress: reply?.progress, mascot: conversation.mascot,
-                companion: conversation.companion, taskIDs: conversation.taskIDs, createdAt: conversation.createdAt,
+                companion: conversation.companion, taskIDs: conversation.taskIDs, createdAt: conversation.createdAt, autonomous: conversation.autonomous,
                 preview: conversation.companion == true ? reply.map { Self.preview($0.text) } : nil,
                 lastResult: settled.map { Self.preview($0.text, limit: 160) })
         }
@@ -312,6 +317,27 @@ public actor ConversationService {
     /// context) and says so; otherwise the next turn uses it.
     /// Changes how hard the model thinks from the next turn on; the CLI
     /// session carries on (effort is a per-run flag).
+    public func setAutonomous(_ id: String, _ on: Bool, now: Double = Date().timeIntervalSince1970 * 1000) async throws -> Conversation {
+        var conversation = try get(id)
+        conversation.autonomous = on ? true : nil
+        conversation.autonomousSince = on ? (conversation.autonomousSince ?? now) : nil
+        try await save(conversation)
+        return conversation
+    }
+
+    /// Clears Autonomous mode from every chat (Revoke all, or not remembered
+    /// across restarts). Returns the chats it was cleared from.
+    public func revokeAllAutonomy() async throws -> [String] {
+        var cleared: [String] = []
+        for var conversation in conversations.values where conversation.autonomous == true {
+            conversation.autonomous = nil
+            conversation.autonomousSince = nil
+            try await save(conversation)
+            cleared.append(conversation.id)
+        }
+        return cleared
+    }
+
     public func setEffort(_ id: String, effort: String?) async throws -> Conversation {
         var conversation = try get(id)
         conversation.effort = effort.flatMap { AgentCommandLine.efforts.contains($0) ? $0 : nil }
