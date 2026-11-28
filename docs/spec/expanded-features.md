@@ -31,6 +31,7 @@ the whole list is done (the user's instruction).
 | 18 | Agents choose helper models | 6 | done — `model` on `task_delegate` and `agent_spawn`, kept on the task and used for the helper's chat | `task.delegate` |
 | 19 | Browsing Rewind thumbnails | 6 | built — snapshot on leaving a tab / after load, saved on close; sensitive pages, private windows and listed sites excluded; toggle on the Rewind page | 14 |
 | 20 | Text extraction global shortcut (configurable) | 6 | done — one shortcuts helper (⌘⇧V, extraction), ⇧⌘2 by default, choices or Off in Settings → Search | 5, shortcut helper |
+| 22 | Autonomous scheduled tasks; Rewind button beside Back | 6 | done — `ScheduledTask.autonomous` (user-only, each run's chat), editor toggle and badge; ⏪ toolbar button opens Browsing Rewind |
 | 21 | Milestone celebrations; confetti for large completions | 6 | done — confetti for multi-agent completions (Subtle too), milestone level (tasks named a milestone; `#milestone` to-dos burst where you tick them) | 10 |
 
 ## Rules for every feature

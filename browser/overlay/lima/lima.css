@@ -1656,3 +1656,10 @@ zen-folder[lima-workspace][lima-scheduled] > .tab-group-label-container > .tab-g
 zen-folder[lima-workspace][lima-autonomous] > .tab-group-label-container .tab-group-label::after {
   content: " ⚡"; font-size: .85em; color: var(--lima-ink-2);
 }
+/* Browsing Rewind beside Back: a double arrow. */
+#lima-rewind-button > .toolbarbutton-icon {
+  list-style-image: none !important;
+  background-color: var(--toolbarbutton-icon-fill) !important;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 3.5 3.5 8 8 12.5M12.5 3.5 8 8l4.5 4.5' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
+}
+#lima-rewind-button:hover > .toolbarbutton-icon { background-color: var(--toolbar-color) !important; }

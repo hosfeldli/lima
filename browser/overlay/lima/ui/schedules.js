@@ -72,7 +72,8 @@ export async function renderSchedules(app) {
       el("span", { class: "schedule-icon", "aria-hidden": "true" }, icon(task.repeats ? "redo" : "calendar")),
       el("div", { class: "schedule-main" },
         el("div", { class: "schedule-line" }, el("strong", { text: task.title }),
-          el("span", { class: "badge", text: task.state === "paused" ? "Paused" : task.state === "done" ? "Done" : task.summary })),
+          el("span", { class: "badge", text: task.state === "paused" ? "Paused" : task.state === "done" ? "Done" : task.summary }),
+          task.autonomous ? el("span", { class: "badge schedule-autonomous", title: "Runs in Autonomous mode", text: "⚡ Autonomous" }) : null),
         task.state === "scheduled" && task.nextRunLabel ? el("p", { class: "schedule-next" }, "Next: ", el("time", { text: task.nextRunLabel })) : null,
         el("p", { class: "schedule-instruction", text: task.instruction }),
         el("p", { class: "muted schedule-meta", text: [
@@ -110,6 +111,13 @@ export async function renderSchedules(app) {
     const where = el("select", { "aria-label": "Workspace" }, el("option", { value: "", text: "A new workspace" }),
       [...workspaces.values()].map(w => el("option", { value: w.id, text: w.name })));
     where.value = task?.workspaceID && workspaces.has(task.workspaceID) ? task.workspaceID : "";
+    // Autonomous runs: standing authorization for each run's chat; payments still never run.
+    const autonomous = el("input", { type: "checkbox", checked: task?.autonomous === true });
+    autonomous.addEventListener("change", () => {
+      if (autonomous.checked && !confirm("Run this task in Autonomous mode?\n\nEach run works on its own without asking for routine approval: browsing, tools, files, commands, forms and helper agents. Payments, unauthorized access and protected system operations stay with you.\n\nI understand that these runs can make changes without asking me first.")) autonomous.checked = false;
+    });
+    const autonomyRow = el("label", { class: "schedule-autonomy" }, autonomous,
+      el("span", {}, el("strong", { text: "⚡ Run autonomously" }), el("small", { class: "muted", text: " Each run works without routine approvals. Payments always stay with you." })));
     const status = el("p", { class: "error", role: "status", hidden: true });
     const field = (label, control) => el("label", { class: "schedule-field" }, el("span", { text: label }), control);
     const whenFields = el("div", { class: "schedule-when" });
@@ -130,11 +138,11 @@ export async function renderSchedules(app) {
       status.hidden = true;
       try {
         if (task && task.state !== "done") {
-          await call("schedule.update", { id: task.id, title: title.value, instruction: instruction.value, when: when() });
+          await call("schedule.update", { id: task.id, title: title.value, instruction: instruction.value, when: when(), autonomous: autonomous.checked });
         } else {
           const agent = await preferredAgent().catch(() => ({}));
           await call("schedule.create", { ...agent, title: title.value, instruction: instruction.value, when: when(),
-            workspaceId: where.value || undefined, workspaceName: where.value ? undefined : (title.value || "Scheduled Tasks") });
+            workspaceId: where.value || undefined, workspaceName: where.value ? undefined : (title.value || "Scheduled Tasks"), autonomous: autonomous.checked });
         }
         editor.hidden = true;
         editor.replaceChildren();
@@ -146,6 +154,7 @@ export async function renderSchedules(app) {
       el("h2", { text: task && task.state !== "done" ? "Edit Scheduled Task" : "New Scheduled Task" }),
       field("Title", title), field("What to do each time", instruction), whenFields,
       task && task.state !== "done" ? null : field("Runs in", where),
+      autonomyRow,
       status,
       el("div", { class: "row" }, el("button", { class: "primary", type: "submit" }, "Save"),
         el("button", { class: "ghost", type: "button", onclick: () => { editor.hidden = true; editor.replaceChildren(); } }, "Cancel"))));

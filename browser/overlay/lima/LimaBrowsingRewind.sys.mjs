@@ -90,10 +90,27 @@ async function captureThumbnail(win, tab) {
   } catch {}
 }
 
+/** The ⏪ button beside Back: Browsing Rewind, one click away. */
+function addToolbarButton(win) {
+  const doc = win.document;
+  const back = doc.getElementById("back-button");
+  if (!back || doc.getElementById("lima-rewind-button")) return;
+  const button = doc.createXULElement("toolbarbutton");
+  button.id = "lima-rewind-button";
+  button.className = "toolbarbutton-1 chromeclass-toolbar-additional";
+  button.setAttribute("label", "Browsing Rewind");
+  button.setAttribute("tooltiptext", "Browsing Rewind: pages you closed (⇧⌘H)");
+  button.addEventListener("command", () => {
+    import("resource://lima/LimaTabs.sys.mjs").then(({ LimaTabs }) => LimaTabs.openOrFocus(win, "about:lima?view=rewind"));
+  });
+  back.after(button);
+}
+
 export const LimaBrowsingRewind = {
   install(win) {
     if (win.limaRewind || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return;
     win.limaRewind = true;
+    if (!win.document.documentElement.hasAttribute("lima-mini")) addToolbarButton(win);
     const mini = win.document.documentElement.hasAttribute("lima-mini");
     win.gBrowser.tabContainer.addEventListener("TabClose", event => {
       const tab = event.target;

@@ -56,4 +56,18 @@ struct AutonomyTests {
         _ = await call(runtime, "chat.setAutonomy", ["id": .string(chat), "on": .bool(false)])
         #expect(await !runtime.isAutonomous(CallContext(client: nil, origin: .mcp, workspaceID: helper.id)))
     }
+
+    @Test(.timeLimit(.minutes(1))) func onlyYouMakeAScheduleAutonomous() async throws {
+        let (runtime, dir) = try await workspaceRuntime()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let created = await call(runtime, "schedule.create", ["title": .string("Deploy"), "instruction": .string("Deploy the site"),
+            "when": .object(["kind": .string("daily"), "time": .string("09:00")]), "autonomous": .bool(true)])
+        let id = try #require(created.result?["id"]?.stringValue)
+        #expect(try await runtime.schedules.get(id).autonomous == true)
+        let workspace = await call(runtime, "workspace.create", ["name": .string("Agent")])
+        let agent = try #require(workspace.result?["id"]?.stringValue)
+        #expect(await call(runtime, "schedule.update", ["id": .string(id), "autonomous": .bool(false)], origin: .mcp, workspace: agent).error != nil)
+        _ = await call(runtime, "schedule.update", ["id": .string(id), "autonomous": .bool(false)])
+        #expect(try await runtime.schedules.get(id).autonomous == nil)
+    }
 }

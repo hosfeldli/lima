@@ -2256,3 +2256,6 @@ a.note-link:hover { border-bottom-style: solid; }
 .companion-autonomous ul { list-style: none; margin: 0; padding: 0; }
 .agent-autonomous, .rewind-autonomous { color: #b07d00; }
 .autonomy-ack { display: flex; align-items: flex-start; gap: 8px; font-size: 13.5px; } .autonomy-ack input { margin-top: 3px; flex: none; }
+.schedule-autonomy { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; }
+.schedule-autonomy input { margin-top: 3px; }
+.badge.schedule-autonomous { background: color-mix(in srgb, #e0a100 16%, transparent); color: var(--ink); }

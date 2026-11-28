@@ -247,6 +247,8 @@ public struct ScheduledTask: Codable, Sendable, Equatable {
     /// Permissions the user approved when scheduling: granted to each run
     /// (as workspace_request_permissions items), so it needn't wait for them.
     public var preApprovals: JSONValue? = nil
+    /// Runs in Autonomous mode (set only by the user; payments still never run).
+    public var autonomous: Bool? = nil
     public var paused: Bool = false
     public var createdAt: Double
     public var updatedAt: Double
@@ -318,8 +320,9 @@ public actor ScheduleService {
     }
 
     public func update(_ id: String, title: String? = nil, instruction: String? = nil, schedule: TaskSchedule? = nil,
-                       paused: Bool? = nil, now: Date = Date()) async throws -> ScheduledTask {
+                       paused: Bool? = nil, autonomous: Bool? = nil, now: Date = Date()) async throws -> ScheduledTask {
         var task = try get(id)
+        if let autonomous { task.autonomous = autonomous ? true : nil }
         if let title, !title.trimmingCharacters(in: .whitespaces).isEmpty { task.title = String(title.prefix(80)) }
         if let instruction {
             let trimmed = instruction.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -444,6 +447,11 @@ extension Runtime {
         """
         do {
             let workspace = try await handoffWorkspace(.object(params), text: request)
+            // An autonomous schedule: its run's chat works with standing authorization.
+            if task.autonomous == true, let chat = workspace.conversationID {
+                _ = try? await conversations.setAutonomous(chat, true)
+                broadcast("chat.autonomy", .object(["id": .string(chat), "workspaceId": .string(workspace.id), "on": .bool(true)]))
+            }
             if !granted.isEmpty {
                 let family = await familyRoot(workspace.id)
                 await workspacePrompts.addGrants(granted, family: family)
@@ -527,19 +535,25 @@ extension Runtime {
                 }
                 preApprovals = .array(Array(list.prefix(8)))
             }
-            let task = try await self.schedules.create(title: title, instruction: instruction, schedule: schedule, workspaceID: workspaceID,
+            var task = try await self.schedules.create(title: title, instruction: instruction, schedule: schedule, workspaceID: workspaceID,
                 workspaceName: params.optionalString("workspaceName"), provider: params.optionalString("provider"),
                 model: params.optionalString("model"), mascot: params.optionalString("mascot"), createdBy: createdBy,
                 preApprovals: preApprovals)
+            // Autonomous runs: only you choose that (an agent's request is ignored).
+            if context.origin == .browser, params?["autonomous"]?.boolValue == true {
+                task = try await self.schedules.update(task.id, autonomous: true)
+            }
             return task.publicView
         }
 
         register("schedule.update") { [unowned self] params, context in
             let id = try params.string("id")
             let schedule = try params?["when"].map { try TaskSchedule.parse($0) }
+            // Only you turn autonomy on or off for a schedule.
+            if params?["autonomous"] != nil, context.origin != .browser { throw BridgeError(.notAuthorized, "Only the user can change a scheduled task's execution mode.") }
             try await self.confirmScheduleChange(context, id, params?["paused"]?.boolValue == true ? "Pause" : "Change")
             return try await self.schedules.update(id, title: params.optionalString("title"), instruction: params.optionalString("instruction"),
-                                                   schedule: schedule, paused: params?["paused"]?.boolValue).publicView
+                                                   schedule: schedule, paused: params?["paused"]?.boolValue, autonomous: params?["autonomous"]?.boolValue).publicView
         }
         register("schedule.delete") { [unowned self] params, context in
             let id = try params.string("id")
