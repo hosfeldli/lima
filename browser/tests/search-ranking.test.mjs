@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   AI_THRESHOLD, EXPANDED_LIMIT, INITIAL_LIMIT, ResultSet, aiIntent, aiSuggestion, dedupe, matchScore,
-  navigationURL, normalizeURL, parseQuery, rankLocal, recentDestinations,
+  WEB_LIMIT, nearly, navigationURL, normalizeURL, parseQuery, partialScopes, rankLocal, recentDestinations, suggestionParts,
 } from "../overlay/lima/ui/search-ranking.sys.mjs";
+import { calculate, convert, nativeTool, password, uuid } from "../overlay/lima/ui/search-tools.sys.mjs";
 
 const NOW = Date.UTC(2026, 10, 23);
 const keys = set => set.layout().sections.flatMap(section => section.items.map(item => item.key));
@@ -47,6 +48,19 @@ test("explicit @targets are stripped from the query wherever they appear", () =>
   assert.deepEqual(parseQuery("summarize @page this"), { text: "summarize this", target: "page" });
   assert.deepEqual(parseQuery("email me@tabs.com"), { text: "email me@tabs.com", target: null });
   assert.deepEqual(parseQuery("  plain  "), { text: "plain", target: null });
+  assert.deepEqual(parseQuery("@workspaces decant"), { text: "decant", target: "workspace" });
+  assert.deepEqual(parseQuery("@history capital one"), { text: "capital one", target: "history" });
+  assert.deepEqual(parseQuery("@bookmarks furniture"), { text: "furniture", target: "bookmarks" });
+});
+
+test("> starts a command search and ? an explicit AI question", () => {
+  assert.deepEqual(parseQuery(">mute"), { text: "mute", target: "commands" });
+  assert.deepEqual(parseQuery("> new note"), { text: "new note", target: "commands" });
+  assert.deepEqual(parseQuery("? what is a heat pump"), { text: "what is a heat pump", target: "ask" });
+  assert.deepEqual(parseQuery("what is it?"), { text: "what is it?", target: null }, "a trailing ? is just a question");
+  assert.deepEqual(partialScopes("@no"), ["notes"]);
+  assert.deepEqual(partialScopes("@b"), ["bookmarks"]);
+  assert.deepEqual(partialScopes("plain"), []);
 });
 
 test("exact matches outrank prefixes, word prefixes and substrings", () => {
@@ -55,6 +69,17 @@ test("exact matches outrank prefixes, word prefixes and substrings", () => {
   assert.ok(matchScore("hub", "GitHub") > matchScore("hub", "Example", "https://example.com/hub"));
   assert.equal(matchScore("github", "Home", "https://github.com/"), 100);
   assert.equal(matchScore("zzz", "GitHub"), 0);
+});
+
+test("abbreviations and one-letter slips still match, weaker than real matches", () => {
+  assert.ok(matchScore("ln", "Lima Notes") > 0);
+  assert.ok(matchScore("gh", "GitHub") > 0);
+  assert.ok(matchScore("lmia", "Lima website") > 0);
+  assert.ok(matchScore("recipie", "Pasta recipe") > 0);
+  assert.ok(matchScore("gooogle", "Search", "https://www.google.com/") > 0);
+  assert.ok(matchScore("lmia", "Lima website") < matchScore("lim", "Lima website"));
+  assert.equal(matchScore("cat", "Car parts"), 0, "short words need an exact match");
+  assert.ok(!nearly("budget", "bagels"));
 });
 
 test("tabs, bookmarks and history for one page merge into a single tab row", () => {
@@ -109,19 +134,39 @@ test("headings appear only when more than one category is visible", () => {
   assert.deepEqual(set.layout().sections.map(section => section.id), ["best"]);
   set.addLocal([local("n", "x note")], NOW);
   assert.equal(set.layout().headings, true);
-  assert.deepEqual(set.layout().sections.map(section => section.title), ["Best Match", "Your Browser & Lima"]);
+  assert.deepEqual(set.layout().sections.map(section => section.title), ["Best match", "In Lima"]);
 });
 
-test("late web suggestions fill reserved rows below local results", () => {
+test("at most three search suggestions show, below local results and AI actions", () => {
   const set = new ResultSet("lima", { webExpected: true });
   set.setBest(best("lima"));
+  set.setAI([{ key: "ask" }]);
   set.addLocal(Array.from({ length: 12 }, (_, index) => local(`n${index}`, `lima ${index}`)), NOW);
   const before = keys(set);
-  set.setWeb([{ key: "s1", title: "lima peru" }, { key: "s2", title: "lima beans" }, { key: "s3", title: "lima ohio" }]);
+  assert.equal(set.layout().reserve, WEB_LIMIT, "room is kept while suggestions load");
+  set.setWeb(["s1", "s2", "s3", "s4", "s5"].map(key => ({ key, title: `lima ${key}` })));
   const after = keys(set);
   assert.deepEqual(after.slice(0, before.length), before);
-  assert.deepEqual(after.slice(-2), ["s1", "s2"]);
-  assert.equal(after.length, INITIAL_LIMIT);
+  assert.deepEqual(after.slice(-3), ["s1", "s2", "s3"]);
+  assert.equal(set.layout().sections.at(-1).id, "web");
+  const wide = new ResultSet("lima", { webLimit: 8 });
+  wide.setWeb(["s1", "s2", "s3", "s4", "s5"].map(key => ({ key, title: key })));
+  assert.equal(keys(wide).length, 5, "the Web scope shows more");
+});
+
+test("suggestions bold only what differs from the query", () => {
+  assert.deepEqual(suggestionParts("furniture deals", "furniture deals reddit"),
+    [{ text: "furniture deals", strong: false }, { text: " reddit", strong: true }]);
+  assert.deepEqual(suggestionParts("deals", "best deals").map(part => part.strong), [true, false, false]);
+});
+
+test("a row Best Match already shows isn't repeated below", () => {
+  const set = new ResultSet("lima", { webExpected: false });
+  set.setBest([{ key: "tab:1", url: "https://lima.liamhosfeld.com/" }]);
+  set.setAI([{ key: "web" }, { key: "tab:1" }]);
+  set.addLocal([{ key: "tab:1", kind: "tab", title: "Lima", url: "https://lima.liamhosfeld.com/" },
+    { key: "hist:x", kind: "history", title: "Lima", url: "https://lima.liamhosfeld.com" }], NOW);
+  assert.deepEqual(keys(set), ["tab:1", "web"]);
 });
 
 test("web suggestions that repeat a visible title are dropped", () => {
@@ -184,4 +229,30 @@ test("a late tab for a selected note preserves the note row and its destination"
   assert.deepEqual(rows.map(row => [row.key, row.kind, row.subtitle]), [["n", "note", "Plan a hike"]]);
   set.expand();
   assert.deepEqual(set.layout().sections.flatMap(section => section.items).map(row => row.kind), ["tab"]);
+});
+
+test("native tools answer calculations, conversions and generators offline", () => {
+  assert.equal(calculate("2100 / 2"), 1050);
+  assert.equal(calculate("20% of 150"), 30);
+  assert.equal(calculate("(2+3)*4^2"), 80);
+  assert.equal(calculate("1,050 * 2"), 2100);
+  assert.equal(calculate("10 % 3"), 1);
+  assert.equal(calculate("42"), null, "a lone number isn't a calculation");
+  assert.equal(calculate("lima"), null);
+  assert.equal(calculate("process.exit()"), null);
+  assert.equal(nativeTool("2100 / 2").title, "1,050");
+  assert.equal(Math.round(convert("5 km to mi").value * 100) / 100, 3.11);
+  assert.equal(Math.round(convert("212 f to c").value), 100);
+  assert.equal(convert("5 kg to mi"), null, "different kinds don't convert");
+  assert.equal(nativeTool("time in tokyo", { now: new Date(Date.UTC(2026, 10, 28, 15, 0)) }).title, "12:00 AM");
+  assert.equal(nativeTool("days until dec 25", { now: new Date(2026, 10, 28) }).copy, "27");
+  assert.equal(nativeTool("#ff8800").detail, "rgb(255, 136, 0) · hsl(32, 100%, 50%)");
+  assert.equal(nativeTool("facade"), null, "a word isn't a color");
+  let counter = 0;
+  const random = n => Uint8Array.from({ length: n }, () => (counter += 37) % 256);
+  assert.equal(password(24, random).length, 24);
+  assert.match(uuid(random), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.equal(nativeTool("password", { random }).secret, true);
+  assert.equal(nativeTool("password"), null, "no generator without a random source");
+  for (const text of ["what is a heat pump?", "furniture deals", "lima", "github.com"]) assert.equal(nativeTool(text), null, text);
 });

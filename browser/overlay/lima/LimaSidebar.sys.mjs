@@ -1301,7 +1301,7 @@ function noteIdOf(tab) {
   return url?.startsWith("about:lima?note=") ? decodeURIComponent(url.slice("about:lima?note=".length).split("&")[0]) : null;
 }
 
-async function toggleDictation(win) {
+export async function toggleDictation(win) {
   try {
     const status = await lazy.LimaBridge.request("dictation.status");
     if (status.phase === "recording") await lazy.LimaBridge.request("dictation.stop");

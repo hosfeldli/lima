@@ -297,10 +297,20 @@ export class LimaParent extends JSWindowActorParent {
       }
       // Browsing preferences set from Settings: tab size and search-result cleanup.
       case "browsingPrefs": {
-        const ints = { tabHeight: ["lima.tabs.height", 22, 40, 26], unloadAfter: ["lima.tabs.unloadAfterMinutes", 0, 1440, 30] };
+        const ints = { tabHeight: ["lima.tabs.height", 22, 40, 26], unloadAfter: ["lima.tabs.unloadAfterMinutes", 0, 1440, 30],
+          searchWebSuggestions: ["lima.search.webSuggestions", 0, 8, 3], searchDimming: ["lima.search.dimming", 0, 30, 0] };
         const bools = { hideSearchAI: ["lima.search.hideAI", true], hideSearchAds: ["lima.search.hideAds", true],
-          searchAsAddressBar: ["lima.search.replaceAddressBar", true], hideShorts: ["lima.youtube.hideShorts", true] };
+          searchAsAddressBar: ["lima.search.replaceAddressBar", true], hideShorts: ["lima.youtube.hideShorts", true],
+          // Universal Search: where it looks and what it shows.
+          searchTabs: ["lima.search.sources.tabs", true], searchHistory: ["lima.search.sources.history", true],
+          searchNotes: ["lima.search.sources.notes", true], searchFiles: ["lima.search.sources.files", false],
+          searchWorkspaces: ["lima.search.sources.workspaces", true], searchTools: ["lima.search.tools", true],
+          searchRecent: ["lima.search.recent", true], searchSuggest: ["browser.search.suggest.enabled", true] };
         const { key, value } = payload ?? {};
+        if (key === "searchDefaults") {
+          for (const name of ["searchWebSuggestions", "searchDimming"]) Services.prefs.clearUserPref(ints[name][0]);
+          for (const name of Object.keys(bools).filter(name => name.startsWith("search") && name !== "searchAsAddressBar")) Services.prefs.clearUserPref(bools[name][0]);
+        }
         const ENGINES = ["google", "bing", "duckduckgo", "yahoo", "brave"];
         if (key === "cleanEngines" && Array.isArray(value)) {
           Services.prefs.setStringPref("lima.search.cleanEngines", ENGINES.filter(name => value.includes(name)).join(","));

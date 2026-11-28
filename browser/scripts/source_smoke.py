@@ -152,6 +152,18 @@ const compiled = COMPILED;
   const url = rows()[0]?.dataset.key;
   await type("browser");
   const plain = rows().map(row => row.dataset.key);
+  // A calculation answers natively in row one; > starts a command search
+  // whose aliases match ("mute"); Backspace at the start drops the scope.
+  await type("2100 / 2");
+  const tool = rows()[0]?.dataset.key === "tool:calc" && /1,050/.test(rows()[0]?.textContent ?? "");
+  await type(">mute");
+  const token = document.getElementById("lima-search-scope");
+  const commandScope = token?.dataset.target === "commands" && !token.hidden && input.value === "mute";
+  const mute = rows()[0]?.dataset.key === "cmd:mute";
+  input.setSelectionRange(0, 0);
+  press("Backspace");
+  const unscoped = token.hidden && !document.getElementById("lima-search-scope").dataset.target;
+  await type("browser");
   // Pressing ⌘T again keeps the query; Escape closes and returns focus.
   LimaSearchPanel.open(window);
   const kept = input.value === "browser" && document.activeElement === input;
@@ -167,10 +179,11 @@ const compiled = COMPILED;
   const checks = {
     commandsOnce: uuidRuns === 1 && rendered && stored?.status === "completed" && stored.result?.text === ran.text && directRuns === 2 && recorded
       || { uuidRuns, rendered, status: stored?.status, directRuns, recorded },
-    search: (question[0] === "web" && question[1] === "ask" && question.length <= 9 && aria && moved && back &&
-      url === "nav:https://example.com" && plain[0] === "web" && !plain.some(key => ["ask", "delegate"].includes(key)) &&
-      kept && closed && /AI Chat/.test(footer) && !document.querySelector("#lima-search button:not(.lima-s-chip-remove, .lima-s-button, #lima-search-where, .lima-s-scope, .lima-s-close)"))
-      || { question, aria, moved, back, url, plain, kept, closed, footer },
+    search: (question[0] === "web" && question[1] === "ask" && question.length <= 16 && aria && moved && back &&
+      url === "nav:https://example.com" && plain[0] === "web" && plain.indexOf("ask") > 0 && !plain.includes("delegate") &&
+      tool && commandScope && mute && unscoped && kept && closed && /Scope/.test(footer) &&
+      !document.querySelector("#lima-search button:not(.lima-s-chip-remove, .lima-s-button, #lima-search-where, #lima-search-scope, .lima-s-hint-scope, .lima-s-close)"))
+      || { question, aria, moved, back, url, plain, tool, commandScope, mute, unscoped, kept, closed, footer },
     searchSpeed: metrics.open < 100 || metrics,
     // macOS light/dark comes from the runtime; windows carry the resolved
     // theme and switch with the setting.
@@ -403,8 +416,9 @@ const done = arguments[arguments.length - 1];
   for (let tries = 0; tries < 20 && !document.querySelector("#lima-search-results mark"); tries++) await wait(100);
   const highlight = [...document.querySelectorAll("#lima-search-results mark")].some(mark => mark.textContent === "zebra");
   const input = document.getElementById("lima-search-input");
+  const noted = document.getElementById("lima-search-scope")?.dataset.target === "notes" && input.value === "zebra";
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
-  const scope = input.value.startsWith("@files ");
+  const scope = noted && document.getElementById("lima-search-scope")?.dataset.target === "files" && input.value === "zebra";
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   done({ sidebar, highlight, scope, note: note.id, chat: chat.id });
 })().catch(error => done({ error: String(error) }));

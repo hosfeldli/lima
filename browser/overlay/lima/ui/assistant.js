@@ -55,8 +55,11 @@ export async function renderAssistant(app, _initialWorkspace, { home = false } =
   const providerHelp = el("details", { class: "assistant-providers", hidden: true });
   const draftKey = "assistant.draft";
   input.value = prefs.get(draftKey, "");
-  // Delegate Task from Search: the query becomes the draft, never sent unasked.
-  const handedDraft = home ? null : new URLSearchParams(location.search).get("draft");
+  // From Search: the query becomes the draft. Only "Assign to an agent"
+  // (send=1, the user's explicit ⌘↩) sends it straight away.
+  const handedParams = new URLSearchParams(location.search);
+  const handedDraft = home ? null : handedParams.get("draft");
+  let sendHanded = !!handedDraft && handedParams.get("send") === "1";
   if (handedDraft) { input.value = handedDraft; prefs.set(draftKey, handedDraft); }
   let handedOff;
   let ready = false;
@@ -875,6 +878,7 @@ export async function renderAssistant(app, _initialWorkspace, { home = false } =
       input.value = data.text;
       prefs.set(draftKey, data.text);
       input.focus();
+      if (data.send === true) { if (ready && agent.settings().provider) delegate(); else sendHanded = true; }
       return;
     }
     if (event === "integrations.setup.updated" && data?.phase === "done") {
@@ -923,4 +927,5 @@ export async function renderAssistant(app, _initialWorkspace, { home = false } =
   // their tasks still report progress in the status line.
   await agent.ready;
   draw();
+  if (sendHanded && input.value.trim()) { sendHanded = false; delegate(); }
 }

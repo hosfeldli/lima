@@ -40,3 +40,49 @@ struct AgentSandboxTests {
         #expect(try run("cat '\(h)/.zshrc'") == 0, "the rest of the disk stays readable")
     }
 }
+
+extension AgentSandboxTests {
+    /// Helper agents work in Lima's runtime folder (browser-only helpers and
+    /// git worktrees), which the sandbox otherwise hides.
+    @Test(.enabled(if: FileManager.default.isExecutableFile(atPath: AgentSandbox.executable)))
+    func helperAgentsCanWorkInsideLimasRuntimeFolder() throws {
+        let fm = FileManager.default
+        let root = URL(fileURLWithPath: AgentSandbox.real(fm.temporaryDirectory.appendingPathComponent("sandbox-\(UUID().uuidString)").path))
+        defer { try? fm.removeItem(at: root) }
+        let home = root.appendingPathComponent("home")
+        let runtime = home.appendingPathComponent("Library/Application Support/Lima Browser/Runtime")
+        let project = home.appendingPathComponent("project")
+        try fm.createDirectory(at: runtime.appendingPathComponent("worktrees"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: project, withIntermediateDirectories: true)
+        func git(_ args: [String], in folder: URL) throws {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            process.arguments = ["-c", "user.name=Lima", "-c", "user.email=lima@example.com"] + args
+            process.currentDirectoryURL = folder
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            try process.run()
+            process.waitUntilExit()
+            #expect(process.terminationStatus == 0, "git \(args.joined(separator: " "))")
+        }
+        try git(["init", "-q"], in: project)
+        try git(["commit", "-q", "--allow-empty", "-m", "start"], in: project)
+        let worktree = runtime.appendingPathComponent("worktrees/helper")
+        try git(["worktree", "add", "-q", worktree.path], in: project)
+        let sandbox = AgentSandbox.workspace(directory: worktree, runtimeData: runtime, socket: runtime.appendingPathComponent("run/runtime.sock").path,
+                                             home: home, temporary: worktree.path, systemTemporary: [])
+        let process = Process()
+        let script = "cd '\(worktree.path)' && ls >/dev/null && echo x > note.txt && git add note.txt && git -c user.name=Lima -c user.email=lima@example.com commit -qm note"
+        let command = try #require(sandbox.command(executable: "/bin/sh", arguments: ["-c", script]))
+        process.executableURL = URL(fileURLWithPath: command.executable)
+        process.arguments = command.arguments
+        process.currentDirectoryURL = worktree
+        process.standardOutput = FileHandle.nullDevice
+        let errors = Pipe()
+        process.standardError = errors
+        try process.run()
+        process.waitUntilExit()
+        let message = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        #expect(process.terminationStatus == 0, "a helper reads, writes and commits in its worktree: \(message)")
+    }
+}

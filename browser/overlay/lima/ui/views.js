@@ -205,7 +205,7 @@ export async function renderIntegrations(app, section) {
       card("Mini Lima", miniSettings()),
       card("Passwords", passwordSettings()),
     ]],
-    ["search", "Search", "search address bar ai overview answers copilot sponsored ads google bing duckduckgo yahoo brave results youtube shorts ranking index", searchSettings()],
+    ["search", "Search", "universal search suggestions dimming sources files history tools commands address bar ai overview answers copilot sponsored ads google bing duckduckgo yahoo brave results youtube shorts ranking index", searchSettings()],
     ["sidebar", "Sidebar", "dock shortcuts edit order spotify music calendar mail dictation", [card("Sidebar shortcuts", sidebarSettings())]],
     ["personal", "Personal Memory", "profile name email phone home address location privacy context companion memory learned daily", [
       card("Your information", personalMemoryForm()), card("What the Companion remembers", companionMemorySettings()),
@@ -360,13 +360,44 @@ function searchSettings() {
       return el("label", { class: "engine-switch" }, input, name);
     }));
   }
+  // Universal Search: where it looks, what it shows, and what leaves the Mac.
+  const sources = [
+    ["searchTabs", "Search open tabs"], ["searchHistory", "Search bookmarks and history"], ["searchNotes", "Search notes and note contents"],
+    ["searchFiles", "Search local files", "Files on this Mac that Spotlight can see, in every search. @files always searches them."],
+    ["searchWorkspaces", "Search AI workspaces"], ["searchTools", "Show native tool results", "Calculations, conversions, time zones, colors and generators, computed on your Mac."],
+    ["searchRecent", "Show recent items when Search opens"],
+  ].map(([key, label, detail]) => [key, ...box(key, label, detail)]);
+  const [suggest, suggestRow] = box("searchSuggest", "Show search suggestions",
+    "As you type, the letters you've typed so far are sent to your search engine to get suggestions. Turn this off to keep partial searches on your Mac.");
+  const webCount = el("select", { "aria-label": "Search suggestions to show", onchange: () => save("searchWebSuggestions", Number(webCount.value)) },
+    [0, 1, 2, 3, 4, 5, 6, 8].map(value => el("option", { value: String(value), text: value ? String(value) : "None" })));
+  const dimming = el("input", { type: "range", min: "0", max: "30", step: "2", "aria-label": "Background dimming" });
+  const dimValue = el("span", { class: "muted" });
+  const paintDim = () => { dimValue.textContent = `${dimming.value}%`; };
+  dimming.addEventListener("input", paintDim);
+  dimming.addEventListener("change", () => save("searchDimming", Number(dimming.value)));
+  const paintSearch = prefs => {
+    if (!prefs) return;
+    for (const [key, input] of sources) input.checked = prefs[key] === true;
+    suggest.checked = prefs.searchSuggest !== false;
+    webCount.value = String(prefs?.searchWebSuggestions ?? 3);
+    dimming.value = String(prefs?.searchDimming ?? 0);
+    paintDim();
+  };
+  const restore = el("button", { onclick: async () => paintSearch(await bridge.browser("browsingPrefs", { key: "searchDefaults", value: true }).catch(() => null)) }, "Restore defaults");
   bridge.browser("browsingPrefs", {}).then(prefs => {
     ai.checked = prefs?.hideSearchAI !== false; ads.checked = prefs?.hideSearchAds !== false;
     address.checked = prefs?.searchAsAddressBar !== false; shorts.checked = prefs?.hideShorts !== false;
     if (Array.isArray(prefs?.cleanEngines)) enabled = new Set(prefs.cleanEngines);
     paintEngines();
+    paintSearch(prefs);
   }).catch(() => paintEngines());
   return [
+    card("Universal Search", ...sources.map(([, , row]) => row), suggestRow,
+      el("label", { class: "row" }, "Search suggestions to show", webCount),
+      el("label", { class: "row" }, "Background dimming", dimming, dimValue),
+      el("p", { class: "muted", text: "Type > for commands, ? to ask Lima, or @tabs, @notes, @files, @workspaces, @history, @bookmarks, @web and @page to search one place. ⌥↩ gets a quick answer; ⌘↩ assigns the request to an agent." }),
+      el("div", { class: "row" }, restore)),
     card("Lima Search", addressRow, policyLinks([["Search and Commercial Data", "commercial-data"]]),
       el("div", { class: "row" },
         el("button", { onclick: async () => { await call("search.resetLearning"); alert("Learned ranking reset."); } }, "Reset learned ranking"),

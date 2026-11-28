@@ -4,6 +4,35 @@ Adopted 2026-11-23. This document wins over earlier Search descriptions in `lima
 specification and `DESIGN.md` where they conflict. Section 14 maps each requirement to the code that
 implements it and the check that covers it.
 
+## 0. Revision of 2026-11-28 (adaptive search)
+
+This revision wins over the sections below where they conflict.
+
+- **Size and place.** 720 pt wide (520–900), 56 pt input, 16 pt corners, results at most 480 pt tall. The
+  top edge sits in the upper third and never moves; the panel grows downward with its content. Background
+  dimming is off by default (Settings → Search, up to 30%).
+- **No scope bar.** Scopes are an inline token before the query: `@tabs`, `@notes`, `@files`, `@workspaces`,
+  `@history`, `@bookmarks`, `@web`, `@page`, `>` for commands and `?` for an AI question. Tab and ⇧Tab cycle
+  scopes, Backspace at the start of the query removes the token, ⌘K toggles commands.
+- **Sections.** Best match (a native tool answer, the address or the tab already showing it, a strongly
+  matching tab, else web search) · In Lima (tabs, notes, workspaces, bookmarks, history, files, commands)
+  · Web & AI (web search, Ask Lima, Assign to an agent) · Search suggestions (three by default, eight in
+  `@web`). Abbreviations and one-letter slips match, weaker than real matches.
+- **Three separate actions.** ↩ runs the selected row; ⌥↩ streams a quick answer in place
+  (Markdown, Copy, follow-up, Continue in AI Chat); ⌘↩ assigns the request to an agent through the
+  Companion, which picks or creates the workspace. Nothing is sent to an AI provider because you typed.
+- **Destinations.** ⌘T opens a new tab, ⌘L this tab, and from inside a workspace a new tab in that
+  workspace's Tabs folder; the chip switches. → on a row lists its other actions (this tab, background,
+  Mini Lima, copy link, close tab). ⌘⇧↩ opens in the background; ⌘C copies the selected result.
+- **Commands** (`>`) include Lima's built-ins with natural-language aliases ("mute", "silence" and "turn off
+  audio" all find Mute sound), settings pages and Lima's capabilities. Commands that need details ask for
+  them in place (audio output lists devices); destructive ones (Close other tabs) confirm first.
+- **Native tools** answer arithmetic, unit conversions, time zones, date math, colors, passwords, UUIDs and
+  text transforms deterministically and offline (`ui/search-tools.sys.mjs`).
+- **Footer** names only what the current state and selection can do.
+- **Settings → Search → Universal Search** turns each source, tool answers, recent items and remote
+  suggestions on or off, sets the number of suggestions and the dimming, and restores defaults.
+
 ## 1. Purpose
 
 Universal Search is Lima's single entry point for navigating the web, locating information, opening application

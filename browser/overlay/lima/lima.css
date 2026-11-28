@@ -762,45 +762,81 @@ zen-folder[lima-archiving] > .tab-group-label-container { opacity: .7; }
   overflow: hidden;
 }
 
-/* Search, refined: a wider panel with room to breathe, rounded selection,
-   icon tiles, a scope bar and relative times. */
-#lima-search-scrim { padding-top: 15vh; background: color-mix(in srgb, var(--lima-ink) 9%, var(--lima-scrim, transparent)); }
-#lima-search { width: min(640px, 100%); max-height: 70vh; border-radius: 14px; }
-#lima-search-field { height: 54px; padding: 0 16px; gap: 11px; border-bottom: 0; }
+/* Universal Search: one adaptive surface (docs/spec/universal-search.md).
+   720pt wide (520–900), anchored in the upper third with its top edge
+   fixed; it grows downward with its content. No dimming by default. */
+#lima-search-scrim {
+  padding-top: max(56px, 16vh);
+  background: color-mix(in srgb, black var(--lima-search-dim, 0%), transparent);
+}
+#lima-search {
+  width: clamp(min(520px, 100%), 720px, min(900px, 100%));
+  max-height: min(640px, calc(100vh - max(56px, 16vh) - 24px));
+  border-radius: 16px;
+}
+#lima-search-field { height: 56px; padding: 0 16px; gap: 10px; border-bottom: 0; }
 #lima-search-mark .lima-s-glyph { width: 17px; height: 17px; }
 #lima-search-input { font-size: 17px; letter-spacing: -.005em; }
-#lima-search-scope { padding: 3px 8px; border-radius: 999px; font-weight: 500; color: var(--lima-ink); }
-#lima-search-scopes {
-  display: flex; gap: 4px; flex: none; padding: 0 12px 8px; border-bottom: 1px solid var(--lima-line);
-  overflow-x: auto; scrollbar-width: none;
+/* The scope token, inline before the query. */
+#lima-search-scope {
+  appearance: none; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px 0 8px;
+  border: 0; border-radius: 8px; background: color-mix(in srgb, var(--lima-accent) 14%, transparent); color: var(--lima-ink);
+  font: 600 12px/1 -apple-system, BlinkMacSystemFont, sans-serif; cursor: default; white-space: nowrap;
 }
-.lima-s-scope {
-  appearance: none; display: inline-flex; align-items: center; gap: 5px; flex: none; height: 24px; padding: 0 9px;
-  border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--lima-ink-2);
-  font: 500 11.5px/1 -apple-system, BlinkMacSystemFont, sans-serif; cursor: default;
-  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+#lima-search-scope .lima-s-glyph { width: 12px; height: 12px; }
+#lima-search-scope:hover { background: color-mix(in srgb, var(--lima-accent) 22%, transparent); }
+#lima-search-scope:focus-visible { outline: 2px solid var(--lima-accent); outline-offset: 1px; }
+#lima-search-scope-hint {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 0 14px 8px; color: var(--lima-ink-3); font-size: 11.5px;
 }
-.lima-s-scope .lima-s-glyph { width: 12px; height: 12px; }
-.lima-s-scope:hover { background: var(--lima-hover); color: var(--lima-ink); }
-.lima-s-scope[aria-pressed="true"] { background: var(--lima-select); border-color: var(--lima-line); color: var(--lima-ink); }
-.lima-s-scope:focus-visible { outline: 2px solid var(--lima-accent); outline-offset: 1px; }
-#lima-search-results { padding: 4px 6px 8px; }
-.lima-s-group { height: 26px; margin-top: 6px; padding: 0 10px; font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
-.lima-s-section:first-child .lima-s-group { margin-top: 2px; }
-.lima-s-row { position: relative; height: 40px; padding: 0 10px; gap: 11px; border-radius: 9px; }
-.lima-s-row[aria-selected="true"] { background: var(--lima-select); }
-.lima-s-icon {
-  width: 26px; height: 26px; border-radius: 7px; background: var(--lima-surface, var(--lima-hover));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lima-line) 70%, transparent);
+#lima-search-scope-hint[hidden] { display: none; }
+.lima-s-hint-scope {
+  appearance: none; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border: 1px solid var(--lima-line);
+  border-radius: 7px; background: transparent; color: var(--lima-ink); font: 500 11.5px/1 -apple-system, sans-serif;
 }
-.lima-s-icon .lima-s-glyph { width: 14px; height: 14px; }
+.lima-s-hint-scope .lima-s-glyph { width: 11px; height: 11px; }
+.lima-s-hint-scope:first-child { background: color-mix(in srgb, var(--lima-accent) 12%, transparent); border-color: transparent; }
+.lima-s-hint-key { margin-inline-start: auto; }
+#lima-search-results { max-height: 480px; padding: 0 6px 6px; border-top: 1px solid color-mix(in srgb, var(--lima-line) 70%, transparent); }
+#lima-search-results:empty { display: none; }
+.lima-s-section { margin-top: 12px; }
+.lima-s-section:first-child { margin-top: 6px; }
+.lima-s-group {
+  height: 20px; margin: 0; padding: 0 10px; font-size: 10.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase;
+  color: var(--lima-ink-3);
+}
+.lima-s-group > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: none; letter-spacing: 0; font-size: 11.5px; }
+.lima-s-row { position: relative; height: 38px; padding: 0 10px; gap: 10px; border-radius: 9px; }
+.lima-s-section[data-section="best"] .lima-s-row:first-child { height: 48px; }
+/* Selection: a light accent tint that reads in light and dark. */
+.lima-s-row[aria-selected="true"] { background: color-mix(in srgb, var(--lima-accent) 7%, transparent); }
+#lima-search-scrim[lima-theme="dark"] .lima-s-row[aria-selected="true"] { background: color-mix(in srgb, var(--lima-accent) 16%, transparent); }
+.lima-s-icon { width: 24px; height: 24px; border-radius: 7px; background: transparent; box-shadow: none; color: var(--lima-ink-2); }
+.lima-s-icon .lima-s-glyph { width: 15px; height: 15px; }
 .lima-s-icon .lima-s-favicon { width: 16px; height: 16px; }
-.lima-s-row[aria-selected="true"] .lima-s-icon { background: var(--lima-bg); }
+/* Lima's own things get a quiet tile; sites and suggestions don't. */
+.lima-s-icon:is([data-kind="note"], [data-kind="chat"], [data-kind="workspace"], [data-kind="command"], [data-kind="ai"], [data-kind="tool"]) {
+  background: var(--lima-surface, var(--lima-hover)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lima-line) 70%, transparent);
+}
+.lima-s-icon[data-kind="ai"] { color: var(--lima-accent); }
+.lima-s-icon[data-kind="suggestion"] { color: var(--lima-ink-3); }
 .lima-s-title { font-size: 13.5px; font-weight: 500; }
-.lima-s-sub { font-size: 12px; }
+.lima-s-row[data-kind="suggestion"] .lima-s-title { font-weight: 400; color: var(--lima-ink-2); }
+.lima-s-row[data-kind="suggestion"] .lima-s-title strong { font-weight: 600; color: var(--lima-ink); }
+.lima-s-sub { font-size: 12px; color: var(--lima-ink-3); }
 .lima-s-when { flex: none; color: var(--lima-ink-3); font: 11px/1 -apple-system, sans-serif; font-variant-numeric: tabular-nums; }
 .lima-s-action { font-weight: 500; color: var(--lima-ink); }
-.lima-s-action kbd { background: var(--lima-bg); }
+.lima-s-action kbd, .lima-s-shortcut kbd { background: var(--lima-bg); }
+.lima-s-shortcut { flex: none; opacity: .75; }
+/* A native tool's answer: the result itself, large. */
+.lima-s-row.lima-s-tool { height: 64px !important; }
+.lima-s-tool .lima-s-text { flex-direction: column; align-items: flex-start; gap: 2px; }
+.lima-s-tool .lima-s-sub { order: -1; flex: none; font-size: 11.5px; }
+.lima-s-tool .lima-s-title { font-size: 22px; font-weight: 600; letter-spacing: -.01em; font-variant-numeric: tabular-nums; max-width: 100%; }
+.lima-s-swatch { width: 18px; height: 18px; border-radius: 5px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .15); }
+.lima-s-reserve { flex: none; }
+.lima-s-context-hint { display: flex; align-items: center; gap: 6px; padding: 8px 10px 0; color: var(--lima-ink-3); font-size: 11.5px; }
+.lima-s-context-hint .lima-s-glyph { width: 12px; height: 12px; }
 /* Close a tab from its row: shows on hover or selection. */
 .lima-s-close {
   appearance: none; display: grid; place-items: center; flex: none; width: 22px; height: 22px; margin-inline-end: -4px;
@@ -808,12 +844,27 @@ zen-folder[lima-archiving] > .tab-group-label-container { opacity: .7; }
 }
 .lima-s-row:hover .lima-s-close, .lima-s-row[aria-selected="true"] .lima-s-close { opacity: 1; }
 .lima-s-close:hover { background: var(--lima-hover); color: var(--lima-ink); }
-.lima-s-empty { padding: 18px 12px 14px; text-align: center; }
+.lima-s-empty { padding: 16px 12px 12px; text-align: center; font-size: 12px; }
+#lima-search-status { margin: 0 12px 8px; }
 #lima-search-status[data-tone="ok"] { color: var(--lima-ink-2); }
-#lima-search-foot { height: 32px; gap: 16px; padding: 0 16px; background: color-mix(in srgb, var(--lima-surface, var(--lima-bg)) 60%, transparent); }
-#lima-search-foot > [hidden] { display: none; }
+#lima-search-status[data-tone="ask"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lima-accent) 40%, transparent); }
+/* Quick answers: Markdown, streamed in place. */
+.lima-s-answer { padding: 12px 10px 4px; }
+.lima-s-answer-head { display: flex; align-items: center; gap: 7px; color: var(--lima-ink-2); }
+.lima-s-answer-head .lima-s-glyph { width: 13px; height: 13px; flex: none; color: var(--lima-accent); }
+.lima-s-answer-text { white-space: normal; max-height: 360px; }
+.lima-s-md > :first-child { margin-top: 0; }
+.lima-s-md p, .lima-s-md ul, .lima-s-md ol, .lima-s-md pre { margin: 0 0 8px; }
+.lima-s-md ul, .lima-s-md ol { padding-inline-start: 20px; }
+.lima-s-md .lima-s-md-h { font-weight: 650; }
+.lima-s-md code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 4px; border-radius: 4px; background: var(--lima-surface, var(--lima-hover)); }
+.lima-s-md pre { font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 8px 10px; border-radius: 8px; background: var(--lima-surface, var(--lima-hover)); overflow-x: auto; white-space: pre; }
+/* The footer names only what the selection can do. */
+#lima-search-foot { height: 30px; gap: 14px; padding: 0 16px; background: transparent; border-top: 1px solid color-mix(in srgb, var(--lima-line) 70%, transparent); }
+#lima-search-foot:empty { display: none; }
+#lima-search-foot > span:last-child { margin-inline-start: auto; }
 #lima-search-foot kbd { background: var(--lima-bg); }
-@media (prefers-reduced-motion: reduce) { .lima-s-scope, .lima-s-close { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .lima-s-close { transition: none; } #lima-search { animation: none; } }
 
 /* Lima menu items in Zen's menus use the shared icon set. */
 .lima-menuitem > .menu-icon { -moz-context-properties: fill, stroke; }

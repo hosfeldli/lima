@@ -1,14 +1,15 @@
 /* Universal Search ranking: pure functions and the ResultSet that decides
  * what the panel shows. No Gecko APIs, so `browser/tests` runs it in Node.
  *
- * Rules (docs/spec/universal-search.md §4–§6, §12):
- * - Best Match is computed synchronously from the query alone: an explicit
- *   URL opens first, otherwise "Search with <engine>" is first. Local and
- *   remote sources never take row one, so Enter is predictable.
- * - At most one AI suggestion (Ask Lima or Delegate Task) joins Best Match,
- *   after the ordinary result, and only above a confidence threshold.
- * - Tabs, bookmarks and history pointing at the same page merge into one row.
- * - Eight rows show at first; the rest sit behind "Show more".
+ * Rules (docs/spec/universal-search.md):
+ * - Best Match is computed synchronously from the query: an explicit URL (or
+ *   the open tab already showing it), a strongly matching open tab, a native
+ *   tool answer, otherwise "Search the web". Slower sources never take row
+ *   one, so Enter is predictable.
+ * - "In Lima" holds tabs, notes, workspaces, bookmarks, history, files and
+ *   commands; "Web & AI" always offers web search, Ask Lima and (for tasks)
+ *   Assign to an agent; at most three search suggestions come last.
+ * - Rows pointing at the same page merge into one row.
  * - Once the user moves the selection, the visible rows are frozen: later
  *   results only add to the hidden overflow or append below everything. */
 
@@ -16,24 +17,65 @@ export const INITIAL_LIMIT = 8;
 export const EXPANDED_LIMIT = 40;
 export const EMPTY_LIMIT = 4;
 export const AI_THRESHOLD = 0.6;
-const WEB_RESERVE = 2;
+export const WEB_LIMIT = 3;
 
 export const SECTIONS = [
-  { id: "best", title: "Best Match" },
-  { id: "local", title: "Your Browser & Lima" },
-  { id: "web", title: "Web Suggestions" },
+  { id: "best", title: "Best match" },
+  { id: "local", title: "In Lima" },
+  { id: "ai", title: "Web & AI" },
+  { id: "web", title: "Search suggestions" },
 ];
 
-export const TARGETS = ["page", "tabs", "workspace", "notes", "files"];
-const TARGET_PATTERN = new RegExp(`(^|\\s)@(${TARGETS.join("|")})(?=\\s|$)`, "i");
+/** Scopes, in Tab order. `prefix` is what the input accepts. */
+export const SCOPES = [
+  { id: null, label: "All" },
+  { id: "tabs", label: "Tabs", aliases: ["tab"] },
+  { id: "notes", label: "Notes", aliases: ["note"] },
+  { id: "files", label: "Files", aliases: ["file"] },
+  { id: "workspace", label: "Workspaces", aliases: ["workspaces"] },
+  { id: "history", label: "History" },
+  { id: "bookmarks", label: "Bookmarks", aliases: ["bookmark"] },
+  { id: "web", label: "Web" },
+  { id: "page", label: "This page" },
+  { id: "commands", label: "Commands", prefix: ">" },
+  { id: "ask", label: "Ask Lima", prefix: "?" },
+];
+export const TARGETS = SCOPES.filter(scope => scope.id).map(scope => scope.id);
+const NAMES = new Map(SCOPES.flatMap(scope => scope.id ? [scope.id, ...(scope.aliases ?? [])].map(name => [name, scope.id]) : []));
+const TARGET_PATTERN = new RegExp(`(^|\\s)@(${[...NAMES.keys()].sort((a, b) => b.length - a.length).join("|")})(?=\\s|$)`, "i");
 
-/** Splits an explicit `@target` from the query text. */
+export const scopeLabel = id => SCOPES.find(scope => scope.id === id)?.label ?? "All";
+
+/** Splits a scope from the query text: `@target` anywhere, or a leading
+ * `>` (commands) or `?` (ask Lima). */
 export function parseQuery(raw) {
   const value = String(raw ?? "");
+  const lead = value.match(/^\s*([>?])\s*/);
+  if (lead) return { text: value.slice(lead[0].length).trim(), target: lead[1] === ">" ? "commands" : "ask" };
   const match = value.match(TARGET_PATTERN);
   if (!match) return { text: value.trim(), target: null };
   const text = (value.slice(0, match.index) + match[1] + value.slice(match.index + match[0].length)).replace(/\s+/g, " ").trim();
-  return { text, target: match[2].toLowerCase() };
+  return { text, target: NAMES.get(match[2].toLowerCase()) };
+}
+
+/** A scope the user started typing at the end of the input ("@no"), as
+ * candidates for Tab to complete. */
+export function partialScopes(raw) {
+  const partial = String(raw ?? "").match(/(?:^|\s)@([a-z]*)$/i)?.[1]?.toLowerCase();
+  if (partial === undefined) return [];
+  return [...new Set([...NAMES].filter(([name]) => name.startsWith(partial)).map(([, id]) => id))];
+}
+
+/** The parts of a search suggestion that differ from the query, for bold:
+ * [{ text, strong }]. */
+export function suggestionParts(query, suggestion) {
+  const q = String(query ?? "").trim().toLowerCase();
+  const s = String(suggestion ?? "");
+  if (q && s.toLowerCase().startsWith(q)) {
+    return [{ text: s.slice(0, q.length), strong: false }, { text: s.slice(q.length), strong: true }].filter(part => part.text);
+  }
+  const typed = new Set(q.split(/\s+/).filter(Boolean));
+  return s.split(/(\s+)/).filter(Boolean).map(text => ({ text, strong: !/^\s+$/.test(text) && !typed.has(text.toLowerCase()) }));
 }
 
 export function looksLikeURL(text) {
@@ -104,7 +146,39 @@ export function matchScore(query, title = "", url = "") {
   if (String(url ?? "").toLowerCase().includes(q)) return 30;
   const terms = q.split(/\s+/);
   if (terms.length > 1 && terms.every(term => t.includes(term) || String(url ?? "").toLowerCase().includes(term))) return 38;
+  // Abbreviations: "ln" for "Lima Notes", "gh" for "GitHub" (word or
+  // capital initials).
+  const words = String(title ?? "").split(/[\s\-_/.:|·]+/).filter(Boolean);
+  const initials = words.map(word => word[0]).join("").toLowerCase();
+  const capitals = String(title ?? "").replace(/[^A-Z]/g, "").toLowerCase();
+  if (q.length >= 2 && !/\s/.test(q) && (initials.startsWith(q) || (capitals.length >= 2 && capitals.startsWith(q)))) return 34;
+  // One slip per word: "gooogle", "lmia", "recipie".
+  if (q.length >= 4 && terms.every(term => term.length < 4 ? t.includes(term)
+    : [...t.split(/[\s\-_/.:|·]+/), host.split(".")[0]].some(word => nearly(term, word)))) return 32;
   return 0;
+}
+
+/** True when `a` and `b` are at most one edit apart (insert, delete,
+ * substitute, or swap two neighbours), or `a` is one edit from a prefix of
+ * `b` at least as long as `a`. */
+export function nearly(a, b) {
+  if (!a || !b || Math.abs(a.length - b.length) > 1 && b.length < a.length) return false;
+  const candidates = [b, b.slice(0, a.length), b.slice(0, a.length + 1), b.slice(0, a.length - 1)];
+  return candidates.some(word => word.length >= a.length - 1 && edits(a, word) <= 1);
+}
+
+function edits(a, b) {
+  if (Math.abs(a.length - b.length) > 1) return 2;
+  const rows = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) rows[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      rows[i][j] = Math.min(rows[i - 1][j] + 1, rows[i][j - 1] + 1, rows[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) rows[i][j] = Math.min(rows[i][j], rows[i - 2][j - 2] + 1);
+    }
+  }
+  return rows[a.length][b.length];
 }
 
 function hostOf(url) {
@@ -200,20 +274,29 @@ export function recentDestinations(items, limit = EMPTY_LIMIT, now = Date.now())
 
 /** Holds one query's results and decides which rows are visible. */
 export class ResultSet {
-  constructor(query = "", { webExpected = true, limit = INITIAL_LIMIT } = {}) {
+  constructor(query = "", { webExpected = true, limit = INITIAL_LIMIT, webLimit = WEB_LIMIT } = {}) {
     this.query = query;
     this.limit = limit;
+    this.webLimit = webLimit;
     this.best = [];
+    this.ai = [];
     this.learning = {};
     this.pool = [];
     this.local = [];
     this.web = [];
-    this.webExpected = webExpected;
+    this.webExpected = webExpected && webLimit > 0;
     this.expanded = false;
     this.frozen = null;
   }
 
   setBest(items) { this.best = items.slice(0, 3); }
+
+  /** Web search, Ask Lima and Assign to an agent (whichever Best Match
+   * doesn't already hold). */
+  setAI(items) {
+    const best = new Set(this.best.map(item => item.key));
+    this.ai = items.filter(item => !best.has(item.key));
+  }
 
   addLocal(items, now = Date.now()) {
     this.pool.push(...items);
@@ -221,8 +304,12 @@ export class ResultSet {
   }
 
   rank(now = Date.now()) {
+    const best = new Set(this.best.map(item => item.key));
+    const bestURLs = new Set(this.best.map(item => normalizeURL(item.url)).filter(Boolean));
     this.local = rankLocal(this.query, this.pool.map(item => this.learning[item.learningKey] ?
-      { ...item, learned: this.learning[item.learningKey] } : item), now);
+      { ...item, learned: this.learning[item.learningKey] } : item), now)
+      // A row Best Match already shows (the open tab for a typed address) isn't repeated.
+      .filter(item => !best.has(item.key) && !(item.url && bestURLs.has(normalizeURL(item.url))));
   }
 
   setWeb(items) {
@@ -248,18 +335,18 @@ export class ResultSet {
 
   layout() {
     const cap = this.expanded ? EXPANDED_LIMIT : this.limit;
-    const best = this.best.slice(0, cap);
-    const room = cap - best.length;
-    // Keep up to two rows for web suggestions (even while they're loading),
-    // so their arrival fills reserved space instead of pushing rows around.
-    const wanted = this.web.length ? Math.min(this.web.length, WEB_RESERVE) : this.webExpected ? WEB_RESERVE : 0;
-    const reserve = this.expanded ? 0 : Math.min(wanted, room);
-    let local = this.local.slice(0, Math.max(0, room - reserve));
-    let web = this.web.slice(0, Math.max(0, room - local.length));
+    const best = this.best;
+    const ai = this.ai;
+    const webCap = this.expanded ? EXPANDED_LIMIT : this.webLimit;
+    // Room for suggestions is kept while they load, so their arrival fills
+    // reserved space instead of pushing rows around.
+    const reserve = this.expanded ? 0 : this.web.length ? Math.min(this.web.length, webCap) : this.webExpected ? webCap : 0;
+    const room = Math.max(0, cap - best.length);
+    let local = this.local.slice(0, room);
+    let web = this.web.slice(0, Math.max(0, webCap));
 
     if (this.frozen) {
       const visible = new Set(this.frozen);
-      const keep = list => list.filter(item => visible.has(item.key));
       const current = new Map(this.local.map(item => [item.key, item]));
       local = this.frozenLocal.filter(item => visible.has(item.key)).map(item => {
         const exact = current.get(item.key);
@@ -268,9 +355,9 @@ export class ResultSet {
         // Keep the destination and action the user was about to choose.
         return merged?.highlights?.length ? { ...item, subtitle: merged.subtitle, highlights: merged.highlights } : item;
       });
-      // Web Suggestions is the last section, so new ones can only append below.
-      const kept = keep(this.web);
-      const spare = Math.max(0, cap - best.length - local.length - kept.length);
+      // Suggestions are the last section, so new ones can only append below.
+      const kept = this.web.filter(item => visible.has(item.key));
+      const spare = Math.max(0, webCap - kept.length);
       web = [...kept, ...this.web.filter(item => !visible.has(item.key)).slice(0, spare)];
     }
 
@@ -279,12 +366,14 @@ export class ResultSet {
     const sections = [
       { ...SECTIONS[0], title: this.titles?.[0] ?? SECTIONS[0].title, items: best },
       { ...SECTIONS[1], title: this.titles?.[1] ?? SECTIONS[1].title, items: local },
-      { ...SECTIONS[2], items: web },
+      { ...SECTIONS[2], items: ai },
+      { ...SECTIONS[3], items: web },
     ].filter(section => section.items.length);
     const shown = sections.reduce((sum, section) => sum + section.items.length, 0);
-    const total = best.length + this.local.length + this.web.length;
-    // A single section needs no heading; Best Match alone never needs one.
+    // Extra suggestions aren't "more results": @web shows them.
+    const total = best.length + ai.length + this.local.length + web.length;
+    // A single section needs no heading.
     const headings = sections.length > 1;
-    return { sections, headings, hidden: Math.max(0, total - shown) };
+    return { sections, headings, hidden: Math.max(0, total - shown), reserve: Math.max(0, reserve - web.length) };
   }
 }

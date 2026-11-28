@@ -43,9 +43,13 @@ public struct AgentSandbox: Sendable, Equatable {
         let h = real(home.path)
         let support = "\(h)/Library/Application Support"
         let socketFolder = real((socket as NSString).deletingLastPathComponent)
+        let folder = real(directory.path)
+        // A git worktree (helper agents get one) commits into its main
+        // repository's .git, which lives elsewhere.
+        let git = gitDirectories(folder)
         return AgentSandbox(
             writable: unique([
-                real(directory.path), real(temporary), socketFolder,
+                folder, real(temporary), socketFolder,
                 // Caches and package stores for builds inside the workspace.
                 "\(h)/Library/Caches", "\(h)/.cache", "\(h)/.npm", "\(h)/.pnpm-store", "\(h)/Library/pnpm", "\(h)/.yarn",
                 "\(h)/.bun", "\(h)/.deno", "\(h)/.cargo/registry", "\(h)/.cargo/git", "\(h)/go/pkg", "\(h)/.gradle", "\(h)/.m2",
@@ -53,7 +57,7 @@ public struct AgentSandbox: Sendable, Equatable {
                 // The agent CLIs' own state, sessions and updates.
                 "\(h)/.claude", "\(h)/.codex", "\(h)/.config/opencode", "\(h)/.local/share/opencode", "\(h)/.local/state/opencode",
                 "\(h)/.local/share/claude", "\(h)/.local/state/claude", "\(h)/.config/claude",
-            ] + systemTemporary),
+            ] + git + systemTemporary),
             writableFiles: ["/dev/null", "/dev/zero", "/dev/tty", "/dev/stdout", "/dev/stderr", "/dev/dtracehelper",
                             "\(h)/.claude.json", "\(h)/.claude.json.backup", "\(h)/.claude.json.lock", "\(h)/.node_repl_history"],
             hidden: [
@@ -77,7 +81,9 @@ public struct AgentSandbox: Sendable, Equatable {
             // The runtime's socket (Lima's tools for the agent), and the parts
             // of ~/.ssh that hold no secrets, so git over SSH still works
             // through ssh-agent.
-            visible: [socketFolder, "\(h)/.ssh/known_hosts", "\(h)/.ssh/config"],
+            // The agent's own folder stays reachable even inside a hidden one
+            // (helper agents and worktrees live in Lima's runtime folder).
+            visible: unique([folder] + git + [socketFolder, "\(h)/.ssh/known_hosts", "\(h)/.ssh/config"]),
             visiblePatterns: ["^" + NSRegularExpression.escapedPattern(for: "\(h)/.ssh/") + "[^/]+\\.pub$"])
     }
 
@@ -90,6 +96,15 @@ public struct AgentSandbox: Sendable, Equatable {
         // Regular expressions keep their backslashes (#"…" takes them as is).
         let visibleRules = visible.map { "(subpath \(string($0)))" } + visiblePatterns.map { "(regex #\"\($0.replacingOccurrences(of: "\"", with: "\\\""))\")" }
         let writableRules = writable.map { "(subpath \(string($0)))" } + writableFiles.map { "(literal \(string($0)))" }
+        // Reaching a visible place inside a hidden folder means looking up
+        // each folder above it (its details only, not what's in it).
+        let ancestors = Self.unique(visible.flatMap { path -> [String] in
+            var parents: [String] = []
+            var current = (path as NSString).deletingLastPathComponent
+            while current.count > 1 { parents.append(current); current = (current as NSString).deletingLastPathComponent }
+            return parents
+        }).filter { parent in hidden.contains { parent == $0 || parent.hasPrefix($0 + "/") } }
+        let lookups = ancestors.isEmpty ? "" : "\n(allow file-read-metadata \(ancestors.map { "(literal \(string($0)))" }.joined(separator: " ")))"
         return """
         (version 1)
         (allow default)
@@ -98,7 +113,7 @@ public struct AgentSandbox: Sendable, Equatable {
             (require-any \(hiddenRules.joined(separator: " ")))
             (require-not (require-any \(visibleRules.joined(separator: " "))))))
         (deny file-write*
-          (require-not (require-any \(writableRules.joined(separator: " ")))))
+          (require-not (require-any \(writableRules.joined(separator: " ")))))\(lookups)
         """
     }
 
@@ -119,6 +134,25 @@ public struct AgentSandbox: Sendable, Equatable {
         let parent = (trimmed as NSString).deletingLastPathComponent
         guard !parent.isEmpty, parent != trimmed else { return trimmed }
         return (real(parent) as NSString).appendingPathComponent((trimmed as NSString).lastPathComponent)
+    }
+
+    /// For a git worktree (a `.git` file naming its gitdir), the worktree's
+    /// git folder and the main repository's .git it shares objects with.
+    static func gitDirectories(_ folder: String) -> [String] {
+        let marker = (folder as NSString).appendingPathComponent(".git")
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: marker, isDirectory: &isDirectory), !isDirectory.boolValue,
+              let text = try? String(contentsOfFile: marker, encoding: .utf8),
+              let line = text.split(separator: "\n").first(where: { $0.hasPrefix("gitdir:") }) else { return [] }
+        var gitdir = line.dropFirst("gitdir:".count).trimmingCharacters(in: .whitespaces)
+        if !gitdir.hasPrefix("/") { gitdir = (folder as NSString).appendingPathComponent(gitdir) }
+        let worktree = real((gitdir as NSString).standardizingPath)
+        var common = worktree
+        if let shared = try? String(contentsOfFile: (worktree as NSString).appendingPathComponent("commondir"), encoding: .utf8) {
+            let path = shared.trimmingCharacters(in: .whitespacesAndNewlines)
+            common = real(((path.hasPrefix("/") ? path : (worktree as NSString).appendingPathComponent(path)) as NSString).standardizingPath)
+        }
+        return unique([common, worktree])
     }
 
     static func unique(_ paths: [String]) -> [String] {

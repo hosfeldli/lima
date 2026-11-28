@@ -117,6 +117,7 @@ export const LimaAssistant = {
     const RELEASE_MS = 10 * 60_000;
     let open = false;
     let pendingDraft = "";
+    let pendingSend = false;
     let needsHandoff = false;
     let active;
 
@@ -156,13 +157,15 @@ export const LimaAssistant = {
         browser.setAttribute("maychangeremoteness", "true");
         browser.setAttribute("disableglobalhistory", "true");
         const workspace = lazy.LimaWorkspaces.workspaceForTab(win.gBrowser.selectedTab);
-        const draft = pendingDraft ? `&draft=${encodeURIComponent(pendingDraft.slice(0, 4000))}` : "";
+        const draft = pendingDraft ? `&draft=${encodeURIComponent(pendingDraft.slice(0, 4000))}${pendingSend ? "&send=1" : ""}` : "";
         pendingDraft = "";
+        pendingSend = false;
         browser.setAttribute("src", `about:lima?view=assistant${workspace ? `&workspaceId=${encodeURIComponent(workspace)}` : ""}${draft}`);
         panel.append(browser);
       } else if (pendingDraft) {
-        lazy.broadcastToLimaPages("assistant.draft", { text: pendingDraft.slice(0, 4000) });
+        lazy.broadcastToLimaPages("assistant.draft", { text: pendingDraft.slice(0, 4000), send: pendingSend });
         pendingDraft = "";
+        pendingSend = false;
       }
       browser.focus();
     }
@@ -175,11 +178,16 @@ export const LimaAssistant = {
         toggle(false);
       }
     }, true);
-    // Search's Delegate Task opens the Companion with the query as its draft.
+    // Search hands the Companion a request: as a draft, or (Assign to an
+    // agent, send: true) to start on right away.
     win.addEventListener("LimaAssistantOpen", event => {
-      if (typeof event.detail?.draft === "string") pendingDraft = event.detail.draft;
+      if (typeof event.detail?.draft === "string") { pendingDraft = event.detail.draft; pendingSend = event.detail.send === true; }
       if (!open) toggle(true);
-      else if (pendingDraft) { lazy.broadcastToLimaPages("assistant.draft", { text: pendingDraft.slice(0, 4000) }); pendingDraft = ""; }
+      else if (pendingDraft) {
+        lazy.broadcastToLimaPages("assistant.draft", { text: pendingDraft.slice(0, 4000), send: pendingSend });
+        pendingDraft = "";
+        pendingSend = false;
+      }
     });
     win.addEventListener("LimaAssistantClose", () => { if (open) toggle(false); });
     win.addEventListener("LimaAssistantAttention", event => { needsHandoff = event.detail === true; paint(); });
