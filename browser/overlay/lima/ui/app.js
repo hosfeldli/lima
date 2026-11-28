@@ -4,13 +4,13 @@ import { SETTLE } from "./motion.sys.mjs";
  * Sources are ES modules; the build bundles them into one classic script
  * because module scripts cannot load cross-origin into about:lima. */
 import { bridge, el, setPage } from "./lib.js";
-import { renderActivity, renderRun } from "./home.js";
-import { renderIndex, renderNote, renderNotesHelp } from "./notes.js";
+import { renderActivity, renderAutomations, renderBriefing, renderBrowsingRewind, renderCleanup, renderRun } from "./home.js";
+import { renderIndex, renderNote, renderNoteGraph, renderNotesHelp } from "./notes.js";
 import { renderAssistant } from "./assistant.js";
 import { renderWorkspace } from "./workspace.js";
 import { renderChat, renderMedia } from "./chat.js";
 import { renderAttachment } from "./composer.js";
-import { renderStudio } from "./studio.js";
+import { renderExtract, renderStudio } from "./studio.js";
 import { renderWelcome } from "./welcome.js";
 import { renderWhatsNew } from "./whatsnew.js";
 import { renderMini } from "./mini.js";
@@ -33,6 +33,12 @@ const routes = [
   [() => params.get("view") === "whats-new", () => renderWhatsNew(app)],
   [() => params.get("view") === "mini", () => renderMini(app)],
   [() => params.get("view") === "notes-help", () => renderNotesHelp(app)],
+  [() => params.get("view") === "rewind", () => renderBrowsingRewind(app)],
+  [() => params.get("view") === "automations", () => renderAutomations(app, params.get("id"))],
+  [() => params.get("view") === "briefing", () => renderBriefing(app, params.get("id"))],
+  [() => params.get("view") === "cleanup", () => renderCleanup(app)],
+  [() => params.get("view") === "extract" && params.has("capture"), () => renderExtract(app, params.get("capture"))],
+  [() => params.get("view") === "graph" && params.has("note"), () => renderNoteGraph(app, params.get("note"))],
   [() => params.get("view") === "image", () => {
     const workspace = params.get("imageWorkspace");
     if (workspace && params.has("vectorDocument")) return renderStudioVector(app, workspace, params.get("vectorDocument"));

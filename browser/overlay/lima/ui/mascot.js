@@ -139,6 +139,7 @@ const PERFORM = {
 
 /** Plays a reaction to `event` (complete, failed, blocked, delegate, listen, receive). */
 export function react(character, event) {
+  if (character) { character.limaActiveAt = Date.now(); wake(character); }
   if (!character?.isConnected || !lively(character)) return;
   const pool = REACTIONS[event];
   if (!pool) return;
@@ -177,4 +178,70 @@ export function bringToLife(character, seed) {
   if (!idleTimer) scheduleIdle();
 }
 
-addEventListener("pagehide", () => clearTimeout(idleTimer), { once: true });
+/* Celebrations, for meaningful finished work only (companion.js decides):
+ * Subtle is a short hop with sparks (about a second); Expressive adds a
+ * burst of confetti (under two seconds). Drawn inside Pip's own art, so
+ * nothing covers the page or takes clicks or focus. Off: none. */
+let celebrations = "subtle";
+export function setCelebrations(value) { if (["off", "subtle", "expressive"].includes(value)) celebrations = value; }
+
+export function celebrate(character, level = "standard") {
+  if (!character?.isConnected || celebrations === "off") return;
+  character.limaActiveAt = Date.now();
+  wake(character);
+  if (!lively(character)) return;
+  try {
+    if (level === "major") { PERFORM.spin(character); setTimeout(() => character.isConnected && PERFORM.celebrate(character), 450); }
+    else { IDLES.hop(character); PERFORM.celebrate(character); }
+    if (celebrations === "expressive") {
+      overlay(character, group => {
+        for (let i = 0; i < (level === "major" ? 14 : 9); i++) {
+          const angle = (i / 9) * Math.PI * 2;
+          group.append(svg("rect", { x: 50 + Math.cos(angle) * 30, y: 40 + Math.sin(angle) * 22, width: 4, height: 7, rx: 1,
+            transform: `rotate(${i * 37} ${50 + Math.cos(angle) * 30} ${40 + Math.sin(angle) * 22})`,
+            fill: i % 3 === 0 ? "var(--mascot-accent, var(--ink-2))" : i % 3 === 1 ? "var(--ink)" : "var(--ink-3, #999)" }));
+        }
+      }, [{ opacity: 0, transform: "scale(.5)" }, { opacity: 1, transform: "scale(1.1)", offset: .3 }, { opacity: 0, transform: "scale(1.35) translateY(-6px)" }], level === "major" ? 1800 : 1300);
+    }
+  } catch {}
+}
+
+/* Naps: an idle Pip grows drowsy (slow blinks) and then sleeps (eyes
+ * closed, slow breathing at a low frame rate); any activity, a new task or
+ * a reaction wakes it. Never while working or asking for attention, never
+ * when animations are off; Reduce Motion keeps the expressions still.
+ * The nap time is a setting (Settings → General → Appearance). */
+let napMinutes = 5;
+let lastActivity = Date.now();
+const RESTFUL = new Set(["idle", undefined, "complete"]);
+export function setNapMinutes(value) { napMinutes = Number.isFinite(value) ? value : 5; checkRest(); }
+
+/** Wakes a character (or every one): a stretch when it was asleep. */
+export function wake(character = null) {
+  lastActivity = Date.now();
+  for (const node of character ? [character] : resting) {
+    const was = node.dataset.rest;
+    if (!was) continue;
+    delete node.dataset.rest;
+    if (was === "sleeping" && lively(node)) {
+      node.dataset.rest = "waking";
+      setTimeout(() => { if (node.dataset.rest === "waking") delete node.dataset.rest; }, 700);
+    }
+  }
+}
+
+function checkRest() {
+  const idle = Date.now() - lastActivity;
+  for (const character of resting) {
+    if (!character.isConnected) continue;
+    const restful = RESTFUL.has(character.dataset.state) && character.dataset.personality !== "off" && napMinutes > 0 && !document.hidden;
+    const since = Math.min(idle, Date.now() - (character.limaActiveAt ?? 0));
+    const next = !restful ? null : since >= napMinutes * 60_000 ? "sleeping" : since >= Math.min(2, napMinutes * 0.4) * 60_000 ? "drowsy" : null;
+    if (next) { if (character.dataset.rest !== next && character.dataset.rest !== "waking") character.dataset.rest = next; }
+    else if (character.dataset.rest && character.dataset.rest !== "waking") delete character.dataset.rest;
+  }
+}
+const restTimer = setInterval(checkRest, 10_000);
+for (const type of ["pointerdown", "keydown", "wheel"]) addEventListener(type, () => { if (Date.now() - lastActivity > 1000) wake(); }, { passive: true, capture: true });
+
+addEventListener("pagehide", () => { clearTimeout(idleTimer); clearInterval(restTimer); }, { once: true });

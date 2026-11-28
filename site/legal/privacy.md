@@ -7,6 +7,14 @@ Liam Hosfeld publishes Lima. We never see your notes, chats, files or browsing: 
 ## What stays on your Mac
 Notes, chats, workspace history, recorded activity, Companion memory and the personal details you enter are kept in an encrypted store whose key is in your macOS Keychain. There is no cloud copy. Lima keeps a week of daily backups of that store on your Mac, still encrypted, and an export you make goes only where you save it. Private windows are never recorded or shown to agents.
 
+The same encrypted store keeps what newer features record, all on your Mac:
+- **Clipboard history**, only if you turn it on: what you copy, for 7 days by default. Password managers, items apps mark as passwords or one-time codes, and text that looks like a key or token are never kept. Agents can't read it unless you allow them.
+- **The agent activity journal**: what agents did and, for notes and workspace files they changed, the earlier version so you can restore it.
+- **Browsing Rewind**: pages you closed, with the space and folder they were in, for 30 days. Private windows are never recorded.
+- **Automations** you teach Lima, with their run history, and your **Daily Briefings**.
+
+Text extraction, recipe import, tab cleanup and note relationships are computed on your Mac; nothing is uploaded for them.
+
 Problem reports stay on your Mac too. When you create one in Settings, Lima writes it to a file (recent logs with email addresses, tokens and your home folder removed) and opens an email draft; nothing is sent unless you send that email yourself.
 
 ## Where data goes, and when
@@ -17,7 +25,7 @@ Problem reports stay on your Mac too. When you create one in Settings, Lima writ
 | Your AI provider (Companion memory) | Your requests and recorded activity since its last update, to write short notes about you | Once a day while Companion memory is on (on by default; Settings turns it off) |
 | Your search engine (Google by default for new installs) | What you search for, and what you type into Lima Search for suggestions | When you search, outside private windows; you can change the engine or turn suggestions off in Settings |
 | Lima's update storage (Google Cloud Storage) | Ordinary download requests, with no identifiers: the update feed, and the parts of an update your copy of Lima doesn't already have | Update checks every few hours; when an update is staged over a day, your Mac's random place in that day never leaves it |
-| Websites | What any browser sends | When you visit them; link previews and note images are fetched once, without cookies, when you add them |
+| Websites | What any browser sends | When you visit them; link previews and note images are fetched once, without cookies, when you add them. A live value in a note asks the site you named for its data, without cookies, only when you press refresh (Lima asks you first for each site). Automations you taught Lima visit their website when they run |
 | Google (Gmail and Calendar) | Read-only access you grant | Only if you connect them; counts, meetings and mail previews stay on your Mac |
 | Apple | Audio if you choose Apple Speech dictation; location requests through Location Services | Only when you use those features; default dictation runs on your Mac |
 | Your AI provider (Messages) | Texts an agent reads from Messages on your Mac, and the text it sends | Only if you turn Messages on in Integrations; you approve reading once per task and every message sent |

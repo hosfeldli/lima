@@ -55,7 +55,7 @@ public struct Note: Codable, Equatable, Sendable {
 
 public struct CanvasBlock: Codable, Equatable, Sendable {
     public enum BlockType: String, Codable, Sendable, CaseIterable {
-        case text, image, table, drawing, flow, code, webpage, liveData, automation, linkedNote
+        case text, image, table, drawing, flow, code, webpage, liveData, automation, linkedNote, card
     }
 
     public var id: String

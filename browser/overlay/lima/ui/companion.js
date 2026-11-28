@@ -1,6 +1,6 @@
 import { characterArt } from "./mascot-look.sys.mjs";
 import { bridge, el, icon, onEvent, prefs } from "./lib.js";
-import { bringToLife, react, setMascotTheme } from "./mascot.js";
+import { bringToLife, celebrate, react, setCelebrations, setMascotTheme, setNapMinutes, wake } from "./mascot.js";
 
 const pauseCompanions = () => document.documentElement.toggleAttribute("lima-hidden", document.hidden);
 document.addEventListener("visibilitychange", pauseCompanions);
@@ -53,11 +53,14 @@ function applyPersonality(value) {
 }
 bridge?.browser("agentPreferences", {}).then(data => {
   if (data?.personality) applyPersonality(data.personality);
+  if (Number.isFinite(data?.nap)) setNapMinutes(data.nap);
+  if (data?.celebrations) setCelebrations(data.celebrations);
   if (data?.mascotTheme) setMascotTheme(data.mascotTheme);
   applyTheme(data?.theme);
 }).catch(() => {});
 onEvent(({ event, data }) => {
   if (event === "ui.personality") applyPersonality(data);
+  if (event === "ui.pipPrefs") { setNapMinutes(data?.nap); setCelebrations(data?.celebrations); }
   if (event === "ui.theme") applyTheme(data);
   if (event === "ui.visualActivity") { visualGeneration++; receiveVisualState(data); }
   if (event === "ui.companionVisible") document.documentElement.toggleAttribute("lima-panel-hidden", !data);
@@ -119,6 +122,21 @@ export function setCompanionState(element, state, label) {
   if (element.dataset.state === state) return;
   const previous = element.dataset.state;
   element.dataset.state = state;
+  // Working, waiting or done: awake.
+  if (state !== "idle") { element.limaActiveAt = Date.now(); wake(element); }
   element.lastChild.replaceChildren(...(ACCESSORIES[state] ? [icon(ACCESSORIES[state])] : []));
   if (previous !== undefined && REACTS_TO[state]) react(element, REACTS_TO[state]);
+}
+
+/** Celebrates a finished task once (across Lima's pages): Standard for a
+ * task, Major when several agents worked on it. Never for a partial result,
+ * one with warnings or one that still needs you. */
+export function celebrateTask(character, task, children = []) {
+  if (!character || task?.state !== "completed" || task.parentID || (task.attention && !task.attention.dismissed) || task.issues?.length) return;
+  if (children.some(child => ["failed", "blocked"].includes(child.state))) return;
+  let done = [];
+  try { done = JSON.parse(prefs.get("celebrated", "[]")); } catch {}
+  if (done.includes(task.id)) return;
+  prefs.set("celebrated", JSON.stringify([...done, task.id].slice(-200)));
+  celebrate(character, children.length >= 2 ? "major" : "standard");
 }

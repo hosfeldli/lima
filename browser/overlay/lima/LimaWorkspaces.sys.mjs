@@ -24,6 +24,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   SessionStore: "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
   broadcastToLimaPages: "resource://lima/actors/LimaParent.sys.mjs",
   mainWindow: "resource://lima/LimaTabs.sys.mjs",
+  LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   sidebarCard: "resource://lima/LimaSidebar.sys.mjs",
 });
 
@@ -1324,6 +1325,18 @@ class Workspaces {
       if (request.kind === "notesUnarchive") return reply(await lazy.LimaNotesBookmarks.unarchiveNote(request.noteId));
       if (request.kind === "listTabs") return reply(this.#pages(win, request.workspaceId).map(tab => ({ url: tabURL(tab), title: tab.label, selected: tab.selected, folder: this.#tabFolderPath(tab), icon: tab.limaIconAs ?? null })));
       if (request.kind === "action") return reply(await this.#act(win, request));
+      // Smart Tab Cleanup for an agent (after you allowed it): the analysis,
+      // or the review page opened in the background for you to decide.
+      if (request.kind === "tabsAnalyze" || request.kind === "tabsProposeCleanup") {
+        const { LimaTabCleanup } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
+        if (request.kind === "tabsProposeCleanup") {
+          lazy.LimaTabs.openOrFocus(win, "about:lima?view=cleanup", { background: true });
+          return reply({ opened: true, message: "The cleanup review is open in a background tab; the user chooses what to apply." });
+        }
+        const result = LimaTabCleanup.analyze(win);
+        return reply({ space: result.space, total: result.total, protected: result.protected.length,
+          suggestions: result.suggestions.map(entry => ({ category: entry.id, title: entry.title, detail: entry.detail, tabs: entry.changes.map(change => ({ title: change.title, action: change.action, destination: change.destination })) })) });
+      }
       if (request.kind === "readTab") return reply(await this.#read(win, request.workspaceId, request.url));
       throw new Error(`unknown request ${request.kind}`);
     } catch (error) {

@@ -32,6 +32,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaAppearance: "resource://lima/LimaAppearance.sys.mjs",
   LimaMini: "resource://lima/LimaMini.sys.mjs",
+  LimaRecipes: "resource://lima/LimaRecipes.sys.mjs",
+  LimaTeach: "resource://lima/LimaTeach.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   tabURL: "resource://lima/LimaTabs.sys.mjs",
   LimaWorkspaces: "resource://lima/LimaWorkspaces.sys.mjs",
@@ -50,7 +52,7 @@ const SOURCE = {
   terminal: { kind: "other", icon: "terminal" }, context: { kind: "other", icon: "activity" }, ai: { kind: "other", icon: "spark" },
   app: { kind: "app", icon: "app" }, tool: { kind: "command", icon: "bolt" }, file: { kind: "file", icon: "file" },
 };
-const SCOPE_ICON = { tabs: "tab", notes: "note", files: "file", workspace: "workspace", history: "history", bookmarks: "bookmark",
+const SCOPE_ICON = { tabs: "tab", notes: "note", files: "file", workspace: "workspace", history: "history", bookmarks: "bookmark", clipboard: "copy",
   web: "globe", page: "web", commands: "bolt", ask: "spark" };
 // What Search may look in by default (Settings → Search → Universal Search).
 export const PREFS = {
@@ -256,8 +258,8 @@ class Panel {
   /** `context` (optional): { kind: "page" | "selection", title, url, text }.
    * The chip says exactly what Quick Ask will share. Opening again while
    * open keeps the query and returns focus to the input. */
-  open(initial = "", { context = null, ask = null, mode = "new" } = {}) {
-    if (this.isOpen && !initial && !context && !ask) {
+  open(initial = "", { context = null, ask = null, mode = "new", target = null, summoned = false } = {}) {
+    if (this.isOpen && !initial && !context && !ask && !target) {
       this.input.focus();
       return;
     }
@@ -275,7 +277,9 @@ class Panel {
     this.applyTheme();
     this.previousFocus = this.doc.activeElement;
     this.scrim.hidden = false;
-    this.target = null;
+    this.target = target && this.allowed(target) ? target : null;
+    this.summoned = summoned;
+    this.clipKind = null;
     this.pendingCommand = null;
     this.confirming = null;
     this.followUp = null;
@@ -455,6 +459,9 @@ class Panel {
     this.input.setAttribute("aria-expanded", "false");
     this.setContext(null);
     this.suggester?.stop();
+    // Opened with ⌘⇧V from another app: Escape goes back there.
+    if (this.summoned && restoreFocus) { this.summoned = false; lazy.LimaBridge.request("system.activatePrevious").catch(() => {}); return; }
+    this.summoned = false;
     // Back to where Search was opened from.
     if (restoreFocus) {
       try {
@@ -514,6 +521,7 @@ class Panel {
       this.paint();
       return;
     }
+    if (target === "clipboard") return this.clipboardQuery(text, generation);
     if (target === "ask") {
       this.set.setBest(text ? [this.askRow(text, { primary: true })] : []);
       if (text && !this.private) this.set.setAI([this.delegateRow(text)]);
@@ -830,6 +838,91 @@ class Panel {
     this.paint();
   }
 
+  // MARK: Clipboard
+
+  /** @clipboard (⌘⇧V): what you copied, newest first, pinned on top. */
+  async clipboardQuery(text, generation) {
+    const kinds = [[null, "All"], ["text", "Text"], ["link", "Links"], ["image", "Images"], ["code", "Code"]];
+    this.scopeHint.hidden = false;
+    this.scopeHint.replaceChildren(...kinds.map(([kind, label]) => el(this.doc, "button", { type: "button", class: "lima-s-hint-scope",
+      "aria-pressed": String((this.clipKind ?? null) === kind), onmousedown: event => event.preventDefault(),
+      onclick: () => { this.clipKind = kind; this.selectedKey = null; this.query(); } }, label)),
+    el(this.doc, "span", { class: "lima-s-hint-key" }, el(this.doc, "kbd", { text: "→" }), " Pin, plain text, delete"));
+    this.set.titles = ["Clipboard"];
+    this.set.loading = true;
+    this.paint();
+    let entries = [];
+    let enabled = true;
+    try {
+      const settings = await lazy.LimaBridge.request("clipboard.settings", {});
+      enabled = settings?.enabled === true;
+      if (enabled) entries = await lazy.LimaBridge.request("clipboard.list", { query: text, ...(this.clipKind ? { kind: this.clipKind } : {}), limit: 60 });
+    } catch {}
+    if (generation !== this.generation) return;
+    this.set.loading = false;
+    if (!enabled) {
+      this.set.setBest([{ key: "clip:enable", icon: "copy", title: "Turn on clipboard history", subtitle: "Keeps what you copy on this Mac, encrypted, for 7 days. Passwords are never kept.",
+        action: "Open settings", run: () => lazy.LimaTabs.openOrFocus(this.win, "about:lima?view=integrations&section=search") }]);
+      this.paint();
+      return;
+    }
+    const icon = { text: "paragraph", link: "link", image: "image", file: "file", color: "web", code: "terminal" };
+    this.set.setBest(entries.map(entry => {
+      const first = entry.text.split("\n").find(line => line.trim())?.trim() ?? entry.text;
+      return { key: `clip:${entry.id}`, kind: "clip", clip: entry, icon: icon[entry.kind] ?? "copy",
+        image: entry.kind === "image" && entry.image ? `data:image/png;base64,${entry.image}` : undefined,
+        title: entry.kind === "image" ? "Image" : first.length > 120 ? `${first.slice(0, 117)}…` : first,
+        subtitle: [entry.pinned ? "Pinned" : null, entry.app || null, ago(entry.at)].filter(Boolean).join(" · "),
+        swatch: entry.kind === "color" ? entry.text.trim() : undefined, copyText: entry.kind === "image" ? undefined : entry.text,
+        action: this.summoned ? "Paste" : "Copy", run: () => this.useClip(entry) };
+    }));
+    if (!entries.length) this.set.setBest([]);
+    this.paint();
+  }
+
+  /** ↩ on a clipboard item: pasted into the app you came from (⌘⇧V), or
+   * copied (inside Lima). */
+  async useClip(entry, { plain = false } = {}) {
+    if (this.summoned) {
+      const result = await lazy.LimaBridge.request("clipboard.paste", { id: entry.id, plain });
+      if (!result?.pasted) this.notify("Copied. Press ⌘V to paste it.");
+      return;
+    }
+    await lazy.LimaBridge.request("clipboard.copy", { id: entry.id, plain });
+    this.notify(plain ? "Copied as plain text" : "Copied");
+  }
+
+  clipActions(item) {
+    const entry = item.clip;
+    return [
+      { key: "act:paste", icon: "copy", title: this.summoned ? "Paste" : "Copy", action: "Use", run: () => this.useClip(entry) },
+      entry.kind !== "image" ? { key: "act:plain", icon: "paragraph", title: this.summoned ? "Paste as plain text" : "Copy as plain text", action: "Use", run: () => this.useClip(entry, { plain: true }) } : null,
+      { key: "act:pin", icon: "star", title: entry.pinned ? "Unpin" : "Pin", action: entry.pinned ? "Unpin" : "Pin", inline: true,
+        run: async () => { await lazy.LimaBridge.request("clipboard.pin", { id: entry.id, pinned: !entry.pinned }); this.actionsFor = null; this.query(); } },
+      entry.kind !== "image" ? { key: "act:note", icon: "note", title: "Save to note", action: "Save", run: async () => {
+        const note = await lazy.LimaBridge.request("notes.create", { title: entry.text.split("\n")[0].slice(0, 60) || "Clipboard", markdown: entry.kind === "code" ? `\`\`\`\n${entry.text}\n\`\`\`` : entry.text });
+        lazy.LimaTabs.openOrFocus(this.win, `about:lima?note=${encodeURIComponent(note.id)}`);
+      } } : null,
+      { key: "act:delete", icon: "trash", title: "Delete from history", action: "Delete", inline: true,
+        run: async () => { await lazy.LimaBridge.request("clipboard.delete", { id: entry.id }); this.actionsFor = null; this.query(); } },
+    ].filter(Boolean);
+  }
+
+  /** Space on an empty query: the selected item in full. */
+  previewClip(item) {
+    const doc = this.doc;
+    const entry = item.clip;
+    const body = entry.kind === "image" && entry.image ? el(doc, "img", { class: "lima-s-clip-image", src: `data:image/png;base64,${entry.image}`, alt: "Copied image" })
+      : el(doc, "pre", { class: "lima-s-clip-text", text: entry.text.slice(0, 20000) });
+    this.actionsFor = { item, actions: this.clipActions(item) };
+    this.selectedKey = this.actionsFor.actions[0].key;
+    this.results.replaceChildren(el(doc, "div", { class: "lima-s-clip-preview" }, body),
+      el(doc, "div", { class: "lima-s-section" }, this.actionsFor.actions.map((action, index) => this.row(action, index))));
+    this.items = this.actionsFor.actions;
+    this.markSelection();
+    this.paintFoot();
+  }
+
   // MARK: Commands
 
   /** Lima's own commands, with natural-language aliases. */
@@ -861,6 +954,30 @@ class Panel {
       { id: "volume", title: "Set volume", icon: "volume", aliases: ["volume", "louder", "quieter", "turn it up", "turn it down"], capability: "audio.volume" },
       { id: "playpause", title: "Play or pause music", icon: "play", aliases: ["play", "pause", "music", "resume", "stop music"], capability: "media.playpause" },
       { id: "next", title: "Next track", icon: "next", aliases: ["skip", "next song"], capability: "media.next" },
+      { id: "clipboard", title: "Clipboard history", icon: "copy", aliases: ["paste", "copied", "clipboard", "pasteboard"], run: () => {
+        this.win.setTimeout(() => LimaSearchPanel.open(this.win, "", { target: "clipboard" }), 0);
+      } },
+      { id: "extract", title: "Extract text from screen", icon: "paragraph", aliases: ["ocr", "copy text from screen", "read screen", "scan qr", "qr code", "screenshot text"], run: async () => {
+        const record = await lazy.LimaBridge.request("capture.take", { mode: "region" });
+        const url = `about:lima?view=extract&capture=${encodeURIComponent(record.id)}`;
+        const system = Services.scriptSecurityManager.getSystemPrincipal();
+        const glance = this.win.gZenGlanceManager;
+        if (glance?.openGlance) {
+          const rect = this.win.gBrowser.selectedBrowser.getBoundingClientRect();
+          glance.openGlance({ url, triggeringPrincipal: system, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2, width: 0, height: 0 });
+        } else lazy.LimaTabs.openOrFocus(this.win, url);
+      } },
+      { id: "teach", title: "Teach Lima a task", icon: "spark", aliases: ["record", "automate", "automation", "macro", "teach", "repeat this"], run: () => lazy.LimaTeach.start(this.win) },
+      { id: "automations", title: "Your automations", icon: "bolt", aliases: ["automations", "recorded tasks", "macros"], run: () => lazy.LimaTabs.openOrFocus(this.win, "about:lima?view=automations") },
+      { id: "briefing", title: "Daily briefing", icon: "calendar", aliases: ["briefing", "my day", "good morning", "what's next", "agenda"], run: () => lazy.LimaTabs.openOrFocus(this.win, "about:lima?view=briefing") },
+      { id: "rewind", title: "Browsing Rewind", icon: "history", aliases: ["recently closed", "closed tabs", "reopen", "restore tabs", "history timeline"], run: () => lazy.LimaTabs.openOrFocus(this.win, "about:lima?view=rewind") },
+      { id: "cleanup", title: "Clean up tabs", icon: "check", aliases: ["organize tabs", "tidy tabs", "declutter", "duplicate tabs", "too many tabs"], run: () => lazy.LimaTabs.openOrFocus(this.win, "about:lima?view=cleanup") },
+      { id: "recipe", title: "Import recipe from this page", icon: "note", aliases: ["save recipe", "recipe", "cooking"], run: async () => {
+        const result = await lazy.LimaRecipes.importFrom(this.win);
+        if (result?.error) return { notice: result.error };
+        return null;
+      } },
+      { id: "research", title: "New research board", icon: "canvas", aliases: ["research", "compare options", "research board"], capability: "research.new" },
       { id: "dictation", title: "Start dictation", icon: "mic", aliases: ["dictate", "voice", "transcribe", "speak"], run: () => lazy.toggleDictation(this.win) },
       { id: "schedules", title: "View scheduled tasks", icon: "calendar", aliases: ["schedules", "automations", "recurring", "cron"], run: open("about:lima?view=schedules") },
       { id: "downloads", title: "Show downloads", icon: "download", aliases: ["downloads", "downloaded files"], private: true, run: () => lazy.LimaTabs.openOrFocus(this.win, "about:downloads") },
@@ -1138,7 +1255,8 @@ class Panel {
     const where = (label, icon, value, background = false) => ({ key: `act:${label}`, icon, title: label, action: "Open", run: () => {
       this.overrideWhere = value; this.background = background; return item.run();
     } });
-    if (item.browser) {
+    if (item.clip) actions.push(...this.clipActions(item));
+    else if (item.browser) {
       actions.push(where("Open in a new tab", "plus", "new"), where("Open in this tab", "tab", "here"), where("Open in the background", "tab", "new", true));
       if (this.workspace) actions.push(where(`Open in ${this.workspace.name}`, "workspace", "workspace"));
       if (!this.private) actions.push(where("Open in Mini Lima", "web", "mini"));
@@ -1316,9 +1434,10 @@ class Panel {
     if (item.parts) for (const part of item.parts) title.append(part.strong ? el(doc, "strong", { text: part.text }) : part.text);
     else title.textContent = item.title;
     const tool = item.tool;
-    const icon = tool?.swatch ? el(doc, "span", { class: "lima-s-swatch" })
+    const swatch = tool?.swatch ?? item.swatch;
+    const icon = swatch ? el(doc, "span", { class: "lima-s-swatch" })
       : item.image ? picture(doc, item.image, item.icon) : glyph(doc, item.icon ?? "search");
-    if (tool?.swatch) icon.style.background = tool.swatch;
+    if (swatch) icon.style.background = swatch;
     const trailing = selected
       ? el(doc, "span", { class: "lima-s-action", "aria-hidden": "true" }, el(doc, "kbd", { text: "↩" }), ` ${item.action ?? "Open"}`)
       : item.shortcut ? el(doc, "span", { class: "lima-s-shortcut", "aria-hidden": "true" }, el(doc, "kbd", { text: item.shortcut }))
@@ -1516,6 +1635,9 @@ class Panel {
       event.preventDefault();
     } else if (this.answering) {
       // Typing a new query leaves the answer; arrows stay in the text field.
+    } else if (event.key === " " && item?.clip && !input.value && !this.actionsFor) {
+      event.preventDefault();
+      this.previewClip(item);
     } else if (event.key === "ArrowDown" || (event.key === "n" && event.ctrlKey)) {
       event.preventDefault();
       const next = this.items[Math.min(this.items.length - 1, index + 1)]?.key;
@@ -1590,6 +1712,55 @@ export const LimaSearchPanel = {
    * is open keeps the query and focuses the input. */
   install(win) {
     this.installAddressBar(win);
+    // The Daily Briefing, when it's ready: one quiet notice, never a tab.
+    if (!win.limaBriefingListener && !lazy.PrivateBrowsingUtils.isWindowPrivate(win)) {
+      win.limaBriefingListener = true;
+      const off = lazy.LimaBridge.onEvent(message => {
+        if (message.event !== "briefing.ready" || Services.wm.getMostRecentWindow("navigator:browser") !== win) return;
+        const count = message.data?.count ?? 0;
+        import("resource://lima/LimaSidebar.sys.mjs").then(({ showSidebarNotice }) => showSidebarNotice(win, {
+          title: "Your briefing is ready", detail: count ? `${count} item${count === 1 ? "" : "s"}` : "Nothing needs you today", tone: "ok",
+          actions: [["Open", () => lazy.LimaTabs.openOrFocus(win, "about:lima?view=briefing")]],
+        })).catch(() => {});
+      });
+      win.addEventListener("unload", off, { once: true });
+    }
+    // ⌘⇧H: Browsing Rewind. History menu: the same.
+    if (!win.limaRewindKey && !lazy.PrivateBrowsingUtils.isWindowPrivate(win)) {
+      win.limaRewindKey = true;
+      win.addEventListener("keydown", event => {
+        if (event.metaKey && event.shiftKey && !event.altKey && !event.ctrlKey && event.code === "KeyH") {
+          event.preventDefault();
+          event.stopPropagation();
+          lazy.LimaTabs.openOrFocus(win, "about:lima?view=rewind");
+        }
+      }, true);
+      const history = win.document.getElementById("goPopup") ?? win.document.getElementById("historyMenuPopup");
+      if (history && !win.document.getElementById("lima-history-rewind")) {
+        const item = win.document.createXULElement("menuitem");
+        item.id = "lima-history-rewind";
+        item.setAttribute("label", "Browsing Rewind");
+        item.setAttribute("key", "");
+        item.setAttribute("acceltext", "⇧⌘H");
+        item.addEventListener("command", () => lazy.LimaTabs.openOrFocus(win, "about:lima?view=rewind"));
+        history.prepend(item, win.document.createXULElement("menuseparator"));
+      }
+    }
+    // ⌘⇧V anywhere (the runtime's shortcut helper): clipboard history in the
+    // front Lima window.
+    if (!win.limaClipboardListener && !lazy.PrivateBrowsingUtils.isWindowPrivate(win)) {
+      win.limaClipboardListener = true;
+      const off = lazy.LimaBridge.onEvent(message => {
+        if (message.event !== "ui.clipboardOpen") return;
+        const front = Services.wm.getMostRecentWindow("navigator:browser");
+        const main = front && !front.document.documentElement.hasAttribute("lima-mini") && !lazy.PrivateBrowsingUtils.isWindowPrivate(front) ? front
+          : [...Services.wm.getEnumerator("navigator:browser")].find(other => !other.document.documentElement.hasAttribute("lima-mini") && !lazy.PrivateBrowsingUtils.isWindowPrivate(other));
+        if (main !== win) return;
+        win.focus();
+        LimaSearchPanel.open(win, "", { target: "clipboard", summoned: true });
+      });
+      win.addEventListener("unload", off, { once: true });
+    }
     const ui = win.gZenUIManager;
     if (!ui?.handleNewTab || ui.limaWrapped) return;
     const original = ui.handleNewTab.bind(ui);

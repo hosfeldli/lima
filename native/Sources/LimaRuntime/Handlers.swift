@@ -312,11 +312,18 @@ extension Runtime {
             let kind = Note.Kind(rawValue: params.optionalString("kind") ?? "classic") ?? .classic
             let note = try await self.notes.create(title: params.optionalString("title") ?? "", kind: kind, markdown: params.optionalString("markdown") ?? "")
             self.recordActivity(ActivityEvent(kind: .note, title: note.title, detail: "created", metadata: ["noteId": note.id]))
+            await self.journalSimple(context, kind: "note.create", summary: "Created “\(note.title)”", resource: .init(type: "note", id: note.id, title: note.title),
+                                     reversibility: .reversible, recovery: "archiveNote", permission: "notes:write")
             return try JSONValue.from(note)
         }
         register("notes.trash") { [unowned self] params, context in
             try await self.requireNotesWrite(context)
-            try await self.notes.trash(try params.string("id")); return .null
+            let id = try params.string("id")
+            let title = (try? await self.notes.get(id))?.title ?? "a note"
+            try await self.notes.trash(id)
+            await self.journalSimple(context, kind: "note.trash", summary: "Moved “\(title)” to the trash", resource: .init(type: "note", id: id, title: title),
+                                     reversibility: .reversible, recovery: "untrashNote", permission: "notes:write")
+            return .null
         }
         register("notes.restore") { [unowned self] params, context in
             try await self.requireNotesWrite(context)
@@ -335,7 +342,7 @@ extension Runtime {
             let author = EditAuthor(label: params.optionalString("author") ?? (context.origin == .browser ? "user" : "agent:\(context.origin.rawValue)"))
             let base = params?["baseRevision"]?.intValue
             do {
-                let note = try await self.notes.apply(edits, to: try params.string("id"), author: author, baseRevision: base)
+                let note = try await self.journaledApply(edits, to: try params.string("id"), author: author, baseRevision: base, context: context)
                 self.recordActivity(ActivityEvent(kind: .note, title: note.title, detail: "edited", metadata: ["noteId": note.id]))
                 return try JSONValue.from(note)
             } catch let error as NoteEditError {

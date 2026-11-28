@@ -263,6 +263,15 @@ public final class CapabilityRegistry: @unchecked Sendable {
             let note = try await runtime.notes.create(title: input.isEmpty ? "Untitled Canvas" : input, kind: .canvas)
             return CapabilityResult.open("about:lima?note=\(note.id)")
         }
+        add("research.new", "New Research Board", "Sources, products, comparisons and conclusions on one canvas", category: "create", icon: "canvas",
+            keywords: ["research", "compare", "board", "evidence"], input: ("What you're researching", false), mcp: "notes:write", rank: 12) { input, runtime, _ in
+            let title = input.isEmpty ? "Research" : String(input.prefix(120))
+            var note = try await runtime.notes.create(title: title, kind: .canvas)
+            var edits: [NoteEdit] = [.setTags([ResearchBoard.tag])]
+            if !input.isEmpty { edits += ResearchBoard.add(.init(kind: .objective, title: title), to: note, author: "user") }
+            note = try await runtime.notes.apply(edits, to: note.id, author: .user)
+            return CapabilityResult.open("about:lima?note=\(note.id)")
+        }
         add("workspace.new", "New AI Workspace", "A folder and an agent that work together in their own tab folder", category: "ai", icon: "workspace",
             keywords: ["project", "agent", "folder"], input: ("Name", false), home: true, risk: .runBuildOrTest, mcp: "workspaces:create", rank: 9) { input, runtime, context in
             let workspace = try await runtime.createWorkspace(name: input.isEmpty ? "Workspace" : input, directory: nil, provider: .claude,

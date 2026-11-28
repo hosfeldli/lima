@@ -381,6 +381,11 @@ actor WorkspacePrompts {
             "The user hasn't answered yet. The request stays open in Lima; their answer will come to you as a new chat message. Don't ask again and don't work around it; end your turn with what you have."))
     }
 
+    /// Every open card (for the Daily Briefing's "Needs your attention").
+    func openCards() -> [(id: String, workspace: String, question: String)] {
+        requests.map { ($0.key, $0.value.workspace, $0.value.data["question"]?.stringValue ?? $0.value.data["title"]?.stringValue ?? "An agent is waiting for you") }
+    }
+
     /// Open cards for a workspace (its own, not its helpers').
     func hasCard(workspace: String) -> Bool { requests.values.contains { $0.workspace == workspace } }
 

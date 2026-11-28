@@ -11,6 +11,8 @@ case "daemon":
     await Daemon.run()
 case "grammar-shortcut":
     GrammarShortcut.run()
+case "clipboard-shortcut":
+    ClipboardShortcut.run()
 case "--stdio":
     StdioRelay.run()
 case "mcp":

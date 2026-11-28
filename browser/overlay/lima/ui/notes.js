@@ -1,6 +1,6 @@
 /* Notes: index (organized by the bookmark tree), classic editor and canvas. */
 import { bar, bridge, call, debounce, el, errorText, hydrateEmbeds, imageCache, icon, installEmbedActions, markdown, noteEmbed, onEvent, relativeTime, setPage } from "./lib.js";
-import { artifactFromBlock, CALCULATOR_TEMPLATE, evaluateFormula, noteFacts, noteScope, parseValueSource, valueChip, wireValues } from "./rich-content.js";
+import { artifactFromBlock, CALCULATOR_TEMPLATE, evaluateFormula, linkedValues, renderers, noteFacts, noteScope, parseValueSource, valueChip, valuesInMarkdown, wireValues } from "./rich-content.js";
 
 installEmbedActions();
 
@@ -37,13 +37,16 @@ export async function renderIndex(app) {
       filter,
       el("button", { onclick: () => createNote("classic") }, "New Note"),
       el("button", { onclick: () => createNote("canvas") }, "New Canvas"),
+      el("button", { onclick: () => createNote("research") }, "New Research Board"),
       el("button", { class: "ghost", onclick: newFolder }, "New Folder"), moveStatus, undoMove),
     el("div", { class: "prism-rule" }),
     body
   );
 
   async function createNote(kind) {
-    const note = await bridge.browser("createNote", { kind, title: kind === "canvas" ? "Untitled Canvas" : "Untitled" });
+    const research = kind === "research";
+    const note = await bridge.browser("createNote", { kind: research ? "canvas" : kind, title: research ? "Research" : kind === "canvas" ? "Untitled Canvas" : "Untitled" });
+    if (research) await call("notes.apply", { id: note.id, edits: [{ setTags: { _0: ["research"] } }], author: "user" });
     bridge.openTab(`about:lima?note=${encodeURIComponent(note.id)}`);
   }
 
@@ -157,6 +160,19 @@ export async function renderIndex(app) {
 
 // MARK: Note tab
 
+// Image comparisons show note attachments.
+renderers.attachment = id => attachmentURL(id);
+
+// Linked values ({{x := from "Other note"}}) read the other note's values.
+linkedValues.resolve = async (title, name) => {
+  const notes = await call("notes.list");
+  const wanted = title.trim().toLowerCase();
+  const match = notes.find(entry => !entry.trashed && (entry.title ?? "").trim().toLowerCase() === wanted);
+  if (!match) return NaN;
+  const other = await call("notes.get", { id: match.id });
+  return valuesInMarkdown(other.markdown ?? "")[name] ?? NaN;
+};
+
 export async function renderNote(app, id) {
   let note;
   try {
@@ -166,7 +182,7 @@ export async function renderNote(app, id) {
     app.replaceChildren(el("div", { class: "page narrow" }, el("p", { class: "error", text: `This note is not available: ${errorText(error)}` })));
     return;
   }
-  if (note.kind === "canvas") return renderCanvas(app, note);
+  if (note.kind === "canvas") return (note.tags ?? []).includes("research") ? renderResearch(app, note) : renderCanvas(app, note);
   return renderClassic(app, note);
 }
 
@@ -261,6 +277,7 @@ export function toMarkdown(root) {
       else if (tag === "em" || tag === "i") text += inner.trim() ? `*${inner}*` : inner;
       else if (tag === "code") text += `\`${child.textContent}\``;
       else if (tag === "s" || tag === "del" || tag === "strike") text += `~~${inner}~~`;
+      else if (tag === "a" && child.classList.contains("note-link")) text += `[[${child.dataset.noteTitle ?? child.textContent}]]`;
       else if (tag === "a") text += `[${inner}](${child.getAttribute("href")})`;
       else if (child.classList?.contains("note-value")) text += `{{${child.dataset.valueSource ?? ""}}}`;
       else if (tag === "img") text += `![${child.alt ?? ""}${child.dataset.width ? `|${child.dataset.width}` : ""}](${child.dataset.src ?? child.getAttribute("src") ?? ""})`;
@@ -500,6 +517,32 @@ async function renderClassic(app, note) {
       if (live) { live.limaLive = true; figure.replaceWith(live); } else figure.limaLive = true;
     }
   }
+  /* Export: Markdown keeps every live block as source (it reopens live in
+   * Lima); HTML is a snapshot with today's values and no scripts. */
+  function exportNote(format) {
+    const name = (title.value || "Untitled").replace(/[\\/:*?"<>|]+/g, "-");
+    let blob;
+    if (format === "md") blob = new Blob([`# ${title.value || "Untitled"}\n\n${toMarkdown(body)}\n`], { type: "text/markdown" });
+    else {
+      const copy = body.cloneNode(true);
+      for (const node of copy.querySelectorAll(".artifact-actions, .artifact-menu, button.note-value-button, .resize")) node.remove();
+      for (const input of copy.querySelectorAll("input, select, textarea")) {
+        const value = input.type === "checkbox" ? (input.checked ? "☑" : "☐") : input.localName === "select" ? input.selectedOptions?.[0]?.textContent ?? "" : input.value;
+        input.replaceWith(document.createTextNode(value));
+      }
+      for (const node of copy.querySelectorAll("[contenteditable]")) node.removeAttribute("contenteditable");
+      const escape = text => text.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+      const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escape(title.value || "Untitled")}</title>
+<style>body{font:16px/1.6 -apple-system,BlinkMacSystemFont,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;color:#222}.note-value{padding:1px 6px;border-radius:6px;background:#eee;font-weight:600}table{border-collapse:collapse}td,th{border:1px solid #ddd;padding:4px 8px}figure{margin:16px 0;padding:12px;border:1px solid #ddd;border-radius:10px}img{max-width:100%}</style></head>
+<body><h1>${escape(title.value || "Untitled")}</h1>${copy.innerHTML}<p style="color:#888;font-size:12px">Exported from Lima ${escape(new Date().toLocaleString())}</p></body></html>`;
+      blob = new Blob([html], { type: "text/html" });
+    }
+    const link = el("a", { href: URL.createObjectURL(blob), download: `${name}.${format}` });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+  }
   let archived = false;
   const archivedNotice = el("div", { class: "notice", hidden: true }, "This note is archived. ",
     el("button", { onclick: () => setArchived(false) }, "Restore"));
@@ -532,6 +575,9 @@ async function renderClassic(app, note) {
     { label: "Redo", hint: "⇧⌘Z", run: exec("redo") },
     "-",
     { label: "Copy share link", icon: "link", run: () => copyShareLink(), dirty: false },
+    { label: "Export as Markdown", icon: "download", run: () => exportNote("md"), dirty: false },
+    { label: "Export as HTML (values as they are now)", icon: "download", run: () => exportNote("html"), dirty: false },
+    { label: "Print or save as PDF…", icon: "download", run: () => print(), dirty: false },
     { label: archived ? "Restore from archive" : "Archive note", icon: "archive", run: () => setArchived(!archived), dirty: false },
   ]);
   /* A link that carries the note itself (compressed, after the #), opened
@@ -635,6 +681,14 @@ async function renderClassic(app, note) {
       source: f => `${f.name} := ${f.value ? "yes" : "no"}` },
     choice: { label: "Choice", detail: "named options, each a number", fields: [["name", "Name", "size"], ["options", "Options", "small=1, medium=1.5, large=2"]],
       source: f => `${f.name} := ${(f.options.split(",")[0] ?? "").split("=")[0].trim()} in ${f.options}` },
+    date: { label: "Date", detail: "a day you can change", fields: [["name", "Name", "trip"], ["value", "Date", "", "date"]],
+      source: f => `${f.name} := ${f.value}` },
+    button: { label: "Button", detail: "sets a value when pressed", fields: [["label", "Label", "Reset guests"], ["target", "Sets", "guests"], ["formula", "To", "4"]],
+      source: f => `button "${f.label.replace(/"/g, "'")}": ${f.target} = ${f.formula}` },
+    live: { label: "Live value", detail: "a number from a website, on request", fields: [["name", "Name", "rate"], ["url", "JSON address (https)", "https://api.example.com/rates.json"], ["path", "Number at", "rates.EUR"]],
+      source: f => `${f.name} := live "${f.url}"${f.path ? ` at ${f.path}` : ""}` },
+    linked: { label: "Linked value", detail: "a value from another note", fields: [["name", "Value name", "budget"], ["note", "From note", "Trip plan"]],
+      source: f => `${f.name} := from "${f.note.replace(/"/g, "'")}"` },
     formula: { label: "Formula", detail: "computed from values", fields: [["formula", "Formula", "budget / guests"], ["name", "Name (optional)", "each"], ["format", "Show as (optional)", "$, %, 0.0 or a unit"]],
       source: f => `${f.name ? `${f.name} = ` : ""}${f.formula}${f.format ? ` as ${f.format}` : ""}` },
   };
@@ -648,8 +702,15 @@ async function renderClassic(app, note) {
       const source = spec.source(values);
       const parsed = parseValueSource(source);
       let problem = "";
-      if (kind !== "formula" && (parsed.kind !== (kind === "toggle" ? "toggle" : kind) || !parsed.name)) {
-        problem = kind === "choice" ? "Give it a name and two or more options written as name=number." : "Give it a name (letters, digits and _) and numbers.";
+      if (kind === "button") {
+        if (parsed.kind !== "button") problem = "Give it a label, the value it sets (a name in this note) and a formula.";
+      } else if (kind === "live") {
+        if (parsed.kind !== "live") problem = "Give it a name, an https address that returns JSON, and where the number is (like rates.EUR).";
+      } else if (kind === "linked") {
+        if (parsed.kind !== "linked") problem = "Give the value's name (letters, digits and _) and the other note's title.";
+      } else if (kind !== "formula" && (parsed.kind !== (kind === "toggle" ? "toggle" : kind) || !parsed.name)) {
+        problem = kind === "choice" ? "Give it a name and two or more options written as name=number."
+          : kind === "date" ? "Give it a name (letters, digits and _) and pick a date." : "Give it a name (letters, digits and _) and numbers.";
       } else if (kind === "formula") {
         if (values.name && !/^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(values.name)) problem = "A name uses letters, digits and _.";
         else if (parsed.kind !== "result" || parsed.format !== values.format) problem = "Show as takes $, €, £, %, 0, 0.0, 0.00 or a short unit.";
@@ -659,7 +720,7 @@ async function renderClassic(app, note) {
           try { evaluateFormula(parsed.formula, stand); }
           catch (reason) { if (!/isn't a number/.test(reason.message)) problem = reason.message; }
         }
-      } else if (names.includes(parsed.name)) problem = `“${parsed.name}” is already used in this note.`;
+      } else if (kind !== "button" && kind !== "live" && names.includes(parsed.name)) problem = `“${parsed.name}” is already used in this note.`;
       if (problem) { error.textContent = problem; error.hidden = false; return; }
       closePicker();
       returnToPicker();
@@ -668,7 +729,8 @@ async function renderClassic(app, note) {
     const form = el("form", { class: "value-form", onsubmit: event => { event.preventDefault(); insert(); } },
       el("p", { class: "value-form-title", text: spec.label }),
       spec.fields.map(([key, label, placeholder, type]) => {
-        inputs[key] = el("input", type === "checkbox" ? { type: "checkbox" } : { type: "text", placeholder, autocomplete: "off", spellcheck: "false" });
+        inputs[key] = el("input", type === "checkbox" ? { type: "checkbox" } : type === "date" ? { type: "date", value: new Date().toISOString().slice(0, 10) }
+          : { type: "text", placeholder, autocomplete: "off", spellcheck: "false" });
         return el("label", { class: `value-form-field${type === "checkbox" ? " inline" : ""}` }, el("span", { text: label }), inputs[key]);
       }),
       kind === "formula" && names.length ? el("p", { class: "value-form-hint", text: `Values here: ${names.slice(0, 10).join(", ")}${names.length > 10 ? "…" : ""}` }) : null,
@@ -684,11 +746,12 @@ async function renderClassic(app, note) {
   function choosePicker(index) {
     const item = pickerItems[index];
     if (!item) { closePicker(); return; }
+    if (item.kind === "slash") { runSlash(item); return; }
     if (item.kind === "use") { closePicker(); selectBody(); insertValue(item.name); return; }
     pickerForm(item.kind);
   }
   function paintPicker() {
-    delete picker.dataset.mode;
+    if (picker.dataset.mode !== "slash") delete picker.dataset.mode;
     picker.replaceChildren(...pickerItems.map((item, index) => el("button", { type: "button", role: "option", class: "value-picker-item",
       "aria-selected": String(index === pickerIndex), onmousedown: event => event.preventDefault(), onclick: () => choosePicker(index) },
       el("span", { class: "value-picker-label", text: item.label }), item.detail ? el("span", { class: "value-picker-detail", text: item.detail }) : null)));
@@ -711,8 +774,92 @@ async function renderClassic(app, note) {
     picker.style.top = `${Math.min(rect.bottom + 6, innerHeight - 320)}px`;
     picker.hidden = false;
   }
+  /* "/" at the start of a line: the block menu (styles, lists, tables and
+   * every interactive block). Typing after the / filters it. */
+  const SLASH = () => [
+    { label: "Heading", detail: "large title", run: exec("formatBlock", "h1") },
+    { label: "Subheading", detail: "section title", run: exec("formatBlock", "h2") },
+    { label: "Text", detail: "plain paragraph", run: exec("formatBlock", "p") },
+    { label: "Bulleted list", run: exec("insertUnorderedList") },
+    { label: "Numbered list", run: exec("insertOrderedList") },
+    { label: "To-do", detail: "checklist item", run: () => insertTodo() },
+    { label: "Quote", run: exec("formatBlock", "blockquote") },
+    { label: "Table", run: () => insertTable() },
+    ...Object.entries(KINDS).map(([kind, spec]) => ({ label: `${spec.label}…`, detail: spec.detail, form: kind })),
+    { label: "Progress", detail: "how much of the checklist is done", run: () => insertValue("done / tasks as progress") },
+    { label: "Show when…", detail: "a section that appears on a condition", run: () => insertFigure("when", { when: Object.keys(noteScope(body))[0] ?? "yes", markdown: "Shown when the condition holds." }, true) },
+    { label: "Chart", detail: "bars from values or formulas", run: () => insertFigure("chart", { title: "Chart", values: [{ label: "A", value: 3 }, { label: "B", formula: "tasks" }] }) },
+    { label: "Calculator", detail: "inputs and computed rows", run: insertCalculator },
+    { label: "Image…", run: () => imageFile.click() },
+    { label: "Embed a page…", run: insertEmbed },
+  ];
+  let slashFrom = null;
+  function caretRange() { const selection = getSelection(); return selection.rangeCount ? selection.getRangeAt(0) : null; }
+  function blockStart(range) {
+    let block = range.startContainer.nodeType === Node.TEXT_NODE ? range.startContainer.parentElement : range.startContainer;
+    while (block && block !== body && !/^(p|div|li|h[1-6]|blockquote)$/.test(block.localName)) block = block.parentElement;
+    const before = document.createRange();
+    before.setStart(block ?? body, 0);
+    before.setEnd(range.startContainer, range.startOffset);
+    return before;
+  }
+  function openSlash() {
+    const range = caretRange();
+    if (!range?.collapsed || blockStart(range).toString().replace(/\u00a0/g, " ").trim() !== "/") return;
+    slashFrom = range.cloneRange();
+    slashFrom.setStart(range.startContainer, Math.max(0, range.startOffset - 1));
+    filterSlash();
+    const rect = range.getBoundingClientRect();
+    picker.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - 280))}px`;
+    picker.style.top = `${Math.min(rect.bottom + 6, innerHeight - 320)}px`;
+    picker.hidden = false;
+  }
+  function filterSlash() {
+    const range = caretRange();
+    if (!slashFrom || !range) return closePicker();
+    const typed = document.createRange();
+    try { typed.setStart(slashFrom.startContainer, slashFrom.startOffset); typed.setEnd(range.startContainer, range.startOffset); } catch { return closePicker(); }
+    const query = typed.toString().slice(1).toLowerCase();
+    if (!typed.toString().startsWith("/") || query.length > 24 || /\s\s/.test(query)) return closePicker();
+    pickerItems = SLASH().filter(item => !query || item.label.toLowerCase().includes(query) || (item.detail ?? "").includes(query)).map(item => ({ ...item, kind: "slash" }));
+    if (!pickerItems.length) return closePicker();
+    pickerIndex = 0;
+    pickerRange = range.cloneRange();
+    paintPicker();
+    picker.dataset.mode = "slash";
+  }
+  function runSlash(item) {
+    // Remove the "/…" that opened the menu, then insert the block there.
+    const range = caretRange();
+    if (slashFrom && range) {
+      try {
+        const typed = document.createRange();
+        typed.setStart(slashFrom.startContainer, slashFrom.startOffset);
+        typed.setEnd(range.startContainer, range.startOffset);
+        const selection = getSelection();
+        selection.removeAllRanges();
+        selection.addRange(typed);
+        document.execCommand("delete");
+      } catch {}
+    }
+    slashFrom = null;
+    closePicker();
+    if (item.form) { pickerRange = caretRange()?.cloneRange() ?? null; picker.hidden = false; pickerForm(item.form); return; }
+    item.run();
+    markDirty();
+  }
+  function insertFigure(kind, spec, edit = false) {
+    const card = artifactFromBlock(kind, JSON.stringify(spec), el);
+    if (!card) return;
+    document.execCommand("insertHTML", false, card.outerHTML + "<p><br></p>");
+    hydrateArtifacts();
+    wireValues(body);
+    if (edit) [...body.querySelectorAll(`figure[data-artifact='${kind}'] .artifact-edit`)].at(-1)?.click();
+  }
   body.addEventListener("input", event => {
     if (event.inputType === "insertText" && event.data === "@") openPicker();
+    else if (event.inputType === "insertText" && event.data === "/" && picker.hidden) openSlash();
+    else if (picker.dataset.mode === "slash") filterSlash();
     else if (!picker.hidden && picker.dataset.mode !== "form") closePicker();
   });
   body.addEventListener("keydown", event => {
@@ -802,7 +949,8 @@ async function renderClassic(app, note) {
   app.replaceChildren(el("div", { class: "page-wrap" },
     trashedNotice(note, () => renderNote(app, note.id)) ?? "", archivedNotice,
     toolbar, sizeBar, resizeHandle, picker,
-    el("article", { class: "page-sheet" }, title, el("div", { class: "page-date", text: dateLine(note.createdAt) }), organization.node, body)));
+    el("article", { class: "page-sheet" }, title, el("div", { class: "page-date", text: dateLine(note.createdAt) }), organization.node, body,
+      relatedSection(note))));
   document.execCommand("defaultParagraphSeparator", false, "p");
 
   function paint() {
@@ -1372,4 +1520,446 @@ async function renderCanvas(app, note) {
   });
   window.addEventListener("pagehide", unsubscribe, { once: true });
   draw();
+}
+
+// MARK: Research board
+
+/* A research board is a canvas of cards (LimaNotes/ResearchBoard.swift):
+ * the objective, sources, products, comparisons, charts, conclusions,
+ * questions and tasks. Agents add cards while they research; you move,
+ * edit, connect and act on them. Canvas and Document show the same cards. */
+const CARD_KINDS = [
+  ["objective", "Objective", "spark"], ["source", "Source", "globe"], ["product", "Product", "star"], ["comparison", "Comparison", "table"],
+  ["chart", "Chart", "activity"], ["conclusion", "Conclusion", "check"], ["question", "Question", "hash"], ["task", "Task", "checkbox"],
+  ["note", "Note", "note"], ["image", "Image", "image"], ["file", "File", "file"],
+];
+const cardLabel = kind => CARD_KINDS.find(([id]) => id === kind)?.[1] ?? "Card";
+const cardIcon = kind => CARD_KINDS.find(([id]) => id === kind)?.[2] ?? "note";
+const hostOf = url => { try { return new URL(url).host.replace(/^www\./, ""); } catch { return url; } };
+
+async function renderResearch(app, note) {
+  const selection = new Set();
+  let zoom = 1;
+  let view = "canvas";
+  let connectFrom = null;
+  const status = el("span", { class: "muted", role: "status", text: "" });
+  const surface = el("div", { class: "canvas-surface research-surface" });
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "canvas-svg");
+  const wrap = el("div", { class: "canvas-wrap research-wrap", tabindex: "0", "aria-label": "Research board" }, surface);
+  const documentView = el("div", { class: "research-document page narrow", hidden: true });
+  const title = el("input", { class: "note-title", value: note.title, "aria-label": "Board title", style: { padding: "10px 16px 4px", fontSize: "18px" } });
+  const organization = placement(note.id, status);
+  const cards = () => note.blocks.filter(block => block.type === "card").map(block => ({ block, card: parseCard(block) })).filter(entry => entry.card);
+  const parseCard = block => { try { return JSON.parse(block.content); } catch { return null; } };
+
+  const addMenu = el("select", { class: "fmt-select", "aria-label": "Add a card", onchange: () => { if (addMenu.value) addCard(addMenu.value); addMenu.value = ""; } },
+    el("option", { value: "", text: "+ Card" }), CARD_KINDS.map(([id, label]) => el("option", { value: id, text: label })));
+  const zoomLabel = el("span", { class: "muted research-zoom", text: "100%" });
+  const viewToggle = el("div", { class: "segmented", role: "group", "aria-label": "View" },
+    ["canvas", "document"].map(id => el("button", { type: "button", "data-view": id, "aria-pressed": String(id === view), onclick: () => setView(id) }, id === "canvas" ? "Canvas" : "Document")));
+  const actions = el("div", { class: "research-actions", role: "toolbar", "aria-label": "Selected cards", hidden: true });
+
+  setPage(note.title || "Research", "note");
+  app.replaceChildren(
+    bar("", addMenu,
+      el("button", { onclick: () => { connectFrom = [...selection][0] ?? null; status.textContent = connectFrom ? "Click another card to connect" : "Select a card first"; } }, "Connect"),
+      el("button", { onclick: arrange, title: "Put cards in columns by kind" }, "Arrange"),
+      viewToggle,
+      el("button", { class: "ghost", "aria-label": "Zoom out", onclick: () => setZoom(zoom / 1.2) }, "−"), zoomLabel,
+      el("button", { class: "ghost", "aria-label": "Zoom in", onclick: () => setZoom(zoom * 1.2) }, "+"),
+      el("button", { class: "ghost", onclick: fit }, "Fit"),
+      status,
+      el("button", { class: "ghost", onclick: () => history("notes.undo") }, "Undo"),
+      el("button", { class: "ghost", onclick: () => history("notes.redo") }, "Redo")),
+    trashedNotice(note, () => renderNote(app, note.id)) ?? "",
+    title, organization.node, wrap, documentView, actions);
+
+  async function refresh(next) { if (next) note = next; else note = await call("notes.get", { id: note.id }); draw(); }
+  async function run(method, params, label) {
+    try { const result = await call(method, { boardId: note.id, ...params }); status.textContent = label ?? ""; await refresh(); return result; }
+    catch (error) { status.textContent = errorText(error); return null; }
+  }
+  async function history(method) {
+    try { await refresh(await call(method, { id: note.id, author: "user" })); status.textContent = ""; } catch (error) { status.textContent = errorText(error); }
+  }
+  function addCard(kind) {
+    const defaults = { comparison: { columns: ["", "Option A", "Option B"], rows: [["Price", "", ""]] }, chart: { values: [{ label: "A", value: 1 }, { label: "B", value: 2 }] } };
+    run("research.addCard", { card: { kind, title: cardLabel(kind), ...(defaults[kind] ?? {}) } }, `Added ${cardLabel(kind).toLowerCase()}`).then(result => {
+      if (result?.id) { selection.clear(); selection.add(result.id); draw(); editCard(result.id); }
+    });
+  }
+  function arrange() { run("research.arrange", {}, "Arranged"); }
+  function setZoom(value) {
+    zoom = Math.min(2, Math.max(0.3, value));
+    surface.style.transform = `scale(${zoom})`;
+    zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+  }
+  function fit() {
+    if (!note.blocks.length) return setZoom(1);
+    const right = Math.max(...note.blocks.map(block => block.x + block.width)) + 48;
+    const bottom = Math.max(...note.blocks.map(block => block.y + block.height)) + 48;
+    setZoom(Math.min(1, wrap.clientWidth / right, wrap.clientHeight / bottom));
+    wrap.scrollTo(0, 0);
+  }
+  async function setView(next) {
+    view = next;
+    for (const button of viewToggle.children) button.setAttribute("aria-pressed", String(button.dataset.view === view));
+    wrap.hidden = view !== "canvas";
+    documentView.hidden = view !== "document";
+    if (view === "document") {
+      const text = await call("research.document", { boardId: note.id }).catch(error => `Couldn't read the board: ${errorText(error)}`);
+      documentView.replaceChildren(markdown(text));
+    }
+  }
+  wrap.addEventListener("wheel", event => {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    setZoom(zoom * (event.deltaY < 0 ? 1.1 : 1 / 1.1));
+  }, { passive: false });
+
+  /* Selected cards: Compare (a table from their attributes, on your Mac),
+   * Summarize, Verify and Research further (with your AI), Create report
+   * (the board as a note). */
+  function paintActions() {
+    actions.hidden = !selection.size;
+    if (!selection.size) return actions.replaceChildren();
+    const chosen = cards().filter(({ block }) => selection.has(block.id));
+    const brief = chosen.map(({ block, card }) => `- ${cardLabel(card.kind)} “${card.title}” (card ${block.id})${card.url ? ` ${card.url}` : ""}`).join("\n");
+    const ask = (instruction) => bridge.openTab(`about:lima?chat=new&prompt=${encodeURIComponent(
+      `${instruction}\n\nResearch board “${note.title}” (boardId ${note.id}). Cards:\n${brief}\n\nRead them with research_board_read and record what you find on the board with the research_board tools; cite sources on every claim.`)}`);
+    const button = (label, onclick, disabled = false) => el("button", { type: "button", disabled, onclick }, label);
+    actions.replaceChildren(el("span", { class: "muted", text: `${selection.size} selected` }),
+      button("Compare", () => run("research.compare", { cardIds: [...selection] }, "Added a comparison"), selection.size < 2),
+      button("Summarize", () => ask("Summarize these research cards as one conclusion card with sources.")),
+      button("Verify", () => ask("Verify the claims on these cards against their sources. Mark what holds, and add a question card for anything that doesn't.")),
+      button("Research further", () => ask("Research these cards further and add what you find as new cards.")),
+      button("Create report", createReport),
+      el("button", { type: "button", class: "ghost", onclick: () => { selection.clear(); draw(); } }, "Clear"));
+  }
+  async function createReport() {
+    try {
+      const text = await call("research.document", { boardId: note.id });
+      const report = await bridge.browser("createNote", { kind: "classic", title: `${note.title || "Research"} report` });
+      await call("notes.apply", { id: report.id, edits: [{ setMarkdown: { _0: text.replace(/^# .*\n+/, "") } }], author: "user" });
+      bridge.openTab(`about:lima?note=${encodeURIComponent(report.id)}`);
+    } catch (error) { status.textContent = errorText(error); }
+  }
+
+  function draw() {
+    surface.replaceChildren(svg);
+    svg.replaceChildren();
+    const byId = new Map(note.blocks.map(block => [block.id, block]));
+    for (const connection of note.connections) {
+      const a = byId.get(connection.from), b = byId.get(connection.to);
+      if (!a || !b) continue;
+      const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      const [x1, y1, x2, y2] = [a.x + a.width, a.y + a.height / 2, b.x, b.y + b.height / 2];
+      const forward = x2 >= x1;
+      const [sx, ex] = forward ? [x1, x2] : [a.x + a.width / 2, b.x + b.width / 2];
+      const [sy, ey] = forward ? [y1, y2] : [a.y + a.height, b.y];
+      line.setAttribute("d", forward ? `M${sx},${sy} C${sx + 40},${sy} ${ex - 40},${ey} ${ex},${ey}` : `M${sx},${sy} L${ex},${ey}`);
+      line.setAttribute("class", "research-link");
+      svg.append(line);
+      if (connection.label) {
+        const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+        text.setAttribute("x", (sx + ex) / 2); text.setAttribute("y", (sy + ey) / 2 - 6);
+        text.setAttribute("class", "research-link-label"); text.textContent = connection.label;
+        svg.append(text);
+      }
+    }
+    for (const block of [...note.blocks].sort((a, b) => a.z - b.z)) surface.append(cardNode(block));
+    paintActions();
+  }
+
+  function sourceChip(source) {
+    const target = note.blocks.find(block => block.id === source);
+    const card = target && parseCard(target);
+    if (card) return el("button", { type: "button", class: "research-chip", title: `Go to ${card.title}`,
+      onclick: event => { event.stopPropagation(); selection.clear(); selection.add(source); draw(); surface.querySelector(`[data-id="${source}"]`)?.scrollIntoView({ block: "center", inline: "center", behavior: "smooth" }); } },
+      icon(cardIcon(card.kind)), card.title);
+    if (/^https?:/.test(source)) return el("button", { type: "button", class: "research-chip", title: `${source} (⌘-click for a tab)`,
+      onclick: event => { event.stopPropagation(); openSource(source, event.metaKey); } }, icon("globe"), hostOf(source));
+    return null;
+  }
+  const openSource = (url, tab) => tab ? bridge.openTab(url) : bridge.browser("openInMini", { url }).catch(() => bridge.openTab(url));
+
+  function cardBody(card, id) {
+    const parts = [];
+    if (card.kind === "source") {
+      if (card.url) parts.push(el("button", { type: "button", class: "research-url", onclick: event => { event.stopPropagation(); openSource(card.url, event.metaKey); } }, icon("globe"), hostOf(card.url)));
+      if (card.excerpt) parts.push(el("blockquote", { class: "research-excerpt", text: card.excerpt }));
+      if (card.retrieved) parts.push(el("p", { class: "muted research-meta", text: `Read ${card.retrieved}` }));
+    }
+    if (card.kind === "product") {
+      if (card.price) parts.push(el("p", { class: "research-price", text: card.price }));
+      if (card.attributes?.length) parts.push(el("dl", { class: "research-attributes" }, card.attributes.flatMap(a => [el("dt", { text: a.name }), el("dd", { text: a.value })])));
+      if (card.url) parts.push(el("button", { type: "button", class: "research-url", onclick: event => { event.stopPropagation(); openSource(card.url, event.metaKey); } }, icon("globe"), hostOf(card.url)));
+    }
+    if (card.kind === "comparison" && card.columns?.length) {
+      parts.push(el("table", { class: "research-table" },
+        el("thead", {}, el("tr", {}, card.columns.map(column => el("th", { text: column })))),
+        el("tbody", {}, (card.rows ?? []).map(row => el("tr", {}, row.map((cell, index) => el(index ? "td" : "th", { text: cell })))))));
+    }
+    if (card.kind === "chart" && card.values?.length) {
+      const max = Math.max(...card.values.map(v => Math.abs(v.value)), 1);
+      parts.push(el("div", { class: "research-bars" }, card.values.map(v => el("div", { class: "research-bar" },
+        el("span", { text: v.label }), el("i", { style: { width: `${Math.abs(v.value) / max * 100}%` } }), el("b", { text: String(v.value) })))));
+    }
+    if (card.kind === "image" && card.image && !/^https?:/.test(card.image)) {
+      const img = el("img", { alt: card.title });
+      attachmentURL(card.image).then(url => { img.src = url; }).catch(() => {});
+      parts.push(img);
+    }
+    if (card.body) parts.push(markdown(card.body));
+    if (card.proposed) {
+      parts.push(el("div", { class: "research-proposal", role: "note" },
+        el("span", { text: "An agent suggested a change." }),
+        el("button", { type: "button", onclick: event => { event.stopPropagation(); reviewProposal(id, card); } }, "Review")));
+    }
+    if (card.sources?.length) parts.push(el("div", { class: "research-sources", "aria-label": "Sources" }, card.sources.map(sourceChip)));
+    return parts;
+  }
+
+  function reviewProposal(id, card) {
+    let proposed = {};
+    try { proposed = JSON.parse(card.proposed.content); } catch {}
+    const changes = ["title", "body", "excerpt", "price", "url"].filter(key => (proposed[key] ?? "") !== (card[key] ?? ""))
+      .map(key => el("div", { class: "research-diff" }, el("strong", { text: key }), el("del", { text: card[key] ?? "—" }), el("ins", { text: proposed[key] ?? "—" })));
+    const dialog = el("div", { class: "research-review", role: "dialog", "aria-label": "Review the suggested change" },
+      el("p", {}, el("strong", { text: "Suggested change" }), " — you edited this card, so the agent's version waits for you."),
+      changes.length ? changes : el("p", { class: "muted", text: "Changes to the card's details (attributes, table or sources)." }),
+      el("div", { class: "row" },
+        el("button", { type: "button", class: "primary", onclick: () => resolve(true) }, "Use the suggestion"),
+        el("button", { type: "button", onclick: () => resolve(false) }, "Keep mine")));
+    const resolve = accept => { dialog.remove(); run("research.resolveProposal", { cardId: id, accept }, accept ? "Suggestion applied" : "Kept your version"); };
+    app.append(dialog);
+    dialog.querySelector("button")?.focus();
+  }
+
+  function cardNode(block) {
+    const card = block.type === "card" ? parseCard(block) : null;
+    const node = el("div", { class: `block research-card${selection.has(block.id) ? " selected" : ""}`, "data-id": block.id, "data-kind": card?.kind ?? block.type,
+      tabindex: "0", role: "group", "aria-label": card ? `${cardLabel(card.kind)}: ${card.title}` : "Block",
+      style: { left: `${block.x}px`, top: `${block.y}px`, width: `${block.width}px`, minHeight: `${block.height}px` } });
+    if (card) {
+      const done = ["task", "question"].includes(card.kind)
+        ? el("input", { type: "checkbox", checked: !!card.done, "aria-label": card.kind === "task" ? "Done" : "Answered",
+          onpointerdown: event => event.stopPropagation(),
+          onchange: event => run("research.updateCard", { cardId: block.id, card: { ...card, proposed: undefined, done: event.target.checked } }) })
+        : null;
+      node.append(el("header", { class: "research-card-head" }, icon(cardIcon(card.kind)), el("span", { class: "research-kind", text: cardLabel(card.kind) }),
+        card.author === "agent" && !card.edited ? el("span", { class: "research-badge", title: "Added by an agent", text: "AI" }) : null),
+        el("div", { class: "research-title" }, done, el("strong", { text: card.title })), ...cardBody(card, block.id));
+    } else node.append(markdown(block.content));
+    const handle = el("div", { class: "resize" });
+    node.append(handle);
+    node.addEventListener("pointerdown", event => {
+      if (event.button !== 0 || event.target.closest("button, input, a, select, textarea, .research-edit")) return;
+      if (connectFrom && connectFrom !== block.id) {
+        run("research.connect", { from: connectFrom, to: block.id }, "Connected");
+        connectFrom = null;
+        return;
+      }
+      if (event.shiftKey || event.metaKey) { if (selection.has(block.id)) selection.delete(block.id); else selection.add(block.id); }
+      else if (!selection.has(block.id)) { selection.clear(); selection.add(block.id); }
+      for (const other of surface.querySelectorAll(".research-card")) other.classList.toggle("selected", selection.has(other.dataset.id));
+      paintActions();
+      const resizing = event.target === handle;
+      const moving = resizing ? [block] : note.blocks.filter(entry => selection.has(entry.id));
+      const start = { x: event.clientX, y: event.clientY, w: block.width, h: block.height, at: new Map(moving.map(entry => [entry.id, [entry.x, entry.y]])) };
+      const snap = value => Math.round(value / 8) * 8;
+      node.setPointerCapture(event.pointerId);
+      const delta = e => [(e.clientX - start.x) / zoom, (e.clientY - start.y) / zoom];
+      const move = e => {
+        const [dx, dy] = delta(e);
+        if (resizing) { node.style.width = `${Math.max(160, snap(start.w + dx))}px`; node.style.minHeight = `${Math.max(64, snap(start.h + dy))}px`; return; }
+        for (const entry of moving) {
+          const target = surface.querySelector(`[data-id="${entry.id}"]`);
+          const [bx, by] = start.at.get(entry.id);
+          if (target) { target.style.left = `${Math.max(0, snap(bx + dx))}px`; target.style.top = `${Math.max(0, snap(by + dy))}px`; }
+        }
+      };
+      const finish = e => {
+        node.removeEventListener("pointermove", move);
+        node.removeEventListener("pointerup", finish);
+        node.removeEventListener("pointercancel", cancel);
+        const [dx, dy] = delta(e);
+        if (Math.abs(dx) + Math.abs(dy) < 2) return;
+        const edits = resizing
+          ? [{ moveBlock: { id: block.id, x: block.x, y: block.y, width: Math.max(160, snap(start.w + dx)), height: Math.max(64, snap(start.h + dy)) } }]
+          : moving.map(entry => { const [bx, by] = start.at.get(entry.id); return { moveBlock: { id: entry.id, x: Math.max(0, snap(bx + dx)), y: Math.max(0, snap(by + dy)), width: entry.width, height: entry.height } }; });
+        call("notes.apply", { id: note.id, edits, author: "user" }).then(refresh).catch(error => { status.textContent = errorText(error); draw(); });
+      };
+      const cancel = () => { node.removeEventListener("pointermove", move); node.removeEventListener("pointerup", finish); draw(); };
+      node.addEventListener("pointermove", move);
+      node.addEventListener("pointerup", finish);
+      node.addEventListener("pointercancel", cancel);
+    });
+    node.addEventListener("dblclick", event => { if (!event.target.closest("button, input, a")) editCard(block.id); });
+    node.addEventListener("keydown", event => { if (event.key === "Enter" && event.target === node) { event.preventDefault(); editCard(block.id); } });
+    return node;
+  }
+
+  /* Editing a card: a small form in place of its content, with the fields
+   * its kind has. Saving marks it as yours, so agents only suggest changes. */
+  function editCard(id) {
+    const block = note.blocks.find(entry => entry.id === id);
+    const card = block && parseCard(block);
+    const node = surface.querySelector(`[data-id="${id}"]`);
+    if (!card || !node) return;
+    const field = (label, value = "", multiline = false) => {
+      const input = multiline ? el("textarea", { rows: "4" }) : el("input", { type: "text" });
+      input.value = value;
+      return [input, el("label", { class: "calc-edit-field" }, label, input)];
+    };
+    const [titleInput, titleRow] = field("Title", card.title);
+    const rows = [titleRow];
+    const inputs = { title: titleInput };
+    const add = (key, label, value, multiline) => { const [input, row] = field(label, value, multiline); inputs[key] = input; rows.push(row); };
+    if (["source", "product", "file"].includes(card.kind)) add("url", "Address", card.url ?? "");
+    if (card.kind === "source") { add("excerpt", "Excerpt", card.excerpt ?? "", true); add("retrieved", "Read on", card.retrieved ?? ""); }
+    if (card.kind === "product") { add("price", "Price", card.price ?? ""); add("attributes", "Details (one “name: value” per line)", (card.attributes ?? []).map(a => `${a.name}: ${a.value}`).join("\n"), true); }
+    if (card.kind === "comparison") add("table", "Table (one row per line, cells split by |; the first row is the header)", [card.columns ?? [], ...(card.rows ?? [])].map(row => row.join(" | ")).join("\n"), true);
+    if (card.kind === "chart") add("values", "Values (one “label: number” per line)", (card.values ?? []).map(v => `${v.label}: ${v.value}`).join("\n"), true);
+    if (!["comparison", "chart"].includes(card.kind)) add("body", card.kind === "source" ? "Notes" : "Text (Markdown)", card.body ?? "", true);
+    const lines = text => text.split("\n").map(line => line.trim()).filter(Boolean);
+    const save = () => {
+      const next = { ...card, title: inputs.title.value.trim() || cardLabel(card.kind) };
+      delete next.proposed;
+      for (const key of ["url", "excerpt", "retrieved", "price", "body"]) if (inputs[key]) next[key] = inputs[key].value.trim() || undefined;
+      if (inputs.attributes) next.attributes = lines(inputs.attributes.value).map(line => { const at = line.indexOf(":"); return at < 0 ? { name: line, value: "" } : { name: line.slice(0, at).trim(), value: line.slice(at + 1).trim() }; });
+      if (inputs.table) { const table = lines(inputs.table.value).map(line => line.split("|").map(cell => cell.trim())); next.columns = table[0] ?? []; next.rows = table.slice(1); }
+      if (inputs.values) next.values = lines(inputs.values.value).map(line => { const at = line.lastIndexOf(":"); return { label: line.slice(0, at).trim(), value: Number(line.slice(at + 1)) }; }).filter(v => v.label && Number.isFinite(v.value));
+      run("research.updateCard", { cardId: id, card: next }, "Saved");
+    };
+    const form = el("form", { class: "calc-edit research-edit", onsubmit: event => { event.preventDefault(); save(); } }, rows,
+      el("div", { class: "calc-edit-actions" },
+        el("button", { type: "button", class: "ghost", onclick: () => call("notes.apply", { id: note.id, edits: [{ removeBlock: { id } }], author: "user" }).then(refresh) }, "Delete"),
+        el("span", { class: "spacer" }),
+        el("button", { type: "button", class: "ghost", onclick: () => draw() }, "Cancel"),
+        el("button", { type: "submit", class: "primary" }, "Save")));
+    form.addEventListener("keydown", event => { if (event.key === "Escape") { event.preventDefault(); draw(); } event.stopPropagation(); });
+    node.replaceChildren(form);
+    node.classList.add("editing");
+    titleInput.focus();
+    titleInput.select();
+  }
+
+  wrap.addEventListener("keydown", event => {
+    if (event.target.closest("input, textarea, select, form")) return;
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") { event.preventDefault(); history(event.shiftKey ? "notes.redo" : "notes.undo"); }
+    else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "a") { event.preventDefault(); for (const { block } of cards()) selection.add(block.id); draw(); }
+    else if ((event.key === "Backspace" || event.key === "Delete") && selection.size) {
+      event.preventDefault();
+      call("notes.apply", { id: note.id, edits: [...selection].map(id => ({ removeBlock: { id } })), author: "user" }).then(next => { selection.clear(); refresh(next); });
+    } else if (event.key === "Escape" && selection.size) { selection.clear(); draw(); }
+  });
+  const saveTitle = debounce(() => call("notes.apply", { id: note.id, edits: [{ setTitle: { _0: title.value || "Research" } }], author: "user" }).then(next => { note = next; }), 500);
+  title.addEventListener("input", saveTitle);
+  // Agents fill the board while they research: it redraws as cards arrive.
+  const unsubscribe = onEvent(message => {
+    if (message.event === "notes.changed" && message.data.id === note.id && message.data.revision > note.revision) {
+      note = message.data;
+      if (document.activeElement !== title) title.value = note.title;
+      if (!surface.querySelector(".editing")) draw();
+      if (view === "document") setView("document");
+    }
+  });
+  window.addEventListener("pagehide", unsubscribe, { once: true });
+  draw();
+}
+
+
+// MARK: Connected notes
+
+const RELATION_LABELS = { references: "References", relatedTopic: "Related topic", sameProject: "Same project",
+  derivedFrom: "Derived from", supersedes: "Supersedes", contradicts: "Contradicts" };
+
+/* The foot of a note: what links here, what it links to, relationships you
+ * or an agent stated, and suggestions found on this Mac (shared links, tags
+ * and topics) that stay suggestions until you accept them. */
+function relatedSection(note) {
+  const list = el("ul", { class: "note-related-list" });
+  const count = el("span", { class: "muted" });
+  const section = el("details", { class: "note-related" },
+    el("summary", {}, "Related ", count,
+      el("button", { type: "button", class: "ghost note-graph-button", onclick: event => { event.preventDefault(); bridge.openTab(`about:lima?view=graph&note=${encodeURIComponent(note.id)}`); } }, "Graph")),
+    list, linkForm());
+  async function load() {
+    let related = [];
+    try { related = await call("notes.related", { id: note.id }); } catch (error) { list.replaceChildren(el("li", { class: "muted", text: errorText(error) })); return; }
+    count.textContent = related.length ? `· ${related.length}` : "";
+    if (!related.length) { list.replaceChildren(el("li", { class: "muted", text: "Nothing yet. Link a note with [[its title]], or below." })); return; }
+    list.replaceChildren(...related.map(item => el("li", { class: item.suggested ? "suggested" : "" },
+      el("button", { type: "button", class: "note-related-title", onclick: () => bridge.openTab(`about:lima?note=${encodeURIComponent(item.noteId)}`) }, item.title || "Untitled"),
+      el("span", { class: "note-related-kind", text: RELATION_LABELS[item.kind] ?? item.kind }),
+      el("span", { class: "muted note-related-reason", text: item.reason }),
+      item.suggested ? el("span", { class: "note-related-actions" },
+        el("button", { type: "button", class: "ghost", onclick: () => call("notes.link", { from: note.id, to: item.noteId, kind: item.kind }).then(load) }, "Accept"),
+        el("button", { type: "button", class: "ghost", onclick: () => call("notes.dismissRelated", { id: note.id, other: item.noteId }).then(load) }, "Dismiss"))
+        : item.relationId ? el("button", { type: "button", class: "ghost", "aria-label": `Remove link to ${item.title}`, onclick: () => call("notes.unlink", { relationId: item.relationId }).then(load) }, "Remove") : null)));
+  }
+  function linkForm() {
+    const target = el("select", { "aria-label": "Note to link" }, el("option", { value: "", text: "Link a note…" }));
+    const kind = el("select", { "aria-label": "How they relate" }, Object.entries(RELATION_LABELS).map(([value, text]) => el("option", { value, text })));
+    target.addEventListener("focus", async () => {
+      if (target.options.length > 1) return;
+      const notes = await call("notes.list").catch(() => []);
+      target.append(...notes.filter(entry => entry.id !== note.id && !entry.trashed).sort((a, b) => (a.title ?? "").localeCompare(b.title ?? ""))
+        .map(entry => el("option", { value: entry.id, text: entry.title || "Untitled" })));
+    }, { once: true });
+    return el("div", { class: "note-related-link" }, target, kind,
+      el("button", { type: "button", onclick: () => { if (target.value) call("notes.link", { from: note.id, to: target.value, kind: kind.value }).then(() => { target.value = ""; load(); }); } }, "Link"));
+  }
+  section.addEventListener("toggle", () => { if (section.open) load(); });
+  // The count shows without opening; links found later update it.
+  load();
+  const off = onEvent(message => { if (message.event === "notes.relationsChanged" || (message.event === "notes.changed" && message.data?.id !== note.id)) load(); });
+  window.addEventListener("pagehide", off, { once: true });
+  return section;
+}
+
+/** A full-width graph of a note and what it connects to. */
+export async function renderNoteGraph(app, id) {
+  setPage("Connections", "note");
+  let graph;
+  try { graph = await call("notes.graph", { id }); } catch (error) { app.replaceChildren(el("p", { class: "error", text: errorText(error) })); return; }
+  const width = Math.max(720, innerWidth - 48), height = Math.max(480, innerHeight - 140);
+  const center = { x: width / 2, y: height / 2 };
+  const first = new Set(graph.edges.filter(edge => edge.from === graph.center).map(edge => edge.to));
+  const ring1 = graph.nodes.filter(node => first.has(node.id));
+  const ring2 = graph.nodes.filter(node => node.id !== graph.center && !first.has(node.id));
+  const position = new Map([[graph.center, center]]);
+  const place = (nodes, radius, offset = 0) => nodes.forEach((node, index) => {
+    const angle = offset + (index / Math.max(1, nodes.length)) * Math.PI * 2 - Math.PI / 2;
+    position.set(node.id, { x: center.x + Math.cos(angle) * radius, y: center.y + Math.sin(angle) * radius * 0.72 });
+  });
+  place(ring1, Math.min(width, height) * 0.3);
+  place(ring2, Math.min(width, height) * 0.46, Math.PI / Math.max(2, ring2.length));
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.setAttribute("class", "note-graph");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "How this note connects to others");
+  for (const edge of graph.edges) {
+    const a = position.get(edge.from), b = position.get(edge.to);
+    if (!a || !b) continue;
+    const line = document.createElementNS(NS, "line");
+    for (const [key, value] of Object.entries({ x1: a.x, y1: a.y, x2: b.x, y2: b.y })) line.setAttribute(key, value);
+    line.setAttribute("class", `note-graph-edge${edge.suggested ? " suggested" : ""}`);
+    svg.append(line);
+  }
+  const nodes = el("div", { class: "note-graph-nodes" });
+  for (const node of graph.nodes) {
+    const at = position.get(node.id);
+    nodes.append(el("button", { type: "button", class: `note-graph-node${node.id === graph.center ? " center" : ""}`,
+      style: { left: `${(at.x / width) * 100}%`, top: `${(at.y / height) * 100}%` },
+      onclick: () => bridge.openTab(`about:lima?note=${encodeURIComponent(node.id)}`) }, node.title || "Untitled"));
+  }
+  const name = graph.nodes.find(node => node.id === graph.center)?.title || "Untitled";
+  app.replaceChildren(bar(`Connections · ${name}`,
+      el("span", { class: "muted", text: `${graph.nodes.length - 1} connected · dashed lines are suggestions` })),
+    el("div", { class: "note-graph-wrap", style: { aspectRatio: `${width} / ${height}` } }, svg, nodes));
 }

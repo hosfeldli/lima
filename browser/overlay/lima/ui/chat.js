@@ -7,8 +7,9 @@ import { failureActivity, isFolderPermissionError, stepParts, toolActivity } fro
 
 import { agentControls, attachmentTray, composerMenu, preferredAgent, QUEUE_HINT, queuedActions, restoreDraft, sentAttachments, sendMode } from "./composer.js";
 import { replyResults, stepPhases } from "./agent-story.sys.mjs";
-import { companion, MASCOTS, setCompanionState, watchVisualActivity, setCompanionSeed } from "./companion.js";
+import { celebrateTask, companion, MASCOTS, setCompanionState, watchVisualActivity, setCompanionSeed } from "./companion.js";
 import { workspacePrompts } from "./workspace-prompts.js";
+import { collaborationMap } from "./components.js";
 const MASCOT = "resource://lima-ui/marks/companion.svg";
 
 export async function renderChat(app, chatId, initialPrompt) {
@@ -642,6 +643,8 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
     if (!records || signal.aborted || request !== progressRequest) return;
     const record = records[0];
     shownTaskID = record?.task.id;
+    // The originating workspace celebrates its finished task (once).
+    if (record) celebrateTask(character, record.task, record.children);
     if (!record) {
       progress.replaceChildren(el("p", { class: "muted", text: "Tasks you hand to this workspace from the Companion appear here, with their agents and results." }));
       return;
@@ -666,14 +669,15 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
           ["running", "waiting", "queued"].includes(task.state) ? control("Pause", "task.pause") : null,
           ["paused", "blocked", "failed"].includes(task.state) ? control(task.state === "paused" ? "Resume" : "Retry", "task.resume") : null,
           task.attention && !task.attention.dismissed ? control("Dismiss", "task.dismiss") : null)),
-      children.length ? el("h3", { text: "Agents" }) : null,
-      children.length ? el("ul", { class: "list" }, children.map(child => el("li", {
+      children.length ? el("h3", { text: "How the agents work together" }) : null,
+      children.length ? collaborationMap(record, { onChanged: drawProgress }) : null,
+      children.length ? el("details", { class: "agent-list-details" }, el("summary", {}, "As a list"), el("ul", { class: "list" }, children.map(child => el("li", {
         class: child.conversationID ? "clickable" : "", title: child.objective,
         onclick: () => { if (child.conversationID) bridge.openTab(`about:lima?chat=${encodeURIComponent(child.conversationID)}`); },
       }, el("span", { class: "grow" }, el("strong", { text: child.title }),
           el("span", { class: "muted", text: ` · ${child.events.at(-1)?.message ?? ""}` }),
           child.dependsOn.length ? el("span", { class: "muted", text: ` · after ${child.dependsOn.map(id => names.get(id) ?? "another task").join(", ")}` }) : null),
-        el("span", { class: "badge", text: TASK_STATES[child.state] ?? child.state })))) : null,
+        el("span", { class: "badge", text: TASK_STATES[child.state] ?? child.state }))))) : null,
       el("h3", { text: "Activity" }),
       eventRows(events.slice(0, 3)),
       events.length > 3 ? el("details", {}, el("summary", { text: "Earlier activity" }), eventRows(events.slice(3))) : null);

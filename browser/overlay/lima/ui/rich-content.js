@@ -1,3 +1,4 @@
+import { convertIngredient, ingredientLine, scaleIngredient, shoppingList, substitution } from "./recipe.sys.mjs";
 export function markdownCells(line) {
   const row = line.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "");
   const cells = [];
@@ -23,7 +24,7 @@ export function markdownTableAt(lines, index) {
 }
 
 export function artifactFromBlock(kind, source, el) {
-  if (!["chart", "checklist", "quiz", "details", "map", "calculator"].includes(kind) || source.length > 20000) return null;
+  if (!["chart", "checklist", "quiz", "details", "map", "calculator", "when", "recipe", "form", "color", "timeline", "diagram", "document", "compare"].includes(kind) || source.length > 60000) return null;
   let spec;
   try { spec = JSON.parse(source); } catch { return null; }
   if (!spec || typeof spec !== "object") return null;
@@ -40,11 +41,52 @@ export function artifactFromBlock(kind, source, el) {
     const map = offlineMap(spec, title, el);
     if (!map) return null;
     article.append(map);
+  } else if (["form", "color", "timeline", "diagram", "document", "compare"].includes(kind)) {
+    const node = interactiveComponent(kind, spec, el, article);
+    if (!node) return null;
+    article.append(node);
+  } else if (kind === "recipe") {
+    const node = recipeBlock(article, spec, el);
+    if (!node) return null;
+    article.classList.add("recipe-block");
+    article.append(node);
+  } else if (kind === "when") {
+    // A section that shows only while its condition holds ({"when": "vegan"}).
+    const condition = typeof spec.when === "string" ? spec.when.slice(0, 200) : "";
+    const body = typeof spec.markdown === "string" ? spec.markdown.slice(0, 12000) : "";
+    if (!condition) return null;
+    article.classList.add("when-section", "has-actions");
+    const content = el("div", { class: "when-content" });
+    const label = el("span", { class: "when-label", text: `Shown when ${condition}` });
+    content.append(renderers.markdown ? renderers.markdown(body) : el("p", { text: body }));
+    article.append(el("div", { class: "artifact-actions", role: "toolbar", "aria-label": "Conditional section" }, label,
+      el("button", { type: "button", class: "ghost artifact-edit", onclick: () => editWhen(article, spec, el) }, "Edit")), content);
+    article.limaCompute = scope => {
+      let shown = false, problem = "";
+      try { shown = !!evaluateFormula(condition, scope); } catch (error) { problem = error.message; }
+      content.hidden = !shown;
+      article.toggleAttribute("data-hidden-section", !shown);
+      label.textContent = problem ? `Can't check “${condition}”: ${problem}` : shown ? `Shown because ${condition}` : `Hidden until ${condition}`;
+    };
   } else if (kind === "chart") {
-    const values = Array.isArray(spec.values) ? spec.values.slice(0, 50).filter(row =>
-      typeof row?.label === "string" && Number.isFinite(row.value) && Math.abs(row.value) < 1e100) : [];
-    if (!values.length) return null;
-    article.append(spec.type === "line" ? lineChart(values, title) : barChart(values, el));
+    // Values can be numbers or formulas over the note ({"label": "Food", "formula": "guests * 12"}).
+    const rows = Array.isArray(spec.values) ? spec.values.slice(0, 50).filter(row => typeof row?.label === "string" &&
+      ((Number.isFinite(row.value) && Math.abs(row.value) < 1e100) || (typeof row.formula === "string" && row.formula.length <= 300))) : [];
+    if (!rows.length) return null;
+    const values = rows.map(row => ({ label: row.label, value: Number.isFinite(row.value) ? row.value : 0 }));
+    let chart = spec.type === "line" ? lineChart(values, title) : barChart(values, el);
+    article.append(chart);
+    if (rows.some(row => typeof row.formula === "string")) {
+      article.limaCompute = scope => {
+        const next = rows.map(row => {
+          if (typeof row.formula !== "string") return { label: row.label, value: row.value };
+          try { return { label: row.label, value: evaluateFormula(row.formula, scope) }; } catch { return { label: row.label, value: 0 }; }
+        });
+        const fresh = spec.type === "line" ? lineChart(next, title) : barChart(next, el);
+        chart.replaceWith(fresh);
+        chart = fresh;
+      };
+    }
     const entries = el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Label"), el("th", {}, "Value"))),
       el("tbody", {}, values.map(row => el("tr", {}, el("td", { text: row.label }), el("td", { text: String(row.value) })))));
     article.append(el("details", {}, el("summary", {}, "View chart data"), entries));
@@ -66,7 +108,320 @@ export function artifactFromBlock(kind, source, el) {
     if (!detail) return null;
     article.append(el("details", {}, el("summary", {}, "Show details"), el("p", { text: detail })));
   }
+  if (kind !== "quiz") addArtifactMenu(article, kind, el);
   return article;
+}
+
+export const ARTIFACT_ACTIONS = [["copy", "Copy"], ["save", "Save to note"], ["duplicate", "Duplicate"], ["export", "Export"], ["continue", "Continue with AI"]];
+
+/** The block's current state as its JSON (a calculator keeps your inputs). */
+export function artifactSnapshot(article) {
+  const live = article.querySelector(".calculator")?.limaSnapshot?.();
+  if (live) return live;
+  try { return JSON.parse(article.dataset.artifactSource ?? "{}"); } catch { return {}; }
+}
+
+/* Copy, Save to note, Duplicate, Export and Continue with AI, from a small
+ * menu on the block or its context menu. The page (lib.js) carries them out
+ * through a "lima-artifact" event, so this module needs no bridge. */
+function addArtifactMenu(article, kind, el) {
+  let bar = article.querySelector(":scope > .artifact-actions");
+  if (!bar) {
+    bar = el("div", { class: "artifact-actions", role: "toolbar", "aria-label": "Block actions" });
+    article.classList.add("has-actions");
+    const caption = article.querySelector(":scope > figcaption");
+    if (caption) caption.after(bar); else article.prepend(bar);
+  }
+  const list = el("div", { class: "artifact-menu", role: "menu", hidden: true });
+  const close = () => { list.hidden = true; toggle.setAttribute("aria-expanded", "false"); };
+  const run = action => {
+    close();
+    article.dispatchEvent(new CustomEvent("lima-artifact", { bubbles: true, detail: { action, kind, spec: artifactSnapshot(article),
+      text: article.querySelector(".result-copy") ? null : article.textContent.trim().slice(0, 4000) } }));
+  };
+  for (const [action, label] of ARTIFACT_ACTIONS) {
+    list.append(el("button", { type: "button", role: "menuitem", class: "artifact-menu-item", onclick: () => run(action) }, label));
+  }
+  const toggle = el("button", { type: "button", class: "ghost artifact-more", "aria-label": "More actions", "aria-haspopup": "menu", "aria-expanded": "false", title: "More actions",
+    onclick: () => { list.hidden = !list.hidden; toggle.setAttribute("aria-expanded", String(!list.hidden)); if (!list.hidden) list.firstChild?.focus(); } }, "⋯");
+  list.addEventListener("keydown", event => {
+    const items = [...list.children];
+    const index = items.indexOf(document.activeElement);
+    if (event.key === "Escape") { event.preventDefault(); close(); toggle.focus(); }
+    else if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); items[(index + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus(); }
+    event.stopPropagation();
+  });
+  list.addEventListener("focusout", event => { if (!list.contains(event.relatedTarget) && event.relatedTarget !== toggle) close(); });
+  article.addEventListener("contextmenu", event => {
+    if (event.target.closest("input, textarea, select")) return;
+    event.preventDefault();
+    list.hidden = false;
+    toggle.setAttribute("aria-expanded", "true");
+    list.firstChild?.focus();
+  });
+  bar.append(toggle, list);
+}
+
+/* An imported recipe: servings that rescale the ingredients (seasoning and
+ * leavening gently), Metric or US measures, a checklist, step timers,
+ * cooking mode and a shopping list. Your servings, measures, ticks, rating
+ * and favorite are saved with the note (or, in a reply, on this Mac). */
+function recipeBlock(article, spec, el) {
+  if (!Array.isArray(spec.ingredients) || !Array.isArray(spec.steps)) return null;
+  const memory = `lima.recipe.${sourceKey(JSON.stringify({ ingredients: spec.ingredients, steps: spec.steps }))}`;
+  let state = { servings: spec.servings || 4, system: "metric", checked: [], rating: 0, favorite: false, ...(spec.state ?? {}) };
+  if (!spec.state) { try { state = { ...state, ...JSON.parse(localStorage.getItem(memory) ?? "{}") }; } catch {} }
+  const written = Math.max(1, spec.servings || 4);
+  const save = () => {
+    const inNote = article.closest("[contenteditable='true']");
+    if (inNote) {
+      article.dataset.artifactSource = JSON.stringify({ ...spec, state });
+      article.dispatchEvent(new Event("input", { bubbles: true }));
+    } else { try { localStorage.setItem(memory, JSON.stringify(state)); } catch {} }
+  };
+  const shown = () => spec.ingredients.map(item => convertIngredient(scaleIngredient(item, state.servings / written), state.system));
+  const servings = el("output", { class: "recipe-servings-value" });
+  const step = delta => () => { state.servings = Math.max(1, Math.min(99, state.servings + delta)); paint(); save(); };
+  const system = el("div", { class: "segmented recipe-system", role: "group", "aria-label": "Measures" },
+    [["metric", "Metric"], ["us", "US"]].map(([id, label]) => el("button", { type: "button", "data-system": id, onclick: () => { state.system = id; paint(); save(); } }, label)));
+  const stars = el("div", { class: "recipe-rating", role: "radiogroup", "aria-label": "Your rating" },
+    [1, 2, 3, 4, 5].map(value => el("button", { type: "button", role: "radio", "aria-label": `${value} star${value > 1 ? "s" : ""}`, "data-value": String(value),
+      onclick: () => { state.rating = state.rating === value ? 0 : value; paint(); save(); } }, "★")));
+  const favorite = el("button", { type: "button", class: "ghost recipe-favorite", "aria-pressed": "false", onclick: () => { state.favorite = !state.favorite; paint(); save(); } }, "♡ Favorite");
+  const list = el("ul", { class: "recipe-ingredients" });
+  const steps = el("ol", { class: "recipe-steps" });
+  const scaledNote = el("p", { class: "recipe-hint", hidden: true });
+  const times = [["Prep", spec.prepMinutes], ["Cook", spec.cookMinutes], ["Total", spec.totalMinutes]].filter(([, value]) => value);
+  const duration = value => value >= 60 ? `${Math.floor(value / 60)} h${value % 60 ? ` ${value % 60} min` : ""}` : `${value} min`;
+  const lines = () => shown().map(ingredientLine);
+  const copyList = el("button", { type: "button", class: "ghost", onclick: async event => {
+    try { await navigator.clipboard.writeText(lines().map(line => `- [ ] ${line}`).join("\n")); event.currentTarget.textContent = "Copied"; } catch {}
+  } }, "Copy shopping list");
+  const addList = el("button", { type: "button", class: "ghost", onclick: () => article.dispatchEvent(new CustomEvent("lima-shopping-list", { bubbles: true,
+    detail: { title: spec.source?.site ? `${spec.source.site}` : "Recipe", lines: shoppingList([{ ingredients: spec.ingredients, factor: state.servings / written, system: state.system }]) } })) }, "Add to shopping list");
+  const cook = el("button", { type: "button", class: "primary", onclick: () => cookingMode(spec, el) }, "Cooking mode");
+  function paint() {
+    servings.textContent = String(state.servings);
+    for (const button of system.children) button.setAttribute("aria-pressed", String(button.dataset.system === state.system));
+    for (const button of stars.children) button.setAttribute("aria-checked", String(Number(button.dataset.value) <= state.rating));
+    favorite.setAttribute("aria-pressed", String(state.favorite));
+    favorite.textContent = state.favorite ? "♥ Favorite" : "♡ Favorite";
+    const items = shown();
+    list.replaceChildren(...items.map((item, index) => {
+      const swap = substitution(item.name);
+      const box = el("input", { type: "checkbox", checked: state.checked.includes(index), "aria-label": ingredientLine(item),
+        onchange: () => { state.checked = box.checked ? [...new Set([...state.checked, index])] : state.checked.filter(entry => entry !== index); save(); } });
+      return el("li", {}, el("label", {}, box, " ", ingredientLine(item)),
+        item.gentle ? el("span", { class: "recipe-tag", title: "Seasoning and leavening scale more gently. Taste and adjust." }, "to taste") : null,
+        swap ? el("details", { class: "recipe-swap" }, el("summary", {}, "Swap"), el("p", { text: swap })) : null);
+    }));
+    scaledNote.hidden = state.servings === written;
+    scaledNote.textContent = `Scaled from ${written} to ${state.servings} servings. Cooking times and temperatures aren't changed; check doneness as you go.`;
+  }
+  steps.replaceChildren(...spec.steps.map(entry => el("li", {}, el("span", { text: entry.text }), entry.minutes ? timerButton(entry.minutes, el) : null)));
+  paint();
+  return el("div", { class: "recipe" },
+    el("div", { class: "recipe-meta" },
+      times.map(([label, value]) => el("span", {}, el("strong", { text: label }), " ", duration(value))),
+      spec.nutrition?.calories ? el("span", { title: "From the recipe's site; an estimate, not measured" }, el("strong", { text: "≈" }), ` ${spec.nutrition.calories}`) : null),
+    el("div", { class: "recipe-controls" },
+      el("div", { class: "recipe-servings" }, el("span", { text: "Servings" }),
+        el("button", { type: "button", class: "ghost", "aria-label": "Fewer servings", onclick: step(-1) }, "−"), servings,
+        el("button", { type: "button", class: "ghost", "aria-label": "More servings", onclick: step(1) }, "+")),
+      system, cook),
+    scaledNote,
+    el("h3", { text: "Ingredients" }), list,
+    el("div", { class: "recipe-actions" }, copyList, addList),
+    el("h3", { text: "Preparation" }), steps,
+    el("div", { class: "recipe-foot" }, stars, favorite,
+      spec.source?.url ? el("a", { href: spec.source.url, target: "_blank", rel: "noreferrer", class: "recipe-source" }, `Original on ${spec.source.site || "the web"}`) : null));
+}
+
+/** A countdown for a step: press to start, again to stop. */
+function timerButton(minutes, el) {
+  let timer = 0, end = 0;
+  const label = () => `${minutes} min timer`;
+  const button = el("button", { type: "button", class: "ghost recipe-timer", onclick: () => {
+    if (timer) { clearInterval(timer); timer = 0; button.textContent = label(); button.removeAttribute("data-running"); return; }
+    end = Date.now() + minutes * 60_000;
+    button.dataset.running = "";
+    const tick = () => {
+      const left = Math.max(0, end - Date.now());
+      button.textContent = `${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, "0")}`;
+      if (!left) { clearInterval(timer); timer = 0; button.removeAttribute("data-running"); button.dataset.done = ""; button.textContent = "Done"; }
+    };
+    tick();
+    timer = setInterval(tick, 1000);
+  } }, label());
+  return button;
+}
+
+/** Large text, one step at a time, with its timer. Esc or Done closes. */
+function cookingMode(spec, el) {
+  let index = 0;
+  const text = el("p", { class: "cooking-step" });
+  const count = el("p", { class: "cooking-count" });
+  const timer = el("div", { class: "cooking-timer" });
+  const back = el("button", { type: "button", onclick: () => go(-1) }, "Previous");
+  const next = el("button", { type: "button", class: "primary", onclick: () => go(1) }, "Next");
+  const close = () => { overlay.remove(); document.removeEventListener("keydown", keys, true); };
+  const overlay = el("div", { class: "cooking-mode", role: "dialog", "aria-modal": "true", "aria-label": "Cooking mode" },
+    el("button", { type: "button", class: "ghost cooking-close", onclick: close }, "Done"), count, text, timer, el("div", { class: "cooking-nav" }, back, next));
+  function go(delta) {
+    index = Math.max(0, Math.min(spec.steps.length - 1, index + delta));
+    const entry = spec.steps[index];
+    count.textContent = `Step ${index + 1} of ${spec.steps.length}`;
+    text.textContent = entry.text;
+    timer.replaceChildren(entry.minutes ? timerButton(entry.minutes, el) : "");
+    back.disabled = index === 0;
+    next.textContent = index === spec.steps.length - 1 ? "Finish" : "Next";
+    next.onclick = index === spec.steps.length - 1 ? close : () => go(1);
+  }
+  const keys = event => {
+    if (event.key === "Escape") { event.preventDefault(); close(); }
+    else if (event.key === "ArrowRight" || event.key === " ") { event.preventDefault(); if (index < spec.steps.length - 1) go(1); }
+    else if (event.key === "ArrowLeft") { event.preventDefault(); go(-1); }
+  };
+  document.addEventListener("keydown", keys, true);
+  document.body.append(overlay);
+  go(0);
+  next.focus();
+}
+
+/* More trusted components for AI results (and notes): a form that gathers
+ * your choices, a color picker, a timeline, a diagram, a document preview
+ * and an image comparison. Each is drawn by Lima from plain data; nothing an
+ * agent writes runs as code. */
+function interactiveComponent(kind, spec, el, article) {
+  const text = value => typeof value === "string" ? value.slice(0, 2000) : "";
+  if (kind === "form") {
+    const fields = (Array.isArray(spec.fields) ? spec.fields : []).slice(0, 20).filter(field => typeof field?.label === "string");
+    if (!fields.length) return null;
+    const inputs = fields.map(field => {
+      const options = Array.isArray(field.options) ? field.options.slice(0, 20).map(String) : [];
+      const input = field.type === "choice" && options.length ? el("select", {}, options.map(option => el("option", { value: option, text: option })))
+        : field.type === "toggle" ? el("input", { type: "checkbox" })
+        : el("input", { type: ["number", "date", "email"].includes(field.type) ? field.type : "text", placeholder: text(field.placeholder) });
+      if (field.value !== undefined && input.type !== "checkbox") input.value = String(field.value);
+      if (field.type === "toggle") input.checked = !!field.value;
+      return { field, input };
+    });
+    const answers = () => inputs.map(({ field, input }) => `${field.label}: ${input.type === "checkbox" ? (input.checked ? "yes" : "no") : input.value || "—"}`).join("\n");
+    const form = el("form", { class: "ai-form", onsubmit: event => {
+      event.preventDefault();
+      article.dataset.artifactSource = JSON.stringify({ ...spec, fields: inputs.map(({ field, input }) => ({ ...field, value: input.type === "checkbox" ? input.checked : input.value })) });
+      article.dispatchEvent(new CustomEvent("lima-artifact", { bubbles: true, detail: { action: "continue", kind: "form", spec: JSON.parse(article.dataset.artifactSource), text: answers() } }));
+    } }, inputs.map(({ field, input }) => el("label", { class: "calc-edit-field" }, field.label, input)),
+      el("div", { class: "calc-edit-actions" }, el("button", { type: "submit", class: "primary" }, text(spec.submit) || "Send my answers")));
+    return form;
+  }
+  if (kind === "color") {
+    const valid = value => /^#[0-9a-f]{6}$/i.test(value ?? "") ? value : "#6586a6";
+    const picker = el("input", { type: "color", value: valid(spec.value), "aria-label": text(spec.label) || "Color" });
+    const values = el("div", { class: "ai-color-values" });
+    const paint = () => {
+      const hex = picker.value;
+      const [r, g, b] = [1, 3, 5].map(index => parseInt(hex.slice(index, index + 2), 16));
+      values.replaceChildren(...[["HEX", hex.toUpperCase()], ["RGB", `rgb(${r}, ${g}, ${b})`]].map(([label, value]) =>
+        el("button", { type: "button", class: "ghost", title: `Copy ${value}`, onclick: () => navigator.clipboard?.writeText(value) }, `${label} ${value}`)));
+      article.dataset.artifactSource = JSON.stringify({ ...spec, value: hex });
+    };
+    picker.addEventListener("input", paint);
+    paint();
+    const swatches = (Array.isArray(spec.palette) ? spec.palette : []).slice(0, 12).filter(value => /^#[0-9a-f]{6}$/i.test(value));
+    return el("div", { class: "ai-color" }, picker, values,
+      swatches.length ? el("div", { class: "ai-color-palette" }, swatches.map(value => el("button", { type: "button", class: "ai-swatch", title: value, style: { background: value },
+        onclick: () => { picker.value = value; paint(); } }))) : null);
+  }
+  if (kind === "timeline") {
+    const items = (Array.isArray(spec.items) ? spec.items : []).slice(0, 40).filter(item => typeof item?.title === "string");
+    if (!items.length) return null;
+    return el("ol", { class: "ai-timeline" }, items.map(item => el("li", { "data-done": item.done ? "" : null },
+      el("span", { class: "ai-timeline-date", text: text(item.date) }), el("strong", { text: item.title.slice(0, 200) }), item.detail ? el("p", { text: text(item.detail) }) : null)));
+  }
+  if (kind === "diagram") {
+    // "A -> B -> C" lines, laid out in columns by depth.
+    const edges = [];
+    const order = [];
+    for (const line of text(spec.flow).split("\n")) {
+      const nodes = line.split("->").map(part => part.trim()).filter(Boolean).slice(0, 8);
+      for (const node of nodes) if (!order.includes(node) && order.length < 30) order.push(node);
+      for (let i = 1; i < nodes.length; i++) edges.push([nodes[i - 1], nodes[i]]);
+    }
+    if (!order.length) return null;
+    const depth = new Map(order.map(node => [node, 0]));
+    for (let pass = 0; pass < order.length; pass++) for (const [a, b] of edges) if (depth.get(b) <= depth.get(a) && a !== b) depth.set(b, Math.min(order.length, depth.get(a) + 1));
+    const rows = new Map();
+    const place = new Map(order.map(node => { const column = depth.get(node); const row = rows.get(column) ?? 0; rows.set(column, row + 1); return [node, { x: column * 170, y: row * 64 }]; }));
+    const width = Math.max(...[...place.values()].map(point => point.x)) + 150, height = Math.max(...[...place.values()].map(point => point.y)) + 44;
+    const NS = "http://www.w3.org/2000/svg";
+    const make = (name, attributes) => { const node = document.createElementNS(NS, name); for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value); return node; };
+    const svgNode = make("svg", { viewBox: `0 0 ${width} ${height}`, class: "ai-diagram", role: "img", "aria-label": order.join(", ") });
+    for (const [a, b] of edges) {
+      const from = place.get(a), to = place.get(b);
+      svgNode.append(make("path", { d: `M${from.x + 140},${from.y + 20} C${from.x + 155},${from.y + 20} ${to.x - 15},${to.y + 20} ${to.x},${to.y + 20}`, class: "ai-diagram-edge" }));
+    }
+    for (const node of order) {
+      const at = place.get(node);
+      const group = make("g", {});
+      group.append(make("rect", { x: at.x, y: at.y, width: 140, height: 40, rx: 10, class: "ai-diagram-node" }));
+      const label = make("text", { x: at.x + 70, y: at.y + 25, "text-anchor": "middle", class: "ai-diagram-label" });
+      label.textContent = node.length > 20 ? `${node.slice(0, 19)}…` : node;
+      group.append(label);
+      svgNode.append(group);
+    }
+    return el("div", { class: "ai-diagram-wrap" }, svgNode);
+  }
+  if (kind === "document") {
+    const body = text(spec.markdown || spec.text);
+    if (!body) return null;
+    return el("div", { class: "ai-document" }, renderers.markdown ? renderers.markdown(spec.markdown ? String(spec.markdown).slice(0, 40000) : body) : el("p", { text: body }));
+  }
+  if (kind === "compare") {
+    // Two images (Lima attachments or data: images) with a slider between them.
+    const source = value => typeof value === "string" && (/^data:image\/(png|jpeg|webp|gif);base64,/.test(value) || /^lima-attachment:[\w-]+$/.test(value)) ? value : null;
+    const [left, right] = [source(spec.before), source(spec.after)];
+    if (!left || !right) return null;
+    const image = (src, alt) => {
+      const img = el("img", { alt });
+      if (src.startsWith("lima-attachment:")) renderers.attachment?.(src.slice(16)).then(url => { img.src = url; }).catch(() => {}); else img.src = src;
+      return img;
+    };
+    const top = el("div", { class: "ai-compare-top" }, image(right, text(spec.afterLabel) || "After"));
+    const slider = el("input", { type: "range", min: "0", max: "100", value: "50", "aria-label": "Compare", oninput: () => top.style.clipPath = `inset(0 0 0 ${slider.value}%)` });
+    top.style.clipPath = "inset(0 0 0 50%)";
+    return el("div", { class: "ai-compare" }, el("div", { class: "ai-compare-stage" }, image(left, text(spec.beforeLabel) || "Before"), top), slider,
+      el("div", { class: "ai-compare-labels" }, el("span", { text: text(spec.beforeLabel) || "Before" }), el("span", { text: text(spec.afterLabel) || "After" })));
+  }
+  return null;
+}
+
+/** Renderers set by lib.js (which imports this module). */
+export const renderers = { markdown: null, attachment: null, live: null };
+
+function editWhen(article, spec, el) {
+  const original = [...article.childNodes];
+  const condition = el("input", { type: "text", value: spec.when ?? "", placeholder: "vegan, guests > 6", autocomplete: "off", spellcheck: "false" });
+  const body = el("textarea", { rows: "5", placeholder: "What to show (Markdown)" });
+  body.value = spec.markdown ?? "";
+  const error = el("p", { class: "artifact-error", role: "alert", hidden: true });
+  const cancel = () => article.replaceChildren(...original);
+  const save = () => {
+    const when = condition.value.trim();
+    if (!when) { error.textContent = "Write a condition, such as vegan or guests > 6."; error.hidden = false; return; }
+    const fresh = artifactFromBlock("when", JSON.stringify({ ...spec, when, markdown: body.value }), el);
+    if (!fresh) { error.textContent = "That condition can't be used."; error.hidden = false; return; }
+    fresh.limaLive = true;
+    article.replaceWith(fresh);
+    fresh.dispatchEvent(new Event("input", { bubbles: true }));
+    fresh.dispatchEvent(new CustomEvent("lima-recalc", { bubbles: true }));
+  };
+  const form = el("form", { class: "calc-edit", onsubmit: event => { event.preventDefault(); save(); } },
+    el("label", { class: "calc-edit-field" }, "Show when", condition), el("label", { class: "calc-edit-field" }, "Content", body), error,
+    el("div", { class: "calc-edit-actions" }, el("button", { type: "button", class: "ghost", onclick: cancel }, "Cancel"), el("button", { type: "submit", class: "primary" }, "Save")));
+  form.addEventListener("keydown", event => { if (event.key === "Escape") { event.preventDefault(); cancel(); } event.stopPropagation(); });
+  article.replaceChildren(form);
+  condition.focus();
 }
 
 function editCalculator(article, spec, el) {
@@ -341,7 +696,16 @@ export const CALC_FUNCTIONS = {
   pow: Math.pow, clamp: (x, low, high) => Math.min(Math.max(x, low), high),
   pct: (part, whole) => part / whole * 100, log: Math.log10, ln: Math.log, exp: Math.exp, sign: Math.sign,
   not: x => (x ? 0 : 1),
+  // Dates are day numbers (days since 1970-01-01), so `trip - today` is days.
+  date: (year, month = 1, day = 1) => Math.round(Date.UTC(year, month - 1, day) / DAY_MS),
+  year: d => new Date(d * DAY_MS).getUTCFullYear(), month: d => new Date(d * DAY_MS).getUTCMonth() + 1,
+  day: d => new Date(d * DAY_MS).getUTCDate(), weekday: d => ((new Date(d * DAY_MS).getUTCDay() + 6) % 7) + 1,
 };
+const DAY_MS = 86_400_000;
+/** Today as a day number, in the Mac's time zone. */
+export const todayNumber = (now = new Date()) => Math.round(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / DAY_MS);
+const isoDay = text => { const [y, m, d] = text.split("-").map(Number); const value = Date.UTC(y, m - 1, d); return Number.isFinite(value) && new Date(value).getUTCDate() === d ? Math.round(value / DAY_MS) : null; };
+const dayISO = number => new Date(number * DAY_MS).toISOString().slice(0, 10);
 const CALC_CONSTANTS = { pi: Math.PI, yes: 1, no: 0, true: 1, false: 0 };
 const KEYWORDS = new Set(["and", "or", "as", "in", "step"]);
 
@@ -427,6 +791,7 @@ export function evaluateFormula(source, scope) {
       }
       if (Object.hasOwn(scope, token.name)) return scope[token.name];
       if (Object.hasOwn(CALC_CONSTANTS, token.name)) return CALC_CONSTANTS[token.name];
+      if (token.name === "today") return todayNumber();
       throw new Error(`Nothing is named “${token.name}”`);
     }
     throw new Error(`Unexpected “${token.op}”`);
@@ -453,6 +818,9 @@ export function calculatorSpec(spec) {
     id: CALC_ID.test(row.id ?? "") ? row.id : null, label: row.label.slice(0, 120),
     formula: String(row.value ?? row.formula ?? "").slice(0, 300), unit: typeof row.unit === "string" ? row.unit.slice(0, 20) : "",
     decimals: Number.isInteger(row.decimals) ? Math.max(0, Math.min(6, row.decimals)) : 2,
+    // Shown only while this formula is true; shown as money, a date, etc.
+    when: typeof row.when === "string" ? row.when.slice(0, 200) : "",
+    format: typeof row.format === "string" && (FORMAT.test(row.format) || ["date", "progress"].includes(row.format)) ? row.format : "",
   }));
   return inputs.length && rows.length ? { inputs, rows, note: typeof spec.note === "string" ? spec.note.slice(0, 400) : "" } : null;
 }
@@ -481,7 +849,22 @@ function calculator(spec, el) {
     const value = Number(boxes[index].value);
     return Number.isFinite(value) && boxes[index].value !== "" ? value : input.value;
   };
+  // Inputs you change in a reply stay changed after Lima restarts.
+  const memory = `lima.artifact.${sourceKey(JSON.stringify(spec))}`;
+  const remember = () => { try { if (!node.closest("[contenteditable='true']")) localStorage.setItem(memory, JSON.stringify(calc.inputs.map(inputValue))); } catch {} };
+  function restore() {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(memory) ?? "null"); } catch {}
+    if (!Array.isArray(saved) || node.closest("[contenteditable='true']")) return;
+    calc.inputs.forEach((input, index) => {
+      const value = saved[index];
+      if (!Number.isFinite(value)) return;
+      if (input.type === "toggle") boxes[index].checked = !!value;
+      else { boxes[index].value = String(value); if (readouts[index]) readouts[index].textContent = String(value); }
+    });
+  }
   function compute() {
+    remember();
     // Values defined elsewhere in the note are usable here too.
     const host = node.closest(".md, .page-body");
     const scope = host ? Object.fromEntries(Object.entries(noteScope(host)).filter(([key]) => !calc.inputs.some(input => input.id === key))) : {};
@@ -490,7 +873,10 @@ function calculator(spec, el) {
       try {
         const value = evaluateFormula(row.formula, scope);
         if (row.id) scope[row.id] = value;
-        outputs[index].textContent = formatNumber(value, row.decimals);
+        outputs[index].textContent = row.format ? formatValue(value, row.format) : formatNumber(value, row.decimals);
+        let shown = true;
+        if (row.when) { try { shown = !!evaluateFormula(row.when, scope); } catch { shown = true; } }
+        outputs[index].closest("tr")?.toggleAttribute("hidden", !shown);
         outputs[index].removeAttribute("data-error");
       } catch (error) {
         outputs[index].textContent = "—";
@@ -519,9 +905,21 @@ function calculator(spec, el) {
       calc.note,
     ].filter(Boolean).join("\n"));
   node.limaCompute = compute;
+  // The calculator as it stands, for Save to note, Duplicate and Export.
+  node.limaSnapshot = () => ({ ...spec, inputs: (spec.inputs ?? []).map(input => {
+    const index = calc.inputs.findIndex(entry => entry.id === input?.id);
+    return index < 0 ? input : { ...input, value: inputValue(calc.inputs[index], index) };
+  }) });
   // Once in a note, read its values (they may be defined below this block).
-  queueMicrotask(compute);
+  queueMicrotask(() => { restore(); compute(); });
   return node;
+}
+
+/** A short, stable key for an artifact's source. */
+export function sourceKey(text) {
+  let hash = 5381;
+  for (let i = 0; i < text.length; i++) hash = ((hash * 33) ^ text.charCodeAt(i)) >>> 0;
+  return `${hash.toString(36)}${text.length.toString(36)}`;
 }
 
 /** A starting calculator for the Notes Insert menu. */
@@ -557,7 +955,19 @@ const FORMAT = /^(?:([$€£%])|(0(?:\.0{1,6})?|int))?\s*([A-Za-zµ°%/²³]{1,1
 /** What a {{…}} block holds, or { kind: "result" } for anything else. */
 export function parseValueSource(source) {
   const text = String(source ?? "").trim().slice(0, 300);
-  let match = new RegExp(`^(${NAME})\\s*:=\\s*(${NUMBER})\\s+in\\s+(${NUMBER})\\s*\\.\\.\\s*(${NUMBER})(?:\\s+step\\s+(\\d+(?:\\.\\d+)?))?$`).exec(text);
+  // {{trip := 2026-12-24}}: a date you can change (a day number in formulas).
+  let match = new RegExp(`^(${NAME})\\s*:=\\s*(\\d{4}-\\d{2}-\\d{2})$`).exec(text);
+  if (match && isoDay(match[2]) !== null) return { kind: "date", name: match[1], value: isoDay(match[2]) };
+  // {{rate := live "https://…" at data.rate}}: a number from a site, fetched when you ask.
+  match = new RegExp(`^(${NAME})\\s*:=\\s*live\\s+"(https://[^"\\s]{1,500})"(?:\\s+at\\s+([\\w.\\[\\]-]{1,100}))?$`).exec(text);
+  if (match) return { kind: "live", name: match[1], url: match[2], path: match[3] ?? "", value: NaN };
+  // {{budget := from "Trip plan"}}: the value named budget in another note.
+  match = new RegExp(`^(${NAME})\\s*:=\\s*from\\s+"([^"]{1,80})"$`).exec(text);
+  if (match) return { kind: "linked", name: match[1], note: match[2], value: NaN };
+  // {{button "Reset": guests = 4}}: sets a value when pressed (nothing else).
+  match = new RegExp(`^button\\s+"([^"]{1,40})"\\s*:\\s*(${NAME})\\s*=\\s*(.+)$`).exec(text);
+  if (match) return { kind: "button", label: match[1], target: match[2], formula: match[3].trim() };
+  match = new RegExp(`^(${NAME})\\s*:=\\s*(${NUMBER})\\s+in\\s+(${NUMBER})\\s*\\.\\.\\s*(${NUMBER})(?:\\s+step\\s+(\\d+(?:\\.\\d+)?))?$`).exec(text);
   if (match) {
     const [min, max] = [Number(match[3]), Number(match[4])].sort((a, b) => a - b);
     const step = match[5] ? Number(match[5]) : 1;
@@ -578,7 +988,7 @@ export function parseValueSource(source) {
   if (match) return { kind: "number", name: match[1], value: Number(match[2]) };
   let formula = text, name = null, format = "";
   const as = /\s+as\s+([^]*)$/.exec(formula);
-  if (as && FORMAT.test(as[1].trim())) { format = as[1].trim(); formula = formula.slice(0, as.index); }
+  if (as && (FORMAT.test(as[1].trim()) || ["date", "progress"].includes(as[1].trim()))) { format = as[1].trim(); formula = formula.slice(0, as.index); }
   match = new RegExp(`^(${NAME})\\s*=(?!=)\\s*([^]+)$`).exec(formula);
   if (match) { name = match[1]; formula = match[2]; }
   return { kind: "result", name, formula: formula.trim(), format };
@@ -586,6 +996,7 @@ export function parseValueSource(source) {
 
 /** The Markdown source for an input block holding `value`. */
 export function valueSource(spec, value) {
+  if (spec.kind === "date") return `${spec.name} := ${dayISO(value)}`;
   if (spec.kind === "slider") return `${spec.name} := ${value} in ${spec.min}..${spec.max}${spec.step !== 1 ? ` step ${spec.step}` : ""}`;
   if (spec.kind === "toggle") return `${spec.name} := ${value ? "yes" : "no"}`;
   if (spec.kind === "choice") return `${spec.name} := ${value} in ${spec.options.map(option => `${option.label}=${option.value}`).join(", ")}`;
@@ -594,6 +1005,8 @@ export function valueSource(spec, value) {
 
 /** A number shown with a block's format ("" is up to two decimals). */
 export function formatValue(value, format = "") {
+  if (format === "date") return new Date(Math.round(value) * DAY_MS).toLocaleDateString(undefined, { timeZone: "UTC", weekday: "short", month: "short", day: "numeric", year: "numeric" });
+  if (format === "progress") return `${Math.round(Math.min(1, Math.max(0, value)) * 100)}%`;
   const [, money, decimals, unit] = FORMAT.exec(String(format).trim()) ?? [];
   const places = money && money !== "%" ? 2 : decimals === "int" ? 0 : decimals ? (decimals.split(".")[1] ?? "").length : null;
   const text = Number(value.toFixed(places ?? 2)).toLocaleString(undefined,
@@ -604,9 +1017,102 @@ export function formatValue(value, format = "") {
 }
 
 /** The grey block for one {{…}} source. */
+/** The named values a note's Markdown defines: its inputs, and named results
+ * computed from them (for linked values in other notes). */
+export function valuesInMarkdown(markdown) {
+  const scope = {};
+  const results = [];
+  for (const match of String(markdown ?? "").matchAll(/(`[^`]*`)|\{\{([^{}\n]{1,300})\}\}/g)) {
+    if (match[2] === undefined) continue;
+    const spec = parseValueSource(match[2]);
+    if (["number", "slider", "toggle", "choice", "date"].includes(spec.kind)) scope[spec.name] = spec.value;
+    else if (spec.kind === "result" && spec.name) results.push(spec);
+  }
+  for (let pass = 0; pass < 4 && results.length; pass++) {
+    for (const spec of [...results]) {
+      try { scope[spec.name] = evaluateFormula(spec.formula, scope); results.splice(results.indexOf(spec), 1); } catch {}
+    }
+  }
+  return scope;
+}
+
+/** Reads a value from another note: set by the Notes page (it can reach
+ * the notebook); elsewhere linked values show why they're unavailable. */
+export const linkedValues = { resolve: null };
+
 export function valueChip(source, el) {
   const text = String(source).slice(0, 300);
   const spec = parseValueSource(text);
+  if (spec.kind === "button") {
+    // Sets one value in the note to a formula's result; never anything else.
+    const button = el("button", { type: "button", class: "note-value note-value-button", contenteditable: "false", "data-value-source": text,
+      title: `Sets ${spec.target} to ${spec.formula}`, onclick: event => {
+        event.preventDefault();
+        // The nearest container whose values are live (a note, a reply).
+        let root = button.parentElement;
+        while (root && !root.limaValuesWired) root = root.parentElement;
+        const target = [...(root?.querySelectorAll(".note-value[data-define]") ?? [])].find(chip => chip.dataset.define === spec.target);
+        if (!target?.limaSet) { button.dataset.error = "true"; button.title = `Nothing here is named “${spec.target}”`; return; }
+        try {
+          target.limaSet(evaluateFormula(spec.formula, noteScope(root)));
+          button.removeAttribute("data-error");
+        } catch (error) { button.dataset.error = "true"; button.title = error.message; }
+      } }, spec.label);
+    button.limaLive = true;
+    return button;
+  }
+  if (spec.kind === "live") {
+    // Fetched only when you press refresh; the site is shown first.
+    const memory = `lima.live.${sourceKey(spec.url + spec.path)}`;
+    let value = NaN;
+    try { value = Number(localStorage.getItem(memory) ?? NaN); } catch {}
+    let host = spec.url;
+    try { host = new URL(spec.url).host; } catch {}
+    const out = el("span", { class: "note-value-out", text: Number.isFinite(value) ? formatValue(value) : "—" });
+    const refresh = el("button", { type: "button", class: "note-value-refresh", title: `Get the latest from ${host}`, "aria-label": `Refresh ${spec.name} from ${host}`, onclick: async event => {
+      event.preventDefault();
+      event.stopPropagation();
+      let allowed = [];
+      try { allowed = JSON.parse(localStorage.getItem("lima.live.hosts") ?? "[]"); } catch {}
+      if (!allowed.includes(host)) {
+        if (!confirm(`Get ${spec.name} from ${host}? Lima asks that site for its data (no cookies or sign-in) each time you refresh.`)) return;
+        try { localStorage.setItem("lima.live.hosts", JSON.stringify([...allowed, host])); } catch {}
+      }
+      chip.dataset.loading = "";
+      try {
+        const result = await renderers.live?.(spec.url, spec.path);
+        if (!Number.isFinite(result)) throw new Error("not a number");
+        value = result;
+        try { localStorage.setItem(memory, String(result)); } catch {}
+        out.textContent = formatValue(result);
+        chip.removeAttribute("data-error");
+        chip.title = `${spec.name} from ${host}, ${new Date().toLocaleTimeString()}`;
+      } catch (error) { chip.dataset.error = "true"; chip.title = `Couldn't read ${spec.path || "a number"} from ${host}`; }
+      delete chip.dataset.loading;
+      chip.dispatchEvent(new CustomEvent("lima-recalc", { bubbles: true }));
+    } }, "↻");
+    const chip = el("span", { class: "note-value live", contenteditable: "false", "data-value-source": text, "data-define": spec.name, "data-kind": "live", title: `${spec.name} from ${host}` },
+      el("span", { class: "note-value-name", text: spec.name }), out, refresh);
+    chip.limaValue = () => value;
+    chip.limaLive = true;
+    return chip;
+  }
+  if (spec.kind === "linked") {
+    const out = el("span", { class: "note-value-out", text: "…" });
+    const chip = el("span", { class: "note-value linked", contenteditable: "false", "data-value-source": text, "data-define": spec.name, "data-kind": "linked",
+      title: `${spec.name} from “${spec.note}”` }, el("span", { class: "note-value-name", text: spec.name }), out);
+    let value = NaN;
+    chip.limaValue = () => value;
+    chip.limaLive = true;
+    const load = () => Promise.resolve(linkedValues.resolve?.(spec.note, spec.name)).then(result => {
+      if (Number.isFinite(result)) { value = result; out.textContent = formatValue(result); chip.removeAttribute("data-error"); }
+      else { value = NaN; out.textContent = "?"; chip.dataset.error = "true"; chip.title = linkedValues.resolve ? `No value “${spec.name}” in a note named “${spec.note}”` : "Linked values work in Notes"; }
+      chip.dispatchEvent(new CustomEvent("lima-recalc", { bubbles: true }));
+    }).catch(() => { out.textContent = "?"; chip.dataset.error = "true"; });
+    queueMicrotask(load);
+    chip.limaRefresh = load;
+    return chip;
+  }
   if (spec.kind !== "result") {
     const chip = el("span", { class: "note-value", contenteditable: "false", "data-value-source": text, "data-define": spec.name, "data-kind": spec.kind });
     const changed = value => {
@@ -615,7 +1121,10 @@ export function valueChip(source, el) {
       chip.dispatchEvent(new CustomEvent("lima-recalc", { bubbles: true }));
     };
     let control;
-    if (spec.kind === "toggle") {
+    if (spec.kind === "date") {
+      control = el("input", { type: "date", class: "note-value-date", value: dayISO(spec.value), "aria-label": spec.name,
+        onchange: () => { const day = isoDay(control.value); if (day !== null) changed(day); } });
+    } else if (spec.kind === "toggle") {
       control = el("input", { type: "checkbox", role: "switch", class: "note-value-toggle", checked: !!spec.value, "aria-label": spec.name,
         onchange: () => changed(control.checked ? 1 : 0) });
     } else if (spec.kind === "choice") {
@@ -631,7 +1140,20 @@ export function valueChip(source, el) {
         oninput: () => { if (control.value !== "" && Number.isFinite(Number(control.value))) changed(Number(control.value)); } });
     }
     if (!chip.firstChild) chip.append(el("span", { class: "note-value-name", text: spec.name }), control);
-    chip.limaValue = () => spec.kind === "toggle" ? (control.checked ? 1 : 0)
+    // A button sets this value (and the note's source with it).
+    chip.limaSet = value => {
+      if (!Number.isFinite(value)) return;
+      if (spec.kind === "toggle") control.checked = !!value;
+      else if (spec.kind === "date") control.value = dayISO(Math.round(value));
+      else if (spec.kind === "choice") { const option = spec.options.find(entry => Math.abs(entry.value - value) < 1e-9); if (!option) return; control.value = option.label; }
+      else {
+        const next = spec.kind === "slider" ? Math.min(spec.max, Math.max(spec.min, value)) : value;
+        control.value = String(next);
+        chip.querySelector(".note-value-readout")?.replaceChildren(String(next));
+      }
+      changed(spec.kind === "choice" ? control.value : spec.kind === "toggle" ? (control.checked ? 1 : 0) : spec.kind === "date" ? Math.round(value) : Number(control.value));
+    };
+    chip.limaValue = () => spec.kind === "date" ? (isoDay(control.value) ?? spec.value) : spec.kind === "toggle" ? (control.checked ? 1 : 0)
       : spec.kind === "choice" ? spec.options.find(option => option.label === control.value)?.value ?? spec.value
       : Number(control.value);
     chip.limaLive = true;
@@ -723,6 +1245,12 @@ export function evaluateValues(root) {
     if (item.value !== undefined) {
       chip.limaResult = item.value;
       out.textContent = formatValue(item.value, spec.format);
+      if (spec.format === "progress") {
+        const bar = document.createElement("span");
+        bar.className = "note-value-bar";
+        bar.style.setProperty("--progress", String(Math.min(1, Math.max(0, item.value))));
+        out.prepend(bar);
+      }
       chip.removeAttribute("data-error");
       chip.title = `${spec.formula} — click to copy`;
       chip.setAttribute("aria-label", `${spec.name ? `${spec.name}: ` : ""}${out.textContent}. Copy`);
@@ -754,6 +1282,9 @@ export function wireValues(root) {
         for (const calculator of root.querySelectorAll(".calculator")) calculator.limaCompute?.();
         evaluateValues(root);
       }
+      // Charts and conditional sections follow the values.
+      const figures = root.querySelectorAll("figure[data-artifact='chart'], figure[data-artifact='when']");
+      if (figures.length) { const scope = noteScope(root); for (const figure of figures) figure.limaCompute?.(scope); }
     } finally { root.limaRecalculating = false; }
   };
   let timer = 0;

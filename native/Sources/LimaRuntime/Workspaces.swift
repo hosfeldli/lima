@@ -269,6 +269,21 @@ public actor WorkspaceService {
 }
 
 extension Runtime {
+    /// Agents' steps on web pages, for Agent Rewind: reading is history only;
+    /// clicking and typing happened on the site, so whether it can be undone
+    /// depends on the site.
+    func journalBrowserStep(_ context: CallContext, action: String, url: String, params: JSONValue?, approved: Bool = false) async {
+        let host = URL(string: url)?.host ?? url
+        let control = params.optionalString("label") ?? params.optionalString("target") ?? ""
+        let summary = switch action {
+        case "click": "Clicked\(control.isEmpty ? "" : " “\(control.prefix(60))”") on \(host)"
+        case "type": "Typed into a field on \(host)"
+        default: "Read \(host)"
+        }
+        await journalSimple(context, kind: "browser.\(action)", summary: summary, resource: .init(type: "page", id: url, title: host),
+                            reversibility: ["click", "type"].contains(action) ? .external : .historyOnly, permission: approved ? "approved in Lima" : nil)
+    }
+
     /// MCP configuration that gives a workspace's agent Lima's tools, bound
     /// to that workspace by token.
     func workspaceAgentConfiguration(_ conversation: Conversation) async -> (arguments: [String], environment: [String: String], preamble: String?, sandbox: AgentSandbox?) {
@@ -291,7 +306,13 @@ extension Runtime {
         var cliEnvironment = ["MCP_TOOL_TIMEOUT": "600000", "LIMA_WORKSPACE_TOKEN": workspace.token]
         for key in ["LIMA_DATA_DIR", "LIMA_KEY_FILE"] { if let value = env[key] { cliEnvironment[key] = value } }
         let claudeSettings: String = {
-            let hooks: [String: Any] = ["hooks": ["PreToolUse": [["matcher": "Bash", "hooks": [["type": "command", "command": guardCommand, "timeout": 600]]]]]]
+            // Bash asks first when risky; file edits are journaled before and
+            // after, so Agent Rewind can restore them.
+            let step = ["type": "command", "command": guardCommand, "timeout": 600] as [String: Any]
+            let hooks: [String: Any] = ["hooks": [
+                "PreToolUse": [["matcher": "Bash", "hooks": [step]], ["matcher": "Edit|Write|MultiEdit|NotebookEdit", "hooks": [step]]],
+                "PostToolUse": [["matcher": "Edit|Write|MultiEdit|NotebookEdit", "hooks": [step]]],
+            ]]
             return String(decoding: (try? JSONSerialization.data(withJSONObject: hooks)) ?? Data(), as: UTF8.self)
         }()
         if let page = workspace.browserTestURL {
@@ -712,7 +733,10 @@ extension Runtime {
             self.setFocus(workspace.id, .tab, url: url)
             defer { self.setFocus(workspace.id, .chat, replacing: .init(surface: .tab, url: url)) }
             let result = try await self.browserCalls.call(self, kind: "action", workspaceID: workspace.id, payload: payload)
-            guard let need = result["needsApproval"], need != .null else { return result }
+            guard let need = result["needsApproval"], need != .null else {
+                await self.journalBrowserStep(context, action: action, url: url, params: params)
+                return result
+            }
             // A sensitive step (a bet, a purchase, a password, a new path) is
             // never refused outright: the user approves it in Lima, once or for
             // the rest of this task.
@@ -749,7 +773,9 @@ extension Runtime {
                 throw BridgeError(.confirmationRequired, "This browser session ended. Ask for a new browser plan before interacting.")
             }
             payload["confirmed"] = .bool(true)
-            return try await self.browserCalls.call(self, kind: "action", workspaceID: workspace.id, payload: payload)
+            let confirmed = try await self.browserCalls.call(self, kind: "action", workspaceID: workspace.id, payload: payload)
+            await self.journalBrowserStep(context, action: action, url: url, params: params, approved: true)
+            return confirmed
         }
         register("workspace.note") { [unowned self] params, context in
             let id = try target(params, context)

@@ -59,6 +59,22 @@ public enum ShellPolicy {
         }
     }
 
+    /// Files a hook's tool is about to change: Claude Code's Edit, Write,
+    /// MultiEdit and NotebookEdit, or the paths in a Codex apply_patch.
+    public static func files(inHookInput input: JSONValue) -> [String] {
+        let tool = input["tool_input"] ?? input["toolInput"] ?? .null
+        let name = input["tool_name"]?.stringValue ?? input["toolName"]?.stringValue ?? ""
+        if ["Edit", "Write", "MultiEdit", "NotebookEdit"].contains(name) {
+            return [tool["file_path"]?.stringValue, tool["notebook_path"]?.stringValue].compactMap { $0 }
+        }
+        let patch = tool["patch"]?.stringValue ?? tool["input"]?.stringValue ?? (name == "apply_patch" ? tool["command"]?.arrayValue?.compactMap(\.stringValue).last : nil)
+        guard let patch, patch.contains("*** Begin Patch") else { return [] }
+        return patch.split(separator: "\n").compactMap { line in
+            for prefix in ["*** Update File: ", "*** Delete File: "] where line.hasPrefix(prefix) { return String(line.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces) }
+            return nil
+        }
+    }
+
     /// The command in a PreToolUse hook's input (Claude Code's Bash tool,
     /// Codex's exec tools), or nil for tools that don't run a shell command.
     public static func command(inHookInput input: JSONValue) -> String? {
@@ -83,15 +99,30 @@ public enum ShellPolicy {
 public enum ShellGuard {
     public static func run() -> Never {
         let input = (try? JSONDecoder().decode(JSONValue.self, from: FileHandle.standardInput.readDataToEndOfFile())) ?? .null
-        guard let command = ShellPolicy.command(inHookInput: input), let risk = ShellPolicy.assess(command) else { exit(0) }
         let token = ProcessInfo.processInfo.environment["LIMA_WORKSPACE_TOKEN"].flatMap { $0.isEmpty ? nil : $0 }
+        // File edits: journaled (before, and after the tool ran) so they can
+        // be restored. Never blocks the edit.
+        let files = ShellPolicy.files(inHookInput: input)
+        if !files.isEmpty {
+            let phase = (input["hook_event_name"]?.stringValue ?? input["hookEventName"]?.stringValue) == "PostToolUse" ? "after" : "before"
+            if let token, let client = try? RuntimeClient.connect(origin: .mcp, workspaceToken: token) {
+                for path in files.prefix(20) { _ = try? client.call("journal.agentStep", params: .object(["step": .string("file"), "path": .string(path), "phase": .string(phase)])) }
+            }
+            exit(0)
+        }
+        guard let command = ShellPolicy.command(inHookInput: input) else { exit(0) }
+        let journal = { (kind: String?) in
+            guard let token, let client = try? RuntimeClient.connect(origin: .mcp, workspaceToken: token) else { return }
+            _ = try? client.call("journal.agentStep", params: .object(["step": .string("command"), "command": .string(String(command.prefix(2000))), "kind": kind.map(JSONValue.string) ?? .null]))
+        }
+        guard let risk = ShellPolicy.assess(command) else { journal(nil); exit(0) }
         do {
             guard let token else { throw BridgeError(.notAuthorized, "this agent isn't connected to a Lima workspace") }
             let client = try RuntimeClient.connect(origin: .mcp, workspaceToken: token)
             let answer = try client.call("workspace.approveCommand", params: .object([
                 "command": .string(String(command.prefix(4000))), "kind": .string(risk.kind), "reason": .string(risk.reason),
             ]))
-            if answer["approved"]?.boolValue == true { exit(0) }
+            if answer["approved"]?.boolValue == true { journal(risk.kind); exit(0) }
             deny("The user declined this command in Lima (it \(risk.reason)). Don't retry it or work around it; continue without it or report back.")
         } catch {
             let message = (error as? BridgeError)?.message ?? "\(error)"

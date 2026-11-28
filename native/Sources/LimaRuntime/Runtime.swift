@@ -44,6 +44,10 @@ public typealias MethodHandler = @Sendable (JSONValue?, CallContext) async throw
 public final class Runtime: @unchecked Sendable {
     public let paths: RuntimePaths
     public let store: EncryptedStore
+    /// Universal Clipboard (off until you turn it on).
+    lazy var clipboardHistory = ClipboardHistory(store: store)
+    /// What agents did, with before-snapshots for Agent Rewind.
+    lazy var journal = ActivityJournal(store: store)
     public let notes: NotesService
     public let conversations: ConversationService
     public let terminals: TerminalService
@@ -159,6 +163,16 @@ public final class Runtime: @unchecked Sendable {
         registerSchedules()
         registerWorkspaceActivity()
         registerDictation()
+        registerResearch()
+        registerNoteRelations()
+        registerClipboard()
+        registerExtraction()
+        registerJournal()
+        registerBrowsingRewind()
+        registerBriefing()
+        registerAutomations()
+        registerResources()
+        registerLiveValues()
         registerSystemSettings()
         registerMessages()
         registerFrontApps()
@@ -181,6 +195,9 @@ public final class Runtime: @unchecked Sendable {
             Lima renders standard Markdown tables and supports optional interactive fenced JSON blocks in chat and Notes. Use chart with {"title":"…","type":"bar","values":[{"label":"…","value":3}]} (type bar or line), checklist with {"title":"…","items":["…"]}, quiz with {"title":"…","options":["…"],"correct":0}, or details with {"title":"…","text":"…"} when useful. Use the block name as the fence language and valid JSON as the entire body. Use a map block for an offline world map: {"title":"Trip","markers":[{"label":"New York","latitude":40.71,"longitude":-74.01}],"routes":[{"label":"Route","points":[[40.71,-74.01],[42.36,-71.06]],"durationMinutes":255,"mode":"train"}]}. Coordinates are latitude then longitude. Provide intermediate waypoints for the route shape. The map displays the supplied route and does not compute directions. Leave Markdown tables outside code fences. In Notes, a line ::embed URL shows a link preview card that opens the live page side by side (YouTube and Spotify links can also play in place); most sites can't be framed, so don't promise an inline page.
             For numbers the reader adjusts (a recipe scaled by servings, a budget split, a unit conversion), use a calculator block: {"title":"Pancakes","inputs":[{"id":"servings","label":"Servings","value":4,"min":1,"step":1}],"rows":[{"label":"Flour","value":"250 * servings / 4","unit":"g"},{"label":"Eggs","value":"ceil(2 * servings / 4)","decimals":0}],"note":"Written for 4 servings."}. An input can be "type":"slider" (with min and max) or "type":"toggle" (value 1 or 0). Each row's value is a formula using input ids and earlier row ids (give a row an id to reuse it); nothing else runs.
             In notes, value blocks make a small live flow in light grey blocks. Inputs: {{budget := 120}} (a number), {{guests := 4 in 1..12}} (a slider; add "step 2"), {{vegan := yes}} (a switch, 1 or 0), {{size := medium in small=1, medium=1.5, large=2}} (a choice whose value is its number). Results: {{budget / guests}} shows a live result, and {{each = budget / guests as $}} names it so later formulas can use "each". After "as", a result can be shown as money ($ € £), a percent (%), with fixed decimals (0, 0.0, 0.00), or with a short unit (g, kg, min), e.g. "as 0.0 kg". Formulas use + - * / % ^, comparisons (< <= > >= == !=, giving 1 or 0), and, or, not(x), if(test, then, else), round(x, digits), ceil, floor, min, max, sum, avg, abs, sqrt, pow, clamp(x, low, high), pct(part, whole), log, ln, exp, pi, yes and no. Every note also offers facts: tasks and done count its checklist items, and each Markdown table column of numbers gives <column>_sum, _avg, _min, _max and _count (the header in lower case with spaces as _), so {{done / tasks * 100 as %}} or {{cost_sum as $}} stay current as the reader ticks items or edits the table. Names work anywhere in the note, in any order, and changing one value updates every block and calculator that depends on it. Use them for budgets, scaling, conversions, progress and anything the reader may tweak; notes_update rewrites a note when you restructure it.
+            Value blocks also work in chat replies, and there are more kinds: dates {{trip := 2026-12-24}} (a day number in formulas, with today, date(y, m, d), year, month, day and weekday; trip - today is days, and "as date" shows a day number as a date), progress {{done / tasks as progress}} (a bar), a button {{button \"Reset\": guests = 4}} that sets one value when pressed, and in notes a linked value {{budget := from \"Trip plan\"}} that reads a value from another note by its title. A when block shows a section only while a condition holds: {"when":"vegan","markdown":"Use oat milk."}. Chart values can be formulas over the values: {"label":"Food","formula":"guests * 12"}. Prefer these interactive answers over static text whenever the reader may change a number; they recalculate on the reader's Mac without another message.
+            More interactive blocks (fenced JSON, same as chart): form {"title":"…","fields":[{"label":"Budget","type":"number"},{"label":"Style","type":"choice","options":["Modern","Classic"]},{"label":"Pets","type":"toggle"}],"submit":"Send"} gathers the reader's preferences and sends them back to you; color {"label":"Accent","value":"#6586a6","palette":["#…"]}; timeline {"items":[{"date":"Mon","title":"…","detail":"…","done":false}]}; diagram {"flow":"Idea -> Plan -> Ship\nPlan -> Test"}; document {"title":"…","markdown":"…"} for a draft or report preview; compare {"before":"lima-attachment:…","after":"lima-attachment:…","beforeLabel":"A","afterLabel":"B"} for two images. Every block has Copy, Save to note, Duplicate, Export and Continue with AI.
+            For research that gathers sources or compares options (products, places, approaches), build a research board while you work instead of one long answer at the end: research_board_create with the question as objective, then research_board_add_card for each source (url, excerpt, retrieved), product (price, attributes), comparison, chart, conclusion, open question and follow-up task as you find them. Cite source cards in every conclusion (sources: [card ids]). The user can edit cards; if they did, your update waits for their review. Finish with a short reply that links the board.
             To put an image in a note, call notes_add_image with an HTTPS image address or a file path; width resizes it (50% or 320), and you resize one already in a note by editing the |width in its ![alt|width](lima-attachment:…) Markdown. Organize notes: when you create a note or see related ones, file them into folders with notes_organize (for example Recipes or Work/Clients), and archive notes that are done with notes_archive instead of deleting them; notes_unarchive brings one back.
             """
             // The Companion is Pip, Lima's mascot; it says so when it introduces itself.
@@ -205,6 +222,9 @@ public final class Runtime: @unchecked Sendable {
     // MARK: Routing
 
     public func register(_ method: String, _ handler: @escaping MethodHandler) { handlers[method] = handler }
+    /// A registered method, called from inside the runtime (after the
+    /// checks the caller already did).
+    func handler(_ method: String) -> MethodHandler? { handlers[method] }
     public var methods: [String] { handlers.keys.sorted() }
 
     public func handle(_ request: BridgeRequest, context: CallContext) async -> BridgeResponse {

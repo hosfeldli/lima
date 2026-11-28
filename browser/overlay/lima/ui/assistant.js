@@ -1,7 +1,8 @@
 import { activityStatus, agentSetupAction, outsideChanges, replyAuthor, bridge, call, el, errorText, filesPrivacyButton, icon, markdown, onEvent, prefs, relativeTime, setPage, popButton } from "./lib.js";
 import { agentControls, attachmentTray, QUEUE_HINT, queuedActions, restoreDraft, sendMode, sentAttachments } from "./composer.js";
 import { mediaStrip } from "./chat.js";
-import { companion, cueCompanion, setCompanionState, watchVisualActivity } from "./companion.js";
+import { celebrateTask, companion, cueCompanion, setCompanionState, watchVisualActivity } from "./companion.js";
+import { collaborationMap } from "./components.js";
 import { workspacePrompts } from "./workspace-prompts.js";
 import { failureActivity, isFolderPermissionError, replyPreview } from "./tool-activity.sys.mjs";
 import { imageGenerationSettingsURL, watchGeneration } from "./studio-production.js";
@@ -71,6 +72,7 @@ export async function renderAssistant(app, _initialWorkspace, { home = false } =
   const head = home
     ? el("header", { class: "handoff-head" }, character, el("h1", { text: "What are we working on?" }))
     : el("header", { class: "assistant-head" }, el("strong", { text: "Pip" }), el("span", { class: "assistant-role", text: "Lima Companion" }), el("span", { class: "spacer" }),
+      el("button", { class: "ghost icon-only", title: "Daily briefing", "aria-label": "Daily briefing", onclick: () => bridge.openTab("about:lima?view=briefing") }, icon("calendar")),
       el("button", { class: "ghost icon-only", title: "Close Companion", "aria-label": "Close Companion", onclick: close }, icon("close")));
   if (!home) listView.append(el("section", { class: "pip-stage" }, character, bubble));
   listView.append(
@@ -530,6 +532,8 @@ export async function renderAssistant(app, _initialWorkspace, { home = false } =
       notice ? el("p", { class: "muted", text: notice.remedy }) : null,
       agents ? el("p", { class: "muted", text: agents }) : null,
       TERMINAL.has(item.state) && item.outcome ? el("p", { class: "companion-task-outcome", text: item.outcome }) : null,
+      children.length ? el("details", { class: "companion-task-map" }, el("summary", {}, `Agent map · ${children.length}`),
+        collaborationMap(record, { compact: true, onChanged: () => refreshTask(item.id) })) : null,
       el("div", { class: "row" }, ...actions));
   }
 
@@ -556,6 +560,7 @@ export async function renderAssistant(app, _initialWorkspace, { home = false } =
       const record = await call("task.get", { id }).catch(() => null);
       if (!record) return;
       orchestrated.set(id, record);
+      celebrateTask(character, record.task, record.children);
       const owner = tracked.get(id);
       if (owner) paintTracked(owner);
     }, 120));

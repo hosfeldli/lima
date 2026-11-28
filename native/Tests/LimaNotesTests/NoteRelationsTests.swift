@@ -1,0 +1,44 @@
+import Foundation
+import Testing
+@testable import LimaNotes
+
+struct NoteRelationsTests {
+    func note(_ title: String, _ markdown: String, tags: [String] = []) -> Note {
+        var note = Note(title: title, kind: .classic, markdown: markdown)
+        note.tags = tags
+        return note
+    }
+
+    @Test func linksAreReadOutsideCodeWithoutRepeats() {
+        #expect(NoteRelations.links(in: "See [[Trip plan]] and [[trip plan]], `[[not this]]`\n```\n[[nor this]]\n```\n[[Budget]]") == ["Trip plan", "Budget"])
+    }
+
+    @Test func linksBacklinksAndSuggestionsAreKeptApart() {
+        let trip = note("Trip plan", "Flights to Lisbon. Budget in [[Budget]]. https://www.example.com/hotel/")
+        let budget = note("Budget", "Money for the Lisbon trip.")
+        let packing = note("Packing", "Bring a hat. See [[Trip plan]].")
+        let hotel = note("Hotels", "Options: https://example.com/hotel")
+        let unrelated = note("Groceries", "Milk and eggs.")
+        let all = [trip, budget, packing, hotel, unrelated]
+        let related = NoteRelations.related(to: trip, among: all, explicit: [])
+        let byTitle = Dictionary(uniqueKeysWithValues: related.map { ($0.title, $0) })
+        #expect(byTitle["Budget"]?.suggested == false && byTitle["Budget"]?.outgoing == true)
+        #expect(byTitle["Packing"]?.reason == "links here" && byTitle["Packing"]?.suggested == false)
+        #expect(byTitle["Hotels"]?.suggested == true && byTitle["Hotels"]?.reason.contains("example.com") == true, "shared links suggest a relationship")
+        #expect(byTitle["Groceries"] == nil)
+        // A dismissed suggestion doesn't come back; a stated one is listed first.
+        #expect(!NoteRelations.related(to: trip, among: all, explicit: [], dismissed: [hotel.id]).contains { $0.noteId == hotel.id })
+        let stated = NoteRelations.Explicit(from: unrelated.id, to: trip.id, kind: .supersedes, by: "user")
+        let first = NoteRelations.related(to: trip, among: all, explicit: [stated])[0]
+        #expect(first.noteId == unrelated.id && first.kind == .supersedes && first.reason == "replaces this note" && !first.suggested)
+    }
+
+    @Test func sharedTopicsNeedMoreThanOneWord() {
+        let a = note("Sofa research", "Comparing linen sofas: linen wears well, velvet sofas stain.")
+        let b = note("Living room", "Linen curtains to match the sofa and a velvet chair.")
+        let c = note("Kitchen", "A sofa? No, a kitchen table.")
+        let related = NoteRelations.related(to: a, among: [a, b, c], explicit: [])
+        #expect(related.map(\.title) == ["Living room"])
+        #expect(related[0].reason.hasPrefix("topics:"))
+    }
+}

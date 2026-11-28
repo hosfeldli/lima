@@ -4,6 +4,8 @@ import { SETTLE } from "resource://lima/LimaMotion.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
+  LimaBrowsingRewind: "resource://lima/LimaBrowsingRewind.sys.mjs",
+  LimaTeach: "resource://lima/LimaTeach.sys.mjs",
   LimaAssistant: "resource://lima/LimaAssistant.sys.mjs",
   LimaAppearance: "resource://lima/LimaAppearance.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
@@ -49,6 +51,8 @@ export const LimaWindow = {
   attachMini(win) {
     if (win.limaAttached) return;
     win.limaAttached = true;
+    // Pages dismissed with Mini Lima can be found again in Browsing Rewind.
+    try { lazy.LimaBrowsingRewind.install(win); } catch (error) { Services.console.logStringMessage(`[lima] rewind: ${error}`); }
     const root = win.document.documentElement;
     root.setAttribute("lima-window", "true");
     root.setAttribute("lima-theme", lazy.LimaAppearance.theme());
@@ -70,6 +74,8 @@ export const LimaWindow = {
     try { lazy.LimaEmoji.install(win); } catch (error) { Services.console.logStringMessage(`[lima] emoji: ${error}`); }
     try { lazy.LimaSidebarModes.install(win); } catch (error) { Services.console.logStringMessage(`[lima] sidebar modes: ${error}`); }
     try { lazy.LimaMemory.install(win); } catch (error) { Services.console.logStringMessage(`[lima] memory: ${error}`); }
+    try { lazy.LimaBrowsingRewind.install(win); } catch (error) { Services.console.logStringMessage(`[lima] rewind: ${error}`); }
+    try { lazy.LimaTeach.install(win); } catch (error) { Services.console.logStringMessage(`[lima] teach: ${error}`); }
     lazy.installSidebarRows(win, { privateWindow: lazy.PrivateBrowsingUtils.isWindowPrivate(win) });
     lazy.LimaAssistant.attach(win);
     lazy.LimaWorkspaces.keepChatFoldersCollapsed(win);

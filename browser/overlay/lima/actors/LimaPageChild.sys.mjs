@@ -43,10 +43,163 @@ function sensitivity(doc, control, label) {
   return null;
 }
 
+/* How a recorded step finds its control again: a stable id, test id or
+ * name first, then the same role and accessible name, then the same text. */
+function describe(node) {
+  const id = node.id && !/\d{4,}|[a-f0-9]{8,}|^:r/i.test(node.id) ? node.id : null;
+  let path = null;
+  try { if (node.localName === "a" && node.href) path = new URL(node.href).pathname; } catch {}
+  return { role: node.getAttribute("role") || node.localName, name: labelFor(node)?.slice(0, 120) || null, tag: node.localName, id,
+    nameAttribute: node.getAttribute("name"), testId: node.getAttribute("data-testid") || node.getAttribute("data-test"), path,
+    text: node.innerText?.trim().slice(0, 120) || null };
+}
+
+function locate(doc, target) {
+  if (!target) return null;
+  const css = value => (doc.defaultView.CSS?.escape ?? (text => text))(value);
+  const visible = node => node && node.getBoundingClientRect().width > 0 && node.checkVisibility?.({ visibilityProperty: true }) !== false;
+  for (const selector of [target.id && `#${css(target.id)}`, target.testId && `[data-testid="${css(target.testId)}"], [data-test="${css(target.testId)}"]`,
+    target.nameAttribute && target.tag && `${target.tag}[name="${css(target.nameAttribute)}"]`]) {
+    if (!selector) continue;
+    const found = [...doc.querySelectorAll(selector)].filter(visible);
+    if (found.length === 1) return found[0];
+  }
+  const candidates = [...doc.querySelectorAll(target.tag ? `${target.tag}, [role="${target.role}"]` : interactive)].filter(visible);
+  const byName = candidates.filter(node => target.name && labelFor(node)?.slice(0, 120) === target.name);
+  if (byName.length === 1) return byName[0];
+  if (target.path) {
+    const byPath = byName.length ? byName : candidates.filter(node => node.localName === "a" && (() => { try { return new URL(node.href).pathname === target.path; } catch { return false; } })());
+    if (byPath.length === 1) return byPath[0];
+  }
+  const byText = candidates.filter(node => target.text && node.innerText?.trim().slice(0, 120) === target.text);
+  return byText.length === 1 ? byText[0] : null;
+}
+
+function isSecret(field) {
+  return field?.type === "password" || /password|one-time-code|otp|cc-|credit|security code|cvv|ssn/i.test(
+    [field?.name, field?.autocomplete, field?.placeholder, field?.getAttribute?.("aria-label")].join(" "));
+}
+
+/* Recipe data the page publishes for search engines (schema.org JSON-LD,
+ * or microdata), read only when you ask to import a recipe. */
+function recipeData(doc) {
+  if (!/^https?:$/.test(doc.location.protocol)) return null;
+  const jsonld = [];
+  for (const script of doc.querySelectorAll('script[type="application/ld+json"]')) {
+    const text = script.textContent ?? "";
+    if (text.length > 400_000 || !/recipe/i.test(text)) continue;
+    try { jsonld.push(JSON.parse(text)); } catch {}
+    if (jsonld.length >= 8) break;
+  }
+  let microdata = null;
+  const scope = doc.querySelector('[itemtype*="schema.org/Recipe" i]');
+  if (scope) {
+    const props = name => [...scope.querySelectorAll(`[itemprop="${name}"]`)];
+    const value = node => node?.getAttribute("content") ?? node?.getAttribute("datetime") ?? node?.textContent?.trim() ?? "";
+    microdata = {
+      "@type": "Recipe", name: value(props("name")[0]), author: value(props("author")[0]),
+      recipeYield: value(props("recipeYield")[0]), totalTime: value(props("totalTime")[0]), prepTime: value(props("prepTime")[0]), cookTime: value(props("cookTime")[0]),
+      recipeIngredient: [...props("recipeIngredient"), ...props("ingredients")].map(value).slice(0, 80),
+      recipeInstructions: props("recipeInstructions").map(value).slice(0, 60),
+      image: props("image")[0]?.getAttribute("src") ?? value(props("image")[0]),
+    };
+  }
+  return { url: doc.location.href, title: doc.title, jsonld, microdata };
+}
+
 /* Parent-initiated, visible-page interactions for a workspace's authorized tab. */
 export class LimaPageChild extends JSWindowActorChild {
+  /* Teach Lima: while you record in this tab, each page reports the steps
+   * you take, as what they mean (which link, button or field), never raw
+   * coordinates or passwords. Asked of the browser on each new page. */
+  async handleEvent(event) {
+    if (event.type !== "DOMContentLoaded" || event.target !== this.document) return;
+    if (this.browsingContext.parent) return;
+    // Only while a recording runs somewhere (set by the browser).
+    if (!Services.cpmm.sharedData.get("lima.teach.recording")) return;
+    let recording = false;
+    try { recording = await this.sendQuery("teach:status", { url: this.document.location.href }); } catch { return; }
+    if (recording) this.#record();
+  }
+
+  #record() {
+    if (this.recording) return;
+    this.recording = true;
+    const doc = this.document;
+    const send = step => { try { this.sendAsyncMessage("teach:step", step); } catch {} };
+    doc.addEventListener("click", event => {
+      if (!event.isTrusted) return;
+      const control = event.target.closest?.(interactive);
+      if (!control || control.matches("input:not([type=button], [type=submit], [type=checkbox], [type=radio]), textarea, select")) return;
+      send({ type: "click", target: describe(control), label: `Click “${labelFor(control) || control.localName}”` });
+    }, true);
+    doc.addEventListener("change", event => {
+      if (!event.isTrusted) return;
+      const field = event.target;
+      if (field.localName === "select") {
+        send({ type: "select", target: describe(field), value: field.selectedOptions?.[0]?.textContent?.trim() ?? field.value, label: `Choose ${labelFor(field) || "an option"}` });
+      } else if (["input", "textarea"].includes(field.localName) && !["checkbox", "radio", "button", "submit", "file"].includes(field.type)) {
+        if (isSecret(field)) send({ type: "manual", label: `Enter your ${field.type === "password" ? "password" : "code"} yourself` });
+        else send({ type: "fill", target: describe(field), value: String(field.value).slice(0, 500), label: `Fill in ${labelFor(field) || "a field"}` });
+      } else if (["checkbox", "radio"].includes(field.type)) {
+        send({ type: "click", target: describe(field), label: `${field.checked ? "Check" : "Uncheck"} “${labelFor(field)}”` });
+      }
+    }, true);
+    doc.addEventListener("keydown", event => {
+      if (!event.isTrusted || event.key !== "Enter" || !event.target.matches?.("input, [role=searchbox], [role=combobox]")) return;
+      send({ type: "press", target: describe(event.target), value: "Enter", label: "Press Return" });
+    }, true);
+  }
+
+  /** Plays one recorded step on this page. */
+  #play({ step, confirmed, site }) {
+    const doc = this.document;
+    const win = this.contentWindow;
+    if (site && doc.location.origin !== new URL(site).origin) return { stop: `The page is now on ${doc.location.host}, not ${new URL(site).host}.` };
+    if (step.type === "wait") {
+      const found = doc.body?.innerText?.includes(step.value ?? "");
+      return found ? { ok: true } : { retry: true };
+    }
+    const control = locate(doc, step.target);
+    if (!control) return { missing: `Couldn't find ${step.target?.name ? `“${step.target.name}”` : "the control"} on this page.` };
+    if (!confirmed) {
+      const label = [control.innerText, control.value, control.getAttribute("aria-label"), control.getAttribute("href")].join(" ");
+      const sensitive = sensitivity(doc, control, label) ?? (isSecret(control) ? { risk: "account", reason: "This is a password or code field." } : null);
+      if (sensitive) return { needsApproval: { control: labelFor(control), ...sensitive } };
+    }
+    control.scrollIntoView({ block: "center", behavior: "instant" });
+    const value = step.value ?? "";
+    if (step.type === "click") {
+      const { x, y } = pointFor(control);
+      const pointer = { identifier: win.windowUtils.DEFAULT_MOUSE_POINTER_ID, button: 0, clickCount: 1, inputSource: win.MouseEvent.MOZ_SOURCE_MOUSE };
+      win.synthesizeMouseEvent("mousedown", x, y, { ...pointer, buttons: 1 });
+      win.synthesizeMouseEvent("mouseup", x, y, { ...pointer, buttons: 0 });
+    } else if (step.type === "fill") {
+      control.focus();
+      const prototype = control.localName === "textarea" ? win.HTMLTextAreaElement.prototype : win.HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(prototype, "value").set.call(control, value);
+      control.dispatchEvent(new win.InputEvent("input", { bubbles: true, inputType: "insertText" }));
+      control.dispatchEvent(new win.Event("change", { bubbles: true }));
+    } else if (step.type === "select") {
+      const option = [...(control.options ?? [])].find(entry => entry.textContent.trim() === value || entry.value === value);
+      if (!option) return { missing: `“${value}” isn't one of the choices any more.` };
+      control.value = option.value;
+      control.dispatchEvent(new win.Event("input", { bubbles: true }));
+      control.dispatchEvent(new win.Event("change", { bubbles: true }));
+    } else if (step.type === "press") {
+      control.focus();
+      const form = control.form ?? control.closest("form");
+      control.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true }));
+      if (form) form.requestSubmit();
+    }
+    return { ok: true };
+  }
+
   receiveMessage({ name, data }) {
     if (name === "essentialStatus") return essentialStatus(this.document, data);
+    if (name === "recipe") return recipeData(this.document);
+    if (name === "teach:start") { this.#record(); return true; }
+    if (name === "teach:play") return this.#play(data);
     if (name !== "action" || this.document.location.origin !== data.origin) throw new Error("The page navigated.");
     const doc = this.document;
     const win = this.contentWindow;

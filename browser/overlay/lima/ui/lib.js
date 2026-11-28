@@ -2,7 +2,8 @@ import { SPRING, SINK } from "./motion.sys.mjs";
 /* Shared helpers for about:lima pages. `window.lima` is the only bridge to
  * the native runtime (installed by the LimaChild actor). */
 import { ICONS } from "./icons.js";
-import { artifactFromBlock, markdownCells, markdownTableAt, valueChip, wireValues } from "./rich-content.js";
+import { artifactFromBlock, markdownCells, markdownTableAt, renderers, valueChip, wireValues } from "./rich-content.js";
+import { parseIngredient, shoppingList } from "./recipe.sys.mjs";
 
 function requestBridge() {
   // Ask the LimaChild actor to install window.lima (dispatch is synchronous).
@@ -303,7 +304,7 @@ function reportCard(source) {
 
 /** `breaks`: a single newline is a line break, as in chat replies (Notes keeps
  * Markdown's joined paragraphs). */
-export function markdown(source, { onTaskToggle, attachments, embeds = false, breaks = false, taskReports = false } = {}) {
+export function markdown(source, { onTaskToggle, attachments, embeds = false, breaks = false, taskReports = false, values = true } = {}) {
   const root = el("div", { class: "md" });
   const lines = String(source ?? "").replace(/\r\n/g, "\n").split("\n");
   let i = 0;
@@ -401,9 +402,85 @@ export function markdown(source, { onTaskToggle, attachments, embeds = false, br
     } else root.append(inline(el("p"), para.join(" "), attachments));
   }
   if (embeds) hydrateEmbeds(root);
-  if (root.querySelector(".note-value, .calculator")) wireValues(root);
+  // Live values; a section nested in a note (values: false) uses the note's.
+  if (values && root.querySelector(".note-value, .calculator, figure[data-artifact='chart'], figure[data-artifact='when']")) wireValues(root);
   return root;
 }
+renderers.markdown = source => markdown(source, { values: false });
+renderers.live = async (url, path) => (await call("notes.liveValue", { url, path }))?.value;
+
+/* A recipe's "Add to shopping list": one Shopping list note for every
+ * recipe, where the same ingredient adds up and ticked items stay ticked. */
+document.addEventListener("lima-shopping-list", async event => {
+  const button = event.target.querySelector?.(".recipe-actions button:last-child");
+  try {
+    const notes = await call("notes.list");
+    let list = notes.find(note => !note.trashed && (note.title ?? "").trim().toLowerCase() === "shopping list");
+    if (!list) list = await bridge.browser("createNote", { kind: "classic", title: "Shopping list" });
+    const current = await call("notes.get", { id: list.id });
+    const lines = (current.markdown ?? "").split("\n");
+    const open = lines.filter(line => /^\s*- \[ \] /.test(line)).map(line => line.replace(/^\s*- \[ \] /, ""));
+    const rest = lines.filter(line => !/^\s*- \[ \] /.test(line)).join("\n").trim();
+    const merged = shoppingList([{ ingredients: open.map(parseIngredient) }, { ingredients: (event.detail?.lines ?? []).map(parseIngredient) }]);
+    const markdown = [rest, merged.map(line => `- [ ] ${line}`).join("\n")].filter(Boolean).join("\n\n");
+    await call("notes.apply", { id: list.id, edits: [{ setMarkdown: { _0: markdown } }], author: "user" });
+    if (button) { button.textContent = "Added to Shopping list"; setTimeout(() => { button.textContent = "Add to shopping list"; }, 2000); }
+  } catch (error) { console.error("[lima] shopping list", error); }
+});
+
+/* [[Note name]] links open that note, or offer to create it. In a note
+ * you're editing, ⌘-click opens (a plain click places the caret). */
+document.addEventListener("click", async event => {
+  const link = event.target.closest?.("a.note-link");
+  if (!link) return;
+  event.preventDefault();
+  if (link.closest("[contenteditable='true']") && !event.metaKey) return;
+  const title = link.dataset.noteTitle ?? link.textContent;
+  try {
+    const notes = await call("notes.list");
+    const match = notes.find(note => !note.trashed && (note.title ?? "").trim().toLowerCase() === title.trim().toLowerCase());
+    if (match) return bridge.openTab(`about:lima?note=${encodeURIComponent(match.id)}`);
+    if (!confirm(`There's no note called “${title}”. Create it?`)) return;
+    const created = await bridge.browser("createNote", { kind: "classic", title });
+    bridge.openTab(`about:lima?note=${encodeURIComponent(created.id)}`);
+  } catch (error) { console.error("[lima] note link", error); }
+});
+
+/* The block menu's actions (rich-content.js): Copy, Save to note, Duplicate,
+ * Export and Continue with AI. A block keeps its current state (your inputs). */
+const fence = (kind, spec) => `\`\`\`${kind}\n${JSON.stringify(spec, null, 2)}\n\`\`\``;
+document.addEventListener("lima-artifact", async event => {
+  const { action, kind, spec, text } = event.detail ?? {};
+  const figure = event.target.closest?.("figure[data-artifact]");
+  const title = typeof spec?.title === "string" && spec.title.trim() ? spec.title.trim().slice(0, 80) : kind === "calculator" ? "Calculator" : "Interactive result";
+  const source = fence(kind, spec);
+  try {
+    if (action === "copy") {
+      const copy = figure?.querySelector(".result-copy");
+      if (copy) copy.click(); else await navigator.clipboard.writeText(text || source);
+    } else if (action === "save") {
+      const note = await call("notes.create", { title, markdown: source });
+      bridge.openTab(`about:lima?note=${encodeURIComponent(note.id)}`);
+    } else if (action === "duplicate") {
+      const copy = artifactFromBlock(kind, JSON.stringify(spec), el);
+      if (!copy || !figure) return;
+      copy.limaLive = true;
+      figure.after(copy);
+      // In a note the copy becomes part of it; elsewhere it's a working copy.
+      figure.dispatchEvent(new Event("input", { bubbles: true }));
+      copy.dispatchEvent(new CustomEvent("lima-recalc", { bubbles: true }));
+    } else if (action === "export") {
+      const link = el("a", { href: URL.createObjectURL(new Blob([`# ${title}\n\n${source}\n`], { type: "text/markdown" })),
+        download: `${title.replace(/[\\/:*?"<>|]+/g, "-")}.md` });
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+    } else if (action === "continue") {
+      bridge.openTab(`about:lima?chat=new&prompt=${encodeURIComponent(`Here's an interactive result I'm working with (my current values are in it):\n\n${source}\n\n`)}`);
+    }
+  } catch (error) { console.error("[lima] block action failed", error); }
+});
 
 /* {{…}} becomes a note value block (rich-content.js); the rest is ordinary inline Markdown. */
 function inline(node, text, attachments) {
@@ -422,11 +499,15 @@ function inline(node, text, attachments) {
 }
 
 function inlineText(node, text, attachments) {
-  const pattern = /(!\[([^\]]*)\]\(([^)\s]+)\))|(\[([^\]]+)\]\(([^)\s]+)\))|(`([^`]+)`)|(\*\*([^*]+)\*\*)|(\*([^*]+)\*)|(~~([^~]+)~~)/g;
+  const pattern = /(!\[([^\]]*)\]\(([^)\s]+)\))|(\[([^\]]+)\]\(([^)\s]+)\))|(`([^`]+)`)|(\*\*([^*]+)\*\*)|(\*([^*]+)\*)|(~~([^~]+)~~)|(\[\[([^\[\]\n]{1,120})\]\])/g;
   let last = 0;
   for (const match of text.matchAll(pattern)) {
     if (match.index > last) node.append(text.slice(last, match.index));
-    if (match[1]) {
+    if (match[15]) {
+      // [[Note name]]: a link to another note, by its title.
+      const title = match[16].trim();
+      node.append(el("a", { class: "note-link", href: "#", "data-note-title": title, title: `Open “${title}”` }, title));
+    } else if (match[1]) {
       const src = match[3];
       // ![alt|50%](…) or ![alt|320](…): the image's width.
       const [alt, size] = match[2].split("|");

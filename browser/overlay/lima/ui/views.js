@@ -181,6 +181,12 @@ export async function renderIntegrations(app, section) {
     bridge.browser("personalityChanged", { value: event.target.value }).catch(() => {});
   } }, ["Full", "Subtle", "Off"].map(label => el("option", { value: label.toLowerCase(), text: label })));
   personality.value = prefs.get("personality", "full");
+  // Naps and celebrations (mascot.js): quiet by default, off entirely if you like.
+  const pipNap = el("select", { "aria-label": "Pip naps when idle", onchange: event => bridge.browser("pipPrefsChanged", { key: "nap", value: Number(event.target.value) }).catch(() => {}) },
+    [[2, "After 2 minutes"], [5, "After 5 minutes"], [10, "After 10 minutes"], [30, "After 30 minutes"], [0, "Never"]].map(([value, text]) => el("option", { value: String(value), text })));
+  const celebrations = el("select", { "aria-label": "Celebrations", onchange: event => bridge.browser("pipPrefsChanged", { key: "celebrations", value: event.target.value }).catch(() => {}) },
+    [["subtle", "Subtle"], ["expressive", "Expressive"], ["off", "Off"]].map(([value, text]) => el("option", { value, text })));
+  bridge.browser("agentPreferences", {}).then(data => { pipNap.value = String(data?.nap ?? 5); celebrations.value = data?.celebrations ?? "subtle"; }).catch(() => {});
   bridge.browser("agentPreferences", {}).then(data => { if (data?.personality) personality.value = data.personality; }).catch(() => {});
   const mascotStyle = el("select", { "aria-label": "Mascot style", onchange: event => {
     setMascotTheme(event.target.value);
@@ -198,6 +204,8 @@ export async function renderIntegrations(app, section) {
     ["general", "General", "appearance theme dark light mode animation preferences tabs size height compact large passwords icloud keychain apple autofill", [
       card("Appearance", el("label", { class: "row" }, "Theme", theme),
         el("label", { class: "row" }, "Pip’s animations", personality),
+        el("label", { class: "row" }, "Pip naps when idle", pipNap),
+        el("label", { class: "row" }, "Celebrations", celebrations),
         el("label", { class: "row" }, "Pip’s style", mascotStyle),
         el("p", { class: "muted", text: "Pip is Lima’s companion, and each workspace gets a Pip of its own. Graphite keeps them in Lima's greys; Pastel gives each its own soft colour. Off keeps them still, and Lima respects macOS Reduce Motion." }),
         el("label", { class: "row appearance-checkbox" }, overlay, "Show agent click and typing markers on webpages")),
@@ -272,7 +280,8 @@ export async function renderIntegrations(app, section) {
   async function drawMCP() {
     const scopes = new Set(await call("mcp.grants.get"));
     const all = [["notes:read", "Read notes"], ["search:read", "Search Lima"], ["context:read", "Read activity & reports"],
-      ["notes:write", "Create and edit notes (undoable agent edits)"]];
+      ["notes:write", "Create and edit notes (undoable agent edits)"],
+      ["clipboard:read", "Search your clipboard history (text and links only)"]];
     const save = async () => { await call("mcp.grants.set", { scopes: [...scopes] }); };
     mcp.replaceChildren(
       el("p", { class: "muted", text: "Add Lima to Codex, Claude Code or OpenCode as a stdio MCP server:" }),
@@ -333,6 +342,46 @@ function tabSizeSettings() {
     el("p", { class: "muted", text: "Changes every window's sidebar tabs as you drag." }),
     el("label", { class: "row" }, "Unload tabs you haven't used for", unload),
     el("p", { class: "muted", text: "Unloaded tabs stay in your sidebar and load again when you click them. Tabs playing sound, sharing your camera or holding unsaved input stay loaded." }));
+}
+
+/** Clipboard history: off until you turn it on; kept encrypted on this Mac. */
+function clipboardSettings() {
+  let current = null;
+  const enabled = el("input", { type: "checkbox" });
+  const paused = el("input", { type: "checkbox" });
+  const days = el("select", { "aria-label": "Keep clipboard history for" }, [[1, "1 day"], [7, "7 days"], [30, "30 days"], [90, "90 days"]].map(([value, text]) => el("option", { value: String(value), text })));
+  const entries = el("select", { "aria-label": "Clipboard items to keep" }, [100, 250, 500, 1000, 2000].map(value => el("option", { value: String(value), text: `${value} items` })));
+  const excluded = el("textarea", { rows: "3", placeholder: "One app per line, by name or bundle ID (e.g. Slack or com.tinyspeck.slackmacgap)" });
+  const status = el("p", { class: "muted", role: "status" });
+  const save = async () => {
+    const settings = { ...(current ?? {}), enabled: enabled.checked, paused: paused.checked, retentionDays: Number(days.value), maxEntries: Number(entries.value),
+      excludedApps: excluded.value.split("\n").map(line => line.trim()).filter(Boolean) };
+    if (current?.enabled && !settings.enabled && !confirm("Turn off clipboard history? Everything it kept is erased.")) { enabled.checked = true; return; }
+    try { paint(await call("clipboard.settings", { settings })); status.textContent = settings.enabled ? (settings.paused ? "Paused." : "Recording. Press ⌘⇧V to open it anywhere.") : "Off. Nothing is kept."; }
+    catch (error) { status.textContent = errorText(error); }
+  };
+  const paint = settings => {
+    current = settings;
+    enabled.checked = !!settings?.enabled;
+    paused.checked = !!settings?.paused;
+    paused.disabled = days.disabled = entries.disabled = excluded.disabled = !enabled.checked;
+    days.value = String(settings?.retentionDays ?? 7);
+    entries.value = String(settings?.maxEntries ?? 500);
+    if (document.activeElement !== excluded) excluded.value = (settings?.excludedApps ?? []).join("\n");
+  };
+  for (const input of [enabled, paused, days, entries]) input.addEventListener("change", save);
+  excluded.addEventListener("change", save);
+  call("clipboard.settings", {}).then(paint).catch(error => { status.textContent = errorText(error); });
+  return card("Clipboard history",
+    el("label", { class: "row appearance-checkbox setting-check" }, enabled, el("span", {}, el("strong", { text: "Keep what I copy" }),
+      el("small", { class: "muted", text: "Find and paste earlier copies with ⌘⇧V or @clipboard in Search. Stored encrypted on this Mac; agents can't read it." }))),
+    el("label", { class: "row appearance-checkbox setting-check" }, paused, el("span", {}, el("strong", { text: "Pause recording" }))),
+    el("label", { class: "row" }, "Keep for", days), el("label", { class: "row" }, "Keep at most", entries),
+    el("label", { class: "row column" }, el("span", { text: "Never record from" }), excluded),
+    el("p", { class: "muted", text: "Never recorded: password managers, anything an app marks as a password or one-time code, and text that looks like a key or token. Spotting secrets is a safeguard, not a guarantee." }),
+    el("div", { class: "row" },
+      el("button", { class: "danger", onclick: async () => { if (confirm("Clear your clipboard history? Pinned items are cleared too.")) { await call("clipboard.clear", {}); status.textContent = "Cleared."; } } }, "Clear history")),
+    status);
 }
 
 /** Settings → Search: Lima Search, result-page filters per engine, YouTube. */
@@ -402,6 +451,7 @@ function searchSettings() {
       el("div", { class: "row" },
         el("button", { onclick: async () => { await call("search.resetLearning"); alert("Learned ranking reset."); } }, "Reset learned ranking"),
         el("button", { onclick: async () => { const n = await call("search.rebuild", { source: "app" }); alert(`Index rebuilt (${n} items).`); } }, "Rebuild app index"))),
+    clipboardSettings(),
     card("Search result pages", aiRow, adsRow,
       el("p", { class: "settings-subhead", text: "Filter results on" }), engines,
       el("p", { class: "muted", text: "Lima only hides these blocks on your Mac. Your searches and results are unchanged and nothing is sent anywhere. If a results page ever looks wrong, turn its engine off here and reload the page." })),

@@ -22,6 +22,7 @@ enum SecurityPolicy {
         "notes.list": ("notes:read", "read your notes"),
         "notes.get": ("notes:read", "read your notes"),
         "notes.folders": ("notes:read", "read your notes"),
+        "research.document": ("notes:read", "read your research boards"),
         "search.query": ("search:read", "search your notes, chats and activity"),
         "context.recent": ("context:read", "read your recent activity"),
         "context.reports": ("context:read", "read your weekly reports"),
@@ -33,7 +34,7 @@ enum SecurityPolicy {
             for method in methods { rules[method] = Rule(question: question, risk: risk) }
         }
         add(["storage.exportRecoveryKey"], "export the recovery key for your encrypted Lima data", "system")
-        add(["capture.take", "capture.list", "capture.ocr", "capture.discard"], "capture or read screenshots of your screen")
+        add(["capture.take", "capture.list", "capture.ocr", "capture.discard", "capture.extract"], "capture or read screenshots of your screen")
         add(["companionMemory.get", "companionMemory.update", "companionMemory.run"], "read or change what the Companion remembers about you")
         add(["context.deleteAll", "context.settings.set"], "change or delete your activity history", "system")
         add(["context.settings.get"], "read your activity-tracking settings")

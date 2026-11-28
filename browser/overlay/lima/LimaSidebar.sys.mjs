@@ -18,6 +18,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaDownloads: "resource://lima/LimaDownloads.sys.mjs",
   LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
   LimaSearchPanel: "resource://lima/LimaSearchPanel.sys.mjs",
+  LimaRecipes: "resource://lima/LimaRecipes.sys.mjs",
+  LimaTeach: "resource://lima/LimaTeach.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   LimaWorkspaces: "resource://lima/LimaWorkspaces.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
@@ -230,6 +232,8 @@ function installMenus(win) {
       item("lima-sidebar-new-workspace", "New AI Workspace", "star", () => LimaCreate.workspace(win)),
       separator("lima-sidebar-menu-sep"),
       item("lima-sidebar-reopen", "Reopen Closed Tab", "undo", () => win.undoCloseTab()),
+      item("lima-sidebar-rewind", "Browsing Rewind…", "history", () => lazy.LimaTabs.openOrFocus(win, "about:lima?view=rewind")),
+      item("lima-sidebar-cleanup", "Clean Up Tabs…", "check", () => lazy.LimaTabs.openOrFocus(win, "about:lima?view=cleanup")),
       separator("lima-sidebar-menu-sep2"),
       siteModeMenu(win),
       item("lima-sidebar-settings", "Sidebar Settings…", "sliders", () => win.switchToTabHavingURI(settingsURL, true, { triggeringPrincipal: system() })));
@@ -337,6 +341,13 @@ function installMenus(win) {
       }),
       item("lima-page-save", "Save Selection to Note", "note", () => saveSelection(win, page(), selection())),
       item("lima-page-ask", "Ask Lima About Page", "star", () => askAboutPage(win, page())),
+      item("lima-page-teach", "Teach Lima This Task…", "spark", () => {
+        try { lazy.LimaTeach.start(win); } catch (error) { showSidebarNotice(win, { title: "Teach Lima", detail: String(error.message ?? error), tone: "ask" }); }
+      }),
+      item("lima-page-recipe", "Import Recipe", "note", async () => {
+        const result = await lazy.LimaRecipes.importFrom(win, win.gContextMenu?.browser ?? win.gBrowser.selectedBrowser).catch(error => ({ error: String(error?.message ?? error) }));
+        if (result?.error) showSidebarNotice(win, { title: "No recipe to import", detail: result.error, tone: "ask" });
+      }),
     ];
     content.append(...items);
     content.addEventListener("popupshowing", event => {
@@ -346,8 +357,13 @@ function installMenus(win) {
       const selected = allowed && win.gContextMenu?.isTextSelected && !!selection();
       doc.getElementById("lima-page-sep").hidden = !allowed;
       doc.getElementById("lima-page-ask").hidden = !allowed;
+      doc.getElementById("lima-page-teach").hidden = !allowed || lazy.LimaTeach.recording;
       doc.getElementById("lima-page-summarize").hidden = !selected;
       doc.getElementById("lima-page-save").hidden = !selected;
+      // Shown once the page turns out to publish a recipe.
+      const recipe = doc.getElementById("lima-page-recipe");
+      recipe.hidden = true;
+      if (allowed) lazy.LimaRecipes.pageRecipe(win.gContextMenu?.browser).then(found => { if (found && content.state === "open") recipe.hidden = false; }).catch(() => {});
     });
   }
 }

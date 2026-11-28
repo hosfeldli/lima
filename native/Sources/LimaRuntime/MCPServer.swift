@@ -51,6 +51,81 @@ public enum MCPServer {
             let edits: JSONValue = .array([.object(["setMarkdown": .object(["_0": args?["markdown"] ?? .string("")])])])
             return try client.call("notes.apply", params: .object(["id": id, "edits": edits, "baseRevision": note["revision"] ?? .null, "author": .string("agent:mcp")]))
         },
+        Tool(name: "clipboard_search", description: "Search the user's clipboard history (text, links, code and colors they copied; never images or files). Only works if they turned clipboard history on, and asks them first unless they granted clipboard:read.",
+             properties: ["query": ["type": "string"], "kind": ["type": "string", "description": "text, link, code or color"]], required: []) { args, client in
+            try client.call("clipboard.list", params: .object(["query": args?["query"] ?? .string(""), "kind": args?["kind"] ?? .null, "limit": .number(30)]))
+        },
+        Tool(name: "history_inspect_actions", description: "Your task's activity history in Lima: each step (notes, files, commands, pages), when, and whether it can be undone.",
+             properties: [:], required: []) { _, client in
+            try client.call("journal.agentList")
+        },
+        Tool(name: "history_propose_restore", description: "Ask the user to undo one of your task's reversible steps (by id from history_inspect_actions). They review it in Lima; nothing is restored without them.",
+             properties: ["id": ["type": "string"], "reason": ["type": "string"]], required: ["id"]) { args, client in
+            try client.call("journal.proposeRestore", params: .object(["id": args?["id"] ?? .null, "reason": args?["reason"] ?? .null]))
+        },
+        Tool(name: "tabs_analyze", description: "Suggest how to tidy the user's tabs in their current space (duplicates, inactive tabs, related tabs for a folder, finished research, sign-in pages). Asks the user first; changes nothing.",
+             properties: [:], required: []) { _, client in
+            try client.call("tabs.analyze")
+        },
+        Tool(name: "tabs_propose_cleanup", description: "Open Lima's tab cleanup review for the user in a background tab. They see every proposed change and choose what to apply; you can't apply it yourself.",
+             properties: [:], required: []) { _, client in
+            try client.call("tabs.proposeCleanup")
+        },
+        Tool(name: "briefing_get", description: "The user's daily briefing as Lima builds it: open approvals, blocked or failed tasks, upcoming scheduled tasks and calendar events, and work completed since the last briefing. Each item has a link. Requires context:read.",
+             properties: [:], required: []) { _, client in
+            try client.call("briefing.get")
+        },
+        Tool(name: "automation_list", description: "Browser automations the user taught Lima and allowed agents to run (id, title, site, parameters).",
+             properties: [:], required: []) { _, client in
+            try client.call("automation.list")
+        },
+        Tool(name: "automation_run", description: "Run one of those automations with parameter values ({parameterId: value}). The user approves it; it runs in a background tab and still asks before sensitive steps.",
+             properties: ["id": ["type": "string"], "parameters": ["type": "object"]], required: ["id"]) { args, client in
+            try client.call("automation.run", params: .object(["id": args?["id"] ?? .null, "parameters": args?["parameters"] ?? .object([:])]))
+        },
+        Tool(name: "notes_find_related", description: "Notes related to a note: its [[links]], backlinks, stated relationships, and suggestions from shared links, tags and topics (found on the Mac; suggested ones are unconfirmed).",
+             properties: ["id": ["type": "string"]], required: ["id"]) { args, client in
+            try client.call("notes.related", params: .object(["id": args?["id"] ?? .null]))
+        },
+        Tool(name: "notes_link_resources", description: """
+            Record how two notes relate: references, relatedTopic, sameProject, derivedFrom (from was made using to), supersedes (from replaces to) \
+            or contradicts. Shown in both notes' Related section. Requires notes:write.
+            """, properties: ["from": ["type": "string"], "to": ["type": "string"], "kind": ["type": "string"]], required: ["from", "to", "kind"]) { args, client in
+            try client.call("notes.link", params: .object(["from": args?["from"] ?? .null, "to": args?["to"] ?? .null, "kind": args?["kind"] ?? .null]))
+        },
+        Tool(name: "research_board_create", description: """
+            Create a research board: a canvas of cards in the user's Notebook that you fill while you research (instead of one long \
+            answer at the end). Give the research question as objective. Returns the board (its id is boardId for the other tools). Requires notes:write.
+            """, properties: ["title": ["type": "string"], "objective": ["type": "string"]], required: ["title"]) { args, client in
+            try client.call("research.create", params: .object(["title": args?["title"] ?? .null, "objective": args?["objective"] ?? .null]))
+        },
+        Tool(name: "research_board_add_card", description: """
+            Add a card to a research board as you find things. card.kind is one of objective, source, image, product, comparison, chart, \
+            conclusion, question, task, note, file, and card.title is required. Sources: url, excerpt, retrieved (ISO date). Products: price, \
+            attributes [{name, value}], url, image (HTTPS). Comparisons: columns [..] and rows [[..]]. Charts: values [{label, value}]. Notes and \
+            conclusions: body (Markdown). Every factual claim should list sources: the ids of source cards on the board or their addresses; \
+            cited cards are connected automatically. Returns the new card's id. Requires notes:write.
+            """, properties: ["boardId": ["type": "string"], "card": ["type": "object"]], required: ["boardId", "card"]) { args, client in
+            try client.call("research.addCard", params: .object(["boardId": args?["boardId"] ?? .null, "card": args?["card"] ?? .null]))
+        },
+        Tool(name: "research_board_update_card", description: """
+            Replace a card's fields (send the whole card). If the user edited the card, your change is kept as a proposal they review \
+            instead of overwriting their work; the result says so. Requires notes:write.
+            """, properties: ["boardId": ["type": "string"], "cardId": ["type": "string"], "card": ["type": "object"]], required: ["boardId", "cardId", "card"]) { args, client in
+            try client.call("research.updateCard", params: .object(["boardId": args?["boardId"] ?? .null, "cardId": args?["cardId"] ?? .null, "card": args?["card"] ?? .null]))
+        },
+        Tool(name: "research_board_connect_cards", description: "Connect two cards on a research board (evidence → conclusion, question → answer), with an optional short label. Requires notes:write.",
+             properties: ["boardId": ["type": "string"], "from": ["type": "string"], "to": ["type": "string"], "label": ["type": "string"]], required: ["boardId", "from", "to"]) { args, client in
+            try client.call("research.connect", params: .object(["boardId": args?["boardId"] ?? .null, "from": args?["from"] ?? .null, "to": args?["to"] ?? .null, "label": args?["label"] ?? .null]))
+        },
+        Tool(name: "research_board_arrange", description: "Lay a research board out in columns by card kind (objective and questions, sources, products and comparisons, conclusions). Requires notes:write.",
+             properties: ["boardId": ["type": "string"]], required: ["boardId"]) { args, client in
+            try client.call("research.arrange", params: .object(["boardId": args?["boardId"] ?? .null]))
+        },
+        Tool(name: "research_board_read", description: "Read a research board as a document: its cards by section, with numbered references.",
+             properties: ["boardId": ["type": "string"]], required: ["boardId"]) { args, client in
+            try client.call("research.document", params: .object(["boardId": args?["boardId"] ?? .null]))
+        },
         Tool(name: "notes_folders", description: "Every note grouped by folder path (Notes, Notes/Recipes…), including Notes/Archive.",
              properties: [:], required: []) { _, client in
             try client.call("notes.folders")

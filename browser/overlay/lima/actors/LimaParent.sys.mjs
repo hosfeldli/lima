@@ -16,11 +16,11 @@ ChromeUtils.defineESModuleGetters(lazy, {
 });
 
 const ALLOWED_PREFIXES = [
-  "notes.", "chat.", "schedule.", "search.", "context.", "capture.", "audio.", "media.", "tools.",
+  "notes.", "research.", "briefing.", "automation.", "chat.", "schedule.", "search.", "context.", "capture.", "audio.", "media.", "tools.",
   "assistant.", "agents.", "integrations.", "mcp.grants.", "storage.", "background.", "capabilities.", "workspace.", "agent.", "agents.", "fs.", "dictation.", "task.", "image.", "vector.", "animation.",
 ];
 const ALLOWED_METHODS = new Set(["quickAsk", "auth.approve", "auth.evaluate", "system.openApp", "host.hello"]);
-const PERSONAL_METHODS = new Set(["personalMemory.get", "personalMemory.save", "companionMemory.get", "companionMemory.update", "companionMemory.run",
+const PERSONAL_METHODS = new Set(["clipboard.settings", "clipboard.clear", "personalMemory.get", "personalMemory.save", "companionMemory.get", "companionMemory.update", "companionMemory.run",
   "system.permissions", "support.report", "data.export", "storage.restoreSnapshot"]);
 // The walkthrough may save the optional details it asks for, and set the
 // Companion's memory on or off; nothing else personal.
@@ -138,7 +138,13 @@ export class LimaParent extends JSWindowActorParent {
         const browser = this.browsingContext.top.embedderElement;
         const personalAllowed = personal && win && !lazy.PrivateBrowsingUtils.isWindowPrivate(win) &&
           (isSettingsPage(browser) || (isWelcomePage(browser) && WELCOME_METHODS.has(method)));
-        if (!personalAllowed && !ALLOWED_PREFIXES.some(p => method.startsWith(p)) && !ALLOWED_METHODS.has(method)) {
+        // The agent activity journal: read and restored from the Activity page only.
+        const journalAllowed = (method.startsWith("journal.") && win && !lazy.PrivateBrowsingUtils.isWindowPrivate(win) &&
+          /^about:lima\?view=activity(&|$)/.test(browser?.currentURI?.spec ?? "")) ||
+          // Browsing Rewind reads and clears what you browsed, from its own page only.
+          (method.startsWith("browsing.") && method !== "browsing.record" && win && !lazy.PrivateBrowsingUtils.isWindowPrivate(win) &&
+          /^about:lima\?view=rewind(&|$)/.test(browser?.currentURI?.spec ?? ""));
+        if (!personalAllowed && !journalAllowed && !ALLOWED_PREFIXES.some(p => method.startsWith(p)) && !ALLOWED_METHODS.has(method)) {
           return { ok: false, code: "not_authorized", message: `${method} is not available to Lima pages` };
         }
         try {
@@ -270,6 +276,13 @@ export class LimaParent extends JSWindowActorParent {
         }
         return null;
       }
+      // Pip's naps (minutes idle before sleeping, 0 never) and celebrations.
+      case "pipPrefsChanged": {
+        if (payload?.key === "nap" && [0, 2, 5, 10, 30].includes(payload.value)) Services.prefs.setIntPref("lima.pip.napMinutes", payload.value);
+        if (payload?.key === "celebrations" && ["off", "subtle", "expressive"].includes(payload.value)) Services.prefs.setStringPref("lima.celebrations", payload.value);
+        broadcastToLimaPages("ui.pipPrefs", { nap: Services.prefs.getIntPref("lima.pip.napMinutes", 5), celebrations: Services.prefs.getStringPref("lima.celebrations", "subtle") });
+        return null;
+      }
       case "mascotThemeChanged": {
         if (["graphite", "pastel", "outline"].includes(payload?.value)) {
           Services.prefs.setStringPref("lima.mascotTheme", payload.value);
@@ -281,7 +294,7 @@ export class LimaParent extends JSWindowActorParent {
       // over the current tab.
       case "openGlance": {
         const url = String(payload?.url ?? "");
-        if (!/^about:lima\?view=(?:media&chat=[\w%-]+&media=[\w%.-]+|attachment&chat=[\w%-]+&path=[^&#\s]+)$/.test(url)) {
+        if (!/^about:lima\?view=(?:media&chat=[\w%-]+&media=[\w%.-]+|attachment&chat=[\w%-]+&path=[^&#\s]+|extract&capture=[\w%-]+)$/.test(url)) {
           throw new Error("Only Lima media opens in Glance.");
         }
         const principal = Services.scriptSecurityManager.getSystemPrincipal();
@@ -388,6 +401,62 @@ export class LimaParent extends JSWindowActorParent {
           siteRules: json(PREFS.siteRules, []), appRules: json(PREFS.appRules, {}),
         };
       }
+      // A source on a research board (or any web link) opened in Mini Lima,
+      // as an ordinary web page with no Lima privileges.
+      // Lima Search with some text already typed (from extracted text).
+      case "searchText": {
+        const { LimaSearchPanel } = ChromeUtils.importESModule("resource://lima/LimaSearchPanel.sys.mjs");
+        LimaSearchPanel.open(win, String(payload?.text ?? "").replace(/\s+/g, " ").trim().slice(0, 300));
+        return null;
+      }
+      // Browsing Rewind and Smart Tab Cleanup act on this window's tabs, from
+      // their own pages only.
+      case "browsingRestore": {
+        if (!/^about:lima\?view=rewind(&|$)/.test(browser?.currentURI?.spec ?? "")) throw new Error("Restore pages from Browsing Rewind.");
+        const { LimaBrowsingRewind } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
+        return LimaBrowsingRewind.restore(win, (payload?.ids ?? []).filter(id => typeof id === "string").slice(0, 200));
+      }
+      case "cleanupAnalyze":
+      case "cleanupApply":
+      case "cleanupUndo": {
+        if (!/^about:lima\?view=cleanup(&|$)/.test(browser?.currentURI?.spec ?? "")) throw new Error("Clean up tabs from the cleanup page.");
+        const { LimaTabCleanup } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
+        if (kind === "cleanupAnalyze") return LimaTabCleanup.analyze(win);
+        if (kind === "cleanupApply") {
+          const changes = (Array.isArray(payload?.changes) ? payload.changes : []).slice(0, 500)
+            .filter(change => typeof change?.tabId === "string" && ["close", "unload", "group"].includes(change.action))
+            .map(change => ({ tabId: change.tabId, action: change.action, destination: typeof change.destination === "string" ? change.destination.slice(0, 60) : null }));
+          return LimaTabCleanup.apply(win, changes);
+        }
+        return LimaTabCleanup.undo(win, String(payload?.id ?? ""));
+      }
+      // Teach Lima, from its page: record in the tab you were on, or run.
+      case "teachStart":
+      case "teachRun": {
+        if (!/^about:lima\?view=automations(&|$)/.test(browser?.currentURI?.spec ?? "")) throw new Error("Use the automations page.");
+        const { LimaTeach } = ChromeUtils.importESModule("resource://lima/LimaTeach.sys.mjs");
+        if (kind === "teachStart") {
+          // The web tab you came from, not this page.
+          const previous = [...win.gBrowser.tabs].filter(tab => tab !== win.gBrowser.selectedTab && /^https?:/.test(tab.linkedBrowser?.currentURI?.spec ?? ""))
+            .sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0))[0];
+          if (!previous) throw new Error("Open the website you want to teach first.");
+          win.gBrowser.selectedTab = previous;
+          LimaTeach.start(win);
+          return null;
+        }
+        LimaTeach.run(win, String(payload?.id ?? ""), { supervised: payload?.supervised === true, parameters: payload?.parameters ?? {} })
+          .catch(error => Services.console.logStringMessage(`[lima] automation: ${error}`));
+        return null;
+      }
+      case "openInMini": {
+        let url;
+        try { url = new URL(String(payload?.url ?? "")); } catch { throw new Error("Not a web address."); }
+        if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) throw new Error("Only web addresses open in Mini Lima.");
+        const { LimaMini } = ChromeUtils.importESModule("resource://lima/LimaMini.sys.mjs");
+        const principal = Services.scriptSecurityManager.createNullPrincipal({});
+        await LimaMini.open(url.href, { triggeringPrincipal: principal });
+        return null;
+      }
       case "miniSearch": {
         if (!browser?.currentURI?.spec.startsWith("about:lima?view=mini")) throw new Error("Search from Mini Lima.");
         const { LimaMini } = ChromeUtils.importESModule("resource://lima/LimaMini.sys.mjs");
@@ -414,6 +483,8 @@ export class LimaParent extends JSWindowActorParent {
           provider: Services.prefs.getStringPref("lima.agent.provider", "claude"),
           models: Object.fromEntries(providers.map(provider => [provider, Services.prefs.getStringPref("lima.agent.model." + provider, "default")])),
           personality: Services.prefs.getStringPref("lima.personality", "full"),
+          nap: Services.prefs.getIntPref("lima.pip.napMinutes", 5),
+          celebrations: Services.prefs.getStringPref("lima.celebrations", "subtle"),
           miniLinks: Services.prefs.getBoolPref("lima.mini.externalLinks", true),
           mascotTheme: Services.prefs.getStringPref("lima.mascotTheme", "graphite"),
           theme: lazy.LimaAppearance.theme(),
