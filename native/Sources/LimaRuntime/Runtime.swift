@@ -8,7 +8,7 @@ import LimaSearch
 import LimaStorage
 import LimaTerminal
 
-public let limaRuntimeVersion = "5.0.16"
+public let limaRuntimeVersion = "5.0.17"
 
 public struct RuntimePaths: Sendable {
     public var data: URL
