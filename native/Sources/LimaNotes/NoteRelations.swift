@@ -76,13 +76,17 @@ public enum NoteRelations {
         }.joined(separator: "\n")
     }
 
-    static let stopWords: Set<String> = Set("""
+    private static let stopWordText: String = """
     a an and are as at be been but by can could did do does for from had has have he her here him his how i if in into is it its just \
     like make me more most my no not of on one or our out over she so some than that the their them then there these they this to too \
     up us use very was we were what when where which while who why will with would you your about after all also any back because before \
     being both each even first get go good great into know new now only other own same should since such take thing things through under \
     want way well work yes yet note notes todo done lima
-    """.split(whereSeparator: { $0 == " " || $0 == "\n" }).map(String.init))
+    """
+    static let stopWords: Set<String> = {
+        let words: [Substring] = stopWordText.split(whereSeparator: { (c: Character) -> Bool in c == " " || c == "\n" })
+        return Set<String>(words.map { String($0) })
+    }()
 
     /// The words a note is about: frequent, not common, at least 4 letters.
     public static func keywords(_ text: String, limit: Int = 12) -> [String] {
