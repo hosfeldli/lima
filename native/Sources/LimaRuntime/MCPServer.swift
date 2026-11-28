@@ -52,7 +52,7 @@ public enum MCPServer {
             return try client.call("notes.apply", params: .object(["id": id, "edits": edits, "baseRevision": note["revision"] ?? .null, "author": .string("agent:mcp")]))
         },
         Tool(name: "clipboard_search", description: "Search the user's clipboard history (text, links, code and colors they copied; never images or files). Only works if they turned clipboard history on, and asks them first unless they granted clipboard:read.",
-             properties: ["query": ["type": "string"], "kind": ["type": "string", "description": "text, link, code or color"]], required: []) { args, client in
+             properties: ["query": ["type": "string"], "kind": ["type": "string", "description": "text, link, code or color"]] as [String: [String: String]], required: []) { args, client in
             try client.call("clipboard.list", params: .object(["query": args?["query"] ?? .string(""), "kind": args?["kind"] ?? .null, "limit": .number(30)]))
         },
         Tool(name: "history_inspect_actions", description: "Your task's activity history in Lima: each step (notes, files, commands, pages), when, and whether it can be undone.",
@@ -550,8 +550,7 @@ extension MCPServer {
             try client.call("workspace.note", params: .object(["title": args?["title"] ?? .null, "markdown": args?["markdown"] ?? .null]))
         },
         Tool(name: "agent_spawn", description: "Start an independent helper and track it with agents_status. For browser-only work, open the HTTPS or loopback page in the workspace, then pass it as browser_url with provider=claude. Use workspace_browser_plan to negotiate site access. Tool-only helpers cannot access project files, shell or other tabs.",
-             properties: ["name": ["type": "string"], "task": ["type": "string"], "browser_url": ["type": "string"], "provider": ["type": "string"],
-                          "model": ["type": "string", "description": "The helper's model, chosen for its task; omit to use yours"]],
+             properties: spawnProperties,
              required: ["name", "task"]) { args, client in
             try client.call("agent.spawn", params: .object(["name": args?["name"] ?? .null, "task": args?["task"] ?? .null,
                 "browserUrl": args?["browser_url"] ?? .null, "provider": args?["provider"] ?? .null, "model": args?["model"] ?? .null]))
@@ -568,6 +567,10 @@ extension MCPServer {
         },
     ]
 
+    static let spawnProperties: [String: [String: String]] = [
+        "name": ["type": "string"], "task": ["type": "string"], "browser_url": ["type": "string"], "provider": ["type": "string"],
+        "model": ["type": "string", "description": "The helper's model, chosen for its task; omit to use yours"],
+    ]
     static let delegateProperties: [String: [String: String]] = [
         "name": ["type": "string", "description": "Short helper name, such as Research Agent"],
         "objective": ["type": "string"],

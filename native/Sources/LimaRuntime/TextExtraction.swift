@@ -86,8 +86,15 @@ enum TextExtraction {
             out.append(current)
             return out.map { $0.trimmingCharacters(in: .whitespaces) }
         }
-        let widths = Dictionary(grouping: cells.map(\.count).filter { $0 > 1 }, by: { $0 }).max { $0.value.count < $1.value.count }?.key ?? 1
-        let table = widths > 1 ? cells.filter { $0.count >= widths - 1 }.map { $0.count < widths ? $0 + Array(repeating: "", count: widths - $0.count) : Array($0.prefix(widths)) } : []
+        let counts: [Int: [Int]] = Dictionary(grouping: cells.map(\.count).filter { $0 > 1 }, by: { $0 })
+        let common: Int? = counts.max { $0.value.count < $1.value.count }?.key
+        let widths: Int = common ?? 1
+        var table: [[String]] = []
+        if widths > 1 {
+            for row in cells where row.count >= widths - 1 {
+                table.append(row.count < widths ? row + Array(repeating: "", count: widths - row.count) : Array(row.prefix(widths)))
+            }
+        }
         let all = text.joined(separator: "\n")
         var urls: [String] = []
         if let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) {
