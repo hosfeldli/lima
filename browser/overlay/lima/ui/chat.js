@@ -305,6 +305,7 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
   // While a reply runs, Send queues and Send Now interrupts (⌘↩).
   const nowButton = el("button", { class: "ghost send-now", title: "Stop the reply and send this now (⌘↩)", onclick: () => send("interrupt"), hidden: true }, "Send Now");
   const stopButton = el("button", { class: "send stop", title: "Stop the reply", onclick: stop, hidden: true }, "Stop");
+  const waitBanner = el("section", { class: "chat-waiting", role: "status", hidden: true });
   const queueHint = el("p", { class: "composer-hint", text: QUEUE_HINT, hidden: true });
   const title = el("h1", { class: "chat-title", text: "AI Chat" });
   const subtitle = el("div", { class: "chat-sub" });
@@ -581,7 +582,6 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
   /* The agent ended its reply with background work still running (a build,
    * tests, its helpers). Its CLI starts a follow-up reply here by itself when
    * that work finishes; until then the chat says so instead of looking done. */
-  const waitBanner = el("section", { class: "chat-waiting", role: "status", hidden: true });
   function paintWaiting() {
     const wait = conversation?.waitingFor;
     waitBanner.hidden = !wait;

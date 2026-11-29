@@ -422,10 +422,13 @@ const done = arguments[arguments.length - 1];
   const summary = document.getElementById("lima-workspace-summary");
   label?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
   const delayed = summary?.hidden;
-  await wait(850);
+  for (let tries = 0; tries < 20 && summary?.hidden; tries++) await wait(100);
   const shown = summary && !summary.hidden && summary.textContent.includes("Smoke workspace");
   label?.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: sibling }));
-  const workspaceSummary = !!delayed && !!shown && summary.hidden;
+  // The card stays open briefly so the pointer can reach its buttons.
+  const gracePeriod = summary && !summary.hidden;
+  for (let tries = 0; tries < 10 && summary && !summary.hidden; tries++) await wait(100);
+  const workspaceSummary = !!delayed && !!shown && !!gracePeriod && summary.hidden;
   const { writeSidebarPref } = ChromeUtils.importESModule("resource://lima/LimaSidebarActions.sys.mjs");
   const createSpace = document.querySelector('#zenCreateNewPopup > [command="cmd_zenOpenWorkspaceCreation"]');
   const spacesHidden = createSpace?.hidden;
