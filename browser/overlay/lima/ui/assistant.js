@@ -2,7 +2,7 @@ import { activityStatus, agentSetupAction, outsideChanges, replyAuthor, bridge, 
 import { agentControls, attachmentTray, QUEUE_HINT, queuedActions, restoreDraft, sendMode, sentAttachments } from "./composer.js";
 import { mediaStrip } from "./chat.js";
 import { celebrateTask, companion, cueCompanion, setCompanionState, watchVisualActivity } from "./companion.js";
-import { collaborationMap } from "./components.js";
+import { collaborationMap, confirmAutonomy } from "./components.js";
 import { workspacePrompts } from "./workspace-prompts.js";
 import { failureActivity, isFolderPermissionError, replyPreview } from "./tool-activity.sys.mjs";
 import { imageGenerationSettingsURL, watchGeneration } from "./studio-production.js";
@@ -96,9 +96,26 @@ export async function renderAssistant(app, _initialWorkspace, { home = false } =
     clearTimeout(autonomousTimer);
     autonomousTimer = setTimeout(paintAutonomous, 600);
   });
+  // Autonomous: the request you send runs with standing authorization
+  // (asks once, here; resets after each send).
+  let sendAutonomous = false;
+  const autonomyToggle = el("button", { type: "button", role: "switch", class: "ghost composer-mode", "aria-checked": "false",
+    title: "Standard: the agent asks before sensitive actions. Click to run this request autonomously.",
+    onclick: async () => {
+      sendAutonomous = sendAutonomous ? false : await confirmAutonomy({ subject: "the workspace that takes this request", scope: "Applies only to this request's workspace." });
+      paintAutonomyToggle();
+    } });
+  function paintAutonomyToggle() {
+    autonomyToggle.replaceChildren(el("span", { class: "switch-track", "aria-hidden": "true" }), "Autonomous");
+    autonomyToggle.setAttribute("aria-checked", String(sendAutonomous));
+    autonomyToggle.setAttribute("aria-label", "Run this request in Autonomous mode");
+    autonomyToggle.title = sendAutonomous ? "Autonomous: works through it without routine approvals; payments stay with you. Click for Standard."
+      : "Standard: the agent asks before sensitive actions. Click to run this request autonomously.";
+  }
+  paintAutonomyToggle();
   listView.append(
     el("div", { class: "handoff-composer composer-box" }, input,
-      el("div", { class: "composer-row handoff-controls" }, agent.provider, agent.model, agent.effort,
+      el("div", { class: "composer-row handoff-controls" }, agent.provider, agent.model, agent.effort, autonomyToggle,
         el("span", { class: "spacer" }), send)),
     el("p", { class: "ai-disclaimer", text: "AI can make mistakes. Check important details." }),
     // No list of past requests here: each one runs in its workspace, and
@@ -409,7 +426,9 @@ export async function renderAssistant(app, _initialWorkspace, { home = false } =
     const agentSettings = agent.settings();
     if (!text || !ready || !agentSettings.provider) return;
     const reply = el("div", { class: "companion-task-reply" });
-    const task = { reply, requestId: crypto.randomUUID(), taskIds: [] };
+    const task = { reply, requestId: crypto.randomUUID(), taskIds: [], autonomous: sendAutonomous };
+    sendAutonomous = false;
+    paintAutonomyToggle();
     tasks.push(task);
     handedOff = undefined;
     input.value = "";
@@ -446,6 +465,7 @@ export async function renderAssistant(app, _initialWorkspace, { home = false } =
         return { ...tab, excerpt };
       }));
       const plan = pages.some(page => page?.excerpt) ? await planWith() : first;
+      plan.autonomous = task.autonomous;
       if (plan.localAction) {
         if (plan.localAction.kind === "image_generation") {
           await generateArtwork(task, plan.localAction, agentSettings);
@@ -466,7 +486,7 @@ export async function renderAssistant(app, _initialWorkspace, { home = false } =
         return;
       }
       if (plan.schedule) {
-        showSchedule(task, plan.schedule, { ...agentSettings, mascot: plan.mascot });
+        showSchedule(task, plan.schedule, { ...agentSettings, mascot: plan.mascot, autonomous: plan.autonomous || undefined });
         return;
       }
       if (plan.answer) {
@@ -495,6 +515,7 @@ export async function renderAssistant(app, _initialWorkspace, { home = false } =
         // One request ID per destination: resubmitting never creates a second task.
         const { task: record, workspace } = await call("task.submit", {
           requestId: `${task.requestId}:${index}`, id, name: plan.newName, text: plan.text, mascot: plan.mascot, ...plan.agent,
+          autonomous: plan.autonomous || undefined, acknowledged: plan.autonomous || undefined,
           references: pages.join("\n\n"), referenceCount: pages.length,
         });
         workspaces.set(workspace.id, workspace);

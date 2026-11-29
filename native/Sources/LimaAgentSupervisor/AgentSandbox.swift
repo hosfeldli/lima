@@ -127,7 +127,7 @@ public struct AgentSandbox: Sendable, Equatable {
     /// The path the kernel sees: symlinks resolved, /private kept (Foundation's
     /// resolvingSymlinksInPath drops it, and the sandbox wouldn't match). A
     /// path that doesn't exist yet resolves through its nearest existing parent.
-    static func real(_ path: String) -> String {
+    public static func real(_ path: String) -> String {
         let trimmed = path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
         var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
         if let resolved = realpath(trimmed, &buffer) { return String(cString: resolved) }

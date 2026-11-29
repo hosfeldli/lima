@@ -101,6 +101,13 @@ public enum ShellGuard {
     public static func run() -> Never {
         let input = (try? JSONDecoder().decode(JSONValue.self, from: FileHandle.standardInput.readDataToEndOfFile())) ?? .null
         let token = ProcessInfo.processInfo.environment["LIMA_WORKSPACE_TOKEN"].flatMap { $0.isEmpty ? nil : $0 }
+        // A browser-only helper (Codex, OpenCode) has no shell or file access:
+        // every built-in tool call is refused, before it runs.
+        if ProcessInfo.processInfo.environment["LIMA_BROWSER_ONLY"] == "1",
+           (input["hook_event_name"]?.stringValue ?? input["hookEventName"]?.stringValue ?? "PreToolUse") == "PreToolUse",
+           !(input["tool_name"]?.stringValue ?? "").lowercased().contains("lima") {
+            deny("You are a browser-only helper: Lima allows only its browser tools (the lima MCP server). Use those, or report back.")
+        }
         // File edits: journaled (before, and after the tool ran) so they can
         // be restored. Never blocks the edit.
         let files = ShellPolicy.files(inHookInput: input)

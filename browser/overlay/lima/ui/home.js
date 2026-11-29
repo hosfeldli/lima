@@ -576,3 +576,81 @@ export async function renderAutomations(app, id = null) {
   window.addEventListener("pagehide", off, { once: true });
   paint();
 }
+
+/** Tools: everything Lima can do beyond browsing, each one click away. */
+export async function renderTools(app) {
+  setPage("Tools", "app");
+  const body = el("main", { class: "page tools-page" });
+  app.replaceChildren(bar("Tools"), body);
+  const open = url => () => bridge.openTab(url);
+  const fail = error => toast(errorText(error), "bad");
+  const extract = async () => {
+    try {
+      const record = await call("capture.take", { mode: "region" });
+      if (record?.id) bridge.openTab(`about:lima?view=extract&capture=${encodeURIComponent(record.id)}`);
+    } catch (error) { fail(error); }
+  };
+  const board = async () => {
+    try {
+      const note = await call("research.create", { title: "Research" });
+      bridge.openTab(`about:lima?note=${encodeURIComponent(note.id)}`);
+    } catch (error) { fail(error); }
+  };
+  const autonomous = await call("chat.autonomous").catch(() => []);
+  const working = autonomous.filter(chat => chat.running).length;
+  const SECTIONS = [
+    ["AI that works for you", [
+      { icon: "bolt", hue: 42, title: "Autonomous mode", text: "Let a workspace finish its task without routine approvals. Payments, sign-ins and Lima's security settings always stay with you.",
+        status: autonomous.length ? `${autonomous.length} autonomous${working ? ` · ${working} working now` : ""}` : "Off in every chat",
+        how: "Switch it on in a workspace chat's header, from the Companion, or for a scheduled task.",
+        actions: [["Open workspaces", open("about:lima?view=workspaces")], ["Manage", open("about:lima?view=integrations&section=agents")]] },
+      { icon: "calendar", hue: 205, title: "Scheduled tasks", text: "Have an agent do something at a set time or on repeat — optionally autonomously.",
+        actions: [["Open", open("about:lima?view=schedules")]] },
+      { icon: "spark", hue: 268, title: "Teach Lima", text: "Do a task on a website once; Lima turns it into steps it can repeat, on demand or on a schedule.",
+        actions: [["Automations", open("about:lima?view=automations")]] },
+      { icon: "agents", hue: 222, title: "Collaboration map", text: "See an agent's helpers, what each is doing and how their work fits together.",
+        how: "Open a workspace chat, then its Agents view." },
+      { icon: "history", hue: 330, title: "Agent Rewind", text: "Everything agents did, step by step — and put files back the way they were.",
+        actions: [["Open", open("about:lima?view=activity&tab=rewind")]] },
+      { icon: "calendar", hue: 30, title: "Daily briefing", text: "Your day at a glance: calendar, mail, tasks and what your agents finished.",
+        actions: [["Open", open("about:lima?view=briefing")]] },
+    ]],
+    ["Browse", [
+      { icon: "redo", hue: 225, title: "Rewind this tab", text: "Every page a tab visited, on a timeline with pictures. Click one to jump back.",
+        how: "Click ⏪ next to the Back button." },
+      { icon: "history", hue: 250, title: "Browsing Rewind", text: "Pages you closed, with the space and folder they were in — restore one or a whole group.",
+        actions: [["Open", open("about:lima?view=rewind")]] },
+      { icon: "check", hue: 150, title: "Smart tab cleanup", text: "Finds duplicates, stale and finished tabs in this space; you choose what changes, and can undo.",
+        actions: [["Clean up", open("about:lima?view=cleanup")]] },
+      { icon: "copy", hue: 170, title: "Clipboard history", text: "Everything you copied, searchable — text, links, code and colors.",
+        how: "⌘⇧V anywhere on your Mac.", actions: [["Open", () => bridge.browser("toolsOpen", { tool: "clipboard" }).catch(fail)]] },
+      { icon: "paragraph", hue: 20, title: "Text from the screen", text: "Select any part of the screen to get its text, tables, links, numbers and QR codes. Nothing leaves your Mac.",
+        how: "⇧⌘2 anywhere (change it in Settings → Search).", actions: [["Select an area", extract]] },
+    ]],
+    ["Notes", [
+      { icon: "canvas", hue: 268, title: "Research board", text: "Collect sources and ideas as cards, connect them, and let an agent compare and cite.",
+        actions: [["New board", board]] },
+      { icon: "note", hue: 205, title: "Living & connected notes", text: "Notes with live values, checklists and formulas, linked to related notes and shown on a graph.",
+        actions: [["Notebook", open("about:lima?view=notes")], ["How it works", open("about:lima?view=notes-help")]] },
+      { icon: "note", hue: 30, title: "Recipe importer", text: "Turn a recipe page into a clean note with servings you can scale.",
+        how: "On a recipe page, search “Import recipe”.", actions: [["Show command", () => bridge.browser("toolsOpen", { command: "import recipe" }).catch(fail)]] },
+      { icon: "check", hue: 140, title: "Milestones", text: "Tag a checklist item #milestone and tick it off for a little celebration.",
+        how: "Celebration style is in Settings → Appearance." },
+    ]],
+    ["Connect your AI tools", [
+      { icon: "integrations", hue: 205, title: "Lima in Claude Code, Codex, OpenCode and more", text: "Give your AI tools your notes, search and activity through Lima's MCP server.",
+        actions: [["Set up", open("about:lima?view=integrations&section=data")]] },
+    ]],
+  ];
+  const card = item => el("article", { class: "tool-card", style: `--tool-hue: ${item.hue}` },
+    el("div", { class: "tool-top" }, el("span", { class: "tool-chip", "aria-hidden": "true" }, icon(item.icon)),
+      el("div", { class: "grow" }, el("h3", { text: item.title }), item.status ? el("span", { class: "tool-status", text: item.status }) : null)),
+    el("p", { class: "tool-text", text: item.text }),
+    item.how ? el("p", { class: "tool-how", text: item.how }) : null,
+    item.actions?.length ? el("div", { class: "tool-actions" }, item.actions.map(([label, run], index) =>
+      el("button", { type: "button", class: index ? "ghost" : "primary", onclick: run }, label))) : null);
+  body.replaceChildren(
+    el("p", { class: "tools-intro muted", text: "What Lima can do beyond browsing. Each one also lives where you'd use it — this is the map." }),
+    ...SECTIONS.map(([title, items]) => el("section", { class: "tools-section", "aria-label": title },
+      el("h2", { text: title }), el("div", { class: "tools-grid" }, items.map(card)))));
+}

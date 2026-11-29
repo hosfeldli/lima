@@ -1077,7 +1077,7 @@ function attachServices(win, dock, rail, spotify, mic, hideSpotify) {
   const main = dock.querySelector("#lima-dock-main");
   const privateMode = lazy.PrivateBrowsingUtils.isWindowPrivate(win);
   const pref = "lima.sidebar.shortcuts";
-  const definitions = { inbox: "Gmail", calendar: "Google Calendar", spotify: "Music", downloads: "Downloads", mic: "Dictation", grammar: "Grammar settings" };
+  const definitions = { tools: "Tools", inbox: "Gmail", calendar: "Google Calendar", spotify: "Music", downloads: "Downloads", mic: "Dictation", grammar: "Grammar settings" };
   const settingsURL = section => `about:lima?view=integrations&section=${section}`;
   const gmailURL = "https://mail.google.com/mail/u/0/#inbox";
   const calendarURL = "https://calendar.google.com/calendar/u/0/r";
@@ -1112,7 +1112,8 @@ function attachServices(win, dock, rail, spotify, mic, hideSpotify) {
   const calendar = control("Google Calendar", "calendar", () => jump("calendar"));
   const grammar = control("Grammar settings", "grammar", () => launch(settingsURL("grammar")));
   const downloads = lazy.LimaDownloads.attach(win, dock);
-  const buttons = { inbox, calendar, spotify, downloads, mic, grammar };
+  const tools = control("Tools: everything Lima can do", "app", () => launch("about:lima?view=tools"));
+  const buttons = { tools, inbox, calendar, spotify, downloads, mic, grammar };
   const settings = control("Settings", "sliders", () => launch("about:lima?view=integrations"));
   settings.id = "lima-settings-button";
   (doc.getElementById("zen-sidebar-foot-buttons") ?? dock).append(settings);

@@ -964,6 +964,7 @@ class Panel {
       { id: "teach", title: "Teach Lima a task", icon: "spark", aliases: ["record", "automate", "automation", "macro", "teach", "repeat this"], run: () => lazy.LimaTeach.start(this.win) },
       { id: "automations", title: "Your automations", icon: "bolt", aliases: ["automations", "recorded tasks", "macros"], run: () => lazy.LimaTabs.openOrFocus(this.win, "about:lima?view=automations") },
       { id: "briefing", title: "Daily briefing", icon: "calendar", aliases: ["briefing", "my day", "good morning", "what's next", "agenda"], run: () => lazy.LimaTabs.openOrFocus(this.win, "about:lima?view=briefing") },
+      { id: "tools", title: "Lima tools", icon: "app", aliases: ["tools", "features", "what can lima do", "autonomous", "help"], run: () => lazy.LimaTabs.openOrFocus(this.win, "about:lima?view=tools") },
       { id: "rewind", title: "Browsing Rewind", icon: "history", aliases: ["recently closed", "closed tabs", "reopen", "restore tabs", "history timeline"], run: () => lazy.LimaTabs.openOrFocus(this.win, "about:lima?view=rewind") },
       { id: "cleanup", title: "Clean up tabs", icon: "check", aliases: ["organize tabs", "tidy tabs", "declutter", "duplicate tabs", "too many tabs"], run: () => lazy.LimaTabs.openOrFocus(this.win, "about:lima?view=cleanup") },
       { id: "recipe", title: "Import recipe from this page", icon: "note", aliases: ["save recipe", "recipe", "cooking"], run: async () => {

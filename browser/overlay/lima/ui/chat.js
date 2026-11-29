@@ -9,7 +9,7 @@ import { agentControls, attachmentTray, composerMenu, preferredAgent, QUEUE_HINT
 import { replyResults, stepPhases } from "./agent-story.sys.mjs";
 import { celebrateTask, companion, MASCOTS, setCompanionState, watchVisualActivity, setCompanionSeed } from "./companion.js";
 import { workspacePrompts } from "./workspace-prompts.js";
-import { collaborationMap } from "./components.js";
+import { collaborationMap, confirmAutonomy } from "./components.js";
 const MASCOT = "resource://lima-ui/marks/companion.svg";
 
 export async function renderChat(app, chatId, initialPrompt) {
@@ -210,7 +210,7 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
   const watching = bridge.browser("watchChat", { id: chatId });
   // A helper shows the autonomy it inherits from its lead's chat.
   async function refreshInherited() {
-    if (!workspace?.parentID) return;
+    if (!workspace?.parentID) { paintMode(); return; }
     const lead = await call("workspace.get", { id: workspace.parentID }).catch(() => null);
     const leadChat = lead?.conversationID ? await call("chat.get", { id: lead.conversationID }).catch(() => null) : null;
     helperAutonomous = leadChat?.autonomous === true;
@@ -369,14 +369,27 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
   const autonomyPanel = el("section", { class: "autonomy-panel", hidden: true, "aria-label": "Autonomous execution" });
   const autonomySummary = el("section", { class: "autonomy-summary", hidden: true });
   const inherited = () => !!workspace?.parentID;
+  // The header's mode switch: always visible for a workspace's own chat.
+  const switchButton = (mode, label) => el("button", { type: "button", role: "radio", class: `mode-option mode-${mode}`, "data-mode": mode,
+    onclick: () => { if ((mode === "autonomous") !== (conversation?.autonomous === true)) chooseMode(); } }, label);
+  const modeSwitch = el("div", { class: "mode-switch", role: "radiogroup", "aria-label": "Execution mode", hidden: true },
+    switchButton("standard", "Standard"), switchButton("autonomous", "⚡ Autonomous"));
   function paintMode() {
     const on = conversation?.autonomous === true;
     modeButton.hidden = !conversation?.workspaceID || inherited();
-    modeButton.replaceChildren(on ? "⚡ Autonomous" : "Standard");
-    modeButton.setAttribute("aria-label", on ? "Execution mode: Autonomous" : "Execution mode: Standard");
-    modeButton.setAttribute("aria-pressed", String(on));
+    modeButton.replaceChildren(el("span", { class: "switch-track", "aria-hidden": "true" }), "Autonomous");
+    modeButton.setAttribute("aria-label", "Autonomous mode");
+    modeButton.setAttribute("role", "switch");
+    modeButton.setAttribute("aria-checked", String(on));
     modeButton.title = on ? "Autonomous: works without routine approvals. Payments stay with you. Click to return to Standard." : "Standard: asks before sensitive actions. Click for Autonomous mode.";
-    autonomyLabel.hidden = !on && !(inherited() && helperAutonomous);
+    modeSwitch.hidden = modeButton.hidden;
+    for (const option of modeSwitch.children) {
+      const active = (option.dataset.mode === "autonomous") === on;
+      option.setAttribute("aria-checked", String(active));
+      option.title = option.dataset.mode === "autonomous" ? "Autonomous: works through the task without routine approvals. Payments, sign-ins and Lima's security settings stay with you."
+        : "Standard: asks before sensitive actions.";
+    }
+    autonomyLabel.hidden = !(inherited() && helperAutonomous);
     autonomyLabel.textContent = inherited() ? "⚡ Inherited autonomy" : "⚡ Autonomous";
     paintAutonomyPanel();
   }
@@ -390,25 +403,7 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
       if (confirm("Return this chat to Standard mode? Its standing authorization (and its helpers') ends now; it asks before sensitive actions again.")) setAutonomy(false);
       return;
     }
-    const understood = el("input", { type: "checkbox" });
-    const enable = el("button", { type: "button", class: "primary", disabled: true }, "Enable Autonomous mode");
-    understood.addEventListener("change", () => { enable.disabled = !understood.checked; });
-    const close = () => { sheet.remove(); modeButton.focus(); };
-    const sheet = el("div", { class: "autonomy-sheet", role: "dialog", "aria-modal": "true", "aria-label": "Enable Autonomous mode" },
-      el("div", { class: "autonomy-dialog" },
-        el("h2", { text: "Enable Autonomous mode?" }),
-        el("p", { text: "This chat will work independently to complete your requests without asking for routine approval." }),
-        el("ul", { class: "autonomy-grants" }, ["Browse websites and use available tools", "Read and modify authorized files and resources",
-          "Execute commands and complete workflows", "Submit forms and perform authorized external actions", "Create and coordinate helper agents"].map(text => el("li", { text }))),
-        el("p", { class: "autonomy-limits" }, el("strong", { text: "Restrictions remain active. " }), "Payments, unauthorized access and protected system operations stay with you, and Lima's sandbox still applies."),
-        el("label", { class: "autonomy-ack" }, understood, el("span", { text: "I understand that this chat can make changes without asking me first." })),
-        el("div", { class: "row" }, el("button", { type: "button", class: "ghost", onclick: close }, "Cancel"), el("span", { class: "spacer" }), enable),
-        el("p", { class: "muted", text: "Applies only to this chat. You can stop it or return to Standard at any time." })));
-    enable.addEventListener("click", () => { close(); setAutonomy(true); });
-    sheet.addEventListener("keydown", event => { if (event.key === "Escape") { event.preventDefault(); close(); } });
-    sheet.addEventListener("click", event => { if (event.target === sheet) close(); });
-    document.body.append(sheet);
-    understood.focus();
+    confirmAutonomy().then(yes => { if (yes) setAutonomy(true); });
   }
   let autonomyTimer = 0;
   async function paintAutonomyPanel() {
@@ -467,7 +462,7 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
   // Two rows: the workspace's chats (above, in the workspace) and this one:
   // who it is, then its views. Nothing pinned beside the conversation.
   app.replaceChildren(el("div", { class: compact ? "chat-page assistant-chat" : "chat-page" },
-    el("header", { class: "chat-head" }, character, el("div", { class: "chat-identity" }, title, subtitle), autonomyLabel, el("span", { class: "spacer" }),
+    el("header", { class: "chat-head" }, character, el("div", { class: "chat-identity" }, title, subtitle), autonomyLabel, modeSwitch, el("span", { class: "spacer" }),
       el("nav", { class: "chat-views", role: "tablist", "aria-label": "Views" }, chatTab, progressTab, agentsTab, stepsTab, filesTab)),
     body));
 

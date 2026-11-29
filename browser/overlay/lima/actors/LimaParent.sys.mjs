@@ -203,6 +203,13 @@ export class LimaParent extends JSWindowActorParent {
     const win = this.browsingContext.topChromeWindow;
     const browser = this.browsingContext.top.embedderElement;
     switch (kind) {
+      // Where lima-host lives, for the MCP setup instructions in Settings.
+      case "hostPath": {
+        const exe = Services.dirsvc.get("XREExeF", Ci.nsIFile);
+        const host = exe.parent.clone();
+        host.append("lima-host");
+        return host.exists() ? host.path : "/Applications/Lima.app/Contents/MacOS/lima-host";
+      }
       case "locationPreference":
       case "locationCheck":
       case "locationSettings": {
@@ -408,6 +415,14 @@ export class LimaParent extends JSWindowActorParent {
       }
       // A source on a research board (or any web link) opened in Mini Lima,
       // as an ordinary web page with no Lima privileges.
+      // The Tools page: clipboard history or a command, in Lima Search.
+      case "toolsOpen": {
+        if (!/^about:lima\?view=tools(&|$)/.test(browser?.currentURI?.spec ?? "")) throw new Error("Use the Tools page.");
+        const { LimaSearchPanel } = ChromeUtils.importESModule("resource://lima/LimaSearchPanel.sys.mjs");
+        if (payload?.tool === "clipboard") LimaSearchPanel.open(win, "", { target: "clipboard" });
+        else LimaSearchPanel.open(win, `>${String(payload?.command ?? "").slice(0, 60)}`);
+        return null;
+      }
       // Lima Search with some text already typed (from extracted text).
       case "searchText": {
         const { LimaSearchPanel } = ChromeUtils.importESModule("resource://lima/LimaSearchPanel.sys.mjs");
@@ -513,7 +528,7 @@ export class LimaParent extends JSWindowActorParent {
       }
       case "saveSidebarShortcuts": {
         if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return null;
-        const ids = ["inbox", "calendar", "spotify", "downloads", "mic", "grammar"];
+        const ids = ["tools", "inbox", "calendar", "spotify", "downloads", "mic", "grammar"];
         const list = key => [...new Set((Array.isArray(payload?.[key]) ? payload[key] : []).filter(value => ids.includes(value)))];
         Services.prefs.setStringPref("lima.sidebar.shortcuts", JSON.stringify({ order: list("order"), hidden: list("hidden") }));
         return null;

@@ -558,7 +558,7 @@ extension MCPServer {
              properties: ["title": ["type": "string"], "markdown": ["type": "string"]], required: ["title", "markdown"]) { args, client in
             try client.call("workspace.note", params: .object(["title": args?["title"] ?? .null, "markdown": args?["markdown"] ?? .null]))
         },
-        Tool(name: "agent_spawn", description: "Start an independent helper and track it with agents_status. For browser-only work, open the HTTPS or loopback page in the workspace, then pass it as browser_url with provider=claude. Use workspace_browser_plan to negotiate site access. Tool-only helpers cannot access project files, shell or other tabs.",
+        Tool(name: "agent_spawn", description: "Start an independent helper and track it with agents_status. For browser-only work, open the HTTPS or loopback page in the workspace, then pass it as browser_url (any provider; the helper gets only Lima's browser tools). Use workspace_browser_plan to negotiate site access. Tool-only helpers cannot access project files, shell or other tabs.",
              properties: spawnProperties,
              required: ["name", "task"]) { args, client in
             let keys: [(String, String)] = [("name", "name"), ("task", "task"), ("browserUrl", "browser_url"), ("provider", "provider"), ("model", "model")]

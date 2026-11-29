@@ -347,3 +347,41 @@ export function collaborationMap(record, { onChanged = () => {}, compact = false
   draw();
   return root;
 }
+
+
+/** The one confirmation for Autonomous mode (a chat, a Companion request or
+ * a scheduled task). Resolves true only when the user ticks the box and
+ * enables it. */
+export function confirmAutonomy({ subject = "this chat", scope = "Applies only to this chat." } = {}) {
+  return new Promise(resolve => {
+    const opener = document.activeElement;
+    const understood = el("input", { type: "checkbox" });
+    const enable = el("button", { type: "button", class: "primary", disabled: true }, "Enable Autonomous mode");
+    understood.addEventListener("change", () => { enable.disabled = !understood.checked; });
+    const finish = value => { sheet.remove(); if (opener?.isConnected) opener.focus(); resolve(value); };
+    const sheet = el("div", { class: "autonomy-sheet", role: "dialog", "aria-modal": "true", "aria-label": "Enable Autonomous mode" },
+      el("div", { class: "autonomy-dialog" },
+        el("h2", { text: "Enable Autonomous mode?" }),
+        el("p", { text: `${subject[0].toUpperCase()}${subject.slice(1)} will work independently to complete the request without asking for routine approval.` }),
+        el("ul", { class: "autonomy-grants" }, ["Browse websites and use available tools", "Read and modify authorized files and resources",
+          "Execute commands and complete workflows", "Submit forms and perform authorized external actions", "Create and coordinate helper agents"].map(text => el("li", { text }))),
+        el("p", { class: "autonomy-limits" }, el("strong", { text: "Restrictions remain active. " }), "Payments, unauthorized access and protected system operations stay with you, and Lima's sandbox still applies."),
+        el("label", { class: "autonomy-ack" }, understood, el("span", { text: "I understand that it can make changes without asking me first." })),
+        el("div", { class: "row" }, el("button", { type: "button", class: "ghost", onclick: () => finish(false) }, "Cancel"), el("span", { class: "spacer" }), enable),
+        el("p", { class: "muted", text: `${scope} You can stop it or return to Standard at any time.` })));
+    enable.addEventListener("click", () => finish(true));
+    sheet.addEventListener("keydown", event => {
+      if (event.key === "Escape") { event.preventDefault(); finish(false); }
+      // Keep focus inside the dialog.
+      if (event.key === "Tab") {
+        const items = [...sheet.querySelectorAll("button:not([disabled]), input")];
+        const first = items[0], last = items.at(-1);
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+      }
+    });
+    sheet.addEventListener("click", event => { if (event.target === sheet) finish(false); });
+    document.body.append(sheet);
+    understood.focus();
+  });
+}

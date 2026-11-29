@@ -4,7 +4,7 @@ import { SETTLE } from "./motion.sys.mjs";
  * Sources are ES modules; the build bundles them into one classic script
  * because module scripts cannot load cross-origin into about:lima. */
 import { bridge, el, setPage } from "./lib.js";
-import { renderActivity, renderAutomations, renderBriefing, renderBrowsingRewind, renderCleanup, renderRun } from "./home.js";
+import { renderActivity, renderAutomations, renderBriefing, renderBrowsingRewind, renderCleanup, renderRun, renderTools } from "./home.js";
 import { renderIndex, renderNote, renderNoteGraph, renderNotesHelp } from "./notes.js";
 import { renderAssistant } from "./assistant.js";
 import { renderWorkspace } from "./workspace.js";
@@ -34,6 +34,7 @@ const routes = [
   [() => params.get("view") === "mini", () => renderMini(app)],
   [() => params.get("view") === "notes-help", () => renderNotesHelp(app)],
   [() => params.get("view") === "rewind", () => renderBrowsingRewind(app)],
+  [() => params.get("view") === "tools", () => renderTools(app)],
   [() => params.get("view") === "automations", () => renderAutomations(app, params.get("id"))],
   [() => params.get("view") === "briefing", () => renderBriefing(app, params.get("id"))],
   [() => params.get("view") === "cleanup", () => renderCleanup(app)],

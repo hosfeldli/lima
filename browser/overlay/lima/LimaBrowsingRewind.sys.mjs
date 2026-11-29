@@ -86,11 +86,136 @@ async function captureThumbnail(win, tab) {
     canvas.getContext("2d").drawImage(bitmap, 0, 0);
     bitmap.close?.();
     const data = canvas.toDataURL("image/jpeg", 0.6);
-    if (data.length <= 60_000) tab.limaThumbnail = { url, data };
+    if (data.length <= 60_000) {
+      tab.limaThumbnail = { url, data };
+      // Also kept for this tab's Rewind timeline (its last 40 pages).
+      tab.limaPages ??= new Map();
+      const page = tab.limaPages.get(url) ?? { at: Date.now() };
+      tab.limaPages.delete(url);
+      tab.limaPages.set(url, { ...page, data });
+      while (tab.limaPages.size > 40) tab.limaPages.delete(tab.limaPages.keys().next().value);
+    }
   } catch {}
 }
 
-/** The ⏪ button beside Back: Browsing Rewind, one click away. */
+/** When you arrived on each page of a tab (for its timeline). */
+function noteVisit(tab, url) {
+  if (!/^https?:/.test(url)) return;
+  tab.limaPages ??= new Map();
+  const page = tab.limaPages.get(url) ?? {};
+  tab.limaPages.delete(url);
+  tab.limaPages.set(url, { ...page, at: Date.now() });
+  while (tab.limaPages.size > 40) tab.limaPages.delete(tab.limaPages.keys().next().value);
+}
+
+const HTML_NS = "http://www.w3.org/1999/xhtml";
+function h(doc, tag, attrs = {}, ...children) {
+  const node = doc.createElementNS(HTML_NS, tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value == null || value === false) continue;
+    if (key === "text") node.textContent = value;
+    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else node.setAttribute(key, value === true ? "" : value);
+  }
+  for (const child of children.flat()) if (child != null) node.append(child);
+  return node;
+}
+function ago(at) {
+  if (!at) return "";
+  const s = Math.round((Date.now() - at) / 1000);
+  if (s < 45) return "just now";
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+function hostOf(url) { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } }
+function hue(text) { let n = 0; for (const c of text) n = (n * 31 + c.charCodeAt(0)) % 360; return n; }
+
+/** This tab's history, oldest first: [{index, url, title, current, forward}]. */
+function tabHistory(tab) {
+  const history = tab.linkedBrowser?.browsingContext?.sessionHistory;
+  if (!history) return { stops: [], index: -1 };
+  const stops = [];
+  for (let i = 0; i < history.count; i++) {
+    const entry = history.getEntryAtIndex(i);
+    const url = entry.URI?.spec ?? "";
+    stops.push({ index: i, url, title: entry.title || hostOf(url), current: i === history.index, forward: i > history.index });
+  }
+  return { stops, index: history.index };
+}
+
+/** The Rewind pop-up: this tab's pages on a scrollable timeline. */
+async function openRewindPanel(win, anchor) {
+  const doc = win.document;
+  const tab = win.gBrowser.selectedTab;
+  // A fresh picture of where you are now, so the last stop isn't blank.
+  await Promise.race([captureThumbnail(win, tab), new Promise(r => win.setTimeout(r, 250))]);
+  let panel = doc.getElementById("lima-rewind-panel");
+  if (!panel) {
+    panel = doc.createXULElement("panel");
+    panel.id = "lima-rewind-panel";
+    panel.setAttribute("type", "arrow");
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-label", "Rewind this tab");
+    (doc.getElementById("mainPopupSet") ?? doc.documentElement).append(panel);
+  }
+  const { stops } = tabHistory(tab);
+  const pages = tab.limaPages ?? new Map();
+  const close = () => panel.hidePopup();
+  const go = stop => {
+    close();
+    if (!stop.current) tab.linkedBrowser.gotoIndex(stop.index);
+  };
+  const back = stops.filter(stop => !stop.current && !stop.forward).length;
+  const card = stop => {
+    const page = pages.get(stop.url);
+    const host = hostOf(stop.url);
+    const shade = hue(host);
+    const picture = page?.data && !excluded(stop.url)
+      ? h(doc, "img", { class: "rw-thumb", src: page.data, alt: "" })
+      : h(doc, "div", { class: "rw-thumb rw-blank", style: `--rw-hue:${shade}` }, h(doc, "span", { text: host.slice(0, 1).toUpperCase() }));
+    const steps = stop.forward ? `${stop.index - stops.findIndex(item => item.current)} forward` : stop.current ? "" : `${stops.findIndex(item => item.current) - stop.index} back`;
+    return h(doc, "button", { class: "rw-stop", "data-current": stop.current || null, "data-forward": stop.forward || null,
+      title: `${stop.title}\n${stop.url}`, "aria-label": `${stop.current ? "Current page: " : ""}${stop.title}, ${host}${steps ? `, ${steps}` : ""}`,
+      "aria-current": stop.current ? "page" : null, onclick: () => go(stop) },
+      h(doc, "div", { class: "rw-frame" }, picture, stop.current ? h(doc, "span", { class: "rw-now", text: "Now" }) : null),
+      h(doc, "span", { class: "rw-dot", "aria-hidden": "true" }),
+      h(doc, "span", { class: "rw-title", text: stop.title }),
+      h(doc, "span", { class: "rw-meta", text: [host, stop.current ? "here" : ago(page?.at)].filter(Boolean).join(" · ") }));
+  };
+  const strip = h(doc, "div", { class: "rw-strip", role: "list" }, stops.map(stop => h(doc, "div", { role: "listitem", class: "rw-item" }, card(stop))));
+  // A vertical wheel scrolls the timeline sideways.
+  strip.addEventListener("wheel", event => {
+    if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) { strip.scrollLeft += event.deltaY; event.preventDefault(); }
+  }, { passive: false });
+  strip.addEventListener("keydown", event => {
+    const buttons = [...strip.querySelectorAll(".rw-stop")];
+    const at = buttons.indexOf(doc.activeElement);
+    const next = event.key === "ArrowLeft" ? at - 1 : event.key === "ArrowRight" ? at + 1 : event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : null;
+    if (next == null || !buttons[next]) return;
+    buttons[next].focus();
+    buttons[next].scrollIntoView({ block: "nearest", inline: "center", behavior: "instant" });
+    event.preventDefault();
+  });
+  const body = h(doc, "div", { class: "rw-panel" },
+    h(doc, "div", { class: "rw-head" },
+      h(doc, "div", {}, h(doc, "strong", { text: "Rewind this tab" }),
+        h(doc, "span", { class: "rw-sub", text: stops.length > 1 ? `${back ? `${back} page${back === 1 ? "" : "s"} back` : "You're at the start"} · ${stops.length} in this tab` : "Nothing to rewind in this tab yet" })),
+      h(doc, "button", { class: "rw-link", onclick: () => {
+        close();
+        import("resource://lima/LimaTabs.sys.mjs").then(({ LimaTabs }) => LimaTabs.openOrFocus(win, "about:lima?view=rewind"));
+      } }, "Closed pages →")),
+    stops.length ? strip : null);
+  panel.replaceChildren(body);
+  panel.addEventListener("popupshown", () => {
+    const current = strip.querySelector('[data-current]');
+    current?.scrollIntoView({ block: "nearest", inline: "center", behavior: "instant" });
+    (current ?? strip.querySelector(".rw-stop"))?.focus();
+  }, { once: true });
+  panel.openPopup(anchor, "bottomleft topleft", 0, 0, false);
+}
+
+/** The ⏪ button beside Back: this tab's Rewind timeline. */
 function addToolbarButton(win) {
   const doc = win.document;
   const back = doc.getElementById("back-button");
@@ -98,11 +223,9 @@ function addToolbarButton(win) {
   const button = doc.createXULElement("toolbarbutton");
   button.id = "lima-rewind-button";
   button.className = "toolbarbutton-1 chromeclass-toolbar-additional";
-  button.setAttribute("label", "Browsing Rewind");
-  button.setAttribute("tooltiptext", "Browsing Rewind: pages you closed (⇧⌘H)");
-  button.addEventListener("command", () => {
-    import("resource://lima/LimaTabs.sys.mjs").then(({ LimaTabs }) => LimaTabs.openOrFocus(win, "about:lima?view=rewind"));
-  });
+  button.setAttribute("label", "Rewind");
+  button.setAttribute("tooltiptext", "Rewind this tab: every page it visited");
+  button.addEventListener("command", () => openRewindPanel(win, button).catch(error => console.error("Lima rewind", error)));
   back.after(button);
 }
 
@@ -121,6 +244,14 @@ export const LimaBrowsingRewind = {
       const reason = win.limaCleanupGroup ? "cleanup" : tab.hasAttribute("lima-ai") ? "agent" : mini ? "dismissed" : closingFolder ? "folder" : "closed";
       const group = win.limaCleanupGroup ?? (closingFolder ? `${folder.id}:${Math.floor(Date.now() / 5000)}` : null);
       record(win, tab, reason, group);
+    });
+    // When you arrived on each page, for the tab's timeline.
+    win.gBrowser.addTabsProgressListener({
+      onLocationChange(browser, progress, request, location) {
+        if (!progress?.isTopLevel) return;
+        const tab = win.gBrowser.getTabForBrowser(browser);
+        if (tab && location?.spec) noteVisit(tab, location.spec);
+      },
     });
     // Thumbnails as you leave a tab, and once the tab you're on has loaded.
     win.gBrowser.tabContainer.addEventListener("TabSelect", event => {

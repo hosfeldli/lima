@@ -284,9 +284,54 @@ export async function renderIntegrations(app, section) {
       ["notes:write", "Create and edit notes (undoable agent edits)"],
       ["clipboard:read", "Search your clipboard history (text and links only)"]];
     const save = async () => { await call("mcp.grants.set", { scopes: [...scopes] }); };
+    const host = await bridge.browser("hostPath", {}).catch(() => "/Applications/Lima.app/Contents/MacOS/lima-host");
+    const json = value => JSON.stringify(value, null, 2);
+    // In a shell, $HOME stands in for your home folder (configs need the real path).
+    const shellHost = host.replace(/^\/Users\/[^/]+(?=\/)/, "$HOME");
+    // How to add Lima to each AI client, as a command or a config entry.
+    const CLIENTS = [
+      { id: "claude", name: "Claude Code", steps: [["Run in Terminal", `claude mcp add --scope user lima -- "${shellHost}" mcp`]],
+        note: "Available in every project. Check it with claude mcp list." },
+      { id: "codex", name: "Codex", steps: [["Run in Terminal", `codex mcp add lima -- "${shellHost}" mcp`],
+        ["Or add to ~/.codex/config.toml", `[mcp_servers.lima]\ncommand = ${JSON.stringify(host)}\nargs = ["mcp"]`]],
+        note: "Check it with codex mcp list." },
+      { id: "opencode", name: "OpenCode", steps: [["Add to ~/.config/opencode/opencode.json", json({ $schema: "https://opencode.ai/config.json", mcp: { lima: { type: "local", command: [host, "mcp"], enabled: true } } })]],
+        note: "Merge the mcp entry into your existing file, then restart OpenCode." },
+      { id: "gemini", name: "Gemini CLI", steps: [["Run in Terminal", `gemini mcp add --scope user lima "${shellHost}" mcp`]],
+        note: "Or add it under mcpServers in ~/.gemini/settings.json." },
+      { id: "desktop", name: "Claude app", steps: [["Add to ~/Library/Application Support/Claude/claude_desktop_config.json", json({ mcpServers: { lima: { command: host, args: ["mcp"] } } })]],
+        note: "Settings → Developer → Edit Config opens this file. Restart the app afterwards." },
+      { id: "other", name: "Other", steps: [["Any MCP client (stdio)", json({ command: host, args: ["mcp"] })]],
+        note: "Cursor, VS Code, Zed and others take the same command and argument." },
+    ];
+    let chosen = prefs.get("mcpClient") ?? "claude";
+    const panel = el("div", { class: "mcp-client-panel", role: "tabpanel" });
+    const tabs = el("div", { class: "mcp-clients", role: "tablist", "aria-label": "AI client" });
+    const paint = () => {
+      const client = CLIENTS.find(item => item.id === chosen) ?? CLIENTS[0];
+      for (const tab of tabs.children) tab.setAttribute("aria-selected", String(tab.dataset.id === client.id));
+      panel.setAttribute("aria-label", client.name);
+      panel.replaceChildren(...client.steps.map(([label, text]) => el("div", { class: "mcp-step" },
+        el("div", { class: "row" }, el("span", { class: "muted", text: label }), el("span", { class: "spacer" }),
+          el("button", { class: "ghost", onclick: event => { bridge.copy(text); const button = event.currentTarget; button.textContent = "Copied"; setTimeout(() => { button.textContent = "Copy"; }, 1400); } }, "Copy")),
+        el("pre", { class: "mcp-code", text }))),
+        el("p", { class: "muted mcp-note", text: client.note }));
+    };
+    tabs.append(...CLIENTS.map(client => el("button", { type: "button", role: "tab", class: "mcp-client", "data-id": client.id,
+      onclick: () => { chosen = client.id; prefs.set("mcpClient", chosen); paint(); } }, client.name)));
+    tabs.addEventListener("keydown", event => {
+      const items = [...tabs.children];
+      const at = items.indexOf(document.activeElement);
+      const next = event.key === "ArrowRight" ? at + 1 : event.key === "ArrowLeft" ? at - 1 : -2;
+      if (next === -2 || !items[(next + items.length) % items.length]) return;
+      items[(next + items.length) % items.length].click();
+      items[(next + items.length) % items.length].focus();
+      event.preventDefault();
+    });
+    paint();
     mcp.replaceChildren(
-      el("p", { class: "muted", text: "Add Lima to Codex, Claude Code or OpenCode as a stdio MCP server:" }),
-      el("pre", { style: { whiteSpace: "pre-wrap", fontFamily: "var(--mono)", fontSize: "12px" }, text: `claude mcp add lima -- "/Applications/Lima.app/Contents/MacOS/lima-host" mcp` }),
+      el("p", { class: "muted", text: "Use Lima's notes, search and activity from your AI tools. Pick your client and add Lima as a local (stdio) MCP server:" }),
+      tabs, panel,
       ...all.map(([scope, label]) => toggle(`${label} (${scope})`, scopes.has(scope), v => { v ? scopes.add(scope) : scopes.delete(scope); save(); })));
   }
   drawMCP().catch(e => fail(mcp, e));
@@ -800,7 +845,7 @@ function updateSettings() {
 
 function sidebarSettings() {
   const node = el("div", { class: "settings-shortcuts" });
-  const names = { inbox: "Gmail", calendar: "Calendar", spotify: "Music (Spotify, Apple Music, tabs)", downloads: "Downloads", mic: "Dictation", grammar: "Grammar settings" };
+  const names = { tools: "Tools (everything Lima can do)", inbox: "Gmail", calendar: "Calendar", spotify: "Music (Spotify, Apple Music, tabs)", downloads: "Downloads", mic: "Dictation", grammar: "Grammar settings" };
   async function draw() {
     const saved = await bridge.browser("sidebarShortcuts", {});
     const order = [...new Set([...(saved.order ?? []), ...Object.keys(names)])].filter(id => Object.hasOwn(names, id));

@@ -3,6 +3,7 @@
  * like a Companion request; the Companion creates most of these. */
 import { bridge, call, el, errorText, icon, onEvent, relativeTime, setPage } from "./lib.js";
 import { preferredAgent } from "./composer.js";
+import { confirmAutonomy } from "./components.js";
 
 const DAYS = [["sun", "Sun"], ["mon", "Mon"], ["tue", "Tue"], ["wed", "Wed"], ["thu", "Thu"], ["fri", "Fri"], ["sat", "Sat"]];
 const KINDS = [["once", "One time"], ["daily", "Every day"], ["weekdays", "Weekdays"], ["weekly", "Certain days"], ["monthly", "Monthly"]];
@@ -113,8 +114,9 @@ export async function renderSchedules(app) {
     where.value = task?.workspaceID && workspaces.has(task.workspaceID) ? task.workspaceID : "";
     // Autonomous runs: standing authorization for each run's chat; payments still never run.
     const autonomous = el("input", { type: "checkbox", checked: task?.autonomous === true });
-    autonomous.addEventListener("change", () => {
-      if (autonomous.checked && !confirm("Run this task in Autonomous mode?\n\nEach run works on its own without asking for routine approval: browsing, tools, files, commands, forms and helper agents. Payments, unauthorized access and protected system operations stay with you.\n\nI understand that these runs can make changes without asking me first.")) autonomous.checked = false;
+    autonomous.addEventListener("change", async () => {
+      if (!autonomous.checked) return;
+      autonomous.checked = await confirmAutonomy({ subject: "each run of this task", scope: "Applies only to this scheduled task." });
     });
     const autonomyRow = el("label", { class: "schedule-autonomy" }, autonomous,
       el("span", {}, el("strong", { text: "⚡ Run autonomously" }), el("small", { class: "muted", text: " Each run works without routine approvals. Payments always stay with you." })));

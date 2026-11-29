@@ -116,6 +116,12 @@ extension Runtime {
                 return .object(["task": existing.publicView, "workspace": (try? await self.workspaces.get(existing.workspaceID ?? ""))?.publicView ?? .null])
             }
             let workspace = try await self.handoffWorkspace(params, text: text)
+            // Sent from the Companion with Autonomous on (you confirmed it there):
+            // the chat has standing authorization before its first step.
+            if params?["autonomous"]?.boolValue == true, params?["acknowledged"]?.boolValue == true, let chat = workspace.conversationID {
+                _ = try await self.conversations.setAutonomous(chat, true)
+                self.broadcast("chat.autonomy", .object(["id": .string(chat), "workspaceId": .string(workspace.id), "on": .bool(true)]))
+            }
             let references = String((params.optionalString("references") ?? "").prefix(36_000))
             let count = params.int("referenceCount", default: 0)
             let task = try await Self.bridged {
