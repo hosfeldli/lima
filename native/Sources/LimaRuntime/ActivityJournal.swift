@@ -11,6 +11,13 @@ import LimaStorage
 /// since, and never claims an outside action (an email, a form, a purchase,
 /// a publish) can be taken back.
 struct JournalAction: Codable, Equatable, Sendable {
+    struct ProviderCheckpoint: Codable, Equatable, Hashable, Sendable {
+        var chatID: String
+        var sessionID: String
+        var agentID: String
+        var toolID: String
+    }
+
     enum Reversibility: String, Codable, Sendable {
         /// Nothing changed (read a page, ran a read-only command).
         case historyOnly
@@ -51,6 +58,7 @@ struct JournalAction: Codable, Equatable, Sendable {
     var restoredAt: Double?
     /// Done under a chat's Autonomous mode (no approval asked).
     var autonomous: Bool? = nil
+    var providerCheckpoint: ProviderCheckpoint? = nil
 }
 
 struct JournalSnapshot: Codable, Sendable {
@@ -184,12 +192,24 @@ extension Runtime {
     }
 
     func journalSimple(_ context: CallContext, kind: String, summary: String, resource: JournalAction.Resource, reversibility: JournalAction.Reversibility,
-                       recovery: String? = nil, permission: String? = nil, result: String = "done", before: String? = nil, afterHash: String? = nil) async {
+                       recovery: String? = nil, permission: String? = nil, result: String = "done", before: String? = nil, afterHash: String? = nil,
+                       checkpoint: JournalAction.ProviderCheckpoint? = nil) async {
         guard context.origin != .browser else { return }
         let agent = await journalAgent(context)
         await journal.record(JournalAction(id: UUID().uuidString, at: Date().timeIntervalSince1970 * 1000, taskId: agent.task, agent: agent.id, agentName: agent.name,
-            kind: kind, summary: summary, resource: resource, result: result, reversibility: reversibility, permission: permission, afterHash: afterHash, recovery: recovery), before: before,
+            kind: kind, summary: summary, resource: resource, result: result, reversibility: reversibility, permission: permission, afterHash: afterHash, recovery: recovery,
+            providerCheckpoint: checkpoint), before: before,
             autonomous: await isAutonomous(context))
+    }
+
+    private static func checkpointText(_ path: String) -> String? {
+        let fd = Darwin.open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW)
+        guard fd >= 0 else { return nil }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size <= 2_000_000,
+              let bytes = try? handle.read(upToCount: 2_000_001), bytes.count <= 2_000_000 else { return nil }
+        return String(data: bytes, encoding: .utf8)
     }
 
     func registerJournal() {
@@ -197,12 +217,27 @@ extension Runtime {
         // The journal is yours to read and restore from.
         register("journal.list") { [unowned self] params, context in
             guard context.origin == .browser else { throw BridgeError(.notAuthorized, "only you can read the activity journal") }
-            return try JSONValue.from(await self.journal.list(taskId: params.optionalString("taskId"), limit: min(max(params?["limit"]?.intValue ?? 300, 1), 2000)))
+            let taskID = params.optionalString("taskId")
+            let limit = params.limit("limit", default: 300, maximum: 2000)
+            let agentID = params.optionalString("agentID")
+            let native = await self.journal.list(taskId: taskID, limit: agentID == nil ? limit : ActivityJournal.keep)
+            let attributed = await self.attributeProviderCheckpoints(native)
+            let observed = await self.observedProviderChanges(taskID: taskID, checkpoints: native)
+            let visible = (attributed + observed).filter { agentID == nil || $0.agent == agentID }
+            return try JSONValue.from(Array(visible.sorted { $0.at > $1.at }.prefix(limit)))
         }
         // Before and after, for the review.
         register("journal.inspect") { [unowned self] params, context in
             guard context.origin == .browser else { throw BridgeError(.notAuthorized, "only you can inspect the activity journal") }
-            let action = try await self.journal.get(try params.string("id"))
+            let id = try params.string("id")
+            if id.hasPrefix("observed:") {
+                guard let action = await self.observedProviderChanges(taskID: nil).first(where: { $0.id == id }) else {
+                    throw BridgeError(.badRequest, "That observation is no longer available.")
+                }
+                return .object(["action": try JSONValue.from(action), "before": .null, "current": .null, "changedSince": .bool(false)])
+            }
+            let saved = try await self.journal.get(id)
+            let action = await self.attributeProviderCheckpoints([saved]).first ?? saved
             let before = await self.journal.snapshot(action.before)
             var current: String?
             var changedSince = false
@@ -321,19 +356,39 @@ extension Runtime {
                 let raw = try params.string("path")
                 let path = URL(fileURLWithPath: raw.hasPrefix("/") ? raw : folder + "/" + raw).standardizedFileURL.resolvingSymlinksInPath().path
                 guard path.hasPrefix(folder + "/") else { return .null }
-                let existing = (try? Data(contentsOf: URL(fileURLWithPath: path))).flatMap { $0.count <= 2_000_000 ? String(data: $0, encoding: .utf8) : nil }
+                let existing = Self.checkpointText(path)
+                let checkpoint: JournalAction.ProviderCheckpoint?
+                if workspace.provider == .claude, let chatID = workspace.conversationID,
+                   let sessionID = params.optionalString("session_id"), sessionID.utf8.count <= 512,
+                   let agentID = params.optionalString("agent_id"), agentID.utf8.count <= 512,
+                   let toolID = params.optionalString("tool_use_id"), toolID.utf8.count <= 512 {
+                    checkpoint = .init(chatID: chatID, sessionID: sessionID, agentID: agentID, toolID: toolID)
+                } else { checkpoint = nil }
                 let name = (path as NSString).lastPathComponent
                 if params.optionalString("phase") == "after" {
-                    // Completes the most recent record for this file.
-                    if var last = await self.journal.list(taskId: workspace.parentID ?? workspace.id, limit: 50).first(where: { $0.resource.id == path && $0.afterHash == nil && $0.kind == "file.change" }) {
+                    // An identified call must match the same agent, session,
+                    // tool and file, even when other agents work concurrently.
+                    let entries = await self.journal.list(taskId: workspace.parentID ?? workspace.id, limit: 300)
+                    if var last = entries.first(where: {
+                        $0.resource.id == path && $0.afterHash == nil && $0.kind.hasPrefix("file.") &&
+                        $0.providerCheckpoint == checkpoint
+                    }) {
                         last.afterHash = existing.map(ActivityJournal.hash)
+                        if checkpoint != nil {
+                            last.result = "Confirmed by provider"
+                            if last.before != nil, last.afterHash != nil {
+                                last.reversibility = .reversible
+                                last.recovery = "restoreFile"
+                            }
+                        }
                         await self.journal.update(last)
                     }
                     return .null
                 }
                 await self.journalSimple(context, kind: existing == nil ? "file.create" : "file.change", summary: existing == nil ? "Created \(name)" : "Changed \(name)",
-                    resource: .init(type: "file", id: path, title: name), reversibility: existing == nil ? .historyOnly : .reversible,
-                    recovery: existing == nil ? nil : "restoreFile", before: existing)
+                    resource: .init(type: "file", id: path, title: name), reversibility: existing == nil || checkpoint != nil ? .historyOnly : .reversible,
+                    recovery: existing == nil || checkpoint != nil ? nil : "restoreFile",
+                    result: checkpoint == nil ? "done" : "Awaiting provider confirmation", before: existing, checkpoint: checkpoint)
             case "command":
                 let command = String(try params.string("command").prefix(2000))
                 let risk = params.optionalString("kind")

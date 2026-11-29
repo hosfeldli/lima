@@ -167,3 +167,48 @@ export function stepPhases(steps, { cwd = "" } = {}) {
   }
   return phases;
 }
+
+/** What an autonomous task did, from the replies since the request that
+ *  started it (the last thing you sent while autonomy was on). Counts the
+ *  provider's own edits and commands too, not just Lima's tools.
+ *  { started, ended, replies, actions, filesChanged, filesRead, added, removed,
+ *    commands, pages, searches, failed } */
+export function autonomyRunStats(messages, { since = 0, cwd = "", now = Date.now() } = {}) {
+  const list = messages ?? [];
+  let start = list.length;
+  for (let index = list.length - 1; index >= 0; index--) {
+    const message = list[index];
+    if (message.role !== "user") continue;
+    start = index;
+    if ((message.createdAt ?? 0) >= since) break;
+  }
+  const request = list[start];
+  const replies = list.slice(start + 1).filter(message => message.role === "assistant");
+  const changed = new Set();
+  const read = new Set();
+  const pages = new Set();
+  const stats = { started: Math.max(request?.createdAt ?? since, since), ended: now, replies: replies.length,
+    actions: 0, filesChanged: 0, filesRead: 0, added: 0, removed: 0, commands: 0, pages: 0, searches: 0,
+    failed: replies.filter(reply => reply.status === "failed").length };
+  for (const reply of replies) {
+    const steps = reply.steps?.length ? reply.steps : (reply.tools ?? []).map(tool => ({ tool }));
+    for (const step of steps) {
+      if (!step?.tool || quiet(step.tool)) continue;
+      const part = stepParts(step.tool, { cwd });
+      if (/^Provider notice$/.test(part.verb)) continue;
+      stats.actions++;
+      stats.added += step.added ?? 0;
+      stats.removed += step.removed ?? 0;
+      if (part.kind === "file") (part.verb === "Read" ? read : changed).add(part.full);
+      else if (part.kind === "files") for (const file of part.full.split("\n")) changed.add(file);
+      else if (part.kind === "command") stats.commands++;
+      else if (part.kind === "url") pages.add(part.full);
+      else if (/^Searched the web/.test(part.verb ?? "")) stats.searches++;
+    }
+  }
+  for (const file of changed) read.delete(file);
+  stats.filesChanged = changed.size;
+  stats.filesRead = read.size;
+  stats.pages = pages.size;
+  return stats;
+}

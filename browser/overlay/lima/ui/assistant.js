@@ -1,7 +1,8 @@
-import { activityStatus, agentSetupAction, outsideChanges, replyAuthor, bridge, call, el, errorText, filesPrivacyButton, icon, markdown, onEvent, prefs, relativeTime, setPage, popButton } from "./lib.js";
+import { activityStatus, agentSetupAction, outsideChanges, replyAuthor, bridge, call, el, errorText, filesPrivacyButton, icon, markdown, onEvent, prefs, relativeTime, setPage, popButton, markTextLive } from "./lib.js";
 import { agentControls, attachmentTray, QUEUE_HINT, queuedActions, restoreDraft, sendMode, sentAttachments } from "./composer.js";
 import { mediaStrip } from "./chat.js";
 import { celebrateTask, companion, cueCompanion, setCompanionState, watchVisualActivity } from "./companion.js";
+import { agentCenter, providerGraphRecord } from "./agent-tracking.js";
 import { collaborationMap, confirmAutonomy } from "./components.js";
 import { workspacePrompts } from "./workspace-prompts.js";
 import { failureActivity, isFolderPermissionError, replyPreview } from "./tool-activity.sys.mjs";
@@ -69,14 +70,23 @@ export async function renderAssistant(app, _initialWorkspace, { home = false } =
   let visualSnapshot;
 
   const close = () => bridge.browser("closeAssistant", {});
+  const center = home ? null : agentCenter();
+  const centerToggle = center && el("button", { class: "ghost icon-only", type: "button", title: "Agent Center",
+    "aria-label": "Agent Center", "aria-pressed": "false", onclick: () => {
+      center.panel.hidden = !center.panel.hidden;
+      centerToggle.setAttribute("aria-pressed", String(!center.panel.hidden));
+      if (!center.panel.hidden) center.refresh();
+    } }, icon("agents"));
   const head = home
     ? el("header", { class: "handoff-head" }, character, el("h1", { text: "What are we working on?" }))
     : el("header", { class: "assistant-head" }, el("strong", { text: "Pip" }), el("span", { class: "assistant-role", text: "Lima Companion" }), el("span", { class: "spacer" }),
+      centerToggle,
       el("button", { class: "ghost icon-only", title: "Daily briefing", "aria-label": "Daily briefing", onclick: () => bridge.openTab("about:lima?view=briefing") }, icon("calendar")),
       el("button", { class: "ghost icon-only", title: "Close Companion", "aria-label": "Close Companion", onclick: close }, icon("close")));
   if (!home) listView.append(el("section", { class: "pip-stage" }, character, bubble));
   // Agents working on their own (Autonomous mode), and one Stop for all of them.
   const autonomousStrip = el("section", { class: "companion-autonomous", hidden: true, "aria-label": "Autonomous agents" });
+  if (center) listView.append(center.panel);
   listView.append(autonomousStrip);
   async function paintAutonomous() {
     const chats = await call("chat.autonomous").catch(() => []);
@@ -553,7 +563,8 @@ export async function renderAssistant(app, _initialWorkspace, { home = false } =
   const tracked = new Map();
 
   function taskView(record) {
-    const { task: item, children } = record;
+    const graph = providerGraphRecord(record, record.providerAgents ?? []);
+    const { task: item, children } = graph;
     const active = children.filter(child => ["running", "verifying"].includes(child.state)).length;
     const queued = children.filter(child => ["queued", "waiting"].includes(child.state)).length;
     const last = item.events.at(-1)?.message ?? "";
@@ -575,7 +586,7 @@ export async function renderAssistant(app, _initialWorkspace, { home = false } =
       agents ? el("p", { class: "muted", text: agents }) : null,
       TERMINAL.has(item.state) && item.outcome ? el("p", { class: "companion-task-outcome", text: item.outcome }) : null,
       children.length ? el("details", { class: "companion-task-map" }, el("summary", {}, `Agent map · ${children.length}`),
-        collaborationMap(record, { compact: true, onChanged: () => refreshTask(item.id) })) : null,
+        collaborationMap(graph, { compact: true, onChanged: () => refreshTask(item.id) })) : null,
       el("div", { class: "row" }, ...actions));
   }
 
@@ -893,7 +904,7 @@ export async function renderAssistant(app, _initialWorkspace, { home = false } =
     if (event === "chat.delta" && threads.has(data?.conversationId)) {
       const thread = threads.get(data.conversationId);
       const message = thread.conversation.messages?.find(item => item.id === data.messageId);
-      if (message) { message.text = (message.text ?? "") + data.text; if (openThread === thread) paintThread(); }
+      if (message) { markTextLive(); message.text = (message.text ?? "") + data.text; if (openThread === thread) paintThread(); }
       return true;
     }
     return false;
@@ -912,6 +923,11 @@ export async function renderAssistant(app, _initialWorkspace, { home = false } =
     if (event === "workspace.layout" && Array.isArray(data)) { layout = data; drawSoon(); return; }
     if (event === "chat.updated" && data?.workspaceID && data.updatedAt) lastActive.set(data.workspaceID, data.updatedAt);
     if (chatEvent(event, data)) return;
+    if (event === "agents.updated") {
+      for (const [id, record] of orchestrated) {
+        if ([record.task, ...record.children].some(item => item.conversationID === data?.chatID)) refreshTask(id);
+      }
+    }
     if (event === "task.updated" && data) {
       const root = data.parentID ?? data.id;
       if (tracked.has(root)) {

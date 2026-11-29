@@ -22,10 +22,10 @@ export async function renderActivity(app, tab = "commands", reportId = null) {
     for (const b of tabs.children) b.setAttribute("aria-pressed", String(b.dataset.tab === name));
     filter.hidden = name !== "commands";
     if (name === "commands") body.replaceChildren(listModule);
-    else if (name === "rewind") renderRewind(body);
+    else if (name === "agents") renderAgentTimeline(body);
     else renderContext(body, name === "reports" ? reportId : null, { embedded: true, section: name });
   };
-  for (const [name, label] of [["commands", "Commands"], ["activity", "Activity"], ["rewind", "Rewind"], ["reports", "Reports"]]) {
+  for (const [name, label] of [["commands", "Commands"], ["activity", "Activity"], ["agents", "Agent activity"], ["reports", "Reports"]]) {
     tabs.append(el("button", { "data-tab": name, onclick: () => show(name) }, label));
   }
   app.replaceChildren(bar("Activity", filter, tabs), page(body));
@@ -53,6 +53,49 @@ export async function renderActivity(app, tab = "commands", reportId = null) {
   onCapabilityRun(run => { runs = [run, ...runs].slice(0, 300); if (tab === "commands") draw(); });
   draw();
   show(tab);
+}
+
+async function renderAgentTimeline(body) {
+  const byAgent = el("select", { "aria-label": "Filter activity by agent" });
+  const list = el("ol", { class: "tracked-agent-events" });
+  const root = el("section", { class: "tracked-agent-overview" }, byAgent, list);
+  body.replaceChildren(root);
+  let rows = [];
+  let generation = 0;
+  function draw() {
+    const shown = rows.filter(row => !byAgent.value || row.agentID === byAgent.value);
+    list.replaceChildren(...(shown.length ? shown.map(row => el("li", {},
+      el("time", { text: new Date(row.timestamp).toLocaleString() }), " · ",
+      el("strong", { text: row.agentName }), " · ", row.title,
+      row.detail ? el("span", { class: "muted", text: ` · ${row.detail}` }) : null))
+      : [el("li", { class: "muted", text: "No recorded agent activity." })]));
+  }
+  async function refresh() {
+    const version = ++generation;
+    try {
+      const next = await call("agents.activity", { limit: 400 });
+      if (version !== generation || !root.isConnected) return;
+      rows = next;
+      const selected = byAgent.value;
+      const agents = new Map(rows.map(row => [row.agentID, row.agentName]));
+      byAgent.replaceChildren(el("option", { value: "", text: "All agents" }),
+        ...[...agents].sort((a, b) => a[1].localeCompare(b[1])).map(([value, text]) => el("option", { value, text })));
+      if (agents.has(selected)) byAgent.value = selected;
+      draw();
+    } catch (error) {
+      if (version === generation) list.replaceChildren(el("li", { class: "error", text: errorText(error) }));
+    }
+  }
+  byAgent.addEventListener("change", draw);
+  let timer = 0;
+  const off = onEvent(({ event }) => {
+    if (!root.isConnected) { off(); clearTimeout(timer); return; }
+    if (event !== "agents.updated" && event !== "journal.recorded") return;
+    clearTimeout(timer);
+    timer = setTimeout(refresh, 200);
+  });
+  window.addEventListener("pagehide", () => { off(); clearTimeout(timer); }, { once: true });
+  await refresh();
 }
 
 // MARK: Run — one input, one result
@@ -168,94 +211,6 @@ export async function renderRun(app, id, initialInput, executionId = null) {
   else if (!field || initialInput || !capability.input.required) await run();
 }
 
-
-// MARK: Agent Rewind
-
-const REVERSIBILITY = {
-  reversible: ["Reversible", "Lima can restore this."],
-  historyOnly: ["History only", "Nothing was changed."],
-  external: ["Outside Lima", "This happened on a website or service; whether it can be undone depends on them."],
-  irreversible: ["Can't be undone", "This can't be taken back from Lima."],
-  rollback: ["Needs a rollback", "Published work needs its own, reviewed rollback."],
-};
-
-/* What agents did, newest first, grouped by task. Reversible changes show
- * before and after and restore as a new version; anything changed since asks
- * for review first. Outside actions are never offered as undoable. */
-async function renderRewind(body) {
-  const show = el("select", { "aria-label": "Show" }, [["all", "Everything"], ["reversible", "Changes Lima can restore"], ["outside", "Outside actions"]].map(([value, text]) => el("option", { value, text })));
-  const list = el("div", { class: "rewind" });
-  const detail = el("aside", { class: "rewind-detail card", hidden: true });
-  body.replaceChildren(el("div", { class: "rewind-head" }, el("p", { class: "muted", text: "Every meaningful step an agent took. Restoring makes a new version; what's there now stays in history." }), show),
-    el("div", { class: "rewind-layout" }, list, detail));
-  let actions = await call("journal.list", { limit: 600 }).catch(error => { list.replaceChildren(el("p", { class: "error", text: errorText(error) })); return null; });
-  if (!actions) return;
-  const time = at => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  function draw() {
-    const shown = actions.filter(action => show.value === "all" || (show.value === "reversible" ? action.reversibility === "reversible" : ["external", "irreversible", "rollback"].includes(action.reversibility)));
-    if (!shown.length) { list.replaceChildren(empty("activity", actions.length ? "Nothing here with this filter." : "When agents change notes or files, browse or run commands, it shows up here.")); return; }
-    const groups = new Map();
-    for (const action of shown) {
-      const key = action.taskId ?? action.agent;
-      if (!groups.has(key)) groups.set(key, { name: action.agentName, items: [] });
-      groups.get(key).items.push(action);
-    }
-    list.replaceChildren(...[...groups.entries()].map(([task, group]) => {
-      const reversible = group.items.filter(item => item.reversibility === "reversible" && !item.restoredAt).length;
-      return el("section", { class: "rewind-group" },
-        el("header", {}, el("strong", { text: group.name }), el("span", { class: "muted", text: ` · ${group.items.length} step${group.items.length === 1 ? "" : "s"}` }),
-          reversible && group.items[0].taskId ? el("button", { class: "ghost", onclick: () => restore({ taskId: task }, `Restore everything ${group.name} changed?`) }, `Restore ${reversible} change${reversible === 1 ? "" : "s"}`) : null),
-        el("ol", {}, group.items.map(action => el("li", {},
-          el("button", { class: `rewind-item${action.restoredAt ? " restored" : ""}`, onclick: () => inspect(action) },
-            el("span", { class: "num", text: time(action.at) }),
-            el("span", { class: "grow", text: action.summary }),
-            action.autonomous ? el("span", { class: "rewind-autonomous", title: "Done under Autonomous mode, without an approval", text: "⚡" }) : null,
-            el("span", { class: `badge rewind-${action.reversibility}`, title: REVERSIBILITY[action.reversibility]?.[1] ?? "", text: action.restoredAt ? "Restored" : REVERSIBILITY[action.reversibility]?.[0] ?? action.reversibility }))))));
-    }));
-  }
-  async function inspect(action) {
-    detail.hidden = false;
-    detail.replaceChildren(el("p", { class: "muted", text: "Loading…" }));
-    const info = await call("journal.inspect", { id: action.id }).catch(error => ({ error }));
-    if (info.error) { detail.replaceChildren(el("p", { class: "error", text: errorText(info.error) })); return; }
-    const [label, meaning] = REVERSIBILITY[action.reversibility] ?? [action.reversibility, ""];
-    const facts = [["When", new Date(action.at).toLocaleString()], ["Agent", action.agentName], [action.resource.type === "page" ? "Page" : action.resource.type === "file" ? "File" : "Resource", action.resource.type === "file" ? action.resource.id : action.resource.title],
-      ["Result", action.result], action.permission ? ["Permission", action.permission] : null,
-      action.autonomous ? ["Authorization", "Autonomous mode (standing authorization for its chat)"] : null].filter(Boolean);
-    detail.replaceChildren(
-      el("h2", { text: action.summary }),
-      el("p", {}, el("span", { class: `badge rewind-${action.reversibility}`, text: label }), " ", el("span", { class: "muted", text: meaning })),
-      el("dl", { class: "rewind-facts" }, facts.flatMap(([key, value]) => [el("dt", { text: key }), el("dd", { text: value })])),
-      info.before != null || info.current != null ? el("div", { class: "rewind-compare" },
-        el("div", {}, el("h3", { text: "Before" }), el("pre", { text: info.before ?? "—" })),
-        el("div", {}, el("h3", { text: info.changedSince ? "Now (changed since)" : "Now" }), el("pre", { text: info.current ?? "—" }))) : null,
-      info.changedSince ? el("p", { class: "notice warn", text: "This was changed again after the agent's step. Restoring replaces those later changes too (they stay in history)." }) : null,
-      action.reversibility === "reversible" && !action.restoredAt ? el("div", { class: "row" },
-        el("button", { class: "primary", onclick: () => restore({ id: action.id, force: info.changedSince }, info.changedSince ? "Restore and replace the later changes?" : null) }, "Restore previous version")) : null);
-  }
-  async function restore(params, question) {
-    if (question && !confirm(question)) return;
-    try {
-      const result = await call("journal.restore", params);
-      for (const step of result.browser ?? []) {
-        if (step.recovery === "archiveNote") await bridge.browser("archiveNote", { noteId: step.resource.id }).catch(() => {});
-        if (step.recovery === "reopenTab" && /^https?:/.test(step.resource.id)) bridge.openTab(step.resource.id);
-      }
-      if (result.conflicts?.length) {
-        const again = confirm(`${result.conflicts.map(item => item.title).join(", ")} changed after the agent's step. Restore anyway? The later changes stay in history.`);
-        if (again) for (const item of result.conflicts) await call("journal.restore", { id: item.id, force: true });
-      }
-      toast(result.restored?.length ? `Restored ${result.restored.length} change${result.restored.length === 1 ? "" : "s"}` : "Nothing to restore");
-      actions = await call("journal.list", { limit: 600 });
-      draw();
-      detail.hidden = true;
-    } catch (error) { toast(errorText(error)); }
-  }
-  show.addEventListener("change", draw);
-  const off = onEvent(message => { if (message.event === "journal.recorded" && message.data) { actions = [message.data, ...actions].slice(0, 600); draw(); } });
-  window.addEventListener("pagehide", off, { once: true });
-  draw();
-}
 
 // MARK: Browsing Rewind
 
@@ -409,8 +364,12 @@ export async function renderCleanup(app) {
     try {
       const done = await bridge.browser("cleanupApply", { changes });
       const parts = [done.closed && `closed ${done.closed}`, done.grouped && `moved ${done.grouped} into folders`, done.unloaded && `unloaded ${done.unloaded}`].filter(Boolean);
-      body.prepend(el("div", { class: "notice cleanup-done" }, `Done: ${parts.join(", ") || "nothing changed"}. Closed tabs are in Browsing Rewind. `,
-        el("button", { class: "ghost", onclick: async event => { event.target.disabled = true; await bridge.browser("cleanupUndo", { id: done.id }); toast("Cleanup undone"); analyze(); } }, "Undo")));
+      body.prepend(el("div", { class: "notice cleanup-done" }, `Done: ${parts.join(", ") || "nothing changed"}.${done.closed ? " Closed tabs are in Browsing Rewind." : ""} `,
+        el("button", { class: "ghost", onclick: async event => {
+          event.target.disabled = true;
+          try { await bridge.browser("cleanupUndo", { id: done.id }); toast("Cleanup undone"); } catch (error) { toast(errorText(error), "bad"); }
+          analyze();
+        } }, "Undo")));
       result = await bridge.browser("cleanupAnalyze", {});
       chosen.clear();
       const notice = body.querySelector(".cleanup-done");
@@ -610,8 +569,6 @@ export async function renderTools(app) {
         actions: [["Automations", open("about:lima?view=automations")]] },
       { icon: "agents", hue: 222, title: "Collaboration map", text: "See an agent's helpers, what each is doing and how their work fits together.",
         how: "Open a workspace chat, then its Agents view." },
-      { icon: "history", hue: 330, title: "Agent Rewind", text: "Everything agents did, step by step — and put files back the way they were.",
-        actions: [["Open", open("about:lima?view=activity&tab=rewind")]] },
       { icon: "calendar", hue: 30, title: "Daily briefing", text: "Your day at a glance: meetings, scheduled tasks, what needs you and what your agents finished.",
         actions: [["Open", open("about:lima?view=briefing")]] },
     ]],

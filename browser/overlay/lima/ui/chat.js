@@ -1,12 +1,13 @@
+import { providerAgentListRow, providerGraphRecord, trackedAgentProgress } from "./agent-tracking.js";
 import { SPRING } from "./motion.sys.mjs";
 /* AI chat tab: one conversation per URL (about:lima?chat=<id>). For a
  * workspace or helper agent it is the agent's chat; a live line says where
  * the agent is working (the sidebar shows the same with the prism). */
-import { imageCache, activityStatus, agentSetupAction, outsideChanges, replyAuthor, bridge, call, el, errorText, filesPrivacyButton, icon, markdown, onEvent, prefs, setPage, popButton } from "./lib.js";
+import { imageCache, activityStatus, agentSetupAction, outsideChanges, replyAuthor, bridge, call, el, errorText, filesPrivacyButton, icon, markdown, onEvent, prefs, setPage, popButton, markTextLive } from "./lib.js";
 import { failureActivity, isFolderPermissionError, stepParts, toolActivity } from "./tool-activity.sys.mjs";
 
 import { agentControls, attachmentTray, composerMenu, preferredAgent, QUEUE_HINT, queuedActions, restoreDraft, sentAttachments, sendMode } from "./composer.js";
-import { replyResults, stepPhases } from "./agent-story.sys.mjs";
+import { autonomyRunStats, replyResults, stepPhases } from "./agent-story.sys.mjs";
 import { celebrateTask, companion, MASCOTS, setCompanionState, watchVisualActivity, setCompanionSeed } from "./companion.js";
 import { workspacePrompts } from "./workspace-prompts.js";
 import { collaborationMap, confirmAutonomy } from "./components.js";
@@ -101,7 +102,7 @@ async function mountWorkspaceChats(app, chatId) {
     if (event === "workspace.chats" && data?.id === workspace.id) refresh();
     else if (event === "chat.updated" && tabs.has(data?.id)) {
       const chat = chats.find(item => item.id === data.id);
-      if (chat) { chat.running = data.running ?? data.messages?.some(message => message.status === "streaming") ?? chat.running; chat.title = chat.main ? "Main" : data.title ?? chat.title; paint(); }
+      if (chat) { chat.running = data.running ?? (data.messages ? data.messages.some(message => message.status === "streaming") || !!data.waitingFor : chat.running); chat.title = chat.main ? "Main" : data.title ?? chat.title; paint(); }
     }
   });
   await refresh();
@@ -437,11 +438,12 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
     if (!on || !running) return;
     const status = await call("chat.autonomyStatus", { id: chatId }).catch(() => ({ actions: 0, files: 0, helpers: 0 }));
     const minutes = Math.max(0, Math.round((Date.now() - (running.createdAt ?? Date.now())) / 60000));
+    const live = autonomyRunStats(conversation?.messages, { since: status.since ?? 0, cwd: workspace?.directory ?? conversation?.workingDirectory ?? "" });
     const stat = (label, value) => el("div", { class: "autonomy-stat" }, el("span", { class: "muted", text: label }), el("strong", { text: String(value) }));
     const control = (label, run, primary = false) => el("button", { type: "button", class: primary ? "primary" : "ghost", onclick: run }, label);
     autonomyPanel.replaceChildren(
       el("div", { class: "autonomy-head" }, el("strong", { text: "⚡ Working autonomously" }), el("span", { class: "muted", text: ` · ${minutes ? `${minutes} min` : "just started"}` })),
-      el("div", { class: "autonomy-stats" }, stat("Actions", status.actions), stat("Helpers", status.helpers), stat("Files changed", status.files)),
+      el("div", { class: "autonomy-stats" }, stat("Actions", live.actions), stat("Helpers", status.helpers), stat("Files changed", live.filesChanged)),
       el("p", { class: "autonomy-now", text: visualActivity?.label ? `Now: ${visualActivity.label}` : "Working…" }),
       el("div", { class: "row autonomy-controls" },
         control("Pause", async () => {
@@ -460,31 +462,47 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
           if (page) bridge.openTab(page);
         }),
         control("Stop", async () => { try { await call("chat.stopAll", { id: chatId }); } catch (error) { reportError(error); } }),
-        control("Revoke autonomy", () => setAutonomy(false)),
-        control("Rewind", () => bridge.openTab("about:lima?view=activity&tab=rewind"))));
+        control("Revoke autonomy", () => setAutonomy(false))));
     autonomyTimer = setTimeout(paintAutonomyPanel, 5000);
   }
   let summarized = null;
   async function paintAutonomySummary() {
     const last = conversation?.messages.filter(message => message.role === "assistant").at(-1);
+    // Not finished while it waits on background work to continue.
+    if (conversation?.waitingFor) { autonomySummary.hidden = true; return; }
     if (!last || last.status !== "complete" || summarized === last.id) return;
     summarized = last.id;
     const status = await call("chat.autonomyStatus", { id: chatId }).catch(() => null);
-    if (!status?.actions) { autonomySummary.hidden = true; return; }
-    const minutes = Math.max(1, Math.round(((last.createdAt ?? Date.now()) - (status.since || last.createdAt || Date.now())) / 60000));
+    if (!status) { autonomySummary.hidden = true; return; }
+    // Counted from the replies' own steps, so edits and commands the agent made
+    // with its CLI's tools count, not only Lima's.
+    const cwd = workspace?.directory ?? conversation.workingDirectory ?? "";
+    const run = autonomyRunStats(conversation.messages, { since: status.since ?? 0, cwd, now: conversation.updatedAt ?? Date.now() });
+    if (!run.actions) { autonomySummary.hidden = true; return; }
+    const seconds = Math.max(1, Math.round((run.ended - run.started) / 1000));
+    const duration = seconds < 60 ? `${seconds}s` : seconds < 3600 ? `${Math.round(seconds / 60)} min` : `${Math.floor(seconds / 3600)} h ${Math.round(seconds % 3600 / 60)} min`;
+    const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+    const stat = (label, value, extra = null) => el("div", { class: "autonomy-stat" }, el("span", { class: "muted", text: label }), el("strong", { text: String(value) }), extra);
+    const diff = run.added || run.removed ? el("span", { class: "tool-diff" },
+      run.added ? el("span", { class: "diff-add", text: `+${run.added}` }) : null, run.removed ? el("span", { class: "diff-del", text: `−${run.removed}` }) : null) : null;
+    const done = [run.commands ? plural(run.commands, "command") + " run" : "", run.pages ? plural(run.pages, "page") + " visited" : "",
+      run.searches ? plural(run.searches, "web search", "web searches") : "", run.filesRead ? plural(run.filesRead, "file") + " read" : "",
+      status.helpers ? plural(status.helpers, "helper") : "", run.failed ? plural(run.failed, "failed reply", "failed replies") : ""].filter(Boolean);
     autonomySummary.hidden = false;
-    autonomySummary.replaceChildren(el("strong", { text: "Autonomous task finished" }),
+    autonomySummary.replaceChildren(
+      el("div", { class: "autonomy-head" }, el("strong", { text: "Autonomous task finished" }), el("span", { class: "muted", text: ` · ${duration}` })),
       el("div", { class: "autonomy-stats" },
-        el("div", { class: "autonomy-stat" }, el("span", { class: "muted", text: "Actions" }), el("strong", { text: String(status.actions) })),
-        el("div", { class: "autonomy-stat" }, el("span", { class: "muted", text: "Files modified" }), el("strong", { text: String(status.files) })),
-        el("div", { class: "autonomy-stat" }, el("span", { class: "muted", text: "Since enabled" }), el("strong", { text: `${minutes}m` }))),
-      status.outside ? el("p", { class: "muted", text: `${status.outside} action${status.outside === 1 ? "" : "s"} happened outside Lima (publishing, sending, deleting) and can't be undone here.` }) : null,
-      el("button", { type: "button", class: "ghost", onclick: () => bridge.openTab("about:lima?view=activity&tab=rewind") }, "Review changes in Agent Rewind"));
+        stat("Files changed", run.filesChanged, diff),
+        stat("Actions", run.actions),
+        stat("Replies", run.replies)),
+      done.length ? el("p", { class: "muted autonomy-detail", text: done.join(" · ") }) : null,
+      status.outside ? el("p", { class: "muted", text: `${plural(status.outside, "action")} happened outside Lima (publishing, sending, deleting) and can't be undone here.` }) : null,
+      run.filesChanged ? el("button", { type: "button", class: "ghost", onclick: () => showView("activity") }, "Show steps") : null);
   }
   const body = el("div", { class: "chat-body solo" },
     el("section", { class: "chat-main" },
       messages, progress, agents, steps, files,
-      el("div", { class: "composer" }, autonomySummary, autonomyPanel, prompts.node, permissions, activity.node, recovery,
+      el("div", { class: "composer" }, waitBanner, autonomySummary, autonomyPanel, prompts.node, permissions, activity.node, recovery,
         el("div", { class: "composer-box" }, tray.node, input, completionMenu.node,
           el("div", { class: "composer-row" }, el("div", { class: "model-anchor" }, modelButton, modelPopover), modeButton, keysHint,
             el("span", { class: "spacer" }), stopButton, nowButton, sendButton)), queueHint,
@@ -502,7 +520,7 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
   /* Send (and, while a reply runs, Send Now) appear only once there's
    * something to send; Stop appears while a reply runs. Each pops in and out. */
   function paintButtons() {
-    const running = !!runningReply();
+    const running = busy();
     const typed = Boolean(input.value.trim()) || tray.count > 0;
     popButton(stopButton, running);
     popButton(nowButton, running && typed);
@@ -560,6 +578,27 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
     return conversation?.messages.findLast(message => message.status === "streaming");
   }
 
+  /* The agent ended its reply with background work still running (a build,
+   * tests, its helpers). Its CLI starts a follow-up reply here by itself when
+   * that work finishes; until then the chat says so instead of looking done. */
+  const waitBanner = el("section", { class: "chat-waiting", role: "status", hidden: true });
+  function paintWaiting() {
+    const wait = conversation?.waitingFor;
+    waitBanner.hidden = !wait;
+    if (!wait) return;
+    const tasks = wait.tasks ?? [];
+    const since = new Date(wait.since).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const what = tasks.length === 0 ? "background work" : tasks.length === 1 ? tasks[0] : `${tasks.length} background tasks`;
+    waitBanner.replaceChildren(
+      el("span", { class: "chat-waiting-dot", "aria-hidden": "true" }),
+      el("div", { class: "grow" },
+        el("strong", { text: `Waiting for ${what}` }),
+        el("p", { class: "muted", text: `Since ${since}. The agent continues in this chat when it finishes. Messages you send now run after that.` }),
+        tasks.length > 1 ? el("ul", {}, tasks.slice(0, 6).map(task => el("li", { text: task }))) : null),
+      el("button", { type: "button", class: "ghost", onclick: () => stop() }, "Stop waiting"));
+  }
+  const busy = () => !!runningReply() || !!conversation?.waitingFor;
+
   function reportError(error) {
     requestError = error;
     paintNow();
@@ -578,7 +617,8 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
     const folder = workspace?.directory.split("/").filter(Boolean).pop();
     subtitle.textContent = workspace?.parentID ? `Helper · ${workspace.task ?? ""}` : [conversation.provider, conversation.model && conversation.model !== "default" ? conversation.model : null, folder].filter(Boolean).join(" · ");
     subtitle.title = workspace?.directory ?? "";
-    const running = !!runningReply();
+    const running = busy();
+    paintWaiting();
     paintButtons();
     sendButton.textContent = running ? "Queue" : "Send";
     sendButton.title = running ? "Send after this reply (↩)" : "Send (↩)";
@@ -766,20 +806,25 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
   const TASK_DONE = new Set(["completed", "completed_with_warnings", "failed", "canceled"]);
   let progressRequest = 0;
   async function drawProgress() {
-    if (!workspace || signal.aborted) return;
-    const owner = workspace.parentID ?? workspace.id;
+    if (signal.aborted) return;
+    const owner = workspace?.parentID ?? workspace?.id;
     const request = ++progressRequest;
-    const records = await call("task.list", { workspaceId: owner, limit: 1 }).catch(error => { progress.replaceChildren(el("p", { class: "error", text: errorText(error) })); return null; });
+    const [records, subagents] = await Promise.all([
+      owner ? call("task.list", { workspaceId: owner, limit: 1 }).catch(() => []) : Promise.resolve([]),
+      call("agents.list", { chatID: chatId, providerOnly: true }).catch(() => []),
+    ]);
     if (!records || signal.aborted || request !== progressRequest) return;
     const record = records[0];
     shownTaskID = record?.task.id;
     // The originating workspace celebrates its finished task (once).
     if (record) celebrateTask(character, record.task, record.children);
     if (!record) {
-      progress.replaceChildren(el("p", { class: "muted", text: "Tasks you hand to this workspace from the Companion appear here, with their agents and results." }));
+      progress.replaceChildren(trackedAgentProgress(subagents, conversation) ??
+        el("p", { class: "muted", text: "Tasks you hand to this workspace from the Companion appear here, with their agents and results." }));
       return;
     }
     const { task, children } = record;
+    const graph = providerGraphRecord(record, record.providerAgents ?? []);
     const events = task.events.slice(-12).reverse();
     const eventRows = items => el("ol", { class: "task-events" }, items.map(event => el("li", {},
       el("time", { text: new Date(event.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) }),
@@ -799,8 +844,8 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
           ["running", "waiting", "queued"].includes(task.state) ? control("Pause", "task.pause") : null,
           ["paused", "blocked", "failed"].includes(task.state) ? control(task.state === "paused" ? "Resume" : "Retry", "task.resume") : null,
           task.attention && !task.attention.dismissed ? control("Dismiss", "task.dismiss") : null)),
-      children.length ? el("h3", { text: "How the agents work together" }) : null,
-      children.length ? collaborationMap(record, { onChanged: drawProgress, autonomous: conversation?.autonomous === true || helperAutonomous }) : null,
+      graph.children.length ? el("h3", { text: "How the agents work together" }) : null,
+      graph.children.length ? collaborationMap(graph, { onChanged: drawProgress, autonomous: conversation?.autonomous === true || helperAutonomous }) : null,
       children.length ? el("details", { class: "agent-list-details" }, el("summary", {}, "As a list"), el("ul", { class: "list" }, children.map(child => el("li", {
         class: child.conversationID ? "clickable" : "", title: child.objective,
         onclick: () => { if (child.conversationID) bridge.openTab(`about:lima?chat=${encodeURIComponent(child.conversationID)}`); },
@@ -833,16 +878,22 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
   }
 
   async function drawWorkspaceModules() {
-    if (!workspace || compact || signal.aborted) return;
-    progressTab.hidden = false;
+    if (compact || signal.aborted) return;
+    if (workspace) progressTab.hidden = false;
     const request = ++modulesRequest;
-    const [all, chats] = await Promise.all([call("workspace.list").catch(() => []), call("chat.list").catch(() => [])]);
+    const [all, chats, providerAgents] = await Promise.all([
+      workspace ? call("workspace.list").catch(() => []) : Promise.resolve([]),
+      workspace ? call("chat.list").catch(() => []) : Promise.resolve([]),
+      call("agents.list", { chatID: chatId, providerOnly: true }).catch(() => []),
+    ]);
     if (signal.aborted || request !== modulesRequest) return;
     const summaries = new Map(chats.map(chat => [chat.id, chat]));
-    const helpers = all.filter(w => w.parentID === workspace.id);
+    const helpers = workspace ? all.filter(w => w.parentID === workspace.id) : [];
     helperChats = new Set(helpers.map(helper => helper.conversationID));
-    agentsTab.hidden = !helpers.length;
-    agentsTab.replaceChildren(...counted("Agents", helpers.length));
+    const count = helpers.length + providerAgents.length;
+    if (providerAgents.length) progressTab.hidden = false;
+    agentsTab.hidden = !count;
+    agentsTab.replaceChildren(...counted("Agents", count));
     agents.replaceChildren(...helpers.map(h => {
       const summary = summaries.get(h.conversationID);
       const avatar = companion("agent-avatar", h.id);
@@ -852,8 +903,9 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
         avatar, el("span", { class: "grow", text: h.name, title: h.task ?? "" }),
         h.browserTestURL ? el("span", { class: "muted", text: "Browser only" }) : null,
         el("span", { class: "badge" }));
-    }));
+    }), ...providerAgents.map(providerAgentListRow));
     paintAgents();
+    if (!workspace) return;
     const entries = await call("fs.list", { path: workspace.directory }).catch(() => []);
     if (signal.aborted || request !== modulesRequest) return;
     filesTab.hidden = false;
@@ -863,7 +915,7 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
   }
 
   function paintAgents() {
-    for (const row of agents.children) {
+    for (const row of agents.querySelectorAll("[data-agent-chat]")) {
       const activity = helperVisuals[row.dataset.agentChat];
       setCompanionState(row.firstElementChild, activity?.motion ?? "idle");
       const badge = row.lastElementChild;
@@ -924,6 +976,10 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
       else if (workspace?.parentID) refreshInherited();
     }
     if (message.event === "workspace.permissionsChanged") refreshPermissions();
+    if (message.event === "agents.updated" && (data?.chatID === chatId || currentView === "progress")) {
+      if (data?.chatID === chatId) drawWorkspaceModules();
+      if (currentView === "progress") drawProgress();
+    }
     if (message.event === "task.updated" && workspace && (data?.workspaceID === (workspace.parentID ?? workspace.id) ||
         (!!shownTaskID && (data?.id === shownTaskID || data?.parentID === shownTaskID)))) {
       if (currentView === "progress") drawProgress();
@@ -937,6 +993,7 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
       if (target) {
         eventRevision++;
         target.text += data.text;
+        markTextLive();
         if (!deltaPaint) deltaPaint = requestAnimationFrame(() => {
           deltaPaint = 0;
           const body = messageElements.get(target.id)?.querySelector(".typing");

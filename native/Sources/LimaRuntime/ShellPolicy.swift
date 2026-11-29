@@ -114,7 +114,13 @@ public enum ShellGuard {
         if !files.isEmpty {
             let phase = (input["hook_event_name"]?.stringValue ?? input["hookEventName"]?.stringValue) == "PostToolUse" ? "after" : "before"
             if let token, let client = try? RuntimeClient.connect(origin: .mcp, workspaceToken: token) {
-                for path in files.prefix(20) { _ = try? client.call("journal.agentStep", params: .object(["step": .string("file"), "path": .string(path), "phase": .string(phase)])) }
+                for path in files.prefix(20) {
+                    var fields: [String: JSONValue] = ["step": .string("file"), "path": .string(path), "phase": .string(phase)]
+                    for key in ["session_id", "agent_id", "tool_use_id"] {
+                        fields[key] = input[key]
+                    }
+                    _ = try? client.call("journal.agentStep", params: .object(fields))
+                }
             }
             exit(0)
         }

@@ -1337,7 +1337,7 @@ async function renderCanvas(app, note) {
   });
   if (!note.trashedAt) organization.node.append(archive);
 
-  setPage(note.title || "Untitled Canvas", "note");
+  setPage(note.title || "Untitled Canvas", "canvas");
   app.replaceChildren(
     bar("",
       el("button", { onclick: () => add("text") }, "+ Text"),
@@ -1523,7 +1523,7 @@ async function renderCanvas(app, note) {
   const unsubscribe = onEvent(message => {
     if (message.event === "notes.changed" && message.data.id === note.id && message.data.revision > note.revision) {
       note = message.data;
-      setPage(note.title, "note");
+      setPage(note.title, "canvas");
       if (document.activeElement !== title) title.value = note.title;
       if (!document.activeElement?.isContentEditable) draw();
     }
@@ -1570,7 +1570,7 @@ async function renderResearch(app, note) {
     ["canvas", "document"].map(id => el("button", { type: "button", "data-view": id, "aria-pressed": String(id === view), onclick: () => setView(id) }, id === "canvas" ? "Canvas" : "Document")));
   const actions = el("div", { class: "research-actions", role: "toolbar", "aria-label": "Selected cards", hidden: true });
 
-  setPage(note.title || "Research", "note");
+  setPage(note.title || "Research", "canvas");
   app.replaceChildren(
     bar("", addMenu,
       el("button", { onclick: () => { connectFrom = [...selection][0] ?? null; status.textContent = connectFrom ? "Click another card to connect" : "Select a card first"; } }, "Connect"),

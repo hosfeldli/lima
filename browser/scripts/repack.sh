@@ -94,8 +94,11 @@ PY
 
 # 3. Build native components.
 step "Building lima-host"
-swift build -c release --package-path "$ROOT/native" --product lima-host
-HOST_BIN="$(swift build -c release --package-path "$ROOT/native" --show-bin-path)/lima-host"
+# Inside an agent's sandbox SwiftPM can't sandbox its own manifest build:
+# LIMA_SWIFT_FLAGS=--disable-sandbox make browser.
+read -r -a SWIFT_FLAGS <<< "${LIMA_SWIFT_FLAGS:-}"
+swift build -c release ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"} --package-path "$ROOT/native" --product lima-host
+HOST_BIN="$(swift build -c release ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"} --package-path "$ROOT/native" --show-bin-path)/lima-host"
 
 mkdir -p "$OUT"
 # A compiled engine carries Lima's name, profile and remoting identity
@@ -202,6 +205,21 @@ if [[ -z "$SOURCE_APP" ]]; then
 fi
 [[ -z "$SOURCE_APP" || ! -e "$C/MacOS/zen" ]] || fail "A source-built engine must not carry Contents/MacOS/zen"
 install -m 0755 "$HOST_BIN" "$C/MacOS/lima-host"
+# The ⌘G and clipboard hotkey helpers run AppKit. Started from MacOS/lima-host
+# they would take Lima.app's Info.plist and each get a Lima icon in the Dock,
+# so they run from a copy in a background-only (LSUIElement) bundle.
+HELPER="$C/MacOS/lima-helper.app"
+rm -rf "$HELPER"
+mkdir -p "$HELPER/Contents/MacOS"
+install -m 0755 "$HOST_BIN" "$HELPER/Contents/MacOS/lima-host"
+HELPER_PLIST="$HELPER/Contents/Info.plist"
+plutil -create xml1 "$HELPER_PLIST"
+plutil -insert CFBundleExecutable -string lima-host "$HELPER_PLIST"
+plutil -insert CFBundleIdentifier -string "$BUNDLE_ID.helper" "$HELPER_PLIST"
+plutil -insert CFBundleName -string "$DISPLAY_NAME Helper" "$HELPER_PLIST"
+plutil -insert CFBundlePackageType -string APPL "$HELPER_PLIST"
+plutil -insert CFBundleInfoDictionaryVersion -string 6.0 "$HELPER_PLIST"
+plutil -insert LSUIElement -bool true "$HELPER_PLIST"
 # On-device dictation: the whisper-cli 4.x shipped (pinned in vendor-assets.json).
 # The 466 MB model isn't copied; the runtime finds the one Lima 4 installed.
 mkdir -p "$R/Whisper/runtime"

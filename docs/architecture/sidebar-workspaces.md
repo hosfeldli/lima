@@ -17,13 +17,81 @@ dashboards, card grids or Home page.
 ▸ Notebook                   ← OneNote: sections are sub-folders, pages are note tabs
 ```
 
-Creation is in one place, twice: Zen's bottom **＋** (`zenCreateNewPopup`) and **right-click** on the sidebar
-(empty area, a folder, or a tab): New Tab · New Note · New Terminal · New AI Workspace (· from Folder…).
+Creation is in one place, twice: the **＋** at the left of the bar between saved and open tabs (`zenCreateNewPopup`) and **right-click** on the sidebar
+(empty area, a folder, or a tab): New Tab · New Note · New AI Workspace (· from Folder…).
 Right-clicking a folder creates the item inside that folder.
+
+## Sidebar chrome
+
+- **Tabs bar** (the line between saved and open tabs, Zen's `.pinned-tabs-container-separator`): on hover it shows
+  ＋ at the left (the create menu, which replaces the footer ＋ and Zen's "＋ New Tab" row), a push broom in the middle
+  (Smart Tab Cleanup, `about:lima?view=cleanup`) and Zen's Clear at the right. The bar stays even with no open tabs.
+- **Settings** sits at the top right of the sidebar (`#zen-sidebar-top-buttons`, outside its customization target).
+- **Rewind** (Back's arrow with an extra chevron) always sits right after Back.
+- Lima's buttons in Zen's customizable rows (Rewind, the footer shortcuts) use `keepInPlace`
+  (`LimaSidebarLayout.sys.mjs`): they stay out of the saved toolbar layout, step aside during Customize Toolbar and
+  return beside their anchor whenever the row changes.
+- Hierarchy: 12 px per folder level with a hairline guide down each open folder (brighter while pointing at the folder);
+  folders medium weight, workspaces semibold, top-level workspace rows 40 pt (8 pt taller than a tab), helper agents 26 pt, notes 30 pt.
 
 New workspace, Tabs, Images, and Agents folders start collapsed. Background additions preserve existing open and closed states and leave the selected tab in place. The workspace row opens Chat, and its chevron toggles the workspace contents. Folder glyphs follow the actual collapsed state.
 
+Double-click a workspace row or choose **Focus Workspace** from its menu to show that workspace's tree. The **All**
+breadcrumb restores the full sidebar. A summary appears after 700 ms of hovering over a workspace. It shows tabs,
+notes, agents, current state, recent activity, and the next scheduled run when available. The summary opens
+workspace activity or enters workspace focus. Both behaviors have toggles in **Settings → Sidebar**.
+
+**Show Spaces controls** in **Settings → Sidebar** enables Zen's Space heading and switcher. Use the create menu
+to add a Space and the workspace menu to move a workspace between Spaces. Hiding the controls preserves each
+Space and its tabs.
+
+## Workspace layouts and sidebar appearance
+
+Right-click a workspace to choose its layout or color. AI workspaces start with Grouped, which distinguishes
+their first-level resource sections. Freeform shows the usual tree. Compact shortens rows and reduces indentation. The choices are saved per workspace
+and follow it across windows and restarts. Layout changes preserve tab order, folder membership and disclosure.
+Workspace colors accent the header and its branch guide.
+
+Settings → Sidebar controls tab density, sidebar width, domain subtitles, folder guides, workspace background shading
+(on by default: an expanded workspace sits on a faint 10 px container), and tab close button visibility. Compact, Balanced and Comfortable use tab rows of 26, 32 and 38 px.
+The default width is 260 px and the width control accepts 200–360 px, using the same persisted window
+width as the Zen splitter. Every profile is set to 260 px once (`lima.sidebar.widthReset`); later resizes are kept.
+Each Space's scroll position is saved (`lima.sidebar.scroll`) and restored after session restore. Domain subtitles show for web pages when there is room and follow navigation.
+Large trees defer drawing offscreen tab controls at 80 tabs by default. Native rows keep their positions for
+scrolling and navigation. The setting can be toggled from the same pane.
+
+## Sidebar organization
+
+The browser tab menu offers pin/unpin, rename, move to folder, split view, snooze, send to agent, copy link
+and close. The AI workspace menu offers a new conversation, note or tab, layout and color, workspace history
+and other workspace actions. Drop one or more selected tabs onto the center of another tab in the same
+workspace to group them. Drop on the edge to reorder. Hold over a collapsed folder to expand it.
+The grouping notice's **Undo** restores the original order, folder membership and pin state.
+Drop selected web tabs or notes on Pip to draft a request. Drop a web tab or note on a workspace header
+to move it into that workspace.
+
+Smart Tab Cleanup reports applied changes. Undo reloads tabs it unloaded, unpacks the folders it created, and
+reopens tabs it closed. New Rewind previews follow the global and per-site thumbnail preferences at capture,
+display, and save time.
+
+## Rows, states and utilities
+
+- Row heights (Balanced density): tabs and conversations 32, notes 30, research boards 32, folders 32,
+  top-level AI workspaces 40, helper agents and provider subagents 26, Essentials tiles 38. Text 13 / 11.
+- The selected row is a quiet tint with medium-weight text; no outline or shadow.
+- A conversation with Autonomous mode on carries ⚡ after its name. The mark is on that chat's tab only.
+- Hovering a tab shows Firefox's preview card (full title, address, thumbnail); Zen turns it off, `lima.cfg` turns it on.
+- The bottom rail anchors Tools, Gmail, Calendar, Music, Scheduled tasks, Downloads and Dictation (each can be
+  hidden or reordered in Settings → Sidebar). Settings stays at the top right (a deliberate exception to the
+  design's §3.18).
+
 ## Where the AI is working
+
+Every chat tab in a workspace can carry a provider-agent branch for the Claude Code, Codex or OpenCode
+subagents that chat started, whether or not they use Lima's tools: "5 agents · 3 working", each agent with a
+status dot (working, waiting, needs approval, completed, failed, disconnected) and nested children; finished
+agents fold into **History**. Clicking an agent opens its detail page. See
+[Agent tracking](agent-tracking.md) for the registry, activity, and available controls.
 
 The runtime tracks one focus per workspace/agent and broadcasts `workspace.activity {id, surface, url}`:
 
@@ -71,7 +139,9 @@ only requests a change when selected.
 
 Notebook folder in the sidebar mirrors the note bookmark tree (sections = folders, pages = notes). A note tab is
 one page: title, created date/time, and a WYSIWYG body (headings, lists, to-dos, bold/italic/code, links) that
-round-trips to the encrypted Markdown store. Agents write summaries with `workspace_note(title, markdown)`; the
+round-trips to the encrypted Markdown store. A note's tab and its title are one name: renaming the tab (F2, double-click) retitles the note, and retitling
+the note renames its tabs in every window, loaded or not (`syncNoteTitles` in `LimaSidebarRows.sys.mjs`). Agent
+tab names don't apply to note tabs; agents retitle the note instead. Agents write summaries with `workspace_note(title, markdown)`; the
 note appears in the workspace folder and the Notebook.
 
 ## Dictation and music (ported from 4.x)
@@ -95,3 +165,16 @@ note appears in the workspace folder and the Notebook.
 | S3 | Agents can operate on real tabs | Runtime test of browser round-trip; live run: agent reads a page in its Tabs folder |
 | S4 | ⌘T opens Lima Search, URL and web search stay first, and late results never move the selection | `source_smoke.py` drives the panel (keys, ARIA, focus); `browser/tests/search-ranking.test.mjs` covers ordering |
 | S5 | Dictation matches 4.x | Whisper transcription test on a generated WAV; mic capture depends on macOS permission |
+
+## Sidebar redesign audit
+
+| Design sections | State |
+| --- | --- |
+| 1–3 · resource hierarchy and workspace container | Native workspace, browser, note, canvas, chat and folder identities are present. The main conversation opens from Pip. Browser pages and Studio files have their own sections. Scheduled tasks are available in Schedules. |
+| 4 · layouts | Grouped emphasizes the built-in resource types. Freeform preserves manual order for core rows. Compact reduces row height and indentation. |
+| 5 · temporary tabs | Excluded by design. |
+| 6–7 · states and nesting | Native selection, unloaded tabs and audio indicators remain distinct from Lima's agent edge. Workspaces signal approval, error and unread completion. Nesting starts at 12 px and compresses after four levels. |
+| 8–9 · focus and summary | Focus changes only the sidebar. The 700 ms summary includes Focus workspace and View activity. |
+| 10–11 · menus and organization | Short browser and workspace menus, native tab selection, tab grouping and Undo, move to a workspace, hover expansion and multi-tab Pip drafts are implemented. Finder attachments, workspace-to-workspace chat moves with permission review, and bulk archive/Undo for other move types remain open. |
+| 12–13 · Spaces and appearance | Optional Spaces use Zen's tab containers. Width, density, domains, guides, close buttons, workspace color and background options are implemented. Separate browsing profiles per Space and custom section layout ordering remain open. |
+| 14–16 · design system, utility placement and performance | Row sizes, indentation and sidebar width use the redesign measurements. Settings stays top right. Cleanup uses a push broom. The footer keeps the utility controls. Large trees defer drawing offscreen native rows while preserving their identities. |

@@ -1,0 +1,83 @@
+/* Limit the tab strip to the focused folder and the path that contains it. */
+:root[lima-workspace-focus] #tabbrowser-tabs :is(
+  #zen-essentials,
+  .pinned-tabs-container-separator,
+  .zen-workspace-normal-tabs-section,
+  .zen-workspace-pinned-tabs-section > :is(.tabbrowser-tab, tab-group, zen-folder):not([lima-focused-workspace], :has([lima-focused-workspace])),
+  zen-folder:has([lima-focused-workspace]) > :is(.tab-group-label-container, .tab-group-overflow-count-container),
+  zen-folder:has([lima-focused-workspace]) > .tab-group-container > :is(.tabbrowser-tab, tab-group, zen-folder):not([lima-focused-workspace], :has([lima-focused-workspace]))
+) {
+  display: none !important;
+}
+
+:root[lima-workspace-focus] #tabbrowser-tabs zen-folder:has([lima-focused-workspace]) > .tab-group-container::before { display: none; }
+:root[lima-workspace-focus] #tabbrowser-tabs zen-folder:has([lima-focused-workspace]) > .tab-group-container > zen-folder {
+  --zen-folder-indent: 0px;
+}
+
+#lima-workspace-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 6px 4px;
+  padding: 3px;
+  color: var(--lima-ink);
+  font: 500 12px/1.3 -apple-system, sans-serif;
+}
+#lima-workspace-breadcrumb[hidden], #lima-workspace-summary[hidden] { display: none !important; }
+#lima-workspace-breadcrumb > button {
+  flex: none;
+  border: 0;
+  border-radius: 5px;
+  padding: 4px 6px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+#lima-workspace-breadcrumb > button:hover { background: var(--lima-hover); }
+#lima-workspace-breadcrumb > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#lima-workspace-breadcrumb > span::before {
+  content: "›";
+  margin-inline-end: 6px;
+  color: var(--lima-ink-3);
+}
+:root:not([zen-sidebar-expanded="true"]) #lima-workspace-breadcrumb { margin-inline: 0; justify-content: center; }
+:root:not([zen-sidebar-expanded="true"]) #lima-workspace-breadcrumb > span { display: none; }
+
+#lima-workspace-summary {
+  position: fixed;
+  z-index: 2147482000;
+  inset: 0 auto auto 0;
+  display: grid;
+  gap: 4px;
+  box-sizing: border-box;
+  inline-size: 260px;
+  max-inline-size: calc(100vw - 16px);
+  max-block-size: calc(100vh - 16px);
+  overflow: hidden;
+  padding: 9px 11px;
+  border: 1px solid var(--lima-line);
+  border-radius: 10px;
+  background: var(--lima-bg);
+  color: var(--lima-ink);
+  box-shadow: var(--lima-overlay-shadow);
+  font: 12px/1.4 -apple-system, sans-serif;
+  overflow-wrap: anywhere;
+}
+#lima-workspace-summary > span { color: var(--lima-ink-2); }
+#lima-workspace-summary > div { display: flex; flex-wrap: wrap; gap: 4px; margin-block-start: 4px; }
+#lima-workspace-summary button {
+  border: 0;
+  border-radius: 6px;
+  background: var(--lima-hover);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 3px 6px;
+}
+#lima-workspace-summary button:focus-visible { outline: 2px solid currentColor; }

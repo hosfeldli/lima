@@ -273,7 +273,7 @@ export function collaborationMap(record, { onChanged = () => {}, compact = false
   const zoomIn = el("button", { type: "button", class: "ghost", "aria-label": "Zoom in", onclick: () => { zoom = Math.min(1.6, zoom * 1.2); draw(); } }, "+");
   const root = el("section", { class: `agent-map${compact ? " compact" : ""}`, "aria-label": "How the agents work together" },
     el("div", { class: "agent-map-bar" }, filters, el("span", { class: "spacer" }), zoomOut, zoomIn), canvas,
-    el("p", { class: "muted agent-map-legend", text: "Same column: working in parallel. Arrows: waits for." }));
+    el("p", { class: "muted agent-map-legend", text: "Arrows show delegation or dependencies." }));
   const control = async (method, id) => { try { await call(method, { id }); onChanged(); } catch (error) { toast(errorText(error), "bad"); } };
   function nodeView(node) {
     if (node.group) {
@@ -290,19 +290,20 @@ export function collaborationMap(record, { onChanged = () => {}, compact = false
     const last = task.events?.at(-1)?.message ?? "";
     const avatar = companion("agent-avatar", task.workspaceID ?? task.id);
     const buttons = [];
-    if (["running", "waiting", "queued"].includes(task.state)) buttons.push(el("button", { type: "button", class: "ghost", onclick: event => { event.stopPropagation(); control("task.pause", task.id); } }, "Pause"));
-    if (["paused", "blocked", "failed"].includes(task.state)) buttons.push(el("button", { type: "button", class: "ghost", onclick: event => { event.stopPropagation(); control("task.resume", task.id); } }, task.state === "paused" ? "Resume" : "Retry"));
-    if (!["completed", "completed_with_warnings", "failed", "canceled"].includes(task.state)) buttons.push(el("button", { type: "button", class: "ghost", onclick: event => { event.stopPropagation(); control("task.cancel", task.id); } }, "Stop"));
+    if (!task.providerAgent && !task.chatNode && ["running", "waiting", "queued"].includes(task.state)) buttons.push(el("button", { type: "button", class: "ghost", onclick: event => { event.stopPropagation(); control("task.pause", task.id); } }, "Pause"));
+    if (!task.providerAgent && !task.chatNode && ["paused", "blocked", "failed"].includes(task.state)) buttons.push(el("button", { type: "button", class: "ghost", onclick: event => { event.stopPropagation(); control("task.resume", task.id); } }, task.state === "paused" ? "Resume" : "Retry"));
+    if (!task.providerAgent && !task.chatNode && !["completed", "completed_with_warnings", "failed", "canceled"].includes(task.state)) buttons.push(el("button", { type: "button", class: "ghost", onclick: event => { event.stopPropagation(); control("task.cancel", task.id); } }, "Stop"));
     const summary = [task.objective, last && `Latest: ${last}`, task.attention && !task.attention.dismissed ? `${task.attention.reason} ${task.attention.remedy}` : ""].filter(Boolean).join("\n");
     return el("div", { class: `agent-node${node.coordinator ? " coordinator" : ""}`, "data-group": group, role: "group", "aria-label": `${task.agentName ?? task.title}: ${MAP_LABELS[group]}`, title: summary },
-      el("button", { type: "button", class: "agent-node-main", disabled: !task.conversationID,
-        onclick: () => task.conversationID && bridge.openTab(`about:lima?chat=${encodeURIComponent(task.conversationID)}`) },
+      el("button", { type: "button", class: "agent-node-main", disabled: !task.conversationID && !task.providerAgent,
+        onclick: () => task.providerAgent ? bridge.openTab(`about:lima?view=agent&id=${encodeURIComponent(task.id)}`)
+          : task.conversationID && bridge.openTab(`about:lima?chat=${encodeURIComponent(task.conversationID)}`) },
         avatar,
         el("span", { class: "agent-node-copy" },
           el("strong", { text: node.coordinator ? (task.agentName ?? "Workspace agent") : (task.agentName ?? ROLE_NAMES[task.role] ?? "Agent") },
-            autonomous ? el("span", { class: "agent-autonomous", title: node.coordinator ? "Autonomous" : "Inherited autonomy from its lead", text: " ⚡" }) : null),
-          el("span", { class: "agent-node-task", text: task.title }),
-          el("span", { class: "agent-node-meta" }, el("span", { class: "agent-state", text: MAP_LABELS[group] }), elapsed(task) ? ` · ${elapsed(task)}` : "",
+            autonomous && !task.providerAgent ? el("span", { class: "agent-autonomous", title: node.coordinator ? "Autonomous" : "Inherited autonomy from its lead", text: " ⚡" }) : null),
+          el("span", { class: "agent-node-task", text: task.providerLabel ?? task.title }),
+          el("span", { class: "agent-node-meta" }, el("span", { class: "agent-state", text: task.observationLabel ?? MAP_LABELS[group] }), elapsed(task) ? ` · ${elapsed(task)}` : "",
             task.browserURL ? " · browser" : ""),
           last ? el("span", { class: "agent-node-last", text: last }) : null)),
       task.attention && !task.attention.dismissed && task.attention.needsUser
@@ -365,7 +366,7 @@ export function confirmAutonomy({ subject = "this chat", scope = "Applies only t
         el("p", { text: `${subject[0].toUpperCase()}${subject.slice(1)} will work independently to complete the request without asking for routine approval.` }),
         el("ul", { class: "autonomy-grants" }, ["Browse websites and use available tools", "Read and modify authorized files and resources",
           "Execute commands and complete workflows", "Submit forms and perform authorized external actions", "Create and coordinate helper agents"].map(text => el("li", { text }))),
-        el("p", { class: "autonomy-limits" }, el("strong", { text: "Restrictions remain active. " }), "Payments, unauthorized access and protected system operations stay with you, and Lima's sandbox still applies."),
+        el("p", { class: "autonomy-limits" }, el("strong", { text: "Lima’s restrictions remain active. " }), "Lima tools hand payments back to you. Provider tools follow their own permissions and the workspace sandbox."),
         el("label", { class: "autonomy-ack" }, understood, el("span", { text: "I understand that it can make changes without asking me first." })),
         el("div", { class: "row" }, el("button", { type: "button", class: "ghost", onclick: () => finish(false) }, "Cancel"), el("span", { class: "spacer" }), enable),
         el("p", { class: "muted", text: `${scope} You can stop it or return to Standard at any time.` })));

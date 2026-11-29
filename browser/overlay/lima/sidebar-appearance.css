@@ -1,0 +1,68 @@
+:root[lima-sidebar-hide-guides][zen-sidebar-expanded="true"] #navigator-toolbox zen-folder:not([collapsed]) > .tab-group-container::before {
+  content: none;
+}
+
+/* Keep Zen's alternate subtitle for a pinned tab's reset action. */
+#navigator-toolbox, #navigator-toolbox zen-folder:is([lima-layout="freeform"], [lima-layout="grouped"]) {
+  --lima-domain-height: var(--lima-domain-extra-height);
+  --lima-domain-display: block;
+}
+
+#navigator-toolbox zen-folder[lima-layout="compact"] {
+  --lima-domain-height: var(--lima-compact-domain-extra-height);
+}
+
+:root:not([lima-compact-domains]) #navigator-toolbox zen-folder[lima-layout="compact"] {
+  --lima-domain-height: 0px;
+  --lima-domain-display: none;
+}
+
+:root[lima-sidebar-domains][zen-sidebar-expanded="true"] #navigator-toolbox #tabbrowser-tabs
+    .tabbrowser-tab:not([zen-essential], [style*="height: 0"]):has(.tab-label-container[lima-domain]) {
+  min-block-size: calc(var(--lima-row-height) + var(--lima-domain-height, 0px));
+}
+
+:root[lima-sidebar-domains][zen-sidebar-expanded="true"] #tabbrowser-tabs .tabbrowser-tab:not([zen-essential])
+    .tab-label-container[lima-domain]::after {
+  content: attr(lima-domain);
+  display: var(--lima-domain-display);
+  font-size: max(9px, calc(var(--lima-tab-font, 11.5px) - 2px));
+  line-height: 1.1;
+  color: var(--lima-ink-2, currentColor);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-inline-size: 100%;
+}
+
+:root[lima-sidebar-domains] #tabbrowser-tabs .tab-reset-pin-button:hover ~ .tab-label-container::after {
+  visibility: hidden;
+}
+
+:root[lima-close-buttons="always"][zen-sidebar-expanded="true"] #navigator-toolbox #tabbrowser-tabs[orient="vertical"]
+    .tabbrowser-tab:not([zen-essential]) > .tab-stack > .tab-content > .tab-close-button,
+:root[lima-close-buttons="hover"][zen-sidebar-expanded="true"] #navigator-toolbox #tabbrowser-tabs[orient="vertical"]
+    .tabbrowser-tab:not([zen-essential]):focus-visible > .tab-stack > .tab-content > .tab-close-button {
+  display: block !important;
+  visibility: visible !important;
+}
+
+:root[lima-close-buttons="never"] #navigator-toolbox #tabbrowser-tabs[orient="vertical"]
+    .tabbrowser-tab > .tab-stack > .tab-content > .tab-close-button {
+  display: none !important;
+}
+
+/* The native tab and tab stack keep their footprint. Gecko can skip layout
+   and paint of the controls inside offscreen rows, then resume as they scroll
+   into view. Keep selected, focused, animated-close and drag rows live. */
+:root[lima-sidebar-lazy][zen-sidebar-expanded="true"] #tabbrowser-tabs:not([movingtab])
+    .tabbrowser-tab[fadein]:not([selected], [multiselected], [zen-essential], :hover, :focus-within)
+    > .tab-stack > .tab-content {
+  content-visibility: auto;
+}
+
+:root[lima-shade-workspaces][zen-sidebar-expanded="true"] #navigator-toolbox
+    zen-folder[lima-workspace][lima-layout]:not([collapsed]) {
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  border-radius: 10px;
+}

@@ -154,13 +154,20 @@ public struct AgentRunRequest: Sendable {
 public enum AgentStreamEvent: Equatable, Sendable {
     case session(String)
     case model(String)
+    case providerAgents([ProviderAgentEvent])
     case progress(AgentProgress)
     case delta(String)
     case tool(name: String, detail: String)
+    case diagnostic(String)
     /// Lines the latest tool added and removed (file edits).
     case change(added: Int, removed: Int)
     /// An image a tool returned (a screenshot, a picture it read).
     case image(data: Data, type: String)
+    /// Background work the CLI is still running (Claude Code's
+    /// `run_in_background` commands and tasks), by description. A turn that
+    /// ends with some pending isn't the end of the run: the CLI starts another
+    /// turn by itself when they finish.
+    case backgroundTasks([String])
     case completed(text: String)
     case failed(AgentFailure)
 }
@@ -222,25 +229,47 @@ public struct AgentEventParser: Sendable {
     public let provider: CLIProvider
     private var finalText = ""
     private var sawDelta = false
+    private var sawInit = false
     private var startedTools = Set<String>()
+    private var claudeToolNames: [String: String] = [:]
+    private var providerAgents: ProviderAgentEventParser
+    private var openCodeRoot: String?
 
-    public init(provider: CLIProvider) { self.provider = provider }
+    public init(provider: CLIProvider) {
+        self.provider = provider
+        providerAgents = ProviderAgentEventParser(provider: provider)
+    }
 
     public mutating func parse(line: String) -> [AgentStreamEvent] {
         guard let data = line.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
+        let tracked = providerAgents.parse(object)
+        let chatEvents: [AgentStreamEvent]
         switch provider {
-        case .claude: return parseClaude(object)
-        case .codex: return parseCodex(object)
-        case .opencode: return parseOpenCode(object)
+        case .claude: chatEvents = parseClaude(object)
+        case .codex: chatEvents = parseCodex(object)
+        case .opencode: chatEvents = parseOpenCode(object)
         }
+        return tracked.isEmpty ? chatEvents : [.providerAgents(tracked)] + chatEvents
     }
 
     private mutating func parseClaude(_ object: [String: Any]) -> [AgentStreamEvent] {
         switch object["type"] as? String {
         case "system":
             if object["subtype"] as? String == "init", let id = object["session_id"] as? String {
+                // A later init in the same process is a follow-up turn
+                // (background work finished): its reply starts fresh.
+                if sawInit { finalText = ""; sawDelta = false }
+                sawInit = true
                 return [.session(id)] + ((object["model"] as? String).map { [.model($0)] } ?? [])
+            }
+            if object["subtype"] as? String == "background_tasks_changed" {
+                let done: Set<String> = ["completed", "failed", "killed", "cancelled", "stopped"]
+                let tasks = (object["tasks"] as? [[String: Any]] ?? []).filter { !done.contains($0["status"] as? String ?? "") }.map { task in
+                    let text = (task["description"] as? String ?? task["task_type"] as? String ?? "Background task")
+                    return String(text.prefix(120))
+                }
+                return [.backgroundTasks(tasks)]
             }
         case "stream_event":
             let event = object["event"] as? [String: Any]
@@ -263,6 +292,7 @@ public struct AgentEventParser: Sendable {
             var events: [AgentStreamEvent] = []
             for block in content {
                 if block["type"] as? String == "tool_use", let name = block["name"] as? String {
+                    if let id = block["id"] as? String { claudeToolNames[id] = name }
                     events.append(.tool(name: name, detail: Self.toolDetail(block["input"])))
                     if let change = Self.lineChange(tool: name, input: block["input"] as? [String: Any]) { events.append(change) }
                 } else if !sawDelta, block["type"] as? String == "text", let text = block["text"] as? String {
@@ -275,8 +305,14 @@ public struct AgentEventParser: Sendable {
         case "user":
             // Tool results: keep the images (screenshots, pictures read).
             let content = (object["message"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
-            return content.filter { $0["type"] as? String == "tool_result" }.flatMap { result in
-                (result["content"] as? [[String: Any]] ?? []).compactMap(Self.image)
+            return content.filter { $0["type"] as? String == "tool_result" }.flatMap { result -> [AgentStreamEvent] in
+                let id = result["tool_use_id"] as? String
+                let name = id.flatMap { claudeToolNames.removeValue(forKey: $0) }
+                let blocks = result["content"] as? [[String: Any]] ?? []
+                let images = blocks.compactMap(Self.image)
+                guard result["is_error"] as? Bool == true, let name else { return images }
+                let message = result["content"] as? String ?? blocks.compactMap { $0["text"] as? String }.joined(separator: "\n")
+                return [.diagnostic(Self.toolDiagnostic(name, message))] + images
             }
         case "result":
             let text = object["result"] as? String ?? finalText
@@ -306,6 +342,12 @@ public struct AgentEventParser: Sendable {
             let completed = object["type"] as? String == "item.completed"
             let item = object["item"] as? [String: Any] ?? [:]
             guard let type = item["type"] as? String else { break }
+            if type == "error" {
+                // Exec emits nonfatal startup warnings as items. Turn errors
+                // have their own envelope and alone can fail the reply.
+                guard completed, let message = item["message"] as? String, !message.isEmpty else { return [] }
+                return [.diagnostic(AgentFailure.classify(message).message)]
+            }
             if type == "reasoning" { return completed ? [] : [.progress(.thinking)] }
             if type == "agent_message" {
                 guard completed, let text = item["text"] as? String else { break }
@@ -313,8 +355,15 @@ public struct AgentEventParser: Sendable {
                 finalText += delta
                 return [.delta(delta)]
             }
+            let error = item["error"] as? [String: Any]
+            let exitCode = item["exit_code"] as? Int
+            let failed = item["status"] as? String == "failed" || error != nil || exitCode.map { $0 != 0 } == true
+            let diagnostic: AgentStreamEvent? = completed && failed
+                ? .diagnostic(Self.toolDiagnostic(item["tool"] as? String ?? (type == "command_execution" ? "Shell" : type),
+                    error?["message"] as? String ?? exitCode.map { "Exited with status \($0)." } ?? ""))
+                : nil
             if let id = item["id"] as? String {
-                if completed, startedTools.remove(id) != nil { break }
+                if completed, startedTools.remove(id) != nil { return diagnostic.map { [$0] } ?? [] }
                 if !completed, !startedTools.insert(id).inserted { break }
             }
             switch type {
@@ -322,9 +371,9 @@ public struct AgentEventParser: Sendable {
                 let name = item["tool"] as? String ?? item["name"] as? String ?? "MCP tool"
                 let server = item["server"] as? String
                 let qualified = server.map { "mcp__\($0)__\(name)" } ?? name
-                return [.tool(name: qualified, detail: Self.toolDetail(item["arguments"] ?? item["input"]))]
+                return [.tool(name: qualified, detail: Self.toolDetail(item["arguments"] ?? item["input"]))] + (diagnostic.map { [$0] } ?? [])
             case "command_execution":
-                return [.tool(name: "shell", detail: item["command"] as? String ?? "")]
+                return [.tool(name: "shell", detail: item["command"] as? String ?? "")] + (diagnostic.map { [$0] } ?? [])
             case "file_change":
                 let changes = item["changes"] as? [[String: Any]] ?? []
                 let paths = changes.compactMap { $0["path"] as? String }
@@ -356,9 +405,12 @@ public struct AgentEventParser: Sendable {
 
     private mutating func parseOpenCode(_ object: [String: Any]) -> [AgentStreamEvent] {
         var events: [AgentStreamEvent] = []
-        if let session = object["sessionID"] as? String, !sawDelta {
-            sawDelta = true // reuse flag: session announced once
-            events.append(.session(session))
+        if let session = object["sessionID"] as? String {
+            if let openCodeRoot, openCodeRoot != session { return [] }
+            if openCodeRoot == nil {
+                openCodeRoot = session
+                events.append(.session(session))
+            }
         }
         switch object["type"] as? String {
         case "step_start":
@@ -375,9 +427,12 @@ public struct AgentEventParser: Sendable {
         case "tool_use", "tool":
             let part = object["part"] as? [String: Any]
             let state = part?["state"] as? [String: Any]
+            let tool = part?["tool"] as? String ?? "tool"
+            if state?["status"] as? String == "error" {
+                events.append(.diagnostic(Self.toolDiagnostic(tool, state?["error"] as? String ?? "")))
+            }
             if let id = part?["callID"] as? String ?? part?["id"] as? String,
                !startedTools.insert(id).inserted { break }
-            let tool = part?["tool"] as? String ?? "tool"
             events.append(.tool(name: tool, detail: Self.toolDetail(state?["input"] ?? part?["input"])))
             if let change = Self.lineChange(tool: tool, input: (state?["input"] ?? part?["input"]) as? [String: Any]) { events.append(change) }
         case "error":
@@ -442,6 +497,12 @@ public struct AgentEventParser: Sendable {
         return tail == "\n" || finalText.hasSuffix("\n") ? "\n" : "\n\n"
     }
 
+    private static func toolDiagnostic(_ name: String, _ message: String) -> String {
+        let detail = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        let reason = detail.isEmpty ? "The provider did not supply an error message." : AgentFailure.classify(detail).message
+        return "\(name): \(reason)"
+    }
+
     private static func toolDetail(_ value: Any?) -> String {
         if let text = value as? String { return String(text.prefix(300)) }
         guard let value, JSONSerialization.isValidJSONObject(value),
@@ -461,13 +522,19 @@ public final class AgentRun: @unchecked Sendable {
     private let process = Process()
     private let lock = NSLock()
     private var cancelled = false
+    private let stopProvider: (@Sendable () -> Void)?
 
-    public init(request: AgentRunRequest, executable: String, searchPath: [String]) {
+    public init(request: AgentRunRequest, executable: String, searchPath: [String],
+                stopProvider: (@Sendable () -> Void)? = nil) {
+        self.stopProvider = stopProvider
         var continuation: AsyncStream<AgentStreamEvent>.Continuation!
         events = AsyncStream { continuation = $0 }
         let stream = continuation!
 
-        let arguments = AgentCommandLine.arguments(for: request)
+        let hooks = request.provider == .claude && request.mode == .chat ? ClaudeAgentHooks(
+            configurationDirectory: request.extraEnvironment["CLAUDE_CONFIG_DIR"] ?? ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"]) : nil
+        let providerArguments = AgentCommandLine.arguments(for: request)
+        let arguments = hooks?.arguments(providerArguments) ?? providerArguments
         if let sandbox = request.sandbox, let wrapped = sandbox.command(executable: executable, arguments: arguments) {
             process.executableURL = URL(fileURLWithPath: wrapped.executable)
             process.arguments = wrapped.arguments
@@ -479,6 +546,7 @@ public final class AgentRun: @unchecked Sendable {
         var environment = ProcessInfo.processInfo.environment
         environment["PATH"] = searchPath.joined(separator: ":")
         environment["NO_COLOR"] = "1"
+        if let hooks { environment["LIMA_PROVIDER_AGENT_EVENTS"] = hooks.path }
         environment.removeValue(forKey: "CLAUDECODE")
         environment.merge(request.extraEnvironment) { _, new in new }
         if request.provider == .opencode, request.mode == .quickAsk {
@@ -497,6 +565,7 @@ public final class AgentRun: @unchecked Sendable {
         readers.enter()
         process.terminationHandler = { [weak self] finished in
             readers.notify(queue: .global(qos: .utility)) { [weak self] in
+                if let events = hooks?.finish(), !events.isEmpty { stream.yield(.providerAgents(events)) }
                 let wasCancelled = self?.isCancelled ?? false
                 if let terminal = state.finish(status: finished.terminationStatus,
                                                signaled: finished.terminationReason == .uncaughtSignal,
@@ -509,12 +578,19 @@ public final class AgentRun: @unchecked Sendable {
 
         do {
             try process.run()
+            hooks?.start { events in if !events.isEmpty { stream.yield(.providerAgents(events)) } }
             DispatchQueue.global(qos: .utility).async {
                 defer { readers.leave() }
                 Self.readChunks(stdout.fileHandleForReading) { data in
-                    for event in state.consume(data) { stream.yield(event) }
+                    for event in state.consume(data) {
+                        if case .session(let id) = event { hooks?.bindSession(id) }
+                        stream.yield(event)
+                    }
                 }
-                for event in state.consume(Data([0x0A])) { stream.yield(event) }
+                for event in state.consume(Data([0x0A])) {
+                    if case .session(let id) = event { hooks?.bindSession(id) }
+                    stream.yield(event)
+                }
             }
             DispatchQueue.global(qos: .utility).async {
                 defer { readers.leave() }
@@ -530,6 +606,7 @@ public final class AgentRun: @unchecked Sendable {
                 try? stdin.fileHandleForWriting.write(contentsOf: Data(request.prompt.utf8))
             }
         } catch {
+            _ = hooks?.finish()
             let failure = error as NSError
             let cause = (failure.userInfo[NSUnderlyingErrorKey] as? NSError) ?? failure
             let denied = (cause.domain == NSPOSIXErrorDomain && [Int(EACCES), Int(EPERM)].contains(cause.code))
@@ -551,11 +628,15 @@ public final class AgentRun: @unchecked Sendable {
         }
     }
 
+    var processID: Int32? { process.isRunning ? process.processIdentifier : nil }
+    public var isRunning: Bool { process.isRunning }
+
     private var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
 
     /// Graceful termination, then forced after a grace period.
     public func cancel() {
         lock.lock(); cancelled = true; lock.unlock()
+        stopProvider?()
         guard process.isRunning else { return }
         process.terminate()
         let pid = process.processIdentifier

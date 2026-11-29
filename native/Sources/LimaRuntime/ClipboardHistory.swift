@@ -344,7 +344,8 @@ actor ClipboardShortcutProcess {
         running = arguments
         guard arguments.count > 1 else { return }
         let process = Process()
-        process.executableURL = Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])
+        // From the background-only helper bundle: no Dock icon.
+        process.executableURL = URL(fileURLWithPath: CodeTrust.helperExecutable ?? CodeTrust.selfExecutable)
         process.arguments = arguments
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice

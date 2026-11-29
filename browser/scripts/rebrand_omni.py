@@ -51,6 +51,8 @@ EDITS = [
      'href="https://github.com/zen-browser/desktop/issues"', f'href="{LIMA_REPO}/issues"'),
     ("chrome/browser/content/browser/zen-components/windows/zen-about.xhtml",
      'href="https://github.com/zen-browser/desktop"', f'href="{LIMA_REPO}"'),
+    ("modules/ZenCustomizableUI.sys.mjs", '"230px" : "186px"', '"260px" : "186px"'),
+    ("modules/zen/ZenVerticalTabsManager.mjs", "return 169;", "return 200;"),
     ("chrome/browser/content/browser/ZenUpdates.mjs", '"https://www.zen-browser.app/donate"', f'"{LIMA_SITE}"'),
 ]
 

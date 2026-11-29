@@ -78,6 +78,30 @@ extension Runtime {
             "reason": .string("Payments are restricted in Autonomous mode and Lima enforces it. Don't try another way to pay. Finish everything else, then report what's ready to pay (items, totals, the checkout page); the user has a Ready for payment card.")])
     }
 
+    /// OpenCode receives its shell policy at launch. Stop supervised runs
+    /// that lose that policy so queued or future turns can reload Standard.
+    private func autonomousOpenCodeRuns() async -> [(chat: ConversationSummary, token: String)] {
+        var runs: [(ConversationSummary, String)] = []
+        for chat in await conversations.list() {
+            if await hasEffectiveAutonomy(chatID: chat.id, workspaceID: chat.workspaceID),
+               let token = await conversations.openCodeExecutionToken(chat.id) { runs.append((chat, token)) }
+        }
+        return runs
+    }
+
+    private func hasEffectiveAutonomy(chatID: String, workspaceID: String?) async -> Bool {
+        if let workspaceID { return await autonomousChat(workspace: workspaceID) != nil }
+        return (try? await conversations.get(chatID).autonomous) == true
+    }
+
+    private func stopOpenCodeRunsLosingAutonomy(_ runs: [(chat: ConversationSummary, token: String)]) async {
+        for (chat, token) in runs {
+            if await !hasEffectiveAutonomy(chatID: chat.id, workspaceID: chat.workspaceID) {
+                await conversations.stopOpenCodeExecution(chat.id, token: token)
+            }
+        }
+    }
+
     func registerAutonomy() {
         Task { [weak self] in
             guard let self else { return }
@@ -90,7 +114,9 @@ extension Runtime {
             let id = try params.string("id")
             let on = params?["on"]?.boolValue == true
             if on, params?["acknowledged"]?.boolValue != true { throw BridgeError(.badRequest, "Confirm that this chat can make changes without asking.") }
+            let runs = on ? [] : await self.autonomousOpenCodeRuns()
             let chat = try await self.conversations.setAutonomous(id, on)
+            await self.stopOpenCodeRunsLosingAutonomy(runs)
             self.broadcast("chat.autonomy", .object(["id": .string(id), "workspaceId": chat.workspaceID.map(JSONValue.string) ?? .null, "on": .bool(on)]))
             return try JSONValue.from(chat)
         }
@@ -100,14 +126,19 @@ extension Runtime {
         }
         register("chat.revokeAllAutonomy") { [unowned self] _, context in
             guard context.origin == .browser else { throw BridgeError(.notAuthorized, "only you can revoke autonomy") }
+            let runs = await self.autonomousOpenCodeRuns()
             let cleared = try await self.conversations.revokeAllAutonomy()
+            await self.stopOpenCodeRunsLosingAutonomy(runs)
             for id in cleared { self.broadcast("chat.autonomy", .object(["id": .string(id), "on": .bool(false)])) }
             return .array(cleared.map(JSONValue.string))
         }
         register("autonomy.settings") { [unowned self] params, context in
             guard context.origin == .browser else { throw BridgeError(.notAuthorized, "only you can change autonomy settings") }
             if let value = params?["settings"], value != .null {
-                try await self.store.put(try value.decode(as: AutonomySettings.self), collection: "settings", id: Self.autonomySettingsID)
+                let settings = try value.decode(as: AutonomySettings.self)
+                let runs = settings.helpers ? [] : await self.autonomousOpenCodeRuns()
+                try await self.store.put(settings, collection: "settings", id: Self.autonomySettingsID)
+                await self.stopOpenCodeRunsLosingAutonomy(runs)
             }
             return try JSONValue.from(await self.autonomySettings())
         }

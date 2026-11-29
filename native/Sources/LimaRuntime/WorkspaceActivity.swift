@@ -92,6 +92,7 @@ extension Runtime {
     /// Conversation events drive chat/idle focus for workspace agents.
     func trackConversation(_ event: ConversationEvent) {
         switch event {
+        case .agentsUpdated: break
         case .updated(let conversation):
             guard let workspaceID = conversation.workspaceID else { return }
             focus.bind(conversation: conversation.id, to: workspaceID)

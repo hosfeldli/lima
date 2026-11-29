@@ -85,9 +85,9 @@ export const LimaWindow = {
     lazy.LimaWorkspaces.watchAgentIcons(win);
     // Tab size (Settings → General → Tabs): row height, with the label scaled to match.
     const applyTabSize = () => {
-      const height = Math.max(22, Math.min(40, Services.prefs.getIntPref("lima.tabs.height", 26)));
+      const height = Math.max(22, Math.min(40, Services.prefs.getIntPref("lima.tabs.height", 28)));
       win.document.documentElement.style.setProperty("--lima-tab-height", `${height}px`);
-      win.document.documentElement.style.setProperty("--lima-tab-font", `${(11.5 + (height - 26) * 0.2).toFixed(2)}px`);
+      win.document.documentElement.style.setProperty("--lima-tab-font", `${(13 + (height - 28) * 0.2).toFixed(2)}px`);
     };
     // A collapsed Zen folder hides its rows behind a margin measured when it
     // collapsed. Lima adds, hides and resizes rows inside collapsed folders

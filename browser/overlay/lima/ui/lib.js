@@ -42,6 +42,15 @@ bridge?.on(message => { for (const listener of listeners) listener(message); });
 /** Subscribe to runtime events; returns an unsubscribe function. */
 export function onEvent(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 
+/* The typing caret shows only while reply text is arriving. Left on for
+ * the whole run it sat after every progress line while an agent worked. */
+let textLiveTimer = 0;
+export function markTextLive() {
+  document.documentElement.toggleAttribute("data-text-live", true);
+  clearTimeout(textLiveTimer);
+  textLiveTimer = setTimeout(() => document.documentElement.removeAttribute("data-text-live"), 900);
+}
+
 export function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(props ?? {})) {

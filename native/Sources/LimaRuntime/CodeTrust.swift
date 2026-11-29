@@ -88,9 +88,33 @@ enum CodeTrust {
         return (path as NSString).resolvingSymlinksInPath
     }()
 
+    /// `Contents/MacOS/lima-helper.app`: the same lima-host in a background-only
+    /// bundle for the hotkey helpers. An executable directly in
+    /// `Lima.app/Contents/MacOS` takes Lima.app's Info.plist, so an AppKit
+    /// helper started from there gets its own Lima icon in the Dock.
+    static let helperBundleName = "lima-helper.app"
+
+    /// The bundle's `Contents/MacOS/lima-host`, also from inside the helper.
+    static let hostExecutable: String = {
+        let helper = URL(fileURLWithPath: selfExecutable).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        guard helper.lastPathComponent == helperBundleName else { return selfExecutable }
+        return helper.deletingLastPathComponent().appendingPathComponent("lima-host").path
+    }()
+
+    /// The helper bundle beside lima-host (the path Security reports for it).
+    static var helperBundle: String {
+        URL(fileURLWithPath: hostExecutable).deletingLastPathComponent().appendingPathComponent(helperBundleName).path
+    }
+
+    /// The helper's executable, when this installation ships one.
+    static var helperExecutable: String? {
+        let path = helperBundle + "/Contents/MacOS/lima-host"
+        return FileManager.default.isExecutableFile(atPath: path) ? path : nil
+    }
+
     /// `Lima.app/Contents` when lima-host runs from an app bundle.
     static var bundleContents: URL? {
-        let macOS = URL(fileURLWithPath: selfExecutable).deletingLastPathComponent()
+        let macOS = URL(fileURLWithPath: hostExecutable).deletingLastPathComponent()
         guard macOS.lastPathComponent == "MacOS" else { return nil }
         return macOS.deletingLastPathComponent()
     }
@@ -123,6 +147,15 @@ enum CodeTrust {
     static func isLimaHost(_ code: SecCode) -> Bool {
         if developmentOverride { return true }
         guard SecCodeCheckValidity(code, [], nil) == errSecSuccess else { return false }
+        // lima-host and its helper bundle from this installation trust each
+        // other: same place on disk, same certificate.
+        if let peer = path(of: code), [hostExecutable, helperBundle, helperBundle + "/Contents/MacOS/lima-host"].contains(peer) {
+            if selfIsAdHoc { return true }
+            var staticCode: SecStaticCode?
+            if SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode, leafCertificate(staticCode) == selfLeafCertificate {
+                return true
+            }
+        }
         if !selfIsAdHoc, let selfRequirement {
             return SecCodeCheckValidity(code, [], selfRequirement) == errSecSuccess
         }

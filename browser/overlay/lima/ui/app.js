@@ -6,6 +6,7 @@ import { SETTLE } from "./motion.sys.mjs";
 import { bridge, el, setPage } from "./lib.js";
 import { renderActivity, renderAutomations, renderBriefing, renderBrowsingRewind, renderCleanup, renderRun, renderTools } from "./home.js";
 import { renderIndex, renderNote, renderNoteGraph, renderNotesHelp } from "./notes.js";
+import { renderTrackedAgent } from "./agent-tracking.js";
 import { renderAssistant } from "./assistant.js";
 import { renderWorkspace } from "./workspace.js";
 import { renderChat, renderMedia } from "./chat.js";
@@ -46,6 +47,7 @@ const routes = [
     if (workspace && params.has("animationDocument")) return renderStudioAnimation(app, workspace, params.get("animationDocument"));
     return renderImageStudio(app, workspace, params.get("imageDocument"));
   }],
+  [() => params.get("view") === "agent" && params.has("id"), () => renderTrackedAgent(app, params.get("id"))],
   [() => params.get("view") === "assistant", () => renderAssistant(app, params.get("workspaceId"))],
   [() => params.has("workspace"), () => renderWorkspace(app, params.get("workspace"))],
   [() => ["workspaces", "agents"].includes(params.get("view")), () => renderStart(app)],
@@ -60,7 +62,7 @@ const routes = [
   [() => params.has("run"), () => renderRun(app, params.get("run"), params.get("input"), params.get("execution"))],
   [() => params.has("tool"), () => renderRun(app, params.get("tool"), params.get("input"))],
   [() => params.get("view") === "schedules", () => renderSchedules(app)],
-  [() => params.get("view") === "activity", () => renderActivity(app, params.get("tab") ?? "commands")],
+  [() => params.get("view") === "activity", () => renderActivity(app, params.get("tab") === "rewind" ? "agents" : params.get("tab") ?? "commands")],
   [() => params.get("view") === "context", () => renderActivity(app, "reports", params.get("report"))],
   [() => params.get("view") === "studio", () => renderStudio(app)],
   [() => params.get("view") === "audio", () => renderAudio(app)],

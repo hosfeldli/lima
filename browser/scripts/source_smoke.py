@@ -412,6 +412,27 @@ const done = arguments[arguments.length - 1];
   await wait(250);
   const sidebar = !!label?.querySelector(".lima-sidebar-pip") && label.getAttribute("aria-keyshortcuts")?.includes("F2") &&
     before !== folder.collapsed && label.title.includes("Smoke workspace");
+  const sibling = gZenFolders.createFolder([], { label: "Other sidebar folder" });
+  label?.dispatchEvent(new MouseEvent("dblclick", { button: 0, bubbles: true }));
+  const breadcrumb = document.getElementById("lima-workspace-breadcrumb");
+  const focused = breadcrumb && !breadcrumb.hidden && breadcrumb.textContent.includes("Smoke workspace") &&
+    getComputedStyle(folder).display !== "none" && getComputedStyle(sibling).display === "none";
+  breadcrumb?.querySelector("button").click();
+  const workspaceFocus = !!focused && breadcrumb.hidden && getComputedStyle(sibling).display !== "none";
+  const summary = document.getElementById("lima-workspace-summary");
+  label?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+  const delayed = summary?.hidden;
+  await wait(850);
+  const shown = summary && !summary.hidden && summary.textContent.includes("Smoke workspace");
+  label?.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: sibling }));
+  const workspaceSummary = !!delayed && !!shown && summary.hidden;
+  const { writeSidebarPref } = ChromeUtils.importESModule("resource://lima/LimaSidebarActions.sys.mjs");
+  const createSpace = document.querySelector('#zenCreateNewPopup > [command="cmd_zenOpenWorkspaceCreation"]');
+  const spacesHidden = createSpace?.hidden;
+  writeSidebarPref("spaces", true);
+  const spacesShown = !createSpace?.hidden && document.documentElement.hasAttribute("lima-spaces");
+  writeSidebarPref("spaces", false);
+  const spacesOptIn = !!spacesHidden && spacesShown && createSpace.hidden;
   LimaSearchPanel.open(window, "@notes zebra");
   for (let tries = 0; tries < 20 && !document.querySelector("#lima-search-results mark"); tries++) await wait(100);
   const highlight = [...document.querySelectorAll("#lima-search-results mark")].some(mark => mark.textContent === "zebra");
@@ -420,7 +441,7 @@ const done = arguments[arguments.length - 1];
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
   const scope = noted && document.getElementById("lima-search-scope")?.dataset.target === "files" && input.value === "zebra";
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  done({ sidebar, highlight, scope, note: note.id, chat: chat.id });
+  done({ sidebar, workspaceFocus, workspaceSummary, spacesOptIn, highlight, scope, note: note.id, chat: chat.id });
 })().catch(error => done({ error: String(error) }));
 """
 
@@ -500,7 +521,7 @@ def verify_browser(connection, compiled):
     setup = run_script(send, "chrome", UI_SETUP)
     if "error" in setup:
         return {**checks, "uiSetup": setup}
-    checks.update({name: setup[name] for name in ("sidebar", "highlight", "scope")})
+    checks.update({name: setup[name] for name in ("sidebar", "workspaceFocus", "workspaceSummary", "spacesOptIn", "highlight", "scope")})
     # Work in each about page's content process, as a keyboard user would.
     for kind, selector, expected, button in [
         ("note", ".page-title", "Smoke notebook", "Edit"),

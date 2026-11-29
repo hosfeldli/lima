@@ -493,7 +493,8 @@ extension MCPServer {
             Lay out this workspace's sidebar the way the work is organized. In one call you can: file tabs (pages, or \
             about:lima?note=<id> notes) into folders up to three levels deep ("Research/API"; "" moves a page back to Tabs); \
             set the order of tabs (tabs listed together are placed in the listed order inside their folders); give a tab an \
-            icon and a short name that stays when the page changes its title; and give folders an icon, open or collapse them, \
+            icon and a short name that stays when the page changes its title (a note's tab always shows the note's \
+            title: retitle the note to rename it); and give folders an icon, open or collapse them, \
             rename them (renameTo moves everything inside) or remove them (their tabs move up a level). An empty folder you \
             name in folders is kept for work to come; a folder you move every tab out of goes away, so reorganizing \
             leaves no empty folders behind. Keep nesting to two or three levels. Icons are an emoji ("🍳") or one of Lima's icons: \

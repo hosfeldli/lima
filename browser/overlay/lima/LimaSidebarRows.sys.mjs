@@ -1,6 +1,7 @@
 /* Presentation and keyboard actions for Zen's native tab and folder rows. */
 import { LimaWorkspaces, tabURL } from "resource://lima/LimaWorkspaces.sys.mjs";
 import { showSidebarNotice, failed } from "resource://lima/LimaSidebar.sys.mjs";
+import { LimaBridge } from "resource://lima/LimaBridge.sys.mjs";
 
 const STATE_KEY = "lima-folder-disclosure";
 const TAB_TYPE = "application/x-moz-tabbrowser-tab";
@@ -44,10 +45,75 @@ function installTabButtons(win) {
   }, true);
 }
 
+/** A note's tab and its title are one name. Renaming the tab (F2, double-
+ * click, or an agent's short name) retitles the note; retitling the note
+ * renames its tabs, loaded or not, in every window. The tab then follows the
+ * page's title again instead of keeping a custom label. */
+const noteIdOf = tab => /^about:lima\?note=([^&#]+)/.exec(tabURL(tab) ?? "")?.[1];
+function noteTitleFallback(note) {
+  return note?.title || (note?.kind === "canvas" ? "Untitled Canvas" : "Untitled");
+}
+export function syncNoteTitles(win) {
+  const gBrowser = win.gBrowser;
+  const root = gBrowser.tabContainer;
+  const sending = new Map(); // note ID → the title being saved from a tab rename
+  const follow = (tab, title) => {
+    delete tab.zenStaticLabel;
+    if (title && tab.label !== title) {
+      try { gBrowser._setTabLabel(tab, title); } catch { tab.label = title; }
+    }
+  };
+  root.addEventListener("TabAttrModified", event => {
+    const tab = event.target;
+    const label = typeof tab.zenStaticLabel === "string" ? tab.zenStaticLabel.trim() : "";
+    const id = label && noteIdOf(tab);
+    if (!id) return;
+    const noteID = decodeURIComponent(id);
+    if (sending.get(noteID) === label) return;
+    sending.set(noteID, label);
+    LimaBridge.request("notes.apply", { id: noteID, edits: [{ setTitle: { _0: label } }], author: "user" })
+      .then(note => {
+        // notes.changed renames every tab; this one follows the page now.
+        follow(tab, noteTitleFallback(note));
+      })
+      .catch(error => failed(win, "Couldn’t rename the note", error))
+      .finally(() => { if (sending.get(noteID) === label) sending.delete(noteID); });
+  });
+  const off = LimaBridge.onEvent(message => {
+    if (message.event !== "notes.changed" || !message.data?.id) return;
+    const title = noteTitleFallback(message.data);
+    for (const tab of gBrowser.tabs) {
+      const id = noteIdOf(tab);
+      if (!id || decodeURIComponent(id) !== message.data.id) continue;
+      if (typeof tab.zenStaticLabel === "string" && tab.zenStaticLabel !== title && sending.has(message.data.id)) continue;
+      follow(tab, title);
+    }
+  });
+  win.addEventListener("unload", () => off?.(), { once: true });
+}
+
 export function installSidebarRows(win, { privateWindow = false } = {}) {
   const root = win.gBrowser.tabContainer;
   installTabButtons(win);
+  if (!privateWindow) syncNoteTitles(win);
   const { SessionStore } = ChromeUtils.importESModule("moz-src:///browser/components/sessionstore/SessionStore.sys.mjs");
+  const markResource = (tab, url = tabURL(tab)) => {
+    if (!tab?.matches?.(".tabbrowser-tab")) return;
+    const type = /^about:lima\?(note|chat)=/.exec(url)?.[1];
+    if (type) tab.setAttribute("lima-resource", type);
+    else tab.removeAttribute("lima-resource");
+  };
+  const progress = {
+    onLocationChange(browser, webProgress, _request, uri) {
+      if (webProgress.isTopLevel) {
+        const tab = win.gBrowser.getTabForBrowser(browser);
+        if (tab) markResource(tab, uri.spec === "about:blank" && tab.hasAttribute("pending") ? tabURL(tab) : uri.spec);
+      }
+    },
+  };
+  win.gBrowser.addTabsProgressListener(progress);
+  for (const type of ["SSTabRestoring", "SSTabRestored"]) root.addEventListener(type, event => markResource(event.target));
+  for (const tab of win.gBrowser.tabs) markResource(tab);
   const restored = new WeakSet();
   let ready = false;
   let saved = {};
@@ -107,7 +173,7 @@ export function installSidebarRows(win, { privateWindow = false } = {}) {
     if (!id || folder.hasAttribute("lima-agent")) return null;
     let tab;
     try { tab = event.dataTransfer?.mozGetDataAt(TAB_TYPE, 0); } catch {}
-    if (tab?.localName !== "tab" || tab.ownerGlobal !== win || tab.closing || !/^https?:/.test(tabURL(tab)) ||
+    if (tab?.localName !== "tab" || tab.ownerGlobal !== win || tab.closing || !(/^(?:https?:|about:lima\?note=)/.test(tabURL(tab))) ||
         LimaWorkspaces.workspaceForTab(tab) === id) return null;
     return { row, folder, tab, id };
   };
@@ -171,6 +237,7 @@ export function installSidebarRows(win, { privateWindow = false } = {}) {
 
   win.addEventListener("unload", () => {
     observer.disconnect();
+    win.gBrowser.removeTabsProgressListener(progress);
     if (frame) win.cancelAnimationFrame(frame);
     clearDrop();
   }, { once: true });

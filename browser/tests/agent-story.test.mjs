@@ -55,3 +55,33 @@ test("a reply's steps read as phases of work", async () => {
   assert.deepEqual(phases.map(phase => phase.title), ["Worked on opentable.com", "Read 2 files", "Edited 1 file", "Ran 1 command"]);
   assert.deepEqual(phases.map(phase => phase.steps.length), [2, 3, 1, 1]);
 });
+
+test("autonomous run stats count provider edits, commands and pages of the latest request", async () => {
+  const { autonomyRunStats } = await import("../overlay/lima/ui/agent-story.sys.mjs");
+  const messages = [
+    { id: "u0", role: "user", text: "Earlier", createdAt: 100 },
+    { id: "a0", role: "assistant", status: "complete", steps: [{ tool: "Edit: {\"file_path\":\"/w/old.md\"}", added: 9 }] },
+    { id: "u1", role: "user", text: "Fix it", createdAt: 2_000 },
+    { id: "a1", role: "assistant", status: "complete", steps: [
+      { tool: "Read: {\"file_path\":\"/w/a.js\"}" },
+      { tool: "Edit: {\"file_path\":\"/w/a.js\"}", added: 4, removed: 1 },
+      { tool: "Write: {\"file_path\":\"/w/b.js\"}", added: 10 },
+      { tool: "apply_patch: /w/c.js, /w/d.js", added: 2, removed: 2 },
+      { tool: "Read: {\"file_path\":\"/w/e.js\"}" },
+      { tool: "Bash: {\"command\":\"npm test\"}" },
+      { tool: "mcp__lima__workspace_open_tab: {\"url\":\"https://example.com/x\"}" },
+      { tool: "WebSearch: {\"query\":\"lima\"}" },
+      { tool: "TodoWrite: x" },
+    ] },
+  ];
+  const stats = autonomyRunStats(messages, { since: 1_000, cwd: "/w", now: 62_000 });
+  assert.equal(stats.filesChanged, 4);
+  assert.equal(stats.filesRead, 1);
+  assert.equal(stats.added, 16);
+  assert.equal(stats.removed, 3);
+  assert.equal(stats.commands, 1);
+  assert.equal(stats.pages, 1);
+  assert.equal(stats.searches, 1);
+  assert.equal(stats.actions, 8);
+  assert.equal(stats.ended - stats.started, 60_000);
+});

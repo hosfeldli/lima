@@ -1,0 +1,11 @@
+/* Context menus share Zen's popup and native command items. */
+#zenFolderActions > [lima-workspace-menu-extra] {
+  display: none !important;
+}
+
+.tabbrowser-tab[lima-organize-drop] > .tab-stack > .tab-background,
+#lima-assistant-toggle[lima-organize-drop] {
+  outline: 2px solid var(--lima-accent, AccentColor) !important;
+  outline-offset: -2px;
+  border-radius: var(--tab-border-radius, 8px);
+}

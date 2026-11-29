@@ -10,10 +10,13 @@
 
 import { googleEssentialTabs, refreshGoogleEssentials } from "resource://lima/LimaGoogleEssentials.sys.mjs";
 import { isLeaving, popIn, sinkAway } from "resource://lima/LimaMotion.sys.mjs";
+import { sidebarActions } from "resource://lima/LimaSidebarActions.sys.mjs";
+import { keepInPlace } from "resource://lima/LimaSidebarLayout.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
+  unloadTabs: "resource://lima/LimaSidebarRows.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaDownloads: "resource://lima/LimaDownloads.sys.mjs",
   LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
@@ -188,7 +191,7 @@ function pick(win) {
 
 /** The folder a context menu was opened on (or the folder of the tab). */
 function contextFolder(win, popup) {
-  const node = popup.triggerNode;
+  const node = popup.triggerNode ?? popup.anchorNode;
   const folder = node?.closest?.("zen-folder");
   if (folder) return folder;
   const tab = win.TabContextMenu?.contextTab;
@@ -201,12 +204,30 @@ function installMenus(win) {
     const node = doc.createElementNS(XUL, "menuitem");
     node.id = id;
     node.setAttribute("label", label);
-    node.setAttribute("image", ICON(iconName));
+      if (iconName) node.setAttribute("image", ICON(iconName));
     node.classList.add("menuitem-iconic", "lima-menuitem");
     node.addEventListener("command", () => Promise.resolve().then(command).catch(error => failed(win, label, error, command)));
     return node;
   };
   const separator = id => Object.assign(doc.createElementNS(XUL, "menuseparator"), { id });
+  const featureItems = (popup, kinds, target) => {
+    for (const node of popup.querySelectorAll(":scope > [lima-sidebar-action]")) node.remove();
+    if (!target) return;
+    let section;
+    for (const action of sidebarActions(...kinds)) {
+      if (action.when && !action.when(win, target)) continue;
+      if (section !== (action.section ?? 50)) {
+        section = action.section ?? 50;
+        const divider = separator(`lima-action-section-${popup.id}-${action.id}`);
+        divider.setAttribute("lima-sidebar-action", "");
+        popup.append(divider);
+      }
+      const label = typeof action.label === "function" ? action.label(win, target) : action.label;
+      const node = item(`lima-action-${action.id}`, label, action.icon, () => action.run(win, target));
+      node.setAttribute("lima-sidebar-action", "");
+      popup.append(node);
+    }
+  };
 
   // Zen's bottom ＋.
   const create = doc.getElementById("zenCreateNewPopup");
@@ -219,8 +240,7 @@ function installMenus(win) {
   }
 
   // Right-click on the sidebar's empty area: one short menu of Lima's own,
-  // in place of the toolbar menu and Zen's spaces menu (Lima has one space,
-  // so "New Space" and the rest don't apply).
+  // in place of the toolbar menu. An enabled Space's own controls keep Zen's menu.
   if (!doc.getElementById("lima-sidebar-menu")) {
     const menu = doc.createXULElement("menupopup");
     menu.id = "lima-sidebar-menu";
@@ -253,6 +273,8 @@ function installMenus(win) {
       const original = doc.getElementById(id);
       original?.addEventListener("popupshowing", event => {
         if (event.target !== original || (id === "toolbar-context-menu" && !inSidebar(original.triggerNode))) return;
+        if (id === "zenWorkspaceMoreActions" && doc.documentElement.hasAttribute("lima-spaces") &&
+            (original.triggerNode ?? original.anchorNode)?.closest?.(".zen-current-workspace-indicator, #zen-workspaces-button")) return;
         event.preventDefault();
         if (point) menu.openPopupAtScreen(point.x, point.y, true);
         else menu.openPopup(original.triggerNode, "after_pointer");
@@ -267,9 +289,17 @@ function installMenus(win) {
     const inFolder = (id, label, iconName, fn) => item(id, label, iconName, () => fn(target));
     const own = [
       inFolder("lima-folder-chat", "Open Agent", "star", f => lazy.LimaWorkspaces.openChat(win, f.getAttribute("lima-workspace"))),
+      inFolder("lima-folder-new-chat", "New Conversation", "chat", async f => {
+        const chat = await lazy.LimaBridge.request("workspace.newChat", { id: f.getAttribute("lima-workspace") });
+        lazy.LimaTabs.openOrFocus(win, `about:lima?chat=${encodeURIComponent(chat.id)}`);
+      }),
       inFolder("lima-folder-tab", "New Tab Here", "tab", f => { const tab = win.gBrowser.addTab("about:blank", { triggeringPrincipal: system() }); LimaCreate.place(win, tab, f); lazy.LimaSearchPanel.open(win); }),
       inFolder("lima-folder-note", "New Note Here", "note", f => LimaCreate.note(win, f)),
       inFolder("lima-folder-image", "Open Image Studio", "image", f => lazy.LimaWorkspaces.openImageStudio(win, f.getAttribute("lima-workspace"))),
+      inFolder("lima-folder-history", "View Workspace History", "context", f =>
+        lazy.LimaTabs.openOrFocus(win, `about:lima?workspace=${encodeURIComponent(f.getAttribute("lima-workspace"))}`)),
+      inFolder("lima-folder-settings", "Sidebar Appearance", "sliders", () =>
+        lazy.LimaTabs.openOrFocus(win, "about:lima?view=integrations&section=sidebar")),
       inFolder("lima-folder-rename", "Rename Workspace", "file", f => f.rename()),
       inFolder("lima-folder-reveal", "Reveal Project Folder", "folder", f => lazy.LimaBridge.request("workspace.reveal", { id: f.getAttribute("lima-workspace") })),
       inFolder("lima-folder-dismiss", "Dismiss Finished Agent", "close", f => lazy.LimaWorkspaces.archive(win, f.getAttribute("lima-workspace"))),
@@ -282,16 +312,24 @@ function installMenus(win) {
       target = contextFolder(win, folderMenu);
       const workspace = target?.hasAttribute("lima-workspace");
       const agent = target?.hasAttribute("lima-agent");
+      featureItems(folderMenu, workspace ? ["workspace"] : ["folder"], target);
       doc.getElementById("lima-folder-chat").hidden = !workspace;
       doc.getElementById("lima-folder-tab").hidden = !target;
+      doc.getElementById("lima-folder-new-chat").hidden = !workspace || agent;
       doc.getElementById("lima-folder-note").hidden = !target;
       doc.getElementById("lima-folder-image").hidden = !workspace;
       doc.getElementById("lima-folder-dismiss").hidden = !agent;
       doc.getElementById("lima-folder-remove").hidden = !workspace || agent;
       doc.getElementById("lima-folder-rename").hidden = !workspace || agent;
+      doc.getElementById("lima-folder-history").hidden = !workspace || agent;
+      doc.getElementById("lima-folder-settings").hidden = !workspace || agent;
       doc.getElementById("lima-folder-reveal").hidden = !workspace || agent;
-      // Lima has one space: moving or sharing a folder between spaces doesn't apply.
-      for (const id of ["context_zenChangeFolderSpace", "context_zenShareFolder"]) { const node = doc.getElementById(id); if (node) node.hidden = true; }
+      const move = doc.getElementById("context_zenChangeFolderSpace");
+      if (move) move.hidden = !doc.documentElement.hasAttribute("lima-spaces") || !target ||
+        !!target.parentElement?.closest("zen-folder[lima-workspace]") ||
+        (!workspace && !!target.querySelector("zen-folder[lima-workspace]"));
+      const share = doc.getElementById("context_zenShareFolder");
+      if (share) share.hidden = true;
       Promise.resolve().then(() => tidySeparators(folderMenu));
       const deleteItem = doc.getElementById("context_zenFolderDelete");
       if (deleteItem) deleteItem.hidden = !!workspace;
@@ -315,14 +353,31 @@ function installMenus(win) {
       addTo,
       item("lima-tabctx-ask", "Ask Lima About Page", "star", () => askAboutPage(win, pageOf(contextTab()?.linkedBrowser))),
       item("lima-tabctx-send", "Send Page to Agent", "workspace", () => sendPageToAgent(win, pageOf(contextTab()?.linkedBrowser))),
+      item("lima-tabctx-snooze", "Snooze Tab", "moon", () => {
+        const tab = contextTab();
+        if (tab) return lazy.unloadTabs(win, tab.multiselected ? win.gBrowser.selectedTabs : [tab]);
+      }),
+      item("lima-tabctx-copy", "Copy Link", "copy", () => {
+        const clipboard = Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper);
+        const target = contextTab();
+        const tabs = target?.multiselected ? win.gBrowser.selectedTabs : [target];
+        const links = tabs.filter(Boolean).map(lazy.tabURL).filter(url => /^https?:/.test(url));
+        if (links.length) clipboard.copyString(links.join("\n"));
+      }),
       separator("lima-tabctx-page-sep"),
       item("lima-tabctx-note", "New Note", "note", () => LimaCreate.note(win, folderOfTab())),
       item("lima-tabctx-workspace", "New AI Workspace", "star", () => LimaCreate.workspace(win)),
       separator("lima-tabctx-sep"));
     tabMenu.addEventListener("popupshowing", event => {
       if (event.target !== tabMenu) return;
+      const target = contextTab();
+      const managed = !!target?.closest("zen-folder[lima-workspace]");
+      tabMenu.toggleAttribute("lima-managed-tab", managed);
+      featureItems(tabMenu, target && lazy.tabURL(target).startsWith("about:lima?note=") ? ["tab", "note"] : ["tab"], target);
       const web = /^https?:/.test(contextTab()?.linkedBrowser?.currentURI?.spec ?? "") && !lazy.PrivateBrowsingUtils.isWindowPrivate(win);
       for (const id of ["lima-tabctx-add", "lima-tabctx-ask", "lima-tabctx-send", "lima-tabctx-page-sep"]) doc.getElementById(id).hidden = !web;
+      doc.getElementById("lima-tabctx-copy").hidden = !web;
+      doc.getElementById("lima-tabctx-snooze").hidden = !web || target?.hasAttribute("pending");
       addTo.disabled = !lazy.LimaWorkspaces.roots(win).length;
     });
     organizeTabMenu(win, tabMenu);
@@ -368,13 +423,7 @@ function installMenus(win) {
   }
 }
 
-/* The tab menu, regrouped so the everyday actions are easy to find:
- *   Ask Lima About Page · Lima ▸
- *   New Tab Below · Reload · Duplicate · Mute
- *   Rename · Change Icon · Move to Folder ▸ · Split View
- *   More ▸ (everything else Firefox and Zen offer)
- *   Close Tab · Reopen Closed Tab
- * Items keep their ids, so Firefox and Zen still update and run them. */
+/* Keep the native command IDs so Zen can update and run its actions. */
 function organizeTabMenu(win, tabMenu) {
   const doc = win.document;
   if (doc.getElementById("lima-tabctx-more")) return;
@@ -397,16 +446,17 @@ function organizeTabMenu(win, tabMenu) {
   const [holder, holderPopup] = submenu("lima-tabctx-holder", "", null);
   holder.hidden = true;
 
-  limaPopup.append(...["lima-tabctx-add", "lima-tabctx-send", "lima-tabctx-page-sep", "lima-tabctx-note", "lima-tabctx-workspace"].map(take).filter(Boolean));
+  limaPopup.append(...["lima-tabctx-add", "lima-tabctx-page-sep", "lima-tabctx-note", "lima-tabctx-workspace"].map(take).filter(Boolean));
   const placed = new Set();
   const group = ids => ids.map(take).filter(node => node && !placed.has(node) && placed.add(node));
   const top = [
-    ...group(["lima-tabctx-ask"]), lima, sep("lima-tabctx-g1"),
-    ...group(["context_openANewTab", "context_reloadTab", "context_duplicateTab", "context_toggleMuteTab", "context_toggleMuteSelectedTabs"]), sep("lima-tabctx-g2"),
-    ...group(["context_zen-edit-tab-title", "context_zen-edit-tab-icon", "context_zenMoveToFolder", "context_zenSplitTabs"]), sep("lima-tabctx-g3"),
-    more, sep("lima-tabctx-g4"),
-    ...group(["context_closeTab", "context_undoCloseTab"]),
+    ...group(["context_pinTab", "context_unpinTab", "context_pinSelectedTabs", "context_unpinSelectedTabs"]),
+    ...group(["context_zen-edit-tab-title", "context_zenMoveToFolder", "context_zenSplitTabs", "lima-tabctx-snooze"]),
+    sep("lima-tabctx-g1"),
+    ...group(["lima-tabctx-send", "lima-tabctx-copy"]), more,
+    sep("lima-tabctx-g2"), ...group(["context_closeTab", "context_closeSelectedTabs"]),
   ];
+  morePopup.append(...group(["lima-tabctx-ask"]), lima);
   for (const node of [...tabMenu.children]) {
     if (node === lima || placed.has(node) || node.id?.startsWith("lima-tabctx-")) {
       if (node.localName === "menuseparator" && node.id?.startsWith("lima-tabctx-") && !node.id.startsWith("lima-tabctx-g")) holderPopup.append(node);
@@ -615,9 +665,12 @@ function attachDock(win) {
   const foot = doc.getElementById("zen-sidebar-foot-buttons");
   if (foot?.parentNode) {
     foot.before(dock);
-    const plus = doc.getElementById("zen-create-new-button");
-    if (plus?.parentElement === foot) plus.after(rail);
-    else foot.append(rail);
+    // The shortcuts close the footer row. Its ＋ moved to the bar above the
+    // tabs; editing the toolbar no longer leaves the row out of order.
+    keepInPlace(win, rail, () => {
+      if (foot.lastElementChild !== rail) foot.append(rail);
+      return foot;
+    });
   } else {
     dock.append(rail);
     (doc.getElementById("navigator-toolbox") ?? doc.documentElement).append(dock);
@@ -1077,7 +1130,7 @@ function attachServices(win, dock, rail, spotify, mic, hideSpotify) {
   const main = dock.querySelector("#lima-dock-main");
   const privateMode = lazy.PrivateBrowsingUtils.isWindowPrivate(win);
   const pref = "lima.sidebar.shortcuts";
-  const definitions = { tools: "Tools", inbox: "Gmail", calendar: "Google Calendar", spotify: "Music", downloads: "Downloads", mic: "Dictation", grammar: "Grammar settings" };
+  const definitions = { tools: "Tools", inbox: "Gmail", calendar: "Google Calendar", spotify: "Music", schedules: "Scheduled tasks", downloads: "Downloads", mic: "Dictation", grammar: "Grammar settings" };
   const settingsURL = section => `about:lima?view=integrations&section=${section}`;
   const gmailURL = "https://mail.google.com/mail/u/0/#inbox";
   const calendarURL = "https://calendar.google.com/calendar/u/0/r";
@@ -1113,10 +1166,18 @@ function attachServices(win, dock, rail, spotify, mic, hideSpotify) {
   const grammar = control("Grammar settings", "grammar", () => launch(settingsURL("grammar")));
   const downloads = lazy.LimaDownloads.attach(win, dock);
   const tools = control("Tools: everything Lima can do", "app", () => launch("about:lima?view=tools"));
-  const buttons = { tools, inbox, calendar, spotify, downloads, mic, grammar };
+  const schedules = control("Scheduled tasks", "clock", () => launch("about:lima?view=schedules"));
+  const buttons = { tools, inbox, calendar, spotify, schedules, downloads, mic, grammar };
   const settings = control("Settings", "sliders", () => launch("about:lima?view=integrations"));
   settings.id = "lima-settings-button";
-  (doc.getElementById("zen-sidebar-foot-buttons") ?? dock).append(settings);
+  // Settings sits at the top right of the sidebar, outside the rows you
+  // customize, so editing the toolbar can't move it.
+  const top = doc.getElementById("zen-sidebar-top-buttons");
+  if (top) keepInPlace(win, settings, () => {
+    if (top.lastElementChild !== settings) top.append(settings);
+    return top;
+  });
+  else dock.append(settings);
   const defaultOrder = Object.keys(definitions);
 
   function layout() {
@@ -1515,12 +1576,64 @@ function attachKeys(win) {
   }, true);
 }
 
+// MARK: Tabs bar
+//
+// The line between saved and open tabs. On hover: ＋ (create, Zen's footer
+// menu) at the left, a push broom in the middle (Smart Tab Cleanup) and Zen's
+// Clear at the right. Zen's "＋ New Tab" row below it is hidden.
+
+function attachTabsBar(win) {
+  const doc = win.document;
+  const privateMode = lazy.PrivateBrowsingUtils.isWindowPrivate(win);
+  const button = (className, label, icon, run) => {
+    const node = el(doc, "button", { class: `lima-tabs-bar-button ${className}`, title: label, "aria-label": label }, glyph(doc, icon));
+    node.addEventListener("click", event => {
+      event.stopPropagation();
+      try { run(node, event); } catch (error) { failed(win, label, error); }
+    });
+    return node;
+  };
+  const create = (anchor, event) => {
+    if (privateMode) { doc.getElementById("cmd_newNavigatorTab")?.doCommand(); return; }
+    const popup = doc.getElementById("zenCreateNewPopup");
+    if (!popup) { doc.getElementById("cmd_newNavigatorTab")?.doCommand(); return; }
+    popup.openPopup(anchor, "after_start", 0, 0, true, false, event);
+  };
+  const cleanUp = () => lazy.LimaTabs.openOrFocus(win, "about:lima?view=cleanup");
+  const decorate = () => {
+    for (const bar of doc.querySelectorAll(".pinned-tabs-container-separator:not([lima-tabs-bar])")) {
+      const line = bar.querySelector(":scope > toolbarseparator");
+      if (!line) continue;
+      bar.setAttribute("lima-tabs-bar", "");
+      bar.prepend(button("lima-tabs-bar-create", "New Tab, Note, Workspace…", "plus", create));
+      if (!privateMode) {
+        const second = doc.createXULElement("toolbarseparator");
+        second.setAttribute("flex", "1");
+        line.after(button("lima-tabs-bar-clean", "Clean up tabs", "broom", cleanUp), second);
+      }
+    }
+  };
+  decorate();
+  win.gZenWorkspaces?.promiseInitialized?.then(decorate).catch(() => {});
+  win.addEventListener("ZenWorkspacesUIUpdate", () => decorate());
+  win.addEventListener("AfterWorkspacesSessionRestore", () => decorate());
+}
+
 export const LimaSidebar = {
   attach(win) {
     try { installMenus(win); } catch (error) { log(`menus: ${error}\n${error.stack}`); }
     try { attachDock(win); } catch (error) { log(`dock: ${error}\n${error.stack}`); }
     try { attachFolderBehaviour(win); } catch (error) { log(`folders: ${error}\n${error.stack}`); }
     try { attachKeys(win); } catch (error) { log(`keys: ${error}`); }
+    try { attachTabsBar(win); } catch (error) { log(`tabs bar: ${error}\n${error.stack}`); }
+    // Sidebar features, one module each (docs/architecture/sidebar-workspaces.md).
+    if (!lazy.PrivateBrowsingUtils.isWindowPrivate(win)) {
+      for (const name of ["Layouts", "Focus", "Organize", "Appearance", "Spaces"]) {
+        try {
+          ChromeUtils.importESModule(`resource://lima/LimaSidebar${name}.sys.mjs`)[`LimaSidebar${name}`].install(win);
+        } catch (error) { log(`${name}: ${error}\n${error.stack}`); }
+      }
+    }
     try { attachMultiSelect(win); } catch (error) { log(`multiselect: ${error}`); }
     try { lazy.LimaSearchPanel.install(win); } catch (error) { log(`search: ${error}`); }
   },

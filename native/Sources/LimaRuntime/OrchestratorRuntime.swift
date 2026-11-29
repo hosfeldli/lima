@@ -104,6 +104,25 @@ extension Orchestrator {
 }
 
 extension Runtime {
+    private func taskTreeWithProviderAgents(_ id: String) async throws -> JSONValue {
+        let tree = try await orchestrator.tree(id)
+        let records = [tree["task"]].compactMap { $0 } + (tree["children"]?.arrayValue ?? [])
+        var result = tree.objectValue ?? [:]
+        var agents: [JSONValue] = []
+        for record in records {
+            guard let chatID = record["conversationID"]?.stringValue else { continue }
+            let since = record["createdAt"]?.doubleValue ?? 0
+            let children = await conversations.agentRegistry.list(chatID: chatID)
+            for agent in children where agent.lastActivityAt >= since {
+                agents.append(.object(["id": .string(agent.id), "provider": .string(agent.provider.rawValue),
+                    "name": .string(agent.name), "status": .string(agent.status.rawValue),
+                    "rootChatID": .string(agent.rootChatID), "parentAgentID": .string(agent.parentAgentID)]))
+            }
+        }
+        result["providerAgents"] = .array(agents)
+        return .object(result)
+    }
+
     func registerOrchestrator() {
 
         // Companion → Orchestrator: one persistent task per delegated request.
@@ -134,7 +153,7 @@ extension Runtime {
             guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Only the Lima interface can list tasks.") }
             let roots = await self.orchestrator.roots(limit: params.limit("limit", default: 20, maximum: 200), workspaceID: params.optionalString("workspaceId"))
             var rows: [JSONValue] = []
-            for root in roots { rows.append(try await self.orchestrator.tree(root.id)) }
+            for root in roots { rows.append(try await self.taskTreeWithProviderAgents(root.id)) }
             return .array(rows)
         }
         register("task.visualState") { [unowned self] _, context in
@@ -143,27 +162,27 @@ extension Runtime {
         }
         register("task.get") { [unowned self] params, context in
             guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Only the Lima interface can read a task.") }
-            return try await Self.bridged { try await self.orchestrator.tree(try params.string("id")) }
+            return try await Self.bridged { try await self.taskTreeWithProviderAgents(try params.string("id")) }
         }
         register("task.cancel") { [unowned self] params, context in
             guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Only the user can stop a task.") }
             try await Self.bridged { try await self.orchestrator.cancel(try params.string("id")) }
-            return try await self.orchestrator.tree(try params.string("id"))
+            return try await self.taskTreeWithProviderAgents(try params.string("id"))
         }
         register("task.pause") { [unowned self] params, context in
             guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Only the user can pause a task.") }
             try await Self.bridged { try await self.orchestrator.pause(try params.string("id")) }
-            return try await self.orchestrator.tree(try params.string("id"))
+            return try await self.taskTreeWithProviderAgents(try params.string("id"))
         }
         register("task.resume") { [unowned self] params, context in
             guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Only the user can resume a task.") }
             _ = try await Self.bridged { try await self.orchestrator.resume(try params.string("id")) }
-            return try await self.orchestrator.tree(try params.string("id"))
+            return try await self.taskTreeWithProviderAgents(try params.string("id"))
         }
         register("task.dismiss") { [unowned self] params, context in
             guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Only the user can dismiss a notice.") }
             _ = try await Self.bridged { try await self.orchestrator.dismiss(try params.string("id")) }
-            return try await self.orchestrator.tree(try params.string("id"))
+            return try await self.taskTreeWithProviderAgents(try params.string("id"))
         }
         register("task.concurrency") { [unowned self] params, context in
             guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Only the user can change agent concurrency.") }

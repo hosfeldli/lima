@@ -4,7 +4,8 @@
  * own tab events; private windows are never recorded. Smart Tab Cleanup
  * records what it closes here too, so a cleanup can be undone. */
 
-import { analyze } from "resource://lima/ui/tab-cleanup.sys.mjs";
+import { analyze, protection } from "resource://lima/ui/tab-cleanup.sys.mjs";
+import { keepInPlace } from "resource://lima/LimaSidebarLayout.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -20,8 +21,8 @@ const pending = [];
 let flushTimer = null;
 function flush() {
   flushTimer = null;
-  const entries = pending.splice(0);
-  if (entries.length) lazy.LimaBridge.request("browsing.record", { entries }).catch(() => {});
+  const entries = pending.splice(0).map(entry => thumbnailAllowed(entry.url) ? entry : { ...entry, thumbnail: null });
+  if (entries.length) return lazy.LimaBridge.request("browsing.record", { entries }).catch(() => {});
 }
 
 function spaceOf(win, tab) {
@@ -37,7 +38,7 @@ function entryFor(win, tab, reason, groupId = null) {
   const space = spaceOf(win, tab);
   const folder = tab.group?.isZenFolder ? tab.group : null;
   const image = typeof tab.image === "string" && tab.image.startsWith("data:image/") && tab.image.length < 8000 ? tab.image : null;
-  return { id: uuid(), url, title: tab.label || url, icon: image, thumbnail: tab.limaThumbnail?.url === url ? tab.limaThumbnail.data : null, at: Date.now(), space: space.id, spaceName: space.name,
+  return { id: uuid(), url, title: tab.label || url, icon: image, thumbnail: thumbnailAllowed(url) && tab.limaThumbnail?.url === url ? tab.limaThumbnail.data : null, at: Date.now(), space: space.id, spaceName: space.name,
     folder: folder?.label ?? null, folderId: folder?.id ?? null, workspaceId: tab.closest?.("zen-folder[lima-workspace]")?.getAttribute("lima-workspace") ?? null,
     reason, groupId };
 }
@@ -48,6 +49,7 @@ export function record(win, tab, reason, groupId = null) {
   if (!entry) return;
   pending.push(entry);
   flushTimer ??= win.setTimeout(flush, 400);
+  return entry;
 }
 
 /** A stable id for a tab while it's open. */
@@ -69,6 +71,7 @@ function excluded(url) {
   return Services.prefs.getStringPref("lima.rewind.thumbnailExclusions", "").split(",").map(item => item.trim().replace(/^www\./, "")).filter(Boolean)
     .some(item => host === item || host.endsWith(`.${item}`));
 }
+const thumbnailAllowed = url => thumbnailsOn() && !excluded(url);
 async function captureThumbnail(win, tab) {
   try {
     if (!thumbnailsOn() || tab.closing || !tab.linkedPanel) return;
@@ -86,7 +89,7 @@ async function captureThumbnail(win, tab) {
     canvas.getContext("2d").drawImage(bitmap, 0, 0);
     bitmap.close?.();
     const data = canvas.toDataURL("image/jpeg", 0.6);
-    if (data.length <= 60_000) {
+    if (data.length <= 60_000 && thumbnailAllowed(url) && lazy.tabURL(tab) === url) {
       tab.limaThumbnail = { url, data };
       // Also kept for this tab's Rewind timeline (its last 40 pages).
       tab.limaPages ??= new Map();
@@ -171,7 +174,7 @@ async function openRewindPanel(win, anchor) {
     const page = pages.get(stop.url);
     const host = hostOf(stop.url);
     const shade = hue(host);
-    const picture = page?.data && !excluded(stop.url)
+    const picture = page?.data && thumbnailAllowed(stop.url)
       ? h(doc, "img", { class: "rw-thumb", src: page.data, alt: "" })
       : h(doc, "div", { class: "rw-thumb rw-blank", style: `--rw-hue:${shade}` }, h(doc, "span", { text: host.slice(0, 1).toUpperCase() }));
     const steps = stop.forward ? `${stop.index - stops.findIndex(item => item.current)} forward` : stop.current ? "" : `${stops.findIndex(item => item.current) - stop.index} back`;
@@ -215,18 +218,26 @@ async function openRewindPanel(win, anchor) {
   panel.openPopup(anchor, "bottomleft topleft", 0, 0, false);
 }
 
-/** The ⏪ button beside Back: this tab's Rewind timeline. */
+/** The Rewind button, always right after Back: this tab's Rewind timeline. */
 function addToolbarButton(win) {
   const doc = win.document;
-  const back = doc.getElementById("back-button");
-  if (!back || doc.getElementById("lima-rewind-button")) return;
+  if (!doc.getElementById("back-button") || doc.getElementById("lima-rewind-button")) return;
   const button = doc.createXULElement("toolbarbutton");
   button.id = "lima-rewind-button";
   button.className = "toolbarbutton-1 chromeclass-toolbar-additional";
   button.setAttribute("label", "Rewind");
   button.setAttribute("tooltiptext", "Rewind this tab: every page it visited");
+  button.setAttribute("removable", "false");
+  button.setAttribute("overflows", "false");
   button.addEventListener("command", () => openRewindPanel(win, button).catch(error => console.error("Lima rewind", error)));
-  back.after(button);
+  // Zen rebuilds the toolbar from its saved layout, which put Rewind at the
+  // far end of the row; it goes back beside Back every time.
+  keepInPlace(win, button, () => {
+    const back = doc.getElementById("back-button");
+    if (!back?.parentNode) return null;
+    if (back.nextElementSibling !== button) back.after(button);
+    return back.parentNode;
+  });
 }
 
 export const LimaBrowsingRewind = {
@@ -243,9 +254,11 @@ export const LimaBrowsingRewind = {
       // A folder closing takes its tabs with it: they come back together.
       const folder = tab.group?.isZenFolder ? tab.group : null;
       const closingFolder = folder && (folder.removing || !folder.isConnected || folder.hasAttribute("closing"));
-      const reason = win.limaCleanupGroup ? "cleanup" : tab.hasAttribute("lima-ai") ? "agent" : mini ? "dismissed" : closingFolder ? "folder" : "closed";
-      const group = win.limaCleanupGroup ?? (closingFolder ? `${folder.id}:${Math.floor(Date.now() / 5000)}` : null);
-      record(win, tab, reason, group);
+      const cleanup = cleanupClosures.get(tab);
+      const reason = cleanup ? "cleanup" : tab.hasAttribute("lima-ai") ? "agent" : mini ? "dismissed" : closingFolder ? "folder" : "closed";
+      const group = cleanup?.id ?? (closingFolder ? `${folder.id}:${Math.floor(Date.now() / 5000)}` : null);
+      const entry = record(win, tab, reason, group);
+      if (entry && cleanup) cleanup.closed.push(entry);
     });
     // When you arrived on each page, for the tab's timeline.
     win.gBrowser.addTabsProgressListener({
@@ -275,10 +288,13 @@ export const LimaBrowsingRewind = {
    * closed tab's history when Firefox still has it. */
   async restore(win, ids) {
     const all = await lazy.LimaBridge.request("browsing.list", { limit: 3000 });
-    const entries = all.filter(entry => ids.includes(entry.id));
+    return this.restoreEntries(win, all.filter(entry => ids.includes(entry.id)));
+  },
+
+  async restoreEntries(win, entries) {
     const closed = (() => { try { return lazy.SessionStore.getClosedTabDataForWindow(win); } catch { return []; } })();
     let opened = null;
-    for (const entry of entries.reverse()) {
+    for (const entry of entries.toReversed()) {
       let tab = null;
       const index = closed.findIndex(item => item.state?.entries?.at?.(item.state.index - 1)?.url === entry.url || item.state?.entries?.some?.(step => step.url === entry.url));
       if (index >= 0) {
@@ -291,24 +307,26 @@ export const LimaBrowsingRewind = {
       opened ??= tab;
     }
     if (opened) win.gBrowser.selectedTab = opened;
-    await lazy.LimaBridge.request("browsing.markRestored", { ids }).catch(() => {});
+    if (entries.length) await lazy.LimaBridge.request("browsing.markRestored", { ids: entries.map(entry => entry.id) }).catch(() => {});
     return { restored: entries.length };
   },
 };
 
 /* Smart Tab Cleanup: analyze the current space's tabs (tab-cleanup.sys.mjs),
  * apply only the changes you chose, and undo them. */
-const cleanups = new Map();
+const cleanups = new WeakMap();
+const cleanupClosures = new WeakMap();
 
 function plainTab(win, tab) {
   const url = lazy.tabURL(tab) ?? "";
   const folder = tab.group?.isZenFolder ? tab.group : null;
   const workspaceFolder = tab.closest?.("zen-folder[lima-workspace]");
+  const browser = tab.linkedBrowser;
   return {
     id: tabId(tab), url, title: tab.label || url, lastAccessed: tab.lastAccessed || 0, pinned: tab.pinned && !folder, essential: tab.hasAttribute("zen-essential"),
     selected: tab.selected, playing: tab.hasAttribute("soundplaying"), sharing: tab.hasAttribute("sharing"), busy: tab.hasAttribute("busy"),
     agent: tab.hasAttribute("lima-ai") || workspaceFolder?.getAttribute("lima-status") === "working",
-    downloading: false, unsavedInput: tab.linkedBrowser?.hasBeforeUnload === true,
+    downloading: false, unsavedInput: !!browser?.browsingContext && browser.hasBeforeUnload === true,
     folder: folder?.label ?? null, folderId: folder?.id ?? null,
     workspace: workspaceFolder?.getAttribute("lima-workspace") ?? null,
     workspaceDone: ["done", "completed", "finished"].includes(workspaceFolder?.getAttribute("lima-status") ?? ""),
@@ -337,15 +355,19 @@ export const LimaTabCleanup = {
   },
 
   /** Applies the chosen changes; returns an id that undoes them. */
-  apply(win, changes) {
+  async apply(win, changes) {
+    if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Cleanup works in your normal windows.");
     const byId = new Map(spaceTabs(win).map(tab => [tabId(tab), tab]));
     const id = uuid();
-    const undo = { folders: [], unloaded: [] };
+    const undo = { id, folders: [], unloaded: [], closed: [] };
+    let grouped = 0;
     const closing = [];
+    const acted = new Set();
     const folders = new Map();
     for (const change of changes) {
       const tab = byId.get(change.tabId);
-      if (!tab || tab.selected || tab.pinned && !tab.group) continue;
+      if (!tab || acted.has(tab) || protection(plainTab(win, tab))) continue;
+      acted.add(tab);
       if (change.action === "close") closing.push(tab);
       else if (change.action === "unload") { try { if (win.gBrowser.discardBrowser(tab)) undo.unloaded.push(change.tabId); } catch {} }
       else if (change.action === "group" && change.destination) {
@@ -356,30 +378,53 @@ export const LimaTabCleanup = {
     for (const [label, tabs] of folders) {
       try {
         const folder = win.gZenFolders.createFolder(tabs, { label, collapsed: true });
-        if (folder) undo.folders.push(folder.id);
+        if (folder) {
+          undo.folders.push(folder.id);
+          grouped += tabs.filter(tab => tab.group === folder).length;
+        }
       } catch (error) { Services.console.logStringMessage(`[lima] cleanup folder: ${error}`); }
     }
     if (closing.length) {
-      win.limaCleanupGroup = id;
-      try { win.gBrowser.removeTabs(closing, { animate: false, skipPermitUnload: false }); } finally { win.limaCleanupGroup = null; }
-      flush();
+      for (const tab of closing) cleanupClosures.set(tab, undo);
+      try { win.gBrowser.removeTabs(closing, { animate: false, skipPermitUnload: false }); }
+      finally { for (const tab of closing) cleanupClosures.delete(tab); }
+      await flush();
     }
-    cleanups.set(id, undo);
-    return { id, closed: closing.length, grouped: [...folders.values()].flat().length, unloaded: undo.unloaded.length };
+    if (!cleanups.has(win)) cleanups.set(win, new Map());
+    const recent = cleanups.get(win);
+    recent.set(id, undo);
+    if (recent.size > 30) recent.delete(recent.keys().next().value);
+    return { id, closed: undo.closed.length, grouped, unloaded: undo.unloaded.length };
   },
 
-  /** Reopens what a cleanup closed (where it was) and ungroups its folders. */
+  /** Restore this run's actual changes, keeping group-only undo local. */
   async undo(win, id) {
-    const undo = cleanups.get(id);
-    const entries = (await lazy.LimaBridge.request("browsing.list", { limit: 3000 })).filter(entry => entry.groupId === id && !entry.restoredAt);
-    if (entries.length) await LimaBrowsingRewind.restore(win, entries.map(entry => entry.id));
-    for (const folderId of undo?.folders ?? []) {
+    if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Cleanup works in your normal windows.");
+    const recent = cleanups.get(win);
+    const undo = recent?.get(id);
+    if (!undo) {
+      const saved = (await lazy.LimaBridge.request("browsing.list", { limit: 3000 })).filter(entry => entry.groupId === id && !entry.restoredAt);
+      return LimaBrowsingRewind.restoreEntries(win, saved);
+    }
+    let restored = 0;
+    const failures = [];
+    for (const folderId of undo.folders) {
       const folder = win.document.getElementById(folderId);
       if (!folder?.isZenFolder) continue;
-      // Zen's own "Unpack folder": the tabs stay, the folder goes.
-      try { await folder.unpackTabs(); } catch (error) { Services.console.logStringMessage(`[lima] cleanup undo: ${error}`); }
+      try { await folder.unpackTabs(); } catch (error) { failures.push(`Unpack folder: ${error.message ?? error}`); }
     }
-    cleanups.delete(id);
-    return { restored: entries.length };
+    const unloaded = new Set(undo.unloaded);
+    for (const tab of win.gBrowser.tabs) {
+      if (!tab.closing && unloaded.has(tab.limaId) && (!tab.linkedPanel || tab.hasAttribute("pending"))) {
+        try { tab.linkedBrowser.reload(); } catch (error) { failures.push(`Reload tab: ${error.message ?? error}`); }
+      }
+    }
+    if (undo.closed.length) {
+      try { ({ restored } = await LimaBrowsingRewind.restoreEntries(win, undo.closed)); }
+      catch (error) { failures.push(`Reopen closed tabs: ${error.message ?? error}`); }
+    }
+    recent.delete(id);
+    if (failures.length) throw new Error(failures.join(". "));
+    return { restored };
   },
 };

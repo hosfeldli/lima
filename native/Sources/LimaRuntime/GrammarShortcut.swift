@@ -322,7 +322,8 @@ actor GrammarProcess {
         }
         if task?.isRunning == true { return }
         let process = Process()
-        process.executableURL = Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])
+        // From the background-only helper bundle: no Dock icon.
+        process.executableURL = URL(fileURLWithPath: CodeTrust.helperExecutable ?? CodeTrust.selfExecutable)
         process.arguments = ["grammar-shortcut"]
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice

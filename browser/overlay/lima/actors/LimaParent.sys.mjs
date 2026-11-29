@@ -144,6 +144,10 @@ export class LimaParent extends JSWindowActorParent {
           // Browsing Rewind reads and clears what you browsed, from its own page only.
           (method.startsWith("browsing.") && method !== "browsing.record" && win && !lazy.PrivateBrowsingUtils.isWindowPrivate(win) &&
           /^about:lima\?view=rewind(&|$)/.test(browser?.currentURI?.spec ?? ""));
+        if (["agents.list", "agents.detail", "agents.activity", "agents.processes", "agents.stopParent", "agents.stopChild", "agents.refresh"].includes(method) &&
+            (!win || lazy.PrivateBrowsingUtils.isWindowPrivate(win))) {
+          return { ok: false, code: "not_authorized", message: "Agent tracking is unavailable in private windows." };
+        }
         if (!personalAllowed && !journalAllowed && !ALLOWED_PREFIXES.some(p => method.startsWith(p)) && !ALLOWED_METHODS.has(method)) {
           return { ok: false, code: "not_authorized", message: `${method} is not available to Lima pages` };
         }
@@ -315,9 +319,23 @@ export class LimaParent extends JSWindowActorParent {
         } else win.gBrowser.addTab(url, { triggeringPrincipal: principal, inBackground: false });
         return null;
       }
+      // Sidebar layouts, focus, organizing, appearance and Spaces (LimaSidebarActions).
+      case "sidebarPrefs": {
+        if (!isSettingsPage(browser)) throw new Error("Change sidebar settings from Settings.");
+        const { SIDEBAR_PREFS, readSidebarPrefs, writeSidebarPref, sidebarWidth } = ChromeUtils.importESModule("resource://lima/LimaSidebarActions.sys.mjs");
+        const { key, value } = payload ?? {};
+        if (key === "restoreAppearance") {
+          for (const name of ["density", "showDomains", "showGuides", "closeButtons", "shadeWorkspaces"]) {
+            Services.prefs.clearUserPref(SIDEBAR_PREFS[name][0]);
+          }
+          sidebarWidth(win, 260);
+        } else if (key === "width") sidebarWidth(win, value);
+        else if (key) writeSidebarPref(String(key), value);
+        return { ...readSidebarPrefs(), width: sidebarWidth(win) };
+      }
       // Browsing preferences set from Settings: tab size and search-result cleanup.
       case "browsingPrefs": {
-        const ints = { tabHeight: ["lima.tabs.height", 22, 40, 26], unloadAfter: ["lima.tabs.unloadAfterMinutes", 0, 1440, 30],
+        const ints = { tabHeight: ["lima.tabs.height", 22, 40, 28], unloadAfter: ["lima.tabs.unloadAfterMinutes", 0, 1440, 30],
           searchWebSuggestions: ["lima.search.webSuggestions", 0, 8, 3], searchDimming: ["lima.search.dimming", 0, 30, 0] };
         const bools = { hideSearchAI: ["lima.search.hideAI", true], hideSearchAds: ["lima.search.hideAds", true],
           searchAsAddressBar: ["lima.search.replaceAddressBar", true], hideShorts: ["lima.youtube.hideShorts", true],
@@ -528,7 +546,7 @@ export class LimaParent extends JSWindowActorParent {
       }
       case "saveSidebarShortcuts": {
         if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return null;
-        const ids = ["tools", "inbox", "calendar", "spotify", "downloads", "mic", "grammar"];
+        const ids = ["tools", "inbox", "calendar", "spotify", "schedules", "downloads", "mic", "grammar"];
         const list = key => [...new Set((Array.isArray(payload?.[key]) ? payload[key] : []).filter(value => ids.includes(value)))];
         Services.prefs.setStringPref("lima.sidebar.shortcuts", JSON.stringify({ order: list("order"), hidden: list("hidden") }));
         return null;

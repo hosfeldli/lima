@@ -53,6 +53,7 @@ public final class Runtime: @unchecked Sendable {
     let scheduleAutonomy = ScheduleAutonomyLedger()
     /// What agents did, with before-snapshots for Agent Rewind.
     lazy var journal = ActivityJournal(store: store)
+    let executionProcesses: ExecutionProcessLedger
     public let notes: NotesService
     public let conversations: ConversationService
     public let terminals: TerminalService
@@ -118,7 +119,12 @@ public final class Runtime: @unchecked Sendable {
         executor.runtime = runtime
         // Report turns a restart interrupted, and pick up queued work.
         Task { await orchestrator.recover() }
+        Task { await conversations.reconcileRecentProviderSessions() }
         runtime.startScheduler()
+        await conversations.setProcessObserver { [weak runtime] in
+            Task { await runtime?.sampleExecutionProcesses() }
+        }
+        runtime.monitorExecutionProcesses()
         return runtime
     }
 
@@ -127,6 +133,7 @@ public final class Runtime: @unchecked Sendable {
                  orchestrator: Orchestrator, schedules: ScheduleService, sink: EventSink) async throws {
         self.paths = paths
         self.store = store
+        self.executionProcesses = ExecutionProcessLedger(store: store)
         self.notes = notes
         self.conversations = conversations
         self.terminals = terminals
@@ -144,6 +151,7 @@ public final class Runtime: @unchecked Sendable {
         registerTerminal()
         registerChat()
         registerChatResources()
+        registerAgentTracking()
         registerNotes()
         registerNoteImages()
         registerWorkspaceChats()
@@ -404,6 +412,8 @@ final class EventSink: @unchecked Sendable {
         guard let runtime else { return }
         runtime.trackConversation(event)
         switch event {
+        case .agentsUpdated(let id):
+            runtime.broadcast("agents.updated", .object(["chatID": .string(id)]))
         case .updated(let conversation):
             runtime.broadcast("chat.updated", (try? JSONValue.from(conversation)) ?? .null)
             let id = conversation.id

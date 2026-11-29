@@ -1,3 +1,5 @@
+import { workspaceLayout } from "resource://lima/LimaSidebarLayouts.sys.mjs";
+import { paintProviderAgents } from "resource://lima/LimaProviderAgents.sys.mjs";
 import { SETTLE } from "resource://lima/LimaMotion.sys.mjs";
 import { characterArt, generateMascot, mascotColors } from "resource://lima/ui/mascot-look.sys.mjs";
 /* AI workspaces in Zen's sidebar (docs/architecture/sidebar-workspaces.md).
@@ -127,6 +129,39 @@ class Workspaces {
   #mascots = new Map();
   #seenWorkspaceNotes = new Set();
   #finishedHelpers = new Set();
+  #providerAgents = new Map();
+  #providerAgentRequests = new Map();
+
+  async #refreshProviderAgents(chatID) {
+    const request = lazy.LimaBridge.request("agents.list", { chatID, providerOnly: true });
+    this.#providerAgentRequests.set(chatID, request);
+    try {
+      const agents = await request;
+      if (this.#providerAgentRequests.get(chatID) !== request) return;
+      this.#providerAgents.set(chatID, agents);
+      // Any chat of a workspace, not only its main one, can start subagents.
+      for (const win of lazy.BrowserWindowTracker.orderedWindows) {
+        for (const workspace of this.workspaces) {
+          const folder = this.folderFor(workspace.id, "folder", win);
+          if (folder?.tabs.some(tab => tabURL(tab) === `about:lima?chat=${chatID}`)) this.#paintProviderAgents(win, workspace, folder);
+        }
+      }
+    } catch (error) { log(error.message); }
+    finally {
+      if (this.#providerAgentRequests.get(chatID) === request) this.#providerAgentRequests.delete(chatID);
+    }
+  }
+
+  #paintProviderAgents(win, workspace, folder) {
+    if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return;
+    // Under each of the workspace's chats (not inside helper workspaces,
+    // which paint their own), the agents that chat started.
+    for (const tab of folder.tabs) {
+      const chatID = /^about:lima\?chat=([^&#]+)$/.exec(tabURL(tab))?.[1];
+      if (!chatID || tab.closest("zen-folder[lima-workspace]") !== folder) continue;
+      paintProviderAgents(win, folder, tab, this.#providerAgents.get(decodeURIComponent(chatID)));
+    }
+  }
   /** Workspace ID → where its agent's cursor is: { tab, point, action }. */
   #presence = new Map();
   #presenceWindows = new WeakSet();
@@ -152,6 +187,9 @@ class Workspaces {
     lazy.LimaBridge.onEvent(message => {
       const data = message.data;
       switch (message.event) {
+        case "agents.updated":
+          if (data?.chatID) this.#refreshProviderAgents(data.chatID);
+          break;
         case "schedule.updated":
           this.#noteSchedule(data);
           break;
@@ -170,6 +208,7 @@ class Workspaces {
           this.#workspaces.delete(data.id);
           this.#finishedHelpers.delete(data.id);
           this.#mascots.delete(workspace?.conversationID);
+          this.#providerAgents.delete(workspace?.conversationID);
           this.#enqueue(() => this.remove(data.id, data.parentId, workspace));
           break;
         }
@@ -214,7 +253,18 @@ class Workspaces {
     Services.obs.addObserver(repaint, "lima-theme-changed");
     this.#enqueue(async () => {
       const all = (await lazy.LimaBridge.request("workspace.list")).filter(workspace => !this.#archived.has(workspace.id));
-      const chats = await lazy.LimaBridge.request("chat.list").catch(() => []);
+      const [chats, providerAgents] = await Promise.all([
+        lazy.LimaBridge.request("chat.list").catch(() => []),
+        lazy.LimaBridge.request("agents.list", { providerOnly: true }).catch(() => []),
+      ]);
+      const byChat = new Map();
+      for (const agent of providerAgents) {
+        if (!byChat.has(agent.rootChatID)) byChat.set(agent.rootChatID, []);
+        byChat.get(agent.rootChatID).push(agent);
+      }
+      for (const [chatID, agents] of byChat) {
+        if (!this.#providerAgentRequests.has(chatID) && !this.#providerAgents.has(chatID)) this.#providerAgents.set(chatID, agents);
+      }
       for (const chat of chats) {
         if (chat.workspaceID && chat.lastStatus === "complete" && !chat.running) this.#finishedHelpers.add(chat.workspaceID);
         if (chat.workspaceID && !this.#mascots.has(chat.id)) this.#mascots.set(chat.id, chat.mascot ?? "classic");
@@ -281,17 +331,28 @@ class Workspaces {
   watchAutonomy(win) {
     if (win.limaAutonomyWatch || lazy.PrivateBrowsingUtils?.isWindowPrivate?.(win)) return;
     win.limaAutonomyWatch = true;
-    const mark = (workspaceId, on) => {
-      const folder = workspaceId && this.folderFor(workspaceId, "folder", win);
-      if (folder) folder.toggleAttribute("lima-autonomous", on);
+    // The ⚡ marks the conversation that has autonomy, not its workspace:
+    // its other chats don't share that authority. Tabs opened later pick the
+    // mark up from the set.
+    const autonomous = new Set();
+    const paint = () => {
+      for (const tab of win.gBrowser.tabs) {
+        const id = /^about:lima\?chat=([^&#]+)$/.exec(tabURL(tab))?.[1];
+        tab.toggleAttribute("lima-autonomous", !!id && autonomous.has(decodeURIComponent(id)));
+      }
     };
     const refresh = () => lazy.LimaBridge.request("chat.autonomous").then(chats => {
-      for (const folder of win.document.querySelectorAll("zen-folder[lima-autonomous]")) folder.removeAttribute("lima-autonomous");
-      for (const chat of chats ?? []) mark(chat.workspaceID, true);
+      autonomous.clear();
+      for (const chat of chats ?? []) if (chat?.id) autonomous.add(chat.id);
+      paint();
     }).catch(() => {});
     refresh();
+    for (const type of ["TabOpen", "SSTabRestored"]) win.gBrowser.tabContainer.addEventListener(type, () => win.requestAnimationFrame(paint));
     const off = lazy.LimaBridge.onEvent(message => {
-      if (message.event === "chat.autonomy") { if (message.data?.workspaceId) mark(message.data.workspaceId, message.data.on === true); else refresh(); }
+      if (message.event === "chat.autonomy") {
+        if (message.data?.id) { if (message.data.on === true) autonomous.add(message.data.id); else autonomous.delete(message.data.id); paint(); }
+        else refresh();
+      }
       if (message.event === "workspace.created") win.setTimeout(refresh, 800);
       if (Services.wm.getMostRecentWindow("navigator:browser") !== win) return;
       if (message.event === "workspace.takeControl" && /^https?:/.test(message.data?.url ?? "")) {
@@ -304,14 +365,14 @@ class Workspaces {
       if (message.event === "chat.updated" && message.data?.autonomous === true) {
         const chat = message.data;
         const last = chat.messages?.filter(entry => entry.role === "assistant").at(-1);
-        const working = ["streaming", "pending", "queued"].includes(last?.status);
+        const working = ["streaming", "pending", "queued"].includes(last?.status) || !!chat.waitingFor;
         win.limaAutonomyRunning ??= new Map();
         const was = win.limaAutonomyRunning.get(chat.id);
         win.limaAutonomyRunning.set(chat.id, working);
         if (was && !working && last?.status === "complete") {
           lazy.LimaBridge.request("autonomy.settings", {}).then(settings => {
             if (settings?.notify === false) return;
-            import("resource://lima/LimaSidebar.sys.mjs").then(({ showSidebarNotice }) => showSidebarNotice(win, { title: `⚡ ${chat.title} finished`, detail: "Its summary and Agent Rewind are in the chat.", tone: "ok",
+            import("resource://lima/LimaSidebar.sys.mjs").then(({ showSidebarNotice }) => showSidebarNotice(win, { title: `⚡ ${chat.title} finished`, detail: "Its summary is in the chat.", tone: "ok",
               actions: [["Open", () => lazy.LimaTabs.openOrFocus(win, `about:lima?chat=${encodeURIComponent(chat.id)}`)]] }));
           }).catch(() => {});
         }
@@ -391,8 +452,11 @@ class Workspaces {
   }
 
   #makeTab(win, workspace, entry) {
+    const folder = this.folderFor(workspace.id, "folder", win) ??
+      (workspace.parentID && this.folderFor(workspace.parentID, "folder", win));
     const tab = win.gBrowser.addTab(entry.url, {
       triggeringPrincipal: system(), inBackground: true, lazyTabTitle: entry.title, skipAnimation: true,
+      zenWorkspaceId: folder?.getAttribute("zen-workspace-id") || undefined,
     });
     this.#configureTab(win, tab, workspace, entry);
     return tab;
@@ -430,7 +494,10 @@ class Workspaces {
 
   #createFolder(win, tabs, label, parent = null, collapsed = false) {
     const options = { label, collapsed };
-    if (parent) options.insertAfter = parent.groupContainer.lastElementChild;
+    if (parent) {
+      options.insertAfter = parent.groupContainer.lastElementChild;
+      options.workspaceId = parent.getAttribute("zen-workspace-id");
+    }
     return preserveFolderDisclosure(parent, () => win.gZenFolders.createFolder(tabs, options));
   }
 
@@ -578,6 +645,7 @@ class Workspaces {
         : url?.startsWith("about:lima?terminal=") ? TERMINAL_ICON : url?.startsWith("about:lima?note=") ? NOTE_ICON : null;
       if (icon) { tab.setAttribute("lima-icon", icon); try { win.gBrowser.setIcon(tab, icon); } catch {} }
     }
+    this.#paintProviderAgents(win, workspace, folder);
     this.#paintFocus(workspace.id);
   }
 
@@ -623,6 +691,7 @@ class Workspaces {
 
   /** Chat, Terminal, notes first; subfolders after them. */
   #orderCore(win, folder) {
+    if (workspaceLayout(folder) !== "grouped") return;
     const rank = tab => {
       const url = tabURL(tab);
       return url?.startsWith("about:lima?chat=") ? 1 : url?.startsWith("about:lima?terminal=") ? 2 : url?.startsWith("about:lima?note=") ? 3 : 4;
@@ -780,7 +849,8 @@ class Workspaces {
       const web = /^https?:/.test(entry.url);
       const tab = tabs.find(item => web ? sameURL(tabURL(item), entry.url) : tabURL(item) === entry.url);
       if (!tab) continue;
-      const label = entry.label ?? null;
+      // A note's tab always carries the note's own title (LimaSidebarRows).
+      const label = entry.url.startsWith("about:lima?note=") ? null : entry.label ?? null;
       if (tab.limaLabelAs !== label) {
         const had = tab.limaLabelAs;
         tab.limaLabelAs = label;
@@ -1148,12 +1218,17 @@ class Workspaces {
     const folder = this.folderFor(id, "folder", win);
     if (!workspace || !folder) throw new Error("This workspace isn't in the sidebar of this window.");
     const url = tabURL(tab);
-    if (!/^https?:/.test(url)) throw new Error("Only web pages can be added to a workspace.");
+    const note = /^about:lima\?note=/.test(url);
+    if (!note && !/^https?:/.test(url)) throw new Error("Only web pages and notes can be added to a workspace.");
     const from = this.workspaceForTab(tab);
     if (from === id) return workspace;
     if (tab.pinned) win.gBrowser.unpinTab(tab);
+    // Zen's addTabs moves the node into the group without changing its Space.
+    const space = folder.getAttribute("zen-workspace-id");
+    if (space) tab.setAttribute("zen-workspace-id", space);
     let tabs = this.folderFor(id, "tabs", win);
-    if (tabs && tabs.group === folder) tabs.addTabs([tab]);
+    if (note) preserveFolderDisclosure(folder, () => folder.addTabs([tab]));
+    else if (tabs && tabs.group === folder) tabs.addTabs([tab]);
     else {
       tabs = this.#createFolder(win, [tab], "Tabs", folder);
       tabs.setAttribute("lima-tabs", id);
@@ -1162,10 +1237,11 @@ class Workspaces {
       this.#saveMap(map);
     }
     try { lazy.SessionStore.setCustomTabValue(tab, "lima-workspace", id); } catch {}
-    tabs.collapsed = false;
+    if (!note) tabs.collapsed = false;
     this.#animateTab(tab);
     await lazy.LimaBridge.request("workspace.organizeTabs", { id, tabs: [{ url, title: tab.label, folder: "" }] });
-    if (from && !this.#pages(win, from).some(page => sameURL(tabURL(page), url))) {
+    const originalFolder = from && this.folderFor(from, "folder", win);
+    if (from && !originalFolder?.tabs.some(page => this.workspaceForTab(page) === from && sameURL(tabURL(page), url))) {
       await lazy.LimaBridge.request("workspace.closeTab", { id: from, url });
     }
     return workspace;

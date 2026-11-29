@@ -52,6 +52,7 @@ const TOOLS = {
   animation_tween: ["Rendering in-between frames", "image", "write"],
   animation_export: ["Verifying animation export", "image", "test"],
   lima_search: ["Searching Lima", "search", "read"],
+  provider_diagnostic: ["Provider notice", "warning", "tool"],
   mcp_tool_call: ["Using an MCP tool", "integrations", "tool"],
 };
 
@@ -190,6 +191,7 @@ export function stepParts(raw, { cwd = "" } = {}) {
     const where = json ? relative(jsonField(detail, ["path"])) : "";
     if (pattern) return { verb: DONE[name], kind: "pattern", target: pattern, note: where ? `in ${where}` : "", full: pattern };
   }
+  if (name === "provider_diagnostic") return { verb: "Provider notice", kind: "text", target: detail, full: detail };
   const { label, detail: short, server } = toolActivity(raw);
   const url = json ? jsonField(detail, ["url"]) : /^https?:/.test(detail) ? detail : "";
   if (url) {

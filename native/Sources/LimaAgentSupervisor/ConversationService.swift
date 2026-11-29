@@ -107,6 +107,19 @@ public struct Conversation: Codable, Equatable, Sendable {
     /// the user (Lima enforces it; the agent can't change it).
     public var autonomous: Bool? = nil
     public var autonomousSince: Double? = nil
+    /// The agent ended its reply with background work still running; it
+    /// continues here, in a new reply, when that work finishes.
+    public var waitingFor: BackgroundWait? = nil
+}
+
+/// What a chat is waiting on between a reply and its follow-up.
+public struct BackgroundWait: Codable, Equatable, Sendable {
+    /// Descriptions of the CLI's pending background tasks.
+    public var tasks: [String]
+    /// When the reply ended (ms).
+    public var since: Double
+    /// The reply that started the work.
+    public var replyID: String
 }
 
 public enum ChatMascot: String, Codable, Sendable {
@@ -148,6 +161,7 @@ public struct ConversationSummary: Codable, Equatable, Sendable {
 
 public enum ConversationEvent: Sendable {
     case updated(Conversation)
+    case agentsUpdated(chatID: String)
     case delta(conversationID: String, messageID: String, text: String)
 }
 
@@ -179,15 +193,28 @@ public actor ConversationService {
 
     public static let collection = "conversations"
 
+    public let agentRegistry: UniversalAgentRegistry
     private let store: EncryptedStore
     private let discovery: CLIDiscovery
     private var conversations: [String: Conversation] = [:]
     private var running: [String: AgentRun] = [:]
+    private var observationRuns: [String: [CLIProvider: UUID]] = [:]
+    private var openCodeServers: [String: (run: UUID, session: String, server: OpenCodeAgentServer)] = [:]
+    private var inventoryRefreshes: Set<String> = []
+    private var openCodePermissionWaits: [UUID: Set<String>] = [:]
     private var queues: [String: [String]] = [:] // conversationID → queued user message IDs
     private var activeReply: [String: String] = [:] // conversationID → the reply the running CLI writes to
+    /// A finished reply's CLI still running background work; it starts a
+    /// follow-up turn by itself when that work ends (conversationID → run).
+    private var waitingRuns: [String: (runID: UUID, run: AgentRun)] = [:]
+    private var pendingTasks: [UUID: [String]] = [:] // run → its pending background tasks
+    private var stoppedWaiting: [UUID: String] = [:] // run → why Lima stopped waiting for it
     private let emit: @Sendable (ConversationEvent) -> Void
+    private var processObserver: (@Sendable () -> Void)?
     /// Where tool images are kept, per conversation (set by the runtime).
     private var mediaDirectory: URL?
+    public func setProcessObserver(_ observer: @escaping @Sendable () -> Void) { processObserver = observer }
+
     public func setMediaDirectory(_ url: URL) { mediaDirectory = url }
     /// Supplies per-conversation CLI extras (workspace MCP config, preamble).
     public typealias RunConfigurator = @Sendable (Conversation) async -> (arguments: [String], environment: [String: String], preamble: String?, sandbox: AgentSandbox?)
@@ -222,6 +249,7 @@ public actor ConversationService {
 
     public init(store: EncryptedStore, discovery: CLIDiscovery = CLIDiscovery(), emit: @escaping @Sendable (ConversationEvent) -> Void) async throws {
         self.store = store
+        agentRegistry = try await UniversalAgentRegistry(store: store)
         self.discovery = discovery
         self.emit = emit
         for var conversation in try await store.all(Conversation.self, collection: Self.collection) {
@@ -230,6 +258,13 @@ public actor ConversationService {
             for index in conversation.messages.indices where conversation.messages[index].status == .streaming {
                 conversation.messages[index].status = .failed
                 conversation.messages[index].error = AgentFailure(.processCrashed, "Interrupted when Lima's runtime restarted. Retry to continue.")
+            }
+            // The CLI that was going to continue didn't survive the restart.
+            if let wait = conversation.waitingFor {
+                if let index = conversation.messages.firstIndex(where: { $0.id == wait.replyID }) {
+                    conversation.messages[index].text += Self.waitNote("Lima's runtime restarted while the agent was waiting for background work, so it won't continue by itself. Send “continue” to have it check the results.")
+                }
+                conversation.waitingFor = nil
             }
             conversations[conversation.id] = conversation
         }
@@ -245,7 +280,7 @@ public actor ConversationService {
             let reply = conversation.messages.last { $0.role == .assistant }
             let settled = conversation.messages.last { $0.role == .assistant && $0.status == .complete }
             return ConversationSummary(id: conversation.id, title: conversation.title, provider: conversation.provider,
-                updatedAt: conversation.updatedAt, running: running[conversation.id] != nil, workspaceID: conversation.workspaceID,
+                updatedAt: conversation.updatedAt, running: running[conversation.id] != nil || waitingRuns[conversation.id] != nil, workspaceID: conversation.workspaceID,
                 lastStatus: reply?.status, lastMessageID: reply?.id, lastCreatedAt: reply?.createdAt,
                 lastErrorKind: reply?.error?.kind, lastProgress: reply?.progress, mascot: conversation.mascot,
                 companion: conversation.companion, taskIDs: conversation.taskIDs, createdAt: conversation.createdAt, autonomous: conversation.autonomous,
@@ -271,6 +306,33 @@ public actor ConversationService {
             .replacingOccurrences(of: #"[#*_`>|]+"#, with: "", options: .regularExpression)
         let flat = (summary ?? prose).split(whereSeparator: \.isWhitespace).joined(separator: " ")
         return flat.count > limit ? String(flat.prefix(limit - 1)) + "…" : flat
+    }
+
+    public func activeProcessRoots() -> [String: [Int32]] {
+        var roots: [String: [Int32]] = [:]
+        for (id, run) in running {
+            if let pid = run.processID { roots[id, default: []].append(pid) }
+        }
+        for (id, waiting) in waitingRuns {
+            if let pid = waiting.run.processID { roots[id, default: []].append(pid) }
+        }
+        for (id, provider) in openCodeServers {
+            if let pid = provider.server.processID { roots[id, default: []].append(pid) }
+        }
+        return roots
+    }
+
+    public func isObserving(chatID: String, provider: CLIProvider, sessionID: String) -> Bool {
+        guard let chat = conversations[chatID], chat.cliSessionID == sessionID,
+              let replyID = activeReply[chatID],
+              chat.messages.last(where: { $0.id == replyID })?.provider == provider else { return false }
+        return running[chatID]?.processID != nil
+    }
+
+    public func stopObservedRun(chatID: String, provider: CLIProvider, sessionID: String) -> Bool {
+        guard isObserving(chatID: chatID, provider: provider, sessionID: sessionID) else { return false }
+        running[chatID]?.cancel()
+        return true
     }
 
     public func get(_ id: String) throws -> Conversation {
@@ -299,8 +361,16 @@ public actor ConversationService {
 
     public func delete(_ id: String) async throws {
         running[id]?.cancel()
+        if let waiting = waitingRuns.removeValue(forKey: id) {
+            stoppedWaiting[waiting.runID] = ""
+            waiting.run.cancel()
+        }
+        queues[id] = nil
         conversations[id] = nil
+        observationRuns[id] = nil
+        openCodeServers.removeValue(forKey: id)?.server.close()
         try await store.delete(collection: Self.collection, id: id)
+        await agentRegistry.remove(chatID: id)
     }
 
     /// Changing provider or model never breaks the conversation: the next
@@ -364,6 +434,10 @@ public actor ConversationService {
             return try get(id)
         }
         try await save(conversation)
+        // A run waiting on background work belongs to the old choice.
+        if changed, let waiting = waitingRuns[id] {
+            stopWaiting(id, runID: waiting.runID, reason: "Stopped waiting for background work when you switched the model.")
+        }
         return conversation
     }
 
@@ -378,14 +452,15 @@ public actor ConversationService {
     public func send(_ id: String, text: String, mode: SendMode = .queue, attachments: [ChatAttachment] = []) async throws -> Conversation {
         var conversation = try get(id)
         if conversation.mascot == nil { conversation.mascot = ChatMascot.suggested(for: text) }
-        let busy = running[id] != nil || conversation.messages.contains { $0.status == .streaming }
+        let waiting = waitingRuns[id] != nil
+        let busy = running[id] != nil || waiting || conversation.messages.contains { $0.status == .streaming }
         var message = ChatMessage(id: UUID().uuidString, role: .user, text: text, createdAt: Self.now(),
                                   status: busy ? .queued : .complete, error: nil, tools: [])
         if !attachments.isEmpty { message.attachments = attachments }
         conversation.messages.append(message)
         if conversation.title == "New conversation" { conversation.title = Self.title(from: text) }
         try await save(conversation)
-        if !busy || (running[id] == nil && activeReply[id] == nil) {
+        if !busy || (running[id] == nil && activeReply[id] == nil && !waiting) {
             try await startTurn(id, userMessageID: message.id)
         }
         else if mode == .interrupt { return try await interrupt(id, messageID: message.id) }
@@ -403,6 +478,16 @@ public actor ConversationService {
         }
         queues[id]?.removeAll { $0 == messageID }
         let run = running.removeValue(forKey: id)
+        // Sending now while the agent waits on background work stops the
+        // wait: the new turn resumes the same session, which can check on it.
+        if let waiting = waitingRuns.removeValue(forKey: id) {
+            stoppedWaiting[waiting.runID] = ""
+            waiting.run.cancel()
+            if let wait = conversation.waitingFor, let index = conversation.messages.firstIndex(where: { $0.id == wait.replyID }) {
+                conversation.messages[index].text += Self.waitNote("Stopped waiting for background work when you sent a new message.")
+            }
+            conversation.waitingFor = nil
+        }
         if activeReply[id] != nil {
             // The stopped run's late events find no active reply and are dropped.
             if let replyID = activeReply.removeValue(forKey: id),
@@ -442,7 +527,7 @@ public actor ConversationService {
     /// records its request and what Lima did, so a later follow-up has the
     /// whole exchange as context. Optionally links handed-off tasks.
     public func record(_ id: String, role: ChatMessage.Role, text: String, taskIDs: [String] = []) async throws -> Conversation {
-        guard running[id] == nil else { throw ConversationError.notEditable("Wait for the reply to finish") }
+        guard running[id] == nil, waitingRuns[id] == nil else { throw ConversationError.notEditable("Wait for the reply to finish") }
         var conversation = try get(id)
         let trimmed = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(20_000))
         if !trimmed.isEmpty {
@@ -471,8 +556,8 @@ public actor ConversationService {
         guard let conversation = conversations[id],
               let reply = conversation.messages.first(where: { $0.id == replyID }),
               reply.status == .failed, let scheduled = reply.retryAt, abs(scheduled - at) < 1000 else { return }
-        guard running[id] == nil, conversation.messages.last(where: { $0.role == .assistant })?.id == replyID else {
-            if running[id] != nil { scheduleAutoRetry(id, replyID: replyID, at: (Date().timeIntervalSince1970 + 60) * 1000) }
+        guard running[id] == nil, waitingRuns[id] == nil, conversation.messages.last(where: { $0.role == .assistant })?.id == replyID else {
+            if running[id] != nil || waitingRuns[id] != nil { scheduleAutoRetry(id, replyID: replyID, at: (Date().timeIntervalSince1970 + 60) * 1000) }
             return
         }
         _ = try? await retry(id, assistantMessageID: replyID)
@@ -490,7 +575,7 @@ public actor ConversationService {
     /// Retry the turn that produced a failed assistant message.
     public func retry(_ id: String, assistantMessageID: String) async throws -> Conversation {
         let conversation = try get(id)
-        guard running[id] == nil, !conversation.messages.contains(where: { $0.status == .streaming }) else {
+        guard running[id] == nil, waitingRuns[id] == nil, !conversation.messages.contains(where: { $0.status == .streaming }) else {
             throw ConversationError.notEditable("Wait for the current reply to finish before retrying.")
         }
         guard let index = conversation.messages.firstIndex(where: {
@@ -507,7 +592,7 @@ public actor ConversationService {
     /// Edit a user message: later turns are discarded and the conversation
     /// continues from the edited message in a fresh CLI session.
     public func edit(_ id: String, messageID: String, text: String) async throws -> Conversation {
-        guard running[id] == nil else { throw ConversationError.notEditable("Stop the running reply before editing") }
+        guard running[id] == nil, waitingRuns[id] == nil else { throw ConversationError.notEditable("Stop the running reply before editing") }
         var conversation = try get(id)
         guard let index = conversation.messages.firstIndex(where: { $0.id == messageID && $0.role == .user }) else {
             throw ConversationError.messageNotFound(messageID)
@@ -525,6 +610,10 @@ public actor ConversationService {
     @discardableResult
     public func cancel(_ id: String) async -> [String] {
         queues[id] = nil
+        if let waiting = waitingRuns[id] {
+            stoppedWaiting[waiting.runID] = "You stopped waiting for the agent's background work."
+            waiting.run.cancel()
+        }
         guard var conversation = conversations[id] else { return [] }
         let queued = conversation.messages.filter { $0.role == .user && $0.status == .queued }
         var stoppingStartup = false
@@ -698,11 +787,54 @@ public actor ConversationService {
             if let preamble = extras.preamble { request.prompt = preamble + "\n\n" + request.prompt }
         }
         guard activeReply[id] == reply.id, conversations[id] != nil else { return }
-        let run = AgentRun(request: request, executable: executable, searchPath: discovery.searchPaths)
+        let server = provider == .opencode ? await OpenCodeAgentServer.start(request: request, executable: executable, searchPath: discovery.searchPaths) : nil
+        guard activeReply[id] == reply.id, conversations[id] != nil else { server?.close(); return }
+        if let server {
+            request.extraArguments += ["--server", server.url.absoluteString]
+            request.extraEnvironment["OPENCODE_SERVER_USERNAME"] = "opencode"
+            request.extraEnvironment["OPENCODE_SERVER_PASSWORD"] = server.password
+        }
+        let run = AgentRun(request: request, executable: executable, searchPath: discovery.searchPaths, stopProvider: { server?.close() })
         running[id] = run
+        processObserver?()
 
+        let workspaceID = conversation.workspaceID
+        let observationID = UUID()
+        observationRuns[id, default: [:]][provider] = observationID
+        let firstReplyID = reply.id
         Task { [weak self] in
-            for await event in run.events { await self?.handle(event, conversationID: id, replyID: reply.id) }
+            var observedSessions = Set<String>()
+            var startedInventory = false
+            // The reply this run writes to: a follow-up turn after background
+            // work gets a reply of its own.
+            var replyID = firstReplyID
+            for await event in run.events {
+                guard let self else { break }
+                if case .providerAgents(let agents) = event {
+                    observedSessions.formUnion(agents.map(\.sessionID))
+                    await self.ingest(agents, chatID: id, workspaceID: workspaceID, provider: provider)
+                } else if case .backgroundTasks(let tasks) = event {
+                    await self.noteBackgroundTasks(id, runID: observationID, tasks: tasks)
+                } else {
+                    switch event {
+                    case .completed: await self.holdForBackground(id, runID: observationID, run: run, replyID: replyID)
+                    case .failed: break
+                    default: if let resumed = await self.resumeAfterBackground(id, runID: observationID) { replyID = resumed }
+                    }
+                    await self.handle(event, conversationID: id, replyID: replyID)
+                    if case .session(let session) = event {
+                        observedSessions.insert(session)
+                        if !startedInventory && (provider == .codex || server != nil) {
+                            startedInventory = true
+                            await self.startInventory(chatID: id, provider: provider, session: session, runID: observationID, server: server)
+                        }
+                    }
+                }
+            }
+            await self?.backgroundRunEnded(id, runID: observationID)
+            await self?.endObservation(chatID: id, provider: provider, runID: observationID, sessions: observedSessions)
+            await self?.clearPermissionWaits(observationID)
+            server?.close()
         }
         let replyID = reply.id
         Task { [weak self] in
@@ -713,6 +845,140 @@ public actor ConversationService {
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(Double(minutes) * 60))
             await self?.stopForLimit(id, replyID: replyID, reason: "it ran for \(minutes) minutes, the most one run may take.")
+        }
+    }
+
+    public func reconcileRecentProviderSessions() async {
+        let records = await agentRegistry.list()
+        let recent = records.filter { $0.provider != .claude && $0.status == .disconnected }
+            .sorted { $0.lastActivityAt > $1.lastActivityAt }
+        var visited = Set<String>()
+        for agent in recent where visited.count < 4 && visited.insert(agent.rootChatID).inserted {
+            await refreshAgentInventory(agent.rootChatID)
+        }
+    }
+
+    public func openCodeExecutionToken(_ chatID: String) -> String? {
+        if let reply = activeReply[chatID],
+           conversations[chatID]?.messages.first(where: { $0.id == reply })?.provider == .opencode {
+            return reply
+        }
+        return openCodeServers[chatID]?.run.uuidString
+    }
+
+    public func stopOpenCodeExecution(_ chatID: String, token: String) async {
+        guard openCodeExecutionToken(chatID) == token else { return }
+        openCodeServers.removeValue(forKey: chatID)?.server.close()
+        if let run = running[chatID] { run.cancel() }
+        else if activeReply[chatID] != nil { _ = await cancel(chatID) }
+    }
+
+    public func canInterruptProviderAgent(_ agent: TrackedAgent) -> Bool {
+        guard agent.provider == .opencode, let owned = openCodeServers[agent.rootChatID],
+              owned.session == agent.providerSessionID else { return false }
+        return owned.server.isRunning
+    }
+
+    public func interruptProviderAgent(_ agent: TrackedAgent) async -> Bool {
+        guard canInterruptProviderAgent(agent), let owned = openCodeServers[agent.rootChatID],
+              await owned.server.interrupt(agent.providerAgentID) else { return false }
+        let event = ProviderAgentEvent(sessionID: owned.session, agentID: agent.providerAgentID, status: .cancelled)
+        await ingest([event], chatID: agent.rootChatID, workspaceID: agent.workspaceID, provider: agent.provider)
+        return true
+    }
+
+    public func refreshAgentInventory(_ chatID: String) async {
+        guard inventoryRefreshes.insert(chatID).inserted else { return }
+        defer { inventoryRefreshes.remove(chatID) }
+        guard let chat = conversations[chatID] else { return }
+        if let owned = openCodeServers[chatID] {
+            if let events = await owned.server.inventory(root: owned.session), openCodeServers[chatID]?.run == owned.run {
+                let waiting = openCodePermissionWaits[owned.run] ?? []
+                let updated = events.map { observation in
+                    var event = observation
+                    if event.status == .working && waiting.contains(event.agentID) { event.status = .attention }
+                    return event
+                }
+                await ingest(updated, chatID: chatID, workspaceID: chat.workspaceID, provider: .opencode)
+            }
+            return
+        }
+        guard chat.provider != .claude, let root = chat.cliSessionID, let executable = discovery.locate(chat.provider) else { return }
+        var request = AgentRunRequest(provider: chat.provider, prompt: "", workingDirectory: URL(fileURLWithPath: chat.workingDirectory), mode: .chat)
+        if let configurator {
+            let location = await configurator(chat)
+            request.sandbox = location.sandbox
+            request.extraEnvironment = location.environment
+        }
+        let recovered: [ProviderAgentEvent]?
+        if chat.provider == .codex {
+            recovered = await CodexAgentInventory.load(root: root, request: request, executable: executable, searchPath: discovery.searchPaths)
+        } else if let observer = await OpenCodeAgentServer.start(request: request, executable: executable, searchPath: discovery.searchPaths) {
+            recovered = await observer.inventory(root: root)
+            observer.close()
+        } else { return }
+        if let recovered, conversations[chatID]?.cliSessionID == root {
+            await ingest(recovered, chatID: chatID, workspaceID: chat.workspaceID, provider: chat.provider)
+        }
+    }
+
+    private func ingest(_ events: [ProviderAgentEvent], chatID: String, workspaceID: String?, provider: CLIProvider) async {
+        guard conversations[chatID] != nil, !events.isEmpty else { return }
+        if await agentRegistry.apply(events, chatID: chatID, workspaceID: workspaceID, provider: provider) {
+            emit(.agentsUpdated(chatID: chatID))
+        }
+    }
+
+    private func monitorInventory(chatID: String, provider: CLIProvider, runID: UUID) async {
+        while observationRuns[chatID]?[provider] == runID {
+            await refreshAgentInventory(chatID)
+            try? await Task.sleep(for: .seconds(10))
+        }
+    }
+
+    private func startInventory(chatID: String, provider: CLIProvider, session: String, runID: UUID, server: OpenCodeAgentServer?) {
+        guard observationRuns[chatID]?[provider] == runID else { return }
+        if let server {
+            openCodeServers[chatID] = (runID, session, server)
+            processObserver?()
+            Task { [weak self] in
+                await server.followPermissions(root: session) { [weak self] event in
+                    await self?.observeOpenCodePermission(chatID: chatID, runID: runID, event: event)
+                }
+            }
+        }
+        Task { [weak self] in await self?.monitorInventory(chatID: chatID, provider: provider, runID: runID) }
+    }
+
+    private func observeOpenCodePermission(chatID: String, runID: UUID, event: ProviderAgentEvent) async {
+        guard openCodeServers[chatID]?.run == runID, let chat = conversations[chatID] else { return }
+        if event.status == .attention { openCodePermissionWaits[runID, default: []].insert(event.agentID) }
+        else { openCodePermissionWaits[runID]?.remove(event.agentID) }
+        await ingest([event], chatID: chatID, workspaceID: chat.workspaceID, provider: .opencode)
+    }
+
+    private func clearPermissionWaits(_ runID: UUID) { openCodePermissionWaits[runID] = nil }
+
+    private func endObservation(chatID: String, provider: CLIProvider, runID: UUID, sessions: Set<String>) async {
+        guard observationRuns[chatID]?[provider] == runID else { return }
+        if !sessions.isEmpty && (provider == .codex || openCodeServers[chatID]?.run == runID) {
+            await refreshAgentInventory(chatID)
+            for _ in 0..<6 {
+                guard observationRuns[chatID]?[provider] == runID,
+                      await agentRegistry.list(chatID: chatID).contains(where: {
+                          $0.provider == provider && sessions.contains($0.providerSessionID) && $0.status == .working
+                      }) else { break }
+                try? await Task.sleep(for: .seconds(5))
+                await refreshAgentInventory(chatID)
+            }
+        }
+        guard observationRuns[chatID]?[provider] == runID else { return }
+        observationRuns[chatID]?[provider] = nil
+        if openCodeServers[chatID]?.run == runID { openCodeServers[chatID] = nil }
+        for session in sessions where observationRuns[chatID]?[provider] == nil {
+            if await agentRegistry.disconnected(chatID: chatID, provider: provider, sessionID: session) {
+                emit(.agentsUpdated(chatID: chatID))
+            }
         }
     }
 
@@ -728,6 +994,7 @@ public actor ConversationService {
     private func handle(_ event: AgentStreamEvent, conversationID id: String, replyID: String) async {
         guard activeReply[id] == replyID, var conversation = conversations[id], let index = conversation.messages.firstIndex(where: { $0.id == replyID }) else { return }
         switch event {
+        case .providerAgents, .backgroundTasks: break
         case .session(let session):
             let reply = conversation.messages[index]
             if reply.provider == conversation.provider && reply.model == conversation.model {
@@ -752,17 +1019,27 @@ public actor ConversationService {
             conversations[id] = conversation
             emit(.delta(conversationID: id, messageID: replyID, text: text))
         case .change(let added, let removed):
-            guard var steps = conversation.messages[index].steps, !steps.isEmpty else { return }
-            steps[steps.count - 1].added = (steps[steps.count - 1].added ?? 0) + added
-            steps[steps.count - 1].removed = (steps[steps.count - 1].removed ?? 0) + removed
+            guard var steps = conversation.messages[index].steps,
+                  let step = steps.lastIndex(where: { !$0.tool.hasPrefix("provider_diagnostic: ") }) else { return }
+            steps[step].added = (steps[step].added ?? 0) + added
+            steps[step].removed = (steps[step].removed ?? 0) + removed
             conversation.messages[index].steps = steps
             conversations[id] = conversation
             emit(.updated(conversation))
         case .image(let data, let type):
             guard let mediaID = saveMedia(data, type: type, conversationID: id) else { return }
             var steps = conversation.messages[index].steps ?? []
-            if steps.isEmpty { steps.append(ChatStep(tool: "Image")) }
-            steps[steps.count - 1].images = Array(((steps[steps.count - 1].images ?? []) + [mediaID]).suffix(12))
+            let step = steps.lastIndex { !$0.tool.hasPrefix("provider_diagnostic: ") } ?? steps.endIndex
+            if step == steps.endIndex { steps.append(ChatStep(tool: "Image")) }
+            steps[step].images = Array(((steps[step].images ?? []) + [mediaID]).suffix(12))
+            conversation.messages[index].steps = steps
+            conversations[id] = conversation
+            emit(.updated(conversation))
+        case .diagnostic(let message):
+            let entry = ChatStep(tool: "provider_diagnostic: \(message)")
+            var steps = conversation.messages[index].steps ?? []
+            guard !steps.contains(entry), steps.lazy.filter({ $0.tool.hasPrefix("provider_diagnostic: ") }).prefix(12).count < 12 else { return }
+            steps.append(entry)
             conversation.messages[index].steps = steps
             conversations[id] = conversation
             emit(.updated(conversation))
@@ -780,6 +1057,85 @@ public actor ConversationService {
         }
     }
 
+    // MARK: Background work between turns
+
+    static func waitNote(_ text: String) -> String { "\n\n_\(text)_" }
+
+    private func noteBackgroundTasks(_ id: String, runID: UUID, tasks: [String]) {
+        pendingTasks[runID] = tasks
+        guard !tasks.isEmpty, waitingRuns[id]?.runID == runID, var conversation = conversations[id], conversation.waitingFor != nil else { return }
+        conversation.waitingFor?.tasks = tasks
+        conversations[id] = conversation
+        emit(.updated(conversation))
+    }
+
+    /// A reply is about to complete. If its CLI still has background work,
+    /// the chat waits for the follow-up turn instead of ending there.
+    private func holdForBackground(_ id: String, runID: UUID, run: AgentRun, replyID: String) {
+        guard activeReply[id] == replyID, let tasks = pendingTasks[runID], !tasks.isEmpty, run.isRunning else { return }
+        waitingRuns[id] = (runID, run)
+        let minutes = limits.maxMinutes
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Double(minutes) * 60))
+            await self?.stopWaiting(id, runID: runID, reason: "Lima stopped waiting after \(minutes) minutes without a follow-up. Send “continue” to have the agent check the results.")
+        }
+    }
+
+    private func stopWaiting(_ id: String, runID: UUID, reason: String) {
+        guard let waiting = waitingRuns[id], waiting.runID == runID else { return }
+        stoppedWaiting[runID] = reason
+        waiting.run.cancel()
+    }
+
+    /// The CLI started its follow-up turn: a new reply, below the one that waited.
+    private func resumeAfterBackground(_ id: String, runID: UUID) async -> String? {
+        // A run told to stop can still send a late event; it stays stopped.
+        guard waitingRuns[id]?.runID == runID, stoppedWaiting[runID] == nil, var conversation = conversations[id] else { return nil }
+        let waiting = waitingRuns.removeValue(forKey: id)!
+        let previous = conversation.messages.first { $0.id == conversation.waitingFor?.replyID } ?? conversation.messages.last { $0.role == .assistant }
+        var reply = ChatMessage(id: UUID().uuidString, role: .assistant, text: "", createdAt: Self.now(), status: .streaming, error: nil, tools: [])
+        reply.provider = previous?.provider ?? conversation.provider
+        reply.model = previous?.model
+        reply.effort = previous?.effort
+        reply.notice = "Background work finished, so the agent picked up where it left off."
+        reply.progress = .thinking
+        conversation.waitingFor = nil
+        let position = conversation.messages.firstIndex { $0.role == .user && $0.status == .queued } ?? conversation.messages.endIndex
+        conversation.messages.insert(reply, at: position)
+        activeReply[id] = reply.id
+        running[id] = waiting.run
+        try? await save(conversation)
+        processObserver?()
+        let replyID = reply.id
+        let minutes = limits.maxMinutes
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Double(minutes) * 60))
+            await self?.stopForLimit(id, replyID: replyID, reason: "it ran for \(minutes) minutes, the most one run may take.")
+        }
+        return replyID
+    }
+
+    /// The CLI exited. If the chat was still waiting on it, say so on the
+    /// reply that waited, and run anything queued behind it.
+    private func backgroundRunEnded(_ id: String, runID: UUID) async {
+        pendingTasks[runID] = nil
+        let stopped = stoppedWaiting.removeValue(forKey: runID)
+        guard waitingRuns[id]?.runID == runID else { return }
+        waitingRuns[id] = nil
+        guard var conversation = conversations[id] else { return }
+        let note = stopped ?? "The agent's background work ended without a follow-up from the agent. Send “continue” to have it check the results."
+        if !note.isEmpty, let wait = conversation.waitingFor, let index = conversation.messages.firstIndex(where: { $0.id == wait.replyID }) {
+            conversation.messages[index].text += Self.waitNote(note)
+        }
+        conversation.waitingFor = nil
+        try? await save(conversation)
+        if running[id] == nil, activeReply[id] == nil, var queue = queues[id], !queue.isEmpty {
+            let next = queue.removeFirst()
+            queues[id] = queue
+            try? await startTurn(id, userMessageID: next)
+        }
+    }
+
     private func finishTurn(_ id: String, replyID: String, result: AgentStreamEvent) async throws {
         guard var conversation = conversations[id], let index = conversation.messages.firstIndex(where: { $0.id == replyID }) else {
             if activeReply[id] == replyID { activeReply[id] = nil; running[id] = nil }
@@ -789,13 +1145,17 @@ public actor ConversationService {
         case .completed(let text):
             if !text.isEmpty { conversation.messages[index].text = text }
             conversation.messages[index].status = .complete
+            if let waiting = waitingRuns[id] {
+                conversation.waitingFor = BackgroundWait(tasks: pendingTasks[waiting.runID] ?? [], since: Self.now(), replyID: replyID)
+            }
             let outside = changesOutside(conversation.messages[index].tools, folder: conversation.workingDirectory)
             conversation.messages[index].outside = outside.isEmpty ? nil : outside
         case .failed(let failure):
             if failure.kind == .rateLimited, try await switchProvider(&conversation, replyIndex: index, failure: failure) { return }
             let reply = conversation.messages[index]
             if (failure.kind == .processCrashed || failure.kind == .connection),
-               reply.recovered != true, reply.text.isEmpty, reply.tools.isEmpty, reply.steps?.isEmpty != false,
+               reply.recovered != true, reply.text.isEmpty, reply.tools.isEmpty,
+               reply.steps?.allSatisfy({ $0.tool.hasPrefix("provider_diagnostic: ") }) != false,
                let userID = conversation.messages[..<index].last(where: { $0.role == .user })?.id {
                 running[id] = nil
                 try await startTurn(id, userMessageID: userID, notice: "Lima restarted the agent after it stopped responding.",
@@ -827,7 +1187,8 @@ public actor ConversationService {
         conversation.messages[index].progress = nil
         try await save(conversation)
 
-        if var queue = queues[id], !queue.isEmpty {
+        // Queued messages wait for the follow-up, so two runs never share a session.
+        if waitingRuns[id] == nil, var queue = queues[id], !queue.isEmpty {
             let next = queue.removeFirst()
             queues[id] = queue
             try await startTurn(id, userMessageID: next)

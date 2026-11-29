@@ -1,4 +1,6 @@
 /* Zen stores its tabs in internal containers. Present one sidebar in Lima. */
+import { preserveSpaceLayout } from "resource://lima/LimaSidebarSpaces.sys.mjs";
+
 const installed = new WeakSet();
 const visiblePins = new WeakSet();
 
@@ -20,25 +22,30 @@ export async function flattenSidebar(win) {
   await SessionStore.promiseInitialized;
   if (win.closed) return;
 
-  const stored = Services.prefs.getStringPref("lima.sidebar.container", "");
-  const id = manager.workspaceElement(stored) ? stored : manager.activeWorkspace;
-  if (id !== manager.activeWorkspace) await manager.changeWorkspaceWithID(id);
-  if (!id || win.closed) return;
-  Services.prefs.setStringPref("lima.sidebar.container", id);
   if (!installed.has(win)) {
     installed.add(win);
     win.document.addEventListener("command", event => {
       const command = event.target.getAttribute?.("command") || event.target.id;
-      if (/^cmd_zen(?:Workspace(?:Forward|Backward|Switch\d+)|OpenWorkspaceCreation|ManageWorkspaces|ChangeWorkspaceTab|OpenSpaceRoutingSettings)$/.test(command)) {
+      const enabled = win.document.documentElement.hasAttribute("lima-spaces");
+      if (command === "cmd_zenOpenSpaceRoutingSettings" || (!enabled &&
+          /^cmd_zen(?:Workspace(?:Forward|Backward|Switch\d+)|OpenWorkspaceCreation|ManageWorkspaces|ChangeWorkspaceTab)$/.test(command))) {
         event.preventDefault();
         event.stopImmediatePropagation();
       }
     }, true);
   }
+  if (preserveSpaceLayout()) return;
+  const stored = Services.prefs.getStringPref("lima.sidebar.container", "");
+  const id = manager.workspaceElement(stored) ? stored : manager.activeWorkspace;
+  if (id !== manager.activeWorkspace) await manager.changeWorkspaceWithID(id);
+  if (!id || win.closed || preserveSpaceLayout()) return;
+  Services.prefs.setStringPref("lima.sidebar.container", id);
   const active = manager.workspaceElement(id);
   if (active?.collapsiblePins && !visiblePins.has(active)) {
     visiblePins.add(active);
-    const expand = () => { if (active.hasCollapsedPinnedTabs) active.collapsiblePins.collapsed = false; };
+    const expand = () => {
+      if (!win.document.documentElement.hasAttribute("lima-spaces") && active.hasCollapsedPinnedTabs) active.collapsiblePins.collapsed = false;
+    };
     expand();
     // Zen reapplies the saved collapse state in a deferred restore callback.
     const restore = new win.MutationObserver(expand);
@@ -66,4 +73,38 @@ export async function flattenSidebar(win) {
   }
   if (ungrouped.length) manager.moveTabsToWorkspace(ungrouped, id);
   if (folders.size) win.gBrowser.tabContainer._invalidateCachedTabs();
+}
+
+/** Keeps one of Lima's own buttons where it belongs in Zen's customizable
+ * toolbars. Customize mode and Zen's layout rebuilds put back only the
+ * widgets in the saved layout, so a button Lima added drifted to the far end
+ * of its row and couldn't be dragged back. Lima's buttons stay out of the
+ * saved layout, step aside while you customize, and return beside their
+ * anchor whenever the row changes. `place` puts the node where it belongs
+ * (doing nothing when it's already there) and returns the parent to watch. */
+export function keepInPlace(win, node, place) {
+  const doc = win.document;
+  node.setAttribute("skipintoolbarset", "true");
+  let watched = null;
+  let frame = 0;
+  const observer = new win.MutationObserver(() => schedule());
+  const settle = () => {
+    frame = 0;
+    if (win.closed || doc.documentElement.hasAttribute("customizing")) return;
+    let parent = null;
+    try { parent = place(); } catch (error) { dump(`[lima] keepInPlace ${node.id}: ${error}\n`); }
+    if (parent === watched) return;
+    observer.disconnect();
+    watched = parent;
+    if (parent) observer.observe(parent, { childList: true });
+  };
+  const schedule = () => { if (!frame && !win.closed) frame = win.requestAnimationFrame(settle); };
+  const aside = () => { observer.disconnect(); watched = null; node.remove(); };
+  win.addEventListener("beforecustomization", aside, true);
+  win.addEventListener("aftercustomization", schedule, true);
+  win.addEventListener("unload", () => {
+    observer.disconnect();
+    if (frame) win.cancelAnimationFrame(frame);
+  }, { once: true });
+  settle();
 }

@@ -27,6 +27,37 @@ import Testing
     #expect(lines.flatMap { parser.parse(line: $0) } == [.session("T1"), .delta("pong"), .completed(text: "pong")])
 }
 
+@Test func codexStartupDiagnosticsDoNotBecomeToolCallsOrFailTheTurn() {
+    var parser = AgentEventParser(provider: .codex)
+    let messages = [
+        #"{"type":"item.started","item":{"id":"notice-1","type":"error","message":"Refresh pending"}}"#,
+        #"{"type":"item.completed","item":{"id":"notice-1","type":"error","message":"Refresh pending"}}"#,
+        #"{"type":"item.completed","item":{"id":"notice-2","type":"error","message":"Integration unavailable"}}"#,
+        #"{"type":"item.completed","item":{"id":"reply","type":"agent_message","text":"Ready"}}"#,
+        #"{"type":"turn.completed","usage":{}}"#,
+    ]
+    #expect(messages.flatMap { parser.parse(line: $0) } == [
+        .diagnostic("Refresh pending"), .diagnostic("Integration unavailable"),
+        .delta("Ready"), .completed(text: "Ready"),
+    ])
+    let failure = parser.parse(line: #"{"type":"turn.failed","error":{"message":"Not logged in"}}"#)
+    #expect(failure == [.failed(AgentFailure(.authentication, "Not logged in"))])
+}
+
+@Test func providerToolFailuresKeepTheirNamesAndReasons() {
+    var claude = AgentEventParser(provider: .claude)
+    _ = claude.parse(line: #"{"type":"assistant","message":{"content":[{"id":"tool-1","type":"tool_use","name":"Read","input":{}}]}}"#)
+    #expect(claude.parse(line: #"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tool-1","is_error":true,"content":[{"type":"text","text":"File not found"}]}]}}"#)
+        .contains(.diagnostic("Read: File not found")))
+    var codex = AgentEventParser(provider: .codex)
+    _ = codex.parse(line: #"{"type":"item.started","item":{"id":"tool-1","type":"command_execution","command":"ls","status":"in_progress"}}"#)
+    #expect(codex.parse(line: #"{"type":"item.completed","item":{"id":"tool-1","type":"command_execution","status":"failed","exit_code":2}}"#)
+        .contains(.diagnostic("Shell: Exited with status 2.")))
+    var opencode = AgentEventParser(provider: .opencode)
+    #expect(opencode.parse(line: #"{"type":"tool_use","sessionID":"session-1","part":{"callID":"tool-1","tool":"read","state":{"status":"error","error":"File not found"}}}"#)
+        .contains(.diagnostic("read: File not found")))
+}
+
 @Test func failuresAreClassified() {
     #expect(AgentFailure.classify("Error: Invalid API key · Please run /login").kind == .authentication)
     #expect(AgentFailure.classify("model 'gpt-9' not found").kind == .modelRejected)
@@ -445,4 +476,127 @@ func waitIdle(_ service: ConversationService, _ id: String) async throws -> Conv
     }
     #expect(result.messages.last?.status == .complete && result.messages.last?.text == "done")
     #expect(result.messages.filter { $0.role == .assistant }.count == 1, "the retry replaces the failed reply")
+}
+
+// MARK: Background work between turns
+
+/// A Claude CLI that ends its reply with a background command pending, then
+/// (once `release` exists) starts a follow-up turn in the same process.
+private let backgroundCLI = """
+cat >/dev/null
+echo '{"type":"system","subtype":"init","session_id":"BG"}'
+echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"make build","run_in_background":true}}]}}'
+echo '{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"b1","description":"Build Lima","status":"running"}]}'
+echo '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"I'"'"'ll continue once the build finishes."}}}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"I'"'"'ll continue once the build finishes."}'
+for try in $(seq 1 100); do [ -f "$(dirname "$0")/release" ] && break; sleep 0.1; done
+[ -f "$(dirname "$0")/vanish" ] && exit 0
+echo '{"type":"system","subtype":"background_tasks_changed","tasks":[]}'
+echo '{"type":"system","subtype":"init","session_id":"BG"}'
+echo '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"The build passed."}}}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"The build passed."}'
+"""
+
+private func waitFor(_ service: ConversationService, _ id: String, _ check: (Conversation) -> Bool) async throws -> Conversation {
+    for _ in 0..<200 {
+        let conversation = try await service.get(id)
+        if check(conversation) { return conversation }
+        try await Task.sleep(for: .milliseconds(25))
+    }
+    return try await service.get(id)
+}
+
+@Test func claudeBackgroundTasksParse() {
+    var parser = AgentEventParser(provider: .claude)
+    let events = parser.parse(line: #"{"type":"system","subtype":"background_tasks_changed","tasks":[{"description":"Build","status":"running"},{"description":"Old","status":"completed"}]}"#)
+    #expect(events == [.backgroundTasks(["Build"])])
+}
+
+@Test(.timeLimit(.minutes(1))) func replyWithBackgroundWorkWaitsAndContinuesInANewReply() async throws {
+    let cli = try fakeCLI("claude", script: backgroundCLI)
+    let (service, dir) = try await makeConversations(cliDir: cli)
+    defer { try? FileManager.default.removeItem(at: cli); try? FileManager.default.removeItem(at: dir) }
+    let conversation = try await service.create(provider: .claude, model: nil, workingDirectory: NSTemporaryDirectory())
+    _ = try await service.send(conversation.id, text: "build it")
+    let waiting = try await waitFor(service, conversation.id) { $0.waitingFor != nil }
+    #expect(waiting.waitingFor?.tasks == ["Build Lima"])
+    #expect(waiting.messages.last?.status == .complete)
+    #expect(await service.list().first { $0.id == conversation.id }?.running == true)
+
+    // A message sent meanwhile waits for the follow-up instead of starting a second run.
+    _ = try await service.send(conversation.id, text: "then deploy")
+    #expect(try await service.get(conversation.id).messages.last?.status == .queued)
+
+    try Data().write(to: cli.appendingPathComponent("release"))
+    let resumed = try await waitFor(service, conversation.id) { $0.messages.contains { $0.text == "The build passed." && $0.status == .complete } }
+    let replies = resumed.messages.filter { $0.role == .assistant }
+    #expect(replies.first?.text == "I'll continue once the build finishes.")
+    #expect(replies.contains { $0.text == "The build passed." && $0.notice != nil })
+    // The first wait is over (the queued message's own run may start another).
+    #expect(resumed.waitingFor?.replyID != replies.first?.id)
+    // Then the queued message runs (the fake CLI answers it the same way).
+    let user = resumed.messages.firstIndex { $0.text == "then deploy" }
+    let followUp = resumed.messages.firstIndex { $0.text == "The build passed." }
+    #expect(user != nil && followUp != nil && followUp! < user!)
+}
+
+@Test(.timeLimit(.minutes(1))) func backgroundWaitThatEndsWithoutFollowUpSaysSo() async throws {
+    let cli = try fakeCLI("claude", script: backgroundCLI)
+    let (service, dir) = try await makeConversations(cliDir: cli)
+    defer { try? FileManager.default.removeItem(at: cli); try? FileManager.default.removeItem(at: dir) }
+    let conversation = try await service.create(provider: .claude, model: nil, workingDirectory: NSTemporaryDirectory())
+    _ = try await service.send(conversation.id, text: "build it")
+    _ = try await waitFor(service, conversation.id) { $0.waitingFor != nil }
+    try Data().write(to: cli.appendingPathComponent("vanish"))
+    try Data().write(to: cli.appendingPathComponent("release"))
+    let ended = try await waitFor(service, conversation.id) { $0.waitingFor == nil }
+    #expect(ended.messages.last?.text.contains("ended without a follow-up") == true)
+    #expect(await service.list().first { $0.id == conversation.id }?.running == false)
+}
+
+@Test(.timeLimit(.minutes(1))) func stoppingABackgroundWaitEndsIt() async throws {
+    let cli = try fakeCLI("claude", script: backgroundCLI)
+    let (service, dir) = try await makeConversations(cliDir: cli)
+    defer { try? FileManager.default.removeItem(at: cli); try? FileManager.default.removeItem(at: dir) }
+    let conversation = try await service.create(provider: .claude, model: nil, workingDirectory: NSTemporaryDirectory())
+    _ = try await service.send(conversation.id, text: "build it")
+    _ = try await waitFor(service, conversation.id) { $0.waitingFor != nil }
+    _ = await service.cancel(conversation.id)
+    let ended = try await waitFor(service, conversation.id) { $0.waitingFor == nil }
+    #expect(ended.messages.last?.text.contains("You stopped waiting") == true)
+}
+
+@Test(.timeLimit(.minutes(1))) func aWaitingChatRefusesASecondRunAndStopsWhenItsModelChanges() async throws {
+    let cli = try fakeCLI("claude", script: backgroundCLI)
+    let (service, dir) = try await makeConversations(cliDir: cli)
+    defer { try? FileManager.default.removeItem(at: cli); try? FileManager.default.removeItem(at: dir) }
+    let conversation = try await service.create(provider: .claude, model: nil, workingDirectory: NSTemporaryDirectory())
+    _ = try await service.send(conversation.id, text: "build it")
+    let waiting = try await waitFor(service, conversation.id) { $0.waitingFor != nil }
+    #expect(await service.activeProcessRoots()[conversation.id]?.isEmpty == false)
+    let request = try #require(waiting.messages.first { $0.role == .user })
+    await #expect(throws: ConversationError.self) { try await service.edit(conversation.id, messageID: request.id, text: "other") }
+
+    _ = try await service.configure(conversation.id, provider: .claude, model: "haiku")
+    let ended = try await waitFor(service, conversation.id) { $0.waitingFor == nil }
+    #expect(ended.messages.last?.text.contains("you switched the model") == true)
+    #expect(await service.list().first { $0.id == conversation.id }?.running == false)
+}
+
+@Test(.timeLimit(.minutes(1))) func deletingAWaitingChatStopsItsProcess() async throws {
+    let cli = try fakeCLI("claude", script: backgroundCLI)
+    let (service, dir) = try await makeConversations(cliDir: cli)
+    defer { try? FileManager.default.removeItem(at: cli); try? FileManager.default.removeItem(at: dir) }
+    let conversation = try await service.create(provider: .claude, model: nil, workingDirectory: NSTemporaryDirectory())
+    _ = try await service.send(conversation.id, text: "build it")
+    _ = try await waitFor(service, conversation.id) { $0.waitingFor != nil }
+    let pid = try #require(await service.activeProcessRoots()[conversation.id]?.first)
+    try await service.delete(conversation.id)
+    var alive = true
+    for _ in 0..<200 where alive {
+        alive = kill(pid, 0) == 0
+        if alive { try await Task.sleep(for: .milliseconds(25)) }
+    }
+    #expect(!alive)
+    #expect(await service.activeProcessRoots()[conversation.id] == nil)
 }

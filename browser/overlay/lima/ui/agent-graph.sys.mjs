@@ -29,7 +29,8 @@ export function layoutTask(record, { filter = "all", collapseOver = 8 } = {}) {
     if (column.has(child.id)) return column.get(child.id);
     if (seen.has(child.id)) return 1;
     seen.add(child.id);
-    const deps = (child.dependsOn ?? []).map(id => byId.get(id)).filter(Boolean);
+    const parents = [...(child.dependsOn ?? []), child.parentID];
+    const deps = parents.map(id => byId.get(id)).filter(Boolean);
     const value = deps.length ? Math.max(...deps.map(dep => depth(dep, seen))) + 1 : 1;
     column.set(child.id, value);
     return value;
@@ -74,7 +75,7 @@ export function layoutTask(record, { filter = "all", collapseOver = 8 } = {}) {
   for (const child of children) {
     const deps = (child.dependsOn ?? []).filter(id => byId.has(id));
     if (deps.length) for (const dep of deps) add(dep, child.id, "dependency");
-    else add(task.id, child.id, "delegation");
+    else add(byId.has(child.parentID) ? child.parentID : task.id, child.id, "delegation");
   }
   return { nodes, edges, columns: Math.max(1, ...nodes.map(node => node.column + 1)), rows: Math.max(1, ...rows.values()) };
 }

@@ -1,6 +1,7 @@
 /* Smaller Lima surfaces, each its own tab. */
-import { bar, bridge, call, el, errorText, icon, markdown, onEvent, prefs, relativeTime, setPage, permissionSheet } from "./lib.js";
+import { bar, bridge, call, el, errorText, icon, markdown, onEvent, prefs, relativeTime, setPage, permissionSheet, markTextLive } from "./lib.js";
 import { resultView } from "./components.js";
+import { sidebarFeatureCards } from "./sidebar-settings.js";
 import { agentControls, PROVIDERS } from "./composer.js";
 import { companion, setCompanionState } from "./companion.js";
 import { mascotTheme, setMascotTheme, THEMES } from "./mascot.js";
@@ -27,6 +28,7 @@ export async function renderAsk(app, prompt) {
   const off = onEvent(message => {
     if (message.event === "quickAsk.delta" && message.data.requestId === requestId) {
       text += message.data.text;
+      markTextLive();
       answer.replaceChildren(markdown(text));
     }
   });
@@ -214,7 +216,7 @@ export async function renderIntegrations(app, section) {
       card("Passwords", passwordSettings()),
     ]],
     ["search", "Search", "universal search suggestions dimming sources files history tools commands address bar ai overview answers copilot sponsored ads google bing duckduckgo yahoo brave results youtube shorts ranking index", searchSettings()],
-    ["sidebar", "Sidebar", "dock shortcuts edit order spotify music calendar mail dictation", [card("Sidebar shortcuts", sidebarSettings())]],
+    ["sidebar", "Sidebar", "dock shortcuts edit order spotify music calendar mail dictation workspace focus hover summaries spaces", [card("Sidebar shortcuts", sidebarSettings()), ...sidebarFeatureCards().map(([title, node]) => card(title, node))]],
     ["personal", "Personal Memory", "profile name email phone home address location privacy context companion memory learned daily", [
       card("Your information", personalMemoryForm()), card("What the Companion remembers", companionMemorySettings()),
       card("Location Services", locationSettings()),
@@ -357,8 +359,8 @@ export async function renderIntegrations(app, section) {
 
 /** Tab height with a preview of sidebar tabs at that size. */
 function tabSizeSettings() {
-  const PRESETS = [["Compact", 22], ["Default", 26], ["Comfortable", 32], ["Large", 38]];
-  const slider = el("input", { type: "range", min: 22, max: 40, step: 1, value: 26, "aria-label": "Tab height" });
+  const PRESETS = [["Compact", 22], ["Balanced", 28], ["Comfortable", 34]];
+  const slider = el("input", { type: "range", min: 22, max: 40, step: 1, value: 28, "aria-label": "Tab height" });
   const readout = el("span", { class: "muted tab-size-readout" });
   const sample = [["web", "Lima — Release notes"], ["note", "Trip ideas"], ["globe", "Weather · San Francisco"], ["chat", "Plan the launch"]];
   const preview = el("div", { class: "tab-size-preview", "aria-hidden": "true" },
@@ -367,9 +369,9 @@ function tabSizeSettings() {
     el("button", { class: "ghost", "data-height": String(value), onclick: () => apply(value, true) }, label)));
   function paint(height) {
     slider.value = String(height);
-    preview.style.setProperty("--preview-height", `${height}px`);
-    preview.style.setProperty("--preview-font", `${(11.5 + (height - 26) * 0.2).toFixed(2)}px`);
-    readout.textContent = `${height} px`;
+    preview.style.setProperty("--preview-height", `${height + 4}px`);
+    preview.style.setProperty("--preview-font", `${(13 + (height - 28) * 0.2).toFixed(2)}px`);
+    readout.textContent = `${height + 4} px`;
     for (const button of presets.children) button.setAttribute("aria-pressed", String(Number(button.dataset.height) === height));
   }
   function apply(height, save) {
@@ -382,7 +384,7 @@ function tabSizeSettings() {
   const unload = el("select", { "aria-label": "Unload tabs you haven't used for",
     onchange: () => bridge.browser("browsingPrefs", { key: "unloadAfter", value: Number(unload.value) }).catch(() => {}) },
     [[15, "15 minutes"], [30, "30 minutes"], [60, "1 hour"], [120, "2 hours"], [0, "Never"]].map(([value, text]) => el("option", { value: String(value), text })));
-  bridge.browser("browsingPrefs", {}).then(prefs => { paint(prefs?.tabHeight ?? 26); unload.value = String(prefs?.unloadAfter ?? 30); }).catch(() => paint(26));
+  bridge.browser("browsingPrefs", {}).then(prefs => { paint(prefs?.tabHeight ?? 28); unload.value = String(prefs?.unloadAfter ?? 30); }).catch(() => paint(28));
   return el("div", { class: "tab-size-settings" },
     el("label", { class: "row" }, "Tab size", slider, readout), presets, preview,
     el("p", { class: "muted", text: "Changes every window's sidebar tabs as you drag." }),
@@ -845,7 +847,7 @@ function updateSettings() {
 
 function sidebarSettings() {
   const node = el("div", { class: "settings-shortcuts" });
-  const names = { tools: "Tools (everything Lima can do)", inbox: "Gmail", calendar: "Calendar", spotify: "Music (Spotify, Apple Music, tabs)", downloads: "Downloads", mic: "Dictation", grammar: "Grammar settings" };
+  const names = { tools: "Tools (everything Lima can do)", inbox: "Gmail", calendar: "Calendar", spotify: "Music (Spotify, Apple Music, tabs)", schedules: "Scheduled tasks", downloads: "Downloads", mic: "Dictation", grammar: "Grammar settings" };
   async function draw() {
     const saved = await bridge.browser("sidebarShortcuts", {});
     const order = [...new Set([...(saved.order ?? []), ...Object.keys(names)])].filter(id => Object.hasOwn(names, id));
