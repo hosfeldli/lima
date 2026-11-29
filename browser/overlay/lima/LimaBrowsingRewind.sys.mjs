@@ -149,7 +149,7 @@ async function openRewindPanel(win, anchor) {
   const doc = win.document;
   const tab = win.gBrowser.selectedTab;
   // A fresh picture of where you are now, so the last stop isn't blank.
-  await Promise.race([captureThumbnail(win, tab), new Promise(r => win.setTimeout(r, 250))]);
+  if (!lazy.PrivateBrowsingUtils.isWindowPrivate(win)) await Promise.race([captureThumbnail(win, tab), new Promise(r => win.setTimeout(r, 250))]);
   let panel = doc.getElementById("lima-rewind-panel");
   if (!panel) {
     panel = doc.createXULElement("panel");
@@ -231,9 +231,11 @@ function addToolbarButton(win) {
 
 export const LimaBrowsingRewind = {
   install(win) {
-    if (win.limaRewind || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return;
+    if (win.limaRewind) return;
     win.limaRewind = true;
+    // Private windows get the tab timeline (no pictures or times); nothing is recorded.
     if (!win.document.documentElement.hasAttribute("lima-mini")) addToolbarButton(win);
+    if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return;
     const mini = win.document.documentElement.hasAttribute("lima-mini");
     win.gBrowser.tabContainer.addEventListener("TabClose", event => {
       const tab = event.target;

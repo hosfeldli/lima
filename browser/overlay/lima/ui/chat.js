@@ -406,10 +406,32 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
     confirmAutonomy().then(yes => { if (yes) setAutonomy(true); });
   }
   let autonomyTimer = 0;
+  let autonomyPaused = null;
   async function paintAutonomyPanel() {
     clearTimeout(autonomyTimer);
     const running = runningReply();
     const on = conversation?.autonomous === true;
+    if (running) autonomyPaused = null;
+    // Paused from this panel: it stays, with Resume.
+    if (on && !running && autonomyPaused) {
+      autonomyPanel.hidden = false;
+      const button = (label, run, primary = false) => el("button", { type: "button", class: primary ? "primary" : "ghost", onclick: run }, label);
+      autonomyPanel.replaceChildren(
+        el("div", { class: "autonomy-head" }, el("strong", { text: "⏸ Paused" }), el("span", { class: "muted", text: " · autonomy stays on until you revoke it" })),
+        el("div", { class: "row autonomy-controls" },
+          button("Resume", async () => {
+            const paused = autonomyPaused;
+            autonomyPaused = null;
+            try {
+              if (paused.task) await call("task.resume", { id: paused.task });
+              else { input.value = "Continue where you left off."; await send(); }
+            } catch (error) { reportError(error); }
+            paintAutonomyPanel();
+          }, true),
+          button("Stop", async () => { autonomyPaused = null; try { await call("chat.stopAll", { id: chatId }); } catch (error) { reportError(error); } paintAutonomyPanel(); }),
+          button("Revoke autonomy", () => { autonomyPaused = null; setAutonomy(false); })));
+      return;
+    }
     autonomyPanel.hidden = !(on && running);
     if (on && !running) paintAutonomySummary();
     if (!on || !running) return;
@@ -422,7 +444,15 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
       el("div", { class: "autonomy-stats" }, stat("Actions", status.actions), stat("Helpers", status.helpers), stat("Files changed", status.files)),
       el("p", { class: "autonomy-now", text: visualActivity?.label ? `Now: ${visualActivity.label}` : "Working…" }),
       el("div", { class: "row autonomy-controls" },
-        control("Pause", async () => { try { const task = shownTaskID; if (task) await call("task.pause", { id: task }); await call("chat.cancel", { id: chatId }); } catch (error) { reportError(error); } }),
+        control("Pause", async () => {
+          try {
+            const task = shownTaskID;
+            autonomyPaused = { task: task ?? null };
+            if (task) await call("task.pause", { id: task });
+            await call("chat.cancel", { id: chatId });
+          } catch (error) { reportError(error); }
+          paintAutonomyPanel();
+        }),
         control("Redirect", () => { input.placeholder = "New direction, sent right away…"; input.focus(); input.dataset.redirect = "true"; }),
         control("Take over", async () => {
           await call("chat.cancel", { id: chatId }).catch(() => {});

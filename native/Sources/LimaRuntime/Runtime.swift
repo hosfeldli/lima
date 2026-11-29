@@ -48,6 +48,9 @@ public final class Runtime: @unchecked Sendable {
     lazy var clipboardHistory = ClipboardHistory(store: store)
     /// Lima's global shortcuts helper (clipboard, text extraction).
     lazy var shortcuts = ClipboardShortcutProcess()
+    /// Chats an autonomous scheduled run switched on (they were Standard):
+    /// back to Standard when that run's task ends. Task ID → chat ID.
+    let scheduleAutonomy = ScheduleAutonomyLedger()
     /// What agents did, with before-snapshots for Agent Rewind.
     lazy var journal = ActivityJournal(store: store)
     public let notes: NotesService
@@ -370,6 +373,9 @@ final class EventSink: @unchecked Sendable {
     func task(_ task: OrchestratedTask) {
         runtime?.broadcast("task.updated", task.publicView)
         runtime?.cardBlockedTask(task)
+        if task.state.isTerminal, task.parentID == nil, let runtime {
+            Task { await runtime.endScheduledAutonomy(taskID: task.id) }
+        }
     }
 
     func schedule(_ task: ScheduledTask?, id: String) {

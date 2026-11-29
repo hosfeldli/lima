@@ -447,10 +447,15 @@ extension Runtime {
         """
         do {
             let workspace = try await handoffWorkspace(.object(params), text: request)
-            // An autonomous schedule: its run's chat works with standing authorization.
+            // An autonomous schedule: its run's chat works with standing
+            // authorization, for this run only (a chat that was Standard
+            // goes back to Standard when the run ends).
+            var grantedChat: String? = nil
             if task.autonomous == true, let chat = workspace.conversationID {
+                let wasOn = (try? await conversations.get(chat))?.autonomous == true
                 _ = try? await conversations.setAutonomous(chat, true)
                 broadcast("chat.autonomy", .object(["id": .string(chat), "workspaceId": .string(workspace.id), "on": .bool(true)]))
+                if !wasOn { grantedChat = chat }
             }
             if !granted.isEmpty {
                 let family = await familyRoot(workspace.id)
@@ -460,6 +465,10 @@ extension Runtime {
             let record = try await Self.bridged {
                 try await self.orchestrator.submit(requestID: "schedule:\(task.id):\(Int(run.at))", title: task.title, request: request,
                                                    workspaceID: workspace.id, context: ["Scheduled · \(task.schedule.summary)"])
+            }
+            if let grantedChat {
+                if record.state.isTerminal { await endAutonomy(chat: grantedChat, workspaceID: workspace.id) }
+                else { await scheduleAutonomy.add(task: record.id, chat: grantedChat, workspace: workspace.id) }
             }
             await schedules.finish(id, runAt: run.at, taskID: record.id, workspaceID: workspace.id, error: nil)
             var finished = run
@@ -567,5 +576,25 @@ extension Runtime {
             let run = try await self.runSchedule(id, manual: true)
             return .object(["schedule": try await self.schedules.get(id).publicView, "run": (try? JSONValue.from(run)) ?? .null])
         }
+    }
+}
+
+
+/// Which chats a scheduled run made autonomous, until that run ends.
+actor ScheduleAutonomyLedger {
+    private var grants: [String: (chat: String, workspace: String)] = [:]
+    func add(task: String, chat: String, workspace: String) { grants[task] = (chat, workspace) }
+    func take(task: String) -> (chat: String, workspace: String)? { grants.removeValue(forKey: task) }
+}
+
+extension Runtime {
+    func endScheduledAutonomy(taskID: String) async {
+        guard let grant = await scheduleAutonomy.take(task: taskID) else { return }
+        await endAutonomy(chat: grant.chat, workspaceID: grant.workspace)
+    }
+
+    func endAutonomy(chat: String, workspaceID: String) async {
+        _ = try? await conversations.setAutonomous(chat, false)
+        broadcast("chat.autonomy", .object(["id": .string(chat), "workspaceId": .string(workspaceID), "on": .bool(false)]))
     }
 }

@@ -612,7 +612,7 @@ export async function renderTools(app) {
         how: "Open a workspace chat, then its Agents view." },
       { icon: "history", hue: 330, title: "Agent Rewind", text: "Everything agents did, step by step — and put files back the way they were.",
         actions: [["Open", open("about:lima?view=activity&tab=rewind")]] },
-      { icon: "calendar", hue: 30, title: "Daily briefing", text: "Your day at a glance: calendar, mail, tasks and what your agents finished.",
+      { icon: "calendar", hue: 30, title: "Daily briefing", text: "Your day at a glance: meetings, scheduled tasks, what needs you and what your agents finished.",
         actions: [["Open", open("about:lima?view=briefing")]] },
     ]],
     ["Browse", [

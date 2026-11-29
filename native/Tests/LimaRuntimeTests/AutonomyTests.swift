@@ -70,4 +70,20 @@ struct AutonomyTests {
         _ = await call(runtime, "schedule.update", ["id": .string(id), "autonomous": .bool(false)])
         #expect(try await runtime.schedules.get(id).autonomous == nil)
     }
+
+    @Test(.timeLimit(.minutes(1))) func aScheduledRunsAutonomyEndsWithTheRun() async throws {
+        let (runtime, dir) = try await workspaceRuntime()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let created = await call(runtime, "workspace.create", ["name": .string("Reports")])
+        let workspaceID = try #require(created.result?["id"]?.stringValue)
+        let chat = try #require(try await runtime.workspaces.get(workspaceID).conversationID)
+        _ = try await runtime.conversations.setAutonomous(chat, true)
+        await runtime.scheduleAutonomy.add(task: "run-1", chat: chat, workspace: workspaceID)
+        await runtime.endScheduledAutonomy(taskID: "run-1")
+        #expect(try await runtime.conversations.get(chat).autonomous != true)
+        // Only once, and only for the run it was granted for.
+        _ = try await runtime.conversations.setAutonomous(chat, true)
+        await runtime.endScheduledAutonomy(taskID: "run-1")
+        #expect(try await runtime.conversations.get(chat).autonomous == true)
+    }
 }
