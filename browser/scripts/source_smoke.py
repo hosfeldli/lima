@@ -566,6 +566,115 @@ const done = arguments[arguments.length - 1];
     const result = { viewStayed, switcher, born, stayed, migrated, viewKept, backup, respected, notebook, oneShown, noteFiled };
     return Object.values(result).every(Boolean) || { ...result, shown: current.map(page => pages.indexOf(page)), collapsed: closed.collapsed };
   })();
+  // Menu icons: pure black alone (macOS tints those), the menu's colour inside one.
+  const menuIcons = await (async () => {
+    const html = "http://www.w3.org/1999/xhtml";
+    const source = "resource://lima-ui/icons/menu/trash.svg";
+    const image = document.createElementNS(html, "img");
+    image.src = source;
+    await image.decode();
+    const canvas = document.createElementNS(html, "canvas");
+    canvas.width = canvas.height = 48;
+    const context = canvas.getContext("2d");
+    context.drawImage(image, 0, 0, 48, 48);
+    const { data } = context.getImageData(0, 0, 48, 48);
+    let drawn = 0, black = true;
+    for (let i = 0; i < data.length; i += 4) if (data[i + 3]) { drawn++; black &&= !data[i] && !data[i + 1] && !data[i + 2]; }
+    const popup = document.getElementById("lima-cleanup-menu");
+    popup.openPopup(document.querySelector(".lima-tabs-bar-more"), "after_end", 0, 0, false, false);
+    await wait(500);
+    const item = document.getElementById("lima-cleanup-clear");
+    const icon = item.querySelector(".menu-icon");
+    const look = icon && getComputedStyle(icon);
+    const inherits = !!look && look.stroke === getComputedStyle(item).color && look.filter === "none";
+    popup.hidePopup();
+    const items = [...document.querySelectorAll(".lima-menuitem[image*='lima-ui/icons/']")];
+    const shared = items.length > 5 && items.every(node => node.getAttribute("image").includes("/icons/menu/"));
+    return (drawn > 50 && black && inherits && shared) ||
+      { drawn, black, inherits, stroke: look?.stroke, color: getComputedStyle(item).color, shared };
+  })();
+  // Clear closes temporary tabs only, protects those in use, and can be undone.
+  const clearTabs = await (async () => {
+    const { LimaTabCleanup } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
+    const { Downloads } = ChromeUtils.importESModule("resource://gre/modules/Downloads.sys.mjs");
+    const { captureSidebar } = ChromeUtils.importESModule("resource://lima/LimaSidebarMotion.sys.mjs");
+    const { tabURL } = ChromeUtils.importESModule("resource://lima/LimaTabs.sys.mjs");
+    const { LimaSpaces } = ChromeUtils.importESModule("resource://lima/LimaSpaces.sys.mjs");
+    const home = gZenWorkspaces.getWorkspaces().find(space => space.uuid !== LimaSpaces.aiSpace(window)).uuid;
+    await gZenWorkspaces.changeWorkspaceWithID(home);
+    await wait(800);
+    const principal = Services.scriptSecurityManager.getSystemPrincipal();
+    const add = (name, _index, _all, url = `https://example.com/clear-${name}`) => {
+      const tab = gBrowser.addTab(url, { triggeringPrincipal: principal, inBackground: true, createLazyBrowser: true, lazyTabTitle: name });
+      tab.setAttribute("lima-url", url);
+      // As session restore does; a never-loaded tab gets no Space from Zen.
+      tab.setAttribute("zen-workspace-id", home);
+      return tab;
+    };
+    const [one, two, loading, saved, filed] = ["one", "two", "loading", "saved", "filed"].map(add);
+    gBrowser.pinTab(saved);
+    const folder = gZenFolders.createFolder([filed], { label: "Kept" });
+    const selected = gBrowser.selectedTab;
+    await wait(600);
+    const getList = Downloads.getList;
+    const row = document.querySelector(".lima-tabs-bar-clean").getBoundingClientRect();
+    let result, kept, layer;
+    try {
+      Downloads.getList = async () => ({ getAll: async () => [{ stopped: false, source: { url: "https://cdn.example.net/file.zip",
+        referrerInfo: { originalReferrer: Services.io.newURI("https://example.com/clear-loading") } } }] });
+      result = await LimaTabCleanup.clear(window);
+      kept = [loading, saved, filed, selected].every(tab => tab.isConnected && !tab.closing) && filed.group === folder &&
+        [one, two].every(tab => !tab.isConnected || tab.closing);
+      layer = document.querySelectorAll(".lima-motion-layer").length;
+    } finally { Downloads.getList = getList; }
+    const urls = () => [...gBrowser.tabs].filter(tab => !tab.closing).map(tabURL);
+    await LimaTabCleanup.undo(window, result.id);
+    await wait(900);
+    const restored = ["one", "two"].every(name => urls().includes(`https://example.com/clear-${name}`));
+    const tidied = !document.querySelector(".lima-motion-layer");
+    // Sorting tabs into groups, then Undo, gives back the exact order.
+    const mixed = [["amazon.com", "a"], ["github.com", "b"], ["amazon.com", "c"], ["github.com", "d"], ["amazon.com", "e"], ["github.com", "f"]].map(([host, name]) => {
+      return add(name, 0, [], `https://${host}/${name}`);
+    });
+    await wait(400);
+    const sequence = () => [...gBrowser.tabs].filter(tab => mixed.includes(tab)).map(tab => mixed.indexOf(tab)).join("");
+    const original = sequence();
+    const sorted = await LimaTabCleanup.tidy(window);
+    const grouped = mixed.some(tab => tab.group);
+    await LimaTabCleanup.undo(window, sorted.id);
+    await wait(500);
+    const after = sequence();
+    const reordered = { grouped, sameOrder: after === original, loose: mixed.every(tab => tab.isConnected && !tab.group) };
+    const undoOrder = Object.values(reordered).every(Boolean);
+    for (const tab of mixed) if (tab.isConnected && !tab.closing) gBrowser.removeTab(tab, { animate: false });
+    // Motion starts where a row was, and never changes where it ends up.
+    const order = () => [...gBrowser.tabs].map(tab => tab.index + tabURL(tab)).join();
+    const [first, second] = [add("first"), add("second")];
+    await wait(400);
+    const moving = tab => tab.getAnimations().some(animation => animation.effect.getKeyframes().some(frame => frame.translate && frame.translate !== "0px" && frame.translate !== "none"));
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let moved = reduced;
+    for (let i = 0; i < 5; i++) {
+      const play = captureSidebar(window);
+      gBrowser.moveTabBefore(i % 2 ? first : second, i % 2 ? second : first);
+      play();
+      moved ||= moving(first) || moving(second);
+      await wait(40);
+    }
+    const ended = order();
+    const inPlace = second.index < first.index;
+    await wait(700);
+    const gap = first.getBoundingClientRect().top - second.getBoundingClientRect().top;
+    const rest = { sameOrder: order() === ended, inPlace, firstStill: !moving(first), secondStill: !moving(second), belowIt: gap > 10 };
+    const settled = Object.values(rest).every(Boolean);
+    const now = order();
+    for (const tab of [first, second, loading, saved, ...[...gBrowser.tabs].filter(tab => /clear-(one|two)$/.test(tabURL(tab)))]) {
+      if (tab.isConnected && !tab.closing) gBrowser.removeTab(tab, { animate: false });
+    }
+    await folder.delete();
+    const checks = { undoOrder, closed: result.closed >= 2, kept, faded: reduced || layer > 0, restored, tidied, moved, settled, row: row.height === 28 && row.width > 60 };
+    return Object.values(checks).every(Boolean) || { ...checks, reordered, original, after, rest, gap, ended, now, left: [first, second].map(tab => tab.getAnimations().map(animation => JSON.stringify(animation.effect.getKeyframes().map(({ translate, transform, opacity }) => ({ translate, transform, opacity }))))), result, layer };
+  })();
   LimaSearchPanel.open(window, "@notes zebra");
   for (let tries = 0; tries < 20 && !document.querySelector("#lima-search-results mark"); tries++) await wait(100);
   const highlight = [...document.querySelectorAll("#lima-search-results mark")].some(mark => mark.textContent === "zebra");
@@ -574,7 +683,7 @@ const done = arguments[arguments.length - 1];
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
   const scope = noted && document.getElementById("lima-search-scope")?.dataset.target === "files" && input.value === "zebra";
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  done({ sidebar, workspaceFocus, workspaceSummary, spacesOptIn, twoSpaces, highlight, scope, note: note.id, chat: chat.id });
+  done({ sidebar, workspaceFocus, workspaceSummary, spacesOptIn, twoSpaces, menuIcons, clearTabs, highlight, scope, note: note.id, chat: chat.id });
 })().catch(error => done({ error: String(error) }));
 """
 
@@ -654,7 +763,7 @@ def verify_browser(connection, compiled):
     setup = run_script(send, "chrome", UI_SETUP)
     if "error" in setup:
         return {**checks, "uiSetup": setup}
-    checks.update({name: setup[name] for name in ("sidebar", "workspaceFocus", "workspaceSummary", "spacesOptIn", "twoSpaces", "highlight", "scope")})
+    checks.update({name: setup[name] for name in ("sidebar", "workspaceFocus", "workspaceSummary", "spacesOptIn", "twoSpaces", "menuIcons", "clearTabs", "highlight", "scope")})
     # Work in each about page's content process, as a keyboard user would.
     for kind, selector, expected, button in [
         ("note", ".page-title", "Smoke notebook", "Edit"),

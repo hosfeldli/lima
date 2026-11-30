@@ -40,9 +40,19 @@ Right-clicking a folder creates the item inside that folder.
 
 ## Sidebar chrome
 
-- **Tabs bar** (the line between saved and open tabs, Zen's `.pinned-tabs-container-separator`): on hover it shows
-  ＋ at the left (the create menu, which replaces the footer ＋ and Zen's "＋ New Tab" row), a push broom in the middle
-  and Zen's Clear at the right. At rest it is one unbroken line. The bar stays even with no open tabs.
+- **Tabs bar** (Zen's `.pinned-tabs-container-separator`, between saved and open tabs; `sidebar-cleanup.css`): **New tab**,
+  whose chevron opens the create menu, and **Clean up**, whose chevron has Smart Cleanup, Review Suggestions and Clear
+  Temporary Tabs. It stays even with no open tabs. Private windows have no Clean up and keep Zen's Clear. The broom
+  sweeps once, and shows a check only if something changed.
+- **Clear** closes the current Space's temporary tabs, except ones in use: the tab you're on, and tabs with sound,
+  sharing, unsaved input, an agent or a download under way. Downloads are matched to tabs by the page they came from,
+  so a site that hides its referrer can't be matched. Undo and Browsing Rewind bring tabs back.
+- **Motion** (`LimaSidebarMotion`): `captureSidebar(win)` records the rows in view. Change the tabs, then call the
+  function it returns to animate them from where they were (FLIP). Changes never wait for motion. Cleanup, Clear and
+  Undo use it. Single-tab moves and folders still use Zen's motion.
+- **Menu icons** (`icons/menu/`, generated) have no colour of their own, because menus follow macOS's appearance, not
+  Lima's theme. Firefox's menus pass in the item's text colour. The fallback is pure black, which macOS should tint in
+  its own menus. Use `MENU_ICON` for menu items and never add a `filter`.
 - **The broom** acts on one click, only on this Space's temporary tabs (the ones below the bar). It closes
   duplicates and finished sign-in or confirmation pages, unloads tabs unused for 14 days, then sorts the rest into a
   temporary group per category (`ui/tab-categories.sys.mjs`: Shopping, Development, Notes…, from the address alone).

@@ -16,15 +16,21 @@ ORDER = ["icons.js", "motion.sys.mjs", "lima-pages.sys.mjs", "recipe.sys.mjs", "
 SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#383838" '
        'stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="{d}"/></svg>\n')
 
+# Menus follow macOS's appearance, not Lima's theme, so their icons carry no
+# colour of their own. Firefox's menus pass in the menu's text colour. macOS
+# tints an icon itself only when it is pure black, the fallback.
+MENU_SVG = SVG.replace('stroke="#383838"', 'stroke="context-stroke #000"')
+
 def main(src: Path, out: Path) -> None:
     # One icon set: a JS map for pages, and SVG files (used as masks) for the
     # rail and address bar, which live outside the page.
     icons = json.loads((src / "icons.json").read_text())
     (src / "icons.js").write_text("// Generated from icons.json by bundle_ui.py\nexport const ICONS = " + json.dumps(icons, indent=1) + ";\n")
     icon_dir = out.parent / "icons"
-    icon_dir.mkdir(parents=True, exist_ok=True)
+    (icon_dir / "menu").mkdir(parents=True, exist_ok=True)
     for name, d in icons.items():
         (icon_dir / f"{name}.svg").write_text(SVG.format(d=d))
+        (icon_dir / "menu" / f"{name}.svg").write_text(MENU_SVG.format(d=d))
     # Each module keeps its own scope: it becomes a closure returning its
     # exports, and `import { a } from "./x.js"` becomes destructuring.
     parts = []

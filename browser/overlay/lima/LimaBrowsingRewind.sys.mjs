@@ -6,10 +6,12 @@
 
 import { analyze, automaticChanges, protection } from "resource://lima/ui/tab-cleanup.sys.mjs";
 import { CATEGORIES, categorize } from "resource://lima/ui/tab-categories.sys.mjs";
+import { captureSidebar } from "resource://lima/LimaSidebarMotion.sys.mjs";
 import { keepInPlace } from "resource://lima/LimaSidebarLayout.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
+  Downloads: "resource://gre/modules/Downloads.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   placement: "resource://lima/LimaSidebarOrganize.sys.mjs",
   restorePlacement: "resource://lima/LimaSidebarOrganize.sys.mjs",
@@ -320,6 +322,23 @@ export const LimaBrowsingRewind = {
 const cleanups = new WeakMap();
 const cleanupClosures = new WeakMap();
 
+/** Pages with a download under way, found by the page it came from. */
+let downloadingPages = new Set();
+const withoutHash = url => String(url ?? "").replace(/#.*$/, "");
+async function refreshDownloads() {
+  const list = await lazy.Downloads.getList(lazy.Downloads.ALL);
+  downloadingPages = new Set((await list.getAll()).filter(download => !download.stopped || download.hasPartialData && !download.canceled && !download.succeeded)
+    .flatMap(({ source }) => [source.url, source.referrerInfo?.originalReferrer?.spec, source.referrerInfo?.computedReferrerSpec])
+    .filter(Boolean).map(withoutHash));
+}
+
+/** A site may share only its origin as the referrer; then each of its pages counts. */
+function isDownloading(url) {
+  if (!downloadingPages.size) return false;
+  if (downloadingPages.has(withoutHash(url))) return true;
+  try { return downloadingPages.has(`${new URL(url).origin}/`); } catch { return false; }
+}
+
 function plainTab(win, tab) {
   const url = lazy.tabURL(tab) ?? "";
   const folder = tab.group?.isZenFolder ? tab.group : null;
@@ -329,7 +348,7 @@ function plainTab(win, tab) {
     id: tabId(tab), url, title: tab.label || url, lastAccessed: tab.lastAccessed || 0, pinned: tab.pinned && !folder, essential: tab.hasAttribute("zen-essential"),
     selected: tab.selected, playing: tab.hasAttribute("soundplaying"), sharing: tab.hasAttribute("sharing"), busy: tab.hasAttribute("busy"),
     agent: tab.hasAttribute("lima-ai") || workspaceFolder?.getAttribute("lima-status") === "working",
-    downloading: false, unsavedInput: !!browser?.browsingContext && browser.hasBeforeUnload === true,
+    downloading: isDownloading(url), unsavedInput: !!browser?.browsingContext && browser.hasBeforeUnload === true,
     folder: folder?.label ?? null, folderId: folder?.id ?? null,
     workspace: workspaceFolder?.getAttribute("lima-workspace") ?? null,
     workspaceDone: ["done", "completed", "finished"].includes(workspaceFolder?.getAttribute("lima-status") ?? ""),
@@ -366,12 +385,14 @@ export const LimaTabCleanup = {
    * sorts what's left into a temporary group per category. */
   async tidy(win) {
     if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Cleanup works in your normal windows.");
+    await refreshDownloads();
     const done = await this.apply(win, automaticChanges(spaceTabs(win).map(tab => plainTab(win, tab))));
+    const play = captureSidebar(win);
     const tabs = spaceTabs(win);
     const byId = new Map(tabs.map(tab => [tabId(tab), tab]));
     const sorted = categorize(tabs.map(tab => plainTab(win, tab))).map(([label, list]) => [label, list.map(tab => byId.get(tab.id))]);
     // From right to left, so a tab already put back can be the next one's anchor.
-    const before = sorted.flatMap(([, list]) => list).sort((a, b) => b._tPos - a._tPos).map(tab => lazy.placement(tab));
+    const before = sorted.flatMap(([, list]) => list).sort((a, b) => b.index - a.index).map(tab => lazy.placement(tab));
     const moved = new Map();
     for (const [label, list] of sorted) {
       const section = list[0].closest(".zen-workspace-normal-tabs-section");
@@ -389,14 +410,27 @@ export const LimaTabCleanup = {
         try { win.gBrowser.moveTabAfter(group, items.at(-1)); } catch (error) { Services.console.logStringMessage(`[lima] group order: ${error}`); }
       }
     }
+    play();
     const undo = cleanups.get(win)?.get(done.id);
     if (undo) undo.sorted = { before: before.filter(place => moved.has(place.tab)), moved };
     return { ...done, sorted: moved.size, categories: new Set(moved.values()).size };
   },
 
+  /** Closes this space's temporary tabs, except protected ones. Saved tabs,
+   * folders, Essentials and Lima's own pages stay. Undo reopens them. */
+  async clear(win) {
+    if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Cleanup works in your normal windows.");
+    await refreshDownloads();
+    const temporary = spaceTabs(win).map(tab => plainTab(win, tab)).filter(tab => tab.temporary);
+    const done = await this.apply(win, temporary.filter(tab => !protection(tab)).map(tab => ({ tabId: tab.id, action: "close" })));
+    return { ...done, kept: temporary.length - done.closed };
+  },
+
   /** Applies the chosen changes; returns an id that undoes them. */
   async apply(win, changes) {
     if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Cleanup works in your normal windows.");
+    await refreshDownloads();
+    const play = captureSidebar(win);
     const byId = new Map(spaceTabs(win).map(tab => [tabId(tab), tab]));
     const id = uuid();
     const undo = { id, folders: [], unloaded: [], closed: [] };
@@ -428,8 +462,10 @@ export const LimaTabCleanup = {
       for (const tab of closing) cleanupClosures.set(tab, undo);
       try { win.gBrowser.removeTabs(closing, { animate: false, skipPermitUnload: false }); }
       finally { for (const tab of closing) cleanupClosures.delete(tab); }
-      await flush();
     }
+    // Before waiting for the runtime, so rows never jump first.
+    play();
+    if (closing.length) await flush();
     if (!cleanups.has(win)) cleanups.set(win, new Map());
     const recent = cleanups.get(win);
     recent.set(id, undo);
@@ -448,6 +484,7 @@ export const LimaTabCleanup = {
     }
     let restored = 0;
     const failures = [];
+    const play = captureSidebar(win);
     // Last done, first undone. A tab you've since moved stays where you put it.
     for (const place of undo.sorted?.before ?? []) {
       if (!place.tab.isConnected || place.tab.closing || place.tab.group !== undo.sorted.moved.get(place.tab)) continue;
@@ -458,6 +495,7 @@ export const LimaTabCleanup = {
       if (!folder?.isZenFolder) continue;
       try { await folder.unpackTabs(); } catch (error) { failures.push(`Unpack folder: ${error.message ?? error}`); }
     }
+    play();
     const unloaded = new Set(undo.unloaded);
     for (const tab of win.gBrowser.tabs) {
       if (!tab.closing && unloaded.has(tab.limaId) && (!tab.linkedPanel || tab.hasAttribute("pending"))) {

@@ -253,12 +253,11 @@ zen-folder[lima-workspace] > .tab-group-label-container > .tab-group-folder-icon
 }
 #navigator-toolbox .bookmark-item { padding-block: 2px; }
 /* The shared icon set is drawn in graphite (#383838) for use as favicons,
-   menu images and result icons, where currentColor can't reach. In the dark
+   and result icons, where currentColor can't reach. In the dark
    theme, flip those images to the light foreground so Terminal, Note and
    Image tabs match the rest of the chrome. Masks already use currentColor. */
 :root[lima-window][lima-theme="dark"]:not([zen-private-window="true"]) :is(
   .tabbrowser-tab:is([image*="lima-ui/icons/"], [image*="lima-ui%2Ficons%2F"], [lima-icon*="lima-ui/icons/"], [image$="lima-ui/marks/lima-mark.svg"]) .tab-icon-image,
-  .lima-menuitem[image^="resource://lima-ui/icons/"] > .menu-icon,
   img.urlbarView-favicon[src*="lima-ui/icons/"]
 ) {
   filter: invert(1) brightness(1.08);
@@ -917,8 +916,9 @@ zen-folder[lima-archiving] > .tab-group-label-container { opacity: .7; }
 #lima-search-foot kbd { background: var(--lima-bg); }
 @media (prefers-reduced-motion: reduce) { .lima-s-close { transition: none; } #lima-search { animation: none; } }
 
-/* Lima menu items in Zen's menus use the shared icon set. */
-.lima-menuitem > .menu-icon { -moz-context-properties: fill, stroke; }
+/* Menu icons (icons/menu) take their item's text colour, so they match the
+   menu in any theme, and when pointed at or disabled. */
+.lima-menuitem > .menu-icon { -moz-context-properties: stroke; stroke: currentColor; }
 
 /* Lima Assistant sits in the browser toolbar and keeps its chat alive when closed. */
 #lima-assistant-toggle {
@@ -1775,42 +1775,7 @@ zen-folder[lima-workspace][lima-scheduled] > .tab-group-label-container > .tab-g
 :root[lima-window] #zen-sidebar-foot-buttons > #zen-create-new-button,
 :root[lima-window] #tabs-newtab-button,
 :root[lima-window] #vertical-tabs-newtab-button { display: none !important; }
-:root[lima-window] .zen-workspace-pinned-tabs-section[hide-separator] > .pinned-tabs-container-separator[lima-tabs-bar] {
-  height: var(--zen-size-22) !important;
-  opacity: 1 !important;
-}
-.zen-workspace-pinned-tabs-section[hide-separator] > .pinned-tabs-container-separator .zen-workspace-close-unpinned-tabs-button { visibility: hidden; }
-.pinned-tabs-container-separator > .lima-tabs-bar-button {
-  appearance: none; flex: none; display: grid; place-items: center;
-  width: 20px; height: 20px; margin: 0; padding: 0; border: 0; border-radius: 6px;
-  color: inherit;
-  /* At rest each button draws its stretch of the line (as Zen's Clear does),
-     so the bar is one unbroken line until its buttons appear. */
-  background: linear-gradient(var(--zen-pinned-separator-color), var(--zen-pinned-separator-color)) 0 50% / 100% 1px no-repeat;
-}
-.pinned-tabs-container-separator > .lima-tabs-bar-button .lima-glyph {
-  width: 13px; height: 13px; background: currentColor; mask: center / contain no-repeat; opacity: 0; transition: opacity .12s ease;
-}
-#navigator-toolbox[zen-has-implicit-hover="true"] .pinned-tabs-container-separator > .lima-tabs-bar-button,
-.pinned-tabs-container-separator:hover > .lima-tabs-bar-button,
-.pinned-tabs-container-separator > .lima-tabs-bar-button:focus-visible {
-  background: none;
-  & .lima-glyph { opacity: .55; }
-}
-.pinned-tabs-container-separator > .lima-tabs-bar-button.lima-tabs-bar-button:hover {
-  background: var(--lima-hover);
-  & .lima-glyph { opacity: 1; }
-}
-.pinned-tabs-container-separator[lima-tabs-bar] > toolbarseparator { margin-inline: 0 !important; }
-/* The broom's centre is the bar's, however wide Clear's label is: half the
-   bar, less the ＋ (20px) and half the broom (10px). */
-:root[zen-sidebar-expanded="true"] .pinned-tabs-container-separator > .lima-tabs-bar-create + toolbarseparator:has(+ .lima-tabs-bar-clean) {
-  /* Not `flex`: XUL's own flex="1" rule wins over it. */
-  min-width: calc(50% - 30px) !important;
-  max-width: calc(50% - 30px) !important;
-}
-:root:not([zen-sidebar-expanded="true"]) .pinned-tabs-container-separator > .lima-tabs-bar-button { display: none; }
-@media (prefers-reduced-motion: reduce) { .pinned-tabs-container-separator > .lima-tabs-bar-button .lima-glyph { transition: none; } }
+/* The bar itself is in sidebar-cleanup.css. */
 
 /* Temporary groups (the broom's categories, or yours) below the bar: a quiet
    heading that opens and closes, in place of Firefox's coloured chip. They

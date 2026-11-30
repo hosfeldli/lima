@@ -56,7 +56,7 @@ export const LimaTabs = {
         const tab = gBrowser.addTab(url, {
           triggeringPrincipal,
           inBackground: background,
-          index: utility._tPos,
+          index: utility.index,
         });
         if (!background) gBrowser.selectedTab = tab;
         gBrowser.removeTab(utility, { animate: false });
