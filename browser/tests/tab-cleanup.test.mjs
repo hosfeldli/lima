@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { analyze, folderName, pageKey, protection } from "../overlay/lima/ui/tab-cleanup.sys.mjs";
+import { analyze, automaticChanges, folderName, pageKey, protection } from "../overlay/lima/ui/tab-cleanup.sys.mjs";
 
 const NOW = Date.UTC(2026, 10, 28);
 const DAY = 86_400_000;
@@ -36,4 +36,22 @@ test("inactive tabs are unloaded, related tabs become folders, finished research
   assert.deepEqual(byId.temporary.map(change => change.tabId), ["thanks"]);
   assert.equal(folderName("docs.python.org"), "Python Docs");
   assert.equal(folderName("127.0.0.1"), "127.0.0.1");
+});
+
+test("the broom changes only temporary tabs, and never files them into folders", () => {
+  const loose = (id, url, extra = {}) => tab(id, url, { temporary: true, ...extra });
+  const changes = automaticChanges([
+    // A saved copy neither goes nor counts as the copy to keep.
+    tab("saved", "https://shop.com/sofa", { lastAccessed: NOW }),
+    tab("filed", "https://shop.com/sofa", { folder: "Shopping" }),
+    loose("copy", "https://shop.com/sofa"),
+    tab("research", "https://sofa.com", { workspace: "w", workspaceDone: true }),
+    tab("saved-stale", "https://old.com", { lastAccessed: NOW - 30 * DAY }),
+    loose("old", "https://news.com/1", { lastAccessed: NOW - DAY }), loose("new", "https://news.com/1", { lastAccessed: NOW - 1000 }),
+    loose("stale", "https://stale.com", { lastAccessed: NOW - 30 * DAY }),
+    loose("asleep", "https://asleep.com", { lastAccessed: NOW - 30 * DAY, unloaded: true }),
+    loose("g1", "https://github.com/a"), loose("g2", "https://github.com/b"), loose("g3", "https://github.com/c"),
+    loose("here", "https://here.com", { selected: true }), loose("here2", "https://here.com", { playing: true }),
+  ], { now: NOW });
+  assert.deepEqual(changes.map(change => [change.tabId, change.action]), [["old", "close"], ["stale", "unload"]]);
 });

@@ -1579,8 +1579,8 @@ function attachKeys(win) {
 // MARK: Tabs bar
 //
 // The line between saved and open tabs. On hover: ＋ (create, Zen's footer
-// menu) at the left, a push broom in the middle (Smart Tab Cleanup) and Zen's
-// Clear at the right. Zen's "＋ New Tab" row below it is hidden.
+// menu) at the left, a push broom in the middle (tidies the temporary tabs
+// below and sorts them by category, with Undo) and Zen's Clear at the right. Zen's "＋ New Tab" row below it is hidden.
 
 function attachTabsBar(win) {
   const doc = win.document;
@@ -1599,7 +1599,26 @@ function attachTabsBar(win) {
     if (!popup) { doc.getElementById("cmd_newNavigatorTab")?.doCommand(); return; }
     popup.openPopup(anchor, "after_start", 0, 0, true, false, event);
   };
-  const cleanUp = () => lazy.LimaTabs.openOrFocus(win, "about:lima?view=cleanup");
+  let cleaning = false;
+  const cleanUp = async (_node, event) => {
+    // A double-click's second click would replace the first one's Undo.
+    if (cleaning || event.detail > 1) return;
+    cleaning = true;
+    try {
+      const { LimaTabCleanup } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
+      const { id, closed, unloaded, sorted, categories } = await LimaTabCleanup.tidy(win);
+      const tabs = count => `${count} tab${count === 1 ? "" : "s"}`;
+      const did = [closed && `closed ${closed}`, unloaded && `unloaded ${unloaded}`,
+        sorted && `sorted ${sorted} into ${categories} group${categories === 1 ? "" : "s"}`].filter(Boolean).join(", ");
+      const total = closed + unloaded + sorted;
+      if (did) showSidebarNotice(win, { title: `Tidied ${tabs(total)}`, detail: `${did[0].toUpperCase()}${did.slice(1)}.`, actions: [["Undo", () => LimaTabCleanup.undo(win, id)]] });
+      else showSidebarNotice(win, { title: "Nothing to clean up", detail: "Your temporary tabs are already tidy." });
+    } catch (error) {
+      failed(win, "Clean up tabs", error);
+    } finally {
+      cleaning = false;
+    }
+  };
   const decorate = () => {
     for (const bar of doc.querySelectorAll(".pinned-tabs-container-separator:not([lima-tabs-bar])")) {
       const line = bar.querySelector(":scope > toolbarseparator");
@@ -1609,10 +1628,16 @@ function attachTabsBar(win) {
       if (!privateMode) {
         const second = doc.createXULElement("toolbarseparator");
         second.setAttribute("flex", "1");
-        line.after(button("lima-tabs-bar-clean", "Clean up tabs", "broom", cleanUp), second);
+        line.after(button("lima-tabs-bar-clean", "Tidy and sort temporary tabs", "broom", cleanUp), second);
       }
     }
   };
+  // Zen's Clear skips tabs it can't see, which left closed groups behind.
+  doc.addEventListener("command", event => {
+    if ((event.target.getAttribute?.("command") || event.target.id) !== "cmd_zenCloseUnpinnedTabs") return;
+    const space = win.gZenWorkspaces?.workspaceElement?.(win.gZenWorkspaces.activeWorkspace);
+    for (const group of space?.querySelectorAll(".zen-workspace-normal-tabs-section tab-group[collapsed]:not([split-view-group])") ?? []) group.collapsed = false;
+  }, true);
   decorate();
   win.gZenWorkspaces?.promiseInitialized?.then(decorate).catch(() => {});
   win.addEventListener("ZenWorkspacesUIUpdate", () => decorate());

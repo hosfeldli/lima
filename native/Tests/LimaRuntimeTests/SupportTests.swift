@@ -61,6 +61,65 @@ import LimaAgentSupervisor
     #expect(await call(runtime, "storage.snapshotNow", origin: .mcp).error != nil)
 }
 
+private func schemaStore(_ name: String) throws -> (EncryptedStore, URL) {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lima-\(name)-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let key = dir.appendingPathComponent("key")
+    try Data((0..<32).map { UInt8($0) }).write(to: key)
+    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: key.path)
+    return (try EncryptedStore(directory: dir.appendingPathComponent("store"), keyProvider: FileKeyProvider(url: key)), dir)
+}
+
+private func oldWorkspace() -> Workspace {
+    var workspace = Workspace(id: "w", name: "Lima", directory: "/tmp", hue: 0, provider: .claude,
+                              tabs: [.init(url: "https://a.example/", title: "A", folder: "Lima/Releases"),
+                                     .init(url: "https://b.example/", title: "B", folder: "Lima"),
+                                     .init(url: "https://c.example/", title: "C", folder: "Other")],
+                              bookmarks: [], createdAt: 0, token: "secret")
+    workspace.tabFolderStyles = [.init(path: "Lima", icon: "cube"), .init(path: "Lima/Releases", collapsed: true)]
+    return workspace
+}
+
+@Test func upgradingTheStoreFlattensRepeatedFoldersOnceAfterASnapshot() async throws {
+    let (store, dir) = try schemaStore("schema")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try await store.put(oldWorkspace(), collection: WorkspaceService.collection, id: "w")
+    try await store.setMeta(StoreSchema.key, "1")
+
+    try await StoreSchema.upgrade(store, data: dir)
+    var saved = try #require(try await store.get(Workspace.self, collection: WorkspaceService.collection, id: "w"))
+    #expect(saved.tabs.map(\.folder) == ["Releases", nil, "Other"])
+    #expect(saved.tabFolderStyles == [.init(path: "Releases", collapsed: true)])
+    #expect(saved.token == "secret" && saved.name == "Lima")
+    #expect(try await store.meta(StoreSchema.key) == String(StoreSchema.current))
+    #expect(Snapshots.list(dir).count == 1)
+
+    // Only once: a folder you name after the workspace later is kept.
+    saved.tabs[0].folder = "Lima"
+    try await store.put(saved, collection: WorkspaceService.collection, id: "w")
+    try await StoreSchema.upgrade(store, data: dir)
+    #expect(try await store.get(Workspace.self, collection: WorkspaceService.collection, id: "w")?.tabs[0].folder == "Lima")
+    #expect(Snapshots.list(dir).count == 1)
+}
+
+@Test func theStoreIsNotUpgradedWithoutASnapshot() async throws {
+    let (store, dir) = try schemaStore("schema-blocked")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try await store.put(oldWorkspace(), collection: WorkspaceService.collection, id: "w")
+    try await store.setMeta(StoreSchema.key, "1")
+    // A file where the snapshots folder goes: saving one fails.
+    let blocker = Snapshots.folder(dir)
+    try Data().write(to: blocker)
+    try await StoreSchema.upgrade(store, data: dir)
+    #expect(try await store.meta(StoreSchema.key) == "1")
+    #expect(try await store.get(Workspace.self, collection: WorkspaceService.collection, id: "w")?.tabs[0].folder == "Lima/Releases")
+    // Next start, with the problem gone, it goes through.
+    try FileManager.default.removeItem(at: blocker)
+    try await StoreSchema.upgrade(store, data: dir)
+    #expect(try await store.meta(StoreSchema.key) == String(StoreSchema.current))
+    #expect(try await store.get(Workspace.self, collection: WorkspaceService.collection, id: "w")?.tabs[0].folder == "Releases")
+}
+
 @Test func problemReportIncludesVersionAndDescription() throws {
     let text = Support.report(description: "Search froze", includeLogs: false, updates: .object(["phase": .string("idle")]))
     #expect(text.contains("Search froze") && text.contains("Lima \(limaRuntimeVersion)") && !text.contains("runtime.log"))

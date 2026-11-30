@@ -2314,3 +2314,40 @@ a.note-link:hover { border-bottom-style: solid; }
 .chat-waiting-dot { flex: none; width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; background: #c9a227; animation: chat-waiting 2s ease-in-out infinite; }
 @keyframes chat-waiting { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .chat-waiting-dot { animation: none; } }
+
+/* Lima's own pages: one slim strip above each, and the same list in the Companion. */
+.lima-pages {
+  display: flex; gap: 2px; height: 38px; box-sizing: border-box; align-items: center; padding: 0 var(--s3);
+  overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line); background: var(--paper);
+}
+.lima-pages + #app { height: calc(100% - 38px); }
+.lima-pages button, .companion-pages button {
+  appearance: none; display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 9px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--ink-2); font: 500 var(--t-sm)/1 var(--font); white-space: nowrap; cursor: default;
+}
+.lima-pages button { flex: none; }
+:is(.lima-pages, .companion-pages) button:hover { background: var(--panel); color: var(--ink); }
+:is(.lima-pages, .companion-pages) button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.lima-pages button[aria-current="page"] { background: var(--panel-2); color: var(--ink); font-weight: 600; }
+:is(.lima-pages, .companion-pages) .icon { width: 14px; height: 14px; flex: none; }
+@media (max-width: 860px) { .lima-pages button:not([aria-current="page"]) { padding-inline: 7px; } }
+.companion-pages { border-top: 1px solid var(--line); padding-top: 6px; }
+.companion-pages > summary {
+  display: flex; align-items: center; min-height: 28px; padding: 0 6px; border-radius: 8px; list-style: none; cursor: default;
+  font: 600 var(--t-sm)/1 var(--font); color: var(--ink-2);
+}
+.companion-pages > summary:hover { color: var(--ink); background: var(--panel); }
+.companion-pages > summary:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.companion-pages-chevron { margin-inline-start: auto; transition: rotate 140ms ease; }
+.companion-pages[open] .companion-pages-chevron { rotate: 90deg; }
+.companion-pages-group { display: grid; grid-template-columns: 62px minmax(0, 1fr); align-items: start; padding-inline-start: 6px; }
+.companion-pages-group > div { display: flex; flex-wrap: wrap; }
+.companion-pages-title { color: var(--ink-2); font-size: 11px; line-height: 28px; }
+.companion-pages button { padding-inline: 7px; color: var(--ink); }
+.companion-head-button { display: flex; align-items: center; gap: 5px; font-size: var(--t-sm); }
+.companion-head-button[aria-expanded="true"] { background: var(--panel-2); }
+/* In the Companion: what answers on one row, then Autonomous and Send. */
+.assistant-page:not(.handoff-home) .handoff-controls > select { flex: 1 1 0; min-width: 0; text-overflow: ellipsis; }
+.assistant-page:not(.handoff-home) .handoff-controls > select:last-of-type { flex-grow: 1.35; }
+.composer-break { flex-basis: 100%; height: 0; }
+@media (prefers-reduced-motion: reduce) { .companion-pages-chevron { transition: none; } }

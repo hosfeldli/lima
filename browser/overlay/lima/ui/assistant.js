@@ -4,6 +4,7 @@ import { mediaStrip } from "./chat.js";
 import { celebrateTask, companion, cueCompanion, setCompanionState, watchVisualActivity } from "./companion.js";
 import { agentCenter, providerGraphRecord } from "./agent-tracking.js";
 import { collaborationMap, confirmAutonomy } from "./components.js";
+import { limaPageGroups, pageURL } from "./lima-pages.sys.mjs";
 import { workspacePrompts } from "./workspace-prompts.js";
 import { failureActivity, isFolderPermissionError, replyPreview } from "./tool-activity.sys.mjs";
 import { imageGenerationSettingsURL, watchGeneration } from "./studio-production.js";
@@ -71,17 +72,27 @@ export async function renderAssistant(app, _initialWorkspace, { home = false } =
 
   const close = () => bridge.browser("closeAssistant", {});
   const center = home ? null : agentCenter();
-  const centerToggle = center && el("button", { class: "ghost icon-only", type: "button", title: "Agent Center",
-    "aria-label": "Agent Center", "aria-pressed": "false", onclick: () => {
+  if (center) center.panel.id ||= "companion-agent-center";
+  const centerToggle = center && el("button", { class: "ghost companion-head-button", type: "button", title: "Agents in every workspace",
+    "aria-expanded": "false", "aria-controls": center.panel.id, onclick: () => {
       center.panel.hidden = !center.panel.hidden;
-      centerToggle.setAttribute("aria-pressed", String(!center.panel.hidden));
-      if (!center.panel.hidden) center.refresh();
-    } }, icon("agents"));
+      centerToggle.setAttribute("aria-expanded", String(!center.panel.hidden));
+      if (!center.panel.hidden) { center.refresh(); center.panel.scrollIntoView({ block: "nearest" }); }
+    } }, icon("agents"), "Agents");
+  // Every Lima page, by what it's for. Opening one closes the Companion, so
+  // the page isn't left behind it.
+  const pagesOpen = prefs.get("companion.pagesOpen", "true") === "true";
+  const pages = home ? null : el("details", { class: "companion-pages", open: pagesOpen,
+    ontoggle: event => prefs.set("companion.pagesOpen", String(event.currentTarget.open)) },
+    el("summary", {}, el("span", { text: "Lima pages" }), icon("chevron", "icon companion-pages-chevron")),
+    el("nav", { "aria-label": "Lima pages" }, limaPageGroups().map(([group, items]) => el("div", { class: "companion-pages-group", role: "group", "aria-label": group },
+      el("span", { class: "companion-pages-title", "aria-hidden": "true", text: group }),
+      el("div", {}, items.map(page => el("button", { type: "button", onclick: () => { bridge.openTab(pageURL(page)); close(); } },
+        icon(page.icon), el("span", { text: page.label }))))))));
   const head = home
     ? el("header", { class: "handoff-head" }, character, el("h1", { text: "What are we working on?" }))
     : el("header", { class: "assistant-head" }, el("strong", { text: "Pip" }), el("span", { class: "assistant-role", text: "Lima Companion" }), el("span", { class: "spacer" }),
       centerToggle,
-      el("button", { class: "ghost icon-only", title: "Daily briefing", "aria-label": "Daily briefing", onclick: () => bridge.openTab("about:lima?view=briefing") }, icon("calendar")),
       el("button", { class: "ghost icon-only", title: "Close Companion", "aria-label": "Close Companion", onclick: close }, icon("close")));
   if (!home) listView.append(el("section", { class: "pip-stage" }, character, bubble));
   // Agents working on their own (Autonomous mode), and one Stop for all of them.
@@ -125,12 +136,13 @@ export async function renderAssistant(app, _initialWorkspace, { home = false } =
   paintAutonomyToggle();
   listView.append(
     el("div", { class: "handoff-composer composer-box" }, input,
-      el("div", { class: "composer-row handoff-controls" }, agent.provider, agent.model, agent.effort, autonomyToggle,
+      el("div", { class: "composer-row handoff-controls" }, agent.provider, agent.model, agent.effort,
+        home ? null : el("span", { class: "composer-break", "aria-hidden": "true" }), autonomyToggle,
         el("span", { class: "spacer" }), send)),
     el("p", { class: "ai-disclaimer", text: "AI can make mistakes. Check important details." }),
     // No list of past requests here: each one runs in its workspace, and
     // that's where you follow it.
-    status, overview, prompts.node, scheduleStrip, recent, home ? null : providerHelp);
+    status, overview, prompts.node, scheduleStrip, recent, pages, home ? null : providerHelp);
   app.replaceChildren(el("div", { class: home ? "assistant-page handoff-home" : "assistant-page" },
     head, el("div", { class: "handoff-body" }, listView, threadView)));
 
@@ -235,7 +247,6 @@ export async function renderAssistant(app, _initialWorkspace, { home = false } =
         if (prompts.node.hidden) openWorkspace(blocked[0]); else prompts.node.scrollIntoView({ block: "nearest", behavior: "smooth" });
       }) : null,
       working ? chip("working", `${working} working`, () => { onlyActive = !onlyActive; draw(); }, onlyActive) : null,
-      upcoming ? chip("scheduled", `${upcoming} scheduled`, openSchedules) : null,
     ].filter(Boolean);
     if (!working && onlyActive) onlyActive = false;
     overview.replaceChildren(...chips);

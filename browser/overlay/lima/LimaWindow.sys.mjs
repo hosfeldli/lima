@@ -94,10 +94,32 @@ export const LimaWindow = {
     // afterwards, which left that margin short (a blank gap under the folder)
     // or long. Re-measure them, once things settle, whenever rows change.
     let relayoutTimer = 0;
+    let repairTimer = 0;
+    // The reverse: a folder opened while its parent was hidden can keep the
+    // margin it was closed with, so it says it's open but its rows stay out
+    // of view, and Zen only re-measures closed folders. One still shifted by
+    // the same amount well after Zen's 180 ms animation is put right.
+    const shifted = () => new Map([...win.gBrowser.tabContainer.querySelectorAll("zen-folder")]
+      .filter(folder => !folder.collapsed && parseFloat(folder.groupStartElement?.style.marginTop) < 0)
+      .map(folder => [folder, folder.groupStartElement.style.marginTop]));
+    const repairOpenFolders = () => {
+      const before = shifted();
+      if (!before.size) return;
+      win.clearTimeout(repairTimer);
+      repairTimer = win.setTimeout(() => {
+        for (const [folder, margin] of shifted()) {
+          if (before.get(folder) !== margin || folder.groupStartElement.getAnimations().length) continue;
+          folder.groupStartElement.style.marginTop = "0px";
+          folder.groupContainer.style.overflowY = "";
+          folder.groupContainer.removeAttribute("hidden");
+        }
+      }, 500);
+    };
     const relayoutFolders = () => {
       win.clearTimeout(relayoutTimer);
       relayoutTimer = win.setTimeout(() => {
         try { win.gZenFolders?.relayoutCollapsedFolders?.(); } catch (error) { console.error("Lima folder relayout", error); }
+        try { repairOpenFolders(); } catch (error) { console.error("Lima folder repair", error); }
       }, 160);
     };
     win.limaRelayoutFolders = relayoutFolders;

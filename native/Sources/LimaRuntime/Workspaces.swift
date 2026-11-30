@@ -43,6 +43,18 @@ public struct Workspace: Codable, Sendable, Equatable {
             .filter { !$0.isEmpty && $0 != "." && $0 != ".." }
         return parts.isEmpty ? nil : parts.prefix(3).joined(separator: "/")
     }
+
+    /// A folder path for something an agent files here. The workspace is
+    /// already the outer folder, so a path that starts with its name
+    /// ("Lima/Releases" in Lima) drops that level instead of repeating it.
+    func filingFolder(_ raw: String?) -> String? {
+        var parts = (raw ?? "").split(separator: "/")
+            .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+            .filter { !$0.isEmpty && $0 != "." && $0 != ".." }
+        let own = name.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        while let first = parts.first, first.caseInsensitiveCompare(own) == .orderedSame { parts.removeFirst() }
+        return Self.tabFolder(parts.joined(separator: "/"))
+    }
     public struct Bookmark: Codable, Sendable, Equatable { public var url: String; public var title: String; public var folder: String }
 
     public var id: String
@@ -868,8 +880,10 @@ extension Runtime {
                 throw BridgeError(.badRequest, "Workspace agents open web pages. Use workspace_note to create a Lima note.")
             }
             let title = params.optionalString("title") ?? url
-            let folder = Workspace.tabFolder(params.optionalString("folder"))
+            let requested = params.optionalString("folder")
+            let byUser = context.origin == .browser
             let workspace = try await self.workspaces.update(id) { workspace in
+                let folder = byUser ? Workspace.tabFolder(requested) : workspace.filingFolder(requested)
                 if let index = workspace.tabs.firstIndex(where: { $0.url == url }) {
                     if params?["folder"] != nil { workspace.tabs[index].folder = folder }
                 } else {
@@ -888,11 +902,15 @@ extension Runtime {
             guard let moves = params?["tabs"]?.arrayValue, (1...60).contains(moves.count) else {
                 throw BridgeError(.badRequest, "List one to sixty tabs, each with its url and folder.")
             }
+            // You can put a tab in any folder, whatever its name; agents can't
+            // make one that repeats the workspace's.
+            let byUser = context.origin == .browser
             let workspace = try await self.workspaces.update(id) { workspace in
                 for move in moves {
                     guard let url = move["url"]?.stringValue, let scheme = URL(string: url)?.scheme,
                           ["http", "https"].contains(scheme) || url.hasPrefix("about:lima?note=") else { continue }
-                    let folder = Workspace.tabFolder(move["folder"]?.stringValue)
+                    let requested = move["folder"]?.stringValue
+                    let folder = byUser ? Workspace.tabFolder(requested) : workspace.filingFolder(requested)
                     if let index = workspace.tabs.firstIndex(where: { $0.url == url }) { workspace.tabs[index].folder = folder }
                     else if let title = move["title"]?.stringValue { workspace.tabs.append(.init(url: url, title: title, folder: folder)) }
                 }

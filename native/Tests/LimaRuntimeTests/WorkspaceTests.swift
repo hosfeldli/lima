@@ -396,6 +396,36 @@ private func archivedText(_ archive: URL, _ entry: String) throws -> String {
                        origin: .mcp, workspace: other).error != nil)
 }
 
+@Test(.timeLimit(.minutes(1))) func agentFoldersNeverRepeatTheWorkspaceName() async throws {
+    let (runtime, dir) = try await workspaceRuntime()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let id = try #require(await call(runtime, "workspace.create", ["name": .string("Lima")]).result?["id"]?.stringValue)
+    _ = await call(runtime, "workspace.openTab", ["url": .string("https://a.example/"), "folder": .string("Lima")], origin: .mcp, workspace: id)
+    _ = await call(runtime, "workspace.organizeTabs", ["tabs": .array([
+        .object(["url": .string("https://b.example/"), "title": .string("B"), "folder": .string("lima / Plans/Q1/Drafts")]),
+    ])], origin: .mcp, workspace: id)
+    var tabs = try await runtime.workspaces.get(id).tabs
+    #expect(tabs.map(\.folder) == [nil, "Plans/Q1/Drafts"], "the repeated level goes before the three-level limit")
+    // A folder you made and named yourself is yours.
+    _ = await call(runtime, "workspace.organizeTabs", ["id": .string(id), "tabs": .array([
+        .object(["url": .string("https://a.example/"), "folder": .string("Lima/Mine")]),
+    ])])
+    tabs = try await runtime.workspaces.get(id).tabs
+    #expect(tabs[0].folder == "Lima/Mine")
+}
+
+@Test func arrangingFlattensAFolderThatRepeatsTheWorkspaceName() throws {
+    var workspace = Workspace(id: "w", name: "Lima", directory: "/tmp", hue: 0, provider: .claude,
+                              tabs: [.init(url: "https://a.example/", title: "A", folder: "Lima/Releases"),
+                                     .init(url: "https://b.example/", title: "B", folder: "Lima"),
+                                     .init(url: "https://c.example/", title: "C", folder: "Limas")],
+                              bookmarks: [], createdAt: 0, token: "")
+    workspace.tabFolderStyles = [.init(path: "Lima", icon: "cube"), .init(path: "Lima/Releases", collapsed: true)]
+    _ = try workspace.arrange(folders: [.object(["path": .string("Lima/Releases"), "icon": .string("star")])], tabs: [])
+    #expect(workspace.tabs.map(\.folder) == ["Releases", nil, "Limas"])
+    #expect(workspace.tabFolderStyles == [.init(path: "Releases", icon: "star", collapsed: true)])
+}
+
 @Test func tabIconNamesMatchTheUIIconSet() throws {
     let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../browser/overlay/lima/ui/icons.json").standardized
     let names = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]).keys

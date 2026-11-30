@@ -1,5 +1,5 @@
 /* Smaller Lima surfaces, each its own tab. */
-import { bar, bridge, call, el, errorText, icon, markdown, onEvent, prefs, relativeTime, setPage, permissionSheet, markTextLive } from "./lib.js";
+import { bar, bridge, call, el, errorText, icon, markdown, onEvent, prefs, relativeTime, setPage, permissionSheet, markTextLive, keepDraft } from "./lib.js";
 import { resultView } from "./components.js";
 import { sidebarFeatureCards } from "./sidebar-settings.js";
 import { agentControls, PROVIDERS } from "./composer.js";
@@ -673,6 +673,7 @@ function limitSettings() {
  * you send it. */
 function supportSettings() {
   const description = el("textarea", { rows: "4", placeholder: "What happened, and what did you expect?", "aria-label": "What happened" });
+  const settled = keepDraft(description);
   const logs = el("input", { type: "checkbox", checked: true });
   const status = el("p", { class: "muted", role: "status" });
   const send = el("button", { class: "primary", onclick: async () => {
@@ -681,6 +682,7 @@ function supportSettings() {
     try {
       const report = await call("support.report", { description: description.value, includeLogs: logs.checked });
       status.textContent = `Saved ${report.path.split("/").pop()} and opened an email draft. Attach the report (it's selected in Finder) and send when you're ready.`;
+      settled();
     } catch (error) { status.textContent = errorText(error); }
     send.disabled = false;
   } }, "Create report");

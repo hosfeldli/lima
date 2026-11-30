@@ -88,12 +88,7 @@ public final class Runtime: @unchecked Sendable {
             ?? KeychainKeyProvider()
         Snapshots.applyPendingRestore(data: paths.data)
         let store = try EncryptedStore(directory: paths.data.appendingPathComponent("store"), keyProvider: keyProvider)
-        // Record the store's format; an older one is snapshotted before it's upgraded.
-        let schema = Int(try await store.meta(StoreSchema.key) ?? "")
-        if schema.map({ $0 < StoreSchema.current }) ?? true {
-            if schema != nil { _ = try? await Snapshots.take(store: store, data: paths.data, force: true) }
-            try await store.setMeta(StoreSchema.key, String(StoreSchema.current))
-        }
+        try await StoreSchema.upgrade(store, data: paths.data)
         let sink = EventSink()
         let notes = try await NotesService(store: store)
         let conversations = try await ConversationService(store: store) { event in sink.conversation(event) }

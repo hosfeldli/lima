@@ -103,6 +103,22 @@ extension Workspace {
         return folder == path || folder.hasPrefix(path + "/")
     }
 
+    /// Drops the level of any folder path that repeats the workspace's name,
+    /// merging the styles of folders that become one. Safe to run again.
+    mutating func flattenRepeatedFolders() {
+        for index in tabs.indices where tabs[index].folder != nil { tabs[index].folder = filingFolder(tabs[index].folder) }
+        var merged: [TabFolderStyle] = []
+        for var entry in tabFolderStyles ?? [] {
+            guard let path = filingFolder(entry.path) else { continue }
+            entry.path = path
+            if let index = merged.firstIndex(where: { $0.path == path }) {
+                merged[index].icon = entry.icon ?? merged[index].icon
+                merged[index].collapsed = entry.collapsed ?? merged[index].collapsed
+            } else { merged.append(entry) }
+        }
+        tabFolderStyles = merged.isEmpty ? nil : merged
+    }
+
     /// Applies one `workspace.arrange` request; returns what it couldn't find.
     mutating func arrange(folders: [JSONValue], tabs moves: [JSONValue]) throws -> [String] {
         var styles = tabFolderStyles ?? []
@@ -136,8 +152,13 @@ extension Workspace {
                 if let collapsed = item["collapsed"]?.boolValue { entry.collapsed = collapsed }
             }
         }
+        // Paths above are the folders as they were; from here on, none repeats
+        // the workspace's name, including ones made before that was enforced.
+        tabFolderStyles = styles
+        flattenRepeatedFolders()
+        styles = tabFolderStyles ?? []
         // Folders that hold tabs now, so ones this call empties can go.
-        let named = Set(folders.compactMap { Self.tabFolder($0["renameTo"]?.stringValue ?? $0["path"]?.stringValue) })
+        let named = Set(folders.compactMap { filingFolder($0["renameTo"]?.stringValue ?? $0["path"]?.stringValue) })
         let filled = Set(styles.map(\.path).filter { path in tabs.contains { Self.within($0.folder, path) } })
         var missing: [String] = []
         var ordered: [String] = []
@@ -150,7 +171,7 @@ extension Workspace {
                 index = tabs.count - 1
             }
             guard let index else { missing.append(url); continue }
-            if let folder = move["folder"]?.stringValue { tabs[index].folder = Self.tabFolder(folder) }
+            if let folder = move["folder"]?.stringValue { tabs[index].folder = filingFolder(folder) }
             if let icon = move["icon"]?.stringValue { tabs[index].icon = try Self.tabIcon(icon) }
             if let label = move["label"]?.stringValue { tabs[index].label = Self.tabLabel(label) }
             ordered.append(url)

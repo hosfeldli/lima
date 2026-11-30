@@ -365,7 +365,8 @@ func waitIdle(_ service: ConversationService, _ id: String) async throws -> Conv
     let conversation = try await service.create(provider: .claude, model: nil, workingDirectory: NSTemporaryDirectory())
     let id = conversation.id
     _ = try await service.send(id, text: "one slow")
-    for _ in 0..<100 where try await service.get(id).messages.last?.text.isEmpty != false { try await Task.sleep(for: .milliseconds(20)) }
+    // Up to 10 s: with the whole suite running, the fake CLI can take over 2 s to start.
+    for _ in 0..<500 where try await service.get(id).messages.last?.text.isEmpty != false { try await Task.sleep(for: .milliseconds(20)) }
 
     // Queued: waits behind the reply; can be taken back.
     let queued = try await service.send(id, text: "later")

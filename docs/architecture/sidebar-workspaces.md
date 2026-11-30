@@ -25,13 +25,29 @@ Right-clicking a folder creates the item inside that folder.
 
 - **Tabs bar** (the line between saved and open tabs, Zen's `.pinned-tabs-container-separator`): on hover it shows
   ＋ at the left (the create menu, which replaces the footer ＋ and Zen's "＋ New Tab" row), a push broom in the middle
-  (Smart Tab Cleanup, `about:lima?view=cleanup`) and Zen's Clear at the right. The bar stays even with no open tabs.
+  and Zen's Clear at the right. At rest it is one unbroken line. The bar stays even with no open tabs.
+- **The broom** acts on one click, only on this Space's temporary tabs (the ones below the bar). It closes
+  duplicates and finished sign-in or confirmation pages, unloads tabs unused for 14 days, then sorts the rest into a
+  temporary group per category (`ui/tab-categories.sys.mjs`: Shopping, Development, Notes…, from the address alone).
+  Loose tabs come first, then the groups in a fixed order. Undo reverses all of it. The groups are Firefox tab groups
+  of unpinned tabs, never Zen folders (which hold saved tabs). They come back after a restart, and Clear includes
+  them even when closed. New tabs join their category's group on the next sweep; grouped tabs stay put, and pages
+  that fit no category stay loose. It never touches saved tabs, folders, splits or Essentials. Closing and unloading
+  skip the tabs the review protects. The review (`about:lima?view=cleanup`) is also in the sidebar menu and search.
+- **Essentials** hold up to 18 sites (`zen.tabs.essentials.max`): three rows of six at 260 px.
 - **Settings** sits at the top right of the sidebar (`#zen-sidebar-top-buttons`, outside its customization target).
-- **Rewind** (Back's arrow with an extra chevron) always sits right after Back.
+- **Rewind** (Back's arrow with an extra chevron, `marks/rewind.svg`) always sits just left of Back. It is an
+  ordinary toolbar icon, so its size, colour and hover are Back's.
+- **Lima's pages** (`ui/lima-pages.sys.mjs`) share one temporary tab. Each has a strip linking the others, and the
+  Companion lists them all. A saved page, a page with unsaved text (`keepDraft`) and, for background opens, the page
+  you're on are never replaced.
+- **The toolbar's colour** follows the top of the page (`LimaWebSurface`): about 30 samples a second while it moves
+  (15 once it has moved for 5 seconds, 4 when still or behind other windows), eased on every frame.
 - Lima's buttons in Zen's customizable rows (Rewind, the footer shortcuts) use `keepInPlace`
   (`LimaSidebarLayout.sys.mjs`): they stay out of the saved toolbar layout, step aside during Customize Toolbar and
   return beside their anchor whenever the row changes.
-- Hierarchy: 12 px per folder level with a hairline guide down each open folder (brighter while pointing at the folder);
+- Hierarchy: 12 px per folder level. Sections are set apart by 6 px of space, not lines, and a guide shows only for the
+  branch holding your tab or the one you're pointing at;
   folders medium weight, workspaces semibold, top-level workspace rows 40 pt (8 pt taller than a tab), helper agents 26 pt, notes 30 pt.
 
 New workspace, Tabs, Images, and Agents folders start collapsed. Background additions preserve existing open and closed states and leave the selected tab in place. The workspace row opens Chat, and its chevron toggles the workspace contents. Folder glyphs follow the actual collapsed state.
@@ -112,6 +128,23 @@ its own conversation, and a terminal/tab folder only when it first needs one. `a
 check on them; the user checks by clicking the agent's Chat. A finished agent can be dismissed from its folder's
 context menu (its conversation is kept, the folder goes away).
 
+Working agents sit directly in **Agents**, with finished ones in **History · n** below them. When none is working,
+there is one row, **Agents · n done**, with the finished agents directly inside (`#updateAgents`). Folders you
+renamed keep your names.
+
+## Moving to the current workspace format
+
+Store format 2 (`StoreSchema`) has no workspace folder path that repeats its workspace's name. The upgrade runs the
+first time the new runtime opens the store:
+
+1. It saves a snapshot. Without one, nothing changes and the next start tries again.
+2. It writes the new paths and the version in one transaction. To go back, restore the snapshot in
+   **Settings → Data**.
+3. The sidebar moves what's in the old folder up a level (`#liftRepeatedFolder`). They are the same folders, so
+   icons, order, open state and tabs you added are kept, and tabs you moved elsewhere stay there.
+
+"Done (n)" becomes **History**, and saved tabs with no address get one, as the sidebar loads.
+
 ## The agent operates on tabs
 
 `workspace_list_tabs` / `workspace_read_tab(url)` are answered by the browser, not guessed by the runtime:
@@ -172,7 +205,7 @@ note appears in the workspace folder and the Notebook.
 | --- | --- |
 | 1–3 · resource hierarchy and workspace container | Native workspace, browser, note, canvas, chat and folder identities are present. The main conversation opens from Pip. Browser pages and Studio files have their own sections. Scheduled tasks are available in Schedules. |
 | 4 · layouts | Grouped emphasizes the built-in resource types. Freeform preserves manual order for core rows. Compact reduces row height and indentation. |
-| 5 · temporary tabs | Excluded by design. |
+| 5 · temporary tabs | No separate section. The broom sorts the tabs below the bar into temporary category groups. |
 | 6–7 · states and nesting | Native selection, unloaded tabs and audio indicators remain distinct from Lima's agent edge. Workspaces signal approval, error and unread completion. Nesting starts at 12 px and compresses after four levels. |
 | 8–9 · focus and summary | Focus changes only the sidebar. The 700 ms summary includes Focus workspace and View activity. |
 | 10–11 · menus and organization | Short browser and workspace menus, native tab selection, tab grouping and Undo, move to a workspace, hover expansion and multi-tab Pip drafts are implemented. Finder attachments, workspace-to-workspace chat moves with permission review, and bulk archive/Undo for other move types remain open. |

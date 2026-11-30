@@ -8,9 +8,13 @@
  * position; the controls stay Lima's own chrome on top, and pages can't draw
  * anything there but that edge.
  *
- * It follows the top of the page as you scroll (a quiet poll while the
- * window is in front), and tells the toolbar whether its ink should be dark
- * or light. Lima's own pages and blank tabs keep Lima's plain surface. */
+ * It follows the top of the page: about 30 samples a second while the page
+ * is moving (scrolling wakes it at once), easing between samples on every
+ * frame, and a quiet poll when nothing changes or the window is behind
+ * others. It also tells the toolbar whether its ink should be dark or light.
+ * Lima's own pages and blank tabs keep Lima's plain surface. */
+
+import { HOLD_MS, SETTLE_MS, blendAmount, readStrip, sampleDelay, stripChanged, surfaceTone } from "resource://lima-ui/web-surface.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -19,7 +23,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
 
 const HTML = "http://www.w3.org/1999/xhtml";
 const STRIP = 3;
-const EVERY_MS = 240;
+const SCROLL_KEYS = new Set([" ", "PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown"]);
 
 export const LimaWebSurface = {
   install(win) {
@@ -35,43 +39,133 @@ export const LimaWebSurface = {
     canvas.height = STRIP;
     wrapper.prepend(canvas);
     const root = doc.documentElement;
-    let busy = false;
-    let last = "";
+    const context = canvas.getContext("2d");
+    // The newest sample, which the visible canvas eases towards.
+    const target = doc.createElementNS(HTML, "canvas");
+    target.height = STRIP;
+    const targetContext = target.getContext("2d", { willReadFrequently: true });
+    const still = win.matchMedia("(prefers-reduced-motion: reduce)");
+    const clock = () => win.performance.now();
+    let stopped = false, busy = false, again = false;
+    let timer = 0, dueAt = 0, frame = 0;
+    let tone = "", marks = null, page = null;
+    let activeSince = 0, activeUntil = 0;
+    let blendedAt = 0, targetAt = 0;
+
     const clear = () => {
       root.removeAttribute("lima-surface");
       canvas.hidden = true;
-      last = "";
+      if (frame) win.cancelAnimationFrame(frame);
+      frame = 0;
+      tone = "";
+      marks = page = null;
     };
-    const paint = async () => {
-      if (busy || win.closed || doc.hidden || win.windowState === win.STATE_MINIMIZED) return;
+    const draw = amount => {
+      context.globalAlpha = amount;
+      context.drawImage(target, 0, 0);
+      context.globalAlpha = 1;
+    };
+    const blend = () => {
+      frame = 0;
+      const now = clock();
+      // Mixing 8-bit colours never quite arrives, so it ends on the sample itself.
+      if (now - targetAt >= SETTLE_MS) { draw(1); return; }
+      draw(blendAmount(now - blendedAt));
+      blendedAt = now;
+      frame = win.requestAnimationFrame(blend);
+    };
+    const schedule = delay => {
+      if (stopped) return;
+      const at = clock() + delay;
+      if (timer && dueAt <= at) return;
+      win.clearTimeout(timer);
+      dueAt = at;
+      timer = win.setTimeout(() => { timer = 0; sample(); }, delay);
+    };
+    const active = () => {
+      const now = clock();
+      if (now >= activeUntil) activeSince = now;
+      activeUntil = now + HOLD_MS;
+    };
+    /** Look now: the page is about to move, or is a different page. */
+    const wake = () => {
+      active();
+      if (busy) again = true;
+      else schedule(0);
+    };
+    const sample = async () => {
+      if (stopped || busy || win.closed) return;
+      const started = clock();
+      busy = true;
+      try { await read(); } catch { clear(); }
+      busy = false;
+      if (stopped || win.closed) return;
+      const now = clock();
+      const delay = sampleDelay({ now, activeUntil, activeSince, focused: Services.focus.activeWindow === win });
+      // Counted from when this one began, so slow pages aren't slowed further.
+      schedule(again ? 0 : Math.max(4, delay - (now - started)));
+      again = false;
+    };
+    const read = async () => {
+      if (doc.hidden || win.windowState === win.STATE_MINIMIZED) return;
       const browser = win.gBrowser?.selectedBrowser;
       const url = browser && (lazy.tabURL(win.gBrowser.selectedTab) ?? "");
       const global = browser?.browsingContext?.currentWindowGlobal;
       // Web pages only, and not while something sits over the page (Glance, full screen).
       if (!global || !/^https?:/.test(url) || root.getAttribute("inDOMFullscreen") === "true" || win.gZenGlanceManager?._animating) return clear();
       const width = Math.max(1, Math.round(browser.clientWidth || wrapper.clientWidth));
-      busy = true;
-      try {
-        const bitmap = await global.drawSnapshot(new win.DOMRect(0, 0, width, STRIP), 1, "white");
-        if (canvas.width !== bitmap.width) canvas.width = bitmap.width;
-        const context = canvas.getContext("2d", { willReadFrequently: true });
-        context.drawImage(bitmap, 0, 0);
+      const bitmap = await global.drawSnapshot(new win.DOMRect(0, 0, width, STRIP), 1, "white");
+      // You changed tab or page while it was being read: that picture is of the old one.
+      if (stopped || win.gBrowser?.selectedBrowser !== browser || browser.browsingContext?.currentWindowGlobal !== global) {
         bitmap.close?.();
-        // How light the strip is, for the toolbar's ink.
-        const { data } = context.getImageData(0, 0, canvas.width, 1);
-        let total = 0, count = 0;
-        for (let i = 0; i < data.length; i += 4 * 8) { total += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]; count++; }
-        const tone = total / Math.max(1, count) < 140 ? "dark" : "light";
-        if (tone !== last) { root.setAttribute("lima-surface", tone); last = tone; }
-        canvas.hidden = false;
-      } catch { clear(); }
-      finally { busy = false; }
+        again = true;
+        return;
+      }
+      const resized = target.width !== bitmap.width;
+      if (resized) target.width = canvas.width = bitmap.width;
+      targetContext.drawImage(bitmap, 0, 0);
+      bitmap.close?.();
+      const strip = readStrip(targetContext.getImageData(0, 0, target.width, 1).data);
+      const fresh = page !== global || resized || canvas.hidden;
+      const changed = fresh || stripChanged(marks, strip.marks);
+      page = global;
+      marks = strip.marks;
+      const next = surfaceTone(strip.luma, fresh ? "" : tone);
+      if (next !== tone) { root.setAttribute("lima-surface", next); tone = next; }
+      canvas.hidden = false;
+      if (!changed) return;
+      targetAt = clock();
+      if (fresh || still.matches) {
+        if (frame) win.cancelAnimationFrame(frame);
+        frame = 0;
+        draw(1);
+        // A new page isn't movement; a change on the same one is.
+        if (!fresh) active();
+        return;
+      }
+      active();
+      if (!frame) { blendedAt = targetAt; frame = win.requestAnimationFrame(blend); }
     };
-    const timer = win.setInterval(paint, EVERY_MS);
-    for (const type of ["TabSelect", "TabAttrModified"]) win.gBrowser.tabContainer.addEventListener(type, () => paint());
-    const prefs = () => { if (!Services.prefs.getBoolPref("lima.toolbar.webSurface", true)) { clear(); win.clearInterval(timer); } };
+
+    // Scrolling reaches this window before the page, so it's a head start.
+    const scrollKey = event => { if (SCROLL_KEYS.has(event.key)) wake(); };
+    win.addEventListener("wheel", wake, { capture: true, passive: true });
+    win.addEventListener("keydown", scrollKey, true);
+    win.addEventListener("activate", wake);
+    win.gBrowser.tabContainer.addEventListener("TabSelect", wake);
+    win.gBrowser.tabContainer.addEventListener("TabAttrModified", event => { if (event.target.selected) schedule(0); });
+    const stop = () => {
+      stopped = true;
+      win.clearTimeout(timer);
+      clear();
+      win.removeEventListener("wheel", wake, { capture: true });
+      win.removeEventListener("keydown", scrollKey, true);
+      win.removeEventListener("activate", wake);
+      win.gBrowser?.tabContainer.removeEventListener("TabSelect", wake);
+    };
+    const prefs = () => { if (!Services.prefs.getBoolPref("lima.toolbar.webSurface", true)) stop(); };
     Services.prefs.addObserver("lima.toolbar.webSurface", prefs);
-    win.addEventListener("unload", () => { win.clearInterval(timer); Services.prefs.removeObserver("lima.toolbar.webSurface", prefs); }, { once: true });
-    paint();
+    win.addEventListener("unload", () => { stop(); Services.prefs.removeObserver("lima.toolbar.webSurface", prefs); }, { once: true });
+    schedule(0);
   },
 };

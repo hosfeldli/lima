@@ -92,7 +92,8 @@ function dropTarget(win, event, sources) {
   return { kind: "group", row: target, space, parent };
 }
 
-function placement(tab) {
+/** Where a tab is, for `restorePlacement` to put it back. */
+export function placement(tab) {
   const siblings = [...tab.parentElement.children];
   const index = siblings.indexOf(tab);
   return {
@@ -103,7 +104,7 @@ function placement(tab) {
   };
 }
 
-function restorePlacement(browser, placement) {
+export function restorePlacement(browser, placement) {
   const { tab, parent, group, pinned, before, after } = placement;
   if (group?.isConnected) preserveFolderDisclosure(group, () => group.addTabs([tab]));
   else browser.ungroupTab(tab);

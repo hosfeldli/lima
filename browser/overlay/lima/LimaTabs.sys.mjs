@@ -1,6 +1,8 @@
 /* Opens Lima surfaces as ordinary Zen tabs, focusing an existing tab for the
  * same surface instead of duplicating it. */
 
+import { limaPage } from "resource://lima-ui/lima-pages.sys.mjs";
+
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
@@ -42,10 +44,13 @@ export const LimaTabs = {
       if (!background) gBrowser.selectedTab = existing;
       return existing;
     }
-    // Lima's own pages (Settings, Scheduled Tasks, What's New, Downloads)
-    // share one tab, so they don't pile up at the foot of your sidebar.
+    // Lima's own pages (Settings, Tools, Activity, Scheduled Tasks…) share
+    // one temporary tab, so they don't pile up at the foot of your sidebar.
+    // One you saved keeps its page, and a page opened in the background
+    // never replaces the one you're looking at.
     if (isUtilityURL(url)) {
-      const utility = [...gBrowser.tabs].find(tab => !tab.closing && isUtilityURL(tabURL(tab)));
+      const utility = [...gBrowser.tabs].find(tab => !tab.closing && !tab.pinned && !(background && tab.selected) &&
+        !hasUnsavedText(tab) && isUtilityURL(tabURL(tab)));
       // A tab Lima unloaded for memory can't take a new page; replace it.
       if (utility && (!utility.linkedPanel || utility.hasAttribute("pending"))) {
         const tab = gBrowser.addTab(url, {
@@ -69,7 +74,16 @@ export const LimaTabs = {
   },
 };
 
-/** Lima's own settings-type pages, which share a single tab. */
+/** An unloaded tab has none, and Firefox throws if it's asked. */
+function hasUnsavedText(tab) {
+  const browser = tab.linkedBrowser;
+  return !!browser?.browsingContext && browser.hasBeforeUnload === true;
+}
+
+/** Lima's own pages (ui/lima-pages.sys.mjs), which share a single tab; one
+ * holding unsaved text (keepDraft in lib.js) is left alone. Notes, chats,
+ * captures and workspaces keep tabs of their own. */
 export function isUtilityURL(url) {
-  return /^about:lima\?view=(integrations|schedules|whats-new|help|legal|values)(&|$)/.test(url) || url === "about:downloads";
+  const view = /^about:lima\?view=([a-z-]+)(?:[&#]|$)/.exec(url)?.[1];
+  return !!limaPage(view) || url === "about:downloads";
 }

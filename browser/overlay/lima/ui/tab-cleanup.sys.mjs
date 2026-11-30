@@ -1,11 +1,12 @@
 /* Smart Tab Cleanup: suggestions from the tabs themselves — addresses, last
  * use, sites and folders — never from an AI. Pure functions (no Gecko APIs),
  * so `browser/tests` runs them in Node. Nothing here changes a tab: the
- * cleanup page shows every proposed change and you choose what to apply.
+ * cleanup page shows every proposed change and you choose what to apply,
+ * and the sidebar's broom applies `automaticChanges` to temporary tabs.
  *
  * A tab is a plain object: { id, url, title, lastAccessed, pinned, essential,
  * selected, playing, sharing, busy, agent, downloading, folder, folderId,
- * workspace, workspaceDone, space, unsavedInput }. */
+ * workspace, workspaceDone, space, unsavedInput, temporary, unloaded }. */
 
 const DAY = 86_400_000;
 export const INACTIVE_DAYS = 14;
@@ -109,4 +110,14 @@ export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS }
     suggestions.push({ id: "related", title: "Related tabs", detail: `${related.length} tabs could form ${folders.size} folder${folders.size === 1 ? "" : "s"} (${[...folders].slice(0, 3).join(", ")}).`, changes: related });
   }
   return { suggestions, protected: protectedTabs, total: tabs.length };
+}
+
+/** What the broom does without asking: only to temporary tabs (the loose
+ * ones below the bar), compared only with each other. It closes and unloads
+ * but never groups, since a folder would make them saved tabs. */
+export function automaticChanges(tabs, options) {
+  const temporary = tabs.filter(tab => tab.temporary);
+  const unloaded = new Set(temporary.filter(tab => tab.unloaded).map(tab => tab.id));
+  return analyze(temporary, options).suggestions.flatMap(suggestion => suggestion.changes)
+    .filter(change => change.action === "close" || (change.action === "unload" && !unloaded.has(change.tabId)));
 }

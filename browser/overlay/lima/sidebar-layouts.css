@@ -12,17 +12,16 @@
   border-radius: var(--border-radius-medium, 8px);
 }
 
+/* The guide takes the colour; when it shows is the same for every folder (lima.css). */
 :root[zen-sidebar-expanded="true"] #navigator-toolbox zen-folder[lima-color]:not([lima-color="default"]) > .tab-group-container::before {
   background: var(--lima-workspace-color);
-  opacity: .55;
 }
 
-/* Grouped makes first-level folders into sections. The native rows stay
+/* Grouped sets first-level folders apart as sections, with space, not lines. The native rows stay
    in place, so dragging, keyboard navigation and disclosure agree. */
 :root[zen-sidebar-expanded="true"] #navigator-toolbox zen-folder[lima-layout="grouped"] > .tab-group-container >
     zen-folder > .tab-group-label-container:not([style*="height: 0"]) {
-  border-block-start: 1px solid color-mix(in srgb, var(--lima-workspace-color, currentColor) 18%, transparent);
-  margin-block-start: 4px !important;
+  margin-block-start: 6px !important;
 }
 
 :root[zen-sidebar-expanded="true"] #navigator-toolbox zen-folder[lima-layout="compact"] {

@@ -428,7 +428,7 @@ class Workspaces {
     if (win) this.#reconcileFolder(win, workspace);
     if (!workspace.parentID) await this.#reconcileBookmarks(workspace);
     else {
-      if (win) this.#updateDone(win, workspace.parentID);
+      if (win) this.#updateAgents(win, workspace.parentID);
       let root = workspace;
       while (root.parentID && this.#workspaces.has(root.parentID)) root = this.#workspaces.get(root.parentID);
       if (!root.parentID) await this.#reconcileBookmarks({ ...workspace, name: root.name, id: root.id, bookmarks: [] });
@@ -515,14 +515,15 @@ class Workspaces {
     const entry = map[workspace.id] ?? {};
     const helper = !!workspace.parentID;
     let parentFolder = null;
+    let folder = this.folderFor(workspace.id, "folder", win);
     if (helper) {
-      parentFolder = this.#finishedHelpers.has(workspace.id)
-        ? this.#doneFolder(win, workspace.parentID, map)
-        : this.#agentsFolder(win, workspace.parentID, map);
+      // Made in Agents; #updateAgents then settles what belongs in History.
+      const agents = this.#agentsFolder(win, workspace.parentID, map);
+      const history = this.folderFor(workspace.parentID, "done", win);
+      parentFolder = folder && history?.group === agents && folder.group === history ? history : agents;
       if (!parentFolder) return; // parent not shown yet; reconciled again with it
     }
 
-    let folder = this.folderFor(workspace.id, "folder", win);
     const core = this.#coreEntries(workspace);
     const web = workspace.tabs.filter(t => !t.url.startsWith("about:lima")).map(t => ({ url: t.url, title: t.title }));
 
@@ -753,6 +754,55 @@ class Workspaces {
     }
   }
 
+  /** A folder that only repeated its workspace's name, which the runtime no
+   * longer files anything under: what's in it moves up a level as it is, so
+   * folders keep their icons, order and open state, tabs you put there come
+   * too, and tabs you moved elsewhere stay there. Then the empty folder goes. */
+  #liftRepeatedFolder(win, workspace, folder) {
+    const tidy = text => String(text ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+    const own = tidy(workspace.name);
+    const repeats = path => tidy(String(path ?? "").split("/")[0]) === own;
+    if (!own || workspace.tabs.some(tab => repeats(tab.folder)) || (workspace.tabFolderStyles ?? []).some(style => repeats(style.path))) return;
+    const direct = node => [...node.groupContainer.children].filter(child => child.isZenFolder);
+    const outer = direct(folder).find(node => node.getAttribute("lima-tabs-of") === workspace.id &&
+      !node.getAttribute("lima-tab-folder")?.includes("/") && repeats(node.getAttribute("lima-tab-folder")));
+    if (!outer) return;
+    const path = outer.getAttribute("lima-tab-folder");
+    const prefix = `${path}/`;
+    const lifted = value => value === path ? "" : value?.startsWith(prefix) ? value.slice(prefix.length) : value;
+    const refile = tab => {
+      const filed = tab.limaFiledAs ?? readFiled(tab);
+      if (!filed || lifted(filed) === filed) return;
+      tab.limaFiledAs = lifted(filed);
+      try { lazy.SessionStore.setCustomTabValue(tab, "lima-filed-as", tab.limaFiledAs); } catch {}
+    };
+    // A tab you moved out counts as filed at its new path, so it isn't moved back.
+    for (const tab of this.#allTabs(folder)) if (!outer.contains(tab)) refile(tab);
+    // Two folders of one name can't be merged without losing one's settings;
+    // ordinary filing moves what's inside instead.
+    const siblings = new Set(direct(folder).filter(node => node !== outer).map(node => tidy(node.label)));
+    if (direct(outer).some(node => siblings.has(tidy(node.label)))) return;
+    for (const tab of this.#allTabs(outer)) refile(tab);
+    for (const node of outer.querySelectorAll("zen-folder[lima-tab-folder]")) {
+      if (node.getAttribute("lima-tabs-of") === workspace.id) node.setAttribute("lima-tab-folder", lifted(node.getAttribute("lima-tab-folder")));
+    }
+    preserveFolderDisclosure(folder, () => {
+      for (const node of [...outer.groupContainer.children]) {
+        if (node.isZenFolder) outer.before(node);
+        else if (node.localName === "tab" && !node.hasAttribute("zen-empty-tab")) win.gBrowser.moveTabBefore(node, outer);
+      }
+    });
+    win.gBrowser.tabContainer._invalidateCachedTabs();
+    const map = this.#map();
+    const known = {};
+    for (const [key, id] of Object.entries(map[workspace.id]?.tabFolders ?? {})) if (key !== path) known[lifted(key)] = id;
+    this.#saveMap({ ...map, [workspace.id]: { ...(map[workspace.id] ?? {}), tabFolders: known } });
+    outer.removeAttribute("lima-tab-folder");
+    outer.removeAttribute("lima-tabs-of");
+    if (!this.#allTabs(outer).length && !direct(outer).length) Promise.resolve().then(() => outer.delete?.()).catch(error => log(`lift: ${error}`));
+    log(`lifted “${path}” in “${workspace.name}”`);
+  }
+
   /** Each web tab sits in the folder its entry names (or in Tabs itself). */
   /* Agent folders sit at the top of the workspace, beside Tabs, so one
    * "Marketing" folder holds both pages and notes. Unfiled pages live in
@@ -761,6 +811,7 @@ class Workspaces {
     const folder = this.folderFor(workspace.id, "folder", win);
     if (!folder) return;
     this.#reclaimTabFolders(win, workspace.id);
+    this.#liftRepeatedFolder(win, workspace, folder);
     for (const entry of workspace.tabs) {
       const web = /^https?:/.test(entry.url);
       if (!web && !entry.url.startsWith("about:lima?note=")) continue;
@@ -951,25 +1002,52 @@ class Workspaces {
     return agents;
   }
 
-  #doneFolder(win, parentID, map) {
+  #historyFolder(win, parentID, map) {
     const agents = this.#agentsFolder(win, parentID, map);
     if (!agents) return null;
-    let done = this.folderFor(parentID, "done", win);
-    if (!done || done.group !== agents) {
-      done = this.#createFolder(win, [], "Done", agents, true);
-      done.setAttribute("lima-agents-done", "");
-      map[parentID] = { ...(map[parentID] ?? {}), done: done.id };
+    let history = this.folderFor(parentID, "done", win);
+    if (!history || history.group !== agents) {
+      history = this.#createFolder(win, [], "History", agents, true);
+      map[parentID] = { ...(map[parentID] ?? {}), done: history.id };
       this.#saveMap(map);
     }
-    return done;
+    return history;
   }
 
-  #updateDone(win, parentID) {
-    const done = this.folderFor(parentID, "done", win);
-    if (!done) return;
-    const count = [...done.groupContainer.children].filter(node => node.hasAttribute?.("lima-agent")).length;
-    done.hidden = count === 0;
-    done.label = count ? `Done (${count})` : "Done";
+  /** Agents at work sit directly in Agents, with finished ones in History
+   * below them. When none is at work there's one row, "Agents · 4 done",
+   * with the finished ones directly inside. */
+  #updateAgents(win, parentID) {
+    const agents = this.folderFor(parentID, "agents", win);
+    if (!agents) return;
+    let history = this.folderFor(parentID, "done", win);
+    if (history?.group !== agents) history = null;
+    const rows = [agents, history].filter(Boolean)
+      .flatMap(folder => [...folder.groupContainer.children].filter(node => node.hasAttribute?.("lima-agent")));
+    const finished = rows.filter(row => this.#finishedHelpers.has(row.getAttribute("lima-workspace")));
+    const split = finished.length > 0 && finished.length < rows.length;
+    if (split) history ??= this.#historyFolder(win, parentID, this.#map());
+    let moved = false;
+    for (const row of rows) {
+      const home = split && finished.includes(row) ? history : agents;
+      if (row.group === home) continue;
+      preserveFolderDisclosure(home, () => {
+        // History stays last, below the agents at work.
+        if (home === agents && history) history.before(row);
+        else home.groupContainer.append(row);
+      });
+      moved = true;
+    }
+    if (moved) win.gBrowser.tabContainer._invalidateCachedTabs();
+    const name = (folder, label, ours) => {
+      if (folder.label !== label && ours.test(String(folder.label))) folder.label = label;
+    };
+    if (history) {
+      history.hidden = !split;
+      history.setAttribute("lima-agents-done", "");
+      name(history, split ? `History · ${finished.length}` : "History", /^(?:Done(?: \(\d+\))?|History(?: · \d+)?)$/);
+    }
+    name(agents, rows.length && !split && finished.length ? `Agents · ${finished.length} done` : "Agents", /^Agents(?: · \d+ done)?$/);
     win.limaRelayoutFolders?.();
   }
 
@@ -1019,10 +1097,11 @@ class Workspaces {
       }
       if (parentID) {
         const agents = this.folderFor(parentID, "agents", win);
-        if (agents && !agents.allItems.some(item => item.isZenFolder)) {
+        if (agents && !agents.querySelector("zen-folder[lima-agent]")) {
           await agents.delete();
           delete map[parentID]?.agents;
-        }
+          delete map[parentID]?.done;
+        } else if (agents) this.#updateAgents(win, parentID);
       }
     }
     delete map[id];

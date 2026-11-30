@@ -95,6 +95,11 @@
 }
 #navigator-toolbox :is(.tab-label, .tab-group-label, .bookmark-item) { font-size: var(--lima-tab-font, 13px); }
 
+/* Zen also sets the sidebar's text colour on each Space, from macOS's
+   appearance. With Lima's theme set to the other one, that was dark text on
+   a dark sidebar, or light on light. */
+:root[lima-window]:not([zen-private-window="true"]) zen-workspace { --toolbox-textcolor: var(--lima-ink) !important; }
+
 /* MARK: Sidebar rows. Tabs, folders and workspaces share these measurements,
    and every rule for a row's size, icon, arrow, rename box and drop preview
    lives in this section, so each is set once. */
@@ -171,9 +176,13 @@ zen-folder[lima-workspace] > .tab-group-label-container > .tab-group-folder-icon
 #navigator-toolbox zen-folder:not([collapsed]) > .tab-group-container { position: relative; }
 :root[zen-sidebar-expanded="true"] #navigator-toolbox zen-folder:not([collapsed]) > .tab-group-container::before {
   content: ""; position: absolute; inset-block: 2px; inset-inline-start: calc(var(--lima-folder-indent, 12px) - 5px); width: 1px;
-  background: currentColor; opacity: .09; pointer-events: none; transition: opacity 120ms ease;
+  background: currentColor; opacity: 0; pointer-events: none; transition: opacity 120ms ease;
 }
-#navigator-toolbox zen-folder:not([collapsed]):has(> .tab-group-label-container:hover) > .tab-group-container::before { opacity: .3; }
+/* Guides show only for the branch you're on (the tab you have open) and the
+   one you're pointing at, by its folder's row or a row directly inside. */
+#navigator-toolbox zen-folder:not([collapsed]):has(> .tab-group-container > .tabbrowser-tab[visuallyselected]) > .tab-group-container::before { opacity: .16; }
+#navigator-toolbox zen-folder:not([collapsed]):is(:has(> .tab-group-label-container:hover), :has(> .tab-group-container > .tabbrowser-tab:hover),
+  :has(> .tab-group-container > zen-folder > .tab-group-label-container:hover)) > .tab-group-container::before { opacity: .3; }
 #navigator-toolbox zen-folder:not([lima-workspace]) > .tab-group-label-container > .tab-group-label { font-weight: 500; }
 #navigator-toolbox zen-folder[lima-workspace] > .tab-group-label-container > .tab-group-label { font-weight: 600; }
 #navigator-toolbox zen-folder[lima-workspace]:not([lima-agent]) > .tab-group-label-container:not([style*="height: 0"]) {
@@ -977,7 +986,7 @@ zen-folder[lima-workspace]:is([lima-attention], [lima-task="blocked"]) > .tab-gr
   top: var(--lima-assistant-top, 48px);
   left: 8px;
   width: min(362px, calc(100vw - 16px));
-  height: min(488px, calc(100vh - var(--lima-assistant-top, 48px) - 10px));
+  height: min(680px, calc(100vh - var(--lima-assistant-top, 48px) - 10px));
   overflow: clip;
   border: 1px solid var(--lima-line-strong);
   border-radius: 16px;
@@ -1696,13 +1705,9 @@ zen-folder[lima-workspace][lima-scheduled] > .tab-group-label-container > .tab-g
   content: "⚡"; order: 1; flex: none; margin-inline: 2px; font-size: 10px; color: var(--lima-ink-2);
 }
 #navigator-toolbox .tabbrowser-tab[lima-autonomous] > .tab-stack > .tab-content > :is(.tab-close-button, .tab-reset-button) { order: 2; }
-/* Browsing Rewind beside Back: Back's arrow with one more chevron. */
-#lima-rewind-button > .toolbarbutton-icon {
-  list-style-image: none !important;
-  background-color: var(--toolbarbutton-icon-fill) !important;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M16 9H7.6M10.6 4.6 6.2 9l4.4 4.4M6.4 4.6 2 9l4.4 4.4' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
-}
-#lima-rewind-button:hover > .toolbarbutton-icon { background-color: var(--toolbar-color) !important; }
+/* Browsing Rewind, left of Back: Back's own arrow with one more chevron. An
+   ordinary toolbar icon, so its size, colour and hover are always Back's. */
+#lima-rewind-button { list-style-image: url("resource://lima-ui/marks/rewind.svg") !important; }
 
 /* Rewind this tab: a filmstrip timeline under the ⏪ button. */
 #lima-rewind-panel { --panel-padding: 0; --arrowpanel-padding: 0; }
@@ -1777,20 +1782,63 @@ zen-folder[lima-workspace][lima-scheduled] > .tab-group-label-container > .tab-g
 .zen-workspace-pinned-tabs-section[hide-separator] > .pinned-tabs-container-separator .zen-workspace-close-unpinned-tabs-button { visibility: hidden; }
 .pinned-tabs-container-separator > .lima-tabs-bar-button {
   appearance: none; flex: none; display: grid; place-items: center;
-  width: 20px; height: 20px; margin: 0 1px; padding: 0; border: 0; border-radius: 6px;
-  color: inherit; background: transparent; opacity: 0;
-  transition: opacity .12s ease, background-color .12s ease;
+  width: 20px; height: 20px; margin: 0; padding: 0; border: 0; border-radius: 6px;
+  color: inherit;
+  /* At rest each button draws its stretch of the line (as Zen's Clear does),
+     so the bar is one unbroken line until its buttons appear. */
+  background: linear-gradient(var(--zen-pinned-separator-color), var(--zen-pinned-separator-color)) 0 50% / 100% 1px no-repeat;
 }
-.pinned-tabs-container-separator > .lima-tabs-bar-button .lima-glyph { width: 13px; height: 13px; background: currentColor; mask: center / contain no-repeat; }
+.pinned-tabs-container-separator > .lima-tabs-bar-button .lima-glyph {
+  width: 13px; height: 13px; background: currentColor; mask: center / contain no-repeat; opacity: 0; transition: opacity .12s ease;
+}
 #navigator-toolbox[zen-has-implicit-hover="true"] .pinned-tabs-container-separator > .lima-tabs-bar-button,
 .pinned-tabs-container-separator:hover > .lima-tabs-bar-button,
-.pinned-tabs-container-separator > .lima-tabs-bar-button:focus-visible { opacity: .55; }
-.pinned-tabs-container-separator > .lima-tabs-bar-button:hover { opacity: 1; background: var(--lima-hover); }
-.pinned-tabs-container-separator > .lima-tabs-bar-create { margin-inline-start: 0; }
-.pinned-tabs-container-separator[lima-tabs-bar] > toolbarseparator + toolbarseparator { margin-inline-start: 0 !important; }
-.pinned-tabs-container-separator[lima-tabs-bar] > .lima-tabs-bar-create + toolbarseparator { margin-inline-start: 2px !important; }
+.pinned-tabs-container-separator > .lima-tabs-bar-button:focus-visible {
+  background: none;
+  & .lima-glyph { opacity: .55; }
+}
+.pinned-tabs-container-separator > .lima-tabs-bar-button.lima-tabs-bar-button:hover {
+  background: var(--lima-hover);
+  & .lima-glyph { opacity: 1; }
+}
+.pinned-tabs-container-separator[lima-tabs-bar] > toolbarseparator { margin-inline: 0 !important; }
+/* The broom's centre is the bar's, however wide Clear's label is: half the
+   bar, less the ＋ (20px) and half the broom (10px). */
+:root[zen-sidebar-expanded="true"] .pinned-tabs-container-separator > .lima-tabs-bar-create + toolbarseparator:has(+ .lima-tabs-bar-clean) {
+  /* Not `flex`: XUL's own flex="1" rule wins over it. */
+  min-width: calc(50% - 30px) !important;
+  max-width: calc(50% - 30px) !important;
+}
 :root:not([zen-sidebar-expanded="true"]) .pinned-tabs-container-separator > .lima-tabs-bar-button { display: none; }
-@media (prefers-reduced-motion: reduce) { .pinned-tabs-container-separator > .lima-tabs-bar-button { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .pinned-tabs-container-separator > .lima-tabs-bar-button .lima-glyph { transition: none; } }
+
+/* Temporary groups (the broom's categories, or yours) below the bar: a quiet
+   heading that opens and closes, in place of Firefox's coloured chip. They
+   never hold saved tabs; split views are groups too, and keep their own look. */
+:root[lima-window] .zen-workspace-normal-tabs-section tab-group:not([split-view-group]) {
+  & > .tab-group-label-container {
+    display: flex; flex-direction: row; align-items: center; min-block-size: 26px; height: 26px; margin: 4px 0 0 !important; padding: 0 8px !important; border-radius: 8px;
+    background: none !important; cursor: default;
+    &::before { content: none; }
+    &::after {
+      content: ""; flex: none; box-sizing: border-box; margin-inline: auto 4px;
+      /* Over Firefox's coloured line, which this replaces. */
+      width: var(--lima-row-chevron) !important; height: var(--lima-row-chevron) !important; border-radius: 0 !important;
+      border: solid var(--lima-row-chevron-ink); border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); pointer-events: none;
+    }
+    &:hover { background: var(--lima-hover) !important; }
+  }
+  & .tab-group-label {
+    min-width: 0; margin: 0; padding: 0; border: 0; background: none !important; box-shadow: none !important; outline: 0;
+    color: var(--lima-ink-2, currentColor) !important; font-size: 11px !important; font-weight: 500; line-height: 18px !important; text-align: start;
+    &:focus-visible { outline: 2px solid var(--lima-ink, currentColor); outline-offset: 2px; border-radius: 4px; }
+  }
+  &[collapsed] > .tab-group-label-container::after { transform: rotate(-45deg); }
+  & .tab-group-line { display: none; }
+  /* Closed, it still shows the tab you're on. */
+  &[collapsed] .tabbrowser-tab:not([visuallyselected]) { display: none !important; }
+}
+:root[lima-window]:not([zen-sidebar-expanded="true"]) .zen-workspace-normal-tabs-section tab-group:not([split-view-group]) > .tab-group-label-container { display: none; }
 
 /* Provider subagents are sidebar controls. Only an explicit click opens a tab. */
 .lima-provider-subagents {

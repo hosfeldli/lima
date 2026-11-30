@@ -4,12 +4,15 @@
  * own tab events; private windows are never recorded. Smart Tab Cleanup
  * records what it closes here too, so a cleanup can be undone. */
 
-import { analyze, protection } from "resource://lima/ui/tab-cleanup.sys.mjs";
+import { analyze, automaticChanges, protection } from "resource://lima/ui/tab-cleanup.sys.mjs";
+import { CATEGORIES, categorize } from "resource://lima/ui/tab-categories.sys.mjs";
 import { keepInPlace } from "resource://lima/LimaSidebarLayout.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  placement: "resource://lima/LimaSidebarOrganize.sys.mjs",
+  restorePlacement: "resource://lima/LimaSidebarOrganize.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   SessionStore: "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
   preserveFolderDisclosure: "resource://lima/LimaFolderDisclosure.sys.mjs",
@@ -218,7 +221,7 @@ async function openRewindPanel(win, anchor) {
   panel.openPopup(anchor, "bottomleft topleft", 0, 0, false);
 }
 
-/** The Rewind button, always right after Back: this tab's Rewind timeline. */
+/** The Rewind button, always just left of Back: this tab's Rewind timeline. */
 function addToolbarButton(win) {
   const doc = win.document;
   if (!doc.getElementById("back-button") || doc.getElementById("lima-rewind-button")) return;
@@ -231,11 +234,11 @@ function addToolbarButton(win) {
   button.setAttribute("overflows", "false");
   button.addEventListener("command", () => openRewindPanel(win, button).catch(error => console.error("Lima rewind", error)));
   // Zen rebuilds the toolbar from its saved layout, which put Rewind at the
-  // far end of the row; it goes back beside Back every time.
+  // far end of the row; it goes back to Back's left every time.
   keepInPlace(win, button, () => {
     const back = doc.getElementById("back-button");
     if (!back?.parentNode) return null;
-    if (back.nextElementSibling !== button) back.after(button);
+    if (back.previousElementSibling !== button) back.before(button);
     return back.parentNode;
   });
 }
@@ -331,6 +334,11 @@ function plainTab(win, tab) {
     workspace: workspaceFolder?.getAttribute("lima-workspace") ?? null,
     workspaceDone: ["done", "completed", "finished"].includes(workspaceFolder?.getAttribute("lima-status") ?? ""),
     unloaded: !tab.linkedPanel || tab.hasAttribute("pending"),
+    // Below the bar: not saved, an Essential, or in a folder or split. A
+    // group there (the broom's, or yours) is still temporary.
+    temporary: !tab.pinned && !tab.hasAttribute("zen-essential") && !tab.splitView &&
+      (!tab.group || (!tab.group.isZenFolder && !tab.group.hasAttribute("split-view-group"))),
+    grouped: !!tab.group,
   };
 }
 
@@ -352,6 +360,38 @@ export const LimaTabCleanup = {
     let spaceName = null;
     try { spaceName = win.gZenWorkspaces?.getWorkspaceFromId?.(win.gZenWorkspaces.activeWorkspace)?.name ?? null; } catch {}
     return { ...result, space: spaceName };
+  },
+
+  /** The broom: cleans up this space's temporary tabs right away, then
+   * sorts what's left into a temporary group per category. */
+  async tidy(win) {
+    if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Cleanup works in your normal windows.");
+    const done = await this.apply(win, automaticChanges(spaceTabs(win).map(tab => plainTab(win, tab))));
+    const tabs = spaceTabs(win);
+    const byId = new Map(tabs.map(tab => [tabId(tab), tab]));
+    const sorted = categorize(tabs.map(tab => plainTab(win, tab))).map(([label, list]) => [label, list.map(tab => byId.get(tab.id))]);
+    // From right to left, so a tab already put back can be the next one's anchor.
+    const before = sorted.flatMap(([, list]) => list).sort((a, b) => b._tPos - a._tPos).map(tab => lazy.placement(tab));
+    const moved = new Map();
+    for (const [label, list] of sorted) {
+      const section = list[0].closest(".zen-workspace-normal-tabs-section");
+      let group = [...(section?.querySelectorAll("tab-group:not([split-view-group])") ?? [])].find(node => node.label === label);
+      if (group) group.addTabs(list);
+      else group = win.gBrowser.addTabGroup(list, { label, color: "gray", insertBefore: list[0] });
+      for (const tab of list) if (group && tab.group === group) moved.set(tab, group);
+    }
+    // Loose tabs first, then the categories, always in the same order.
+    const section = sorted[0]?.[1][0].closest(".zen-workspace-normal-tabs-section");
+    for (const label of section ? CATEGORIES : []) {
+      const items = [...section.children].filter(node => node.matches(".tabbrowser-tab:not([zen-empty-tab]), tab-group"));
+      const group = items.find(node => node.matches("tab-group:not([split-view-group])") && node.label === label);
+      if (group && items.at(-1) !== group) {
+        try { win.gBrowser.moveTabAfter(group, items.at(-1)); } catch (error) { Services.console.logStringMessage(`[lima] group order: ${error}`); }
+      }
+    }
+    const undo = cleanups.get(win)?.get(done.id);
+    if (undo) undo.sorted = { before: before.filter(place => moved.has(place.tab)), moved };
+    return { ...done, sorted: moved.size, categories: new Set(moved.values()).size };
   },
 
   /** Applies the chosen changes; returns an id that undoes them. */
@@ -408,6 +448,11 @@ export const LimaTabCleanup = {
     }
     let restored = 0;
     const failures = [];
+    // Last done, first undone. A tab you've since moved stays where you put it.
+    for (const place of undo.sorted?.before ?? []) {
+      if (!place.tab.isConnected || place.tab.closing || place.tab.group !== undo.sorted.moved.get(place.tab)) continue;
+      try { lazy.restorePlacement(win.gBrowser, place); } catch (error) { failures.push(`Ungroup tab: ${error.message ?? error}`); }
+    }
     for (const folderId of undo.folders) {
       const folder = win.document.getElementById(folderId);
       if (!folder?.isZenFolder) continue;
@@ -420,8 +465,11 @@ export const LimaTabCleanup = {
       }
     }
     if (undo.closed.length) {
+      // Reopened tabs come back around the one you're on, not in front of it.
+      const current = win.gBrowser.selectedTab;
       try { ({ restored } = await LimaBrowsingRewind.restoreEntries(win, undo.closed)); }
       catch (error) { failures.push(`Reopen closed tabs: ${error.message ?? error}`); }
+      if (current?.isConnected && !current.closing) win.gBrowser.selectedTab = current;
     }
     recent.delete(id);
     if (failures.length) throw new Error(failures.join(". "));

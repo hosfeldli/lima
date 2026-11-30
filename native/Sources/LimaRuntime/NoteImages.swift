@@ -90,7 +90,7 @@ extension Runtime {
             let url = "about:lima?note=\(id)"
             for workspace in await self.workspaces.list() where workspace.tabs.contains(where: { $0.url == url }) {
                 if let updated = try? await self.workspaces.update(workspace.id, { workspace in
-                    if let index = workspace.tabs.firstIndex(where: { $0.url == url }) { workspace.tabs[index].folder = Workspace.tabFolder(folder) }
+                    if let index = workspace.tabs.firstIndex(where: { $0.url == url }) { workspace.tabs[index].folder = workspace.filingFolder(folder) }
                 }) { self.broadcast("workspace.updated", updated.publicView) }
             }
             self.recordActivity(ActivityEvent(kind: .note, title: note.title, detail: "moved to \(result["folder"]?.stringValue ?? folder)", metadata: ["noteId": note.id]))

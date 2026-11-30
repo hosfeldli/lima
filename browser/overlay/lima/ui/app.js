@@ -3,7 +3,8 @@ import { SETTLE } from "./motion.sys.mjs";
  * organizes them lives in Zen's sidebar (docs/architecture/sidebar-workspaces.md).
  * Sources are ES modules; the build bundles them into one classic script
  * because module scripts cannot load cross-origin into about:lima. */
-import { bridge, el, setPage } from "./lib.js";
+import { bridge, el, icon, setPage } from "./lib.js";
+import { LIMA_PAGES, limaPage, pageURL } from "./lima-pages.sys.mjs";
 import { renderActivity, renderAutomations, renderBriefing, renderBrowsingRewind, renderCleanup, renderRun, renderTools } from "./home.js";
 import { renderIndex, renderNote, renderNoteGraph, renderNotesHelp } from "./notes.js";
 import { renderTrackedAgent } from "./agent-tracking.js";
@@ -69,6 +70,17 @@ const routes = [
   [() => params.get("view") === "integrations", () => renderIntegrations(app, params.get("section"))],
 ];
 
+/** The strip above Lima's own pages, so each is one click from the others.
+ * It sits outside #app, which every page redraws. */
+function pageStrip(current) {
+  const link = page => el("button", { type: "button", "aria-current": page === current ? "page" : null,
+    onclick: () => { if (page !== current || params.get("view") !== page.id) bridge.openTab(pageURL(page)); } },
+    icon(page.icon), el("span", { text: page.label }));
+  const strip = el("nav", { class: "lima-pages", "aria-label": "Lima pages" }, LIMA_PAGES.map(link));
+  app.before(strip);
+  strip.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "center", behavior: "instant" });
+}
+
 // ⌘K in a Lima tab opens Lima Search, same as ⌘T.
 document.addEventListener("keydown", event => {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
@@ -82,6 +94,8 @@ if (!bridge) {
   app.append(el("div", { class: "start" }, el("p", { class: "error", text: "Lima's runtime bridge is unavailable in this tab." })));
 } else {
   const route = routes.find(([match]) => match());
+  const page = limaPage(params.get("view"));
+  if (page) pageStrip(page);
   Promise.resolve()
     .then(() => (route ? route[1]() : renderStart(app)))
     .catch(error => {

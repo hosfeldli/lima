@@ -1,7 +1,7 @@
 /* Scheduled Tasks (about:lima?view=schedules): work Lima starts on its own,
  * once or on repeat. Each run hands the instruction to a workspace's agent,
  * like a Companion request; the Companion creates most of these. */
-import { bridge, call, el, errorText, icon, onEvent, relativeTime, setPage } from "./lib.js";
+import { bridge, call, el, errorText, icon, onEvent, relativeTime, setPage, keepDraft } from "./lib.js";
 import { preferredAgent } from "./composer.js";
 import { confirmAutonomy } from "./components.js";
 
@@ -109,6 +109,7 @@ export async function renderSchedules(app) {
     const title = el("input", { type: "text", placeholder: "Check dinner reservations", value: task?.title ?? "", "aria-label": "Title" });
     const instruction = el("textarea", { rows: 4, placeholder: "Open https://… and look for a table for two at 7 PM; book it if one is free and tell me.", "aria-label": "Instruction" });
     instruction.value = task?.instruction ?? "";
+    const settled = keepDraft(title, instruction);
     const where = el("select", { "aria-label": "Workspace" }, el("option", { value: "", text: "A new workspace" }),
       [...workspaces.values()].map(w => el("option", { value: w.id, text: w.name })));
     where.value = task?.workspaceID && workspaces.has(task.workspaceID) ? task.workspaceID : "";
@@ -146,6 +147,7 @@ export async function renderSchedules(app) {
           await call("schedule.create", { ...agent, title: title.value, instruction: instruction.value, when: when(),
             workspaceId: where.value || undefined, workspaceName: where.value ? undefined : (title.value || "Scheduled Tasks"), autonomous: autonomous.checked });
         }
+        settled();
         editor.hidden = true;
         editor.replaceChildren();
         load();
@@ -159,7 +161,7 @@ export async function renderSchedules(app) {
       autonomyRow,
       status,
       el("div", { class: "row" }, el("button", { class: "primary", type: "submit" }, "Save"),
-        el("button", { class: "ghost", type: "button", onclick: () => { editor.hidden = true; editor.replaceChildren(); } }, "Cancel"))));
+        el("button", { class: "ghost", type: "button", onclick: () => { settled(); editor.hidden = true; editor.replaceChildren(); } }, "Cancel"))));
     (task ? instruction : title).focus();
   }
 

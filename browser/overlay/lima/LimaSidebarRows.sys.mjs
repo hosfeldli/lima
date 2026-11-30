@@ -92,6 +92,19 @@ export function syncNoteTitles(win) {
   win.addEventListener("unload", () => off?.(), { once: true });
 }
 
+/** Zen marks a saved tab "/" once it leaves the address it was saved with.
+ * A tab saved before its page loaded (as Lima's new workspace tabs are) has
+ * no address, so it was always marked, with nothing to go back to. Its first
+ * real page becomes that address; tabs that have one are left alone. */
+function keepSavedAddress(win, tab, url) {
+  const state = tab._zenPinnedInitialState;
+  if (!tab.pinned || !state?.entry || (state.entry.url && state.entry.url !== "about:blank")) return;
+  url ??= tabURL(tab);
+  if (!/^(?:https?:|about:lima\?)/.test(url ?? "")) return;
+  tab._zenPinnedInitialState = { ...state, entry: { ...state.entry, url, title: tab.label } };
+  win.gZenPinnedTabManager?.resetPinChangedUrl?.(tab);
+}
+
 export function installSidebarRows(win, { privateWindow = false } = {}) {
   const root = win.gBrowser.tabContainer;
   installTabButtons(win);
@@ -107,13 +120,22 @@ export function installSidebarRows(win, { privateWindow = false } = {}) {
     onLocationChange(browser, webProgress, _request, uri) {
       if (webProgress.isTopLevel) {
         const tab = win.gBrowser.getTabForBrowser(browser);
-        if (tab) markResource(tab, uri.spec === "about:blank" && tab.hasAttribute("pending") ? tabURL(tab) : uri.spec);
+        if (tab) {
+          markResource(tab, uri.spec === "about:blank" && tab.hasAttribute("pending") ? tabURL(tab) : uri.spec);
+          keepSavedAddress(win, tab, uri.spec);
+        }
       }
     },
   };
   win.gBrowser.addTabsProgressListener(progress);
   for (const type of ["SSTabRestoring", "SSTabRestored"]) root.addEventListener(type, event => markResource(event.target));
   for (const tab of win.gBrowser.tabs) markResource(tab);
+  // Zen notes the address a moment after saving a tab, sometimes after its
+  // page has loaded; the title or icon that follows is the next chance.
+  for (const type of ["TabAttrModified", "SSTabRestored"]) root.addEventListener(type, event => keepSavedAddress(win, event.target));
+  const keepAll = () => { for (const tab of win.gZenWorkspaces?.allStoredTabs ?? win.gBrowser.tabs) keepSavedAddress(win, tab); };
+  win.addEventListener("AfterWorkspacesSessionRestore", keepAll);
+  SessionStore.promiseInitialized.then(() => { if (!win.closed) win.setTimeout(keepAll, 2000); });
   const restored = new WeakSet();
   let ready = false;
   let saved = {};

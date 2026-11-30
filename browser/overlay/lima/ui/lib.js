@@ -157,6 +157,29 @@ export function filesPrivacyButton(onError) {
 }
 
 /** Glass page header: icon chip, title, then actions. */
+/** Text that would be lost if its page went away: while there's any, Lima
+ * opens its other pages in a tab of their own instead of this one. */
+const unsaved = new Set();
+const holdPage = event => event.preventDefault();
+export function keepDraft(...fields) {
+  const marks = fields.map(field => ({ field, saved: field.value }));
+  const update = () => {
+    // A form that was replaced takes its text with it.
+    for (const field of unsaved) if (!field.isConnected) unsaved.delete(field);
+    for (const { field, saved } of marks) {
+      if (field.value !== saved) unsaved.add(field); else unsaved.delete(field);
+    }
+    if (unsaved.size) addEventListener("beforeunload", holdPage);
+    else removeEventListener("beforeunload", holdPage);
+  };
+  for (const { field } of marks) field.addEventListener("input", update);
+  /** Saved or discarded. */
+  return () => {
+    for (const mark of marks) mark.saved = mark.field.value;
+    update();
+  };
+}
+
 export function bar(title, ...actions) {
   const chip = el("span", { class: "title-icon", style: { "--hue": currentHue } }, icon(currentIcon));
   return el("header", { class: "bar" }, el("h1", {}, chip, title ? el("span", { text: title }) : null), el("div", { class: "spacer" }), ...actions);

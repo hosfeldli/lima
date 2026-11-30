@@ -161,8 +161,45 @@ enum Snapshots {
 /// The store's format version. A newer Lima migrates an older store after a
 /// snapshot; an older Lima opening a newer store says so instead of guessing.
 enum StoreSchema {
-    static let current = 1
+    /// 2: no workspace folder path repeats its workspace's name.
+    static let current = 2
     static let key = "schemaVersion"
+
+    /// Brings an older store up to date before any service reads it. Nothing
+    /// changes unless a snapshot was saved first, and the changes and the new
+    /// version are written together; after a failure the store is as it was,
+    /// Lima opens normally, and the next start tries again.
+    static func upgrade(_ store: EncryptedStore, data: URL) async throws {
+        guard let found = Int(try await store.meta(key) ?? "") else {
+            // New, or from before versions were recorded.
+            if try await !store.all(Workspace.self, collection: WorkspaceService.collection).isEmpty {
+                return await migrate(store, data: data, from: 0)
+            }
+            return try await store.setMeta(key, String(current))
+        }
+        if found < current { await migrate(store, data: data, from: found) }
+    }
+
+    private static func migrate(_ store: EncryptedStore, data: URL, from version: Int) async {
+        do {
+            guard try await Snapshots.take(store: store, data: data, force: true) != nil else { return }
+            var changed: [Workspace] = []
+            if version < 2 {
+                for before in try await store.all(Workspace.self, collection: WorkspaceService.collection) {
+                    var workspace = before
+                    workspace.flattenRepeatedFolders()
+                    if workspace.tabs != before.tabs || workspace.tabFolderStyles != before.tabFolderStyles { changed.append(workspace) }
+                }
+            }
+            let updated = changed
+            try await store.transaction { store in
+                for workspace in updated { try store.put(workspace, collection: WorkspaceService.collection, id: workspace.id) }
+                try store.setMeta(key, String(current))
+            }
+        } catch {
+            FileHandle.standardError.write(Data("store upgrade from \(version) postponed: \(error)\n".utf8))
+        }
+    }
 }
 
 extension DateFormatter {
