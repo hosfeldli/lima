@@ -96,6 +96,8 @@ export async function renderIndex(app) {
       const match = n => !q || n.title.toLowerCase().includes(q) || (byId.get(n.id)?.excerpt ?? "").toLowerCase().includes(q) || found.has(n.id);
       const content = [];
       for (const folder of tree.folders) {
+        // Archived notes stay browsable here but never match a search.
+        if (q && folder.archived) continue;
         // A folder whose name matches shows all of its notes.
         const rows = q && folder.title.toLowerCase().includes(q) ? folder.notes : folder.notes.filter(match);
         if (q && !rows.length) continue;
@@ -128,7 +130,7 @@ export async function renderIndex(app) {
           },
         }, el("h3", {}, folder.title, el("span", { class: "count", text: String(rows.length) })), list));
       }
-      const trashed = notes.filter(n => n.trashed);
+      const trashed = q ? [] : notes.filter(n => n.trashed);
       if (trashed.length) {
         content.push(el("section", { class: "folder" }, el("h3", { text: "Trash" }), el("ul", { class: "list" },
           trashed.map(n => el("li", {},

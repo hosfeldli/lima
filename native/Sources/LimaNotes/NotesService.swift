@@ -37,16 +37,20 @@ public struct NoteSummary: Codable, Equatable, Sendable {
     public var modifiedAt: Double
     public var excerpt: String
     public var trashed: Bool
+    public var archived: Bool
 }
 
 /// Owns notes, their undo/redo history, and change notifications. Views and
 /// agents never hold editor state that undo depends on.
 public actor NotesService {
     public static let collection = "notes"
+    private static let archivedKey = "notes.archived"
     private static let historyLimit = 200
 
     private let store: EncryptedStore
     private var cache: [String: Note] = [:]
+    /// The archive is a bookmark folder, so the browser reports what's in it.
+    private var archivedIDs: Set<String> = []
     private var undoStacks: [String: [NoteTransaction]] = [:]
     private var redoStacks: [String: [NoteTransaction]] = [:]
     private var observers: [@Sendable (Note?, String) -> Void] = []
@@ -54,6 +58,7 @@ public actor NotesService {
     public init(store: EncryptedStore) async throws {
         self.store = store
         for note in try await store.all(Note.self, collection: Self.collection) { cache[note.id] = note }
+        archivedIDs = Set(try await store.get([String].self, collection: "settings", id: Self.archivedKey) ?? [])
     }
 
     public func onChange(_ observer: @escaping @Sendable (Note?, String) -> Void) {
@@ -69,7 +74,8 @@ public actor NotesService {
                 let source = note.kind == .classic ? note.markdown : note.blocks.map(\.content).joined(separator: " ")
                 return NoteSummary(
                     id: note.id, title: note.title, kind: note.kind, pinned: note.pinned, favorite: note.favorite,
-                    modifiedAt: note.modifiedAt, excerpt: String(source.prefix(160)), trashed: note.trashedAt != nil
+                    modifiedAt: note.modifiedAt, excerpt: String(source.prefix(160)), trashed: note.trashedAt != nil,
+                    archived: archivedIDs.contains(note.id)
                 )
             }
     }
@@ -80,6 +86,11 @@ public actor NotesService {
     }
 
     public func all() -> [Note] { Array(cache.values) }
+
+    /// Notes that search may show: not in the trash, the archive, or purged.
+    public func searchableIDs() -> Set<String> {
+        Set(cache.values.lazy.filter { $0.trashedAt == nil }.map(\.id)).subtracting(archivedIDs)
+    }
 
     public func canUndo(_ id: String, author: EditAuthor) -> Bool {
         undoStacks[id]?.contains { $0.author == author } ?? false
@@ -174,6 +185,18 @@ public actor NotesService {
         note.trashedAt = nil
         try await persist(note)
         return note
+    }
+
+    public func syncArchived(_ ids: Set<String>) async throws {
+        guard ids != archivedIDs else { return }
+        let previous = archivedIDs
+        archivedIDs = ids
+        do {
+            try await store.put(ids.sorted(), collection: "settings", id: Self.archivedKey)
+        } catch {
+            if archivedIDs == ids { archivedIDs = previous }
+            throw error
+        }
     }
 
     /// Insert or replace a whole note (migration, MCP import).

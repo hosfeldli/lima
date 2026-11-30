@@ -55,7 +55,7 @@ public actor SearchService {
 
     public func setExcludedSources(_ sources: Set<String>) { excludedSources = sources }
 
-    public func search(_ raw: String, mode: SearchIntent.Mode? = nil, limit: Int = 30, source: String? = nil) -> SearchResponse {
+    public func search(_ raw: String, mode: SearchIntent.Mode? = nil, limit: Int = 30, source: String? = nil, notes: Set<String>? = nil) -> SearchResponse {
         let start = Date()
         let intent = SearchIntent.parse(raw, mode: mode)
         var results: [SearchResult] = []
@@ -64,7 +64,7 @@ public actor SearchService {
 
         if intent.mode == .everything || intent.mode == .tools {
             let sources: Set<String>? = intent.mode == .tools ? ["tool"] : source.map { [$0] }
-            for (document, relevance) in index.query(intent.query, sources: sources, limit: limit) where !excludedSources.contains(document.source) {
+            for (document, relevance) in index.query(intent.query, sources: sources, notes: notes, limit: limit) where !excludedSources.contains(document.source) {
                 let ageDays = document.timestamp > 0 ? max(0, (now - document.timestamp) / 86_400_000) : 30
                 let recency = 1 / (1 + ageDays / 14)
                 let learned = log1p(Double(selections["\(words)\u{1F}\(document.key)"] ?? 0)) * 6

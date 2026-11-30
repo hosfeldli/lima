@@ -61,3 +61,13 @@ import Testing
     #expect(!recorded)
     #expect(await context.recent().isEmpty)
 }
+
+@Test func hiddenNotesAndTheirActivityNeverCrowdOutVisibleResults() {
+    let index = SearchIndex()
+    for number in 0..<20 {
+        index.upsert(SearchDocument(source: "note", id: "hidden\(number)", title: "Zebra", action: SearchAction("openNote", ["id": "hidden\(number)"])))
+        index.upsert(SearchDocument(source: "context", id: "event\(number)", title: "Zebra", action: SearchAction("openContext", ["noteId": "hidden\(number)"])))
+    }
+    index.upsert(SearchDocument(source: "note", id: "kept", title: "A longer title that mentions a zebra last", action: SearchAction("openNote", ["id": "kept"])))
+    #expect(index.query("zebra", notes: ["kept"], limit: 1).map(\.0.id) == ["kept"])
+}

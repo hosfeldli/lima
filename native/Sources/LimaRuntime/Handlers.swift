@@ -329,6 +329,11 @@ extension Runtime {
             try await self.requireNotesWrite(context)
             return try JSONValue.from(try await self.notes.restore(try params.string("id")))
         }
+        register("notes.syncArchived") { [unowned self] params, context in
+            guard context.origin == .browser else { throw BridgeError(.notAuthorized, "only the browser reports archived notes") }
+            try await self.notes.syncArchived(Set(try params.decode("ids", as: [String].self)))
+            return .null
+        }
         register("notes.purge") { [unowned self] params, context in
             // Permanent deletion only from the user interface, only from trash.
             guard context.origin == .browser else { throw BridgeError(.notAuthorized, "only the user can permanently delete notes") }
@@ -389,7 +394,8 @@ extension Runtime {
     func registerSearch() {
         register("search.query") { [unowned self] params, _ in
             let mode = params.optionalString("mode").flatMap(SearchIntent.Mode.init(rawValue:))
-            var response = await self.search.search(try params.string("query"), mode: mode, limit: params.limit("limit", default: 30, maximum: 200), source: params.optionalString("source"))
+            var response = await self.search.search(try params.string("query"), mode: mode, limit: params.limit("limit", default: 30, maximum: 200), source: params.optionalString("source"),
+                                                    notes: await self.notes.searchableIDs())
             if let instant = InstantAnswers.answer(for: response.intent.query) {
                 response.results.insert(instant, at: 0)
             }

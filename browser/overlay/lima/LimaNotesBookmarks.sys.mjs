@@ -23,7 +23,11 @@ const FOLDER_PREF = "lima.notes.defaultFolderGuid";
 const ARCHIVE_PREF = "lima.notes.archiveFolderGuid";
 // Where each archived note came from, so Restore puts it back: {noteId: folderGuid}.
 const ARCHIVED_FROM_PREF = "lima.notes.archivedFrom";
+// Notes whose bookmark was deleted but that aren't in the trash yet. Saved, so
+// quitting or a runtime failure in between can't bring them back.
+const PENDING_TRASH_PREF = "lima.notes.pendingTrash";
 const TRASH_DELAY_MS = 1500;
+const ARCHIVE_SYNC_DELAY_MS = 100;
 
 function log(message) {
   dump(`[lima] notes-bookmarks: ${message}\n`);
@@ -42,8 +46,11 @@ class NotesBookmarks {
   #started = false;
   #pendingTrash = new Map();
   #defaultFolder = null;
-  /** Writes we made ourselves, so observers don't echo them back. */
+  /** Writes we made ourselves ("event-type:guid"), so observers don't echo
+   * them back. Keyed by event too: an unconsumed insert must never hide the
+   * user later deleting the same bookmark. */
   #ownWrites = new Set();
+  #archiveSync = null;
 
   async start() {
     if (this.#started) return;
@@ -111,10 +118,20 @@ class NotesBookmarks {
       byNote.get(bookmark.noteId).push(bookmark);
     }
     let created = 0, retitled = 0, restored = 0, trashed = 0;
+    const pending = this.#deleting();
     for (const note of notes) {
       const marks = byNote.get(note.id);
+      if (marks) this.#setDeleting(note.id, false);
       if (!marks) {
-        if (note.trashed) continue;
+        if (note.trashed) {
+          this.#setDeleting(note.id, false);
+          continue;
+        }
+        // Deleted just before Lima quit: finish that instead of undoing it.
+        if (pending.has(note.id)) {
+          if (await this.#finishTrash(note.id)) trashed++;
+          continue;
+        }
         // A note without a bookmark (new from an agent/MCP, or migrated):
         // give it one so it lives in the tree.
         await this.#insertBookmark(note.id, note.title, await this.defaultFolderGuid());
@@ -132,6 +149,7 @@ class NotesBookmarks {
         retitled++;
       }
     }
+    this.#scheduleArchiveSync();
     lazy.broadcastToLimaPages("notes.bookmarks");
     log(`reconciled ${notes.length} notes (created ${created}, retitled ${retitled}, restored ${restored}, trashed ${trashed})`);
   }
@@ -155,7 +173,9 @@ class NotesBookmarks {
       }
     });
     const seen = new Set();
+    const archive = await this.#archiveFolders();
     for (const [guid, folder] of folders) {
+      folder.archived = archive.has(guid);
       folder.path = await this.#path(guid);
       folder.notes = folder.notes.filter(note => {
         if (seen.has(note.id)) return false;
@@ -337,14 +357,72 @@ class NotesBookmarks {
     return [...folders.values()];
   }
 
-  /** Delete from the UI = remove its bookmarks; the observer trashes the note. */
+  /** Delete from the UI: remove its bookmarks, then trash the note. */
   async trashNote(noteId) {
+    this.#setDeleting(noteId, true);
     await this.#removeBookmarksFor(noteId);
     await lazy.LimaBridge.request("notes.trash", { id: noteId });
+    this.#setDeleting(noteId, false);
     return true;
   }
 
+  #deleting() {
+    try { return new Set(JSON.parse(Services.prefs.getStringPref(PENDING_TRASH_PREF, "[]"))); } catch { return new Set(); }
+  }
+
+  #setDeleting(noteId, deleting) {
+    const ids = this.#deleting();
+    if (ids.has(noteId) === deleting) return;
+    if (deleting) ids.add(noteId); else ids.delete(noteId);
+    Services.prefs.setStringPref(PENDING_TRASH_PREF, JSON.stringify([...ids]));
+  }
+
+  async #finishTrash(noteId) {
+    try {
+      await lazy.LimaBridge.request("notes.trash", { id: noteId });
+    } catch (error) {
+      log(`couldn't trash ${noteId}, will retry at startup: ${error.message}`);
+      return false;
+    }
+    this.#setDeleting(noteId, false);
+    return true;
+  }
+
+  /** The Archive folder and every folder inside it. */
+  async #archiveFolders() {
+    const archive = Services.prefs.getStringPref(ARCHIVE_PREF, "");
+    if (!archive) return new Set();
+    const db = await lazy.PlacesUtils.promiseDBConnection();
+    const rows = await db.executeCached(
+      `WITH RECURSIVE inside(id, guid) AS (
+         SELECT id, guid FROM moz_bookmarks WHERE guid = :archive
+         UNION ALL
+         SELECT b.id, b.guid FROM moz_bookmarks b JOIN inside ON b.parent = inside.id WHERE b.type = 2
+       ) SELECT guid FROM inside`, { archive });
+    return new Set(rows.map(row => row.getResultByName("guid")));
+  }
+
+  /** Search runs in the runtime, which can't see bookmark folders: tell it
+   * which notes are archived, however they got there. */
+  #scheduleArchiveSync() {
+    lazy.clearTimeout(this.#archiveSync);
+    this.#archiveSync = lazy.setTimeout(async () => {
+      try {
+        const folders = await this.#archiveFolders();
+        const bookmarks = await this.noteBookmarks();
+        const active = new Set(bookmarks.filter(b => !folders.has(b.parentGuid)).map(b => b.noteId));
+        const ids = [...new Set(bookmarks.map(b => b.noteId))].filter(id => !active.has(id));
+        await lazy.LimaBridge.request("notes.syncArchived", { ids });
+      } catch (error) {
+        log(`archive sync failed: ${error.message}`);
+      }
+    }, ARCHIVE_SYNC_DELAY_MS);
+  }
+
   async restoreNote(noteId) {
+    lazy.clearTimeout(this.#pendingTrash.get(noteId));
+    this.#pendingTrash.delete(noteId);
+    this.#setDeleting(noteId, false);
     const note = await lazy.LimaBridge.request("notes.restore", { id: noteId });
     await this.#insertBookmark(note.id, note.title, await this.defaultFolderGuid());
     return note;
@@ -355,46 +433,52 @@ class NotesBookmarks {
   async #onPlacesEvents(events) {
     if (events.some(e => e.type === "bookmark-moved" || noteIdFromURL(e.url) || e.itemType === lazy.PlacesUtils.bookmarks.TYPE_FOLDER)) {
       lazy.broadcastToLimaPages("notes.bookmarks");
+      this.#scheduleArchiveSync();
     }
-    for (const event of events) {
-      if (this.#ownWrites.has(event.guid)) {
-        if (event.type !== "bookmark-added") this.#ownWrites.delete(event.guid);
-        continue;
+    // Record every deletion in the batch before anything below can wait or fail.
+    const theirs = events.filter(event => !this.#ownWrites.delete(`${event.type}:${event.guid}`));
+    for (const event of theirs) {
+      const noteId = event.type === "bookmark-removed" && noteIdFromURL(event.url);
+      if (noteId) this.#setDeleting(noteId, true);
+    }
+    for (const event of theirs) {
+      await this.#onPlacesEvent(event).catch(error => log(`${event.type} failed: ${error}`));
+    }
+  }
+
+  async #onPlacesEvent(event) {
+    switch (event.type) {
+      case "bookmark-added": {
+        const noteId = noteIdFromURL(event.url);
+        if (!noteId) break;
+        lazy.clearTimeout(this.#pendingTrash.get(noteId));
+        this.#pendingTrash.delete(noteId);
+        this.#setDeleting(noteId, false);
+        const notes = await lazy.LimaBridge.request("notes.list");
+        const note = notes.find(n => n.id === noteId);
+        if (note?.trashed) await lazy.LimaBridge.request("notes.restore", { id: noteId });
+        if (note && event.title && event.title !== note.title) await this.#setNoteTitle(noteId, event.title);
+        break;
       }
-      switch (event.type) {
-        case "bookmark-added": {
-          const noteId = noteIdFromURL(event.url);
-          if (!noteId) break;
-          lazy.clearTimeout(this.#pendingTrash.get(noteId));
+      case "bookmark-removed": {
+        const noteId = noteIdFromURL(event.url);
+        if (!noteId) break;
+        // Cut/paste and undo re-add quickly; only trash if no bookmark
+        // for this note remains after a short delay.
+        lazy.clearTimeout(this.#pendingTrash.get(noteId));
+        this.#pendingTrash.set(noteId, lazy.setTimeout(async () => {
           this.#pendingTrash.delete(noteId);
-          const notes = await lazy.LimaBridge.request("notes.list");
-          const note = notes.find(n => n.id === noteId);
-          if (note?.trashed) await lazy.LimaBridge.request("notes.restore", { id: noteId });
-          if (note && event.title && event.title !== note.title) await this.#setNoteTitle(noteId, event.title);
-          break;
-        }
-        case "bookmark-removed": {
-          const noteId = noteIdFromURL(event.url);
-          if (!noteId) break;
-          // Cut/paste and undo re-add quickly; only trash if no bookmark
-          // for this note remains after a short delay.
-          lazy.clearTimeout(this.#pendingTrash.get(noteId));
-          this.#pendingTrash.set(noteId, lazy.setTimeout(async () => {
-            this.#pendingTrash.delete(noteId);
-            const remaining = (await this.noteBookmarks()).some(b => b.noteId === noteId);
-            if (!remaining) {
-              await lazy.LimaBridge.request("notes.trash", { id: noteId }).catch(() => {});
-              log(`note ${noteId} moved to trash (bookmark deleted)`);
-            }
-          }, TRASH_DELAY_MS));
-          break;
-        }
-        case "bookmark-title-changed": {
-          const bookmark = await lazy.PlacesUtils.bookmarks.fetch(event.guid);
-          const noteId = noteIdFromURL(bookmark?.url?.href);
-          if (noteId && event.title) await this.#setNoteTitle(noteId, event.title);
-          break;
-        }
+          const remaining = (await this.noteBookmarks()).some(b => b.noteId === noteId);
+          if (remaining) this.#setDeleting(noteId, false);
+          else if (await this.#finishTrash(noteId)) log(`note ${noteId} moved to trash (bookmark deleted)`);
+        }, TRASH_DELAY_MS));
+        break;
+      }
+      case "bookmark-title-changed": {
+        const bookmark = await lazy.PlacesUtils.bookmarks.fetch(event.guid);
+        const noteId = noteIdFromURL(bookmark?.url?.href);
+        if (noteId && event.title) await this.#setNoteTitle(noteId, event.title);
+        break;
       }
     }
   }
@@ -411,12 +495,15 @@ class NotesBookmarks {
     if (!note?.id || note.trashedAt) return;
     const marks = (await this.noteBookmarks()).filter(b => b.noteId === note.id);
     if (!marks.length) {
+      // This event may predate a deletion, so ask for the note as it is now.
+      const current = await lazy.LimaBridge.request("notes.get", { id: note.id }).catch(() => null);
+      if (!current || current.trashedAt) return;
       await this.#insertBookmark(note.id, note.title, await this.defaultFolderGuid());
       return;
     }
     for (const mark of marks) {
       if (mark.title !== note.title) {
-        this.#ownWrites.add(mark.guid);
+        this.#ownWrites.add(`bookmark-title-changed:${mark.guid}`);
         await lazy.PlacesUtils.bookmarks.update({ guid: mark.guid, title: note.title });
       }
     }
@@ -430,8 +517,9 @@ class NotesBookmarks {
     if (this.#inserting.has(noteId)) return this.#inserting.get(noteId);
     const task = (async () => {
       if ((await this.noteBookmarks()).some(b => b.noteId === noteId)) return;
+      if (this.#deleting().has(noteId)) return;
       const guid = lazy.PlacesUtils.history.makeGuid();
-      this.#ownWrites.add(guid);
+      this.#ownWrites.add(`bookmark-added:${guid}`);
       await lazy.PlacesUtils.bookmarks.insert({ guid, parentGuid, url: noteURL(noteId), title: title || "Untitled" });
       lazy.broadcastToLimaPages("notes.bookmarks");
     })().finally(() => this.#inserting.delete(noteId));
@@ -441,7 +529,7 @@ class NotesBookmarks {
 
   async #removeBookmarksFor(noteId) {
     for (const mark of (await this.noteBookmarks()).filter(b => b.noteId === noteId)) {
-      this.#ownWrites.add(mark.guid);
+      this.#ownWrites.add(`bookmark-removed:${mark.guid}`);
       await lazy.PlacesUtils.bookmarks.remove(mark.guid);
     }
   }

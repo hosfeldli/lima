@@ -246,6 +246,42 @@ const compiled = COMPILED;
       return (engineFor("https://www.google.com/search?q=x") === "google" && engineFor("https://example.com/search") === null &&
         css.includes("#tads") && css.includes(":not(:has(#rso") && guarded) || { css, guarded };
     })(),
+    // Deleted notes stay deleted (with their folder, alone, or from Notes), even
+    // after making a note and reconciling; search hides them and archived notes.
+    notesStayDeleted: await (async () => {
+      const { LimaNotesBookmarks: books } = ChromeUtils.importESModule("resource://lima/LimaNotesBookmarks.sys.mjs");
+      const { PlacesUtils } = ChromeUtils.importESModule("resource://gre/modules/PlacesUtils.sys.mjs");
+      const outer = await books.createFolder("Doomed");
+      const inner = await books.createFolder("Inner", outer.guid);
+      const make = (name, folderGuid) => books.createNote({ title: `Quokka ${name}`, folderGuid });
+      const [foldered, nested, loose, button, archived, kept] = [await make("foldered", outer.guid), await make("nested", inner.guid),
+        await make("loose"), await make("button"), await make("archived"), await make("kept")];
+      await books.archiveNote(archived.id);
+      await PlacesUtils.bookmarks.remove(outer.guid);
+      await PlacesUtils.bookmarks.remove((await books.noteBookmarks()).find(mark => mark.noteId === loose.id).guid);
+      await books.trashNote(button.id);
+      const deleted = [foldered, nested, loose, button].map(note => note.id);
+      // Reconciling before the delay ends is what a quit and relaunch does.
+      await books.reconcile();
+      const early = (await books.noteBookmarks()).filter(mark => deleted.includes(mark.noteId)).length;
+      await sleep(2500);
+      const fresh = await make("fresh");
+      await sleep(500);
+      await books.reconcile();
+      await sleep(500);
+      const back = (await books.noteBookmarks()).filter(mark => deleted.includes(mark.noteId)).map(mark => mark.title);
+      const trashed = (await LimaBridge.request("notes.list")).filter(note => deleted.includes(note.id) && note.trashed).length;
+      const search = async () => [...new Set((await LimaBridge.request("search.query", { query: "quokka", limit: 50 })).results
+        .filter(result => ["note", "context"].includes(result.source)).map(result => result.title))].sort().join();
+      const found = await search();
+      await books.unarchiveNote(archived.id);
+      await books.restoreNote(loose.id);
+      await sleep(500);
+      const restored = await search();
+      for (const note of [archived, kept, fresh, loose]) await books.trashNote(note.id);
+      return (!early && !back.length && trashed === 4 && found === "Quokka fresh,Quokka kept" &&
+        restored === "Quokka archived,Quokka fresh,Quokka kept,Quokka loose") || { early, back, trashed, found, restored };
+    })(),
     addressBar: window.limaAddressBar === true || "not installed",
     // Memory: an idle background tab is unloaded; the selected one, or one
     // playing sound, never is.

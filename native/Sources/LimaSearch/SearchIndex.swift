@@ -34,6 +34,9 @@ public struct SearchDocument: Codable, Equatable, Sendable {
     }
 
     var key: String { "\(source):\(id)" }
+
+    /// The note this is, or that this activity is about.
+    var noteID: String? { source == "note" ? id : action.payload["noteId"] }
 }
 
 public struct SearchResult: Codable, Equatable, Sendable {
@@ -104,8 +107,10 @@ public final class SearchIndex: @unchecked Sendable {
         sqlite3_finalize(stmt)
     }
 
-    /// Returns (document, relevance) with relevance higher-is-better.
-    public func query(_ text: String, sources: Set<String>? = nil, limit: Int = 40) -> [(SearchDocument, Double)] {
+    /// Returns (document, relevance) with relevance higher-is-better. With
+    /// `notes`, other notes and activity about them are left out before the
+    /// limit applies, so hidden notes never crowd out visible results.
+    public func query(_ text: String, sources: Set<String>? = nil, notes: Set<String>? = nil, limit: Int = 40) -> [(SearchDocument, Double)] {
         let terms = text.lowercased()
             .components(separatedBy: CharacterSet.alphanumerics.inverted)
             .filter { !$0.isEmpty }
@@ -115,14 +120,14 @@ public final class SearchIndex: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         var stmt: OpaquePointer?
         // Title matches weigh 6x body matches.
-        guard sqlite3_prepare_v2(db, "SELECT key, bm25(docs, 0.0, 6.0, 1.0) FROM docs WHERE docs MATCH ?1 ORDER BY 2 LIMIT ?2", -1, &stmt, nil) == SQLITE_OK else { return [] }
+        guard sqlite3_prepare_v2(db, "SELECT key, bm25(docs, 0.0, 6.0, 1.0) FROM docs WHERE docs MATCH ?1 ORDER BY 2", -1, &stmt, nil) == SQLITE_OK else { return [] }
         defer { sqlite3_finalize(stmt) }
         sqlite3_bind_text(stmt, 1, match, -1, TRANSIENT)
-        sqlite3_bind_int(stmt, 2, Int32(limit * 3))
         var results: [(SearchDocument, Double)] = []
-        while sqlite3_step(stmt) == SQLITE_ROW {
+        while results.count < limit * 3, sqlite3_step(stmt) == SQLITE_ROW {
             let key = String(cString: sqlite3_column_text(stmt, 0))
             guard let document = documents[key], sources?.contains(document.source) ?? true else { continue }
+            if let notes, let id = document.noteID, !notes.contains(id) { continue }
             results.append((document, -sqlite3_column_double(stmt, 1)))
         }
         return results

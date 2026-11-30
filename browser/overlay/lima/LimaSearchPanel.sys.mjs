@@ -819,7 +819,7 @@ class Panel {
             unfinished: !!chat?.running, subtitle: chat?.running ? "AI workspace · agent working" : "AI workspace", action: "Open", run: open(url) };
         });
         const inWorkspace = new Set(workspaces.map(w => w.conversationID));
-        const noteRows = notes.filter(n => !n.trashed).map(n => {
+        const noteRows = notes.filter(n => !n.trashed && !n.archived).map(n => {
           const url = `about:lima?note=${encodeURIComponent(n.id)}`;
           return { key: `note:${n.id}`, kind: "note", icon: n.kind === "canvas" ? "canvas" : "note", title: n.title || "Untitled", url, when: ms(n.modifiedAt),
             subtitle: "Note", action: "Open", run: open(url) };

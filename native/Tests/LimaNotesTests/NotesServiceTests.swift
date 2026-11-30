@@ -111,3 +111,23 @@ func makeService() async throws -> (NotesService, EncryptedStore, URL) {
     let restored = try await notes.restore(note.id)
     #expect(restored.trashedAt == nil && restored.markdown == "important")
 }
+
+@Test func searchableNotesLeaveOutTrashedArchivedAndPurged() async throws {
+    let (notes, store, dir) = try await makeService()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let kept = try await notes.create(title: "Kept", kind: .classic)
+    let archived = try await notes.create(title: "Archived", kind: .classic)
+    let trashed = try await notes.create(title: "Trashed", kind: .classic)
+    let purged = try await notes.create(title: "Purged", kind: .classic)
+    try await notes.trash(trashed.id)
+    try await notes.delete(purged.id)
+    try await notes.syncArchived([archived.id])
+    #expect(await notes.searchableIDs() == [kept.id])
+
+    // The archive survives a restart, and leaving it makes the note searchable again.
+    let reopened = try await NotesService(store: store)
+    #expect(await reopened.searchableIDs() == [kept.id])
+    #expect(await reopened.list().first { $0.id == archived.id }?.archived == true)
+    try await reopened.syncArchived([])
+    #expect(await reopened.searchableIDs() == [kept.id, archived.id])
+}
