@@ -7,7 +7,7 @@ import { characterArt, generateMascot, mascotColors } from "resource://lima/ui/m
  *   ✦ Name            zen-folder[lima-workspace]; the ✦ icon opens Chat
  *     Chat            about:lima?chat=<conversation>
  *     Terminal        about:lima?terminal=<id>  (files | terminal)
- *     <notes>         notes the agent wrote
+ *     (notes)         in the Notebook; one shows here only while you have it open
  *     ▸ Tabs          web pages the agent works in (and any you drop in)
  *     ▸ Images        raster, vector, and animation Studio tabs
  *     ▸ Agents        helper agents, each a folder: Chat, Terminal, pages
@@ -27,6 +27,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   broadcastToLimaPages: "resource://lima/actors/LimaParent.sys.mjs",
   mainWindow: "resource://lima/LimaTabs.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
+  LimaSpaces: "resource://lima/LimaSpaces.sys.mjs",
   sidebarCard: "resource://lima/LimaSidebar.sys.mjs",
 });
 
@@ -48,6 +49,7 @@ const PRESENCE_LABELS = {
   inspect: "Looking", screenshot: "Looking", read: "Reading", navigate: "Opening", wait: "Waiting", upload: "Attaching",
 };
 
+const NOTES_TIDIED_PREF = "lima.notebook.tidiedWorkspaces";
 const MAP_PREF = "lima.workspaces.sidebar";
 const BOOKMARK_ROOT_PREF = "lima.workspaces.bookmarkRoot";
 const MASCOT = "resource://lima-ui/marks/companion.svg";
@@ -270,11 +272,17 @@ class Workspaces {
         if (chat.workspaceID && !this.#mascots.has(chat.id)) this.#mascots.set(chat.id, chat.mascot ?? "classic");
       }
       for (const workspace of all) if (!this.#workspaces.has(workspace.id)) this.#workspaces.set(workspace.id, workspace);
+      // New workspace folders go to the AI Space, so it has to exist first.
+      await lazy.LimaSpaces.prepare(this.#win()).catch(error => log(`AI Space: ${error}`));
       // Parents before helpers, so Agents folders have somewhere to go.
       for (const workspace of all.filter(w => !w.parentID)) await this.reconcile(this.#workspaces.get(workspace.id));
       for (const workspace of all.filter(w => w.parentID)) await this.reconcile(this.#workspaces.get(workspace.id));
       await this.#prune();
-
+      const win = this.#win();
+      if (win) {
+        await lazy.LimaSpaces.migrate(win);
+        await this.#tidyNotes(win);
+      }
     });
   }
 
@@ -435,6 +443,40 @@ class Workspaces {
     }
   }
 
+  /** Once per workspace: note tabs Lima used to add for every note go away.
+   * The notes stay in the workspace and the Notebook. A note you're using, or
+   * one the Notebook doesn't have, keeps its tab. */
+  async #tidyNotes(win) {
+    const done = tidiedWorkspaces();
+    const before = done.size;
+    for (const workspace of this.workspaces) {
+      const folder = !done.has(workspace.id) && this.folderFor(workspace.id, "folder", win);
+      if (!folder) continue;
+      for (const tab of this.#allTabs(folder)) {
+        const url = tabURL(tab);
+        if (!isNote(url) || this.workspaceForTab(tab) !== workspace.id || !workspace.tabs.some(entry => entry.url === url)) continue;
+        const inNotebook = await lazy.LimaNotesBookmarks.location(decodeURIComponent(url.slice("about:lima?note=".length).split("&")[0]));
+        if (!inNotebook || !tab.isConnected || tab.closing || tab.selected || !tab.hasAttribute("pending")) continue;
+        tab.limaKeepEntry = true;
+        win.gBrowser.removeTab(tab, { animate: false });
+      }
+      done.add(workspace.id);
+    }
+    if (done.size !== before) Services.prefs.setStringPref(NOTES_TIDIED_PREF, JSON.stringify([...done]));
+  }
+
+  /** A closed workspace folder shows one page: the one you're on, or were
+   * last on. Zen otherwise adds a row for each page you visit. */
+  async showOnlyCurrent(win, selected) {
+    const workspace = selected?.closest?.("zen-folder[lima-workspace]");
+    if (!workspace || !selected.hasAttribute("folder-active")) return;
+    const stale = this.#allTabs(workspace).filter(tab => tab !== selected && tab.hasAttribute("folder-active") &&
+      !tab.selected && !tab.multiselected && !tab.splitView && !tab.group?.hasAttribute("split-view-group"));
+    for (const tab of stale) {
+      if (tab.isConnected && !tab.selected && tab.group?.isZenFolder) await win.gZenFolders.animateUnload(tab.group, tab);
+    }
+  }
+
   /** Closes a tab an agent is done with. If you're looking at it, it stays
    * until you switch away, so Lima never picks another tab for you. */
   #closeQuietly(win, tab, { animate = true } = {}) {
@@ -454,10 +496,13 @@ class Workspaces {
   #makeTab(win, workspace, entry) {
     const folder = this.folderFor(workspace.id, "folder", win) ??
       (workspace.parentID && this.folderFor(workspace.parentID, "folder", win));
+    // Passing Zen a Space here makes it switch to that Space, even for a
+    // background tab. Moving the tab afterwards leaves you where you are.
     const tab = win.gBrowser.addTab(entry.url, {
       triggeringPrincipal: system(), inBackground: true, lazyTabTitle: entry.title, skipAnimation: true,
-      zenWorkspaceId: folder?.getAttribute("zen-workspace-id") || undefined,
     });
+    const space = folder ? folder.getAttribute("zen-workspace-id") : lazy.LimaSpaces.aiSpace(win);
+    if (space && tab.getAttribute("zen-workspace-id") !== space) win.gZenWorkspaces.moveTabToWorkspace(tab, space);
     this.#configureTab(win, tab, workspace, entry);
     return tab;
   }
@@ -497,6 +542,9 @@ class Workspaces {
     if (parent) {
       options.insertAfter = parent.groupContainer.lastElementChild;
       options.workspaceId = parent.getAttribute("zen-workspace-id");
+    } else {
+      const space = lazy.LimaSpaces.aiSpace(win);
+      if (space) options.workspaceId = space;
     }
     return preserveFolderDisclosure(parent, () => win.gZenFolders.createFolder(tabs, options));
   }
@@ -504,7 +552,7 @@ class Workspaces {
   #coreEntries(workspace) {
     const entries = [];
     if (workspace.conversationID) entries.push({ url: `about:lima?chat=${workspace.conversationID}`, title: "Chat", icon: MASCOT });
-    for (const tab of workspace.tabs.filter(t => t.url.startsWith("about:lima") && !imageWorkspaceForURL(t.url))) {
+    for (const tab of workspace.tabs.filter(t => t.url.startsWith("about:lima") && !isNote(t.url) && !imageWorkspaceForURL(t.url))) {
       entries.push({ url: tab.url, title: tab.title, icon: NOTE_ICON });
     }
     return entries;
@@ -534,6 +582,9 @@ class Workspaces {
       entry.folder = folder.id;
       map[workspace.id] = entry;
       this.#saveMap(map);
+      if (!helper && lazy.LimaSpaces.aiSpace(win)) lazy.LimaSpaces.placed(workspace.id);
+      // Lima never adds note tabs to a folder made now, so any there are yours.
+      Services.prefs.setStringPref(NOTES_TIDIED_PREF, JSON.stringify([...tidiedWorkspaces().add(workspace.id)]));
       log(`folder for “${workspace.name}”${helper ? " (agent)" : ""}`);
     }
     if (helper && folder.group !== parentFolder) {
@@ -608,7 +659,6 @@ class Workspaces {
       this.#orderCore(win, folder);
       win.setTimeout(() => this.#orderCore(win, folder), 700);
       this.#label(win, added);
-      added.filter(tab => tabURL(tab).startsWith("about:lima?note=")).forEach(tab => this.#animateTab(tab));
     }
 
     // Web pages: helpers keep theirs directly; workspaces use a Tabs folder.
@@ -836,7 +886,7 @@ class Workspaces {
     this.#orderTabs(win, workspace, folder, tabs);
     // Folders agents made that hold nothing any more go away (unless the
     // agent keeps one, empty, for work to come).
-    const styled = new Set((workspace.tabFolderStyles ?? []).map(style => style.path));
+    const styled = new Set((workspace.tabFolderStyles ?? []).filter(style => !this.#onlyNotes(workspace, style.path)).map(style => style.path));
     const empty = node => !this.#allTabs(node).some(tab => !tab.hasAttribute("zen-empty-tab"));
     const map = this.#map();
     const known = { ...(map[workspace.id]?.tabFolders ?? {}) };
@@ -844,7 +894,7 @@ class Workspaces {
     for (const node of win.document.querySelectorAll(`zen-folder[lima-tabs-of="${win.CSS.escape(workspace.id)}"]`)) {
       const path = node.getAttribute("lima-tab-folder");
       const inside = value => value === path || value?.startsWith(`${path}/`);
-      const used = workspace.tabs.some(entry => inside(entry.folder)) || [...styled].some(inside);
+      const used = workspace.tabs.some(entry => !isNote(entry.url) && inside(entry.folder)) || [...styled].some(inside);
       if (!used && empty(node)) {
         if (known[path] === node.id) { delete known[path]; forgot = true; }
         Promise.resolve().then(() => node.delete?.()).catch(() => {});
@@ -937,9 +987,16 @@ class Workspaces {
     });
   }
 
+  /** A folder that holds only notes is a Notebook section, not a sidebar row. */
+  #onlyNotes(workspace, path) {
+    const inside = workspace.tabs.filter(entry => entry.folder === path || entry.folder?.startsWith(`${path}/`));
+    return inside.length > 0 && inside.every(entry => isNote(entry.url));
+  }
+
   /** Icons and open state the agent chose for its folders (made if empty). */
   #styleTabFolders(win, workspace, folder) {
     for (const style of workspace.tabFolderStyles ?? []) {
+      if (this.#onlyNotes(workspace, style.path)) continue;
       const target = this.#tabSubfolder(win, folder, workspace.id, style.path);
       const icon = style.icon ?? null;
       if (target.limaIconAs !== icon) {
@@ -1225,6 +1282,7 @@ class Workspaces {
     const id = this.workspaceForTab(tab);
     const url = tabURL(tab);
     const folder = tab.closest("zen-folder[lima-workspace]");
+    if (tab.limaKeepEntry) return;
     if (!id || !url || (url.startsWith("about:lima") && imageWorkspaceForURL(url) !== id)) return;
     tab.ownerDocument.defaultView.setTimeout(() => {
       const workspace = this.#workspaces.get(id);
@@ -1258,7 +1316,11 @@ class Workspaces {
     const select = folders.on_TabSelect;
     folders.on_TabSelect = function (event) {
       if (event.target?.hasAttribute("lima-workspace-chat")) return;
-      return select.call(this, event);
+      const tab = event.target;
+      const shown = select.call(this, event);
+      Promise.resolve(shown).then(() => { if (tab.selected) return LimaWorkspaces.showOnlyCurrent(win, tab); })
+        .catch(error => log(`current tab: ${error}`));
+      return shown;
     };
   }
 
@@ -1785,6 +1847,14 @@ class Workspaces {
   }
 }
 
+
+function tidiedWorkspaces() {
+  try { return new Set(JSON.parse(Services.prefs.getStringPref(NOTES_TIDIED_PREF, "[]"))); } catch { return new Set(); }
+}
+
+function isNote(url) {
+  return !!url?.startsWith("about:lima?note=");
+}
 
 /** Folders Lima itself manages (a workspace, its Tabs or Images, an agent's). */
 function isLimaFolder(folder) {

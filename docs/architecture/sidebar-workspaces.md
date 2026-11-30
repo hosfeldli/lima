@@ -4,6 +4,24 @@ Supersedes the dashboard/card UI from `unified-architecture.md` (§ AI workspace
 Rule: **every Lima object is a tab or a folder in Zen's sidebar, and every tab does one job.** There are no
 dashboards, card grids or Home page.
 
+## Browse and Workspaces
+
+Lima has two primary spaces, both real Zen Spaces, switched by **Browse | Workspaces** below the window controls
+(`LimaSidebarSwitcher`). Browse holds your tabs, folders and Essentials. AI workspaces live in Workspaces
+(`LimaSpaces`, `lima.spaces.ai`), which hides Essentials.
+
+- Making a workspace never changes your space. Zen's `addTab({ zenWorkspaceId })` switches space even for a background
+  tab, so Lima adds the tab first and then calls `moveTabToWorkspace`.
+- Each existing workspace moves once (`lima.spaces.movedWorkspaces`), after a record of where each one was is saved as
+  `lima-spaces-backup-*.json` in the profile. A folder holding only workspaces moves whole. From a mixed folder only
+  the workspaces move. One you move back stays.
+- `flattenSidebar` merges Zen's other containers into Browse, unless you have used Spaces controls. It never merges
+  Workspaces. Any Spaces of your own stay, and Browse returns to the last one you used.
+- **Notebook**, a row under the switcher in both spaces, opens every note. Lima doesn't add tabs for a workspace's
+  notes. The ones it used to add close once per workspace (`lima.notebook.tidiedWorkspaces`) if they're unloaded, not
+  selected and in the Notebook. The workspace keeps the notes.
+- A closed workspace folder shows one page: the one you're on, or were last on. Open the folder to see the rest.
+
 ## What lives in the sidebar
 
 ```
@@ -14,7 +32,6 @@ dashboards, card grids or Home page.
   ▸ Images                   ← sub-folder: workspace Image Studio documents
   ▸ Agents                   ← sub-folder, appears when the agent spawns helpers
     ✦ pricing-scout          ← temporary agent = sub-folder: its Chat, and (on demand) its Terminal + pages
-▸ Notebook                   ← OneNote: sections are sub-folders, pages are note tabs
 ```
 
 Creation is in one place, twice: the **＋** at the left of the bar between saved and open tabs (`zenCreateNewPopup`) and **right-click** on the sidebar

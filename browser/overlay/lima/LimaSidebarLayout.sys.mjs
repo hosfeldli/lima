@@ -1,4 +1,6 @@
-/* Zen stores its tabs in internal containers. Present one sidebar in Lima. */
+/* Zen stores its tabs in internal containers. Present one Browse sidebar in
+ * Lima; the Workspaces space (LimaSpaces) is never merged into it. */
+import { LimaSpaces } from "resource://lima/LimaSpaces.sys.mjs";
 import { preserveSpaceLayout } from "resource://lima/LimaSidebarSpaces.sys.mjs";
 
 const installed = new WeakSet();
@@ -36,8 +38,11 @@ export async function flattenSidebar(win) {
   }
   if (preserveSpaceLayout()) return;
   const stored = Services.prefs.getStringPref("lima.sidebar.container", "");
-  const id = manager.workspaceElement(stored) ? stored : manager.activeWorkspace;
-  if (id !== manager.activeWorkspace) await manager.changeWorkspaceWithID(id);
+  const ai = LimaSpaces.aiSpace(win);
+  const id = stored !== ai && manager.workspaceElement(stored) ? stored
+    : manager.activeWorkspace !== ai ? manager.activeWorkspace
+    : manager.getWorkspaces().find(space => space.uuid !== ai)?.uuid;
+  if (id !== manager.activeWorkspace && manager.activeWorkspace !== ai) await manager.changeWorkspaceWithID(id);
   if (!id || win.closed || preserveSpaceLayout()) return;
   Services.prefs.setStringPref("lima.sidebar.container", id);
   const active = manager.workspaceElement(id);
@@ -56,8 +61,9 @@ export async function flattenSidebar(win) {
   if (!pinned) return;
   const tabs = [...manager.allStoredTabs].filter(tab =>
     !tab.closing && !tab.hasAttribute("zen-essential") && !tab.hasAttribute("zen-empty-tab") &&
-    tab.getAttribute("zen-workspace-id") && tab.getAttribute("zen-workspace-id") !== id);
-  const folders = new Set(manager.getWorkspaces().filter(space => space.uuid !== id).flatMap(space =>
+    tab.getAttribute("zen-workspace-id") && tab.getAttribute("zen-workspace-id") !== id &&
+    tab.getAttribute("zen-workspace-id") !== ai);
+  const folders = new Set(manager.getWorkspaces().filter(space => space.uuid !== id && space.uuid !== ai).flatMap(space =>
     [...(manager.workspaceElement(space.uuid)?.pinnedTabsContainer?.children ?? [])].filter(item => item.isZenFolder)));
   const ungrouped = [];
   for (const tab of tabs) {

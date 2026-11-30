@@ -441,6 +441,12 @@ const done = arguments[arguments.length - 1];
   const folderFor = () => document.querySelector(`zen-folder[lima-workspace="${workspace.id}"]`);
   for (let tries = 0; tries < 50 && !folderFor(); tries++) await wait(100);
   const folder = folderFor();
+  // Making a workspace never moves you to the Workspaces space; go there to look at it.
+  const startedIn = gZenWorkspaces.activeWorkspace;
+  const { LimaSpaces: spaces } = ChromeUtils.importESModule("resource://lima/LimaSpaces.sys.mjs");
+  const leftAlone = startedIn !== spaces.aiSpace(window);
+  await gZenWorkspaces.changeWorkspaceWithID(spaces.aiSpace(window));
+  await wait(800);
   const label = folder?.querySelector(":scope > .tab-group-label-container");
   for (let tries = 0; tries < 20 && !label?.querySelector(".lima-sidebar-pip"); tries++) await wait(100);
   const before = folder?.collapsed;
@@ -467,11 +473,89 @@ const done = arguments[arguments.length - 1];
   const workspaceSummary = !!delayed && !!shown && !!gracePeriod && summary.hidden;
   const { writeSidebarPref } = ChromeUtils.importESModule("resource://lima/LimaSidebarActions.sys.mjs");
   const createSpace = document.querySelector('#zenCreateNewPopup > [command="cmd_zenOpenWorkspaceCreation"]');
-  const spacesHidden = createSpace?.hidden;
+  // Zen's own Spaces controls are optional; Browse and Workspaces stay either way.
+  const spacesShown = () => !createSpace?.hidden && document.documentElement.hasAttribute("lima-spaces");
+  const spacesOff = !!createSpace?.hidden && !spacesShown();
   writeSidebarPref("spaces", true);
-  const spacesShown = !createSpace?.hidden && document.documentElement.hasAttribute("lima-spaces");
+  const spacesOn = spacesShown();
   writeSidebarPref("spaces", false);
-  const spacesOptIn = !!spacesHidden && spacesShown && createSpace.hidden;
+  const spacesOptIn = spacesOff && spacesOn && !spacesShown() &&
+    !document.getElementById("lima-space-switcher").hidden;
+  const twoSpaces = await (async () => {
+    const { LimaSpaces } = ChromeUtils.importESModule("resource://lima/LimaSpaces.sys.mjs");
+    const ai = LimaSpaces.aiSpace(window);
+    const home = gZenWorkspaces.getWorkspaces().find(space => space.uuid !== ai)?.uuid;
+    const spaceOf = node => node.closest("zen-workspace")?.id;
+    const viewStayed = leftAlone;
+    const bar = document.getElementById("lima-space-switcher");
+    const pick = async name => { bar.querySelector(`[data-space=${name}]`).click(); await wait(1200); };
+    const pressed = () => bar.querySelector("[aria-pressed=true]")?.dataset.space;
+    const essentials = () => getComputedStyle(document.getElementById("zen-essentials")).display !== "none";
+    await pick("workspaces");
+    const inWorkspaces = gZenWorkspaces.activeWorkspace === ai && pressed() === "workspaces" && !essentials();
+    await pick("browse");
+    const switcher = inWorkspaces && gZenWorkspaces.activeWorkspace === home && pressed() === "browse" && essentials() &&
+      Math.round(bar.getBoundingClientRect().height) === 32 &&
+      bar.getBoundingClientRect().bottom <= document.getElementById("lima-notebook-row").getBoundingClientRect().top;
+    const born = !!ai && spaceOf(folder) === ai && folder.getAttribute("zen-workspace-id") === ai;
+    const plain = gZenFolders.createFolder([], { label: "Plain" });
+    const stayed = spaceOf(plain) === home;
+    // The layout before this version: workspaces among your own folders.
+    const tab = () => gBrowser.addTab("about:blank", { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(), inBackground: true });
+    const old = (id, tabs) => {
+      const made = gZenFolders.createFolder(tabs, { label: id, workspaceId: home });
+      made.setAttribute("lima-workspace", id);
+      return made;
+    };
+    const own = tab();
+    const only = old("smoke-only", [tab()]);
+    const mixed = old("smoke-mixed", [tab()]);
+    const group = gZenFolders.createFolder([], { label: "Workspaces only", workspaceId: home });
+    const shared = gZenFolders.createFolder([own], { label: "Mixed", workspaceId: home });
+    group.groupContainer.append(only);
+    shared.groupContainer.append(mixed);
+    gBrowser.tabContainer._invalidateCachedTabs();
+    const active = gZenWorkspaces.activeWorkspace;
+    await LimaSpaces.migrate(window);
+    const migrated = spaceOf(group) === ai && only.group === group && spaceOf(mixed) === ai && spaceOf(shared) === home &&
+      own.group === shared && own.getAttribute("zen-workspace-id") === home &&
+      [...only.tabs].every(item => item.getAttribute("zen-workspace-id") === ai);
+    const viewKept = gZenWorkspaces.activeWorkspace === active;
+    const backup = (await IOUtils.getChildren(PathUtils.profileDir)).some(path => /lima-spaces-backup-[0-9]+[.]json$/.test(path));
+    // Moved back by hand, it stays.
+    gZenWorkspaces.workspaceElement(home).pinnedTabsContainer.prepend(mixed);
+    gZenFolders.changeFolderToSpace(mixed, home, { hasDndSwitch: true });
+    await LimaSpaces.migrate(window);
+    const respected = spaceOf(mixed) === home;
+    const row = document.getElementById("lima-notebook-row");
+    const notebook = row?.textContent === "Notebook" && row.getBoundingClientRect().height >= 28 &&
+      getComputedStyle(row.querySelector(".lima-notebook-icon")).maskImage.includes("notebook.svg") &&
+      (await fetch("resource://lima-ui/icons/notebook.svg").then(reply => reply.ok, () => false));
+    // Only the page you're on shows under a closed workspace folder.
+    await gZenWorkspaces.changeWorkspaceWithID(ai);
+    const pages = [tab(), tab(), tab(), tab()];
+    const closed = old("smoke-closed", pages);
+    gZenWorkspaces.workspaceElement(ai).pinnedTabsContainer.prepend(closed);
+    gZenFolders.changeFolderToSpace(closed, ai, { hasDndSwitch: true });
+    gBrowser.tabContainer._invalidateCachedTabs();
+    closed.collapsed = true;
+    await wait(700);
+    for (const page of pages.slice(0, 2)) { gBrowser.selectedTab = page; await wait(900); }
+    const current = pages.filter(page => page.hasAttribute("folder-active"));
+    const oneShown = closed.collapsed && current.length === 1 && current[0] === pages[1];
+    // A note an agent writes goes to the Notebook, without a tab of its own.
+    const note = await LimaBridge.request("notes.create", { title: "Smoke workspace note" });
+    const url = `about:lima?note=${note.id}`;
+    await LimaBridge.request("workspace.openTab", { id: workspace.id, url, title: note.title });
+    await wait(1200);
+    const { LimaNotesBookmarks } = ChromeUtils.importESModule("resource://lima/LimaNotesBookmarks.sys.mjs");
+    const { tabURL } = ChromeUtils.importESModule("resource://lima/LimaWorkspaces.sys.mjs");
+    const noteFiled = !!(await LimaNotesBookmarks.location(note.id)) && ![...gZenWorkspaces.allStoredTabs].some(item => tabURL(item) === url);
+    await gZenWorkspaces.changeWorkspaceWithID(active);
+    for (const made of [plain, closed, mixed, group, shared]) { try { await made.delete(); } catch {} }
+    const result = { viewStayed, switcher, born, stayed, migrated, viewKept, backup, respected, notebook, oneShown, noteFiled };
+    return Object.values(result).every(Boolean) || { ...result, shown: current.map(page => pages.indexOf(page)), collapsed: closed.collapsed };
+  })();
   LimaSearchPanel.open(window, "@notes zebra");
   for (let tries = 0; tries < 20 && !document.querySelector("#lima-search-results mark"); tries++) await wait(100);
   const highlight = [...document.querySelectorAll("#lima-search-results mark")].some(mark => mark.textContent === "zebra");
@@ -480,7 +564,7 @@ const done = arguments[arguments.length - 1];
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
   const scope = noted && document.getElementById("lima-search-scope")?.dataset.target === "files" && input.value === "zebra";
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  done({ sidebar, workspaceFocus, workspaceSummary, spacesOptIn, highlight, scope, note: note.id, chat: chat.id });
+  done({ sidebar, workspaceFocus, workspaceSummary, spacesOptIn, twoSpaces, highlight, scope, note: note.id, chat: chat.id });
 })().catch(error => done({ error: String(error) }));
 """
 
@@ -560,7 +644,7 @@ def verify_browser(connection, compiled):
     setup = run_script(send, "chrome", UI_SETUP)
     if "error" in setup:
         return {**checks, "uiSetup": setup}
-    checks.update({name: setup[name] for name in ("sidebar", "workspaceFocus", "workspaceSummary", "spacesOptIn", "highlight", "scope")})
+    checks.update({name: setup[name] for name in ("sidebar", "workspaceFocus", "workspaceSummary", "spacesOptIn", "twoSpaces", "highlight", "scope")})
     # Work in each about page's content process, as a keyboard user would.
     for kind, selector, expected, button in [
         ("note", ".page-title", "Smoke notebook", "Edit"),
