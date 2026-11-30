@@ -448,11 +448,21 @@ const done = arguments[arguments.length - 1];
   await gZenWorkspaces.changeWorkspaceWithID(spaces.aiSpace(window));
   await wait(800);
   const label = folder?.querySelector(":scope > .tab-group-label-container");
-  for (let tries = 0; tries < 20 && !label?.querySelector(".lima-sidebar-pip"); tries++) await wait(100);
+  await wait(1000);
+  // Workspaces have a plain icon, never Pip, and still show their status.
+  const slot = label?.querySelector(".tab-group-folder-icon");
+  const plainIcon = !!slot && !slot.querySelector(".lima-sidebar-pip") &&
+    getComputedStyle(slot, "::after").maskImage.includes("workspace.svg") && getComputedStyle(slot, "::after").maskSize === "contain" && getComputedStyle(slot, "::after").backgroundImage === "none" && getComputedStyle(slot, "::after").display !== "none";
+  folder.setAttribute("lima-attention", "");
+  folder.setAttribute("lima-status", "approval");
+  const mark = getComputedStyle(slot, "::before");
+  const statusShown = mark.content !== "none" && mark.display !== "none" && mark.backgroundColor !== "rgba(0, 0, 0, 0)";
+  folder.removeAttribute("lima-attention");
+  folder.removeAttribute("lima-status");
   const before = folder?.collapsed;
   label?.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
   await wait(250);
-  const sidebar = !!label?.querySelector(".lima-sidebar-pip") && label.getAttribute("aria-keyshortcuts")?.includes("F2") &&
+  const sidebar = plainIcon && statusShown && label.getAttribute("aria-keyshortcuts")?.includes("F2") &&
     before !== folder.collapsed && label.title.includes("Smoke workspace");
   const sibling = gZenFolders.createFolder([], { label: "Other sidebar folder" });
   label?.dispatchEvent(new MouseEvent("dblclick", { button: 0, bubbles: true }));

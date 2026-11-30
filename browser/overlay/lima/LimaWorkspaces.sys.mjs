@@ -1499,6 +1499,12 @@ class Workspaces {
   #paintMascot(win, label, folder, id, title) {
     const slot = label.querySelector(":scope > .tab-group-folder-icon");
     if (!slot) return;
+    slot.title = title;
+    // Pip is the AI, not the project: only an agent's own folder shows it.
+    if (!folder.hasAttribute("lima-agent")) {
+      slot.querySelector(":scope > .lima-sidebar-pip")?.remove();
+      return;
+    }
     const variant = folder.getAttribute("lima-mascot");
     const theme = Services.prefs.getStringPref("lima.mascotTheme", "graphite");
     const dark = win.document.documentElement.getAttribute("lima-theme") === "dark";
@@ -1532,7 +1538,6 @@ class Workspaces {
       art.style.setProperty("--mascot-tilt", `${tilt}deg`);
       slot.append(art);
     }
-    slot.title = title;
   }
 
   #observeMascot(win, folder) {

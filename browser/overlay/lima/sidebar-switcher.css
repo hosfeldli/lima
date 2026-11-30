@@ -35,3 +35,13 @@
 
 /* With just these two, Zen's own switcher and Space heading repeat them. */
 :root[lima-two-spaces] :is(#zen-workspaces-button, .zen-current-workspace-indicator) { display: none !important; }
+
+/* A workspace is a project, so it has a plain icon. Its status marks are
+   separate and stay. */
+#navigator-toolbox zen-folder[lima-workspace]:not([lima-agent], [lima-archiving]) > .tab-group-label-container > .tab-group-folder-icon::after {
+  width: 18px !important;
+  height: 18px !important;
+  background: currentColor !important;
+  mask: url("resource://lima-ui/icons/workspace.svg") center / contain no-repeat !important;
+  animation: none !important;
+}
