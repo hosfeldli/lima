@@ -297,8 +297,8 @@ export async function renderIntegrations(app, section) {
       { id: "codex", name: "Codex", steps: [["Run in Terminal", `codex mcp add lima -- "${shellHost}" mcp`],
         ["Or add to ~/.codex/config.toml", `[mcp_servers.lima]\ncommand = ${JSON.stringify(host)}\nargs = ["mcp"]`]],
         note: "Check it with codex mcp list." },
-      { id: "opencode", name: "OpenCode", steps: [["Add to ~/.config/opencode/opencode.json", json({ $schema: "https://opencode.ai/config.json", mcp: { lima: { type: "local", command: [host, "mcp"], enabled: true } } })]],
-        note: "Merge the mcp entry into your existing file, then restart OpenCode." },
+      { id: "opencode", name: "OpenCode", steps: [["Add to ~/.config/opencode/opencode.json", json({ $schema: "https://opencode.ai/config.json", mcp: { servers: { lima: { type: "local", command: [host, "mcp"] } } } })]],
+        note: "For OpenCode 2. Merge the mcp entry into your existing file, then restart OpenCode." },
       { id: "gemini", name: "Gemini CLI", steps: [["Run in Terminal", `gemini mcp add --scope user lima "${shellHost}" mcp`]],
         note: "Or add it under mcpServers in ~/.gemini/settings.json." },
       { id: "desktop", name: "Claude app", steps: [["Add to ~/Library/Application Support/Claude/claude_desktop_config.json", json({ mcpServers: { lima: { command: host, args: ["mcp"] } } })]],
@@ -923,15 +923,18 @@ function providerSettings() {
   // won't report its version, and an installed CLI that isn't signed in.
   const STATES = {
     ready: ["Ready", name => `${name} is installed and signed in.`],
+    configured: ["Configured", name => `${name} uses a provider from its own configuration, so no sign-in is needed.`],
     notInstalled: ["Not Installed", name => `${name} isn't installed on this Mac. Install it, then check again.`],
-    signIn: ["Sign-In Required", name => `${name} is installed, but Lima couldn't verify its sign-in. Sign in and check again.`],
+    signIn: ["Sign-In Required", name => name === "OpenCode"
+      ? "OpenCode is installed, but Lima found no sign-in and no provider in its configuration that answers. Sign in, or check your provider's address, then check again."
+      : `${name} is installed, but Lima couldn't verify its sign-in. Sign in and check again.`],
     unavailable: ["Unavailable", name => `${name} was found, but it didn't respond to Lima's version check. Reinstall it or view the details.`],
   };
   async function draw() {
     items.replaceChildren(el("p", { class: "muted", role: "status", text: "Checking…" }));
-    let providers, configured;
+    let providers, readiness;
     try {
-      [providers, configured] = await Promise.all([call("agents.discover"), call("agents.configured")]);
+      [providers, readiness] = await Promise.all([call("agents.discover"), call("agents.readiness")]);
     } catch (error) {
       items.replaceChildren(el("div", { class: "notice bad" }, icon("warning"),
         el("span", { class: "grow" }, el("strong", { text: "Disconnected. " }), "Lima's runtime didn't answer, so provider status is unknown. ", errorText(error)),
@@ -944,8 +947,8 @@ function providerSettings() {
       const name = { claude: "Claude Code", codex: "Codex", opencode: "OpenCode" }[id] ?? PROVIDERS[id];
       const [command, docs] = mappings[id];
       const installed = provider.status === "available";
-      const ready = configured.includes(id);
-      const state = ready ? "ready" : provider.status === "not_installed" ? "notInstalled" : provider.status === "version_probe_failed" ? "unavailable" : "signIn";
+      const ready = ["signed_in", "configured"].includes(readiness[id]);
+      const state = ready ? (readiness[id] === "configured" ? "configured" : "ready") : provider.status === "not_installed" ? "notInstalled" : provider.status === "version_probe_failed" ? "unavailable" : "signIn";
       const [label, explain] = STATES[state];
       return el("article", { class: "settings-provider", "data-state": state },
         el("div", { class: "row" }, el("strong", { text: name }), el("span", { class: "spacer" }), el("span", { class: "badge", text: label })),

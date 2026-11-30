@@ -12,6 +12,7 @@ Event    `{ "v": 1, "event": "chat.updated", "data": ... }`
 | `host.hello` | — | protocol, hostVersion, pid, methods |
 | `host.ping` | — | pong, time |
 | `agents.discover` | — | `CLICapabilityManifest[]` |
+| `agents.readiness` | — | `{ [provider]: "signed_in" \| "configured" \| "not_found" }`. `configured`: OpenCode has no saved sign-in but lists a provider besides its own free models, and that provider's base URL (if it sets one) answers |
 | `auth.evaluate` | `{ operation: ActionOperation, projectRoots: [path] }` | `AuthorizationResult` |
 
 Error codes: `bad_request`, `unsupported_protocol_version`, `unknown_method`, `not_authorized`,

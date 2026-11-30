@@ -38,6 +38,14 @@ public struct CLICapabilityManifest: Codable, Equatable, Sendable {
     public var installations: [CLIInstallation]? = nil
 }
 
+/// Whether an installed CLI can run a model: with a saved sign-in, or with a
+/// provider set up in its own configuration (OpenCode gateways need no sign-in).
+public enum CLIReadiness: String, Codable, Sendable {
+    case signedIn = "signed_in"
+    case configured
+    case notFound = "not_found"
+}
+
 public struct CLIInstallation: Codable, Equatable, Sendable {
     public var path: String
     public var resolvedPath: String
@@ -113,8 +121,98 @@ public struct CLIDiscovery: Sendable {
     }
 
     public func isConfigured(_ provider: CLIProvider) async -> Bool {
-        guard let executable = locate(provider) else { return false }
-        let environment = ProcessInfo.processInfo.environment
+        await readiness(provider) != .notFound
+    }
+
+    public func readiness(_ provider: CLIProvider, environment: [String: String] = ProcessInfo.processInfo.environment) async -> CLIReadiness {
+        guard let executable = locate(provider) else { return .notFound }
+        if await isSignedIn(provider, executable: executable, environment: environment) { return .signedIn }
+        guard provider == .opencode else { return .notFound }
+        return await hasUsableOpenCodeProvider(executable, environment: environment) ? .configured : .notFound
+    }
+
+    public func readinessByProvider() async -> [String: CLIReadiness] {
+        await withTaskGroup(of: (CLIProvider, CLIReadiness).self) { group in
+            for provider in CLIProvider.allCases { group.addTask { (provider, await readiness(provider)) } }
+            var states: [String: CLIReadiness] = [:]
+            for await (provider, state) in group { states[provider.rawValue] = state }
+            return states
+        }
+    }
+
+    /// OpenCode resolves its own configuration when it lists models. Its free
+    /// `opencode/` models are listed for everyone, so they prove nothing, and
+    /// a gateway is listed even when it's down, so its address is checked.
+    /// `--standalone` works when OpenCode's background service can't start,
+    /// which also makes `auth list` fail; OpenCode 1 doesn't know the flag.
+    private func hasUsableOpenCodeProvider(_ executable: String, environment: [String: String]) async -> Bool {
+        let timeout = max(probeTimeout, 15)
+        var output = try? await ProcessProbe.run(executable, arguments: ["models", "--standalone"], timeout: timeout, path: searchPaths, separateStandardError: true)
+        if output == nil {
+            output = try? await ProcessProbe.run(executable, arguments: ["models"], timeout: timeout, path: searchPaths, separateStandardError: true)
+        }
+        let listed = Self.openCodeProviders(inModels: output ?? "")
+        guard !listed.isEmpty else { return false }
+        let addresses = Self.openCodeBaseURLs(environment: environment)
+        // No address of its own: a hosted provider OpenCode has a key for.
+        if listed.contains(where: { addresses[$0] == nil }) { return true }
+        return await withTaskGroup(of: Bool.self) { group in
+            for url in Set(listed.compactMap { addresses[$0] }) { group.addTask { await Self.answers(url) } }
+            for await reachable in group where reachable {
+                group.cancelAll()
+                return true
+            }
+            return false
+        }
+    }
+
+    static func openCodeProviders(inModels output: String) -> Set<String> {
+        Set(output.split(whereSeparator: \.isNewline).compactMap { line in
+            guard line.wholeMatch(of: /[A-Za-z0-9._-]+\/\S+/) != nil, let id = line.split(separator: "/").first, id != "opencode" else { return nil }
+            return String(id)
+        })
+    }
+
+    /// The base URL of each provider in OpenCode's global configuration
+    /// (`provider` in version 1, `providers` in version 2). API keys aren't used.
+    static func openCodeBaseURLs(environment: [String: String]) -> [String: URL] {
+        let home = environment["HOME"] ?? NSHomeDirectory()
+        let folder = URL(fileURLWithPath: environment["XDG_CONFIG_HOME"] ?? home + "/.config").appendingPathComponent("opencode")
+        var files = ["config.json", "opencode.json", "opencode.jsonc"].map { folder.appendingPathComponent($0) }
+        if let custom = environment["OPENCODE_CONFIG"], !custom.isEmpty { files.append(URL(fileURLWithPath: custom)) }
+        var addresses: [String: URL] = [:]
+        for file in files {
+            guard let data = try? Data(contentsOf: file),
+                  let json = (try? JSONSerialization.jsonObject(with: data, options: [.json5Allowed])) as? [String: Any] else { continue }
+            for key in ["provider", "providers"] {
+                for (id, value) in json[key] as? [String: Any] ?? [:] {
+                    guard let options = (value as? [String: Any])?["options"] as? [String: Any], var text = options["baseURL"] as? String else { continue }
+                    for match in text.matches(of: /\{env:([A-Za-z0-9_]+)\}/).reversed() {
+                        text.replaceSubrange(match.range, with: environment[String(match.1)] ?? "")
+                    }
+                    if let url = URL(string: text), ["http", "https"].contains(url.scheme?.lowercased()), url.host != nil { addresses[id] = url }
+                }
+            }
+        }
+        return addresses
+    }
+
+    /// Any HTTP answer counts, even 401 or 404. Nothing but the request
+    /// itself is sent: no key, no cookies, and redirects aren't followed.
+    static func answers(_ url: URL, timeout: TimeInterval = 4) async -> Bool {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = timeout
+        configuration.timeoutIntervalForResource = timeout
+        configuration.httpShouldSetCookies = false
+        configuration.urlCredentialStorage = nil
+        let session = URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        var request = URLRequest(url: url)
+        request.httpMethod = "HEAD"
+        return (try? await session.data(for: request))?.1 is HTTPURLResponse
+    }
+
+    private func isSignedIn(_ provider: CLIProvider, executable: String, environment: [String: String]) async -> Bool {
         let keys: [String]
         let command: [String]
         switch provider {
@@ -162,6 +260,13 @@ public struct CLIDiscovery: Sendable {
             return trimmed.isEmpty ? nil : String(trimmed.prefix(80))
         }
         return String(output[range])
+    }
+}
+
+private final class NoRedirects: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
     }
 }
 

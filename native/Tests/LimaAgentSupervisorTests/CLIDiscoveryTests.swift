@@ -73,3 +73,42 @@ func parsesVersions(output: String, expected: String) {
     #expect(await discovery.discover(.claude).version == "2.1.329")
     #expect(await discovery.discover(.opencode).installations?.first?.resolvedPath == cellar.resolvingSymlinksInPath().path)
 }
+
+/// An `opencode` whose `auth list` and `models` print what a test gives them.
+private func fakeOpenCode(auth: String, models: String, config: String? = nil) throws -> (CLIDiscovery, [String: String], URL) {
+    let home = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("lima-opencode-\(UUID())")
+    let folder = home.appendingPathComponent(".config/opencode")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let script = home.appendingPathComponent("opencode")
+    try "#!/bin/sh\nif [ \"$1\" = auth ]; then \(auth); else printf '\(models)'; fi\n".write(to: script, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+    try config?.write(to: folder.appendingPathComponent("opencode.json"), atomically: true, encoding: .utf8)
+    return (CLIDiscovery(searchPaths: [home.path, "/bin"], probeTimeout: 30), ["HOME": home.path], home)
+}
+
+@Test func openCodeFreeModelsAloneAreNotReady() async throws {
+    let (discovery, environment, home) = try fakeOpenCode(auth: "echo '[]'", models: #"opencode/big-pickle\nopencode/beam-free\n"#)
+    defer { try? FileManager.default.removeItem(at: home) }
+    #expect(await discovery.readiness(.opencode, environment: environment) == .notFound)
+}
+
+@Test func openCodeSavedSignInIsSignedIn() async throws {
+    let (discovery, environment, home) = try fakeOpenCode(auth: #"echo '[{"id":"openai","connections":[{"type":"api"}]}]'"#, models: "")
+    defer { try? FileManager.default.removeItem(at: home) }
+    #expect(await discovery.readiness(.opencode, environment: environment) == .signedIn)
+}
+
+@Test func openCodeProviderCountsWhenItsServiceCannotStart() async throws {
+    let (discovery, environment, home) = try fakeOpenCode(auth: "exit 1", models: #"openai/gpt\nopencode/big-pickle\n"#)
+    defer { try? FileManager.default.removeItem(at: home) }
+    #expect(await discovery.readiness(.opencode, environment: environment) == .configured)
+}
+
+@Test(arguments: ["provider", "providers"]) func openCodeGatewayThatDoesNotAnswerIsNotReady(key: String) async throws {
+    let config = "{ // comment\n\"\(key)\": { \"gateway\": { \"options\": { \"baseURL\": \"http://127.0.0.1:{env:GATEWAY_PORT}/v1\", \"apiKey\": \"\" } } } }"
+    let (discovery, base, home) = try fakeOpenCode(auth: "echo '[]'", models: #"gateway/m1\nopencode/big-pickle\n"#, config: config)
+    defer { try? FileManager.default.removeItem(at: home) }
+    let environment = base.merging(["GATEWAY_PORT": "9"]) { $1 }
+    #expect(CLIDiscovery.openCodeBaseURLs(environment: environment)["gateway"]?.absoluteString == "http://127.0.0.1:9/v1")
+    #expect(await discovery.readiness(.opencode, environment: environment) == .notFound)
+}

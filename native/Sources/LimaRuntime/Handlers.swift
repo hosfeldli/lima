@@ -497,6 +497,10 @@ extension Runtime {
             try Self.requireLocalSettings(context)
             return try JSONValue.from(await self.discovery.configuredProviders())
         }
+        register("agents.readiness") { [unowned self] _, context in
+            try Self.requireLocalSettings(context)
+            return try JSONValue.from(await self.discovery.readinessByProvider())
+        }
         register("background.status") { _, _ in try JSONValue.from(BackgroundAgent.status()) }
         register("background.install") { _, context in
             guard context.origin == .browser else { throw BridgeError(.notAuthorized, "installing the background agent requires the user") }
