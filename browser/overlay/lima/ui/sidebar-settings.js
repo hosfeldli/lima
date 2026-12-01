@@ -67,8 +67,22 @@ export function sidebarFeatureCards() {
       domainRow, guideRow, shadingRow, el("label", { class: "row" }, "Tab close buttons", close), lazyRow, restore, status)],
     ["Workspace focus", el("div", {}, focusRow, summariesRow)],
     ["Spaces", spacesRow],
+    ["Workspaces in Browse", waitingWorkspaces()],
     ["Moved workspaces", movedWorkspaces()],
   ];
+}
+
+/** The way back to the review after Not now. */
+function waitingWorkspaces() {
+  const status = el("p", { class: "muted", role: "status" });
+  const review = el("button", { class: "layout-open", hidden: true, onclick: () => bridge.openTab("about:lima?view=layout") }, "Review and move…");
+  bridge.browser("layoutPlan", {}).then(plan => {
+    const count = plan.reduce((sum, item) => sum + item.workspaces.length, 0);
+    status.textContent = count ? `${count} workspace${count === 1 ? " is" : "s are"} still in Browse. ${count === 1 ? "It works" : "They work"} there too.`
+      : "Every workspace is where it belongs. New ones start in Workspaces.";
+    review.hidden = !count;
+  }, error => { status.textContent = error?.message ?? String(error); });
+  return el("div", {}, status, review);
 }
 
 /** What moved from Browse to Workspaces. Nothing is chosen for you. */
@@ -102,6 +116,6 @@ function movedWorkspaces() {
     }));
   }
   draw().catch(error => { status.textContent = error?.message ?? String(error); });
-  return el("div", {}, el("p", { class: "muted", text: "Lima moved these out of Browse once. Put any back beside what they were next to. If a workspace’s folder is gone, it goes to the top level." }),
+  return el("div", {}, el("p", { class: "muted", text: "These moved out of Browse. Put any back beside what they were next to. If a workspace’s folder is gone, it goes to the top level." }),
     list, back, status);
 }

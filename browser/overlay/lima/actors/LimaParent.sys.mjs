@@ -391,13 +391,23 @@ export class LimaParent extends JSWindowActorParent {
         if (payload?.action === "disable") return LimaPasswords.disable();
         return LimaPasswords.status();
       }
-      // Workspaces moved out of Browse: what moved, and putting some back.
+      // Moving existing workspaces out of Browse: the review before anything
+      // moves, what has moved, and putting some back.
+      case "layoutPlan":
+      case "layoutMove":
+      case "layoutLater":
       case "layoutReview":
       case "layoutRestore": {
-        if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Review this in Lima Settings.");
+        const reviewing = /^about:lima\?view=layout(&|$)/.test(browser?.currentURI?.spec ?? "");
+        if (!(isSettingsPage(browser) || reviewing) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Review this in Lima Settings.");
         const { LimaSpaces } = ChromeUtils.importESModule("resource://lima/LimaSpaces.sys.mjs");
+        const ids = (Array.isArray(payload?.ids) ? payload.ids : []).filter(id => typeof id === "string").slice(0, 200);
+        if (kind === "layoutPlan") return LimaSpaces.plan(win);
         if (kind === "layoutReview") return LimaSpaces.review(win);
-        return LimaSpaces.restore(win, (Array.isArray(payload?.ids) ? payload.ids : []).filter(id => typeof id === "string").slice(0, 200));
+        if (kind === "layoutRestore") return LimaSpaces.restore(win, ids);
+        // Only the review itself, which shows what would move, can move anything.
+        if (!reviewing) throw new Error("Open the review first.");
+        return kind === "layoutMove" ? LimaSpaces.move(win, ids) : LimaSpaces.later();
       }
       case "diagnostics": {
         if (!isSettingsPage(browser)) throw new Error("Open diagnostics in Lima Settings.");

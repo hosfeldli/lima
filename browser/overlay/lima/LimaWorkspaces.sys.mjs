@@ -463,7 +463,7 @@ class Workspaces {
       await this.#prune();
       const win = this.#win();
       if (win) {
-        await lazy.LimaSpaces.migrate(win);
+        await lazy.LimaSpaces.offer(win).catch(error => log(`layout review: ${error}`));
         await this.#tidyNotes(win);
       }
     });

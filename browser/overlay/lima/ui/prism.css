@@ -2089,6 +2089,25 @@ a.note-link:hover { border-bottom-style: solid; }
 .cleanup-recent li { display: flex; align-items: center; gap: 10px; }
 .cleanup-recent li > :first-child { flex: 1; }
 
+/* The review before workspaces move out of Browse. */
+.layout-page { display: block; }
+.layout-page > * { max-inline-size: 640px; margin-inline: auto; }
+.layout-page h2 { margin: 22px 0 2px; font-size: 15px; font-weight: 600; }
+.layout-page > h2 { margin-inline: auto; outline: 0; }
+.layout-page section > p { margin: 0 0 6px; font-size: 12.5px; }
+.layout-page ul { list-style: none; margin: 0; padding: 0; }
+.layout-page li { border-block-start: 1px solid var(--line); }
+.layout-page li label { display: flex; align-items: center; gap: 12px; min-block-size: 48px; padding-block: 6px; }
+.layout-page li input { flex: none; inline-size: 16px; block-size: 16px; margin: 0; }
+.layout-page:not([data-choosing]) li input { display: none; }
+.layout-copy { flex: 1; min-inline-size: 0; display: grid; gap: 1px; }
+.layout-copy strong { font-weight: 550; overflow-wrap: anywhere; }
+.layout-copy .muted, .layout-where { font-size: 12.5px; }
+.layout-where { max-inline-size: 40%; text-align: end; }
+.layout-buttons { gap: 8px; margin-block: 14px; }
+.layout-page .layout-buttons { margin-inline: auto; }
+.layout-status:empty { display: none; }
+
 /* Agent Collaboration Map (Task Progress, Companion). */
 .agent-map { display: grid; gap: 8px; }
 .agent-map-bar { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
