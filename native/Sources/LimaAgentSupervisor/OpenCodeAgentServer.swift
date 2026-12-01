@@ -28,6 +28,34 @@ enum OpenCodeRules {
     }
 }
 
+/// A server that's still starting, so Stop (or anything else that ends the
+/// turn) ends it at once.
+final class OpenCodeStart: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+    private var server: OpenCodeAgentServer?
+
+    var isCancelled: Bool { lock.withLock { cancelled } }
+
+    func cancel() {
+        let started = lock.withLock { () -> OpenCodeAgentServer? in
+            cancelled = true
+            defer { server = nil }
+            return server
+        }
+        started?.close()
+    }
+
+    /// Closes the server straight away if the turn has already ended.
+    fileprivate func adopt(_ started: OpenCodeAgentServer) {
+        let late = lock.withLock { () -> Bool in
+            if !cancelled { server = started }
+            return cancelled
+        }
+        if late { started.close() }
+    }
+}
+
 /// Private, authenticated OpenCode 2 server for one turn. The CLI sends its
 /// prompt to this server, never to the user's background service: that one
 /// has neither Lima's rules nor its sandbox.
@@ -61,10 +89,16 @@ final class OpenCodeAgentServer: @unchecked Sendable {
     /// Starts a server, or explains why it couldn't. Callers must not fall
     /// back to running OpenCode another way.
     static func start(request: AgentRunRequest, executable: String, searchPath: [String],
-                      timeout: TimeInterval = 20) async -> Result<OpenCodeAgentServer, AgentFailure> {
-        let started = await Task.detached(priority: .userInitiated) {
-            launch(request: request, executable: executable, searchPath: searchPath, timeout: timeout)
-        }.value
+                      timeout: TimeInterval = 20, start: OpenCodeStart = OpenCodeStart()) async -> Result<OpenCodeAgentServer, AgentFailure> {
+        // It waits for output, so not on the few threads every task shares.
+        let started = await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(returning: launch(request: request, executable: executable, searchPath: searchPath,
+                                                      timeout: timeout, start: start))
+            }
+        }
+        if case .success(let server) = started { start.adopt(server) }
+        if start.isCancelled { return .failure(AgentFailure(.cancelled, "Stopped")) }
         guard case .success(let server) = started else {
             let version = (try? await ProcessProbe.run(executable, arguments: ["--version"], timeout: 5, path: searchPath))
                 .flatMap(CLIDiscovery.parseVersion)
@@ -85,7 +119,7 @@ final class OpenCodeAgentServer: @unchecked Sendable {
     }
 
     private static func launch(request: AgentRunRequest, executable: String, searchPath: [String],
-                               timeout: TimeInterval) -> Result<OpenCodeAgentServer, AgentFailure> {
+                               timeout: TimeInterval, start: OpenCodeStart) -> Result<OpenCodeAgentServer, AgentFailure> {
         let password = UUID().uuidString + UUID().uuidString
         let process = Process()
         let input = Pipe(), output = Pipe()
@@ -123,10 +157,10 @@ final class OpenCodeAgentServer: @unchecked Sendable {
         var buffer = Data()
         var firstLine = ""
         var bytes = [UInt8](repeating: 0, count: 4096)
-        while deadline.timeIntervalSinceNow > 0, buffer.count < 65536 {
+        while deadline.timeIntervalSinceNow > 0, buffer.count < 65536, !start.isCancelled {
             var descriptor = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
-            let ready = poll(&descriptor, 1, max(1, Int32(deadline.timeIntervalSinceNow * 1000)))
-            if ready < 0 && errno == EINTR { continue }
+            let ready = poll(&descriptor, 1, 100)
+            if ready == 0 || (ready < 0 && errno == EINTR) { continue }
             guard ready > 0 else { break }
             // Not FileHandle.read(upToCount:): on a pipe it waits for all
             // 4,096 bytes or the end. A running server prints one short line,

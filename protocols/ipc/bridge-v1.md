@@ -179,7 +179,7 @@ Notes support value blocks: `{{name := 120}}` defines an adjustable number, show
 
 Search selection records accept `search.select { key, query }`. The runtime stores query-specific counts with the encrypted search settings. `search.query` can take a `source` filter and returns locally learned ranking signals for matching query words.
 
-A streaming reply's `progress` is `connected`, `thinking`, `reconnecting` or `quiet` (nothing has arrived for 45 seconds; the run carries on). `chat.retry` takes a failed reply, or a `quiet` one, whose run it stops first.
+A streaming reply's `progress` is `connected`, `thinking`, `reconnecting` or `quiet` (nothing has arrived for 45 seconds; the run carries on). `chat.retry` takes a failed reply, or a `quiet` one, whose run it stops first. While a reply is `quiet`, the helper's row has a `note` in both `agents.status` and `task.status`. `chat.list` counts a chat as `running` from the moment its CLI starts to launch.
 
 Usage and credit limits: when a reply fails because the provider's usage limit or credit ran out and no other connected provider can take the turn, the failed reply gets `retryAt` (ms since 1970) and `autoRetries`. Lima retries it by itself at that time: when the limit resets plus 30 seconds if the provider said when, otherwise after 15 minutes, doubling up to 2 hours, for at most 12 attempts. Scheduled retries survive a runtime restart. `chat.cancelRetry { id, messageId }` stops one; the reply stays failed for a manual `chat.retry`.
 

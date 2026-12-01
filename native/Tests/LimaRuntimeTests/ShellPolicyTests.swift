@@ -79,3 +79,16 @@ struct ShellPolicyTests {
         existingDirectory: folder, temporary: true, startTask: false, browserTestURL: "http://127.0.0.1:3000/")
     #expect(try await rules(helper) == [rule("*", "*", "deny"), rule("lima_*", "*", "allow")])
 }
+
+@Test func openCodeRefusesShellsThatRunADownloadButNotScripts() {
+    func refused(_ command: String) -> Bool {
+        ShellPolicy.openCodeDenied.contains { pattern in fnmatch(pattern, command, 0) == 0 }
+    }
+    // Each is what OpenCode 2.4.2 checks for "curl … | <command>".
+    for command in ["sh", "/bin/sh", "bash -x", "sudo bash", "dash", "env bash", "/usr/bin/env bash", "/bin/bash -s -- a", "exec sh", "zsh -"] {
+        #expect(refused(command), "\(command)")
+    }
+    for command in ["bash script.sh", "sh ./ok.sh", "bash -x ok.sh", "/bin/bash ok.sh", "bash -c \"echo hi\"", "zsh --version", "env", "/usr/bin/env python3 a.py", "shasum a"] {
+        #expect(!refused(command), "\(command)")
+    }
+}

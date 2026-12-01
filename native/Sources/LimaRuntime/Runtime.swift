@@ -206,6 +206,12 @@ public final class Runtime: @unchecked Sendable {
             let order = ([preferred, .claude, .codex, .opencode].compactMap { $0 })
             return order.first { $0 != failed && !tried.contains($0) && ready.contains($0) }
         }
+        // A helper works for another agent, and a schedule runs by itself.
+        await conversations.setUnattended { [weak self] conversation in
+            guard let self, let id = conversation.workspaceID, let workspace = try? await self.workspaces.get(id) else { return false }
+            if workspace.temporary == true { return true }
+            return await self.orchestrator.activeTask(forWorkspace: id)?.requestID?.hasPrefix("schedule:") == true
+        }
         await conversations.setRunConfigurator { [weak self] conversation in
             var configuration = await self?.workspaceAgentConfiguration(conversation) ?? (arguments: [], environment: [:], preamble: nil, sandbox: nil)
             let richContent = """

@@ -589,6 +589,7 @@ extension Runtime {
                     "now": .string(focus.surface == .tab ? "reading \(focus.url ?? "a tab")" : focus.surface.rawValue),
                     "lastReply": .string(String((reply?.text ?? "").suffix(1200))),
                     "error": reply?.error.map { .string($0.message) } ?? .null,
+                    "note": reply?.quietNote.map(JSONValue.string) ?? .null,
                     "recentTools": .array((reply?.tools ?? []).suffix(5).map(JSONValue.string)),
                     "tabs": .array(agent.tabs.map { .string($0.url) }),
                 ]))

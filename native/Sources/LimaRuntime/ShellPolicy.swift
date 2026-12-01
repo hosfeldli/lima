@@ -175,18 +175,26 @@ extension ShellPolicy {
     /// What OpenCode calls its shell: "shell" in version 2, "bash" before.
     /// A rule for the wrong name does nothing.
     static let openCodeShells = ["shell", "bash"]
+    /// OpenCode checks each command in a pipeline by itself, so "curl … | sh"
+    /// has to be caught at a shell with no script to run. A shell that runs a
+    /// file or its own command ("bash script.sh") is fine. These patterns only
+    /// make accidents less likely: there are many other ways to run a
+    /// download. The sandbox is the real boundary.
+    static let openCodePipedShells: [String] = {
+        let names = ["sh", "bash", "zsh", "dash"]
+        let shells = ["", "/bin/", "/usr/bin/", "env ", "/usr/bin/env ", "exec ", "command "].flatMap { prefix in names.map { prefix + $0 } }
+        return shells.flatMap { shell in [shell, shell + " -s*"] + ["-", "-x", "-e", "-l"].map { "\(shell) \($0)" } }
+            + ["*<(curl *", "*<(wget *", "eval *$(curl *", "eval *$(wget *", "*sh -c *$(curl *", "*sh -c *$(wget *"]
+    }()
     /// Command patterns OpenCode refuses outright (it has no hook to ask
     /// through mid-run). The same families ShellPolicy asks about.
     static let openCodeDenied = [
         "curl * | *sh*", "wget * | *sh*",
-        // It checks each command in a pipeline by itself, so "curl … | sh"
-        // has to be caught at the shell that reads from the pipe.
-        "sh", "bash", "zsh", "sh -", "bash -", "zsh -", "sh -s*", "bash -s*", "zsh -s*",
         "curl *-d *", "curl *--data*", "curl *-F *", "curl *--form*", "curl *-T *", "curl *--upload-file*",
         "curl *-X POST*", "curl *-X PUT*", "curl *--json*", "wget *--post-*", "scp *", "sftp *", "rsync *:*", "nc *", "ncat *", "netcat *", "socat *",
         "telnet *", "ssh *", "git push*", "gh pr create*", "gh pr merge*", "gh release *", "gh repo *", "gh api *-X*", "gh gist create*",
         "npm publish*", "pnpm publish*", "yarn publish*", "yarn npm publish*", "cargo publish*", "twine upload*", "gem push*", "docker push*",
         "osascript*", "launchctl *", "defaults write*", "defaults delete*", "crontab*", "security *", "sudo *", "xattr -d*", "xattr -c*", "tccutil*",
         "rm -rf /*", "rm -rf ~*", "rm -rf .", "rm -rf ./", "rm -rf ..*", "git reset --hard*", "git clean -*",
-    ]
+    ] + openCodePipedShells
 }
