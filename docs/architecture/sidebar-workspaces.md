@@ -12,11 +12,19 @@ Lima has two primary spaces, both real Zen Spaces, switched by **Browse | Worksp
 
 - Making a workspace never changes your space. Zen's `addTab({ zenWorkspaceId })` switches space even for a background
   tab, so Lima adds the tab first and then calls `moveTabToWorkspace`.
-- Each existing workspace moves once (`lima.spaces.movedWorkspaces`), after a record of where each one was is saved as
-  `lima-spaces-backup-*.json` in the profile: each thing that moved (a workspace, or a whole folder of them), its old
-  folder and its neighbours. Settings → Sidebar lists what's still in Workspaces and can put it back (`review`,
-  `restore`), and Lima never moves it again. A folder holding only workspaces moves whole. From a mixed folder only
-  the workspaces move. One you move back stays.
+- **Workspaces already in Browse** move only if you choose. `LimaSpaces.offer` opens the review
+  (`about:lima?view=layout`, `REVIEW_PAGE`) once, and only if `plan` finds something. Any page can link to it.
+  `lima.spaces.review` is empty, `shown`, `later` or `done`. Closing the page counts as Not now. Settings → Sidebar
+  leads back to it. Only that page can call `layoutMove`.
+- A folder holding only workspaces moves whole. A unit has a `reason`, and isn't chosen for you, if it's in a folder
+  with your tabs, holds your own folders, or is outside Browse's main Space (`ui/layout-review.sys.mjs`).
+- `move` first saves where each thing was, with its folder and neighbours, as `lima-spaces-backup-*.json` in the
+  profile. If that fails, nothing moves. The file says `moving` until the session and `lima.spaces.movedWorkspaces`
+  are saved, then `done`. If Lima stopped in between, `recover` finishes the move at the next start. It moves the same
+  folders, only if they still hold the same workspaces, so nothing is copied. Anything else waits for the review.
+- Settings → Sidebar also lists what moved and can put it back (`review`, `restore`). A workspace that has moved is
+  never suggested again. If Lima closed before saving the new Space's ID, `prepare` finds that Space by its name and icon.
+- Run `browser/tests/layout_restart.py build/Lima.app` to check this across real restarts, a crash and a second window.
 - `flattenSidebar` merges Zen's other containers into Browse, unless you have used Spaces controls. It never merges
   Workspaces. Any Spaces of your own stay, and Browse returns to the last one you used.
 - **Notebook**, a row under the switcher in both spaces, opens every note. Lima doesn't add tabs for a workspace's
@@ -43,20 +51,42 @@ Right-clicking a folder creates the item inside that folder.
 ## Sidebar chrome
 
 - **Tabs bar** (Zen's `.pinned-tabs-container-separator`, between saved and open tabs; `sidebar-cleanup.css`): **New tab**,
-  whose chevron opens the create menu, and **Clean up**, whose chevron has Smart Cleanup, Review Suggestions and Clear
-  Temporary Tabs. It stays even with no open tabs. Private windows have no Clean up and keep Zen's Clear. The broom
+  whose chevron opens the create menu, and **Clean up**, whose chevron has Smart Cleanup, Review Suggestions, Undo Last
+  Cleanup, and Clear for temporary tabs, the folder or workspace around your tab, and the whole Space. It stays even with no open tabs. Private windows have no Clean up and keep Zen's Clear. The broom
   sweeps once, and shows a check only if something changed.
 - **Clear** closes the current Space's temporary tabs, except ones in use: the tab you're on, and tabs with sound,
   sharing, unsaved input, an agent or a download under way. Downloads are matched to tabs by the page they came from,
   so a site that hides its referrer can't be matched. Undo and Browsing Rewind bring tabs back.
   **Clear Tabs…** on a folder or workspace asks first and closes only its web pages, not those of workspaces inside it.
+  The whole Space is cleared from the review page, which lists what would close. It includes folders but not
+  workspaces, and keeps pinned pages unless you untick that. Essentials always stay. Clear never removes a folder.
+- **The review page** (`about:lima?view=cleanup&scope=`, `ui/cleanup.js`) starts with the folder or workspace around
+  the page you were on. An empty `scope` means the whole Space. Suggestions (`ui/tab-cleanup.sys.mjs`) use only titles,
+  addresses, last use and folders, start unticked, and each has a reason. Folder suggestions skip workspaces, folders
+  that hold one, Lima's own folders and live folders. Only saved pages get shorter names, because a name stays when
+  its page changes. Each suggestion has a key saying exactly what it would do. `applySuggestions` works them out again
+  right before applying, and skips any that no longer match. Agents aren't given your folder suggestions.
+- **Undo** (`LimaSidebarPlaces`) uses row IDs, because a closed tab or removed folder comes back as a new node. A run
+  records each row's Space, folder, pin and neighbours before anything moves, then where each was left. It puts back
+  only rows still in that container, so moves you've made since are kept (`kept`). Closed tabs come back unloaded, with
+  their saved history, name and login container, unless you've already reopened them. What fails can be tried again.
+  `moveRow` uses Zen's `zenHandleTabMove`, and announces folder moves Zen misses, so Zen's other windows follow.
+  Zen shows each tab in every window. Cleanup protects a tab that's in use in any of them (`copiesOf`). Runs last until the window closes (30 at most).
+  After that, Browsing Rewind can reopen closed tabs, but can't undo other changes.
 - **Motion** (`LimaSidebarMotion`): `captureSidebar(win)` records the rows in view. Change the tabs, then call the
   function it returns to animate them from where they were (FLIP). Changes never wait for motion. Cleanup, Clear and
-  Undo use it. Moves, pinning and Essentials are captured by wrapping the functions that make them, and changes in one
-  frame play once. Zen animates dragging, folders opening and closing, and tabs opening and closing.
+  Undo use it. Moves, pinning, Essentials and new folders are captured by wrapping the functions that make them, and
+  changes in one frame play once. A tab that goes into a closed folder travels to it. A folder made around tabs uses
+  Lima's motion (240 ms) instead of Zen's fade.
+- **Zen's own motion.** Lima changes only the length of animations Zen has just started: opening a folder (180 ms),
+  closing a folder (160 ms, and neither moves with Reduce Motion) and closing a tab (160 ms). If Zen changes them, Zen's
+  own still play. Lima leaves opening a tab (120 ms, where its library exposes nothing safe to change) and dragging
+  (100 ms, through a helper shared with other features).
 - **Menu icons** (`icons/menu/`, generated) have no colour of their own, because menus follow macOS's appearance, not
   Lima's theme. Firefox's menus pass in the item's text colour. The fallback is pure black, which macOS should tint in
   its own menus. Use `MENU_ICON` for menu items and never add a `filter`.
+  Firefox-drawn menus share one size (`sidebar-cleanup.css`) and a submenu delay (`ui.submenuDelay` in `lima.cfg`).
+  macOS decides both, and its own accessibility settings apply, in menus it draws.
 - **The broom** acts on one click, only on this Space's temporary tabs (the ones below the bar). It closes
   duplicates and finished sign-in or confirmation pages, unloads tabs unused for 14 days, then sorts the rest into a
   temporary group per category (`ui/tab-categories.sys.mjs`: Shopping, Development, Notes…, from the address alone).
@@ -184,8 +214,7 @@ The grouping notice's **Undo** restores the original order, folder membership an
 Drop selected web tabs or notes on Pip to draft a request. Drop a web tab or note on a workspace header
 to move it into that workspace.
 
-Smart Tab Cleanup reports applied changes. Undo reloads tabs it unloaded, unpacks the folders it created, and
-reopens tabs it closed. New Rewind previews follow the global and per-site thumbnail preferences at capture,
+New Rewind previews follow the global and per-site thumbnail preferences at capture,
 display, and save time.
 
 ## Rows, states and utilities

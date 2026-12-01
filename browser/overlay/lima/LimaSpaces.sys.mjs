@@ -8,7 +8,7 @@
  * Zen's controls for making more. */
 
 import { preserveFolderDisclosure } from "resource://lima/LimaFolderDisclosure.sys.mjs";
-import { putAt } from "resource://lima/LimaSidebarPlaces.sys.mjs";
+import { moveRow, putAt } from "resource://lima/LimaSidebarPlaces.sys.mjs";
 import { whyAsk } from "resource://lima/ui/layout-review.sys.mjs";
 
 const lazy = {};
@@ -324,8 +324,7 @@ export const LimaSpaces = {
       if (!container) continue;
       win.gZenFolders.changeFolderToSpace(unit, target, { hasDndSwitch: true });
       for (const node of [unit, ...unit.querySelectorAll("zen-folder, .tabbrowser-tab")]) node.setAttribute("zen-workspace-id", target);
-      // Zen's own wrapper, so its other windows follow.
-      preserveFolderDisclosure(folder, () => win.gBrowser.zenHandleTabMove(unit, () => place(unit, container, item)));
+      preserveFolderDisclosure(folder, () => moveRow(win, unit, () => place(unit, container, item)));
       remember(item.workspaces ?? []);
       restored.push({ unit, target });
     }

@@ -507,6 +507,9 @@ const done = arguments[arguments.length - 1];
     const home = gZenWorkspaces.getWorkspaces().find(space => space.uuid !== ai)?.uuid;
     const spaceOf = node => node.closest("zen-workspace")?.id;
     const viewStayed = leftAlone;
+    // A new profile has nothing to move, so it never sees the review.
+    const newProfile = Services.prefs.getStringPref("lima.spaces.review", "") === "" && !LimaSpaces.plan(window).length &&
+      ![...gBrowser.tabs].some(item => item.linkedBrowser.currentURI.spec === "about:lima?view=layout");
     const bar = document.getElementById("lima-space-switcher");
     const pick = async name => { bar.querySelector(`[data-space=${name}]`).click(); await wait(1200); };
     const pressed = () => bar.querySelector("[aria-pressed=true]")?.dataset.space;
@@ -542,12 +545,14 @@ const done = arguments[arguments.length - 1];
     const reviewFirst = spaceOf(group) === home && spaceOf(mixed) === home && find(group)?.reason === null && find(group).folder &&
       /Mixed/.test(find(mixed)?.reason) && find(mixed).parentLabel === "Mixed" && !find(only);
     // If the record can't be saved, nothing moves.
-    const write = IOUtils.writeJSON;
+    // The module has its own IOUtils, so changing this window's does nothing.
+    const { IOUtils: files } = Cu.getGlobalForObject(LimaSpaces);
+    const write = files.writeJSON;
     let refused = "";
     try {
-      IOUtils.writeJSON = async () => { throw new Error("made-up full disk"); };
+      files.writeJSON = async () => { throw new Error("made-up full disk"); };
       await LimaSpaces.move(window, [group.id]);
-    } catch (error) { refused = String(error); } finally { IOUtils.writeJSON = write; }
+    } catch (error) { refused = String(error); } finally { files.writeJSON = write; }
     const needsBackup = /Nothing moved/.test(refused) && spaceOf(group) === home && LimaSpaces.plan(window).length === planned.length;
     // Two requests at once (two windows) never move anything twice.
     const [first, second] = await Promise.allSettled([LimaSpaces.move(window, [group.id, mixed.id, "missing"]), LimaSpaces.move(window, [group.id])]);
@@ -596,7 +601,7 @@ const done = arguments[arguments.length - 1];
     const noteFiled = !!(await LimaNotesBookmarks.location(note.id)) && ![...gZenWorkspaces.allStoredTabs].some(item => tabURL(item) === url);
     await gZenWorkspaces.changeWorkspaceWithID(active);
     for (const made of [plain, closed, mixed, group, shared]) { try { await made.delete(); } catch {} }
-    const result = { viewStayed, switcher, born, stayed, reviewFirst, needsBackup, movedOnce, migrated, viewKept, backup, respected, reviewed, restoredGroup, notAgain, notebook, oneShown, noteFiled };
+    const result = { viewStayed, newProfile, switcher, born, stayed, reviewFirst, needsBackup, movedOnce, migrated, viewKept, backup, respected, reviewed, restoredGroup, notAgain, notebook, oneShown, noteFiled };
     return Object.values(result).every(Boolean) || { ...result, planned, refused, second: String(second.reason), listed, putBack, after: group.nextElementSibling?.label, shown: current.map(page => pages.indexOf(page)), collapsed: closed.collapsed };
   })();
   // Menu icons: pure black alone (macOS tints those), the menu's colour inside one.
@@ -1694,8 +1699,7 @@ const done = arguments[arguments.length - 1];
 (async () => {
   const REVIEW = "lima.spaces.review";
   const pages = () => [...gBrowser.tabs].filter(tab => !tab.closing && tab.linkedBrowser.currentURI.spec === "about:lima?view=layout");
-  // A new profile with nothing to move never saw it.
-  const newProfile = Services.prefs.getStringPref(REVIEW, "") === "" && !pages().length;
+  // With nothing to move, it doesn't open or count as shown.
   Services.prefs.clearUserPref(REVIEW);
   const first = await LimaSpaces.offer(window);
   const none = !first && !pages().length && Services.prefs.getStringPref(REVIEW, "") === "";
@@ -1722,7 +1726,7 @@ const done = arguments[arguments.length - 1];
   const now = where();
   const recovered = now.Alone === "Workspaces," && now.Personal === "Browse," && now["All workspaces"] === "Browse," &&
     (await IOUtils.readJSON(path)).state === "done" && await LimaSpaces.recover(window) === 0;
-  const result = { newProfile, none, opened, once, classified, recovered };
+  const result = { none, opened, once, classified, recovered };
   return Object.values(result).every(Boolean) || { ...result, plan, now };
 })().then(done, error => done({ error: `${error}\\n${error.stack}` }));
 """

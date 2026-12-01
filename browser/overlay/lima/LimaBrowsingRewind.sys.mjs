@@ -254,6 +254,8 @@ export const LimaBrowsingRewind = {
       const folder = tab.group?.isZenFolder ? tab.group : null;
       const closingFolder = folder && (folder.removing || !folder.isConnected || folder.hasAttribute("closing"));
       const cleanup = cleanupClosures.get(tab);
+      // The same tab closing in Zen's other windows was already recorded.
+      if (!cleanup && closingNow.has(lazy.SessionStore.getCustomTabValue(tab, CLOSED_BY))) return;
       const reason = cleanup ? cleanup.reason : tab.hasAttribute("lima-ai") ? "agent" : mini ? "dismissed" : closingFolder ? "folder" : "closed";
       const group = cleanup?.id ?? (closingFolder ? `${folder.id}:${Math.floor(Date.now() / 5000)}` : null);
       const entry = record(win, tab, reason, group);
@@ -321,6 +323,7 @@ const cleanups = new WeakMap();
 const cleanupClosures = new WeakMap();
 /** Marks a closed tab, so Undo can tell if you've already reopened it. */
 const CLOSED_BY = "lima-cleanup";
+const closingNow = new Set();
 const KEPT_FOLDERS = "zen-folder:is([lima-workspace], [lima-tabs], [lima-tabs-of], [lima-tab-folder], [lima-images], [lima-agents], [lima-agents-done], [lima-agent], [lima-notebook], [lima-section])";
 
 /** Pages with a download under way, found by the page it came from. */
@@ -344,21 +347,35 @@ function isShared(tab) {
   try { return JSON.parse(lazy.SessionStore.getCustomTabValue(tab, "lima-shared-with") || "[]").length > 0; } catch { return true; }
 }
 
+/** The same tab in every window. Zen shows it in all of them, but its page,
+ * and whether you're using it, belong to just one. */
+function copiesOf(tab) {
+  const copies = [tab];
+  for (const other of tab.id ? Services.wm.getEnumerator("navigator:browser") : []) {
+    const copy = other !== tab.documentGlobal && !other.closed && !lazy.PrivateBrowsingUtils.isWindowPrivate(other) && other.document.getElementById(tab.id);
+    if (copy?.localName === "tab" && !copy.closing) copies.push(copy);
+  }
+  return copies;
+}
+const isLoaded = tab => !!tab.linkedPanel && !tab.hasAttribute("pending");
+
 function plainTab(win, tab) {
-  const url = lazy.tabURL(tab) ?? "";
+  const copies = copiesOf(tab);
+  const has = name => copies.some(copy => copy.hasAttribute(name));
+  const url = lazy.tabURL(copies.find(isLoaded) ?? tab) ?? "";
   const folder = tab.group?.isZenFolder ? tab.group : null;
   const workspaceFolder = tab.closest?.("zen-folder[lima-workspace]");
-  const browser = tab.linkedBrowser;
   return {
-    id: tabId(tab), url, title: tab.label || url, lastAccessed: tab.lastAccessed || 0, pinned: tab.pinned && !folder, essential: tab.hasAttribute("zen-essential"),
-    selected: tab.selected, playing: tab.hasAttribute("soundplaying"), sharing: tab.hasAttribute("sharing"), busy: tab.hasAttribute("busy"),
-    agent: tab.hasAttribute("lima-ai") || workspaceFolder?.getAttribute("lima-status") === "working", shared: isShared(tab),
+    id: tabId(tab), url, title: tab.label || url, lastAccessed: Math.max(...copies.map(copy => copy.lastAccessed || 0)), pinned: tab.pinned && !folder, essential: tab.hasAttribute("zen-essential"),
+    selected: copies.some(copy => copy.selected), playing: has("soundplaying"), sharing: has("sharing"), busy: has("busy"),
+    agent: has("lima-ai") || workspaceFolder?.getAttribute("lima-status") === "working", shared: copies.some(isShared),
     split: !!tab.group?.hasAttribute("split-view-group"), live: !!folder?.isLiveFolder || tab.hasAttribute("zen-live-folder-item-id"),
-    downloading: isDownloading(url), unsavedInput: !!browser?.browsingContext && browser.hasBeforeUnload === true,
+    downloading: isDownloading(url), unsavedInput: copies.some(({ linkedBrowser: browser }) => !!browser?.browsingContext && browser.hasBeforeUnload === true),
     folder: folder?.label ?? null, folderId: folder?.id ?? null, renamed: typeof tab.zenStaticLabel === "string" && !!tab.zenStaticLabel,
     workspace: workspaceFolder?.getAttribute("lima-workspace") ?? null,
     workspaceDone: ["done", "completed", "finished"].includes(workspaceFolder?.getAttribute("lima-status") ?? ""),
-    unloaded: !tab.linkedPanel || tab.hasAttribute("pending"),
+    // Only this window can unload its own copy.
+    unloaded: !isLoaded(tab),
     // Below the bar: not saved, an Essential, or in a folder or split. A
     // group there (the broom's, or yours) is still temporary.
     temporary: !tab.pinned && !tab.hasAttribute("zen-essential") && !tab.splitView &&
@@ -433,9 +450,9 @@ function notPrivate(win) {
 /** Saves each page's latest history and scroll position, for up to a second. */
 async function savePages(win, tabs) {
   const flush = win.gBrowser.TabStateFlusher?.flush;
-  const open = tabs.filter(tab => tab.linkedPanel && !tab.hasAttribute("pending"));
+  const open = tabs.flatMap(copiesOf).filter(isLoaded);
   if (!flush || !open.length) return;
-  await Promise.race([Promise.allSettled(open.map(tab => win.gBrowser.TabStateFlusher.flush(tab.linkedBrowser))),
+  await Promise.race([Promise.allSettled(open.map(tab => tab.documentGlobal.gBrowser.TabStateFlusher.flush(tab.linkedBrowser))),
     new Promise(resolve => win.setTimeout(resolve, 1000))]);
 }
 
@@ -481,6 +498,12 @@ function finishRun(win, run) {
   if (recent.size > 30) recent.delete(recent.keys().next().value);
 }
 
+/** A page's history, scroll position and form text, from its own window. */
+function pageState(tab) {
+  const state = JSON.parse(lazy.SessionStore.getTabState(tab));
+  return Object.fromEntries(["entries", "index", "scroll", "formdata", "storage", "image"].filter(name => name in state).map(name => [name, state[name]]));
+}
+
 /** Closes tabs, keeping what Undo needs to bring each one back as it was. */
 function closeTabs(win, run, tabs, reason) {
   if (!tabs.length) return 0;
@@ -488,8 +511,14 @@ function closeTabs(win, run, tabs, reason) {
   const saved = new Map();
   for (const tab of tabs) {
     const key = rowKey(tab);
-    lazy.SessionStore.setCustomTabValue(tab, CLOSED_BY, `${run.id}:${key}`);
-    saved.set(tab, { key, mark: `${run.id}:${key}`, state: JSON.parse(lazy.SessionStore.getTabState(tab)), url: lazy.tabURL(tab), label: tab.label, place: run.places.find(place => place.key === key) });
+    const mark = `${run.id}:${key}`;
+    const copies = copiesOf(tab);
+    const page = copies.find(isLoaded) ?? tab;
+    const state = { ...JSON.parse(lazy.SessionStore.getTabState(tab)), ...page === tab ? {} : pageState(page) };
+    for (const copy of copies) lazy.SessionStore.setCustomTabValue(copy, CLOSED_BY, mark);
+    closingNow.add(mark);
+    win.setTimeout(() => closingNow.delete(mark), 5000);
+    saved.set(tab, { key, mark, copies, state, url: lazy.tabURL(page), label: tab.label, place: run.places.find(place => place.key === key) });
     cleanupClosures.set(tab, run.closures);
   }
   try { win.gBrowser.removeTabs(tabs, { animate: false, skipPermitUnload: false }); }
@@ -497,8 +526,13 @@ function closeTabs(win, run, tabs, reason) {
   let closed = 0;
   for (const tab of tabs) {
     // You can keep a page that asks before it closes.
-    if (tab.isConnected && !tab.closing) { lazy.SessionStore.deleteCustomTabValue(tab, CLOSED_BY); continue; }
-    run.closed.push({ ...saved.get(tab), entry: run.closures.entries.get(tab) ?? null });
+    if (tab.isConnected && !tab.closing) {
+      for (const copy of saved.get(tab).copies) lazy.SessionStore.deleteCustomTabValue(copy, CLOSED_BY);
+      closingNow.delete(saved.get(tab).mark);
+      continue;
+    }
+    const { copies, ...item } = saved.get(tab);
+    run.closed.push({ ...item, entry: run.closures.entries.get(tab) ?? null });
     closed++;
   }
   return closed;

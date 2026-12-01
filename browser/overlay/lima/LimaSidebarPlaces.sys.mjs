@@ -54,6 +54,17 @@ function container(win, place) {
   return { parent: null, node: place.pinned ? space.pinnedTabsContainer : space.tabsContainer };
 }
 
+/** Makes a move through Zen, so its other windows and the saved session
+ * follow. Zen announces a folder's move only if its tab numbers changed, and
+ * leaving a folder or crossing into the next Space can leave them the same. */
+export function moveRow(win, node, insert) {
+  let announced = !isGroup(node);
+  const heard = () => { announced = true; };
+  node.addEventListener("TabGroupMoved", heard);
+  try { win.gBrowser.zenHandleTabMove(node, insert); } finally { node.removeEventListener("TabGroupMoved", heard); }
+  if (!announced) node.dispatchEvent(new win.CustomEvent("TabGroupMoved", { bubbles: true }));
+}
+
 /** Puts a row in its place, between whichever of its neighbours are there.
  * If its folder is gone, it goes to the top level of its Space. */
 export function putAt(win, node, place) {
@@ -76,8 +87,7 @@ export function putAt(win, node, place) {
       if (end) end.before(node); else home.append(node);
     }
   };
-  // Zen's own wrapper, so its other windows and the saved session follow.
-  preserveFolderDisclosure(parent?.isZenFolder ? parent : null, () => gBrowser.zenHandleTabMove(node, insert));
+  preserveFolderDisclosure(parent?.isZenFolder ? parent : null, () => moveRow(win, node, insert));
 }
 
 /** Everything needed to make an empty folder, or a tab group, again. */
