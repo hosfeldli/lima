@@ -73,8 +73,15 @@
 }
 
 /* Menus Firefox draws share one size. macOS sizes its own, and the colours
-   are macOS's in both. */
+   are macOS's in both, with Increase Contrast and Reduce Transparency. */
+:root[lima-window] menupopup:not([is="autocomplete-richlistbox-popup"]) {
+  --panel-border-radius: 11px;
+  --panel-padding: 5px;
+}
+:root[lima-window] menupopup > :is(menuitem, menu) { font-size: 13px; }
+:root[lima-window] menupopup > :is(menuitem, menu) > .menu-accel { font-size: 12px; }
 :root[lima-window] menupopup:not([is="autocomplete-richlistbox-popup"]) > :is(menuitem, menu) {
+  box-sizing: border-box;
   min-height: 30px;
   border-radius: 6px;
 }

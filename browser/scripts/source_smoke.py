@@ -1792,6 +1792,192 @@ def verify_layout(send):
     return True if all(value is True for value in result.values()) else result
 
 
+# Motion: the addendum's times, the right result after quick or interrupted
+# changes and while workspaces open tabs, Reduce Motion, and nothing when idle.
+MOTION = r"""
+const done = arguments[arguments.length - 1];
+(async () => {
+  const { captureSidebar } = ChromeUtils.importESModule("resource://lima/LimaSidebarMotion.sys.mjs");
+  const { LimaTabCleanup } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
+  const { LimaBridge } = ChromeUtils.importESModule("resource://lima/LimaBridge.sys.mjs");
+  const { LimaSpaces } = ChromeUtils.importESModule("resource://lima/LimaSpaces.sys.mjs");
+  const wait = ms => new Promise(resolve => window.setTimeout(resolve, ms));
+  const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+  const home = gZenWorkspaces.getWorkspaces().find(space => space.uuid !== LimaSpaces.aiSpace(window)).uuid;
+  await gZenWorkspaces.changeWorkspaceWithID(home);
+  Services.prefs.setIntPref("ui.prefersReducedMotion", 0);
+  await wait(1200);
+  const system = Services.scriptSecurityManager.getSystemPrincipal();
+  const add = name => {
+    const tab = gBrowser.addTab(`https://${name}.example/`, { triggeringPrincipal: system, inBackground: true, createLazyBrowser: true, skipAnimation: true });
+    tab.setAttribute("zen-workspace-id", home);
+    return tab;
+  };
+  const rows = ["one", "two", "three", "four", "five", "six"].map(name => add(`motion-${name}`));
+  await wait(600);
+  const result = {}, seen = {};
+  const times = node => node.getAnimations().map(animation => animation.effect.getTiming().duration);
+  const visible = node => { const box = node.getBoundingClientRect(); return box.height > 10 && box.width > 40; };
+  // A folder grows around its tabs, and they travel to their places.
+  const folder = gZenFolders.createFolder(rows.slice(2, 5), { label: "Motion", workspaceId: home });
+  await frame(); await frame();
+  seen.create = [times(folder.querySelector(".tab-group-label-container")), rows.slice(2, 5).map(times), getComputedStyle(folder).opacity];
+  result.create = seen.create[0].includes(240) && seen.create[1].every(list => list.includes(240)) && seen.create[2] === "1";
+  await wait(600);
+  const inside = () => folder.getAnimations({ subtree: true }).filter(animation => !(animation instanceof CSSTransition) && !(animation instanceof CSSAnimation))
+    .map(animation => animation.effect.getTiming().duration);
+  folder.collapsed = true;
+  await frame();
+  seen.collapse = inside();
+  await wait(500);
+  const closed = folder.groupContainer.hasAttribute("hidden");
+  folder.collapsed = false;
+  await frame();
+  seen.expand = inside();
+  await wait(500);
+  result.folders = seen.collapse.length > 0 && seen.collapse.every(time => time === 160) && closed && seen.expand.length > 0 && seen.expand.every(time => time === 180) &&
+    rows.slice(2, 5).every(visible);
+  // Opened and closed faster than it can animate, it still ends up right.
+  for (let i = 0; i < 7; i++) { folder.collapsed = !folder.collapsed; await wait(35); }
+  await wait(700);
+  const endedClosed = folder.collapsed && !rows.slice(2, 5).some(visible);
+  for (let i = 0; i < 3; i++) { folder.collapsed = !folder.collapsed; await wait(20); }
+  await wait(700);
+  result.rapid = endedClosed && !folder.collapsed && rows.slice(2, 5).every(visible) && rows.slice(2, 5).every(tab => tab.group === folder);
+  // A tab that goes into a closed folder travels to it.
+  folder.collapsed = true;
+  await wait(600);
+  const play = captureSidebar(window);
+  folder.creating = true;
+  folder.addTabs([rows[5]]);
+  play();
+  const ghost = document.querySelector(".lima-motion-ghost");
+  const last = ghost?.getAnimations()[0]?.effect.getKeyframes().at(-1);
+  seen.travel = [last?.translate, ghost && times(ghost)];
+  await wait(50);
+  folder.creating = false;
+  result.travel = !!last && !["none", "0px", "0px 0px"].includes(last.translate) && seen.travel[1].includes(240);
+  await wait(800);
+  result.noGhosts = !document.querySelector(".lima-motion-layer");
+  // Closing one tab takes 160 ms, and it's really closed.
+  const close = gZenVerticalTabsManager.animateItemClose;
+  let playing = null;
+  gZenVerticalTabsManager.animateItemClose = function (...args) { return playing = close.apply(this, args); };
+  gBrowser.removeTab(rows[0], { animate: true });
+  gZenVerticalTabsManager.animateItemClose = close;
+  seen.close = [playing?.duration, playing?.speed];
+  result.close = typeof playing?.speed === "number" && Math.abs(playing.duration * 1000 / playing.speed - 160) < 1;
+  await wait(700);
+  result.closed = !rows[0].isConnected;
+  // Cleanup and Undo, again and again, while a workspace opens its own tabs.
+  const workspace = await LimaBridge.request("workspace.create", { name: "Motion workspace", provider: "claude" });
+  const loose = ["a", "b", "c"].map(name => add("busy").setAttribute("label", name) ?? null).length && [...gBrowser.tabs].filter(tab => tab.linkedBrowser && tab.getAttribute("label")?.match(/^[abc]$/) && !tab.group);
+  await wait(900);
+  const order = () => [...gZenWorkspaces.workspaceElement(home).querySelectorAll(".tabbrowser-tab:not([zen-empty-tab])")].filter(tab => !tab.closing).map(tab => `${tab.limaId ?? tab.id}:${tab.group?.id ?? ""}:${tab.pinned}`).join();
+  for (const tab of gBrowser.tabs) ChromeUtils.importESModule("resource://lima/LimaSidebarPlaces.sys.mjs").tabId(tab);
+  const before = order();
+  const opening = Promise.all(Array.from({ length: 8 }, (_, index) => wait(index * 60).then(() =>
+    LimaBridge.request("workspace.openTab", { id: workspace.id, url: `https://agent.example/${index}`, title: `Agent ${index}` }))));
+  for (let i = 0; i < 4; i++) {
+    const run = await LimaTabCleanup.apply(window, loose.map(tab => ({ tabId: tab.limaId, action: "group", destination: "Busy" })));
+    await wait(40);
+    await LimaTabCleanup.undo(window, run.id);
+  }
+  await opening;
+  await wait(1500);
+  const { LimaWorkspaces, tabURL } = ChromeUtils.importESModule("resource://lima/LimaWorkspaces.sys.mjs");
+  const agentTabs = () => [...gZenWorkspaces.allStoredTabs].filter(tab => !tab.closing && /agent[.]example/.test(tabURL(tab)));
+  for (let i = 0; i < 40 && agentTabs().length < 8; i++) await wait(100);
+  const homes = new Set(agentTabs().map(tab => LimaWorkspaces.workspaceForTab(tab)));
+  seen.busy = [loose.length, agentTabs().length, [...homes], order() === before];
+  result.busy = loose.length === 3 && agentTabs().length === 8 && homes.size === 1 && homes.has(workspace.id) && order() === before;
+  // Nothing in the sidebar keeps moving once everything has settled.
+  await wait(1500);
+  seen.idle = document.getAnimations().filter(animation => animation.playState === "running" && gNavToolbox.contains(animation.effect?.target))
+    .map(animation => `${animation.animationName ?? ""} ${animation.effect.target.className || animation.effect.target.id}`);
+  result.idle = seen.idle.length === 0;
+  // Reduce Motion: the same changes, with no movement.
+  Services.prefs.setIntPref("ui.prefersReducedMotion", 1);
+  for (let i = 0; i < 30 && !matchMedia("(prefers-reduced-motion: reduce)").matches; i++) await wait(100);
+  folder.collapsed = !folder.collapsed;
+  await frame(); await frame();
+  seen.reduced = inside();
+  const still = captureSidebar(window);
+  gBrowser.moveTabAfter(rows[1], gBrowser.tabs.at(-1));
+  still();
+  result.reduced = matchMedia("(prefers-reduced-motion: reduce)").matches && seen.reduced.every(time => time === 0) && !times(rows[1]).length && !document.querySelector(".lima-motion-layer");
+  Services.prefs.clearUserPref("ui.prefersReducedMotion");
+  await wait(500);
+  for (const tab of [...rows, ...loose]) if (tab.isConnected && !tab.closing) gBrowser.removeTab(tab, { animate: false });
+  if (folder.isConnected) await folder.delete();
+  return Object.values(result).every(Boolean) || { ...result, seen };
+})().then(done, error => done({ error: `${error}\\n${error.stack}` }));
+"""
+
+
+def verify_motion(send):
+    send("WebDriver:SetTimeouts", {"script": 90000})
+    return run_script(send, "chrome", MOTION)
+
+
+# Menus Firefox draws: one size, and icons the colour of their text in light
+# and dark, in nested menus too. Headless tests can't see menus macOS draws.
+MENUS = r"""
+const done = arguments[arguments.length - 1];
+(async () => {
+  const wait = ms => new Promise(resolve => window.setTimeout(resolve, ms));
+  const problems = [];
+  const colors = [];
+  let icons = 0;
+  const check = (popup, dark) => {
+    for (const item of popup.querySelectorAll(":scope > :is(menuitem, menu)")) {
+      const box = item.getBoundingClientRect();
+      if (!box.height) continue;
+      const look = getComputedStyle(item);
+      const name = item.id || item.getAttribute("label");
+      if (box.height < 30 || box.height > 32 || look.fontSize !== "13px" || look.borderRadius !== "6px") problems.push([name, box.height, look.fontSize, look.borderRadius]);
+      const icon = item.querySelector(":scope > .menu-icon");
+      if (!icon?.getBoundingClientRect().width || !/lima-ui.icons.menu/.test(icon.srcset)) continue;
+      icons++;
+      const { width, height } = icon.getBoundingClientRect();
+      const gap = item.querySelector(":scope > .menu-text").getBoundingClientRect().left - icon.getBoundingClientRect().right;
+      const drawn = getComputedStyle(icon);
+      if (width !== 16 || height !== 16 || gap !== 10 || drawn.stroke !== look.color || drawn.filter !== "none") problems.push([name, dark, width, height, gap, drawn.stroke, look.color, drawn.filter]);
+    }
+  };
+  for (const dark of [0, 1]) {
+    Services.prefs.setIntPref("ui.systemUsesDarkTheme", dark);
+    await wait(900);
+    const anchor = document.querySelector(".lima-tabs-bar-more");
+    for (const id of ["lima-sidebar-menu", "lima-cleanup-menu", "zenCreateNewPopup"]) {
+      const popup = document.getElementById(id);
+      popup.openPopup(anchor, "after_start", 0, 0, false, false);
+      await wait(500);
+      check(popup, dark);
+      if (id === "lima-cleanup-menu") colors.push(getComputedStyle(document.getElementById("lima-cleanup-smart")).color);
+      const nested = [...popup.querySelectorAll(":scope > menu")].find(menu => menu.getBoundingClientRect().height);
+      if (nested) {
+        nested.open = true;
+        await wait(400);
+        check(nested.menupopup, dark);
+        nested.open = false;
+      }
+      popup.hidePopup();
+      await wait(200);
+    }
+  }
+  Services.prefs.clearUserPref("ui.systemUsesDarkTheme");
+  const delay = Services.prefs.getIntPref("ui.submenuDelay", 0);
+  return (!problems.length && icons > 15 && colors[0] !== colors[1] && delay === 180) || { problems: problems.slice(0, 8), icons, colors, delay };
+})().then(done, error => done(`${error}\\n${error.stack}`));
+"""
+
+
+def verify_menus(send):
+    send("WebDriver:SetTimeouts", {"script": 60000})
+    return run_script(send, "chrome", MENUS)
+
+
 def verify_help(send):
     send("WebDriver:SetTimeouts", {"script": 90000})
     prefs = ["media.navigator.streams.fake", "media.navigator.permission.disabled"]
@@ -1878,6 +2064,8 @@ def verify_browser(connection, compiled):
     checks["chats"] = verify_chats(send)
     checks["cleanup"] = verify_cleanup(send)
     checks["layout"] = verify_layout(send)
+    checks["motion"] = verify_motion(send)
+    checks["menus"] = verify_menus(send)
     # Mini Lima: a link from another app opens in a small window, and Open in Lima moves it home.
     checks["miniLima"] = run_script(send, "chrome", MINI)
     run_script(send, "chrome", """
