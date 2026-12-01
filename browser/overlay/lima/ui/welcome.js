@@ -17,7 +17,7 @@ const STEPS = [
   { id: "default", eyebrow: "Links", title: "Open every link in Lima.", mood: "read" },
   { id: "ai", eyebrow: "Your AI", title: "Connect an AI.", mood: "think" },
   { id: "search", eyebrow: "⌘T", title: "One search for everything.", mood: "read" },
-  { id: "workspace", eyebrow: "Workspaces", title: "Hand off the big stuff.", mood: "delegate" },
+  { id: "workspace", eyebrow: "Browse and Workspaces", title: "Your tabs here, projects there.", mood: "delegate" },
   { id: "ready", eyebrow: "All set", title: "You’re ready.", mood: "complete" },
 ];
 const GREETINGS = ["Hi, I’m Pip!", "That tickles.", "Ready when you are.", "Pip, at your service.", "Boop.", "Let’s go!"];
@@ -188,8 +188,8 @@ export function renderWelcome(app) {
       el("div", { class: "row" }, button("Try it now", () => bridge.browser("search", { text: "" }), "primary"),
         el("span", { class: "welcome-shortcut", "aria-hidden": "true" }, el("kbd", { text: "⌘" }), el("kbd", { text: "T" }))));
     if (id === "workspace") content.replaceChildren(
-      paragraph("Point an AI agent at a project folder and give it a goal. It gets its own folder in the sidebar with a chat and the pages it opens, and works with its own tools."),
-      paragraph("Big jobs can split into helpers. You can follow along, or come back when it’s done."),
+      paragraph("Switch views at the top of the sidebar. Browse has your tabs and folders. Workspaces keeps each project’s chats, notes, files and web pages together, and its AI agents show up there as they work."),
+      paragraph("Click a workspace’s name for an overview, or its arrow to open and close it. All your notes are in the Notebook. Clean up tidies your tabs, and you can undo it."),
       el("div", { class: "row" }, button("Create a workspace", async () => {
         if (await bridge.browser("create", { what: "workspace", pickFolder: true })) celebrate("Your first workspace!", ticket);
       }, "primary")));

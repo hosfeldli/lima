@@ -554,6 +554,34 @@ const done = arguments[arguments.length - 1];
       await LimaSpaces.move(window, [group.id]);
     } catch (error) { refused = String(error); } finally { files.writeJSON = write; }
     const needsBackup = /Nothing moved/.test(refused) && spaceOf(group) === home && LimaSpaces.plan(window).length === planned.length;
+    // If placing it fails after Zen has changed its Space, it goes back, and
+    // it's still in the review. Nothing is left for the next start to retry.
+    const { SessionSaver } = ChromeUtils.importESModule("moz-src:///browser/components/sessionstore/SessionSaver.sys.mjs");
+    const newest = async () => IOUtils.readJSON((await IOUtils.getChildren(PathUtils.profileDir)).filter(path => /lima-spaces-backup-[0-9]+[.]json$/.test(path)).sort().at(-1));
+    const place = gBrowser.zenHandleTabMove;
+    let broken = "", failures = 0;
+    try {
+      gBrowser.zenHandleTabMove = function (...args) {
+        if (!failures++) throw new Error("made-up failure");
+        return place.apply(this, args);
+      };
+      await LimaSpaces.move(window, [group.id]);
+    } catch (error) { broken = String(error); } finally { gBrowser.zenHandleTabMove = place; }
+    const wentBack = /back where they were/.test(broken) && spaceOf(group) === home && group.getAttribute("zen-workspace-id") === home &&
+      only.group === group && group.nextElementSibling === shared && LimaSpaces.plan(window).length === planned.length &&
+      (await newest()).state === "done" && await LimaSpaces.recover(window) === 0;
+    // A session that can't be saved leaves the record open for the next start.
+    const spare = old("smoke-unsaved", [tab()]);
+    const save = SessionSaver.run;
+    let unsaved;
+    try {
+      SessionSaver.run = async () => { throw new Error("made-up full disk"); };
+      unsaved = await LimaSpaces.move(window, [spare.id]) === 1 && spaceOf(spare) === ai && (await newest()).state === "moving";
+    } finally { SessionSaver.run = save; }
+    await LimaSpaces.recover(window);
+    const settledLater = unsaved && (await newest()).state === "done" && spaceOf(spare) === ai;
+    spare.removeAttribute("lima-workspace");
+    await spare.delete();
     // Two requests at once (two windows) never move anything twice.
     const [first, second] = await Promise.allSettled([LimaSpaces.move(window, [group.id, mixed.id, "missing"]), LimaSpaces.move(window, [group.id])]);
     const movedOnce = first.value === 2 && second.status === "rejected" && await LimaSpaces.move(window, [group.id, mixed.id]) === 0;
@@ -601,8 +629,8 @@ const done = arguments[arguments.length - 1];
     const noteFiled = !!(await LimaNotesBookmarks.location(note.id)) && ![...gZenWorkspaces.allStoredTabs].some(item => tabURL(item) === url);
     await gZenWorkspaces.changeWorkspaceWithID(active);
     for (const made of [plain, closed, mixed, group, shared]) { try { await made.delete(); } catch {} }
-    const result = { viewStayed, newProfile, switcher, born, stayed, reviewFirst, needsBackup, movedOnce, migrated, viewKept, backup, respected, reviewed, restoredGroup, notAgain, notebook, oneShown, noteFiled };
-    return Object.values(result).every(Boolean) || { ...result, planned, refused, second: String(second.reason), listed, putBack, after: group.nextElementSibling?.label, shown: current.map(page => pages.indexOf(page)), collapsed: closed.collapsed };
+    const result = { viewStayed, newProfile, switcher, born, stayed, reviewFirst, needsBackup, movedOnce, migrated, viewKept, backup, wentBack, settledLater, respected, reviewed, restoredGroup, notAgain, notebook, oneShown, noteFiled };
+    return Object.values(result).every(Boolean) || { ...result, planned, refused, second: String(second.reason), broken, failures, listed, putBack, after: group.nextElementSibling?.label, shown: current.map(page => pages.indexOf(page)), collapsed: closed.collapsed };
   })();
   // Menu icons: pure black alone (macOS tints those), the menu's colour inside one.
   const menuIcons = await (async () => {

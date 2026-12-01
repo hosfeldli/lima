@@ -8,7 +8,7 @@
  * Zen's controls for making more. */
 
 import { preserveFolderDisclosure } from "resource://lima/LimaFolderDisclosure.sys.mjs";
-import { moveRow, putAt } from "resource://lima/LimaSidebarPlaces.sys.mjs";
+import { moveRow, placeOf, putAt } from "resource://lima/LimaSidebarPlaces.sys.mjs";
 import { whyAsk } from "resource://lima/ui/layout-review.sys.mjs";
 
 const lazy = {};
@@ -127,27 +127,50 @@ async function moveUnits(win, space, units, { path, record }) {
   const finished = [];
   let failure = null;
   for (const unit of units) {
+    const from = unit.closest("zen-workspace")?.id;
+    const before = placeOf(unit);
     try {
       win.gZenFolders.changeFolderToSpace(unit, space, { hasDndSwitch: true });
       putAt(win, unit, topLevel(space));
       finished.push(unit);
-    } catch (error) { failure = error; log(`move: ${error}`); }
+    } catch (error) {
+      failure = error;
+      log(`move: ${error}`);
+      // Zen may have changed its Space already, so put it back.
+      try {
+        if (unit.getAttribute("zen-workspace-id") !== from) win.gZenFolders.changeFolderToSpace(unit, from, { hasDndSwitch: true });
+        putAt(win, unit, before);
+      } catch (undo) { log(`move back: ${undo}`); }
+      if (unit.closest("zen-workspace")?.id === space) finished.push(unit);
+    }
   }
   win.gBrowser.tabContainer._invalidateCachedTabs();
   // If you're looking at a page that moved, the sidebar follows it.
   if (finished.some(unit => unit.contains(selected))) await manager.changeWorkspaceWithID(space);
   win.limaRelayoutFolders?.();
+  let saved = false;
   try {
     await lazy.SessionSaver.run();
     // Zen's own file is written alongside, with nothing to wait for.
     await new Promise(resolve => win.setTimeout(resolve, 1500));
+    saved = true;
   } catch (error) { log(`save: ${error}`); }
-  remember(finished.flatMap(workspacesIn).map(node => node.getAttribute("lima-workspace")));
-  Services.prefs.savePrefFile(null);
-  await IOUtils.writeJSON(path, { ...record, state: "done" }, { tmpPath: `${path}.tmp`, flush: true }).catch(error => log(`backup: ${error}`));
+  // If the session couldn't be saved, a crash could still lose the move, so
+  // it stays "moving" and unremembered, and the next start finishes it (or
+  // finds it already there). One that failed and went back isn't retried: it
+  // waits in the review.
+  if (saved) {
+    remember(finished.flatMap(workspacesIn).map(node => node.getAttribute("lima-workspace")));
+    Services.prefs.savePrefFile(null);
+  }
+  const kept = record.moved.filter(item => finished.some(unit => unit.id === item.id));
+  await IOUtils.writeJSON(path, { ...record, ...(saved ? { state: "done" } : { moved: kept }) }, { tmpPath: `${path}.tmp`, flush: true })
+    .catch(error => log(`backup: ${error}`));
   Services.obs.notifyObservers(null, "lima-spaces-changed");
   log(`moved ${finished.length} of ${units.length} to the AI Space`);
-  if (failure) throw new Error(`${units.length - finished.length} of ${units.length} couldn’t be moved and stayed where they are: ${failure.message ?? failure}`);
+  if (failure) throw new Error(finished.length < units.length
+    ? `${units.length - finished.length} of ${units.length} couldn’t be moved, so they’re back where they were: ${failure.message ?? failure}`
+    : `Everything moved, but something may be out of order: ${failure.message ?? failure}`);
   return finished.length;
 }
 
