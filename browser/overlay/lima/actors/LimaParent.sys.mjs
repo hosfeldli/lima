@@ -474,17 +474,22 @@ export class LimaParent extends JSWindowActorParent {
       }
       case "cleanupAnalyze":
       case "cleanupApply":
-      case "cleanupUndo": {
+      case "cleanupUndo":
+      case "cleanupClearable":
+      case "cleanupClear": {
         if (!/^about:lima\?view=cleanup(&|$)/.test(browser?.currentURI?.spec ?? "")) throw new Error("Clean up tabs from the cleanup page.");
         const { LimaTabCleanup } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
-        if (kind === "cleanupAnalyze") return LimaTabCleanup.analyze(win);
-        if (kind === "cleanupApply") {
-          const changes = (Array.isArray(payload?.changes) ? payload.changes : []).slice(0, 500)
-            .filter(change => typeof change?.tabId === "string" && ["close", "unload", "group"].includes(change.action))
-            .map(change => ({ tabId: change.tabId, action: change.action, destination: typeof change.destination === "string" ? change.destination.slice(0, 60) : null }));
-          return LimaTabCleanup.apply(win, changes);
-        }
-        return LimaTabCleanup.undo(win, String(payload?.id ?? ""));
+        const scope = typeof payload?.scope === "string" ? payload.scope : payload?.scope === null ? null : undefined;
+        const strings = value => (Array.isArray(value) ? value : []).filter(item => typeof item === "string").slice(0, 1000);
+        if (kind === "cleanupAnalyze") return LimaTabCleanup.analyze(win, scope);
+        if (kind === "cleanupUndo") return LimaTabCleanup.undo(win, String(payload?.id ?? ""));
+        if (scope === undefined) throw new Error("Choose what to clean up.");
+        if (kind === "cleanupApply") return LimaTabCleanup.applySuggestions(win, scope, strings(payload.keys));
+        const folder = scope && win.document.getElementById(scope);
+        if (scope && !folder?.isZenFolder) throw new Error("That folder is gone.");
+        const pinned = payload.pinned === true;
+        if (kind === "cleanupClearable") return LimaTabCleanup.clearable(win, folder, { pinned });
+        return LimaTabCleanup.clearFolder(win, folder, { pinned, only: strings(payload.tabIds) });
       }
       // Teach Lima, from its page: record in the tab you were on, or run.
       case "teachStart":

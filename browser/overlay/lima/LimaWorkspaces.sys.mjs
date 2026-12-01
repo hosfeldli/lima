@@ -1839,7 +1839,9 @@ class Workspaces {
           lazy.LimaTabs.openOrFocus(win, "about:lima?view=cleanup", { background: true });
           return reply({ opened: true, message: "The cleanup review is open in a background tab; the user chooses what to apply." });
         }
-        const result = LimaTabCleanup.analyze(win);
+        const result = LimaTabCleanup.analyze(win, null);
+        // Allowed for tabs' titles and addresses, not your own folders' names.
+        result.suggestions = result.suggestions.filter(entry => !["file", "empty", "folders"].includes(entry.id));
         return reply({ space: result.space, total: result.total, protected: result.protected.length,
           suggestions: result.suggestions.map(entry => ({ category: entry.id, title: entry.title, detail: entry.detail, tabs: entry.changes.map(change => ({ title: change.title, action: change.action, destination: change.destination })) })) });
       }

@@ -1401,6 +1401,245 @@ def verify_files(send):
     return True if all(value is True for value in result.values()) else result
 
 
+# Cleanup: every kind of suggestion applies and undoes exactly, Undo leaves
+# newer changes alone, and a failure can be tried again. Made-up tabs.
+CLEANUP = r"""
+const done = arguments[arguments.length - 1];
+const server = arguments[0];
+(async () => {
+  const { LimaTabCleanup } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
+  const { LimaSpaces } = ChromeUtils.importESModule("resource://lima/LimaSpaces.sys.mjs");
+  const { tabId, contents } = ChromeUtils.importESModule("resource://lima/LimaSidebarPlaces.sys.mjs");
+  const { tabURL } = ChromeUtils.importESModule("resource://lima/LimaTabs.sys.mjs");
+  const { SessionStore } = ChromeUtils.importESModule("moz-src:///browser/components/sessionstore/SessionStore.sys.mjs");
+  const wait = ms => new Promise(resolve => window.setTimeout(resolve, ms));
+  const home = gZenWorkspaces.getWorkspaces().find(space => space.uuid !== LimaSpaces.aiSpace(window)).uuid;
+  await gZenWorkspaces.changeWorkspaceWithID(home);
+  await wait(800);
+  const principal = Services.scriptSecurityManager.getSystemPrincipal();
+  const made = [];
+  const add = (url, title = url, days = 0) => {
+    const tab = gBrowser.addTab(url, { triggeringPrincipal: principal, inBackground: true, createLazyBrowser: true, lazyTabTitle: title });
+    tab.setAttribute("zen-workspace-id", home);
+    tab.updateLastAccessed(Date.now() - days * 86400000 - 60000);
+    gBrowser._setTabLabel(tab, title, { _zenChangeLabelFlag: true });
+    made.push(tab);
+    return tab;
+  };
+  const folder = (label, tabs = [], options = {}) => gZenFolders.createFolder(tabs, { label, workspaceId: home, ...options });
+  const old = "https://old.example.org/read";
+  add("https://dup.example/page?utm_source=a", "Copy", 1);
+  add("https://dup.example/page", "Kept", 0);
+  const unused = add(old, "Unused", 30);
+  for (const name of ["a", "b", "c"]) add(`https://wood.example/${name}`, `Wood ${name}`);
+  const loose = add("https://maps.example/three", "Loose map");
+  folder("Maps", [add("https://maps.example/one", "Map one"), add("https://maps.example/two", "Map two")]);
+  const sofa = add("https://www.sofas.example/guide", "How to choose a sofa that lasts for years | Sofas Example");
+  const loaded = gBrowser.addTab(server, { triggeringPrincipal: principal, inBackground: true });
+  made.push(loaded);
+  for (let i = 0; i < 60 && (loaded.hasAttribute("busy") || tabURL(loaded) !== server); i++) await wait(100);
+  loaded.updateLastAccessed(Date.now() - 20 * 86400000);
+  const reading = folder("Reading", [sofa, loaded]);
+  const empty = folder("Nothing here", [], { collapsed: true });
+  gZenFolders.setFolderUserIcon(empty, "chrome://browser/skin/zen-icons/selectable/star.svg");
+  reading.groupContainer.append(empty);
+  const trips = folder("Trips", [add("https://trips.example/paris", "Paris")]);
+  const inner = folder("Hotels", [add("https://hotels.example/1", "Hotel")]);
+  const twin = folder("trips", [add("https://trains.example/rome", "Rome"), add("https://planes.example/oslo", "Oslo")], { collapsed: true });
+  twin.groupContainer.append(inner);
+  const within = folder("Recipes", [add("https://soup.example/1", "Soup"), add("https://bread.example/1", "Bread")]);
+  const wrapper = folder("Recipe box");
+  wrapper.groupContainer.append(within);
+  const lima = folder("Workspace group");
+  const kept = folder("Trips");
+  kept.setAttribute("lima-workspace", "smoke-cleanup");
+  lima.groupContainer.append(kept);
+  gBrowser.tabContainer._invalidateCachedTabs();
+  await wait(1200);
+  // Everything in Browse: order, folders, open or closed, names, pins, Space.
+  const space = () => gZenWorkspaces.workspaceElement(home);
+  const row = node => node.isZenFolder || node.localName === "tab-group"
+    ? { id: node.id, label: node.label, collapsed: node.collapsed, icon: node.iconURL ?? "", space: node.getAttribute("zen-workspace-id"), items: contents(node).map(row) }
+    : { id: tabId(node), label: node.label, name: node.zenStaticLabel ?? null, url: tabURL(node), pinned: node.pinned, space: node.getAttribute("zen-workspace-id"), where: node.group?.id ?? null };
+  const list = container => [...container.children].filter(node => node.isZenFolder || node.localName === "tab-group" ||
+    (node.localName === "tab" && !node.closing && !node.hasAttribute("zen-empty-tab"))).map(row);
+  const layout = () => JSON.stringify([list(space().pinnedTabsContainer), list(space().tabsContainer)], null, 1);
+  const before = layout();
+  const suggestions = () => Object.fromEntries(LimaTabCleanup.analyze(window, null).suggestions.map(entry => [entry.id, entry.changes]));
+  const keysOf = changes => changes.map(change => change.key);
+  const result = {};
+  const found = suggestions();
+  const actions = Object.values(found).flat().map(change => change.action);
+  result.everyKind = ["close", "archive", "unload", "group", "file", "rename", "removeFolder", "mergeFolder", "unwrapFolder"].every(action => actions.includes(action)) || { actions };
+  result.reasons = Object.values(found).flat().every(change => change.reason && change.title);
+  result.neverLimas = !JSON.stringify(found).includes(kept.id) && !JSON.stringify(found).includes(lima.id);
+  const difference = (a, b) => { const [x, y] = [a.split("\\n"), b.split("\\n")]; const at = x.findIndex((line, i) => line !== y[i]); return [x.slice(at, at + 6), y.slice(at, at + 6)]; };
+  for (const [id, changes] of Object.entries(found)) {
+    if (!["duplicates", "archive", "inactive", "related", "file", "titles", "empty", "folders"].includes(id)) continue;
+    const run = await LimaTabCleanup.applySuggestions(window, null, keysOf(changes));
+    await wait(500);
+    // Unloading changes nothing you can see in the sidebar.
+    const changed = run.skipped === 0 && (id === "inactive" ? !loaded.linkedPanel : layout() !== before);
+    await LimaTabCleanup.undo(window, run.id);
+    await wait(700);
+    const after = layout();
+    result[id] = (changed && after === before && (id !== "inactive" || !!loaded.linkedPanel)) || { changed, run, difference: difference(before, after) };
+  }
+  // All at once, with a failure part-way through Undo that a second try fixes.
+  const all = await LimaTabCleanup.applySuggestions(window, null, keysOf(Object.values(suggestions()).flat()));
+  await wait(600);
+  const tidied = suggestions();
+  const move = gBrowser.zenHandleTabMove;
+  let count = 0;
+  gBrowser.zenHandleTabMove = function (...args) {
+    if (++count === 6) throw new Error("made-up failure");
+    return move.apply(this, args);
+  };
+  let failed = "";
+  try { await LimaTabCleanup.undo(window, all.id); } catch (error) { failed = String(error); } finally { gBrowser.zenHandleTabMove = move; }
+  const offered = LimaTabCleanup.recent(window)[0]?.id === all.id;
+  await LimaTabCleanup.undo(window, all.id);
+  await wait(800);
+  const afterAll = layout();
+  result.allAtOnce = (all.skipped === 0 && /made-up failure/.test(failed) && offered && afterAll === before) || { all, failed, offered, left: Object.keys(tidied), difference: difference(before, afterAll) };
+  // Undo leaves alone what you've changed since.
+  const live = id => [...gBrowser.tabs].find(tab => tab.limaId === id && !tab.closing);
+  const again = suggestions();
+  // The same things are suggested again, so Undo kept titles and times too.
+  const ids = object => Object.entries(object).map(([id, changes]) => id + changes.length).join();
+  if (ids(again) !== ids(found)) return { ...result, undoneSuggestions: [ids(found), ids(again)] };
+  const newer = await LimaTabCleanup.applySuggestions(window, null, keysOf(["related", "titles", "archive", "folders"].flatMap(id => again[id] ?? [])));
+  await wait(600);
+  if (result.everyKind !== true) return result;
+  const [movedTab] = again.related.map(change => live(change.tabId));
+  const groupMade = movedTab.group;
+  reading.addTabs([movedTab]);
+  gBrowser._setTabLabel(sofa, sofa.zenStaticLabel = "My own name", { _zenChangeLabelFlag: true });
+  const closedAt = SessionStore.getClosedTabDataForWindow(window).findIndex(entry => JSON.stringify(entry.state).includes(old));
+  const reopened = SessionStore.undoCloseTab(window, closedAt);
+  made.push(reopened);
+  const paris = [...gBrowser.tabs].find(tab => tabURL(tab) === "https://planes.example/oslo");
+  reading.addTabs([paris]);
+  await wait(500);
+  const undone = await LimaTabCleanup.undo(window, newer.id);
+  await wait(800);
+  const newerKept = { counted: undone.kept === 4, moved: movedTab.group === reading, name: sofa.zenStaticLabel === "My own name", once: [...gBrowser.tabs].filter(tab => !tab.closing && tabURL(tab) === old).length === 1,
+    oslo: paris.group === reading, others: again.related.slice(1).every(change => !live(change.tabId).group), emptied: !groupMade.isConnected,
+    trips: !!document.getElementById(twin.id) && contents(document.getElementById(twin.id)).length === 2 };
+  result.newerKept = Object.values(newerKept).every(Boolean) || { ...newerKept, undone };
+  // Checked again right before applying: a suggestion that's out of date is skipped.
+  const stale = suggestions();
+  gBrowser.removeTab([...gBrowser.tabs].find(tab => !tab.closing && tabURL(tab) === "https://dup.example/page"), { animate: false });
+  const skipped = await LimaTabCleanup.applySuggestions(window, null, keysOf(stale.duplicates));
+  result.rechecked = (skipped.skipped === 1 && skipped.closed === 0) || skipped;
+  // Clearing the whole Space keeps pinned pages until you say otherwise.
+  const pin = add("https://pin.example/", "Pinned page");
+  gBrowser.pinTab(pin);
+  const cautious = await LimaTabCleanup.clearable(window, null);
+  const bold = await LimaTabCleanup.clearable(window, null, { pinned: true });
+  const has = (found, tab) => found.changes.some(change => change.tabId === tabId(tab));
+  const pinOrder = layout();
+  const cleared = await LimaTabCleanup.clearFolder(window, null, { pinned: true, only: bold.changes.map(change => change.tabId) });
+  await wait(500);
+  const gone = !pin.isConnected || pin.closing;
+  const foldersStay = [reading, trips, kept].every(node => node.isConnected);
+  await LimaTabCleanup.undo(window, cleared.id);
+  await wait(900);
+  const clearedBack = layout();
+  result.clearSpace = (!has(cautious, pin) && cautious.protected.some(item => item.reason === "Pinned") && has(bold, pin) && gone && foldersStay && clearedBack === pinOrder) ||
+    { cautious: has(cautious, pin), bold: has(bold, pin), gone, foldersStay, difference: difference(pinOrder, clearedBack) };
+  // With a page in a folder, that folder is what gets cleaned up.
+  gBrowser.selectedTab = live(tabId(sofa)) ?? [...gBrowser.tabs].find(tab => tabURL(tab) === "https://www.sofas.example/guide");
+  await wait(300);
+  const scoped = LimaTabCleanup.analyze(window);
+  const menu = document.getElementById("lima-cleanup-menu");
+  menu.openPopup(document.querySelector(".lima-tabs-bar-more"), "after_end", 0, 0, false, false);
+  await wait(400);
+  const shown = [...menu.children].filter(item => !item.hidden && item.getBoundingClientRect().height > 0).map(item => item.id);
+  const label = document.getElementById("lima-cleanup-clear-folder").getAttribute("label");
+  menu.hidePopup();
+  result.scope = (scoped.scope === reading.id && scoped.scopes[0].id === null && shown.includes("lima-cleanup-clear-folder") && shown.includes("lima-cleanup-clear-space") &&
+    !shown.includes("lima-cleanup-clear-workspace") && label.includes("Reading")) || { scope: scoped.scope, scopes: scoped.scopes, shown, label };
+  return result;
+})().then(done, error => done({ error: `${error}\\n${error.stack}` }));
+"""
+
+# The review page itself, as someone with a keyboard would use it.
+CLEANUP_PAGE = r"""
+const done = arguments[arguments.length - 1];
+(async () => {
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const until = async check => { for (let i = 0; i < 80 && !check(); i++) await wait(100); return check(); };
+  await until(() => document.querySelector(".cleanup-group, .cleanup-tidy"));
+  const select = document.querySelector(".cleanup-scope select");
+  select.value = "";
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  const section = await until(() => document.querySelector('[data-group="empty"]'));
+  if (!section) return { page: document.body.innerText.slice(0, 900) };
+  const boxes = [...document.querySelectorAll(".cleanup-group input")];
+  const unticked = boxes.length > 1 && boxes.every(box => !box.checked);
+  const apply = [...document.querySelectorAll("header button")].find(button => button.textContent.startsWith("Apply"));
+  const blocked = apply.disabled;
+  const [all, one] = section.querySelectorAll("input");
+  one.focus();
+  const focusable = document.activeElement === one;
+  one.click();
+  const counted = apply.textContent === "Apply 1 change" && !apply.disabled && all.checked;
+  const named = boxes.every(box => box.labels[0]?.textContent.trim()) && !!document.getElementById(section.getAttribute("aria-labelledby"));
+  const seen = node => { const box = node.getBoundingClientRect(); return box.width > 40 && box.height > 10; };
+  const visible = [section, ...section.querySelectorAll(".cleanup-title, .cleanup-action, .cleanup-copy .muted"), document.querySelector(".cleanup-clear button")].every(seen);
+  apply.click();
+  const message = await until(() => { const node = document.querySelector(".cleanup-message"); return !node.hidden && /Removed 1 folder/.test(node.textContent) && node; });
+  const undo = message && message.querySelector("button");
+  const focused = !!undo && document.activeElement === undo && seen(message);
+  const removed = !document.querySelector('[data-group="empty"]');
+  undo?.click();
+  const back = !!(await until(() => /Undone/.test(document.querySelector(".cleanup-message").textContent) && document.querySelector('[data-group="empty"]')));
+  const clearText = document.querySelector(".cleanup-clear").innerText;
+  const clear = /Keep pinned pages/.test(clearText) && /Notes, chats, workspaces, folders and files stay/.test(clearText) && /would close/.test(clearText);
+  const result = { unticked, blocked, focusable, counted, named, visible, focused, removed, back, clear };
+  return Object.values(result).every(Boolean) || result;
+})().then(done, error => done(String(error)));
+"""
+
+
+def verify_cleanup(send):
+    send("WebDriver:SetTimeouts", {"script": 110000})
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), SmokePage) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        result = run_script(send, "chrome", CLEANUP, [f"http://127.0.0.1:{server.server_port}/"])
+        server.shutdown()
+    send("Marionette:SetContext", {"value": "chrome"})
+    send("WebDriver:ExecuteAsyncScript", {"sandbox": "system", "newSandbox": True, "args": [], "script": """
+      const done = arguments[arguments.length - 1];
+      gBrowser.selectedTab = gBrowser.addTab("about:blank", { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+      window.setTimeout(() => done(true), 500);
+    """})
+    send("Marionette:SetContext", {"value": "content"})
+    send("WebDriver:Navigate", {"url": "about:lima?view=cleanup"})
+    result["page"] = run_script(send, "content", CLEANUP_PAGE)
+    result["pageNames"] = not send("WebDriver:ExecuteScript", {"script": A11Y, "args": [], "newSandbox": True})["value"]
+    # Leaves nothing for the checks after this one.
+    result["tidied"] = run_script(send, "chrome", r"""
+      const done = arguments[arguments.length - 1];
+      (async () => {
+        const { tabURL } = ChromeUtils.importESModule("resource://lima/LimaTabs.sys.mjs");
+        for (const tab of [...gBrowser.tabs]) {
+          if (!tab.closing && /^https?:.*([.]example|old[.]example[.]org|127[.]0[.]0[.]1:[0-9]+)[/]/.test(tabURL(tab))) gBrowser.removeTab(tab, { animate: false });
+        }
+        const labels = ["Maps", "Reading", "Nothing here", "Trips", "trips", "Hotels", "Recipes", "Recipe box", "Workspace group", "Example Wood", "Example Pin"];
+        const left = () => [...document.querySelectorAll("zen-folder")].filter(node => labels.includes(node.label));
+        for (const node of left()) if (node.getAttribute("lima-workspace") === "smoke-cleanup") node.removeAttribute("lima-workspace");
+        for (const node of left().reverse()) { try { if (node.isConnected) await node.delete(); } catch {} }
+        await new Promise(resolve => window.setTimeout(resolve, 700));
+        for (const node of left()) node.remove();
+        gBrowser.tabContainer._invalidateCachedTabs();
+        return !left().length;
+      })().then(done, error => done(String(error)));
+    """)
+    return True if all(value is True for value in result.values()) else result
+
+
 def verify_help(send):
     send("WebDriver:SetTimeouts", {"script": 90000})
     prefs = ["media.navigator.streams.fake", "media.navigator.permission.disabled"]
@@ -1485,6 +1724,7 @@ def verify_browser(connection, compiled):
     checks["project"], checks["notebook"] = verify_project(send)
     checks["files"] = verify_files(send)
     checks["chats"] = verify_chats(send)
+    checks["cleanup"] = verify_cleanup(send)
     # Mini Lima: a link from another app opens in a small window, and Open in Lima moves it home.
     checks["miniLima"] = run_script(send, "chrome", MINI)
     run_script(send, "chrome", """

@@ -11,7 +11,7 @@ export const LIMA_PAGES = [
   { id: "automations", label: "Automations", icon: "bolt", group: "Make" },
   { id: "tools", label: "All tools", icon: "app", group: "Make", also: ["audio"] },
   { id: "rewind", label: "Closed pages", icon: "redo", group: "Browsing" },
-  { id: "cleanup", label: "Review tabs", icon: "broom", group: "Browsing" },
+  { id: "cleanup", label: "Clean up", icon: "broom", group: "Browsing" },
   { id: "whats-new", label: "What’s New", icon: "spark", group: "Lima" },
   { id: "integrations", label: "Settings", icon: "integrations", group: "Lima", also: ["help", "legal", "values"] },
 ];

@@ -99,6 +99,14 @@ export const LimaSpaces = {
     return id && win?.gZenWorkspaces?.workspaceElement(id) ? id : null;
   },
 
+  /** What people call a Space: Browse, Workspaces, or the name you gave it. */
+  label(win, id) {
+    const spaces = win?.gZenWorkspaces?.getWorkspaces?.() ?? [];
+    const ai = this.aiSpace(win);
+    if (id && id === ai) return "Workspaces";
+    return spaces.filter(space => space.uuid !== ai).length > 1 ? spaces.find(space => space.uuid === id)?.name ?? "this Space" : "Browse";
+  },
+
   /** Makes the AI Space if needed, without leaving the Space you're in. */
   async prepare(win) {
     const manager = win?.gZenWorkspaces;

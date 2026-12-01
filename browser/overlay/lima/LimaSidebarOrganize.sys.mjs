@@ -8,7 +8,7 @@ const TAB_ROW = ".tabbrowser-tab";
 const FOLDER_ROW = ".tab-group-label-container";
 const EXPAND_DELAY = 650;
 const WORKSPACE_MENU_ITEMS = new Set([
-  "lima-folder-chat", "lima-folder-new-chat", "lima-folder-tab", "lima-folder-note", "lima-folder-clear", "lima-folder-rename", "lima-folder-history", "lima-folder-duplicate", "lima-folder-group", "lima-folder-settings",
+  "lima-folder-chat", "lima-folder-new-chat", "lima-folder-tab", "lima-folder-note", "lima-folder-clear", "lima-folder-cleanup", "lima-folder-rename", "lima-folder-history", "lima-folder-duplicate", "lima-folder-group", "lima-folder-settings",
   "context_zenFolderUnloadAll", "lima-folder-dismiss", "lima-folder-remove", "lima-workspace-menu-more",
 ]);
 function installMenus(win, undo) {

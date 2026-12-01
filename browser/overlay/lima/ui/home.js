@@ -214,7 +214,7 @@ export async function renderRun(app, id, initialInput, executionId = null) {
 
 // MARK: Browsing Rewind
 
-const REASONS = { closed: "Closed tab", cleanup: "Tab cleanup", dismissed: "Mini Lima", folder: "Closed folder", agent: "Closed by an agent" };
+const REASONS = { closed: "Closed tab", cleanup: "Tab cleanup", archive: "Archived by cleanup", dismissed: "Mini Lima", folder: "Closed folder", agent: "Closed by an agent" };
 
 /* Pages you closed, by day, with where they were. Restoring puts them back
  * in their space and folder; pages closed together come back together. */
@@ -257,7 +257,7 @@ export async function renderBrowsingRewind(app) {
     list.replaceChildren(...[...days.entries()].map(([day, items]) => el("section", { class: "browsing-day" }, el("h2", { text: day }),
       el("ol", {}, groupRuns(items).map(run => run.length > 1 && run[0].groupId
         ? el("li", { class: "browsing-group" },
-          el("div", { class: "browsing-group-head" }, el("strong", { text: run[0].reason === "cleanup" ? `Tab cleanup · ${run.length} tabs` : `${run[0].folder ?? "Folder"} · ${run.length} tabs` }),
+          el("div", { class: "browsing-group-head" }, el("strong", { text: ["cleanup", "archive"].includes(run[0].reason) ? `Tab cleanup · ${run.length} tabs` : `${run[0].folder ?? "Folder"} · ${run.length} tabs` }),
             el("span", { class: "muted", text: new Date(run[0].at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) }),
             el("button", { class: "ghost", onclick: () => restore(run.map(entry => entry.id)) }, "Restore all")),
           el("ol", {}, run.map(row)))
@@ -305,79 +305,6 @@ function thumbnailSettings() {
     el("label", { class: "row" }, on, "Keep a small picture of each page"),
     el("label", { class: "row" }, "Never for", exclusions),
     el("p", { class: "muted", text: "Never taken in private windows or on sign-in, checkout, banking, mail or health pages. Kept on your Mac, encrypted, with the page." }));
-}
-
-// MARK: Smart Tab Cleanup
-
-/* Every suggested change, by category, before anything happens. You pick
- * which to apply; closed tabs go to Browsing Rewind and Undo brings them
- * back where they were. Protected tabs are listed with the reason. */
-export async function renderCleanup(app) {
-  setPage("Organize your tabs", "tab");
-  const body = el("main", { class: "page narrow cleanup-page" });
-  const status = el("span", { class: "muted", role: "status" });
-  const apply = el("button", { class: "primary", disabled: true }, "Apply");
-  app.replaceChildren(bar("Organize your tabs", status, el("button", { class: "ghost", onclick: () => analyze() }, "Check again"), apply), body);
-  let result;
-  const chosen = new Set();
-  const label = { close: "Close", unload: "Unload", group: "Move to folder" };
-  async function analyze() {
-    body.replaceChildren(skeleton(4));
-    try { result = await bridge.browser("cleanupAnalyze", {}); } catch (error) { body.replaceChildren(el("p", { class: "error", text: errorText(error) })); return; }
-    chosen.clear();
-    // Suggestions start unticked: nothing happens until you choose.
-    draw();
-  }
-  const key = change => `${change.tabId}:${change.action}`;
-  function draw() {
-    const count = result.suggestions.reduce((sum, entry) => sum + entry.changes.length, 0);
-    status.textContent = count ? `${count} suggested change${count === 1 ? "" : "s"} in ${result.space ?? "this space"} · ${chosen.size} selected` : "";
-    apply.disabled = !chosen.size;
-    apply.textContent = chosen.size ? `Apply ${chosen.size}` : "Apply";
-    if (!count) {
-      body.replaceChildren(empty("check", `${result.space ?? "This space"} is tidy. Nothing to suggest.`), protectedList());
-      return;
-    }
-    body.replaceChildren(...result.suggestions.map(suggestion => {
-      const all = suggestion.changes.every(change => chosen.has(key(change)));
-      const toggleAll = el("input", { type: "checkbox", checked: all, "aria-label": `Select all ${suggestion.title.toLowerCase()}`, onchange: event => {
-        for (const change of suggestion.changes) { if (event.target.checked) chosen.add(key(change)); else chosen.delete(key(change)); }
-        draw();
-      } });
-      return el("section", { class: "card cleanup-group" },
-        el("header", {}, el("label", {}, toggleAll, el("strong", { text: ` ${suggestion.title}` })), el("span", { class: "badge", text: String(suggestion.changes.length) })),
-        el("p", { class: "muted", text: suggestion.detail }),
-        el("ul", {}, suggestion.changes.map(change => el("li", {},
-          el("label", {}, el("input", { type: "checkbox", checked: chosen.has(key(change)), onchange: event => { if (event.target.checked) chosen.add(key(change)); else chosen.delete(key(change)); draw(); } }),
-            el("span", { class: "cleanup-title", text: change.title })),
-          el("span", { class: `badge cleanup-${change.action}`, text: label[change.action] }),
-          el("span", { class: "muted cleanup-where", text: change.destination ?? "" })))));
-    }), protectedList());
-  }
-  function protectedList() {
-    if (!result.protected.length) return null;
-    return el("details", { class: "cleanup-protected" }, el("summary", {}, `${result.protected.length} tab${result.protected.length === 1 ? "" : "s"} left alone`),
-      el("ul", {}, result.protected.map(entry => el("li", {}, el("span", { text: entry.title }), el("span", { class: "muted", text: entry.reason })))));
-  }
-  apply.addEventListener("click", async () => {
-    const changes = result.suggestions.flatMap(entry => entry.changes).filter(change => chosen.has(key(change)));
-    try {
-      const done = await bridge.browser("cleanupApply", { changes });
-      const parts = [done.closed && `closed ${done.closed}`, done.grouped && `moved ${done.grouped} into folders`, done.unloaded && `unloaded ${done.unloaded}`].filter(Boolean);
-      body.prepend(el("div", { class: "notice cleanup-done" }, `Done: ${parts.join(", ") || "nothing changed"}.${done.closed ? " Closed tabs are in Browsing Rewind." : ""} `,
-        el("button", { class: "ghost", onclick: async event => {
-          event.target.disabled = true;
-          try { await bridge.browser("cleanupUndo", { id: done.id }); toast("Cleanup undone"); } catch (error) { toast(errorText(error), "bad"); }
-          analyze();
-        } }, "Undo")));
-      result = await bridge.browser("cleanupAnalyze", {});
-      chosen.clear();
-      const notice = body.querySelector(".cleanup-done");
-      draw();
-      if (notice) body.prepend(notice);
-    } catch (error) { toast(errorText(error), "bad"); }
-  });
-  analyze();
 }
 
 // MARK: Daily Briefing
