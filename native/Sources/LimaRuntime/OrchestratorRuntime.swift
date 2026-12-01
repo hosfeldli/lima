@@ -214,12 +214,19 @@ extension Runtime {
             guard let task = await self.orchestrator.activeTask(forWorkspace: workspace) else { return .null }
             let root = task.parentID ?? task.id
             let children = await self.orchestrator.children(of: root)
+            var notes: [String: String] = [:]
+            for child in children where !child.state.isTerminal {
+                guard let chat = child.conversationID else { continue }
+                notes[child.id] = (try? await self.conversations.get(chat))?.messages.last { $0.role == .assistant }?.quietNote
+            }
+            let quiet = notes
             return .object([
                 "taskId": .string(root), "state": .string((try? await self.orchestrator.get(root).state.rawValue) ?? task.state.rawValue),
                 "helpers": .array(children.map { child in
                     .object(["taskId": .string(child.id), "name": .string(child.title), "role": .string(child.role.rawValue),
                              "state": .string(child.state.rawValue), "dependsOn": .array(child.dependsOn.map(JSONValue.string)),
                              "summary": .string(child.report?.summary ?? child.issues.first ?? ""),
+                             "note": quiet[child.id].map(JSONValue.string) ?? .null,
                              "artifacts": .array((child.report?.artifacts ?? []).map(JSONValue.string))])
                 }),
             ])

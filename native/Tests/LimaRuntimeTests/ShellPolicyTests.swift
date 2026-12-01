@@ -1,6 +1,7 @@
 import Foundation
 import LimaProtocol
 import Testing
+@testable import LimaAgentSupervisor
 @testable import LimaRuntime
 
 struct ShellPolicyTests {
@@ -42,5 +43,52 @@ struct ShellPolicyTests {
         #expect(ShellPolicy.command(inHookInput: claude) == "git push")
         #expect(ShellPolicy.command(inHookInput: codex) == "npm publish")
         #expect(ShellPolicy.command(inHookInput: edit) == nil)
+    }
+}
+
+// OpenCode 2's shell is called "shell". Lima's refusals named "bash", so they
+// did nothing, and a browser-only helper still had a shell.
+@Test func openCodeRefusalsCoverEveryNameOfItsShell() async throws {
+    let (runtime, dir) = try await workspaceRuntime()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    func rules(_ workspace: Workspace) async throws -> [JSONValue] {
+        var chat = try await runtime.conversations.get(try #require(workspace.conversationID))
+        chat.provider = .opencode
+        let config = try #require(await runtime.workspaceAgentConfiguration(chat).environment["OPENCODE_CONFIG_CONTENT"])
+        return try JSONDecoder().decode(JSONValue.self, from: Data(config.utf8))["permissions"]?.arrayValue ?? []
+    }
+    func rule(_ action: String, _ resource: String, _ effect: String) -> JSONValue {
+        .object(["action": .string(action), "resource": .string(resource), "effect": .string(effect)])
+    }
+    let lead = try await runtime.createWorkspace(name: "Lead", directory: nil, provider: .opencode, parentID: nil, task: nil, startTask: false)
+    let standard = try await rules(lead)
+    for shell in ["shell", "bash"] {
+        for pattern in ShellPolicy.openCodeDenied + ShellPolicy.openCodePaymentDenied {
+            #expect(standard.contains(rule(shell, pattern, "deny")))
+        }
+    }
+    _ = try await runtime.conversations.setAutonomous(try #require(lead.conversationID), true)
+    let autonomous = try await rules(lead)
+    for shell in ["shell", "bash"] {
+        for pattern in ShellPolicy.openCodePaymentDenied { #expect(autonomous.contains(rule(shell, pattern, "deny"))) }
+    }
+
+    let folder = dir.appendingPathComponent("browser")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let helper = try await runtime.createWorkspace(name: "Tester", directory: nil, provider: .opencode, parentID: lead.id, task: nil,
+        existingDirectory: folder, temporary: true, startTask: false, browserTestURL: "http://127.0.0.1:3000/")
+    #expect(try await rules(helper) == [rule("*", "*", "deny"), rule("lima_*", "*", "allow")])
+}
+
+@Test func openCodeRefusesShellsThatRunADownloadButNotScripts() {
+    func refused(_ command: String) -> Bool {
+        ShellPolicy.openCodeDenied.contains { pattern in fnmatch(pattern, command, 0) == 0 }
+    }
+    // Each is what OpenCode 2.4.2 checks for "curl … | <command>".
+    for command in ["sh", "/bin/sh", "bash -x", "sudo bash", "dash", "env bash", "/usr/bin/env bash", "/bin/bash -s -- a", "exec sh", "zsh -"] {
+        #expect(refused(command), "\(command)")
+    }
+    for command in ["bash script.sh", "sh ./ok.sh", "bash -x ok.sh", "/bin/bash ok.sh", "bash -c \"echo hi\"", "zsh --version", "env", "/usr/bin/env python3 a.py", "shasum a"] {
+        #expect(!refused(command), "\(command)")
     }
 }

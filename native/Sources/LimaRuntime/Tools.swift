@@ -100,7 +100,8 @@ enum ModelCatalog {
             if let path = CLIDiscovery().locate(.opencode) {
                 let process = Process()
                 process.executableURL = URL(fileURLWithPath: path)
-                process.arguments = ["models"]
+                // Without this, listing models starts OpenCode's background service.
+                process.arguments = ["models", "--standalone"]
                 let pipe = Pipe()
                 process.standardOutput = pipe
                 process.standardError = FileHandle.nullDevice

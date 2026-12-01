@@ -595,6 +595,7 @@ extension Runtime {
 
     func endAutonomy(chat: String, workspaceID: String) async {
         _ = try? await conversations.setAutonomous(chat, false)
+        await conversations.stopOpenCodeRunsWithOldRules()
         broadcast("chat.autonomy", .object(["id": .string(chat), "workspaceId": .string(workspaceID), "on": .bool(false)]))
     }
 }

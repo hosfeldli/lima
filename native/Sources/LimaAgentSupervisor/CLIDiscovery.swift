@@ -218,7 +218,9 @@ public struct CLIDiscovery: Sendable {
         switch provider {
         case .claude: keys = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"]; command = ["auth", "status", "--json"]
         case .codex: keys = ["CODEX_API_KEY"]; command = ["login", "status"]
-        case .opencode: keys = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY"]; command = ["auth", "list", "--format", "json"]
+        // Without --standalone, OpenCode 2 starts its background service,
+        // which then keeps running.
+        case .opencode: keys = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY"]; command = ["auth", "list", "--format", "json", "--standalone"]
         }
         if keys.contains(where: { environment[$0]?.isEmpty == false }) { return true }
         guard let output = try? await ProcessProbe.run(executable, arguments: command, timeout: probeTimeout, path: searchPaths) else {
