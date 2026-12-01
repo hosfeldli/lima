@@ -1,7 +1,7 @@
 /* Provider-native subagents (Claude Code, Codex, OpenCode) under the chat
- * that started them, as a collapsible branch of the workspace: "5 agents ·
- * 3 working", each agent with a status dot, finished ones folded into
- * History. Origin is secondary metadata (the row's tooltip and detail page). */
+ * that started them. Each one at work always has its own row, with a status
+ * dot and its parents above it; finished and disconnected ones are folded
+ * into History. Origin is secondary metadata (the row's tooltip and detail page). */
 const docNS = "http://www.w3.org/1999/xhtml";
 const providerNames = { claude: "Claude Code", codex: "Codex", opencode: "OpenCode" };
 const statusNames = {
@@ -9,8 +9,13 @@ const statusNames = {
   attention: "Needs approval", paused: "Paused", completed: "Completed", failed: "Failed",
   cancelled: "Cancelled", disconnected: "Disconnected",
 };
-const terminal = new Set(["completed", "failed", "cancelled"]);
+/** Disconnected ones are history too: they may never report again. */
+const finished = new Set(["completed", "failed", "cancelled", "disconnected"]);
 const panels = new WeakMap();
+
+export const isActiveAgent = agent => !finished.has(agent.status);
+export const agentStatusName = status => statusNames[status] ?? status;
+export const agentProviderName = provider => providerNames[provider] ?? provider;
 
 /** "5 agents · 3 working · 1 needs approval" for a chat's agents. */
 export function providerAgentSummary(agents) {
@@ -39,13 +44,13 @@ export function paintProviderAgents(win, folder, chatTab, agents) {
     return node;
   };
   if (!state) {
-    const panel = make("details");
+    const panel = make("div");
+    panel.setAttribute("role", "group");
     panel.className = "lima-provider-subagents";
     for (const type of ["mousedown", "mouseup", "click"]) panel.addEventListener(type, event => event.stopPropagation());
-    const summary = make("summary");
     const list = make("ul");
-    panel.append(summary, list);
-    state = { panel, summary, list, signature: "" };
+    panel.append(list);
+    state = { panel, list, signature: "" };
     panels.set(chatTab, state);
   }
   if (chatTab.nextElementSibling !== state.panel) chatTab.after(state.panel);
@@ -55,13 +60,10 @@ export function paintProviderAgents(win, folder, chatTab, agents) {
   state.signature = signature;
   state.panel.dataset.count = String(agents.length);
   countFolder(folder);
-  const active = agents.filter(agent => !terminal.has(agent.status) && agent.status !== "disconnected");
+  const active = agents.filter(isActiveAgent);
   state.panel.toggleAttribute("data-active", active.length > 0);
   const text = providerAgentSummary(agents);
-  const line = make("span", text);
-  line.className = "lima-agent-summary";
-  state.summary.replaceChildren(line);
-  state.summary.title = text;
+  state.panel.setAttribute("aria-label", text);
   const completedDisclosure = new Set([...state.list.querySelectorAll("details[open]")].map(node => node.dataset.agentParent));
   const byParent = new Map();
   for (const agent of agents) {
@@ -71,7 +73,7 @@ export function paintProviderAgents(win, folder, chatTab, agents) {
   const ids = new Set(agents.map(agent => agent.id));
   const activeBranches = new Set();
   const byID = new Map(agents.map(agent => [agent.id, agent]));
-  for (const agent of agents.filter(agent => !terminal.has(agent.status))) {
+  for (const agent of active) {
     let current = agent;
     while (current && !activeBranches.has(current.id)) {
       activeBranches.add(current.id);

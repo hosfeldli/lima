@@ -2359,3 +2359,9 @@ a.note-link:hover { border-bottom-style: solid; }
 .device-view meter { inline-size: 100%; }
 .device-view video { inline-size: min(100%, 320px); border-radius: 8px; transform: scaleX(-1); }
 .support-preview { max-block-size: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 11px; }
+
+/* The Notebook's views, and choosing a note's workspaces. */
+.notebook-views { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px 0; }
+.notebook-collections { flex-wrap: wrap; block-size: auto; }
+.notebook-workspaces { flex-basis: 100%; display: grid; gap: 4px; padding: 6px 0 2px 24px; cursor: default; }
+.list li:has(> .notebook-workspaces) { flex-wrap: wrap; }

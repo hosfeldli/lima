@@ -350,8 +350,15 @@ function installMenus(win) {
       await lazy.LimaWorkspaces.addTab(win, workspace.id, tab);
       showSidebarNotice(win, { title: `Added to ${workspace.name}`, detail: tab.label, actions: [["Open Agent", () => lazy.LimaWorkspaces.openChat(win, workspace.id)]] });
     }, contextTab);
+    const share = workspaceMenu(win, "lima-tabctx-share", "Share Tab with Workspace", async (workspace, tab) => {
+      await lazy.LimaWorkspaces.shareTab(win, workspace.id, tab);
+      showSidebarNotice(win, { title: `Shared with ${workspace.name}`, detail: "Its agent can use this tab here, until it goes to another site.",
+        actions: [["Stop Sharing", () => lazy.LimaWorkspaces.stopSharing(tab)]] });
+    }, contextTab);
     tabMenu.prepend(
       addTo,
+      share,
+      item("lima-tabctx-unshare", "Stop Sharing with Workspaces", "close", () => lazy.LimaWorkspaces.stopSharing(contextTab())),
       item("lima-tabctx-ask", "Ask Lima About Page", "star", () => askAboutPage(win, pageOf(contextTab()?.linkedBrowser))),
       item("lima-tabctx-send", "Send Page to Agent", "workspace", () => sendPageToAgent(win, pageOf(contextTab()?.linkedBrowser))),
       item("lima-tabctx-snooze", "Snooze Tab", "moon", () => {
@@ -380,6 +387,9 @@ function installMenus(win) {
       doc.getElementById("lima-tabctx-copy").hidden = !web;
       doc.getElementById("lima-tabctx-snooze").hidden = !web || target?.hasAttribute("pending");
       addTo.disabled = !lazy.LimaWorkspaces.roots(win).length;
+      share.hidden = !web || managed;
+      share.disabled = addTo.disabled;
+      doc.getElementById("lima-tabctx-unshare").hidden = !target || managed || !lazy.LimaWorkspaces.hasShares(target);
     });
     organizeTabMenu(win, tabMenu);
   }
@@ -447,7 +457,7 @@ function organizeTabMenu(win, tabMenu) {
   const [holder, holderPopup] = submenu("lima-tabctx-holder", "", null);
   holder.hidden = true;
 
-  limaPopup.append(...["lima-tabctx-add", "lima-tabctx-page-sep", "lima-tabctx-note", "lima-tabctx-workspace"].map(take).filter(Boolean));
+  limaPopup.append(...["lima-tabctx-add", "lima-tabctx-share", "lima-tabctx-unshare", "lima-tabctx-page-sep", "lima-tabctx-note", "lima-tabctx-workspace"].map(take).filter(Boolean));
   const placed = new Set();
   const group = ids => ids.map(take).filter(node => node && !placed.has(node) && placed.add(node));
   const top = [

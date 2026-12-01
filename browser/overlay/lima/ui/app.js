@@ -53,7 +53,7 @@ const routes = [
   [() => params.has("workspace"), () => renderWorkspace(app, params.get("workspace"))],
   [() => ["workspaces", "agents"].includes(params.get("view")), () => renderStart(app)],
   [() => params.has("note"), () => renderNote(app, params.get("note"))],
-  [() => params.get("view") === "notes", () => renderIndex(app)],
+  [() => params.get("view") === "notes", () => renderIndex(app, params.get("project"))],
   // The terminal was removed (agents use their own tools); old tabs land home.
   [() => params.has("terminal") || params.get("view") === "terminal", () => renderStart(app)],
   [() => params.get("view") === "media", () => renderMedia(app, params.get("chat"), params.get("media"))],

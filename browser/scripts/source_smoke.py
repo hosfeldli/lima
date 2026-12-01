@@ -4,6 +4,7 @@
 A source build must also carry no Zen executable or identifier. A repack
 (Contents/MacOS/zen present) skips those compiled-identity checks.
 """
+import http.server
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 
@@ -884,6 +886,192 @@ def verify_devices(send):
     return results
 
 
+# Agents at work, Last viewed and Notes under a workspace's name, then a
+# Browse tab you share. The tab requests are the ones an agent makes. `first`
+# and `second` are the same test page on two different sites.
+PROJECT = """
+const done = arguments[arguments.length - 1];
+const [first, second] = arguments;
+(async () => {
+  const { LimaBridge } = ChromeUtils.importESModule("resource://lima/LimaBridge.sys.mjs");
+  const { LimaWorkspaces, tabURL } = ChromeUtils.importESModule("resource://lima/LimaWorkspaces.sys.mjs");
+  const { LimaSpaces } = ChromeUtils.importESModule("resource://lima/LimaSpaces.sys.mjs");
+  const wait = ms => new Promise(resolve => window.setTimeout(resolve, ms));
+  const until = async test => { for (let i = 0; i < 80 && !test(); i++) await wait(100); return !!test(); };
+  const request = (method, params) => LimaBridge.request(method, params);
+  const refused = async (method, params) => { try { await request(method, params); return false; } catch { return true; } };
+  const ai = LimaSpaces.aiSpace(window);
+  const home = gZenWorkspaces.getWorkspaces().find(space => space.uuid !== ai).uuid;
+  const workspace = await request("workspace.create", { name: "Project smoke", provider: "claude" });
+  const other = await request("workspace.create", { name: "Other project", provider: "claude" });
+  await until(() => LimaWorkspaces.folderFor(workspace.id, "folder", window));
+  const folder = LimaWorkspaces.folderFor(workspace.id, "folder", window);
+  await gZenWorkspaces.changeWorkspaceWithID(ai);
+  await wait(900);
+  const result = {};
+  const visible = key => {
+    const node = folder.querySelector(`.lima-workspace-extras > [data-key="${key}"]`);
+    return !!node && node.getBoundingClientRect().height >= 20;
+  };
+
+  // Two at work, under a finished parent that stays to show the chain.
+  const agent = (id, parentAgentID, status) => ({ id, parentAgentID, name: id, status, provider: "codex", rootChatID: workspace.conversationID });
+  let agents = [agent("parent", "chat", "completed"), agent("child", "parent", "working"),
+    agent("waiting", "chat", "attention"), agent("finished", "chat", "completed"), agent("lost", "chat", "disconnected")];
+  const real = LimaBridge.request;
+  LimaBridge.request = function (method, params) {
+    return method === "agents.list" && params?.chatID === workspace.conversationID ? Promise.resolve(agents) : real.call(this, method, params);
+  };
+  try {
+    await LimaWorkspaces.refreshProviderAgents(workspace.conversationID);
+    folder.collapsed = true;
+    await wait(700);
+    result.closedShowsWorking = ["parent", "child", "waiting"].every(id => visible(`agent:${id}`)) && folder.collapsed;
+    result.closedHidesFinished = !visible("agent:finished") && !visible("agent:lost");
+    folder.collapsed = false;
+    await wait(700);
+    const panel = folder.querySelector(".lima-provider-subagents");
+    const row = id => [...(panel?.querySelectorAll("button") ?? [])].find(node => node.querySelector("strong")?.textContent === id);
+    const shown = id => (row(id)?.getBoundingClientRect().height ?? 0) >= 20;
+    result.openShowsWorking = ["parent", "child", "waiting"].every(shown) && !visible("agent:child");
+    result.historyClosed = !!row("finished")?.closest("details:not([open])") && !!row("lost")?.closest("details:not([open])");
+    result.nested = !!row("parent")?.parentElement.contains(row("child"));
+    agents = [];
+    await LimaWorkspaces.refreshProviderAgents(workspace.conversationID);
+    result.cleared = !folder.querySelector('[data-key^="agent:"]');
+  } finally { delete LimaBridge.request; if (LimaBridge.request !== real) LimaBridge.request = real; }
+
+  // Notes are counted from their links, which closing a tab doesn't change.
+  await request("workspace.note", { id: workspace.id, title: "Counted", markdown: "x" });
+  result.notes = await until(() => visible("notes")) && folder.querySelector('[data-key="notes"]').textContent.includes("1");
+
+  // Last viewed follows you, and never an agent's background pages.
+  for (const name of ["one", "two"]) await request("workspace.openTab", { id: workspace.id, url: `${first}/${name}`, title: name });
+  const page = name => [...gBrowser.tabs].find(tab => tabURL(tab) === `${first}/${name}`);
+  await until(() => page("one") && page("two"));
+  const viewed = () => JSON.parse(Services.prefs.getStringPref("lima.workspaces.lastViewed", "{}"))[workspace.id]?.url;
+  result.notSetByAgent = viewed() === undefined;
+  gBrowser.selectedTab = page("one");
+  await wait(600);
+  result.lastViewed = viewed() === `${first}/one`;
+  await request("workspace.openTab", { id: workspace.id, url: `${first}/three`, title: "three" });
+  await request("workspace.readTab", { id: workspace.id, url: `${first}/two` });
+  result.agentNeverChangesIt = viewed() === `${first}/one` && tabURL(gBrowser.selectedTab) === `${first}/one`;
+
+  // A Browse tab: unseen until you share it, then used where it is.
+  await gZenWorkspaces.changeWorkspaceWithID(home);
+  await wait(900);
+  const principal = Services.scriptSecurityManager.getSystemPrincipal();
+  const tab = gBrowser.addTab(`${first}/private`, { triggeringPrincipal: principal, inBackground: true });
+  const at = url => tab.linkedBrowser.browsingContext?.currentWindowGlobal?.documentURI.spec === url && !tab.linkedBrowser.webProgress.isLoadingDocument;
+  await until(() => at(`${first}/private`));
+  const listed = async (id, url) => (await request("workspace.listTabs", { id })).some(entry => entry.url === url);
+  const copies = () => [...gZenWorkspaces.allStoredTabs].filter(item => tabURL(item) === `${first}/private`).length;
+  const parent = tab.parentElement;
+  result.hiddenUntilShared = !(await listed(workspace.id, `${first}/private`));
+  await LimaWorkspaces.shareTab(window, workspace.id, tab);
+  result.sharedListed = await listed(workspace.id, `${first}/private`) && !(await listed(other.id, `${first}/private`));
+  const read = await request("workspace.readTab", { id: workspace.id, url: `${first}/private` });
+  result.sharedRead = JSON.stringify(read).includes("Smoke page /private");
+  // Opening it, as an agent would, uses this tab instead of a second copy.
+  await request("workspace.openTab", { id: workspace.id, url: `${first}/private`, title: "private" });
+  await wait(1500);
+  result.leftInPlace = copies() === 1 && tab.parentElement === parent && tab.getAttribute("zen-workspace-id") === home &&
+    gZenWorkspaces.activeWorkspace === home;
+  // On another site it isn't shared, and it is again once it's back.
+  const go = async url => {
+    tab.linkedBrowser.loadURI(Services.io.newURI(url), { triggeringPrincipal: principal });
+    return until(() => at(url));
+  };
+  await go(`${second}/elsewhere`);
+  result.stopsOnOtherSite = !LimaWorkspaces.isShared(tab, workspace.id) && !(await listed(workspace.id, `${second}/elsewhere`));
+  await go(`${first}/private`);
+  result.sharedAgain = await listed(workspace.id, `${first}/private`);
+  await LimaWorkspaces.stopSharing(tab);
+  result.stopped = !(await listed(workspace.id, `${first}/private`)) && !LimaWorkspaces.hasShares(tab) &&
+    !(await request("workspace.resources", { id: workspace.id, kind: "page" })).length;
+  result.tabMenu = !!document.getElementById("lima-tabctx-share") && !!document.getElementById("lima-tabctx-unshare");
+  // A tab already in a workspace is the agent's already.
+  let sharedInside = true;
+  try { await LimaWorkspaces.shareTab(window, other.id, page("one")); } catch { sharedInside = false; }
+  result.onlyFromBrowse = !sharedInside;
+  gBrowser.removeTab(tab, { animate: false });
+  result.workspace = workspace.id;
+  return result;
+})().then(done, error => done({ error: String(error), stack: error.stack }));
+"""
+
+# The Notebook, showing one workspace's notes.
+NOTEBOOK = """
+const done = arguments[arguments.length - 1];
+(async () => {
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const until = async test => { for (let i = 0; i < 80 && !test(); i++) await wait(100); return !!test(); };
+  const titles = () => [...document.querySelectorAll(".folder .list strong")].map(node => node.textContent);
+  const show = async id => { document.querySelector(`[data-collection="${id}"]`).click(); await wait(700); return titles(); };
+  const button = text => [...document.querySelectorAll(".folder .list button")].find(node => node.textContent === text);
+  const result = {};
+  result.filtered = await until(() => titles().length === 1 && titles()[0] === "Counted") || titles();
+  result.chosen = document.querySelector('select[aria-label="Workspace"]').selectedOptions[0]?.textContent === "Project smoke";
+  result.recent = (await show("recent")).join() === "Counted";
+  result.notFavorite = (await show("favorites")).length === 0;
+  result.notUnfiled = (await show("unfiled")).length === 0;
+  await show("all");
+  button("☆").click();
+  await until(() => button("★"));
+  result.favorite = (await show("favorites")).join() === "Counted";
+  button("Pin").click();
+  result.pinned = await until(() => button("Unpin"));
+  document.querySelector(".folder .list button[aria-expanded]").click();
+  await until(() => document.querySelector(".notebook-workspaces input"));
+  const boxes = () => [...document.querySelectorAll(".notebook-workspaces label")];
+  const box = name => boxes().find(label => label.textContent === name)?.querySelector("input");
+  result.linked = box("Project smoke")?.checked === true && box("Other project")?.checked === false;
+  box("Other project").click();
+  result.sharedNote = await until(() => box("Other project")?.checked && box("Project smoke")?.checked);
+  // Out of this workspace, it's still in the other one and the Notebook.
+  box("Project smoke").click();
+  result.unlinked = await until(() => titles().length === 0);
+  const select = document.querySelector('select[aria-label="Workspace"]');
+  select.value = "";
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  await show("all");
+  result.kept = titles().filter(title => title === "Counted").length === 1;
+  return result;
+})().then(done, error => done({ error: String(error), stack: error.stack }));
+"""
+
+
+class SmokePage(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.end_headers()
+        self.wfile.write(f"<title>Smoke</title><p>Smoke page {self.path}</p>".encode())
+
+    def log_message(self, *_):
+        pass
+
+
+def verify_project(send):
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), SmokePage)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        port = server.server_port
+        result = run_script(send, "chrome", PROJECT, [f"http://127.0.0.1:{port}", f"http://localhost:{port}"])
+    finally:
+        server.shutdown()
+        server.server_close()
+    workspace = result.pop("workspace", None)
+    notebook = None
+    if workspace:
+        send("Marionette:SetContext", {"value": "content"})
+        send("WebDriver:Navigate", {"url": f"about:lima?view=notes&project={workspace}"})
+        notebook = run_script(send, "content", NOTEBOOK)
+    good = lambda checks: bool(checks) and all(value is True for value in checks.values())
+    return good(result) or result, good(notebook) or notebook
+
+
 def verify_help(send):
     send("WebDriver:SetTimeouts", {"script": 90000})
     prefs = ["media.navigator.streams.fake", "media.navigator.permission.disabled"]
@@ -965,6 +1153,7 @@ def verify_browser(connection, compiled):
             """, [reply])
     connection.settimeout(120)
     checks["help"] = verify_help(send)
+    checks["project"], checks["notebook"] = verify_project(send)
     # Mini Lima: a link from another app opens in a small window, and Open in Lima moves it home.
     checks["miniLima"] = run_script(send, "chrome", MINI)
     run_script(send, "chrome", """

@@ -60,6 +60,7 @@ public final class Runtime: @unchecked Sendable {
     public let search: SearchService
     public let context: ContextService
     public let workspaces: WorkspaceService
+    let resources: WorkspaceResources
     public let capabilities: CapabilityRegistry
     public let orchestrator: Orchestrator
     public let schedules: ScheduleService
@@ -98,7 +99,9 @@ public final class Runtime: @unchecked Sendable {
         let selections = try await store.get([String: Int].self, collection: "settings", id: "search.selections") ?? [:]
         let search = SearchService(selections: selections)
         let context = try await ContextService(store: store)
-        let workspaces = try await WorkspaceService(store: store)
+        let resources = try await WorkspaceResources(store: store)
+        let workspaces = try await WorkspaceService(store: store, resources: resources)
+        await resources.migrate(await workspaces.list())
         let executor = RuntimeTaskExecutor()
         let saved = try await store.all(OrchestratedTask.self, collection: Orchestrator.collection)
         let budget = try await store.get(Int.self, collection: "settings", id: "orchestrator.maxAgents") ?? Orchestrator.defaultMaxActive
@@ -109,7 +112,7 @@ public final class Runtime: @unchecked Sendable {
         // Lima no longer keeps usage statistics; earlier versions' counts go.
         try? await store.delete(collection: "settings", id: "usage")
         let runtime = try await Runtime(paths: paths, store: store, notes: notes, conversations: conversations,
-                                        terminals: terminals, search: search, context: context, workspaces: workspaces,
+                                        terminals: terminals, search: search, context: context, workspaces: workspaces, resources: resources,
                                         orchestrator: orchestrator, schedules: schedules, sink: sink)
         executor.runtime = runtime
         // Report turns a restart interrupted, and pick up queued work.
@@ -124,7 +127,7 @@ public final class Runtime: @unchecked Sendable {
     }
 
     private init(paths: RuntimePaths, store: EncryptedStore, notes: NotesService, conversations: ConversationService,
-                 terminals: TerminalService, search: SearchService, context: ContextService, workspaces: WorkspaceService,
+                 terminals: TerminalService, search: SearchService, context: ContextService, workspaces: WorkspaceService, resources: WorkspaceResources,
                  orchestrator: Orchestrator, schedules: ScheduleService, sink: EventSink) async throws {
         self.paths = paths
         self.store = store
@@ -135,6 +138,7 @@ public final class Runtime: @unchecked Sendable {
         self.search = search
         self.context = context
         self.workspaces = workspaces
+        self.resources = resources
         self.orchestrator = orchestrator
         self.schedules = schedules
         self.capabilities = CapabilityRegistry()
@@ -150,6 +154,7 @@ public final class Runtime: @unchecked Sendable {
         registerNotes()
         registerNoteImages()
         registerWorkspaceChats()
+        registerWorkspaceResources()
         registerSupport()
         registerFileSearch()
         registerSearch()
@@ -357,6 +362,7 @@ public final class Runtime: @unchecked Sendable {
             broadcast("notes.changed", (try? JSONValue.from(note)) ?? .null)
         } else {
             search.index.remove(source: "note", id: id)
+            Task { [resources] in try? await resources.forget(kind: .note, reference: id) }
             broadcast("notes.deleted", .object(["id": .string(id)]))
         }
     }

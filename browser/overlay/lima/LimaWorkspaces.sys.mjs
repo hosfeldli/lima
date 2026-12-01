@@ -1,5 +1,6 @@
 import { workspaceLayout } from "resource://lima/LimaSidebarLayouts.sys.mjs";
-import { paintProviderAgents } from "resource://lima/LimaProviderAgents.sys.mjs";
+import { agentProviderName, agentStatusName, isActiveAgent, paintProviderAgents } from "resource://lima/LimaProviderAgents.sys.mjs";
+import { paintWorkspaceExtras } from "resource://lima/LimaWorkspaceExtras.sys.mjs";
 import { SETTLE } from "resource://lima/LimaMotion.sys.mjs";
 import { characterArt, generateMascot, mascotColors } from "resource://lima/ui/mascot-look.sys.mjs";
 /* AI workspaces in Zen's sidebar (docs/architecture/sidebar-workspaces.md).
@@ -50,6 +51,10 @@ const PRESENCE_LABELS = {
 };
 
 const NOTES_TIDIED_PREF = "lima.notebook.tidiedWorkspaces";
+/** { workspaceID: { url, title } }: the page you last looked at in each. */
+const LAST_VIEWED_PREF = "lima.workspaces.lastViewed";
+/** On a tab: { workspaceID, origin } for each workspace you shared it with. */
+const SHARED_VALUE = "lima-shared-with";
 const MAP_PREF = "lima.workspaces.sidebar";
 const BOOKMARK_ROOT_PREF = "lima.workspaces.bookmarkRoot";
 const MASCOT = "resource://lima-ui/marks/companion.svg";
@@ -133,8 +138,163 @@ class Workspaces {
   #finishedHelpers = new Set();
   #providerAgents = new Map();
   #providerAgentRequests = new Map();
+  /** Workspace ID → how many notes are linked to it. */
+  #noteCounts = new Map();
+  #previousTab = new WeakMap();
 
-  async #refreshProviderAgents(chatID) {
+  /** The top-level workspace a workspace or helper belongs to. */
+  #root(id) {
+    let workspace = this.#workspaces.get(id);
+    for (let depth = 0; depth < 8 && workspace?.parentID; depth++) workspace = this.#workspaces.get(workspace.parentID);
+    return workspace && !workspace.parentID ? workspace : null;
+  }
+
+  #lastViewed() {
+    try { return JSON.parse(Services.prefs.getStringPref(LAST_VIEWED_PREF, "{}")) ?? {}; } catch { return {}; }
+  }
+
+  /** Remembers a page you looked at. Agents open and move pages in the
+   * background, so only choosing or leaving a tab yourself gets here. */
+  #rememberViewed(win, tab) {
+    if (!tab || tab.closing || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return;
+    const root = this.#root(this.workspaceForTab(tab));
+    const url = tabURL(tab);
+    if (!root || !/^https?:/.test(url)) return;
+    const all = this.#lastViewed();
+    const title = String(tab.label ?? "").slice(0, 200);
+    if (all[root.id]?.url === url && all[root.id]?.title === title) return;
+    all[root.id] = { url, title };
+    Services.prefs.setStringPref(LAST_VIEWED_PREF, JSON.stringify(all));
+    this.#paintExtras(win, root.id);
+  }
+
+  async #refreshNoteCount(id) {
+    const root = this.#root(id);
+    if (!root) return;
+    try {
+      const links = await lazy.LimaBridge.request("workspace.resources", { id: root.id, kind: "note" });
+      this.#noteCounts.set(root.id, links.length);
+    } catch (error) { log(`notes: ${error.message}`); return; }
+    for (const win of lazy.BrowserWindowTracker.orderedWindows) this.#paintExtras(win, root.id);
+  }
+
+  /** Helpers at work under `id`, then each chat's provider agents, with
+   * parents first so a working child's whole chain shows. */
+  #activeAgents(win, root) {
+    const out = [];
+    const open = url => () => lazy.LimaTabs.openOrFocus(win, url);
+    const chat = (chatID, depth) => {
+      const agents = this.#providerAgents.get(chatID) ?? [];
+      const byID = new Map(agents.map(agent => [agent.id, agent]));
+      const shown = new Set();
+      for (const agent of agents.filter(isActiveAgent)) {
+        for (let node = agent; node && !shown.has(node.id); node = byID.get(node.parentAgentID)) shown.add(node.id);
+      }
+      const visited = new Set();
+      const visit = (agent, level) => {
+        if (visited.has(agent.id)) return;
+        visited.add(agent.id);
+        out.push({ id: agent.id, name: agent.name, status: agent.status, statusText: agentStatusName(agent.status),
+          detail: agentProviderName(agent.provider), depth: level, source: "chat", open: open(`about:lima?view=agent&id=${encodeURIComponent(agent.id)}`) });
+        for (const child of agents) if (shown.has(child.id) && child.parentAgentID === agent.id) visit(child, level + 1);
+      };
+      for (const agent of agents) if (shown.has(agent.id) && !shown.has(agent.parentAgentID)) visit(agent, depth);
+      // A loop in the reported parents must not hide anyone.
+      for (const agent of agents) if (shown.has(agent.id)) visit(agent, depth);
+    };
+    const chats = new Set([root.conversationID]);
+    for (const tab of this.folderFor(root.id, "folder", win)?.tabs ?? []) {
+      const id = /^about:lima\?chat=([^&#]+)$/.exec(tabURL(tab))?.[1];
+      if (id && this.workspaceForTab(tab) === root.id) chats.add(decodeURIComponent(id));
+    }
+    for (const id of chats) if (id) chat(id, 0);
+    const helpers = (parent, depth) => {
+      for (const helper of this.workspaces.filter(item => item.parentID === parent && depth < 8)) {
+        const at = out.length;
+        helpers(helper.id, depth + 1);
+        if (helper.conversationID) chat(helper.conversationID, depth + 1);
+        const visual = this.#visuals[helper.id];
+        const status = visual?.attention || visual?.state === "blocked" ? "attention"
+          : ["working", "starting"].includes(visual?.state) ? "working"
+          : ["queued", "waiting", "paused"].includes(visual?.state) ? visual.state : null;
+        if (!status && out.length === at) continue;
+        out.splice(at, 0, { id: helper.id, name: helper.name, status: status ?? "completed", statusText: visual?.label ?? "Done",
+          detail: "Lima", depth, source: "folder", open: () => this.openChat(win, helper.id) });
+      }
+    };
+    helpers(root.id, 0);
+    return out;
+  }
+
+  #paintExtras(win, id) {
+    const root = this.#root(id);
+    const folder = root && win?.gBrowser && !win.closed && !lazy.PrivateBrowsingUtils.isWindowPrivate(win) && this.folderFor(root.id, "folder", win);
+    if (!folder) return;
+    const saved = this.#lastViewed()[root.id];
+    // Only while it's still one of the workspace's pages.
+    const tab = saved && this.#allTabs(folder).find(item => sameURL(tabURL(item), saved.url) && this.#root(this.workspaceForTab(item))?.id === root.id);
+    paintWorkspaceExtras(win, folder, {
+      agents: this.#activeAgents(win, root),
+      last: tab ? { ...saved, open: () => { if (tab.isConnected && !tab.closing) win.gBrowser.selectedTab = tab; } } : null,
+      notes: this.#noteCounts.get(root.id) ?? 0,
+      openNotes: () => lazy.LimaTabs.openOrFocus(win, `about:lima?view=notes&project=${encodeURIComponent(root.id)}`),
+    });
+  }
+
+  // MARK: Browse tabs you share
+
+  #shares(tab) {
+    try {
+      const saved = JSON.parse(lazy.SessionStore.getCustomTabValue(tab, SHARED_VALUE) || "[]");
+      return Array.isArray(saved) ? saved : [];
+    } catch { return []; }
+  }
+
+  /** Whether you shared this tab with a workspace, and it's still on the site
+   * it was on then. A tab that has moved to another site isn't shared. */
+  isShared(tab, id) {
+    let origin;
+    try { origin = new URL(tab.linkedBrowser?.browsingContext?.currentWindowGlobal?.documentURI?.spec || tabURL(tab)).origin; } catch { return false; }
+    // The page on screen and the one Lima has on record must agree.
+    try { if (new URL(tabURL(tab)).origin !== origin) return false; } catch { return false; }
+    return origin !== "null" && this.#shares(tab).some(share => share.workspaceID === id && share.origin === origin);
+  }
+
+  #sharedTabs(win, id) {
+    return [...(win.gZenWorkspaces?.allStoredTabs ?? win.gBrowser.tabs)].filter(tab =>
+      !tab.closing && !this.workspaceForTab(tab) && /^https?:/.test(tabURL(tab)) && this.isShared(tab, id));
+  }
+
+  /** Tab menu → Share Tab with Workspace: its agent can use the tab where it
+   * is. Acting in it needs the same approvals as any workspace page. */
+  async shareTab(win, id, tab) {
+    const workspace = this.#workspaces.get(id);
+    const url = tabURL(tab);
+    if (!workspace || workspace.parentID) throw new Error("Choose a workspace.");
+    if (!/^https?:/.test(url) || this.workspaceForTab(tab) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) {
+      throw new Error("Only web pages outside a workspace can be shared with one.");
+    }
+    const origin = new URL(url).origin;
+    const shares = this.#shares(tab).filter(share => share.workspaceID !== id);
+    lazy.SessionStore.setCustomTabValue(tab, SHARED_VALUE, JSON.stringify([...shares, { workspaceID: id, origin }]));
+    await lazy.LimaBridge.request("workspace.linkResource", { id, kind: "page", reference: url, title: tab.label });
+    return workspace;
+  }
+
+  async stopSharing(tab) {
+    const shares = this.#shares(tab);
+    lazy.SessionStore.deleteCustomTabValue(tab, SHARED_VALUE);
+    for (const { workspaceID } of shares) {
+      const links = await lazy.LimaBridge.request("workspace.resources", { id: workspaceID, kind: "page" }).catch(() => []);
+      for (const link of links.filter(entry => sameURL(entry.reference, tabURL(tab)))) {
+        await lazy.LimaBridge.request("workspace.unlinkResource", { id: workspaceID, kind: "page", reference: link.reference }).catch(() => {});
+      }
+    }
+  }
+
+  hasShares(tab) { return this.#shares(tab).length > 0; }
+
+  async refreshProviderAgents(chatID) {
     const request = lazy.LimaBridge.request("agents.list", { chatID, providerOnly: true });
     this.#providerAgentRequests.set(chatID, request);
     try {
@@ -147,6 +307,7 @@ class Workspaces {
           const folder = this.folderFor(workspace.id, "folder", win);
           if (folder?.tabs.some(tab => tabURL(tab) === `about:lima?chat=${chatID}`)) this.#paintProviderAgents(win, workspace, folder);
         }
+        for (const root of this.workspaces.filter(item => !item.parentID)) this.#paintExtras(win, root.id);
       }
     } catch (error) { log(error.message); }
     finally {
@@ -190,7 +351,7 @@ class Workspaces {
       const data = message.data;
       switch (message.event) {
         case "agents.updated":
-          if (data?.chatID) this.#refreshProviderAgents(data.chatID);
+          if (data?.chatID) this.refreshProviderAgents(data.chatID);
           break;
         case "schedule.updated":
           this.#noteSchedule(data);
@@ -230,6 +391,9 @@ class Workspaces {
           }
           break;
         }
+        case "workspace.resources":
+          this.#refreshNoteCount(data.id);
+          break;
         case "workspace.tabClosed":
           this.#enqueue(() => {
             const win = this.#win();
@@ -662,7 +826,9 @@ class Workspaces {
     }
 
     // Web pages: helpers keep theirs directly; workspaces use a Tabs folder.
-    const missingWeb = web.filter(e => ![...present()].some(url => sameURL(url, e.url)));
+    // A page you shared from Browse is used there, not opened again here.
+    const shared = helper ? [] : this.#sharedTabs(win, workspace.id).map(tabURL);
+    const missingWeb = web.filter(e => ![...present(), ...shared].some(url => sameURL(url, e.url)));
     if (missingWeb.length) {
       const added = missingWeb.map(e => this.#makeTab(win, workspace, e));
       if (helper) preserveFolderDisclosure(folder, () => folder.addTabs(added));
@@ -698,6 +864,8 @@ class Workspaces {
     }
     this.#paintProviderAgents(win, workspace, folder);
     this.#paintFocus(workspace.id);
+    // A note added to the workspace is linked as the workspace is saved.
+    this.#refreshNoteCount(workspace.id);
   }
 
   #reconcileImages(win, workspace, parent, map, entry) {
@@ -1163,6 +1331,12 @@ class Workspaces {
     }
     delete map[id];
     this.#saveMap(map);
+    this.#noteCounts.delete(id);
+    const viewed = this.#lastViewed();
+    if (id in viewed) {
+      delete viewed[id];
+      Services.prefs.setStringPref(LAST_VIEWED_PREF, JSON.stringify(viewed));
+    }
   }
 
   onFolderRemoved(event) {
@@ -1302,6 +1476,10 @@ class Workspaces {
 
   onTabSelect(win) {
     const selected = win.gBrowser.selectedTab;
+    // The tab you left first (you may have moved on to another page in it).
+    this.#rememberViewed(win, this.#previousTab.get(win)?.deref());
+    this.#rememberViewed(win, selected);
+    this.#previousTab.set(win, new WeakRef(selected));
     if (selected.hasAttribute("undiscardable")) this.#activateLimaTab(win, selected);
     const id = this.workspaceForTab(selected);
     for (const folder of win.document.querySelectorAll("zen-folder[lima-workspace]")) {
@@ -1425,6 +1603,7 @@ class Workspaces {
 
   #paintFocus(id) {
     if (!id) return;
+    for (const window of lazy.BrowserWindowTracker.orderedWindows) this.#paintExtras(window, id);
     const win = lazy.BrowserWindowTracker.orderedWindows.find(window => this.folderFor(id, "folder", window));
     const folder = win && this.folderFor(id, "folder", win);
     if (!folder) return;
@@ -1620,10 +1799,20 @@ class Workspaces {
   #pages(win, id) {
     const workspace = this.#workspaces.get(id);
     const container = workspace?.parentID ? this.folderFor(id, "folder", win) : this.folderFor(id, "tabs", win);
-    if (!container) return [];
+    // Helpers use only their own pages, never ones shared with their lead.
+    const shared = workspace && !workspace.parentID ? this.#sharedTabs(win, id) : [];
+    if (!container) return shared;
     const filed = workspace?.parentID ? [] : [...win.document.querySelectorAll(`zen-folder[lima-tabs-of="${win.CSS.escape(id)}"]`)]
       .filter(folder => !folder.parentElement?.closest?.(`zen-folder[lima-tabs-of="${win.CSS.escape(id)}"]`)).flatMap(folder => this.#allTabs(folder));
-    return [...new Set([...this.#allTabs(container), ...filed])].filter(tab => /^https?:/.test(tabURL(tab)) && (!workspace?.parentID || tab.group === container));
+    return [...[...new Set([...this.#allTabs(container), ...filed])].filter(tab => /^https?:/.test(tabURL(tab)) && (!workspace?.parentID || tab.group === container)), ...shared];
+  }
+
+  /** Checked again right before a page is used: while it loaded, a tab you
+   * shared may have gone to another site, or you may have stopped sharing. */
+  #requireUsable(tab, id) {
+    if (tab.closing || !tab.isConnected || (!this.workspaceForTab(tab) && !this.isShared(tab, id))) {
+      throw new Error("The user isn't sharing this tab with the workspace any more.");
+    }
   }
 
   async #act(win, request) {
@@ -1634,6 +1823,7 @@ class Workspaces {
     }
     if (!tab) throw new Error("The workspace tab is unavailable. Reopen its original URL with workspace_open_tab, then inspect it.");
     const browser = await this.#loaded(win, tab, request.url, false);
+    this.#requireUsable(tab, request.workspaceId);
     const origin = new URL(request.url).origin;
     const global = browser.browsingContext?.currentWindowGlobal;
     if (!global || global.documentURI.spec === "about:blank") {
@@ -1757,11 +1947,15 @@ class Workspaces {
       if (!tab) throw new Error("the tab couldn't be opened");
     }
     const browser = await this.#loaded(win, tab, url);
+    this.#requireUsable(tab, id);
     this.#watchPresence(win);
     this.#presenceFor(win, id, tab, null, "read");
     // Firefox's own extractor (also reads PDFs); runs only when asked.
-    const actor = browser.browsingContext?.currentWindowGlobal?.getActor("PageExtractor");
+    const global = browser.browsingContext?.currentWindowGlobal;
+    const actor = global?.getActor("PageExtractor");
     const page = await actor?.getText();
+    this.#requireUsable(tab, id);
+    if (browser.browsingContext?.currentWindowGlobal !== global) throw new Error("The page changed while it was being read. Read it again.");
     if (!page) throw new Error("this page can't be read (not a web page)");
     const limit = 60000;
     const links = (page.links ?? []).slice(0, 80).map(link => typeof link === "string" ? link : link.url ?? link.href).filter(Boolean);

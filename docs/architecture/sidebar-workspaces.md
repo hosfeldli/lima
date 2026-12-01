@@ -89,6 +89,25 @@ workspace activity or enters workspace focus. Both behaviors have toggles in **S
 to add a Space and the workspace menu to move a workspace between Spaces. Hiding the controls preserves each
 Space and its tabs.
 
+## What belongs to a workspace
+
+- **Links** (`WorkspaceResources`, collection `resource-associations`) connect notes and pages to workspaces. Each note
+  has one copy and any number of links. Closing its tab keeps the link. `WorkspaceService.save` links notes that are
+  new to a workspace, and helpers' notes link to the workspace that started them. Deleting a workspace removes its
+  links, never its notes.
+- Workspaces from earlier versions are linked once (`resources.migratedWorkspaces`). Saved workspaces aren't rewritten,
+  earlier versions ignore the links, and a failure doesn't stop Lima opening. Agents can link only to their own
+  workspace. Only you can unlink or pin.
+- **Rows under a workspace's name** (`LimaWorkspaceExtras`) sit beside Zen's tab list, not in it, because Zen measures
+  only that list. Agents at work always have a row: under their chat, in an open Agents folder, or here when those are
+  closed. Their parents show too. Finished and disconnected agents are in History. **Last viewed** changes only when
+  you choose or leave a tab. **Notes** opens the Notebook for that workspace.
+- The Notebook's filter is `project=`. Any address with `workspace=` opens the project page.
+- **Sharing a Browse tab** (tab menu → Lima → Share Tab with Workspace) lets that workspace's agent use the tab where it
+  is. It covers that tab, on the site it was on (`isShared`), and is checked again right before each use. Helpers can't
+  use shared tabs. Actions need the same approvals as on any workspace page.
+- Workspace groups are ordinary folders in Workspaces.
+
 ## Addresses from outside Lima
 
 - Links from other apps and plain command-line addresses go to Mini Lima or, if a rule says so, the main window.

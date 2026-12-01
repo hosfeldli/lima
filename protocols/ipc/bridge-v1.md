@@ -14,6 +14,10 @@ Event    `{ "v": 1, "event": "chat.updated", "data": ... }`
 | `agents.discover` | — | `CLICapabilityManifest[]` |
 | `support.diagnostics` | — | `{ id, name, state, detail }[]`, `state` being `ok`, `warn`, `bad` or `unknown` (it couldn't be checked). Browser only |
 | `support.report` | `description?`, `includeLogs?`, `diagnostics?` (`{ name, state, detail }[]`), `preview?`, `text?`, `open?` | `{ path, bytes }`, or `{ text }` with `preview`, which saves nothing. `text` is a reviewed preview, saved unchanged. Browser only |
+| `workspace.resources` | `id`, `kind?` (`note` or `page`) | Links: `{ id, workspaceID, kind, reference, title?, pinned, source, createdAt }[]`. Agents: their own workspace only |
+| `workspace.linkResource` | `id`, `kind`, `reference`, `title?` | The link. Agents: their own workspace only. Linking a note doesn't grant access to read it |
+| `workspace.unlinkResource` / `workspace.pinResource` | `id`, `kind`, `reference` / also `pinned` | `null` / the link. Browser only. Both broadcast `workspace.resources { id }` |
+| `notes.workspaces` | — | `{ [noteID]: workspaceID[] }`. Browser only |
 | `integrations.grammar.check` | `text`, `style?` (`grammar`, `rewrite`, `shorten` or `tone`) | The suggested text. Local settings only |
 | `integrations.grammar.configure` | `enabled`, `shortcut?` (`commandG`, `controlOptionG` or `optionCommandG`) | `{ enabled, running, shortcut }`. Local settings only |
 | `clipboard.hold` / `clipboard.release` | — / `changes: number[]` | For the ⌘G helper. Clipboard history pauses (3 seconds at most), then skips exactly the pasteboard change counts listed. Local settings only |

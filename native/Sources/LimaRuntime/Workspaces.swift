@@ -120,12 +120,14 @@ public actor WorkspaceService {
     }
 
     private let store: EncryptedStore
+    private let resources: WorkspaceResources
     private var workspaces: [String: Workspace] = [:]
     private var removing = Set<String>()
     private var savesInFlight: [String: Int] = [:]
 
-    init(store: EncryptedStore) async throws {
+    init(store: EncryptedStore, resources: WorkspaceResources) async throws {
         self.store = store
+        self.resources = resources
         for workspace in try await store.all(Workspace.self, collection: Self.collection) {
             workspaces[workspace.id] = workspace
             WorkspaceArchive.recover(workspace)
@@ -167,6 +169,18 @@ public actor WorkspaceService {
         catch {
             if workspaces[workspace.id] == workspace { workspaces[workspace.id] = previous }
             throw error
+        }
+        // Every way a workspace gains a note comes through here. Only notes new
+        // to it are linked, so one you unlinked stays that way. The workspace
+        // is already saved, so a failed link doesn't fail the save.
+        let known = Set((previous?.tabs ?? []).compactMap { WorkspaceResources.noteID($0.url) })
+        do {
+            if previous == nil { try await resources.startedFresh(workspace.id) }
+            for note in Set(workspace.tabs.compactMap { WorkspaceResources.noteID($0.url) }).subtracting(known) {
+                try await resources.link(workspace: workspace.parentID ?? workspace.id, kind: .note, reference: note, source: .workspace)
+            }
+        } catch {
+            FileHandle.standardError.write(Data("workspace \(workspace.id): couldn't link a note: \(error)\n".utf8))
         }
     }
 
@@ -223,9 +237,13 @@ public actor WorkspaceService {
     func cancelRemoval(_ ids: [String]) { removing.subtract(ids) }
 
     func commitRemoval(_ ids: [String]) async throws {
+        // The links go with the workspace; the notes and pages stay.
+        let links = await resources.ids(ofWorkspaces: Set(ids))
         try await store.transaction { repository in
             for id in ids { try repository.delete(collection: Self.collection, id: id) }
+            for link in links { try repository.delete(collection: WorkspaceResources.collection, id: link) }
         }
+        await resources.dropped(links)
         for id in ids { workspaces[id] = nil }
         removing.subtract(ids)
     }

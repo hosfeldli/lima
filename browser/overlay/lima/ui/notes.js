@@ -1,5 +1,6 @@
 /* Notes: index (organized by the bookmark tree), classic editor and canvas. */
 import { bar, bridge, call, debounce, el, errorText, hydrateEmbeds, imageCache, icon, installEmbedActions, markdown, noteEmbed, onEvent, relativeTime, setPage } from "./lib.js";
+import { COLLECTIONS, showsNote, sortNotes } from "./notebook.sys.mjs";
 import { confetti } from "./mascot.js";
 import { artifactFromBlock, CALCULATOR_TEMPLATE, evaluateFormula, linkedValues, renderers, noteFacts, noteScope, parseValueSource, valueChip, valuesInMarkdown, wireValues } from "./rich-content.js";
 
@@ -25,8 +26,19 @@ export function renderNotesHelp(app) {
 
 const NOTES_HELP = "Light grey blocks make a note live: change a value and everything that uses it updates. Type **@** in a note to add one, or write them yourself between double braces. Try the examples below; they're live.\n\n## Values you can change\n\n| Write | You get |\n| --- | --- |\n| `{{budget := 120}}` | A number: {{budget := 120}} |\n| `{{guests := 4 in 1..12}}` | A slider: {{guests := 4 in 1..12}} |\n| `{{vegan := yes}}` | A switch (1 on, 0 off): {{vegan := yes}} |\n| `{{size := medium in small=1, medium=1.5, large=2}}` | A choice: {{size := medium in small=1, medium=1.5, large=2}} |\n\n## Results\n\n| Write | You get |\n| --- | --- |\n| `{{budget / guests}}` | {{budget / guests}} |\n| `{{each = budget / guests as $}}` | A named result: {{each = budget / guests as $}} |\n| `{{each * size as $}}` | Uses the result above: {{each * size as $}} |\n| `{{if(vegan, 0, guests * 2) as int}}` | {{if(vegan, 0, guests * 2) as int}} eggs |\n\nAfter **as**, show a result as money (`$`, `\u20ac`, `\u00a3`), a percent (`%`), with set decimals (`0`, `0.0`, `0.00`) or with a unit (`kg`, `min`).\n\n## Formulas\n\nUse `+ - * / % ^` and parentheses, comparisons `< <= > >= == !=` (1 when true, 0 when false), `and`, `or`, `not(x)`, and `if(test, then, else)`. Functions: `round(x, digits)`, `ceil`, `floor`, `min`, `max`, `sum`, `avg`, `abs`, `sqrt`, `pow`, `clamp(x, low, high)`, `pct(part, whole)`, `log`, `ln` and `exp`, plus `pi`, `yes` and `no`.\n\n## Facts about the note\n\nEvery note offers these without writing anything:\n\n- `tasks` and `done` count its checklist: {{done}} of {{tasks}} done, {{done / tasks * 100 as %}}.\n- Each table column of numbers gives `<column>_sum`, `_avg`, `_min`, `_max` and `_count`.\n\n- [x] Try a slider\n- [ ] Add a value with @\n\n| Item | Cost |\n| --- | --- |\n| Flour | 4.50 |\n| Berries | 12.25 |\n\nThe table above adds up to {{cost_sum as $}}.\n\n## Calculators\n\nFor a block of inputs and rows, choose **Insert \u2192 Calculator**, then **Edit** it. Inputs can be numbers, sliders or switches, and rows can use any value in the note.\n\n```calculator\n{\"title\": \"Pancakes\", \"inputs\": [{\"id\": \"servings\", \"label\": \"Servings\", \"type\": \"slider\", \"value\": 4, \"min\": 1, \"max\": 12}], \"rows\": [{\"label\": \"Flour\", \"value\": \"servings * 50\", \"unit\": \"g\", \"decimals\": 0}, {\"label\": \"Eggs\", \"value\": \"ceil(servings / 2)\", \"decimals\": 0}]}\n```\n\nIf a block shows **?**, point at it to see why, for example a name that isn't defined yet.";
 
-export async function renderIndex(app) {
-  setPage("Notes", "note");
+export async function renderIndex(app, project = null) {
+  setPage("Notebook", "note");
+  let collection = "all";
+  let redraws = 0;
+  // Which note's workspace list is open, kept while the page redraws.
+  let choosing = null;
+  const collections = el("div", { class: "segmented notebook-collections", role: "group", "aria-label": "Notes to show" },
+    COLLECTIONS.map(([id, label]) => el("button", { type: "button", "data-collection": id, "aria-pressed": String(id === collection), onclick: () => {
+      collection = id;
+      for (const button of collections.children) button.setAttribute("aria-pressed", String(button.dataset.collection === id));
+      load();
+    } }, label)));
+  const projects = el("select", { "aria-label": "Workspace", onchange: () => { project = projects.value || null; load(); } });
   const body = el("div", { class: "page narrow" });
   const filter = el("input", { type: "search", placeholder: "Filter notes", style: { minWidth: "220px" } });
   const moveStatus = el("span", { class: "muted", role: "status" });
@@ -34,13 +46,14 @@ export async function renderIndex(app) {
   let moving = false;
   const undoMove = el("button", { type: "button", class: "ghost", hidden: true, onclick: () => undoIndexMove() }, "Undo move");
   app.replaceChildren(
-    bar("Notes",
+    bar("Notebook",
       filter,
       el("button", { onclick: () => createNote("classic") }, "New Note"),
       el("button", { onclick: () => createNote("canvas") }, "New Canvas"),
       el("button", { onclick: () => createNote("research") }, "New Research Board"),
       el("button", { class: "ghost", onclick: newFolder }, "New Folder"), moveStatus, undoMove),
     el("div", { class: "prism-rule" }),
+    el("div", { class: "notebook-views" }, collections, projects),
     body
   );
 
@@ -48,6 +61,7 @@ export async function renderIndex(app) {
     const research = kind === "research";
     const note = await bridge.browser("createNote", { kind: research ? "canvas" : kind, title: research ? "Research" : kind === "canvas" ? "Untitled Canvas" : "Untitled" });
     if (research) await call("notes.apply", { id: note.id, edits: [{ setTags: { _0: ["research"] } }], author: "user" });
+    if (project) await call("workspace.linkResource", { id: project, kind: "note", reference: note.id });
     bridge.openTab(`about:lima?note=${encodeURIComponent(note.id)}`);
   }
 
@@ -85,9 +99,35 @@ export async function renderIndex(app) {
     finally { moving = false; }
   }
 
+  /** A change to one note, then a redraw; a failure is said, not lost. */
+  async function change(run) {
+    try { await run(); moveStatus.textContent = ""; } catch (error) { moveStatus.textContent = errorText(error); }
+    load();
+  }
+
+  function workspaceChoices(note, roots, linked) {
+    return el("div", { class: "notebook-workspaces", role: "group", "aria-label": "Workspaces with this note", onclick: event => event.stopPropagation() },
+      roots.length ? roots.map(workspace => {
+        const box = el("input", { type: "checkbox", checked: linked.includes(workspace.id), onchange: () => change(() =>
+          call(box.checked ? "workspace.linkResource" : "workspace.unlinkResource", { id: workspace.id, kind: "note", reference: note.id })) });
+        return el("label", { class: "row" }, box, workspace.name);
+      }) : el("span", { class: "muted", text: "There are no workspaces yet." }));
+  }
+
   async function load() {
+    const redraw = ++redraws;
     try {
-      const [tree, notes] = await Promise.all([bridge.browser("noteFolders"), call("notes.list")]);
+      const [tree, notes, links, all, own] = await Promise.all([bridge.browser("noteFolders"), call("notes.list"), call("notes.workspaces"),
+        call("workspace.list"), project ? call("workspace.resources", { id: project, kind: "note" }).catch(() => []) : []]);
+      // A later change has already started a newer redraw.
+      if (redraw !== redraws) return;
+      const roots = all.filter(workspace => !workspace.parentID).sort((a, b) => a.name.localeCompare(b.name));
+      // The workspace was deleted: show every note again.
+      if (project && !roots.some(workspace => workspace.id === project)) project = null;
+      projects.replaceChildren(el("option", { value: "", text: "All workspaces" }),
+        ...roots.map(workspace => el("option", { value: workspace.id, text: workspace.name })));
+      projects.value = project ?? "";
+      const pinned = new Set(own.filter(link => link.pinned).map(link => link.reference));
       const byId = new Map(notes.map(n => [n.id, n]));
       const q = filter.value.trim().toLowerCase();
       // Full text: notes whose content matches, from Lima's search index.
@@ -95,12 +135,17 @@ export async function renderIndex(app) {
         .filter(result => result.source === "note").map(result => result.action?.payload?.id)) : null;
       const match = n => !q || n.title.toLowerCase().includes(q) || (byId.get(n.id)?.excerpt ?? "").toLowerCase().includes(q) || found.has(n.id);
       const content = [];
+      const narrowed = !!project || collection !== "all";
       for (const folder of tree.folders) {
-        // Archived notes stay browsable here but never match a search.
+        // Archived notes never match a search.
         if (q && folder.archived) continue;
         // A folder whose name matches shows all of its notes.
-        const rows = q && folder.title.toLowerCase().includes(q) ? folder.notes : folder.notes.filter(match);
-        if (q && !rows.length) continue;
+        const named = q && folder.title.toLowerCase().includes(q) ? folder.notes : folder.notes.filter(match);
+        const rows = sortNotes(named.filter(entry => showsNote({ collection, project, summary: byId.get(entry.id),
+          folder: { archived: folder.archived, isDefault: folder.guid === tree.defaultGuid }, workspaces: links[entry.id] ?? [] }))
+          .map(entry => ({ ...entry, modifiedAt: byId.get(entry.id)?.modifiedAt })), { collection, pinned });
+        // An empty folder is somewhere to put notes, except in a narrower view.
+        if (!rows.length && (q || narrowed || folder.archived)) continue;
         const list = el("ul", { class: "list" });
         for (const entry of rows) {
           const summary = byId.get(entry.id);
@@ -114,11 +159,25 @@ export async function renderIndex(app) {
               el("span", { class: "muted", text: summary ? plain(summary.excerpt).slice(0, 90) : "(content unavailable)" })),
             summary?.kind === "canvas" ? el("span", { class: "badge", text: "canvas" }) : null,
             summary ? el("span", { class: "muted", text: relativeTime(summary.modifiedAt) }) : null,
+            project ? el("button", { class: "ghost", "aria-pressed": String(pinned.has(entry.id)), onclick: e => {
+              e.stopPropagation();
+              change(() => call("workspace.pinResource", { id: project, kind: "note", reference: entry.id, pinned: !pinned.has(entry.id) }));
+            } }, pinned.has(entry.id) ? "Unpin" : "Pin") : null,
+            el("button", { class: "ghost", "aria-pressed": String(!!summary?.favorite), title: "Favorite", onclick: e => {
+              e.stopPropagation();
+              change(() => call("notes.apply", { id: entry.id, edits: [{ setFavorite: { _0: !summary?.favorite } }], author: "user" }));
+            } }, summary?.favorite ? "★" : "☆"),
+            el("button", { class: "ghost", "aria-expanded": String(choosing === entry.id), onclick: e => {
+              e.stopPropagation();
+              choosing = choosing === entry.id ? null : entry.id;
+              load();
+            } }, "Workspaces", links[entry.id]?.length ? el("span", { class: "count", text: String(links[entry.id].length) }) : null),
             el("button", { class: "ghost danger icon-only", title: "Move to trash", "aria-label": "Move to trash", onclick: async e => {
               e.stopPropagation();
               await bridge.browser("trashNote", { noteId: entry.id });
               load();
-            } }, icon("trash"))));
+            } }, icon("trash")),
+            choosing === entry.id ? workspaceChoices(entry, roots, links[entry.id] ?? []) : null));
         }
         if (!rows.length) list.append(el("li", { class: "muted", text: "No notes. Drag a note here." }));
         content.push(el("section", {
@@ -130,7 +189,7 @@ export async function renderIndex(app) {
           },
         }, el("h3", {}, folder.title, el("span", { class: "count", text: String(rows.length) })), list));
       }
-      const trashed = q ? [] : notes.filter(n => n.trashed);
+      const trashed = q || narrowed ? [] : notes.filter(n => n.trashed);
       if (trashed.length) {
         content.push(el("section", { class: "folder" }, el("h3", { text: "Trash" }), el("ul", { class: "list" },
           trashed.map(n => el("li", {},
@@ -140,8 +199,10 @@ export async function renderIndex(app) {
               if (confirm(`Permanently delete “${n.title}”? This cannot be undone.`)) { await call("notes.purge", { id: n.id }); load(); }
             } }, "Delete forever"))))));
       }
+      if (!content.length) content.push(el("p", { class: "muted", text: q ? "No notes match." : project ? "This workspace has no notes here yet." : "No notes here yet." }));
       body.replaceChildren(...content);
     } catch (error) {
+      if (redraw !== redraws) return;
       body.replaceChildren(el("p", { class: "error", text: errorText(error) }));
     }
   }
@@ -156,7 +217,7 @@ export async function renderIndex(app) {
     }
   };
   document.addEventListener("keydown", keydown);
-  const off = onEvent(m => { if (["notes.changed", "notes.deleted", "notes.bookmarks"].includes(m.event)) load(); });
+  const off = onEvent(m => { if (["notes.changed", "notes.deleted", "notes.bookmarks", "workspace.resources", "workspace.created", "workspace.updated", "workspace.deleted"].includes(m.event)) load(); });
   window.addEventListener("pagehide", () => { off(); document.removeEventListener("keydown", keydown); }, { once: true });
   load();
 }
