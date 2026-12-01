@@ -1,3 +1,4 @@
+import { chatMarkers, duration, editedFiles, summarizeSteps } from "./chat-activity.sys.mjs";
 import { withMention } from "./project-files.sys.mjs";
 import { providerAgentListRow, providerGraphRecord, trackedAgentProgress } from "./agent-tracking.js";
 import { SPRING } from "./motion.sys.mjs";
@@ -12,103 +13,16 @@ import { autonomyRunStats, replyResults, stepPhases } from "./agent-story.sys.mj
 import { celebrateTask, companion, MASCOTS, setCompanionState, watchVisualActivity, setCompanionSeed } from "./companion.js";
 import { workspacePrompts } from "./workspace-prompts.js";
 import { collaborationMap, confirmAutonomy } from "./components.js";
-const MASCOT = "resource://lima-ui/marks/companion.svg";
 
 export async function renderChat(app, chatId, initialPrompt) {
-  setPage("AI Chat", MASCOT);
+  setPage("AI Chat", "chat");
   if (!chatId || chatId === "new") {
     const conversation = await call("chat.create", await preferredAgent());
     if (initialPrompt) await call("chat.send", { id: conversation.id, text: initialPrompt });
     bridge.replaceURL(`about:lima?chat=${encodeURIComponent(conversation.id)}`);
     return;
   }
-  mountWorkspaceChats(app, chatId);
-}
-
-/* A workspace's chat tab can hold more than one chat: its main chat and
- * any you open beside it, as tabs along the top (closable, except Main).
- * Switching swaps the chat in place; the tab's address stays the main
- * chat's, which is how the sidebar knows it. */
-async function mountWorkspaceChats(app, chatId) {
-  const strip = el("nav", { class: "chat-tabs", "aria-label": "Chats in this workspace", hidden: true });
-  const pane = el("div", { class: "chat-tab-pane" });
-  app.replaceChildren(strip, pane);
-  let current = chatId;
-  const initialChat = Promise.resolve().then(() => call("chat.get", { id: chatId }));
-  let unmount = mountChat(pane, current, { initialChat });
-  const opened = await initialChat.catch(() => null);
-  const workspace = opened?.workspaceID ? await call("workspace.get", { id: opened.workspaceID }).catch(() => null) : null;
-  if (!workspace || workspace.parentID || workspace.browserTestURL || workspace.conversationID !== chatId) return;
-  let chats = [];
-  const tabs = new Map();
-  const add = el("button", { class: "chat-tab-add ghost icon-only", title: "New chat in this workspace", "aria-label": "New chat in this workspace",
-    onclick: async () => {
-      try {
-        const chat = await call("workspace.newChat", { id: workspace.id });
-        await refresh();
-        show(chat.id);
-      } catch (error) { add.title = errorText(error); }
-    } }, icon("plus"));
-  function show(id) {
-    if (id === current) return;
-    unmount();
-    current = id;
-    unmount = mountChat(pane, id);
-    paint();
-  }
-  async function close(chat) {
-    const full = await call("chat.get", { id: chat.id }).catch(() => null);
-    if (full?.messages?.length && !confirm(`Close “${chat.title}”? Its messages are deleted.`)) return;
-    try {
-      chats = await call("workspace.closeChat", { id: workspace.id, chatId: chat.id });
-      if (current === chat.id) show(workspace.conversationID);
-      paint();
-    } catch (error) { console.error(error); }
-  }
-  function tabFor(chat) {
-    let tab = tabs.get(chat.id);
-    if (!tab) {
-      const label = el("span", { class: "chat-tab-label" });
-      const dot = el("span", { class: "chat-tab-dot", "aria-hidden": "true" });
-      const select = el("button", { class: "chat-tab-select", role: "tab", onclick: () => show(chat.id) }, dot, label);
-      const shut = chat.main ? null : el("button", { class: "chat-tab-close", title: `Close ${chat.title}`, "aria-label": `Close ${chat.title}`,
-        onclick: event => { event.stopPropagation(); close(tab.limaChat); } }, icon("close"));
-      tab = el("div", { class: "chat-tab" }, select, shut);
-      tab.limaLabel = label;
-      tab.limaSelect = select;
-      tabs.set(chat.id, tab);
-      if (!matchMedia("(prefers-reduced-motion: reduce)").matches && strip.childElementCount) {
-        tab.animate([{ opacity: 0, transform: "scale(.7)" }, { opacity: 1, transform: "none" }],
-          { duration: 420, easing: SPRING });
-      }
-    }
-    tab.limaChat = chat;
-    tab.limaLabel.textContent = chat.title;
-    tab.toggleAttribute("data-running", chat.running);
-    tab.limaSelect.setAttribute("aria-selected", String(chat.id === current));
-    tab.toggleAttribute("data-current", chat.id === current);
-    return tab;
-  }
-  function paint() {
-    const ids = new Set(chats.map(chat => chat.id));
-    for (const [id] of tabs) if (!ids.has(id)) tabs.delete(id);
-    strip.replaceChildren(el("div", { class: "chat-tab-list", role: "tablist" }, chats.map(tabFor)), add);
-  }
-  async function refresh() {
-    chats = await call("workspace.chats", { id: workspace.id }).catch(() => chats);
-    paint();
-  }
-  onEvent(({ event, data }) => {
-    if (!strip.isConnected) return;
-    if (event === "workspace.chats" && data?.id === workspace.id) refresh();
-    else if (event === "chat.updated" && tabs.has(data?.id)) {
-      const chat = chats.find(item => item.id === data.id);
-      if (chat) { chat.running = data.running ?? (data.messages ? data.messages.some(message => message.status === "streaming") || !!data.waitingFor : chat.running); chat.title = chat.main ? "Main" : data.title ?? chat.title; paint(); }
-    }
-  });
-  await refresh();
-  // With one chat the strip is just Main and the + button.
-  strip.hidden = false;
+  mountChat(app, chatId);
 }
 
 /** The agent's own bookkeeping (tool lookup, todo lists) isn't a step. */
@@ -128,8 +42,10 @@ function toolRow(raw, active = false, step = null, chatId = null) {
     step?.images?.length && chatId ? mediaStrip(chatId, step.images) : null);
 }
 
-/** One step in a reply's log: the action, what it acted on (a file with
- * its folder dimmed, a command as code, a pattern, a page), lines changed. */
+/** One step in a reply's log: the action and what it acted on (a file with
+ * its folder dimmed, a command as code, a pattern, a page). Reported line
+ * counts aren't shown: they're added to the latest step, so with several
+ * edits at once they can be on the wrong file. */
 export function stepRow(step, { active = false, chatId = null, cwd = "" } = {}) {
   const parts = stepParts(step.tool, { cwd });
   const { icon: glyph, kind } = toolActivity(step.tool);
@@ -140,24 +56,15 @@ export function stepRow(step, { active = false, chatId = null, cwd = "" } = {}) 
     : parts.kind === "pattern" || parts.kind === "files" ? code(parts.target)
     : parts.kind === "command" ? null
     : el("span", { class: "step-target", title: parts.full, text: parts.target });
-  const diff = step.added || step.removed ? el("span", { class: "tool-diff", title: `${step.added ?? 0} lines added, ${step.removed ?? 0} removed` },
-    step.added ? el("span", { class: "diff-add", text: `+${step.added}` }) : null,
-    step.removed ? el("span", { class: "diff-del", text: `−${step.removed}` }) : null) : null;
   return el("div", { class: "step", "data-kind": parts.kind, "data-motion": active ? kind : null },
     el("div", { class: "step-line" }, icon(glyph, "icon tool-glyph"), el("span", { class: "step-verb", text: parts.verb }), target,
       parts.note ? el("span", { class: "step-note", text: parts.note }) : null,
-      step.count > 1 ? el("span", { class: "step-count", title: `${step.count} times`, text: `×${step.count}` }) : null, diff),
+      step.count > 1 ? el("span", { class: "step-count", title: `${step.count} times`, text: `×${step.count}` }) : null),
     parts.kind === "command" ? el("pre", { class: "step-command", title: parts.full }, el("code", { text: parts.target })) : null,
     step.images?.length && chatId ? mediaStrip(chatId, step.images) : null);
 }
 
-/** "4 files changed" beside the step count. */
-function stepSummary(steps, cwd) {
-  const files = new Set(steps.map(step => stepParts(step.tool, { cwd })).filter(parts => parts.kind === "file" && parts.verb !== "Read").map(parts => parts.full));
-  return files.size ? el("span", { class: "steps-files", text: `${files.size} file${files.size === 1 ? "" : "s"} changed` }) : null;
-}
-
-/** Back-to-back edits of one file read as one step: ×3, +12 −4. */
+/** Back-to-back edits of one file read as one step: ×3. */
 export function mergeSteps(steps, cwd = "") {
   const merged = [];
   for (const step of steps) {
@@ -236,6 +143,46 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
   let eventRevision = 0;
   let deltaPaint = 0;
   const settledMessages = new Map();
+  /** Replies whose steps you opened, kept as the chat redraws. */
+  const openLogs = new Set();
+  const context = el("div", { class: "chat-context", hidden: true });
+  let branch = null;
+  /** Whether new text should stay in view: until you scroll up. */
+  let following = true;
+  const markers = el("nav", { class: "chat-markers", "aria-label": "Jump to a message", hidden: true });
+  const latest = el("button", { type: "button", class: "chat-latest", hidden: true, onclick: () => { following = true; followLatest(); } }, "Jump to Latest");
+  const nearEnd = () => messages.scrollHeight - messages.scrollTop - messages.clientHeight < 60;
+  function followLatest() {
+    if (following) messages.scrollTop = messages.scrollHeight;
+    latest.hidden = following || nearEnd();
+  }
+  const noteScroll = () => {
+    following = nearEnd();
+    latest.hidden = following;
+  };
+  messages.addEventListener("scroll", noteScroll, { passive: true, signal });
+  function drawMarkers() {
+    const places = compact ? [] : chatMarkers(conversation.messages);
+    const key = JSON.stringify(places);
+    if (markers.dataset.key === key) return;
+    markers.dataset.key = key;
+    markers.hidden = !places.length;
+    // Past about 60 they'd be too close to point at: keep them evenly spaced.
+    const every = Math.ceil(places.length / 60);
+    markers.replaceChildren(...places.filter((place, index) => index % every === 0 || place.kind === "error" || index === places.length - 1)
+      .map(place => el("button", { type: "button", "data-kind": place.kind, title: place.label, "aria-label": place.label, onclick: () => {
+        const index = conversation.messages.findIndex(message => message.id === place.id);
+        const node = messages.children[index];
+        if (!node) return;
+        messages.scrollTop += node.getBoundingClientRect().top - messages.getBoundingClientRect().top - 12;
+        // The scroll event can come late, after a redraw.
+        noteScroll();
+      } })));
+  }
+  const ticking = setInterval(() => {
+    for (const node of messages.querySelectorAll(".steps-time")) node.textContent = `· ${duration(Date.now() - Number(node.dataset.since))}`;
+  }, 1000);
+  signal.addEventListener("abort", () => clearInterval(ticking), { once: true });
   const input = el("textarea", { placeholder: "Message…", rows: 1, "aria-label": "Message" });
   const controls = agentControls({
     onChange: async choice => {
@@ -335,6 +282,7 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
     currentView = name;
     for (const tab of [chatTab, progressTab, agentsTab, stepsTab, filesTab]) tab.setAttribute("aria-selected", String(tab.dataset.view === name));
     for (const [key, node] of Object.entries(views)) node.hidden = key !== name;
+    messages.parentElement.hidden = name !== "chat";
     if (name === "progress") drawProgress();
   }
   for (const [key, node] of Object.entries(views)) { node.classList.add("chat-view"); node.hidden = key !== "chat"; }
@@ -372,11 +320,6 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
   const autonomyPanel = el("section", { class: "autonomy-panel", hidden: true, "aria-label": "Autonomous execution" });
   const autonomySummary = el("section", { class: "autonomy-summary", hidden: true });
   const inherited = () => !!workspace?.parentID;
-  // The header's mode switch: always visible for a workspace's own chat.
-  const switchButton = (mode, label) => el("button", { type: "button", role: "radio", class: `mode-option mode-${mode}`, "data-mode": mode,
-    onclick: () => { if ((mode === "autonomous") !== (conversation?.autonomous === true)) chooseMode(); } }, label);
-  const modeSwitch = el("div", { class: "mode-switch", role: "radiogroup", "aria-label": "Execution mode", hidden: true },
-    switchButton("standard", "Standard"), switchButton("autonomous", "⚡ Autonomous"));
   function paintMode() {
     const on = conversation?.autonomous === true;
     modeButton.hidden = !conversation?.workspaceID || inherited();
@@ -385,13 +328,6 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
     modeButton.setAttribute("role", "switch");
     modeButton.setAttribute("aria-checked", String(on));
     modeButton.title = on ? "Autonomous: works without routine approvals. Payments stay with you. Click to return to Standard." : "Standard: asks before sensitive actions. Click for Autonomous mode.";
-    modeSwitch.hidden = modeButton.hidden;
-    for (const option of modeSwitch.children) {
-      const active = (option.dataset.mode === "autonomous") === on;
-      option.setAttribute("aria-checked", String(active));
-      option.title = option.dataset.mode === "autonomous" ? "Autonomous: works through the task without routine approvals. Payments, sign-ins and Lima's security settings stay with you."
-        : "Standard: asks before sensitive actions.";
-    }
     autonomyLabel.hidden = !(inherited() && helperAutonomous);
     autonomyLabel.textContent = inherited() ? "⚡ Inherited autonomy" : "⚡ Autonomous";
     paintAutonomyPanel();
@@ -501,19 +437,50 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
       status.outside ? el("p", { class: "muted", text: `${plural(status.outside, "action")} happened outside Lima (publishing, sending, deleting) and can't be undone here.` }) : null,
       run.filesChanged ? el("button", { type: "button", class: "ghost", onclick: () => showView("activity") }, "Show steps") : null);
   }
+  // A workspace's other chats each have their own row in the sidebar.
+  const chatActions = el("div", { class: "row chat-actions", hidden: true });
+  function drawChatActions() {
+    const owner = !compact && workspace && !workspace.parentID && !workspace.browserTestURL ? workspace : null;
+    chatActions.hidden = !owner;
+    if (!owner) return;
+    const main = owner.conversationID === chatId;
+    const act = (label, run) => el("button", { class: "ghost", onclick: async event => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try { await run(); } catch (error) { reportError(error); } finally { button.disabled = false; }
+    } }, label);
+    chatActions.replaceChildren(
+      act("New chat", async () => {
+        const chat = await call("workspace.newChat", { id: owner.id });
+        bridge.openTab(`about:lima?chat=${encodeURIComponent(chat.id)}`);
+      }),
+      main ? null : act("Rename", async () => {
+        const name = prompt("Chat name", conversation.title)?.trim();
+        if (!name || name === conversation.title) return;
+        await call("workspace.renameChat", { id: owner.id, chatId, title: name });
+        conversation = await call("chat.get", { id: chatId });
+        draw();
+      }),
+      main ? null : act("Delete chat", async () => {
+        if (conversation.messages.length && !confirm(`Delete “${conversation.title}”? Its messages are deleted too.`)) return;
+        const mainChat = `about:lima?chat=${encodeURIComponent(owner.conversationID)}`;
+        await call("workspace.closeChat", { id: owner.id, chatId });
+        bridge.openTab(mainChat);
+      }));
+  }
   const body = el("div", { class: "chat-body solo" },
     el("section", { class: "chat-main" },
-      messages, progress, agents, steps, files,
+      el("div", { class: "chat-scroll" }, messages, markers, latest), progress, agents, steps, files,
       el("div", { class: "composer" }, waitBanner, autonomySummary, autonomyPanel, prompts.node, permissions, activity.node, recovery,
         el("div", { class: "composer-box" }, tray.node, input, completionMenu.node,
           el("div", { class: "composer-row" }, el("div", { class: "model-anchor" }, modelButton, modelPopover), modeButton, keysHint,
             el("span", { class: "spacer" }), stopButton, nowButton, sendButton)), queueHint,
-        el("p", { class: "ai-disclaimer", text: "AI can make mistakes. Check important details." }))));
+        el("div", { class: "chat-foot" }, context, el("p", { class: "ai-disclaimer", text: "AI can make mistakes. Check important details." })))));
   // Two rows: the workspace's chats (above, in the workspace) and this one:
   // who it is, then its views. Nothing pinned beside the conversation.
   app.replaceChildren(el("div", { class: compact ? "chat-page assistant-chat" : "chat-page" },
-    el("header", { class: "chat-head" }, character, el("div", { class: "chat-identity" }, title, subtitle), autonomyLabel, modeSwitch, el("span", { class: "spacer" }),
-      el("nav", { class: "chat-views", role: "tablist", "aria-label": "Views" }, chatTab, progressTab, agentsTab, stepsTab, filesTab)),
+    el("header", { class: "chat-head" }, character, el("div", { class: "chat-identity" }, title, subtitle), autonomyLabel, el("span", { class: "spacer" }),
+      chatActions, el("nav", { class: "chat-views", role: "tablist", "aria-label": "Views" }, chatTab, progressTab, agentsTab, stepsTab, filesTab)),
     body));
 
   const autosize = () => { input.style.height = "auto"; input.style.height = `${Math.min(220, input.scrollHeight)}px`; };
@@ -630,8 +597,11 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
     character.classList.toggle("workspace-chat-avatar", Boolean(conversation.workspaceID) && !compact);
     mascot.value = character.dataset.variant = conversation.mascot ?? "classic";
     prompts.draw();
-    if (!compact) setPage(workspace ? "Chat" : conversation.title, MASCOT);
-    title.textContent = name;
+    const mainChat = !workspace || workspace.conversationID === chatId;
+    if (!compact) setPage(workspace && mainChat ? "Chat" : conversation.title, "chat");
+    // The workspace, then which of its chats this is.
+    title.textContent = mainChat ? name : `${name} / ${conversation.title}`;
+    drawChatActions();
     const folder = workspace?.directory.split("/").filter(Boolean).pop();
     subtitle.textContent = workspace?.parentID ? `Helper · ${workspace.task ?? ""}` : [conversation.provider, conversation.model && conversation.model !== "default" ? conversation.model : null, folder].filter(Boolean).join(" · ");
     subtitle.title = workspace?.directory ?? "";
@@ -645,7 +615,7 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
     // Status and Activity must never stop the transcript from rendering.
     try { drawSteps(); } catch (error) { console.error(error); }
     try { paintNow(); } catch (error) { console.error(error); }
-    const atBottom = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 60;
+    const top = messages.scrollTop;
     const ids = new Set(conversation.messages.map(message => message.id));
     for (const id of settledMessages.keys()) if (!ids.has(id)) settledMessages.delete(id);
     messageElements.clear();
@@ -664,9 +634,28 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
     }));
     if (!conversation.messages.length) {
       messages.append(el("div", { class: "chat-empty" },
-        el("p", { text: workspace ? "Tell the agent what to do. It opens pages in Tabs, works in the Terminal, writes notes, and can spawn helper agents — all in the sidebar." : `Chat with ${conversation.provider}.` })));
+        el("p", { text: workspace ? "Tell the agent what to do. It can open pages, work in the project’s files, write notes and start helper agents. You can follow its work in the sidebar." : `Chat with ${conversation.provider}.` })));
     }
-    if (atBottom) messages.scrollTop = messages.scrollHeight;
+    // Redrawing clears the scroll position: put it back, or stay at the end.
+    if (following) followLatest(); else messages.scrollTop = top;
+    latest.hidden = following || nearEnd();
+    drawMarkers();
+    drawContext();
+  }
+
+  // Where this chat works.
+  function drawContext() {
+    const folder = workspace?.directory ?? conversation?.workingDirectory ?? "";
+    context.hidden = compact || !workspace;
+    context.replaceChildren(el("span", { text: "This Mac" }), folder ? el("span", { title: folder, text: folder.split("/").filter(Boolean).pop() ?? folder }) : null,
+      branch ? el("span", { text: branch }) : null);
+  }
+  async function refreshBranch() {
+    if (!workspace || compact) return;
+    const next = await call("fs.gitBranch", { path: workspace.directory }).catch(() => null);
+    if (signal.aborted || next === branch) return;
+    branch = next;
+    drawContext();
   }
 
   function messageNode(message) {
@@ -695,8 +684,6 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
     const steps = mergeSteps((message.steps?.length ? message.steps : (message.tools ?? []).map(tool => ({ tool })))
       .filter(step => visibleTools([step.tool]).length), cwd);
     if (steps.length) {
-      const added = steps.reduce((sum, step) => sum + (step.added ?? 0), 0);
-      const removed = steps.reduce((sum, step) => sum + (step.removed ?? 0), 0);
       const streaming = message.status === "streaming";
       const row = (step, index) => el("li", {}, stepRow(step, { active: streaming && index === steps.length - 1, chatId, cwd }));
       // Phases: runs of the same kind of work, each folding its steps. The
@@ -714,13 +701,18 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
         if (current) details.open = true;
         return details;
       });
-      const files = new Set(steps.map(step => stepParts(step.tool ?? "", { cwd })).filter(part => part.kind === "file" || part.kind === "files").map(part => part.full)).size;
-      node.append(el("div", { class: "steps-log" },
-        el("div", { class: "steps-head" }, el("strong", { text: streaming ? "Working" : "Done" }),
-          el("span", { class: "muted", text: [`${steps.length} action${steps.length === 1 ? "" : "s"}`, files ? `${files} file${files === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ") }),
-          stepSummary(steps, cwd),
-          added || removed ? el("span", { class: "tool-diff" }, added ? el("span", { class: "diff-add", text: `+${added}` }) : null, removed ? el("span", { class: "diff-del", text: `−${removed}` }) : null) : null),
-        el("div", { class: "step-phases" }, phaseNodes)));
+      // One quiet row for the reply's work. Steps are saved apart from its
+      // text, so their place between its paragraphs isn't known.
+      const open = streaming || openLogs.has(message.id);
+      const failed = message.status === "failed" && message.error?.kind !== "cancelled";
+      const log = el("details", { class: "steps-log", open, "data-state": streaming ? "working" : failed ? "failed" : null,
+        ontoggle: event => { if (event.currentTarget.open) openLogs.add(message.id); else openLogs.delete(message.id); } },
+        el("summary", { class: "steps-head" },
+          streaming ? null : icon(failed ? "warning" : message.status === "complete" ? "check" : "stop"),
+          el("span", { text: summarizeSteps(steps, { cwd }) }),
+          streaming ? el("span", { class: "muted steps-time", "data-since": String(message.createdAt) }, `· ${duration(Date.now() - message.createdAt)}`) : null),
+        el("div", { class: "step-phases" }, phaseNodes));
+      node.append(log);
     }
     const body = markdown(message.text, { onTaskToggle: () => {}, breaks: true, taskReports: true });
     if (message.status === "streaming") body.classList.add("typing");
@@ -754,7 +746,9 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
           } }, "Don't retry")));
       }
     } else if (message.status === "complete" && message.text) {
-      const results = resultCards(message);
+      const changes = changesCard(message);
+      if (changes) node.append(changes);
+      const results = resultCards(message, { files: !changes });
       if (results) node.append(results);
       // Copy it, or keep it as a note.
       node.append(el("div", { class: "reply-actions" },
@@ -775,7 +769,38 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
   }
 
   /** Cards for what a finished reply changed, each one opens it. */
-  function resultCards(message) {
+  /** The files this reply's edits name. Counts are Git's, for everything
+   * since the last commit, which can include other people's changes. */
+  function changesCard(message) {
+    if (!workspace || workspace.parentID || compact) return null;
+    const files = editedFiles(message.steps ?? [], { cwd: workspace.directory });
+    if (!files.length) return null;
+    const rows = files.slice(0, 30).map(path => {
+      const counted = el("span", { class: "file-counts" });
+      const open = path => bridge.openTab(`about:lima?view=files&project=${encodeURIComponent(workspace.id)}&path=${encodeURIComponent(path)}`);
+      return { path, counted, node: el("li", {}, el("button", { class: "ghost", title: "Open in Project files", onclick: () => open(path) }, el("span", { text: path })), counted) };
+    });
+    let loaded = false;
+    return el("details", { class: "changes-card", ontoggle: async event => {
+      if (!event.currentTarget.open || loaded) return;
+      loaded = true;
+      // One at a time: each one runs Git.
+      for (const row of rows) {
+        if (signal.aborted) return;
+        const diff = await call("project.diff", { id: workspace.id, path: row.path }).catch(() => null);
+        if (diff && diff.added !== null && diff.removed !== null) {
+          row.counted.replaceChildren(el("span", { class: "added", text: `+${diff.added}` }), " ", el("span", { class: "removed", text: `−${diff.removed}` }));
+        }
+      }
+    } },
+      el("summary", {}, icon("file"), el("strong", { text: `${files.length} file${files.length === 1 ? "" : "s"} edited` }), el("span", { class: "spacer" }),
+        el("span", { class: "muted", text: "View changes" })),
+      el("ul", {}, rows.map(row => row.node)),
+      files.length > rows.length ? el("p", { class: "muted", text: `And ${files.length - rows.length} more.` }) : null,
+      el("p", { class: "muted", text: "Line counts are from Git and cover every change since the last commit, not only this reply’s." }));
+  }
+
+  function resultCards(message, { files: showFiles = true } = {}) {
     const found = replyResults(message, { cwd: workspace?.directory ?? conversation?.workingDirectory ?? "" });
     const cards = [];
     const card = (glyph, heading, detail, label, run) => el("div", { class: "result-card" },
@@ -789,7 +814,7 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
       cards.push(node);
     }
     for (const page of found.pages) cards.push(card("globe", page.title, page.url.replace(/^https?:\/\/(www\.)?/, "").slice(0, 60), "Open", () => bridge.openTab(page.url)));
-    if (found.files.length) cards.push(card("file", found.files.length === 1 ? found.files[0].name : `${found.files.length} files changed`,
+    if (showFiles && found.files.length) cards.push(card("file", found.files.length === 1 ? found.files[0].name : `${found.files.length} files changed`,
       found.files.map(file => file.name).slice(0, 4).join(", "), "Show", () => showView("files")));
     if (found.arranged) cards.push(card("folder", "Sidebar reorganized", "Folders, icons and tab names", null));
     if (found.scheduled) cards.push(card("calendar", "Scheduled task", "Runs on its own; see Scheduled Tasks", "Open", () => bridge.openTab("about:lima?view=schedules")));
@@ -897,6 +922,7 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
 
   async function drawWorkspaceModules() {
     if (compact || signal.aborted) return;
+    refreshBranch();
     if (workspace) progressTab.hidden = false;
     const request = ++modulesRequest;
     const [all, chats, providerAgents] = await Promise.all([

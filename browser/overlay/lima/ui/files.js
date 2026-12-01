@@ -14,7 +14,7 @@ function diffView(diff) {
     diffLines(diff.text).map(line => el("span", { "data-kind": line.kind, text: `${line.text}\n` })));
 }
 
-export async function renderFiles(app, id) {
+export async function renderFiles(app, id, startPath = null) {
   setPage("Project Files", "folder");
   let workspace = null;
   let worktree = null;
@@ -22,6 +22,8 @@ export async function renderFiles(app, id) {
   let grid = prefs.get("files.view", "list") === "grid";
   let redraws = 0;
   const history = createHistory({ path: "", view: "folder" });
+  // The runtime checks the path, like any other.
+  if (startPath) history.go({ path: startPath, view: "diff" });
   const params = extra => ({ id, ...(worktree ? { worktree } : {}), ...extra });
 
   const status = el("p", { class: "muted files-status", role: "status" });

@@ -57,7 +57,7 @@ const LAST_VIEWED_PREF = "lima.workspaces.lastViewed";
 const SHARED_VALUE = "lima-shared-with";
 const MAP_PREF = "lima.workspaces.sidebar";
 const BOOKMARK_ROOT_PREF = "lima.workspaces.bookmarkRoot";
-const MASCOT = "resource://lima-ui/marks/companion.svg";
+const CHAT_ICON = "resource://lima-ui/icons/chat.svg";
 const TERMINAL_ICON = "resource://lima-ui/icons/terminal.svg";
 const NOTE_ICON = "resource://lima-ui/icons/note.svg";
 const IMAGE_ICON = "resource://lima-ui/icons/image.svg";
@@ -141,6 +141,17 @@ class Workspaces {
   /** Workspace ID → how many notes are linked to it. */
   #noteCounts = new Map();
   #previousTab = new WeakMap();
+  /** Workspace ID → its chats besides the main one: [{ id, title }]. Missing
+   * until they've been read, so no chat's tab closes before then. */
+  #chats = new Map();
+
+  async #refreshChats(id) {
+    if (!this.#workspaces.get(id) || this.#workspaces.get(id).parentID) return;
+    try {
+      const chats = await lazy.LimaBridge.request("workspace.chats", { id });
+      this.#chats.set(id, chats.filter(chat => !chat.main).map(({ id: chatID, title }) => ({ id: chatID, title })));
+    } catch (error) { log(`chats: ${error.message}`); }
+  }
 
   /** The top-level workspace a workspace or helper belongs to. */
   #root(id) {
@@ -392,6 +403,12 @@ class Workspaces {
           }
           break;
         }
+        case "workspace.chats":
+          this.#enqueue(async () => {
+            await this.#refreshChats(data.id);
+            await this.reconcile(this.#workspaces.get(data.id));
+          });
+          break;
         case "workspace.resources":
           this.#refreshNoteCount(data.id);
           break;
@@ -439,6 +456,7 @@ class Workspaces {
       for (const workspace of all) if (!this.#workspaces.has(workspace.id)) this.#workspaces.set(workspace.id, workspace);
       // New workspace folders go to the AI Space, so it has to exist first.
       await lazy.LimaSpaces.prepare(this.#win()).catch(error => log(`AI Space: ${error}`));
+      await Promise.all(all.filter(w => !w.parentID).map(w => this.#refreshChats(w.id)));
       // Parents before helpers, so Agents folders have somewhere to go.
       for (const workspace of all.filter(w => !w.parentID)) await this.reconcile(this.#workspaces.get(workspace.id));
       for (const workspace of all.filter(w => w.parentID)) await this.reconcile(this.#workspaces.get(workspace.id));
@@ -716,7 +734,8 @@ class Workspaces {
 
   #coreEntries(workspace) {
     const entries = [];
-    if (workspace.conversationID) entries.push({ url: `about:lima?chat=${workspace.conversationID}`, title: "Chat", icon: MASCOT });
+    if (workspace.conversationID) entries.push({ url: `about:lima?chat=${workspace.conversationID}`, title: "Chat", icon: CHAT_ICON });
+    for (const chat of this.#chats.get(workspace.id) ?? []) entries.push({ url: `about:lima?chat=${chat.id}`, title: chat.title, icon: CHAT_ICON });
     for (const tab of workspace.tabs.filter(t => t.url.startsWith("about:lima") && !isNote(t.url) && !imageWorkspaceForURL(t.url))) {
       entries.push({ url: tab.url, title: tab.title, icon: NOTE_ICON });
     }
@@ -803,7 +822,9 @@ class Workspaces {
     for (const tab of folder.tabs) {
       if (tab.group !== folder) continue;
       const url = tabURL(tab);
-      if (/^about:lima\?(terminal|chat|workspace)=/.test(url) && !wanted.has(url)) {
+      // Until this workspace's chats are known, any chat could be one of them.
+      const unknownChat = !helper && url.startsWith("about:lima?chat=") && !this.#chats.has(workspace.id);
+      if (/^about:lima\?(terminal|chat|workspace)=/.test(url) && !wanted.has(url) && !unknownChat) {
         if (tab.selected && url.startsWith("about:lima?terminal=") && nextTerminal &&
             !folder.tabs.some(other => tabURL(other) === nextTerminal.url)) {
           this.#configureTab(win, tab, workspace, nextTerminal);
@@ -858,8 +879,9 @@ class Workspaces {
         tab.setAttribute("undiscardable", "true");
         if (tab.selected) this.#activateLimaTab(win, tab, url);
       }
-      if (!tab.hasAttribute("pending") || tab.getAttribute("image")) continue;
-      const icon = imageWorkspaceForURL(url) ? IMAGE_ICON : url?.startsWith("about:lima?chat=") ? MASCOT
+      const old = /companion\.svg/.test(tab.getAttribute("image") ?? "");
+      if (!tab.hasAttribute("pending") || (tab.getAttribute("image") && !old)) continue;
+      const icon = imageWorkspaceForURL(url) ? IMAGE_ICON : url?.startsWith("about:lima?chat=") ? CHAT_ICON
         : url?.startsWith("about:lima?terminal=") ? TERMINAL_ICON : url?.startsWith("about:lima?note=") ? NOTE_ICON : null;
       if (icon) { tab.setAttribute("lima-icon", icon); try { win.gBrowser.setIcon(tab, icon); } catch {} }
     }
@@ -1333,6 +1355,7 @@ class Workspaces {
     delete map[id];
     this.#saveMap(map);
     this.#noteCounts.delete(id);
+    this.#chats.delete(id);
     const viewed = this.#lastViewed();
     if (id in viewed) {
       delete viewed[id];

@@ -5,7 +5,7 @@ import LimaProtocol
 /// More than one chat in a workspace. The workspace's own chat stays its
 /// main one (the sidebar, tasks and the Companion talk to it); the user can
 /// open more beside it, each with the same agent, folder and tools, and
-/// close them again. They show as tabs at the top of the workspace's chat.
+/// close them again. Each has its own address and its own row in the sidebar.
 extension Runtime {
     func registerWorkspaceChats() {
         register("workspace.chats") { [unowned self] params, context in
@@ -29,6 +29,20 @@ extension Runtime {
             self.focus.bind(conversation: conversation.id, to: workspace.id)
             self.broadcast("workspace.chats", .object(["id": .string(workspace.id)]))
             return try JSONValue.from(conversation)
+        }
+        // Not the main chat: the sidebar shows that one as Chat.
+        register("workspace.renameChat") { [unowned self] params, context in
+            guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Only you can rename a workspace chat.") }
+            let workspace = try await self.workspaces.get(try params.string("id"))
+            let chatID = try params.string("chatId")
+            let title = String(try params.string("title").split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(60))
+            guard !title.isEmpty else { throw BridgeError(.badRequest, "Enter a name for this chat.") }
+            guard chatID != workspace.conversationID, try await self.conversations.get(chatID).workspaceID == workspace.id else {
+                throw BridgeError(.badRequest, "That chat can’t be renamed here.")
+            }
+            _ = try await self.conversations.rename(chatID, title: title)
+            self.broadcast("workspace.chats", .object(["id": .string(workspace.id)]))
+            return await self.workspaceChats(workspace)
         }
         register("workspace.closeChat") { [unowned self] params, context in
             guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Only you can close a workspace chat.") }

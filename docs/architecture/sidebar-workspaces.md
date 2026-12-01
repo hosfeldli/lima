@@ -108,6 +108,18 @@ Space and its tabs.
   use shared tabs. Actions need the same approvals as on any workspace page.
 - Workspace groups are ordinary folders in Workspaces.
 
+## Chats
+
+- Each of a workspace's chats has its own address and its own row in the sidebar, so the page has no row of chat tabs.
+  Closing a chat's tab keeps the chat, and its row comes back the next time the sidebar updates. Only **Delete chat**
+  deletes it. The reconciler closes no chat's tab until it has read that workspace's chats. Chats use a chat icon, and
+  Pip is only in the header.
+- Steps are saved apart from a reply's text, so a reply has one group of steps (`summarizeSteps`), not groups between
+  its paragraphs. Lima adds reported line counts to the latest step, which can be the wrong file, so those aren't
+  shown. The changes card gets its counts from Git, for everything since the last commit.
+- New text is followed until you scroll up. Redraws keep your place, and **Jump to Latest** takes you back to the end.
+- There's no context ring: Lima doesn't record any context use from the providers.
+
 ## Project files and page settings
 
 - **The file explorer** (`about:lima?view=files&project=`, `ProjectFiles`) is only for you: agents can't call

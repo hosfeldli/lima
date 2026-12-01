@@ -1083,6 +1083,97 @@ const done = arguments[arguments.length - 1];
 """
 
 
+# A workspace's other chats in the sidebar, then a long chat's reading place.
+CHATS = """
+const done = arguments[arguments.length - 1];
+(async () => {
+  const { LimaBridge } = ChromeUtils.importESModule("resource://lima/LimaBridge.sys.mjs");
+  const { LimaWorkspaces, tabURL } = ChromeUtils.importESModule("resource://lima/LimaWorkspaces.sys.mjs");
+  const wait = ms => new Promise(resolve => window.setTimeout(resolve, ms));
+  const until = async test => { for (let i = 0; i < 80 && !test(); i++) await wait(100); return !!test(); };
+  const request = (method, params) => LimaBridge.request(method, params);
+  const workspace = await request("workspace.create", { name: "Chats smoke", provider: "claude" });
+  await until(() => LimaWorkspaces.folderFor(workspace.id, "folder", window));
+  const rows = id => [...gZenWorkspaces.allStoredTabs].filter(tab => !tab.closing && tabURL(tab) === `about:lima?chat=${id}` && LimaWorkspaces.workspaceForTab(tab) === workspace.id);
+  const result = {};
+  const before = gBrowser.selectedTab;
+  const second = await request("workspace.newChat", { id: workspace.id });
+  result.row = await until(() => rows(second.id).length === 1) && rows(workspace.conversationID).length === 1;
+  result.quiet = gBrowser.selectedTab === before;
+  await request("workspace.renameChat", { id: workspace.id, chatId: second.id, title: "Design  review" });
+  result.renamed = (await request("workspace.chats", { id: workspace.id })).some(chat => chat.id === second.id && chat.title === "Design review");
+  // Closing its tab keeps the chat, and its row comes back.
+  gBrowser.removeTab(rows(second.id)[0], { animate: false });
+  await wait(600);
+  result.kept = (await request("workspace.chats", { id: workspace.id })).some(chat => chat.id === second.id);
+  await request("workspace.rename", { id: workspace.id, name: "Chats smoke two" });
+  result.rowBack = await until(() => rows(second.id).length === 1);
+  let refused = false;
+  try { await request("workspace.renameChat", { id: workspace.id, chatId: workspace.conversationID, title: "x" }); } catch { refused = true; }
+  result.mainStays = refused;
+  // Only Companion chats take recorded messages; the page is the same one.
+  const long = await request("chat.create", { provider: "claude", companion: true });
+  for (let i = 0; i < 12; i++) {
+    await request("chat.record", { id: long.id, role: i % 2 ? "assistant" : "user", text: `Message ${i}. ` + "A longer line of text to read. ".repeat(40) });
+  }
+  return { result, workspace: workspace.id, main: workspace.conversationID, second: second.id, long: long.id };
+})().then(done, error => done({ error: String(error), stack: error.stack }));
+"""
+
+CHAT_HEAD = """
+const done = arguments[arguments.length - 1];
+(async () => {
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const names = () => [...document.querySelectorAll(".chat-actions button")].map(node => node.textContent).join();
+  for (let i = 0; i < 80 && !names(); i++) await wait(100);
+  await wait(500);
+  const title = document.querySelector(".chat-title").textContent;
+  const context = document.querySelector(".chat-context");
+  return { actions: names() === "New chat,Rename,Delete chat" || names(),
+    title: title === "Chats smoke two / Design review" || title,
+    noTabs: !document.querySelector(".chat-tabs"),
+    context: (!context.hidden && context.textContent.startsWith("This Mac")) || context.textContent };
+})().then(done, error => done({ error: String(error), stack: error.stack }));
+"""
+
+READING = """
+const done = arguments[arguments.length - 1];
+(async () => {
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const until = async test => { for (let i = 0; i < 80 && !test(); i++) await wait(100); return !!test(); };
+  const list = () => document.querySelector(".messages");
+  const atEnd = () => list().scrollHeight - list().scrollTop - list().clientHeight < 60;
+  const result = {};
+  result.loaded = await until(() => list()?.children.length === 12) && await until(atEnd);
+  result.markers = document.querySelectorAll(".chat-markers button").length === 12;
+  const width = document.querySelector(".msg.assistant").getBoundingClientRect().width;
+  result.width = width > 300 && width <= 840;
+  document.querySelector(".chat-markers button").click();
+  await wait(300);
+  const jump = document.querySelector(".chat-latest");
+  result.jumped = list().scrollTop < 60 && !jump.hidden;
+  return result;
+})().then(done, error => done({ error: String(error), stack: error.stack }));
+"""
+
+# After a new message arrives while you're reading further up.
+STILL_READING = """
+const done = arguments[arguments.length - 1];
+(async () => {
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const list = document.querySelector(".messages");
+  for (let i = 0; i < 80 && list.children.length < 13; i++) await wait(100);
+  const result = { arrived: list.children.length === 13, held: list.scrollTop < 60 };
+  const jump = document.querySelector(".chat-latest");
+  result.offered = !jump.hidden;
+  jump.click();
+  await wait(300);
+  result.latest = list.scrollHeight - list.scrollTop - list.clientHeight < 60 && jump.hidden;
+  return result;
+})().then(done, error => done({ error: String(error), stack: error.stack }));
+"""
+
+
 class SmokePage(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
@@ -1111,6 +1202,49 @@ def verify_project(send):
         notebook = run_script(send, "content", NOTEBOOK)
     good = lambda checks: bool(checks) and all(value is True for value in checks.values())
     return good(result) or result, good(notebook) or notebook
+
+
+def verify_chats(send):
+    setup = run_script(send, "chrome", CHATS)
+    if "error" in setup:
+        return setup
+    result = setup["result"]
+    send("Marionette:SetContext", {"value": "content"})
+    send("WebDriver:Navigate", {"url": f"about:lima?chat={setup['second']}"})
+    result.update(run_script(send, "content", CHAT_HEAD))
+    send("Marionette:SetContext", {"value": "content"})
+    send("WebDriver:Navigate", {"url": f"about:lima?chat={setup['long']}"})
+    result.update(run_script(send, "content", READING))
+    run_script(send, "chrome", """
+      const done = arguments[arguments.length - 1];
+      const { LimaBridge } = ChromeUtils.importESModule("resource://lima/LimaBridge.sys.mjs");
+      LimaBridge.request("chat.record", { id: arguments[0], role: "assistant", text: "A new reply" }).then(() => done(true), () => done(false));
+    """, [setup["long"]])
+    result.update(run_script(send, "content", STILL_READING))
+    # The main chat keeps its own page, with nothing to rename or delete.
+    send("Marionette:SetContext", {"value": "content"})
+    send("WebDriver:Navigate", {"url": f"about:lima?chat={setup['main']}"})
+    result["mainChat"] = run_script(send, "content", """
+      const done = arguments[arguments.length - 1];
+      (async () => {
+        const names = () => [...document.querySelectorAll(".chat-actions button")].map(node => node.textContent).join();
+        for (let i = 0; i < 80 && !names(); i++) await new Promise(resolve => setTimeout(resolve, 100));
+        return names() === "New chat" || names();
+      })().then(done, error => done(String(error)));
+    """)
+    result["deleted"] = run_script(send, "chrome", """
+      const done = arguments[arguments.length - 1];
+      const [workspace, chat] = arguments;
+      (async () => {
+        const { LimaBridge } = ChromeUtils.importESModule("resource://lima/LimaBridge.sys.mjs");
+        const { LimaWorkspaces, tabURL } = ChromeUtils.importESModule("resource://lima/LimaWorkspaces.sys.mjs");
+        await LimaBridge.request("workspace.closeChat", { id: workspace, chatId: chat });
+        const row = () => [...gZenWorkspaces.allStoredTabs].some(tab => !tab.closing && tabURL(tab) === `about:lima?chat=${chat}` && LimaWorkspaces.workspaceForTab(tab) === workspace);
+        for (let i = 0; i < 60 && row(); i++) await new Promise(resolve => window.setTimeout(resolve, 100));
+        return !row();
+      })().then(done, error => done(String(error)));
+    """, [setup["workspace"], setup["second"]])
+    return True if all(value is True for value in result.values()) else result
 
 
 def verify_files(send):
@@ -1259,6 +1393,7 @@ def verify_browser(connection, compiled):
     checks["help"] = verify_help(send)
     checks["project"], checks["notebook"] = verify_project(send)
     checks["files"] = verify_files(send)
+    checks["chats"] = verify_chats(send)
     # Mini Lima: a link from another app opens in a small window, and Open in Lima moves it home.
     checks["miniLima"] = run_script(send, "chrome", MINI)
     run_script(send, "chrome", """

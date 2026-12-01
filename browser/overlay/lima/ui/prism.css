@@ -2400,3 +2400,47 @@ a.note-link:hover { border-bottom-style: solid; }
 .file-counts .added { color: var(--ok); }
 .file-counts .removed { color: var(--danger); }
 .file-image { max-inline-size: 100%; max-block-size: 72vh; object-fit: contain; }
+
+/* Chat: one centred column, plain replies, and quiet rows for the work. */
+.chat-scroll { position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.chat-scroll[hidden] { display: none; }
+.chat-page:not(.assistant-chat) {
+  --chat-width: 840px;
+  & .messages { padding: 20px 24px; }
+  & .messages > * { box-sizing: border-box; inline-size: 100%; max-inline-size: var(--chat-width); margin: 0 auto 22px; }
+  & .msg { font-size: 15px; line-height: 1.55; }
+  & .msg.user .bubble { font-size: 15px; line-height: 1.55; border-radius: 12px; }
+  & .composer { box-sizing: border-box; inline-size: 100%; max-inline-size: calc(var(--chat-width) + 48px); margin-inline: auto; padding-inline: 24px; }
+  & .composer-box { padding: 10px 12px; border-radius: 18px; }
+  & .composer-box textarea { min-block-size: 48px; font-size: 15px; }
+}
+.steps-log { display: block; margin: 0 0 10px; padding: 0; border: 0; background: transparent; }
+.steps-log > summary.steps-head { display: flex; align-items: center; gap: 6px; min-block-size: 26px; color: var(--ink-2); font-size: 12px; list-style: none; cursor: default; border-radius: 6px; }
+.steps-log > summary:hover { color: var(--ink); }
+.steps-log > summary:focus-visible, .changes-card > summary:focus-visible { outline: 2px solid var(--action); outline-offset: 1px; }
+.steps-head .icon { flex: none; inline-size: 13px; block-size: 13px; }
+.steps-log[data-state="failed"] > summary { color: var(--danger); }
+.changes-card { margin-block-start: 12px; border: 1px solid var(--line); border-radius: 12px; font-size: 13px; }
+.changes-card > summary { display: flex; align-items: center; gap: 8px; padding: 9px 12px; list-style: none; cursor: default; border-radius: 12px; }
+.changes-card > summary .icon { inline-size: 15px; block-size: 15px; }
+.changes-card ul { list-style: none; margin: 0; padding: 0 6px; }
+.changes-card li { display: flex; align-items: center; gap: 8px; }
+.changes-card li button { flex: 1; justify-content: start; min-inline-size: 0; }
+.changes-card li button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.changes-card p { margin: 6px 12px 10px; font-size: 12px; }
+.chat-markers { position: absolute; inset-block: 12px; inset-inline-end: 0; display: flex; flex-direction: column; justify-content: center; inline-size: 14px; }
+.chat-markers[hidden] { display: none; }
+.chat-markers button { flex: 0 1 12px; min-block-size: 3px; inline-size: 14px; padding: 0; border: 0; border-radius: 0; background: transparent; }
+.chat-markers button::before { content: ""; display: block; inline-size: 6px; block-size: 2px; margin-inline-start: auto; border-radius: 1px; background: var(--ink-3); }
+.chat-markers button:is(:hover, :focus-visible)::before { inline-size: 14px; background: var(--ink); }
+.chat-markers [data-kind="user"]::before { inline-size: 10px; }
+.chat-markers [data-kind="error"]::before { background: var(--danger); }
+.chat-markers [data-kind="active"]::before { background: var(--action); }
+.chat-latest { position: absolute; inset-block-end: 10px; inset-inline-start: 50%; translate: -50% 0; border-radius: 999px; background: var(--paper); box-shadow: 0 2px 10px rgb(0 0 0 / .16); }
+.chat-latest[hidden], .chat-actions[hidden] { display: none; }
+.chat-foot { display: flex; align-items: center; gap: 12px; min-block-size: 26px; padding-inline: 4px; }
+.chat-foot .ai-disclaimer { margin: 0 0 0 auto; }
+.chat-context { display: flex; gap: 12px; min-inline-size: 0; color: var(--ink-2); font-size: 12px; }
+.chat-context[hidden] { display: none; }
+.chat-context span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-page .chat-title { line-height: 1.35; }

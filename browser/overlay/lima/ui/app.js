@@ -49,7 +49,7 @@ const routes = [
     if (workspace && params.has("animationDocument")) return renderStudioAnimation(app, workspace, params.get("animationDocument"));
     return renderImageStudio(app, workspace, params.get("imageDocument"));
   }],
-  [() => params.get("view") === "files" && params.has("project"), () => renderFiles(app, params.get("project"))],
+  [() => params.get("view") === "files" && params.has("project"), () => renderFiles(app, params.get("project"), params.get("path"))],
   [() => params.get("view") === "agent" && params.has("id"), () => renderTrackedAgent(app, params.get("id"))],
   [() => params.get("view") === "assistant", () => renderAssistant(app, params.get("workspaceId"))],
   [() => params.has("workspace"), () => renderWorkspace(app, params.get("workspace"))],
