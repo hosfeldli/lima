@@ -391,13 +391,23 @@ export class LimaParent extends JSWindowActorParent {
         if (payload?.action === "disable") return LimaPasswords.disable();
         return LimaPasswords.status();
       }
-      // Workspaces moved out of Browse: what moved, and putting some back.
+      // Moving existing workspaces out of Browse: the review before anything
+      // moves, what has moved, and putting some back.
+      case "layoutPlan":
+      case "layoutMove":
+      case "layoutLater":
       case "layoutReview":
       case "layoutRestore": {
-        if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Review this in Lima Settings.");
+        const reviewing = /^about:lima\?view=layout(&|$)/.test(browser?.currentURI?.spec ?? "");
+        if (!(isSettingsPage(browser) || reviewing) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Review this in Lima Settings.");
         const { LimaSpaces } = ChromeUtils.importESModule("resource://lima/LimaSpaces.sys.mjs");
+        const ids = (Array.isArray(payload?.ids) ? payload.ids : []).filter(id => typeof id === "string").slice(0, 200);
+        if (kind === "layoutPlan") return LimaSpaces.plan(win);
         if (kind === "layoutReview") return LimaSpaces.review(win);
-        return LimaSpaces.restore(win, (Array.isArray(payload?.ids) ? payload.ids : []).filter(id => typeof id === "string").slice(0, 200));
+        if (kind === "layoutRestore") return LimaSpaces.restore(win, ids);
+        // Only the review itself, which shows what would move, can move anything.
+        if (!reviewing) throw new Error("Open the review first.");
+        return kind === "layoutMove" ? LimaSpaces.move(win, ids) : LimaSpaces.later();
       }
       case "diagnostics": {
         if (!isSettingsPage(browser)) throw new Error("Open diagnostics in Lima Settings.");
@@ -474,17 +484,22 @@ export class LimaParent extends JSWindowActorParent {
       }
       case "cleanupAnalyze":
       case "cleanupApply":
-      case "cleanupUndo": {
+      case "cleanupUndo":
+      case "cleanupClearable":
+      case "cleanupClear": {
         if (!/^about:lima\?view=cleanup(&|$)/.test(browser?.currentURI?.spec ?? "")) throw new Error("Clean up tabs from the cleanup page.");
         const { LimaTabCleanup } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
-        if (kind === "cleanupAnalyze") return LimaTabCleanup.analyze(win);
-        if (kind === "cleanupApply") {
-          const changes = (Array.isArray(payload?.changes) ? payload.changes : []).slice(0, 500)
-            .filter(change => typeof change?.tabId === "string" && ["close", "unload", "group"].includes(change.action))
-            .map(change => ({ tabId: change.tabId, action: change.action, destination: typeof change.destination === "string" ? change.destination.slice(0, 60) : null }));
-          return LimaTabCleanup.apply(win, changes);
-        }
-        return LimaTabCleanup.undo(win, String(payload?.id ?? ""));
+        const scope = typeof payload?.scope === "string" ? payload.scope : payload?.scope === null ? null : undefined;
+        const strings = value => (Array.isArray(value) ? value : []).filter(item => typeof item === "string").slice(0, 1000);
+        if (kind === "cleanupAnalyze") return LimaTabCleanup.analyze(win, scope);
+        if (kind === "cleanupUndo") return LimaTabCleanup.undo(win, String(payload?.id ?? ""));
+        if (scope === undefined) throw new Error("Choose what to clean up.");
+        if (kind === "cleanupApply") return LimaTabCleanup.applySuggestions(win, scope, strings(payload.keys));
+        const folder = scope && win.document.getElementById(scope);
+        if (scope && !folder?.isZenFolder) throw new Error("That folder is gone.");
+        const pinned = payload.pinned === true;
+        if (kind === "cleanupClearable") return LimaTabCleanup.clearable(win, folder, { pinned });
+        return LimaTabCleanup.clearFolder(win, folder, { pinned, only: strings(payload.tabIds) });
       }
       // Teach Lima, from its page: record in the tab you were on, or run.
       case "teachStart":

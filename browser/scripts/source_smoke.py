@@ -507,6 +507,9 @@ const done = arguments[arguments.length - 1];
     const home = gZenWorkspaces.getWorkspaces().find(space => space.uuid !== ai)?.uuid;
     const spaceOf = node => node.closest("zen-workspace")?.id;
     const viewStayed = leftAlone;
+    // A new profile has nothing to move, so it never sees the review.
+    const newProfile = Services.prefs.getStringPref("lima.spaces.review", "") === "" && !LimaSpaces.plan(window).length &&
+      ![...gBrowser.tabs].some(item => item.linkedBrowser.currentURI.spec === "about:lima?view=layout");
     const bar = document.getElementById("lima-space-switcher");
     const pick = async name => { bar.querySelector(`[data-space=${name}]`).click(); await wait(1200); };
     const pressed = () => bar.querySelector("[aria-pressed=true]")?.dataset.space;
@@ -536,7 +539,24 @@ const done = arguments[arguments.length - 1];
     shared.groupContainer.append(mixed);
     gBrowser.tabContainer._invalidateCachedTabs();
     const active = gZenWorkspaces.activeWorkspace;
-    await LimaSpaces.migrate(window);
+    // Nothing moves until you choose, and only clear things are chosen for you.
+    const planned = LimaSpaces.plan(window);
+    const find = node => planned.find(item => item.id === node.id);
+    const reviewFirst = spaceOf(group) === home && spaceOf(mixed) === home && find(group)?.reason === null && find(group).folder &&
+      /Mixed/.test(find(mixed)?.reason) && find(mixed).parentLabel === "Mixed" && !find(only);
+    // If the record can't be saved, nothing moves.
+    // The module has its own IOUtils, so changing this window's does nothing.
+    const { IOUtils: files } = Cu.getGlobalForObject(LimaSpaces);
+    const write = files.writeJSON;
+    let refused = "";
+    try {
+      files.writeJSON = async () => { throw new Error("made-up full disk"); };
+      await LimaSpaces.move(window, [group.id]);
+    } catch (error) { refused = String(error); } finally { files.writeJSON = write; }
+    const needsBackup = /Nothing moved/.test(refused) && spaceOf(group) === home && LimaSpaces.plan(window).length === planned.length;
+    // Two requests at once (two windows) never move anything twice.
+    const [first, second] = await Promise.allSettled([LimaSpaces.move(window, [group.id, mixed.id, "missing"]), LimaSpaces.move(window, [group.id])]);
+    const movedOnce = first.value === 2 && second.status === "rejected" && await LimaSpaces.move(window, [group.id, mixed.id]) === 0;
     const migrated = spaceOf(group) === ai && only.group === group && spaceOf(mixed) === ai && spaceOf(shared) === home &&
       own.group === shared && own.getAttribute("zen-workspace-id") === home &&
       [...only.tabs].every(item => item.getAttribute("zen-workspace-id") === ai);
@@ -545,8 +565,7 @@ const done = arguments[arguments.length - 1];
     // Moved back by hand, it stays.
     gZenWorkspaces.workspaceElement(home).pinnedTabsContainer.prepend(mixed);
     gZenFolders.changeFolderToSpace(mixed, home, { hasDndSwitch: true });
-    await LimaSpaces.migrate(window);
-    const respected = spaceOf(mixed) === home;
+    const respected = !LimaSpaces.plan(window).length && !(await LimaSpaces.offer(window)) && spaceOf(mixed) === home;
     // Put back beside what it was next to, as a whole folder, and only once.
     const listed = await LimaSpaces.review(window);
     const reviewed = listed.some(item => item.id === group.id && item.from === null) && !listed.some(item => item.id === mixed.id || item.id === only.id);
@@ -554,7 +573,7 @@ const done = arguments[arguments.length - 1];
     const restoredGroup = putBack === 1 && spaceOf(group) === home && only.group === group && group.getAttribute("zen-workspace-id") === home &&
       [...only.tabs].every(item => item.getAttribute("zen-workspace-id") === home) &&
       group.nextElementSibling === shared;
-    await LimaSpaces.migrate(window);
+    await LimaSpaces.offer(window);
     const notAgain = spaceOf(group) === home && !(await LimaSpaces.review(window)).some(item => item.id === group.id);
     const row = document.getElementById("lima-notebook-row");
     const notebook = row?.textContent === "Notebook" && row.getBoundingClientRect().height >= 28 &&
@@ -582,8 +601,8 @@ const done = arguments[arguments.length - 1];
     const noteFiled = !!(await LimaNotesBookmarks.location(note.id)) && ![...gZenWorkspaces.allStoredTabs].some(item => tabURL(item) === url);
     await gZenWorkspaces.changeWorkspaceWithID(active);
     for (const made of [plain, closed, mixed, group, shared]) { try { await made.delete(); } catch {} }
-    const result = { viewStayed, switcher, born, stayed, migrated, viewKept, backup, respected, reviewed, restoredGroup, notAgain, notebook, oneShown, noteFiled };
-    return Object.values(result).every(Boolean) || { ...result, listed, putBack, after: group.nextElementSibling?.label, shown: current.map(page => pages.indexOf(page)), collapsed: closed.collapsed };
+    const result = { viewStayed, newProfile, switcher, born, stayed, reviewFirst, needsBackup, movedOnce, migrated, viewKept, backup, respected, reviewed, restoredGroup, notAgain, notebook, oneShown, noteFiled };
+    return Object.values(result).every(Boolean) || { ...result, planned, refused, second: String(second.reason), listed, putBack, after: group.nextElementSibling?.label, shown: current.map(page => pages.indexOf(page)), collapsed: closed.collapsed };
   })();
   // Menu icons: pure black alone (macOS tints those), the menu's colour inside one.
   const menuIcons = await (async () => {
@@ -1401,6 +1420,569 @@ def verify_files(send):
     return True if all(value is True for value in result.values()) else result
 
 
+# Cleanup: every kind of suggestion applies and undoes exactly, Undo leaves
+# newer changes alone, and a failure can be tried again. Made-up tabs.
+CLEANUP = r"""
+const done = arguments[arguments.length - 1];
+const server = arguments[0];
+(async () => {
+  const { LimaTabCleanup } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
+  const { LimaSpaces } = ChromeUtils.importESModule("resource://lima/LimaSpaces.sys.mjs");
+  const { tabId, contents } = ChromeUtils.importESModule("resource://lima/LimaSidebarPlaces.sys.mjs");
+  const { tabURL } = ChromeUtils.importESModule("resource://lima/LimaTabs.sys.mjs");
+  const { SessionStore } = ChromeUtils.importESModule("moz-src:///browser/components/sessionstore/SessionStore.sys.mjs");
+  const wait = ms => new Promise(resolve => window.setTimeout(resolve, ms));
+  const home = gZenWorkspaces.getWorkspaces().find(space => space.uuid !== LimaSpaces.aiSpace(window)).uuid;
+  await gZenWorkspaces.changeWorkspaceWithID(home);
+  await wait(800);
+  const principal = Services.scriptSecurityManager.getSystemPrincipal();
+  const made = [];
+  const add = (url, title = url, days = 0) => {
+    const tab = gBrowser.addTab(url, { triggeringPrincipal: principal, inBackground: true, createLazyBrowser: true, lazyTabTitle: title });
+    tab.setAttribute("zen-workspace-id", home);
+    tab.updateLastAccessed(Date.now() - days * 86400000 - 60000);
+    gBrowser._setTabLabel(tab, title, { _zenChangeLabelFlag: true });
+    made.push(tab);
+    return tab;
+  };
+  const folder = (label, tabs = [], options = {}) => gZenFolders.createFolder(tabs, { label, workspaceId: home, ...options });
+  const old = "https://old.example.org/read";
+  add("https://dup.example/page?utm_source=a", "Copy", 1);
+  add("https://dup.example/page", "Kept", 0);
+  const unused = add(old, "Unused", 30);
+  for (const name of ["a", "b", "c"]) add(`https://wood.example/${name}`, `Wood ${name}`);
+  const loose = add("https://maps.example/three", "Loose map");
+  folder("Maps", [add("https://maps.example/one", "Map one"), add("https://maps.example/two", "Map two")]);
+  const sofa = add("https://www.sofas.example/guide", "How to choose a sofa that lasts for years | Sofas Example");
+  const loaded = gBrowser.addTab(server, { triggeringPrincipal: principal, inBackground: true });
+  made.push(loaded);
+  for (let i = 0; i < 60 && (loaded.hasAttribute("busy") || tabURL(loaded) !== server); i++) await wait(100);
+  loaded.updateLastAccessed(Date.now() - 20 * 86400000);
+  const reading = folder("Reading", [sofa, loaded]);
+  const empty = folder("Nothing here", [], { collapsed: true });
+  gZenFolders.setFolderUserIcon(empty, "chrome://browser/skin/zen-icons/selectable/star.svg");
+  reading.groupContainer.append(empty);
+  const trips = folder("Trips", [add("https://trips.example/paris", "Paris")]);
+  const inner = folder("Hotels", [add("https://hotels.example/1", "Hotel")]);
+  const twin = folder("trips", [add("https://trains.example/rome", "Rome"), add("https://planes.example/oslo", "Oslo")], { collapsed: true });
+  twin.groupContainer.append(inner);
+  const within = folder("Recipes", [add("https://soup.example/1", "Soup"), add("https://bread.example/1", "Bread")]);
+  const wrapper = folder("Recipe box");
+  wrapper.groupContainer.append(within);
+  const lima = folder("Workspace group");
+  const kept = folder("Trips");
+  kept.setAttribute("lima-workspace", "smoke-cleanup");
+  lima.groupContainer.append(kept);
+  gBrowser.tabContainer._invalidateCachedTabs();
+  await wait(1200);
+  // Everything in Browse: order, folders, open or closed, names, pins, Space.
+  const space = () => gZenWorkspaces.workspaceElement(home);
+  const row = node => node.isZenFolder || node.localName === "tab-group"
+    ? { id: node.id, label: node.label, collapsed: node.collapsed, icon: node.iconURL ?? "", space: node.getAttribute("zen-workspace-id"), items: contents(node).map(row) }
+    : { id: tabId(node), label: node.label, name: node.zenStaticLabel ?? null, url: tabURL(node), pinned: node.pinned, space: node.getAttribute("zen-workspace-id"), where: node.group?.id ?? null };
+  const list = container => [...container.children].filter(node => node.isZenFolder || node.localName === "tab-group" ||
+    (node.localName === "tab" && !node.closing && !node.hasAttribute("zen-empty-tab"))).map(row);
+  const layout = () => JSON.stringify([list(space().pinnedTabsContainer), list(space().tabsContainer)], null, 1);
+  const before = layout();
+  const suggestions = () => Object.fromEntries(LimaTabCleanup.analyze(window, null).suggestions.map(entry => [entry.id, entry.changes]));
+  const keysOf = changes => changes.map(change => change.key);
+  const result = {};
+  const found = suggestions();
+  const actions = Object.values(found).flat().map(change => change.action);
+  result.everyKind = ["close", "archive", "unload", "group", "file", "rename", "removeFolder", "mergeFolder", "unwrapFolder"].every(action => actions.includes(action)) || { actions };
+  result.reasons = Object.values(found).flat().every(change => change.reason && change.title);
+  result.neverLimas = !JSON.stringify(found).includes(kept.id) && !JSON.stringify(found).includes(lima.id);
+  const difference = (a, b) => { const [x, y] = [a.split("\\n"), b.split("\\n")]; const at = x.findIndex((line, i) => line !== y[i]); return [x.slice(at, at + 6), y.slice(at, at + 6)]; };
+  for (const [id, changes] of Object.entries(found)) {
+    if (!["duplicates", "archive", "inactive", "related", "file", "titles", "empty", "folders"].includes(id)) continue;
+    const run = await LimaTabCleanup.applySuggestions(window, null, keysOf(changes));
+    await wait(500);
+    // Unloading changes nothing you can see in the sidebar.
+    const changed = run.skipped === 0 && (id === "inactive" ? !loaded.linkedPanel : layout() !== before);
+    await LimaTabCleanup.undo(window, run.id);
+    await wait(700);
+    const after = layout();
+    result[id] = (changed && after === before && (id !== "inactive" || !!loaded.linkedPanel)) || { changed, run, difference: difference(before, after) };
+  }
+  // All at once, with a failure part-way through Undo that a second try fixes.
+  const all = await LimaTabCleanup.applySuggestions(window, null, keysOf(Object.values(suggestions()).flat()));
+  await wait(600);
+  const tidied = suggestions();
+  const move = gBrowser.zenHandleTabMove;
+  let count = 0;
+  gBrowser.zenHandleTabMove = function (...args) {
+    if (++count === 6) throw new Error("made-up failure");
+    return move.apply(this, args);
+  };
+  let failed = "";
+  try { await LimaTabCleanup.undo(window, all.id); } catch (error) { failed = String(error); } finally { gBrowser.zenHandleTabMove = move; }
+  const offered = LimaTabCleanup.recent(window)[0]?.id === all.id;
+  await LimaTabCleanup.undo(window, all.id);
+  await wait(800);
+  const afterAll = layout();
+  result.allAtOnce = (all.skipped === 0 && /made-up failure/.test(failed) && offered && afterAll === before) || { all, failed, offered, left: Object.keys(tidied), difference: difference(before, afterAll) };
+  // Undo leaves alone what you've changed since.
+  const live = id => [...gBrowser.tabs].find(tab => tab.limaId === id && !tab.closing);
+  const again = suggestions();
+  // The same things are suggested again, so Undo kept titles and times too.
+  const ids = object => Object.entries(object).map(([id, changes]) => id + changes.length).join();
+  if (ids(again) !== ids(found)) return { ...result, undoneSuggestions: [ids(found), ids(again)] };
+  const newer = await LimaTabCleanup.applySuggestions(window, null, keysOf(["related", "titles", "archive", "folders"].flatMap(id => again[id] ?? [])));
+  await wait(600);
+  if (result.everyKind !== true) return result;
+  const [movedTab] = again.related.map(change => live(change.tabId));
+  const groupMade = movedTab.group;
+  reading.addTabs([movedTab]);
+  gBrowser._setTabLabel(sofa, sofa.zenStaticLabel = "My own name", { _zenChangeLabelFlag: true });
+  const closedAt = SessionStore.getClosedTabDataForWindow(window).findIndex(entry => JSON.stringify(entry.state).includes(old));
+  const reopened = SessionStore.undoCloseTab(window, closedAt);
+  made.push(reopened);
+  const paris = [...gBrowser.tabs].find(tab => tabURL(tab) === "https://planes.example/oslo");
+  reading.addTabs([paris]);
+  await wait(500);
+  const undone = await LimaTabCleanup.undo(window, newer.id);
+  await wait(800);
+  const newerKept = { counted: undone.kept === 4, moved: movedTab.group === reading, name: sofa.zenStaticLabel === "My own name", once: [...gBrowser.tabs].filter(tab => !tab.closing && tabURL(tab) === old).length === 1,
+    oslo: paris.group === reading, others: again.related.slice(1).every(change => !live(change.tabId).group), emptied: !groupMade.isConnected,
+    trips: !!document.getElementById(twin.id) && contents(document.getElementById(twin.id)).length === 2 };
+  result.newerKept = Object.values(newerKept).every(Boolean) || { ...newerKept, undone };
+  // Checked again right before applying: a suggestion that's out of date is skipped.
+  const stale = suggestions();
+  gBrowser.removeTab([...gBrowser.tabs].find(tab => !tab.closing && tabURL(tab) === "https://dup.example/page"), { animate: false });
+  const skipped = await LimaTabCleanup.applySuggestions(window, null, keysOf(stale.duplicates));
+  result.rechecked = (skipped.skipped === 1 && skipped.closed === 0) || skipped;
+  // Clearing the whole Space keeps pinned pages until you say otherwise.
+  const pin = add("https://pin.example/", "Pinned page");
+  gBrowser.pinTab(pin);
+  const cautious = await LimaTabCleanup.clearable(window, null);
+  const bold = await LimaTabCleanup.clearable(window, null, { pinned: true });
+  const has = (found, tab) => found.changes.some(change => change.tabId === tabId(tab));
+  const pinOrder = layout();
+  const cleared = await LimaTabCleanup.clearFolder(window, null, { pinned: true, only: bold.changes.map(change => change.tabId) });
+  await wait(500);
+  const gone = !pin.isConnected || pin.closing;
+  const foldersStay = [reading, trips, kept].every(node => node.isConnected);
+  await LimaTabCleanup.undo(window, cleared.id);
+  await wait(900);
+  const clearedBack = layout();
+  result.clearSpace = (!has(cautious, pin) && cautious.protected.some(item => item.reason === "Pinned") && has(bold, pin) && gone && foldersStay && clearedBack === pinOrder) ||
+    { cautious: has(cautious, pin), bold: has(bold, pin), gone, foldersStay, difference: difference(pinOrder, clearedBack) };
+  // With a page in a folder, that folder is what gets cleaned up.
+  gBrowser.selectedTab = live(tabId(sofa)) ?? [...gBrowser.tabs].find(tab => tabURL(tab) === "https://www.sofas.example/guide");
+  await wait(300);
+  const scoped = LimaTabCleanup.analyze(window);
+  const menu = document.getElementById("lima-cleanup-menu");
+  menu.openPopup(document.querySelector(".lima-tabs-bar-more"), "after_end", 0, 0, false, false);
+  await wait(400);
+  const shown = [...menu.children].filter(item => !item.hidden && item.getBoundingClientRect().height > 0).map(item => item.id);
+  const label = document.getElementById("lima-cleanup-clear-folder").getAttribute("label");
+  menu.hidePopup();
+  result.scope = (scoped.scope === reading.id && scoped.scopes[0].id === null && shown.includes("lima-cleanup-clear-folder") && shown.includes("lima-cleanup-clear-space") &&
+    !shown.includes("lima-cleanup-clear-workspace") && label.includes("Reading")) || { scope: scoped.scope, scopes: scoped.scopes, shown, label };
+  return result;
+})().then(done, error => done({ error: `${error}\\n${error.stack}` }));
+"""
+
+# The review page itself, as someone with a keyboard would use it.
+CLEANUP_PAGE = r"""
+const done = arguments[arguments.length - 1];
+(async () => {
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const until = async check => { for (let i = 0; i < 80 && !check(); i++) await wait(100); return check(); };
+  await until(() => document.querySelector(".cleanup-group, .cleanup-tidy"));
+  const select = document.querySelector(".cleanup-scope select");
+  select.value = "";
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  const section = await until(() => document.querySelector('[data-group="empty"]'));
+  if (!section) return { page: document.body.innerText.slice(0, 900) };
+  const boxes = [...document.querySelectorAll(".cleanup-group input")];
+  const unticked = boxes.length > 1 && boxes.every(box => !box.checked);
+  const apply = [...document.querySelectorAll("header button")].find(button => button.textContent.startsWith("Apply"));
+  const blocked = apply.disabled;
+  const [all, one] = section.querySelectorAll("input");
+  one.focus();
+  const focusable = document.activeElement === one;
+  one.click();
+  const counted = apply.textContent === "Apply 1 change" && !apply.disabled && all.checked;
+  const named = boxes.every(box => box.labels[0]?.textContent.trim()) && !!document.getElementById(section.getAttribute("aria-labelledby"));
+  const seen = node => { const box = node.getBoundingClientRect(); return box.width > 40 && box.height > 10; };
+  const parts = [section, ...section.querySelectorAll(".cleanup-title, .cleanup-action, .cleanup-copy .muted"), document.querySelector(".cleanup-clear button"), document.querySelector(".cleanup-clear h2")];
+  const visible = parts.length === 6 && parts.every(seen);
+  apply.click();
+  const message = await until(() => { const node = document.querySelector(".cleanup-message"); return !node.hidden && /Removed 1 folder/.test(node.textContent) && node; });
+  const undo = message && message.querySelector("button");
+  const focused = !!undo && document.activeElement === undo && seen(message);
+  const removed = !document.querySelector('[data-group="empty"]');
+  undo?.click();
+  const back = !!(await until(() => /Undone/.test(document.querySelector(".cleanup-message").textContent) && document.querySelector('[data-group="empty"]')));
+  const clearText = document.querySelector(".cleanup-clear").innerText;
+  const clear = /Keep pinned pages/.test(clearText) && /Notes, chats, workspaces, folders and files stay/.test(clearText) && /would close/.test(clearText);
+  const result = { unticked, blocked, focusable, counted, named, visible, focused, removed, back, clear };
+  return Object.values(result).every(Boolean) || result;
+})().then(done, error => done(String(error)));
+"""
+
+
+def verify_cleanup(send):
+    send("WebDriver:SetTimeouts", {"script": 110000})
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), SmokePage) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        result = run_script(send, "chrome", CLEANUP, [f"http://127.0.0.1:{server.server_port}/"])
+        server.shutdown()
+    send("Marionette:SetContext", {"value": "chrome"})
+    send("WebDriver:ExecuteAsyncScript", {"sandbox": "system", "newSandbox": True, "args": [], "script": """
+      const done = arguments[arguments.length - 1];
+      gBrowser.selectedTab = gBrowser.addTab("about:blank", { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+      window.setTimeout(() => done(true), 500);
+    """})
+    send("Marionette:SetContext", {"value": "content"})
+    send("WebDriver:Navigate", {"url": "about:lima?view=cleanup"})
+    result["page"] = run_script(send, "content", CLEANUP_PAGE)
+    result["pageNames"] = not send("WebDriver:ExecuteScript", {"script": A11Y, "args": [], "newSandbox": True})["value"]
+    # Leaves nothing for the checks after this one.
+    result["tidied"] = run_script(send, "chrome", r"""
+      const done = arguments[arguments.length - 1];
+      (async () => {
+        const { tabURL } = ChromeUtils.importESModule("resource://lima/LimaTabs.sys.mjs");
+        for (const tab of [...gBrowser.tabs]) {
+          if (!tab.closing && /^https?:.*([.]example|old[.]example[.]org|127[.]0[.]0[.]1:[0-9]+)[/]/.test(tabURL(tab))) gBrowser.removeTab(tab, { animate: false });
+        }
+        const labels = ["Maps", "Reading", "Nothing here", "Trips", "trips", "Hotels", "Recipes", "Recipe box", "Workspace group", "Example Wood", "Example Pin"];
+        const left = () => [...document.querySelectorAll("zen-folder")].filter(node => labels.includes(node.label));
+        for (const node of left()) if (node.getAttribute("lima-workspace") === "smoke-cleanup") node.removeAttribute("lima-workspace");
+        for (const node of left().reverse()) { try { if (node.isConnected) await node.delete(); } catch {} }
+        await new Promise(resolve => window.setTimeout(resolve, 700));
+        for (const node of left()) node.remove();
+        gBrowser.tabContainer._invalidateCachedTabs();
+        return !left().length;
+      })().then(done, error => done(String(error)));
+    """)
+    return True if all(value is True for value in result.values()) else result
+
+
+# The layout before Workspaces: made-up nested, mixed, empty and grouped
+# folders. browser/tests/layout_restart.py builds the same one.
+OLD_LAYOUT = r"""
+const { LimaSpaces } = ChromeUtils.importESModule("resource://lima/LimaSpaces.sys.mjs");
+const wait = ms => new Promise(resolve => window.setTimeout(resolve, ms));
+const ai = () => LimaSpaces.aiSpace(window);
+const home = () => gZenWorkspaces.getWorkspaces().find(space => space.uuid !== ai()).uuid;
+const spaceOf = node => node?.closest("zen-workspace")?.id;
+const named = label => [...document.querySelectorAll("zen-folder")].filter(folder => folder.label === label);
+const page = () => gBrowser.addTab("https://example.com/", { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+  inBackground: true, createLazyBrowser: true, lazyTabTitle: "Page" });
+async function buildOldLayout() {
+  await gZenWorkspaces.changeWorkspaceWithID(home());
+  const folder = (label, tabs = [], workspace = null) => {
+    const made = gZenFolders.createFolder(tabs, { label, workspaceId: home() });
+    if (workspace) made.setAttribute("lima-workspace", workspace);
+    return made;
+  };
+  const inside = (parent, ...children) => parent.groupContainer.append(...children);
+  const alone = folder("Alone", [page()], "layout-alone");
+  inside(folder("All workspaces"), folder("First", [page()], "layout-first"), folder("Second", [page()], "layout-second"));
+  const deep = folder("Deep");
+  const deeper = folder("Deeper");
+  inside(deeper, folder("Third", [page()], "layout-third"));
+  inside(deep, deeper, folder("Spare"));
+  inside(folder("Personal", [page()]), folder("Mixed in", [page()], "layout-mixed"));
+  folder("Empty one");
+  gBrowser.tabContainer._invalidateCachedTabs();
+  await wait(1200);
+  return alone;
+}
+const LABELS = ["Alone", "All workspaces", "First", "Second", "Deep", "Deeper", "Third", "Spare", "Personal", "Mixed in", "Empty one"];
+const where = () => Object.fromEntries(LABELS.map(label => [label, named(label).map(node => [spaceOf(node) === ai() ? "Workspaces" : "Browse", node.group?.isZenFolder ? node.group.label : null].join()).join(" and ")]));
+"""
+
+LAYOUT = OLD_LAYOUT + r"""
+const done = arguments[arguments.length - 1];
+(async () => {
+  const REVIEW = "lima.spaces.review";
+  const pages = () => [...gBrowser.tabs].filter(tab => !tab.closing && tab.linkedBrowser.currentURI.spec === "about:lima?view=layout");
+  // With nothing to move, it doesn't open or count as shown.
+  Services.prefs.clearUserPref(REVIEW);
+  const first = await LimaSpaces.offer(window);
+  const none = !first && !pages().length && Services.prefs.getStringPref(REVIEW, "") === "";
+  const alone = await buildOldLayout();
+  const before = JSON.stringify(where());
+  // It opens once, and nothing moves. Closing it counts as Not now.
+  const offered = await LimaSpaces.offer(window);
+  await wait(800);
+  const walkthrough = /view=welcome/.test(gBrowser.selectedBrowser.currentURI.spec);
+  const opened = offered && pages().length === 1 && pages()[0].selected !== walkthrough && JSON.stringify(where()) === before;
+  for (const tab of pages()) gBrowser.removeTab(tab, { animate: false });
+  const once = !(await LimaSpaces.offer(window)) && !pages().length;
+  const plan = LimaSpaces.plan(window);
+  const reasons = Object.fromEntries(plan.map(item => [item.label, item.reason]));
+  const classified = plan.length === 4 && reasons.Alone === null && reasons["All workspaces"] === null && /folder of yours/.test(reasons.Deep) &&
+    /Personal/.test(reasons["Mixed in"]) && plan.find(item => item.label === "All workspaces").workspaces.join() === "First,Second";
+  // Lima stopped after saving a move you chose, before making it: it finishes
+  // at the next start, moves nothing else, and makes no copies.
+  const path = PathUtils.join(PathUtils.profileDir, `lima-spaces-backup-${Date.now()}.json`);
+  await IOUtils.writeJSON(path, { version: 2, savedAt: Date.now(), state: "moving", moved: [
+    { id: alone.id, label: "Alone", space: home(), parent: null, before: [], after: [], workspaces: ["layout-alone"] },
+    { id: named("Personal")[0].id, label: "Personal", space: home(), parent: null, before: [], after: [], workspaces: [] }] });
+  await LimaSpaces.offer(window);
+  const now = where();
+  const recovered = now.Alone === "Workspaces," && now.Personal === "Browse," && now["All workspaces"] === "Browse," &&
+    (await IOUtils.readJSON(path)).state === "done" && await LimaSpaces.recover(window) === 0;
+  const result = { none, opened, once, classified, recovered };
+  return Object.values(result).every(Boolean) || { ...result, plan, now };
+})().then(done, error => done({ error: `${error}\\n${error.stack}` }));
+"""
+
+LAYOUT_PAGE = r"""
+const done = arguments[arguments.length - 1];
+(async () => {
+  const until = async check => { for (let i = 0; i < 100 && !check(); i++) await new Promise(resolve => setTimeout(resolve, 100)); return check(); };
+  const seen = node => { const box = node?.getBoundingClientRect(); return !!box && box.width > 8 && box.height > 8; };
+  const button = text => [...document.querySelectorAll(".layout-buttons button")].find(node => node.textContent.startsWith(text) && seen(node));
+  const rows = kind => [...document.querySelectorAll(`[data-kind=${kind}] li`)];
+  await until(() => button("Not now"));
+  const offered = ["Move 1", "Choose", "Not now"].every(button) && rows("layout-clear").length === 1 && rows("layout-ask").length === 2 && rows("layout-ask").every(seen);
+  const plain = !rows("layout-clear").some(row => seen(row.querySelector("input")));
+  button("Not now").click();
+  const later = !!(await until(() => button("Review again"))) && /Settings/.test(document.body.innerText) && document.activeElement.textContent === "Nothing moved";
+  button("Review again").click();
+  await until(() => button("Choose"));
+  button("Choose").click();
+  const boxes = [...document.querySelectorAll(".layout-page li input")];
+  const ticked = boxes.filter(box => box.checked).length;
+  const choosing = boxes.length === 3 && boxes.every(seen) && ticked === 1 && document.activeElement === boxes[0];
+  rows("layout-ask").find(row => /Mixed in/.test(row.textContent)).querySelector("input").click();
+  const counted = !!button("Move 2");
+  button("Move 2").click();
+  const moved = !!(await until(() => button("Put them back"))) && /Moved 2/.test(document.body.innerText) && /1 other stayed/.test(document.body.innerText);
+  const result = { offered, plain, later, choosing, counted, moved };
+  return Object.values(result).every(Boolean) || { ...result, text: document.body.innerText.slice(0, 1500) };
+})().then(done, error => done(String(error)));
+"""
+
+
+def verify_layout(send):
+    send("WebDriver:SetTimeouts", {"script": 90000})
+    result = {"review": run_script(send, "chrome", LAYOUT)}
+    send("Marionette:SetContext", {"value": "content"})
+    send("WebDriver:Navigate", {"url": "about:lima?view=layout"})
+    result["page"] = run_script(send, "content", LAYOUT_PAGE)
+    result["pageNames"] = not send("WebDriver:ExecuteScript", {"script": A11Y, "args": [], "newSandbox": True})["value"]
+    result["after"] = run_script(send, "chrome", OLD_LAYOUT + r"""
+      const done = arguments[arguments.length - 1];
+      (async () => {
+        const now = where();
+        const moved = now["All workspaces"] === "Workspaces," && now.First === "Workspaces,All workspaces" && now.Second === "Workspaces,All workspaces" &&
+          now["Mixed in"] === "Workspaces," && now.Personal === "Browse," && now.Deep === "Browse," && now.Third === "Browse,Deeper" && now["Empty one"] === "Browse,";
+        const state = Services.prefs.getStringPref("lima.spaces.review", "") === "done";
+        // What moved is listed, and goes back where it was.
+        const ids = ["All workspaces", "Mixed in"].map(label => named(label)[0].id);
+        const listed = (await LimaSpaces.review(window)).filter(item => ids.includes(item.id)).length === 2;
+        const back = await LimaSpaces.restore(window, ids) === 2 && where()["Mixed in"] === "Browse,Personal" && where()["All workspaces"] === "Browse,";
+        for (const label of LABELS) for (const node of named(label)) { node.removeAttribute("lima-workspace"); }
+        for (const label of LABELS) for (const node of named(label)) { try { await node.delete(); } catch {} }
+        const result = { moved, state, listed, back };
+        return Object.values(result).every(Boolean) || { ...result, now, later: where() };
+      })().then(done, error => done(`${error}\\n${error.stack}`));
+    """)
+    # Settings leads back to the review.
+    send("Marionette:SetContext", {"value": "content"})
+    send("WebDriver:Navigate", {"url": "about:lima?view=integrations&section=sidebar"})
+    result["settings"] = run_script(send, "content", """
+      const done = arguments[arguments.length - 1];
+      (async () => {
+        for (let i = 0; i < 80 && !/Workspaces in Browse/.test(document.body.innerText); i++) await new Promise(resolve => setTimeout(resolve, 100));
+        return /Workspaces in Browse/.test(document.body.innerText) && !!document.querySelector(".layout-open");
+      })().then(done, error => done(String(error)));
+    """)
+    return True if all(value is True for value in result.values()) else result
+
+
+# Motion: the addendum's times, the right result after quick or interrupted
+# changes and while workspaces open tabs, Reduce Motion, and nothing when idle.
+MOTION = r"""
+const done = arguments[arguments.length - 1];
+(async () => {
+  const { captureSidebar } = ChromeUtils.importESModule("resource://lima/LimaSidebarMotion.sys.mjs");
+  const { LimaTabCleanup } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
+  const { LimaBridge } = ChromeUtils.importESModule("resource://lima/LimaBridge.sys.mjs");
+  const { LimaSpaces } = ChromeUtils.importESModule("resource://lima/LimaSpaces.sys.mjs");
+  const wait = ms => new Promise(resolve => window.setTimeout(resolve, ms));
+  const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+  const home = gZenWorkspaces.getWorkspaces().find(space => space.uuid !== LimaSpaces.aiSpace(window)).uuid;
+  await gZenWorkspaces.changeWorkspaceWithID(home);
+  Services.prefs.setIntPref("ui.prefersReducedMotion", 0);
+  await wait(1200);
+  const system = Services.scriptSecurityManager.getSystemPrincipal();
+  const add = name => {
+    const tab = gBrowser.addTab(`https://${name}.example/`, { triggeringPrincipal: system, inBackground: true, createLazyBrowser: true, skipAnimation: true });
+    tab.setAttribute("zen-workspace-id", home);
+    return tab;
+  };
+  const rows = ["one", "two", "three", "four", "five", "six"].map(name => add(`motion-${name}`));
+  await wait(600);
+  const result = {}, seen = {};
+  const times = node => node.getAnimations().map(animation => animation.effect.getTiming().duration);
+  const visible = node => { const box = node.getBoundingClientRect(); return box.height > 10 && box.width > 40; };
+  // A folder grows around its tabs, and they travel to their places.
+  const folder = gZenFolders.createFolder(rows.slice(2, 5), { label: "Motion", workspaceId: home });
+  await frame(); await frame();
+  seen.create = [times(folder.querySelector(".tab-group-label-container")), rows.slice(2, 5).map(times), getComputedStyle(folder).opacity];
+  result.create = seen.create[0].includes(240) && seen.create[1].every(list => list.includes(240)) && seen.create[2] === "1";
+  await wait(600);
+  const inside = () => folder.getAnimations({ subtree: true }).filter(animation => !(animation instanceof CSSTransition) && !(animation instanceof CSSAnimation))
+    .map(animation => animation.effect.getTiming().duration);
+  folder.collapsed = true;
+  await frame();
+  seen.collapse = inside();
+  await wait(500);
+  const closed = folder.groupContainer.hasAttribute("hidden");
+  folder.collapsed = false;
+  await frame();
+  seen.expand = inside();
+  await wait(500);
+  result.folders = seen.collapse.length > 0 && seen.collapse.every(time => time === 160) && closed && seen.expand.length > 0 && seen.expand.every(time => time === 180) &&
+    rows.slice(2, 5).every(visible);
+  // Opened and closed faster than it can animate, it still ends up right.
+  for (let i = 0; i < 7; i++) { folder.collapsed = !folder.collapsed; await wait(35); }
+  await wait(700);
+  const endedClosed = folder.collapsed && !rows.slice(2, 5).some(visible);
+  for (let i = 0; i < 3; i++) { folder.collapsed = !folder.collapsed; await wait(20); }
+  await wait(700);
+  result.rapid = endedClosed && !folder.collapsed && rows.slice(2, 5).every(visible) && rows.slice(2, 5).every(tab => tab.group === folder);
+  // A tab that goes into a closed folder travels to it.
+  folder.collapsed = true;
+  await wait(600);
+  const play = captureSidebar(window);
+  folder.creating = true;
+  folder.addTabs([rows[5]]);
+  play();
+  const ghost = document.querySelector(".lima-motion-ghost");
+  const last = ghost?.getAnimations()[0]?.effect.getKeyframes().at(-1);
+  seen.travel = [last?.translate, ghost && times(ghost)];
+  await wait(50);
+  folder.creating = false;
+  result.travel = !!last && !["none", "0px", "0px 0px"].includes(last.translate) && seen.travel[1].includes(240);
+  await wait(800);
+  result.noGhosts = !document.querySelector(".lima-motion-layer");
+  // Closing one tab takes 160 ms, and it's really closed.
+  const close = gZenVerticalTabsManager.animateItemClose;
+  let playing = null;
+  gZenVerticalTabsManager.animateItemClose = function (...args) { return playing = close.apply(this, args); };
+  gBrowser.removeTab(rows[0], { animate: true });
+  gZenVerticalTabsManager.animateItemClose = close;
+  seen.close = [playing?.duration, playing?.speed];
+  result.close = typeof playing?.speed === "number" && Math.abs(playing.duration * 1000 / playing.speed - 160) < 1;
+  await wait(700);
+  result.closed = !rows[0].isConnected;
+  // Cleanup and Undo, again and again, while a workspace opens its own tabs.
+  const workspace = await LimaBridge.request("workspace.create", { name: "Motion workspace", provider: "claude" });
+  const loose = ["a", "b", "c"].map(name => add("busy").setAttribute("label", name) ?? null).length && [...gBrowser.tabs].filter(tab => tab.linkedBrowser && tab.getAttribute("label")?.match(/^[abc]$/) && !tab.group);
+  await wait(900);
+  const order = () => [...gZenWorkspaces.workspaceElement(home).querySelectorAll(".tabbrowser-tab:not([zen-empty-tab])")].filter(tab => !tab.closing).map(tab => `${tab.limaId ?? tab.id}:${tab.group?.id ?? ""}:${tab.pinned}`).join();
+  for (const tab of gBrowser.tabs) ChromeUtils.importESModule("resource://lima/LimaSidebarPlaces.sys.mjs").tabId(tab);
+  const before = order();
+  const opening = Promise.all(Array.from({ length: 8 }, (_, index) => wait(index * 60).then(() =>
+    LimaBridge.request("workspace.openTab", { id: workspace.id, url: `https://agent.example/${index}`, title: `Agent ${index}` }))));
+  for (let i = 0; i < 4; i++) {
+    const run = await LimaTabCleanup.apply(window, loose.map(tab => ({ tabId: tab.limaId, action: "group", destination: "Busy" })));
+    await wait(40);
+    await LimaTabCleanup.undo(window, run.id);
+  }
+  await opening;
+  await wait(1500);
+  const { LimaWorkspaces, tabURL } = ChromeUtils.importESModule("resource://lima/LimaWorkspaces.sys.mjs");
+  const agentTabs = () => [...gZenWorkspaces.allStoredTabs].filter(tab => !tab.closing && /agent[.]example/.test(tabURL(tab)));
+  for (let i = 0; i < 40 && agentTabs().length < 8; i++) await wait(100);
+  const homes = new Set(agentTabs().map(tab => LimaWorkspaces.workspaceForTab(tab)));
+  seen.busy = [loose.length, agentTabs().length, [...homes], order() === before];
+  result.busy = loose.length === 3 && agentTabs().length === 8 && homes.size === 1 && homes.has(workspace.id) && order() === before;
+  // Nothing in the sidebar keeps moving once everything has settled.
+  await wait(1500);
+  seen.idle = document.getAnimations().filter(animation => animation.playState === "running" && gNavToolbox.contains(animation.effect?.target))
+    .map(animation => `${animation.animationName ?? ""} ${animation.effect.target.className || animation.effect.target.id}`);
+  result.idle = seen.idle.length === 0;
+  // Reduce Motion: the same changes, with no movement.
+  Services.prefs.setIntPref("ui.prefersReducedMotion", 1);
+  for (let i = 0; i < 30 && !matchMedia("(prefers-reduced-motion: reduce)").matches; i++) await wait(100);
+  folder.collapsed = !folder.collapsed;
+  await frame(); await frame();
+  seen.reduced = inside();
+  const still = captureSidebar(window);
+  gBrowser.moveTabAfter(rows[1], gBrowser.tabs.at(-1));
+  still();
+  result.reduced = matchMedia("(prefers-reduced-motion: reduce)").matches && seen.reduced.every(time => time === 0) && !times(rows[1]).length && !document.querySelector(".lima-motion-layer");
+  Services.prefs.clearUserPref("ui.prefersReducedMotion");
+  await wait(500);
+  for (const tab of [...rows, ...loose]) if (tab.isConnected && !tab.closing) gBrowser.removeTab(tab, { animate: false });
+  if (folder.isConnected) await folder.delete();
+  return Object.values(result).every(Boolean) || { ...result, seen };
+})().then(done, error => done({ error: `${error}\\n${error.stack}` }));
+"""
+
+
+def verify_motion(send):
+    send("WebDriver:SetTimeouts", {"script": 90000})
+    return run_script(send, "chrome", MOTION)
+
+
+# Menus Firefox draws: one size, and icons the colour of their text in light
+# and dark, in nested menus too. Headless tests can't see menus macOS draws.
+MENUS = r"""
+const done = arguments[arguments.length - 1];
+(async () => {
+  const wait = ms => new Promise(resolve => window.setTimeout(resolve, ms));
+  const problems = [];
+  const colors = [];
+  let icons = 0;
+  const check = (popup, dark) => {
+    for (const item of popup.querySelectorAll(":scope > :is(menuitem, menu)")) {
+      const box = item.getBoundingClientRect();
+      if (!box.height) continue;
+      const look = getComputedStyle(item);
+      const name = item.id || item.getAttribute("label");
+      if (box.height < 30 || box.height > 32 || look.fontSize !== "13px" || look.borderRadius !== "6px") problems.push([name, box.height, look.fontSize, look.borderRadius]);
+      const icon = item.querySelector(":scope > .menu-icon");
+      if (!icon?.getBoundingClientRect().width || !/lima-ui.icons.menu/.test(icon.srcset)) continue;
+      icons++;
+      const { width, height } = icon.getBoundingClientRect();
+      const gap = item.querySelector(":scope > .menu-text").getBoundingClientRect().left - icon.getBoundingClientRect().right;
+      const drawn = getComputedStyle(icon);
+      if (width !== 16 || height !== 16 || gap !== 10 || drawn.stroke !== look.color || drawn.filter !== "none") problems.push([name, dark, width, height, gap, drawn.stroke, look.color, drawn.filter]);
+    }
+  };
+  for (const dark of [0, 1]) {
+    Services.prefs.setIntPref("ui.systemUsesDarkTheme", dark);
+    await wait(900);
+    const anchor = document.querySelector(".lima-tabs-bar-more");
+    for (const id of ["lima-sidebar-menu", "lima-cleanup-menu", "zenCreateNewPopup"]) {
+      const popup = document.getElementById(id);
+      popup.openPopup(anchor, "after_start", 0, 0, false, false);
+      await wait(500);
+      check(popup, dark);
+      if (id === "lima-cleanup-menu") colors.push(getComputedStyle(document.getElementById("lima-cleanup-smart")).color);
+      const nested = [...popup.querySelectorAll(":scope > menu")].find(menu => menu.getBoundingClientRect().height);
+      if (nested) {
+        nested.open = true;
+        await wait(400);
+        check(nested.menupopup, dark);
+        nested.open = false;
+      }
+      popup.hidePopup();
+      await wait(200);
+    }
+  }
+  Services.prefs.clearUserPref("ui.systemUsesDarkTheme");
+  const delay = Services.prefs.getIntPref("ui.submenuDelay", 0);
+  return (!problems.length && icons > 15 && colors[0] !== colors[1] && delay === 180) || { problems: problems.slice(0, 8), icons, colors, delay };
+})().then(done, error => done(`${error}\\n${error.stack}`));
+"""
+
+
+def verify_menu_look(send):
+    send("WebDriver:SetTimeouts", {"script": 60000})
+    return run_script(send, "chrome", MENUS)
+
+
 def verify_help(send):
     send("WebDriver:SetTimeouts", {"script": 90000})
     prefs = ["media.navigator.streams.fake", "media.navigator.permission.disabled"]
@@ -1485,6 +2067,11 @@ def verify_browser(connection, compiled):
     checks["project"], checks["notebook"] = verify_project(send)
     checks["files"] = verify_files(send)
     checks["chats"] = verify_chats(send)
+    for name, verify in [("cleanup", verify_cleanup), ("layout", verify_layout), ("motion", verify_motion), ("menuLook", verify_menu_look)]:
+        # A check that reused a name would hide the first one's result.
+        if name in checks:
+            raise RuntimeError(f"Two checks are named {name}")
+        checks[name] = verify(send)
     # Mini Lima: a link from another app opens in a small window, and Open in Lima moves it home.
     checks["miniLima"] = run_script(send, "chrome", MINI)
     run_script(send, "chrome", """

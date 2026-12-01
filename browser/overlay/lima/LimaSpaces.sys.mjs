@@ -1,23 +1,33 @@
 /* Browse, for your tabs and folders, and Workspaces, where AI workspaces live.
  *
  * Both are ordinary Zen Spaces. Agents can still work with your tabs when you
- * ask, but a new workspace always starts in the AI Space. Each existing
- * workspace moves there once; one you move back stays where you put it.
+ * ask, but a new workspace always starts in the AI Space. Ones made before
+ * it existed move only if you choose, in a review Lima opens once
+ * (about:lima?view=layout, also in Settings → Sidebar).
  * Both always exist: Settings → Sidebar → Show Spaces controls only adds
  * Zen's controls for making more. */
 
 import { preserveFolderDisclosure } from "resource://lima/LimaFolderDisclosure.sys.mjs";
+import { moveRow, putAt } from "resource://lima/LimaSidebarPlaces.sys.mjs";
+import { whyAsk } from "resource://lima/ui/layout-review.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
+  LimaTabs: "resource://lima/LimaTabs.sys.mjs",
+  SessionSaver: "moz-src:///browser/components/sessionstore/SessionSaver.sys.mjs",
   SessionStore: "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
 });
 
 const AI_PREF = "lima.spaces.ai";
 const MOVED_PREF = "lima.spaces.movedWorkspaces";
 const WORKSPACE = "zen-folder[lima-workspace]:not([lima-agent])";
+/** Whether the review was shown: "" (no), "shown", "later" or "done". */
+const REVIEW_PREF = "lima.spaces.review";
+export const REVIEW_PAGE = "about:lima?view=layout";
+const AI_ICON = "resource://lima-ui/icons/menu/workspace.svg";
 let preparing = null;
+let moving = false;
 
 const log = message => dump(`[lima] spaces: ${message}\n`);
 
@@ -61,16 +71,21 @@ async function backUp(win, units) {
     };
   };
   const path = PathUtils.join(PathUtils.profileDir, `lima-spaces-backup-${Date.now()}.json`);
-  await IOUtils.writeJSON(path, { version: 2, savedAt: Date.now(), moved: [...units].map(describe) }, { tmpPath: `${path}.tmp` });
+  const record = { version: 2, savedAt: Date.now(), state: "moving", moved: [...units].map(describe) };
+  await IOUtils.writeJSON(path, record, { tmpPath: `${path}.tmp`, flush: true });
+  return { path, record };
+}
+
+async function backupFiles() {
+  return (await IOUtils.getChildren(PathUtils.profileDir)).map(path => [path, Number(BACKUP.exec(PathUtils.filename(path))?.[1])])
+    .filter(([, at]) => at).sort((a, b) => b[1] - a[1]).map(([path]) => path);
 }
 
 /** Everything that was moved, the newest record first. One record that can't
  * be read doesn't hide the others. */
 async function records() {
-  const files = (await IOUtils.getChildren(PathUtils.profileDir)).map(path => [path, Number(BACKUP.exec(PathUtils.filename(path))?.[1])])
-    .filter(([, at]) => at).sort((a, b) => b[1] - a[1]);
   const found = new Map();
-  for (const [path] of files) {
+  for (const path of await backupFiles()) {
     try {
       const saved = await IOUtils.readJSON(path);
       if (saved?.version !== 2 || !Array.isArray(saved.moved)) continue;
@@ -92,11 +107,63 @@ function place(unit, container, item) {
   if (bar) bar.before(unit); else container.append(unit);
 }
 
+const topLevel = space => ({ parent: null, space, pinned: true, before: [], after: [] });
+
+/** Workspaces outside the AI Space that haven't moved before. */
+function waiting(win, space) {
+  const done = moved();
+  return [...win.document.querySelectorAll(WORKSPACE)].filter(folder => !folder.group?.closest?.("zen-folder[lima-workspace]") &&
+    !done.has(folder.getAttribute("lima-workspace")) && folder.closest("zen-workspace") && folder.closest("zen-workspace").id !== space);
+}
+
+const workspacesIn = unit => [unit, ...unit.querySelectorAll(WORKSPACE)].filter(node => node.matches(WORKSPACE));
+
+/** Moves units whose places are already saved. The record says "moving" until
+ * the new places are saved too, so a crash part-way through can be finished
+ * at the next start. These are the same folders, so nothing is duplicated. */
+async function moveUnits(win, space, units, { path, record }) {
+  const manager = win.gZenWorkspaces;
+  const selected = win.gBrowser.selectedTab;
+  const finished = [];
+  let failure = null;
+  for (const unit of units) {
+    try {
+      win.gZenFolders.changeFolderToSpace(unit, space, { hasDndSwitch: true });
+      putAt(win, unit, topLevel(space));
+      finished.push(unit);
+    } catch (error) { failure = error; log(`move: ${error}`); }
+  }
+  win.gBrowser.tabContainer._invalidateCachedTabs();
+  // If you're looking at a page that moved, the sidebar follows it.
+  if (finished.some(unit => unit.contains(selected))) await manager.changeWorkspaceWithID(space);
+  win.limaRelayoutFolders?.();
+  try {
+    await lazy.SessionSaver.run();
+    // Zen's own file is written alongside, with nothing to wait for.
+    await new Promise(resolve => win.setTimeout(resolve, 1500));
+  } catch (error) { log(`save: ${error}`); }
+  remember(finished.flatMap(workspacesIn).map(node => node.getAttribute("lima-workspace")));
+  Services.prefs.savePrefFile(null);
+  await IOUtils.writeJSON(path, { ...record, state: "done" }, { tmpPath: `${path}.tmp`, flush: true }).catch(error => log(`backup: ${error}`));
+  Services.obs.notifyObservers(null, "lima-spaces-changed");
+  log(`moved ${finished.length} of ${units.length} to the AI Space`);
+  if (failure) throw new Error(`${units.length - finished.length} of ${units.length} couldn’t be moved and stayed where they are: ${failure.message ?? failure}`);
+  return finished.length;
+}
+
 export const LimaSpaces = {
   /** The AI Space's id in this window, or null when there isn't one. */
   aiSpace(win) {
     const id = Services.prefs.getStringPref(AI_PREF, "");
     return id && win?.gZenWorkspaces?.workspaceElement(id) ? id : null;
+  },
+
+  /** What people call a Space: Browse, Workspaces, or the name you gave it. */
+  label(win, id) {
+    const spaces = win?.gZenWorkspaces?.getWorkspaces?.() ?? [];
+    const ai = this.aiSpace(win);
+    if (id && id === ai) return "Workspaces";
+    return spaces.filter(space => space.uuid !== ai).length > 1 ? spaces.find(space => space.uuid === id)?.name ?? "this Space" : "Browse";
   },
 
   /** Makes the AI Space if needed, without leaving the Space you're in. */
@@ -110,13 +177,16 @@ export const LimaSpaces = {
     const existing = this.aiSpace(win);
     if (existing) return existing;
     preparing ??= (async () => {
-      const space = await manager.createAndSaveWorkspace("Workspaces", "resource://lima-ui/icons/menu/workspace.svg", true);
+      // Lima may have closed after making it but before noting its ID.
+      const space = manager.getWorkspaces().find(item => item.name === "Workspaces" && item.icon === AI_ICON) ??
+        await manager.createAndSaveWorkspace("Workspaces", AI_ICON, true);
       if (!space) return;
       for (let tries = 0; tries < 50 && !manager.workspaceElement(space.uuid); tries++) {
         await new Promise(resolve => win.setTimeout(resolve, 100));
       }
       if (!manager.workspaceElement(space.uuid)) throw new Error("Zen didn't show the new Space.");
       Services.prefs.setStringPref(AI_PREF, space.uuid);
+      Services.prefs.savePrefFile(null);
       Services.obs.notifyObservers(null, "lima-spaces-changed");
     })().finally(() => { preparing = null; });
     await preparing;
@@ -128,35 +198,96 @@ export const LimaSpaces = {
     if (!moved().has(id)) remember([id]);
   },
 
-  /** Moves each workspace made before the AI Space existed there, once. */
-  async migrate(win) {
+  /** What could move to the AI Space, and where each thing is. The ones with
+   * a `reason` aren't clear, and stay unless you choose them. */
+  plan(win) {
     const space = this.aiSpace(win);
-    if (!space) return 0;
-    const done = moved();
-    const waiting = [...win.document.querySelectorAll(WORKSPACE)].filter(folder =>
-      !done.has(folder.getAttribute("lima-workspace")) && !folder.group?.closest?.("zen-folder[lima-workspace]"));
-    const outside = waiting.filter(folder => folder.getAttribute("zen-workspace-id") !== space);
-    if (outside.length) {
-      const units = new Set(outside.map(unitFor));
-      // Nothing moves unless this is saved.
-      await backUp(win, units);
-      const manager = win.gZenWorkspaces;
-      const selected = win.gBrowser.selectedTab;
-      const pinned = manager.workspaceElement(space).pinnedTabsContainer;
-      for (const unit of units) {
-        pinned.insertBefore(unit, pinned.lastChild);
-        win.gZenFolders.changeFolderToSpace(unit, space, { hasDndSwitch: true });
-        // Zen updates the folders that hold tabs; empty ones need it too.
-        for (const node of [unit, ...unit.querySelectorAll("zen-folder, .tabbrowser-tab")]) node.setAttribute("zen-workspace-id", space);
+    if (!space || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return [];
+    const others = win.gZenWorkspaces.getWorkspaces().filter(item => item.uuid !== space);
+    const browse = Services.prefs.getStringPref("lima.sidebar.container", "");
+    const main = others.find(item => item.uuid === browse) ?? others[0];
+    return [...new Set(waiting(win, space).map(unitFor))].map(unit => {
+      const parent = unit.group?.isZenFolder ? unit.group : null;
+      const own = others.find(item => item.uuid === unit.closest("zen-workspace")?.id);
+      const spaceName = own?.name ?? null;
+      const ownFolders = [...unit.querySelectorAll("zen-folder")].filter(folder => !folder.closest("zen-folder[lima-workspace]") && !folder.querySelector(WORKSPACE)).length;
+      const where = { parentLabel: parent ? String(parent.label ?? "") : null, ownFolders, spaceName, mainSpace: own === main };
+      return { id: unit.id, label: String(unit.label ?? ""), folder: !unit.matches(WORKSPACE), ...where, reason: whyAsk(where),
+        workspaces: workspacesIn(unit).map(node => String(node.label ?? "")) };
+    });
+  },
+
+  /** Once Lima has shown every workspace: finishes a move that a crash
+   * interrupted, then opens the review, once, if there's anything in it.
+   * Nothing moves unless you choose it. A new profile never sees it. */
+  async offer(win) {
+    const space = this.aiSpace(win);
+    if (!space || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return false;
+    await this.recover(win).catch(error => log(`recover: ${error}`));
+    // Already there: an earlier version moved these, or you did.
+    const there = [...win.document.getElementById(space)?.querySelectorAll(WORKSPACE) ?? []].map(node => node.getAttribute("lima-workspace"));
+    if (there.some(id => !moved().has(id))) remember(there);
+    if (Services.prefs.getStringPref(REVIEW_PREF, "") || !this.plan(win).length) return false;
+    Services.prefs.setStringPref(REVIEW_PREF, "shown");
+    Services.prefs.savePrefFile(null);
+    // The walkthrough keeps the window, with the review ready behind it.
+    const background = /^about:lima\?view=welcome/.test(win.gBrowser.selectedBrowser.currentURI.spec);
+    lazy.LimaTabs.openOrFocus(win, REVIEW_PAGE, { background });
+    return true;
+  },
+
+  /** Finishes a move you chose, if Lima stopped before it was saved. */
+  async recover(win) {
+    const space = this.aiSpace(win);
+    if (!space || moving) return 0;
+    moving = true;
+    try {
+      let finished = 0;
+      for (const path of await backupFiles()) {
+        const record = await IOUtils.readJSON(path).catch(() => null);
+        if (record?.version !== 2 || record.state !== "moving" || !Array.isArray(record.moved)) continue;
+        const open = new Map(this.plan(win).map(item => [item.id, item]));
+        const same = item => {
+          const unit = win.document.getElementById(item.id);
+          return open.has(item.id) && JSON.stringify(workspacesIn(unit).map(node => node.getAttribute("lima-workspace")).sort()) === JSON.stringify([...item.workspaces ?? []].sort());
+        };
+        // Anything that no longer matches what you chose waits for the review.
+        const units = record.moved.filter(same).map(item => win.document.getElementById(item.id));
+        finished += await moveUnits(win, space, units, { path, record });
       }
-      win.gBrowser.tabContainer._invalidateCachedTabs();
-      // If you're looking at a page that moved, the sidebar follows it.
-      if ([...units].some(unit => unit.contains(selected))) await manager.changeWorkspaceWithID(space);
-      win.limaRelayoutFolders?.();
-      log(`moved ${outside.length} workspaces to the AI Space`);
-    }
-    if (waiting.length) remember(waiting.map(folder => folder.getAttribute("lima-workspace")));
-    return outside.length;
+      return finished;
+    } finally { moving = false; }
+  },
+
+  /** Moves the things you chose. Their places are saved first, and if that
+   * fails nothing moves. Each is checked again, so choosing something that
+   * has since moved (here or in another window) does nothing. */
+  async move(win, ids) {
+    const space = this.aiSpace(win);
+    if (!space || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Workspaces isn’t ready yet. Try again in a moment.");
+    if (moving) throw new Error("Lima is already moving workspaces.");
+    moving = true;
+    try {
+      const chosen = new Set(ids);
+      const units = () => this.plan(win).filter(item => chosen.has(item.id)).map(item => win.document.getElementById(item.id));
+      let count = 0;
+      if (units().length) {
+        let saved;
+        try { saved = await backUp(win, units()); } catch (error) {
+          throw new Error(`Nothing moved, because Lima couldn’t save where things are now. ${error.message ?? error}`);
+        }
+        const recorded = new Set(saved.record.moved.map(item => item.id));
+        count = await moveUnits(win, space, units().filter(unit => recorded.has(unit.id)), saved);
+      }
+      Services.prefs.setStringPref(REVIEW_PREF, "done");
+      return count;
+    } finally { moving = false; }
+  },
+
+  /** Not now. Everything stays and works where it is. Lima won't ask again,
+   * and the review stays in Settings → Sidebar. */
+  later() {
+    Services.prefs.setStringPref(REVIEW_PREF, "later");
   },
 
   /** What moved here that's still in Workspaces, for Settings. Anything
@@ -191,9 +322,9 @@ export const LimaSpaces = {
       const target = folder?.closest("zen-workspace")?.id ?? (other.find(entry => entry.uuid === item.space) ?? other[0])?.uuid;
       const container = folder?.groupContainer ?? manager.workspaceElement(target)?.pinnedTabsContainer;
       if (!container) continue;
-      preserveFolderDisclosure(folder, () => place(unit, container, item));
       win.gZenFolders.changeFolderToSpace(unit, target, { hasDndSwitch: true });
       for (const node of [unit, ...unit.querySelectorAll("zen-folder, .tabbrowser-tab")]) node.setAttribute("zen-workspace-id", target);
+      preserveFolderDisclosure(folder, () => moveRow(win, unit, () => place(unit, container, item)));
       remember(item.workspaces ?? []);
       restored.push({ unit, target });
     }

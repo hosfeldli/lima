@@ -307,6 +307,7 @@ function installMenus(win) {
       inFolder("lima-folder-settings", "Sidebar Appearance", "sliders", () =>
         lazy.LimaTabs.openOrFocus(win, "about:lima?view=integrations&section=sidebar")),
       inFolder("lima-folder-clear", "Clear Tabs…", "broom", f => clearFolder(win, f)),
+      inFolder("lima-folder-cleanup", "Clean Up…", "sliders", f => lazy.LimaTabs.openOrFocus(win, `about:lima?view=cleanup&scope=${encodeURIComponent(f.id)}`)),
       inFolder("lima-folder-rename", "Rename Workspace", "file", f => f.rename()),
       inFolder("lima-folder-reveal", "Reveal Project Folder", "folder", f => lazy.LimaBridge.request("workspace.reveal", { id: f.getAttribute("lima-workspace") })),
       inFolder("lima-folder-dismiss", "Dismiss Finished Agent", "close", f => lazy.LimaWorkspaces.archive(win, f.getAttribute("lima-workspace"))),
@@ -326,7 +327,7 @@ function installMenus(win) {
       doc.getElementById("lima-folder-tab").hidden = !target;
       doc.getElementById("lima-folder-new-chat").hidden = !workspace || agent;
       doc.getElementById("lima-folder-note").hidden = !target;
-      doc.getElementById("lima-folder-clear").hidden = !target || agent || lazy.PrivateBrowsingUtils.isWindowPrivate(win);
+      for (const id of ["lima-folder-clear", "lima-folder-cleanup"]) doc.getElementById(id).hidden = !target || agent || lazy.PrivateBrowsingUtils.isWindowPrivate(win);
       doc.getElementById("lima-folder-image").hidden = !workspace;
       doc.getElementById("lima-folder-dismiss").hidden = !agent;
       doc.getElementById("lima-folder-remove").hidden = !workspace || agent;
@@ -1602,6 +1603,15 @@ function attachKeys(win) {
 // and Clean up (its chevron reviews suggestions or clears). Zen's "＋ New Tab"
 // row below it is hidden.
 
+/** Undoes a cleanup, and says if something you've changed since was left. */
+async function undoCleanup(win, id) {
+  const { LimaTabCleanup } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
+  const { kept } = await LimaTabCleanup.undo(win, id);
+  showSidebarNotice(win, { title: "Undone", detail: kept ? "Anything you’ve changed since stayed as it is." : "Everything is back where it was." });
+}
+
+const WORKSPACE_FOLDER = "zen-folder[lima-workspace]:not([lima-agent])";
+
 /** Tabs in a folder are ones you kept, so this asks before closing them. */
 async function clearFolder(win, folder) {
   const { LimaTabCleanup } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
@@ -1615,7 +1625,7 @@ async function clearFolder(win, folder) {
     const { id, closed, kept } = await LimaTabCleanup.clearFolder(win, folder);
     showSidebarNotice(win, { title: `Cleared ${count(closed)}`,
       detail: `${kept ? `${count(kept)} in use or protected stayed open. ` : ""}${closed ? "They're in Browsing Rewind." : ""}`,
-      actions: closed ? [["Undo", () => LimaTabCleanup.undo(win, id)]] : [] });
+      actions: closed ? [["Undo", () => undoCleanup(win, id)]] : [] });
   };
   showSidebarNotice(win, { title: `Clear ${count(changes.length)} in ${folder.label}?`, tone: "ask",
     detail: "Notes, chats, folders and files stay. You can undo this.", actions: [["Clear", clear], ["Cancel", () => {}]] });
@@ -1641,7 +1651,7 @@ function attachTabsBar(win) {
   let busy = false;
   const count = (number, noun = "tab") => `${number} ${noun}${number === 1 ? "" : "s"}`;
   const cleanup = () => ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs").LimaTabCleanup;
-  const undoable = id => [["Undo", () => cleanup().undo(win, id)]];
+  const undoable = id => [["Undo", () => undoCleanup(win, id)]];
   // The broom sweeps once, and shows a check only when something changed.
   const sweep = async run => {
     if (busy) return;
@@ -1680,13 +1690,39 @@ function attachTabsBar(win) {
     else showSidebarNotice(win, { title: "Nothing to clear", detail: stayed || "There are no temporary tabs here." });
     return closed > 0;
   }).catch(error => failed(win, "Clear tabs", error));
+  const undoLast = () => {
+    const [last] = cleanup().recent(win);
+    if (last) undoCleanup(win, last.id).catch(error => failed(win, "Undo cleanup", error, undoLast));
+  };
+  // The folder and the workspace around the tab you're on.
+  const nearby = selector => {
+    const folder = win.gBrowser.selectedTab.closest(selector);
+    return folder && selector === "zen-folder" && folder.closest(WORKSPACE_FOLDER) ? null : folder;
+  };
   const menu = doc.createElementNS(XUL, "menupopup");
   menu.id = "lima-cleanup-menu";
+  menu.addEventListener("popupshowing", () => {
+    const set = (id, hidden, label) => {
+      const node = doc.getElementById(`lima-cleanup-${id}`);
+      node.hidden = hidden;
+      if (label) node.setAttribute("label", label);
+    };
+    const folder = nearby("zen-folder"), workspace = nearby(WORKSPACE_FOLDER);
+    set("undo", !cleanup().recent(win).length);
+    set("clear-folder", !folder, folder && `Clear Tabs in “${folder.label}”…`);
+    set("clear-workspace", !workspace, workspace && `Clear Web Pages in “${workspace.label}”…`);
+    const { LimaSpaces } = ChromeUtils.importESModule("resource://lima/LimaSpaces.sys.mjs");
+    set("clear-space", false, `Clear All of ${LimaSpaces.label(win, win.gZenWorkspaces?.activeWorkspace)}…`);
+  });
   for (const entry of [
     ["smart", "Smart Cleanup", "broom", cleanUp],
     ["review", "Review Suggestions…", "sliders", () => lazy.LimaTabs.openOrFocus(win, "about:lima?view=cleanup")],
+    ["undo", "Undo Last Cleanup", "undo", undoLast],
     null,
     ["clear", "Clear Temporary Tabs", "trash", clear],
+    ["clear-folder", "Clear Tabs in This Folder…", "folder", () => clearFolder(win, nearby("zen-folder")).catch(error => failed(win, "Clear tabs", error))],
+    ["clear-workspace", "Clear Workspace Web Pages…", "workspace", () => clearFolder(win, nearby(WORKSPACE_FOLDER)).catch(error => failed(win, "Clear tabs", error))],
+    ["clear-space", "Clear This Space…", "web", () => lazy.LimaTabs.openOrFocus(win, "about:lima?view=cleanup&scope=")],
   ]) {
     const node = doc.createElementNS(XUL, entry ? "menuitem" : "menuseparator");
     if (entry) {

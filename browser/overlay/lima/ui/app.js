@@ -5,7 +5,9 @@ import { SETTLE } from "./motion.sys.mjs";
  * because module scripts cannot load cross-origin into about:lima. */
 import { bridge, el, icon, loadPrefs, setPage } from "./lib.js";
 import { LIMA_PAGES, limaPage, pageURL } from "./lima-pages.sys.mjs";
-import { renderActivity, renderAutomations, renderBriefing, renderBrowsingRewind, renderCleanup, renderRun, renderTools } from "./home.js";
+import { renderActivity, renderAutomations, renderBriefing, renderBrowsingRewind, renderRun, renderTools } from "./home.js";
+import { renderCleanup } from "./cleanup.js";
+import { renderLayoutReview } from "./layout.js";
 import { renderIndex, renderNote, renderNoteGraph, renderNotesHelp } from "./notes.js";
 import { renderFiles } from "./files.js";
 import { renderTrackedAgent } from "./agent-tracking.js";
@@ -40,7 +42,8 @@ const routes = [
   [() => params.get("view") === "tools", () => renderTools(app)],
   [() => params.get("view") === "automations", () => renderAutomations(app, params.get("id"))],
   [() => params.get("view") === "briefing", () => renderBriefing(app, params.get("id"))],
-  [() => params.get("view") === "cleanup", () => renderCleanup(app)],
+  [() => params.get("view") === "cleanup", () => renderCleanup(app, params.get("scope"))],
+  [() => params.get("view") === "layout", () => renderLayoutReview(app)],
   [() => params.get("view") === "extract" && params.has("capture"), () => renderExtract(app, params.get("capture"))],
   [() => params.get("view") === "graph" && params.has("note"), () => renderNoteGraph(app, params.get("note"))],
   [() => params.get("view") === "image", () => {
