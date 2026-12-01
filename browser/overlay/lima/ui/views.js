@@ -1292,25 +1292,36 @@ function grammarSettings() {
   const node = el("div", { id: "grammar-settings" });
   const status = el("p", { class: "muted", role: "status" });
   const control = el("input", { type: "checkbox", disabled: true });
+  const SHORTCUTS = { commandG: "⌘G", controlOptionG: "⌃⌥G", optionCommandG: "⌥⌘G" };
+  const keys = el("select", { "aria-label": "Grammar shortcut", disabled: true },
+    Object.entries(SHORTCUTS).map(([value, text]) => el("option", { value, text })));
+  let last = null;
   function draw(value) {
+    last = value;
     control.checked = value.enabled;
-    status.textContent = !value.enabled ? "" : value.running ? "Global shortcut is enabled." : "Lima could not register ⌘G. Turn it off and on to retry.";
+    keys.value = value.shortcut ?? "commandG";
+    status.textContent = !value.enabled ? "" : value.running ? `${SHORTCUTS[keys.value]} works in every app.`
+      : `Lima couldn't use ${SHORTCUTS[keys.value]}. Another app may be using it, so choose a different shortcut, or turn this off and on again.`;
   }
-  control.addEventListener("change", async () => {
-    const enabled = control.checked;
-    control.disabled = true;
+  const save = async () => {
+    control.disabled = keys.disabled = true;
     try {
-      await call("integrations.grammar.configure", { enabled });
+      await call("integrations.grammar.configure", { enabled: control.checked, shortcut: keys.value });
       await new Promise(resolve => setTimeout(resolve, 350));
       draw(await call("integrations.grammar.status"));
-    } catch (error) { status.textContent = errorText(error); control.checked = !enabled; }
-    finally { control.disabled = false; }
-  });
-  node.append(el("p", { class: "muted", text: "Select text and press ⌘G to check it with your default AI. Lima sends only the selection when you use the shortcut. Lima fixes it in place, and Undo in the popup puts your original back." }),
-    el("label", { class: "toggle" }, control, "Enable ⌘G"),
+    } catch (error) {
+      if (last) draw(last);
+      status.textContent = errorText(error);
+    } finally { control.disabled = keys.disabled = false; }
+  };
+  control.addEventListener("change", save);
+  keys.addEventListener("change", save);
+  node.append(el("p", { class: "muted", text: "Select text in any app and press the shortcut to fix its grammar, rewrite it, shorten it or change its tone with your AI. Lima sends only the selection, and nothing changes until you choose Replace. With nothing selected, Lima does nothing and passes the shortcut to the app, so ⌘G can still be Find Next." }),
+    el("p", { class: "muted", text: "If an app doesn't share the selection, Lima copies it for a moment, then puts your clipboard back unless something else was copied. That copy stays out of Lima's clipboard history, and you can only copy the result. Lima doesn't do this while macOS is protecting what you type, as in password fields." }),
+    el("label", { class: "toggle" }, control, "Improve selected text with a shortcut"), keys,
     el("button", { class: "ghost", onclick: () => permissionSheet("accessibility", { onGranted: () => call("integrations.grammar.status").then(draw).catch(() => {}) }) }, "Allow Accessibility…"),
     el("p", { class: "muted", text: "Allow Lima’s grammar helper in macOS Accessibility to read and replace your selection." }), status);
   call("integrations.grammar.status").then(draw).catch(error => { status.textContent = errorText(error); })
-    .finally(() => { control.disabled = false; });
+    .finally(() => { control.disabled = keys.disabled = false; });
   return node;
 }

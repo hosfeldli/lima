@@ -14,6 +14,9 @@ Event    `{ "v": 1, "event": "chat.updated", "data": ... }`
 | `agents.discover` | — | `CLICapabilityManifest[]` |
 | `support.diagnostics` | — | `{ id, name, state, detail }[]`, `state` being `ok`, `warn`, `bad` or `unknown` (it couldn't be checked). Browser only |
 | `support.report` | `description?`, `includeLogs?`, `diagnostics?` (`{ name, state, detail }[]`), `preview?`, `text?`, `open?` | `{ path, bytes }`, or `{ text }` with `preview`, which saves nothing. `text` is a reviewed preview, saved unchanged. Browser only |
+| `integrations.grammar.check` | `text`, `style?` (`grammar`, `rewrite`, `shorten` or `tone`) | The suggested text. Local settings only |
+| `integrations.grammar.configure` | `enabled`, `shortcut?` (`commandG`, `controlOptionG` or `optionCommandG`) | `{ enabled, running, shortcut }`. Local settings only |
+| `clipboard.hold` / `clipboard.release` | — / `changes: number[]` | For the ⌘G helper. Clipboard history pauses (3 seconds at most), then skips exactly the pasteboard change counts listed. Local settings only |
 | `messages.test` | — | `{ sent }`. Texts a fixed message to the user's own account. Settings uses this, since pages can't call `messages.send` |
 | `agents.readiness` | — | `{ [provider]: "signed_in" \| "configured" \| "not_found" }`. `configured`: OpenCode has no saved sign-in but lists a provider besides its own free models, and that provider's base URL (if it sets one) answers |
 | `auth.evaluate` | `{ operation: ActionOperation, projectRoots: [path] }` | `AuthorizationResult` |

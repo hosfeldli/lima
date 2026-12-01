@@ -162,7 +162,8 @@ public final class Runtime: @unchecked Sendable {
             await googleWorkspace.restore(settings)
         }
         if try await store.get(Bool.self, collection: "settings", id: "grammar.shortcut") == true {
-            try? await grammar.configure(true)
+            let keys = try await store.get(String.self, collection: "settings", id: "grammar.keys")
+            try? await grammar.configure(true, shortcut: keys.flatMap(GrammarSelection.Shortcut.init(rawValue:)))
         }
         registerWorkspaces()
         registerImages()
