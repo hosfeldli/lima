@@ -176,6 +176,8 @@ public enum AgentProgress: String, Codable, Sendable {
     case connected
     case thinking
     case reconnecting
+    /// Nothing has arrived for a while: slow or stuck, Lima can't tell which.
+    case quiet
 }
 
 /// Builds argv for each CLI. Kept pure so it is unit-testable.
@@ -217,8 +219,12 @@ public enum AgentCommandLine {
             return args + ["-"]
         case .opencode:
             var args = ["run", "--format", "json"]
+            // Without either flag, OpenCode hands the prompt to the user's
+            // background service, which has neither Lima's rules nor its
+            // sandbox.
+            if !request.extraArguments.contains("--server") { args.append("--standalone") }
             if let model { args += ["--model", model] }
-            if request.mode == .chat, let session = request.cliSessionID { args += ["--session", session] }
+            if let session = request.cliSessionID { args += ["--session", session] }
             return args + request.extraArguments
         }
     }
@@ -234,6 +240,7 @@ public struct AgentEventParser: Sendable {
     private var claudeToolNames: [String: String] = [:]
     private var providerAgents: ProviderAgentEventParser
     private var openCodeRoot: String?
+    private var openCodeRetrying = false
 
     public init(provider: CLIProvider) {
         self.provider = provider
@@ -412,7 +419,16 @@ public struct AgentEventParser: Sendable {
                 events.append(.session(session))
             }
         }
+        if openCodeRetrying, ["step_start", "text", "tool_use", "tool"].contains(object["type"] as? String) {
+            openCodeRetrying = false
+            events.append(.progress(.thinking))
+        }
         switch object["type"] as? String {
+        case "retry":
+            // OpenCode keeps trying for a long time. Say why nothing arrives.
+            openCodeRetrying = true
+            let message = (object["error"] as? [String: Any])?["message"] as? String ?? ""
+            events += [.progress(.reconnecting), .diagnostic(Self.toolDiagnostic("OpenCode is trying the model again", message))]
         case "step_start":
             if let model = (object["part"] as? [String: Any])?["modelID"] as? String ?? object["model"] as? String {
                 events.append(.model(model))
@@ -437,8 +453,16 @@ public struct AgentEventParser: Sendable {
             if let change = Self.lineChange(tool: tool, input: (state?["input"] ?? part?["input"]) as? [String: Any]) { events.append(change) }
         case "error":
             let error = object["error"] as? [String: Any]
-            let message = (error?["data"] as? [String: Any])?["message"] as? String ?? error?["name"] as? String ?? "OpenCode reported an error"
-            events.append(.failed(AgentFailure.classify(message)))
+            let message = (error?["data"] as? [String: Any])?["message"] as? String ?? error?["message"] as? String
+                ?? error?["name"] as? String ?? "OpenCode reported an error"
+            var failure = AgentFailure.classify(message)
+            switch error?["type"] as? String {
+            case "provider.auth": failure.kind = .authentication
+            case "provider.no-route": failure.kind = .modelRejected
+            case "provider.transport", "provider.timeout": failure.kind = .connection
+            default: break
+            }
+            events.append(.failed(failure))
         default:
             break
         }
@@ -561,9 +585,11 @@ public final class AgentRun: @unchecked Sendable {
 
         let state = RunState(provider: request.provider)
         let readers = DispatchGroup()
+        let exited = ExitTime()
         readers.enter()
         readers.enter()
         process.terminationHandler = { [weak self] finished in
+            exited.mark()
             readers.notify(queue: .global(qos: .utility)) { [weak self] in
                 if let events = hooks?.finish(), !events.isEmpty { stream.yield(.providerAgents(events)) }
                 let wasCancelled = self?.isCancelled ?? false
@@ -581,7 +607,7 @@ public final class AgentRun: @unchecked Sendable {
             hooks?.start { events in if !events.isEmpty { stream.yield(.providerAgents(events)) } }
             DispatchQueue.global(qos: .utility).async {
                 defer { readers.leave() }
-                Self.readChunks(stdout.fileHandleForReading) { data in
+                Self.readChunks(stdout.fileHandleForReading, exited: exited) { data in
                     for event in state.consume(data) {
                         if case .session(let id) = event { hooks?.bindSession(id) }
                         stream.yield(event)
@@ -594,7 +620,7 @@ public final class AgentRun: @unchecked Sendable {
             }
             DispatchQueue.global(qos: .utility).async {
                 defer { readers.leave() }
-                Self.readChunks(stderr.fileHandleForReading) { data in
+                Self.readChunks(stderr.fileHandleForReading, exited: exited) { data in
                     state.appendStderr(data)
                 }
             }
@@ -617,10 +643,22 @@ public final class AgentRun: @unchecked Sendable {
         }
     }
 
-    private static func readChunks(_ handle: FileHandle, consume: (Data) -> Void) {
+    private static func readChunks(_ handle: FileHandle, exited: ExitTime, consume: (Data) -> Void) {
         // Read the bytes currently in the pipe so short JSONL events arrive before EOF.
         var buffer = [UInt8](repeating: 0, count: 64 * 1024)
         while true {
+            // Something the CLI left running can keep the pipe open for good.
+            // Once the CLI has exited, stop when the pipe is empty.
+            // Check for the exit first, or its last output could be missed.
+            let over = exited.isPast
+            var descriptor = pollfd(fd: handle.fileDescriptor, events: Int16(POLLIN), revents: 0)
+            let ready = poll(&descriptor, 1, 250)
+            if ready < 0 && errno == EINTR { continue }
+            if ready == 0 {
+                if over { return }
+                continue
+            }
+            if exited.isLongPast { return }
             let count = buffer.withUnsafeMutableBytes { read(handle.fileDescriptor, $0.baseAddress, $0.count) }
             if count < 0 && errno == EINTR { continue }
             guard count > 0 else { return }
@@ -644,6 +682,15 @@ public final class AgentRun: @unchecked Sendable {
             if process.isRunning { kill(pid, SIGKILL) }
         }
     }
+}
+
+private final class ExitTime: @unchecked Sendable {
+    private let lock = NSLock()
+    private var time: ContinuousClock.Instant?
+    func mark() { lock.lock(); defer { lock.unlock() }; time = .now }
+    var isPast: Bool { lock.lock(); defer { lock.unlock() }; return time != nil }
+    /// Output still arriving this long after the exit isn't the CLI's.
+    var isLongPast: Bool { lock.lock(); defer { lock.unlock() }; return time.map { ContinuousClock.now - $0 > .seconds(10) } ?? false }
 }
 
 private final class RunState: @unchecked Sendable {

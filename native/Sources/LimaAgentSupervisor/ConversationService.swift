@@ -231,6 +231,10 @@ public actor ConversationService {
     public static let maxAutoRetries = 12
     public func setAutoRetryDelay(_ delay: @escaping @Sendable (Int) -> Double) { autoRetryDelay = delay }
 
+    /// How long a run may show nothing before the chat says so (seconds).
+    private var quietStart = 45.0
+    func setQuietStart(_ seconds: Double) { quietStart = seconds }
+
     public private(set) var limits = RunLimits()
     public func setLimits(_ limits: RunLimits) { self.limits = limits }
 
@@ -572,9 +576,21 @@ public actor ConversationService {
         return conversation
     }
 
-    /// Retry the turn that produced a failed assistant message.
+    /// Retry the turn that produced a failed assistant message, or one whose
+    /// provider hasn't answered (that run stops first).
     public func retry(_ id: String, assistantMessageID: String) async throws -> Conversation {
         let conversation = try get(id)
+        if let run = running[id], activeReply[id] == assistantMessageID,
+           let index = conversation.messages.firstIndex(where: { $0.id == assistantMessageID && $0.progress == .quiet }),
+           conversation.messages[index].text.isEmpty, conversation.messages[index].tools.isEmpty,
+           let user = conversation.messages[..<index].last(where: { $0.role == .user }) {
+            // The old run's late events find no active reply and are dropped.
+            running[id] = nil
+            activeReply[id] = nil
+            run.cancel()
+            try await startTurn(id, userMessageID: user.id, retrying: conversation.messages[index])
+            return try get(id)
+        }
         guard running[id] == nil, waitingRuns[id] == nil, !conversation.messages.contains(where: { $0.status == .streaming }) else {
             throw ConversationError.notEditable("Wait for the current reply to finish before retrying.")
         }
@@ -649,8 +665,25 @@ public actor ConversationService {
         guard let executable = await executable(for: provider) else {
             return .failure(AgentFailure(.missingExecutable, "\(provider.rawValue) CLI is not installed"))
         }
-        let request = AgentRunRequest(provider: provider, prompt: prompt, model: model, workingDirectory: FileManager.default.temporaryDirectory, mode: .quickAsk)
-        let run = AgentRun(request: request, executable: executable, searchPath: discovery.searchPaths)
+        var request = AgentRunRequest(provider: provider, prompt: prompt, model: model, workingDirectory: FileManager.default.temporaryDirectory, mode: .quickAsk)
+        var server: OpenCodeAgentServer?
+        if provider == .opencode {
+            switch await openCode(&request, executable: executable) {
+            case .success(let (started, _)): server = started
+            case .failure(let failure): return .failure(failure)
+            }
+        }
+        let provided = server
+        let run = AgentRun(request: request, executable: executable, searchPath: discovery.searchPaths, stopProvider: { provided?.close() })
+        let result = await quickAnswer(run, onDelta: onDelta)
+        if let provided {
+            if let session = request.cliSessionID { await provided.deleteSession(session) }
+            provided.close()
+        }
+        return result
+    }
+
+    private func quickAnswer(_ run: AgentRun, onDelta: @escaping @Sendable (String) -> Void) async -> Result<String, AgentFailure> {
         let deadline = Task {
             try? await Task.sleep(for: .seconds(45))
             if !Task.isCancelled { run.cancel() }
@@ -750,11 +783,29 @@ public actor ConversationService {
             return
         }
 
+        let session = retrying == nil ? conversation.cliSessionID : nil
+        guard provider == .opencode else {
+            try await launchTurn(id, conversation: conversation, userIndex: userIndex, reply: reply, provider: provider,
+                                 session: session, executable: executable)
+            return
+        }
+        // OpenCode's server takes a moment to start, and the page shouldn't
+        // wait for it. Stop works meanwhile.
+        let turn = conversation
+        Task { [weak self] in
+            try? await self?.launchTurn(id, conversation: turn, userIndex: userIndex, reply: reply, provider: provider,
+                                        session: session, executable: executable)
+        }
+    }
+
+    private func launchTurn(_ id: String, conversation: Conversation, userIndex: Int, reply: ChatMessage, provider: CLIProvider,
+                            session: String?, executable: String) async throws {
+        let model = reply.model
+        let effort = reply.effort
         // Without a resumable CLI session, give the CLI the transcript.
         let requestText = Self.withAttachments(Self.providerPrompt(conversation.messages[userIndex].text), conversation.messages[userIndex].attachments)
-        let session = retrying == nil ? conversation.cliSessionID : nil
-        let prompt: String
-        if session == nil {
+        func prompt(resuming: Bool) -> String {
+            if resuming { return requestText }
             let transcript = conversation.messages[..<userIndex]
                 .filter { !$0.text.isEmpty && ($0.status == .complete || $0.error?.kind == .cancelled) }
                 .map { "\($0.role == .user ? "User" : $0.status == .complete ? "Assistant" : "Assistant (interrupted)"): \($0.text)" }
@@ -763,17 +814,16 @@ public actor ConversationService {
                 conversation.inheritedContext.map { "Recent context from the workspace's main chat:\n\($0)" },
                 transcript.isEmpty ? nil : "Conversation so far:\n\(transcript)",
             ].compactMap { $0 }.joined(separator: "\n\n")
-            prompt = context.isEmpty ? requestText : "\(context)\n\nUser: \(requestText)"
-        } else {
-            prompt = requestText
+            return context.isEmpty ? requestText : "\(context)\n\nUser: \(requestText)"
         }
 
         var request = AgentRunRequest(
-            provider: provider, prompt: prompt, model: model,
-            cliSessionID: provider == .opencode ? nil : session,
+            provider: provider, prompt: prompt(resuming: session != nil), model: model,
+            cliSessionID: session,
             workingDirectory: URL(fileURLWithPath: conversation.workingDirectory), mode: .chat
         )
         request.effort = effort
+        var preamble: String?
         if let configurator {
             var configured = conversation
             configured.provider = provider
@@ -784,17 +834,29 @@ public actor ConversationService {
             request.extraArguments = extras.arguments
             request.extraEnvironment = extras.environment
             request.sandbox = extras.sandbox
-            if let preamble = extras.preamble { request.prompt = preamble + "\n\n" + request.prompt }
+            preamble = extras.preamble
         }
         guard activeReply[id] == reply.id, conversations[id] != nil else { return }
-        let server = provider == .opencode ? await OpenCodeAgentServer.start(request: request, executable: executable, searchPath: discovery.searchPaths) : nil
-        guard activeReply[id] == reply.id, conversations[id] != nil else { server?.close(); return }
-        if let server {
-            request.extraArguments += ["--server", server.url.absoluteString]
-            request.extraEnvironment["OPENCODE_SERVER_USERNAME"] = "opencode"
-            request.extraEnvironment["OPENCODE_SERVER_PASSWORD"] = server.password
+        var server: OpenCodeAgentServer?
+        if provider == .opencode {
+            let opened = await openCode(&request, executable: executable)
+            guard activeReply[id] == reply.id, conversations[id] != nil else {
+                if case .success(let (started, _)) = opened { started.close() }
+                return
+            }
+            switch opened {
+            case .success(let (started, resumed)):
+                server = started
+                // OpenCode no longer has that session: send the whole chat.
+                if !resumed { request.prompt = prompt(resuming: false) }
+            case .failure(let failure):
+                try await finishTurn(id, replyID: reply.id, result: .failed(failure))
+                return
+            }
         }
-        let run = AgentRun(request: request, executable: executable, searchPath: discovery.searchPaths, stopProvider: { server?.close() })
+        if let preamble { request.prompt = preamble + "\n\n" + request.prompt }
+        let provided = server
+        let run = AgentRun(request: request, executable: executable, searchPath: discovery.searchPaths, stopProvider: { provided?.close() })
         running[id] = run
         processObserver?()
 
@@ -824,28 +886,54 @@ public actor ConversationService {
                     await self.handle(event, conversationID: id, replyID: replyID)
                     if case .session(let session) = event {
                         observedSessions.insert(session)
-                        if !startedInventory && (provider == .codex || server != nil) {
+                        if !startedInventory && (provider == .codex || provided != nil) {
                             startedInventory = true
-                            await self.startInventory(chatID: id, provider: provider, session: session, runID: observationID, server: server)
+                            await self.startInventory(chatID: id, provider: provider, session: session, runID: observationID, server: provided)
                         }
                     }
                 }
             }
+            await self?.settleEnded(id, replyID: replyID, run: run)
             await self?.backgroundRunEnded(id, runID: observationID)
             await self?.endObservation(chatID: id, provider: provider, runID: observationID, sessions: observedSessions)
             await self?.clearPermissionWaits(observationID)
-            server?.close()
+            provided?.close()
         }
         let replyID = reply.id
+        let quiet = quietStart
         Task { [weak self] in
-            try? await Task.sleep(for: .seconds(180))
-            await self?.recoverStalledStart(id, replyID: replyID)
+            try? await Task.sleep(for: .seconds(quiet))
+            await self?.noteQuietStart(id, replyID: replyID)
         }
         let minutes = limits.maxMinutes
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(Double(minutes) * 60))
             await self?.stopForLimit(id, replyID: replyID, reason: "it ran for \(minutes) minutes, the most one run may take.")
         }
+    }
+
+    /// Starts OpenCode's private server and opens the run's session on it
+    /// with Lima's rules. If either fails, nothing runs.
+    private func openCode(_ request: inout AgentRunRequest, executable: String) async -> Result<(OpenCodeAgentServer, resumed: Bool), AgentFailure> {
+        guard let rules = OpenCodeRules.session(for: request) else {
+            return .failure(AgentFailure(.unknown, "Lima couldn't prepare its safety rules for OpenCode, so your message wasn't sent."))
+        }
+        let server: OpenCodeAgentServer
+        switch await OpenCodeAgentServer.start(request: request, executable: executable, searchPath: discovery.searchPaths) {
+        case .success(let started): server = started
+        case .failure(let failure): return .failure(failure)
+        }
+        guard let session = await server.openSession(resuming: request.cliSessionID, rules: rules, directory: request.workingDirectory,
+                                                     archived: request.mode == .quickAsk) else {
+            server.close()
+            return .failure(AgentFailure(.incompatibleVersion,
+                "OpenCode didn't accept Lima's safety rules, so your message wasn't sent. Update OpenCode, then try again."))
+        }
+        request.cliSessionID = session.id
+        request.extraArguments += ["--server", server.url.absoluteString]
+        request.extraEnvironment["OPENCODE_SERVER_USERNAME"] = "opencode"
+        request.extraEnvironment["OPENCODE_SERVER_PASSWORD"] = server.password
+        return .success((server, session.resumed))
     }
 
     public func reconcileRecentProviderSessions() async {
@@ -913,7 +1001,8 @@ public actor ConversationService {
         let recovered: [ProviderAgentEvent]?
         if chat.provider == .codex {
             recovered = await CodexAgentInventory.load(root: root, request: request, executable: executable, searchPath: discovery.searchPaths)
-        } else if let observer = await OpenCodeAgentServer.start(request: request, executable: executable, searchPath: discovery.searchPaths) {
+        } else if request.sandbox != nil,
+                  case .success(let observer) = await OpenCodeAgentServer.start(request: request, executable: executable, searchPath: discovery.searchPaths) {
             recovered = await observer.inventory(root: root)
             observer.close()
         } else { return }
@@ -982,13 +1071,23 @@ public actor ConversationService {
         }
     }
 
-    private func recoverStalledStart(_ id: String, replyID: String) async {
-        guard activeReply[id] == replyID, let run = running[id],
-              let reply = conversations[id]?.messages.first(where: { $0.id == replyID }),
-              reply.text.isEmpty, reply.tools.isEmpty, reply.steps?.isEmpty != false else { return }
-        activeReply[id] = nil
-        run.cancel()
-        try? await finishTurn(id, replyID: replyID, result: .failed(AgentFailure(.connection, "The agent stopped responding before it produced any work.")))
+    /// The run is over, so its reply can't still be working.
+    private func settleEnded(_ id: String, replyID: String, run: AgentRun) async {
+        guard activeReply[id] == replyID, running[id] === run else { return }
+        try? await finishTurn(id, replyID: replyID, result: .failed(AgentFailure(.unknown, "The agent stopped without finishing its reply.")))
+    }
+
+    /// Says that the provider hasn't answered yet. A slow model looks just
+    /// like a stuck one, so the run carries on: you decide whether to stop it.
+    private func noteQuietStart(_ id: String, replyID: String) {
+        guard activeReply[id] == replyID, running[id]?.isRunning == true, var conversation = conversations[id],
+              let index = conversation.messages.firstIndex(where: { $0.id == replyID }) else { return }
+        let reply = conversation.messages[index]
+        guard reply.text.isEmpty, reply.tools.isEmpty, reply.steps?.isEmpty != false,
+              reply.progress == nil || reply.progress == .connected else { return }
+        conversation.messages[index].progress = .quiet
+        conversations[id] = conversation
+        emit(.updated(conversation))
     }
 
     private func handle(_ event: AgentStreamEvent, conversationID id: String, replyID: String) async {
@@ -1153,7 +1252,8 @@ public actor ConversationService {
         case .failed(let failure):
             if failure.kind == .rateLimited, try await switchProvider(&conversation, replyIndex: index, failure: failure) { return }
             let reply = conversation.messages[index]
-            if (failure.kind == .processCrashed || failure.kind == .connection),
+            // OpenCode has already tried an unreachable provider for over a minute.
+            if (failure.kind == .processCrashed || (failure.kind == .connection && reply.provider != .opencode)),
                reply.recovered != true, reply.text.isEmpty, reply.tools.isEmpty,
                reply.steps?.allSatisfy({ $0.tool.hasPrefix("provider_diagnostic: ") }) != false,
                let userID = conversation.messages[..<index].last(where: { $0.role == .user })?.id {

@@ -6,7 +6,7 @@ import { SPRING } from "./motion.sys.mjs";
  * workspace or helper agent it is the agent's chat; a live line says where
  * the agent is working (the sidebar shows the same with the prism). */
 import { imageCache, activityStatus, agentSetupAction, outsideChanges, replyAuthor, bridge, call, el, errorText, filesPrivacyButton, icon, markdown, onEvent, prefs, setPage, popButton, markTextLive } from "./lib.js";
-import { failureActivity, isFolderPermissionError, stepParts, toolActivity } from "./tool-activity.sys.mjs";
+import { failureActivity, isFolderPermissionError, replyActivity, stepParts, toolActivity } from "./tool-activity.sys.mjs";
 
 import { agentControls, attachmentTray, composerMenu, preferredAgent, QUEUE_HINT, queuedActions, restoreDraft, sentAttachments, sendMode } from "./composer.js";
 import { autonomyRunStats, replyResults, stepPhases } from "./agent-story.sys.mjs";
@@ -515,6 +515,26 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
   }
   input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(sendMode(e)); } });
 
+  /** Nothing has come back yet. The run carries on, so a slow reply still
+   * arrives here. */
+  function quietNotice(message) {
+    const { label, detail } = replyActivity(message, { provider: message.provider ?? conversation.provider });
+    return el("div", { class: "failure", "data-quiet": "" },
+      el("strong", { text: label }),
+      el("span", { class: "grow", text: detail }),
+      el("button", { text: "Stop", onclick: stop }),
+      el("button", { text: "Try Again", onclick: async event => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        const revision = eventRevision;
+        try {
+          const response = await call("chat.retry", { id: chatId, messageId: message.id });
+          if (eventRevision === revision) conversation = response;
+        } catch (error) { button.disabled = false; reportError(error); }
+        draw();
+      } }));
+  }
+
   /** Stops the reply; messages queued behind it come back to the box. */
   async function stop() {
     try {
@@ -717,6 +737,7 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
     const body = markdown(message.text, { onTaskToggle: () => {}, breaks: true, taskReports: true });
     if (message.status === "streaming") body.classList.add("typing");
     node.append(body);
+    if (message.status === "streaming" && message.progress === "quiet" && !message.text) node.append(quietNotice(message));
     if (message.status === "failed" && message.error) {
       node.append(el("div", { class: "failure" },
         el("strong", { text: message.error.kind === "cancelled" ? "Response interrupted" : failureActivity(message.error, "Reply failed").label }),

@@ -128,6 +128,10 @@ export function replyActivity(message, { tool, provider, surface } = {}) {
     if (message.hasText ?? !!message.text?.trim()) {
       return { state: "working", label: "Writing a reply", icon: "note", motion: "write", startedAt };
     }
+    if (message.progress === "quiet") {
+      return { state: "waiting", label: providerName ? `${providerName} hasn't answered yet` : "The provider hasn't answered yet",
+        detail: "It may just be slow, so Lima is still waiting. You can keep waiting, stop it or try again.", icon: "notebook", motion: "waiting", startedAt };
+    }
     if (message.progress) {
       const label = message.progress === "thinking" ? "Working on the request" : "Provider connected";
       return { state: "working", label, detail: providerName, icon: "notebook", motion: "think", startedAt };

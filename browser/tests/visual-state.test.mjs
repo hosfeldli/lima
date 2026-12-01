@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { replyActivity } from "../overlay/lima/ui/tool-activity.sys.mjs";
 import { VisualState } from "../overlay/lima/ui/visual-state.sys.mjs";
 
 const parent = { id: "main", conversationID: "chat-main", terminalID: "shell" };
@@ -121,4 +122,11 @@ test("reply previews show a report's summary, never its JSON", async () => {
   assert.equal(replyPreview('Done.\n\n```lima-report\n{"status":"completed","summary":"Booked three hotels."}\n```'), "Booked three hotels.");
   assert.equal(replyPreview("Here:\n```js\nx()\n```\n**Ready** to ship"), "Here: Ready to ship");
   assert.equal(replyPreview("```lima-report\n{broken"), "");
+});
+
+test("a reply with nothing yet says it may be slow, until something arrives", () => {
+  const message = { status: "streaming", progress: "quiet", text: "", createdAt: 1 };
+  assert.equal(replyActivity(message, { provider: "opencode" }).label, "OpenCode hasn't answered yet");
+  assert.match(replyActivity(message, { provider: "opencode" }).detail, /still waiting/);
+  assert.equal(replyActivity({ ...message, text: "Hi" }, { provider: "opencode" }).label, "Writing a reply");
 });

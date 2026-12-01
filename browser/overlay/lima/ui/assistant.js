@@ -753,7 +753,8 @@ export async function renderAssistant(app, _initialWorkspace, { home = false } =
     if (outside) node.append(outside);
     const images = (message.steps ?? []).flatMap(step => step.images ?? []);
     if (images.length && openThread) node.append(mediaStrip(openThread.id, images.slice(-6)));
-    const body = message.text ? markdown(message.text, { breaks: true, taskReports: true }) : el("p", { class: "muted", text: message.status === "streaming" ? "Thinking…" : "" });
+    const body = message.text ? markdown(message.text, { breaks: true, taskReports: true }) : el("p", { class: "muted", text: message.status !== "streaming" ? ""
+      : message.progress === "quiet" ? "No answer yet. It may just be slow, so Lima is still waiting." : "Thinking…" });
     if (message.status === "streaming") body.classList.add("typing");
     node.append(body);
     if (message.status === "failed" && message.error) {

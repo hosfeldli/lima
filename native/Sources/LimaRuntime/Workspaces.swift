@@ -380,10 +380,11 @@ extension Runtime {
                          "-c", "mcp_servers.lima.env={\(envToml)}"], cliEnvironment, prompt, confined)
             case .opencode:
                 let server: [String: Any] = ["type": "local", "command": [host, "mcp"], "environment": env, "codemode": false]
-                let denied = ["bash", "edit", "write", "patch", "read", "glob", "grep", "list", "webfetch", "websearch", "task"]
-                    .map { ["action": $0, "resource": "*", "effect": "deny"] }
+                // Refuse everything but Lima's tools, whatever OpenCode's
+                // own tools are called (the last matching rule wins).
                 let config: [String: Any] = ["mcp": ["servers": ["lima": server]],
-                                             "permissions": [["action": "*", "resource": "*", "effect": "allow"]] + denied]
+                                             "permissions": [["action": "*", "resource": "*", "effect": "deny"],
+                                                             ["action": "lima_*", "resource": "*", "effect": "allow"]]]
                 var openCodeEnvironment = cliEnvironment
                 openCodeEnvironment["OPENCODE_CONFIG_CONTENT"] = String(decoding: (try? JSONSerialization.data(withJSONObject: config)) ?? Data(), as: UTF8.self)
                 return ([], openCodeEnvironment, prompt, confined)
@@ -460,7 +461,7 @@ extension Runtime {
             // workspace_request_approval and the user runs them.
             // Autonomous: only payments are refused.
             let refused = (autonomous ? ShellPolicy.openCodePaymentDenied : ShellPolicy.openCodeDenied + ShellPolicy.openCodePaymentDenied)
-                .map { ["action": "bash", "resource": $0, "effect": "deny"] }
+                .flatMap { pattern in ShellPolicy.openCodeShells.map { ["action": $0, "resource": pattern, "effect": "deny"] } }
             let config: [String: Any] = [
                 "mcp": ["servers": ["lima": server]],
                 "permissions": [["action": "*", "resource": "*", "effect": "allow"]] + refused
