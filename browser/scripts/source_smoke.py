@@ -601,8 +601,8 @@ const done = arguments[arguments.length - 1];
     popup.hidePopup();
     // Every menu in the window, whoever made it.
     const items = [...document.querySelectorAll("menupopup :is(menuitem, menu)")]
-      .filter(node => /lima-ui\/icons\//.test((node.getAttribute("image") ?? "") + getComputedStyle(node).listStyleImage));
-    const old = items.filter(node => !/icons\/menu\//.test((node.getAttribute("image") ?? "") + getComputedStyle(node).listStyleImage))
+      .filter(node => /lima-ui.icons./.test((node.getAttribute("image") ?? "") + getComputedStyle(node).listStyleImage));
+    const old = items.filter(node => !/icons.menu./.test((node.getAttribute("image") ?? "") + getComputedStyle(node).listStyleImage))
       .map(node => node.id || node.getAttribute("label"));
     const shared = items.length > 5 && !old.length;
     return (drawn > 50 && black && inherits && shared && height >= 30) ||
@@ -1042,6 +1042,47 @@ const done = arguments[arguments.length - 1];
 """
 
 
+# The file explorer on a real folder, including a link that leads outside it.
+FILES = """
+const done = arguments[arguments.length - 1];
+(async () => {
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const until = async test => { for (let i = 0; i < 80 && !test(); i++) await wait(100); return !!test(); };
+  const row = path => document.querySelector(`.file-row[data-path="${path}"]`);
+  const button = (text, inside = document) => [...inside.querySelectorAll("button")].find(node => node.textContent === text);
+  const result = {};
+  result.listed = await until(() => row("src") && row("page.html") && row("outside"));
+  result.linkClosed = row("outside").querySelector(".file-open").disabled && row("outside").dataset.kind === "link";
+  row("page.html").querySelector(".file-open").click();
+  // Its markup is shown as text and never becomes part of this page.
+  result.textOnly = await until(() => document.querySelector(".file-text")?.textContent.includes("<img src=x")) &&
+    !document.querySelector(".file-text *") && window.wrappedJSObject?.hacked === undefined;
+  document.querySelector('[aria-label="Back"]').click();
+  result.back = await until(() => row("src"));
+  row("src").querySelector(".file-open").click();
+  result.folder = await until(() => row("src/app.js")) && document.querySelector(".files-crumbs [aria-current]")?.textContent === "src";
+  button("Grid").click();
+  result.grid = await until(() => document.querySelector(".file-grid")) && !!button("List");
+  button("List").click();
+  await until(() => !document.querySelector(".file-grid"));
+  const search = document.querySelector('input[aria-label="Search files"]');
+  const find = text => { search.value = text; search.dispatchEvent(new Event("input", { bubbles: true })); };
+  find("app");
+  result.names = await until(() => document.querySelectorAll(".file-row").length === 1 && row("src/app.js"));
+  [...document.querySelectorAll("label")].find(node => node.textContent === "Search inside files").querySelector("input").click();
+  find("needle");
+  result.contents = await until(() => row("src/app.js")?.textContent.includes("const needle"));
+  find("outside-secret");
+  result.staysInside = await until(() => document.querySelector(".files-body")?.textContent.includes("Nothing matches"));
+  find("");
+  await until(() => row("src"));
+  row("page.html").querySelector("summary").click();
+  button("Ask in Chat", row("page.html")).click();
+  return result;
+})().then(done, error => done({ error: String(error), stack: error.stack }));
+"""
+
+
 class SmokePage(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
@@ -1070,6 +1111,69 @@ def verify_project(send):
         notebook = run_script(send, "content", NOTEBOOK)
     good = lambda checks: bool(checks) and all(value is True for value in checks.values())
     return good(result) or result, good(notebook) or notebook
+
+
+def verify_files(send):
+    setup = run_script(send, "chrome", """
+      const done = arguments[arguments.length - 1];
+      const { LimaBridge } = ChromeUtils.importESModule("resource://lima/LimaBridge.sys.mjs");
+      LimaBridge.request("workspace.create", { name: "Files smoke", provider: "claude" }).then(done, error => done({ error: String(error) }));
+    """)
+    if "error" in setup:
+        return setup
+    root = Path(setup["directory"])
+    (root / "src").mkdir()
+    (root / "src/app.js").write_text("const needle = 1;\n")
+    (root / "page.html").write_text("<img src=x onerror=\"window.hacked = true\">")
+    outside = root.parent / "outside-the-project"
+    outside.mkdir(exist_ok=True)
+    (outside / "secret.txt").write_text("outside-secret")
+    (root / "outside").symlink_to(outside)
+    send("Marionette:SetContext", {"value": "content"})
+    send("WebDriver:Navigate", {"url": f"about:lima?view=files&project={setup['id']}"})
+    result = run_script(send, "content", FILES)
+    # Ask in Chat fills in the message and sends nothing.
+    result["asked"] = run_script(send, "chrome", """
+      const done = arguments[arguments.length - 1];
+      const chat = arguments[0];
+      (async () => {
+        const { LimaBridge } = ChromeUtils.importESModule("resource://lima/LimaBridge.sys.mjs");
+        const url = `about:lima?chat=${chat}`;
+        for (let i = 0; i < 80 && gBrowser.selectedBrowser.currentURI.spec !== url; i++) await new Promise(resolve => window.setTimeout(resolve, 100));
+        await new Promise(resolve => window.setTimeout(resolve, 2500));
+        return gBrowser.selectedBrowser.currentURI.spec === url && (await LimaBridge.request("chat.get", { id: chat })).messages.length === 0;
+      })().then(done, error => done(String(error)));
+    """, [setup["conversationID"]])
+    send("Marionette:SetContext", {"value": "content"})
+    send("WebDriver:Navigate", {"url": f"about:lima?chat={setup['conversationID']}"})
+    result["drafted"] = run_script(send, "content", """
+      const done = arguments[arguments.length - 1];
+      (async () => {
+        const field = () => document.querySelector("textarea");
+        for (let i = 0; i < 80 && !field()?.value; i++) await new Promise(resolve => setTimeout(resolve, 100));
+        return field()?.value === "`page.html` " || String(field()?.value);
+      })().then(done, error => done(String(error)));
+    """)
+    # Unsent text comes back after a reload, after what was already there.
+    run_script(send, "content", """
+      const done = arguments[arguments.length - 1];
+      const field = document.querySelector("textarea");
+      field.value += "half-written";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      setTimeout(() => done(true), 50);
+    """)
+    send("Marionette:SetContext", {"value": "content"})
+    send("WebDriver:Navigate", {"url": f"about:lima?view=files&project={setup['id']}"})
+    send("WebDriver:Navigate", {"url": f"about:lima?chat={setup['conversationID']}"})
+    result["draftKept"] = run_script(send, "content", """
+      const done = arguments[arguments.length - 1];
+      (async () => {
+        const field = () => document.querySelector("textarea");
+        for (let i = 0; i < 80 && !field()?.value; i++) await new Promise(resolve => setTimeout(resolve, 100));
+        return field()?.value === "`page.html` half-written" || String(field()?.value);
+      })().then(done, error => done(String(error)));
+    """)
+    return True if all(value is True for value in result.values()) else result
 
 
 def verify_help(send):
@@ -1154,6 +1258,7 @@ def verify_browser(connection, compiled):
     connection.settimeout(120)
     checks["help"] = verify_help(send)
     checks["project"], checks["notebook"] = verify_project(send)
+    checks["files"] = verify_files(send)
     # Mini Lima: a link from another app opens in a small window, and Open in Lima moves it home.
     checks["miniLima"] = run_script(send, "chrome", MINI)
     run_script(send, "chrome", """

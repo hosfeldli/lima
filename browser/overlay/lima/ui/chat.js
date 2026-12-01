@@ -1,3 +1,4 @@
+import { withMention } from "./project-files.sys.mjs";
 import { providerAgentListRow, providerGraphRecord, trackedAgentProgress } from "./agent-tracking.js";
 import { SPRING } from "./motion.sys.mjs";
 /* AI chat tab: one conversation per URL (about:lima?chat=<id>). For a
@@ -517,6 +518,23 @@ async function initializeChat(app, chatId, compact, signal, initialChat) {
 
   const autosize = () => { input.style.height = "auto"; input.style.height = `${Math.min(220, input.scrollHeight)}px`; };
   input.addEventListener("input", () => { prefs.set(draftKey, input.value); autosize(); paintButtons(); });
+
+  /* Ask in Chat (files.js) leaves a file's path here. It goes after whatever
+   * you've written, once, and isn't sent. The Companion's small copy of a
+   * chat leaves it for the chat's own tab. */
+  const insertKey = `insert.${chatId}`;
+  const takeInsert = async () => {
+    if (compact) return;
+    // Reading it removes it, so only one tab adds it.
+    const path = await call("pages.takePref", { key: insertKey }).catch(() => null);
+    if (!path) return;
+    input.value = withMention(input.value, path);
+    input.dispatchEvent(new Event("input"));
+    input.focus();
+  };
+  const offInsert = onEvent(({ event, data }) => { if (event === "pages.pref" && data?.key === insertKey) takeInsert(); });
+  window.addEventListener("pagehide", offInsert, { once: true });
+  setTimeout(takeInsert, 0);
 
   /* Send (and, while a reply runs, Send Now) appear only once there's
    * something to send; Stop appears while a reply runs. Each pops in and out. */

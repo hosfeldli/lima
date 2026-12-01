@@ -1,3 +1,4 @@
+import { pageStorage } from "./page-prefs.sys.mjs";
 import { SPRING, SETTLE } from "./motion.sys.mjs";
 import { generateMascot, mascotColors } from "./mascot-look.sys.mjs";
 /* The mascot engine: every workspace and chat gets its own companion,
@@ -14,12 +15,12 @@ import { generateMascot, mascotColors } from "./mascot-look.sys.mjs";
 
 export const THEMES = { graphite: "Graphite", pastel: "Pastel", outline: "Outline" };
 let theme = "graphite";
-try { theme = localStorage.getItem("lima.mascotTheme") ?? "graphite"; } catch {}
+try { theme = pageStorage.getItem("lima.mascotTheme") ?? "graphite"; } catch {}
 
 export function setMascotTheme(value) {
   if (!THEMES[value]) return;
   theme = value;
-  try { localStorage.setItem("lima.mascotTheme", value); } catch {}
+  try { pageStorage.setItem("lima.mascotTheme", value); } catch {}
   for (const character of document.querySelectorAll(".companion[data-look]")) paintLook(character);
 }
 export const mascotTheme = () => theme;

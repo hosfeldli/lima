@@ -3,10 +3,11 @@ import { SETTLE } from "./motion.sys.mjs";
  * organizes them lives in Zen's sidebar (docs/architecture/sidebar-workspaces.md).
  * Sources are ES modules; the build bundles them into one classic script
  * because module scripts cannot load cross-origin into about:lima. */
-import { bridge, el, icon, setPage } from "./lib.js";
+import { bridge, el, icon, loadPrefs, setPage } from "./lib.js";
 import { LIMA_PAGES, limaPage, pageURL } from "./lima-pages.sys.mjs";
 import { renderActivity, renderAutomations, renderBriefing, renderBrowsingRewind, renderCleanup, renderRun, renderTools } from "./home.js";
 import { renderIndex, renderNote, renderNoteGraph, renderNotesHelp } from "./notes.js";
+import { renderFiles } from "./files.js";
 import { renderTrackedAgent } from "./agent-tracking.js";
 import { renderAssistant } from "./assistant.js";
 import { renderWorkspace } from "./workspace.js";
@@ -48,6 +49,7 @@ const routes = [
     if (workspace && params.has("animationDocument")) return renderStudioAnimation(app, workspace, params.get("animationDocument"));
     return renderImageStudio(app, workspace, params.get("imageDocument"));
   }],
+  [() => params.get("view") === "files" && params.has("project"), () => renderFiles(app, params.get("project"))],
   [() => params.get("view") === "agent" && params.has("id"), () => renderTrackedAgent(app, params.get("id"))],
   [() => params.get("view") === "assistant", () => renderAssistant(app, params.get("workspaceId"))],
   [() => params.has("workspace"), () => renderWorkspace(app, params.get("workspace"))],
@@ -96,7 +98,7 @@ if (!bridge) {
   const route = routes.find(([match]) => match());
   const page = limaPage(params.get("view"));
   if (page) pageStrip(page);
-  Promise.resolve()
+  loadPrefs()
     .then(() => (route ? route[1]() : renderStart(app)))
     .catch(error => {
       app.replaceChildren(el("div", { class: "start" }, el("p", { class: "error", text: `Could not open this Lima page: ${error.message ?? error}` })));

@@ -237,6 +237,7 @@ class Workspaces {
       agents: this.#activeAgents(win, root),
       last: tab ? { ...saved, open: () => { if (tab.isConnected && !tab.closing) win.gBrowser.selectedTab = tab; } } : null,
       notes: this.#noteCounts.get(root.id) ?? 0,
+      openFiles: () => lazy.LimaTabs.openOrFocus(win, `about:lima?view=files&project=${encodeURIComponent(root.id)}`),
       openNotes: () => lazy.LimaTabs.openOrFocus(win, `about:lima?view=notes&project=${encodeURIComponent(root.id)}`),
     });
   }

@@ -1,3 +1,4 @@
+import { pagePrefs } from "./page-prefs.sys.mjs";
 import { SPRING, SINK } from "./motion.sys.mjs";
 /* Shared helpers for about:lima pages. `window.lima` is the only bridge to
  * the native runtime (installed by the LimaChild actor). */
@@ -215,10 +216,21 @@ export function debounce(fn, ms) {
   return wrapped;
 }
 
-export const prefs = {
-  get(key, fallback) { try { return localStorage.getItem(`lima.${key}`) ?? fallback; } catch { return fallback; } },
-  set(key, value) { try { localStorage.setItem(`lima.${key}`, value); } catch {} },
-};
+/* The runtime keeps these, encrypted (page-prefs.sys.mjs). Pages read them
+ * once `loadPrefs` is done, before anything is drawn. */
+export const prefs = pagePrefs;
+
+export async function loadPrefs() {
+  if (!bridge) return;
+  await prefs.load({ load: () => call("pages.prefs"), save: (key, value) => call("pages.setPref", { key, value }) });
+  onEvent(({ event, data }) => {
+    // Text left for a chat is taken by that chat, once.
+    if (event !== "pages.pref" || typeof data?.key !== "string" || data.key.startsWith("insert.")) return;
+    call("pages.pref", { key: data.key }).then(value => prefs.update(data.key, value), () => {});
+  });
+  addEventListener("pagehide", () => prefs.flush());
+  document.addEventListener("visibilitychange", () => { if (document.hidden) prefs.flush(); });
+}
 
 /** Small, safe Markdown renderer: everything is escaped; links are limited
  * to http(s) and about:lima; images to data:/lima attachments. */

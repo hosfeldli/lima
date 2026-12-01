@@ -3,6 +3,7 @@
  *   agents at work   while the rows that would show them are closed
  *   Last viewed      the page you were last on, when no row shows it
  *   Notes            the Notebook, showing this workspace's notes
+ *   Project files    the file explorer, in its own tab
  *
  * They sit beside Zen's tab list, not in it: Zen measures only that list to
  * open and close a folder. Nothing here opens or closes a folder. */
@@ -28,7 +29,7 @@ function row(doc, className, title, run) {
 /** `agents`: [{ id, name, status, statusText, detail, depth, source, open }],
  * parents before children. `source` is "chat" (listed under its chat too) or
  * "folder" (has its own folder in Agents). `last`: { url, title, open }. */
-export function paintWorkspaceExtras(win, folder, { agents, last, notes, openNotes }) {
+export function paintWorkspaceExtras(win, folder, { agents, last, notes, openNotes, openFiles }) {
   const label = folder.querySelector(":scope > .tab-group-label-container");
   if (!label) return;
   const signature = JSON.stringify([agents.map(({ open, ...agent }) => agent), last && [last.url, last.title], notes]);
@@ -80,6 +81,12 @@ export function paintWorkspaceExtras(win, folder, { agents, last, notes, openNot
     node.append(glyph, make(doc, "strong", "", "Notes"), make(doc, "span", "", String(notes)));
     nodes.push(node);
   }
+  const files = row(doc, "lima-extra-files", "Project files", openFiles);
+  files.dataset.key = "files";
+  const folderGlyph = make(doc, "i", "lima-extra-glyph");
+  folderGlyph.setAttribute("aria-hidden", "true");
+  files.append(folderGlyph, make(doc, "strong", "", "Project files"));
+  nodes.push(files);
   state.panel.replaceChildren(...nodes);
   state.panel.hidden = !nodes.length;
   if (focused) nodes.find(node => node.dataset.key === focused)?.focus();

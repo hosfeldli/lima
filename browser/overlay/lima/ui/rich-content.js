@@ -1,3 +1,4 @@
+import { pageStorage } from "./page-prefs.sys.mjs";
 import { convertIngredient, ingredientLine, scaleIngredient, shoppingList, substitution } from "./recipe.sys.mjs";
 export function markdownCells(line) {
   const row = line.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "");
@@ -170,14 +171,14 @@ function recipeBlock(article, spec, el) {
   if (!Array.isArray(spec.ingredients) || !Array.isArray(spec.steps)) return null;
   const memory = `lima.recipe.${sourceKey(JSON.stringify({ ingredients: spec.ingredients, steps: spec.steps }))}`;
   let state = { servings: spec.servings || 4, system: "metric", checked: [], rating: 0, favorite: false, ...(spec.state ?? {}) };
-  if (!spec.state) { try { state = { ...state, ...JSON.parse(localStorage.getItem(memory) ?? "{}") }; } catch {} }
+  if (!spec.state) { try { state = { ...state, ...JSON.parse(pageStorage.getItem(memory) ?? "{}") }; } catch {} }
   const written = Math.max(1, spec.servings || 4);
   const save = () => {
     const inNote = article.closest("[contenteditable='true']");
     if (inNote) {
       article.dataset.artifactSource = JSON.stringify({ ...spec, state });
       article.dispatchEvent(new Event("input", { bubbles: true }));
-    } else { try { localStorage.setItem(memory, JSON.stringify(state)); } catch {} }
+    } else { try { pageStorage.setItem(memory, JSON.stringify(state)); } catch {} }
   };
   const shown = () => spec.ingredients.map(item => convertIngredient(scaleIngredient(item, state.servings / written), state.system));
   const servings = el("output", { class: "recipe-servings-value" });
@@ -851,10 +852,10 @@ function calculator(spec, el) {
   };
   // Inputs you change in a reply stay changed after Lima restarts.
   const memory = `lima.artifact.${sourceKey(JSON.stringify(spec))}`;
-  const remember = () => { try { if (!node.closest("[contenteditable='true']")) localStorage.setItem(memory, JSON.stringify(calc.inputs.map(inputValue))); } catch {} };
+  const remember = () => { try { if (!node.closest("[contenteditable='true']")) pageStorage.setItem(memory, JSON.stringify(calc.inputs.map(inputValue))); } catch {} };
   function restore() {
     let saved = null;
-    try { saved = JSON.parse(localStorage.getItem(memory) ?? "null"); } catch {}
+    try { saved = JSON.parse(pageStorage.getItem(memory) ?? "null"); } catch {}
     if (!Array.isArray(saved) || node.closest("[contenteditable='true']")) return;
     calc.inputs.forEach((input, index) => {
       const value = saved[index];
@@ -1065,7 +1066,7 @@ export function valueChip(source, el) {
     // Fetched only when you press refresh; the site is shown first.
     const memory = `lima.live.${sourceKey(spec.url + spec.path)}`;
     let value = NaN;
-    try { value = Number(localStorage.getItem(memory) ?? NaN); } catch {}
+    try { value = Number(pageStorage.getItem(memory) ?? NaN); } catch {}
     let host = spec.url;
     try { host = new URL(spec.url).host; } catch {}
     const out = el("span", { class: "note-value-out", text: Number.isFinite(value) ? formatValue(value) : "—" });
@@ -1073,17 +1074,17 @@ export function valueChip(source, el) {
       event.preventDefault();
       event.stopPropagation();
       let allowed = [];
-      try { allowed = JSON.parse(localStorage.getItem("lima.live.hosts") ?? "[]"); } catch {}
+      try { allowed = JSON.parse(pageStorage.getItem("lima.live.hosts") ?? "[]"); } catch {}
       if (!allowed.includes(host)) {
         if (!confirm(`Get ${spec.name} from ${host}? Lima asks that site for its data (no cookies or sign-in) each time you refresh.`)) return;
-        try { localStorage.setItem("lima.live.hosts", JSON.stringify([...allowed, host])); } catch {}
+        try { pageStorage.setItem("lima.live.hosts", JSON.stringify([...allowed, host])); } catch {}
       }
       chip.dataset.loading = "";
       try {
         const result = await renderers.live?.(spec.url, spec.path);
         if (!Number.isFinite(result)) throw new Error("not a number");
         value = result;
-        try { localStorage.setItem(memory, String(result)); } catch {}
+        try { pageStorage.setItem(memory, String(result)); } catch {}
         out.textContent = formatValue(result);
         chip.removeAttribute("data-error");
         chip.title = `${spec.name} from ${host}, ${new Date().toLocaleTimeString()}`;

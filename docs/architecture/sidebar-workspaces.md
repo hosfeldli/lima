@@ -108,6 +108,19 @@ Space and its tabs.
   use shared tabs. Actions need the same approvals as on any workspace page.
 - Workspace groups are ordinary folders in Workspaces.
 
+## Project files and page settings
+
+- **The file explorer** (`about:lima?view=files&project=`, `ProjectFiles`) is only for you: agents can't call
+  `project.*`. Each path's parent is opened with `O_NOFOLLOW_ANY` and the work goes through that open folder, so a
+  folder swapped for a symlink never leads outside. Links are listed but never opened, and nothing is overwritten.
+  The Trash and other apps need a path by name, so it's checked right before use. A very small gap remains.
+- **Git** (`ProjectGit`) runs with fsmonitor, hooks, pagers and external diffs off, and without the user's own Git
+  settings. Filters can't be turned off by name, so a repository that sets any up isn't compared. Counts are Git's own.
+- **Page settings and drafts** (`page-prefs.sys.mjs`, `PagePrefs`) are kept by the runtime, encrypted, because about:
+  pages have no localStorage. A page loads them before it draws, waits 800 ms at most, and never replaces what you've
+  changed meanwhile. `pages.pref` events carry only the setting's name. Private windows don't use them.
+- `bundle_ui.py` rejects renamed imports (`a as b`), which would break every page.
+
 ## Addresses from outside Lima
 
 - Links from other apps and plain command-line addresses go to Mini Lima or, if a rule says so, the main window.

@@ -155,6 +155,8 @@ public final class Runtime: @unchecked Sendable {
         registerNoteImages()
         registerWorkspaceChats()
         registerWorkspaceResources()
+        registerProjectFiles()
+        registerPagePrefs()
         registerSupport()
         registerFileSearch()
         registerSearch()

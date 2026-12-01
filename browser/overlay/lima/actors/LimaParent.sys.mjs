@@ -17,7 +17,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
 
 const ALLOWED_PREFIXES = [
   "notes.", "research.", "briefing.", "automation.", "chat.", "schedule.", "search.", "context.", "capture.", "audio.", "media.", "tools.",
-  "assistant.", "agents.", "integrations.", "mcp.grants.", "storage.", "background.", "capabilities.", "workspace.", "agent.", "agents.", "fs.", "dictation.", "task.", "image.", "vector.", "animation.",
+  "assistant.", "agents.", "integrations.", "mcp.grants.", "storage.", "background.", "capabilities.", "workspace.", "agent.", "agents.", "fs.", "dictation.", "task.", "image.", "vector.", "animation.", "project.", "pages.",
 ];
 const ALLOWED_METHODS = new Set(["quickAsk", "auth.approve", "auth.evaluate", "system.openApp", "host.hello"]);
 const PERSONAL_METHODS = new Set(["clipboard.settings", "clipboard.clear", "shortcuts.extract", "autonomy.settings", "personalMemory.get", "personalMemory.save", "companionMemory.get", "companionMemory.update", "companionMemory.run",
@@ -149,6 +149,10 @@ export class LimaParent extends JSWindowActorParent {
         if (["agents.list", "agents.detail", "agents.activity", "agents.processes", "agents.stopParent", "agents.stopChild", "agents.refresh"].includes(method) &&
             (!win || lazy.PrivateBrowsingUtils.isWindowPrivate(win))) {
           return { ok: false, code: "not_authorized", message: "Agent tracking is unavailable in private windows." };
+        }
+        // Private windows neither save nor read what Lima's pages remember.
+        if (method.startsWith("pages.") && (!win || lazy.PrivateBrowsingUtils.isWindowPrivate(win))) {
+          return { ok: false, code: "not_authorized", message: "Private windows don’t use saved page settings." };
         }
         if (!personalAllowed && !journalAllowed && !ALLOWED_PREFIXES.some(p => method.startsWith(p)) && !ALLOWED_METHODS.has(method)) {
           return { ok: false, code: "not_authorized", message: `${method} is not available to Lima pages` };

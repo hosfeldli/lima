@@ -37,12 +37,14 @@
 .lima-extra-last small { color: var(--lima-ink-2); font-size: 11px; }
 .lima-extra-glyph { flex: none; inline-size: 16px; block-size: 16px; background: currentColor; mask: url("resource://lima-ui/icons/note.svg") center / contain no-repeat; }
 
+.lima-extra-files .lima-extra-glyph { mask-image: url("resource://lima-ui/icons/folder.svg"); }
+
 /* Open, a workspace already lists these agents: under their chat, or in an
    open Agents folder. */
 zen-folder[lima-workspace]:not([collapsed]) > .lima-workspace-extras > [data-source="chat"],
 zen-folder[lima-workspace]:not([collapsed]):has(> .tab-group-container > zen-folder[lima-agents]:not([collapsed])) > .lima-workspace-extras > [data-source="folder"],
 /* Closed, only its agents at work stay. */
-zen-folder[lima-workspace][collapsed] > .lima-workspace-extras > :is(.lima-extra-last, .lima-extra-notes),
+zen-folder[lima-workspace][collapsed] > .lima-workspace-extras > :is(.lima-extra-last, .lima-extra-notes, .lima-extra-files),
 /* The page already has a row. */
 zen-folder[lima-workspace]:has(.tabbrowser-tab[folder-active]) > .lima-workspace-extras > .lima-extra-last,
 zen-folder[lima-workspace]:has(> .tab-group-container > zen-folder[lima-tabs]:not([collapsed])) > .lima-workspace-extras > .lima-extra-last,

@@ -18,6 +18,9 @@ Event    `{ "v": 1, "event": "chat.updated", "data": ... }`
 | `workspace.linkResource` | `id`, `kind`, `reference`, `title?` | The link. Agents: their own workspace only. Linking a note doesn't grant access to read it |
 | `workspace.unlinkResource` / `workspace.pinResource` | `id`, `kind`, `reference` / also `pinned` | `null` / the link. Browser only. Both broadcast `workspace.resources { id }` |
 | `notes.workspaces` | — | `{ [noteID]: workspaceID[] }`. Browser only |
+| `project.list` / `read` / `search` / `changes` / `diff` / `worktrees` | `id`, `worktree?`, and `path`, `query` or `contents?` | The user's file explorer. Browser only. Paths are relative to the project and can't leave it |
+| `project.make` / `move` / `duplicate` / `trash` / `open` | `id`, `worktree?`, `path`, and `folder?`, `to` or `reveal?` | Browser only. Never overwrites. `open` won't open a program or anything that could run one |
+| `pages.prefs` / `pages.pref` / `pages.setPref` / `pages.takePref` | — / `key` / `key`, `value` / `key` | What Lima's pages remember, encrypted. Browser only, and never from private windows. `takePref` reads and removes in one step. `setPref` broadcasts `pages.pref { key }`, without the value |
 | `integrations.grammar.check` | `text`, `style?` (`grammar`, `rewrite`, `shorten` or `tone`) | The suggested text. Local settings only |
 | `integrations.grammar.configure` | `enabled`, `shortcut?` (`commandG`, `controlOptionG` or `optionCommandG`) | `{ enabled, running, shortcut }`. Local settings only |
 | `clipboard.hold` / `clipboard.release` | — / `changes: number[]` | For the ⌘G helper. Clipboard history pauses (3 seconds at most), then skips exactly the pasteboard change counts listed. Local settings only |
