@@ -274,3 +274,12 @@ func openCodeNeverRunsWithoutLimasRules(option: String, message: String) async t
     }
     #expect(await until { !serverRuns(cli) })
 }
+
+// Without --standalone, OpenCode's lists start its background service, which
+// then runs any chat that doesn't name a server of its own.
+@Test func checkingOpenCodeNeverStartsItsBackgroundService() async throws {
+    let cli = try fakeCLI("opencode", script: "echo \"$@\" >> \"$(dirname \"$0\")/calls\"\necho '[]'")
+    defer { try? FileManager.default.removeItem(at: cli) }
+    _ = await CLIDiscovery(searchPaths: [cli.path, "/usr/bin", "/bin"], probeTimeout: 30).isConfigured(.opencode)
+    #expect(calls(cli).allSatisfy { $0.contains("--standalone") || $0 == "--version" }, "\(calls(cli))")
+}
