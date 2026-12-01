@@ -111,6 +111,17 @@ Space and its tabs.
   use shared tabs. Actions need the same approvals as on any workspace page.
 - Workspace groups are ordinary folders in Workspaces.
 
+## Overview pages, groups and workspaces without a chat
+
+- A workspace's header opens its overview (`about:lima?workspace=ID`), and the chevron only opens or closes it. A
+  helper's header still opens its chat. Overviews share one tab. The main chat's row is hidden only for helpers.
+- **Recent activity** lists times Lima saved for chats, notes and schedule runs (`recentActivity`). It writes no summaries.
+- A workspace can have no `conversationID`. `ensureMainChat` makes its main chat the first time you, a task or a
+  schedule needs one. Callers at the same time get the same chat. Don't assume every workspace has one.
+- **Put in New Group** puts a workspace in an ordinary Zen folder. Groups have no other record.
+- **Duplicate Workspace** copies web pages, tab folders and links into a workspace with its own new folder. It doesn't
+  copy files, messages, schedules or permissions. Linked notes aren't copied: both workspaces link to the same note.
+
 ## Chats
 
 - Each of a workspace's chats has its own address and its own row in the sidebar, so the page has no row of chat tabs.

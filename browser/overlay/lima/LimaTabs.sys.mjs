@@ -48,9 +48,10 @@ export const LimaTabs = {
     // one temporary tab, so they don't pile up at the foot of your sidebar.
     // One you saved keeps its page, and a page opened in the background
     // never replaces the one you're looking at.
-    if (isUtilityURL(url)) {
+    const kind = sharedKind(url);
+    if (kind) {
       const utility = [...gBrowser.tabs].find(tab => !tab.closing && !tab.pinned && !(background && tab.selected) &&
-        !hasUnsavedText(tab) && isUtilityURL(tabURL(tab)));
+        !hasUnsavedText(tab) && sharedKind(tabURL(tab)) === kind);
       // A tab Lima unloaded for memory can't take a new page; replace it.
       if (utility && (!utility.linkedPanel || utility.hasAttribute("pending"))) {
         const tab = gBrowser.addTab(url, {
@@ -80,9 +81,15 @@ function hasUnsavedText(tab) {
   return !!browser?.browsingContext && browser.hasBeforeUnload === true;
 }
 
+/** Which tab a page shares: Lima's own pages share one, and workspace
+ * overviews (what a workspace's header opens) share another. */
+function sharedKind(url) {
+  return isUtilityURL(url) ? "utility" : /^about:lima\?workspace=[^&#]+$/.test(url ?? "") ? "overview" : null;
+}
+
 /** Lima's own pages (ui/lima-pages.sys.mjs), which share a single tab; one
  * holding unsaved text (keepDraft in lib.js) is left alone. Notes, chats,
- * captures and workspaces keep tabs of their own. */
+ * and captures keep tabs of their own. */
 export function isUtilityURL(url) {
   const view = /^about:lima\?view=([a-z-]+)(?:[&#]|$)/.exec(url)?.[1];
   return !!limaPage(view) || url === "about:downloads";

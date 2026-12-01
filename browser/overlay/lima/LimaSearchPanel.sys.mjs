@@ -90,6 +90,8 @@ function ago(when, now = Date.now()) {
 }
 const EMPTY_HINT = "Type to search · > for commands · ? to ask Lima · @ for a scope";
 const MORE = "more";
+/** A workspace's main chat, or its overview when it has none. */
+const workspaceURL = ({ id, conversationID }) => conversationID ? `about:lima?chat=${encodeURIComponent(conversationID)}` : `about:lima?workspace=${encodeURIComponent(id)}`;
 const ms = value => (value && value < 1e12 ? value * 1000 : value) || 0;
 
 function el(doc, tag, props = {}, ...children) {
@@ -749,10 +751,10 @@ class Panel {
   async workspaceRows() {
     if (this.private) return [];
     const workspaces = await lazy.LimaBridge.request("workspace.list");
-    return workspaces.filter(workspace => !workspace.parentID && workspace.conversationID).map(workspace => ({
+    return workspaces.filter(workspace => !workspace.parentID).map(workspace => ({
       key: `workspace:${workspace.id}`, kind: "workspace", icon: "workspace", title: workspace.name, subtitle: "AI workspace",
       inCurrentWorkspace: workspace.id === this.workspace?.id,
-      action: "Open", run: () => lazy.LimaTabs.openOrFocus(this.win, `about:lima?chat=${encodeURIComponent(workspace.conversationID)}`),
+      action: "Open", run: () => lazy.LimaTabs.openOrFocus(this.win, workspaceURL(workspace)),
     }));
   }
 
@@ -812,9 +814,9 @@ class Panel {
         ]);
         const chatsByID = new Map(chats.map(chat => [chat.id, chat]));
         const open = url => () => lazy.LimaTabs.openOrFocus(this.win, url);
-        const workspaceRows = workspaces.filter(w => !w.parentID && w.conversationID).map(w => {
+        const workspaceRows = workspaces.filter(w => !w.parentID).map(w => {
           const chat = chatsByID.get(w.conversationID);
-          const url = `about:lima?chat=${encodeURIComponent(w.conversationID)}`;
+          const url = workspaceURL(w);
           return { key: `workspace:${w.id}`, kind: "workspace", icon: "workspace", title: w.name, url, when: ms(chat?.updatedAt ?? w.createdAt),
             unfinished: !!chat?.running, subtitle: chat?.running ? "AI workspace · agent working" : "AI workspace", action: "Open", run: open(url) };
         });

@@ -504,8 +504,13 @@ extension Runtime {
             }
             let workspace = try await self.createWorkspace(name: params.optionalString("name") ?? "Workspace", directory: params.optionalString("directory"),
                                                            provider: CLIProvider(rawValue: params.optionalString("provider") ?? "claude") ?? .claude,
-                                                           parentID: nil, task: params.optionalString("task"), model: params.optionalString("model"))
+                                                           parentID: nil, task: params.optionalString("task"), model: params.optionalString("model"),
+                                                           chat: context.origin != .browser || params?["chat"]?.boolValue != false)
             return workspace.publicView
+        }
+        register("workspace.duplicate") { [unowned self] params, context in
+            guard context.origin == .browser, context.workspaceID == nil else { throw BridgeError(.notAuthorized, "Only you can duplicate a workspace.") }
+            return try await self.duplicateWorkspace(try params.string("id")).publicView
         }
         register("workspace.delete") { [unowned self] params, context in
             guard context.origin == .browser else { throw BridgeError(.notAuthorized, "only the user can remove a workspace") }
@@ -1023,8 +1028,9 @@ extension Runtime {
         }
         register("workspace.instruct") { [unowned self] params, context in
             guard context.origin == .browser else { throw BridgeError(.notAuthorized, "instructions come from the user") }
-            let workspace = try await self.workspaces.get(try params.string("id"))
-            try await self.workspaces.requireActive(workspace.id)
+            let id = try params.string("id")
+            try await self.workspaces.requireActive(id)
+            let workspace = try await self.ensureMainChat(id)
             guard let conversationID = workspace.conversationID else { throw BridgeError(.badRequest, "workspace has no agent") }
             let text = try params.string("text")
             let conversation = try await self.conversations.send(conversationID, text: text, mode: Self.sendMode(params),
@@ -1168,7 +1174,8 @@ extension Runtime {
     }
 
     func createWorkspace(name: String, directory: String?, provider: CLIProvider, parentID: String?, task: String?,
-                         existingDirectory: URL? = nil, temporary: Bool = false, startTask: Bool = true, browserTestURL: String? = nil, model: String? = nil, companionTask: String? = nil) async throws -> Workspace {
+                         existingDirectory: URL? = nil, temporary: Bool = false, startTask: Bool = true, browserTestURL: String? = nil, model: String? = nil, companionTask: String? = nil,
+                         chat: Bool = true) async throws -> Workspace {
         let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Workspace" : String(name.prefix(60))
         let folder: URL
         if let existingDirectory { folder = existingDirectory }
@@ -1190,20 +1197,77 @@ extension Runtime {
         // No Lima terminal: agents run commands with their own shell tools
         // in the workspace directory.
 
-        let conversation = try await conversations.create(provider: provider, model: model, workingDirectory: folder.path, workspaceID: workspace.id,
-                                                          title: temporary ? cleanName : "✦ \(cleanName)")
-        workspace.conversationID = conversation.id
-        focus.bind(conversation: conversation.id, to: workspace.id)
+        // A workspace can start without a chat; helpers and tasks need one.
+        var conversation: Conversation?
+        if chat || parentID != nil || !(task ?? "").isEmpty {
+            let made = try await conversations.create(provider: provider, model: model, workingDirectory: folder.path, workspaceID: workspace.id,
+                                                      title: temporary ? cleanName : "✦ \(cleanName)")
+            workspace.conversationID = made.id
+            focus.bind(conversation: made.id, to: workspace.id)
+            conversation = made
+        }
         do { try await workspaces.save(workspace) }
         catch {
             if let terminal = workspace.terminalID { try? await terminals.close(terminal) }
-            try? await conversations.delete(conversation.id)
+            if let conversation { try? await conversations.delete(conversation.id) }
             throw error
         }
         broadcast("workspace.created", workspace.publicView)
         recordActivity(.init(kind: .agent, title: "Workspace “\(cleanName)” created", detail: folder.path, project: folder.path,
                              metadata: ["workspace": workspace.id]))
-        if startTask, let task, !task.isEmpty { _ = try await conversations.send(conversation.id, text: task) }
+        if startTask, let conversation, let task, !task.isEmpty { _ = try await conversations.send(conversation.id, text: task) }
         return workspace
+    }
+
+    /// The workspace with its main chat, made now if it has none. Two callers
+    /// at once get the same chat.
+    func ensureMainChat(_ id: String) async throws -> Workspace {
+        let workspace = try await workspaces.get(id)
+        guard workspace.conversationID == nil else { return workspace }
+        let made = try await conversations.create(provider: workspace.provider, model: nil, workingDirectory: workspace.directory,
+                                                  workspaceID: id, title: "✦ \(workspace.name)")
+        let updated: Workspace
+        do { updated = try await workspaces.update(id) { if $0.conversationID == nil { $0.conversationID = made.id } } }
+        catch {
+            try? await conversations.delete(made.id)
+            throw error
+        }
+        guard updated.conversationID == made.id else {
+            try? await conversations.delete(made.id)
+            return updated
+        }
+        focus.bind(conversation: made.id, to: id)
+        broadcast("workspace.updated", updated.publicView)
+        broadcast("workspace.chats", .object(["id": .string(id)]))
+        return updated
+    }
+
+    /// A new workspace with the same pages, tab folders and links, in its own
+    /// new folder. Files, messages, schedules and permissions aren't copied.
+    func duplicateWorkspace(_ id: String) async throws -> Workspace {
+        let original = try await workspaces.get(id)
+        guard original.parentID == nil, original.browserTestURL == nil else {
+            throw BridgeError(.badRequest, "Only a workspace can be duplicated, not a helper.")
+        }
+        let copy = try await createWorkspace(name: String(original.name.prefix(55)) + " copy", directory: nil, provider: original.provider,
+                                             parentID: nil, task: nil, chat: original.conversationID != nil)
+        do {
+            // Lima's own pages (notes, studios) belong to the original. Its
+            // notes are linked below, not copied.
+            let updated = try await workspaces.update(copy.id) { workspace in
+                workspace.tabs = original.tabs.filter { !$0.url.hasPrefix("about:") }
+                workspace.tabFolderStyles = original.tabFolderStyles
+            }
+            // Oldest first, so the copy lists them in the same order.
+            for link in await resources.list(workspace: id).reversed() {
+                try await resources.link(workspace: copy.id, kind: link.kind, reference: link.reference, title: link.title, source: .user)
+                if link.pinned { _ = try await resources.pin(workspace: copy.id, kind: link.kind, reference: link.reference, pinned: true) }
+            }
+            broadcast("workspace.updated", updated.publicView)
+            broadcast("workspace.resources", .object(["id": .string(copy.id)]))
+            return updated
+        } catch {
+            throw BridgeError(.internalError, "“\(copy.name)” was created, but not all of its pages and links could be copied. \(error)")
+        }
     }
 }

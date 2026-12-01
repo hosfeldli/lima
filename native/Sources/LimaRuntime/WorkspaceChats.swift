@@ -19,6 +19,10 @@ extension Runtime {
             guard workspace.parentID == nil, workspace.browserTestURL == nil else {
                 throw BridgeError(.badRequest, "Helpers have one chat. Open another chat in the workspace that started them.")
             }
+            // A workspace made without a chat gets its main one first.
+            if workspace.conversationID == nil, let first = try await self.ensureMainChat(workspace.id).conversationID {
+                return try JSONValue.from(try await self.conversations.get(first))
+            }
             let count = await self.conversations.list().filter { $0.workspaceID == workspace.id }.count
             guard count < 12 else { throw BridgeError(.badRequest, "Close a chat in this workspace before opening another.") }
             var main: Conversation?

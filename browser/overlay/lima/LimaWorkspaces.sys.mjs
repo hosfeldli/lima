@@ -1511,8 +1511,8 @@ class Workspaces {
     }
   }
 
-  /** Zen expands a collapsed folder when selecting its only tab. A workspace
-   * chat has its own visible row already, so its hidden tab needs no reveal. */
+  /** Zen expands a collapsed folder when selecting its only tab. A collapsed
+   * workspace highlights its header for its chat, so it can stay closed. */
   keepChatFoldersCollapsed(win) {
     const folders = win.gZenFolders;
     const select = folders.on_TabSelect;
@@ -1526,9 +1526,40 @@ class Workspaces {
     };
   }
 
-  /** The folder's ✦ opens its chat. */
+  /** A workspace's header: its overview. A helper's is its chat. */
+  openHeader(win, id) {
+    if (this.#workspaces.get(id)?.parentID || this.folderFor(id, "folder", win)?.hasAttribute("lima-agent")) this.openChat(win, id);
+    else this.openOverview(win, id);
+  }
+
+  openOverview(win, id) {
+    lazy.LimaTabs.openOrFocus(win, `about:lima?workspace=${encodeURIComponent(id)}`);
+  }
+
+  hasChat(id) { return !!this.#workspaces.get(id)?.conversationID; }
+
+  /** Puts a workspace in a new folder of yours, right where it is, and lets
+   * you name it. Groups are ordinary folders, so drag others in or out. */
+  groupInFolder(win, id) {
+    const workspace = this.folderFor(id, "folder", win);
+    if (!workspace || workspace.hasAttribute("lima-agent")) throw new Error("This workspace isn't in this window.");
+    // It moves one level down, inside the new folder.
+    if (!win.gZenFolders.canDropElement(workspace, { group: workspace })) throw new Error("Folders can't be nested any deeper here.");
+    const parent = workspace.group?.isZenFolder ? workspace.group : null;
+    const group = preserveFolderDisclosure(parent, () => win.gZenFolders.createFolder([], {
+      label: "New Group", insertBefore: workspace, workspaceId: workspace.getAttribute("zen-workspace-id") }));
+    group.groupContainer.append(workspace);
+    group.collapsed = false;
+    win.gBrowser.tabContainer._invalidateCachedTabs();
+    win.limaRelayoutFolders?.();
+    group.rename();
+    return group;
+  }
+
+  /** A workspace's main chat, or its overview if it has none yet. */
   openChat(win, id) {
     const workspace = this.#workspaces.get(id);
+    if (workspace && !workspace.conversationID) { this.openOverview(win, id); return; }
     const folder = this.folderFor(id, "folder", win);
     const url = workspace?.conversationID && `about:lima?chat=${workspace.conversationID}`;
     const tab = folder && url && folder.tabs.find(t => tabURL(t) === url);

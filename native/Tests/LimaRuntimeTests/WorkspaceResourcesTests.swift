@@ -160,3 +160,59 @@ private func agent(_ id: String) -> CallContext { CallContext(client: nil, origi
     await resources.migrate([old])
     #expect(await resources.list(workspace: id).map(\.reference) == [note.id])
 }
+
+@Test func workspaceWithoutAChatGetsOneMainChatWhenNeeded() async throws {
+    let (runtime, dir) = try await workspaceRuntime()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let made = await call(runtime, "workspace.create", ["name": .string("Quiet"), "chat": .bool(false)])
+    let id = try #require(made.result?["id"]?.stringValue)
+    #expect(try await runtime.workspaces.get(id).conversationID == nil)
+    #expect(await runtime.conversations.list().filter { $0.workspaceID == id }.isEmpty)
+
+    // Asked for many times at once, there's still only one.
+    let chats = try await withThrowingTaskGroup(of: String?.self) { group in
+        for _ in 0..<6 { group.addTask { try await runtime.ensureMainChat(id).conversationID } }
+        return try await group.reduce(into: Set<String?>()) { $0.insert($1) }
+    }
+    #expect(chats.count == 1 && chats.first != .some(nil))
+    #expect(await runtime.conversations.list().filter { $0.workspaceID == id }.count == 1)
+
+    // New Conversation makes the main chat first, then others.
+    let second = await call(runtime, "workspace.create", ["name": .string("Later"), "chat": .bool(false)])
+    let other = try #require(second.result?["id"]?.stringValue)
+    let first = await call(runtime, "workspace.newChat", ["id": .string(other)])
+    #expect(try await runtime.workspaces.get(other).conversationID == first.result?["id"]?.stringValue)
+    let next = await call(runtime, "workspace.newChat", ["id": .string(other)])
+    #expect(next.result?["id"]?.stringValue != first.result?["id"]?.stringValue)
+}
+
+@Test func duplicatingAWorkspaceCopiesPagesAndLinksOnly() async throws {
+    let (runtime, dir) = try await workspaceRuntime()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let made = await call(runtime, "workspace.create", ["name": .string("Source")])
+    let id = try #require(made.result?["id"]?.stringValue)
+    let note = try #require(await call(runtime, "notes.create", ["title": .string("Plan")]).result?["id"]?.stringValue)
+    _ = await call(runtime, "workspace.linkResource", ["id": .string(id), "kind": .string("note"), "reference": .string(note)])
+    _ = await call(runtime, "workspace.pinResource", ["id": .string(id), "kind": .string("note"), "reference": .string(note), "pinned": .bool(true)])
+    _ = try await runtime.workspaces.update(id) {
+        $0.tabs = [.init(url: "https://example.com/", title: "Example", folder: "Docs"), .init(url: "about:lima?note=\(note)", title: "Plan")]
+    }
+    let original = try await runtime.workspaces.get(id)
+    try Data("x".utf8).write(to: URL(fileURLWithPath: original.directory).appendingPathComponent("file.txt"))
+
+    let copyID = try #require(await call(runtime, "workspace.duplicate", ["id": .string(id)]).result?["id"]?.stringValue)
+    let copy = try await runtime.workspaces.get(copyID)
+    #expect(copy.name == "Source copy")
+    #expect(copy.directory != original.directory && copy.token != original.token)
+    #expect(copy.conversationID != nil && copy.conversationID != original.conversationID)
+    #expect(copy.tabs.map(\.url) == ["https://example.com/"] && copy.tabs.first?.folder == "Docs")
+    #expect(try FileManager.default.contentsOfDirectory(atPath: copy.directory).contains("file.txt") == false)
+    let links = await runtime.resources.list(workspace: copyID)
+    #expect(links.map(\.reference) == [note] && links.first?.pinned == true)
+    // One note, in both workspaces.
+    #expect(await runtime.notes.list().filter { $0.id == note }.count == 1)
+    #expect(try await runtime.workspaces.get(id) == original)
+
+    let agent = await call(runtime, "workspace.duplicate", ["id": .string(id)], origin: .mcp, workspace: id)
+    #expect(agent.error != nil)
+}

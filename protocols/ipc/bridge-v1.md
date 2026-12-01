@@ -160,7 +160,7 @@ Fenced `calculator` blocks render number inputs and rows computed from them: `{ 
 
 ## Workspace chats
 
-A workspace's main chat is `conversationID`. `workspace.chats { id }` lists its chats (`{ id, title, main, running }`, main first); `workspace.newChat { id }` opens another with the same provider, folder and tools (not for helpers; at most twelve); `workspace.renameChat { id, chatId, title }` renames one that isn't the main chat; `workspace.closeChat { id, chatId }` deletes one that isn't the main chat. Each broadcasts `workspace.chats { id }`. Messages to the main chat go through `workspace.instruct`; the others use `chat.send`. Browser only.
+A workspace's main chat is `conversationID`, which is missing when the browser made it with `workspace.create { chat: false }`; the first `workspace.newChat`, instruction, task or scheduled run makes it. `workspace.duplicate { id }` (browser only) makes a workspace with the same web pages, tab folders and links, in a new folder of its own. `workspace.chats { id }` lists its chats (`{ id, title, main, running }`, main first); `workspace.newChat { id }` opens another with the same provider, folder and tools (not for helpers; at most twelve); `workspace.renameChat { id, chatId, title }` renames one that isn't the main chat; `workspace.closeChat { id, chatId }` deletes one that isn't the main chat. Each broadcasts `workspace.chats { id }`. Messages to the main chat go through `workspace.instruct`; the others use `chat.send`. Browser only.
 
 ## Workspace folders
 

@@ -1,8 +1,12 @@
-import { activityStatus, bridge, call, el, errorText, filesPrivacyButton, icon, onEvent, setPage } from "./lib.js";
+import { activityStatus, bridge, call, debounce, el, errorText, filesPrivacyButton, icon, onEvent, relativeTime, setPage } from "./lib.js";
+import { toast } from "./components.js";
+import { overviewPages, recentActivity } from "./overview.sys.mjs";
 import { companion, setCompanionSeed, setCompanionState, watchVisualActivity } from "./companion.js";
 import { isFolderPermissionError } from "./tool-activity.sys.mjs";
 import { madeThings, storyChapters } from "./agent-story.sys.mjs";
 
+/* A project's overview: recent activity, its chats, notes, pages, schedules
+ * and files. It works the same for a workspace that has no chat. */
 export async function renderWorkspace(app, id) {
   setPage("Overview", "workspace");
   const page = el("div", { class: "page narrow workspace-overview" });
@@ -24,8 +28,10 @@ export async function renderWorkspace(app, id) {
   let conversation = null;
   // The story's own Pip (below) leads the page, so the bar carries just the name.
   app.replaceChildren(el("header", { class: "bar" }, title, active.node), page);
-  page.append(error, hero, meta, objective, sections,
-    el("h2", { class: "story-heading", text: "The story so far" }), story, made, agents);
+  const project = el("div", { class: "overview-grid" });
+  const storyHeading = el("h2", { class: "story-heading", text: "The story so far" });
+  page.append(error, hero, meta, objective, sections, project, storyHeading, story, made, agents);
+  let details = null;
   let workspace;
   let branch;
   let sequence = 0;
@@ -35,16 +41,29 @@ export async function renderWorkspace(app, id) {
   function draw() {
     if (!workspace) return;
     title.textContent = workspace.name;
+    setPage(workspace.name, "workspace");
     meta.replaceChildren(el("code", { text: workspace.directory }), branch ? el("span", { class: "badge", text: branch }) : null);
     objective.hidden = !workspace.task;
     objective.textContent = workspace.task ?? "";
     const open = (glyph, label, fn) => el("button", { class: "ghost", onclick: fn }, icon(glyph), label);
+    const run = action => async event => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try { await action(); } catch (failure) { toast(errorText(failure), "bad"); } finally { button.disabled = false; }
+    };
+    const chat = !!workspace.conversationID;
     sections.replaceChildren(
-      open("chat", "Agent", () => bridge.browser("openChat", { id })),
-      ...workspace.tabs.map(tab => open(tab.url.startsWith("about:lima?note=") ? "note" : "tab", tab.title, () => {
-        if (tab.url.startsWith("about:lima?")) bridge.openTab(tab.url);
-        else bridge.browser("openWorkspacePage", { id, url: tab.url });
-      })));
+      chat ? open("chat", "Open Chat", () => bridge.browser("openChat", { id })) : null,
+      workspace.parentID ? null : open("plus", chat ? "New Chat" : "Start a Chat", run(async () => {
+        const made = await call("workspace.newChat", { id });
+        bridge.openTab(`about:lima?chat=${encodeURIComponent(made.id)}`);
+      })),
+      workspace.parentID ? null : open("folder", "Project Files", () => bridge.openTab(`about:lima?view=files&project=${encodeURIComponent(id)}`)),
+      workspace.parentID ? null : open("note", "Notes", () => bridge.openTab(`about:lima?view=notes&project=${encodeURIComponent(id)}`)));
+    // Pip and the story are about its agent's work.
+    for (const node of [hero, storyHeading, story]) node.hidden = !chat;
+    if (!chat) made.hidden = true;
+    drawProject();
     agents.replaceChildren(...[...chats.entries()].map(([chatID, chat]) => {
       const avatar = companion("agent-avatar");
       avatar.dataset.variant = chat.mascot ?? "classic";
@@ -53,6 +72,57 @@ export async function renderWorkspace(app, id) {
     }));
     updateActivity();
   }
+
+  function drawProject() {
+    project.hidden = !details || !!workspace.parentID;
+    if (project.hidden) return;
+    const { notes, pages, tasks, talks } = details;
+    const row = (glyph, title, detail, onOpen, action) => el("li", {},
+      el("button", { class: "ghost overview-row", title, onclick: onOpen }, icon(glyph), el("span", { class: "overview-title", text: title }),
+        detail ? el("span", { class: "muted", text: detail }) : null), action);
+    const unlink = (kind, reference) => el("button", { class: "ghost", title: "Remove from this workspace. It isn't deleted.", onclick: async event => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try { await call("workspace.unlinkResource", { id, kind, reference }); await loadProject(); }
+      catch (failure) { button.disabled = false; toast(errorText(failure), "bad"); }
+    } }, "Unlink");
+    const section = (key, title, rows, none) => el("section", { class: "overview-section", "data-section": key },
+      el("h2", { class: "story-heading", text: title }), rows.length ? el("ul", {}, rows) : el("p", { class: "muted", text: none }));
+    const openChat = chat => () => bridge.openTab(`about:lima?chat=${encodeURIComponent(chat)}`);
+    const openNote = note => () => bridge.openTab(`about:lima?note=${encodeURIComponent(note)}`);
+    const openTasks = () => bridge.openTab("about:lima?view=schedules");
+    const openers = { chat: item => openChat(item.id), note: item => openNote(item.id), task: () => openTasks };
+    const glyphs = { chat: "chat", note: "note", task: "calendar" };
+    project.replaceChildren(
+      section("activity", "Recent activity", recentActivity(details).map(item =>
+        row(glyphs[item.kind], item.title, `${item.detail} · ${relativeTime(item.at)}`, openers[item.kind](item))), "Nothing yet."),
+      section("chats", "Conversations", talks.map(chat => row("chat", chat.title, chat.running ? "Working" : "", openChat(chat.id))), "No chats. This workspace doesn't need one."),
+      section("notes", "Notes", notes.map(note => row("note", note.title || "Untitled", note.pinned ? "Pinned" : "", openNote(note.id), unlink("note", note.id))), "No linked notes."),
+      section("pages", "Web pages", pages.map(item => row("globe", item.title, item.open ? "" : "Linked", async () => {
+        const shown = item.open && await bridge.browser("openWorkspacePage", { id, url: item.url }).catch(() => false);
+        if (!shown) bridge.openTab(item.url);
+      }, item.linked ? unlink("page", item.url) : null)), "No pages."),
+      section("tasks", "Scheduled tasks", tasks.map(task => row("calendar", task.title,
+        task.state === "paused" ? "Paused" : task.state === "done" ? "Done" : task.nextRunLabel ?? task.summary, openTasks)), "Nothing scheduled."));
+  }
+
+  let projectSequence = 0;
+  async function loadProject() {
+    if (!workspace || workspace.parentID) return;
+    const revision = ++projectSequence;
+    const [links, allNotes, summaries, talks, tasks] = await Promise.all([call("workspace.resources", { id }), call("notes.list"),
+      call("chat.list"), call("workspace.chats", { id }), call("schedule.list", { workspaceId: id })]);
+    if (revision !== projectSequence) return;
+    const byID = new Map(allNotes.map(note => [note.id, note]));
+    // In the links' order: pinned first. Deleted and archived notes don't show.
+    const notes = links.filter(link => link.kind === "note").map(link => ({ ...byID.get(link.reference), pinned: link.pinned }))
+      .filter(note => note.id && !note.trashed && !note.archived);
+    const own = new Map(talks.map(chat => [chat.id, chat]));
+    details = { notes, talks, tasks, pages: overviewPages(workspace.tabs, links),
+      chats: summaries.filter(chat => own.has(chat.id)).map(chat => ({ ...chat, title: own.get(chat.id).title })) };
+    drawProject();
+  }
+  const reloadProject = debounce(() => loadProject().catch(() => {}), 300);
 
   function drawStory() {
     if (!workspace) return;
@@ -133,6 +203,8 @@ export async function renderWorkspace(app, id) {
       error.hidden = true;
       draw();
       loadStory();
+      await loadProject();
+      if (revision !== sequence) return;
       const currentBranch = await call("fs.gitBranch", { path: workspace.directory });
       if (revision === sequence) { branch = currentBranch; draw(); }
     } catch (failure) {
@@ -146,6 +218,8 @@ export async function renderWorkspace(app, id) {
   }
   const unsubscribe = onEvent(({ event, data }) => {
     if (event === "chat.updated" && data.id === workspace?.conversationID) loadStory();
+    if ((event === "chat.updated" && data.workspaceID === id) || (["workspace.resources", "workspace.chats"].includes(event) && data.id === id) ||
+      /^(note|notes|schedule|schedules)\./.test(event)) reloadProject();
     if (event === "chat.updated" && chats.has(data.id)) {
       const prior = chats.get(data.id);
       if (prior.mascot !== data.mascot) { prior.mascot = data.mascot; draw(); }

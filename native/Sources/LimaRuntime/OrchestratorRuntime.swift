@@ -12,7 +12,7 @@ final class RuntimeTaskExecutor: TaskExecutor, @unchecked Sendable {
         guard let runtime else { throw BridgeError(.internalError, "Lima's runtime stopped.") }
         guard let parent else {
             guard let id = task.workspaceID else { throw BridgeError(.badRequest, "The task has no workspace.") }
-            let workspace = try await runtime.workspaces.get(id)
+            let workspace = try await runtime.ensureMainChat(id)
             guard let conversation = workspace.conversationID else { throw BridgeError(.badRequest, "This workspace has no agent.") }
             return TaskAssignment(workspaceID: id, conversationID: conversation, agentName: workspace.name, provider: workspace.provider.rawValue)
         }
@@ -247,7 +247,7 @@ extension Runtime {
     /// one when the user asked for it or nothing fits.
     func handoffWorkspace(_ params: JSONValue?, text: String) async throws -> Workspace {
         let creation = Self.workspaceRequest(in: text)
-        let workspace: Workspace
+        var workspace: Workspace
         if !creation.requested, let id = params.optionalString("id"), !id.isEmpty {
             workspace = try await workspaces.get(id)
             guard workspace.parentID == nil else { throw BridgeError(.badRequest, "Choose a top-level workspace.") }
@@ -258,6 +258,7 @@ extension Runtime {
                 provider: provider, parentID: nil, task: text, startTask: false, model: params.optionalString("model"))
         }
         try await workspaces.requireActive(workspace.id)
+        workspace = try await ensureMainChat(workspace.id)
         if let conversation = workspace.conversationID {
             let style = params.optionalString("mascot").flatMap(ChatMascot.init(rawValue:)) ?? .suggested(for: text)
             _ = try? await conversations.setMascot(conversation, to: style)

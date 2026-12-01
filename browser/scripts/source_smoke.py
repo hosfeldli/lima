@@ -1125,6 +1125,41 @@ const done = arguments[arguments.length - 1];
   await until(() => LimaWorkspaces.folderFor(workspace.id, "folder", window));
   const rows = id => [...gZenWorkspaces.allStoredTabs].filter(tab => !tab.closing && tabURL(tab) === `about:lima?chat=${id}` && LimaWorkspaces.workspaceForTab(tab) === workspace.id);
   const result = {};
+  // The main chat's row can be seen once its workspace is open.
+  const { LimaSpaces } = ChromeUtils.importESModule("resource://lima/LimaSpaces.sys.mjs");
+  const home = gZenWorkspaces.activeWorkspace;
+  await gZenWorkspaces.changeWorkspaceWithID(LimaSpaces.aiSpace(window));
+  const folder = LimaWorkspaces.folderFor(workspace.id, "folder", window);
+  folder.collapsed = false;
+  const shown = tab => !!tab && getComputedStyle(tab).display !== "none" && tab.getBoundingClientRect().height >= 20;
+  result.mainShown = await until(() => shown(rows(workspace.conversationID)[0]));
+  const header = node => node.querySelector(":scope > .tab-group-label-container");
+  const click = node => header(node).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+  const wasOpen = !folder.collapsed;
+  click(folder);
+  result.headerOverview = await until(() => tabURL(gBrowser.selectedTab) === `about:lima?workspace=${workspace.id}`) && folder.collapsed !== wasOpen;
+  folder.querySelector(".lima-workspace-disclosure").click();
+  result.chevron = folder.collapsed === wasOpen && tabURL(gBrowser.selectedTab) === `about:lima?workspace=${workspace.id}`;
+  // Without a chat: no chat row, and the header still opens its overview.
+  const quiet = await request("workspace.create", { name: "Quiet smoke", provider: "claude", chat: false });
+  const quietFolder = await until(() => LimaWorkspaces.folderFor(quiet.id, "folder", window)) && LimaWorkspaces.folderFor(quiet.id, "folder", window);
+  result.noChat = !quiet.conversationID && !quietFolder.tabs.some(tab => tabURL(tab)?.startsWith("about:lima?chat="));
+  click(quietFolder);
+  result.quietOverview = await until(() => tabURL(gBrowser.selectedTab) === `about:lima?workspace=${quiet.id}`);
+  result.oneOverview = [...gBrowser.tabs].filter(tab => !tab.closing && tabURL(tab)?.startsWith("about:lima?workspace=")).length === 1;
+  // A group is an ordinary folder, made where the workspace was.
+  const group = LimaWorkspaces.groupInFolder(window, quiet.id);
+  await wait(400);
+  await request("workspace.rename", { id: quiet.id, name: "Quiet two" });
+  result.grouped = await until(() => quietFolder.label === "Quiet two") && quietFolder.group === group && group.isZenFolder &&
+    !group.hasAttribute("lima-workspace") && group.closest("zen-workspace")?.id === LimaSpaces.aiSpace(window);
+  // Its first chat appears in the same folder.
+  const firstChat = await request("workspace.newChat", { id: quiet.id });
+  result.firstChat = await until(() => [...gZenWorkspaces.allStoredTabs].some(tab => tabURL(tab) === `about:lima?chat=${firstChat.id}` &&
+    LimaWorkspaces.workspaceForTab(tab) === quiet.id)) && quietFolder.group === group;
+  const copy = await request("workspace.duplicate", { id: quiet.id });
+  result.duplicated = copy.name === "Quiet two copy" && await until(() => LimaWorkspaces.folderFor(copy.id, "folder", window));
+  await gZenWorkspaces.changeWorkspaceWithID(home);
   const before = gBrowser.selectedTab;
   const second = await request("workspace.newChat", { id: workspace.id });
   result.row = await until(() => rows(second.id).length === 1) && rows(workspace.conversationID).length === 1;
@@ -1145,7 +1180,12 @@ const done = arguments[arguments.length - 1];
   for (let i = 0; i < 12; i++) {
     await request("chat.record", { id: long.id, role: i % 2 ? "assistant" : "user", text: `Message ${i}. ` + "A longer line of text to read. ".repeat(40) });
   }
-  return { result, workspace: workspace.id, main: workspace.conversationID, second: second.id, long: long.id };
+  const note = await request("notes.create", { title: "Overview note", kind: "classic" });
+  const spare = await request("workspace.create", { name: "Overview smoke", provider: "claude", chat: false });
+  for (const [kind, reference] of [["note", note.id], ["page", "https://example.com/overview"]]) {
+    await request("workspace.linkResource", { id: spare.id, kind, reference });
+  }
+  return { result, quiet: spare.id, workspace: workspace.id, main: workspace.conversationID, second: second.id, long: long.id };
 })().then(done, error => done({ error: String(error), stack: error.stack }));
 """
 
@@ -1164,6 +1204,25 @@ const done = arguments[arguments.length - 1];
     context: (!context.hidden && context.textContent.startsWith("This Mac")) || context.textContent };
 })().then(done, error => done({ error: String(error), stack: error.stack }));
 """
+
+OVERVIEW = """
+const done = arguments[arguments.length - 1];
+(async () => {
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const until = async test => { for (let i = 0; i < 80 && !test(); i++) await wait(100); return !!test(); };
+  const section = key => document.querySelector(`.overview-section[data-section="${key}"]`);
+  const result = {};
+  result.overviewLinks = await until(() => section("notes")?.textContent.includes("Overview note") && section("pages")?.textContent.includes("example.com/overview"));
+  result.overviewActivity = section("activity").textContent.includes("Overview note");
+  // Nothing about an agent where there's no chat.
+  result.overviewQuiet = document.querySelector(".story-now").getBoundingClientRect().height === 0 && document.querySelector(".story").hidden &&
+    [...document.querySelectorAll(".workspace-sections button")].map(node => node.textContent.trim()).join() === "Start a Chat,Project Files,Notes";
+  section("pages").querySelector("li > button:last-child").click();
+  result.overviewUnlink = await until(() => !section("pages").textContent.includes("example.com/overview")) && section("notes").textContent.includes("Overview note");
+  return result;
+})().then(done, error => done({ error: String(error), stack: error.stack }));
+"""
+
 
 READING = """
 const done = arguments[arguments.length - 1];
@@ -1238,6 +1297,9 @@ def verify_chats(send):
     if "error" in setup:
         return setup
     result = setup["result"]
+    send("Marionette:SetContext", {"value": "content"})
+    send("WebDriver:Navigate", {"url": f"about:lima?workspace={setup['quiet']}"})
+    result.update(run_script(send, "content", OVERVIEW))
     send("Marionette:SetContext", {"value": "content"})
     send("WebDriver:Navigate", {"url": f"about:lima?chat={setup['second']}"})
     result.update(run_script(send, "content", CHAT_HEAD))

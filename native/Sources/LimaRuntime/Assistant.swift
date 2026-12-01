@@ -147,7 +147,7 @@ extension Runtime {
                     provider: provider, parentID: nil, task: text, startTask: false, model: params.optionalString("model"))
             }
             try await self.workspaces.requireActive(workspace.id)
-            guard let conversationID = workspace.conversationID else { throw BridgeError(.badRequest, "This workspace has no agent.") }
+            guard let conversationID = try await self.ensureMainChat(workspace.id).conversationID else { throw BridgeError(.badRequest, "This workspace has no agent.") }
             let style = params.optionalString("mascot").flatMap(ChatMascot.init(rawValue:)) ?? .suggested(for: text)
             _ = try await self.conversations.setMascot(conversationID, to: style)
             // Preserve the user's objective in the workspace transcript. The

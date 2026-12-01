@@ -158,7 +158,7 @@ export const LimaCreate = {
     return note;
   },
 
-  async workspace(win, { pickFolder = false } = {}) {
+  async workspace(win, { pickFolder = false, chat = true } = {}) {
     let directory = null;
     let name = "New Workspace";
     if (pickFolder) {
@@ -169,7 +169,7 @@ export const LimaCreate = {
     const provider = Services.prefs.getStringPref("lima.agent.provider", "claude");
     const model = Services.prefs.getStringPref("lima.agent.model." + provider, "default");
     // Failures reach the caller's notice (with Retry) instead of an alert.
-    const workspace = await lazy.LimaBridge.request("workspace.create", { name, directory, provider, model });
+    const workspace = await lazy.LimaBridge.request("workspace.create", { name, directory, provider, model, chat });
     // The reconciler builds the folder from the workspace.created event.
     for (let i = 0; i < 40; i++) {
       const folder = lazy.LimaWorkspaces.folderFor(workspace.id, "folder", win);
@@ -236,6 +236,7 @@ function installMenus(win) {
     create.prepend(
       item("lima-create-workspace", "New AI Workspace", "star", () => LimaCreate.workspace(win)),
       item("lima-create-workspace-folder", "New AI Workspace from Folder…", "folder", () => LimaCreate.workspace(win, { pickFolder: true })),
+      item("lima-create-workspace-empty", "New Workspace Without a Chat", "workspace", () => LimaCreate.workspace(win, { chat: false })),
       item("lima-create-note", "New Note", "note", () => LimaCreate.note(win)),
       separator("lima-create-sep"));
   }
@@ -297,8 +298,12 @@ function installMenus(win) {
       inFolder("lima-folder-tab", "New Tab Here", "tab", f => { const tab = win.gBrowser.addTab("about:blank", { triggeringPrincipal: system() }); LimaCreate.place(win, tab, f); lazy.LimaSearchPanel.open(win); }),
       inFolder("lima-folder-note", "New Note Here", "note", f => LimaCreate.note(win, f)),
       inFolder("lima-folder-image", "Open Image Studio", "image", f => lazy.LimaWorkspaces.openImageStudio(win, f.getAttribute("lima-workspace"))),
-      inFolder("lima-folder-history", "View Workspace History", "context", f =>
-        lazy.LimaTabs.openOrFocus(win, `about:lima?workspace=${encodeURIComponent(f.getAttribute("lima-workspace"))}`)),
+      inFolder("lima-folder-history", "Open Overview", "context", f => lazy.LimaWorkspaces.openOverview(win, f.getAttribute("lima-workspace"))),
+      inFolder("lima-folder-duplicate", "Duplicate Workspace", "copy", async f => {
+        const copy = await lazy.LimaBridge.request("workspace.duplicate", { id: f.getAttribute("lima-workspace") });
+        showSidebarNotice(win, { title: `Made ${copy.name}`, detail: "It has the same pages and linked notes. Files, messages, schedules and permissions weren't copied." });
+      }),
+      inFolder("lima-folder-group", "Put in New Group", "folder", f => lazy.LimaWorkspaces.groupInFolder(win, f.getAttribute("lima-workspace"))),
       inFolder("lima-folder-settings", "Sidebar Appearance", "sliders", () =>
         lazy.LimaTabs.openOrFocus(win, "about:lima?view=integrations&section=sidebar")),
       inFolder("lima-folder-clear", "Clear Tabs…", "broom", f => clearFolder(win, f)),
@@ -315,7 +320,9 @@ function installMenus(win) {
       const workspace = target?.hasAttribute("lima-workspace");
       const agent = target?.hasAttribute("lima-agent");
       featureItems(folderMenu, workspace ? ["workspace"] : ["folder"], target);
-      doc.getElementById("lima-folder-chat").hidden = !workspace;
+      doc.getElementById("lima-folder-chat").hidden = !workspace || !lazy.LimaWorkspaces.hasChat(target.getAttribute("lima-workspace"));
+      doc.getElementById("lima-folder-duplicate").hidden = !workspace || agent;
+      doc.getElementById("lima-folder-group").hidden = !workspace || agent;
       doc.getElementById("lima-folder-tab").hidden = !target;
       doc.getElementById("lima-folder-new-chat").hidden = !workspace || agent;
       doc.getElementById("lima-folder-note").hidden = !target;
@@ -1439,7 +1446,7 @@ async function deliverDictation(win, { text, target, meeting }) {
 
 function attachFolderBehaviour(win) {
   const doc = win.document;
-  const openWorkspaceChat = event => {
+  const openWorkspaceHeader = event => {
     if (event.button !== 0 || event.target.closest?.(".lima-workspace-disclosure, input")) return;
     const label = event.target.closest?.(".tab-group-label-container");
     const folder = label?.parentElement;
@@ -1447,10 +1454,10 @@ function attachFolderBehaviour(win) {
     event.stopPropagation();
     if (event.type === "click") {
       event.preventDefault();
-      lazy.LimaWorkspaces.openChat(win, folder.getAttribute("lima-workspace"));
+      lazy.LimaWorkspaces.openHeader(win, folder.getAttribute("lima-workspace"));
     }
   };
-  doc.addEventListener("click", openWorkspaceChat, true);
+  doc.addEventListener("click", openWorkspaceHeader, true);
   win.gBrowser.tabContainer.addEventListener("TabSelect", () => lazy.LimaWorkspaces.onTabSelect(win));
 
   win.addEventListener("ZenFolderRenamed", event => {

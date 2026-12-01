@@ -234,7 +234,7 @@ export function installSidebarRows(win, { privateWindow = false } = {}) {
     if (folder && event.key === "F2") action = () => folder.rename();
     else if (id && event.key === "Delete" && !event.metaKey) action = () => LimaWorkspaces.archive(win, id);
     else if (folder && ["Enter", " "].includes(event.key)) action = () => {
-      if (event.key === "Enter" && id && !event.altKey) LimaWorkspaces.openChat(win, id);
+      if (event.key === "Enter" && id && !event.altKey) LimaWorkspaces.openHeader(win, id);
       else folder.collapsed = !folder.collapsed;
     };
     else if (event.key === "F10" && event.shiftKey) action = () => {
