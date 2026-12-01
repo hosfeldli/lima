@@ -67,7 +67,9 @@ import Testing
     }
     let finished = DispatchSemaphore(value: 0)
     let frame = Data(repeating: 1, count: BridgeFrame.maximumPayloadBytes)
-    DispatchQueue.global().async {
+    // Its own thread: other tests can fill the shared pool, and then this
+    // would time out before sending anything.
+    Thread.detachNewThread {
         slowPeer.send(frame)
         slowPeer.send(frame)
         slowPeer.send(frame)
