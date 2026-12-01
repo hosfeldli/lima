@@ -763,6 +763,111 @@ return problems.slice(0, 12);
 """
 
 
+# Settings → Help, with Firefox's simulated camera and microphone. "Create
+# report" isn't clicked: it opens an email draft.
+HELP = """
+const done = arguments[arguments.length - 1];
+(async () => {
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const until = async (test, tries = 100) => { for (let i = 0; i < tries && !test(); i++) await wait(100); return !!test(); };
+  const button = text => [...document.querySelectorAll("button")].find(node => node.textContent === text);
+  const result = {};
+  if (!await until(() => button("Run checks"))) return { page: false };
+  button("Run checks").click();
+  const rows = () => [...document.querySelectorAll(".diagnostics-list > li")];
+  result.listed = await until(() => rows().length > 8, 300) || rows().map(node => node.textContent);
+  const row = id => document.querySelector(`.diagnostics-list [data-check="${id}"]`)?.dataset.state;
+  result.links = row("links") === "ok";
+  result.startup = row("startup") === "ok";
+  result.signature = ["ok", "warn"].includes(row("signature"));
+  const all = rows().length;
+  const issues = rows().filter(node => node.dataset.state !== "ok").length;
+  const filter = [...document.querySelectorAll("label")].find(node => node.textContent === "Show issues only").querySelector("input");
+  filter.click();
+  result.filter = rows().length === issues && rows().every(node => node.dataset.state !== "ok") && issues < all;
+  filter.click();
+  const note = document.querySelector('textarea[aria-label="What happened"]');
+  note.value = "Smoke report text";
+  note.dispatchEvent(new Event("input", { bubbles: true }));
+  button("Preview").click();
+  const preview = document.querySelector(".support-preview");
+  await until(() => !preview.hidden, 300);
+  result.preview = /Smoke report text/.test(preview.textContent) && /— Diagnostics —/.test(preview.textContent) &&
+    /Links from other apps/.test(preview.textContent);
+  note.value = "Changed";
+  note.dispatchEvent(new Event("input", { bubbles: true }));
+  result.stalePreviewHidden = preview.hidden;
+  note.value = "";
+  note.dispatchEvent(new Event("input", { bubbles: true }));
+  return result;
+})().then(done, error => done({ error: String(error) }));
+"""
+
+
+# Start or stop one device test, as a click does.
+DEVICE = """
+const done = arguments[arguments.length - 1];
+const [id, label, starting] = arguments;
+(async () => {
+  const button = text => [...document.querySelectorAll("button")].find(node => node.textContent === text);
+  const status = document.querySelector(`[data-device="${id}"]`);
+  const view = () => document.querySelector(id === "camera" ? ".device-view video" : ".device-view meter");
+  const ready = () => starting ? /is on/.test(status.textContent) && view() : button(label) && !view();
+  button(starting ? label : "Stop")?.click();
+  for (let i = 0; i < 100 && !ready(); i++) await new Promise(resolve => setTimeout(resolve, 100));
+  return ready() ? true : status.textContent;
+})().then(done, error => done(String(error)));
+"""
+
+# Run in the page itself, not Marionette's sandbox, so it sees every stream the
+# page opens. Firefox's media service doesn't count simulated devices.
+WATCH = """
+window.smokeStreams = [];
+const open = MediaDevices.prototype.getUserMedia;
+MediaDevices.prototype.getUserMedia = function (constraints) {
+  return open.call(this, constraints).then(stream => { window.smokeStreams.push(stream); return stream; });
+};
+return true;
+"""
+TRACKS = "return window.smokeStreams.flatMap(stream => stream.getTracks().map(track => `${track.kind} ${track.readyState}`));"
+
+
+def verify_devices(send):
+    def in_page(script):
+        send("Marionette:SetContext", {"value": "content"})
+        return send("WebDriver:ExecuteScript", {"script": script, "args": [], "sandbox": None})["value"]
+
+    results = {}
+    in_page(WATCH)
+    expected = []
+    for device, label, kind in (("microphone", "Test microphone", "audio"), ("camera", "Test camera", "video")):
+        before = in_page(TRACKS)
+        started = run_script(send, "content", DEVICE, [device, label, True])
+        during = in_page(TRACKS)
+        stopped = run_script(send, "content", DEVICE, [device, label, False])
+        after = in_page(TRACKS)
+        good = (before == expected and started is True and during == [*expected, f"{kind} live"]
+                and stopped is True and after == [*expected, f"{kind} ended"])
+        expected = after
+        results[device] = good or {"before": before, "started": started, "during": during, "stopped": stopped, "after": after}
+    return results
+
+
+def verify_help(send):
+    send("WebDriver:SetTimeouts", {"script": 90000})
+    prefs = ["media.navigator.streams.fake", "media.navigator.permission.disabled"]
+    run_script(send, "chrome", "const done = arguments[arguments.length - 1];"
+               "for (const pref of arguments[0]) Services.prefs.setBoolPref(pref, true); done(true);", [prefs])
+    try:
+        send("Marionette:SetContext", {"value": "content"})
+        send("WebDriver:Navigate", {"url": "about:lima?view=integrations&section=help"})
+        result = {**run_script(send, "content", HELP), **verify_devices(send)}
+    finally:
+        run_script(send, "chrome", "const done = arguments[arguments.length - 1];"
+                   "for (const pref of arguments[0]) Services.prefs.clearUserPref(pref); done(true);", [prefs])
+    return True if result and all(value is True for value in result.values()) else result
+
+
 def verify_browser(connection, compiled):
     send = marionette(connection)
     checks = run_script(send, "chrome", CHECK.replace("COMPILED", "true" if compiled else "false"))
@@ -827,6 +932,8 @@ def verify_browser(connection, compiled):
               };
               verify();
             """, [reply])
+    connection.settimeout(120)
+    checks["help"] = verify_help(send)
     # Mini Lima: a link from another app opens in a small window, and Open in Lima moves it home.
     checks["miniLima"] = run_script(send, "chrome", MINI)
     run_script(send, "chrome", """

@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import Security
 import LimaAgentSupervisor
 import LimaNotes
 import LimaProtocol
@@ -63,7 +64,46 @@ enum Support {
         }
     }
 
-    static func report(description: String, includeLogs: Bool, updates: JSONValue) -> String {
+    struct Check: Codable, Equatable, Sendable {
+        var id = ""
+        var name: String
+        /// "ok", "warn", "bad" or "unknown" (it couldn't be checked).
+        var state: String
+        var detail: String
+    }
+
+    /// How many times macOS stopped Apple's Passwords helper this week. Those
+    /// crash files are only counted, never read. Nil if the folder can't be listed.
+    static func passwordHelperCrashes(
+        in folder: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/DiagnosticReports"),
+        now: Date = Date()
+    ) -> Int? {
+        guard let items = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey]) else { return nil }
+        return items.filter { url in
+            let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            return url.lastPathComponent.hasPrefix("PasswordManagerBrowserExtensionHelper-") && now.timeIntervalSince(date) < 7 * 86400
+        }.count
+    }
+
+    /// Checks the whole app bundle, including the code inside it, as macOS does.
+    static func signatureCheck(_ app: URL?) -> Check {
+        func result(_ state: String, _ detail: String) -> Check { Check(id: "signature", name: "Lima's signature", state: state, detail: detail) }
+        guard let app, app.pathExtension == "app" else { return result("unknown", "Lima isn't running from an app.") }
+        var code: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess, let code else { return result("unknown", "It couldn't be read.") }
+        let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSCheckNestedCode | kSecCSStrictValidate)
+        let status = SecStaticCodeCheckValidity(code, flags, nil)
+        guard status == errSecSuccess else {
+            let reason = SecCopyErrorMessageString(status, nil) as String? ?? "error \(status)"
+            return result("bad", "Not valid: \(reason) Download Lima again and replace this copy.")
+        }
+        var info: CFDictionary?
+        SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info)
+        let team = (info as? [String: Any])?[kSecCodeInfoTeamIdentifier as String] as? String
+        return team.map { result("ok", "Valid, signed by team \($0).") } ?? result("warn", "Valid, but a development build with no signing team.")
+    }
+
+    static func report(description: String, includeLogs: Bool, updates: JSONValue, diagnostics: [Check] = []) -> String {
         let info = ProcessInfo.processInfo
         var model = [CChar](repeating: 0, count: 256)
         var size = model.count
@@ -78,6 +118,11 @@ enum Support {
             "Lima \(limaRuntimeVersion) · macOS \(info.operatingSystemVersionString) · \(String(cString: model)) · \(info.processorCount) cores, \(info.physicalMemory / 1_073_741_824) GB",
             "Updates: \(updates.compactDescription)",
         ]
+        if !diagnostics.isEmpty {
+            sections += ["", "— Diagnostics —"] + diagnostics.prefix(40).map {
+                redact("[\($0.state.prefix(10))] \($0.name.prefix(80)): \($0.detail.prefix(600))")
+            }
+        }
         if includeLogs {
             for name in ["runtime.log", "update.log"] {
                 if let text = tail(logs.appendingPathComponent(name), lines: 200) { sections += ["", "— \(name) (last 200 lines) —", redact(text)] }
@@ -219,6 +264,13 @@ extension JSONValue {
     }
 }
 
+/// A check as Settings passes it back for the report.
+private struct ReportedCheck: Decodable {
+    var name: String
+    var state: String
+    var detail: String
+}
+
 extension Runtime {
     func registerSupport() {
         registerGuardrails()
@@ -227,8 +279,18 @@ extension Runtime {
         }
         register("support.report") { [unowned self] params, context in
             try userOnly(context)
-            let text = Support.report(description: String((params.optionalString("description") ?? "").prefix(4000)),
-                                      includeLogs: params?["includeLogs"]?.boolValue != false, updates: self.updates.status)
+            // `text` is a preview the user has read, saved unchanged.
+            let text: String
+            if let reviewed = params.optionalString("text") {
+                guard reviewed.utf8.count <= 2_000_000 else { throw BridgeError(.badRequest, "That report is too long.") }
+                text = reviewed
+            } else {
+                let checks = params?["diagnostics"] == nil ? [] : try params.decode("diagnostics", as: [ReportedCheck].self)
+                text = Support.report(description: String((params.optionalString("description") ?? "").prefix(4000)),
+                                      includeLogs: params?["includeLogs"]?.boolValue != false, updates: self.updates.status,
+                                      diagnostics: checks.map { Support.Check(name: $0.name, state: $0.state, detail: $0.detail) })
+            }
+            if params?["preview"]?.boolValue == true { return .object(["text": .string(text)]) }
             let folder = Support.logs.appendingPathComponent("Reports", isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             let file = folder.appendingPathComponent("Lima report \(DateFormatter.snapshotStamp.string(from: Date())).txt")
@@ -246,6 +308,41 @@ extension Runtime {
                 }
             }
             return .object(["path": .string(file.path), "bytes": .number(Double(text.utf8.count))])
+        }
+        register("support.diagnostics") { [unowned self] _, context in
+            try userOnly(context)
+            async let readiness = self.discovery.readinessByProvider()
+            async let manifests = self.discovery.discoverAll()
+            // Checking every nested binary takes a while, so not on an actor.
+            let signature = await Task.detached { Support.signatureCheck(CodeTrust.bundleContents?.deletingLastPathComponent()) }.value
+            let crashes = Support.passwordHelperCrashes()
+            var checks = [
+                Support.Check(id: "version", name: "Lima", state: "ok",
+                              detail: "\(limaRuntimeVersion) on macOS \(ProcessInfo.processInfo.operatingSystemVersionString)"),
+                signature,
+                // Shown as reported; its state names aren't judged here.
+                Support.Check(id: "updates", name: "Updates", state: self.updates.status["state"]?.stringValue == nil ? "unknown" : "ok",
+                              detail: "Updater state: \(self.updates.status["state"]?.stringValue ?? "not reported")."),
+                Support.Check(id: "passwordHelper", name: "Apple Passwords helper", state: crashes.map { $0 == 0 ? "ok" : "bad" } ?? "unknown",
+                              detail: crashes.map { $0 == 0 ? "No crashes this week." : "Crashed \($0) times this week. macOS only lets approved browsers start it." }
+                                  ?? "Crash reports couldn't be listed."),
+            ]
+            let states = await readiness
+            for manifest in await manifests {
+                let ready = states[manifest.provider.rawValue] ?? .notFound
+                let version = manifest.version.map { " (\($0))" } ?? ""
+                let detail = switch (manifest.status, ready) {
+                case (.notInstalled, _): "Not installed."
+                case (.versionProbeFailed, _): "Installed, but its version check failed."
+                case (_, .signedIn): "Signed in\(version)."
+                case (_, .configured): "Uses a provider from its own configuration\(version)."
+                case (_, .notFound): "Installed\(version), but no sign-in was found."
+                }
+                // Not using a provider isn't a problem.
+                let state = manifest.status == .notInstalled || (manifest.status == .available && ready != .notFound) ? "ok" : "warn"
+                checks.append(Support.Check(id: "provider.\(manifest.provider.rawValue)", name: manifest.provider.rawValue.capitalized, state: state, detail: detail))
+            }
+            return try JSONValue.from(checks)
         }
         register("data.export") { [unowned self] params, context in
             try userOnly(context)

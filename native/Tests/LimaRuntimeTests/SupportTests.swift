@@ -142,3 +142,41 @@ private func oldWorkspace() -> Workspace {
     #expect(set.result?["maxSteps"] == .number(40))
     #expect(await runtime.conversations.limits == RunLimits(maxSteps: 40, maxMinutes: 5))
 }
+
+@Test func reportDiagnosticsAreRedacted() {
+    let checks = [Support.Check(name: "Startup", state: "bad", detail: "\(NSHomeDirectory())/x failed for me@example.com with token=hunter2")]
+    let text = Support.report(description: "", includeLogs: false, updates: .null, diagnostics: checks)
+    #expect(text.contains("[bad] Startup: ~/x failed"))
+    #expect(!text.contains("me@example.com") && !text.contains("hunter2") && !text.contains(NSHomeDirectory()))
+}
+
+@Test func passwordHelperCrashesAreCountedForAWeek() throws {
+    let dir = TestEnvironment.freshDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    for name in ["PasswordManagerBrowserExtensionHelper-1.ips", "PasswordManagerBrowserExtensionHelper-2.ips", "Other-1.ips"] {
+        try Data("private".utf8).write(to: dir.appendingPathComponent(name))
+    }
+    try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -8 * 86400)],
+                                          ofItemAtPath: dir.appendingPathComponent("PasswordManagerBrowserExtensionHelper-2.ips").path)
+    #expect(Support.passwordHelperCrashes(in: dir) == 1)
+    #expect(Support.passwordHelperCrashes(in: dir.appendingPathComponent("missing")) == nil)
+}
+
+@Test func aSignatureThatCannotBeCheckedIsUnknown() {
+    #expect(Support.signatureCheck(nil).state == "unknown")
+    #expect(Support.signatureCheck(URL(fileURLWithPath: "/nonexistent/Lima.app")).state == "unknown")
+}
+
+@Test(.timeLimit(.minutes(1))) func aReviewedReportIsSavedExactlyAndOnlyTheUserCanMakeOne() async throws {
+    let (runtime, dir) = try await workspaceRuntime()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let preview = await call(runtime, "support.report", ["description": .string("Froze"), "includeLogs": .bool(false), "preview": .bool(true)])
+    let text = try #require(preview.result?["text"]?.stringValue)
+    #expect(text.contains("Froze") && preview.result?["path"] == nil)
+    let saved = await call(runtime, "support.report", ["text": .string(text), "open": .bool(false)])
+    let path = try #require(saved.result?["path"]?.stringValue)
+    defer { try? FileManager.default.removeItem(atPath: path) }
+    #expect(try String(contentsOfFile: path, encoding: .utf8) == text)
+    #expect(await call(runtime, "support.diagnostics", [:], origin: .mcp).error != nil)
+}

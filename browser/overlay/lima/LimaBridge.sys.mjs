@@ -70,7 +70,9 @@ class Bridge {
         ["workspace.delete", "assistant.plan", "assistant.delegate"].includes(method) ? 600000
           : STUDIO_RENDER_METHODS.has(method) ? STUDIO_RENDER_TIMEOUT_MS : method === "integrations.google.refresh" ? 30000
           // Waits while macOS asks you to let Lima use Messages.
-          : method === "messages.verify" ? 130000 : REQUEST_TIMEOUT_MS,
+          : ["messages.verify", "messages.test"].includes(method) ? 130000
+          // These check the whole app's signature, or run each AI provider's CLI.
+          : ["support.diagnostics", "agents.readiness"].includes(method) ? 90000 : REQUEST_TIMEOUT_MS,
         Ci.nsITimer.TYPE_ONE_SHOT
       );
       this.#pending.set(id, handle);

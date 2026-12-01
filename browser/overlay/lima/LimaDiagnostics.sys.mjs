@@ -1,0 +1,77 @@
+/* What Lima's browser side can tell about itself, for Settings → Help. It only
+ * reads: no page, address, tab or note is included, no device is opened and
+ * nothing is sent. A check that can't be made is "unknown", never "ok". */
+
+const lazy = {};
+ChromeUtils.defineESModuleGetters(lazy, {
+  LimaPasswords: "resource://lima/LimaPasswords.sys.mjs",
+  LimaStartup: "resource://lima/LimaStartup.sys.mjs",
+  SessionStore: "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
+});
+
+const PERMISSION = { 0: "notAsked", 1: "restricted", 2: "denied", 3: "allowed" };
+
+/** macOS's answer for Lima, read without asking for access. */
+export function macPermissions() {
+  try {
+    const service = Cc["@mozilla.org/ospermissionrequest;1"].getService(Ci.nsIOSPermissionRequest);
+    const camera = {}, microphone = {};
+    service.getMediaCapturePermissionState(camera, microphone);
+    return { camera: PERMISSION[camera.value] ?? "unknown", microphone: PERMISSION[microphone.value] ?? "unknown" };
+  } catch {
+    return { camera: "unknown", microphone: "unknown" };
+  }
+}
+
+async function check(id, name, run) {
+  try {
+    return { id, name, ...(await run()) };
+  } catch (error) {
+    return { id, name, state: "unknown", detail: `Couldn't check: ${error.message ?? error}` };
+  }
+}
+
+const ACCESS = { notAsked: "macOS hasn't asked about it yet", allowed: "macOS allows it", denied: "macOS blocks it",
+  restricted: "a policy on this Mac blocks it", unknown: "macOS access unknown" };
+
+function media(id, name, kind, win) {
+  return check(id, name, async () => {
+    const devices = await win.navigator.mediaDevices.enumerateDevices();
+    const found = devices.some(device => device.kind === kind);
+    const access = macPermissions()[id];
+    const blocked = ["denied", "restricted"].includes(access);
+    return { state: blocked ? "bad" : !found ? "warn" : access === "unknown" ? "unknown" : "ok",
+      detail: `${found ? "Detected" : "None detected"}; ${ACCESS[access]}.`, access, found };
+  });
+}
+
+export const LimaDiagnostics = {
+  collect(win) {
+    return Promise.all([
+      check("engine", "Browser engine", () => ({ state: "ok", detail: `Gecko ${Services.appinfo.platformVersion}, build ${Services.appinfo.appBuildID}` })),
+      check("startup", "Startup", () => {
+        const failures = lazy.LimaStartup.failures;
+        return { state: failures.length ? "bad" : "ok", detail: failures.length ? failures.join("; ") : "Every step finished." };
+      }),
+      check("links", "Links from other apps", () => {
+        const { gZenSpaceRoutingManager } = ChromeUtils.importESModule("resource:///modules/zen/spacerouting/ZenSpaceRoutingManager.sys.mjs");
+        const ready = gZenSpaceRoutingManager.routeUri("https://example.com/", { fromExternal: true }) === "most-recent-space";
+        return { state: ready ? "ok" : "bad", detail: ready ? "Lima handles them." : "Zen's small window opens them before Lima can." };
+      }),
+      media("microphone", "Microphone", "audioinput", win),
+      media("camera", "Camera", "videoinput", win),
+      check("passwords", "Apple Passwords", async () => {
+        const { available, reason, enabled } = await lazy.LimaPasswords.status();
+        return { state: available ? "ok" : "warn", detail: available ? (enabled ? "On." : "Available, and off.")
+          : reason === "approval" ? "Waiting for Apple's approval, so it's off." : "This Mac has no Passwords helper." };
+      }),
+      check("session", "Saved tabs", async () => {
+        await lazy.SessionStore.promiseInitialized;
+        const folder = PathUtils.join(PathUtils.profileDir, "sessionstore-backups");
+        const saved = await IOUtils.exists(PathUtils.join(folder, "recovery.jsonlz4"));
+        return saved ? { state: "ok", detail: "A recovery copy exists. Its contents weren't checked." }
+          : { state: "unknown", detail: "No recovery copy yet. Lima saves one soon after it starts." };
+      }),
+    ]);
+  },
+};

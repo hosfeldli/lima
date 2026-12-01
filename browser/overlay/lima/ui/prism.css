@@ -2351,3 +2351,11 @@ a.note-link:hover { border-bottom-style: solid; }
 .assistant-page:not(.handoff-home) .handoff-controls > select:last-of-type { flex-grow: 1.35; }
 .composer-break { flex-basis: 100%; height: 0; }
 @media (prefers-reduced-motion: reduce) { .companion-pages-chevron { transition: none; } }
+
+/* Settings → Help: diagnostics, device tests and the report preview. */
+.diagnostics-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.diagnostics-list > li, .device-test { display: grid; gap: 4px; padding-block: 8px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.device-test p:empty { display: none; }
+.device-view meter { inline-size: 100%; }
+.device-view video { inline-size: min(100%, 320px); border-radius: 8px; transform: scaleX(-1); }
+.support-preview { max-block-size: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 11px; }

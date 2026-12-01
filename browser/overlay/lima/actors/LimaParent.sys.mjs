@@ -21,7 +21,9 @@ const ALLOWED_PREFIXES = [
 ];
 const ALLOWED_METHODS = new Set(["quickAsk", "auth.approve", "auth.evaluate", "system.openApp", "host.hello"]);
 const PERSONAL_METHODS = new Set(["clipboard.settings", "clipboard.clear", "shortcuts.extract", "autonomy.settings", "personalMemory.get", "personalMemory.save", "companionMemory.get", "companionMemory.update", "companionMemory.run",
-  "system.permissions", "support.report", "data.export", "storage.restoreSnapshot"]);
+  "system.permissions", "system.openSettings", "system.previousApp", "support.report", "support.diagnostics", "data.export", "storage.restoreSnapshot",
+  // Not messages.send, which can text anyone without asking; messages.test only texts you.
+  "messages.settings", "messages.verify", "messages.test"]);
 // The walkthrough may save the optional details it asks for, and set the
 // Companion's memory on or off; nothing else personal.
 const WELCOME_METHODS = new Set(["personalMemory.get", "personalMemory.save", "companionMemory.get", "companionMemory.update", "system.permissions"]);
@@ -384,6 +386,10 @@ export class LimaParent extends JSWindowActorParent {
         if (payload?.action === "enable") return LimaPasswords.enable();
         if (payload?.action === "disable") return LimaPasswords.disable();
         return LimaPasswords.status();
+      }
+      case "diagnostics": {
+        if (!isSettingsPage(browser)) throw new Error("Open diagnostics in Lima Settings.");
+        return ChromeUtils.importESModule("resource://lima/LimaDiagnostics.sys.mjs").LimaDiagnostics.collect(win);
       }
       // Mini Lima: links from other apps in a small window (Settings), and its quick search.
       case "miniLinksChanged": {

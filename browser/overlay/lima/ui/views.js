@@ -1,4 +1,5 @@
 /* Smaller Lima surfaces, each its own tab. */
+import { deviceFailure } from "./device-check.sys.mjs";
 import { bar, bridge, call, el, errorText, icon, markdown, onEvent, prefs, relativeTime, setPage, permissionSheet, markTextLive, keepDraft } from "./lib.js";
 import { resultView } from "./components.js";
 import { sidebarFeatureCards } from "./sidebar-settings.js";
@@ -240,7 +241,8 @@ export async function renderIntegrations(app, section) {
       card("Backups & export", backupSettings()),
       card("MCP for external agents", mcp), card("Encrypted storage", storage, policyLinks([["Data Retention", "retention"], ["Security Policy", "security"], ["Incident Response", "incident-response"]])),
     ]],
-    ["help", "Help & support", "help support bug report problem crash logs feedback contact email diagnostics", [card("Report a problem", supportSettings())]],
+    ["help", "Help & support", "help support bug report problem crash logs feedback contact email diagnostics camera microphone speaker device test signature", [
+      card("Diagnostics", diagnosticsSettings()), card("Camera & microphone", deviceSettings()), card("Report a problem", supportSettings())]],
     ["updates", "Updates", "version download release restart stable check", [card(null, updateSettings())]],
   ];
   const aliases = { google: "connections", grammar: "writing", browsing: "search" };
@@ -672,26 +674,190 @@ function limitSettings() {
 /* Report a problem: Lima writes a report on this Mac (recent logs with
  * personal details removed) and opens an email draft; nothing is sent until
  * you send it. */
+const DIAGNOSTIC_STATES = { ok: ["OK", "ok"], warn: ["Check", "warn"], bad: ["Problem", "bad"], unknown: ["Unknown", ""] };
+
+/** Every check, from the browser and the runtime. One side failing to answer
+ * is a result too. */
+async function collectDiagnostics() {
+  const lost = (id, name) => error => [{ id, name, state: "unknown", detail: errorText(error) }];
+  const [browserRows, runtimeRows] = await Promise.all([
+    bridge.browser("diagnostics").catch(lost("browser", "Browser checks")),
+    call("support.diagnostics").catch(lost("runtime", "Lima's runtime")),
+  ]);
+  return [...runtimeRows, ...browserRows];
+}
+
+function diagnosticsSettings() {
+  const list = el("ul", { class: "diagnostics-list" });
+  const status = el("p", { class: "muted", role: "status" });
+  const only = el("input", { type: "checkbox", onchange: () => paint() });
+  let rows = [];
+  function paint() {
+    const shown = only.checked ? rows.filter(row => row.state !== "ok") : rows;
+    list.replaceChildren(...shown.map(row => {
+      const [label, tone] = DIAGNOSTIC_STATES[row.state] ?? DIAGNOSTIC_STATES.unknown;
+      return el("li", { "data-check": row.id, "data-state": row.state },
+        el("div", { class: "row" }, el("strong", { text: row.name }), el("span", { class: "spacer" }), el("span", { class: `badge ${tone}`, text: label })),
+        el("span", { class: "muted", text: row.detail }));
+    }));
+    if (!rows.length) return;
+    const found = rows.filter(row => row.state !== "ok").length;
+    status.textContent = found ? `${found} of ${rows.length} checks aren't OK.` : `All ${rows.length} checks are OK.`;
+  }
+  const run = el("button", { class: "ghost", onclick: async () => {
+    run.disabled = true;
+    status.textContent = "Checking…";
+    rows = await collectDiagnostics();
+    paint();
+    run.disabled = false;
+  } }, "Run checks");
+  return el("div", {},
+    el("p", { class: "muted", text: "Checks Lima on this Mac. It doesn't read your pages, notes or chats, or turn on your camera or microphone, and Lima never uploads the results. If an OpenCode provider has its own address, Lima checks that it answers." }),
+    el("div", { class: "row" }, run, el("label", { class: "row appearance-checkbox" }, only, "Show issues only")), status, list);
+}
+
+/** Opens the microphone or camera the way a website does, only when asked,
+ * and always closes it: when stopped, after 20 seconds, or on leaving. */
+function deviceSettings() {
+  const TEST_MS = 20_000;
+  const stops = new Set();
+  window.addEventListener("pagehide", () => { for (const stop of [...stops]) stop(); });
+  const device = (id, name, constraints, show) => {
+    const status = el("p", { class: "muted", role: "status", "data-device": id });
+    const view = el("div", { class: "device-view", hidden: true });
+    let stop = null;
+    let waiting = false;
+    const button = el("button", { class: "ghost", onclick: async () => {
+      if (stop) { stop("Stopped."); return; }
+      if (waiting) return;
+      waiting = true;
+      button.disabled = true;
+      status.textContent = `Starting the ${name.toLowerCase()}… Lima and macOS may ask first.`;
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia(constraints);
+        // Settings may have moved on while you answered.
+        if (!button.isConnected) { for (const track of stream.getTracks()) track.stop(); return; }
+        let finish = null;
+        let timer = 0;
+        stop = message => {
+          clearTimeout(timer);
+          stops.delete(stop);
+          stop = null;
+          for (const track of stream.getTracks()) track.stop();
+          try { finish?.(); } catch {}
+          view.replaceChildren();
+          view.hidden = true;
+          button.textContent = `Test ${name.toLowerCase()}`;
+          if (message) status.textContent = message;
+        };
+        stops.add(stop);
+        timer = setTimeout(() => stop?.("It works. The test has ended."), TEST_MS);
+        for (const track of stream.getTracks()) track.addEventListener("ended", () => stop?.("It stopped on its own. It may have been disconnected."));
+        button.textContent = "Stop";
+        view.hidden = false;
+        finish = await show(view, stream);
+        // Stopped while its view was starting.
+        if (!stop) { try { finish?.(); } catch {} }
+        else status.textContent = `${name} is on. It turns off by itself in 20 seconds.`;
+      } catch (error) {
+        stop?.();
+        const rows = await bridge.browser("diagnostics").catch(() => []);
+        status.textContent = deviceFailure(error?.name, rows.find(row => row.id === id)?.access);
+      } finally {
+        waiting = false;
+        button.disabled = false;
+      }
+    } }, `Test ${name.toLowerCase()}`);
+    if (!navigator.mediaDevices?.getUserMedia) {
+      button.disabled = true;
+      status.textContent = "This page can't open devices.";
+    }
+    return el("div", { class: "device-test" }, el("div", { class: "row" }, el("strong", { text: name }), el("span", { class: "spacer" }), button), status, view);
+  };
+  const microphone = device("microphone", "Microphone", { audio: true }, (view, stream) => {
+    const meter = el("meter", { min: "0", max: "1", value: "0", "aria-label": "Microphone level" });
+    view.append(meter);
+    const audio = new AudioContext();
+    const analyser = audio.createAnalyser();
+    audio.createMediaStreamSource(stream).connect(analyser);
+    const samples = new Float32Array(analyser.fftSize);
+    const timer = setInterval(() => {
+      analyser.getFloatTimeDomainData(samples);
+      meter.value = Math.min(1, Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length) * 4);
+    }, 80);
+    return () => { clearInterval(timer); audio.close(); };
+  });
+  const camera = device("camera", "Camera", { video: true }, async (view, stream) => {
+    const video = el("video", { "aria-label": "Camera preview" });
+    video.muted = true;
+    video.srcObject = stream;
+    view.append(video);
+    await video.play();
+    return () => { video.srcObject = null; };
+  });
+  const heard = el("p", { class: "muted", role: "status" });
+  const sound = el("button", { class: "ghost", onclick: async () => {
+    sound.disabled = true;
+    const audio = new AudioContext();
+    try {
+      await audio.resume();
+      const tone = audio.createOscillator();
+      const volume = audio.createGain();
+      volume.gain.value = 0.1;
+      tone.frequency.value = 440;
+      tone.connect(volume).connect(audio.destination);
+      tone.start();
+      heard.textContent = "Playing a short sound…";
+      await new Promise(resolve => setTimeout(resolve, 700));
+      tone.stop();
+      heard.textContent = "Played. If you didn't hear it, check the volume and the sound output.";
+    } catch (error) { heard.textContent = `Couldn't play it (${error?.name ?? error}).`; }
+    finally { audio.close().catch(() => {}); sound.disabled = false; }
+  } }, "Play test sound");
+  return el("div", {},
+    el("p", { class: "muted", text: "Uses the browser feature websites use. The microphone or camera turns on only when you start its test. Nothing is recorded." }),
+    microphone, camera,
+    el("div", { class: "device-test" }, el("div", { class: "row" }, el("strong", { text: "Speakers" }), el("span", { class: "spacer" }), sound), heard));
+}
+
 function supportSettings() {
   const description = el("textarea", { rows: "4", placeholder: "What happened, and what did you expect?", "aria-label": "What happened" });
   const settled = keepDraft(description);
   const logs = el("input", { type: "checkbox", checked: true });
+  const checks = el("input", { type: "checkbox", checked: true });
   const status = el("p", { class: "muted", role: "status" });
-  const send = el("button", { class: "primary", onclick: async () => {
-    send.disabled = true;
-    status.textContent = "Writing the report…";
-    try {
-      const report = await call("support.report", { description: description.value, includeLogs: logs.checked });
-      status.textContent = `Saved ${report.path.split("/").pop()} and opened an email draft. Attach the report (it's selected in Finder) and send when you're ready.`;
-      settled();
-    } catch (error) { status.textContent = errorText(error); }
-    send.disabled = false;
-  } }, "Create report");
+  const preview = el("pre", { class: "support-preview", hidden: true, tabindex: "0", "aria-label": "Report preview" });
+  // What you read is what's saved: the preview's text, until something changes.
+  let reviewed = null;
+  const changed = () => { reviewed = null; preview.hidden = true; };
+  for (const input of [description, logs, checks]) input.addEventListener("input", changed);
+  const options = async () => ({ description: description.value, includeLogs: logs.checked,
+    diagnostics: checks.checked ? (await collectDiagnostics()).map(({ name, state, detail }) => ({ name, state, detail })) : [] });
+  const run = async (message, work) => {
+    read.disabled = send.disabled = true;
+    status.textContent = message;
+    try { await work(); } catch (error) { status.textContent = errorText(error); }
+    read.disabled = send.disabled = false;
+  };
+  const read = el("button", { class: "ghost", onclick: () => run("Preparing the report…", async () => {
+    const { text } = await call("support.report", { ...(await options()), preview: true });
+    reviewed = text;
+    preview.textContent = text;
+    preview.hidden = false;
+    status.textContent = "This is exactly what Create report saves.";
+  }) }, "Preview");
+  const send = el("button", { class: "primary", onclick: () => run("Writing the report…", async () => {
+    const report = await call("support.report", reviewed === null ? await options() : { description: description.value, text: reviewed });
+    status.textContent = `Saved ${report.path.split("/").pop()} and opened an email draft. Attach the report (it's selected in Finder) and send when you're ready.`;
+    settled();
+  }) }, "Create report");
   return el("div", { class: "support-form" },
     el("p", { class: "muted", text: "Lima doesn't send anything about you automatically. This writes a report on your Mac and opens an email to lima.issues@gmail.com for you to review and send." }),
     description,
-    el("label", { class: "row appearance-checkbox" }, logs, "Include recent logs and crash notes (email addresses, tokens and your home folder are removed)"),
-    el("div", { class: "row" }, send), status);
+    el("label", { class: "row appearance-checkbox" }, logs, "Include recent logs and crash notes"),
+    el("label", { class: "row appearance-checkbox" }, checks, "Include diagnostics"),
+    el("p", { class: "muted", text: "Lima removes email addresses, tokens and your home folder from logs, crash notes and diagnostics. What you write above is included as it is." }),
+    el("div", { class: "row" }, read, send), status, preview);
 }
 
 /* Daily encrypted backups of Lima's store, kept for a week; restoring one
@@ -1021,7 +1187,7 @@ function messagesSettings() {
     if (!account || !confirm(`Send “Lima test ✓” to yourself (${account})?`)) return;
     test.disabled = true;
     try {
-      await call("messages.send", { to: account, text: "Lima test ✓" });
+      await call("messages.test");
       results.append(line(true, "Test text sent.", "It should appear in Messages in a moment."));
     } catch (error) { results.append(line(false, "The test text didn't send.", errorText(error))); }
     finally { test.disabled = false; }

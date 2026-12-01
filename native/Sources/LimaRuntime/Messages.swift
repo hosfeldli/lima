@@ -225,6 +225,18 @@ extension Runtime {
                 throw BridgeError(.notAuthorized, "Lima needs Full Disk Access to read Messages. The user can allow it in System Settings → Privacy & Security → Full Disk Access.")
             }
         }
+        // The settings card's test: one fixed text, only to the user's own account.
+        register("messages.test") { [unowned self] _, context in
+            try Self.requireLocalSettings(context)
+            guard await self.messagesEnabled() else { throw BridgeError(.notAuthorized, "Turn on Messages first.") }
+            return try await Task.detached {
+                guard let account = MessagesStore.validRecipient(try MessagesStore.sendingAccount()) else {
+                    throw BridgeError(.badRequest, "Messages didn't report a phone number or email address to text.")
+                }
+                try MessagesStore.send(to: account, text: "Lima test ✓")
+                return JSONValue.object(["sent": .bool(true)])
+            }.value
+        }
         register("messages.send") { [unowned self] params, context in
             guard await self.messagesEnabled() else {
                 throw BridgeError(.notAuthorized, "Messages isn't turned on. The user can turn it on in Lima → Integrations → Messages.")
