@@ -149,10 +149,13 @@ export function matchScore(query, title = "", url = "") {
   if (terms.length > 1 && terms.every(term => t.includes(term) || String(url ?? "").toLowerCase().includes(term))) return 38;
   // Abbreviations: "ln" for "Lima Notes", "gh" for "GitHub" (word or
   // capital initials).
+  let parts;
   if (q.length >= 2 && terms.length === 1) {
     const name = String(title ?? "");
-    const initials = name.split(/[\s\-_/.:|·]+/).filter(Boolean).map(word => word[0]).join("").toLowerCase();
-    if (initials.startsWith(q)) return 34;
+    parts = name.split(/[\s\-_/.:|·]+/);
+    let initials = "";
+    for (const word of parts) if (word) initials += word[0];
+    if (initials.toLowerCase().startsWith(q)) return 34;
     const capitals = name.replace(/[^A-Z]/g, "").toLowerCase();
     if (capitals.length >= 2 && capitals.startsWith(q)) return 34;
   }
@@ -160,7 +163,7 @@ export function matchScore(query, title = "", url = "") {
   if (q.length >= 4) {
     let words;
     if (terms.every(term => term.length < 4 ? t.includes(term)
-      : (words ??= [...t.split(/[\s\-_/.:|·]+/), host.split(".")[0]]).some(word => nearly(term, word)))) return 32;
+      : (words ??= [...(parts ? parts.map(word => word.toLowerCase()) : t.split(/[\s\-_/.:|·]+/)), host.split(".")[0]]).some(word => nearly(term, word)))) return 32;
   }
   return 0;
 }
@@ -260,7 +263,12 @@ function mergedSubtitle(item) {
 
 /** Scores, merges and orders local candidates. Ties keep arrival order. */
 export function rankLocal(query, items, now = Date.now()) {
-  const scored = items.map((item, index) => ({ ...item, rank: scoreItem(query, item, now), arrival: index })).filter(item => item.rank > 0);
+  // Copy only what matches: most candidates don't.
+  const scored = [];
+  for (let arrival = 0; arrival < items.length; arrival++) {
+    const rank = scoreItem(query, items[arrival], now);
+    if (rank > 0) scored.push({ ...items[arrival], rank, arrival });
+  }
   return dedupe(scored).sort((a, b) => b.rank - a.rank || a.arrival - b.arrival);
 }
 
@@ -315,7 +323,8 @@ export class ResultSet {
   rank(now = Date.now()) {
     const best = new Set(this.best.map(item => item.key));
     const bestURLs = new Set(this.best.map(item => normalizeURL(item.url)).filter(Boolean));
-    this.local = rankLocal(this.query, this.pool.map(item => this.learning[item.learningKey] ?
+    const learned = Object.keys(this.learning).length > 0;
+    this.local = rankLocal(this.query, !learned ? this.pool : this.pool.map(item => this.learning[item.learningKey] ?
       { ...item, learned: this.learning[item.learningKey] } : item), now)
       // A row Best Match already shows (the open tab for a typed address) isn't repeated.
       .filter(item => !best.has(item.key) && !(item.url && bestURLs.has(normalizeURL(item.url))));
