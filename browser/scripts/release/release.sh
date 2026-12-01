@@ -61,6 +61,7 @@ feed_base() { printf '%s\n' "${FEED_URL%/latest.json}"; }
 # MARK: Source identity
 
 cmd_check() {
+  python3 "$SCRIPTS/identity_check.py"
   local v; v="$(version)"
   build_number "$v" >/dev/null
   local host; host="$(plutil -extract CFBundleShortVersionString raw "$ROOT/native/Sources/LimaHost/Support/Info.plist")"
@@ -394,6 +395,7 @@ cmd_verify() {
   # Verify what users will actually receive: the app as extracted from the archive.
   work="$(mktemp -d)"
   ditto -x -k "$dist/Lima-$v.zip" "$work"
+  python3 "$SCRIPTS/identity_check.py" "$work/Lima.app"
   python3 "$SCRIPTS/lima_codesign.py" verify "$work/Lima.app" "$dist/zen-entitlements.json" --certificate-sha256 "$CERT_SHA"
   [[ "$(plutil -extract LimaUpdatePublicKey raw "$work/Lima.app/Contents/Info.plist")" == "$UPDATE_PUBLIC_KEY" ]] || fail "app carries the wrong update key"
   [[ "$(plutil -extract LimaUpdateFeedURL raw "$work/Lima.app/Contents/Info.plist")" == "$FEED_URL" ]] || fail "app carries the wrong feed URL"

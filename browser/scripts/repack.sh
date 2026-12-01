@@ -303,6 +303,7 @@ step "Signing (${IDENTITY/#-/ad-hoc})"
 python3 "$BROWSER/scripts/lima_codesign.py" sign "$APP" "$ENTITLEMENTS" \
   --identity "$IDENTITY" ${LIMA_SIGN_KEYCHAIN:+--keychain "$LIMA_SIGN_KEYCHAIN"} \
   ${SIGN_MODE:+--mode-"$SIGN_MODE"}
+python3 "$BROWSER/scripts/identity_check.py" "$APP"
 python3 "$BROWSER/scripts/lima_codesign.py" verify "$APP" "$ENTITLEMENTS" ${CERT_SHA:+--certificate-sha256 "$CERT_SHA"}
 
 step "Built $APP"

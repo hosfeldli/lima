@@ -38,6 +38,33 @@ After the switch, macOS treats Lima as a new signer. Users re-approve Privacy & 
 and allow one Keychain prompt for the store key; their data is unchanged. New downloads open without
 Control-click → Open.
 
+## Identity
+
+`browser/scripts/identity_check.py` pins Lima's bundle ID, its helper's, the
+runtime's, the signing team, and the Keychain item that holds the key to
+people's data. `make lint` and every release command that runs
+`release.sh check` check the source. Every repack and every release's update
+zip are checked as built. A changed ID fails the build, because people would
+lose the permissions they've given Lima, or the key to their data. The IDs
+that Zen and Mozilla choose only give a warning, so a rename there can't hold
+up a security release.
+
+Lima never removes extended attributes from an installed app to repair it.
+`xattr -cr` runs only on a new copy, before signing. If the signature isn't
+valid, Settings → Help says to download Lima again.
+
+## Debug launches
+
+```
+MOZ_LOG="timestamp,MediaManager:5" MOZ_LOG_FILE=/tmp/lima-media.log \
+  /Applications/Lima.app/Contents/MacOS/lima --debug-launch
+```
+
+`MOZ_LOG` and `MOZ_LOG_FILE` only take effect as Lima starts. If this copy is
+already open, `--debug-launch` stops and says so, instead of handing over to
+it and logging nothing. Quit Lima first, or add `-profile <folder>` to start a
+separate copy. The launcher never changes the environment.
+
 ## Passkeys (iCloud Keychain and phone)
 
 macOS lets a browser offer iCloud Keychain and phone passkeys only when it is
