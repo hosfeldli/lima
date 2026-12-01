@@ -547,6 +547,15 @@ const done = arguments[arguments.length - 1];
     gZenFolders.changeFolderToSpace(mixed, home, { hasDndSwitch: true });
     await LimaSpaces.migrate(window);
     const respected = spaceOf(mixed) === home;
+    // Put back beside what it was next to, as a whole folder, and only once.
+    const listed = await LimaSpaces.review(window);
+    const reviewed = listed.some(item => item.id === group.id && item.from === null) && !listed.some(item => item.id === mixed.id || item.id === only.id);
+    const putBack = await LimaSpaces.restore(window, [group.id, mixed.id, "missing"]);
+    const restoredGroup = putBack === 1 && spaceOf(group) === home && only.group === group && group.getAttribute("zen-workspace-id") === home &&
+      [...only.tabs].every(item => item.getAttribute("zen-workspace-id") === home) &&
+      group.nextElementSibling === shared;
+    await LimaSpaces.migrate(window);
+    const notAgain = spaceOf(group) === home && !(await LimaSpaces.review(window)).some(item => item.id === group.id);
     const row = document.getElementById("lima-notebook-row");
     const notebook = row?.textContent === "Notebook" && row.getBoundingClientRect().height >= 28 &&
       getComputedStyle(row.querySelector(".lima-notebook-icon")).maskImage.includes("notebook.svg") &&
@@ -573,8 +582,8 @@ const done = arguments[arguments.length - 1];
     const noteFiled = !!(await LimaNotesBookmarks.location(note.id)) && ![...gZenWorkspaces.allStoredTabs].some(item => tabURL(item) === url);
     await gZenWorkspaces.changeWorkspaceWithID(active);
     for (const made of [plain, closed, mixed, group, shared]) { try { await made.delete(); } catch {} }
-    const result = { viewStayed, switcher, born, stayed, migrated, viewKept, backup, respected, notebook, oneShown, noteFiled };
-    return Object.values(result).every(Boolean) || { ...result, shown: current.map(page => pages.indexOf(page)), collapsed: closed.collapsed };
+    const result = { viewStayed, switcher, born, stayed, migrated, viewKept, backup, respected, reviewed, restoredGroup, notAgain, notebook, oneShown, noteFiled };
+    return Object.values(result).every(Boolean) || { ...result, listed, putBack, after: group.nextElementSibling?.label, shown: current.map(page => pages.indexOf(page)), collapsed: closed.collapsed };
   })();
   // Menu icons: pure black alone (macOS tints those), the menu's colour inside one.
   const menuIcons = await (async () => {
@@ -683,6 +692,26 @@ const done = arguments[arguments.length - 1];
     const rest = { sameOrder: order() === ended, inPlace, firstStill: !moving(first), secondStill: !moving(second), belowIt: gap > 10 };
     const settled = Object.values(rest).every(Boolean);
     const now = order();
+    // Clear one folder: its web pages only, never another workspace's.
+    const [inFolder, inNested, inOther, outside] = ["folder-a", "folder-b", "folder-c", "folder-out"].map(name => add(name));
+    const nested = gZenFolders.createFolder([inNested], { label: "Nested" });
+    const foreign = gZenFolders.createFolder([inOther], { label: "Foreign" });
+    foreign.setAttribute("lima-workspace", "smoke-foreign");
+    const scope = gZenFolders.createFolder([inFolder], { label: "Scope" });
+    scope.groupContainer.append(nested, foreign);
+    gBrowser.tabContainer._invalidateCachedTabs();
+    await wait(500);
+    const open = tab => tab.isConnected && !tab.closing;
+    const before = await LimaTabCleanup.clearable(window, scope);
+    const scoped = await LimaTabCleanup.clearFolder(window, scope);
+    const folderCleared = before.changes.length === 2 && scoped.closed === 2 && !open(inFolder) && !open(inNested) &&
+      open(inOther) && open(outside) && scope.isConnected;
+    await LimaTabCleanup.undo(window, scoped.id);
+    await wait(900);
+    const folderRestored = ["a", "b"].every(name => urls().includes(`https://example.com/clear-folder-${name}`));
+    foreign.removeAttribute("lima-workspace");
+    for (const tab of [...gBrowser.tabs].filter(item => /clear-folder-/.test(tabURL(item)))) if (open(tab)) gBrowser.removeTab(tab, { animate: false });
+    for (const made of [foreign, nested, scope]) { try { if (made.isConnected) await made.delete(); } catch {} }
     // Everyday moves animate on their own; many in one frame play once.
     const { LimaSidebarMotion: motion } = ChromeUtils.importESModule("resource://lima/LimaSidebarMotion.sys.mjs");
     const frames = async count => { for (let i = 0; i < count; i++) await new Promise(resolve => requestAnimationFrame(resolve)); };
@@ -713,8 +742,8 @@ const done = arguments[arguments.length - 1];
       if (tab.isConnected && !tab.closing) gBrowser.removeTab(tab, { animate: false });
     }
     await folder.delete();
-    const checks = { everyday: Object.values(everyday).every(Boolean), undoOrder, closed: result.closed >= 2, kept, faded: reduced || layer > 0, restored, tidied, moved, settled, row: row.height === 28 && row.width > 60 };
-    return Object.values(checks).every(Boolean) || { ...checks, everydayChecks: everyday, captureTime, reordered, original, after, rest, gap, ended, now, left: [first, second].map(tab => tab.getAnimations().map(animation => JSON.stringify(animation.effect.getKeyframes().map(({ translate, transform, opacity }) => ({ translate, transform, opacity }))))), result, layer };
+    const checks = { folderCleared, folderRestored, everyday: Object.values(everyday).every(Boolean), undoOrder, closed: result.closed >= 2, kept, faded: reduced || layer > 0, restored, tidied, moved, settled, row: row.height === 28 && row.width > 60 };
+    return Object.values(checks).every(Boolean) || { ...checks, scopedBefore: before.changes.length, scopedClosed: scoped.closed, everydayChecks: everyday, captureTime, reordered, original, after, rest, gap, ended, now, left: [first, second].map(tab => tab.getAnimations().map(animation => JSON.stringify(animation.effect.getKeyframes().map(({ translate, transform, opacity }) => ({ translate, transform, opacity }))))), result, layer };
   })();
   LimaSearchPanel.open(window, "@notes zebra");
   for (let tries = 0; tries < 20 && !document.querySelector("#lima-search-results mark"); tries++) await wait(100);

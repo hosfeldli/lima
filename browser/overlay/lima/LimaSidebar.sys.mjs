@@ -301,6 +301,7 @@ function installMenus(win) {
         lazy.LimaTabs.openOrFocus(win, `about:lima?workspace=${encodeURIComponent(f.getAttribute("lima-workspace"))}`)),
       inFolder("lima-folder-settings", "Sidebar Appearance", "sliders", () =>
         lazy.LimaTabs.openOrFocus(win, "about:lima?view=integrations&section=sidebar")),
+      inFolder("lima-folder-clear", "Clear Tabs…", "broom", f => clearFolder(win, f)),
       inFolder("lima-folder-rename", "Rename Workspace", "file", f => f.rename()),
       inFolder("lima-folder-reveal", "Reveal Project Folder", "folder", f => lazy.LimaBridge.request("workspace.reveal", { id: f.getAttribute("lima-workspace") })),
       inFolder("lima-folder-dismiss", "Dismiss Finished Agent", "close", f => lazy.LimaWorkspaces.archive(win, f.getAttribute("lima-workspace"))),
@@ -318,6 +319,7 @@ function installMenus(win) {
       doc.getElementById("lima-folder-tab").hidden = !target;
       doc.getElementById("lima-folder-new-chat").hidden = !workspace || agent;
       doc.getElementById("lima-folder-note").hidden = !target;
+      doc.getElementById("lima-folder-clear").hidden = !target || agent || lazy.PrivateBrowsingUtils.isWindowPrivate(win);
       doc.getElementById("lima-folder-image").hidden = !workspace;
       doc.getElementById("lima-folder-dismiss").hidden = !agent;
       doc.getElementById("lima-folder-remove").hidden = !workspace || agent;
@@ -1592,6 +1594,25 @@ function attachKeys(win) {
 // Between saved and open tabs: New tab (its chevron opens Zen's create menu)
 // and Clean up (its chevron reviews suggestions or clears). Zen's "＋ New Tab"
 // row below it is hidden.
+
+/** Tabs in a folder are ones you kept, so this asks before closing them. */
+async function clearFolder(win, folder) {
+  const { LimaTabCleanup } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
+  const count = number => `${number} tab${number === 1 ? "" : "s"}`;
+  const { total, changes } = await LimaTabCleanup.clearable(win, folder);
+  if (!changes.length) {
+    showSidebarNotice(win, { title: "Nothing to clear", detail: total ? `${count(total)} in use or protected stayed open.` : "There are no web pages here." });
+    return;
+  }
+  const clear = async () => {
+    const { id, closed, kept } = await LimaTabCleanup.clearFolder(win, folder);
+    showSidebarNotice(win, { title: `Cleared ${count(closed)}`,
+      detail: `${kept ? `${count(kept)} in use or protected stayed open. ` : ""}${closed ? "They're in Browsing Rewind." : ""}`,
+      actions: closed ? [["Undo", () => LimaTabCleanup.undo(win, id)]] : [] });
+  };
+  showSidebarNotice(win, { title: `Clear ${count(changes.length)} in ${folder.label}?`, tone: "ask",
+    detail: "Notes, chats, folders and files stay. You can undo this.", actions: [["Clear", clear], ["Cancel", () => {}]] });
+}
 
 function attachTabsBar(win) {
   const doc = win.document;

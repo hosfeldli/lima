@@ -426,6 +426,27 @@ export const LimaTabCleanup = {
     return { ...done, kept: temporary.length - done.closed };
   },
 
+  /** The web pages Clear would close in one folder or workspace. Other
+   * workspaces inside it (and helpers) are left alone, like protected tabs. */
+  async clearable(win, folder) {
+    await refreshDownloads();
+    const owner = folder.closest("zen-folder[lima-workspace]");
+    const inside = new Set(folder.allItemsRecursive);
+    const tabs = spaceTabs(win).filter(tab => inside.has(tab) && tab.closest("zen-folder[lima-workspace]") === owner)
+      .map(tab => plainTab(win, tab)).filter(tab => /^https?:/.test(tab.url));
+    return { total: tabs.length, changes: tabs.filter(tab => !protection(tab)).map(tab => ({ tabId: tab.id, action: "close" })) };
+  },
+
+  /** Closes them, rechecking each one. The folder itself, notes, chats and
+   * files stay. Undo reopens what closed. */
+  async clearFolder(win, folder) {
+    if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Cleanup works in your normal windows.");
+    if (!folder?.isConnected) throw new Error("That folder is gone.");
+    const { total, changes } = await this.clearable(win, folder);
+    const done = await this.apply(win, changes);
+    return { ...done, kept: total - done.closed };
+  },
+
   /** Applies the chosen changes; returns an id that undoes them. */
   async apply(win, changes) {
     if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Cleanup works in your normal windows.");

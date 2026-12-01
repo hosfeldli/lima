@@ -13,7 +13,9 @@ Lima has two primary spaces, both real Zen Spaces, switched by **Browse | Worksp
 - Making a workspace never changes your space. Zen's `addTab({ zenWorkspaceId })` switches space even for a background
   tab, so Lima adds the tab first and then calls `moveTabToWorkspace`.
 - Each existing workspace moves once (`lima.spaces.movedWorkspaces`), after a record of where each one was is saved as
-  `lima-spaces-backup-*.json` in the profile. A folder holding only workspaces moves whole. From a mixed folder only
+  `lima-spaces-backup-*.json` in the profile: each thing that moved (a workspace, or a whole folder of them), its old
+  folder and its neighbours. Settings → Sidebar lists what's still in Workspaces and can put it back (`review`,
+  `restore`), and Lima never moves it again. A folder holding only workspaces moves whole. From a mixed folder only
   the workspaces move. One you move back stays.
 - `flattenSidebar` merges Zen's other containers into Browse, unless you have used Spaces controls. It never merges
   Workspaces. Any Spaces of your own stay, and Browse returns to the last one you used.
@@ -47,6 +49,7 @@ Right-clicking a folder creates the item inside that folder.
 - **Clear** closes the current Space's temporary tabs, except ones in use: the tab you're on, and tabs with sound,
   sharing, unsaved input, an agent or a download under way. Downloads are matched to tabs by the page they came from,
   so a site that hides its referrer can't be matched. Undo and Browsing Rewind bring tabs back.
+  **Clear Tabs…** on a folder or workspace asks first and closes only its web pages, not those of workspaces inside it.
 - **Motion** (`LimaSidebarMotion`): `captureSidebar(win)` records the rows in view. Change the tabs, then call the
   function it returns to animate them from where they were (FLIP). Changes never wait for motion. Cleanup, Clear and
   Undo use it. Moves, pinning and Essentials are captured by wrapping the functions that make them, and changes in one

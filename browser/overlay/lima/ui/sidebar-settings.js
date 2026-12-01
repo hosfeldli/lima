@@ -67,5 +67,41 @@ export function sidebarFeatureCards() {
       domainRow, guideRow, shadingRow, el("label", { class: "row" }, "Tab close buttons", close), lazyRow, restore, status)],
     ["Workspace focus", el("div", {}, focusRow, summariesRow)],
     ["Spaces", spacesRow],
+    ["Moved workspaces", movedWorkspaces()],
   ];
+}
+
+/** What moved from Browse to Workspaces. Nothing is chosen for you. */
+function movedWorkspaces() {
+  const list = el("ul", { class: "moved-workspaces" });
+  const status = el("p", { class: "muted", role: "status" });
+  const chosen = new Set();
+  const back = el("button", { disabled: true, onclick: async () => {
+    back.disabled = true;
+    try {
+      const count = await bridge.browser("layoutRestore", { ids: [...chosen] });
+      await draw();
+      status.textContent = count ? `Put ${count} back. Lima won’t move ${count === 1 ? "it" : "them"} again.` : "Nothing needed to move.";
+    } catch (error) { status.textContent = error?.message ?? String(error); }
+    back.disabled = !chosen.size;
+  } }, "Put back in Browse");
+  async function draw() {
+    const items = await bridge.browser("layoutReview", {});
+    chosen.clear();
+    back.disabled = true;
+    back.hidden = !items.length;
+    status.textContent = items.length ? "" : "Nothing Lima moved is still at the top level of Workspaces.";
+    list.replaceChildren(...items.map(item => {
+      const box = el("input", { type: "checkbox", onchange: () => {
+        if (box.checked) chosen.add(item.id); else chosen.delete(item.id);
+        back.disabled = !chosen.size;
+      } });
+      return el("li", {}, el("label", { class: "row" }, box, el("strong", { text: item.label }),
+        el("span", { class: "muted", text: [item.workspaces > 1 ? `${item.workspaces} workspaces` : "", item.from ? `was in ${item.from}` : "was at the top level",
+          item.savedAt ? new Date(item.savedAt).toLocaleDateString() : ""].filter(Boolean).join(" · ") })));
+    }));
+  }
+  draw().catch(error => { status.textContent = error?.message ?? String(error); });
+  return el("div", {}, el("p", { class: "muted", text: "Lima moved these out of Browse once. Put any back beside what they were next to. If a workspace’s folder is gone, it goes to the top level." }),
+    list, back, status);
 }

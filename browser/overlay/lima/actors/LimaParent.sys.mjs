@@ -391,6 +391,14 @@ export class LimaParent extends JSWindowActorParent {
         if (payload?.action === "disable") return LimaPasswords.disable();
         return LimaPasswords.status();
       }
+      // Workspaces moved out of Browse: what moved, and putting some back.
+      case "layoutReview":
+      case "layoutRestore": {
+        if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Review this in Lima Settings.");
+        const { LimaSpaces } = ChromeUtils.importESModule("resource://lima/LimaSpaces.sys.mjs");
+        if (kind === "layoutReview") return LimaSpaces.review(win);
+        return LimaSpaces.restore(win, (Array.isArray(payload?.ids) ? payload.ids : []).filter(id => typeof id === "string").slice(0, 200));
+      }
       case "diagnostics": {
         if (!isSettingsPage(browser)) throw new Error("Open diagnostics in Lima Settings.");
         return ChromeUtils.importESModule("resource://lima/LimaDiagnostics.sys.mjs").LimaDiagnostics.collect(win);

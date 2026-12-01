@@ -2444,3 +2444,4 @@ a.note-link:hover { border-bottom-style: solid; }
 .chat-context[hidden] { display: none; }
 .chat-context span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-page .chat-title { line-height: 1.35; }
+.moved-workspaces { list-style: none; margin: 0 0 8px; padding: 0; }
