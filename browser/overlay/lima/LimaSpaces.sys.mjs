@@ -69,7 +69,7 @@ export const LimaSpaces = {
     const existing = this.aiSpace(win);
     if (existing) return existing;
     preparing ??= (async () => {
-      const space = await manager.createAndSaveWorkspace("Workspaces", "resource://lima-ui/icons/workspace.svg", true);
+      const space = await manager.createAndSaveWorkspace("Workspaces", "resource://lima-ui/icons/menu/workspace.svg", true);
       if (!space) return;
       for (let tries = 0; tries < 50 && !manager.workspaceElement(space.uuid); tries++) {
         await new Promise(resolve => win.setTimeout(resolve, 100));

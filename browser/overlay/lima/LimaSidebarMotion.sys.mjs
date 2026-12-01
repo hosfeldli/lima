@@ -7,12 +7,19 @@
  * The change itself never waits for motion, so an interrupted animation still
  * leaves the right sidebar. Capturing again part-way starts from where rows
  * are on screen. Only rows in view move, and nothing is rebuilt. Motion uses
- * `translate`, which leaves Zen's own transforms alone. */
+ * `translate`, which leaves Zen's own transforms alone.
+ *
+ * Everyday moves, pinning and Essentials are captured automatically: Zen's
+ * move events come after the move, so `install` wraps the functions that make
+ * one. Changes in the same frame play once, before it's drawn. Zen keeps its
+ * own motion for dragging, opening and closing tabs, and folders. */
 import { SETTLE } from "resource://lima/LimaMotion.sys.mjs";
 
 const HTML = "http://www.w3.org/1999/xhtml";
 const ROWS = ".tabbrowser-tab:not([zen-empty-tab], [zen-essential], [zen-glance-tab]), .tab-group-label-container";
+const REORDER_MS = 180;
 const MOVE_MS = 240;
+const PIN_MS = 260;
 const ENTER_MS = 140;
 const LEAVE_MS = 200;
 const STAGGER_MS = 30;
@@ -20,6 +27,9 @@ const STAGGER_CAP_MS = 150;
 /** Beyond this many leaving rows, they go as one group. */
 const GROUP_ROWS = 24;
 const running = new WeakMap();
+/** Windows with a capture of their own under way (cleanup, Clear, Undo). */
+const manual = new WeakMap();
+const MANUAL_LIMIT_MS = 1000;
 
 function visibleRows(win) {
   const space = win.gZenWorkspaces?.activeWorkspaceElement ?? win.gBrowser.tabContainer;
@@ -65,6 +75,20 @@ function fadeOut(win, gone) {
 }
 
 export function captureSidebar(win) {
+  const play = capture(win);
+  const token = {};
+  manual.set(win, token);
+  const release = () => { if (manual.get(win) === token) manual.delete(win); };
+  // In case an error means it's never played.
+  win.setTimeout(release, MANUAL_LIMIT_MS);
+  return () => {
+    play();
+    release();
+  };
+}
+
+/** `quiet` leaves rows that come and go to Zen's own motion. */
+function capture(win, { quiet = false } = {}) {
   if (win.closed || win.matchMedia("(prefers-reduced-motion: reduce)").matches) return () => {};
   const before = visibleRows(win);
   const looks = new Map([...before.keys()].filter(row => row.localName === "tab")
@@ -80,16 +104,65 @@ export function captureSidebar(win) {
     for (const [row, box] of after) {
       const old = before.get(row);
       if (!old) {
-        animate(row, [{ opacity: 0 }, { opacity: 1 }], { duration: ENTER_MS });
+        if (!quiet) animate(row, [{ opacity: 0 }, { opacity: 1 }], { duration: ENTER_MS });
         continue;
       }
       const x = old.left - box.left, y = old.top - box.top;
       if (Math.abs(x) < 1 && Math.abs(y) < 1) continue;
       // Rows that changed folder set off one by one; the rest close up at once.
       const delay = old.parent === box.parent ? 0 : Math.min(regrouped++ * STAGGER_MS, STAGGER_CAP_MS);
-      animate(row, [{ translate: `${x}px ${y}px` }, { translate: "0 0" }], { duration: MOVE_MS, delay });
+      animate(row, [{ translate: `${x}px ${y}px` }, { translate: "0 0" }], { duration: old.parent === box.parent ? REORDER_MS : MOVE_MS, delay });
     }
+    // A tab that became an Essential travels up to its tile.
+    for (const [row, old] of before) {
+      if (after.has(row) || !row.isConnected || row.closing || !row.hasAttribute("zen-essential")) continue;
+      const box = row.getBoundingClientRect();
+      if (box.width > 4) animate(row, [{ translate: `${old.left - box.left}px ${old.top - box.top}px`, opacity: .6 }, { translate: "0 0", opacity: 1 }], { duration: PIN_MS });
+    }
+    if (quiet) return;
     const gone = [...before].filter(([row]) => (!row.isConnected || row.closing) && looks.has(row)).map(([row, box]) => ({ box, ...looks.get(row) }));
     if (gone.length) fadeOut(win, gone);
   };
 }
+
+const MOVES = {
+  gBrowser: ["moveTabTo", "moveTabBefore", "moveTabAfter", "moveTabsBefore", "moveTabsAfter", "pinTab", "unpinTab", "ungroupTab"],
+  gZenPinnedTabManager: ["addToEssentials", "removeEssentials"],
+};
+const installed = new WeakSet();
+
+export const LimaSidebarMotion = {
+  /** Automatic animations played, for the smoke test. */
+  played: 0,
+
+  install(win) {
+    if (installed.has(win)) return;
+    installed.add(win);
+    let pending = null;
+    const still = () => win.document.hidden || manual.has(win) || win.gBrowser.tabContainer.hasAttribute("movingtab") ||
+      win.gZenWorkspaces?.isChangingWorkspace || win.gZenFolders?._sessionRestoring || !win.gBrowserInit?.delayedStartupFinished;
+    const before = () => {
+      if (pending || still()) return;
+      pending = capture(win, { quiet: true });
+      win.requestAnimationFrame(() => {
+        const play = pending;
+        pending = null;
+        // Cleanup or a drag that started since has motion of its own.
+        if (still()) return;
+        play();
+        this.played++;
+      });
+    };
+    for (const [owner, names] of Object.entries(MOVES)) {
+      const target = win[owner];
+      for (const name of names) {
+        const real = target?.[name];
+        if (typeof real !== "function") continue;
+        target[name] = function (...args) {
+          try { before(); } catch (error) { Cu.reportError(error); }
+          return real.apply(this, args);
+        };
+      }
+    }
+  },
+};

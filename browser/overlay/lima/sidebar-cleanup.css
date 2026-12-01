@@ -71,3 +71,15 @@
   .lima-tabs-bar-button, .lima-tabs-bar-clean .lima-glyph { transition: none; animation: none !important; }
   .lima-tabs-bar-clean:hover .lima-glyph { rotate: none; }
 }
+
+/* Menus Firefox draws share one size. macOS sizes its own, and the colours
+   are macOS's in both. */
+:root[lima-window] menupopup:not([is="autocomplete-richlistbox-popup"]) > :is(menuitem, menu) {
+  min-height: 30px;
+  border-radius: 6px;
+}
+:root[lima-window] menupopup > .lima-menuitem > .menu-icon {
+  width: 16px;
+  height: 16px;
+  margin-inline-end: 10px;
+}

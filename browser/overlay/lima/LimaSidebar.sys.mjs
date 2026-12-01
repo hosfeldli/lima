@@ -1701,7 +1701,7 @@ export const LimaSidebar = {
     try { attachTabsBar(win); } catch (error) { log(`tabs bar: ${error}\n${error.stack}`); }
     // Sidebar features, one module each (docs/architecture/sidebar-workspaces.md).
     if (!lazy.PrivateBrowsingUtils.isWindowPrivate(win)) {
-      for (const name of ["Layouts", "Focus", "Organize", "Appearance", "Spaces", "Notebook", "Switcher"]) {
+      for (const name of ["Layouts", "Focus", "Organize", "Appearance", "Spaces", "Notebook", "Switcher", "Motion"]) {
         try {
           ChromeUtils.importESModule(`resource://lima/LimaSidebar${name}.sys.mjs`)[`LimaSidebar${name}`].install(win);
         } catch (error) { log(`${name}: ${error}\n${error.stack}`); }

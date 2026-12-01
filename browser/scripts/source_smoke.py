@@ -595,11 +595,16 @@ const done = arguments[arguments.length - 1];
     const icon = item.querySelector(".menu-icon");
     const look = icon && getComputedStyle(icon);
     const inherits = !!look && look.stroke === getComputedStyle(item).color && look.filter === "none";
+    const height = item.getBoundingClientRect().height;
     popup.hidePopup();
-    const items = [...document.querySelectorAll(".lima-menuitem[image*='lima-ui/icons/']")];
-    const shared = items.length > 5 && items.every(node => node.getAttribute("image").includes("/icons/menu/"));
-    return (drawn > 50 && black && inherits && shared) ||
-      { drawn, black, inherits, stroke: look?.stroke, color: getComputedStyle(item).color, shared };
+    // Every menu in the window, whoever made it.
+    const items = [...document.querySelectorAll("menupopup :is(menuitem, menu)")]
+      .filter(node => /lima-ui\/icons\//.test((node.getAttribute("image") ?? "") + getComputedStyle(node).listStyleImage));
+    const old = items.filter(node => !/icons\/menu\//.test((node.getAttribute("image") ?? "") + getComputedStyle(node).listStyleImage))
+      .map(node => node.id || node.getAttribute("label"));
+    const shared = items.length > 5 && !old.length;
+    return (drawn > 50 && black && inherits && shared && height >= 30) ||
+      { old, height, drawn, black, inherits, stroke: look?.stroke, color: getComputedStyle(item).color, shared };
   })();
   // Clear closes temporary tabs only, protects those in use, and can be undone.
   const clearTabs = await (async () => {
@@ -676,12 +681,38 @@ const done = arguments[arguments.length - 1];
     const rest = { sameOrder: order() === ended, inPlace, firstStill: !moving(first), secondStill: !moving(second), belowIt: gap > 10 };
     const settled = Object.values(rest).every(Boolean);
     const now = order();
+    // Everyday moves animate on their own; many in one frame play once.
+    const { LimaSidebarMotion: motion } = ChromeUtils.importESModule("resource://lima/LimaSidebarMotion.sys.mjs");
+    const frames = async count => { for (let i = 0; i < count; i++) await new Promise(resolve => requestAnimationFrame(resolve)); };
+    let played = motion.played;
+    gBrowser.moveTabBefore(first, second);
+    await frames(1);
+    const everyday = { move: reduced || (motion.played === played + 1 && (moving(first) || moving(second))) };
+    await wait(400);
+    gZenPinnedTabManager.addToEssentials(first);
+    await frames(1);
+    everyday.essential = reduced || (first.hasAttribute("zen-essential") && moving(first));
+    await wait(500);
+    gZenPinnedTabManager.removeEssentials(first);
+    await wait(500);
+    const many = Array.from({ length: 60 }, (_, index) => add(`many-${index}`));
+    await wait(800);
+    played = motion.played;
+    let captureTime = performance.now();
+    captureSidebar(window)();
+    captureTime = performance.now() - captureTime;
+    for (const tab of many) gBrowser.moveTabAfter(tab, many.at(-1));
+    await frames(2);
+    everyday.once = reduced || motion.played === played + 1;
+    // One frame, with room for a slow CI machine.
+    everyday.quick = captureTime < 50;
+    for (const tab of many) gBrowser.removeTab(tab, { animate: false });
     for (const tab of [first, second, loading, saved, ...[...gBrowser.tabs].filter(tab => /clear-(one|two)$/.test(tabURL(tab)))]) {
       if (tab.isConnected && !tab.closing) gBrowser.removeTab(tab, { animate: false });
     }
     await folder.delete();
-    const checks = { undoOrder, closed: result.closed >= 2, kept, faded: reduced || layer > 0, restored, tidied, moved, settled, row: row.height === 28 && row.width > 60 };
-    return Object.values(checks).every(Boolean) || { ...checks, reordered, original, after, rest, gap, ended, now, left: [first, second].map(tab => tab.getAnimations().map(animation => JSON.stringify(animation.effect.getKeyframes().map(({ translate, transform, opacity }) => ({ translate, transform, opacity }))))), result, layer };
+    const checks = { everyday: Object.values(everyday).every(Boolean), undoOrder, closed: result.closed >= 2, kept, faded: reduced || layer > 0, restored, tidied, moved, settled, row: row.height === 28 && row.width > 60 };
+    return Object.values(checks).every(Boolean) || { ...checks, everydayChecks: everyday, captureTime, reordered, original, after, rest, gap, ended, now, left: [first, second].map(tab => tab.getAnimations().map(animation => JSON.stringify(animation.effect.getKeyframes().map(({ translate, transform, opacity }) => ({ translate, transform, opacity }))))), result, layer };
   })();
   LimaSearchPanel.open(window, "@notes zebra");
   for (let tries = 0; tries < 20 && !document.querySelector("#lima-search-results mark"); tries++) await wait(100);

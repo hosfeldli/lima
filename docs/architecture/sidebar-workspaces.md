@@ -49,7 +49,8 @@ Right-clicking a folder creates the item inside that folder.
   so a site that hides its referrer can't be matched. Undo and Browsing Rewind bring tabs back.
 - **Motion** (`LimaSidebarMotion`): `captureSidebar(win)` records the rows in view. Change the tabs, then call the
   function it returns to animate them from where they were (FLIP). Changes never wait for motion. Cleanup, Clear and
-  Undo use it. Single-tab moves and folders still use Zen's motion.
+  Undo use it. Moves, pinning and Essentials are captured by wrapping the functions that make them, and changes in one
+  frame play once. Zen animates dragging, folders opening and closing, and tabs opening and closing.
 - **Menu icons** (`icons/menu/`, generated) have no colour of their own, because menus follow macOS's appearance, not
   Lima's theme. Firefox's menus pass in the item's text colour. The fallback is pure black, which macOS should tint in
   its own menus. Use `MENU_ICON` for menu items and never add a `filter`.
