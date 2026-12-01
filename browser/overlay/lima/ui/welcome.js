@@ -318,7 +318,8 @@ export function renderWelcome(app) {
       toggle.textContent = next.installed ? "Turn off" : "Use Apple Passwords";
       toggle.className = next.installed ? "ghost" : "primary";
       note.textContent = !next.available
-        ? "Apple Passwords needs macOS 14 or later, so it isn't available on this Mac. Passwords you import from your old browser still work."
+        ? next.reason === "approval" ? "Apple hasn't approved Lima to use Apple Passwords yet. Passwords you import from your old browser still work."
+          : "Apple Passwords needs macOS 14 or later, so it isn't available on this Mac. Passwords you import from your old browser still work."
         : next.installed
           ? "It’s on. Click a password field, or the key in the toolbar, and pick a login. The first time, macOS shows a code to connect it."
           : "Turn it on to fill the passwords and passkeys you’ve saved in Safari or the Passwords app.";

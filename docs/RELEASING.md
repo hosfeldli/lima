@@ -46,6 +46,13 @@ entitlement. Apple grants it per App ID through a provisioning profile. Zen's
 grant belongs to Zen's team, so the repack removes it; without Lima's own,
 sites fall back to "touch your security key" (USB keys still work).
 
+Apple's Passwords helper (`PasswordManagerBrowserExtensionHelper`) has a
+parent launch constraint: macOS only lets a process start it if that process
+has this entitlement or matches a browser and team Apple lists. Lima isn't
+listed, so without the entitlement every launch ends in "Code Signature
+Invalid". Builds without the profile don't install Apple's iCloud Passwords
+add-on, and pause it if it's on (`LimaPasswords`).
+
 To turn passkeys on:
 
 1. In the Apple Developer account (team 575W282638), open Certificates,

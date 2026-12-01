@@ -27,6 +27,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   SessionStore: "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
+  setTimeout: "resource://gre/modules/Timer.sys.mjs",
 });
 
 export const PREFS = {
@@ -139,6 +140,16 @@ function openWindow(opener, url, { width, height, left, top, pinned, principal }
   return win;
 }
 
+/** Links that arrive together open one at a time, in order, so they share
+ * one Mini Lima instead of each opening its own. */
+let externalLinks = Promise.resolve();
+
+async function started(win) {
+  for (let i = 0; i < 100 && win && !win.closed && !win.gBrowserInit?.delayedStartupFinished; i++) {
+    await new Promise(resolve => lazy.setTimeout(resolve, 100));
+  }
+}
+
 export const LimaMini = {
   get handlesExternalLinks() { return bool(PREFS.external, true); },
 
@@ -164,11 +175,16 @@ export const LimaMini = {
     if (reusable && url !== START) {
       const state = reusable.limaMiniState;
       const current = reusable.gBrowser.currentURI?.spec;
-      if (state.dirty || (current && current !== START && current !== "about:blank")) {
-        reusable.gBrowser.selectedTab = reusable.gBrowser.addTab(url, { triggeringPrincipal });
+      if (state.dirty || state.hasPage || (current && current !== START && current !== "about:blank")) {
+        // Zen may put a new tab on top; keep pages in the order they came.
+        const last = [...reusable.gBrowser.tabs].findLast(tab => !tab.closing && !tab.hasAttribute("zen-empty-tab"));
+        const tab = reusable.gBrowser.addTab(url, { triggeringPrincipal });
+        if (last) reusable.gBrowser.moveTabAfter(tab, last);
+        reusable.gBrowser.selectedTab = tab;
       } else {
         reusable.gBrowser.selectedBrowser.fixupAndLoadURIString(url, { triggeringPrincipal });
       }
+      state.hasPage = true;
       if (external) state.external = true;
       reusable.focus();
       return reusable;
@@ -177,7 +193,7 @@ export const LimaMini = {
     if (!opener) return null;
     const place = await geometry(opener);
     const win = openWindow(opener, url, { ...place, pinned, principal: triggeringPrincipal });
-    win.limaMiniState = { mode: "quick", pinned, dirty: false, external, sizeKey: place.key, closing: false };
+    win.limaMiniState = { mode: "quick", pinned, dirty: false, hasPage: url !== START, external, sizeKey: place.key, closing: false };
     return win;
   },
 
@@ -196,11 +212,11 @@ export const LimaMini = {
       const web = uri && /^(https?|file):$/.test(`${uri.scheme}:`);
       if (external && web && LimaMini.handlesExternalLinks) {
         // Decided after a quick look at the rules; the main window is the fallback.
-        LimaMini.routeExternal(uri.spec).then(target => {
-          if (target === "main") {
+        externalLinks = externalLinks.then(async () => {
+          if (await LimaMini.routeExternal(uri.spec) === "main") {
             original.openURI(uri, openWindowInfo, Ci.nsIBrowserDOMWindow.OPEN_NEWTAB, flags, principal, csp);
             win.focus();
-          } else LimaMini.open(uri.spec, { triggeringPrincipal: principal ?? undefined, external: true });
+          } else await started(await LimaMini.open(uri.spec, { triggeringPrincipal: principal ?? undefined, external: true }));
         }).catch(error => { log(error); original.openURI(uri, openWindowInfo, where, flags, principal, csp); });
         return null;
       }

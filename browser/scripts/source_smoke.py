@@ -282,6 +282,14 @@ const compiled = COMPILED;
       return (!early && !back.length && trashed === 4 && found === "Quokka fresh,Quokka kept" &&
         restored === "Quokka archived,Quokka fresh,Quokka kept,Quokka loose") || { early, back, trashed, found, restored };
     })(),
+    // Every startup step worked, and links from other apps reach Mini Lima
+    // (browser/scripts/forwarding_check.py opens some for real).
+    startup: (() => {
+      const { LimaStartup } = ChromeUtils.importESModule("resource://lima/LimaStartup.sys.mjs");
+      const { gZenSpaceRoutingManager } = ChromeUtils.importESModule("resource:///modules/zen/spacerouting/ZenSpaceRoutingManager.sys.mjs");
+      const route = gZenSpaceRoutingManager.routeUri("https://example.com/", { fromExternal: true });
+      return (!LimaStartup.failures.length && route === "most-recent-space") || { failures: LimaStartup.failures, route };
+    })(),
     addressBar: window.limaAddressBar === true || "not installed",
     // Memory: an idle background tab is unloaded; the selected one, or one
     // playing sound, never is.

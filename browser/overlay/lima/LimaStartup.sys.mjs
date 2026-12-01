@@ -27,15 +27,20 @@ function step(name, fn) {
   try {
     fn();
   } catch (error) {
+    // This early, dump() goes nowhere, so failures are kept for the smoke test.
+    LimaStartup.failures.push(`${name}: ${error}`);
+    Cu.reportError(error);
     log(`${name} failed: ${error}\n${error.stack ?? ""}`);
   }
 }
 
 export const LimaStartup = {
+  failures: [],
+
   init() {
     if (initialized) return;
     initialized = true;
-    step("sidebar routing", () => lazy.disableSpaceRouting());
+    step("command line", () => ChromeUtils.importESModule("resource://lima/LimaCommandLine.sys.mjs").LimaCommandLine.register());
     step("blocked sites", () => ChromeUtils.importESModule("resource://lima/LimaBlockedSites.sys.mjs").LimaBlockedSites.start());
     // Gecko builds its accessibility tree only once a client asks, so the
     // first ⌘G (or VoiceOver read) in a note or Lima page could find nothing.
@@ -55,6 +60,8 @@ export const LimaStartup = {
       Services.io.getProtocolHandler("resource").QueryInterface(Ci.nsIResProtocolHandler)
         .setSubstitutionWithFlags("lima-ui", Services.io.newFileURI(ui), Ci.nsISubstitutingProtocolHandler.ALLOW_CONTENT_ACCESS);
     });
+    // Its modules import from lima-ui, so this comes after the substitution.
+    step("sidebar routing", () => lazy.disableSpaceRouting());
     step("about:lima", () => {
       ChromeUtils.importESModule("resource://lima/LimaAbout.sys.mjs").registerAboutLima();
       Services.ppmm.loadProcessScript("resource://lima/LimaContentProcess.js", true);

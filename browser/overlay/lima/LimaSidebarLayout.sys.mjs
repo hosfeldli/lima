@@ -11,9 +11,9 @@ export function disableSpaceRouting() {
     "resource:///modules/zen/spacerouting/ZenSpaceRoutingManager.sys.mjs");
   // Keep saved rules on disk. Old space targets should never move a new tab
   // out of Lima's sidebar, even during startup or external navigation.
-  gZenSpaceRoutingManager.routeUri = (_url, options) =>
-    options?.fromExternal && gZenSpaceRoutingManager.getDefaultExternalRoute() === "little-window"
-      ? "little-window" : "most-recent-space";
+  // Zen's little window would also take links from other apps before Mini
+  // Lima sees them.
+  gZenSpaceRoutingManager.routeUri = () => "most-recent-space";
 }
 
 export async function flattenSidebar(win) {

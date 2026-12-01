@@ -88,6 +88,18 @@ workspace activity or enters workspace focus. Both behaviors have toggles in **S
 to add a Space and the workspace menu to move a workspace between Spaces. Hiding the controls preserves each
 Space and its tabs.
 
+## Addresses from outside Lima
+
+- Links from other apps and plain command-line addresses go to Mini Lima or, if a rule says so, the main window.
+  Several at once open in order and share one Mini Lima (while **reuse** is on).
+- `--new-tab A B` opens tabs in the main window, and `--new-window A B` opens one new window (`LimaCommandLine`, web
+  addresses only).
+- Zen's little window would take outside links first, so `disableSpaceRouting` overrides its routing. That has to run
+  after the `lima-ui` substitution. `LimaStartup.failures` lists failed startup steps, and the smoke test requires it
+  to be empty: `dump()` goes nowhere that early.
+- Headless Firefox doesn't pass a second launch's addresses to the first. With Lima quit, use
+  `browser/scripts/forwarding_check.py`, which opens real windows.
+
 ## Workspace layouts and sidebar appearance
 
 Right-click a workspace to choose its layout or color. AI workspaces start with Grouped, which distinguishes

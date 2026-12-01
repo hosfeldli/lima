@@ -634,7 +634,8 @@ function passwordSettings() {
     button.disabled = !next.available;
     button.textContent = next.installed ? "Turn off Apple Passwords" : "Use Apple Passwords";
     button.className = next.installed ? "ghost" : "primary";
-    status.textContent = !next.available ? "This Mac's Passwords helper wasn't found. Apple Passwords needs macOS 14 or later."
+    status.textContent = next.reason === "approval" ? "Waiting for Apple's approval. Until then, macOS won't let Lima use Apple Passwords, so Lima keeps Apple's add-on off."
+      : !next.available ? "This Mac's Passwords helper wasn't found. Apple Passwords needs macOS 14 or later."
       : next.installed ? "On. Click the key icon in the toolbar, or a password field, to fill from Passwords. The first time, enter the code macOS shows to connect it."
       : "Off. Turn it on to fill passwords and passkeys you've saved in Safari or the Passwords app, through Apple's iCloud Passwords add-on (from Mozilla's add-ons site).";
   };
