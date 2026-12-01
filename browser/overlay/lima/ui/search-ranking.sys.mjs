@@ -142,20 +142,26 @@ export function matchScore(query, title = "", url = "") {
   const host = hostOf(url);
   if (t === q || host === q || host === `${q}.com`) return 100;
   if (t.startsWith(q) || host.startsWith(q)) return 80;
-  if (t.split(/[\s\-_/.:|·]+/).some(word => word.startsWith(q))) return 62;
-  if (t.includes(q)) return 45;
+  // A word can only start with it if the title has it at all.
+  if (t.includes(q)) return t.split(/[\s\-_/.:|·]+/).some(word => word.startsWith(q)) ? 62 : 45;
   if (String(url ?? "").toLowerCase().includes(q)) return 30;
   const terms = q.split(/\s+/);
   if (terms.length > 1 && terms.every(term => t.includes(term) || String(url ?? "").toLowerCase().includes(term))) return 38;
   // Abbreviations: "ln" for "Lima Notes", "gh" for "GitHub" (word or
   // capital initials).
-  const words = String(title ?? "").split(/[\s\-_/.:|·]+/).filter(Boolean);
-  const initials = words.map(word => word[0]).join("").toLowerCase();
-  const capitals = String(title ?? "").replace(/[^A-Z]/g, "").toLowerCase();
-  if (q.length >= 2 && !/\s/.test(q) && (initials.startsWith(q) || (capitals.length >= 2 && capitals.startsWith(q)))) return 34;
+  if (q.length >= 2 && terms.length === 1) {
+    const name = String(title ?? "");
+    const initials = name.split(/[\s\-_/.:|·]+/).filter(Boolean).map(word => word[0]).join("").toLowerCase();
+    if (initials.startsWith(q)) return 34;
+    const capitals = name.replace(/[^A-Z]/g, "").toLowerCase();
+    if (capitals.length >= 2 && capitals.startsWith(q)) return 34;
+  }
   // One slip per word: "gooogle", "lmia", "recipie".
-  if (q.length >= 4 && terms.every(term => term.length < 4 ? t.includes(term)
-    : [...t.split(/[\s\-_/.:|·]+/), host.split(".")[0]].some(word => nearly(term, word)))) return 32;
+  if (q.length >= 4) {
+    let words;
+    if (terms.every(term => term.length < 4 ? t.includes(term)
+      : (words ??= [...t.split(/[\s\-_/.:|·]+/), host.split(".")[0]]).some(word => nearly(term, word)))) return 32;
+  }
   return 0;
 }
 
@@ -164,22 +170,24 @@ export function matchScore(query, title = "", url = "") {
  * `b` at least as long as `a`. */
 export function nearly(a, b) {
   if (!a || !b || Math.abs(a.length - b.length) > 1 && b.length < a.length) return false;
+  // One edit can't change both of the first two letters, unless it swaps
+  // them, so most words are ruled out here.
+  if (a.length > 2 && a[0] !== b[0] && a[1] !== b[1] && a[0] !== b[1] && a[1] !== b[0]) return false;
   const candidates = [b, b.slice(0, a.length), b.slice(0, a.length + 1), b.slice(0, a.length - 1)];
-  return candidates.some(word => word.length >= a.length - 1 && edits(a, word) <= 1);
+  return candidates.some(word => word.length >= a.length - 1 && withinOneEdit(a, word));
 }
 
-function edits(a, b) {
-  if (Math.abs(a.length - b.length) > 1) return 2;
-  const rows = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
-  for (let j = 1; j <= b.length; j++) rows[0][j] = j;
-  for (let i = 1; i <= a.length; i++) {
-    for (let j = 1; j <= b.length; j++) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      rows[i][j] = Math.min(rows[i - 1][j] + 1, rows[i][j - 1] + 1, rows[i - 1][j - 1] + cost);
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) rows[i][j] = Math.min(rows[i][j], rows[i - 2][j - 2] + 1);
-    }
-  }
-  return rows[a.length][b.length];
+/** One pass, because this runs for every word of every candidate: find the
+ * first difference, then what's left has to match after a single edit. */
+function withinOneEdit(a, b) {
+  if (a.length < b.length) return withinOneEdit(b, a);
+  if (a.length - b.length > 1) return false;
+  let at = 0;
+  while (at < b.length && a[at] === b[at]) at++;
+  if (a.length > b.length) return a.endsWith(b.slice(at)) && a.length - at - 1 === b.length - at;
+  if (at >= a.length - 1) return true;
+  if (a.slice(at + 1) === b.slice(at + 1)) return true;
+  return a[at] === b[at + 1] && a[at + 1] === b[at] && a.slice(at + 2) === b.slice(at + 2);
 }
 
 function hostOf(url) {

@@ -80,6 +80,8 @@ test("abbreviations and one-letter slips still match, weaker than real matches",
   assert.ok(matchScore("lmia", "Lima website") < matchScore("lim", "Lima website"));
   assert.equal(matchScore("cat", "Car parts"), 0, "short words need an exact match");
   assert.ok(!nearly("budget", "bagels"));
+  for (const word of ["recpie", "ercipe", "recip", "rrecipe", "xecipe", "recipex", "recipes"]) assert.ok(nearly(word, "recipe"), word);
+  for (const word of ["ercpie", "xxcipe", "rcpe", "recipexy"]) assert.ok(!nearly(word, "recipe"), word);
 });
 
 test("tabs, bookmarks and history for one page merge into a single tab row", () => {
