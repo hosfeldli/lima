@@ -1606,7 +1606,8 @@ const done = arguments[arguments.length - 1];
   const counted = apply.textContent === "Apply 1 change" && !apply.disabled && all.checked;
   const named = boxes.every(box => box.labels[0]?.textContent.trim()) && !!document.getElementById(section.getAttribute("aria-labelledby"));
   const seen = node => { const box = node.getBoundingClientRect(); return box.width > 40 && box.height > 10; };
-  const visible = [section, ...section.querySelectorAll(".cleanup-title, .cleanup-action, .cleanup-copy .muted"), document.querySelector(".cleanup-clear button")].every(seen);
+  const parts = [section, ...section.querySelectorAll(".cleanup-title, .cleanup-action, .cleanup-copy .muted"), document.querySelector(".cleanup-clear button"), document.querySelector(".cleanup-clear h2")];
+  const visible = parts.length === 6 && parts.every(seen);
   apply.click();
   const message = await until(() => { const node = document.querySelector(".cleanup-message"); return !node.hidden && /Removed 1 folder/.test(node.textContent) && node; });
   const undo = message && message.querySelector("button");
@@ -1977,7 +1978,7 @@ const done = arguments[arguments.length - 1];
 """
 
 
-def verify_menus(send):
+def verify_menu_look(send):
     send("WebDriver:SetTimeouts", {"script": 60000})
     return run_script(send, "chrome", MENUS)
 
@@ -2066,10 +2067,11 @@ def verify_browser(connection, compiled):
     checks["project"], checks["notebook"] = verify_project(send)
     checks["files"] = verify_files(send)
     checks["chats"] = verify_chats(send)
-    checks["cleanup"] = verify_cleanup(send)
-    checks["layout"] = verify_layout(send)
-    checks["motion"] = verify_motion(send)
-    checks["menus"] = verify_menus(send)
+    for name, verify in [("cleanup", verify_cleanup), ("layout", verify_layout), ("motion", verify_motion), ("menuLook", verify_menu_look)]:
+        # A check that reused a name would hide the first one's result.
+        if name in checks:
+            raise RuntimeError(f"Two checks are named {name}")
+        checks[name] = verify(send)
     # Mini Lima: a link from another app opens in a small window, and Open in Lima moves it home.
     checks["miniLima"] = run_script(send, "chrome", MINI)
     run_script(send, "chrome", """

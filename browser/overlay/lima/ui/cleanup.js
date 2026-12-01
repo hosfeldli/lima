@@ -10,7 +10,7 @@ const count = (number, noun) => `${number} ${noun}${number === 1 ? "" : "s"}`;
 export async function renderCleanup(app, start) {
   setPage("Clean up", "broom");
   const status = el("span", { class: "muted", role: "status" });
-  const apply = el("button", { class: "primary", disabled: true });
+  const apply = el("button", { class: "primary", disabled: true }, "Apply");
   const scopes = el("select", { "aria-label": "What to clean up" });
   const message = el("div", { class: "cleanup-message", role: "status", tabindex: "-1", hidden: true });
   const groups = el("div", { class: "cleanup-groups" });
@@ -121,10 +121,10 @@ export async function renderCleanup(app, start) {
 
   // Clear, for the same scope. It says exactly what would close first.
   const pinned = el("input", { type: "checkbox", checked: true });
-  const clear = el("button", { disabled: true });
+  const clear = el("button", { disabled: true }, "Clear tabs");
   const clearStatus = el("p", { class: "muted", role: "status" });
   const clearList = el("div");
-  const clearing = el("section", { class: "cleanup-clear", "aria-labelledby": "cleanup-clear-title" }, el("h2", { id: "cleanup-clear-title" }),
+  const clearing = el("section", { class: "cleanup-clear", "aria-labelledby": "cleanup-clear-title" }, el("h2", { id: "cleanup-clear-title", text: "Clear tabs" }),
     el("p", { class: "muted", text: "Closes web pages only. Notes, chats, workspaces, folders and files stay. You can undo this." }),
     el("label", { class: "row" }, pinned, "Keep pinned pages"), clearStatus, clearList, clear);
   let clearable = [];
