@@ -103,6 +103,11 @@ const config = arguments[0];
   const byText = value => [...root.querySelectorAll("button")].find(button => button.textContent === value);
   const label = (root, value) => [...root.querySelectorAll("label")].find(item => item.firstChild?.textContent === value);
   const enter = (root, key, value) => { label(root, key).querySelector("input,textarea").value = value; };
+  // Tool forms come from schema-form: labels point at their controls.
+  const fill = (root, key, value) => {
+    const found = [...root.querySelectorAll("label.lima-form-label")].find(item => item.textContent.trim().toLowerCase() === key.toLowerCase());
+    document.getElementById(found.htmlFor).value = value;
+  };
   const form = root.querySelector("form");
   form.parentElement.open = true;
   enter(form, "Name", config.name);
@@ -122,14 +127,14 @@ const config = arguments[0];
   const run = await until(() => byText("Run Tool"));
   byText("Pin Tool").click();
   await until(() => byText("Unpin Tool"));
-  enter(run.form, "value", "21");
+  fill(run.form, "value", "21");
   run.click();
   await until(() => root.querySelector("pre:not([hidden])")?.textContent.includes("42"));
   const resource = await until(() => byText("Example"));
   resource.click();
   await until(() => root.querySelector("pre:not([hidden])")?.textContent.includes("Example resource"));
   if (config.transport === "http") {
-    enter(run.form, "value", "99");
+    fill(run.form, "value", "99");
     run.click();
     const cancel = await until(() => {
       const button = byText("Cancel Request");
@@ -146,11 +151,30 @@ const config = arguments[0];
 SEARCH = r"""
 const done = arguments[arguments.length - 1];
 (async () => {
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   const { LimaSearchPanel } = ChromeUtils.importESModule("resource://lima/LimaSearchPanel.sys.mjs");
   LimaSearchPanel.open(window, "double", { target: "commands" });
   const rows = () => [...document.querySelectorAll('#lima-search-results [data-key^="mcp:"]')];
-  for (let i = 0; i < 50 && rows().length < 2; i++) await new Promise(resolve => setTimeout(resolve, 100));
-  return rows().length === 2 && rows().every(row => row.textContent.includes("double"));
+  for (let i = 0; i < 80 && rows().length < 2; i++) await wait(100);
+  const listed = rows().length === 2 && rows().every(row => /double/i.test(row.textContent) && /fixture/i.test(row.textContent));
+  if (!listed) return { listed, rows: rows().map(row => row.textContent) };
+  // Run one from its generated form: Return opens it, Return runs it.
+  const input = document.getElementById("lima-search-input");
+  const key = rows()[0].dataset.key;
+  while (document.querySelector('#lima-search-results [aria-selected="true"]')?.dataset.key !== key) {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+    await wait(20);
+  }
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  for (let i = 0; i < 40 && !document.querySelector("#lima-search .lima-s-inline input"); i++) await wait(100);
+  const field = document.querySelector("#lima-search .lima-s-inline input");
+  if (!field) return "no form";
+  field.value = "21";
+  field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  for (let i = 0; i < 100 && !document.querySelector("#lima-search .lima-s-result"); i++) await wait(100);
+  const result = document.querySelector("#lima-search .lima-s-result")?.textContent ?? "";
+  LimaSearchPanel.toggle(window);
+  return /42/.test(result) || { result };
 })().then(done, error => done(String(error)));
 """
 
@@ -175,11 +199,12 @@ def main(app):
                         reply = run_script(lima.send, "content", UI, [config])
                         if reply is not True:
                             raise RuntimeError(f"{config['transport']} client: {reply}")
-                    if lima.run(SEARCH) is not True:
-                        raise RuntimeError("Pinned MCP tools did not appear in commands.")
+                    reply = lima.run(SEARCH)
+                    if reply is not True:
+                        raise RuntimeError(f"Connected MCP tools did not run from the command palette: {reply}")
                     if not FixtureServer.cancelled.is_set():
                         raise RuntimeError("The HTTP server did not receive a cancellation message.")
-                    print("MCP discovery, forms, tools, resources, cancellation, and command palette pins passed.")
+                    print("MCP discovery, forms, tools, resources, cancellation, and command palette tools passed.")
                 finally:
                     if getattr(lima, "process", None) is not None:
                         lima.shut_down()
