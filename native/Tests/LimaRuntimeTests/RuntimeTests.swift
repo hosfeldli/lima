@@ -24,24 +24,20 @@ import Testing
 
     let created = await runtime.handle(BridgeRequest(id: "1", method: "notes.create", params: .object(["title": .string("Quarterly zebra plan")])), context: browser)
     #expect(created.ok)
-    // An ungranted scope asks the user instead of failing outright.
-    let (denied, card) = try await answeringApproval(runtime, approve: false) {
-        await runtime.handle(BridgeRequest(id: "2", method: "notes.create", params: .object(["title": .string("x")])), context: mcp)
+    // Apps can't call runtime methods directly, and no sheet offers it.
+    for method in ["notes.create", "notes.list", "search.query", "clipboard.list"] {
+        let (direct, sheet) = try await answering(runtime, "once") {
+            await runtime.handle(BridgeRequest(id: "2", method: method, params: .object(["title": .string("x"), "query": .string("zebra")])), context: mcp)
+        }
+        #expect(sheet == nil && direct.error?.code == .notAuthorized, "\(method)")
     }
-    #expect(card?["question"]?.stringValue == "Allow this MCP connection to change your notes?")
-    #expect(card?["risk"]?.stringValue == "access")
-    #expect(denied.error?.code == .notAuthorized)
-    let (allowed, _) = try await answeringApproval(runtime, approve: true) {
-        await runtime.handle(BridgeRequest(id: "2b", method: "notes.create", params: .object(["title": .string("x")])), context: mcp)
-    }
-    #expect(allowed.ok)
     let grant = await runtime.handle(BridgeRequest(id: "3", method: "terminal.lease.grant", params: .object(["id": .string("t"), "agentId": .string("a")])), context: mcp)
     #expect(grant.error?.code == .unknownMethod, "Lima no longer has a terminal to control")
-    // Reading needs the search:read grant (on by default; asks when another test turned it off).
-    let (search, _) = try await answeringApproval(runtime, approve: true) {
-        await runtime.handle(BridgeRequest(id: "4", method: "search.query", params: .object(["query": .string("zebra")])), context: mcp)
-    }
-    #expect(search.result?["results"]?.arrayValue?.first?["source"]?.stringValue == "note")
+    // Through the gate, an app is asked about first.
+    let app = try await TestApp.connect(runtime)
+    let (search, sheet) = try await answering(runtime, "once") { await app.tool("notes_search", ["query": .string("zebra")]) }
+    #expect(sheet?["question"]?.stringValue == "Test Client wants to see the list of your notes")
+    #expect(TestApp.text(search).contains("Quarterly zebra plan"))
     let unknown = await runtime.handle(BridgeRequest(id: "5", method: "nope"), context: browser)
     #expect(unknown.error?.code == .unknownMethod)
 }
@@ -99,28 +95,3 @@ import Testing
     }
 }
 
-@Test func mcpChecksArgumentsAndNegotiatesVersions() throws {
-    let search = try #require(MCPServer.contentTools.first { $0.name == "lima_search" })
-    #expect(MCPServer.validate(nil, for: search) != nil, "query is required")
-    #expect(MCPServer.validate(.object(["query": .string("  ")]), for: search) != nil)
-    #expect(MCPServer.validate(.object(["query": .number(3)]), for: search) != nil)
-    #expect(MCPServer.validate(.object(["query": .string("notes")]), for: search) == nil)
-    let recent = MCPServer.Tool(name: "numeric_fixture", description: "", properties: [:], required: [],
-        structuredProperties: ["limit": .object(["type": .string("integer"), "minimum": .number(1), "maximum": .number(1000)])],
-        call: { _, _ in .null })
-    #expect(MCPServer.validate(.object(["limit": .number(-1)]), for: recent) != nil)
-    #expect(MCPServer.validate(.object(["limit": .number(1e300)]), for: recent) != nil)
-    #expect(MCPServer.validate(.object(["limit": .number(2.5)]), for: recent) != nil)
-    #expect(MCPServer.validate(.object(["limit": .number(20)]), for: recent) == nil)
-    #expect(MCPServer.negotiate("2025-06-18") == "2025-06-18")
-    #expect(MCPServer.negotiate("2024-11-05") == "2024-11-05")
-    #expect(MCPServer.negotiate("1999-01-01") == "2025-06-18", "an unsupported version isn't echoed back")
-}
-
-@Test func mcpTaskGrantsCoverOnlyTheirSession() {
-    let grants = MCPGrants()
-    #expect(!grants.allows(scope: "notes:read"), "fresh installs grant nothing")
-    grants.grant("notes:read", session: "A")
-    #expect(grants.allows(scope: "notes:read", session: "A"))
-    #expect(!grants.allows(scope: "notes:read", session: "B") && !grants.allows(scope: "notes:read"))
-}

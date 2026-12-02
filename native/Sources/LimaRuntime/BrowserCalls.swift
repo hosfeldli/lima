@@ -5,8 +5,15 @@ import LimaProtocol
 final class BrowserCalls: @unchecked Sendable {
     private let lock = NSLock()
     private var pending: [String: CheckedContinuation<JSONValue, Error>] = [:]
+    /// Tests answer browser requests without a browser.
+    var responder: (@Sendable (String, [String: JSONValue]) async throws -> JSONValue)? {
+        get { lock.withLock { _responder } }
+        set { lock.withLock { _responder = newValue } }
+    }
+    private var _responder: (@Sendable (String, [String: JSONValue]) async throws -> JSONValue)?
 
     func call(_ runtime: Runtime, kind: String, payload: [String: JSONValue] = [:], timeout: Double = 20) async throws -> JSONValue {
+        if let responder { return try await responder(kind, payload) }
         let requestID = UUID().uuidString
         return try await withCheckedThrowingContinuation { continuation in
             lock.lock(); pending[requestID] = continuation; lock.unlock()

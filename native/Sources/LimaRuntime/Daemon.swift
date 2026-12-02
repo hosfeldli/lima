@@ -23,9 +23,6 @@ public enum Daemon {
             FileHandle.standardError.write(Data("lima-host: cannot open runtime: \(error)\n".utf8))
             exit(1)
         }
-        if let scopes = try? await runtime.store.get([String].self, collection: "settings", id: "mcp.grants") {
-            MCPGrants.shared.scopes = Set(scopes)
-        }
         LegacyBackgroundAgent.retire()
 
         // The runtime lives while something uses it: a Lima window's relay or
@@ -59,22 +56,28 @@ public enum Daemon {
             if requested == .browser, !client.peerIsLimaHost {
                 throw BridgeError(.notAuthorized, "The browser origin is reserved for Lima itself.")
             }
+            var session = params.optionalString("session").flatMap { $0.range(of: #"^[0-9A-Fa-f-]{36}$"#, options: .regularExpression) != nil ? $0 : nil }
+            var name: String?
             if requested == .mcp {
                 try await runtime.requireExternalMCP()
+                // Each MCP session belongs to one app, named by its client.
+                // A raw socket without a session gets one of its own.
+                session = session ?? UUID().uuidString
+                name = try await runtime.mcpAccess.attach(client, session: session!, name: params.optionalString("client")).name
             }
-            let session = params.optionalString("session").flatMap { $0.range(of: #"^[0-9A-Fa-f-]{36}$"#, options: .regularExpression) != nil ? $0 : nil }
             origins.set(client, requested, session: session)
             if requested == .browser {
                 runtime.connect(client)
                 backUpIfDue()
             } else { runtime.disconnect(client) }
-            return .object(["origin": .string(requested.rawValue)])
+            return .object(["origin": .string(requested.rawValue), "connection": name.map(JSONValue.string) ?? .null])
         }
         let server = SocketServer(path: paths.socket,
             onConnect: { _ in usage.opened() },
             onDisconnect: { client in
                 runtime.disconnect(client)
                 origins.remove(client)
+                Task { await runtime.mcpAccess.detach(client) }
                 if usage.closed() { stopWhenUnused(after: grace) }
             },
             handler: { client, payload in
@@ -88,8 +91,9 @@ public enum Daemon {
                     do {
                         if origin == .mcp, request.method != "host.hello", request.method != "host.identify" {
                             try await runtime.requireExternalMCP()
-                            guard MCPServer.externalMethods.contains(request.method) else {
-                                throw BridgeError(.notAuthorized, "This method is unavailable to external MCP connections.")
+                            guard Runtime.mcpEntryMethods.contains(request.method) else {
+                                throw MCPHardDenial.forMethod(request.method)?.error
+                                    ?? BridgeError(.notAuthorized, "Apps connected to Lima can use only Lima's MCP tools.")
                             }
                         }
                         response = await runtime.handle(request, context: CallContext(client: client, origin: origin, session: session))
@@ -177,7 +181,8 @@ public final class RuntimeClient: @unchecked Sendable {
 
     /// Connects, starting the daemon if needed and replacing a daemon left
     /// running from a different build.
-    public static func connect(paths: RuntimePaths = .resolve(), executable: String = CommandLine.arguments[0], origin: ActionOrigin, session: String? = nil) throws -> RuntimeClient {
+    public static func connect(paths: RuntimePaths = .resolve(), executable: String = CommandLine.arguments[0], origin: ActionOrigin, session: String? = nil,
+                               clientName: String? = nil) throws -> RuntimeClient {
         var client = try connectOrSpawn(paths: paths, executable: executable)
         func timeout(_ socket: Int32, seconds: Int) {
             var interval = timeval(tv_sec: seconds, tv_usec: 0)
@@ -188,6 +193,7 @@ public final class RuntimeClient: @unchecked Sendable {
             let hello = try client.call("host.hello")
             var identity: [String: JSONValue] = ["origin": .string(origin.rawValue)]
             if let session { identity["session"] = .string(session) }
+            if let clientName { identity["client"] = .string(clientName) }
             _ = try client.call("host.identify", params: .object(identity))
             if origin == .browser, hello["buildID"]?.stringValue != RuntimeBuild.id,
                ProcessInfo.processInfo.environment["LIMA_KEEP_DAEMON"] == nil {

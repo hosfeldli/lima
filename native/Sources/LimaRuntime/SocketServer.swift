@@ -184,6 +184,15 @@ public final class ClientConnection: @unchecked Sendable, Hashable {
         }
     }
 
+    /// Ends the connection now (a revoked app); the read loop then closes it.
+    func end() {
+        writeLock.withLock {
+            guard !closing else { return }
+            closing = true
+            shutdown(fd, SHUT_RDWR)
+        }
+    }
+
     func close() {
         writeLock.withLock {
             guard !closeScheduled else { return }

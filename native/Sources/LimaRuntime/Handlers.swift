@@ -14,7 +14,7 @@ extension Runtime {
 
     func requireExternalMCP() async throws {
         guard try await externalMCPEnabled() else {
-            throw BridgeError(.notAuthorized, "Enable external MCP access in Lima Settings → Integrations.")
+            throw BridgeError(.notAuthorized, "Turn on Let apps connect to Lima in Lima Settings → Integrations.")
         }
     }
 
@@ -162,23 +162,21 @@ extension Runtime {
         }
     }
 
-    /// MCP clients changing notes need the notes-write grant, or the user's
-    /// approval in Lima at the time.
+    /// Notes change from Lima's own windows. Apps connected to Lima change
+    /// them through the MCP gate (MCPTools), which asks first.
     func requireNotesWrite(_ context: CallContext) async throws {
-        try await requireMCPScope("notes:write", context: context, action: "change your notes")
+        guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Only you can change notes here.") }
     }
 
     // MARK: Search & tools
 
     func registerSearch() {
-        register("search.query") { [unowned self] params, context in
-            let mode = context.origin == .mcp ? .everything : params.optionalString("mode").flatMap(SearchIntent.Mode.init(rawValue:))
-            let source = context.origin == .mcp ? "note" : params.optionalString("source")
+        register("search.query") { [unowned self] params, _ in
+            let mode = params.optionalString("mode").flatMap(SearchIntent.Mode.init(rawValue:))
+            let source = params.optionalString("source")
             var response = await self.search.search(try params.string("query"), mode: mode, limit: params.limit("limit", default: 30, maximum: 200), source: source,
                                                     notes: await self.notes.searchableIDs())
-            if context.origin == .mcp {
-                response.results.removeAll { $0.source != "note" }
-            } else if let instant = InstantAnswers.answer(for: response.intent.query) {
+            if let instant = InstantAnswers.answer(for: response.intent.query) {
                 response.results.insert(instant, at: 0)
             }
             return try JSONValue.from(response)
@@ -214,18 +212,11 @@ extension Runtime {
             return .number(Double(self.search.index.count))
         }
         // Unified capabilities: the only way any surface runs a Lima function.
-        register("capabilities.list") { [unowned self] _, context in
-            let all = self.capabilities.definitions.sorted { $0.rank < $1.rank }
-            if context.origin == .mcp {
-                return try JSONValue.from(all.filter { MCPServer.externalCapabilities.contains($0.id) && $0.mcpScope != nil })
-            }
-            return try JSONValue.from(all)
+        register("capabilities.list") { [unowned self] _, _ in
+            try JSONValue.from(self.capabilities.definitions.sorted { $0.rank < $1.rank })
         }
         register("capabilities.run") { [unowned self] params, context in
             let id = try params.string("id")
-            if context.origin == .mcp, !MCPServer.externalCapabilities.contains(id) {
-                throw BridgeError(.notAuthorized, "This capability is unavailable to external MCP connections.")
-            }
             return try await self.capabilities.run(id, input: params.optionalString("input") ?? "", runtime: self,
                                             context: context, approvalDigest: params.optionalString("approvalDigest"),
                                             executionID: params.optionalString("executionId"))
@@ -251,28 +242,18 @@ extension Runtime {
         register("integrations.github.summary") { _, _ in try await Integrations.githubSummary() }
         register("mcp.external") { [unowned self] params, context in
             guard context.origin == .browser else {
-                throw BridgeError(.notAuthorized, "Only Lima Settings can change external MCP access.")
+                throw BridgeError(.notAuthorized, "Only Lima Settings can change which apps connect to Lima.")
             }
             if let enabled = params?["enabled"]?.boolValue {
                 try await self.store.put(enabled, collection: "settings", id: "mcp.external.enabled")
                 if !enabled {
-                    MCPGrants.shared.clearSessions()
-                    await self.mcpApprovals.revokeAll(self)
+                    // Every live session ends now; grants kept "always" stay.
+                    for client in await self.mcpAccess.endAllSessions() { client.end() }
+                    await self.mcpApprovals.revoke(self)
                 }
                 return .bool(enabled)
             }
             return .bool(try await self.externalMCPEnabled())
-        }
-        register("mcp.grants.get") { _, context in
-            try Self.requireLocalSettings(context)
-            return try JSONValue.from(MCPGrants.shared.scopes)
-        }
-        register("mcp.grants.set") { [unowned self] params, context in
-            try Self.requireLocalSettings(context)
-            let scopes = (params?["scopes"]?.arrayValue ?? []).compactMap(\.stringValue)
-            try await self.store.put(scopes, collection: "settings", id: "mcp.grants")
-            MCPGrants.shared.scopes = Set(scopes)
-            return .null
         }
         registerMedia()
     }
@@ -304,26 +285,6 @@ final class ApprovalLedger: @unchecked Sendable {
         guard let expiry = approved.removeValue(forKey: key) else { return false }
         return expiry > Date()
     }
-}
-
-final class MCPGrants: @unchecked Sendable {
-    static let shared = MCPGrants()
-    private let lock = NSLock()
-    /// Scopes the user granted every outside AI tool in Settings. Nothing by
-    /// default: a fresh install asks before an outside tool reads anything.
-    private var _scopes: Set<String> = []
-    /// "Allow for this task": one MCP session's grants, gone when Lima quits.
-    private var sessions: [String: Set<String>] = [:]
-    var scopes: Set<String> {
-        get { lock.lock(); defer { lock.unlock() }; return _scopes }
-        set { lock.lock(); _scopes = newValue; lock.unlock() }
-    }
-    func allows(scope: String, session: String? = nil) -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        return _scopes.contains(scope) || session.map { sessions[$0]?.contains(scope) == true } == true
-    }
-    func grant(_ scope: String, session: String) { lock.lock(); sessions[session, default: []].insert(scope); lock.unlock() }
-    func clearSessions() { lock.lock(); sessions.removeAll(); lock.unlock() }
 }
 
 enum LegacyAudit {
