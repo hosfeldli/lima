@@ -21,18 +21,16 @@ Error codes: `bad_request`, `unsupported_protocol_version`, `unknown_method`, `n
 
 Live browser events are delivered to identified browser connections. Tool clients receive their own request responses. Each browser connection has a bounded, ordered writer that closes an unresponsive peer independently of runtime work.
 
-### Clear All and external MCP
+### Clear All
 
 `browsing.list` accepts an optional `groupId` and returns History summaries. A Clear All operation records web tabs with reason `clear` and a shared group ID. Browser-only `browsing.recovery` retrieves one encrypted recovery record by entry ID. Records may include tab order, temporary-group details, container identity and bounded Gecko session state. Private windows skip persistent recovery.
-
-External stdio MCP access is off by default. The browser-only `mcp.external` method reads the setting or changes it with `{ enabled }`. Turning it off blocks subsequent external requests, including on already identified connections. The daemon accepts only the external MCP method catalog for outside connections. The catalog includes Notebook, clipboard search, tab cleanup review and local utilities. The calculator, JSON formatter, UUID generator and world clock share the utilities permission. `mcp.grants.get` and `mcp.grants.set` are reserved for the browser settings interface.
 
 ## Origins and trust
 
 Every caller that isn't Lima's own interface passes `SecurityPolicy` before a method runs:
-- An outside tool (MCP) reading personal content needs the matching read grant: `notes.list` and `notes.get` need `notes:read`, `search.query` needs `search:read` and returns Notebook results. Without the grant the user is asked, like any other ungranted scope. A fresh install grants no scopes.
+- An app connected to Lima over MCP reaches only `host.hello`, `host.identify`, `host.ping`, `mcp.tools` and `mcp.tool` (see Apps that connect to Lima). Every other method belongs to Lima's own interface.
 
-The MCP server (`lima-host mcp`) runs each `tools/call` on its own runtime connection, so a call waiting on an approval never blocks `ping`, other calls or `notifications/cancelled` (a cancelled call is interrupted and gets no response). It validates arguments against each tool's input schema before dispatch (JSON-RPC `-32602` on a missing or mistyped argument) and negotiates `protocolVersion` from `2025-06-18`, `2025-03-26` and `2024-11-05`, answering with the newest for any other. Numeric limits are whole numbers clamped to each method's range.
+The MCP server (`lima-host mcp`) only translates JSON-RPC: `tools/list` reads `mcp.tools` and `tools/call` sends `mcp.tool { name, arguments }`, each on its own runtime connection, so a call waiting for the user never blocks `ping`, other calls or `notifications/cancelled` (a cancelled call is interrupted and gets no response). The runtime validates arguments against the tool's input schema (JSON-RPC `-32602` on a missing, unknown or mistyped argument). The server negotiates `protocolVersion` from `2025-06-18`, `2025-03-26` and `2024-11-05`, answering with the newest for any other. It holds one more connection for the session and exits when Lima ends it.
 
 - A client states its origin in `host.identify`. `browser` is granted only to a peer whose code signature
   satisfies the daemon's own designated requirement (checked on the socket's audit token). The `--stdio`
@@ -67,7 +65,7 @@ Fenced `calculator` blocks render number inputs and rows computed from them: `{ 
 
 ## Notebook value blocks and search
 
-Notes support value blocks: `{{name := 120}}` defines an adjustable number, shown as a light grey block, and `{{expression}}` shows a live result computed with the calculator formula rules from defined names and the input and row ids of calculators in the same note. Calculators can read defined names too. Typing @ in a note opens a picker of these values. MCP `notes_update` replaces a note's Markdown as one undoable edit.
+Notes support value blocks: `{{name := 120}}` defines an adjustable number, shown as a light grey block, and `{{expression}}` shows a live result computed with the calculator formula rules from defined names and the input and row ids of calculators in the same note. Calculators can read defined names too. Typing @ in a note opens a picker of these values. The MCP tool `notes_update` replaces a note's Markdown as one undoable edit.
 
 
 Search selection records accept `search.select { key, query }`. The runtime stores query-specific counts with the encrypted search settings. `search.query` can take a `source` filter and returns locally learned ranking signals for matching query words.
@@ -96,8 +94,26 @@ On the first launch with stored activity, browser chrome shows one notification 
 
 `notes.attachment.capturePDF { url }` is a browser-only capture method for public HTTPS documents and loopback previews. It validates a PDF signature, stores the file in the encrypted Notebook attachment store and returns `{ id }`. The size limit accounts for base64 expansion in subsequent attachment replies.
 
-### MCP approval and outbound connections
+### Apps that connect to Lima (inbound MCP)
 
-The native permission queue publishes `mcp.permission.opened` and `mcp.permission.closed`. Chrome retrieves pending prompts with `mcp.permission.pending` and answers through `mcp.permission.reply { id, allowed, session? }`. Turning off external access revokes session grants and pending decisions. The daemon rejects workspace-token authentication.
+Off until Settings → Integrations → "Let apps connect to Lima" (browser-only `mcp.external { enabled? }`). While it's off, `host.identify` with origin `mcp` and every request on an identified connection fail with `not_authorized`; turning it off ends every live session and pending sheet. There is no network listener: apps connect through `lima-host mcp` over stdio.
+
+`host.identify { origin: "mcp", session?, client? }` binds the socket to an MCP session and the session to one app (a connection), named by the client's `clientInfo.title` or `name`. A socket without a session gets its own. The reply carries `connection`, the app's name. An app that was turned off is refused.
+
+`mcp.tools` lists the catalog: tabs (`tabs_list`, `tabs_open`, `tabs_close`, `tabs_switch`, `tabs_move`, `tabs_navigate`), page content (`page_read`, `page_screenshot`), organization (`folders_list`, `folders_create`, `folders_rename`, `cleanup_preview`, `cleanup_apply`), notes (`notes_search`, `notes_list`, `notes_folders`, `notes_get`, `notes_related`, `notes_create`, `notes_append`, `notes_update`, `notes_organize`, `notes_archive`, `notes_unarchive`, `notes_link`), bookmarks and history (`bookmarks_search`, `bookmarks_add`, `history_search`, `history_recently_closed`, `history_reopen`), `clipboard_search`, and the utilities `lima_calc`, `lima_json_format`, `lima_uuid_generate` and `lima_time_zones`. `mcp.tool` returns MCP tool content (`{ content: [{ type: "text" | "image", … }] }`).
+
+Every `mcp.tool` call passes one gate in the runtime (`MCPTools.swift`, `MCPAccess.swift`):
+
+- Hard denials come first and can't be granted by a sheet, a setting or an automation: passwords, cookies, private windows, shell commands, Lima settings and updates. Addresses other than http(s) (Lima's pages, `about:`, `file:`, `javascript:`, `data:`) are refused, and so is every runtime method outside the catalog.
+- A grant is one app, one capability and one scope, for once, this session or always. Capabilities: `tabs.read`, `tabs.manage`, `navigation`, `page.read` (scoped to a site), `organize`, `notes.read` and `notes.write` (scoped to a note folder and the folders inside it), `bookmarks`, `history`, `clipboard.read`, `utilities`. Utilities are allowed by default; everything else asks. Saved grants are encrypted; Lima 5's grants for every app at once are deleted.
+- Bulk actions preview first even when granted: closing more than 5 tabs, or changing more than 3 notes, within two minutes.
+- Private windows are invisible: the browser lists and resolves tabs only in the frontmost regular window, and the runtime drops anything marked private.
+- Each call is logged per app for 30 days (at most 5,000 calls) with time, tool, target and result (`done`, `denied`, `failed`). Reversible calls keep an Undo: tab closes, moves and folders (a Cleanup run), note edits (only if the note hasn't changed since), note moves, archive, links, bookmarks and folder names.
+
+The runtime asks the user with `mcp.permission.opened { id, kind: grant | preview, connection, client, question, detail?, items, more, scopeButton?, confirmButton? }` and `mcp.permission.closed { id }`. Chrome shows one sheet ("Claude wants to read the page github.com/… · Allow Once / Allow for This Site / Don't Allow", with "Remember after this session") and answers `mcp.permission.reply { id, choice: once | scope | deny, remember }`; `mcp.permission.pending` lists open questions. Unanswered questions expire after two minutes.
+
+Browser-only Settings methods: `mcp.access.connections` (`{ id, name, enabled, live, lastSeen, grants }[]`), `mcp.access.setEnabled { id, enabled }` (off revokes the app's grants, closes its sheets and ends its live sessions at once; on lets it connect again with nothing granted), `mcp.access.grants` (every grant across apps for Privacy & Security), `mcp.access.revokeGrant { id }`, `mcp.access.activity { connection? }` and `mcp.access.undo { id }`. Events `mcp.access.changed` and `mcp.activity` tell open Settings pages to refresh. The browser side of the tools answers `browser.request` kinds starting with `mcp.` (`LimaMCPTools.sys.mjs`). The daemon rejects workspace-token authentication.
+
+### Outbound MCP connections
 
 Settings manages outbound connections through `mcp.connection.list`, `add`, `remove`, `inspect`, `tool`, `resource`, `cancel` and `pin`. Browser-only requests configure local stdio executables or remote Streamable HTTP endpoints. Connection metadata stays in encrypted storage and bearer credentials stay in Keychain. Tools and resources are discovered per connection.
