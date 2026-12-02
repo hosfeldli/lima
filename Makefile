@@ -51,6 +51,8 @@ ui-test: browser
 	python3 browser/tests/browse_migration.py build/Lima.app
 	python3 browser/tests/clear_restart.py build/Lima.app
 	python3 browser/tests/folder_rules.py build/Lima.app
+	python3 browser/tests/zen_adapter.py build/Lima.app
+	python3 browser/tests/cleanup_actions.py build/Lima.app
 	python3 browser/tests/mcp_access.py build/Lima.app
 	python3 browser/tests/mcp_client.py build/Lima.app
 	python3 browser/tests/notebook_capture.py build/Lima.app
