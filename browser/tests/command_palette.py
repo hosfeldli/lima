@@ -59,7 +59,13 @@ const done = arguments[arguments.length - 1];
   const { LimaSearchPanel } = ChromeUtils.importESModule("resource://lima/LimaSearchPanel.sys.mjs");
   const out = {};
   // ⌘K opens the palette from anywhere in the window.
-  window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", metaKey: true, bubbles: true, cancelable: true }));
+  { // A trusted ⌘K, as a person would press it; Lima binds it with a <key> element.
+    const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+    tip.beginInputTransactionForTests(window);
+    const meta = new KeyboardEvent("", { key: "Meta", code: "MetaLeft" });
+    const k = new KeyboardEvent("", { key: "k", code: "KeyK", keyCode: 75 });
+    tip.keydown(meta); tip.keydown(k); tip.keyup(k); tip.keyup(meta);
+  }
   await p.wait(250);
   const metrics = LimaSearchPanel.metrics(window);
   const token = document.getElementById("lima-search-scope");
@@ -173,7 +179,13 @@ done(String(window.getSelection()));
 RANKED = r"""
 const done = arguments[arguments.length - 1];
 (async () => {
-  window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", metaKey: true, bubbles: true, cancelable: true }));
+  { // A trusted ⌘K, as a person would press it; Lima binds it with a <key> element.
+    const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+    tip.beginInputTransactionForTests(window);
+    const meta = new KeyboardEvent("", { key: "Meta", code: "MetaLeft" });
+    const k = new KeyboardEvent("", { key: "k", code: "KeyK", keyCode: 75 });
+    tip.keydown(meta); tip.keydown(k); tip.keyup(k); tip.keyup(meta);
+  }
   for (let i = 0; i < 30 && document.getElementById("lima-search-context").hidden; i++) await p.wait(50);
   const groups = [...document.querySelectorAll("#lima-search-results .lima-s-section")].map(section => ({
     title: section.querySelector(".lima-s-group")?.textContent, keys: [...section.querySelectorAll("[role=option]")].map(row => row.dataset.key) }));
