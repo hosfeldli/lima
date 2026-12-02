@@ -5,9 +5,9 @@ Baseline is the published Lima 5.0.24 tag. The December 2 Lima 6 brief sets the 
 ## 1. Call reliability hotfix
 
 - [x] Inspect the installed 5.0.24 bundle and confirm that macOS attributes the microphone request to the launcher. The TCC log on macOS 26.6.2 records a denied request for `dev.lima.browser` because the hardened launcher lacks `com.apple.security.device.audio-input`. The engine had that entitlement but was signed as `zen`. The launcher also lacked the camera entitlement and the browser inherited a microphone explanation about dictation.
-- [ ] Verify matching launcher and engine identities, explicit media entitlements, and browser-specific usage strings in the packaged app.
-- [ ] Verify Help reports the media signing configuration and offers explicit recovery for macOS permission decisions.
-- [ ] Verify regular website prompts and camera or microphone tracks with simulated devices. Verify that tab actions protect calls and recently stopped capture.
+- [x] Verify matching launcher and engine identities, explicit media entitlements, and browser-specific usage strings in the packaged app.
+- [x] Verify Help reports the media signing configuration and offers explicit recovery for macOS permission decisions.
+- [x] Verify regular website prompts and camera or microphone tracks with simulated devices. Verify that tab actions protect calls and recently stopped capture.
 - [ ] Complete real-hardware acceptance for the signed hotfix. Simulated devices only verify the browser's permission and stream behavior.
 
 ### Hardware acceptance
