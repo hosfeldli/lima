@@ -1609,14 +1609,51 @@ a.note-link:hover { border-bottom-style: solid; }
 .browsing-group-head { display: flex; align-items: center; gap: 8px; padding: 2px 8px 6px; }
 .browsing-group-head button { margin-inline-start: auto; }
 
-/* Clean up page. */
+/* Review Cleanup: suggestions on the left, the sidebar now and after them
+   side by side on the right. The accent marks only what Lima will change. */
 .cleanup-page { display: block; }
-.cleanup-page > * { max-inline-size: 760px; margin-inline: auto; }
+.cleanup-page > * { max-inline-size: 1080px; margin-inline: auto; }
 .cleanup-scope label { display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 600; }
 .cleanup-scope select { max-inline-size: 60%; font-size: 14px; }
+.cleanup-intro { max-inline-size: 1080px; }
 .cleanup-message { margin-block: 12px; }
 .cleanup-message > span { flex: 1; }
-.cleanup-groups { display: grid; gap: 22px; margin-block: 20px; }
+.cleanup-review { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 440px); gap: 28px; align-items: start; margin-block: 20px; }
+@media (max-width: 860px) { .cleanup-review { grid-template-columns: minmax(0, 1fr); } }
+.cleanup-groups { display: grid; gap: 22px; }
+.cleanup-compare {
+  position: sticky; inset-block-start: 12px; overflow: hidden;
+  border: 1px solid var(--lima-hairline); border-radius: var(--lima-radius-sheet); background: var(--lima-sidebar);
+}
+.cleanup-compare[hidden] { display: none; }
+.cleanup-compare-head, .cleanup-compare-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cleanup-compare-head { border-block-end: 1px solid var(--lima-hairline); }
+.cleanup-page .cleanup-compare-head h2 { padding: 9px 12px; color: var(--ink-3); font: 500 var(--lima-text-section)/1.2 var(--lima-font); }
+.cleanup-compare-head h2 + h2, .cleanup-side + .cleanup-side { border-inline-start: 1px solid var(--lima-hairline); }
+.cleanup-compare-body { max-block-size: calc(100vh - 150px); overflow: auto; }
+.cleanup-side { min-inline-size: 0; padding: 4px 6px 10px; }
+.cleanup-page .cleanup-side > p { margin: 0; }
+.cleanup-side-label { margin: 10px 6px 3px !important; color: var(--ink-3); font: 500 var(--lima-text-section)/1.2 var(--lima-font); }
+.cleanup-side-more { padding: 6px; font-size: var(--lima-text-section); }
+.cleanup-row {
+  display: flex; align-items: center; gap: 7px; min-inline-size: 0; block-size: 26px; box-sizing: border-box;
+  padding-inline: calc(6px + var(--depth, 0) * 14px) 6px; border-radius: 6px; color: var(--ink); font-size: var(--lima-text-meta);
+  transition: background-color 140ms var(--lima-ease), color 140ms var(--lima-ease);
+}
+.cleanup-row > img { flex: none; inline-size: 14px; block-size: 14px; border-radius: 3px; }
+.cleanup-row > .icon { flex: none; inline-size: 14px; block-size: 14px; color: var(--ink-2); }
+.cleanup-dot { flex: none; inline-size: 14px; block-size: 14px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.cleanup-row-title { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cleanup-row:is(.cleanup-row-folder, .cleanup-row-group, .cleanup-row-split) .cleanup-row-title { font-weight: 500; }
+.cleanup-row-group .cleanup-row-title { color: var(--ink-2); font-size: var(--lima-text-section); }
+.cleanup-unloaded { display: none; }
+.cleanup-row:has(.cleanup-unloaded) { color: var(--ink-3); }
+.cleanup-row[data-state="gone"] { color: var(--ink-3); }
+.cleanup-row[data-state="gone"] .cleanup-row-title { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--ink-3) 70%, transparent); }
+.cleanup-row:is([data-state="changed"], [data-state="new"]) { background: var(--lima-signal-fill); }
+.cleanup-row[data-state="new"] .cleanup-row-title { color: var(--lima-signal-ink); font-weight: 600; }
+.cleanup-page .cleanup-undo { background: var(--lima-signal-fill); border-color: transparent; color: var(--lima-signal-ink); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .cleanup-row { transition: none; } }
 .cleanup-page h2 { margin: 0; font-size: 14px; font-weight: 600; }
 .cleanup-page section > p, .cleanup-page details > p { margin: 3px 0 6px; font-size: 12.5px; }
 .cleanup-group > header { display: flex; align-items: center; justify-content: space-between; }

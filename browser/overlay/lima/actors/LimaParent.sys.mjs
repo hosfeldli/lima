@@ -470,7 +470,7 @@ export class LimaParent extends JSWindowActorParent {
         const { LimaTabCleanup } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
         const scope = typeof payload?.scope === "string" ? payload.scope : payload?.scope === null ? null : undefined;
         const strings = value => (Array.isArray(value) ? value : []).filter(item => typeof item === "string").slice(0, 1000);
-        if (kind === "cleanupAnalyze") return LimaTabCleanup.analyze(win, scope);
+        if (kind === "cleanupAnalyze") return LimaTabCleanup.analyze(win, scope, { layout: true });
         if (kind === "cleanupUndo") return LimaTabCleanup.undo(win, String(payload?.id ?? ""));
         if (scope === undefined) throw new Error("Choose what to clean up.");
         if (kind === "cleanupApply") return LimaTabCleanup.applySuggestions(win, scope, strings(payload.keys));

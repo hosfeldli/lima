@@ -1,4 +1,4 @@
-import { protection } from "./tab-cleanup.sys.mjs";
+import { folderName, protection } from "./tab-cleanup.sys.mjs";
 
 /* What kind of page a tab is, from its address alone: nothing is looked up or
  * sent anywhere. Pure (no Gecko APIs), so `browser/tests` runs it in Node.
@@ -60,14 +60,18 @@ export function categoryOf(url) {
   return BY_NAME.get(siteName(host)) ?? null;
 }
 
-/** Return named groups for loose, related tabs that can safely move. */
+/** Return named groups for loose, related tabs that can safely move. A
+ * group is named for what its tabs are (a category, or their site's own
+ * name), never a catch-all; a tab that fits nothing stays where it is. Tabs
+ * you arranged by hand stay put. */
 export function categorize(tabs, reusable = new Set()) {
   const found = new Map();
   for (const tab of tabs) {
-    if (!tab.temporary || tab.grouped || tab.renamed || protection(tab)) continue;
+    if (!tab.temporary || tab.grouped || tab.renamed || tab.arranged || tab.blank || protection(tab)) continue;
     let host;
-    try { host = new URL(tab.url).hostname; } catch { continue; }
-    const label = categoryOf(tab.url) ?? host;
+    try { host = new URL(tab.url).hostname.replace(/^www\./, ""); } catch { continue; }
+    if (!host) continue;
+    const label = categoryOf(tab.url) ?? folderName(host);
     if (!found.has(label)) found.set(label, []);
     found.get(label).push(tab);
   }
