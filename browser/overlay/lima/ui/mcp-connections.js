@@ -1,33 +1,5 @@
 import { bridge, call, el, errorText } from "./lib.js";
-
-function mcpInput(name, schema, required) {
-  const label = schema.title || name;
-  if (schema.enum?.length && schema.enum.every(value => typeof value === "string")) {
-    const control = el("select", { required }, el("option", { value: "", text: "Choose…" }),
-      schema.enum.map(value => el("option", { value, text: value })));
-    return { node: el("label", {}, label, control), read: () => control.value || undefined };
-  }
-  if (schema.type === "boolean") {
-    const control = el("input", { type: "checkbox", checked: schema.default === true });
-    return { node: el("label", { class: "row" }, control, label), read: () => control.checked };
-  }
-  if (schema.type === "object" && schema.properties) {
-    const fields = Object.entries(schema.properties).map(([key, child]) => [key, mcpInput(key, child, schema.required?.includes(key))]);
-    return { node: el("fieldset", {}, el("legend", { text: label }), fields.map(([, field]) => field.node)),
-      read: () => Object.fromEntries(fields.map(([key, field]) => [key, field.read()]).filter(([, value]) => value !== undefined)) };
-  }
-  if (schema.type === "array" && schema.items?.type === "string") {
-    const control = el("textarea", { rows: 3, required, placeholder: "One item per line" });
-    return { node: el("label", {}, label, control), read: () => control.value.split("\n").filter(Boolean) };
-  }
-  const numeric = ["integer", "number"].includes(schema.type);
-  const structured = ["array", "object"].includes(schema.type);
-  const control = structured ? el("textarea", { required, rows: 3, placeholder: "JSON" }) :
-    el("input", { required, type: numeric ? "number" : "text", value: schema.default ?? "", min: schema.minimum, max: schema.maximum,
-      step: numeric ? schema.type === "integer" ? 1 : "any" : null, maxlength: schema.maxLength });
-  return { node: el("label", {}, label, control, schema.description ? el("small", { class: "muted", text: schema.description }) : null),
-    read: () => control.value === "" ? undefined : structured ? JSON.parse(control.value) : numeric ? control.valueAsNumber : control.value };
-}
+import { buildSchemaForm } from "./schema-form.sys.mjs";
 
 const MCP_OPERATIONS = { inspect: "mcp.connection.inspect", tool: "mcp.connection.tool", resource: "mcp.connection.resource" };
 
@@ -99,8 +71,8 @@ export function mcpConnectionSettings() {
     tools.onchange = () => {
       const tool = result.tools.find(entry => entry.name === tools.value);
       if (!tool) { toolFields.replaceChildren(); return; }
-      const fields = Object.entries(tool.inputSchema?.properties ?? {}).map(([key, schema]) =>
-        [key, mcpInput(key, schema, tool.inputSchema?.required?.includes(key))]);
+      // The same plain form ⌘K shows: nobody types JSON.
+      const form = buildSchemaForm(document, tool.inputSchema ?? { type: "object", properties: {} }, { idPrefix: "mcp-form" });
       let pinned = (connection.pinned ?? []).includes(tool.name);
       const pin = el("button", { type: "button", class: "ghost", text: pinned ? "Unpin Tool" : "Pin Tool", onclick: async () => {
         pin.disabled = true;
@@ -112,12 +84,12 @@ export function mcpConnectionSettings() {
         finally { pin.disabled = false; }
       } });
       const inputs = el("form", { class: "mcp-form" }, tool.description ? el("p", { class: "muted", text: tool.description }) : null,
-        fields.map(([, field]) => field.node), el("div", { class: "row" }, el("button", { type: "submit", text: "Run Tool" }), pin));
+        form.node, el("div", { class: "row" }, el("button", { type: "submit", text: "Run Tool" }), pin));
       inputs.onsubmit = async event => {
         event.preventDefault();
         try {
-          const values = Object.fromEntries(fields.map(([key, field]) => [key, field.read()]).filter(([, value]) => value !== undefined));
-          show(await request("tool", { id: connection.id, name: tool.name, arguments: values }));
+          if (!form.check()) return;
+          show(await request("tool", { id: connection.id, name: tool.name, arguments: form.read() }));
         } catch (error) { status.textContent = errorText(error); }
       };
       toolFields.replaceChildren(inputs);
@@ -167,7 +139,7 @@ export function mcpConnectionSettings() {
     const params = new URLSearchParams(location.search);
     const connection = connections.find(item => item.id === params.get("connection"));
     const tool = params.get("mcpTool");
-    if (connection?.pinned?.includes(tool)) return inspect(connection, tool);
+    if (connection && tool) return inspect(connection, tool);
   }).catch(error => { status.textContent = errorText(error); });
   return root;
 }

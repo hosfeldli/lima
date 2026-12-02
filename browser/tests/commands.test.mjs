@@ -1,0 +1,136 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  clearCommands, commandScore, contextKinds, emptySections, getCommand, listCommands, oneLine, onCommandsChanged, rankCommands,
+  registerCommand, remember, sentenceTitle, unregisterPrefix,
+} from "../overlay/lima/ui/commands.sys.mjs";
+import { SETTINGS, settingLabel, settingSchema } from "../overlay/lima/ui/settings-index.sys.mjs";
+import { currency, looksLikeCurrency, nativeTool } from "../overlay/lima/ui/search-tools.sys.mjs";
+import { validateValues } from "../overlay/lima/ui/schema-form.sys.mjs";
+
+const run = () => {};
+const fixtures = () => {
+  clearCommands();
+  registerCommand({ id: "cleanup", title: "Clean Up Tabs", description: "Close duplicates and group related tabs", aliases: ["tidy", "organize tabs"], group: "Tabs", run, private: true });
+  registerCommand({ id: "clear-all", title: "Clear All Tabs", description: "Close temporary tabs in this window", group: "Tabs", run, private: true });
+  registerCommand({ id: "format-json", title: "Format JSON", description: "Pretty-print JSON", contexts: ["text"], run });
+  registerCommand({ id: "convert-image", title: "Convert Image to PNG", description: "Save an image as PNG, JPEG or WebP", contexts: ["image"], run });
+  registerCommand({ id: "group-selection", title: "Group Selected Tabs", description: "Put the selected tabs in a group", contexts: ["tabs"], group: "Tabs", run });
+  registerCommand({ id: "note", title: "New Note", description: "A page in your Notebook", group: "Notes", run });
+  registerCommand({ id: "mcp:gh:create_issue", title: "Create Issue", suffix: "GitHub", description: "Open an issue", group: "Connections", run });
+};
+
+test("commands register, replace and unregister", () => {
+  fixtures();
+  let changes = 0;
+  const off = onCommandsChanged(() => changes++);
+  const remove = registerCommand({ id: "x", title: "Do X", run });
+  assert.equal(getCommand("x").title, "Do X");
+  registerCommand({ id: "x", title: "Do X Again", run });
+  assert.equal(getCommand("x").title, "Do X Again");
+  remove();
+  assert.equal(getCommand("x"), null);
+  unregisterPrefix("mcp:gh:");
+  assert.equal(getCommand("mcp:gh:create_issue"), null);
+  assert.equal(changes, 4);
+  off();
+  assert.throws(() => registerCommand({ id: "y", title: "Y" }), /run function/);
+  assert.throws(() => registerCommand({ id: "y", title: "Y", run, contexts: ["moon"] }), /unknown context/);
+});
+
+test("private windows only list commands marked private", () => {
+  fixtures();
+  assert.deepEqual(listCommands({ isPrivate: true }).map(command => command.id), ["cleanup", "clear-all"]);
+  registerCommand({ id: "never", title: "Never Here", run, available: () => false });
+  assert.ok(!listCommands().some(command => command.id === "never"));
+});
+
+test("aliases find commands: tidy finds Clean Up Tabs", () => {
+  fixtures();
+  const [first] = rankCommands("tidy", { commands: listCommands() });
+  assert.equal(first.command.id, "cleanup");
+  assert.equal(first.alias, "tidy");
+  assert.equal(rankCommands("json", { commands: listCommands() })[0].command.id, "format-json");
+  assert.equal(rankCommands("github", { commands: listCommands() })[0].command.id, "mcp:gh:create_issue", "the connection name finds its tools");
+  assert.ok(commandScore("duplicates", getCommand("cleanup")).score > 0, "a description word finds it, weakly");
+  assert.ok(commandScore("duplicates", getCommand("cleanup")).score < commandScore("clean", getCommand("cleanup")).score);
+});
+
+test("context ranks matching commands first", () => {
+  fixtures();
+  const commands = listCommands();
+  assert.deepEqual([...contextKinds({ text: "hi", image: "https://x/y.png", tabs: 3, url: "https://x" })].sort(), ["group", "image", "page", "tabs", "text"]);
+  // "convert" or "format": with an image under the pointer, image commands lead.
+  const image = rankCommands("", { commands, context: { image: "https://example.com/a.webp" } });
+  assert.equal(image[0].command.id, "convert-image");
+  assert.ok(image[0].contextual);
+  const text = rankCommands("", { commands, context: { text: "{\"a\":1}" } });
+  assert.equal(text[0].command.id, "format-json");
+  const tabs = rankCommands("", { commands, context: { tabs: 2 } });
+  assert.equal(tabs[0].command.id, "group-selection");
+});
+
+test("the empty palette shows pinned, then recent, then context, then the rest", () => {
+  fixtures();
+  const sections = emptySections({ commands: listCommands(), pinned: ["note"], recent: ["note", "clear-all", "gone"], context: { text: "selected" } });
+  assert.deepEqual(sections.map(section => [section.id, section.title]),
+    [["pinned", "Pinned"], ["recent", "Recent"], ["context", "For the selection"], ["all", "All commands"]]);
+  assert.deepEqual(sections[0].items.map(command => command.id), ["note"]);
+  assert.deepEqual(sections[1].items.map(command => command.id), ["clear-all"], "each command appears once");
+  assert.deepEqual(sections[2].items.map(command => command.id), ["format-json"]);
+  const all = sections[3].items.map(command => command.group);
+  assert.deepEqual(all, [...all].sort((a, b) => ["Tabs", "Notes", "Tools", "Connections"].indexOf(a) - ["Tabs", "Notes", "Tools", "Connections"].indexOf(b)));
+  assert.deepEqual(emptySections({ commands: listCommands() }).map(section => section.title), ["Commands"]);
+});
+
+test("browsing commands lead; settings follow unless named exactly", () => {
+  fixtures();
+  const settings = SETTINGS.map(setting => ({ ...setting, id: `setting:${setting.id}`, group: "Settings", contexts: [], weight: -25, run }));
+  const commands = [...listCommands(), ...settings];
+  const tab = rankCommands("tab", { commands }).map(row => row.command.id);
+  assert.ok(tab.indexOf("clear-all") < tab.indexOf("setting:tab-previews"));
+  assert.equal(rankCommands("tab previews", { commands })[0].command.id, "setting:tab-previews");
+  assert.ok(!rankCommands("tidy", { commands }).some(row => row.score > 0 && row.score < 34 && !row.contextual && row.score !== 28),
+    "with a clear match, distant guesses drop");
+});
+
+test("recent commands stay newest first and bounded", () => {
+  assert.deepEqual(remember(["a", "b", "c"], "b"), ["b", "a", "c"]);
+  assert.equal(remember(Array.from({ length: 10 }, (_, i) => String(i)), "new").length, 8);
+});
+
+test("MCP tool names read as sentences", () => {
+  assert.equal(sentenceTitle("create_issue"), "Create Issue");
+  assert.equal(sentenceTitle("listPullRequests"), "List Pull Requests");
+  assert.equal(sentenceTitle("search_in_repo"), "Search in Repo");
+  assert.equal(sentenceTitle("get_PR"), "Get PR");
+  assert.equal(oneLine("Creates a new issue. Requires write access."), "Creates a new issue");
+});
+
+test("every setting is findable and its form validates", () => {
+  const ids = new Set();
+  for (const setting of SETTINGS) {
+    assert.ok(!ids.has(setting.id), setting.id);
+    ids.add(setting.id);
+    assert.ok(setting.description && setting.pref && setting.section, setting.id);
+    const schema = settingSchema(setting);
+    if (setting.type === "bool") assert.equal(schema, null);
+    else assert.deepEqual(validateValues(schema, { value: setting.default }), {}, setting.id);
+  }
+  const previews = rankCommands("tab previews", { commands: SETTINGS.map(setting => ({ ...setting, contexts: [], run })) });
+  assert.equal(previews[0].command.id, "tab-previews");
+  assert.equal(settingLabel(SETTINGS.find(setting => setting.id === "theme"), "dark"), "Dark");
+  assert.equal(settingLabel(SETTINGS.find(setting => setting.id === "unload-after"), 30), "30 minutes");
+});
+
+test("currency converts with cached rates and only when it reads as money", () => {
+  const rates = { date: "2026-12-01", rates: { USD: 1.25, GBP: 0.8, JPY: 150 } };
+  assert.equal(currency("100 usd to eur", rates).to, "€80.00");
+  assert.equal(currency("$10 in yen", rates).to, "¥1,200");
+  assert.equal(currency("100 usd to eur", null), null);
+  assert.ok(looksLikeCurrency("20 pounds to dollars"));
+  assert.ok(!looksLikeCurrency("5 km to mi"));
+  assert.ok(!looksLikeCurrency("100 usd to usd"));
+  assert.equal(nativeTool("100 usd to eur", { rates }).tool, "currency");
+  assert.equal(nativeTool("100 usd to eur"), null, "no rates, no answer");
+});

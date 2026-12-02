@@ -1,19 +1,19 @@
-import { SETTINGS_SECTIONS } from "resource://lima-ui/settings-sections.sys.mjs";
 import { SETTLE } from "resource://lima/LimaMotion.sys.mjs";
+import { emptySections, rankCommands } from "resource://lima/ui/commands.sys.mjs";
+import { buildSchemaForm, defaultValues, pruneValues } from "resource://lima/ui/schema-form.sys.mjs";
+import { SETTINGS, settingLabel, settingSchema } from "resource://lima/ui/settings-index.sys.mjs";
 import {
   INITIAL_LIMIT, ResultSet, SCOPES, TARGETS, WEB_LIMIT, matchScore, navigationURL, sameNavigationURL,
   parseQuery, partialScopes, recentDestinations, scopeLabel, suggestionParts,
 } from "resource://lima/ui/search-ranking.sys.mjs";
-import { nativeTool } from "resource://lima/ui/search-tools.sys.mjs";
+import { looksLikeCurrency, nativeTool } from "resource://lima/ui/search-tools.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
-  LimaCreate: "resource://lima/LimaSidebar.sys.mjs",
   LimaAppearance: "resource://lima/LimaAppearance.sys.mjs",
+  LimaCommands: "resource://lima/LimaCommands.sys.mjs",
   LimaMini: "resource://lima/LimaMini.sys.mjs",
-  LimaRecipes: "resource://lima/LimaRecipes.sys.mjs",
-  LimaTeach: "resource://lima/LimaTeach.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   tabURL: "resource://lima/LimaTabs.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
@@ -26,7 +26,7 @@ const HTML = "http://www.w3.org/1999/xhtml";
 const ICON = name => `resource://lima-ui/icons/${name}.svg`;
 const SOURCE = {
   note: { kind: "note", icon: "note" },
-  app: { kind: "app", icon: "app" }, tool: { kind: "command", icon: "bolt" }, file: { kind: "file", icon: "file" },
+  app: { kind: "app", icon: "app" }, file: { kind: "file", icon: "file" },
 };
 const obsoleteCapability = id => /^(?:ai|chat|workspace)\./.test(id ?? "");
 const SCOPE_ICON = { apps: "app", mcp: "integrations", tabs: "tab", notes: "note", files: "file", history: "history", bookmarks: "bookmark", clipboard: "copy",
@@ -35,7 +35,7 @@ const SCOPE_ICON = { apps: "app", mcp: "integrations", tabs: "tab", notes: "note
 export const PREFS = {
   source: name => `lima.search.sources.${name}`,
   tools: "lima.search.tools", recent: "lima.search.recent", webSuggestions: "lima.search.webSuggestions",
-  dimming: "lima.search.dimming", suggest: "browser.search.suggest.enabled",
+  dimming: "lima.search.dimming", suggest: "browser.search.suggest.enabled", rates: "lima.search.currencyRates",
 };
 export const SOURCE_DEFAULTS = { tabs: true, history: true, notes: true, files: false };
 const sourceOn = name => Services.prefs.getBoolPref(PREFS.source(name), SOURCE_DEFAULTS[name]);
@@ -52,7 +52,6 @@ function ago(when, now = Date.now()) {
   return new Date(when).toLocaleDateString([], { month: "short", day: "numeric" });
 }
 const EMPTY_HINT = "Type to search · ⌘K for commands · @ for a scope";
-const MORE = "more";
 const ms = value => (value && value < 1e12 ? value * 1000 : value) || 0;
 
 function el(doc, tag, props = {}, ...children) {
@@ -144,11 +143,21 @@ class Panel {
 
     this.input.addEventListener("input", () => {
       this.actionsFor = null;
+      this.expanded = null;
+      this.confirming = null;
       this.selectedKey = null;
       this.clearStatus();
       this.takeScope();
       this.query();
     });
+    // More results load when the list is scrolled to its end.
+    this.results.addEventListener("scroll", () => {
+      const list = this.results;
+      if (list.scrollTop + list.clientHeight >= list.scrollHeight - 24) this.showMore();
+    }, { passive: true });
+    this.results.addEventListener("wheel", event => {
+      if (event.deltaY > 0 && this.results.scrollHeight <= this.results.clientHeight + 1) this.showMore();
+    }, { passive: true });
     this.panel.addEventListener("keydown", event => {
       if (event.target === this.input || event.key === "Escape") this.onKey(event);
     });
@@ -183,6 +192,7 @@ class Panel {
       return;
     }
     const started = this.win.performance.now();
+    this.metrics = {};
     this.setMode(mode);
     this.selectedEngine().then(async engine => {
       this.engineName = engine?.name;
@@ -198,9 +208,12 @@ class Panel {
     this.target = target && this.allowed(target) ? target : null;
     this.summoned = summoned;
     this.clipKind = null;
-    this.pendingCommand = null;
     this.confirming = null;
     this.actionsFor = null;
+    this.expanded = null;
+    this.view = null;
+    this.pctx = null;
+    this.openGeneration = (this.openGeneration ?? 0) + 1;
     this.input.value = initial;
     this.selectedKey = null;
     this.running = false;
@@ -212,6 +225,16 @@ class Panel {
     this.input.select();
     this.query();
     this.metrics.open = this.win.performance.now() - started;
+    if (this.target === "commands" || this.target === "mcp") this.startPalette();
+  }
+
+  /** ⌘K's extras, after the panel shows: the context it ranks by and the
+   * tools connected apps offer. */
+  startPalette() {
+    this.watchCommands();
+    if (!this.pctx) this.gatherContext(this.openGeneration);
+    if (!this.private) lazy.LimaCommands.syncMCP({ refresh: this.target === "mcp" && !this.mcpRefreshed }).catch(() => {});
+    if (this.target === "mcp") this.mcpRefreshed = true;
   }
 
   setMode(mode) {
@@ -258,11 +281,15 @@ class Panel {
   }
 
   applyTarget(target) {
+    const palette = (target === "commands" || target === "mcp") && this.target !== target;
     this.target = target;
-    this.pendingCommand = null;
     this.confirming = null;
+    this.expanded = null;
+    this.view = null;
     if (target !== "page" && this.context?.kind === "page" && this.context.auto) this.setContext(null);
+    if (target !== "commands" && target !== "mcp" && this.pctx) { this.pctx = null; this.contextChip.hidden = true; this.contextChip.replaceChildren(); }
     this.paintScope();
+    if (palette && this.isOpen) this.startPalette();
   }
 
   /** Searches one scope (or all). Keeps the typed query. */
@@ -284,14 +311,13 @@ class Panel {
 
   paintScope() {
     const doc = this.doc;
-    const command = this.pendingCommand;
-    const label = command ? command.title : this.target ? scopeLabel(this.target) : "";
+    const label = this.target ? scopeLabel(this.target) : "";
     this.scope.hidden = !label;
     this.scope.dataset.target = this.target ?? "";
-    this.scope.replaceChildren(...(label ? [glyph(doc, command ? command.icon ?? "bolt" : SCOPE_ICON[this.target] ?? "search"), el(doc, "span", { text: label })] : []));
+    this.scope.replaceChildren(...(label ? [glyph(doc, SCOPE_ICON[this.target] ?? "search"), el(doc, "span", { text: label })] : []));
     this.scope.setAttribute("aria-label", label ? `Searching ${label}. Remove to search everything` : "");
-    if (command) this.input.placeholder = command.input?.placeholder ?? "Details";
-    else if (this.target === "commands") this.input.placeholder = "Search commands…";
+    if (this.target === "commands") this.input.placeholder = "Type a command or setting…";
+    else if (this.target === "mcp") this.input.placeholder = "Search connected tools…";
     else if (this.target) this.input.placeholder = `Search ${scopeLabel(this.target).toLowerCase()}…`;
     else this.setMode(this.mode);
   }
@@ -339,7 +365,8 @@ class Panel {
     this.results.style.removeProperty("min-height");
     this.generation++;
     this.actionsFor = null;
-    this.pendingCommand = null;
+    this.expanded = null;
+    this.view = null;
     this.confirming = null;
     this.spinner.hidden = true;
     this.input.setAttribute("aria-expanded", "false");
@@ -399,21 +426,11 @@ class Panel {
       });
     };
 
-    if (this.pendingCommand) return this.commandInput(text, generation);
-    if (target === "commands") {
-      this.set.setBest([]);
-      local(this.commandRows(text, { all: true }));
-      run(() => this.capabilityRows(text, { all: true }).then(local));
-      if (!this.private) run(() => this.pinnedMCPRows(text).then(local));
-      this.paint();
-      return;
+    if (target === "commands" || target === "mcp") {
+      this.metrics.local ??= this.win.performance.now() - started;
+      return this.paletteQuery(text, { mcpOnly: target === "mcp" });
     }
-    if (target === "mcp") {
-      this.set.setBest(this.commandRows(text, { all: true }).filter(row => row.key === "cmd:mcp"));
-      if (!this.private) run(() => this.pinnedMCPRows(text).then(local));
-      this.paint();
-      return;
-    }
+    this.view = null;
     if (target === "clipboard") return this.clipboardQuery(text, generation);
     if (!text) {
       this.set.titles = ["Suggested", "Recent"];
@@ -424,6 +441,7 @@ class Panel {
     this.set.setBest(this.bestRows(text, target));
     if ((!target && sourceOn("tabs")) || target === "tabs") local(this.tabRows(text).filter(row => !this.set.best.some(best => best.key === row.key)));
     if (!target) local(this.commandRows(text));
+    if (!target) this.loadRates(text);
     if (!this.private && (!target || target === "notes" || target === "apps")) run(async () => {
       const response = await lazy.LimaBridge.request("search.query", { query: text, limit: 18, ...(target === "notes" ? { source: "note" } : target === "apps" ? { source: "app" } : {}) });
       if (generation !== this.generation) return;
@@ -475,7 +493,7 @@ class Panel {
     // A deterministic answer (2100 / 2, 5 km to mi) is the best match.
     if (Services.prefs.getBoolPref(PREFS.tools, true)) {
       const random = n => { const bytes = new Uint8Array(n); this.win.crypto.getRandomValues(bytes); return bytes; };
-      const tool = nativeTool(text, { random });
+      const tool = nativeTool(text, { random, rates: this.cachedRates() });
       if (tool) rows.push({ key: `tool:${tool.tool}`, kind: "tool", icon: "calc", tool, title: tool.title, subtitle: tool.detail,
         action: "Copy", inline: true, copyText: tool.copy, run: () => this.copy(tool.copy, tool.secret ? "Copied" : `Copied ${tool.copy}`) });
     }
@@ -535,7 +553,7 @@ class Panel {
     const wanted = target === "notes" ? "note" : target === "files" ? "file" : target === "apps" ? "app" : null;
     const notesOn = target === "notes" || sourceOn("notes");
     const results = response.results
-      .filter(r => ["note", "app", "tool", "file"].includes(r.source) && !obsoleteCapability(r.action.payload?.id))
+      .filter(r => ["note", "app", "file"].includes(r.source) && !obsoleteCapability(r.action.payload?.id))
       .filter(r => !wanted || r.source === wanted)
       .filter(r => notesOn || r.source !== "note");
     // An activity record of opening a note or chat repeats that note or chat.
@@ -743,213 +761,388 @@ class Panel {
 
   // MARK: Commands
 
-  /** Lima's own commands, with natural-language aliases. */
-  builtinCommands() {
-    const open = url => () => lazy.LimaTabs.openOrFocus(this.win, url);
-    const theme = value => () => {
-      Services.prefs.setStringPref("lima.theme", value);
-      return { notice: value === "system" ? "Matching macOS" : `${value === "dark" ? "Dark" : "Light"} appearance` };
-    };
-    const commands = [
-      { id: "note", title: "Create Note", icon: "note", aliases: ["new note", "write a note", "notebook"],
-        run: () => lazy.LimaCreate.note(this.win) },
-      { id: "mini", title: "Open Mini Lima", icon: "web", aliases: ["mini window", "quick view", "small window", "floating window"], run: () => lazy.LimaMini.open() },
-      { id: "private", title: "Open private window", icon: "key", aliases: ["incognito", "private browsing", "new private window"], private: true, run: () => this.win.OpenBrowserWindow({ private: true }) },
-      { id: "reopen", title: "Reopen closed tab", icon: "undo", aliases: ["undo close tab", "restore tab", "bring back tab"], private: true, run: () => this.win.undoCloseTab() },
-      { id: "group-selection", title: "Group Selected Tabs", icon: "folder", aliases: ["group tabs", "new tab group"], private: true,
-        run: () => this.win.limaGroupSelection?.() ? undefined : { notice: "Select at least two ungrouped tabs." } },
-      { id: "clear-all", title: "Clear All Tabs", icon: "trash", aliases: ["close temporary tabs", "clear temporary tabs", "close all tabs"], private: true,
-        run: () => this.win.document.getElementById("cmd_zenCloseUnpinnedTabs").doCommand() },
-      { id: "clear-all-windows", title: "Close Temporary Tabs in All Windows…", icon: "trash",
-        aliases: ["clear every window", "close temporary tabs in all windows"],
-        confirm: () => "Close temporary tabs in all regular windows?",
-        run: async () => {
-          for (const win of Services.wm.getEnumerator("navigator:browser")) {
-            if (!win.closed && !lazy.PrivateBrowsingUtils.isWindowPrivate(win)) await win.limaClearTemporaryTabs?.(true);
-          }
-        } },
-      { id: "mute", title: "Mute sound", icon: "mute", aliases: ["mute", "silence", "turn off audio", "quiet", "shh"], capability: "audio.volume", input: "mute" },
-      { id: "output", title: "Change audio output", icon: "audio", aliases: ["speakers", "headphones", "airpods", "sound output", "audio device"], capability: "audio.output" },
-      { id: "volume", title: "Set volume", icon: "volume", aliases: ["volume", "louder", "quieter", "turn it up", "turn it down"], capability: "audio.volume" },
-      { id: "playpause", title: "Play or pause music", icon: "play", aliases: ["play", "pause", "music", "resume", "stop music"], capability: "media.playpause" },
-      { id: "next", title: "Next track", icon: "next", aliases: ["skip", "next song"], capability: "media.next" },
-      { id: "clipboard", title: "Clipboard history", icon: "copy", aliases: ["paste", "copied", "clipboard", "pasteboard"], run: () => {
-        this.win.setTimeout(() => LimaSearchPanel.open(this.win, "", { target: "clipboard" }), 0);
-      } },
-      { id: "extract", title: "Extract text from screen", icon: "paragraph", aliases: ["ocr", "copy text from screen", "read screen", "scan qr", "qr code", "screenshot text"], run: async () => {
-        const record = await lazy.LimaBridge.request("capture.take", { mode: "region" });
-        openExtraction(this.win, record.id);
-      } },
-      { id: "teach", title: "Teach Lima a task", icon: "spark", aliases: ["record", "automate", "automation", "macro", "teach", "repeat this"], run: () => lazy.LimaTeach.start(this.win) },
-      { id: "automations", title: "Your automations", icon: "bolt", aliases: ["automations", "recorded tasks", "macros"], run: () => lazy.LimaTabs.openOrFocus(this.win, "about:lima?view=automations") },
-      { id: "tools", title: "Lima tools", icon: "app", aliases: ["tools", "features", "what can lima do", "autonomous", "help"], run: () => lazy.LimaTabs.openOrFocus(this.win, "about:lima?view=tools") },
-      { id: "rewind", title: "Browsing Rewind", icon: "history", aliases: ["recently closed", "closed tabs", "reopen", "restore tabs", "history timeline"], run: () => lazy.LimaTabs.openOrFocus(this.win, "about:lima?view=rewind") },
-      { id: "cleanup", title: "Clean up tabs", icon: "check", aliases: ["organize tabs", "tidy tabs", "declutter", "duplicate tabs", "too many tabs"], run: () => lazy.LimaTabs.openOrFocus(this.win, "about:lima?view=cleanup") },
-      { id: "recipe", title: "Import recipe from this page", icon: "note", aliases: ["save recipe", "recipe", "cooking"], run: async () => {
-        const result = await lazy.LimaRecipes.importFrom(this.win);
-        if (result?.error) return { notice: result.error };
-        return null;
-      } },
-      { id: "research", title: "New research board", icon: "canvas", aliases: ["research", "compare options", "research board"], capability: "research.new" },
-      { id: "downloads", title: "Show downloads", icon: "download", aliases: ["downloads", "downloaded files"], private: true, run: () => lazy.LimaTabs.openOrFocus(this.win, "about:downloads") },
-      { id: "dark", title: "Use dark appearance", icon: "moon", aliases: ["dark mode", "night mode", "theme dark"], run: theme("dark") },
-      { id: "light", title: "Use light appearance", icon: "moon", aliases: ["light mode", "day mode", "theme light"], run: theme("light") },
-      { id: "system", title: "Match macOS appearance", icon: "moon", aliases: ["auto theme", "system theme"], run: theme("system") },
-      { id: "mcp", title: "Manage MCP Connections", icon: "sliders", aliases: ["integrations", "external MCP access"],
-        run: open("about:lima?view=integrations&section=connections") },
-      { id: "settings", title: "Open settings", icon: "sliders", aliases: ["preferences", "settings", "options"], run: open("about:lima?view=integrations") },
-      ...SETTINGS_SECTIONS.map(([section, title, words]) => ({ id: `settings:${section}`, title: title + " settings", icon: "sliders", aliases: [words, ...words.split(" ")], settings: true,
-        run: open(`about:lima?view=integrations&section=${section}`) })),
-    ];
-    return this.private ? commands.filter(command => command.private) : commands;
+  /** What run() receives: the window, the palette's context and helpers. */
+  commandContext() {
+    return { win: this.win, context: this.pctx ?? null, isPrivate: this.private, rates: this.cachedRates(),
+      close: () => this.close({ restoreFocus: false }),
+      openSearch: (target, text = "") => this.win.setTimeout(() => LimaSearchPanel.open(this.win, text, { target }), 0) };
   }
 
-  async pinnedMCPRows(text) {
-    const connections = await lazy.LimaBridge.request("mcp.connection.list");
-    return connections.flatMap(connection => (connection.pinned ?? []).flatMap(name => {
-      const title = name.replace(/[_-]+/g, " ").trim() || name;
-      const matched = text ? Math.max(matchScore(text, title), matchScore(text, connection.name + " " + title)) : 1;
-      if (!matched) return [];
-      const url = "about:lima?view=integrations&section=integrations&connection=" + encodeURIComponent(connection.id) +
-        "&mcpTool=" + encodeURIComponent(name);
-      return [{ key: "mcp:" + connection.id + ":" + name, kind: "command", icon: "integrations", title,
-        subtitle: connection.name, action: "Open Tool", command: true, matched,
-        run: () => lazy.LimaTabs.openOrFocus(this.win, url) }];
-    }));
+  /** Settings as rows the palette can rank. */
+  settingCommands() {
+    // Settings rank below commands that match as well: "tab" finds tab
+    // actions first, "tab previews" still finds its switch.
+    return SETTINGS.map(setting => ({ ...setting, id: `setting:${setting.id}`, group: "Settings", contexts: [], setting, weight: -25, run: () => {} }));
   }
 
-  /** How well `text` names a command: its title or any alias. */
-  commandScore(text, command) {
-    if (!text) return 1;
-    const scores = [command.title, ...(command.aliases ?? [])].map(name => matchScore(text, name));
-    return Math.max(...scores);
+  /** Registered commands plus settings (settings only while typing). */
+  paletteCommands({ settings = true, mcpOnly = false } = {}) {
+    const ctx = this.commandContext();
+    const commands = lazy.LimaCommands.list(ctx).filter(command => !mcpOnly || command.mcp || command.id === "mcp");
+    return settings && !mcpOnly ? [...commands, ...this.settingCommands()] : commands;
   }
 
-  commandRow(command, score) {
-    const onSettings = /^about:(lima\?view=integrations|preferences|settings)/.test(this.win.gBrowser.currentURI?.spec ?? "");
-    return { key: `cmd:${command.id}`, kind: "command", icon: command.icon ?? "bolt", title: command.title,
-      subtitle: command.settings ? "Settings" : "Command", action: "Run", command: true, matched: score,
-      inline: !!command.confirm || !!command.capability,
-      // Opened over Settings, settings pages rank higher.
-      inCurrentWorkspace: !!command.settings && onSettings,
-      run: () => this.runCommand(command) };
+  settingValue(setting) {
+    const prefs = Services.prefs;
+    if (setting.type === "bool") return prefs.getBoolPref(setting.pref, setting.default);
+    if (typeof setting.default === "number") return prefs.getIntPref(setting.pref, setting.default);
+    return prefs.getStringPref(setting.pref, setting.default);
   }
 
-  /** Built-in commands matching `text` (all of them for an empty query in
-   * the command scope). In All, only strong matches show. */
-  commandRows(text, { all = false } = {}) {
-    const rows = [];
-    for (const command of this.builtinCommands()) {
-      const score = this.commandScore(text, command);
-      if (!(all ? score > 0 : score >= 62)) continue;
-      const row = this.commandRow(command, score);
-      // The ranker scores titles; a match through an alias ("mute",
-      // "silence") ranks as strongly, through the row's own score.
-      const alias = text && score > matchScore(text, command.title) ? command.aliases.find(name => matchScore(text, name) === score) : null;
-      if (alias) Object.assign(row, { score: score * 14, subtitle: matchScore(text, command.title) ? row.subtitle : `${row.subtitle} · “${alias}”` });
-      if (!text) row.score = 600;
-      rows.push(row);
+  writeSetting(setting, value) {
+    if (setting.type === "bool") Services.prefs.setBoolPref(setting.pref, value === true);
+    else if (typeof setting.default === "number") {
+      const number = Math.round(Number(value));
+      if (!Number.isFinite(number)) throw new Error("Enter a number.");
+      Services.prefs.setIntPref(setting.pref, Math.max(setting.min ?? number, Math.min(setting.max ?? number, number)));
+    } else Services.prefs.setStringPref(setting.pref, String(value));
+  }
+
+  commandRow(command, { score = 1, alias = null, contextual = false } = {}) {
+    if (command.setting) {
+      const setting = command.setting;
+      const value = this.settingValue(setting);
+      return { key: `set:${setting.id}`, kind: "setting", icon: "sliders", title: setting.title, subtitle: setting.description, setting,
+        toggle: setting.type === "bool" ? value : undefined, valueLabel: setting.type === "bool" ? null : settingLabel(setting, value),
+        action: setting.type === "bool" ? (value ? "Turn Off" : "Turn On") : "Change", inline: true, matched: score,
+        score: alias ? score * 14 : undefined, run: () => this.runSetting(setting) };
     }
-    return rows;
+    const description = command.description ?? "";
+    return { key: command.id.startsWith("mcp:") ? command.id : `cmd:${command.id}`, kind: "command", icon: command.icon ?? "bolt",
+      title: command.title, suffix: command.suffix, subtitle: alias && !description.toLowerCase().includes(alias) ? `“${alias}” · ${description}` : description,
+      shortcut: command.shortcut || null, cmd: command, contextual, matched: score, score: alias ? score * 14 : undefined,
+      action: command.form && !command.quick ? "Open" : "Run", command: true, inline: true, run: () => this.runCommand(command) };
   }
 
-  /** Lima's capabilities (screenshots, generators, apps…) for the command
-   * scope; in All they arrive through search.query. */
-  async capabilityRows(text) {
-    if (this.private) return [];
-    const builtins = new Set(this.builtinCommands().map(command => command.capability).filter(Boolean));
-    const manifest = await this.manifest();
-    return manifest.filter(item => item.surfaces?.search !== false && !builtins.has(item.id) && !obsoleteCapability(item.id)).map(item => {
-      const score = text ? Math.max(matchScore(text, item.title), ...item.keywords.map(word => matchScore(text, word))) : 1;
-      if (!score) return null;
-      return { key: `cap:${item.id}`, kind: "command", icon: item.icon || "bolt", title: item.title, subtitle: item.summary, action: "Run", command: true,
-        inline: true, score: text ? 700 + score : 500, run: () => this.runCommand({ id: item.id, title: item.title, icon: item.icon, capability: item.id }) };
-    }).filter(Boolean);
+  /** In All: only strong command and setting matches join the results. */
+  commandRows(text) {
+    if (!text) return [];
+    const commands = this.paletteCommands();
+    return rankCommands(text, { commands, threshold: 62 }).slice(0, 4).map(entry => this.commandRow(entry.command, entry));
   }
 
-  /** Runs a command. One that needs details asks for them in place; one
-   * that can't be undone asks first. */
-  async runCommand(command) {
-    if (command.confirm && this.confirming !== command.id) {
-      const question = command.confirm();
-      if (!question) return this.flash("Nothing to close");
-      this.confirming = command.id;
+  /** ⌘K: every command, ranked; pinned, recent and fitting ones first when empty. */
+  paletteQuery(text, { mcpOnly = false } = {}) {
+    const commands = this.paletteCommands({ settings: !!text, mcpOnly });
+    const recent = this.private ? [] : lazy.LimaCommands.recent();
+    const pinned = lazy.LimaCommands.pinned();
+    let sections;
+    if (!text) {
+      sections = emptySections({ commands, context: this.pctx, recent, pinned }).map(section => ({ ...section,
+        items: section.items.map(command => this.commandRow(command, { contextual: section.id === "context" })) }));
+    } else {
+      const rows = rankCommands(text, { commands, context: this.pctx, recent, pinned }).map(entry => this.commandRow(entry.command, entry));
+      sections = rows.length ? [{ id: "commands", title: "Commands", items: rows }] : [];
+    }
+    if (mcpOnly && !text && !commands.some(command => command.mcp)) {
+      sections = [{ id: "commands", title: "Connections", items: commands.map(command => ({ ...this.commandRow(command),
+        subtitle: "Connect GitHub, Linear, Notion and other apps to use their tools here" })) }];
+    }
+    // Once the selection moved, rows keep their places: new ones append.
+    if (this.view?.frozen && this.view.text === text) {
+      const fresh = new Map(sections.flatMap(section => section.items).map(item => [item.key, item]));
+      const kept = this.view.sections.map(section => ({ ...section, items: section.items.filter(item => fresh.has(item.key)).map(item => fresh.get(item.key)) }));
+      const shown = new Set(kept.flatMap(section => section.items.map(item => item.key)));
+      const added = [...fresh.values()].filter(item => !shown.has(item.key));
+      if (added.length) {
+        if (kept.length) kept.at(-1).items.push(...added);
+        else kept.push({ id: "commands", title: "Commands", items: added });
+      }
+      sections = kept.filter(section => section.items.length);
+    }
+    this.view = { sections, text, frozen: this.view?.frozen && this.view.text === text, mcpOnly };
+    this.paint();
+  }
+
+  /** Re-ranks the palette when commands change (an MCP catalog arrives). */
+  watchCommands() {
+    if (this.unwatchCommands) return;
+    this.unwatchCommands = lazy.LimaCommands.onChange(() => {
+      this.win.clearTimeout(this.commandsTimer);
+      this.commandsTimer = this.win.setTimeout(() => {
+        if (this.isOpen && this.view && !this.expanded) this.paletteQuery(this.text(), { mcpOnly: this.view.mcpOnly });
+      }, 40);
+    });
+    this.win.addEventListener("unload", () => this.unwatchCommands(), { once: true });
+  }
+
+  /** The selection, the image under the pointer and the selected tabs, for
+   * ranking commands. Arrives a moment after the palette opens. */
+  async gatherContext(generation) {
+    const gBrowser = this.win.gBrowser;
+    const tab = gBrowser.selectedTab;
+    const url = gBrowser.selectedBrowser?.currentURI?.spec ?? "";
+    const group = tab.group && !tab.group.isZenFolder && !tab.group.hasAttribute?.("split-view-group") ? tab.group.label : null;
+    const base = { url, tabs: gBrowser.selectedTabs?.length ?? 1, group };
+    this.pctx = base;
+    if (base.tabs > 1 || group) {
+      this.paintPaletteChip();
+      if (this.view && !this.expanded) this.paletteQuery(this.text(), { mcpOnly: this.view.mcpOnly });
+    }
+    if (!/^https?:/.test(url)) return;
+    const actor = gBrowser.selectedBrowser.browsingContext?.currentWindowGlobal?.getActor("LimaPage");
+    const page = await Promise.race([actor?.sendQuery("palette:context").catch(() => null), new Promise(resolve => this.win.setTimeout(resolve, 200))]);
+    if (generation !== this.openGeneration || !this.isOpen || !page) return;
+    this.pctx = { ...base, text: this.private ? "" : page.text ?? "", image: page.image ?? null };
+    this.paintPaletteChip();
+    if (this.view && !this.expanded) this.paletteQuery(this.text(), { mcpOnly: this.view.mcpOnly });
+  }
+
+  /** Names the context the palette ranks by, with one-click removal. */
+  paintPaletteChip() {
+    const doc = this.doc;
+    const context = this.pctx;
+    const text = context?.text?.trim();
+    const what = context?.image ? ["image", "Image under the pointer", decodeURIComponent(context.image.split("/").pop()?.split("?")[0] || context.image)]
+      : text ? ["paragraph", "Selected text", text.length > 60 ? `${text.slice(0, 57)}…` : text]
+        : (context?.tabs ?? 1) > 1 ? ["tab", "Selected tabs", `${context.tabs} tabs`] : null;
+    this.contextChip.hidden = !what;
+    if (!what) { this.contextChip.replaceChildren(); return; }
+    this.contextChip.replaceChildren(glyph(doc, what[0]), el(doc, "span", { text: what[1] }), el(doc, "strong", { text: what[2] }),
+      el(doc, "button", { class: "lima-s-chip-remove", title: "Don't use", "aria-label": `Don't use the ${what[1].toLowerCase()}`,
+        onmousedown: event => event.preventDefault(),
+        onclick: () => { this.pctx = { url: this.pctx?.url }; this.paintPaletteChip(); this.input.focus(); this.query(); } }, "×"));
+  }
+
+  /** Runs a command: asks first when it needs confirmation, opens its form
+   * when it needs input, otherwise runs it. */
+  async runCommand(command, { values = null } = {}) {
+    if (command.confirm && this.confirming?.id !== command.id) {
+      const question = command.confirm(this.commandContext());
+      if (!question) return this.flash("Nothing to do");
+      this.confirming = command;
       this.setStatus("ask", question, "Press ↩ again to confirm.",
         this.button("Confirm", () => this.runCommand(command), true), this.button("Cancel", () => { this.confirming = null; this.clearStatus(); this.input.focus(); }));
       return;
     }
     this.confirming = null;
-    if (command.capability) {
-      const capability = (await this.manifest()).find(item => item.id === command.capability);
-      const input = command.input ?? "";
-      if (capability?.input && !input) return this.askForInput({ ...command, input: capability.input, title: capability.title || command.title });
-      return this.runCapability(command.capability, input);
+    this.clearStatus();
+    if (command.form && !values) {
+      const schema = await this.schemaFor(command);
+      if (schema && Object.keys(schema.properties ?? {}).length) {
+        if (!command.quick) return this.openForm(command, schema);
+        values = { ...defaultValues(schema), ...pruneValues(command.defaults?.(this.commandContext()) ?? {}) };
+      }
     }
+    return this.execute(command, values ?? pruneValues(command.defaults?.(this.commandContext()) ?? {}));
+  }
+
+  async schemaFor(command) {
+    return typeof command.form === "function" ? await command.form(this.commandContext()) : command.form;
+  }
+
+  keyFor(command) { return command.id.startsWith("mcp:") ? command.id : `cmd:${command.id}`; }
+
+  /** The form, expanded in place under its row, defaults filled. */
+  openForm(command, schema, values = null, key = this.keyFor(command)) {
+    const doc = this.doc;
+    const ctx = this.commandContext();
+    const pickFile = command.pickFile ? () => command.pickFile(ctx) : field => this.pickFile(field);
+    const form = buildSchemaForm(doc, schema, { values: values ?? pruneValues(command.defaults?.(ctx) ?? {}), pickFile, idPrefix: "lima-s-form" });
+    const message = el(doc, "div", { class: "lima-s-inline-status", role: "status", hidden: true });
+    const node = el(doc, "div", { class: "lima-s-inline", role: "group", "aria-label": command.title }, form.node, message);
+    node.addEventListener("keydown", event => this.onFormKey(event));
+    this.view && (this.view.frozen = true);
+    this.set?.freeze?.();
+    this.expanded = { key, command, schema, form, node, message };
+    this.selectedKey = key;
+    this.paint();
+    form.focus();
+    this.paintFoot();
+  }
+
+  onFormKey(event) {
+    const expanded = this.expanded;
+    if (!expanded) return;
+    if (event.key === "Enter" && !event.shiftKey && !event.altKey && !event.isComposing) {
+      if (event.target.localName === "button" || event.target.localName === "summary") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (expanded.form && event.metaKey) return this.openFull(expanded.command, expanded.form.read());
+      if (expanded.form) this.submitForm();
+    } else if (event.key === "c" && event.metaKey && expanded.result && !this.doc.getSelection?.()?.toString()) {
+      event.preventDefault();
+      this.copyResult();
+    }
+  }
+
+  async submitForm() {
+    const { form, command, setting } = this.expanded ?? {};
+    if (!form || this.running) return;
+    if (!form.check()) return;
+    const values = form.read();
+    if (setting) {
+      try { this.writeSetting(setting, values.value); } catch (error) { return this.inlineError(error); }
+      this.collapse();
+      this.flash(`${setting.title}: ${settingLabel(setting, this.settingValue(setting))}`);
+      return;
+    }
+    return this.execute(command, values);
+  }
+
+  /** ⌘↩: the full panel or tool, with what's been entered so far. */
+  openFull(command, values = {}) {
+    const ctx = this.commandContext();
+    if (command.setting) {
+      this.close({ restoreFocus: false });
+      return lazy.LimaTabs.openOrFocus(this.win, `about:lima?view=integrations&section=${command.setting.section}`);
+    }
+    if (!command.openFull) return command.form ? this.runCommand(command) : null;
     this.close({ restoreFocus: false });
-    const result = await command.run();
-    if (result?.notice) this.notify(result.notice);
+    return command.openFull(ctx, values);
+  }
+
+  inlineError(error) {
+    if (this.expanded?.message) {
+      this.expanded.message.hidden = false;
+      this.expanded.message.dataset.tone = "bad";
+      this.expanded.message.textContent = friendlyError(error);
+    } else this.setStatus("bad", "Command failed", friendlyError(error));
+  }
+
+  /** Runs `command` with `values` and shows what came back. */
+  async execute(command, values) {
+    if (this.running) return;
+    this.running = true;
+    const ctx = this.commandContext();
+    const key = this.keyFor(command);
+    if (this.expanded?.message) { this.expanded.message.hidden = false; delete this.expanded.message.dataset.tone; this.expanded.message.textContent = "Running…"; }
+    else this.spinner.hidden = false;
+    let result;
+    try {
+      result = await command.run(ctx, values ?? {});
+      if (!this.private && !command.mcp) lazy.LimaCommands.remember(command.id);
+    } catch (error) {
+      dump(`[lima] command ${command.id} failed: ${error?.message ?? error}\n`);
+      this.running = false;
+      this.spinner.hidden = true;
+      if (!this.isOpen) return this.notify(friendlyError(error), "bad");
+      return this.inlineError(error);
+    }
+    this.running = false;
+    this.spinner.hidden = true;
+    if (result?.keepOpen) return result;
+    if (!result || result.notice) {
+      if (this.isOpen) this.close({ restoreFocus: false });
+      if (result?.notice) this.notify(result.notice, "ok", result.undo);
+      return result;
+    }
+    this.showResult(command, result, values, key);
     return result;
   }
 
-  /** A command that needs details: the token becomes the command, the
-   * input asks for its details, and Enter runs it. */
-  askForInput(command) {
-    this.pendingCommand = command;
-    this.target = "commands";
-    this.input.value = "";
-    this.paintScope();
-    this.selectedKey = null;
-    this.clearStatus();
-    this.input.focus();
-    this.query();
+  /** A result in place of the form: text, a table or an image, with Copy,
+   * Save to Notebook and (when it can be undone) Undo. */
+  showResult(command, result, values, key) {
+    const doc = this.doc;
+    if (!this.isOpen) { this.applyTheme(); this.scrim.hidden = false; }
+    const copyText = result.copyText ?? result.text ?? (result.table ? [result.table.columns, ...result.table.rows].map(row => row.join("\t")).join("\n") : null);
+    let body;
+    if (result.image) body = el(doc, "img", { class: "lima-s-result-image", src: result.image, alt: result.title ?? "Result" });
+    else if (result.table) {
+      body = el(doc, "div", { class: "lima-s-result-table" }, el(doc, "table", {},
+        el(doc, "thead", {}, el(doc, "tr", {}, result.table.columns.map(column => el(doc, "th", { text: column })))),
+        el(doc, "tbody", {}, result.table.rows.map(row => el(doc, "tr", {}, row.map(cell => el(doc, "td", { text: cell })))))));
+    } else body = el(doc, "pre", { class: `lima-s-result-text${result.code ? " code" : ""}`, tabindex: "0", text: String(result.text ?? "").slice(0, 100000) });
+    const message = el(doc, "div", { class: "lima-s-inline-status", role: "status", hidden: true });
+    const actions = el(doc, "div", { class: "lima-s-result-actions" },
+      copyText ? this.button("Copy", () => this.copyResult(), true) : null,
+      result.notebook === false || this.private ? null : this.button("Save to Notebook", async () => {
+        try {
+          const markdown = result.image ? `![${result.title ?? command.title}](${result.image})` : result.table
+            ? [`| ${result.table.columns.join(" | ")} |`, `| ${result.table.columns.map(() => "---").join(" | ")} |`,
+              ...result.table.rows.map(row => `| ${row.map(cell => String(cell).replace(/\|/g, "\\|").replace(/\n/g, " ")).join(" | ")} |`)].join("\n")
+            : result.code ? `\`\`\`\n${result.text}\n\`\`\`` : String(result.text);
+          await lazy.LimaCommands.saveToNotebook(this.win, `${command.title}${command.suffix ? ` · ${command.suffix}` : ""}`, markdown);
+          this.flash("Saved to Notebook");
+        } catch (error) { this.inlineError(error); }
+      }),
+      ...(result.actions ?? []).map(([label, run]) => this.button(label, () => { try { run(); } catch (error) { this.inlineError(error); } })),
+      result.undo ? this.button("Undo", async () => {
+        try { await result.undo(); this.collapse(); this.flash("Undone"); } catch (error) { this.inlineError(error); }
+      }) : null,
+      command.form ? this.button("Options", async () => this.openForm(command, await this.schemaFor(command), values, key)) : null);
+    const node = el(doc, "div", { class: "lima-s-inline lima-s-result", role: "group", "aria-label": `${command.title} result` },
+      result.title ? el(doc, "div", { class: "lima-s-result-title", text: result.title }) : null, body, actions, message);
+    node.addEventListener("keydown", event => this.onFormKey(event));
+    if (this.view) this.view.frozen = true;
+    else this.set?.freeze();
+    this.expanded = { key, command, result, node, message, copyText };
+    this.selectedKey = key;
+    this.paint();
+    (actions.querySelector("button") ?? body).focus();
+    this.paintFoot();
   }
 
-  async commandInput(text, generation) {
-    const command = this.pendingCommand;
-    this.set.titles = [command.title];
-    const run = input => ({ key: `run:${input}`, kind: "command", icon: command.icon ?? "bolt", title: input || `Run ${command.title}`,
-      subtitle: input ? command.title : command.input?.required ? command.input.placeholder : "Without details", action: "Run", inline: true, command: true,
-      run: () => this.runCapability(command.capability ?? command.id, input) });
-    if ((command.capability ?? command.id) === "audio.output") {
-      // Devices to choose from, filtered as you type.
-      this.set.setBest([]);
-      this.set.loading = true;
+  copyResult() {
+    const text = this.expanded?.copyText;
+    if (!text) return;
+    this.copy(text, this.expanded.result?.secret ? "Copied" : "Copied");
+  }
+
+  /** Folds the form or result back into its row. */
+  collapse() {
+    if (!this.expanded) return;
+    this.expanded = null;
+    this.paint();
+    this.input.focus();
+    this.paintFoot();
+  }
+
+  /** A setting's row: switches flip in place; choices and numbers open a
+   * one-field form. */
+  runSetting(setting) {
+    if (setting.type === "bool") {
+      const value = !this.settingValue(setting);
+      this.writeSetting(setting, value);
+      if (this.view) this.view.sections = this.view.sections.map(section => ({ ...section,
+        items: section.items.map(item => item.key === `set:${setting.id}` ? this.commandRow({ setting }) : item) }));
+      if (this.set) for (const list of [this.set.best, this.set.local, this.set.pool]) {
+        for (let index = 0; index < list.length; index++) if (list[index].key === `set:${setting.id}`) list[index] = { ...list[index], ...this.commandRow({ setting }) };
+      }
       this.paint();
-      const devices = await lazy.LimaBridge.request("audio.outputs").catch(() => []);
-      if (generation !== this.generation) return;
-      this.set.loading = false;
-      this.set.setBest(devices.filter(device => !text || matchScore(text, device.name) > 0).slice(0, 8).map(device => ({
-        ...run(device.name), key: `device:${device.id ?? device.name}`, icon: "audio", subtitle: device.isDefault || device.default ? "Current output" : "Audio output" })));
-      this.paint();
+      this.flash(`${setting.title} ${value ? "on" : "off"}`);
       return;
     }
-    this.set.setBest(text || !command.input?.required ? [run(text)] : []);
-    this.paint();
+    const schema = settingSchema(setting);
+    this.openForm({ id: `setting:${setting.id}`, title: setting.title, setting }, schema, { value: this.settingValue(setting) }, `set:${setting.id}`);
+    this.expanded.setting = setting;
   }
 
-  async runCapability(id, input = "") {
-    const q = encodeURIComponent;
-    this.setStatus("busy", "Running command…");
-    const executionId = Services.uuid.generateUUID().toString().slice(1, -1);
-    const result = await lazy.LimaBridge.request("capabilities.run", { id, input, executionId });
-    this.pendingCommand = null;
-    if (result?.type === "open") { this.close({ restoreFocus: false }); return lazy.LimaTabs.openOrFocus(this.win, result.url); }
-    if (result?.type === "notice") { this.close(); this.notify(result.message); return result; }
-    if (result?.type === "text") {
-      // A short answer (a password, a format) stays in Search with Copy.
-      this.setStatus("ok", result.text.length > 240 ? `${result.text.slice(0, 237)}…` : result.text, "",
-        this.button("Copy", () => this.copy(result.text, "Copied"), true));
-      return result;
-    }
-    // Other results open their result tab, which reads this execution;
-    // opening or refreshing it never runs the command again.
-    this.close({ restoreFocus: false });
-    return lazy.LimaTabs.openOrFocus(this.win, `about:lima?run=${q(id)}&execution=${q(executionId)}${input ? `&input=${q(input)}` : ""}`);
+  pickFile(field) {
+    const picker = Cc["@mozilla.org/filepicker;1"].createInstance(Ci.nsIFilePicker);
+    picker.init(this.win.browsingContext, `Choose ${field.label.toLowerCase()}`, Ci.nsIFilePicker.modeOpen);
+    return new Promise(resolve => picker.open(result => resolve(result === Ci.nsIFilePicker.returnOK ? picker.file.path : null)));
   }
 
-  /** A short confirmation after Search has closed. */
-  notify(message) {
-    import("resource://lima/LimaSidebar.sys.mjs").then(({ showSidebarNotice }) => showSidebarNotice(this.win, { title: message, tone: "ok" })).catch(() => {});
+  /** Currency rates (European Central Bank, per euro), at most a day old.
+   * Fetched only when a query reads as money, never in private windows,
+   * and only while search suggestions may use the network. */
+  cachedRates() {
+    try {
+      const saved = JSON.parse(Services.prefs.getStringPref(PREFS.rates, "null"));
+      return saved?.rates ? saved : null;
+    } catch { return null; }
+  }
+
+  loadRates(text) {
+    const saved = this.cachedRates();
+    if (this.private || this.ratesLoading || !looksLikeCurrency(text) || !Services.prefs.getBoolPref(PREFS.suggest, true)) return;
+    if (saved && Date.now() - (saved.fetchedAt ?? 0) < 12 * 3600_000) return;
+    this.ratesLoading = this.win.fetch("https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml", { credentials: "omit", cache: "no-cache" })
+      .then(response => response.ok ? response.text() : Promise.reject(new Error(response.status)))
+      .then(xml => {
+        const rates = Object.fromEntries([...xml.matchAll(/currency=['"]([A-Z]{3})['"]\s+rate=['"]([\d.]+)['"]/g)].map(([, code, rate]) => [code, Number(rate)]));
+        if (!Object.keys(rates).length) return;
+        Services.prefs.setStringPref(PREFS.rates, JSON.stringify({ date: xml.match(/time=['"](\d{4}-\d{2}-\d{2})['"]/)?.[1] ?? null, rates, fetchedAt: Date.now() }));
+        if (this.isOpen && this.text() === text && !this.set?.frozen) this.query();
+      }).catch(() => {}).finally(() => { this.ratesLoading = null; });
+  }
+
+  /** A short confirmation after Search has closed, with Undo when given. */
+  notify(message, tone = "ok", undo = null) {
+    import("resource://lima/LimaSidebar.sys.mjs").then(({ showSidebarNotice }) => showSidebarNotice(this.win, { title: message, tone,
+      actions: undo ? [["Undo", () => Promise.resolve(undo()).catch(() => {})]] : [] })).catch(() => {});
   }
 
   // MARK: Actions
@@ -987,14 +1180,8 @@ class Panel {
       case "openContext": return lazy.LimaTabs.openOrFocus(this.win, "about:lima?view=activity");
       case "openApp": return lazy.LimaBridge.request("system.openApp", { path: p.path });
       case "copyText": return clipboard().copyString(p.text ?? result.title);
-      case "runCapability": return this.runCommand({ id: p.id, title: result.title, capability: p.id });
     }
     return null;
-  }
-
-  manifest() {
-    this.capabilities ??= lazy.LimaBridge.request("capabilities.list").catch(() => { this.capabilities = null; return []; });
-    return this.capabilities;
   }
 
   copy(text, message = "Copied") {
@@ -1011,7 +1198,6 @@ class Panel {
   /** One activation per gesture. Inline actions keep the panel; everything
    * else closes first and hands focus to the destination. */
   async activate(item) {
-    if (item.key === MORE) return this.showMore();
     if (this.running) return;
     const query = this.text();
     if (item.inline) {
@@ -1034,12 +1220,14 @@ class Panel {
     }
   }
 
+  /** The rest of the results, appended below what's shown (scrolling to
+   * the end, or arrowing past the last row). */
   showMore() {
-    const index = this.items.findIndex(item => item.key === MORE);
+    if (this.view || !this.set || this.set.expanded || !this.set.layout().hidden) return false;
+    this.set.freeze();
     this.set.expand();
     this.paint();
-    this.selectedKey = this.items[Math.max(0, index)]?.key ?? this.selectedKey;
-    this.paint();
+    return true;
   }
 
   /** → on a row: what else it can do, in place of the results. */
@@ -1056,7 +1244,16 @@ class Panel {
     } else if (item.kind === "tab") {
       actions.push({ key: "act:switch", icon: "tab", title: "Switch to tab", action: "Switch", run: item.run });
       actions.push({ key: "act:close", icon: "close", title: "Close tab", action: "Close", inline: true, run: () => { this.actionsFor = null; this.closeTab(item); } });
-    } else if (!item.ai && item.key !== MORE) actions.push({ key: "act:open", icon: item.icon ?? "search", title: item.action ?? "Open", action: item.action ?? "Open", run: item.run, inline: item.inline });
+    } else if (item.cmd || item.setting) {
+      const command = item.cmd ?? { id: `setting:${item.setting.id}`, setting: item.setting };
+      actions.push({ key: "act:run", icon: item.icon, title: item.setting ? item.action : `Run ${item.title}`, action: item.action, inline: true, run: () => { this.actionsFor = null; this.paint(); return item.run(); } });
+      if (item.cmd?.openFull || item.setting) actions.push({ key: "act:full", icon: "sliders", title: item.setting ? "Open in Settings" : "Open the Full Tool", action: "Open", inline: true, run: () => this.openFull(command) });
+      if (item.cmd) {
+        const pinned = lazy.LimaCommands.isPinned(item.cmd.id);
+        actions.push({ key: "act:pin", icon: "star", title: pinned ? "Unpin" : "Pin to the Top", action: pinned ? "Unpin" : "Pin", inline: true,
+          run: () => { lazy.LimaCommands.setPinned(item.cmd.id, !pinned); this.actionsFor = null; this.flash(pinned ? "Unpinned" : "Pinned"); this.query(); } });
+      }
+    } else if (!item.ai) actions.push({ key: "act:open", icon: item.icon ?? "search", title: item.action ?? "Open", action: item.action ?? "Open", run: item.run, inline: item.inline });
     const copyable = item.copyText ?? item.url;
     if (copyable) actions.push({ key: "act:copy", icon: "copy", title: item.url ? "Copy link" : "Copy", action: "Copy", inline: true, run: () => this.copy(copyable, item.url ? "Link copied" : "Copied") });
     if (actions.length < 2) return false;
@@ -1157,12 +1354,18 @@ class Panel {
     const icon = swatch ? el(doc, "span", { class: "lima-s-swatch" })
       : item.image ? picture(doc, item.image, item.icon) : glyph(doc, item.icon ?? "search");
     if (swatch) icon.style.background = swatch;
-    const trailing = selected
-      ? el(doc, "span", { class: "lima-s-action", "aria-hidden": "true" }, el(doc, "kbd", { text: "↩" }), ` ${item.action ?? "Open"}`)
-      : item.shortcut ? el(doc, "span", { class: "lima-s-shortcut", "aria-hidden": "true" }, el(doc, "kbd", { text: item.shortcut }))
-        : (item.when ?? item.lastUsed) && item.kind !== "tab" ? el(doc, "span", { class: "lima-s-when", text: ago(item.when ?? item.lastUsed) }) : null;
-    return el(doc, "div", { id: `lima-s-option-${index}`, class: `lima-s-row${item.key === MORE ? " lima-s-more" : ""}${tool ? " lima-s-tool" : ""}`,
+    if (item.suffix) title.append(el(doc, "span", { class: "lima-s-suffix", text: ` · ${item.suffix}` }));
+    const expanded = this.expanded?.key === item.key;
+    const trailing = item.toggle !== undefined
+      ? el(doc, "span", { class: "lima-s-switch", "data-on": String(!!item.toggle), "aria-hidden": "true" })
+      : item.valueLabel ? el(doc, "span", { class: "lima-s-value", text: item.valueLabel })
+        : item.shortcut ? el(doc, "span", { class: "lima-s-shortcut", "aria-hidden": "true" }, el(doc, "kbd", { text: item.shortcut }))
+          : selected && !expanded ? el(doc, "span", { class: "lima-s-action", "aria-hidden": "true" }, el(doc, "kbd", { text: "↩" }), ` ${item.action ?? "Open"}`)
+            : (item.when ?? item.lastUsed) && item.kind !== "tab" ? el(doc, "span", { class: "lima-s-when", text: ago(item.when ?? item.lastUsed) }) : null;
+    return el(doc, "div", { id: `lima-s-option-${index}`, class: `lima-s-row${tool ? " lima-s-tool" : ""}`,
       role: "option", "aria-selected": String(selected), "data-key": item.key, "data-kind": kind,
+      "aria-expanded": item.cmd?.form || (item.setting && item.toggle === undefined) ? String(expanded) : null,
+      "aria-checked": item.toggle !== undefined ? String(!!item.toggle) : null,
       onmousemove: () => { if (this.selectedKey !== item.key) this.select(item.key); },
       onmousedown: event => { event.preventDefault(); this.activate(item); } },
       el(doc, "span", { class: "lima-s-icon", "data-kind": kind }, icon),
@@ -1176,30 +1379,33 @@ class Panel {
   paintRows() {
     const doc = this.doc;
     const text = this.text();
-    const { sections, headings, hidden, reserve } = this.set.layout();
+    const { sections, headings, hidden, reserve } = this.view
+      ? { sections: this.view.sections, headings: this.view.sections.length > 1, hidden: 0, reserve: 0 } : this.set.layout();
+    this.hidden = hidden;
     this.items = sections.flatMap(section => section.items);
-    if (hidden) this.items.push({ key: MORE, icon: "chevron", title: `Show ${hidden} more result${hidden === 1 ? "" : "s"}`, action: "Show" });
     if (!this.items.some(item => item.key === this.selectedKey)) this.selectedKey = this.items[0]?.key ?? null;
 
     const nodes = [];
     let index = 0;
     for (const section of sections) {
       const label = `lima-s-group-${section.id}`;
-      const showHeading = headings || (section.id === "best" && this.set.titles && section.items.length);
+      const showHeading = headings || (section.id === "best" && this.set?.titles && section.items.length);
       nodes.push(el(doc, "div", { role: "group", "aria-labelledby": showHeading ? label : null, "aria-label": showHeading ? null : section.title, class: "lima-s-section", "data-section": section.id },
         showHeading ? el(doc, "div", { id: label, class: "lima-s-group", role: "presentation", text: section.title }) : null,
-        section.items.map(item => this.row(item, index++))));
+        section.items.flatMap(item => {
+          const row = this.row(item, index++);
+          return this.expanded?.key === item.key ? [row, this.expanded.node] : [row];
+        })));
     }
-    if (hidden) nodes.push(this.row(this.items.at(-1), index));
     // Space kept for suggestions still loading, so they don't push rows.
     if (reserve && text) {
       const space = el(doc, "div", { class: "lima-s-reserve", "aria-hidden": "true" });
       space.style.height = `${reserve * 36}px`;
       nodes.push(space);
     }
-    if (!this.items.length && !this.set.loading) {
-      const hint = this.pendingCommand ? (this.pendingCommand.input?.placeholder ?? "Type the details")
-        : text ? "No matches" : this.target ? `Type to search ${scopeLabel(this.target).toLowerCase()}` : EMPTY_HINT;
+    if (!this.items.length && !(this.set?.loading && !this.view)) {
+      const hint = this.target === "commands" && text ? "No commands or settings match" : text ? "No matches"
+        : this.target ? `Type to search ${scopeLabel(this.target).toLowerCase()}` : EMPTY_HINT;
       nodes.push(el(doc, "div", { class: "lima-s-empty", text: hint }));
     }
     this.results.replaceChildren(...nodes);
@@ -1223,15 +1429,23 @@ class Panel {
     const item = this.items.find(entry => entry.key === this.selectedKey);
     const parts = [];
     const text = this.text();
-    if (this.actionsFor) {
+    if (this.expanded?.form) {
+      parts.push(hint("↩", "Run"));
+      if (this.expanded.command.openFull || this.expanded.setting) parts.push(hint("⌘↩", this.expanded.setting ? "Open in Settings" : "Open full tool"));
+      parts.push(hint("⇥", "Next field"), hint("esc", "Cancel"));
+    } else if (this.expanded?.result) {
+      parts.push(hint("⌘C", "Copy"), hint("esc", "Done"));
+    } else if (this.actionsFor) {
       parts.push(hint("↑↓", "Navigate"), hint("↩", item?.action ?? "Choose"), hint("esc", "Back"));
     } else {
       if (this.items.length > 1) parts.push(hint("↑↓", "Navigate"));
       if (item) parts.push(hint("↩", item.action ?? "Open"));
+      if (item?.cmd?.openFull) parts.push(hint("⌘↩", "Full tool"));
       if (item?.closeTab) parts.push(hint("⌘⌫", "Close tab"));
-      if (!this.pendingCommand) parts.push(hint("⇥", "Scope"));
-      if (item && (item.browser || item.kind === "tab")) parts.push(hint("→", "More"));
+      if (!this.view) parts.push(hint("⇥", "Scope"));
+      if (item && (item.browser || item.kind === "tab" || item.cmd || item.setting)) parts.push(hint("→", "More"));
       parts.push(hint("esc", "Close"));
+      if (this.hidden) parts.push(el(doc, "span", { class: "lima-s-more-hint" }, `${this.hidden} more ↓`));
     }
     this.foot.replaceChildren(...parts);
   }
@@ -1249,7 +1463,7 @@ class Panel {
     this.win.clearTimeout(this.announceTimer);
     this.announceTimer = this.win.setTimeout(() => {
       if (!this.isOpen) return;
-      const count = this.items.filter(item => item.key !== MORE).length;
+      const count = this.items.length;
       this.live.textContent = text ? `${count} result${count === 1 ? "" : "s"}` : count ? `${count} recent` : EMPTY_HINT;
     }, 450);
   }
@@ -1268,7 +1482,8 @@ class Panel {
   }
 
   select(key) {
-    if (!this.actionsFor) this.set.freeze();
+    if (this.view) this.view.frozen = true;
+    else if (!this.actionsFor) this.set.freeze();
     this.selectedKey = key;
     if (this.actionsFor) {
       for (const node of this.results.querySelectorAll("[role=option]")) node.setAttribute("aria-selected", String(node.dataset.key === key));
@@ -1298,14 +1513,13 @@ class Panel {
     if (event.key === "Escape") {
       event.preventDefault();
       // Close what's expanded first, then Search.
-      if (this.actionsFor) { this.actionsFor = null; this.paint(); }
+      if (this.expanded) this.collapse();
+      else if (this.actionsFor) { this.actionsFor = null; this.paint(); }
       else if (this.confirming) { this.confirming = null; this.clearStatus(); }
-      else if (this.pendingCommand) { this.pendingCommand = null; this.paintScope(); this.query(); }
       else this.close();
-    } else if (event.key === "Backspace" && !event.metaKey && caretAtStart && (this.target || this.pendingCommand)) {
+    } else if (event.key === "Backspace" && !event.metaKey && caretAtStart && this.target) {
       event.preventDefault();
-      if (this.pendingCommand) { this.pendingCommand = null; this.paintScope(); this.query(); }
-      else this.setTarget(null);
+      this.setTarget(null);
     } else if (event.key === "Backspace" && event.metaKey && item?.closeTab && caretAtEnd) {
       event.preventDefault();
       this.closeTab(item);
@@ -1316,7 +1530,12 @@ class Panel {
       event.preventDefault();
       const value = event.shiftKey ? item.url : item.copyText ?? item.url ?? item.title;
       this.copy(value, value === item.url ? "Link copied" : "Copied");
-    } else if (event.key === "Tab" && !event.altKey && !event.metaKey && !event.ctrlKey && !this.pendingCommand) {
+    } else if (event.key === "Tab" && this.expanded && !event.shiftKey) {
+      // Into the expanded form or result.
+      event.preventDefault();
+      if (this.expanded.form) this.expanded.form.focus();
+      else this.expanded.node.querySelector("button, pre")?.focus();
+    } else if (event.key === "Tab" && !event.altKey && !event.metaKey && !event.ctrlKey) {
       event.preventDefault();
       if (this.scopeMatches?.length) { this.completeScope(this.scopeMatches[event.shiftKey ? this.scopeMatches.length - 1 : 0]); return; }
       this.cycleTarget(event.shiftKey);
@@ -1326,6 +1545,10 @@ class Panel {
       event.preventDefault();
       this.actionsFor = null;
       this.paint();
+    } else if (event.key === "Enter" && event.metaKey && !event.shiftKey && (item?.cmd || item?.setting)) {
+      // ⌘↩ on a command: its full panel or tool.
+      event.preventDefault();
+      this.openFull(item.cmd ?? { id: `setting:${item.setting.id}`, setting: item.setting });
     } else if (event.key === "Enter" && event.metaKey && event.shiftKey) {
       // ⌘⇧↩ opens a browser result in the background.
       event.preventDefault();
@@ -1335,18 +1558,24 @@ class Panel {
       this.previewClip(item);
     } else if (event.key === "ArrowDown" || (event.key === "n" && event.ctrlKey)) {
       event.preventDefault();
+      if (this.expanded) this.collapse();
+      if (index === this.items.length - 1 && this.showMore()) {
+        const next = this.items[index + 1]?.key;
+        if (next) this.select(next);
+        return;
+      }
       const next = this.items[Math.min(this.items.length - 1, index + 1)]?.key;
       if (next) this.select(next);
     } else if (event.key === "ArrowUp" || (event.key === "p" && event.ctrlKey)) {
       event.preventDefault();
+      if (this.expanded) this.collapse();
       const previous = this.items[Math.max(0, index - 1)]?.key;
       if (previous) this.select(previous);
     } else if (event.key === "Enter") {
       event.preventDefault();
-      if (this.confirming) {
-        const command = this.builtinCommands().find(entry => entry.id === this.confirming);
-        if (command) { this.runCommand(command); return; }
-      }
+      if (this.confirming) { this.runCommand(this.confirming); return; }
+      // The row's form is open: Return moves into it.
+      if (this.expanded?.key === item?.key && this.expanded.form) { this.expanded.form.focus(); return; }
       if (item) this.activate(item);
     }
   }
@@ -1427,6 +1656,13 @@ export const LimaSearchPanel = {
    * is open keeps the query and focuses the input. */
   install(win) {
     this.installAddressBar(win);
+    // Build the panel and load the command list while the window is idle,
+    // so the first ⌘T or ⌘K shows within the 50 ms budget.
+    win.requestIdleCallback?.(() => {
+      if (win.closed) return;
+      if (!panels.has(win)) panels.set(win, new Panel(win));
+      lazy.LimaCommands.list({ win, isPrivate: lazy.PrivateBrowsingUtils.isWindowPrivate(win) });
+    }, { timeout: 4000 });
     // Browsing Rewind in the History menu, after Firefox's recently closed
     // tabs and windows. ⇧⌘H stays Firefox's History sidebar.
     if (!win.limaRewindMenu && !lazy.PrivateBrowsingUtils.isWindowPrivate(win)) {

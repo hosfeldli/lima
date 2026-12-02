@@ -186,6 +186,42 @@ export function convert(text) {
   return { value, from: `${fmt(amount)} ${from.name}`, to: `${fmt(value, 4)} ${to.name}`, unit: to.name };
 }
 
+// MARK: Currency
+
+const CURRENCY_NAMES = {
+  usd: "USD", dollar: "USD", dollars: "USD", "$": "USD", "us$": "USD", eur: "EUR", euro: "EUR", euros: "EUR", "€": "EUR",
+  gbp: "GBP", pound: "GBP", pounds: "GBP", "£": "GBP", jpy: "JPY", yen: "JPY", "¥": "JPY", chf: "CHF", franc: "CHF", francs: "CHF",
+  cad: "CAD", aud: "AUD", nzd: "NZD", cny: "CNY", yuan: "CNY", rmb: "CNY", inr: "INR", rupee: "INR", rupees: "INR", "₹": "INR",
+  krw: "KRW", won: "KRW", "₩": "KRW", sek: "SEK", nok: "NOK", dkk: "DKK", pln: "PLN", czk: "CZK", huf: "HUF", ron: "RON",
+  try: "TRY", lira: "TRY", mxn: "MXN", peso: "MXN", pesos: "MXN", brl: "BRL", real: "BRL", reais: "BRL", zar: "ZAR", rand: "ZAR",
+  sgd: "SGD", hkd: "HKD", thb: "THB", baht: "THB", idr: "IDR", myr: "MYR", php: "PHP", ils: "ILS", shekel: "ILS", isk: "ISK",
+};
+const CURRENCY = new RegExp(String.raw`^(?:([$€£¥₹₩])\s*)?(-?\d[\d,]*(?:\.\d+)?)\s*([a-z]{3}|[a-z]+|[$€£¥₹₩])?\s+(?:to|in|into|as|=)\s+([a-z]{3}|[a-z]+|[$€£¥₹₩])$`, "i");
+
+/** True when `text` reads as a currency conversion ("100 usd to eur",
+ * "$20 in yen"), so rates are worth loading. */
+export function looksLikeCurrency(text) {
+  const match = String(text ?? "").trim().toLowerCase().match(CURRENCY);
+  if (!match) return false;
+  const from = CURRENCY_NAMES[match[1] ?? match[3] ?? ""], to = CURRENCY_NAMES[match[4]];
+  return !!from && !!to && from !== to;
+}
+
+/** "100 usd to eur" with `rates` ({ date, rates: { USD: 1.08, … } }, per
+ * one euro, as the European Central Bank publishes them). */
+export function currency(text, rates) {
+  const match = String(text ?? "").trim().toLowerCase().match(CURRENCY);
+  if (!match || !rates?.rates) return null;
+  const from = CURRENCY_NAMES[match[1] ?? match[3] ?? ""], to = CURRENCY_NAMES[match[4]];
+  if (!from || !to || from === to) return null;
+  const per = code => code === "EUR" ? 1 : rates.rates[code];
+  if (!per(from) || !per(to)) return null;
+  const amount = Number(match[2].replace(/,/g, ""));
+  const value = amount / per(from) * per(to);
+  const money = (number, code) => new Intl.NumberFormat("en-US", { style: "currency", currency: code, maximumFractionDigits: code === "JPY" || code === "KRW" ? 0 : 2 }).format(number);
+  return { value, from: money(amount, from), to: money(value, to), date: rates.date, code: to };
+}
+
 // MARK: Time zones and dates
 
 export const CITIES = {
@@ -315,13 +351,20 @@ export function textTool(text) {
   return { title: `${fmt(words)} word${words === 1 ? "" : "s"}, ${fmt([...body].length)} characters`, detail: "Count", copy: String(words) };
 }
 
+const shortDate = iso => {
+  const date = new Date(`${iso}T12:00:00Z`);
+  return Number.isNaN(date.getTime()) ? iso : date.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+};
+
 // MARK: Entry point
 
 /** The one native answer for `text`, or null. `random(n)` returns n random
  * bytes; `now` is the current time (tests pass fixed values). */
-export function nativeTool(text, { random = null, now = new Date() } = {}) {
+export function nativeTool(text, { random = null, now = new Date(), rates = null } = {}) {
   const query = String(text ?? "").trim();
   if (!query || query.length > 200) return null;
+  const money = currency(query, rates);
+  if (money) return { tool: "currency", title: money.to, detail: `${money.from} =${money.date ? ` · ${shortDate(money.date)} rate` : ""}`, copy: plain(Math.round(money.value * 100) / 100) };
   const conversion = convert(query);
   if (conversion) return { tool: "convert", title: conversion.to, detail: `${conversion.from} =`, copy: plain(conversion.value) };
   const clock = worldTime(query, now);

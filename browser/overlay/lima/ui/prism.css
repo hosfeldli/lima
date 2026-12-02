@@ -2450,4 +2450,27 @@ a.note-link:hover { border-bottom-style: solid; }
 .mcp-form label.row { display: flex; }
 .mcp-form fieldset { display: grid; gap: 6px; min-inline-size: 0; }
 .mcp-form > button { justify-self: start; }
+/* Schema forms (schema-form.sys.mjs), as in the command palette. */
+.lima-form-fields { display: grid; gap: 10px; }
+.lima-form-field { display: grid; grid-template-columns: 160px minmax(0, 1fr); align-items: center; gap: 3px 12px; }
+.lima-form-field.lima-form-wide { grid-template-columns: 1fr; }
+.lima-form-label { color: var(--lima-secondary); font-size: 12px; }
+.lima-form-help, .lima-form-error { grid-column: 2; font-size: 11.5px; }
+.lima-form-wide :is(.lima-form-help, .lima-form-error) { grid-column: 1; }
+.lima-form-help { color: var(--lima-muted); }
+.lima-form-error { color: var(--lima-error); }
+.lima-form-error[hidden] { display: none; }
+.lima-form-field textarea { min-block-size: 5rem; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+.lima-form-switch { justify-self: start; }
+.lima-form-file, .lima-form-row { display: flex; gap: 6px; align-items: center; min-inline-size: 0; }
+.lima-form-file input, .lima-form-row > .lima-form-field { flex: 1; }
+.lima-form-row > .lima-form-field { grid-template-columns: 1fr; }
+.lima-form-row > .lima-form-field > .lima-form-label { display: none; }
+.lima-form-rows { display: grid; gap: 6px; margin-block: 6px; }
+.lima-form-group { margin: 0; padding: 6px 0 0; border: 0; border-block-start: 1px solid var(--lima-border); }
+.lima-form-group > legend { padding-inline-end: 6px; font-size: 12px; font-weight: 600; }
+.lima-form-more > summary { inline-size: max-content; color: var(--lima-secondary); font-size: 12px; }
+.lima-form-more[open] > summary { margin-block-end: 10px; }
+.lima-form-more > .lima-form-field + .lima-form-field { margin-block-start: 10px; }
+[aria-invalid="true"] { border-color: var(--lima-error) !important; }
 .mcp-connections pre { max-block-size: 22rem; overflow: auto; }

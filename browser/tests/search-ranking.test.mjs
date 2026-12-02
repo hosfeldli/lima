@@ -96,7 +96,19 @@ test("open tabs, current-workspace items and recent use rank higher", () => {
   assert.equal(ranked[0], "w");
   assert.ok(ranked.indexOf("t") < ranked.indexOf("old"));
   assert.ok(ranked.indexOf("new") < ranked.indexOf("old"));
-  assert.equal(ranked.at(-1), "h");
+  assert.ok(ranked.indexOf("t") < ranked.indexOf("h"), "open tabs before history");
+  assert.ok(ranked.indexOf("h") < ranked.indexOf("old"), "history before an old note");
+});
+
+test("search order: open tab, frequent site, bookmark, history, note", () => {
+  const ranked = rankLocal("docs", [
+    { key: "note", kind: "note", title: "Docs" },
+    { key: "hist", kind: "history", title: "Docs", url: "https://a.example/docs", frecency: 20 },
+    { key: "bm", kind: "bookmark", title: "Docs", url: "https://b.example/docs", frecency: 20 },
+    { key: "freq", kind: "history", title: "Docs", url: "https://c.example/docs", frecency: 90000 },
+    { key: "tab", kind: "tab", title: "Docs", url: "https://d.example/docs" },
+  ], NOW).map(item => item.key);
+  assert.deepEqual(ranked, ["tab", "freq", "bm", "hist", "note"]);
 });
 
 test("equal scores keep arrival order, so ranking is deterministic", () => {
@@ -104,7 +116,7 @@ test("equal scores keep arrival order, so ranking is deterministic", () => {
   assert.deepEqual(rankLocal("same", items, NOW).map(item => item.key), items.map(item => item.key));
 });
 
-test("at most eight rows show, with the rest behind Show more", () => {
+test("six rows show first; the rest load on scroll", () => {
   const set = new ResultSet("note", { webExpected: false });
   set.setBest(best("note"));
   set.addLocal(Array.from({ length: 20 }, (_, index) => local(`n${index}`, `Note ${index}`)), NOW);
@@ -215,7 +227,21 @@ test("a late tab for a selected note preserves the note row and its destination"
   const rows = set.layout().sections.flatMap(section => section.items);
   assert.deepEqual(rows.map(row => [row.key, row.kind, row.subtitle]), [["n", "note", "Plan a hike"]]);
   set.expand();
-  assert.deepEqual(set.layout().sections.flatMap(section => section.items).map(row => row.kind), ["tab"]);
+  assert.deepEqual(set.layout().sections.flatMap(section => section.items).map(row => row.key), ["n"], "expanding keeps the row in place");
+});
+
+test("loading more after arrowing appends below and never reorders", () => {
+  const set = new ResultSet("plan", { webExpected: false });
+  set.addLocal(Array.from({ length: 10 }, (_, index) => local(`n${index}`, `Plan ${index}`)), NOW);
+  const before = set.layout().sections.flatMap(section => section.items).map(row => row.key);
+  assert.equal(before.length, INITIAL_LIMIT);
+  set.freeze();
+  set.addLocal([{ key: "tab", kind: "tab", title: "Plan", lastUsed: NOW }], NOW);
+  set.expand();
+  const after = set.layout().sections.flatMap(section => section.items).map(row => row.key);
+  assert.deepEqual(after.slice(0, before.length), before);
+  assert.equal(after.length, 11);
+  assert.ok(after.includes("tab"));
 });
 
 test("native tools answer calculations, conversions and generators offline", () => {
