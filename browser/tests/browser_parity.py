@@ -1,0 +1,353 @@
+#!/usr/bin/env python3
+"""Browser parity: Lima keeps Zen's shortcuts, menus and address-bar flows.
+
+Zen is the baseline. Every standard shortcut is pressed as a trusted key
+event (nsITextInputProcessor) and must reach Zen's command, which proves both
+the binding and that no Lima keydown listener swallows it. Commands are caught
+in the capture phase, so nothing actually prints, saves or opens a window.
+Then ⌘L, Esc, Return, ⌥Return and ⌘T are exercised for real against a
+loopback page, the menu bar is checked, and both context menus must keep
+Lima's items together at the bottom, at most three.
+"""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import sys
+import tempfile
+import threading
+
+from lima_fixture import Lima, run_script
+
+
+PAGES = {
+    "/a": "<title>Page A</title><p id=text>Alpha page with some text to select.</p>",
+    "/b": "<title>Page B</title><p>Bravo</p>",
+    "/c": "<title>Page C</title><p>Charlie</p>",
+    "/d": "<title>Page D</title><p>Delta</p>",
+    "/image": "<title>Image</title><img id=picture src=/pixel.svg width=200 height=200>",
+    "/pixel.svg": '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>',
+}
+
+
+class Pages(BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = PAGES.get(self.path)
+        if body is None:
+            self.send_response(404)
+            self.end_headers()
+            return
+        data = body.encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "image/svg+xml" if self.path.endswith(".svg") else "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *_):
+        pass
+
+
+COMMON = r"""
+const done = arguments[arguments.length - 1];
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function until(test, ms = 5000) {
+  for (const end = Date.now() + ms; Date.now() < end; await wait(25)) if (test()) return true;
+  return !!test();
+}
+const CODES = { "[": ["BracketLeft", 219], "]": ["BracketRight", 221], "=": ["Equal", 61], "-": ["Minus", 173],
+  ".": ["Period", 190], " ": ["Space", 32], Tab: ["Tab", 9], Escape: ["Escape", 27], Enter: ["Enter", 13] };
+const MODIFIERS = { meta: ["Meta", "MetaLeft"], shift: ["Shift", "ShiftLeft"], alt: ["Alt", "AltLeft"], ctrl: ["Control", "ControlLeft"] };
+const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+tip.beginInputTransactionForTests(window);
+function press(key, modifiers = []) {
+  const [code, keyCode] = CODES[key] ?? (/^[0-9]$/.test(key) ? [`Digit${key}`, 48 + Number(key)] : [`Key${key.toUpperCase()}`, key.toUpperCase().charCodeAt(0)]);
+  for (const name of modifiers) tip.keydown(new KeyboardEvent("", { key: MODIFIERS[name][0], code: MODIFIERS[name][1] }));
+  const event = new KeyboardEvent("", { key: key.length === 1 && modifiers.includes("shift") ? key.toUpperCase() : key, code, keyCode });
+  tip.keydown(event);
+  tip.keyup(event);
+  for (const name of [...modifiers].reverse()) tip.keyup(new KeyboardEvent("", { key: MODIFIERS[name][0], code: MODIFIERS[name][1] }));
+}
+function type(text) {
+  tip.commitCompositionWith(text);
+}
+const run = task => task().then(done, error => done({ error: String(error), stack: error.stack }));
+async function ready() {
+  if (!await until(() => window.limaAttached && document.getElementById("limaKeyset"), 30000)) throw new Error("Lima did not attach");
+  await gZenStartup?.promiseInitialized;
+  await document.l10n?.ready;
+  await wait(500);
+}
+"""
+
+# (label, key, modifiers, expected command or key id). Zen's binding wins
+# wherever Zen differs from Firefox (⌘S, ⌥⇧⌘S, no Escape for Stop).
+BINDINGS = [
+    ("⌘N", "n", ["meta"], "cmd_newNavigator"),
+    ("⇧⌘P", "p", ["meta", "shift"], "Tools:PrivateBrowsing"),
+    ("⌘T", "t", ["meta"], "cmd_newNavigatorTabNoEvent"),
+    ("⌘W", "w", ["meta"], "cmd_close"),
+    ("⇧⌘T", "t", ["meta", "shift"], "History:RestoreLastClosedTabOrWindowOrSession"),
+    *[(f"⌘{n}", str(n), ["meta"], f"key_selectTab{n}") for n in range(1, 9)],
+    ("⌘9", "9", ["meta"], "key_selectLastTab"),
+    ("⌘L", "l", ["meta"], "Browser:OpenLocation"),
+    ("⌘R", "r", ["meta"], "Browser:Reload"),
+    ("⇧⌘R", "r", ["meta", "shift"], "Browser:ReloadSkipCache"),
+    ("⌘.", ".", ["meta"], "Browser:Stop"),
+    ("⌘[", "[", ["meta"], "Browser:Back"),
+    ("⌘]", "]", ["meta"], "Browser:Forward"),
+    ("⌘+", "=", ["meta"], "cmd_fullZoomEnlarge"),
+    ("⌘−", "-", ["meta"], "cmd_fullZoomReduce"),
+    ("⌘0", "0", ["meta"], "cmd_fullZoomReset"),
+    ("⌘F", "f", ["meta"], "cmd_find"),
+    ("⌘G", "g", ["meta"], "cmd_findAgain"),
+    ("⇧⌘G", "g", ["meta", "shift"], "cmd_findPrevious"),
+    ("⌘E", "e", ["meta"], "cmd_findSelection"),
+    ("⌘Y", "y", ["meta"], "Browser:ShowAllHistory"),
+    ("⇧⌘H", "h", ["meta", "shift"], "key_gotoHistory"),
+    ("⌘D", "d", ["meta"], "Browser:AddBookmarkAs"),
+    ("⌘P", "p", ["meta"], "cmd_print"),
+    # Zen: ⌘S toggles compact mode and Save Page As is ⌥⇧⌘S.
+    ("⌘S (Zen compact mode)", "s", ["meta"], "cmd_toggleCompactModeIgnoreHover"),
+    ("⌥⇧⌘S (Zen Save Page As)", "s", ["meta", "alt", "shift"], "Browser:SavePage"),
+    ("⇧⌘S", "s", ["meta", "shift"], "Browser:Screenshot"),
+    ("⇧⌘C (Zen copy URL)", "c", ["meta", "shift"], "cmd_zenCopyCurrentURL"),
+    ("⌥⌘G (Zen split view)", "g", ["meta", "alt"], "cmd_zenSplitViewGrid"),
+    # Lima's additions.
+    ("⌘K", "k", ["meta"], "cmd_limaCommands"),
+    ("⌥⌘N", "n", ["meta", "alt"], "cmd_limaQuickNote"),
+    ("⌥⌘S", "s", ["meta", "alt"], "cmd_limaSaveToNotebook"),
+    ("⌘Space", " ", ["meta"], "cmd_newNavigatorTabNoEvent"),
+]
+
+KEYS = COMMON + r"""
+const bindings = BINDINGS;
+run(async () => {
+  await ready();
+  const seen = [];
+  const trap = event => {
+    const target = event.target;
+    if (!["key", "command"].includes(target?.localName)) return;
+    seen.push(target.localName === "key" ? target.getAttribute("command") || target.id : target.id);
+    event.stopImmediatePropagation();
+    event.preventDefault();
+  };
+  window.addEventListener("command", trap, true);
+  const failures = [];
+  try {
+    Services.focus.clearFocus(window);
+    for (const [label, key, modifiers, expected] of bindings) {
+      seen.length = 0;
+      // Back, Reload, Stop and Reset Zoom are disabled on a fresh tab; a
+      // disabled command never fires, so enable it for the press (the trap
+      // keeps it from running).
+      const command = document.getElementById(expected);
+      const disabled = command?.localName === "command" && command.getAttribute("disabled") === "true";
+      if (disabled) command.removeAttribute("disabled");
+      press(key, modifiers);
+      await wait(30);
+      if (disabled) command.setAttribute("disabled", "true");
+      if (seen[0] !== expected) failures.push(`${label}: expected ${expected}, got ${JSON.stringify(seen)}`);
+    }
+  } finally {
+    window.removeEventListener("command", trap, true);
+  }
+  // ⌘Space follows ⌘T.
+  const newTab = document.getElementById("key_newNavigatorTab")?.getAttribute("command");
+  if (document.getElementById("lima-key-new-tab")?.getAttribute("command") !== newTab) failures.push("⌘Space does not run ⌘T's command");
+  // ⌃Tab and ⌃⇧Tab move between neighbouring tabs.
+  const principal = Services.scriptSecurityManager.getSystemPrincipal();
+  const extra = [gBrowser.addTab("about:blank", { triggeringPrincipal: principal }), gBrowser.addTab("about:blank", { triggeringPrincipal: principal })];
+  for (const tab of extra) tab.setAttribute("zen-workspace-id", gZenWorkspaces.activeWorkspace);
+  gBrowser.selectedTab = extra[0];
+  await wait(100);
+  Services.focus.clearFocus(window);
+  const before = gBrowser.selectedTab;
+  press("Tab", ["ctrl"]);
+  await until(() => gBrowser.selectedTab !== before, 1000);
+  const forward = gBrowser.selectedTab;
+  press("Tab", ["ctrl", "shift"]);
+  await until(() => gBrowser.selectedTab !== forward, 1000);
+  if (forward === before || gBrowser.selectedTab !== before) failures.push("⌃Tab / ⌃⇧Tab did not cycle tabs");
+  gBrowser.removeTabs(extra);
+  // Every Lima key is unique among enabled keys.
+  const normal = node => [(node.getAttribute("modifiers") ?? "").split(",").map(part => part.trim()).filter(Boolean)
+    .map(part => part === "meta" ? "accel" : part).sort().join(","), (node.getAttribute("key") ?? "").toUpperCase(), node.getAttribute("keycode") ?? ""].join("|");
+  const enabled = [...document.querySelectorAll("key")].filter(node => node.getAttribute("disabled") !== "true" &&
+    (node.getAttribute("key") || node.getAttribute("keycode")));
+  for (const own of document.querySelectorAll("#limaKeyset > key")) {
+    const twins = enabled.filter(node => node !== own && normal(node) === normal(own)).map(node => node.id);
+    if (twins.length) failures.push(`${own.id} shares its shortcut with ${twins.join(", ")}`);
+  }
+  const menus = [...document.querySelectorAll("#main-menubar > menu")].filter(menu => !menu.hidden).map(menu => menu.getAttribute("label"));
+  for (const name of ["File", "Edit", "View", "History", "Bookmarks", "Window", "Help"]) {
+    if (!menus.includes(name)) failures.push(`menu bar lacks ${name} (has ${menus.join(", ")})`);
+  }
+  return failures.length ? { failures } : true;
+});
+"""
+
+URLBAR = COMMON + r"""
+const origin = ORIGIN;
+run(async () => {
+  await ready();
+  const failures = [];
+  const principal = Services.scriptSecurityManager.getSystemPrincipal();
+  const spec = () => gBrowser.selectedBrowser.currentURI.spec;
+  const tab = gBrowser.addTab(origin + "/a", { triggeringPrincipal: principal });
+  tab.setAttribute("zen-workspace-id", gZenWorkspaces.activeWorkspace);
+  gBrowser.selectedTab = tab;
+  if (!await until(() => spec() === origin + "/a" && gBrowser.selectedBrowser.contentTitle === "Page A", 15000)) throw new Error("Page A did not load");
+  Services.focus.clearFocus(window);
+  // ⌘L focuses the address with the URL; Esc puts the URL back after typing.
+  press("l", ["meta"]);
+  if (!await until(() => gURLBar.focused, 2000)) failures.push("⌘L did not focus the address field");
+  type("zzz");
+  if (gURLBar.value !== "zzz") failures.push(`typing replaced the selection with ${JSON.stringify(gURLBar.value)}`);
+  press("Escape");
+  if (gURLBar.value === "zzz") press("Escape");
+  await until(() => gURLBar.value !== "zzz", 1000);
+  if (gURLBar.value === "zzz" || !(gURLBar.untrimmedValue ?? gURLBar.value).includes("/a")) failures.push(`Esc did not restore the URL (${gURLBar.value})`);
+  // Return navigates this tab.
+  press("l", ["meta"]);
+  await until(() => gURLBar.focused, 2000);
+  type(origin + "/b");
+  press("Enter");
+  if (!await until(() => spec() === origin + "/b", 10000)) failures.push(`Return did not navigate (${spec()})`);
+  if (gBrowser.selectedTab !== tab) failures.push("Return opened another tab");
+  // ⌥Return opens a new tab and leaves this one.
+  press("l", ["meta"]);
+  await until(() => gURLBar.focused, 2000);
+  type(origin + "/c");
+  press("Enter", ["alt"]);
+  const opened = () => gBrowser.tabs.find(other => other !== tab && other.linkedBrowser?.currentURI?.spec === origin + "/c");
+  if (!await until(opened, 10000)) failures.push("⌥Return did not open a new tab");
+  if (tab.linkedBrowser.currentURI.spec !== origin + "/b") failures.push("⌥Return changed the current tab");
+  // ⌘T (Zen's flow): the cursor is in the address field and a typed address navigates in a new tab.
+  gBrowser.selectedTab = tab;
+  // Switching tabs restores that tab's address-field focus; let it settle.
+  await wait(500);
+  gURLBar.blur();
+  Services.focus.clearFocus(window);
+  await until(() => !gURLBar.focused, 1000);
+  const count = gBrowser.tabs.length;
+  const started = Date.now();
+  press("t", ["meta"]);
+  if (!await until(() => gURLBar.focused && gURLBar.value === "", 2000)) failures.push(`⌘T did not open an empty, focused address field (${gURLBar.value})`);
+  const focusMs = Date.now() - started;
+  type(origin + "/d");
+  if (gURLBar.value !== origin + "/d") failures.push(`⌘T: typing gave ${JSON.stringify(gURLBar.value)}`);
+  press("Enter");
+  if (!await until(() => spec() === origin + "/d", 10000)) failures.push(`⌘T: the typed address did not load (${spec()})`);
+  if (gBrowser.selectedTab === tab || tab.linkedBrowser.currentURI.spec !== origin + "/b") failures.push("⌘T replaced the current tab");
+  if (gBrowser.tabs.length !== count + 1) failures.push(`⌘T: expected one new tab, ${gBrowser.tabs.length - count} opened`);
+  for (const other of [...gBrowser.tabs]) if (other.linkedBrowser?.currentURI?.spec?.startsWith(origin)) gBrowser.removeTab(other);
+  return failures.length ? { failures } : { focusMs };
+});
+"""
+
+MENU_STATE = COMMON + r"""
+const [which] = arguments;
+run(async () => {
+  const menu = document.getElementById(which);
+  if (!await until(() => menu.state === "open", 5000)) return { error: `${which} did not open` };
+  await wait(300);
+  const shown = [...menu.children].filter(node => !node.hidden && !node.collapsed && node.localName !== "menuseparator");
+  const ids = shown.map(node => node.id || node.getAttribute("label"));
+  menu.hidePopup();
+  await until(() => menu.state === "closed", 2000);
+  return ids;
+});
+"""
+
+TAB_MENU = COMMON + r"""
+const origin = ORIGIN;
+run(async () => {
+  await ready();
+  const menu = document.getElementById("tabContextMenu");
+  const principal = Services.scriptSecurityManager.getSystemPrincipal();
+  const tab = gBrowser.addTab(origin + "/b", { triggeringPrincipal: principal });
+  tab.setAttribute("zen-workspace-id", gZenWorkspaces.activeWorkspace);
+  gBrowser.selectedTab = tab;
+  if (!await until(() => tab.linkedBrowser.currentURI.spec === origin + "/b", 10000)) return { error: "page B did not load" };
+  // The trigger event's target is how Firefox's tab menu finds its tab.
+  const trigger = new MouseEvent("contextmenu", { button: 2 });
+  tab.dispatchEvent(trigger);
+  menu.openPopupAtScreen(window.screenX + 100, window.screenY + 100, true, trigger);
+  if (!await until(() => menu.state === "open", 5000)) return { error: "not open", state: menu.state };
+  return TabContextMenu.contextTab === tab || { error: "no context tab" };
+});
+"""
+
+
+def check_menu(ids, name):
+    if not isinstance(ids, list):
+        raise RuntimeError(f"{name}: {ids}")
+    lima = [index for index, item in enumerate(ids) if str(item).startswith("lima-")]
+    if len(lima) > 3:
+        raise RuntimeError(f"{name}: {len(lima)} Lima items ({ids})")
+    if lima and lima != list(range(len(ids) - len(lima), len(ids))):
+        raise RuntimeError(f"{name}: Lima items are not last ({ids})")
+    return len(lima)
+
+
+def right_click(send, element):
+    reference = {"element-6066-11e4-a52e-4f735466cecf": next(iter(element.values()))}
+    send("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "mouse", "parameters": {"pointerType": "mouse"}, "actions": [
+        {"type": "pointerMove", "origin": reference, "x": 0, "y": 0},
+        {"type": "pointerDown", "button": 2},
+        {"type": "pointerUp", "button": 2},
+    ]}]})
+    send("WebDriver:ReleaseActions", {})
+
+
+def main(app):
+    with tempfile.TemporaryDirectory(prefix="lima-parity-", dir="/tmp") as directory:
+        root = Path(directory)
+        lima = Lima(app, root)
+        with ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            origin = f"http://127.0.0.1:{server.server_port}"
+            try:
+                lima.start()
+                send = lima.send
+                keys = lima.run(KEYS.replace("BINDINGS", json.dumps([list(row) for row in BINDINGS])))
+                if keys is not True:
+                    raise RuntimeError(f"Shortcuts: {keys}")
+                urlbar = lima.run(URLBAR.replace("ORIGIN", json.dumps(origin)))
+                if not isinstance(urlbar, dict) or "focusMs" not in urlbar:
+                    raise RuntimeError(f"Address field: {urlbar}")
+                # Page context menus: on text and on an image.
+                counts = {}
+                for path, selector in (("/a", "#text"), ("/image", "#picture")):
+                    send("Marionette:SetContext", {"value": "content"})
+                    send("WebDriver:Navigate", {"url": origin + path})
+                    element = send("WebDriver:FindElement", {"using": "css selector", "value": selector})["value"]
+                    right_click(send, element)
+                    ids = run_script(send, "chrome", MENU_STATE, ["contentAreaContextMenu"])
+                    counts[path] = check_menu(ids, f"page menu on {path}")
+                    if "lima-page-save" not in ids:
+                        raise RuntimeError(f"page menu on {path} lacks Save to Notebook ({ids})")
+                opened = lima.run(TAB_MENU.replace("ORIGIN", json.dumps(origin)))
+                if opened is not True:
+                    raise RuntimeError(f"Could not open the tab menu: {opened}")
+                tab_ids = run_script(send, "chrome", MENU_STATE, ["tabContextMenu"])
+                counts["tab"] = check_menu(tab_ids, "tab menu")
+                if "lima-tabctx-save-tabs" not in tab_ids:
+                    raise RuntimeError(f"tab menu on a web page lacks Save to Notebook ({tab_ids})")
+                if "context_closeTab" not in tab_ids:
+                    raise RuntimeError(f"tab menu lost Close Tab ({tab_ids})")
+                print(f"{len(BINDINGS)} shortcuts reach Zen's commands and Lima's; ⌃Tab cycles; menu bar complete; "
+                      f"⌘L, Esc, Return, ⌥Return and ⌘T behave (⌘T focus {urlbar['focusMs']} ms); "
+                      f"Lima context-menu items last: {counts}.")
+            except Exception:
+                if (root / "browser.log").exists():
+                    sys.stderr.write((root / "browser.log").read_text(errors="replace")[-6000:])
+                raise
+            finally:
+                server.shutdown()
+                if getattr(lima, "process", None) is not None:
+                    lima.shut_down()
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]).resolve())
