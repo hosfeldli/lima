@@ -5,8 +5,8 @@ export const SETTINGS_SECTIONS = [
   ["organization", "Organization", "cleanup grouping folders temporary tabs clear all recently cleared history archive recovery undo"],
   ["notes", "Notes", "notebook editor folders storage defaults formatting revisions markdown"],
   ["shortcuts", "Shortcuts", "keyboard commands quick note save notebook capture screenshot text clipboard"],
-  ["integrations", "Integrations", "mcp permission local server connection automation recipes"],
-  ["privacy", "Privacy & Security", "privacy permissions security cookies tracking clipboard data history"],
+  ["integrations", "Integrations", "mcp apps connect claude cursor permission local server connection activity automation recipes"],
+  ["privacy", "Privacy & Security", "privacy permissions security cookies tracking clipboard data history app access grants revoke"],
   ["data", "Data & Backup", "import export data backup recovery recovery key storage encrypted notes bookmarks"],
   ["about", "About Lima", "version license release help support diagnostics camera microphone crash report"],
 ];
