@@ -194,7 +194,7 @@ export async function renderIntegrations(app, section) {
     const s = await call("storage.status");
     const passphrase = el("input", { type: "password", placeholder: "Recovery passphrase (12+ characters)", style: { minWidth: "280px" } });
     storage.replaceChildren(
-      el("p", { text: `Encrypted locally with a key in your Keychain. ${s.notes} notes. Works offline.` }),
+      el("p", { text: `Encrypted locally with a key in your Keychain. ${s.notes} ${s.notes === 1 ? "note" : "notes"}. Works offline.` }),
       el("p", { class: "muted", text: s.location }),
       s.legacyNotesMigration ? el("p", { class: "muted", text: `Lima 4.x notes imported and verified (${s.legacyNotesMigration}).` })
         : el("button", { onclick: async () => { const r = await call("notes.migrateLegacy"); alert(`Imported ${r.imported} of ${r.found} notes${r.verified ? " (verified)" : " — verification failed, originals untouched"}.`); drawStorage(); } }, "Import Lima 4.x notes"),
