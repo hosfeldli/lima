@@ -34,9 +34,9 @@ The packaging check follows Apple's requirement for usage descriptions and the c
 
 ## 3. Tabs, folders and shared visual design
 
-- [ ] Test the Zen hierarchy adapter against each upstream bump.
-- [ ] Complete folder operations and deterministic Cleanup actions while preserving manual placements and batch Undo.
-- [ ] Unify sidebar feedback, motion, history recovery and accessible light and dark chrome. Verify layout and motion on an interactive Mac.
+- [x] Test the Zen hierarchy adapter against each upstream bump. `LimaZenAdapter` holds every `gZenWorkspaces` use; `zen_adapter.py` runs in the Zen bump and source builds.
+- [x] Complete folder operations and deterministic Cleanup actions while preserving manual placements and batch Undo. Verified headless by `cleanup_actions.py`, `folder_rules.py`, the smoke test's cleanup checks and `cleanup-actions.test.mjs`; analysis is about 12 ms p95 at 500 tabs.
+- [ ] Unify sidebar feedback, motion, history recovery and accessible light and dark chrome. Verify layout and motion on an interactive Mac. Tokens, one toast, the Tabs header and the named motions are in place and the visual references cover light and dark; motion, drag-and-drop offers and the default 248 px width still need a look on a real screen.
 - [ ] Make search and commands cover every retained action, setting and tool.
 
 ## 4. Notebook
