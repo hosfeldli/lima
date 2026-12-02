@@ -103,6 +103,54 @@ enum Support {
         return team.map { result("ok", "Valid, signed by team \($0).") } ?? result("warn", "Valid, but a development build with no signing team.")
     }
 
+    /// The launch executable and the Gecko executable can both be checked by macOS.
+    static func mediaIdentityCheck(_ app: URL?) -> Check {
+        func result(_ state: String, _ detail: String) -> Check {
+            Check(id: "mediaIdentity", name: "Browser media permissions", state: state, detail: detail)
+        }
+        // Read Info.plist directly: lima-host shares Contents/MacOS, so Bundle(url:)
+        // can hand back the host's own bundle and its embedded Info.plist.
+        guard let app,
+              let data = try? Data(contentsOf: app.appendingPathComponent("Contents/Info.plist")),
+              let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let identifier = info["CFBundleIdentifier"] as? String,
+              let name = info["CFBundleExecutable"] as? String else {
+            return result("unknown", "Lima isn’t running from a browser app bundle.")
+        }
+        let executable = app.appendingPathComponent("Contents/MacOS").appendingPathComponent(name)
+        var problems: [String] = []
+        for (key, name) in [("NSCameraUsageDescription", "camera"), ("NSMicrophoneUsageDescription", "microphone")] {
+            let text = info[key] as? String
+            if text?.localizedCaseInsensitiveContains(name) != true || text?.localizedCaseInsensitiveContains("dictation") == true {
+                problems.append("The browser’s \(name) explanation is missing or incorrect.")
+            }
+        }
+        let engine = executable.deletingLastPathComponent().appendingPathComponent("zen")
+        let binaries = FileManager.default.fileExists(atPath: engine.path) ? [executable, engine] : [executable]
+        for binary in binaries {
+            var code: SecStaticCode?
+            var info: CFDictionary?
+            guard SecStaticCodeCreateWithPath(binary as CFURL, [], &code) == errSecSuccess, let code,
+                  SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+                  let details = info as? [String: Any] else {
+                problems.append("The signature of \(binary.lastPathComponent) couldn’t be read.")
+                continue
+            }
+            if details[kSecCodeInfoIdentifier as String] as? String != identifier {
+                problems.append("\(binary.lastPathComponent) has a different signing identifier.")
+            }
+            let entitlements = details[kSecCodeInfoEntitlementsDict as String] as? [String: Any]
+            for (key, name) in [("camera", "Camera"), ("audio-input", "Microphone")] {
+                if entitlements?["com.apple.security.device." + key] as? Bool != true {
+                    problems.append("\(binary.lastPathComponent) is missing the \(name) entitlement.")
+                }
+            }
+        }
+        return problems.isEmpty
+            ? result("ok", "The browser’s signing identity, media entitlements, and permission explanations match.")
+            : result("bad", problems.joined(separator: " "))
+    }
+
     static func report(description: String, includeLogs: Bool, updates: JSONValue, diagnostics: [Check] = []) -> String {
         let info = ProcessInfo.processInfo
         var model = [CChar](repeating: 0, count: 256)
@@ -312,12 +360,14 @@ extension Runtime {
         register("support.diagnostics") { [unowned self] _, context in
             try userOnly(context)
             // Checking every nested binary takes a while, so not on an actor.
-            let signature = await Task.detached { Support.signatureCheck(CodeTrust.bundleContents?.deletingLastPathComponent()) }.value
+            let signingChecks = await Task.detached {
+                let app = CodeTrust.bundleContents?.deletingLastPathComponent()
+                return [Support.signatureCheck(app), Support.mediaIdentityCheck(app)]
+            }.value
             let crashes = Support.passwordHelperCrashes()
             let checks = [
                 Support.Check(id: "version", name: "Lima", state: "ok",
                               detail: "\(limaRuntimeVersion) on macOS \(ProcessInfo.processInfo.operatingSystemVersionString)"),
-                signature,
                 // Shown as reported; its state names aren't judged here.
                 Support.Check(id: "updates", name: "Updates", state: self.updates.status["state"]?.stringValue == nil ? "unknown" : "ok",
                               detail: "Updater state: \(self.updates.status["state"]?.stringValue ?? "not reported")."),
@@ -325,7 +375,7 @@ extension Runtime {
                               detail: crashes.map { $0 == 0 ? "No crashes this week." : "Crashed \($0) times this week. macOS only lets approved browsers start it." }
                                   ?? "Crash reports couldn't be listed."),
             ]
-            return try JSONValue.from(checks)
+            return try JSONValue.from(checks + signingChecks)
         }
         register("data.export") { [unowned self] params, context in
             try userOnly(context)

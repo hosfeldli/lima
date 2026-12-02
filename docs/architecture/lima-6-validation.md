@@ -1,0 +1,52 @@
+# Lima 6 implementation and validation
+
+Baseline is the published Lima 5.0.24 tag. The December 2 Lima 6 brief sets the order below. The earlier redesign checklist records what shipped in the baseline.
+
+## 1. Call reliability hotfix
+
+- [x] Inspect the installed 5.0.24 bundle and confirm that macOS attributes the microphone request to the launcher. The TCC log on macOS 26.6.2 records a denied request for `dev.lima.browser` because the hardened launcher lacks `com.apple.security.device.audio-input`. The engine had that entitlement but was signed as `zen`. The launcher also lacked the camera entitlement and the browser inherited a microphone explanation about dictation.
+- [ ] Verify matching launcher and engine identities, explicit media entitlements, and browser-specific usage strings in the packaged app.
+- [ ] Verify Help reports the media signing configuration and offers explicit recovery for macOS permission decisions.
+- [ ] Verify regular website prompts and camera or microphone tracks with simulated devices. Verify that tab actions protect calls and recently stopped capture.
+- [ ] Complete real-hardware acceptance for the signed hotfix. Simulated devices only verify the browser's permission and stream behavior.
+
+### Hardware acceptance
+
+Use dedicated test profiles and explicit device consent. Serve the [local media test page](../../browser/tests/media_hardware.html) from a server bound to `127.0.0.1`. A loopback web origin can exercise permission prompts without a certificate or an outside service. Record the macOS version, app version and signer, site, observed prompt, and result. Keep site credentials, recordings and raw Console logs out of the repository.
+
+- [ ] Verify a fresh install with Meet, Zoom web, Teams web, Discord, Slack huddles, and a WebRTC test page.
+- [ ] Upgrade from a self-signed build and from 5.0.24. Verify camera and microphone access and the reset recovery where needed.
+- [ ] Deny in macOS, enable in the correct System Settings pane, and test whether the call resumes without navigation.
+- [ ] Replug a USB camera and switch to and from AirPods during a call.
+- [ ] Keep a background call active for 30 minutes, including a sleep and wake.
+- [ ] Share a window and an entire screen on macOS 14, 15, and 26.
+- [ ] Exercise Clear All, Cleanup, manual unloading, and memory pressure during a live call.
+
+The packaging check follows Apple's requirement for usage descriptions and the corresponding Hardened Runtime entitlements. The signature verifier tests the actual signed binaries. [Apple media authorization documentation](https://developer.apple.com/documentation/bundleresources/requesting-authorization-for-media-capture-on-macos)
+
+## 2. Browser parity and runtime retirement
+
+- [ ] Audit browser overrides, give each retained override a reason, and cover standard windows, menus, shortcuts, navigation, downloads, media, extensions, and error pages in packaged release tests.
+- [ ] Make Mini Lima opt-in and restore upstream link and Find behavior. Reserve Option-Command-N for Quick Note and Option-Command-S for Notebook capture.
+- [ ] Add per-site and global permission controls that build on Gecko permissions.
+- [ ] Preserve and verify user data across 20 representative profiles. Offer legacy conversation and activity exports, then retire activity and remove the unused native integrations and agent services.
+- [ ] Verify Studio access to existing assets independently of workspace IDs. Rewrite the product, repository and website guidance in line with the browser-first model.
+
+## 3. Tabs, folders and shared visual design
+
+- [ ] Test the Zen hierarchy adapter against each upstream bump.
+- [ ] Complete folder operations and deterministic Cleanup actions while preserving manual placements and batch Undo.
+- [ ] Unify sidebar feedback, motion, history recovery and accessible light and dark chrome. Verify layout and motion on an interactive Mac.
+- [ ] Make search and commands cover every retained action, setting and tool.
+
+## 4. Notebook
+
+- [ ] Compare structured editors against the existing storage format and reference hardware. Verify round-trip compatibility before changing the default.
+- [ ] Verify large-document typing, paste, undo, autosave, recovery and export. Refine optional interactive blocks and canvas without changing existing documents.
+
+## 5. MCP, Automation and built-in tools
+
+- [ ] Complete per-connection, scoped and revocable MCP access, hard denials, activity history and Undo.
+- [ ] Add trusted discovery, OAuth, schema-generated forms and command-palette shortcuts.
+- [ ] Replace recipes with deterministic Automations, and unify Image Studio, Screenshot Studio and the utilities.
+- [ ] Measure all release performance budgets on the reference M1 MacBook Air and verify the signed update and Zen security release path.

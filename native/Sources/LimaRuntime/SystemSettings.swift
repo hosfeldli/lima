@@ -11,6 +11,7 @@ extension Runtime {
         "files": "Privacy_FilesAndFolders",
         "location": "Privacy_LocationServices",
         "automation": "Privacy_Automation",
+        "camera": "Privacy_Camera",
         "microphone": "Privacy_Microphone",
         "screen": "Privacy_ScreenCapture",
         "fullDisk": "Privacy_AllFiles",

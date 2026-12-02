@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lima media test</title>
+<style>
+  :root { color-scheme: light dark; font: 16px system-ui; }
+  main { max-width: 740px; margin: 3rem auto; padding: 0 1rem; }
+  button { font: inherit; padding: .45rem .75rem; margin: .25rem .3rem .25rem 0; }
+  video { display: block; width: 100%; max-height: 460px; margin-top: 1rem; border-radius: 8px; }
+</style>
+<main>
+  <h1>Test camera, microphone or screen sharing</h1>
+  <p>The preview stays in this tab. Capture stops after 20 seconds or when you click Stop.</p>
+  <button id="request">Test Camera and Microphone</button>
+  <button id="screen">Test Screen Sharing</button>
+  <button id="stop" disabled>Stop</button>
+  <p id="status" role="status">Ready.</p>
+  <video aria-label="Capture preview" muted playsinline hidden></video>
+</main>
+<script>
+const devices = document.getElementById("request");
+const screen = document.getElementById("screen");
+const stopButton = document.getElementById("stop");
+const status = document.getElementById("status");
+const preview = document.querySelector("video");
+let timer;
+let closing = false;
+document.body.dataset.result = "idle";
+
+function stop(message = "Stopped.") {
+  clearTimeout(timer);
+  const stream = window.stream;
+  window.stream = null;
+  for (const track of stream?.getTracks() ?? []) track.stop();
+  preview.srcObject = null;
+  preview.hidden = true;
+  devices.disabled = screen.disabled = false;
+  stopButton.disabled = true;
+  status.textContent = message;
+}
+
+async function start(capture, label) {
+  devices.disabled = screen.disabled = true;
+  document.body.dataset.result = "pending";
+  status.textContent = "Waiting for permission…";
+  try {
+    const stream = await capture();
+    if (closing) { for (const track of stream.getTracks()) track.stop(); return; }
+    window.stream = stream;
+    for (const track of stream.getTracks()) track.addEventListener("ended", () => {
+      if (window.stream === stream) stop("Capture ended.");
+    });
+    stopButton.disabled = false;
+    timer = setTimeout(() => stop("Test complete. Capture stopped."), 20000);
+    preview.hidden = false;
+    preview.srcObject = stream;
+    await preview.play();
+    if (window.stream !== stream) return;
+    document.body.dataset.result = "allowed";
+    status.textContent = label;
+  } catch (error) {
+    document.body.dataset.result = error.name;
+    stop(error.name + ". Check the site and macOS permissions, then try again.");
+  }
+}
+devices.onclick = () => start(() => navigator.mediaDevices.getUserMedia({ audio: true, video: true }), "Camera and microphone are on.");
+screen.onclick = () => start(() => navigator.mediaDevices.getDisplayMedia({ video: true }), "Screen sharing is on.");
+stopButton.onclick = () => stop();
+addEventListener("pagehide", () => { closing = true; stop(); });
+addEventListener("pageshow", () => { closing = false; });
+</script>
+</html>

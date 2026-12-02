@@ -2,6 +2,7 @@
 import { tabURL } from "resource://lima/LimaTabs.sys.mjs";
 import { failed } from "resource://lima/LimaSidebar.sys.mjs";
 import { LimaBridge } from "resource://lima/LimaBridge.sys.mjs";
+import { callProtection } from "resource://lima/LimaCallProtection.sys.mjs";
 
 const STATE_KEY = "lima-folder-disclosure";
 const rowSelector = ".tab-group-label-container, .tabbrowser-tab";
@@ -14,7 +15,7 @@ const folderKey = folder => folder.id ? `folder:${folder.id}` : null;
  * its first address and tucked it away, which read as closing it. */
 export async function unloadTabs(win, tabs) {
   const gBrowser = win.gBrowser;
-  tabs = tabs.filter(tab => !tab.closing && !tab.hasAttribute("pending"));
+  tabs = tabs.filter(tab => !tab.closing && !tab.hasAttribute("pending") && !callProtection(tab));
   if (!tabs.length) return false;
   // The page you're on can't unload while you're on it, so Lima moves you
   // to the tab you'd land on after closing it, as the line always has.

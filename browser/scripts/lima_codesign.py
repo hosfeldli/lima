@@ -41,10 +41,16 @@ FORBIDDEN = (
     "com.apple.security.cs.disable-executable-page-protection",
 )
 DISABLE_LIBRARY_VALIDATION = "com.apple.security.cs.disable-library-validation"
+MEDIA_ENTITLEMENTS = {
+    "com.apple.security.device.camera": True,
+    "com.apple.security.device.audio-input": True,
+}
+MEDIA_USAGE_KEYS = ("NSCameraUsageDescription", "NSMicrophoneUsageDescription")
 
 # Lima's own executables (relative to Lima.app).
 LIMA_ENTITLEMENTS = {
-    "Contents/MacOS/lima": {},
+    # TCC can hold the bundle launcher responsible for requests from Gecko.
+    "Contents/MacOS/lima": MEDIA_ENTITLEMENTS,
     "Contents/MacOS/lima-host": {
         "com.apple.security.device.audio-input": True,          # dictation
         "com.apple.security.automation.apple-events": True,     # music controls
@@ -56,6 +62,7 @@ LIMA_ENTITLEMENTS = {
 }
 # The engine is the responsible process for permission prompts raised by its children.
 ENGINE_EXTRAS = {
+    **MEDIA_ENTITLEMENTS,
     "com.apple.security.automation.apple-events": True,
     "com.apple.security.personal-information.calendars": True,
 }
@@ -132,8 +139,11 @@ def bundle_executable(root, bundle):
     return None
 
 
-def entitlements_of(path):
-    result = run("codesign", "-d", "--entitlements", "-", "--xml", path, check=False)
+def entitlements_of(path, architecture=None):
+    args = ["codesign", "-d", "--entitlements", "-", "--xml"]
+    if architecture:
+        args += ["--arch", architecture]
+    result = run(*args, path, check=False)
     data = result.stdout.encode()
     start = data.find(b"<?xml")
     if result.returncode != 0 or start < 0:
@@ -162,6 +172,11 @@ def policy(relative, upstream, executable, compiled=False):
     return granted
 
 
+def browser_info(app):
+    with open(os.path.join(app, "Contents", "Info.plist"), "rb") as handle:
+        return plistlib.load(handle)
+
+
 def profile_grants(app):
     """The passkey entitlements Lima's embedded profile allows, or {}."""
     path = os.path.join(app, PROFILE)
@@ -171,8 +186,7 @@ def profile_grants(app):
     allowed = plistlib.loads(decoded).get("Entitlements", {})
     if not allowed.get("com.apple.developer.web-browser.public-key-credential"):
         sys.exit("error: the provisioning profile doesn't include Web Browser Public Key Credential Requests")
-    with open(os.path.join(app, "Contents", "Info.plist"), "rb") as handle:
-        bundle_id = plistlib.load(handle)["CFBundleIdentifier"]
+    bundle_id = browser_info(app)["CFBundleIdentifier"]
     app_id = allowed.get("com.apple.application-identifier", "")
     if not app_id.endswith("." + bundle_id):
         sys.exit(f"error: the provisioning profile is for {app_id}, not {bundle_id}")
@@ -217,10 +231,12 @@ def expected(app, captured):
     return plan
 
 
-def codesign(path, identity, keychain, entitlements, secure_timestamp=False):
+def codesign(path, identity, keychain, entitlements, secure_timestamp=False, identifier=None):
     # Notarization needs Apple's secure timestamp; self-signed builds skip it.
     timestamp = "--timestamp" if secure_timestamp else "--timestamp=none"
     args = ["codesign", "--force", timestamp, "--options", "runtime", "--sign", identity]
+    if identifier:
+        args += ["--identifier", identifier]
     if keychain:
         args += ["--keychain", keychain]
     with tempfile.NamedTemporaryFile(suffix=".plist") as handle:
@@ -241,19 +257,22 @@ def sign(app, capture_path, identity, keychain, secure_timestamp=False):
     run("xattr", "-cr", app)
     captured = load_capture(capture_path)
     plan = expected(app, captured)
+    browser_id = browser_info(app)["CFBundleIdentifier"]
     bundles = nested_bundles(app)
     main_executables = {bundle_executable(app, bundle) for bundle in bundles}
 
     # 1. Loose code, deepest first.
     loose = [path for path in plan if path not in main_executables and path != bundle_executable(app, ".")]
     for relative in sorted(loose, key=lambda path: (-path.count(os.sep), path)):
-        codesign(os.path.join(app, relative), identity, keychain, plan[relative], secure_timestamp)
+        codesign(os.path.join(app, relative), identity, keychain, plan[relative], secure_timestamp,
+                 identifier=browser_id if relative in ENGINE_PATHS else None)
     # 2. Nested bundles, deepest first, with their main executable's entitlements.
     for bundle in bundles:
         executable = bundle_executable(app, bundle)
         codesign(os.path.join(app, bundle), identity, keychain, plan.get(executable, {}), secure_timestamp)
     # 3. The app itself (its main executable is the Lima launcher).
-    codesign(app, identity, keychain, plan.get(bundle_executable(app, "."), {}), secure_timestamp)
+    codesign(app, identity, keychain, plan.get(bundle_executable(app, "."), {}), secure_timestamp,
+             identifier=browser_id)
     print(f"signed {len(plan)} binaries in {len(bundles)} nested bundles with {identity if identity != '-' else 'an ad-hoc signature'}")
 
 
@@ -268,6 +287,35 @@ def leaf_sha256(path):
             return hashlib.sha256(handle.read()).hexdigest()
 
 
+def verify_media_usage(app, info):
+    for key in MEDIA_USAGE_KEYS:
+        purpose = info.get(key)
+        if not isinstance(purpose, str) or not purpose.strip() or "dictation" in purpose.casefold():
+            yield f"{key} must explain website access to this device"
+    resources = os.path.join(app, "Contents", "Resources")
+    for locale in sorted(os.listdir(resources)):
+        path = os.path.join(resources, locale, "InfoPlist.strings")
+        if not locale.endswith(".lproj") or not os.path.isfile(path):
+            continue
+        with open(path, "rb") as handle:
+            localized = plistlib.load(handle)
+        for key in MEDIA_USAGE_KEYS:
+            if key in localized:
+                yield f"{locale}/InfoPlist.strings: {key} overrides the browser usage description"
+
+
+def verify_browser_executable(path, relative, browser_id):
+    for architecture in run("lipo", "-archs", path).stdout.split():
+        details = run("codesign", "-dvvv", "--arch", architecture, path, check=False).stderr
+        identifier = re.search(r"^Identifier=(.+)$", details, re.MULTILINE)
+        if not identifier or identifier.group(1) != browser_id:
+            yield f"{relative} ({architecture}): signature identifier must match {browser_id}"
+        actual = entitlements_of(path, architecture)
+        for key in MEDIA_ENTITLEMENTS:
+            if actual.get(key) is not True:
+                yield f"{relative} ({architecture}): missing enabled {key} entitlement"
+
+
 def verify(app, capture_path, certificate):
     failures = []
     run("codesign", "--verify", "--deep", "--strict", "--verbose=2", app)
@@ -275,6 +323,13 @@ def verify(app, capture_path, certificate):
         if os.path.lexists(os.path.join(app, relative)):
             failures.append(f"{relative} must not ship")
     plan = expected(app, load_capture(capture_path))
+    info = browser_info(app)
+    browser_id = info["CFBundleIdentifier"]
+    failures.extend(verify_media_usage(app, info))
+    for relative in ENGINE_PATHS:
+        path = os.path.join(app, relative)
+        if os.path.lexists(path) and relative not in plan:
+            failures.append(f"{relative}: browser executable is not a signed Mach-O")
     for relative, wanted in plan.items():
         path = os.path.join(app, relative)
         details = run("codesign", "-dvvv", path, check=False).stderr
@@ -282,6 +337,8 @@ def verify(app, capture_path, certificate):
         if not flags or "runtime" not in flags.group(1).split(","):
             failures.append(f"{relative}: hardened runtime is off")
         actual = entitlements_of(path)
+        if relative in ENGINE_PATHS:
+            failures.extend(verify_browser_executable(path, relative, browser_id))
         if actual != wanted:
             failures.append(f"{relative}: entitlements {sorted(actual)} != policy {sorted(wanted)}")
         granted = profile_grants(app) if relative in ENGINE_PATHS else {}
@@ -293,7 +350,7 @@ def verify(app, capture_path, certificate):
                 failures.append(f"{relative}: signed by {fingerprint}, expected {certificate.lower()}")
     if failures:
         sys.exit("error: Lima.app failed verification:\n  " + "\n  ".join(failures))
-    print(f"verified {len(plan)} binaries: hardened runtime, entitlement policy"
+    print(f"verified {len(plan)} binaries: hardened runtime, entitlement policy, browser media access"
           + (", pinned certificate" if certificate else ""))
 
 

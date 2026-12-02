@@ -2,7 +2,7 @@
 
 ## Project Structure
 
-Lima 5 is a macOS browser and AI workspace built on Zen. Make browser changes in `browser/overlay/lima/`. Gecko modules and actors live there, while the `about:lima` UI and its assets live in `ui/`. The launcher and repack tooling live in `browser/launcher/` and `browser/scripts/`. The pinned Zen source is in `browser/zen-upstream/`.
+Lima is a macOS browser built on Zen. Keep standard browsing and call reliability ahead of productivity features. See `PRODUCT.md` and `docs/architecture/lima-6-validation.md` for the current direction and release checks. Make browser changes in `browser/overlay/lima/`. Gecko modules and actors live there, while the `about:lima` UI and its assets live in `ui/`. The launcher and repack tooling live in `browser/launcher/` and `browser/scripts/`. The pinned Zen source is in `browser/zen-upstream/`.
 
 Native SwiftPM targets live in `native/Sources/`, with matching test targets in `native/Tests/`. `LimaHost` builds the `lima-host` executable, and `LimaRuntime` composes the native services. See `protocols/ipc/bridge-v1.md` for the browser–native contract and `docs/architecture/` for implementation notes.
 
@@ -26,7 +26,7 @@ Use four spaces in Swift and two in overlay JavaScript. Follow the existing Uppe
 
 ## Testing
 
-Use Swift Testing (`@Test`, `#expect`) in the matching `*Tests.swift` file. Name tests for the behavior they verify, such as `workspaceBindsFolderTerminalAndAgent`. Run a focused check with `swift test --package-path native --filter WorkspaceTests`. For browser changes, use `make run` and exercise the affected flow in the development profile.
+Use Swift Testing (`@Test`, `#expect`) in the matching `*Tests.swift` file. Name tests for the behavior they verify. Run a focused check with `swift test --package-path native --filter <test-name>`. For browser changes, run the relevant fixture against a packaged browser or use `make ui-test`. Use `make run` for interactive development.
 
 ## Commits and Pull Requests
 

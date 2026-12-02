@@ -7,6 +7,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaPasswords: "resource://lima/LimaPasswords.sys.mjs",
   LimaStartup: "resource://lima/LimaStartup.sys.mjs",
   SessionStore: "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
+  Subprocess: "resource://gre/modules/Subprocess.sys.mjs",
 });
 
 const PERMISSION = { 0: "notAsked", 1: "restricted", 2: "denied", 3: "allowed" };
@@ -21,6 +22,23 @@ export function macPermissions() {
   } catch {
     return { camera: "unknown", microphone: "unknown" };
   }
+}
+
+/** Reset only Lima’s media decisions. Call from the visible Help card after confirmation. */
+export async function resetMediaPermissions() {
+  const failed = [];
+  for (const [service, label] of [["Camera", "camera"], ["Microphone", "microphone"], ["ScreenCapture", "screen recording"]]) {
+    try {
+      const process = await lazy.Subprocess.call({
+        command: "/usr/bin/tccutil", arguments: ["reset", service, "dev.lima.browser"],
+      });
+      const { exitCode } = await process.wait();
+      if (exitCode !== 0) failed.push(label);
+    } catch {
+      failed.push(label);
+    }
+  }
+  return failed;
 }
 
 async function check(id, name, run) {
@@ -40,7 +58,7 @@ function media(id, name, kind, win) {
     const found = devices.some(device => device.kind === kind);
     const access = macPermissions()[id];
     const blocked = ["denied", "restricted"].includes(access);
-    return { state: blocked ? "bad" : !found ? "warn" : access === "unknown" ? "unknown" : "ok",
+    return { state: blocked ? "bad" : !found ? "warn" : access === "unknown" ? "unknown" : access === "notAsked" ? "warn" : "ok",
       detail: `${found ? "Detected" : "None detected"}; ${ACCESS[access]}.`, access, found };
   });
 }

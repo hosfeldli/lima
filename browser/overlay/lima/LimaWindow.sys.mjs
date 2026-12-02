@@ -1,4 +1,5 @@
 import { SETTLE } from "resource://lima/LimaMotion.sys.mjs";
+import { installCallProtection } from "resource://lima/LimaCallProtection.sys.mjs";
 /* Per-window integration: Lima's sidebar pieces (LimaSidebar) and the
  * Context Shelf recorder for non-private navigation metadata. */
 
@@ -49,6 +50,7 @@ export const LimaWindow = {
   attachMini(win) {
     if (win.limaAttached) return;
     win.limaAttached = true;
+    installCallProtection(win);
     // Pages dismissed with Mini Lima can be found again in Browsing Rewind.
     try { lazy.LimaBrowsingRewind.install(win); } catch (error) { Services.console.logStringMessage(`[lima] rewind: ${error}`); }
     const root = win.document.documentElement;
@@ -64,6 +66,7 @@ export const LimaWindow = {
     if (win.limaMini) return this.attachMini(win);
     if (win.limaAttached) return;
     win.limaAttached = true;
+    installCallProtection(win);
     lazy.LimaMini.installInMainWindow(win);
     win.document.documentElement.setAttribute("lima-window", "true");
     win.document.documentElement.style.setProperty("--lima-motion-settle", SETTLE);

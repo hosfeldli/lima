@@ -49,7 +49,8 @@ export function protection(tab, now = Date.now()) {
   if (tab.pinned || tab.essential) return "Pinned";
   if (tab.selected) return "You're on this tab";
   if (tab.playing) return "Playing sound";
-  if (tab.sharing) return "Sharing your camera, microphone or screen";
+  if (tab.sharing) return "In a call or sharing a device";
+  if (tab.recentCall) return "Recently in a call";
   if (tab.downloading) return "Downloading";
   if (tab.split) return "In a split view";
   if (tab.live) return "In a live folder, which updates itself";

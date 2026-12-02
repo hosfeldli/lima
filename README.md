@@ -1,23 +1,18 @@
-# Lima 5.0
+# Lima
 
-A macOS-native browser and AI workspace built on a Zen Browser fork. Spec: `docs/spec/`.
+Lima is a macOS browser built on Zen and Firefox. It brings vertical tabs, folders, a local Notebook, and practical browser tools together in one window. Optional MCP connections are managed in Settings.
 
-```
-browser/   zen-upstream (pinned submodule), overlay/ (Lima chrome), launcher/, scripts/
-native/    Swift runtime: LimaProtocol, LimaAuthorization, LimaTerminal, LimaAgentSupervisor, lima-host
-protocols/ browser ↔ native bridge contract
-docs/      spec, build, Orca port, migration map
-```
+## Develop
 
-## Quick start
 ```sh
-make bootstrap   # fetch pinned Zen source
-make test        # native tests
-make run         # build/Lima.app from the pinned Zen release + Lima overlay, launch with a dev profile
+make bootstrap  # Fetch the pinned Zen source when working with upstream code
+make test       # Run the Swift runtime tests
+make ui-test    # Repack and test the browser in isolated profiles
+make run        # Launch a development profile
 ```
-See `docs/architecture/build.md` for how the repack works, including how it rebrands Zen as Lima, and why
-it isn't a source build. `docs/RELEASING.md` covers signing, the update feed, and the automatic security
-releases: every new Zen release is verified, repacked and published without manual steps. The paused
-source build is described in `docs/architecture/source-migration.md`.
 
-Lima is open source under the Mozilla Public License 2.0 (see `LICENSE`). Third-party: Zen Browser (MPL-2.0), Firefox (MPL-2.0); Orca (MIT) informs the agent-runtime design.
+The browser overlay lives in `browser/overlay/lima/`. The Swift runtime lives in `native/`, and the browser bridge is documented in `protocols/ipc/`.
+
+See the [Lima 6 validation checklist](docs/architecture/lima-6-validation.md) for the browser-first roadmap and release gates. The [build guide](docs/architecture/build.md) explains the repack and the [release guide](docs/RELEASING.md) covers signing, verified updates, and Zen security releases.
+
+Lima, Zen, and Firefox are licensed under the Mozilla Public License 2.0. See [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).

@@ -10,6 +10,8 @@
  * Calendar essentials that show your unread counts). Settings → General →
  * Tabs sets the time, or turns it off. */
 
+import { callProtection } from "resource://lima/LimaCallProtection.sys.mjs";
+
 const PREF = "lima.tabs.unloadAfterMinutes";
 const CHECK_MS = 2 * 60_000;
 const log = message => Services.console.logStringMessage(`[lima] memory: ${message}`);
@@ -23,7 +25,7 @@ export function unloadAfterMs() {
 export function canUnload(tab, { now = Date.now(), after = unloadAfterMs() } = {}) {
   if (!after || tab.selected || tab.multiselected || tab.closing || tab.hasAttribute("pending") || !tab.linkedPanel) return false;
   if (tab.undiscardable || tab.hasAttribute("undiscardable")) return false;
-  if (tab.hasAttribute("soundplaying") || tab.hasAttribute("sharing") || tab.hasAttribute("pictureinpicture")) return false;
+  if (tab.hasAttribute("soundplaying") || tab.hasAttribute("pictureinpicture") || callProtection(tab, now)) return false;
   if (tab.hasAttribute("lima-ai") || tab.hasAttribute("zen-glance-tab") || tab.hasAttribute("busy")) return false;
   const lastSeen = tab.lastAccessed || 0;
   if (now - lastSeen < after) return false;

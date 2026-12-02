@@ -80,6 +80,10 @@ jobs:
         env:
           LIMA_RELEASE_SKIP_PREFLIGHT: "1"
         run: browser/scripts/release/release.sh build --tag "$TAG"
+      - name: Check site media on the signed package
+        run: |
+          python3 browser/tests/site_media.py build/release/Lima.app
+          python3 browser/tests/call_protection.py build/release/Lima.app
       - name: Install signed update over the previous stable release
         run: browser/scripts/release/test_previous_update.sh "$PWD/build/release/Lima.app"
       - name: Remove signing material before upload

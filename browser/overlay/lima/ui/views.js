@@ -576,7 +576,7 @@ function diagnosticsSettings() {
     run.disabled = false;
   } }, "Run checks");
   return el("div", {},
-    el("p", { class: "muted", text: "Checks Lima on this Mac. It doesn't read your pages, notes or chats, or turn on your camera or microphone, and Lima never uploads the results. If an OpenCode provider has its own address, Lima checks that it answers." }),
+    el("p", { class: "muted", text: "Checks the browser and its macOS permissions on this Mac. The results stay here and the check leaves your camera and microphone off." }),
     el("div", { class: "row" }, run, el("label", { class: "row appearance-checkbox" }, only, "Show issues only")), status, list);
 }
 
@@ -589,6 +589,9 @@ function deviceSettings() {
   const device = (id, name, constraints, show) => {
     const status = el("p", { class: "muted", role: "status", "data-device": id });
     const view = el("div", { class: "device-view", hidden: true });
+    const settings = el("button", { class: "ghost", hidden: true, onclick: () => {
+      bridge.browser("mediaPermissionSettings", { pane: id }).catch(error => { status.textContent = errorText(error); });
+    } }, `Open ${name} Settings`);
     let stop = null;
     let waiting = false;
     const button = el("button", { class: "ghost", onclick: async () => {
@@ -596,6 +599,7 @@ function deviceSettings() {
       if (waiting) return;
       waiting = true;
       button.disabled = true;
+      settings.hidden = true;
       status.textContent = `Starting the ${name.toLowerCase()}… Lima and macOS may ask first.`;
       try {
         const stream = await navigator.mediaDevices.getUserMedia(constraints);
@@ -625,8 +629,9 @@ function deviceSettings() {
         else status.textContent = `${name} is on. It turns off by itself in 20 seconds.`;
       } catch (error) {
         stop?.();
-        const rows = await bridge.browser("diagnostics").catch(() => []);
-        status.textContent = deviceFailure(error?.name, rows.find(row => row.id === id)?.access);
+        const access = (await bridge.browser("mediaPermissionState").catch(() => null))?.[id];
+        status.textContent = deviceFailure(error?.name, access);
+        settings.hidden = access !== "denied";
       } finally {
         waiting = false;
         button.disabled = false;
@@ -636,7 +641,7 @@ function deviceSettings() {
       button.disabled = true;
       status.textContent = "This page can't open devices.";
     }
-    return el("div", { class: "device-test" }, el("div", { class: "row" }, el("strong", { text: name }), el("span", { class: "spacer" }), button), status, view);
+    return el("div", { class: "device-test" }, el("div", { class: "row" }, el("strong", { text: name }), el("span", { class: "spacer" }), button), status, settings, view);
   };
   const microphone = device("microphone", "Microphone", { audio: true }, (view, stream) => {
     const meter = el("meter", { min: "0", max: "1", value: "0", "aria-label": "Microphone level" });
@@ -678,10 +683,27 @@ function deviceSettings() {
     } catch (error) { heard.textContent = `Couldn't play it (${error?.name ?? error}).`; }
     finally { audio.close().catch(() => {}); sound.disabled = false; }
   } }, "Play test sound");
+  const permissionStatus = el("p", { class: "muted", role: "status" });
+  const reset = el("button", { class: "ghost", onclick: async () => {
+    reset.disabled = true;
+    try {
+      const failed = await bridge.browser("resetMediaPermissions");
+      if (failed) permissionStatus.textContent = failed.length
+        ? `macOS couldn’t reset ${failed.join(", ")}. Check those permissions in System Settings.`
+        : "Permissions reset. Quit and reopen Lima, then grant access when your site asks.";
+    } catch (error) { permissionStatus.textContent = errorText(error); }
+    finally { reset.disabled = false; }
+  } }, "Reset Media Permissions…");
+  const screen = el("button", { class: "ghost", onclick: () => {
+    bridge.browser("mediaPermissionSettings", { pane: "screen" }).catch(error => { permissionStatus.textContent = errorText(error); });
+  } }, "Open Screen Recording Settings");
   return el("div", {},
-    el("p", { class: "muted", text: "Uses the browser feature websites use. The microphone or camera turns on only when you start its test. Nothing is recorded." }),
+    el("p", { class: "muted", text: "Check your devices here. To verify a site’s permissions, run its own call test." }),
     microphone, camera,
-    el("div", { class: "device-test" }, el("div", { class: "row" }, el("strong", { text: "Speakers" }), el("span", { class: "spacer" }), sound), heard));
+    el("div", { class: "device-test" }, el("div", { class: "row" }, el("strong", { text: "Speakers" }), el("span", { class: "spacer" }), sound), heard),
+    el("details", {}, el("summary", { text: "Troubleshoot macOS permissions" }),
+      el("p", { class: "muted", text: "If permissions stopped working after an update, reset Lima’s camera, microphone and screen recording decisions." }),
+      el("div", { class: "row" }, screen, reset), permissionStatus));
 }
 
 function supportSettings() {

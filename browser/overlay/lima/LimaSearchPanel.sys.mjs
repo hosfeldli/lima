@@ -1306,9 +1306,6 @@ class Panel {
       else if (this.confirming) { this.confirming = null; this.clearStatus(); }
       else if (this.pendingCommand) { this.pendingCommand = null; this.paintScope(); this.query(); }
       else this.close();
-    } else if (event.key === "k" && event.metaKey && !event.shiftKey && !event.altKey) {
-      event.preventDefault();
-      this.setTarget(this.target === "commands" ? null : "commands");
     } else if (event.key === "Backspace" && !event.metaKey && caretAtStart && (this.target || this.pendingCommand)) {
       event.preventDefault();
       if (this.pendingCommand) { this.pendingCommand = null; this.paintScope(); this.query(); }
@@ -1397,17 +1394,18 @@ export const LimaSearchPanel = {
   },
 
   installAddressBar(win) {
-    if (win.limaAddressBar || !Services.prefs.getBoolPref("lima.search.replaceAddressBar", true)) return;
+    if (win.limaAddressBar) return;
     win.limaAddressBar = true;
+    const enabled = () => Services.prefs.getBoolPref("lima.search.replaceAddressBar", false);
     const original = win.openLocation?.bind(win);
     win.openLocation = (...args) => {
-      if (!Services.prefs.getBoolPref("lima.search.replaceAddressBar", true)) return original?.(...args);
+      if (!enabled()) return original?.(...args);
       LimaSearchPanel.openAddress(win);
       return undefined;
     };
     const urlbar = win.document.getElementById("urlbar");
     const take = event => {
-      if (!Services.prefs.getBoolPref("lima.search.replaceAddressBar", true) || event.button > 0) return;
+      if (!enabled() || event.button > 0) return;
       event.preventDefault();
       event.stopPropagation();
       LimaSearchPanel.openAddress(win);
@@ -1415,7 +1413,7 @@ export const LimaSearchPanel = {
     urlbar?.addEventListener("mousedown", take, true);
     // Anything else that focuses the address bar (Tab, extensions) lands in Search.
     win.gURLBar?.inputField?.addEventListener("focus", () => {
-      if (!Services.prefs.getBoolPref("lima.search.replaceAddressBar", true)) return;
+      if (!enabled()) return;
       win.gURLBar.blur();
       LimaSearchPanel.openAddress(win);
     });
@@ -1425,6 +1423,18 @@ export const LimaSearchPanel = {
    * is open keeps the query and focuses the input. */
   install(win) {
     this.installAddressBar(win);
+    if (!win.limaCommandPaletteKey) {
+      win.limaCommandPaletteKey = true;
+      win.addEventListener("keydown", event => {
+        if (!event.metaKey || event.shiftKey || event.altKey || event.ctrlKey || event.code !== "KeyK") return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.repeat) return;
+        const panel = panels.get(win);
+        if (panel?.isOpen && panel.target === "commands") panel.close();
+        else LimaSearchPanel.open(win, "", { target: "commands" });
+      }, true);
+    }
     // ⌘⇧H: Browsing Rewind. History menu: the same.
     if (!win.limaRewindKey && !lazy.PrivateBrowsingUtils.isWindowPrivate(win)) {
       win.limaRewindKey = true;
@@ -1465,12 +1475,14 @@ export const LimaSearchPanel = {
     const ui = win.gZenUIManager;
     if (!ui?.handleNewTab || ui.limaWrapped) return;
     const original = ui.handleNewTab.bind(ui);
-    ui.handleNewTab = (werePassedURL, searchClipboard, where) => {
-      if (!werePassedURL && !searchClipboard && where === "tab" && Services.prefs.getBoolPref("lima.search.replaceNewTab", true)) {
+    ui.handleNewTab = (...args) => {
+      const [werePassedURL, searchClipboard, where, forceUpstream, closeToken] = args;
+      if (!werePassedURL && !searchClipboard && where === "tab" && !forceUpstream && !closeToken &&
+          Services.prefs.getBoolPref("lima.search.replaceNewTab", false)) {
         LimaSearchPanel.open(win);
         return true;
       }
-      return original(werePassedURL, searchClipboard, where);
+      return original(...args);
     };
     ui.limaWrapped = true;
   },

@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""Keep a real Gecko camera and microphone stream through tab actions."""
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+import sys
+import tempfile
+import threading
+
+from lima_fixture import Lima, run_script
+from site_media import CHECK_RESULT, MediaPage, PROMPT, SETUP, STOP
+
+PAUSE = """
+const done = arguments[arguments.length - 1];
+for (const track of window.wrappedJSObject.stream.getTracks()) {
+  track.enabled = false;
+}
+done(true);
+"""
+
+COMMON = """
+const { callProtection } = ChromeUtils.importESModule("resource://lima/LimaCallProtection.sys.mjs");
+const { canUnload } = ChromeUtils.importESModule("resource://lima/LimaMemory.sys.mjs");
+const { unloadTabs } = ChromeUtils.importESModule("resource://lima/LimaSidebarRows.sys.mjs");
+const { LimaTabCleanup } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
+const { tabId } = ChromeUtils.importESModule("resource://lima/LimaSidebarPlaces.sys.mjs");
+const done = arguments[arguments.length - 1];
+const tab = gBrowser.selectedTab;
+const assert = (condition, message) => { if (!condition) throw new Error(message); };
+async function waitFor(condition, message) {
+  for (let i = 0; i < 120 && !condition(); i++) await new Promise(resolve => setTimeout(resolve, 100));
+  assert(condition(), message);
+}
+const run = task => task().then(() => done(true), error => done({ error: String(error), stack: error.stack }));
+"""
+
+ACTIVE = COMMON + """
+run(async () => {
+  await waitFor(() => tab.getAttribute("sharing"), "The active capture did not reach Gecko chrome");
+  assert(callProtection(tab) === "active", "The running call should be protected");
+  const parking = gBrowser.addTrustedTab("about:blank", { inBackground: true });
+  try {
+    assert(await gBrowser.explicitUnloadTabs([tab]) === false && gBrowser.selectedTab === tab,
+      "An explicit unload disturbed the selected call");
+    assert(await unloadTabs(window, [tab]) === false && gBrowser.selectedTab === tab,
+      "The sidebar unload disturbed the selected call");
+    gBrowser.selectedTab = parking;
+    tab.updateLastAccessed(Date.now() - 3600_000);
+    assert(!canUnload(tab, { after: 1 }), "LimaMemory would unload a call");
+    window.limaMemorySweep();
+    assert(tab.linkedPanel, "The LimaMemory sweep unloaded a call");
+    assert(!gBrowser.discardBrowser(tab), "The Gecko discard path unloaded a call");
+    assert(!gBrowser.discardBrowser(tab, { forceDiscard: true }), "A forced discard unloaded a call");
+  } finally {
+    gBrowser.selectedTab = tab;
+    gBrowser.removeTab(parking);
+  }
+});
+"""
+
+PAUSED = COMMON + """
+run(async () => {
+  await waitFor(() => tab.linkedBrowser._sharingState?.webRTC?.paused && !tab.hasAttribute("sharing"),
+    "Gecko did not move the muted capture into its paused state");
+  assert(callProtection(tab) === "active", "The muted call should remain protected");
+  const browsingContext = tab.linkedBrowser.browsingContext;
+  const url = tab.linkedBrowser.currentURI.spec;
+  const parking = gBrowser.addTrustedTab("about:blank", { inBackground: true });
+  const duplicate = gBrowser.addTrustedTab(url, { createLazyBrowser: true, inBackground: true });
+  const unrelated = gBrowser.addTrustedTab(url + "?other", { createLazyBrowser: true, inBackground: true });
+  for (const page of [duplicate, unrelated]) {
+    page.setAttribute("zen-workspace-id", gZenWorkspaces.activeWorkspace);
+  }
+  try {
+    gBrowser.selectedTab = parking;
+    tab.updateLastAccessed(Date.now() - 3600_000);
+    assert(!canUnload(tab, { after: 1 }), "LimaMemory ignored the muted call");
+    assert(!gBrowser.discardBrowser(tab, { forceDiscard: true }), "Forced discard ignored the muted call");
+    const cleanup = await LimaTabCleanup.apply(window, [
+      { tabId: tabId(tab), url, action: "unload" },
+      { tabId: tabId(duplicate), url, action: "close" },
+    ]);
+    assert(!cleanup.unloaded && cleanup.closed === 1, "Cleanup did not keep only the call and unrelated tab");
+    const swept = await LimaTabCleanup.clear(window);
+    assert(swept.closed > 0 && (!unrelated.isConnected || unrelated.closing), "Clear All did not close the unrelated tab");
+    assert(tab.isConnected && !tab.closing && tab.linkedBrowser.browsingContext === browsingContext,
+      "Cleanup or Clear All disturbed the muted call");
+  } finally {
+    if (tab.isConnected) gBrowser.selectedTab = tab;
+    gBrowser.removeTab(parking);
+  }
+});
+"""
+
+RECENT = COMMON + """
+run(async () => {
+  await waitFor(() => callProtection(tab) === "recent", "No grace period started when capture ended");
+  const parking = gBrowser.addTrustedTab("about:blank", { inBackground: true });
+  const url = tab.linkedBrowser.currentURI.spec;
+  try {
+    gBrowser.selectedTab = parking;
+    assert(!gBrowser.discardBrowser(tab), "The recently stopped call was discarded");
+    const action = await LimaTabCleanup.apply(window, [{ tabId: tabId(tab), url, action: "close" }]);
+    assert(!action.closed && !tab.closing, "Cleanup ignored the grace period");
+    assert(callProtection(tab, Date.now() + 9 * 60_000) === "recent", "The grace period expired early");
+    assert(callProtection(tab, Date.now() + 10 * 60_000) === null, "The grace period did not expire");
+    assert(gBrowser.discardBrowser(tab), "Normal discard did not resume");
+  } finally {
+    gBrowser.removeTab(tab);
+  }
+});
+"""
+
+
+def main(app):
+    with tempfile.TemporaryDirectory(prefix="lima-call-qa-", dir="/tmp") as directory:
+        root = Path(directory)
+        lima = Lima(app, root)
+        with ThreadingHTTPServer(("127.0.0.1", 0), MediaPage) as server:
+            serving = threading.Thread(target=server.serve_forever, daemon=True)
+            serving.start()
+            try:
+                lima.start()
+                send = lima.send
+                if lima.run(SETUP) is not True:
+                    raise RuntimeError("Could not configure fake media")
+                send("Marionette:SetContext", {"value": "content"})
+                origin = f"http://127.0.0.1:{server.server_port}"
+                send("WebDriver:Navigate", {"url": origin})
+                button = send("WebDriver:FindElement", {"using": "css selector", "value": "#request"})["value"]
+                send("WebDriver:ElementClick", {"id": next(iter(button.values()))})
+                prompt = run_script(send, "chrome", PROMPT, [True])
+                if prompt != {"origin": origin}:
+                    raise RuntimeError(f"Expected the site permission prompt, got {prompt}")
+                result = run_script(send, "content", CHECK_RESULT, ["allowed"])
+                if result != {"result": "allowed", "tracks": [["audio", "live"], ["video", "live"]]}:
+                    raise RuntimeError(f"Expected live microphone and camera tracks, got {result}")
+                for step, script, context in (
+                    ("active call", ACTIVE, "chrome"),
+                    ("mute the call", PAUSE, "content"),
+                    ("muted call", PAUSED, "chrome"),
+                ):
+                    result = run_script(send, context, script)
+                    if result is not True:
+                        raise RuntimeError(f"{step}: {result}")
+                ended = run_script(send, "content", STOP)
+                if ended != [["audio", "ended"], ["video", "ended"]]:
+                    raise RuntimeError(f"Did not stop both tracks: {ended}")
+                result = lima.run(RECENT)
+                if result is not True:
+                    raise RuntimeError(f"Grace period: {result}")
+                print("Active and muted calls survive unloading, Cleanup and Clear All. Post-call protection expires.")
+            except Exception:
+                if (root / "browser.log").exists():
+                    sys.stderr.write((root / "browser.log").read_text(errors="replace")[-6000:])
+                raise
+            finally:
+                server.shutdown()
+                serving.join()
+                if getattr(lima, "process", None) is not None:
+                    lima.shut_down()
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]).resolve())

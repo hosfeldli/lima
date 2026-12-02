@@ -8,6 +8,7 @@ import { matchesFolderRule } from "resource://lima-ui/folder-rules.sys.mjs";
 import { analyze, automaticChanges, changeKey, protection } from "resource://lima/ui/tab-cleanup.sys.mjs";
 import { categorize } from "resource://lima/ui/tab-categories.sys.mjs";
 import { captureSidebar } from "resource://lima/LimaSidebarMotion.sys.mjs";
+import { callProtection } from "resource://lima/LimaCallProtection.sys.mjs";
 import { keepInPlace } from "resource://lima/LimaSidebarLayout.sys.mjs";
 import { contents, describeGroup, parentOf, placeOf, putAt, remakeFolder, removeEmptyFolder, rowKey, rowsByKey, tabId, whereabouts } from "resource://lima/LimaSidebarPlaces.sys.mjs";
 
@@ -389,9 +390,11 @@ function plainTab(win, tab, includeState = false) {
   const historyState = entry?.structuredCloneState;
   const playing = has("soundplaying") || copies.some(copy =>
     isLoaded(copy) && copy.linkedBrowser?.browsingContext?.mediaController?.isPlaying === true);
+  const calls = copies.map(copy => callProtection(copy));
   return {
     id: tabId(tab), url, title: tab.label || url, lastAccessed: Math.max(...copies.map(copy => copy.lastAccessed || 0)), pinned: tab.pinned && !folder, essential: tab.hasAttribute("zen-essential"),
-    synced: copies.length > 1, selected: copies.some(copy => copy.selected), playing, sharing: has("sharing"), busy: has("busy"),
+    synced: copies.length > 1, selected: copies.some(copy => copy.selected), playing, sharing: calls.includes("active"),
+    recentCall: calls.includes("recent"), busy: has("busy"),
     split: !!tab.group?.hasAttribute("split-view-group"), live: !!folder?.isLiveFolder || tab.hasAttribute("zen-live-folder-item-id"),
     downloading: isDownloading(url), applicationState: historyState || state?.storage ? [historyState ?? null, state?.storage ?? null] : null,
     unsavedInput: tabHasInput(state) || copies.some(({ linkedBrowser: browser }) => !!browser?.browsingContext && browser.hasBeforeUnload === true),
@@ -529,9 +532,10 @@ function closeTabs(win, run, tabs, reason) {
   run.closures = { id: run.id, reason, entries: new Map() };
   const saved = new Map();
   for (const tab of tabs) {
+    const copies = copiesOf(tab);
+    if (copies.some(copy => callProtection(copy))) continue;
     const key = rowKey(tab);
     const mark = `${run.id}:${key}`;
-    const copies = copiesOf(tab);
     const page = copies.find(isLoaded) ?? tab;
     const state = { ...JSON.parse(lazy.SessionStore.getTabState(tab)), ...page === tab ? {} : pageState(page) };
     for (const copy of copies) lazy.SessionStore.setCustomTabValue(copy, CLOSED_BY, mark);
@@ -540,6 +544,8 @@ function closeTabs(win, run, tabs, reason) {
     saved.set(tab, { key, mark, copies, state, url: lazy.tabURL(page), label: tab.label, place: run.places.find(place => place.key === key) });
     cleanupClosures.set(tab, run.closures);
   }
+  tabs = [...saved.keys()];
+  if (!tabs.length) return 0;
   try { win.gBrowser.removeTabs(tabs, { animate: false, skipPermitUnload: false }); }
   finally { for (const tab of tabs) cleanupClosures.delete(tab); }
   let closed = 0;

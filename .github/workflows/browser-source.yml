@@ -51,6 +51,8 @@ jobs:
         run: |
           swift test --package-path native
           python3 browser/scripts/source_smoke.py build/source/Lima.app
+          python3 browser/tests/site_media.py build/source/Lima.app
+          python3 browser/tests/call_protection.py build/source/Lima.app
           ditto -c -k --sequesterRsrc --keepParent build/source/Lima.app build/source/Lima-source.zip
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

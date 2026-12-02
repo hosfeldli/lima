@@ -343,6 +343,29 @@ export class LimaParent extends JSWindowActorParent {
         if (!isSettingsPage(browser)) throw new Error("Open diagnostics in Lima Settings.");
         return ChromeUtils.importESModule("resource://lima/LimaDiagnostics.sys.mjs").LimaDiagnostics.collect(win);
       }
+      case "mediaPermissionState":
+      case "mediaPermissionSettings":
+      case "resetMediaPermissions": {
+        if (!isSettingsPage(browser) || !win || win.closed || lazy.PrivateBrowsingUtils.isWindowPrivate(win) ||
+            win.gBrowser.selectedBrowser !== browser || new URL(browser.currentURI.spec).searchParams.get("section") !== "help") {
+          throw new Error("Open Help in Lima Settings to manage media permissions.");
+        }
+        if (kind === "mediaPermissionState") {
+          return ChromeUtils.importESModule("resource://lima/LimaDiagnostics.sys.mjs").macPermissions();
+        }
+        if (kind === "resetMediaPermissions") {
+          const confirmed = Services.prompt.confirm(win, "Reset Lima’s macOS media permissions?",
+            "This clears Lima’s camera, microphone and screen recording decisions in macOS. End any active calls first. You may need to quit and reopen Lima before you can grant access again.");
+          if (!confirmed || win.closed || win.gBrowser.selectedBrowser !== browser || !isSettingsPage(browser) ||
+              new URL(browser.currentURI.spec).searchParams.get("section") !== "help") return null;
+          return ChromeUtils.importESModule("resource://lima/LimaDiagnostics.sys.mjs").resetMediaPermissions();
+        }
+        const pane = payload?.pane;
+        const anchor = new Map([["camera", "Privacy_Camera"], ["microphone", "Privacy_Microphone"],
+          ["screen", "Privacy_ScreenCapture"]]).get(pane);
+        if (!anchor) throw new Error("Unknown media permission.");
+        return openPrivacyPane(pane, anchor);
+      }
       // Mini Lima: links from other apps in a small window (Settings), and its quick search.
       case "miniLinksChanged": {
         if (!lazy.PrivateBrowsingUtils.isWindowPrivate(win)) Services.prefs.setBoolPref("lima.mini.externalLinks", payload?.value === true);

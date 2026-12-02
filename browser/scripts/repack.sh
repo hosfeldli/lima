@@ -221,6 +221,9 @@ plutil -replace CFBundleDisplayName -string "$DISPLAY_NAME" "$PLIST"
 while IFS= read -r -d '' localized; do
   plutil -convert xml1 "$localized"
   plutil -replace CFBundleName -string "$DISPLAY_NAME" "$localized"
+  # Use the browser's purpose strings rather than inherited Gecko overrides.
+  plutil -remove NSCameraUsageDescription "$localized" 2>/dev/null || true
+  plutil -remove NSMicrophoneUsageDescription "$localized" 2>/dev/null || true
 done < <(find "$R" -maxdepth 2 -path '*.lproj/InfoPlist.strings' -print0)
 
 plutil -replace CFBundleIconFile -string lima.icns "$PLIST"
@@ -235,7 +238,7 @@ fi
 plutil -replace LimaEngine -string "$ENGINE_LABEL" "$PLIST"
 plutil -replace LimaSourceCommit -string "$SOURCE_STAMP" "$PLIST"
 # Lima's runtime asks for these through the app, so the app must explain them.
-for key in NSMicrophoneUsageDescription NSSpeechRecognitionUsageDescription NSAppleEventsUsageDescription \
+for key in NSSpeechRecognitionUsageDescription NSAppleEventsUsageDescription \
            NSCalendarsFullAccessUsageDescription NSRemindersFullAccessUsageDescription; do
   plutil -replace "$key" -string "$(plutil -extract "$key" raw "$HOST_PLIST")" "$PLIST"
 done
@@ -243,7 +246,8 @@ done
 for key in NSLocationUsageDescription NSLocationWhenInUseUsageDescription NSLocationAlwaysAndWhenInUseUsageDescription; do
   plutil -replace "$key" -string "Lima uses location for sites you allow and for one-time Lima requests you approve." "$PLIST"
 done
-plutil -replace NSCameraUsageDescription -string "Only sites you allow in Lima can use the camera." "$PLIST"
+plutil -replace NSCameraUsageDescription -string "Websites you allow can use your camera." "$PLIST"
+plutil -replace NSMicrophoneUsageDescription -string "Websites you allow can use your microphone." "$PLIST"
 plutil -remove SUFeedURL "$PLIST" 2>/dev/null || true
 # Firefox asks macOS to quarantine every file the app (and anything it
 # launches) writes. Workspace agents build and run code, so their compilers'
