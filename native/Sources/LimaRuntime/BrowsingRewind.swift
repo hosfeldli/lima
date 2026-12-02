@@ -85,17 +85,6 @@ extension Runtime {
             }
             return .null
         }
-        // Surface cleanup through the regular browser window after approval.
-        register("tabs.analyze") { [unowned self] _, context in
-            guard context.origin != .browser else { throw BridgeError(.badRequest, "use the cleanup page") }
-            _ = try await self.approveAction(context, question: "Allow this MCP connection to analyze tabs in your current browser window?",
-                facts: [.init(label: "Shares", value: "Tab titles and addresses, to suggest a cleanup")], risk: "access", allowTask: true)
-            return try await self.browserCalls.call(self, kind: "tabsAnalyze")
-        }
-        register("tabs.proposeCleanup") { [unowned self] _, context in
-            guard context.origin != .browser else { throw BridgeError(.badRequest, "use the cleanup page") }
-            return try await self.browserCalls.call(self, kind: "tabsProposeCleanup")
-        }
         register("browsing.delete") { [unowned self] params, context in
             try browserOnly(context)
             if params?["all"]?.boolValue == true {

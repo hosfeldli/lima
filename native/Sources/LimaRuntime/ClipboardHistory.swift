@@ -475,12 +475,10 @@ extension Runtime {
 }
 
 extension Runtime {
-    // Clipboard history is yours: only Lima's own pages read or change it,
-    // and agents only with an explicit clipboard:read grant.
+    // Clipboard history is yours: only Lima's own pages read or change it.
+    // Apps connected to Lima search it through the MCP gate, which asks.
     func clipboardReader(_ context: CallContext) async throws {
-        if context.origin == .browser { return }
-        if context.origin == .mcp { try await requireMCPScope("clipboard:read", context: context, action: "read your clipboard history"); return }
-        throw BridgeError(.notAuthorized, "only you can read your clipboard history")
+        guard context.origin == .browser else { throw BridgeError(.notAuthorized, "only you can read your clipboard history") }
     }
 
     @Sendable static func clipboardOwner(_ context: CallContext) throws {

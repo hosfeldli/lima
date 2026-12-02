@@ -26,8 +26,8 @@ public struct RuntimePaths: Sendable {
 public struct CallContext: Sendable {
     public var client: ClientConnection?
     public var origin: ActionOrigin
-    /// An MCP server process (one per outside AI tool session). Its calls
-    /// use separate connections; "Allow for this task" grants are per session.
+    /// An MCP server process (one per connected app session). Its calls use
+    /// separate connections; "this session" grants end with the session.
     public var session: String? = nil
 }
 
@@ -48,6 +48,8 @@ public final class Runtime: @unchecked Sendable {
     public let capabilities: CapabilityRegistry
     let browserCalls = BrowserCalls()
     let mcpApprovals = MCPApprovals()
+    /// Apps connected to Lima: connections, grants and their activity.
+    let mcpAccess: MCPAccess
     let updates = UpdateService()
     public let startedAt = Date()
 
@@ -78,6 +80,7 @@ public final class Runtime: @unchecked Sendable {
         self.notes = notes
         self.search = search
         self.capabilities = CapabilityRegistry()
+        self.mcpAccess = MCPAccess(store: store)
 
         registerCore()
         registerBrowserCalls()
@@ -93,6 +96,8 @@ public final class Runtime: @unchecked Sendable {
         registerSystem()
         registerMCPConnections()
         registerMCPApprovals()
+        registerMCPTools()
+        registerMCPAccess()
         registerResearch()
         registerNoteRelations()
         registerClipboard()

@@ -1,3 +1,4 @@
+import { appAccessSettings, appGrantSettings } from "./mcp-access.js";
 import { mcpConnectionSettings } from "./mcp-connections.js";
 import { SETTINGS_SECTIONS } from "./settings-sections.sys.mjs";
 import { UTILITY_SHORTCUTS, utilityLayout } from "./sidebar-appearance.sys.mjs";
@@ -59,7 +60,7 @@ export function renderAudioOutputs(node, items) {
 
 export async function renderIntegrations(app, section) {
   setPage("Settings", "integrations");
-  const mcp = el("div"), storage = el("div");
+  const storage = el("div");
   const link = (label, url) => el("button", { class: "ghost", onclick: () => bridge.openTab(url) }, label);
   const browserPreferences = (label, pane) => el("button", { class: "ghost", onclick: () =>
     bridge.browser("openBrowserPreferences", { pane }).catch(error => alert(errorText(error))) }, label);
@@ -103,13 +104,12 @@ export async function renderIntegrations(app, section) {
         el("button", { class: "ghost", onclick: () => bridge.openTab("about:keyboard") }, "Change shortcuts…")),
       extractionSettings(),
     ],
-    integrations: () => {
-      drawMCP().catch(error => fail(mcp, error));
-      return [card("MCP Connections", mcpConnectionSettings()), advanced("External access", mcp), advanced("Browser automation", link("Open saved recipes", "about:lima?view=automations"))];
-    },
+    integrations: () => [card("Apps that connect to Lima", appAccessSettings()), card("MCP Connections", mcpConnectionSettings()),
+      advanced("Browser automation", link("Open saved recipes", "about:lima?view=automations"))],
     privacy: () => [
       card("Browsing data and permissions", browserPreferences("Open browser privacy preferences", "privacy"),
         privacySummary(), policyLinks([["Privacy Policy", "privacy"]])),
+      card("App access", appGrantSettings()),
       clipboardSettings(),
     ],
     data: () => {
@@ -154,41 +154,6 @@ export async function renderIntegrations(app, section) {
   app.replaceChildren(el("header", { class: "settings-header" }, el("strong", { text: "Settings" }), search),
     el("div", { class: "settings-layout" }, nav, el("div", { class: "settings-content" }, ...panes.map(item => item.pane), empty)));
   paint();
-
-  async function drawMCP() {
-    const enabled = await call("mcp.external");
-    const [switchAccess, accessRow] = (() => {
-      const input = el("input", { type: "checkbox", checked: enabled });
-      return [input, el("label", { class: "row" }, input, "Allow external MCP access")];
-    })();
-    const status = el("p", { class: "muted", role: "status" });
-    switchAccess.addEventListener("change", async () => {
-      switchAccess.disabled = true;
-      const desired = switchAccess.checked;
-      try {
-        await call("mcp.external", { enabled: desired });
-        await drawMCP();
-      } catch (error) {
-        switchAccess.checked = !desired;
-        status.textContent = errorText(error);
-      } finally { switchAccess.disabled = false; }
-    });
-    mcp.replaceChildren(accessRow, status);
-    if (!enabled) return;
-    const [grants, host] = await Promise.all([call("mcp.grants.get"), bridge.browser("hostPath", {})]);
-    const scopes = new Set(grants);
-    const permissions = [
-      ["notes:read", "Read notes"], ["search:read", "Search notes"], ["utilities", "Run local utilities"],
-      ["notes:write", "Create and edit notes"], ["clipboard:read", "Search clipboard text and links"],
-    ];
-    const config = JSON.stringify({ command: host, args: ["mcp"] }, null, 2);
-    mcp.append(...permissions.map(([scope, label]) => toggle(label, scopes.has(scope), async checked => {
-      checked ? scopes.add(scope) : scopes.delete(scope);
-      try { await call("mcp.grants.set", { scopes: [...scopes] }); }
-      catch (error) { await drawMCP(); mcp.querySelector('[role="status"]').textContent = errorText(error); }
-    })), el("details", {}, el("summary", {}, "Local client configuration"), el("pre", { class: "mcp-code", text: config }),
-      el("button", { class: "ghost", onclick: () => bridge.copy(config) }, "Copy configuration")));
-  }
 
   async function drawStorage() {
     const s = await call("storage.status");
@@ -745,7 +710,7 @@ function legalNotices() {
 function privacySummary() {
   const facts = [
     "Lima encrypts Notebook data on this Mac with a key in your Keychain.",
-    "External MCP access is off by default and can be changed in Integrations.",
+    "Other apps can’t use Lima unless you let them in Integrations, and never see private windows.",
     "Private browsing history stays out of Browsing Rewind and Recently Cleared.",
     "Page cleanup (hiding AI answers, ads and Shorts) runs on your Mac and sends nothing anywhere.",
   ];

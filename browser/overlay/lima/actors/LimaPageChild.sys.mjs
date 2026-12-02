@@ -203,7 +203,21 @@ export class LimaPageChild extends JSWindowActorChild {
     if (name === "notebook:article") return this.#article(data.url);
     if (name === "notebook:selection") return String(this.contentWindow?.getSelection?.() ?? "").slice(0, 40000);
     if (name === "palette:context") return paletteContext(this.contentWindow);
+    if (name === "mcp:read") return this.#read(data);
     throw new Error("Unknown page request.");
+  }
+
+  /** A page's text for an app the user allowed to read this site. Only
+   * the page that was allowed: a different address is refused. */
+  async #read({ url, part }) {
+    const doc = this.document;
+    if (!/^https?:/.test(url) || doc.location.href !== url) throw new Error("The page changed before it could be read.");
+    if (part === "article") {
+      const article = await this.#article(url);
+      if (article) return { url, ...article };
+    }
+    const text = part === "selection" ? String(this.contentWindow?.getSelection?.() ?? "") : doc.body?.innerText ?? "";
+    return { url, title: doc.title, text: text.trim().slice(0, 100000) };
   }
 
   async #article(url) {

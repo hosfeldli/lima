@@ -1,0 +1,505 @@
+import Foundation
+import LimaProtocol
+import LimaStorage
+
+/// What an app connected to Lima (an inbound MCP connection) can be granted.
+/// A grant is one connection, one capability and one scope, for once, this
+/// session or always (docs/architecture/lima-6-brief.md, "Trust and permissions").
+enum MCPCapability: String, Codable, CaseIterable, Sendable {
+    case tabsRead = "tabs.read"
+    case tabsManage = "tabs.manage"
+    case navigation
+    case pageRead = "page.read"
+    case organize
+    case notesRead = "notes.read"
+    case notesWrite = "notes.write"
+    case bookmarks
+    case history
+    case clipboard = "clipboard.read"
+    case utilities
+
+    /// How Settings names it: "Claude can …".
+    var label: String {
+        switch self {
+        case .tabsRead: "See your open tabs"
+        case .tabsManage: "Open, close and move tabs"
+        case .navigation: "Go to pages in your tabs"
+        case .pageRead: "Read pages"
+        case .organize: "Organize tabs and folders"
+        case .notesRead: "Read notes"
+        case .notesWrite: "Change notes"
+        case .bookmarks: "Use bookmarks"
+        case .history: "Use history"
+        case .clipboard: "Read clipboard text"
+        case .utilities: "Use calculators and formatters"
+        }
+    }
+
+    /// The brief's default grants: tools are allowed, everything else asks.
+    var allowedByDefault: Bool { self == .utilities }
+
+    /// What "Allow for This …" covers: a site for pages, a folder for notes,
+    /// and the whole capability otherwise.
+    var scopeKind: MCPScope.Kind {
+        switch self {
+        case .pageRead: .site
+        case .notesRead, .notesWrite: .folder
+        default: .all
+        }
+    }
+}
+
+/// A grant's reach: everything (`*`), a site (`site:github.com`) or a note
+/// folder and the folders inside it (`folder:Notes/Recipes`). Directory
+/// scopes (`dir:/path`) are reserved for file access.
+enum MCPScope {
+    enum Kind { case all, site, folder }
+    static let all = "*"
+
+    static func site(_ host: String) -> String { "site:" + normalizedHost(host) }
+    static func folder(_ path: String) -> String { "folder:" + path }
+
+    static func normalizedHost(_ host: String) -> String {
+        let lower = host.lowercased()
+        return lower.hasPrefix("www.") ? String(lower.dropFirst(4)) : lower
+    }
+
+    /// Whether a grant for `granted` covers `requested`.
+    static func covers(_ granted: String, _ requested: String) -> Bool {
+        if granted == all || granted == requested { return true }
+        if granted.hasPrefix("site:"), requested.hasPrefix("site:") {
+            return requested.hasSuffix("." + granted.dropFirst(5))
+        }
+        if granted.hasPrefix("folder:"), requested.hasPrefix("folder:") {
+            return requested.hasPrefix(granted + "/")
+        }
+        return false
+    }
+
+    /// "github.com", "Notes/Recipes", "Everything".
+    static func label(_ scope: String) -> String {
+        if scope == all { return "Everywhere" }
+        if let colon = scope.firstIndex(of: ":") { return String(scope[scope.index(after: colon)...]) }
+        return scope
+    }
+}
+
+/// What no app gets, however it asks: no prompt, setting or automation can
+/// grant these. Enforced here, before anything reaches the browser.
+enum MCPHardDenial: String, CaseIterable, Sendable {
+    case passwords, cookies
+    case privateWindows = "private windows"
+    case shellCommands = "shell commands"
+    case settings = "Lima settings"
+    case updates
+
+    var message: String {
+        "Apps connected to Lima can never use \(rawValue). Lima doesn't offer this to any app."
+    }
+
+    var error: BridgeError { BridgeError(.notAuthorized, message) }
+
+    /// The hard denial a capability name falls under, if any. Every name
+    /// that isn't one of MCPCapability's is refused too.
+    static func forCapability(_ name: String) -> MCPHardDenial? {
+        let lower = name.lowercased()
+        let words: [(MCPHardDenial, [String])] = [
+            (.passwords, ["password", "credential", "login", "keychain", "passkey", "secret"]),
+            (.cookies, ["cookie", "storage", "session-token"]),
+            (.privateWindows, ["private", "incognito"]),
+            (.shellCommands, ["shell", "command", "exec", "terminal", "process"]),
+            (.settings, ["setting", "pref", "config", "grant", "permission"]),
+            (.updates, ["update", "install"]),
+        ]
+        return words.first { $0.1.contains { lower.contains($0) } }?.0
+    }
+
+    /// The hard denial an address falls under: Lima's own pages and
+    /// settings, the password manager and browser internals.
+    static func forURL(_ url: URL) -> MCPHardDenial? {
+        let scheme = url.scheme?.lowercased() ?? ""
+        let spec = url.absoluteString.lowercased()
+        if spec.hasPrefix("about:logins") || spec.hasPrefix("about:keychain") { return .passwords }
+        if ["about", "chrome", "resource", "moz-extension", "view-source", "jar", "moz-src"].contains(scheme) { return .settings }
+        if ["javascript", "file", "data", "blob"].contains(scheme) { return .shellCommands }
+        return nil
+    }
+
+    /// Runtime methods that belong to the user. An app can't call any
+    /// method directly (only `mcp.tool`), but the categories name the error.
+    static func forMethod(_ method: String) -> MCPHardDenial? {
+        if method.hasPrefix("update.") { return .updates }
+        if method == "storage.exportRecoveryKey" { return .passwords }
+        if method.hasPrefix("system.") { return .shellCommands }
+        if method.hasPrefix("pages.") || method.hasPrefix("mcp.") || method.hasPrefix("shortcuts.") { return .settings }
+        return nil
+    }
+}
+
+/// One app that connected to Lima, known by the name its MCP client gives.
+struct MCPAppConnection: Codable, Sendable, Equatable {
+    var id: String
+    var name: String
+    /// Off: revoked. Its grants are gone and it can't connect.
+    var enabled: Bool
+    var firstSeen: Double
+    var lastSeen: Double
+}
+
+struct MCPGrant: Codable, Sendable, Equatable {
+    enum Duration: String, Codable, Sendable { case once, session, always }
+    var id: String
+    var connection: String
+    var capability: MCPCapability
+    var scope: String
+    var duration: Duration
+    /// The MCP session a session grant belongs to.
+    var session: String?
+    var at: Double
+}
+
+/// One call an app made, kept 30 days.
+struct MCPActivityEntry: Codable, Sendable, Equatable {
+    var id: String
+    var connection: String
+    var at: Double
+    var tool: String
+    var target: String
+    /// done, denied or failed.
+    var result: String
+    var detail: String?
+    /// How to put it back, for reversible calls.
+    var undo: JSONValue?
+    var undoneAt: Double?
+}
+
+/// Connections, grants, sessions and the activity log for apps that connect
+/// to Lima. The single place that decides what an app may do.
+actor MCPAccess {
+    static let collection = "mcpAccess"
+    static let activityCollection = "mcpActivity"
+    static let keptActivity: Double = 30 * 86_400_000
+    static let maximumActivity = 5000
+    /// Bulk actions always preview first, even when granted.
+    static let bulkTabs = 5
+    static let bulkNotes = 3
+    static let bulkWindow: Double = 120_000
+
+    private let store: EncryptedStore
+    private var loaded = false
+    private var connections: [String: MCPAppConnection] = [:]
+    private var alwaysGrants: [MCPGrant] = []
+    private var sessionGrants: [MCPGrant] = []
+    /// Live MCP sessions and the socket connections each one uses.
+    private var sessions: [String: String] = [:]
+    private var clients: [String: [ClientConnection]] = [:]
+    /// Recent bulk-counted targets per connection and kind.
+    private var recent: [String: [(target: String, at: Double)]] = [:]
+
+    init(store: EncryptedStore) { self.store = store }
+
+    static func now() -> Double { Date().timeIntervalSince1970 * 1000 }
+
+    static func connectionID(_ name: String) -> String {
+        let slug = name.lowercased().unicodeScalars.map { CharacterSet.alphanumerics.contains($0) ? Character($0) : "-" }
+        let id = String(slug).split(separator: "-").joined(separator: "-")
+        return id.isEmpty ? "unknown-app" : String(id.prefix(64))
+    }
+
+    private func load() async {
+        guard !loaded else { return }
+        loaded = true
+        let saved = (try? await store.get([MCPAppConnection].self, collection: Self.collection, id: "connections")) ?? []
+        connections = Dictionary(saved.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        // Saved grants decode only as known capabilities, so a hard-denied
+        // one can't be planted in the store either.
+        alwaysGrants = (try? await store.get([MCPGrant].self, collection: Self.collection, id: "grants")) ?? []
+        alwaysGrants.removeAll { $0.duration != .always || connections[$0.connection]?.enabled != true }
+        // Lima 5 granted scopes to every app at once; Lima 6 asks per app.
+        try? await store.delete(collection: "settings", id: "mcp.grants")
+        await prune()
+    }
+
+    private func saveConnections() async {
+        try? await store.put(connections.values.sorted { $0.firstSeen < $1.firstSeen }, collection: Self.collection, id: "connections")
+    }
+
+    private func saveGrants() async {
+        try? await store.put(alwaysGrants, collection: Self.collection, id: "grants")
+    }
+
+    // MARK: Connections and sessions
+
+    /// Binds an MCP session (and one of its socket connections) to the app
+    /// that opened it. A revoked app is refused.
+    @discardableResult
+    func attach(_ client: ClientConnection?, session: String, name: String?) async throws -> MCPAppConnection {
+        await load()
+        let id: String
+        if let bound = sessions[session] {
+            id = bound
+        } else {
+            let display = (name?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : String($0.prefix(60)) } ?? "Unknown app"
+            id = Self.connectionID(display)
+            if connections[id] == nil {
+                connections[id] = MCPAppConnection(id: id, name: display, enabled: true, firstSeen: Self.now(), lastSeen: Self.now())
+            }
+        }
+        guard var connection = connections[id], connection.enabled else {
+            throw BridgeError(.notAuthorized, "\(connections[id]?.name ?? "This app")'s access to Lima is turned off in Settings → Integrations.")
+        }
+        // Each tool call opens a connection; "last used" needs only minutes.
+        let stale = Self.now() - connection.lastSeen > 60_000 || sessions[session] == nil
+        connection.lastSeen = Self.now()
+        connections[id] = connection
+        sessions[session] = id
+        if let client { clients[session, default: []].append(client) }
+        if stale { await saveConnections() }
+        return connection
+    }
+
+    /// A socket closed. When a session's last one goes, the session ends
+    /// and its session grants with it.
+    func detach(_ client: ClientConnection) {
+        for (session, list) in clients where list.contains(client) {
+            let rest = list.filter { $0 != client }
+            if rest.isEmpty { endSession(session) } else { clients[session] = rest }
+        }
+    }
+
+    private func endSession(_ session: String) {
+        clients[session] = nil
+        sessions[session] = nil
+        sessionGrants.removeAll { $0.session == session }
+    }
+
+    func connection(session: String?) async -> MCPAppConnection? {
+        await load()
+        guard let session, let id = sessions[session], let connection = connections[id], connection.enabled else { return nil }
+        return connection
+    }
+
+    func list() async -> [(connection: MCPAppConnection, live: Bool)] {
+        await load()
+        let live = Set(sessions.values)
+        return connections.values.sorted { $0.lastSeen > $1.lastSeen }.map { ($0, live.contains($0.id)) }
+    }
+
+    /// The one switch: off revokes every grant and ends live sessions now;
+    /// on lets the app connect again, with nothing granted.
+    /// Returns the socket connections to close.
+    func setEnabled(_ id: String, _ enabled: Bool) async throws -> [ClientConnection] {
+        await load()
+        guard var connection = connections[id] else { throw BridgeError(.badRequest, "That app isn't connected to Lima.") }
+        connection.enabled = enabled
+        connections[id] = connection
+        await saveConnections()
+        guard !enabled else { return [] }
+        alwaysGrants.removeAll { $0.connection == id }
+        sessionGrants.removeAll { $0.connection == id }
+        recent = recent.filter { !$0.key.hasPrefix(id + "|") }
+        await saveGrants()
+        var closing: [ClientConnection] = []
+        for (session, owner) in sessions where owner == id {
+            closing += clients[session] ?? []
+            endSession(session)
+        }
+        return closing
+    }
+
+    /// Turning off "Let apps connect to Lima" ends every session.
+    func endAllSessions() -> [ClientConnection] {
+        let closing = clients.values.flatMap { $0 }
+        for session in Array(sessions.keys) { endSession(session) }
+        return closing
+    }
+
+    // MARK: Grants
+
+    func allows(_ connection: String, session: String?, _ capability: MCPCapability, scope: String) async -> Bool {
+        await load()
+        guard connections[connection]?.enabled == true else { return false }
+        if capability.allowedByDefault { return true }
+        let matches: (MCPGrant) -> Bool = { $0.connection == connection && $0.capability == capability && MCPScope.covers($0.scope, scope) }
+        return alwaysGrants.contains(where: matches) || sessionGrants.contains { matches($0) && $0.session == session }
+    }
+
+    /// Records an answer from a permission prompt. Once needs no record.
+    func grant(_ connection: String, session: String?, _ capability: MCPCapability, scope: String, duration: MCPGrant.Duration) async throws {
+        await load()
+        if let denial = MCPHardDenial.forCapability(capability.rawValue) { throw denial.error }
+        guard connections[connection]?.enabled == true else { throw BridgeError(.notAuthorized, "This app's access to Lima is turned off.") }
+        let grant = MCPGrant(id: UUID().uuidString, connection: connection, capability: capability, scope: scope,
+                             duration: duration, session: duration == .session ? session : nil, at: Self.now())
+        switch duration {
+        case .once: return
+        case .session:
+            guard session != nil else { return }
+            sessionGrants.append(grant)
+        case .always:
+            alwaysGrants.removeAll { $0.connection == connection && $0.capability == capability && $0.scope == scope }
+            alwaysGrants.append(grant)
+            await saveGrants()
+        }
+    }
+
+    func grants() async -> [(grant: MCPGrant, name: String)] {
+        await load()
+        return (alwaysGrants + sessionGrants).sorted { $0.at > $1.at }.map { ($0, connections[$0.connection]?.name ?? $0.connection) }
+    }
+
+    func revokeGrant(_ id: String) async {
+        await load()
+        alwaysGrants.removeAll { $0.id == id }
+        sessionGrants.removeAll { $0.id == id }
+        await saveGrants()
+    }
+
+    // MARK: Bulk actions
+
+    /// Counts `targets` toward a connection's recent `kind` actions and
+    /// returns everything in the window when that's more than `limit`.
+    func bulk(_ connection: String, kind: String, targets: [String], limit: Int) -> [String]? {
+        let key = connection + "|" + kind
+        let now = Self.now()
+        var list = (recent[key] ?? []).filter { now - $0.at < Self.bulkWindow }
+        for target in targets where !list.contains(where: { $0.target == target }) { list.append((target, now)) }
+        recent[key] = list
+        return list.count > limit ? list.map(\.target) : nil
+    }
+
+    /// After the user approves a preview, counting starts again.
+    func resetBulk(_ connection: String, kind: String) { recent[connection + "|" + kind] = nil }
+
+    // MARK: Activity
+
+    func log(_ entry: MCPActivityEntry) async {
+        try? await store.put(entry, collection: Self.activityCollection, id: entry.id)
+    }
+
+    func activity(connection: String?, limit: Int = 300) async -> [MCPActivityEntry] {
+        await prune()
+        let all = (try? await store.all(MCPActivityEntry.self, collection: Self.activityCollection)) ?? []
+        return Array(all.filter { connection == nil || $0.connection == connection }.sorted { $0.at > $1.at }.prefix(limit))
+    }
+
+    func entry(_ id: String) async -> MCPActivityEntry? {
+        try? await store.get(MCPActivityEntry.self, collection: Self.activityCollection, id: id)
+    }
+
+    func update(_ entry: MCPActivityEntry) async { await log(entry) }
+
+    /// Keeps 30 days (and at most 5,000 calls).
+    func prune(now: Double = MCPAccess.now()) async {
+        guard let all = try? await store.all(MCPActivityEntry.self, collection: Self.activityCollection) else { return }
+        for (index, entry) in all.sorted(by: { $0.at > $1.at }).enumerated()
+        where index >= Self.maximumActivity || now - entry.at > Self.keptActivity {
+            try? await store.delete(collection: Self.activityCollection, id: entry.id)
+        }
+    }
+}
+
+// MARK: Settings
+
+extension Runtime {
+    /// Browser-only methods behind Settings → Integrations (connections and
+    /// their activity) and Settings → Privacy & Security (every grant).
+    func registerMCPAccess() {
+        register("mcp.access.connections") { [unowned self] _, context in
+            try Self.requireLocalSettings(context)
+            let grants = await self.mcpAccess.grants()
+            return .array(await self.mcpAccess.list().map { item in
+                .object(["id": .string(item.connection.id), "name": .string(item.connection.name), "enabled": .bool(item.connection.enabled),
+                         "live": .bool(item.live), "lastSeen": .number(item.connection.lastSeen),
+                         "grants": .number(Double(grants.filter { $0.grant.connection == item.connection.id }.count))])
+            })
+        }
+        register("mcp.access.setEnabled") { [unowned self] params, context in
+            try Self.requireLocalSettings(context)
+            let id = try params.string("id")
+            let enabled = params?["enabled"]?.boolValue == true
+            let closing = try await self.mcpAccess.setEnabled(id, enabled)
+            if !enabled {
+                await self.mcpApprovals.revoke(self, connection: id)
+                for client in closing { client.end() }
+            }
+            self.broadcast("mcp.access.changed", .object(["connection": .string(id)]))
+            return .null
+        }
+        register("mcp.access.grants") { [unowned self] _, context in
+            try Self.requireLocalSettings(context)
+            return .array(await self.mcpAccess.grants().map { item in
+                .object(["id": .string(item.grant.id), "connection": .string(item.grant.connection), "app": .string(item.name),
+                         "capability": .string(item.grant.capability.rawValue), "label": .string(item.grant.capability.label),
+                         "scope": .string(MCPScope.label(item.grant.scope)), "duration": .string(item.grant.duration.rawValue),
+                         "at": .number(item.grant.at)])
+            })
+        }
+        register("mcp.access.revokeGrant") { [unowned self] params, context in
+            try Self.requireLocalSettings(context)
+            await self.mcpAccess.revokeGrant(try params.string("id"))
+            self.broadcast("mcp.access.changed", .object([:]))
+            return .null
+        }
+        register("mcp.access.activity") { [unowned self] params, context in
+            try Self.requireLocalSettings(context)
+            return .array(await self.mcpAccess.activity(connection: params.optionalString("connection")).map { entry in
+                .object(["id": .string(entry.id), "connection": .string(entry.connection), "at": .number(entry.at), "tool": .string(entry.tool),
+                         "target": .string(entry.target), "result": .string(entry.result), "detail": entry.detail.map(JSONValue.string) ?? .null,
+                         "canUndo": .bool(entry.undo != nil && entry.undoneAt == nil), "undoneAt": entry.undoneAt.map(JSONValue.number) ?? .null])
+            })
+        }
+        register("mcp.access.undo") { [unowned self] params, context in
+            try Self.requireLocalSettings(context)
+            guard var entry = await self.mcpAccess.entry(try params.string("id")), let undo = entry.undo, entry.undoneAt == nil else {
+                throw BridgeError(.badRequest, "There's nothing to undo for this.")
+            }
+            let result = try await self.undoMCP(undo)
+            entry.undoneAt = MCPAccess.now()
+            await self.mcpAccess.update(entry)
+            self.broadcast("mcp.activity", .object(["connection": .string(entry.connection)]))
+            return result
+        }
+    }
+
+    /// Puts back what an app changed, if it's still as the app left it.
+    func undoMCP(_ undo: JSONValue) async throws -> JSONValue {
+        let id = undo["id"]?.stringValue ?? ""
+        switch undo["kind"]?.stringValue {
+        case "cleanup":
+            return try await browserCalls.call(self, kind: "mcp.undo.cleanup", payload: ["run": undo["run"] ?? .null])
+        case "note":
+            let note = try await notes.get(id)
+            guard note.revision == undo["revision"]?.intValue else {
+                throw BridgeError(.badRequest, "This note changed since. Open it and use Undo in the note.")
+            }
+            _ = try await notes.apply([.setMarkdown(undo["markdown"]?.stringValue ?? "")], to: id, author: .user, baseRevision: note.revision)
+            return .object(["restored": .bool(true)])
+        case "noteCreate":
+            let note = try await notes.get(id)
+            guard note.revision == undo["revision"]?.intValue else {
+                throw BridgeError(.badRequest, "This note changed since, so it stays. Delete it from the Notebook.")
+            }
+            return try await browserCalls.call(self, kind: "mcp.notes.trash", payload: ["noteId": .string(id)])
+        case "noteMove":
+            return try await browserCalls.call(self, kind: "notesOrganize", payload: ["noteId": .string(id), "folder": undo["folder"] ?? .string("")])
+        case "noteArchive":
+            return try await browserCalls.call(self, kind: "notesArchive", payload: ["noteId": .string(id)])
+        case "noteUnarchive":
+            return try await browserCalls.call(self, kind: "notesUnarchive", payload: ["noteId": .string(id)])
+        case "noteLink":
+            try await store.delete(collection: Self.relationsCollection, id: id)
+            broadcast("notes.relationsChanged", .object([:]))
+            return .null
+        case "bookmark":
+            return try await browserCalls.call(self, kind: "mcp.bookmarks.remove", payload: ["guid": undo["guid"] ?? .null])
+        case "folderRename":
+            return try await browserCalls.call(self, kind: "mcp.folders.rename",
+                                               payload: ["id": .string(id), "name": undo["name"] ?? .null, "expect": undo["now"] ?? .null])
+        case "folderCreate":
+            return try await browserCalls.call(self, kind: "mcp.folders.remove", payload: ["id": .string(id)])
+        default:
+            throw BridgeError(.badRequest, "Lima can't undo this.")
+        }
+    }
+}

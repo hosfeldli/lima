@@ -106,7 +106,6 @@ extension Runtime {
 
     func registerNoteRelations() {
         register("notes.related") { [unowned self] params, context in
-            if context.origin == .mcp { try await self.requireMCPScope("notes:read", context: context, action: "read your notes") }
             let note = try await self.notes.get(try params.string("id"))
             let explicit = try await self.store.all(NoteRelations.Explicit.self, collection: Self.relationsCollection)
             let dismissed = Set(try await self.store.get([String].self, collection: Self.dismissedCollection, id: note.id) ?? [])
@@ -114,7 +113,6 @@ extension Runtime {
         }
         // The graph: this note, what's related to it, and what's related to those.
         register("notes.graph") { [unowned self] params, context in
-            if context.origin == .mcp { try await self.requireMCPScope("notes:read", context: context, action: "read your notes") }
             let center = try await self.notes.get(try params.string("id"))
             let all = await self.notes.all()
             let explicit = try await self.store.all(NoteRelations.Explicit.self, collection: Self.relationsCollection)

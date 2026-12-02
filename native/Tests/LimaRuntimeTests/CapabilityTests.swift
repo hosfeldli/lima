@@ -21,9 +21,11 @@ func openRuntime() async throws -> (Runtime, URL) {
         let response = await runtime.search.search(capability.title, mode: .tools)
         #expect(response.results.contains { $0.key == "tool:\(capability.id)" }, "\(capability.id) not reachable from Search")
     }
+    // Apps reach commands only as the light utilities in the MCP catalog.
     let mcp = await runtime.handle(BridgeRequest(id: "1", method: "capabilities.list"), context: CallContext(client: nil, origin: .mcp))
-    let exposed = (mcp.result?.arrayValue ?? []).compactMap { $0["id"]?.stringValue }
-    #expect(Set(exposed) == ["note.new", "canvas.new", "calc", "json.format", "uuid.generate", "time.zones"])
+    #expect(mcp.error?.code == .notAuthorized)
+    let utilities = MCPTools.catalog.map(\.name).filter { $0.hasPrefix("lima_") }
+    #expect(Set(utilities) == ["lima_calc", "lima_json_format", "lima_uuid_generate", "lima_time_zones"])
     let capture = await call(runtime, "capabilities.run", ["id": .string("screenshot.region")], origin: .mcp)
     #expect(capture.error?.code == .notAuthorized)
     // The sidebar replaced the rail: nothing points at a dashboard any more.
@@ -33,44 +35,24 @@ func openRuntime() async throws -> (Runtime, URL) {
     })
 }
 
-// H2: identical policy regardless of origin; a UI gesture is the
-// confirmation, and outside MCP tools get a permission prompt in Lima
-// instead of a refusal.
-@Test(.timeLimit(.minutes(1))) func capabilityAuthorizationIsUniformAcrossOrigins() async throws {
+// H2: commands run from Lima's own windows, where the gesture is the
+// approval. No other caller runs one directly; apps reach the light
+// utilities through the MCP gate, which allows them by default.
+@Test(.timeLimit(.minutes(1))) func commandsRunOnlyFromLimaOrThroughTheMCPGate() async throws {
     let (runtime, dir) = try await openRuntime()
     defer { try? FileManager.default.removeItem(at: dir) }
-    let registry = runtime.capabilities
-    let capture = registry.definition("screenshot.region")!
-    let authorize: @Sendable (CapabilityDefinition, ActionOrigin, String?) async -> BridgeResponse = { definition, origin, digest in
-        do {
-            try await registry.authorize(definition, input: "", runtime: runtime, context: CallContext(client: nil, origin: origin), approvalDigest: digest)
-            return .success(id: "a", .null)
-        } catch let error as BridgeError { return .failure(id: "a", error) }
-        catch { return .failure(id: "a", BridgeError(.internalError, "\(error)")) }
+    let capture = runtime.capabilities.definition("screenshot.region")!
+    #expect((try? runtime.capabilities.authorize(capture, context: CallContext(client: nil, origin: .browser))) != nil)
+    for origin in [ActionOrigin.mcp, .chat, .automation, .terminal, .search] {
+        #expect(throws: BridgeError.self) { try runtime.capabilities.authorize(capture, context: CallContext(client: nil, origin: origin)) }
+        let run = await call(runtime, "capabilities.run", ["id": .string("calc"), "input": .string("6*7")], origin: origin)
+        #expect(run.error?.code == .notAuthorized, "\(origin)")
     }
-    #expect(await authorize(capture, .browser, nil).ok)
-    // Any caller other than Lima's windows and MCP clients is refused without a prompt.
-    let (refused, none) = try await answeringApproval(runtime, approve: true) { await authorize(capture, .chat, nil) }
-    #expect(none == nil && refused.error?.code == .notAuthorized)
-    // An outside tool without the scope asks once for the scope.
-    MCPGrants.shared.scopes = []
-    let (scoped, scopeCard) = try await answeringApproval(runtime, approve: true) { await authorize(capture, .mcp, nil) }
-    #expect(scoped.ok)
-    #expect(scopeCard?["question"]?.stringValue?.hasPrefix("Allow this MCP connection to use") == true)
-    // With the scope granted, the risky capability still asks.
-    MCPGrants.shared.scopes = ["screen:capture"]
-    let (risky, riskyCard) = try await answeringApproval(runtime, approve: false) { await authorize(capture, .mcp, nil) }
-    #expect(riskyCard != nil)
-    #expect(risky.error?.code == .notAuthorized)
-    // A recorded approval digest still works without a card.
-    let operation = ActionOperation(kind: capture.risk, origin: .mcp, targets: [capture.id], arguments: [""])
-    let digest = try ApprovalLedger.shared.approve(operation)
-    #expect(await authorize(capture, .mcp, digest).ok)
-    // Not exposed to outside tools by default: it asks rather than refusing.
-    let (hidden, hiddenCard) = try await answeringApproval(runtime, approve: false) { await authorize(registry.definition("password.generate")!, .mcp, nil) }
-    #expect(hiddenCard != nil)
-    #expect(hidden.error?.code == .notAuthorized)
-    MCPGrants.shared.scopes = ["notes:read", "search:read", "context:read"]
+    let app = try await TestApp.connect(runtime)
+    let (calculated, sheet) = try await app.quiet("lima_calc", ["input": .string("6*7")])
+    #expect(sheet == nil, "utilities are allowed by default")
+    #expect(TestApp.text(calculated).contains("42"))
+    #expect(runtime.capabilities.recentRuns().first?.origin == "mcp")
 }
 
 // H3: every run is observable.

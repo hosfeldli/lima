@@ -32,7 +32,7 @@ public struct CapabilityDefinition: Codable, Sendable, Equatable {
     public var input: Input?
     public var surfaces: Surfaces
     public var risk: ActionKind
-    /// Grant an external agent needs; nil means not exposed over MCP.
+    /// Legacy grant name; apps reach utilities through MCPTools instead.
     public var mcpScope: String?
     /// Order within the rail (bottom-up) / home.
     public var rank: Int
@@ -154,14 +154,16 @@ public final class CapabilityRegistry: @unchecked Sendable {
         return .object(outcome)
     }
 
-    func run(_ id: String, input: String, runtime: Runtime, context: CallContext, approvalDigest: String? = nil) async throws -> JSONValue {
+    /// `preauthorized`: the MCP gate (MCPTools) already allowed this call.
+    func run(_ id: String, input: String, runtime: Runtime, context: CallContext, approvalDigest: String? = nil,
+             preauthorized: Bool = false) async throws -> JSONValue {
         guard let definition = definition(id), let handler = handlers[id] else {
             throw BridgeError(.badRequest, "unknown capability \(id)")
         }
         if let required = definition.input, required.required, input.trimmingCharacters(in: .whitespaces).isEmpty {
             throw BridgeError(.badRequest, "\(definition.title) needs \(required.placeholder.lowercased())")
         }
-        try await authorize(definition, input: input, runtime: runtime, context: context, approvalDigest: approvalDigest)
+        if !preauthorized { try authorize(definition, context: context) }
 
         var record = CapabilityRun(runId: UUID().uuidString, capability: id, title: definition.title, icon: definition.icon,
                                    origin: context.origin.rawValue, input: String(input.prefix(200)),
@@ -183,32 +185,13 @@ public final class CapabilityRegistry: @unchecked Sendable {
         }
     }
 
-    /// Lima's UI authorizes direct user actions. For agents and outside AI
-    /// tools nothing is refused outright: an ungranted scope or a risky
-    /// capability asks the user in Lima (Runtime.approveAction).
-    func authorize(_ definition: CapabilityDefinition, input: String, runtime: Runtime, context: CallContext, approvalDigest: String?) async throws {
-        if context.origin == .browser { return }
-        let facts: [ApprovalFact] = [.init(label: "Action", value: definition.title)]
-            + (input.isEmpty ? [] : [.init(label: "Input", value: String(input.prefix(200)))])
-        var asked = false
-        if context.origin == .mcp {
-            if let scope = definition.mcpScope {
-                if !MCPGrants.shared.allows(scope: scope, session: context.session) {
-                    try await runtime.requireMCPScope(scope, context: context, action: "use \(definition.title)")
-                    asked = true
-                }
-            } else {
-                try await runtime.approveAction(context, question: "Let an outside AI tool use \(definition.title)?", facts: facts, risk: "access")
-                asked = true
-            }
+    /// Commands run from Lima's own interface: the user's gesture is the
+    /// approval. Apps connected to Lima reach utilities only through the MCP
+    /// gate (MCPTools), which allows each call before it gets here.
+    func authorize(_ definition: CapabilityDefinition, context: CallContext) throws {
+        guard context.origin == .browser else {
+            throw BridgeError(.notAuthorized, "\(definition.title) runs from Lima's own windows.")
         }
-        let decision = AuthorizationBroker.defaultPolicy[definition.risk] ?? .block
-        guard decision != .allow, !asked else { return }
-        let operation = ActionOperation(kind: definition.risk, origin: context.origin, targets: [definition.id], arguments: [input])
-        if let approvalDigest, approvalDigest == (try? ApprovalLedger.shared.digest(operation)), ApprovalLedger.shared.consume(operation) { return }
-        try await runtime.approveAction(context, question: "\(definition.title)?",
-            facts: facts + [.init(label: "Why it asks", value: Runtime.brief(definition.risk, reasons: []))],
-            risk: decision == .block ? "system" : "access")
     }
 
     private func finish(_ record: CapabilityRun, runtime: Runtime, definition: CapabilityDefinition) {

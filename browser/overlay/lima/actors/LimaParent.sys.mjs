@@ -16,7 +16,8 @@ const ALLOWED_PREFIXES = [
   "storage.", "capabilities.", "pages.",
 ];
 const ALLOWED_METHODS = new Set(["auth.approve", "auth.evaluate", "system.openApp", "host.hello", "legacy.revealStudio"]);
-const PERSONAL_METHODS = new Set(["mcp.external", "mcp.grants.get", "mcp.grants.set",
+const PERSONAL_METHODS = new Set(["mcp.external", "mcp.access.connections", "mcp.access.setEnabled", "mcp.access.grants",
+  "mcp.access.revokeGrant", "mcp.access.activity", "mcp.access.undo",
   "mcp.connection.list", "mcp.connection.add", "mcp.connection.remove", "mcp.connection.inspect", "mcp.connection.tool",
   "mcp.connection.resource", "mcp.connection.cancel", "mcp.connection.pin", "clipboard.settings", "clipboard.clear", "shortcuts.extract",
   "system.permissions", "system.openSettings", "system.previousApp", "support.report", "support.diagnostics", "data.export", "data.exportConversations", "storage.restoreSnapshot",

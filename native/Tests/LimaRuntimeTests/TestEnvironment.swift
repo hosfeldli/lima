@@ -26,18 +26,50 @@ func call(_ runtime: Runtime, _ method: String, _ params: [String: JSONValue] = 
                          context: CallContext(client: nil, origin: origin, session: session))
 }
 
-/// Runs a call that should stop at an MCP permission prompt, answers it, and
-/// returns the call's result with the prompt that was shown (nil if none was).
-func answeringApproval(_ runtime: Runtime, approve: Bool, scope: String? = nil,
-                       _ body: @escaping @Sendable () async -> BridgeResponse) async throws -> (BridgeResponse, JSONValue?) {
-    let task = Task { await body() }
+/// Runs a call that may stop at a permission sheet, answers the first sheet
+/// with `choice` (once, scope or deny), and returns the call's result with
+/// the sheet that was shown (nil if none was).
+func answering(_ runtime: Runtime, _ choice: String, remember: Bool = false,
+               _ body: @escaping @Sendable () async -> BridgeResponse) async throws -> (BridgeResponse, JSONValue?) {
+    let finished = MCPServer.Locked(false)
+    let task = Task {
+        let response = await body()
+        finished.value = true
+        return response
+    }
     var prompt: JSONValue?
-    for _ in 0..<100 {
+    for _ in 0..<100 where !finished.value {
         if let first = await runtime.mcpApprovals.list().first { prompt = first; break }
         try await Task.sleep(for: .milliseconds(20))
     }
     if let id = prompt?["id"]?.stringValue {
-        await runtime.mcpApprovals.reply(runtime, id: id, allowed: approve, session: scope == "task")
+        await runtime.mcpApprovals.reply(runtime, id: id, choice: choice, remember: remember)
     }
     return (await task.value, prompt)
+}
+
+/// An app connected to Lima: its session is attached and its calls go
+/// through the MCP gate, as `lima-host mcp` sends them.
+struct TestApp: Sendable {
+    let runtime: Runtime
+    let session: String
+
+    static func connect(_ runtime: Runtime, name: String = "Test Client") async throws -> TestApp {
+        let session = UUID().uuidString
+        try await runtime.mcpAccess.attach(nil, session: session, name: name)
+        return TestApp(runtime: runtime, session: session)
+    }
+
+    func tool(_ name: String, _ arguments: [String: JSONValue] = [:]) async -> BridgeResponse {
+        await call(runtime, "mcp.tool", ["name": .string(name), "arguments": .object(arguments)], origin: .mcp, session: session)
+    }
+
+    /// A call that must not ask: fails the test if a sheet appears.
+    func quiet(_ name: String, _ arguments: [String: JSONValue] = [:]) async throws -> (BridgeResponse, JSONValue?) {
+        try await answering(runtime, "deny") { await tool(name, arguments) }
+    }
+
+    static func text(_ response: BridgeResponse) -> String {
+        response.result?["content"]?.arrayValue?.first?["text"]?.stringValue ?? ""
+    }
 }
