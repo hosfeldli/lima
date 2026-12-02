@@ -13,7 +13,7 @@
  * - Once the user moves the selection, the visible rows are frozen: later
  *   results only add to the hidden overflow or append below everything. */
 
-export const INITIAL_LIMIT = 8;
+export const INITIAL_LIMIT = 6;
 export const EXPANDED_LIMIT = 40;
 export const EMPTY_LIMIT = 4;
 export const WEB_LIMIT = 3;
@@ -29,12 +29,12 @@ export const SCOPES = [
   { id: null, label: "All" },
   { id: "tabs", label: "Tabs", aliases: ["tab"] },
   { id: "notes", label: "Notes", aliases: ["note"] },
-  { id: "files", label: "Files", aliases: ["file"] },
-  { id: "apps", label: "Apps", aliases: ["app"] },
-  { id: "mcp", label: "MCP" },
   { id: "history", label: "History" },
   { id: "bookmarks", label: "Bookmarks", aliases: ["bookmark"] },
+  { id: "files", label: "Files", aliases: ["file"] },
+  { id: "apps", label: "Apps", aliases: ["app"] },
   { id: "clipboard", label: "Clipboard", aliases: ["clip", "copied"] },
+  { id: "mcp", label: "Connections", aliases: ["connections"] },
   { id: "web", label: "Web" },
   { id: "page", label: "This page" },
   { id: "commands", label: "Commands", prefix: ">" },
@@ -177,7 +177,10 @@ export function normalizeURL(url) {
     .replace(/\/(index\.html?)?$/, "") || null;
 }
 
-const KIND_BONUS = { tab: 14, workspace: 12, bookmark: 9, note: 8, command: 8, app: 7, chat: 6, file: 5, history: 0, other: 0 };
+// Search order (Lima 6 brief): exact URL or domain (Best Match), open tab,
+// frequent site, bookmark, history, note. A site's frecency lifts history
+// toward bookmarks; only a very frequent one passes them.
+const KIND_BONUS = { tab: 18, workspace: 12, bookmark: 10, command: 7, app: 7, setting: 6, chat: 5, history: 4, note: 3, file: 3, other: 0 };
 const KIND_RANK = { tab: 3, note: 2, chat: 2, bookmark: 2, history: 1 };
 const KIND_LABEL = { tab: "Open tab", bookmark: "Bookmarked", history: "History" };
 const DAY = 86_400_000;
@@ -195,7 +198,7 @@ function scoreWithMatch(relevance, item, now) {
   score += item.learned ?? 0;
   if (item.inCurrentWorkspace) score += 8;
   if (item.lastUsed) score += Math.max(0, 10 - ((now - item.lastUsed) / DAY) * 2);
-  if (item.frecency) score += Math.min(8, Math.log10(item.frecency + 1) * 2);
+  if (item.frecency) score += Math.min(12, Math.log10(item.frecency + 1) * 3);
   if (Number.isFinite(item.score) && item.score >= 1000) score += 30;
   return Math.round(score * 10) / 10;
 }
@@ -305,9 +308,10 @@ export class ResultSet {
 
   webDone() { this.webExpected = false; }
 
+  /** More rows (scrolling or arrowing past the last one). Rows already
+   * shown keep their places; the rest append below them. */
   expand() {
     this.expanded = true;
-    this.frozen = null;
   }
 
   /** Called when the user moves the selection: what's visible stays put. */
@@ -339,6 +343,12 @@ export class ResultSet {
         // Keep the destination and action the user was about to choose.
         return merged?.highlights?.length ? { ...item, subtitle: merged.subtitle, highlights: merged.highlights } : item;
       });
+      if (this.expanded) {
+        const kept = new Set(local.map(item => item.key));
+        const urls = new Set(local.map(item => normalizeURL(item.url)).filter(Boolean));
+        local.push(...this.local.filter(item => !kept.has(item.key) && !(item.url && urls.has(normalizeURL(item.url))))
+          .slice(0, Math.max(0, room - local.length)));
+      }
       // Suggestions are the last section, so new ones can only append below.
       const kept = this.web.filter(item => visible.has(item.key));
       const spare = Math.max(0, webCap - kept.length);

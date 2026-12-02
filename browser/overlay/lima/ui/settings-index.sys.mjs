@@ -1,0 +1,77 @@
+/* Individual settings ⌘K and Search can change in place ("tab previews"
+ * offers the switch itself). Pure data; the panel reads and writes the
+ * preferences. Each entry names the Settings section it lives in, so
+ * "Open in Settings" lands on the right page.
+ *
+ * type: "bool" (a switch), "choice" ([value, label] pairs) or "int" (min, max). */
+
+export const SETTINGS = [
+  // Appearance
+  { id: "theme", title: "Appearance", description: "Light, dark, or match macOS", section: "appearance", pref: "lima.theme", type: "choice",
+    default: "system", choices: [["system", "Match macOS"], ["light", "Light"], ["dark", "Dark"]], aliases: ["theme", "dark mode", "light mode", "color scheme"] },
+  { id: "tab-previews", title: "Tab Previews", description: "Preview a tab when the pointer rests on it", section: "appearance",
+    pref: "browser.tabs.hoverPreview.enabled", type: "bool", default: false, aliases: ["preview tabs on hover", "hover preview", "tab preview"] },
+  { id: "tab-domains", title: "Show Tab Domains", description: "Show the website below each tab title", section: "appearance",
+    pref: "lima.sidebar.showDomains", type: "bool", default: false, aliases: ["domains", "tab urls", "site names"] },
+  { id: "folder-guides", title: "Show Folder Guides", description: "Draw lines beside tabs inside folders", section: "appearance",
+    pref: "lima.sidebar.showGuides", type: "bool", default: true, aliases: ["guides", "indent lines", "tree lines"] },
+  { id: "close-buttons", title: "Tab Close Buttons", description: "When tabs show their close button", section: "appearance",
+    pref: "lima.sidebar.closeButtons", type: "choice", default: "hover",
+    choices: [["hover", "On hover or keyboard focus"], ["always", "Always"], ["never", "Never"]], aliases: ["close button", "x button"] },
+  { id: "tab-density", title: "Tab Density", description: "How tall tab rows are", section: "appearance", pref: "lima.tabs.height", type: "choice",
+    default: 28, choices: [[22, "Compact"], [28, "Balanced"], [34, "Comfortable"]], aliases: ["row height", "compact tabs", "tab size"] },
+  { id: "lazy-rows", title: "Render Large Tab Lists on Demand", description: "Draw rows outside the sidebar only when needed at 80+ tabs",
+    section: "appearance", pref: "lima.sidebar.lazyRows", type: "bool", default: true, aliases: ["lazy rows", "performance"] },
+
+  // Browsing
+  { id: "unload-after", title: "Unload Background Tabs After", description: "Minutes before an unused tab sleeps (0 never)", section: "browsing",
+    pref: "lima.tabs.unloadAfterMinutes", type: "int", default: 30, min: 0, max: 1440, unit: "minutes", aliases: ["sleep tabs", "unload tabs", "discard tabs", "memory"] },
+  { id: "hide-search-ai", title: "Hide AI Answers in Search Results", description: "Remove AI overviews from search engine pages", section: "browsing",
+    pref: "lima.search.hideAI", type: "bool", default: true, aliases: ["ai overview", "google ai"] },
+  { id: "hide-search-ads", title: "Hide Ads in Search Results", description: "Remove sponsored results from search engine pages", section: "browsing",
+    pref: "lima.search.hideAds", type: "bool", default: true, aliases: ["sponsored", "search ads"] },
+  { id: "hide-shorts", title: "Hide YouTube Shorts", description: "Remove Shorts from YouTube pages", section: "browsing",
+    pref: "lima.youtube.hideShorts", type: "bool", default: true, aliases: ["shorts", "youtube"] },
+  { id: "search-address-bar", title: "Use Search as the Address Bar", description: "⌘L and the address field open Lima Search", section: "browsing",
+    pref: "lima.search.replaceAddressBar", type: "bool", default: false, aliases: ["address bar", "url bar", "location bar"] },
+  { id: "search-new-tab", title: "Open Search for New Tabs", description: "⌘T opens Lima Search instead of a blank tab", section: "browsing",
+    pref: "lima.search.replaceNewTab", type: "bool", default: false, aliases: ["new tab page", "command t"] },
+  { id: "search-suggestions", title: "Search Suggestions", description: "Ask your search engine for suggestions as you type", section: "browsing",
+    pref: "browser.search.suggest.enabled", type: "bool", default: true, aliases: ["web suggestions", "autocomplete"] },
+  { id: "search-answers", title: "Instant Answers in Search", description: "Calculations, conversions, time zones and colours", section: "browsing",
+    pref: "lima.search.tools", type: "bool", default: true, aliases: ["calculator", "conversions", "inline tools"] },
+  { id: "search-recent", title: "Recent Places in Search", description: "Show recent tabs and notes before you type", section: "browsing",
+    pref: "lima.search.recent", type: "bool", default: true, aliases: ["recent destinations"] },
+  { id: "search-tabs", title: "Search Open Tabs", description: "Include open tabs in search results", section: "browsing",
+    pref: "lima.search.sources.tabs", type: "bool", default: true, aliases: ["tab results"] },
+  { id: "search-history", title: "Search History and Bookmarks", description: "Include history and bookmarks in search results", section: "browsing",
+    pref: "lima.search.sources.history", type: "bool", default: true, aliases: ["history results", "bookmark results"] },
+  { id: "search-notes", title: "Search Notes", description: "Include notes in search results", section: "browsing",
+    pref: "lima.search.sources.notes", type: "bool", default: true, aliases: ["note results"] },
+  { id: "search-files", title: "Search Files on This Mac", description: "Include Spotlight files in search results", section: "browsing",
+    pref: "lima.search.sources.files", type: "bool", default: false, aliases: ["spotlight", "file results"] },
+  { id: "rewind-thumbnails", title: "Browsing Rewind Thumbnails", description: "Keep small page pictures in Browsing Rewind", section: "privacy",
+    pref: "lima.rewind.thumbnails", type: "bool", default: true, aliases: ["rewind previews", "history thumbnails"] },
+];
+
+export const settingById = id => SETTINGS.find(setting => setting.id === id) ?? null;
+
+/** The current value's label ("On", "Dark", "30 minutes"). */
+export function settingLabel(setting, value) {
+  if (setting.type === "bool") return value ? "On" : "Off";
+  if (setting.type === "choice") return setting.choices.find(([choice]) => choice === value)?.[1] ?? String(value);
+  return setting.unit ? `${value} ${setting.unit}` : String(value);
+}
+
+/** The form a choice or number opens: one field, current value filled. */
+export function settingSchema(setting) {
+  if (setting.type === "choice") {
+    return { type: "object", required: ["value"], properties: { value: { title: setting.title,
+      oneOf: setting.choices.map(([value, label]) => ({ const: value, title: label })), default: setting.default } } };
+  }
+  if (setting.type === "int") {
+    return { type: "object", required: ["value"], properties: { value: { type: "integer", title: setting.unit ? `${setting.title} (${setting.unit})` : setting.title,
+      minimum: setting.min, maximum: setting.max, default: setting.default } } };
+  }
+  return null;
+}
