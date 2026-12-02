@@ -34,13 +34,6 @@ FIXTURE = r"""
 const { LimaBridge } = ChromeUtils.importESModule("resource://lima/LimaBridge.sys.mjs");
 const wait = ms => new Promise(r => win.setTimeout(r, ms));
 win.gZenCompactModeManager.preference = false;
-const ws = await LimaBridge.request("workspace.create", { name: "Trip planning", provider: "claude" });
-for (const n of ["a", "b", "c"]) await LimaBridge.request("workspace.openTab", { id: ws.id, url: `https://${n}.example/`, title: `Page ${n.toUpperCase()}` });
-await LimaBridge.request("workspace.arrange", { id: ws.id, tabs: [{ url: "https://a.example/", folder: "Hotels", icon: "star", label: "Best pick" }],
-  folders: [{ path: "Hotels", icon: "globe" }, { path: "Later", collapsed: true }] });
-const chat = await LimaBridge.request("chat.create", { provider: "claude", companion: true });
-await LimaBridge.request("chat.record", { id: chat.id, role: "assistant", text: "Done.\n\n```lima-report\n" +
-  JSON.stringify({ status: "completed", summary: "Saved a shortlist of three hotels.", verification: ["Compared prices on two sites"] }) + "\n```" });
 const note = await LimaBridge.request("notes.create", { title: "Brunch", markdown:
   "Plan for {{guests := 6 in 1..12}} guests, vegan {{vegan := no}}, size {{size := medium in small=0.8, medium=1, large=1.3}}.\n\n" +
   "Budget {{budget := 180}}: {{each = budget / guests as $}} each.\n\n| Item | Cost |\n| --- | --- |\n| Flour | 4.50 |\n| Berries | 12.25 |\n\n" +
@@ -51,16 +44,13 @@ LimaBridge.request = async (method, params) => method === "update.status"
   ? { ...(await original(method, params)), currentVersion: "5.0.99", releaseNotes:
       "## Smaller updates\n\n- Updates download only what changed\n\n## Notes scripting\n\n- Sliders, switches and choices\n\n## Fix the sidebar gap" }
   : original(method, params);
-for (const folder of win.document.querySelectorAll("zen-folder[lima-workspace]")) folder.collapsed = false;
-win.__visual = { ws: ws.id, chat: chat.id, note: note.id };
+win.__visual = { note: note.id };
 await wait(1500);
 return JSON.stringify(win.__visual);
 """
 
 SCENES = {
     "note": "about:lima?note={note}",
-    "chat": "about:lima?chat={chat}",
-    "workspace": "about:lima?workspace={ws}",
     "whats-new": "about:lima?view=whats-new",
     "notes-help": "about:lima?view=notes-help",
     "settings-data": "about:lima?view=integrations&section=data",

@@ -76,12 +76,31 @@ export function resultView(result) {
     case "notice":
       root.append(el("div", { class: `notice ${result.tone ?? "ok"}` }, icon(result.tone === "bad" ? "warning" : "check"), result.message));
       break;
-    case "image":
+    case "image": {
+      // A screenshot: save it, keep it in a note, or read its text.
+      const status = el("span", { class: "muted", role: "status", text: `${result.width} × ${result.height}` });
+      const save = () => {
+        const bytes = Uint8Array.from(atob(result.png), c => c.charCodeAt(0));
+        const link = el("a", { href: URL.createObjectURL(new Blob([bytes], { type: "image/png" })),
+          download: `Lima Screenshot ${new Date().toISOString().replace(/[:.]/g, "-")}.png` });
+        document.body.append(link); link.click(); link.remove();
+      };
+      const toNote = async () => {
+        try {
+          const { id } = await call("notes.attachment.put", { data: result.png });
+          const note = await bridge.browser("createNote", { kind: "classic", title: `Screenshot ${new Date().toLocaleString()}`,
+            markdown: `![Screenshot](lima-attachment:${id})` });
+          bridge.openTab(`about:lima?note=${encodeURIComponent(note.id)}`);
+        } catch (error) { status.textContent = errorText(error); }
+      };
       root.append(el("img", { class: "capture", src: `data:image/png;base64,${result.png}`, alt: "Capture" }),
         el("div", { class: "row", style: { marginTop: "12px" } },
-          el("button", { class: "primary", onclick: () => bridge.openTab("about:lima?view=studio") }, icon("studio"), "Open in Studio"),
-          el("span", { class: "muted", text: `${result.width} × ${result.height}` })));
+          el("button", { class: "primary", onclick: save }, icon("download"), "Save PNG"),
+          el("button", { onclick: toNote }, icon("note"), "Save to Notebook"),
+          result.id ? el("button", { onclick: () => bridge.openTab(`about:lima?view=extract&capture=${encodeURIComponent(result.id)}`) }, icon("paragraph"), "Copy text…") : null,
+          status));
       break;
+    }
     case "devices": {
       const draw = items => root.replaceChildren(el("ul", { class: "list" }, items.map(d => el("li", {
         class: "clickable", "aria-selected": String(d.isDefault),

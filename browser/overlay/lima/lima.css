@@ -324,7 +324,7 @@ zen-folder[lima-archiving] > .tab-group-label-container { opacity: .7; }
   #lima-dock *, .lima-dock-rail *, #lima-search, #lima-search * { animation: none !important; transition: none !important; }
 }
 
-/* ── Dock: music, dictation, mic ────────────────────────────────────── */
+/* ── Dock: music ───────────────────────────────────────────────────── */
 
 #lima-dock {
   display: flex;
@@ -422,25 +422,12 @@ zen-folder[lima-archiving] > .tab-group-label-container { opacity: .7; }
   padding: 0;
 }
 
-#lima-mic {
-  width: 30px;
-  height: 30px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--lima-radius) !important;
-  flex: none;
-  opacity: 0.8;
-}
-#lima-mic:hover { opacity: 1; background: color-mix(in srgb, currentColor 10%, transparent) !important; }
-#lima-mic[data-recording] { opacity: 1; color: #fff !important; background: var(--lima-accent) !important; }
-
-#lima-music, #lima-dictation {
+#lima-music {
   border-radius: 5px;
   border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
   overflow: hidden;
 }
-#lima-dictation { border-color: var(--lima-accent); }
-#lima-music[hidden], #lima-dictation[hidden], #lima-music[data-covered] { display: none; }
+#lima-music[hidden], #lima-music[data-covered] { display: none; }
 #lima-music { border-radius: 13px; background: var(--lima-bg); }
 #lima-settings-button {
   margin-inline-start: auto;
@@ -614,15 +601,6 @@ zen-folder[lima-archiving] > .tab-group-label-container { opacity: .7; }
   border-radius: var(--lima-radius) !important;
 }
 .lima-music-dj img { width: 22px; height: 22px; }
-
-#lima-dictation { display: flex; align-items: center; gap: 7px; padding: 5px 5px 5px 10px; }
-.lima-dict-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--lima-accent); flex: none; }
-#lima-dictation[data-phase="transcribing"] .lima-dict-dot { background: var(--lima-ink-3); }
-#lima-dictation[data-phase="failed"] .lima-dict-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--lima-accent); }
-#lima-dictation:not([data-phase="recording"]) .lima-dict-level { display: none; }
-.lima-dict-level { display: flex; align-items: center; gap: 2px; height: 16px; }
-.lima-dict-level > i { display: block; width: 3px; height: 16px; border-radius: 5px; background: currentColor; opacity: 0.8; transform: scaleY(0.15); transition: transform 90ms linear; }
-.lima-dict-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 
 /* ── Universal Search (docs/spec/universal-search.md §2–§3) ─────────── */
 /* Only shared tokens; lima-theme="dark" on the scrim remaps them. */

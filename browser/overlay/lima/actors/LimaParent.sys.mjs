@@ -12,16 +12,15 @@ ChromeUtils.defineESModuleGetters(lazy, {
 });
 
 const ALLOWED_PREFIXES = [
-  "notes.", "research.", "automation.", "search.", "context.", "capture.", "audio.", "media.", "tools.",
-  "integrations.", "storage.", "background.", "capabilities.", "dictation.", "image.", "vector.", "animation.", "pages.",
+  "notes.", "research.", "automation.", "search.", "capture.", "audio.", "media.", "tools.",
+  "storage.", "capabilities.", "pages.",
 ];
-const ALLOWED_METHODS = new Set(["auth.approve", "auth.evaluate", "system.openApp", "host.hello"]);
+const ALLOWED_METHODS = new Set(["auth.approve", "auth.evaluate", "system.openApp", "host.hello", "legacy.revealStudio"]);
 const PERSONAL_METHODS = new Set(["mcp.external", "mcp.grants.get", "mcp.grants.set",
   "mcp.connection.list", "mcp.connection.add", "mcp.connection.remove", "mcp.connection.inspect", "mcp.connection.tool",
   "mcp.connection.resource", "mcp.connection.cancel", "mcp.connection.pin", "clipboard.settings", "clipboard.clear", "shortcuts.extract",
   "system.permissions", "system.openSettings", "system.previousApp", "support.report", "support.diagnostics", "data.export", "data.exportConversations", "storage.restoreSnapshot",
-  // Not messages.send, which can text anyone without asking; messages.test only texts you.
-  "messages.settings", "messages.verify", "messages.test"]);
+]);
 
 function isWelcomePage(browser) {
   return browser?.currentURI?.spec === "about:lima?view=welcome";
@@ -103,17 +102,14 @@ export class LimaParent extends JSWindowActorParent {
         const browser = this.browsingContext.top.embedderElement;
         const personalAllowed = personal && win && !lazy.PrivateBrowsingUtils.isWindowPrivate(win) &&
           isSettingsPage(browser);
-        // The agent activity journal: read and restored from the Activity page only.
-        const journalAllowed = (method.startsWith("journal.") && win && !lazy.PrivateBrowsingUtils.isWindowPrivate(win) &&
-          /^about:lima\?view=activity(&|$)/.test(browser?.currentURI?.spec ?? "")) ||
-          // Browsing Rewind reads and clears what you browsed, from its own page only.
-          (["browsing.list", "browsing.delete"].includes(method) && win && !lazy.PrivateBrowsingUtils.isWindowPrivate(win) &&
-          /^about:lima\?view=rewind(&|$)/.test(browser?.currentURI?.spec ?? ""));
+        // Browsing Rewind reads and clears what you browsed, from its own page only.
+        const rewindAllowed = ["browsing.list", "browsing.delete"].includes(method) && win && !lazy.PrivateBrowsingUtils.isWindowPrivate(win) &&
+          /^about:lima\?view=rewind(&|$)/.test(browser?.currentURI?.spec ?? "");
         // Private windows neither save nor read what Lima's pages remember.
-        if ((method.startsWith("pages.") || /^(image|vector|animation)\./.test(method)) && (!win || lazy.PrivateBrowsingUtils.isWindowPrivate(win))) {
+        if (method.startsWith("pages.") && (!win || lazy.PrivateBrowsingUtils.isWindowPrivate(win))) {
           return { ok: false, code: "not_authorized", message: "This feature uses saved data from regular windows." };
         }
-        if (!personalAllowed && !journalAllowed && !ALLOWED_PREFIXES.some(p => method.startsWith(p)) && !ALLOWED_METHODS.has(method)) {
+        if (!personalAllowed && !rewindAllowed && !ALLOWED_PREFIXES.some(p => method.startsWith(p)) && !ALLOWED_METHODS.has(method)) {
           return { ok: false, code: "not_authorized", message: `${method} is not available to Lima pages` };
         }
         try {
@@ -256,6 +252,21 @@ export class LimaParent extends JSWindowActorParent {
         return null;
       }
       // Sidebar appearance settings.
+      // Old AI conversations as Markdown, in a folder you choose.
+      case "exportConversations": {
+        if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win) || win.gBrowser.selectedBrowser !== browser) {
+          throw new Error("Export conversations from Settings.");
+        }
+        const picker = Cc["@mozilla.org/filepicker;1"].createInstance(Ci.nsIFilePicker);
+        picker.init(win.browsingContext, "Choose where to save your AI conversations", Ci.nsIFilePicker.modeGetFolder);
+        const folder = await new Promise(resolve => picker.open(result => resolve(result === Ci.nsIFilePicker.returnOK ? picker.file : null)));
+        if (!folder) return null;
+        const stamp = new Date().toISOString().slice(0, 10);
+        let target = folder.clone();
+        target.append(`Lima Conversations ${stamp}`);
+        for (let n = 2; target.exists(); n++) { target = folder.clone(); target.append(`Lima Conversations ${stamp} ${n}`); }
+        return lazy.LimaBridge.request("data.exportConversations", { path: target.path, reveal: true });
+      }
       case "mcpPickProgram": {
         if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win) || win.gBrowser.selectedBrowser !== browser) {
           throw new Error("Choose a local MCP executable from Settings.");
@@ -434,31 +445,6 @@ export class LimaParent extends JSWindowActorParent {
         return null;
       }
       // Lima Search with some text already typed (from extracted text).
-      case "studioImportImage":
-      case "studioSaveExport":
-      case "studioImportVector":
-      case "studioSaveVector": {
-        const uri = new URL(browser.currentURI.spec);
-        if (uri.pathname !== "lima" || uri.searchParams.get("view") !== "image" ||
-            (uri.searchParams.get("imageWorkspace") ?? "local") !== "local" ||
-            win.gBrowser.selectedBrowser !== browser || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) {
-          throw new Error("Open Image Studio in a regular window.");
-        }
-        const vector = kind.endsWith("Vector");
-        const saving = kind.startsWith("studioSave");
-        if (vector !== uri.searchParams.has("vectorDocument")) throw new Error("Use the corresponding Studio editor.");
-        const picker = Cc["@mozilla.org/filepicker;1"].createInstance(Ci.nsIFilePicker);
-        const label = vector ? "SVG" : "image";
-        picker.init(win.browsingContext, saving ? `Save ${label}` : `Open ${label}`,
-          saving ? Ci.nsIFilePicker.modeSave : Ci.nsIFilePicker.modeOpen);
-        if (saving) picker.defaultString = String(payload?.name ?? "Edited image").replace(/[\/\\]/g, "_").slice(0, 200);
-        if (vector) picker.appendFilter("SVG images", "*.svg");
-        else if (!saving) picker.appendFilters(Ci.nsIFilePicker.filterImages);
-        const path = await new Promise(resolve => picker.open(result => resolve(result === Ci.nsIFilePicker.returnOK ? picker.file.path : null)));
-        if (!path) return null;
-        if (!saving) return lazy.LimaBridge.request(vector ? "studio.importVector" : "studio.importImage", { path });
-        return lazy.LimaBridge.request(vector ? "studio.saveVector" : "studio.saveExport", { destination: path, revision: payload?.revision });
-      }
       case "searchText": {
         const { LimaSearchPanel } = ChromeUtils.importESModule("resource://lima/LimaSearchPanel.sys.mjs");
         LimaSearchPanel.open(win, String(payload?.text ?? "").replace(/\s+/g, " ").trim().slice(0, 300));
@@ -599,12 +585,6 @@ export class LimaParent extends JSWindowActorParent {
         // Awaited so the page that asked shows any failure in place.
         if (payload?.what === "note") await LimaCreate.note(win);
         return null;
-      }
-      case "dictate": {
-        const { LimaBridge } = ChromeUtils.importESModule("resource://lima/LimaBridge.sys.mjs");
-        const status = await LimaBridge.request("dictation.status");
-        if (status.phase === "recording") return LimaBridge.request("dictation.stop");
-        return LimaBridge.request("dictation.start", { target: payload?.noteId ?? null });
       }
       case "openTabs": {
         const win = this.browsingContext.topChromeWindow;

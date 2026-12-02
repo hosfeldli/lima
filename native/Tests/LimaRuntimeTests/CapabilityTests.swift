@@ -28,11 +28,13 @@ func openRuntime() async throws -> (Runtime, URL) {
     #expect(capture.error?.code == .notAuthorized)
     // The sidebar replaced the rail: nothing points at a dashboard any more.
     #expect(runtime.capabilities.definitions.filter(\.surfaces.rail).isEmpty)
-    #expect(!runtime.capabilities.definitions.contains { ["open.home", "open.workspaces", "open.agents"].contains($0.id) })
+    #expect(!runtime.capabilities.definitions.contains {
+        ["open.home", "open.workspaces", "open.agents", "open.chat", "open.schedules", "open.context", "open.studio", "report.generate"].contains($0.id)
+    })
 }
 
 // H2: identical policy regardless of origin; a UI gesture is the
-// confirmation, and agents and outside tools get an approval card in Lima
+// confirmation, and outside MCP tools get a permission prompt in Lima
 // instead of a refusal.
 @Test(.timeLimit(.minutes(1))) func capabilityAuthorizationIsUniformAcrossOrigins() async throws {
     let (runtime, dir) = try await openRuntime()
@@ -47,11 +49,9 @@ func openRuntime() async throws -> (Runtime, URL) {
         catch { return .failure(id: "a", BridgeError(.internalError, "\(error)")) }
     }
     #expect(await authorize(capture, .browser, nil).ok)
-    // An agent asks; declined, it fails; allowed, it runs.
-    let (declined, card) = try await answeringApproval(runtime, approve: false) { await authorize(capture, .chat, nil) }
-    #expect(card?["question"]?.stringValue == "\(capture.title)?")
-    #expect(declined.error?.code == .notAuthorized)
-    #expect(try await answeringApproval(runtime, approve: true) { await authorize(capture, .chat, nil) }.0.ok)
+    // Any caller other than Lima's windows and MCP clients is refused without a prompt.
+    let (refused, none) = try await answeringApproval(runtime, approve: true) { await authorize(capture, .chat, nil) }
+    #expect(none == nil && refused.error?.code == .notAuthorized)
     // An outside tool without the scope asks once for the scope.
     MCPGrants.shared.scopes = []
     let (scoped, scopeCard) = try await answeringApproval(runtime, approve: true) { await authorize(capture, .mcp, nil) }
@@ -160,52 +160,3 @@ func openRuntime() async throws -> (Runtime, URL) {
     #expect(!LinkPreviews.allowed(URL(string: "file:///etc/passwd")!))
 }
 
-@Test func claudeModelsAndTheirEffortsComeFromClaudeCodesCatalog() throws {
-    let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    let folder = home.appendingPathComponent(".claude/cache/model-catalog")
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: home) }
-    // Before Claude Code has written a catalog: the aliases, with its efforts.
-    #expect(ModelCatalog.claudeModels(home: home).map(\.id) == ["opus", "sonnet", "fable", "haiku"])
-    let catalog = #"{"catalog":{"config":{"models":[{"id":"claude-old-1","name":"Old 1","section":"overflow","thinking":{"effort_options":[{"id":"low"},{"id":"high"}]},"runtime":{"default_effort":"high"}},{"id":"claude-new-2","name":"New 2","section":"main","thinking":{"effort_options":[{"id":"low"},{"id":"medium"},{"id":"xhigh"},{"id":"max"}]},"runtime":{"default_effort":"medium"}},{"id":"claude-plain","name":"Plain","section":"overflow"}]}}}"#
-    try Data(catalog.utf8).write(to: folder.appendingPathComponent("account-cc.json"))
-    let models = ModelCatalog.claudeModels(home: home)
-    #expect(models.map(\.id) == ["claude-new-2", "claude-old-1", "claude-plain"], "current models first, older ones after")
-    #expect(models[0].efforts?.map(\.id) == ["low", "medium", "xhigh", "max"] && models[0].defaultEffort == "medium")
-    #expect(models[0].efforts?[2].label == "Extra high" && models[2].efforts == [])
-}
-
-@Test func messagesReadsRecentTextsOnlyWhenTurnedOn() async throws {
-    let (runtime, dir) = try await openRuntime()
-    defer { try? FileManager.default.removeItem(at: dir) }
-    // A small stand-in for ~/Library/Messages/chat.db.
-    let db = dir.appendingPathComponent("chat.db")
-    let schema = """
-    CREATE TABLE chat (ROWID INTEGER PRIMARY KEY, chat_identifier TEXT, display_name TEXT);
-    CREATE TABLE handle (ROWID INTEGER PRIMARY KEY, id TEXT);
-    CREATE TABLE message (ROWID INTEGER PRIMARY KEY, text TEXT, attributedBody BLOB, is_from_me INTEGER, date INTEGER, handle_id INTEGER, associated_message_type INTEGER DEFAULT 0);
-    CREATE TABLE chat_message_join (chat_id INTEGER, message_id INTEGER);
-    INSERT INTO chat VALUES (1, '+15551234567', ''), (2, 'chat99', 'Family');
-    INSERT INTO handle VALUES (1, '+15551234567'), (2, 'mom@example.com');
-    INSERT INTO message VALUES (1, 'Dinner at 7?', NULL, 0, 790000000000000000, 1, 0), (2, 'Sounds good', NULL, 1, 790000100000000000, 0, 0),
-                               (3, 'Love you all', NULL, 0, 790000200000000000, 2, 0), (4, 'Loved “Dinner”', NULL, 0, 790000300000000000, 1, 2000);
-    INSERT INTO chat_message_join VALUES (1, 1), (1, 2), (2, 3), (1, 4);
-    """
-    let sqlite = Process()
-    sqlite.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
-    sqlite.arguments = [db.path, schema]
-    try sqlite.run(); sqlite.waitUntilExit()
-    MessagesStore.databaseOverride = db
-    defer { MessagesStore.databaseOverride = nil }
-
-    #expect(await call(runtime, "messages.recent").error?.code == .notAuthorized, "off until the user turns it on")
-    let settings = await call(runtime, "messages.settings", ["enabled": .bool(true)])
-    #expect(settings.result?["enabled"]?.boolValue == true && settings.result?["fullDiskAccess"]?.boolValue == true)
-    let recent = try #require(await call(runtime, "messages.recent").result?.arrayValue)
-    #expect(recent.map { $0["text"]?.stringValue } == ["Love you all", "Sounds good", "Dinner at 7?"], "newest first, reactions left out")
-    #expect(recent[1]["from"]?.stringValue == "me" && recent[0]["chat"]?.stringValue == "Family")
-    let one = try #require(await call(runtime, "messages.recent", ["chat": .string("5551234567")]).result?.arrayValue)
-    #expect(one.count == 2)
-    #expect(MessagesStore.validRecipient("+1 (555) 123-4567") == "+15551234567" && MessagesStore.validRecipient("a@b.co") == "a@b.co")
-    #expect(MessagesStore.validRecipient("tell application \"Finder\"") == nil)
-}

@@ -20,7 +20,6 @@ ChromeUtils.defineESModuleGetters(lazy, {
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   SearchService: "moz-src:///toolkit/components/search/SearchService.sys.mjs",
   SearchSuggestionController: "moz-src:///toolkit/components/search/SearchSuggestionController.sys.mjs",
-  toggleDictation: "resource://lima/LimaSidebar.sys.mjs",
 });
 
 const HTML = "http://www.w3.org/1999/xhtml";
@@ -759,8 +758,6 @@ class Panel {
       { id: "reopen", title: "Reopen closed tab", icon: "undo", aliases: ["undo close tab", "restore tab", "bring back tab"], private: true, run: () => this.win.undoCloseTab() },
       { id: "group-selection", title: "Group Selected Tabs", icon: "folder", aliases: ["group tabs", "new tab group"], private: true,
         run: () => this.win.limaGroupSelection?.() ? undefined : { notice: "Select at least two ungrouped tabs." } },
-      { id: "image", title: "Open Image Studio", icon: "image", aliases: ["convert image", "edit image", "resize image"],
-        run: open("about:lima?view=image") },
       { id: "clear-all", title: "Clear All Tabs", icon: "trash", aliases: ["close temporary tabs", "clear temporary tabs", "close all tabs"], private: true,
         run: () => this.win.document.getElementById("cmd_zenCloseUnpinnedTabs").doCommand() },
       { id: "clear-all-windows", title: "Close Temporary Tabs in All Windows…", icon: "trash",
@@ -794,7 +791,6 @@ class Panel {
         return null;
       } },
       { id: "research", title: "New research board", icon: "canvas", aliases: ["research", "compare options", "research board"], capability: "research.new" },
-      { id: "dictation", title: "Start dictation", icon: "mic", aliases: ["dictate", "voice", "transcribe", "speak"], run: () => lazy.toggleDictation(this.win) },
       { id: "downloads", title: "Show downloads", icon: "download", aliases: ["downloads", "downloaded files"], private: true, run: () => lazy.LimaTabs.openOrFocus(this.win, "about:downloads") },
       { id: "dark", title: "Use dark appearance", icon: "moon", aliases: ["dark mode", "night mode", "theme dark"], run: theme("dark") },
       { id: "light", title: "Use light appearance", icon: "moon", aliases: ["light mode", "day mode", "theme light"], run: theme("light") },

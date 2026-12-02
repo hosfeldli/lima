@@ -4,8 +4,7 @@ import { UTILITY_SHORTCUTS, utilityLayout } from "resource://lima-ui/sidebar-app
  *  - Creation, in Zen's bottom ＋ and on right-click (empty sidebar, a
  *    folder, a tab): New Tab and New Note.
  *    From a folder's menu, the new item goes into that folder.
- *  - The dock above Zen's footer: now-playing pill (4.x music bar), the
- *    dictation pill while recording/transcribing, and the mic. */
+ *  - The dock above Zen's footer: the now-playing pill (4.x music bar). */
 
 import { folderIconURL, installFolderColors, paintFolderColor, paintFolderIcon, setFolderIcon } from "resource://lima/LimaFolderIcons.sys.mjs";
 import { googleEssentialTabs, refreshGoogleEssentials } from "resource://lima/LimaGoogleEssentials.sys.mjs";
@@ -464,7 +463,7 @@ async function saveNotebookCapture(win, title, markdown, append = false) {
     actions: [["Open Note", () => lazy.LimaTabs.openOrFocus(win, `about:lima?note=${encodeURIComponent(note.id)}`)]] });
 }
 
-// MARK: Dock: music + dictation
+// MARK: Dock: music
 
 function attachDock(win) {
   const doc = win.document;
@@ -542,16 +541,9 @@ function attachDock(win) {
   const spotify = el(doc, "button", { id: "lima-spotify", title: "Sound", "aria-label": "Sound", "aria-expanded": "false", onclick: () => toggleMute() },
     el(doc, "span", { class: "lima-spotify-icon" }));
 
-  const level = el(doc, "div", { class: "lima-dict-level" }, ...Array.from({ length: 5 }, () => el(doc, "i")));
-  const dictLabel = el(doc, "span", { class: "lima-dict-label" });
-  const dictation = el(doc, "div", { id: "lima-dictation", hidden: true },
-    el(doc, "span", { class: "lima-dict-dot" }), level, dictLabel,
-    el(doc, "button", { class: "lima-music-btn", title: "Stop and transcribe (⌃⌥D)", onclick: () => toggleDictation(win) }, glyph(doc, "stop")),
-    el(doc, "button", { class: "lima-music-btn", title: "Cancel", onclick: () => lazy.LimaBridge.request("dictation.cancel").catch(() => {}) }, glyph(doc, "close")));
-  const mic = el(doc, "button", { id: "lima-mic", title: "Dictate (⌃⌥D)", "aria-label": "Dictate", onclick: () => toggleDictation(win) }, glyph(doc, "mic"));
   const rail = el(doc, "div", { class: "lima-dock-rail", role: "toolbar", "aria-label": "Sidebar shortcuts" });
 
-  const dock = el(doc, "div", { id: "lima-dock" }, el(doc, "div", { id: "lima-dock-main" }, music, dictation));
+  const dock = el(doc, "div", { id: "lima-dock" }, el(doc, "div", { id: "lima-dock-main" }, music));
 
   const foot = doc.getElementById("zen-sidebar-foot-buttons");
   if (foot?.parentNode) {
@@ -973,26 +965,6 @@ function attachDock(win) {
     }
   }, { passive: false });
 
-  // Dictation pill.
-  function paintDictation(state) {
-    const active = ["recording", "transcribing", "failed"].includes(state.phase);
-    dictation.hidden = !active;
-    music.toggleAttribute("data-covered", active);
-    mic.toggleAttribute("data-recording", state.phase === "recording");
-    dictation.setAttribute("data-phase", state.phase);
-    if (state.phase === "recording") {
-      dictLabel.textContent = fmt(state.elapsedMs);
-      const bars = [...level.children];
-      bars.forEach((bar, i) => { bar.style.transform = `scaleY(${Math.max(0.15, Math.min(1, state.level * (1.4 - Math.abs(i - 2) * 0.25)))})`; });
-    } else if (state.phase === "transcribing") {
-      dictLabel.textContent = "Transcribing…";
-    } else if (state.phase === "failed") {
-      dictLabel.textContent = state.error ?? "Dictation failed";
-      dictation.title = state.error ?? "";
-      win.setTimeout(() => { if (dictation.getAttribute("data-phase") === "failed") dictation.hidden = true; music.removeAttribute("data-covered"); }, 6000);
-    }
-  }
-
   lazy.LimaBridge.onEvent(message => {
     if (message.event === "media.nowPlaying" && ["Spotify", "Music"].includes(message.data?.player)) {
       revision++;
@@ -1000,23 +972,20 @@ function attachDock(win) {
       choose();
       paintTrack();
     }
-    else if (message.event === "dictation.state") paintDictation(message.data);
-    else if (message.event === "dictation.result") deliverDictation(win, message.data).catch(error => showDictationError(win, error));
   });
   for (const player of ["Spotify", "Music"]) {
     lazy.LimaBridge.request("media.nowPlaying", { player }).then(item => {
       if (item && !tracks[player]) { tracks[player] = item; choose(); paintTrack(); }
     }).catch(() => {});
   }
-  lazy.LimaBridge.request("dictation.status").then(paintDictation).catch(() => {});
-  attachServices(win, dock, rail, spotify, mic, visible => {
+  attachServices(win, dock, rail, spotify, visible => {
     musicVisible = visible;
     if (!visible) music.removeAttribute("data-open");
     paintTrack();
   });
 }
 
-function attachServices(win, dock, rail, spotify, mic, hideSpotify) {
+function attachServices(win, dock, rail, spotify, hideSpotify) {
   const doc = win.document;
   const main = dock.querySelector("#lima-dock-main");
   const privateMode = lazy.PrivateBrowsingUtils.isWindowPrivate(win);
@@ -1028,7 +997,6 @@ function attachServices(win, dock, rail, spotify, mic, hideSpotify) {
   const notice = el(doc, "div", { class: "lima-services-notice", hidden: true });
   main.prepend(notice);
   let snapshot = null;
-  let nativeStatus;
   let tabStatus = {};
   const keptLoaded = new Set();
   const since = Date.now();
@@ -1038,7 +1006,6 @@ function attachServices(win, dock, rail, spotify, mic, hideSpotify) {
   let essentialBaseline = false;
   let noticeKind;
   let dismissTimer;
-  let sequence = 0;
   function jump(name) {
     const service = name === "inbox" ? "mail" : "calendar";
     const essential = googleEssentialTabs(win)[service];
@@ -1056,7 +1023,6 @@ function attachServices(win, dock, rail, spotify, mic, hideSpotify) {
   const grammar = control("Grammar settings", "grammar", () => launch(settingsURL("grammar")));
   const downloads = lazy.LimaDownloads.attach(win, dock);
   const tools = control("Tools: everything Lima can do", "app", () => launch("about:lima?view=tools"));
-  const schedules = control("Scheduled tasks", "clock", () => launch("about:lima?view=schedules"));
   const notes = control("Notes", "notebook", () => launch("about:lima?view=notes"));
   notes.id = "lima-notes-shortcut";
   const history = control("History", "history", () => openUtilities(history, [
@@ -1070,7 +1036,6 @@ function attachServices(win, dock, rail, spotify, mic, hideSpotify) {
   const extra = {
     integrations: ["integrations", () => launch("about:lima?view=integrations&section=connections")],
     bookmarks: ["bookmark", () => win.PlacesCommandHook.showPlacesOrganizer("AllBookmarks")],
-    image: ["image", () => launch("about:lima?view=image")],
     screenshot: ["studio", () => launch("about:lima?tool=screenshot.region")],
     clipboard: ["copy", () => lazy.LimaSearchPanel.open(win, "", { target: "clipboard" })],
     settings: ["sliders", () => launch("about:lima?view=integrations")],
@@ -1089,7 +1054,7 @@ function attachServices(win, dock, rail, spotify, mic, hideSpotify) {
     }));
     popup.openPopup(anchor, "before_start", 0, 0, false, false);
   }
-  const buttons = { notes, downloads, history, more, tools, inbox, calendar, spotify, schedules, mic, grammar,
+  const buttons = { notes, downloads, history, more, tools, inbox, calendar, spotify, grammar,
     ...Object.fromEntries(Object.entries(extra).map(([id, [icon, run]]) => [id, control(UTILITY_SHORTCUTS[id], icon, run)])) };
 
   function layout() {
@@ -1141,26 +1106,16 @@ function attachServices(win, dock, rail, spotify, mic, hideSpotify) {
 
   function meetingReminder(meeting, started) {
     const open = el(doc, "button", { onclick: () => { launch(meeting.link || calendarURL); closeNotice(); } }, "Open Calendar");
-    let mic;
-    if (started) mic = el(doc, "button", { class: "lima-reminder-secondary", title: "Dictate a meeting note", onclick: () => {
-      win.clearTimeout(dismissTimer);
-      const detail = notice.querySelector(".lima-reminder-detail");
-      detail.textContent = "Dictate up to 50 seconds. Apple Speech Recognition may send audio to Apple.";
-      mic.replaceWith(el(doc, "button", { class: "lima-reminder-secondary", onclick: () => { closeNotice(); startMeetingDictation(win, meeting.title); } },
-        "Start dictation"));
-      notice.querySelector(".lima-reminder-actions button:last-child")?.focus();
-    } }, glyph(doc, "mic"), "Take notes");
     const minutes = Math.max(1, Math.ceil((meeting.startsAt - Date.now()) / 60000));
     const time = at => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     const span = meeting.endsAt ? `${time(meeting.startsAt)} – ${time(meeting.endsAt)}` : time(meeting.startsAt);
     remind(started ? "meeting-start" : "meeting-soon", meeting.title, started ? span : `In ${minutes} min · ${span}`,
-      open, started ? 45000 : 12000, mic);
+      open, started ? 45000 : 12000);
   }
 
   function paint() {
-    const result = { ...nativeStatus };
-    // Essential tab metadata is local to this window. GWS fills gaps when the
-    // tab layout doesn't expose a usable count or time.
+    // Read from the Gmail and Calendar tabs in this window, nothing else.
+    const result = {};
     if (tabStatus.mail) Object.assign(result, { mail: "connected", unread: tabStatus.mail.unread, mailReconnect: false });
     if (tabStatus.calendar && result.calendar !== "connected") Object.assign(result, {
       calendar: "connected", meetings: tabStatus.calendar.meetings, calendarReconnect: false,
@@ -1218,14 +1173,6 @@ function attachServices(win, dock, rail, spotify, mic, hideSpotify) {
     }
   }
 
-  async function refresh() {
-    if (privateMode || doc.hidden) return;
-    const ticket = ++sequence;
-    try {
-      const result = await lazy.LimaBridge.request("integrations.google.refresh");
-      if (ticket === sequence && result) { nativeStatus = result; paint(); }
-    } catch {}
-  }
   let readingTabs = false;
   async function refreshTabs() {
     if (privateMode || doc.hidden || readingTabs) return;
@@ -1246,17 +1193,10 @@ function attachServices(win, dock, rail, spotify, mic, hideSpotify) {
   doc.addEventListener("visibilitychange", scheduleTabs);
   const tabTimer = win.setInterval(refreshTabs, 5000);
   Services.prefs.addObserver(pref, paintRail);
-  const off = lazy.LimaBridge.onEvent(({ event, data }) => {
-    if (!privateMode && event === "integrations.google.updated" && data) { sequence++; nativeStatus = data; paint(); }
-  });
-  const timer = win.setInterval(refresh, 20000);
   const clock = win.setInterval(() => { if (!privateMode && !doc.hidden && snapshot?.enabled) paint(); }, 3000);
-  win.addEventListener("focus", () => { paint(); refresh(); scheduleTabs(); });
-  doc.addEventListener("visibilitychange", refresh);
+  win.addEventListener("focus", () => { paint(); scheduleTabs(); });
   win.addEventListener("unload", () => {
-    off();
     Services.prefs.removeObserver(pref, paintRail);
-    win.clearInterval(timer);
     win.clearInterval(tabTimer);
     win.clearInterval(clock);
     win.clearTimeout(refreshTimer);
@@ -1264,72 +1204,7 @@ function attachServices(win, dock, rail, spotify, mic, hideSpotify) {
     win.clearTimeout(dismissTimer);
   }, { once: true });
   paintRail();
-  refresh();
   refreshTabs();
-}
-
-// MARK: Dictation
-
-let meetingDictationWindow;
-
-async function startMeetingDictation(win, meeting) {
-  try {
-    const result = await lazy.LimaBridge.request("dictation.status");
-    if (["recording", "transcribing"].includes(result.phase)) throw new Error("Finish the current dictation first.");
-    meetingDictationWindow = win;
-    await lazy.LimaBridge.request("dictation.start", { meeting });
-  } catch (error) {
-    meetingDictationWindow = null;
-    showDictationError(win, error);
-  }
-}
-
-function noteIdOf(tab) {
-  const url = tab && lazy.tabURL(tab);
-  return url?.startsWith("about:lima?note=") ? decodeURIComponent(url.slice("about:lima?note=".length).split("&")[0]) : null;
-}
-
-export async function toggleDictation(win) {
-  try {
-    const status = await lazy.LimaBridge.request("dictation.status");
-    if (status.phase === "recording") await lazy.LimaBridge.request("dictation.stop");
-    else if (status.phase !== "transcribing") await lazy.LimaBridge.request("dictation.start", { target: noteIdOf(win.gBrowser.selectedTab) });
-  } catch (error) {
-    showDictationError(win, error);
-  }
-}
-
-function showDictationError(win, error) {
-  const pill = win.document.getElementById("lima-dictation");
-  if (!pill) return;
-  pill.hidden = false;
-  pill.setAttribute("data-phase", "failed");
-  pill.querySelector(".lima-dict-label").textContent = error.message;
-  win.setTimeout(() => { if (pill.getAttribute("data-phase") === "failed") pill.hidden = true; }, 6000);
-}
-
-/** Text goes into the note you were in (its open page inserts it at the
- * cursor); otherwise into a new Dictation note, as in 4.x. */
-async function deliverDictation(win, { text, target, meeting }) {
-  if (!text) return;
-  if (meeting) {
-    const owner = meetingDictationWindow?.closed || !meetingDictationWindow
-      ? lazy.BrowserWindowTracker.getTopWindow({ private: false }) : meetingDictationWindow;
-    if (owner !== win) return;
-  }
-  const page = target && [...win.gBrowser.tabs].find(tab => noteIdOf(tab) === target && tab.linkedPanel && !tab.hasAttribute("pending"));
-  if (page) return; // the note page handles dictation.result itself
-  if (target) {
-    try {
-      const note = await lazy.LimaBridge.request("notes.get", { id: target });
-      await lazy.LimaBridge.request("notes.apply", { id: target, author: "user",
-        edits: [{ setMarkdown: { _0: `${note.markdown.replace(/\s+$/, "")}\n\n${text}\n` } }] });
-      return;
-    } catch {}
-  }
-  const stamp = new Date().toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-  const note = await lazy.LimaNotesBookmarks.createNote({ title: meeting ? `${meeting} — Dictation` : `Dictation — ${stamp}`, kind: "classic", markdown: `${text}\n` });
-  lazy.LimaTabs.openOrFocus(win, `about:lima?note=${encodeURIComponent(note.id)}`);
 }
 
 // MARK: Folder behaviour
@@ -1457,17 +1332,6 @@ function attachMultiSelect(win) {
 //
 // Quick Note (⌥⌘N), Save to Notebook (⌥⌘S) and commands (⌘K) are <key>
 // elements in LimaShortcuts.
-
-function attachKeys(win) {
-  win.addEventListener("keydown", event => {
-    // Override: ⌃⌥D dictation (4.x default); no standard browser shortcut uses it.
-    if (event.ctrlKey && event.altKey && !event.metaKey && event.code === "KeyD") {
-      event.preventDefault();
-      event.stopPropagation();
-      toggleDictation(win);
-    }
-  }, true);
-}
 
 // MARK: Tabs bar
 //
@@ -1645,7 +1509,6 @@ export const LimaSidebar = {
     try { installMenus(win); } catch (error) { log(`menus: ${error}\n${error.stack}`); }
     try { attachDock(win); } catch (error) { log(`dock: ${error}\n${error.stack}`); }
     try { attachFolderBehaviour(win); } catch (error) { log(`folders: ${error}\n${error.stack}`); }
-    try { attachKeys(win); } catch (error) { log(`keys: ${error}`); }
     try { attachTabsBar(win); } catch (error) { log(`tabs bar: ${error}\n${error.stack}`); }
     // Sidebar features, one module each (docs/architecture/sidebar-workspaces.md).
     const privateWindow = lazy.PrivateBrowsingUtils.isWindowPrivate(win);

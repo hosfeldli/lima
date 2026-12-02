@@ -1,7 +1,7 @@
 import { SETTLE } from "resource://lima/LimaMotion.sys.mjs";
 import { installCallProtection } from "resource://lima/LimaCallProtection.sys.mjs";
-/* Per-window integration: Lima's sidebar pieces (LimaSidebar) and the
- * Context Shelf recorder for non-private navigation metadata. */
+/* Per-window integration: Lima's sidebar pieces (LimaSidebar). Lima records
+ * nothing about where you browse beyond Firefox's own history. */
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -20,31 +20,6 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
 });
-
-function attachContextRecorder(win) {
-  if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return; // never record private browsing
-  const recent = new Map();
-  const recentLimit = 512;
-  win.gBrowser.addTabsProgressListener({
-    onStateChange(browser, webProgress, request, flags) {
-      const STOP = Ci.nsIWebProgressListener.STATE_STOP | Ci.nsIWebProgressListener.STATE_IS_WINDOW;
-      if (!webProgress.isTopLevel || (flags & STOP) !== STOP) return;
-      const uri = browser.currentURI;
-      if (!uri || !["http", "https"].includes(uri.scheme)) return;
-      const key = uri.spec;
-      const now = win.performance.now();
-      for (const [url, recordedAt] of recent) {
-        if (recordedAt > now - 60_000) break;
-        recent.delete(url);
-      }
-      if (recent.has(key)) return; // dedupe reloads/refreshes
-      if (recent.size >= recentLimit) recent.delete(recent.keys().next().value);
-      recent.set(key, now);
-      const title = browser.contentTitle || uri.host;
-      lazy.LimaBridge.request("context.record", { title, url: uri.spec }).catch(() => {});
-    },
-  });
-}
 
 export const LimaWindow = {
   /** A Mini Lima window: Lima's look and the slim bar, no sidebar. */
@@ -146,7 +121,6 @@ export const LimaWindow = {
       Services.prefs.removeObserver("lima.personality", applyPersonality);
       unwatchTheme();
     }, { once: true });
-    attachContextRecorder(win);
     // Development/testing aid: open a Lima URL once the window has settled
     // (Zen's first-run flow replaces command-line tabs on new profiles).
     const devURL = Services.env.get("LIMA_DEV_OPEN_URL");

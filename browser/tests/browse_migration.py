@@ -2,6 +2,7 @@
 """Verify that merged browser rows and workspace resource bookmarks survive restart."""
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 
@@ -112,15 +113,11 @@ run(async () => {
   Services.prefs.setBoolPref("lima.sidebar.spaces", true);
   Services.prefs.setBoolPref("lima.sidebar.hasUsedSpaces", true);
 
-  const workspace = await LimaBridge.request("workspace.create", { name: "Legacy resources" });
-  await LimaBridge.request("workspace.linkResource", { id: workspace.id, kind: "page", reference: sourceURL, title: "Saved resource" });
+  // A Lima 5 AI workspace, seeded into the runtime store before the restart.
+  const workspace = { id: "11111111-1111-4111-8111-111111111111" };
   await PlacesUtils.bookmarks.insert({ parentGuid: PlacesUtils.bookmarks.menuGuid,
     type: PlacesUtils.bookmarks.TYPE_FOLDER, title: "Fixture existing bookmarks", guid: "limaTestBkms" });
   await PlacesUtils.bookmarks.insert({ parentGuid: "limaTestBkms", url: sourceURL, title: "Saved resource" });
-  const stored = await LimaBridge.request("workspace.create", { name: "Stored only", chat: false });
-  await LimaBridge.request("workspace.organizeTabs", { id: stored.id, tabs: [
-    { url: "https://example.com/stored-entry", title: "Stored entry", folder: "Research" }
-  ] });
   await manager.changeWorkspaceWithID(legacy.uuid);
   const kept = gBrowser.addTab("https://example.com/in-pinned-folder", {
     triggeringPrincipal: principal, createLazyBrowser: true, inBackground: true, userContextId: 2,
@@ -164,6 +161,34 @@ run(async () => {
 """
 
 
+# "Stored only" is the newer workspace, so the migration (newest first) adds its
+# saved tab before importing the other workspace's bookmarks.
+LEGACY_WORKSPACES = {
+    "workspaces": [
+        {"id": "11111111-1111-4111-8111-111111111111", "value": {
+            "id": "11111111-1111-4111-8111-111111111111", "name": "Legacy resources", "directory": "/tmp/legacy-resources",
+            "hue": 0, "provider": "claude", "tabs": [], "bookmarks": [], "createdAt": 1, "token": "fixture-token"}},
+        {"id": "22222222-2222-4222-8222-222222222222", "value": {
+            "id": "22222222-2222-4222-8222-222222222222", "name": "Stored only", "directory": "/tmp/stored-only",
+            "hue": 0, "provider": "claude", "bookmarks": [], "createdAt": 2, "token": "fixture-token",
+            "tabs": [{"url": "https://example.com/stored-entry", "title": "Stored entry", "folder": "Research"}]}},
+    ],
+    "resource-associations": [
+        {"id": "fixture-link", "value": {
+            "id": "fixture-link", "workspaceID": "11111111-1111-4111-8111-111111111111", "kind": "page",
+            "reference": "https://example.com/legacy-resource", "title": "Saved resource", "pinned": False,
+            "source": "user", "createdAt": 1}},
+    ],
+}
+
+
+def seed_legacy_workspaces(app, lima, root):
+    """Writes Lima 5 workspace records the way that version saved them."""
+    records = root / "legacy.json"
+    records.write_text(json.dumps(LEGACY_WORKSPACES))
+    subprocess.run([app / "Contents/MacOS/lima-host", "seed-legacy-fixture", records], env=lima.environment, check=True)
+
+
 def main(app):
     expected = {"visible": True, "splitVisible": True, "split": ["split-left", "split-right"], "folderVisible": True, "nested": "Nested folder", "nestedContainer": 2, "label": "Migrated temporary group", "collapsed": True,
                 "color": "orange", "members": [["one", 1], ["two", 2]], "resource": 1}
@@ -175,6 +200,8 @@ def main(app):
             first = lima.run(SEED)
             if first.get("layout") != {**expected, "visible": False, "folderVisible": False, "splitVisible": False}:
                 raise RuntimeError(f"Could not create the legacy layout: {first}")
+            # Seeded while Lima runs, so the migration first sees them at the restart.
+            seed_legacy_workspaces(app, lima, root)
             lima.quit()
             lima.start()
             expected_restart = {"layout": expected, "legacyMenu": False, "legacyFolder": False, "workspace": {

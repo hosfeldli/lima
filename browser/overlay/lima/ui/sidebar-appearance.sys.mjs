@@ -39,10 +39,10 @@ export function closeButtonMode(value) {
 
 export const UTILITY_SHORTCUTS = {
   notes: "Notes", downloads: "Downloads", history: "History", more: "More",
-  integrations: "Integrations", bookmarks: "Bookmarks", image: "Image Studio",
+  integrations: "Integrations", bookmarks: "Bookmarks",
   screenshot: "Screenshot", clipboard: "Clipboard", settings: "Settings",
   tools: "All Tools", inbox: "Gmail", calendar: "Calendar", spotify: "Audio Controls",
-  schedules: "Scheduled Tasks", mic: "Dictation", grammar: "Grammar Settings",
+  grammar: "Grammar Settings",
 };
 
 const DEFAULT_UTILITIES = new Set(["notes", "downloads", "history", "more"]);

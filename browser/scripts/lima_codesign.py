@@ -52,13 +52,11 @@ LIMA_ENTITLEMENTS = {
     # TCC can hold the bundle launcher responsible for requests from Gecko.
     "Contents/MacOS/lima": MEDIA_ENTITLEMENTS,
     "Contents/MacOS/lima-host": {
-        "com.apple.security.device.audio-input": True,          # dictation
         "com.apple.security.automation.apple-events": True,     # music controls
         "com.apple.security.personal-information.calendars": True,  # meetings, reminders
     },
     # lima-host again, as a background-only app for the hotkey helpers.
     "Contents/MacOS/lima-helper.app/Contents/MacOS/lima-host": {},
-    "Contents/Resources/Whisper/runtime/whisper-cli": {},
 }
 # The engine is the responsible process for permission prompts raised by its children.
 ENGINE_EXTRAS = {

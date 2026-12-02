@@ -89,7 +89,7 @@ extension Runtime {
         register("tabs.analyze") { [unowned self] _, context in
             guard context.origin != .browser else { throw BridgeError(.badRequest, "use the cleanup page") }
             _ = try await self.approveAction(context, question: "Allow this MCP connection to analyze tabs in your current browser window?",
-                facts: [.init(label: "Shares", value: "Tab titles and addresses, to suggest a cleanup")], risk: "access", allowTask: true, autonomy: false)
+                facts: [.init(label: "Shares", value: "Tab titles and addresses, to suggest a cleanup")], risk: "access", allowTask: true)
             return try await self.browserCalls.call(self, kind: "tabsAnalyze")
         }
         register("tabs.proposeCleanup") { [unowned self] _, context in
@@ -102,51 +102,6 @@ extension Runtime {
                 for entry in try await self.store.all(BrowsingEntry.self, collection: Self.browsingCollection) { try await self.store.delete(collection: Self.browsingCollection, id: entry.id) }
             } else { try await self.store.delete(collection: Self.browsingCollection, id: try params.string("id")) }
             return .null
-        }
-    }
-}
-
-/// Stable references to Lima's resources, shared by every feature (the
-/// journal, briefings, research cards, relationships, automations):
-/// `lima:<type>/<id>`. Resolving one gives its title and where it opens,
-/// without copying its content.
-extension Runtime {
-    static func resourceReference(type: String, id: String) -> String { "lima:\(type)/\(id)" }
-
-    func resolveResource(_ reference: String) async -> JSONValue {
-        guard reference.hasPrefix("lima:"), let slash = reference.firstIndex(of: "/") else { return .null }
-        let type = String(reference[reference.index(reference.startIndex, offsetBy: 5)..<slash])
-        let id = String(reference[reference.index(after: slash)...])
-        func row(_ title: String, _ link: String?) -> JSONValue {
-            .object(["reference": .string(reference), "type": .string(type), "id": .string(id), "title": .string(title), "link": link.map(JSONValue.string) ?? .null])
-        }
-        switch type {
-        case "note":
-            guard let note = try? await notes.get(id) else { return .null }
-            return row(note.title, "about:lima?note=\(id)")
-        case "workspace":
-            guard let workspace = try? await workspaces.get(id) else { return .null }
-            return row(workspace.name, workspace.conversationID.map { "about:lima?chat=\($0)" })
-        case "automation":
-            guard let automation = try? await store.get(Automation.self, collection: Self.automationsCollection, id: id) else { return .null }
-            return row(automation.title, "about:lima?view=automations&id=\(id)")
-        case "task":
-            guard let task = try? await orchestrator.get(id) else { return .null }
-            return row(task.title, nil)
-        case "page":
-            return row(id, id.hasPrefix("http") ? id : nil)
-        default:
-            return .null
-        }
-    }
-
-    func registerResources() {
-        register("resources.resolve") { [unowned self] params, context in
-            if context.origin == .mcp { try await self.requireMCPScope("notes:read", context: context, action: "look up your Lima resources") }
-            let references = (params?["references"]?.arrayValue ?? []).compactMap(\.stringValue).prefix(100)
-            var out: [JSONValue] = []
-            for reference in references { out.append(await self.resolveResource(reference)) }
-            return .array(out)
         }
     }
 }

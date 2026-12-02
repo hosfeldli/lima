@@ -29,14 +29,14 @@ left: the engine binary name, helper names and `AppConstants`.
    Then it checks that `Zen.app` satisfies `anchor apple generic and certificate leaf[subject.OU] = "9V5K9TP787"`
    and that `spctl` reports *Notarized Developer ID*. A release build fails if notarization can't be
    confirmed; a dev build only warns, for offline work.
-2. **Vendored files.** Every third-party file Lima copies in (`whisper-cli`) must match
-   `browser/vendor-assets.json`.
+2. **Vendored files.** Every third-party file Lima copies in must match `browser/vendor-assets.json`
+   (none at present).
 3. **Entitlement capture.** Records the entitlements of all 25 Zen binaries (`lima_codesign.py capture`),
    so a Zen bump carries Zen's own entitlement changes forward.
 4. **Rebranding.** `rebrand_omni.py` replaces Zen's strings, logos and links inside `omni.ja`.
 5. **Overlay.** Lima identity in `application.ini` and `Info.plist` (`VERSION` → `CFBundleShortVersionString`,
    `CFBundleVersion` = `MMMmmmppp`), autoconfig bootstrap (`lima.cfg`), chrome modules, UI bundle, icons,
-   `lima-host`, launcher, `whisper-cli`, and usage strings for the permissions the runtime asks for.
+   `lima-host`, launcher, and usage strings for the permissions the runtime asks for.
 6. **Removal.** Zen's `updater.app` and `Library/LaunchServices` helpers (updater, DMG install helper) don't
    ship. Zen's updater is also disabled by policy.
 7. **Signing.** Inside-out, never `--deep`, hardened runtime on every binary (`lima_codesign.py sign`):
@@ -46,7 +46,8 @@ left: the engine binary name, helper names and `AppConstants`.
      validation could never match XUL. The libraries are sealed by the app signature instead, and the runtime
      still blocks `DYLD_*` injection.
    - `zen` also gets Apple Events and calendars, because it is the responsible process for permission prompts.
-   - `lima-host`: microphone, Apple Events, calendars. The launcher and `whisper-cli` get none.
+   - `lima-host`: Apple Events (music controls) and calendars. The launcher gets camera and microphone so
+     macOS attributes website capture to Lima.
    - Never: `get-task-allow`, `allow-dyld-environment-variables`, `disable-executable-page-protection`.
 8. **Verification.** `lima_codesign.py verify` re-derives the policy and fails unless every binary has the
    hardened runtime and exactly its policy entitlements. Release builds also need the pinned certificate.
@@ -65,9 +66,9 @@ A release build (`make release-rehearsal` locally) uses the stable identity.
 
 - Only a signature-verified chain gets the `browser` origin: the engine (`zen`) spawns
   `lima-host --stdio`, which spawns the daemon. See `protocols/ipc/bridge-v1.md` → *Origins and trust*.
-  An agent shell can't claim the user's origin by running lima-host itself.
-- `whisper-cli` runs only from the app bundle and only when it is signed like `lima-host`.
-- The launchd background agent always points at the running `lima-host`, never a caller-supplied path.
+  Another process can't claim the user's origin by running lima-host itself.
+- The runtime runs only while a browser relay or MCP session is connected. It removes the Lima 5 launchd
+  background agent at start.
 
 ## Known repack limitations
 

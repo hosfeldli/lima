@@ -1,6 +1,6 @@
 # Lima
 
-Lima is a macOS browser built on Zen and Firefox. It brings vertical tabs, folders, a local Notebook, and practical browser tools together in one window. Optional MCP connections are managed in Settings.
+Lima is a macOS browser built on Zen and Firefox. It brings vertical tabs, folders, a local Notebook, and practical browser tools together in one window. Lima has no built-in AI: AI apps you choose can connect to it over MCP, which is off until you turn it on in Settings → Integrations.
 
 ## Develop
 

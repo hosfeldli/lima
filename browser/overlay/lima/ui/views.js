@@ -12,80 +12,6 @@ const page = (...children) => el("div", { class: "page narrow" }, ...children);
 const card = (title, ...children) => el("section", { class: "card" }, title ? el("h2", { text: title }) : null, ...children);
 const fail = (node, error) => node.replaceChildren(el("p", { class: "error", text: errorText(error) }));
 
-// MARK: Context Shelf
-
-/** Activity history, weekly reports and privacy settings. Embedded as the
- * "Activity" / "Reports" tabs of the Activity page. */
-export async function renderContext(app, reportId, { embedded = false, section = "activity" } = {}) {
-  const reportsNode = el("div"), eventsNode = el("div"), settingsNode = el("div"), viewer = el("div");
-  const generate = el("button", { onclick: async () => { const r = await call("context.generateReport"); showReport(r); drawReports(); } }, icon("bolt"), "Generate report now");
-  const sections = section === "reports"
-    ? [el("div", { class: "row", style: { justifyContent: "flex-end", marginBottom: "12px" } }, generate), viewer, card("Weekly reports · Fridays 3:00 PM", reportsNode)]
-    : [card("Recent activity", eventsNode), card("Privacy & retention", settingsNode)];
-  if (embedded) {
-    app.replaceChildren(...sections);
-  } else {
-    setPage("Activity", "activity");
-    app.replaceChildren(bar("Activity"), page(...sections));
-  }
-
-  let reports = [];
-  function showReport(report) {
-    viewer.replaceChildren(card(null, el("div", { class: "row" }, el("span", { class: "grow muted", text: `Generated ${new Date(report.generatedAt).toLocaleString()}` }),
-      el("button", { class: "ghost", onclick: () => viewer.replaceChildren() }, "Close")), markdown(report.markdown)));
-    if (!embedded) setPage(`Report ${report.id}`, "context");
-  }
-
-  async function drawReports() {
-    try {
-      reports = await call("context.reports");
-      reportsNode.replaceChildren(reports.length ? el("ul", { class: "list" }, reports.map(r => el("li", { class: "clickable", onclick: () => showReport(r) },
-        el("span", { class: "grow", text: `Week of ${r.id.replace("-draft", "")}` }), r.id.endsWith("-draft") ? el("span", { class: "badge", text: "draft" }) : null,
-        el("span", { class: "muted", text: `${r.stats.events ?? 0} events` })))) : el("p", { class: "muted", text: "No reports yet. The first one is generated on Friday at 3 PM (or when your Mac is next awake)." }));
-      if (reportId) { const match = reports.find(r => r.id === reportId); if (match) showReport(match); reportId = null; }
-    } catch (error) { fail(reportsNode, error); }
-  }
-
-  async function drawEvents() {
-    try {
-      const events = await call("context.recent", { limit: 150 });
-      const icons = { app: "app", browser: "web", terminal: "terminal", git: "github", agent: "star", note: "note", media: "audio", meeting: "calendar", task: "check", report: "context" };
-      eventsNode.replaceChildren(events.length ? el("ul", { class: "list" }, events.map(e => el("li", {},
-        icon(icons[e.kind] ?? "activity"),
-        el("span", { class: "grow" }, e.title, e.detail ? el("span", { class: "muted", text: ` — ${e.detail}` }) : null),
-        el("span", { class: "muted", text: relativeTime(e.timestamp) })))) : el("p", { class: "muted", text: "No activity recorded yet." }));
-    } catch (error) { fail(eventsNode, error); }
-  }
-
-  async function drawSettings() {
-    try {
-      const [settings, background] = await Promise.all([call("context.settings.get"), call("background.status")]);
-      const save = async patch => { await call("context.settings.set", { settings: { ...settings, ...patch } }); drawSettings(); drawEvents(); };
-      const retention = el("select", {}, [7, 30, 90, 180, 365].map(d => el("option", { value: d, text: `${d} days`, selected: d === settings.retentionDays })));
-      retention.addEventListener("change", () => save({ retentionDays: Number(retention.value) }));
-      const excluded = el("input", { type: "text", value: settings.excludedApps.join(", "), style: { width: "100%" } });
-      excluded.addEventListener("change", () => save({ excludedApps: excluded.value.split(",").map(s => s.trim()).filter(Boolean) }));
-      settingsNode.replaceChildren(
-        toggle("Record activity metadata (apps, commands, notes, agents, browsing, music titles)", settings.collectActivity, v => save({ collectActivity: v })),
-        toggle("Generate weekly reports", settings.generateReports, v => save({ generateReports: v })),
-        el("div", { class: "toggle" }, "Keep activity for ", retention),
-        el("label", { class: "muted", text: "Excluded apps (bundle IDs)" }), excluded,
-        el("p", { class: "muted", text: "Never recorded: keystrokes, passwords, field contents, screen images, audio, and private browsing windows." }),
-        el("div", { class: "row" },
-          el("span", { class: "grow", text: background.loaded ? "Lima runs in the background, so reports are generated even with the browser closed." : "Reports currently run only while Lima is open." }),
-          background.installed
-            ? el("button", { onclick: async () => { await call("background.uninstall"); drawSettings(); } }, "Stop running in background")
-            : el("button", { class: "primary", onclick: async () => { await call("background.install"); drawSettings(); } }, "Run in background")),
-        el("div", { class: "row", style: { marginTop: "10px" } }, el("button", { class: "danger", onclick: async () => {
-          if (confirm("Delete all recorded activity? Reports are kept.")) { await call("context.deleteAll"); drawEvents(); }
-        } }, "Delete all activity")));
-    } catch (error) { fail(settingsNode, error); }
-  }
-
-  if (section === "reports") drawReports(); else { drawEvents(); drawSettings(); }
-  onEvent(m => { if (m.event === "context.event") drawEvents(); if (m.event === "context.report") drawReports(); });
-}
-
 function toggle(label, value, onChange) {
   const box = el("input", { type: "checkbox", checked: value });
   box.addEventListener("change", () => onChange(box.checked));
@@ -354,7 +280,7 @@ function clipboardSettings() {
   call("clipboard.settings", {}).then(paint).catch(error => { status.textContent = errorText(error); });
   return card("Clipboard history",
     el("label", { class: "row appearance-checkbox setting-check" }, enabled, el("span", {}, el("strong", { text: "Keep what I copy" }),
-      el("small", { class: "muted", text: "Find and paste earlier copies with ⌘⇧V or @clipboard in Search. Stored encrypted on this Mac; agents can't read it." }))),
+      el("small", { class: "muted", text: "Find and paste earlier copies with ⌘⇧V or @clipboard in Search. Stored encrypted on this Mac; outside apps read it only with your permission." }))),
     el("label", { class: "row appearance-checkbox setting-check" }, paused, el("span", {}, el("strong", { text: "Pause recording" }))),
     el("label", { class: "row" }, "Keep for", days), el("label", { class: "row" }, "Keep at most", entries),
     el("label", { class: "row column" }, el("span", { text: "Never record from" }), excluded),
@@ -764,7 +690,7 @@ function backupSettings() {
       el("span", { text: snapshot.name.endsWith("-before-restore") ? `${when(snapshot.createdAt)} (before a restore)` : when(snapshot.createdAt) }),
       el("span", { class: "spacer" }),
       el("button", { class: "ghost", onclick: async () => {
-        if (!confirm(`Restore Lima's notes, chats and workspaces to ${when(snapshot.createdAt)}? It takes effect when Lima restarts; what you have now is kept as a backup.`)) return;
+        if (!confirm(`Restore Lima's notes and settings to ${when(snapshot.createdAt)}? It takes effect when Lima restarts; what you have now is kept as a backup.`)) return;
         try { await call("storage.restoreSnapshot", { name: snapshot.name }); status.textContent = "Restart Lima to finish restoring."; }
         catch (error) { status.textContent = errorText(error); }
       } }, "Restore…"))));
@@ -776,18 +702,19 @@ function backupSettings() {
   const exporter = el("button", { class: "ghost", onclick: async () => {
     try {
       const result = await call("data.export", {});
-      status.textContent = `Exported ${result.notes} note${result.notes === 1 ? "" : "s"} and ${result.workspaces} workspace${result.workspaces === 1 ? "" : "s"} to ${result.path.replace(/^\/Users\/[^/]+/, "~")}.`;
+      status.textContent = `Exported ${result.notes} note${result.notes === 1 ? "" : "s"} to ${result.path.replace(/^\/Users\/[^/]+/, "~")}.`;
     } catch (error) { status.textContent = errorText(error); }
-  } }, "Export notes & workspaces…");
+  } }, "Export notes…");
   const conversations = el("button", { class: "ghost", onclick: async () => {
     try {
-      const result = await call("data.exportConversations");
-      status.textContent = "Exported " + result.conversations + " conversations to " + result.path.replace(/^\/Users\/[^/]+/, "~") + ".";
+      const result = await bridge.browser("exportConversations", {});
+      if (!result) return;
+      status.textContent = `Exported ${result.conversations} conversation${result.conversations === 1 ? "" : "s"} to ${result.path.replace(/^\/Users\/[^/]+/, "~")}.`;
     } catch (error) { status.textContent = errorText(error); }
-  } }, "Export conversation transcripts…");
+  } }, "Export AI conversations to Markdown…");
   draw().catch(error => { status.textContent = errorText(error); });
   return el("div", {},
-    el("p", { class: "muted", text: "Lima backs up its encrypted store once a day and keeps a week of backups on this Mac. Export saves your notes as Markdown files (with their images) and your workspaces as JSON." }),
+    el("p", { class: "muted", text: "Lima backs up its encrypted store once a day and keeps a week of backups on this Mac. Export saves your notes as Markdown files with their images. Conversations with the AI that earlier versions of Lima included can be saved as Markdown too." }),
     list, el("div", { class: "row" }, now, exporter, conversations), status);
 }
 

@@ -75,37 +75,6 @@ import Testing
     #expect(finished.wait(timeout: .now() + .seconds(10)) == .success)
 }
 
-@Test(.timeLimit(.minutes(1))) func attachmentsUploadInChunksAndOnlyLimaFilesCanBeSent() async throws {
-    let (runtime, dir) = try await workspaceRuntime()
-    defer { try? FileManager.default.removeItem(at: dir) }
-    let chat = try #require(await call(runtime, "chat.create", ["provider": .string("claude")]).result?["id"]?.stringValue)
-    let first = await call(runtime, "chat.attach", ["id": .string(chat), "name": .string("../notes.txt"), "type": .string("text/plain"),
-                                                    "data": .string(Data("hello ".utf8).base64EncodedString())])
-    let upload = try #require(first.result?["upload"]?.stringValue, "\(String(describing: first.error))")
-    let done = await call(runtime, "chat.attach", ["id": .string(chat), "name": .string("../notes.txt"), "type": .string("text/plain"), "upload": .string(upload),
-                                                   "data": .string(Data("world".utf8).base64EncodedString()), "done": .bool(true)])
-    let path = try #require(done.result?["path"]?.stringValue)
-    #expect(URL(fileURLWithPath: path).lastPathComponent == "-notes.txt", "names can't climb out of the folder")
-    #expect(try String(contentsOfFile: path, encoding: .utf8) == "hello world")
-    #expect(done.result?["size"]?.doubleValue == 11)
-    // Outside tools can't attach; a path Lima didn't save can't be sent.
-    let (outside, card) = try await answeringApproval(runtime, approve: false) {
-        await call(runtime, "chat.attach", ["id": .string(chat), "data": .string("")], origin: .mcp)
-    }
-    #expect(outside.error?.code == .notAuthorized)
-    #expect(card?["question"]?.stringValue == "Let MCP connection read or change your AI chats?")
-    let forged = await call(runtime, "chat.send", ["id": .string(chat), "text": .string("read this"), "attachments": .array([.object(["path": .string("/etc/hosts")])])])
-    #expect(forged.error?.code == .badRequest)
-    let sent = await call(runtime, "chat.send", ["id": .string(chat), "text": .string("read this"),
-                                                 "attachments": .array([.object(["path": .string(path), "type": .string("text/plain")])])])
-    #expect(sent.result?["messages"]?.arrayValue?.first?["attachments"]?.arrayValue?.first?["name"]?.stringValue == "-notes.txt")
-    // The chat can show its own attachment full size, and nothing else.
-    let shown = await call(runtime, "chat.attachment", ["id": .string(chat), "path": .string(path)])
-    #expect(shown.result?["type"]?.stringValue == "text/plain" && shown.result?["data"]?.stringValue == Data("hello world".utf8).base64EncodedString())
-    #expect(await call(runtime, "chat.attachment", ["id": .string(chat), "path": .string("/etc/hosts")]).error != nil)
-    _ = await call(runtime, "chat.cancel", ["id": .string(chat)])
-}
-
 @Test func calculatorReadsExactlyWhatWasWritten() {
     #expect(Calculator.evaluate("1 2") == nil, "spaces never join numbers")
     #expect(Calculator.evaluate("-2^2") == -4, "^ binds tighter than a leading minus")
@@ -122,10 +91,10 @@ import Testing
     #expect(JSONValue.number(1e300).intValue == nil)
     #expect(JSONValue.number(-.infinity).intValue == nil)
     #expect(JSONValue.number(42.9).intValue == 42)
-    let (runtime, dir) = try await workspaceRuntime()
+    let (runtime, dir) = try await openRuntime()
     defer { try? FileManager.default.removeItem(at: dir) }
     for limit in [JSONValue.number(-5), .number(1e300), .number(-1e300), .string("x")] {
-        let response = await call(runtime, "context.recent", ["limit": limit])
+        let response = await call(runtime, "capabilities.runs", ["limit": limit])
         #expect(response.ok, "limit \(limit)")
     }
 }

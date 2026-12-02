@@ -405,7 +405,7 @@ extension Runtime {
             return .number(Double(AudioDevices.volume() ?? 0))
         }
         register("media.nowPlaying") { [unowned self] params, _ in
-            (try? JSONValue.from(self.activity?.nowPlaying.refreshed(player: params.optionalString("player"),
+            (try? JSONValue.from(self.nowPlaying?.refreshed(player: params.optionalString("player"),
                 refresh: params?["refresh"]?.boolValue == true))) ?? .null
         }
         register("media.control") { params, _ in
@@ -455,26 +455,3 @@ extension Runtime {
     }
 }
 
-// MARK: Activity recorders (spec v2 §8)
-
-/// Records frontmost-application changes and music metadata. Runs only in
-/// the daemon; never reads window contents or keystrokes.
-final class ActivityRecorder: @unchecked Sendable {
-    let nowPlaying: NowPlayingMonitor
-    private weak var runtime: Runtime?
-
-    init(runtime: Runtime) {
-        self.runtime = runtime
-        self.nowPlaying = NowPlayingMonitor { [weak runtime] item, isNewTrack in
-            runtime?.broadcast("media.nowPlaying", (try? JSONValue.from(item)) ?? .null)
-            guard isNewTrack else { return }
-            runtime?.recordActivity(ActivityEvent(kind: .media, title: item.title, detail: item.artist, app: item.player,
-                                                  durationMs: item.durationMs, metadata: ["album": item.album, "player": item.player]))
-        }
-        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
-            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
-            self?.runtime?.recordActivity(ActivityEvent(kind: .app, title: app.localizedName ?? app.bundleIdentifier ?? "App",
-                                                        app: app.bundleIdentifier, metadata: ["bundleID": app.bundleIdentifier ?? ""]))
-        }
-    }
-}

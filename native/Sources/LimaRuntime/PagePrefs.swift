@@ -70,14 +70,14 @@ extension Runtime {
     func registerPagePrefs() {
         let prefs = PagePrefs(store: store)
         @Sendable func key(_ params: JSONValue?, _ context: CallContext) throws -> String {
-            guard context.origin == .browser, context.workspaceID == nil else { throw BridgeError(.notAuthorized, "Only Lima’s pages can use their settings.") }
+            guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Only Lima’s pages can use their settings.") }
             let key = try params.string("key")
             try PagePrefs.check(key)
             return key
         }
         register("pages.prefs") { [unowned self] _, context in
-            guard context.origin == .browser, context.workspaceID == nil else { throw BridgeError(.notAuthorized, "Only Lima’s pages can use their settings.") }
-            return .object(try await prefs.all(chats: Set(await self.conversations.list().map(\.id))).mapValues(JSONValue.string))
+            guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Only Lima’s pages can use their settings.") }
+            return .object(try await prefs.all(chats: Set(try await self.store.info(collection: LegacyConversationExport.collection).map(\.id))).mapValues(JSONValue.string))
         }
         register("pages.pref") { params, context in
             try await prefs.get(try key(params, context)).map(JSONValue.string) ?? .null

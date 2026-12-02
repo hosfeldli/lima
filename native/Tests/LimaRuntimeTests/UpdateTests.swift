@@ -326,16 +326,6 @@ func developerIDAppMatchesOnlyItsOwnTeam() throws {
     #expect(UpdateApplier.backupFolder.hasSuffix(".noindex") && UpdateApplier.restoreFolder.hasSuffix(".noindex"))
 }
 
-@Test func anUnusedRuntimeStopsOnlyAfterItsIdleLimit() {
-    let clock = IdleClock(limit: 900)
-    let start = Date(timeIntervalSince1970: 0)
-    #expect(!clock.tick(busy: false, now: start))
-    #expect(!clock.tick(busy: false, now: start.addingTimeInterval(899)))
-    #expect(!clock.tick(busy: true, now: start.addingTimeInterval(900)), "a Lima window or a running agent resets it")
-    #expect(!clock.tick(busy: false, now: start.addingTimeInterval(1000)))
-    #expect(clock.tick(busy: false, now: start.addingTimeInterval(1900)))
-}
-
 @Test func rolloutLetsInstallsInByTheirSlotUnlessYouCheckYourself() throws {
     let published = Date(timeIntervalSince1970: 1_800_000_000)
     let data = try JSONSerialization.data(withJSONObject: ["schemaVersion": 1, "channel": "stable", "version": "5.0.11", "build": 5000011,

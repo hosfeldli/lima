@@ -10,9 +10,6 @@ ChromeUtils.defineESModuleGetters(lazy, {
 
 const PROTOCOL_VERSION = 1;
 const REQUEST_TIMEOUT_MS = 15000;
-const STUDIO_RENDER_TIMEOUT_MS = 90000;
-const STUDIO_RENDER_METHODS = new Set(["vector.trace",
-  "animation.tween", "animation.render_preview", "animation.export", "animation.export_spritesheet"]);
 const MAX_RESTARTS = 3;
 
 const encoder = new TextEncoder();
@@ -67,13 +64,10 @@ class Bridge {
           this.#pending.delete(id);
           reject(new Error(`lima-host: ${method} timed out`));
         },
-        method === "workspace.delete" ? 600000
-          : ["mcp.connection.inspect", "mcp.connection.tool", "mcp.connection.resource"].includes(method) ? 90000
-          : STUDIO_RENDER_METHODS.has(method) ? STUDIO_RENDER_TIMEOUT_MS : method === "integrations.google.refresh" ? 30000
-          // Waits while macOS asks you to let Lima use Messages.
-          : ["messages.verify", "messages.test"].includes(method) ? 130000
-          // These check the whole app's signature, or run each AI provider's CLI.
-          : ["support.diagnostics", "agents.readiness"].includes(method) ? 90000 : REQUEST_TIMEOUT_MS,
+        ["mcp.connection.inspect", "mcp.connection.tool", "mcp.connection.resource"].includes(method) ? 90000
+          // These check the whole app's signature or write many files.
+          : ["support.diagnostics", "data.export", "data.exportConversations", "legacy.exportActivity"].includes(method) ? 90000
+          : REQUEST_TIMEOUT_MS,
         Ci.nsITimer.TYPE_ONE_SHOT
       );
       this.#pending.set(id, handle);

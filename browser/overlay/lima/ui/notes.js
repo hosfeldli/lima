@@ -668,7 +668,6 @@ async function renderClassic(app, note) {
     ...tableTools,
     el("i", { class: "sep" }),
     insertMenu, moreMenu, imageFile,
-    tool(icon("mic"), "Dictate (⌃⌥D)", () => bridge.browser("dictate", { noteId: note.id })),
     el("span", { class: "spacer" }), status, recover);
 
 
@@ -1344,19 +1343,6 @@ async function renderClassic(app, note) {
       setPage(note.title, "note");
       paint();
     }
-    // Dictation started in this note lands at the cursor.
-    if (message.event === "dictation.result" && message.data.target === note.id && message.data.text) {
-      body.focus();
-      const selection = getSelection();
-      if (!selection.rangeCount || !body.contains(selection.anchorNode)) {
-        const range = document.createRange();
-        range.selectNodeContents(body);
-        range.collapse(false);
-        selection.removeAllRanges();
-        selection.addRange(range);
-      }
-      document.execCommand("insertText", false, (body.textContent.trim() ? " " : "") + message.data.text);
-    }
   });
   paint();
   if (!document.hidden && !note.markdown.trim() && !title.value) body.focus();
@@ -1674,22 +1660,14 @@ async function renderResearch(app, note) {
     setZoom(zoom * (event.deltaY < 0 ? 1.1 : 1 / 1.1));
   }, { passive: false });
 
-  /* Selected cards: Compare (a table from their attributes, on your Mac),
-   * Summarize, Verify and Research further (with your AI), Create report
-   * (the board as a note). */
+  /* Selected cards: Compare (a table from their attributes, on your Mac) and
+   * Create report (the board as a note). */
   function paintActions() {
     actions.hidden = !selection.size;
     if (!selection.size) return actions.replaceChildren();
-    const chosen = cards().filter(({ block }) => selection.has(block.id));
-    const brief = chosen.map(({ block, card }) => `- ${cardLabel(card.kind)} “${card.title}” (card ${block.id})${card.url ? ` ${card.url}` : ""}`).join("\n");
-    const ask = (instruction) => bridge.openTab(`about:lima?chat=new&prompt=${encodeURIComponent(
-      `${instruction}\n\nResearch board “${note.title}” (boardId ${note.id}). Cards:\n${brief}\n\nRead them with research_board_read and record what you find on the board with the research_board tools; cite sources on every claim.`)}`);
     const button = (label, onclick, disabled = false) => el("button", { type: "button", disabled, onclick }, label);
     actions.replaceChildren(el("span", { class: "muted", text: `${selection.size} selected` }),
       button("Compare", () => run("research.compare", { cardIds: [...selection] }, "Added a comparison"), selection.size < 2),
-      button("Summarize", () => ask("Summarize these research cards as one conclusion card with sources.")),
-      button("Verify", () => ask("Verify the claims on these cards against their sources. Mark what holds, and add a question card for anything that doesn't.")),
-      button("Research further", () => ask("Research these cards further and add what you find as new cards.")),
       button("Create report", createReport),
       el("button", { type: "button", class: "ghost", onclick: () => { selection.clear(); draw(); } }, "Clear"));
   }

@@ -30,10 +30,12 @@ private struct ArchivedConversation: Decodable {
 }
 
 enum LegacyConversationExport {
+    static let collection = "conversations"
+
     static func write(store: EncryptedStore, data: URL, to root: URL) async throws -> Int {
         let fm = FileManager.default
         guard !fm.fileExists(atPath: root.path) else { throw BridgeError(.badRequest, "Choose a new folder for the export.") }
-        let records = try await store.all(ArchivedConversation.self, collection: "conversations").sorted {
+        let records = try await store.all(ArchivedConversation.self, collection: collection).sorted {
             ($0.createdAt, $0.id) < ($1.createdAt, $1.id)
         }
         let staging = root.deletingLastPathComponent().appendingPathComponent(".lima-export-" + UUID().uuidString, isDirectory: true)
