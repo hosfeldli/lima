@@ -11,7 +11,7 @@ import re
 import sys
 from pathlib import Path
 
-ORDER = ["page-prefs.sys.mjs", "icons.js", "motion.sys.mjs", "lima-pages.sys.mjs", "recipe.sys.mjs", "rich-content.js", "note-format.sys.mjs", "lib.js", "studio-production.js", "mascot-look.sys.mjs", "mascot.js", "companion.js", "components.js", "notebook.sys.mjs", "notes.js", "studio.js", "sidebar-appearance.sys.mjs", "sidebar-settings.js", "settings-sections.sys.mjs", "device-check.sys.mjs", "mcp-connections.js", "views.js", "home.js", "tab-cleanup.sys.mjs", "cleanup.js", "welcome.js", "whatsnew-art.sys.mjs", "whatsnew.js", "mini.js", "image-studio.js", "app.js"]
+ORDER = ["page-prefs.sys.mjs", "icons.js", "motion.sys.mjs", "lima-pages.sys.mjs", "recipe.sys.mjs", "rich-content.js", "note-format.sys.mjs", "lib.js", "studio-production.js", "mascot-look.sys.mjs", "mascot.js", "companion.js", "components.js", "notebook.sys.mjs", "note-editor.js", "notes.js", "studio.js", "sidebar-appearance.sys.mjs", "sidebar-settings.js", "settings-sections.sys.mjs", "device-check.sys.mjs", "mcp-connections.js", "views.js", "home.js", "tab-cleanup.sys.mjs", "cleanup.js", "welcome.js", "whatsnew-art.sys.mjs", "whatsnew.js", "mini.js", "image-studio.js", "app.js"]
 
 SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#383838" '
        'stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="{d}"/></svg>\n')
