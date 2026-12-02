@@ -1,0 +1,453 @@
+/* Lima's commands for ⌘K and Search: the registry (ui/commands.sys.mjs)
+ * plus every built-in action, tool and connected MCP tool.
+ *
+ * Other features register their own commands here:
+ *
+ *   const { LimaCommands } = ChromeUtils.importESModule("resource://lima/LimaCommands.sys.mjs");
+ *   LimaCommands.register({ id: "folder-rules", title: "Edit Folder Rules", description: "…", icon: "folder",
+ *     group: "Tabs", aliases: ["rules"], run: ctx => { … } });
+ *
+ * `run(ctx, values)` receives { win, context, isPrivate, close(), openSearch(target, text) }
+ * and the form's values; see ui/commands.sys.mjs for the result shapes. */
+
+import {
+  getCommand, listCommands, onCommandsChanged, registerCommand, registerCommands, remember, sentenceTitle, oneLine,
+  unregisterCommand, unregisterPrefix,
+} from "resource://lima/ui/commands.sys.mjs";
+import { calculate, nativeTool, password } from "resource://lima/ui/search-tools.sys.mjs";
+
+const lazy = {};
+ChromeUtils.defineESModuleGetters(lazy, {
+  LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  LimaCreate: "resource://lima/LimaSidebar.sys.mjs",
+  LimaMini: "resource://lima/LimaMini.sys.mjs",
+  LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
+  LimaRecipes: "resource://lima/LimaRecipes.sys.mjs",
+  LimaTabs: "resource://lima/LimaTabs.sys.mjs",
+  LimaTeach: "resource://lima/LimaTeach.sys.mjs",
+  PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
+  showSidebarNotice: "resource://lima/LimaSidebar.sys.mjs",
+  toggleDictation: "resource://lima/LimaSidebar.sys.mjs",
+});
+
+const HTML = "http://www.w3.org/1999/xhtml";
+const PINNED = "lima.commands.pinned";
+const RECENT = "lima.commands.recent";
+const readList = pref => { try { const value = JSON.parse(Services.prefs.getStringPref(pref, "[]")); return Array.isArray(value) ? value.filter(item => typeof item === "string") : []; } catch { return []; } };
+const writeList = (pref, list) => Services.prefs.setStringPref(pref, JSON.stringify(list.slice(0, 40)));
+const open = url => ctx => { lazy.LimaTabs.openOrFocus(ctx.win, url); };
+const system = () => Services.scriptSecurityManager.getSystemPrincipal();
+const markdownURL = url => `<${String(url).replace(/[<>\s]/g, encodeURIComponent)}>`;
+
+// MARK: Shared helpers
+
+/** Runs one native capability and turns its answer into a palette result. */
+async function capability(ctx, id, input = "") {
+  const executionId = Services.uuid.generateUUID().toString().slice(1, -1);
+  const result = await lazy.LimaBridge.request("capabilities.run", { id, input: String(input ?? ""), executionId });
+  switch (result?.type) {
+    case "open": lazy.LimaTabs.openOrFocus(ctx.win, result.url); return undefined;
+    case "notice": return { notice: result.message };
+    case "text": return { text: result.text };
+    case "markdown": return { text: result.markdown };
+    case "list": return { table: { columns: ["Name", "Value"], rows: (result.items ?? []).map(item => [item.title, item.subtitle || item.value]) } };
+    case "image": return { image: `data:image/png;base64,${result.png}`, title: "Captured image" };
+    default:
+      lazy.LimaTabs.openOrFocus(ctx.win, `about:lima?run=${encodeURIComponent(id)}&execution=${encodeURIComponent(executionId)}`);
+      return undefined;
+  }
+}
+
+function pageOf(win) {
+  const browser = win.gBrowser.selectedBrowser;
+  return { url: browser?.currentURI?.spec ?? "", title: browser?.contentTitle || win.gBrowser.selectedTab.label || "" };
+}
+
+/** A note in the Notebook, with a toast that opens it. Returns the note. */
+export async function saveToNotebook(win, title, markdown) {
+  if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Private windows don't save to the Notebook.");
+  const note = await lazy.LimaNotesBookmarks.createNote({ title: String(title || "Saved").slice(0, 120), kind: "classic", markdown });
+  lazy.showSidebarNotice(win, { title: "Saved to Notebook", detail: note.title,
+    actions: [["Open Note", () => lazy.LimaTabs.openOrFocus(win, `about:lima?note=${encodeURIComponent(note.id)}`)]] });
+  return note;
+}
+
+function filePicker(win, title, { images = false } = {}) {
+  const picker = Cc["@mozilla.org/filepicker;1"].createInstance(Ci.nsIFilePicker);
+  picker.init(win.browsingContext, title, Ci.nsIFilePicker.modeOpen);
+  if (images) picker.appendFilters(Ci.nsIFilePicker.filterImages);
+  return new Promise(resolve => picker.open(result => resolve(result === Ci.nsIFilePicker.returnOK ? picker.file.path : null)));
+}
+
+function formatJSON(text, { sortKeys = true, indent = "2", minify = false } = {}) {
+  let value;
+  try { value = JSON.parse(text); } catch (error) {
+    const where = String(error.message).match(/line (\d+) column (\d+)/);
+    throw new Error(where ? `That isn't valid JSON (line ${where[1]}, column ${where[2]}).` : "That isn't valid JSON.");
+  }
+  const sort = item => Array.isArray(item) ? item.map(sort)
+    : item && typeof item === "object" ? Object.fromEntries(Object.keys(item).sort().map(key => [key, sort(item[key])])) : item;
+  if (sortKeys) value = sort(value);
+  return JSON.stringify(value, null, minify ? 0 : indent === "tab" ? "\t" : Number(indent) || 2);
+}
+
+const WORDS = ("acorn amber anchor apple arch atlas autumn badge bamboo banner basil beacon berry birch bison blossom bluff bramble breeze brick " +
+  "bridge brook cabin cactus canal candle canyon cargo cedar chalk charm cherry cider citrus clover cobalt comet coral cotton crane crater " +
+  "creek crystal cymbal dahlia delta denim desert dune echo ember falcon fennel fern fiddle fig fjord flint forest fossil fox garnet ginger " +
+  "glacier granite grove gull harbor hazel heron hollow honey horizon iris island ivory jade jasmine juniper kelp kernel kettle kiwi lagoon " +
+  "lantern larch lava ledger lemon lilac linen lotus lunar maple marble meadow melon mesa meteor mint mist moss nectar nickel nutmeg oak " +
+  "oasis ocean olive onyx orbit orchid otter oyster paddle palm panda paper pebble pepper pine planet plum pollen poppy prairie quartz quill " +
+  "raven reef ridge river robin saffron sage salmon sandal satin sequoia shadow shell sierra silk slate sparrow spruce stone summit sunset " +
+  "swallow tango thistle thunder tide timber topaz tulip tundra velvet violet walnut willow winter wren yarrow zephyr").split(" ");
+
+function generatePassword(win, { length = 20, symbols = true, passphrase = false } = {}) {
+  const random = n => { const bytes = new Uint8Array(n); win.crypto.getRandomValues(bytes); return bytes; };
+  if (passphrase) {
+    const count = Math.max(4, Math.min(12, Math.round(length / 4) || 6));
+    const words = [];
+    while (words.length < count) {
+      const [a, b] = random(2);
+      const index = (a << 8 | b) % 65536;
+      if (index < 65536 - (65536 % WORDS.length)) words.push(WORDS[index % WORDS.length]);
+    }
+    const [digit] = random(1);
+    return `${words.join("-")}-${digit % 10}`;
+  }
+  const value = password(length, random);
+  return symbols ? value : value.replace(/[^A-Za-z0-9]/g, () => "abcdefghjkmnpqrstuvwxyz23456789"[random(1)[0] % 31]);
+}
+
+// MARK: Built-in commands
+
+const THEME = value => ctx => {
+  if (ctx.isPrivate) return { notice: "Change the appearance from a regular window." };
+  Services.prefs.setStringPref("lima.theme", value);
+  return { notice: value === "system" ? "Matching macOS" : `${value === "dark" ? "Dark" : "Light"} appearance` };
+};
+
+const BUILTINS = [
+  // Tabs
+  { id: "new-tab", title: "New Tab", description: "Open a new tab", icon: "plus", shortcut: "⌘T", group: "Window", private: true, order: 1,
+    aliases: ["open tab"], run: ctx => { ctx.win.BrowserCommands?.openTab?.() ?? ctx.win.openTrustedLinkIn("about:newtab", "tab"); } },
+  { id: "new-window", title: "New Window", description: "Open a new browser window", icon: "web", shortcut: "⌘N", group: "Window", private: true, order: 2,
+    run: ctx => { ctx.win.OpenBrowserWindow(); } },
+  { id: "private", title: "New Private Window", description: "Browse without saving history", icon: "key", shortcut: "⇧⌘P", group: "Window", private: true, order: 3,
+    aliases: ["incognito", "private browsing"], run: ctx => { ctx.win.OpenBrowserWindow({ private: true }); } },
+  { id: "reopen", title: "Reopen Closed Tab", description: "Bring back the last tab you closed", icon: "undo", shortcut: "⇧⌘T", group: "Tabs", private: true,
+    aliases: ["undo close tab", "restore tab", "bring back tab"], run: ctx => { ctx.win.undoCloseTab(); } },
+  { id: "clear-all", title: "Clear All Tabs", description: "Close temporary tabs in this window; Undo brings them back", icon: "broom", group: "Tabs", private: true, order: 1,
+    aliases: ["close temporary tabs", "clear temporary tabs", "close all tabs", "clear tabs"],
+    run: ctx => {
+      if (ctx.win.limaClearTemporaryTabs) ctx.win.limaClearTemporaryTabs();
+      else ctx.win.document.getElementById("cmd_zenCloseUnpinnedTabs")?.doCommand();
+    } },
+  { id: "clear-all-windows", title: "Close Temporary Tabs in All Windows…", description: "Clear All in every regular window, after you confirm", icon: "broom",
+    group: "Tabs", order: 2, aliases: ["clear every window", "clear all windows", "close temporary tabs everywhere"],
+    confirm: () => {
+      const windows = [...Services.wm.getEnumerator("navigator:browser")].filter(win => !win.closed && !lazy.PrivateBrowsingUtils.isWindowPrivate(win));
+      return `Close temporary tabs in ${windows.length === 1 ? "this window" : `all ${windows.length} windows`}? Each window offers Undo.`;
+    },
+    run: async () => {
+      for (const win of Services.wm.getEnumerator("navigator:browser")) {
+        if (!win.closed && !lazy.PrivateBrowsingUtils.isWindowPrivate(win)) await win.limaClearTemporaryTabs?.(true);
+      }
+    } },
+  { id: "cleanup", title: "Clean Up Tabs", description: "Close duplicates and group related temporary tabs", icon: "broom", group: "Tabs", order: 3,
+    aliases: ["tidy", "tidy tabs", "organize tabs", "declutter", "duplicate tabs", "too many tabs", "broom"],
+    run: ctx => {
+      // The sidebar owns Cleanup; its broom runs it with a toast and Undo.
+      if (typeof ctx.win.limaCleanUpTabs === "function") return void ctx.win.limaCleanUpTabs();
+      const broom = ctx.win.document.querySelector(".lima-tabs-bar-clean");
+      if (broom) return void broom.click();
+      lazy.LimaTabs.openOrFocus(ctx.win, "about:lima?view=cleanup");
+    } },
+  { id: "review-cleanup", title: "Review Cleanup", description: "See every Cleanup change before it happens", icon: "check", group: "Tabs", order: 4,
+    aliases: ["preview cleanup", "archive old tabs", "unload tabs"], run: open("about:lima?view=cleanup") },
+  { id: "group-selection", title: "Group Selected Tabs", description: "Put the selected tabs in a new group", icon: "folder", shortcut: "", group: "Tabs", private: true, order: 5,
+    contexts: ["tabs"], aliases: ["group tabs", "new tab group"],
+    run: ctx => ctx.win.limaGroupSelection?.() ? undefined : { notice: "Select at least two ungrouped tabs first." } },
+  { id: "new-folder", title: "New Folder", description: "A folder in the sidebar that keeps its tabs", icon: "folder", group: "Tabs", order: 6,
+    aliases: ["create folder", "add folder"], available: ctx => !!ctx?.win?.gZenFolders,
+    run: ctx => { ctx.win.gZenFolders.createFolder([], { renameFolder: true }); } },
+  { id: "folder-selection", title: "Move Selected Tabs to New Folder", description: "Keep the selected tabs together in a folder", icon: "folder",
+    group: "Tabs", order: 7, contexts: ["tabs"], aliases: ["folder tabs", "keep tabs", "save tabs in folder"],
+    available: ctx => !!ctx?.win?.gZenFolders,
+    run: ctx => {
+      const tabs = ctx.win.gBrowser.selectedTabs.filter(tab => !tab.hasAttribute("zen-essential") && !tab.hasAttribute("zen-empty-tab"));
+      if (!tabs.length) return { notice: "Select the tabs to keep first." };
+      ctx.win.gZenFolders.createFolder(tabs, { renameFolder: true });
+    } },
+  { id: "rewind", title: "Browsing Rewind", description: "History, recently closed and recently cleared tabs in one timeline", icon: "history", shortcut: "⇧⌘H",
+    group: "Tabs", order: 6, aliases: ["history", "recently closed", "recently cleared", "closed tabs", "restore tabs", "timeline"], run: open("about:lima?view=rewind") },
+  { id: "find", title: "Find in Page", description: "Search the text of this page", icon: "search", shortcut: "⌘F", group: "Window", private: true, contexts: ["page"],
+    run: ctx => { ctx.win.gLazyFindCommand?.("onFindCommand") ?? ctx.win.gBrowser.getFindBar().then(bar => bar.onFindCommand()); } },
+  { id: "bookmark", title: "Bookmark This Page", description: "Add the current page to your bookmarks", icon: "bookmark", shortcut: "⌘D", group: "Window", contexts: ["page"],
+    available: ctx => /^https?:/.test(ctx?.context?.url ?? "https:"), run: ctx => { ctx.win.PlacesCommandHook?.bookmarkPage(); } },
+  { id: "downloads", title: "Show Downloads", description: "Files you downloaded", icon: "download", group: "Window", private: true,
+    aliases: ["downloads", "downloaded files"], run: open("about:downloads") },
+  { id: "mini", title: "Open Mini Lima", description: "A small floating browser window", icon: "web", group: "Window",
+    aliases: ["mini window", "quick view", "floating window"], run: () => { lazy.LimaMini.open(); } },
+  { id: "settings", title: "Open Settings", description: "All of Lima's settings", icon: "sliders", shortcut: "⌘,", group: "Settings", private: true,
+    aliases: ["preferences", "options"], run: open("about:lima?view=integrations") },
+
+  // Notes
+  { id: "note", title: "New Note", description: "A blank page in your Notebook", icon: "note", shortcut: "⌥⇧⌘N", group: "Notes", order: 1,
+    aliases: ["write a note", "quick note", "create note"], run: ctx => lazy.LimaCreate.note(ctx.win).then(() => undefined) },
+  { id: "canvas", title: "New Canvas", description: "A freeform board for notes, images and links", icon: "canvas", group: "Notes", order: 2,
+    aliases: ["whiteboard", "diagram", "board"], run: ctx => capability(ctx, "canvas.new", "") },
+  { id: "notebook", title: "Open Notebook", description: "All your notes", icon: "note", group: "Notes", order: 3, aliases: ["notes", "all notes"],
+    run: open("about:lima?view=notes") },
+  { id: "save-page", title: "Save Page to Notebook", description: "Keep this page's title and link in a new note", icon: "note", group: "Notes", order: 4,
+    contexts: ["page"], aliases: ["save to notebook", "clip page", "keep page"],
+    available: ctx => !ctx || /^https?:/.test(ctx.context?.url ?? "https:"),
+    run: async ctx => {
+      const page = pageOf(ctx.win);
+      if (!/^https?:/.test(page.url)) return { notice: "Open a web page to save it." };
+      await saveToNotebook(ctx.win, page.title || new URL(page.url).hostname, [page.title, markdownURL(page.url)].filter(Boolean).join("\n\n"));
+    } },
+  { id: "save-selection", title: "Save Selection to Notebook", description: "Quote the selected text, with its source, in a new note", icon: "paragraph",
+    group: "Notes", order: 5, contexts: ["text"], aliases: ["save selection", "quote", "clip text"],
+    available: ctx => !ctx || !!ctx.context?.text,
+    run: async ctx => {
+      const page = pageOf(ctx.win);
+      const text = String(ctx.context?.text ?? "").slice(0, 40000);
+      if (!text) return { notice: "Select some text on the page first." };
+      await saveToNotebook(ctx.win, page.title || "Selection", [text.split("\n").map(line => `> ${line}`).join("\n"),
+        /^https?:/.test(page.url) ? markdownURL(page.url) : ""].filter(Boolean).join("\n\n"));
+    } },
+  { id: "save-image", title: "Save Image to Notebook", description: "Keep the image under the pointer in a new note", icon: "image", group: "Notes", order: 6,
+    contexts: ["image"], available: ctx => !ctx || /^https?:/.test(ctx.context?.image ?? ""),
+    run: async ctx => {
+      const page = pageOf(ctx.win);
+      const image = await lazy.LimaBridge.request("notes.image.add", { source: ctx.context.image, alt: page.title });
+      await saveToNotebook(ctx.win, page.title || "Saved image", [image.markdown, markdownURL(ctx.context.image),
+        /^https?:/.test(page.url) ? markdownURL(page.url) : ""].filter(Boolean).join("\n\n"));
+    } },
+  { id: "research", title: "New Research Board", description: "Sources and comparisons on one canvas", icon: "canvas", group: "Notes", order: 7,
+    aliases: ["research", "compare options"],
+    form: { type: "object", properties: { topic: { type: "string", title: "What you're researching" } } },
+    run: (ctx, values) => capability(ctx, "research.new", values.topic ?? "") },
+  { id: "recipe", title: "Import Recipe from This Page", description: "Ingredients and steps as a note", icon: "note", group: "Notes", order: 8,
+    contexts: ["page"], aliases: ["save recipe", "cooking"],
+    run: async ctx => { const result = await lazy.LimaRecipes.importFrom(ctx.win); return result?.error ? { notice: result.error } : undefined; } },
+
+  // Tools
+  { id: "calculator", title: "Calculator", description: "Arithmetic, units, currencies, dates and percentages", icon: "calc", group: "Tools", order: 1,
+    aliases: ["calculate", "math", "convert units", "unit conversion"],
+    form: { type: "object", required: ["expression"], properties: { expression: { type: "string", title: "Calculation", examples: ["12% of 1,850 or 5 km to mi"] } } },
+    defaults: ctx => ({ expression: /[\d]/.test(ctx?.context?.text ?? "") ? ctx.context.text.trim().slice(0, 200) : undefined }),
+    run: (ctx, values) => {
+      const tool = nativeTool(values.expression, { rates: ctx.rates ?? null });
+      if (!tool) {
+        const value = calculate(values.expression);
+        if (value === null) throw new Error("Lima can't work that out. Try something like 12 * (3 + 4) or 5 km to mi.");
+        return { text: String(value), title: values.expression };
+      }
+      return { text: tool.title, title: tool.detail, copyText: tool.copy };
+    },
+    openFull: (ctx, values) => ctx.openSearch(null, values.expression ?? "") },
+  { id: "format-json", title: "Format JSON", description: "Pretty-print JSON and sort its keys", icon: "braces", group: "Tools", order: 2,
+    contexts: ["text"], aliases: ["formatter", "pretty print", "beautify json", "minify json", "json"],
+    form: { type: "object", required: ["text"], properties: {
+      text: { type: "string", title: "JSON", format: "textarea" },
+      sortKeys: { type: "boolean", title: "Sort keys", default: true },
+      indent: { title: "Indent", oneOf: [{ const: "2", title: "2 spaces" }, { const: "4", title: "4 spaces" }, { const: "tab", title: "Tab" }], default: "2" },
+      minify: { type: "boolean", title: "Minify", default: false },
+    } },
+    defaults: ctx => ({ text: ctx?.context?.text?.trim() || undefined }),
+    run: (_ctx, values) => ({ text: formatJSON(values.text, values), code: true, title: values.minify ? "Minified JSON" : "Formatted JSON" }) },
+  { id: "password", title: "Generate Password", description: "One strong password, copied", icon: "key", group: "Tools", order: 3, quick: true,
+    aliases: ["new password", "random password", "passphrase", "secret"],
+    form: { type: "object", properties: {
+      length: { type: "integer", title: "Length", minimum: 8, maximum: 128, default: 20 },
+      symbols: { type: "boolean", title: "Include symbols", default: true },
+      passphrase: { type: "boolean", title: "Use words (passphrase)", default: false },
+    } },
+    run: (ctx, values) => {
+      const value = generatePassword(ctx.win, values);
+      Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(value);
+      return { text: value, title: "Copied to the clipboard", code: true, secret: true, notebook: false };
+    } },
+  { id: "uuid", title: "Generate UUID", description: "A random identifier", icon: "hash", group: "Tools", order: 4, aliases: ["guid", "random id"],
+    run: () => ({ text: Services.uuid.generateUUID().toString().slice(1, -1), code: true, notebook: false }) },
+  { id: "emoji", title: "Emoji & Symbols", description: "Find an emoji or symbol by name", icon: "smile", group: "Tools", order: 5,
+    aliases: ["emoji", "emoticon", "symbols", "smiley"],
+    run: ctx => { if (ctx.win.limaEmoji?.open) ctx.win.limaEmoji.open(); else ctx.win.document.getElementById("cmd_CharacterMenu")?.doCommand?.(); } },
+  { id: "clipboard", title: "Clipboard History", description: "What you copied, kept on this Mac when you turn it on", icon: "copy", shortcut: "⇧⌘V",
+    group: "Tools", order: 6, aliases: ["paste", "copied", "pasteboard"], run: ctx => { ctx.openSearch("clipboard", ""); return { keepOpen: true }; } },
+  { id: "world-clock", title: "World Clock", description: "The time in another city", icon: "globe", group: "Tools", order: 7,
+    aliases: ["time zones", "timezone", "what time is it"], quick: true,
+    form: { type: "object", properties: { place: { type: "string", title: "City or time zone", examples: ["Tokyo"] } } },
+    run: (ctx, values) => capability(ctx, "time.zones", values.place ?? "") },
+
+  // Audio
+  { id: "output", title: "Change Audio Output", description: "Choose where sound plays", icon: "audio", group: "Audio", order: 1,
+    aliases: ["speakers", "headphones", "airpods", "sound output", "audio device"],
+    form: async () => {
+      const devices = await lazy.LimaBridge.request("audio.outputs").catch(() => []);
+      const current = devices.find(device => device.isDefault || device.default);
+      return { type: "object", required: ["device"], properties: { device: { title: "Output",
+        oneOf: devices.map(device => ({ const: device.name, title: device.name })), default: current?.name } } };
+    },
+    run: (ctx, values) => capability(ctx, "audio.output", values.device) },
+  { id: "volume", title: "Set Volume", description: "System volume, 0 to 100", icon: "volume", group: "Audio", order: 2,
+    aliases: ["volume", "louder", "quieter", "turn it up", "turn it down"],
+    form: { type: "object", required: ["level"], properties: { level: { type: "integer", title: "Volume", minimum: 0, maximum: 100, default: 50 } } },
+    run: (ctx, values) => capability(ctx, "audio.volume", String(values.level)) },
+  { id: "mute", title: "Mute Sound", description: "Set the system volume to zero", icon: "mute", group: "Audio", order: 3,
+    aliases: ["mute", "silence", "quiet", "shh"], run: ctx => capability(ctx, "audio.volume", "mute") },
+  { id: "playpause", title: "Play or Pause Music", description: "Spotify or Music", icon: "play", group: "Audio", order: 4,
+    aliases: ["play", "pause", "music", "resume"], run: ctx => capability(ctx, "media.playpause") },
+  { id: "next", title: "Next Track", description: "Skip to the next song", icon: "next", group: "Audio", order: 5, aliases: ["skip", "next song"],
+    run: ctx => capability(ctx, "media.next") },
+  { id: "previous", title: "Previous Track", description: "Go back a song", icon: "previous", group: "Audio", order: 6, aliases: ["previous song", "back a song"],
+    run: ctx => capability(ctx, "media.previous") },
+  { id: "dictation", title: "Start Dictation", description: "Type by speaking", icon: "mic", shortcut: "⌃⌥D", group: "Audio", order: 7,
+    aliases: ["dictate", "voice", "speak"], run: ctx => { lazy.toggleDictation(ctx.win); } },
+
+  // Appearance
+  { id: "dark", title: "Use Dark Appearance", description: "Charcoal windows and pages", icon: "moon", group: "Appearance", aliases: ["dark mode", "night mode"], run: THEME("dark") },
+  { id: "light", title: "Use Light Appearance", description: "White windows and pages", icon: "moon", group: "Appearance", aliases: ["light mode", "day mode"], run: THEME("light") },
+  { id: "system", title: "Match macOS Appearance", description: "Follow the system's light or dark setting", icon: "moon", group: "Appearance",
+    aliases: ["auto theme", "system theme"], run: THEME("system") },
+
+  // Automation and connections
+  { id: "automations", title: "Your Automations", description: "Saved steps you can run again", icon: "bolt", group: "Connections",
+    aliases: ["automations", "recorded tasks", "macros"], run: open("about:lima?view=automations") },
+  { id: "teach", title: "Teach Lima a Task", description: "Record steps on a page to repeat later", icon: "spark", group: "Connections",
+    aliases: ["record", "automate", "macro"], run: ctx => { lazy.LimaTeach.start(ctx.win); } },
+  { id: "mcp", title: "Manage Connections", description: "Apps and services connected to Lima", icon: "integrations", group: "Connections",
+    aliases: ["integrations", "mcp", "connect app", "add connection"], run: open("about:lima?view=integrations&section=integrations") },
+];
+
+let installed = false;
+function installBuiltins() {
+  if (installed) return;
+  installed = true;
+  registerCommands(BUILTINS);
+}
+
+// MARK: MCP tools
+
+/* What each connection offers, from its last inspection. Kept in the
+ * profile so tools show at once; a connection without a catalog is
+ * inspected the first time ⌘K or @mcp opens in a session. */
+const catalog = new Map();
+let catalogLoaded = null;
+const inspected = new Set();
+const inspections = new Map();
+const catalogPath = () => PathUtils.join(PathUtils.profileDir, "lima-mcp-tools.json");
+
+async function loadCatalog() {
+  catalogLoaded ??= IOUtils.readJSON(catalogPath()).then(saved => {
+    for (const [id, entry] of Object.entries(saved ?? {})) if (Array.isArray(entry?.tools)) catalog.set(id, entry);
+  }).catch(() => {});
+  return catalogLoaded;
+}
+
+function saveCatalog() {
+  IOUtils.writeJSON(catalogPath(), Object.fromEntries(catalog), { tmpPath: `${catalogPath()}.tmp` }).catch(() => {});
+}
+
+function mcpResult(output) {
+  const text = (output?.content ?? []).filter(part => part?.type === "text").map(part => part.text).join("\n\n").trim();
+  if (output?.isError) throw new Error(oneLine(text, 200) || "The connected app reported a problem.");
+  const structured = output?.structuredContent;
+  const rows = Array.isArray(structured) ? structured
+    : structured && typeof structured === "object" ? Object.values(structured).find(value => Array.isArray(value) && value.every(item => item && typeof item === "object")) : null;
+  const cell = value => value === null || value === undefined ? "" : typeof value === "object" ? Object.values(value).filter(item => typeof item !== "object").join(", ") : String(value);
+  if (rows?.length && rows.every(item => item && typeof item === "object" && !Array.isArray(item))) {
+    const columns = [...new Set(rows.flatMap(row => Object.keys(row)))].slice(0, 5);
+    return { table: { columns: columns.map(column => column.replace(/[_-]+/g, " ")), rows: rows.slice(0, 200).map(row => columns.map(column => cell(row[column]))) } };
+  }
+  if (structured && typeof structured === "object" && !text) {
+    return { table: { columns: ["Name", "Value"], rows: Object.entries(structured).map(([key, value]) => [key.replace(/[_-]+/g, " "), cell(value)]) } };
+  }
+  const image = (output?.content ?? []).find(part => part?.type === "image" && part.data);
+  if (image) return { image: `data:${image.mimeType || "image/png"};base64,${image.data}`, title: text || "Image" };
+  return { text: text || "Done." };
+}
+
+function registerConnectionTools(connection, tools) {
+  unregisterPrefix(`mcp:${connection.id}:`);
+  for (const tool of tools) {
+    if (!tool?.name) continue;
+    const schema = tool.inputSchema && typeof tool.inputSchema === "object" ? tool.inputSchema : { type: "object", properties: {} };
+    const required = Array.isArray(schema.required) ? schema.required.length : 0;
+    registerCommand({
+      id: `mcp:${connection.id}:${tool.name}`, title: tool.title || tool.annotations?.title || sentenceTitle(tool.name), suffix: connection.name,
+      description: oneLine(tool.description) || `A tool from ${connection.name}`, icon: "integrations", group: "Connections",
+      aliases: [tool.name, tool.name.replace(/[_-]+/g, " ")], mcp: { connection: connection.id, tool: tool.name },
+      // A pinned tool known only by name waits for its connection's
+      // catalog before showing a form.
+      form: !tool.inputSchema ? async () => {
+        await inspections.get(connection.id)?.catch(() => {});
+        const found = catalog.get(connection.id)?.tools.find(item => item.name === tool.name);
+        return found?.inputSchema ?? null;
+      } : Object.keys(schema.properties ?? {}).length ? schema : null,
+      quick: !!tool.inputSchema && !required,
+      run: async (_ctx, values) => mcpResult(await lazy.LimaBridge.request("mcp.connection.tool",
+        { id: connection.id, name: tool.name, arguments: values, requestId: Services.uuid.generateUUID().toString().slice(1, -1) })),
+      openFull: ctx => { lazy.LimaTabs.openOrFocus(ctx.win, `about:lima?view=integrations&section=integrations&connection=${encodeURIComponent(connection.id)}&mcpTool=${encodeURIComponent(tool.name)}`); },
+    });
+  }
+}
+
+/** Refreshes connected tools. Uses saved catalogs at once; inspects a
+ * connection only when it has none (or `refresh`), once per session.
+ * Resolves when everything that was started has finished. */
+async function syncMCP({ refresh = false } = {}) {
+  await loadCatalog();
+  const connections = await lazy.LimaBridge.request("mcp.connection.list").catch(() => []);
+  const live = new Set(connections.map(connection => connection.id));
+  for (const id of [...catalog.keys()]) if (!live.has(id)) { catalog.delete(id); unregisterPrefix(`mcp:${id}:`); saveCatalog(); }
+  const work = [];
+  for (const connection of connections) {
+    const saved = catalog.get(connection.id);
+    // Pinned tools show by name even before the catalog arrives.
+    const known = saved?.tools ?? (connection.pinned ?? []).map(name => ({ name }));
+    registerConnectionTools(connection, known);
+    if ((saved && !refresh) || inspected.has(connection.id)) continue;
+    inspected.add(connection.id);
+    const inspection = lazy.LimaBridge.request("mcp.connection.inspect", { id: connection.id, requestId: Services.uuid.generateUUID().toString().slice(1, -1) })
+      .then(result => {
+        const tools = (result?.tools ?? []).map(tool => ({ name: tool.name, title: tool.title, description: tool.description, inputSchema: tool.inputSchema, annotations: tool.annotations }));
+        catalog.set(connection.id, { name: connection.name, tools, at: Date.now() });
+        saveCatalog();
+        registerConnectionTools(connection, tools);
+      }).catch(() => { inspected.delete(connection.id); }).finally(() => inspections.delete(connection.id));
+    inspections.set(connection.id, inspection);
+    work.push(inspection);
+  }
+  await Promise.all(work);
+}
+
+// MARK: Public API
+
+export const LimaCommands = {
+  register(spec) { installBuiltins(); return registerCommand(spec); },
+  registerAll(specs) { installBuiltins(); return registerCommands(specs); },
+  unregister: unregisterCommand,
+  get(id) { installBuiltins(); return getCommand(id); },
+  /** Commands that can run in `ctx.win` with `ctx.context`. */
+  list(ctx) {
+    installBuiltins();
+    return listCommands({ isPrivate: !!ctx?.isPrivate, ctx });
+  },
+  onChange: onCommandsChanged,
+
+  pinned: () => readList(PINNED),
+  recent: () => readList(RECENT),
+  isPinned: id => readList(PINNED).includes(id),
+  setPinned(id, pinned) {
+    const list = readList(PINNED).filter(item => item !== id);
+    writeList(PINNED, pinned ? [...list, id] : list);
+  },
+  /** Called after a command runs (never in private windows). */
+  remember(id) { writeList(RECENT, remember(readList(RECENT), id)); },
+
+  syncMCP,
+  saveToNotebook,
+  /** For tests: the tool catalog's location. */
+  catalogPath,
+};

@@ -201,6 +201,7 @@ export class LimaPageChild extends JSWindowActorChild {
     if (name === "teach:start") { this.#record(); return true; }
     if (name === "teach:play") return this.#play(data);
     if (name === "notebook:article") return this.#article(data.url);
+    if (name === "palette:context") return paletteContext(this.contentWindow);
     throw new Error("Unknown page request.");
   }
 
@@ -213,6 +214,17 @@ export class LimaPageChild extends JSWindowActorChild {
     if (!article?.textContent?.trim()) return null;
     return { title: article.title || doc.title, text: article.textContent.trim().slice(0, 40000) };
   }
+}
+
+/** What ⌘K ranks commands by: the selected text and the image under the
+ * pointer. Read only when the palette opens. */
+function paletteContext(win) {
+  if (!win) return null;
+  const text = String(win.getSelection?.() ?? "").trim().slice(0, 4000);
+  const hovered = [...win.document.querySelectorAll(":hover")].at(-1);
+  const image = hovered?.localName === "img" ? hovered : hovered?.closest?.("picture")?.querySelector("img") ?? null;
+  const source = image?.currentSrc || image?.src || "";
+  return { text, image: /^https?:/.test(source) ? source : null };
 }
 
 function essentialStatus(doc, { origin, service }) {

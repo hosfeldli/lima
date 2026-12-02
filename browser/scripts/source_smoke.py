@@ -637,7 +637,7 @@ const done = arguments[arguments.length - 1];
   const input = document.getElementById("lima-search-input");
   const noted = document.getElementById("lima-search-scope")?.dataset.target === "notes" && input.value === "zebra";
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
-  const scope = noted && document.getElementById("lima-search-scope")?.dataset.target === "files" && input.value === "zebra";
+  const scope = noted && document.getElementById("lima-search-scope")?.dataset.target === "history" && input.value === "zebra";
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   done({ sidebar, noSpaceUI, menuIcons, clearTabs, highlight, scope, note: note.id });
 })().catch(error => done({ error: String(error) }));

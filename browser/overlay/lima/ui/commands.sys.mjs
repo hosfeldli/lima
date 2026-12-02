@@ -39,7 +39,7 @@ const registry = new Map();
 const listeners = new Set();
 
 export const CONTEXT_KINDS = ["text", "image", "group", "tabs", "page"];
-export const GROUP_ORDER = ["Tabs", "Notes", "Tools", "Capture", "Audio", "Window", "Appearance", "Connections", "Settings"];
+export const GROUP_ORDER = ["Tabs", "Notes", "Window", "Settings", "Tools", "Audio", "Appearance", "Connections"];
 
 function check(spec) {
   if (!spec || typeof spec.id !== "string" || !spec.id) throw new Error("A command needs an id.");
@@ -142,15 +142,25 @@ const recency = (id, recent) => {
 export function rankCommands(query, { commands, context = null, recent = [], pinned = [], threshold = 1 } = {}) {
   const kinds = contextKinds(context);
   const rows = [];
+  let best = 0;
   for (const command of commands) {
     const { score, alias } = commandScore(query, command);
     if (score < threshold) continue;
     const contextual = command.contexts.some(kind => kinds.has(kind));
-    const weight = score + (contextual ? 24 : 0) + (pinned.includes(command.id) ? 6 : 0) + recency(command.id, recent);
+    // Browsing and organization lead; a command's own `weight` (settings
+    // use a negative one) adjusts where it lands among equal matches.
+    const weight = score + (contextual ? 24 : 0) + (pinned.includes(command.id) ? 6 : 0) + recency(command.id, recent) +
+      (GROUP_BONUS[command.group] ?? 0) + (command.weight ?? 0);
+    best = Math.max(best, score);
     rows.push({ command, score, weight, alias, contextual });
   }
-  return rows.sort((a, b) => b.weight - a.weight || a.command.title.localeCompare(b.command.title));
+  // With a clear match, distant guesses (one-letter slips) only add noise.
+  const floor = best >= 80 ? 34 : 0;
+  return rows.filter(row => row.score >= floor || row.contextual || row.score === 28)
+    .sort((a, b) => b.weight - a.weight || a.command.title.localeCompare(b.command.title));
 }
+
+const GROUP_BONUS = { Tabs: 4, Notes: 3, Window: 2 };
 
 const CONTEXT_TITLES = { image: "For this image", text: "For the selection", group: "For the selected tabs", tabs: "For the selected tabs", page: "For this page" };
 
@@ -166,10 +176,11 @@ export function emptySections({ commands, context = null, recent = [], pinned = 
   const recents = take(recent).slice(0, 5);
   if (recents.length) sections.push({ id: "recent", title: "Recent", items: recents });
   const kinds = contextKinds(context);
-  const strongest = ["image", "text", "group", "page"].find(kind => kinds.has(kind));
+  const strongest = ["image", "text", "tabs", "group", "page"].find(kind => kinds.has(kind));
   if (strongest) {
-    const fitting = commands.filter(command => !used.has(command.id) && command.contexts.some(kind => kinds.has(kind)))
-      .sort((a, b) => Number(b.contexts.includes(strongest)) - Number(a.contexts.includes(strongest)) || a.title.localeCompare(b.title))
+    // Only what fits the strongest context, so the heading stays true.
+    const fitting = commands.filter(command => !used.has(command.id) && command.contexts.includes(strongest))
+      .sort((a, b) => (a.order ?? 50) - (b.order ?? 50) || a.title.localeCompare(b.title))
       .slice(0, contextLimit);
     for (const command of fitting) used.add(command.id);
     if (fitting.length) sections.push({ id: "context", title: CONTEXT_TITLES[strongest], items: fitting });

@@ -83,6 +83,17 @@ test("the empty palette shows pinned, then recent, then context, then the rest",
   assert.deepEqual(emptySections({ commands: listCommands() }).map(section => section.title), ["Commands"]);
 });
 
+test("browsing commands lead; settings follow unless named exactly", () => {
+  fixtures();
+  const settings = SETTINGS.map(setting => ({ ...setting, id: `setting:${setting.id}`, group: "Settings", contexts: [], weight: -25, run }));
+  const commands = [...listCommands(), ...settings];
+  const tab = rankCommands("tab", { commands }).map(row => row.command.id);
+  assert.ok(tab.indexOf("clear-all") < tab.indexOf("setting:tab-previews"));
+  assert.equal(rankCommands("tab previews", { commands })[0].command.id, "setting:tab-previews");
+  assert.ok(!rankCommands("tidy", { commands }).some(row => row.score > 0 && row.score < 34 && !row.contextual && row.score !== 28),
+    "with a clear match, distant guesses drop");
+});
+
 test("recent commands stay newest first and bounded", () => {
   assert.deepEqual(remember(["a", "b", "c"], "b"), ["b", "a", "c"]);
   assert.equal(remember(Array.from({ length: 10 }, (_, i) => String(i)), "new").length, 8);
