@@ -116,14 +116,16 @@ The open note's editor is `window.limaNoteEditor`. It has `focus()`, `markdown()
 
 `browser/tests/notes_editor.py` opens a 50,156-word note in headless packaged Lima on Apple silicon (development Mac, not the reference M1 MacBook Air). With `privacy.reduceTimerPrecision` off, it types into the middle of the note with real key events. It measures from the key event's timestamp to the laid-out document, after every handler, microtask and the editor's transaction have run. The "editor" figures come from the editor's own instrumentation: key event to the applied transaction and a forced layout. The test does not include painting, because headless Gecko does not paint.
 
-| Phase | Classic median / p95 / max | New median / p95 / max |
-|---|---|---|
-| 150 keys in a burst | 0.20 / 0.30 / 2.5 ms | 0.72 / 3.1 / 16.1 ms (editor: 0.68 / 1.9 / 14.5) |
-| 10 keys 400 ms apart, each autosaving | 1.7 / 2.5 / 3.2 ms | 2.7 / 3.4 / 12.8 ms (editor: 1.4 / 1.9 / 10.7) |
+The table gives the results of two runs, each in the form median / p95 / max.
 
-With the new editor, 95% of keystrokes take under 3.5 ms, well within the 16 ms budget. In the burst, one keystroke of the 150 took 16.1 ms. The classic editor is faster still, but it has no structure, undo grouping or find.
+| Phase | Classic, run 1 | Classic, run 2 | New editor, run 1 | New editor, run 2 |
+|---|---|---|---|---|
+| 150 keys in a burst | 0.20 / 0.30 / 2.5 ms | 0.22 / 0.34 / 1.8 ms | 0.72 / 3.1 / 16.1 ms (editor: 0.68 / 1.9 / 14.5) | 0.54 / 1.6 / 4.6 ms (editor: 0.52 / 0.78 / 3.1) |
+| 10 keys 400 ms apart, each autosaving | 1.7 / 2.5 / 3.2 ms | 1.6 / 1.7 / 2.0 ms | 2.7 / 3.4 / 12.8 ms (editor: 1.4 / 1.9 / 10.7) | 5.1 / 9.2 / 10.2 ms (editor: 3.0 / 5.2 / 8.4) |
 
-On this Mac, opening the 50,000-word note took 0.32 s with the new editor and 0.12 s with the classic one, including navigation and Marionette overhead. The difference is loading the library and building the document. Most notes are far smaller, but this has to be measured on the reference hardware before the setting becomes the default.
+With the new editor, the p95 stayed under 10 ms in every phase, within the 16 ms budget. Only one keystroke of the 320 reached 16 ms: one of the 150 burst keys in run 1 took 16.1 ms. Keys typed while a save is in flight are slower, because the save's bridge call shares the main thread. The classic editor is faster still, but it has no structure, undo grouping or find.
+
+On this Mac, opening the 50,000-word note took 0.13 to 0.32 s with the new editor and 0.12 s with the classic one, including navigation and Marionette overhead. The first figure includes loading the library. Most notes are far smaller, but opening time has to be measured on the reference hardware before the setting becomes the default.
 
 ## Verification
 

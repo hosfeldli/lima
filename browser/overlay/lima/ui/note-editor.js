@@ -1098,6 +1098,7 @@ export async function renderStructured(app, note, shared) {
     toolbar, findBar, sizeBar, picker,
     el("article", { class: "page-sheet" }, title, el("div", { class: "page-date", text: dateLine(note.createdAt) }), organization.node,
       view.dom, source, relatedSection(note))));
+  paintToolbar();
   recalc();
 
   // Remote edits (an agent, another window) show while you're not editing.

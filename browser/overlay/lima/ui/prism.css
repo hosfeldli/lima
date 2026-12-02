@@ -2505,7 +2505,7 @@ img.ProseMirror-separator { display: inline !important; border: none !important;
 .ProseMirror td, .ProseMirror th { position: relative; vertical-align: top; }
 .ProseMirror .selectedCell::after { content: ""; position: absolute; inset: 0; background: var(--select); opacity: .5; pointer-events: none; }
 .pm-note li.task .task-text { flex: 1; min-width: 0; }
-.pm-note li.task .task-text > p { margin: 0; }
+.pm-note li > p, .pm-note li.task .task-text > p { margin: 0; }
 .pm-note .artifact-host, .pm-note .embed-host { margin: 12px 0; }
 .pm-note .artifact-broken { padding: 10px 12px; border: 1px dashed var(--line-2); border-radius: 10px; color: var(--ink-2); font-size: var(--t-sm); }
 .pm-note .note-image-remote { color: var(--ink-3); }
