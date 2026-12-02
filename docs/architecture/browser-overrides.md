@@ -1,0 +1,62 @@
+# Browser overrides
+
+Zen is the baseline. Lima runs on Zen, so Zen's behaviour applies unless a Lima override below says otherwise. That includes Zen's sidebar, Glance, split view, compact mode, new-tab and address-bar flows, and Zen's key bindings. Each override answers one question: does it diverge from Zen, and if so, why is Lima's way better? An override that breaks Zen behaviour without a reason was removed. Every kept override has a one-line `// Override:` comment at its source.
+
+`browser/tests/browser_parity.py` verifies the result in the packaged browser on every Zen bump and release. It sends each standard shortcut as a trusted key event and checks that the shortcut reaches Zen's command. The test also checks the menu bar, the ⌘L, Esc, Return, ⌥Return and ⌘T flows, and context-menu ordering.
+
+## Shortcuts
+
+| Shortcut | Zen | Lima | Decision |
+|---|---|---|---|
+| ⌘N, ⇧⌘P, ⌘T, ⌘W, ⇧⌘T, ⌘1–⌘9, ⌃Tab, ⌘L, ⌘R, ⇧⌘R, ⌘., ⌘[ ⌘], ⌘+ ⌘− ⌘0, ⌘F, ⌘G, ⇧⌘G, ⌘E, ⌘Y, ⌘D, ⌘P, ⇧⌘S, ⇧⌘H | Firefox commands | Unchanged | Kept as Zen has them. The parity test checks each one. |
+| ⌘S | Compact mode | Unchanged | Kept as Zen has it. Save Page As stays on Zen's ⌥⇧⌘S. |
+| Esc while loading | Does not stop loading (Zen removes it from Stop) | Unchanged in main windows | Kept as Zen has it. ⌘. stops loading. Mini Lima (opt-in) adds Esc back so it can close its window. |
+| ⇧⌘C, ⌥⌘G/V/H/U, ⌘O, ⇧⌘D and other Zen keys | Zen commands | Unchanged | Kept as Zen has them. |
+| ⇧⌘H | History sidebar | Lima opened Browsing Rewind | **Removed.** Browsing Rewind moved into the History menu without a shortcut. |
+| ⌥⇧⌘N | Not assigned | Quick Note | **Moved** to ⌥⌘N. |
+| ⌘K | Firefox web-search focus | Lima commands, via a capture keydown listener that pages never saw | **Kept** as a `<key>` (`lima-key-commands`) so a page that uses ⌘K, such as Slack or GitHub, gets it first, as with any browser shortcut. The brief reserves ⌘K. Firefox's search focus stays on ⌥⌘F. |
+| ⌥⌘N | Zen little window | Mini Lima shortcut | **Changed** to Quick Note (`lima-key-quick-note`), as the brief requires. Zen's little-window key and Mini Lima's default shortcut are cleared. Mini Lima has no shortcut until you record one in Settings. |
+| ⌥⌘S | Zen compact-mode sidebar peek | Not assigned | **Added** Save to Notebook (`lima-key-save-notebook`), as the brief requires. Zen's key is cleared, and its command remains available. |
+| ⌘Space | Not assigned (macOS Spotlight) | Not assigned | **Added** as the same command as ⌘T (`lima-key-new-tab` reads `key_newNavigatorTab`'s command). macOS reserves ⌘Space for Spotlight. The key reaches Lima only after you change or turn off the Spotlight shortcut. Settings → Shortcuts says so. |
+| ⌃⌥D | Not assigned | Dictation | Kept; no Zen binding uses it. Dictation is scheduled for removal in the brief. |
+| Shortcuts changed in about:keyboard | — | — | Lima never overrides a shortcut you changed. LimaShortcuts skips any key that CustomKeys reports as customized. |
+
+## Links, address field and new tabs
+
+| Area | Zen | Lima before | Decision |
+|---|---|---|---|
+| Links from other apps (`LimaMini` wraps `browserDOMWindow.openURI`) | Space routing can open the link in its little window or in a routed space | Always opened Mini Lima | **Opt-in.** `lima.mini.externalLinks` now defaults to false. The setting is in Settings → Browsing → Links from other apps. Profiles that never changed it have no user value, so they get the new default. When the setting is off, the link opens as an ordinary tab in the last-used window. |
+| Zen space routing (`disableSpaceRouting`) | Routes URLs to spaces | Always "most-recent-space" | **Kept.** Lima hides Spaces, so a rule could send a tab to a space you can't see. |
+| ⌘L (`openLocation` wrapper) | Zen's address field | Lima Search when `lima.search.replaceAddressBar` is on | **Kept as opt-in.** The setting is off by default. The Settings checkbox now shows the real default (it showed On). |
+| ⌘T (`gZenUIManager.handleNewTab` wrapper) | Zen's new-tab address flow | Lima Search when `lima.search.replaceNewTab` is on | **Kept as opt-in.** The setting is off by default. The parity test checks Zen's flow: the address field is focused and a typed address opens a new tab. |
+| Address-field results (`LimaUrlbar` provider) | Firefox results | Adds notes and tools | Kept. The provider adds results and never changes navigation or typed text. |
+| Zen's ⇧⌘C copy (`copyCurrentURLToClipboard`) | Copies with a toast | Copies with a card | Kept. The copy is the same. The card adds Markdown and Share. |
+
+## Tabs and memory
+
+| Area | Zen | Lima before | Decision |
+|---|---|---|---|
+| Idle tab unloading (`LimaMemory`) | Firefox unloads tabs under memory pressure | Lima unloaded tabs idle for 30 minutes | **Off by default.** `lima.tabs.unloadAfterMinutes` now defaults to 0. A timer you set explicitly is kept. |
+| Process count, back-forward cache and prelaunch (`lima.cfg`) | Zen and Firefox defaults | 1 process per site, 4 cached pages, 1 spare process | **Removed.** Zen and Firefox defaults apply again. One process per site let one crash take down every tab from that site, including a call. |
+| `discardBrowser` / `explicitUnloadTabs` wrappers (`LimaCallProtection`) | Unloads any tab | Skips tabs with a live or recent call | Kept. The brief makes calls priority 1. |
+| Sidebar and Spaces (`hideSpaceControls`, `flattenSidebar`) | Spaces | One sidebar | Kept. Lima's sidebar model is maintained in the sidebar stream. |
+
+## Menus
+
+| Menu | Zen | Lima before | Decision |
+|---|---|---|---|
+| Page context menu | Firefox items | 8 Lima items added at the end | **Three at most, at the bottom.** Save to Notebook saves the image, PDF, selection or page you clicked. Save Readable Article appears on article pages. Append to Note… is also available. Save Selection as Code was dropped. Teach Lima and Import Recipe are available from ⌘K. |
+| Tab context menu | Zen's order | Firefox's and Zen's items moved into a More submenu, with Lima's items on top | **Zen's order restored.** Lima's items are at the bottom: Copy Link, Save to Notebook, and either Group Tabs or Delete Selected. Snooze was dropped because it duplicated Firefox's Unload Tab. New Note was dropped from this menu and remains in the sidebar menu, the ＋ menu and ⌥⌘N. |
+| Folder menu, Zen ＋ menu | Zen items | Lima items first | Kept. These are Zen-only menus. Folder actions are maintained in the sidebar stream. |
+| Sidebar empty area | Zen's toolbar and space menus | Lima's short sidebar menu | Kept. Zen's menus there are about Spaces and toolbar customizing, which Lima hides. |
+| History menu | Firefox | Browsing Rewind first, with ⇧⌘H | **Moved** after Recently Closed Windows, with no shortcut. |
+| Menu bar | File, Edit, View, History, Bookmarks, Tools, Window, Help (and Zen's Spaces) | Spaces hidden | Kept. The parity test checks the seven standard menus. |
+
+## Pages and other surfaces
+
+| Area | Zen | Lima | Decision |
+|---|---|---|---|
+| Downloads (`LimaDownloads`, `lima.cfg`) | Zen's download animation and Firefox's panel | Sidebar rail panel, auto-open panel off | Kept. The panel has progress, open, reveal, retry and clear. The `about:downloads` page and ⌘J (Library) still work. |
+| Search suggestions (`lima.cfg`) | Off | On (Firefox's default) | Kept. It's a default, not a behaviour change, and it can be turned off in Settings → Search. |
+| Mini Lima window keys | n/a | ⌘L edits its address, ⌘T opens a tab in it, ⌘O and ⇧⌘O hand it to a main window, ⇧⌘P pinned it | Mini Lima is opt-in. The keys keep their usual meaning inside its own window. **⇧⌘P was removed** because it belongs to Private Window; the pin button remains. |
+| Emoji picker (double-tap ⌘), web surface (passive scroll listener) | n/a | Listeners that never block a key | Kept. Neither changes any key. |
