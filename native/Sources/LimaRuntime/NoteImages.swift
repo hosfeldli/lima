@@ -26,7 +26,7 @@ enum NoteImages {
         return CGImageDestinationFinalize(destination) ? output as Data : nil
     }
 
-    /// A file path: absolute, `~/…`, or relative to `base` (a workspace's directory).
+    /// A file path: absolute, `~/…`, or relative to `base`.
     static func fileURL(_ path: String, base: String?) -> URL? {
         let expanded = (path as NSString).expandingTildeInPath
         if expanded.hasPrefix("/") { return URL(fileURLWithPath: expanded).standardizedFileURL }
@@ -71,7 +71,7 @@ extension LinkPreviews {
 extension Runtime {
     func registerNoteImages() {
         register("notes.attachment.capturePDF") { [unowned self] params, context in
-            guard context.origin == .browser, context.workspaceID == nil else {
+            guard context.origin == .browser else {
                 throw BridgeError(.notAuthorized, "Use Save PDF to Notebook from a browser page.")
             }
             guard let url = URL(string: try params.string("url")), LinkPreviews.allowed(url) else {
@@ -103,7 +103,6 @@ extension Runtime {
             let folder = try params.string("folder").trimmingCharacters(in: .whitespacesAndNewlines)
             guard (1...240).contains(folder.count) else { throw BridgeError(.badRequest, "Name a folder path such as Recipes or Work/Clients.") }
             let result = try await organize(self, "notesOrganize", ["noteId": .string(id), "folder": .string(folder)])
-            self.recordActivity(ActivityEvent(kind: .note, title: note.title, detail: "moved to \(result["folder"]?.stringValue ?? folder)", metadata: ["noteId": note.id]))
             return result
         }
         register("notes.archive") { [unowned self] params, context in
@@ -111,7 +110,6 @@ extension Runtime {
             let id = try params.string("id")
             let note = try await self.notes.get(id)
             let result = try await organize(self, "notesArchive", ["noteId": .string(id)])
-            self.recordActivity(ActivityEvent(kind: .note, title: note.title, detail: "archived", metadata: ["noteId": note.id]))
             return result
         }
         register("notes.unarchive") { [unowned self] params, context in
@@ -119,16 +117,13 @@ extension Runtime {
             let id = try params.string("id")
             let note = try await self.notes.get(id)
             let result = try await organize(self, "notesUnarchive", ["noteId": .string(id)])
-            self.recordActivity(ActivityEvent(kind: .note, title: note.title, detail: "restored from the archive", metadata: ["noteId": note.id]))
             return result
         }
         // `source`: an HTTPS address or a file path. Returns the attachment
         // and the Markdown that shows it (`width` such as 50% or 320).
         register("notes.image.add") { [unowned self] params, context in
             try await self.requireNotesWrite(context)
-            var base: String?
-            if let id = context.workspaceID { base = try? await self.workspaces.get(id).directory }
-            let raw = try await NoteImages.load(try params.string("source"), base: base)
+            let raw = try await NoteImages.load(try params.string("source"), base: nil)
             guard let png = NoteImages.normalized(raw) else { throw BridgeError(.badRequest, "That file or address isn't an image Lima can read.") }
             let id = UUID().uuidString
             try await self.store.putAttachment(png, id: id)

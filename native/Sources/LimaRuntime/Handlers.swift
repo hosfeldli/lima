@@ -1,6 +1,5 @@
 import AppKit
 import Foundation
-import LimaAgentSupervisor
 import LimaAuthorization
 import LimaContext
 import LimaNotes
@@ -35,22 +34,13 @@ extension Runtime {
         register("host.ping") { _, _ in .object(["pong": .bool(true), "time": .number(Date().timeIntervalSince1970)]) }
         register("host.shutdown") { [unowned self] _, context in
             // Build replacement and updates come from lima-host itself; agents can't stop the runtime.
-            guard context.origin == .browser, context.workspaceID == nil else {
+            guard context.origin == .browser else {
                 throw BridgeError(.notAuthorized, "Only Lima can stop its runtime.")
-            }
-            let activeChats = await self.conversations.list()
-            guard !activeChats.contains(where: \.running) else {
-                throw BridgeError(.badRequest, "A Lima agent is still active. Finish the work before replacing the runtime.")
             }
             DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { exit(0) }
             return .bool(true)
         }
-        register("agents.discover") { [unowned self] _, _ in try JSONValue.from(await self.discovery.discoverAll()) }
         register("emoji.catalog") { _, _ in EmojiCatalog.groups }
-        register("agents.models") { params, _ in
-            let provider = CLIProvider(rawValue: try params.string("provider")) ?? .claude
-            return try JSONValue.from(ModelCatalog.models(for: provider))
-        }
         register("auth.evaluate") { params, context in
             let operation = try params.decode("operation", as: ActionOperation.self)
             let roots = (params?["projectRoots"]?.arrayValue ?? []).compactMap(\.stringValue).map { URL(fileURLWithPath: $0) }
@@ -61,8 +51,7 @@ extension Runtime {
                 "encrypted": .bool(true),
                 "location": .string(self.paths.data.path),
                 "notes": .number(Double(try await self.store.count(collection: NotesService.collection))),
-                "conversations": .number(Double(try await self.store.count(collection: ConversationService.collection))),
-                "events": .number(Double(try await self.store.count(collection: ContextService.eventsCollection))),
+                "conversations": .number(Double(try await self.store.count(collection: LegacyConversationExport.collection))),
                 "legacyNotesMigration": (try await self.store.meta(LegacyNotesMigration.metaKey)).map(JSONValue.string) ?? .null,
                 "legacyPlaintext": .array(LegacyAudit.plaintextFiles().map(JSONValue.string)),
                 "schemaVersion": .number(Double(Int(try await self.store.meta(StoreSchema.key) ?? "") ?? 0)),
@@ -94,194 +83,6 @@ extension Runtime {
         }
     }
 
-    // MARK: Chat
-
-    /// `mode: "interrupt"` stops a reply in progress; anything else queues.
-    static func sendMode(_ params: JSONValue?) -> ConversationService.SendMode {
-        params.optionalString("mode").flatMap(ConversationService.SendMode.init(rawValue:)) ?? .queue
-    }
-
-    static let attachmentLimit = 50 * 1024 * 1024
-
-    func receiveAttachment(_ params: JSONValue?) async throws -> JSONValue {
-        let id = try params.string("id")
-        guard let chunk = Data(base64Encoded: try params.string("data")), chunk.count <= 2 * 1024 * 1024 else {
-            throw BridgeError(.badRequest, "Send attachments in base64 chunks of up to 2 MB.")
-        }
-        let folder = try await conversations.attachmentDirectory(id)
-        let fm = FileManager.default
-        try fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        // Inside a workspace's project: keep the folder out of its git repo.
-        let ignore = folder.appendingPathComponent(".gitignore")
-        if !fm.fileExists(atPath: ignore.path) { fm.createFile(atPath: ignore.path, contents: Data("*\n".utf8), attributes: [.posixPermissions: 0o600]) }
-        // A partial upload lives under a random token until it's complete.
-        let token = params.optionalString("upload") ?? UUID().uuidString
-        guard token.range(of: #"^[0-9A-F-]{36}$"#, options: .regularExpression) != nil else { throw BridgeError(.badRequest, "Unknown upload.") }
-        let partial = folder.appendingPathComponent(".\(token).part")
-        if params.optionalString("upload") == nil {
-            guard fm.createFile(atPath: partial.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
-                throw BridgeError(.internalError, "Lima couldn't save the attachment.")
-            }
-        }
-        guard let handle = try? FileHandle(forWritingTo: partial) else { throw BridgeError(.badRequest, "That upload expired. Attach the file again.") }
-        defer { try? handle.close() }
-        let size = Int(try handle.seekToEnd())
-        guard size + chunk.count <= Self.attachmentLimit else {
-            try? fm.removeItem(at: partial)
-            throw BridgeError(.badRequest, "Attachments can be up to 50 MB.")
-        }
-        try handle.write(contentsOf: chunk)
-        guard params?["done"]?.boolValue == true else { return .object(["upload": .string(token)]) }
-        // Done: a safe, unique name the agent can read.
-        let raw = (params.optionalString("name") ?? "attachment").components(separatedBy: CharacterSet(charactersIn: "/\\:\0\n\r")).joined(separator: "-")
-        let name = String(raw.trimmingCharacters(in: CharacterSet(charactersIn: ". ")).prefix(120)).isEmpty ? "attachment" : String(raw.trimmingCharacters(in: CharacterSet(charactersIn: ". ")).prefix(120))
-        var target = folder.appendingPathComponent(name)
-        var counter = 2
-        while fm.fileExists(atPath: target.path) {
-            let base = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension
-            target = folder.appendingPathComponent(ext.isEmpty ? "\(base) \(counter)" : "\(base) \(counter).\(ext)")
-            counter += 1
-        }
-        try fm.moveItem(at: partial, to: target)
-        let type = String((params.optionalString("type") ?? "application/octet-stream").prefix(100))
-        return try JSONValue.from(ChatAttachment(name: target.lastPathComponent, path: target.path, size: size + chunk.count, type: type))
-    }
-
-    /// One attachment's bytes and type: only a file Lima saved for this conversation.
-    func attachmentContents(id: String, path: String) async throws -> JSONValue {
-        let folder = try await conversations.attachmentDirectory(id).resolvingSymlinksInPath().path + "/"
-        let url = URL(fileURLWithPath: path).resolvingSymlinksInPath()
-        guard url.path.hasPrefix(folder), !url.lastPathComponent.hasPrefix("."),
-              let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int else {
-            throw BridgeError(.badRequest, "That attachment isn't in this chat any more.")
-        }
-        guard size <= Self.attachmentLimit, let data = try? Data(contentsOf: url) else { throw BridgeError(.badRequest, "That attachment is too large to show.") }
-        let types = ["png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif", "webp": "image/webp", "heic": "image/heic",
-                     "svg": "image/svg+xml", "pdf": "application/pdf", "txt": "text/plain", "md": "text/markdown", "csv": "text/csv",
-                     "json": "application/json", "html": "text/plain", "js": "text/plain", "ts": "text/plain", "py": "text/plain", "swift": "text/plain"]
-        let type = types[url.pathExtension.lowercased()] ?? "application/octet-stream"
-        return .object(["name": .string(url.lastPathComponent), "type": .string(type), "size": .number(Double(size)),
-                        "data": .string(data.base64EncodedString())])
-    }
-
-    /// Attachments named in a send: only files Lima saved for this conversation.
-    func attachments(_ params: JSONValue?, conversationID: String) async throws -> [ChatAttachment] {
-        let listed = params?["attachments"]?.arrayValue ?? []
-        guard !listed.isEmpty else { return [] }
-        let folder = try await conversations.attachmentDirectory(conversationID).resolvingSymlinksInPath().path + "/"
-        return try listed.prefix(20).map { item in
-            guard let path = item["path"]?.stringValue,
-                  URL(fileURLWithPath: path).resolvingSymlinksInPath().path.hasPrefix(folder),
-                  let attributes = try? FileManager.default.attributesOfItem(atPath: path) else {
-                throw BridgeError(.badRequest, "An attachment is missing. Attach it again.")
-            }
-            return ChatAttachment(name: URL(fileURLWithPath: path).lastPathComponent, path: path,
-                                  size: (attributes[.size] as? NSNumber)?.intValue ?? 0,
-                                  type: String((item["type"]?.stringValue ?? "application/octet-stream").prefix(100)))
-        }
-    }
-
-    func registerChat() {
-        register("chat.list") { [unowned self] params, _ in
-            // Companion threads stay in the Companion window: listed only when asked for.
-            if params?["companion"]?.boolValue == true {
-                return try JSONValue.from(await self.conversations.list().filter { $0.companion == true })
-            }
-            return try JSONValue.from(await self.visibleConversations())
-        }
-        register("chat.record") { [unowned self] params, context in
-            try Self.requireLocalSettings(context)
-            let id = try params.string("id")
-            guard try await self.conversations.get(id).companion == true else { throw BridgeError(.badRequest, "Only Companion threads record messages.") }
-            guard let role = ChatMessage.Role(rawValue: try params.string("role")) else { throw BridgeError(.badRequest, "Use role user or assistant.") }
-            let tasks = (params?["taskIds"]?.arrayValue ?? []).compactMap(\.stringValue).prefix(8)
-            return try JSONValue.from(try await self.conversations.record(id, role: role, text: params.optionalString("text") ?? "", taskIDs: Array(tasks)))
-        }
-        register("chat.get") { [unowned self] params, _ in try JSONValue.from(try await self.conversations.get(try params.string("id"))) }
-        register("chat.mascot") { [unowned self] params, context in
-            guard context.origin == .browser, let mascot = ChatMascot(rawValue: try params.string("mascot")) else {
-                throw BridgeError(.badRequest, "Choose an available mascot.")
-            }
-            return try JSONValue.from(await self.conversations.setMascot(try params.string("id"), to: mascot))
-        }
-        register("chat.create") { [unowned self] params, _ in
-            let provider = CLIProvider(rawValue: params.optionalString("provider") ?? "claude") ?? .claude
-            var conversation = try await self.conversations.create(provider: provider, model: params.optionalString("model"), workingDirectory: params.optionalString("cwd"),
-                                                                   companion: params?["companion"]?.boolValue == true)
-            if let effort = params.optionalString("effort"), effort != "default" {
-                conversation = try await self.conversations.setEffort(conversation.id, effort: effort)
-            }
-            return try JSONValue.from(conversation)
-        }
-        register("chat.configure") { [unowned self] params, _ in
-            let provider = CLIProvider(rawValue: try params.string("provider")) ?? .claude
-            let id = try params.string("id")
-            if let workspaceID = try await self.conversations.get(id).workspaceID,
-               try await self.workspaces.get(workspaceID).browserTestURL != nil, provider != .claude {
-                throw BridgeError(.notAuthorized, "Browser-only helpers use Claude with built-in tools disabled.")
-            }
-            var conversation = try await self.conversations.configure(id, provider: provider, model: params.optionalString("model"))
-            // "effort": low | medium | high, or "default" to use the CLI's own.
-            if let effort = params.optionalString("effort") {
-                conversation = try await self.conversations.setEffort(id, effort: effort == "default" ? nil : effort)
-            }
-            return try JSONValue.from(conversation)
-        }
-        register("chat.send") { [unowned self] params, context in
-            let id = try params.string("id")
-            let text = try params.string("text")
-            let conversation = try await self.conversations.send(id, text: text, mode: Self.sendMode(params),
-                                                                 attachments: try await self.attachments(params, conversationID: id))
-            // A reply to an agent that was waiting on the user continues its task.
-            if context.origin == .browser { await self.userSent(conversation, text: text) }
-            return try JSONValue.from(try await self.conversations.get(id))
-        }
-        // Files dropped or pasted into a composer, uploaded in chunks of up
-        // to 2 MB (base64) so each frame stays under the bridge limit.
-        register("chat.attach") { [unowned self] params, context in
-            guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Only Lima's composer attaches files.") }
-            return try await self.receiveAttachment(params)
-        }
-        // A file attached to this chat, to show full size (Glance).
-        register("chat.attachment") { [unowned self] params, context in
-            guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Only Lima's chat shows attachments.") }
-            return try await self.attachmentContents(id: try params.string("id"), path: try params.string("path"))
-        }
-        register("chat.media") { [unowned self] params, _ in
-            let media = try await self.conversations.media(try params.string("id"), id: try params.string("mediaId"))
-            return .object(["type": .string(media.type), "data": .string(media.data.base64EncodedString())])
-        }
-        register("chat.interrupt") { [unowned self] params, _ in
-            try JSONValue.from(try await self.conversations.interrupt(try params.string("id"), messageID: try params.string("messageId")))
-        }
-        register("chat.unqueue") { [unowned self] params, _ in
-            try JSONValue.from(try await self.conversations.unqueue(try params.string("id"), messageID: try params.string("messageId")))
-        }
-        register("chat.cancelRetry") { [unowned self] params, _ in
-            try JSONValue.from(try await self.conversations.cancelAutoRetry(try params.string("id"), messageID: try params.string("messageId")))
-        }
-        register("chat.retry") { [unowned self] params, _ in try JSONValue.from(try await self.conversations.retry(try params.string("id"), assistantMessageID: try params.string("messageId"))) }
-        register("chat.edit") { [unowned self] params, _ in
-            try JSONValue.from(try await self.conversations.edit(try params.string("id"), messageID: try params.string("messageId"), text: try params.string("text")))
-        }
-        register("chat.cancel") { [unowned self] params, _ in
-            let id = try params.string("id")
-            let unsent = await self.conversations.cancel(id)
-            if let workspace = try await self.conversations.get(id).workspaceID {
-                await self.workspacePrompts.clear(self, workspace: workspace)
-            }
-            // Queued messages that never ran, for the composer to restore.
-            return .object(["unsent": .array(unsent.map(JSONValue.string))])
-        }
-        register("chat.delete") { [unowned self] params, _ in
-            let id = try params.string("id")
-            try await self.conversations.delete(id)
-            self.search.index.remove(source: "conversation", id: id)
-            return .null
-        }
-
-    }
-
     // MARK: Notes
 
     func registerNotes() {
@@ -296,18 +97,12 @@ extension Runtime {
             try await self.requireNotesWrite(context)
             let kind = Note.Kind(rawValue: params.optionalString("kind") ?? "classic") ?? .classic
             let note = try await self.notes.create(title: params.optionalString("title") ?? "", kind: kind, markdown: params.optionalString("markdown") ?? "")
-            self.recordActivity(ActivityEvent(kind: .note, title: note.title, detail: "created", metadata: ["noteId": note.id]))
-            await self.journalSimple(context, kind: "note.create", summary: "Created “\(note.title)”", resource: .init(type: "note", id: note.id, title: note.title),
-                                     reversibility: .reversible, recovery: "archiveNote", permission: "notes:write")
             return try JSONValue.from(note)
         }
         register("notes.trash") { [unowned self] params, context in
             try await self.requireNotesWrite(context)
             let id = try params.string("id")
-            let title = (try? await self.notes.get(id))?.title ?? "a note"
             try await self.notes.trash(id)
-            await self.journalSimple(context, kind: "note.trash", summary: "Moved “\(title)” to the trash", resource: .init(type: "note", id: id, title: title),
-                                     reversibility: .reversible, recovery: "untrashNote", permission: "notes:write")
             return .null
         }
         register("notes.restore") { [unowned self] params, context in
@@ -332,8 +127,7 @@ extension Runtime {
             let author = EditAuthor(label: params.optionalString("author") ?? (context.origin == .browser ? "user" : "agent:\(context.origin.rawValue)"))
             let base = params?["baseRevision"]?.intValue
             do {
-                let note = try await self.journaledApply(edits, to: try params.string("id"), author: author, baseRevision: base, context: context)
-                self.recordActivity(ActivityEvent(kind: .note, title: note.title, detail: "edited", metadata: ["noteId": note.id]))
+                let note = try await self.notes.apply(edits, to: try params.string("id"), author: author, baseRevision: base)
                 return try JSONValue.from(note)
             } catch let error as NoteEditError {
                 throw BridgeError(.badRequest, error.description)
@@ -429,7 +223,7 @@ extension Runtime {
         }
         register("capabilities.run") { [unowned self] params, context in
             let id = try params.string("id")
-            if context.origin == .mcp, context.workspaceID == nil, !MCPServer.externalCapabilities.contains(id) {
+            if context.origin == .mcp, !MCPServer.externalCapabilities.contains(id) {
                 throw BridgeError(.notAuthorized, "This capability is unavailable to external MCP connections.")
             }
             return try await self.capabilities.run(id, input: params.optionalString("input") ?? "", runtime: self,
@@ -451,81 +245,12 @@ extension Runtime {
         }
     }
 
-    // MARK: Context
-
-    func registerContext() {
-        register("context.recent") { [unowned self] params, _ in
-            try JSONValue.from(await self.context.recent(limit: params.limit("limit", default: 200, maximum: 1000)))
-        }
-        register("context.record") { [unowned self] params, context in
-            // Browser navigation metadata from non-private windows.
-            guard context.origin == .browser else { throw BridgeError(.notAuthorized, "only the browser records navigation") }
-            var event = ActivityEvent(kind: .browser, title: try params.string("title"), detail: try params.string("url"))
-            event.metadata["host"] = URL(string: event.detail)?.host
-            self.recordActivity(event)
-            return .null
-        }
-        register("context.settings.get") { [unowned self] _, _ in try JSONValue.from(await self.context.settings) }
-        register("context.settings.set") { [unowned self] params, _ in
-            try await self.context.updateSettings(try params.decode("settings", as: ContextSettings.self))
-            return try JSONValue.from(await self.context.settings)
-        }
-        register("context.deleteAll") { [unowned self] _, _ in
-            let count = try await self.context.deleteAllActivity()
-            self.search.index.removeAll(source: "context")
-            return .number(Double(count))
-        }
-        register("context.reports") { [unowned self] _, _ in try JSONValue.from(try await self.context.reports()) }
-        register("context.generateReport") { [unowned self] _, _ in
-            let report = try await self.context.generateReportNow()
-            self.search.index.upsert(Self.document(for: report))
-            return try JSONValue.from(report)
-        }
-    }
-
     // MARK: System
 
     func registerSystem() {
-        register("agents.configured") { [unowned self] _, context in
-            try Self.requireLocalSettings(context)
-            return try JSONValue.from(await self.discovery.configuredProviders())
-        }
-        register("agents.readiness") { [unowned self] _, context in
-            try Self.requireLocalSettings(context)
-            return try JSONValue.from(await self.discovery.readinessByProvider())
-        }
-        register("background.status") { _, _ in try JSONValue.from(BackgroundAgent.status()) }
-        register("background.install") { _, context in
-            guard context.origin == .browser else { throw BridgeError(.notAuthorized, "installing the background agent requires the user") }
-            // Always this lima-host: launchd runs whatever path is written here at every login.
-            return try JSONValue.from(try BackgroundAgent.install(executable: CodeTrust.selfExecutable))
-        }
-        register("background.uninstall") { _, context in
-            guard context.origin == .browser else { throw BridgeError(.notAuthorized, "requires the user") }
-            try BackgroundAgent.uninstall()
-            return .null
-        }
-        register("integrations.messages.compose") { params, context in
-            try Self.requireLocalSettings(context)
-            let recipient = (params.optionalString("recipient") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let message = try params.string("message")
-            guard recipient.count <= 160, (1...5000).contains(message.count),
-                  !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                throw BridgeError(.badRequest, "Enter a message and an optional phone number or email address.")
-            }
-            try await MainActor.run {
-                guard let service = NSSharingService(named: .composeMessage), service.canPerform(withItems: [message]) else {
-                    throw BridgeError(.badRequest, "Messages is unavailable. Check Messages on this Mac.")
-                }
-                if !recipient.isEmpty { service.recipients = [recipient] }
-                service.perform(withItems: [message])
-            }
-            return .null
-        }
-        register("integrations.status") { _, _ in try JSONValue.from(await Integrations.status()) }
         register("integrations.github.summary") { _, _ in try await Integrations.githubSummary() }
         register("mcp.external") { [unowned self] params, context in
-            guard context.origin == .browser, context.workspaceID == nil else {
+            guard context.origin == .browser else {
                 throw BridgeError(.notAuthorized, "Only Lima Settings can change external MCP access.")
             }
             if let enabled = params?["enabled"]?.boolValue {

@@ -26,6 +26,28 @@ public enum Daemon {
         if let scopes = try? await runtime.store.get([String].self, collection: "settings", id: "mcp.grants") {
             MCPGrants.shared.scopes = Set(scopes)
         }
+        LegacyBackgroundAgent.retire()
+
+        // The runtime lives while something uses it: a Lima window's relay or
+        // an MCP session. Shortly after the last connection closes it stops,
+        // after a pause that lets an update's relaunch reconnect.
+        let keep = ProcessInfo.processInfo.environment["LIMA_KEEP_DAEMON"] != nil
+        let grace = ProcessInfo.processInfo.environment["LIMA_IDLE_EXIT_SECONDS"].flatMap(Double.init) ?? 10
+        let usage = RuntimeUsage()
+        @Sendable func stopWhenUnused(after delay: Double) {
+            guard !keep else { return }
+            let generation = usage.generation
+            DispatchQueue.global().asyncAfter(deadline: .now() + delay) {
+                guard usage.isIdle(since: generation) else { return }
+                FileHandle.standardError.write(Data("lima-host: nothing uses the runtime; stopping\n".utf8))
+                exit(0)
+            }
+        }
+        // Daily backup: checked when a Lima window connects and when the Mac
+        // wakes, never on a timer.
+        @Sendable func backUpIfDue() {
+            Task { _ = try? await Snapshots.take(store: runtime.store, data: paths.data) }
+        }
 
         let origins = OriginTable()
         runtime.register("host.identify") { [unowned runtime] params, context in
@@ -41,25 +63,19 @@ public enum Daemon {
                 try await runtime.requireExternalMCP()
             }
             let session = params.optionalString("session").flatMap { $0.range(of: #"^[0-9A-Fa-f-]{36}$"#, options: .regularExpression) != nil ? $0 : nil }
-            origins.set(client, requested, workspaceID: nil, session: session)
-            if requested == .browser { runtime.connect(client) } else { runtime.disconnect(client) }
+            origins.set(client, requested, session: session)
+            if requested == .browser {
+                runtime.connect(client)
+                backUpIfDue()
+            } else { runtime.disconnect(client) }
             return .object(["origin": .string(requested.rawValue)])
         }
         let server = SocketServer(path: paths.socket,
-            onConnect: { _ in },
+            onConnect: { _ in usage.opened() },
             onDisconnect: { client in
-                let wasBrowser = runtime.disconnect(client)
+                runtime.disconnect(client)
                 origins.remove(client)
-                // Lima quit (or crashed): the runtime stops too, after a pause
-                // that lets an update's relaunch reconnect. Keep running only
-                // when the user turned on background mode (the launch agent).
-                guard wasBrowser, !runtime.hasBrowserClients, !BackgroundAgent.status().installed,
-                      ProcessInfo.processInfo.environment["LIMA_KEEP_DAEMON"] == nil else { return }
-                DispatchQueue.global().asyncAfter(deadline: .now() + 10) {
-                    guard !runtime.hasBrowserClients else { return }
-                    FileHandle.standardError.write(Data("lima-host: Lima quit; stopping the runtime\n".utf8))
-                    exit(0)
-                }
+                if usage.closed() { stopWhenUnused(after: grace) }
             },
             handler: { client, payload in
                 guard let request = try? JSONDecoder().decode(BridgeRequest.self, from: payload) else {
@@ -67,7 +83,7 @@ public enum Daemon {
                     return
                 }
                 Task {
-                    let (origin, workspaceID, session) = origins.binding(client)
+                    let (origin, session) = origins.binding(client)
                     let response: BridgeResponse
                     do {
                         if origin == .mcp, request.method != "host.hello", request.method != "host.identify" {
@@ -76,7 +92,7 @@ public enum Daemon {
                                 throw BridgeError(.notAuthorized, "This method is unavailable to external MCP connections.")
                             }
                         }
-                        response = await runtime.handle(request, context: CallContext(client: client, origin: origin, workspaceID: workspaceID, session: session))
+                        response = await runtime.handle(request, context: CallContext(client: client, origin: origin, session: session))
                     } catch let error as BridgeError {
                         response = .failure(id: request.id, error)
                     } catch {
@@ -91,57 +107,19 @@ public enum Daemon {
             FileHandle.standardError.write(Data("lima-host: cannot listen on \(paths.socket): \(error)\n".utf8))
             exit(1)
         }
+        // A runtime started for a client that never connected stops too.
+        stopWhenUnused(after: max(grace, 60))
 
-        await MainActor.run { runtime.activity = ActivityRecorder(runtime: runtime) }
-
-        // Weekly report: check at startup, every 15
-        // minutes, and on wake, so a Mac asleep at Friday 3 PM catches up
-        // once (dedupe by week ID).
-        let checkReports: @Sendable () -> Void = {
-            Task { _ = try? await Snapshots.take(store: runtime.store, data: paths.data) }
-            Task {
-                if let report = try? await runtime.context.runScheduledReportIfDue() {
-                    runtime.search.index.upsert(Runtime.document(for: report))
-                    runtime.broadcast("context.report", (try? JSONValue.from(report)) ?? .null)
-                }
+        await MainActor.run {
+            runtime.nowPlaying = NowPlayingMonitor { [weak runtime] item, _ in
+                runtime?.broadcast("media.nowPlaying", (try? JSONValue.from(item)) ?? .null)
             }
         }
-        checkReports()
-        let timer = DispatchSource.makeTimerSource(queue: .global())
-        timer.schedule(deadline: .now() + 900, repeating: 900)
-        timer.setEventHandler(handler: checkReports)
-        timer.resume()
-        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in checkReports() }
-
-        // A runtime no Lima window has used for 15 minutes, with no agent
-        // working and background mode off, stops: one started by a test, a
-        // developer build or an agent tool would otherwise run forever.
-        let idleTimer = DispatchSource.makeTimerSource(queue: .global())
-        let idle = IdleClock(limit: ProcessInfo.processInfo.environment["LIMA_IDLE_EXIT_SECONDS"].flatMap(Double.init) ?? 900)
-        idleTimer.schedule(deadline: .now() + 60, repeating: 60)
-        idleTimer.setEventHandler {
-            Task {
-                // A runtime whose data folder is gone (a test's temporary
-                // copy) has nothing left to serve.
-                if !FileManager.default.fileExists(atPath: paths.data.path) {
-                    FileHandle.standardError.write(Data("lima-host: data folder removed; stopping the runtime\n".utf8))
-                    exit(0)
-                }
-                let working = await runtime.conversations.list().contains { $0.running }
-                // Background mode keeps only the runtime it serves (Lima's own
-                // data folder) running, not test or preview copies.
-                let background = ProcessInfo.processInfo.environment["LIMA_DATA_DIR"] == nil && BackgroundAgent.status().installed
-                let keep = runtime.hasBrowserClients || working || background
-                    || ProcessInfo.processInfo.environment["LIMA_KEEP_DAEMON"] != nil
-                guard idle.tick(busy: keep) else { return }
-                FileHandle.standardError.write(Data("lima-host: idle with no Lima window; stopping the runtime\n".utf8))
-                exit(0)
-            }
+        let wake = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
+            backUpIfDue()
         }
-        idleTimer.resume()
-
         let appearance = runtime.watchAppearance()
-        defer { withExtendedLifetime((server, timer, idleTimer, appearance)) {} }
+        defer { withExtendedLifetime((server, wake, appearance)) {} }
         FileHandle.standardError.write(Data("lima-host: runtime \(limaRuntimeVersion) listening on \(paths.socket)\n".utf8))
         // The async entry point already runs the main dispatch loop. Keep
         // the server alive without driving that loop from a worker thread.
@@ -152,13 +130,38 @@ public enum Daemon {
 
 final class OriginTable: @unchecked Sendable {
     private let lock = NSLock()
-    private var origins: [UUID: (ActionOrigin, String?, String?)] = [:]
-    func set(_ client: ClientConnection, _ origin: ActionOrigin, workspaceID: String? = nil, session: String? = nil) {
-        lock.lock(); origins[client.id] = (origin, workspaceID, session); lock.unlock()
+    private var origins: [UUID: (ActionOrigin, String?)] = [:]
+    func set(_ client: ClientConnection, _ origin: ActionOrigin, session: String? = nil) {
+        lock.lock(); origins[client.id] = (origin, session); lock.unlock()
     }
     /// Unidentified clients get the least-privileged origin.
-    func binding(_ client: ClientConnection) -> (ActionOrigin, String?, String?) { lock.lock(); defer { lock.unlock() }; return origins[client.id] ?? (.mcp, nil, nil) }
+    func binding(_ client: ClientConnection) -> (ActionOrigin, String?) { lock.lock(); defer { lock.unlock() }; return origins[client.id] ?? (.mcp, nil) }
     func remove(_ client: ClientConnection) { lock.lock(); origins[client.id] = nil; lock.unlock() }
+}
+
+/// Open socket connections. Each change starts a new generation, so a stop
+/// scheduled while idle is cancelled by any connection that came and went since.
+final class RuntimeUsage: @unchecked Sendable {
+    private let lock = NSLock()
+    private var open = 0
+    private var changes = 0
+    var generation: Int { lock.withLock { changes } }
+
+    func opened() { lock.withLock { open += 1; changes += 1 } }
+
+    /// True when that was the last open connection.
+    @discardableResult
+    func closed() -> Bool {
+        lock.withLock {
+            open = max(0, open - 1)
+            changes += 1
+            return open == 0
+        }
+    }
+
+    func isIdle(since generation: Int) -> Bool {
+        lock.withLock { open == 0 && changes == generation }
+    }
 }
 
 /// Client side of the daemon socket, used by the browser relay, the MCP
@@ -187,8 +190,7 @@ public final class RuntimeClient: @unchecked Sendable {
             if let session { identity["session"] = .string(session) }
             _ = try client.call("host.identify", params: .object(identity))
             if origin == .browser, hello["buildID"]?.stringValue != RuntimeBuild.id,
-               ProcessInfo.processInfo.environment["LIMA_KEEP_DAEMON"] == nil,
-               BackgroundAgent.status().executable.map({ ($0 as NSString).resolvingSymlinksInPath == (executable as NSString).resolvingSymlinksInPath }) ?? true {
+               ProcessInfo.processInfo.environment["LIMA_KEEP_DAEMON"] == nil {
                 _ = try client.call("host.shutdown")
                 var stopped = false
                 for _ in 0..<50 {
@@ -213,11 +215,7 @@ public final class RuntimeClient: @unchecked Sendable {
 
     private static func connectOrSpawn(paths: RuntimePaths, executable: String) throws -> RuntimeClient {
         if let fd = SocketServer.connect(path: paths.socket) { return RuntimeClient(fd: fd) }
-        if BackgroundAgent.status().installed {
-            BackgroundAgent.launchctl(["kickstart", "gui/\(getuid())/\(BackgroundAgent.label)"])
-        } else {
-            try spawnDaemon(executable: executable)
-        }
+        try spawnDaemon(executable: executable)
         for _ in 0..<100 {
             if let fd = SocketServer.connect(path: paths.socket) { return RuntimeClient(fd: fd) }
             usleep(50_000)
@@ -341,17 +339,3 @@ public enum StdioRelay {
     }
 }
 
-/// How long the runtime has gone unused; `tick` says when it's time to stop.
-final class IdleClock: @unchecked Sendable {
-    private let lock = NSLock()
-    private var since: Date?
-    let limit: TimeInterval
-    init(limit: TimeInterval) { self.limit = limit }
-    func tick(busy: Bool, now: Date = Date()) -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        if busy { since = nil; return false }
-        let start = since ?? now
-        since = start
-        return now.timeIntervalSince(start) >= limit
-    }
-}

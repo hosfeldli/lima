@@ -19,7 +19,6 @@ extension Runtime {
                 edits += ResearchBoard.add(.init(kind: .objective, title: title, body: String(objective.prefix(4000))), to: note, author: author.label)
             }
             note = try await self.notes.apply(edits, to: note.id, author: author)
-            self.recordActivity(ActivityEvent(kind: .note, title: note.title, detail: "research board created", metadata: ["noteId": note.id]))
             return try JSONValue.from(note)
         }
         register("research.addCard") { [unowned self] params, context in
@@ -28,7 +27,7 @@ extension Runtime {
             let card = try params.decode("card", as: ResearchBoard.Card.self)
             let id = UUID().uuidString
             let author = self.researchAuthor(params, context)
-            let updated = try await self.journaledApply(ResearchBoard.add(card, to: note, id: id, author: author.label), to: note.id, author: author, context: context, summary: "Added “\(card.title)” to “\(note.title)”")
+            let updated = try await self.notes.apply(ResearchBoard.add(card, to: note, id: id, author: author.label), to: note.id, author: author)
             return .object(["id": .string(id), "revision": .number(Double(updated.revision))])
         }
         register("research.updateCard") { [unowned self] params, context in
@@ -38,7 +37,7 @@ extension Runtime {
             let result = try ResearchBoard.update(card: try params.string("cardId"), in: note, with: try params.decode("card", as: ResearchBoard.Card.self), author: author.label)
             switch result {
             case .applied(let edits):
-                _ = try await self.journaledApply(edits, to: note.id, author: author, context: context, summary: "Updated a card on “\(note.title)”")
+                _ = try await self.notes.apply(edits, to: note.id, author: author)
                 return .object(["status": .string("updated")])
             case .proposed(let edits):
                 _ = try await self.notes.apply(edits, to: note.id, author: author)
@@ -61,7 +60,7 @@ extension Runtime {
                 throw BridgeError(.badRequest, "both cards must be on this board")
             }
             let label = params.optionalString("label").map { String($0.prefix(60)) }
-            let updated = try await self.journaledApply([.connect(CanvasConnection(from: from, to: to, label: label))], to: note.id, author: self.researchAuthor(params, context), context: context, summary: "Connected cards on “\(note.title)”")
+            let updated = try await self.notes.apply([.connect(CanvasConnection(from: from, to: to, label: label))], to: note.id, author: self.researchAuthor(params, context))
             return .object(["revision": .number(Double(updated.revision))])
         }
         register("research.arrange") { [unowned self] params, context in
@@ -69,7 +68,7 @@ extension Runtime {
             let note = try await self.researchBoard(params)
             let edits = ResearchBoard.arrange(note)
             guard !edits.isEmpty else { return try JSONValue.from(note) }
-            return try JSONValue.from(try await self.journaledApply(edits, to: note.id, author: self.researchAuthor(params, context), context: context, summary: "Arranged “\(note.title)”"))
+            return try JSONValue.from(try await self.notes.apply(edits, to: note.id, author: self.researchAuthor(params, context)))
         }
         register("research.compare") { [unowned self] params, context in
             try await self.requireNotesWrite(context)
@@ -78,7 +77,7 @@ extension Runtime {
             guard let card = ResearchBoard.compare(ids, in: note) else { throw BridgeError(.badRequest, "choose two or more cards to compare") }
             let id = UUID().uuidString
             let author = self.researchAuthor(params, context)
-            _ = try await self.journaledApply(ResearchBoard.add(card, to: note, id: id, author: author.label), to: note.id, author: author, context: context, summary: "Compared cards on “\(note.title)”")
+            _ = try await self.notes.apply(ResearchBoard.add(card, to: note, id: id, author: author.label), to: note.id, author: author)
             return .object(["id": .string(id)])
         }
         register("research.document") { [unowned self] params, _ in

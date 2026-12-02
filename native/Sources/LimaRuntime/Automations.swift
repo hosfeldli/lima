@@ -184,22 +184,5 @@ extension Runtime {
             self.broadcast("automation.changed", .object(["id": .string(automation.id)]))
             return .null
         }
-        // An agent asks to run one you allowed agents to run; you approve it.
-        register("automation.run") { [unowned self] params, context in
-            guard context.origin != .browser else { throw BridgeError(.badRequest, "run it from the automation page") }
-            guard let automation = try await self.store.get(Automation.self, collection: Self.automationsCollection, id: try params.string("id")),
-                  automation.agents, automation.tested else {
-                throw BridgeError(.notAuthorized, "That automation isn't available to agents. The user allows it on its page, after a test run.")
-            }
-            let values = params?["parameters"] ?? .object([:])
-            let agent = await self.journalAgent(context)
-            _ = try await self.approveAction(context, question: "Let \(agent.name) run “\(automation.title)”?",
-                facts: [.init(label: "Website", value: automation.site), .init(label: "Steps", value: "\(automation.steps.filter(\.enabled).count)")],
-                detail: "It runs in a background tab and still asks before anything sensitive.", risk: "account")
-            await self.journalSimple(context, kind: "automation.run", summary: "Ran the automation “\(automation.title)”",
-                resource: .init(type: "automation", id: automation.id, title: automation.title), reversibility: .external, permission: "approved in Lima")
-            self.broadcast("automation.run", .object(["id": .string(automation.id), "by": .string(agent.name), "parameters": values]))
-            return .object(["started": .bool(true), "message": .string("It's running in a background tab; the user sees its result in Lima.")])
-        }
     }
 }

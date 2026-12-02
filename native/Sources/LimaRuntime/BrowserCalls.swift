@@ -6,19 +6,14 @@ final class BrowserCalls: @unchecked Sendable {
     private let lock = NSLock()
     private var pending: [String: CheckedContinuation<JSONValue, Error>] = [:]
 
-    func call(_ runtime: Runtime, kind: String, workspaceID: String? = nil, payload: [String: JSONValue] = [:], timeout: Double = 20) async throws -> JSONValue {
+    func call(_ runtime: Runtime, kind: String, payload: [String: JSONValue] = [:], timeout: Double = 20) async throws -> JSONValue {
         let requestID = UUID().uuidString
         return try await withCheckedThrowingContinuation { continuation in
             lock.lock(); pending[requestID] = continuation; lock.unlock()
             var data = payload
             data["requestId"] = .string(requestID)
             data["kind"] = .string(kind)
-            if let workspaceID {
-                data["workspaceId"] = .string(workspaceID)
-                runtime.broadcast("workspace.browserRequest", .object(data))
-            } else {
-                runtime.broadcast("browser.request", .object(data))
-            }
+            runtime.broadcast("browser.request", .object(data))
             Task {
                 try? await Task.sleep(for: .seconds(timeout))
                 self.finish(requestID, .failure(BridgeError(.deadlineExceeded, "Lima Browser didn't answer (is a Lima window open?)")))
@@ -48,6 +43,5 @@ extension Runtime {
             return .null
         }
         register("browser.reply", receive)
-        register("workspace.browserReply", receive)
     }
 }

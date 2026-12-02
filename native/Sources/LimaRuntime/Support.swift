@@ -1,13 +1,12 @@
 import AppKit
 import Foundation
 import Security
-import LimaAgentSupervisor
 import LimaNotes
 import LimaProtocol
 import LimaStorage
 
 /// Help when something goes wrong, without telemetry: a problem report the
-/// user reads and sends themselves, an export of their notes and workspaces,
+/// user reads and sends themselves, an export of their notes,
 /// and daily encrypted snapshots of Lima's store that can be restored.
 enum Support {
     static var logs: URL {
@@ -254,43 +253,16 @@ enum Snapshots {
 /// The store's format version. A newer Lima migrates an older store after a
 /// snapshot; an older Lima opening a newer store says so instead of guessing.
 enum StoreSchema {
-    /// 2: no workspace folder path repeats its workspace's name.
+    /// Format 2 tidied AI workspace folder paths. Those records are now only
+    /// read, and `LegacyWorkspace.flattened()` tidies them as they're read, so
+    /// an older store needs no rewrite.
     static let current = 2
     static let key = "schemaVersion"
 
-    /// Brings an older store up to date before any service reads it. Nothing
-    /// changes unless a snapshot was saved first, and the changes and the new
-    /// version are written together; after a failure the store is as it was,
-    /// Lima opens normally, and the next start tries again.
+    /// Records the format of a new or older store before any service reads it.
     static func upgrade(_ store: EncryptedStore, data: URL) async throws {
-        guard let found = Int(try await store.meta(key) ?? "") else {
-            // New, or from before versions were recorded.
-            if try await !store.all(Workspace.self, collection: WorkspaceService.collection).isEmpty {
-                return await migrate(store, data: data, from: 0)
-            }
+        guard let found = Int(try await store.meta(key) ?? ""), found >= current else {
             return try await store.setMeta(key, String(current))
-        }
-        if found < current { await migrate(store, data: data, from: found) }
-    }
-
-    private static func migrate(_ store: EncryptedStore, data: URL, from version: Int) async {
-        do {
-            guard try await Snapshots.take(store: store, data: data, force: true) != nil else { return }
-            var changed: [Workspace] = []
-            if version < 2 {
-                for before in try await store.all(Workspace.self, collection: WorkspaceService.collection) {
-                    var workspace = before
-                    workspace.flattenRepeatedFolders()
-                    if workspace.tabs != before.tabs || workspace.tabFolderStyles != before.tabFolderStyles { changed.append(workspace) }
-                }
-            }
-            let updated = changed
-            try await store.transaction { store in
-                for workspace in updated { try store.put(workspace, collection: WorkspaceService.collection, id: workspace.id) }
-                try store.setMeta(key, String(current))
-            }
-        } catch {
-            FileHandle.standardError.write(Data("store upgrade from \(version) postponed: \(error)\n".utf8))
         }
     }
 }
@@ -321,7 +293,6 @@ private struct ReportedCheck: Decodable {
 
 extension Runtime {
     func registerSupport() {
-        registerGuardrails()
         @Sendable func userOnly(_ context: CallContext) throws {
             guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Only you can do this, from Lima's settings.") }
         }
@@ -441,12 +412,19 @@ extension Runtime {
             try Data("# \(note.title)\n\n\(markdown)\n".utf8).write(to: notesFolder.appendingPathComponent("\(name).md"))
             count += 1
         }
-        let all = await workspaces.list()
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(JSONValue.array(all.map(\.publicView)))
-        try data.write(to: root.appendingPathComponent("workspaces.json"))
-        return (count, all.count)
+        // Lima 5 AI workspaces, as saved, without their access tokens.
+        var workspaces: [JSONValue] = []
+        for info in try await store.info(collection: LegacyWorkspaces.collection) {
+            guard case .object(var record)? = try? await store.get(JSONValue.self, collection: LegacyWorkspaces.collection, id: info.id) else { continue }
+            record["token"] = nil
+            workspaces.append(.object(record))
+        }
+        if !workspaces.isEmpty {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try encoder.encode(JSONValue.array(workspaces)).write(to: root.appendingPathComponent("workspaces.json"))
+        }
+        return (count, workspaces.count)
     }
 }
 
@@ -477,20 +455,6 @@ enum Untrusted {
         }
         object["untrusted"] = .bool(true)
         return .object(object)
-    }
-}
-
-extension Runtime {
-    func registerGuardrails() {
-        register("agents.limits") { [unowned self] params, context in
-            if let steps = params?["maxSteps"]?.intValue, let minutes = params?["maxMinutes"]?.intValue {
-                guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Only you can change agent limits.") }
-                let limits = RunLimits(maxSteps: steps, maxMinutes: minutes)
-                try await self.store.put(limits, collection: "settings", id: "agents.limits")
-                await self.conversations.setLimits(limits)
-            }
-            return try JSONValue.from(await self.conversations.limits)
-        }
     }
 }
 

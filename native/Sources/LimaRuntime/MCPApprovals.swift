@@ -11,7 +11,7 @@ actor MCPApprovals {
 
     private var requests: [String: Pending] = [:]
 
-    func request(_ runtime: Runtime, question: String, facts: [WorkspacePrompts.Fact], detail: String?,
+    func request(_ runtime: Runtime, question: String, facts: [ApprovalFact], detail: String?,
                  risk: String, allowSession: Bool) async throws -> Runtime.ApprovalScope {
         guard requests.count < 32 else { throw BridgeError(.badRequest, "Too many MCP permission requests are waiting.") }
         let id = UUID().uuidString

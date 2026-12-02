@@ -5,7 +5,7 @@ import Testing
 @testable import LimaStorage
 
 @Test(.timeLimit(.minutes(1))) func pageSettingsAreSavedEncryptedAndOnlyForPages() async throws {
-    let (runtime, dir) = try await workspaceRuntime()
+    let (runtime, dir) = try await openRuntime()
     defer { try? FileManager.default.removeItem(at: dir) }
     let secret = "unsent-\(UUID().uuidString)"
     _ = await call(runtime, "pages.setPref", ["key": .string("companion.draft"), "value": .string(secret)])
@@ -19,7 +19,7 @@ import Testing
     for method in ["pages.prefs", "pages.pref", "pages.setPref", "pages.takePref"] {
         let params: [String: JSONValue] = ["key": .string("companion.draft"), "value": .string("x")]
         #expect(await call(runtime, method, params, origin: .mcp).error != nil)
-        let agent = CallContext(client: nil, origin: .mcp, workspaceID: "any")
+        let agent = CallContext(client: nil, origin: .mcp, session: UUID().uuidString)
         #expect(await runtime.handle(BridgeRequest(id: "t", method: method, params: .object(params)), context: agent).error != nil)
     }
     for key in ["", "a\u{0}b", String(repeating: "k", count: 301)] {
@@ -31,9 +31,11 @@ import Testing
 }
 
 @Test(.timeLimit(.minutes(1))) func draftsOfDeletedChatsGo() async throws {
-    let (runtime, dir) = try await workspaceRuntime()
+    let (runtime, dir) = try await openRuntime()
     defer { try? FileManager.default.removeItem(at: dir) }
-    let chat = try #require(await call(runtime, "chat.create", ["provider": .string("claude")]).result?["id"]?.stringValue)
+    // A conversation Lima 5 saved: its draft is kept with it.
+    let chat = UUID().uuidString
+    try await runtime.store.put(JSONValue.object(["id": .string(chat)]), collection: LegacyConversationExport.collection, id: chat)
     let prefs = PagePrefs(store: runtime.store)
     let gone = UUID().uuidString
     for key in ["draft.\(chat)", "draft.\(gone)", "insert.\(gone)", "draft.companion"] { try await prefs.set(key, "text") }
@@ -43,7 +45,7 @@ import Testing
 }
 
 @Test(.timeLimit(.minutes(1))) func textLeftForAChatIsTakenOnce() async throws {
-    let (runtime, dir) = try await workspaceRuntime()
+    let (runtime, dir) = try await openRuntime()
     defer { try? FileManager.default.removeItem(at: dir) }
     let prefs = PagePrefs(store: runtime.store)
     for round in 0..<20 {
@@ -57,7 +59,7 @@ import Testing
 }
 
 @Test(.timeLimit(.minutes(1))) func onlyTheNewestSettingsAreKept() async throws {
-    let (runtime, dir) = try await workspaceRuntime()
+    let (runtime, dir) = try await openRuntime()
     defer { try? FileManager.default.removeItem(at: dir) }
     let prefs = PagePrefs(store: runtime.store)
     for number in 0..<(PagePrefs.limit + 5) { try await prefs.set("block.\(number)", "1") }

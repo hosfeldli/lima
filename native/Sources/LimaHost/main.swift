@@ -69,6 +69,20 @@ case "call":
         FileHandle.standardError.write(Data("\(error)\n".utf8))
         exit(1)
     }
+case "seed-legacy-fixture":
+    // Test fixtures: lima-host seed-legacy-fixture <records.json>, with
+    // LIMA_DATA_DIR and LIMA_KEY_FILE naming a test runtime.
+    guard arguments.count == 2, let keyFile = ProcessInfo.processInfo.environment["LIMA_KEY_FILE"],
+          ProcessInfo.processInfo.environment["LIMA_DATA_DIR"] != nil else {
+        print("usage: LIMA_DATA_DIR=… LIMA_KEY_FILE=… lima-host seed-legacy-fixture <records.json>"); exit(64)
+    }
+    do {
+        let records = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: URL(fileURLWithPath: arguments[1])))
+        try await LegacyFixture.seed(data: RuntimePaths.resolve().data, keyFile: URL(fileURLWithPath: keyFile), records: records)
+    } catch {
+        FileHandle.standardError.write(Data("seed-legacy-fixture: \(error)\n".utf8))
+        exit(1)
+    }
 case "--version":
     print("lima-host \(limaRuntimeVersion) (bridge protocol v\(limaBridgeProtocolVersion))")
 default:

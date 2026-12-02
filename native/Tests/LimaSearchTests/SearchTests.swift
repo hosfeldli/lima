@@ -1,8 +1,6 @@
 import Foundation
 import Testing
-@testable import LimaContext
 @testable import LimaSearch
-@testable import LimaStorage
 
 @Test func intentRoutingHonorsPrefixesAndShapes() {
     #expect(SearchIntent.parse("web: latest macOS updates").mode == .web)
@@ -29,37 +27,6 @@ import Testing
     #expect((await service.search("workflow")).learning == nil)
     // Never sends to web/AI by itself: those rows are offered, not executed.
     #expect(response.results.contains { $0.action.type == "webSearch" })
-}
-
-@Test func reportScheduleCatchesUpOnceWithoutDuplicates() async throws {
-    let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("lima-ctx-\(UUID().uuidString)")
-    defer { try? FileManager.default.removeItem(at: dir) }
-    let store = try EncryptedStore(directory: dir, keyProvider: FileKeyProvider(url: dir.appendingPathComponent("key")))
-    let context = try await ContextService(store: store)
-    var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = TimeZone(identifier: "America/New_York")!
-    // Saturday 2026-11-14 10:00 — Mac was asleep at Friday 3 PM.
-    let saturday = calendar.date(from: DateComponents(year: 2026, month: 11, day: 14, hour: 10))!
-    let friday = calendar.date(from: DateComponents(year: 2026, month: 11, day: 13, hour: 11))!
-    try await context.record(ActivityEvent(kind: .terminal, title: "swift test", project: "/Users/me/lima", timestamp: friday.timeIntervalSince1970 * 1000, metadata: ["exitStatus": "0"]))
-    let first = try await context.runScheduledReportIfDue(now: saturday, calendar: calendar)
-    #expect(first?.id == "2026-11-09")
-    #expect(first?.markdown.contains("lima") == true)
-    let again = try await context.runScheduledReportIfDue(now: saturday.addingTimeInterval(3600), calendar: calendar)
-    #expect(again == nil)
-    // Before Friday 3 PM, the previous week's slot is the due one.
-    let fridayNoon = calendar.date(from: DateComponents(year: 2026, month: 11, day: 13, hour: 12))!
-    #expect(ReportSchedule.mostRecentSlot(before: fridayNoon, calendar: calendar).map { calendar.component(.day, from: $0) } == 6)
-}
-
-@Test func excludedAppsAreNotRecorded() async throws {
-    let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("lima-ctx-\(UUID().uuidString)")
-    defer { try? FileManager.default.removeItem(at: dir) }
-    let store = try EncryptedStore(directory: dir, keyProvider: FileKeyProvider(url: dir.appendingPathComponent("key")))
-    let context = try await ContextService(store: store)
-    let recorded = try await context.record(ActivityEvent(kind: .app, title: "1Password", metadata: ["bundleID": "com.1password.1password"]))
-    #expect(!recorded)
-    #expect(await context.recent().isEmpty)
 }
 
 @Test func hiddenNotesAndTheirActivityNeverCrowdOutVisibleResults() {

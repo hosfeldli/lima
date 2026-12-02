@@ -1,6 +1,5 @@
 import AppKit
 import Foundation
-import LimaAgentSupervisor
 import LimaAuthorization
 import LimaContext
 import LimaNotes
@@ -189,7 +188,7 @@ public final class CapabilityRegistry: @unchecked Sendable {
     /// capability asks the user in Lima (Runtime.approveAction).
     func authorize(_ definition: CapabilityDefinition, input: String, runtime: Runtime, context: CallContext, approvalDigest: String?) async throws {
         if context.origin == .browser { return }
-        let facts: [WorkspacePrompts.Fact] = [.init(label: "Action", value: definition.title)]
+        let facts: [ApprovalFact] = [.init(label: "Action", value: definition.title)]
             + (input.isEmpty ? [] : [.init(label: "Input", value: String(input.prefix(200)))])
         var asked = false
         if context.origin == .mcp {
@@ -218,11 +217,6 @@ public final class CapabilityRegistry: @unchecked Sendable {
         if runs.count > 200 { runs.removeFirst(runs.count - 200) }
         lock.unlock()
         runtime.broadcast("capability.finished", (try? JSONValue.from(record)) ?? .null)
-        // Navigation is not activity; everything else joins the action history.
-        if definition.category != "navigate" {
-            runtime.recordActivity(ActivityEvent(kind: .task, title: definition.title, detail: record.ok == true ? "via \(record.origin)" : "failed: \(record.error ?? "")",
-                                                 metadata: ["capability": definition.id, "origin": record.origin]))
-        }
     }
 
     // MARK: Manifest
@@ -243,13 +237,9 @@ public final class CapabilityRegistry: @unchecked Sendable {
 
         // Navigate: every Lima surface (rail order is bottom-up by rank)
         add("open.notes", "Notes", "All notes, organized by your bookmark folders", category: "navigate", icon: "note", keywords: ["notebook"], rank: 1, handler: open("about:lima?view=notes"))
-        add("open.chat", "AI Chat", "Conversations with Claude, Codex and OpenCode", category: "navigate", icon: "chat", keywords: ["assistant"], rank: 2, handler: open("about:lima?view=chat"))
-        add("open.schedules", "Scheduled Tasks", "Work Lima runs on its own, once or on repeat", category: "navigate", icon: "calendar", keywords: ["schedule", "recurring", "reminder", "every day", "later"], rank: 4, handler: open("about:lima?view=schedules"))
-        add("open.activity", "Activity & Reports", "Commands Lima ran, activity history and weekly reports", category: "navigate", icon: "activity", keywords: ["history", "log", "timeline"], rank: 5, handler: open("about:lima?view=activity&tab=commands"))
-        add("open.context", "Weekly Reports", "Friday summaries of your week", category: "navigate", icon: "context", keywords: ["week", "reports", "context shelf"], rank: 6, handler: open("about:lima?view=activity&tab=reports"))
-        add("open.studio", "Screenshot Studio", "Capture, annotate and read text", category: "navigate", icon: "studio", rank: 7, handler: open("about:lima?view=studio"))
+        add("open.activity", "Command History", "Commands Lima ran since it started", category: "navigate", icon: "activity", keywords: ["history", "log", "timeline"], rank: 5, handler: open("about:lima?view=activity"))
         add("open.audio", "Audio", "Output device, volume and now playing", category: "navigate", icon: "audio", rank: 8, handler: open("about:lima?view=audio"))
-        add("open.integrations", "Integrations & Settings", "Services, MCP grants, storage", category: "navigate", icon: "integrations", keywords: ["settings", "preferences"], rank: 9, handler: open("about:lima?view=integrations"))
+        add("open.integrations", "Integrations & Settings", "MCP connections, grants, storage", category: "navigate", icon: "integrations", keywords: ["settings", "preferences"], rank: 9, handler: open("about:lima?view=integrations"))
 
         // Create
         add("note.new", "New Note", "A page in your Notebook", category: "create", icon: "note", keywords: ["write", "create"],
@@ -273,7 +263,7 @@ public final class CapabilityRegistry: @unchecked Sendable {
         }
         // Capture
         for (id, title, mode, rank) in [("screenshot.region", "Screenshot Region", "region", 20), ("screenshot.window", "Screenshot Window", "window", 21), ("screenshot.display", "Screenshot Display", "display", 22)] {
-            add(id, title, "Capture to Screenshot Studio (never added to activity history)", category: "capture", icon: "studio", keywords: ["capture", "screen", "snip"],
+            add(id, title, "Capture the screen to save, copy text from or add to a note", category: "capture", icon: "studio", keywords: ["capture", "screen", "snip"],
                 input: mode == "display" ? ("Display number", false) : nil, risk: .captureScreen, mcp: "screen:capture", rank: rank) { input, _, _ in
                 let captureMode: CaptureService.Mode = mode == "region" ? .region : mode == "window" ? .window : .display(Int(input.filter(\.isNumber)) ?? 1)
                 let record = try await CaptureService.shared.capture(captureMode)
@@ -322,13 +312,7 @@ public final class CapabilityRegistry: @unchecked Sendable {
             return CapabilityResult.notice("Opened \(app.title)")
         }
 
-        // Data & AI
-        add("report.generate", "Generate Weekly Report", "Summarize this week from activity", category: "data", icon: "context", keywords: ["week", "summary", "accomplish"],
-            mcp: "context:read", rank: 40) { _, runtime, _ in
-            let report = try await runtime.context.generateReportNow()
-            runtime.search.index.upsert(Runtime.document(for: report))
-            return CapabilityResult.markdown(report.markdown)
-        }
+        // Data
         add("github.inbox", "GitHub Inbox", "PRs awaiting your review and your open PRs", category: "data", icon: "github", keywords: ["pr", "pull", "review"],
             home: true, mcp: "github:read", rank: 41) { _, _, _ in try await Integrations.githubSummary() }
 

@@ -29,14 +29,6 @@ extension Runtime {
             guard opened else { throw BridgeError(.internalError, "macOS didn't open System Settings.") }
             return .null
         }
-        // Provider failover on usage limits (on unless the user turns it off).
-        register("agents.failover") { [unowned self] params, context in
-            if let enabled = params?["enabled"]?.boolValue {
-                try Self.requireLocalSettings(context)
-                try await self.store.put(enabled, collection: "settings", id: "agents.failover")
-            }
-            return .bool((try? await self.store.get(Bool.self, collection: "settings", id: "agents.failover")) ?? true)
-        }
         // macOS appearance. The browser chrome is pinned to a light color
         // scheme, so it can't tell; the runtime reads the system setting.
         register("system.appearance") { _, _ in .object(["dark": .bool(Self.systemIsDark())]) }
@@ -55,7 +47,7 @@ extension Runtime {
 
     /// Broadcasts `system.appearance` whenever macOS switches light/dark
     /// (including Auto at sunset), checked on the system notification and
-    /// every minute as a fallback.
+    /// when the Mac wakes. Nothing polls.
     func watchAppearance() -> AnyObject {
         let state = AppearanceState(dark: Self.systemIsDark())
         let check: @Sendable () -> Void = { [weak self] in
@@ -68,11 +60,10 @@ extension Runtime {
             // The new value lands a moment after the notification.
             DispatchQueue.global().asyncAfter(deadline: .now() + 0.3, execute: check)
         }
-        let timer = DispatchSource.makeTimerSource(queue: .global())
-        timer.schedule(deadline: .now() + 60, repeating: 60)
-        timer.setEventHandler(handler: check)
-        timer.resume()
-        return [observer as AnyObject, timer] as AnyObject
+        let wake = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
+            DispatchQueue.global().async(execute: check)
+        }
+        return [observer, wake] as AnyObject
     }
 }
 
