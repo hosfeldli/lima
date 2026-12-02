@@ -1112,13 +1112,6 @@ export async function renderStructured(app, note, shared) {
       view.updateState(stateFor(opened.doc));
       recalc();
     }
-    // Dictation started in this note lands at the cursor.
-    if (message.event === "dictation.result" && message.data.target === note.id && message.data.text) {
-      const { state } = view;
-      const words = (state.doc.textContent.trim() ? " " : "") + message.data.text;
-      view.dispatch(view.hasFocus() ? state.tr.insertText(words) : state.tr.insertText(words, PM.Selection.atEnd(state.doc).from));
-      view.focus();
-    }
   });
 
   title.addEventListener("input", () => { editedTitle = true; markDirty(); });

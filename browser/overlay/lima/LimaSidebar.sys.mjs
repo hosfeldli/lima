@@ -1400,6 +1400,7 @@ function attachTabsBar(win) {
     return done.closed > 0;
   })().catch(error => failed(win, "Clear All", error));
   win.limaClearTemporaryTabs = clear;
+  win.limaCleanUpTabs = cleanUp;
   win.limaCloseTemporaryTabsInAllWindows = () => closeTemporaryTabsInAllWindows(win).catch(error => failed(win, "Close Temporary Tabs", error));
   const undoLast = () => {
     const [last] = cleanupModule().recent(win);
