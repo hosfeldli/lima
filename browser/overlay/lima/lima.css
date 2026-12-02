@@ -6,7 +6,7 @@
 
 :root[lima-window], #lima-search-scrim {
   --lima-panel: var(--lima-sidebar);
-  --lima-hover: var(--lima-elevated);
+  --lima-hover: var(--lima-state-hover);
   --lima-select: var(--lima-accent-fill);
   --lima-ink: var(--lima-fg);
   --lima-ink-2: var(--lima-secondary);
@@ -29,7 +29,7 @@
   --zen-colors-border: var(--lima-border) !important;
   --zen-colors-border-contrast: var(--lima-border) !important;
   --zen-colors-input-bg: var(--lima-bg) !important;
-  --zen-colors-hover-bg: var(--lima-elevated) !important;
+  --zen-colors-hover-bg: var(--lima-state-hover) !important;
   --zen-sidebar-themed-icon-fill: var(--lima-secondary) !important;
   --zen-main-browser-background: var(--lima-sidebar) !important;
   --zen-appcontent-border: 0 !important;
@@ -51,8 +51,10 @@
   --toolbar-color-scheme: var(--lima-scheme) !important;
   --toolbar-field-background-color: var(--lima-bg) !important;
   --toolbar-field-focus-background-color: var(--lima-bg) !important;
-  --tab-selected-bgcolor: var(--lima-bg) !important;
-  --tab-background-color-hover: var(--lima-elevated) !important;
+  --tab-selected-bgcolor: var(--lima-state-selected) !important;
+  --tab-background-color-hover: var(--lima-state-hover) !important;
+  --tab-border-radius: var(--lima-radius-row) !important;
+  --border-radius-medium: var(--lima-radius-row);
 }
 
 :root[lima-window][lima-theme="dark"]:not([zen-private-window="true"]) {
@@ -98,7 +100,14 @@
   --tab-min-height: var(--lima-tab-height, 28px) !important;
   --tab-margin-block: 1px !important;
 }
-#navigator-toolbox :is(.tab-label, .tab-group-label, .bookmark-item) { font-size: var(--lima-tab-font, 13px); }
+#navigator-toolbox :is(.tab-label, .tab-group-label, .bookmark-item) { font-size: var(--lima-tab-font, var(--lima-text-label)); }
+
+/* The sidebar: 248 px to start, and resizable from 200 to 360 px. Compact
+   mode and Mini Lima size it themselves. */
+:root[lima-window][zen-sidebar-expanded="true"]:not([lima-mini], [zen-compact-mode="true"]) #navigator-toolbox {
+  min-width: var(--lima-sidebar-min) !important;
+  max-width: var(--lima-sidebar-max) !important;
+}
 
 /* Zen also sets the sidebar's text colour on each Space, from macOS's
    appearance. With Lima's theme set to the other one, that was dark text on
@@ -224,14 +233,17 @@
 #navigator-toolbox .tab-group-label-container[lima-drop-target] > .tab-group-label { opacity: .65; }
 .lima-s-sub mark { background: transparent; color: inherit; font-weight: 750; text-decoration: underline; }
 #navigator-toolbox .bookmark-item { padding-block: 2px; }
-/* The shared icon set is drawn in graphite (#383838) for use as favicons,
-   and result icons, where currentColor can't reach. In the dark
-   theme, flip those images to the light foreground so Terminal, Note and
-   Image tabs match the rest of the chrome. Masks already use currentColor. */
-:root[lima-window][lima-theme="dark"]:not([zen-private-window="true"]) :is(
-  .tabbrowser-tab:is([image*="lima-ui/icons/"], [image*="lima-ui%2Ficons%2F"], [lima-icon*="lima-ui/icons/"], [image$="lima-ui/marks/lima-mark.svg"]) .tab-icon-image,
+/* The shared icon set strokes with context-stroke (graphite when nothing
+   passes a colour), so Note and Image tabs and search results take the
+   chrome's own ink in light and dark from one file. Masks use currentColor. */
+:root[lima-window] :is(
+  .tabbrowser-tab:is([image*="lima-ui/icons/"], [image*="lima-ui%2Ficons%2F"], [lima-icon*="lima-ui/icons/"]) .tab-icon-image,
   img.urlbarView-favicon[src*="lima-ui/icons/"]
 ) {
+  -moz-context-properties: stroke;
+  stroke: var(--lima-ink-2, currentColor);
+}
+:root[lima-window][lima-theme="dark"]:not([zen-private-window="true"]) .tabbrowser-tab[image$="lima-ui/marks/lima-mark.svg"] .tab-icon-image {
   filter: invert(1) brightness(1.08);
 }
 :root[lima-window]:not([zen-private-window="true"]) zen-folder:is([lima-notebook], [lima-section]) > .tab-group-label-container > .tab-group-folder-icon {
@@ -305,18 +317,65 @@
 #lima-dock .lima-reminder-actions > button:active { transform: scale(.97); }
 #lima-dock .lima-reminder-actions .lima-glyph { inline-size: 12px; block-size: 12px; }
 #lima-dock .lima-services-notice button:focus-visible { outline: 2px solid var(--lima-accent); outline-offset: 1px; }
-/* Results and failures of sidebar actions (LimaSidebar showSidebarNotice). */
-#lima-action-notice {
-  display: flex; align-items: flex-start; gap: 6px; padding: 7px 6px 7px 9px; border-radius: 9px; overflow: clip;
-  border: 1px solid var(--lima-line); background: var(--lima-bg); font-size: 12px; transform-origin: 50% 100%;
+/* MARK: Toasts (LimaToast). One style for every Lima action: a few words, a
+   count, and Undo, at the foot of the sidebar. At most two. */
+:root[lima-window] { --lima-toast-bg: var(--lima-bg); }
+:root[lima-window][lima-theme="dark"] { --lima-toast-bg: color-mix(in srgb, var(--lima-elevated) 70%, var(--lima-sidebar)); }
+#lima-toasts { display: grid; gap: 4px; }
+#lima-toasts:empty { display: none; }
+#lima-toasts > .lima-toast {
+  display: flex; align-items: center; gap: 4px; min-block-size: 36px; box-sizing: border-box; padding: 5px 4px 5px 10px;
+  border: 1px solid var(--lima-hairline); border-radius: var(--lima-radius-sheet); overflow: clip;
+  background: var(--lima-toast-bg); color: var(--lima-ink); box-shadow: var(--lima-sheet-shadow);
+  font: var(--lima-text-meta)/1.35 var(--lima-font); transform-origin: 50% 100%;
 }
-#lima-action-notice[hidden] { display: none; }
-#lima-action-notice[data-tone="bad"] { border-color: var(--lima-error); }
-.lima-action-copy { display: grid; justify-items: start; gap: 2px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.lima-action-copy > span { font-size: 11px; color: var(--lima-ink-2); }
-.lima-action-buttons { display: flex; gap: 8px; }
-#lima-dock .lima-action-buttons button { font-size: 11px; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
-#lima-dock .lima-action-close { inline-size: 22px; block-size: 22px; flex: none; }
+#lima-toasts > .lima-toast[hidden] { display: none; }
+#lima-toasts > .lima-toast[data-stacked] { flex-wrap: wrap; row-gap: 2px; }
+#lima-toasts > .lima-toast[data-stacked] .lima-toast-copy { flex-basis: calc(100% - 30px); }
+#lima-toasts > .lima-toast[data-stacked] .lima-toast-close { order: 1; align-self: flex-start; }
+#lima-toasts > .lima-toast[data-stacked] .lima-toast-actions { order: 2; flex: 1 0 100%; flex-wrap: wrap; margin-inline-start: -8px; }
+#lima-toasts > .lima-toast[data-tone="bad"] { border-color: color-mix(in srgb, var(--lima-error) 45%, var(--lima-hairline)); }
+#lima-toasts > .lima-toast[data-tone="bad"] .lima-toast-copy > strong { color: var(--lima-error); }
+#lima-toasts .lima-toast-copy { flex: 1; min-inline-size: 0; margin: 0; overflow-wrap: anywhere; }
+#lima-toasts .lima-toast-copy > strong { font-weight: 600; }
+#lima-toasts p.lima-toast-copy > span { color: var(--lima-ink-2); }
+#lima-toasts p.lima-toast-copy > span::before { content: " · "; }
+#lima-toasts .lima-toast-actions, #lima-toasts .lima-action-buttons { display: flex; flex: none; align-items: center; gap: 2px; }
+#lima-toasts :is(.lima-toast-actions, .lima-action-buttons) button {
+  block-size: 24px; padding: 0 8px; border-radius: var(--lima-radius); color: var(--lima-ink);
+  font: 500 var(--lima-text-meta)/1 var(--lima-font); white-space: nowrap;
+  transition: background-color 120ms var(--lima-ease), transform 120ms var(--lima-ease);
+}
+#lima-toasts :is(.lima-toast-actions, .lima-action-buttons) button:hover { background: var(--lima-state-hover); }
+#lima-toasts :is(.lima-toast-actions, .lima-action-buttons) button:active { background: var(--lima-state-pressed); transform: scale(.97); }
+#lima-toasts :is(.lima-toast-actions, .lima-action-buttons) button:disabled { opacity: var(--lima-state-disabled); }
+#lima-toasts .lima-action-buttons button.primary { background: var(--lima-accent); color: var(--lima-accent-contrast); }
+/* Undo is the one button that carries the signature accent. */
+#lima-toasts .lima-toast-actions button.lima-toast-undo { background: var(--lima-signal-fill); color: var(--lima-signal-ink); font-weight: 600; }
+#lima-toasts .lima-toast-actions button.lima-toast-undo:hover { background: color-mix(in srgb, var(--lima-signal) 28%, transparent); }
+#lima-toasts button:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
+#lima-toasts .lima-toast-close { display: grid; place-items: center; flex: none; inline-size: 22px; block-size: 22px; border-radius: 6px; color: var(--lima-ink-3); }
+#lima-toasts .lima-toast-close:hover { background: var(--lima-state-hover); color: var(--lima-ink); }
+#lima-toasts .lima-toast-close .lima-glyph { inline-size: 10px; block-size: 10px; }
+/* A sheet: the same card holding a small form. */
+#lima-toasts > .lima-sheet { align-items: flex-start; padding: 9px 4px 10px 10px; }
+#lima-toasts .lima-sheet-body { display: grid; gap: 6px; }
+#lima-toasts .lima-sheet-body > span { color: var(--lima-ink-2); }
+#lima-toasts .lima-sheet-body :is(select, input) {
+  min-inline-size: 0; inline-size: 100%; box-sizing: border-box; block-size: 26px; padding: 0 7px; border: 1px solid var(--lima-line);
+  border-radius: var(--lima-radius); background: var(--lima-bg); color: var(--lima-ink); font: var(--lima-text-meta) var(--lima-font);
+}
+#lima-toasts .lima-sheet-body .lima-action-buttons { margin-block-start: 2px; }
+@media (prefers-reduced-motion: reduce) { #lima-toasts button { transition: none; } }
+
+/* Clear All kept these: a small lock shows for a moment. */
+#navigator-toolbox .tabbrowser-tab[lima-kept] > .tab-stack > .tab-content::after {
+  content: ""; order: 1; flex: none; inline-size: 12px; block-size: 12px; margin-inline: 4px 2px;
+  background: var(--lima-ink-3); mask: url("resource://lima-ui/icons/lock.svg") center / contain no-repeat;
+  animation: lima-kept 1800ms var(--lima-ease) both;
+}
+@keyframes lima-kept { 0% { opacity: 0; scale: .8; } 12%, 80% { opacity: 1; scale: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #navigator-toolbox .tabbrowser-tab[lima-kept] > .tab-stack > .tab-content::after { animation: none; } }
 /* Panels and toasts that CSS animates rise on the same spring as LimaMotion. */
 @keyframes lima-reminder-pop {
   from { opacity: 0; transform: translateY(14px) scale(.95); }
@@ -1004,8 +1063,9 @@
 .lima-download:is(:hover, :focus-within) .lima-download-actions, .lima-download[data-state="running"] .lima-download-actions { opacity: 1; }
 .lima-downloads-empty { margin: 6px 4px 8px; font-size: 11px; color: var(--lima-secondary); }
 .lima-download-toast {
-  display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--lima-border); border-radius: 10px;
-  background: var(--lima-bg); font-size: 11px; overflow: clip; transform-origin: 50% 100%;
+  display: flex; align-items: center; gap: 6px; min-block-size: 36px; box-sizing: border-box; padding: 5px 6px 5px 10px;
+  border: 1px solid var(--lima-hairline); border-radius: var(--lima-radius-sheet); box-shadow: var(--lima-sheet-shadow);
+  background: var(--lima-toast-bg); font: var(--lima-text-meta)/1.35 var(--lima-font); overflow: clip; transform-origin: 50% 100%;
 }
 .lima-download-toast-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .lima-download-toast button { appearance: none; border: 0; border-radius: 6px; padding: 2px 6px; background: var(--lima-hover); color: inherit; font: inherit; }
@@ -1311,13 +1371,6 @@
 }
 #navigator-toolbox .tabbrowser-tab[pending] > .tab-stack > .tab-content > .tab-reset-button { display: none !important; }
 
-/* The archive prompt, in the sidebar card (LimaWorkspaces #archivePanel). */
-#lima-action-notice[role="dialog"] { flex-wrap: nowrap; }
-#lima-action-notice[data-tone="ok"][role="dialog"] { border-color: color-mix(in srgb, var(--lima-success) 55%, var(--lima-line)); }
-#lima-dock .lima-action-buttons { margin-block-start: 4px; }
-#lima-dock .lima-action-buttons button.lima-action-primary { text-decoration: none; padding: 2px 9px; border-radius: 6px; background: var(--lima-ink); color: var(--lima-bg); }
-#lima-dock .lima-action-buttons button.lima-action-primary:hover { background: color-mix(in srgb, var(--lima-ink) 86%, transparent); }
-
 /* Clipboard history in Search: type filters, previews. */
 #lima-search-scope-hint .lima-s-hint-scope[aria-pressed="true"] { background: color-mix(in srgb, var(--lima-accent) 14%, transparent); border-color: transparent; }
 #lima-search-scope-hint .lima-s-hint-scope[aria-pressed="false"] { background: transparent; border-color: var(--lima-line); }
@@ -1401,13 +1454,18 @@
 #zen-sidebar-top-buttons > #lima-settings-button .lima-glyph { width: 15px; height: 15px; }
 :root:not([zen-sidebar-expanded="true"]) #zen-sidebar-top-buttons > #lima-settings-button { margin-inline: auto; }
 
-/* The bar between saved and open tabs: ＋ at the left and the clean-up
- * push broom in the middle appear on hover; Zen's Clear stays at the right.
- * The ＋ replaces the footer's ＋ and Zen's "＋ New Tab" row. */
+/* New Tab is Zen's own row after the temporary tabs (zen.tabs.show-newtab-
+   vertical), drawn as a quiet sidebar row; the footer ＋ and the extra
+   vertical button go. The Tabs header above them is in sidebar-cleanup.css. */
 :root[lima-window] #zen-sidebar-foot-buttons > #zen-create-new-button,
-:root[lima-window] #tabs-newtab-button,
 :root[lima-window] #vertical-tabs-newtab-button { display: none !important; }
-/* The bar itself is in sidebar-cleanup.css. */
+:root[lima-window][zen-sidebar-expanded="true"] #tabs-newtab-button {
+  min-block-size: var(--lima-row) !important; max-height: none !important; border-radius: var(--lima-radius-row) !important;
+  color: var(--lima-ink-3) !important; font: var(--lima-text-label) var(--lima-font) !important;
+  & .toolbarbutton-icon { opacity: .8; }
+  &:hover { background: var(--lima-state-hover) !important; color: var(--lima-ink) !important; }
+  &:active { background: var(--lima-state-pressed) !important; }
+}
 
 /* Temporary groups (the broom's categories, or yours) below the bar: a quiet
    heading that opens and closes, in place of Firefox's coloured chip. They
