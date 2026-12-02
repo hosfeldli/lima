@@ -10,6 +10,13 @@ Lima is a macOS browser for people who want familiar browsing and a better way t
 4. Keep the Notebook local. Improve editing while preserving documents, revisions, attachments, canvas data, and formulas.
 5. Let users opt into MCP connections and deterministic automation. Put tools and commands in search and the command palette.
 
+## Not in Lima
+
+- Lima does not run AI models or agents. AI apps connect to Lima over MCP (Settings → Integrations), with the access you grant. Conversations from earlier versions can be exported as Markdown in Data & Backup.
+- Lima does not record activity. Activity history and weekly reports from earlier versions are offered once as a Markdown export and then deleted.
+- Lima has no image editor, dictation, Messages or Google Workspace integration. Use the apps or MCP servers made for them. Files earlier versions saved stay on disk.
+- Nothing runs in the background. The native runtime runs only while a Lima window or an MCP session uses it.
+
 ## Interaction
 
 - See what changes before applying a bulk or external action. Make every reversible change easy to undo.

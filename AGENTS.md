@@ -4,7 +4,7 @@
 
 Lima is a macOS browser built on Zen. Keep standard browsing and call reliability ahead of productivity features. See `PRODUCT.md` and `docs/architecture/lima-6-validation.md` for the current direction and release checks. Make browser changes in `browser/overlay/lima/`. Gecko modules and actors live there, while the `about:lima` UI and its assets live in `ui/`. The launcher and repack tooling live in `browser/launcher/` and `browser/scripts/`. The pinned Zen source is in `browser/zen-upstream/`.
 
-Native SwiftPM targets live in `native/Sources/`, with matching test targets in `native/Tests/`. `LimaHost` builds the `lima-host` executable, and `LimaRuntime` composes the native services. See `protocols/ipc/bridge-v1.md` for the browser–native contract and `docs/architecture/` for implementation notes.
+Native SwiftPM targets live in `native/Sources/`, with matching test targets in `native/Tests/`. `LimaHost` builds the `lima-host` executable, and `LimaRuntime` composes the native services: notes and search, encrypted storage, clipboard, capture and text extraction, Browsing Rewind, the MCP server and connections, updates and backups. The runtime starts when a window or MCP session needs it and stops when none does, so it never polls or records anything in the background. Lima has no built-in AI agents, activity recording or image editor; `LegacyData.swift` and `LimaContext` only read, export and retire data that earlier versions saved. See `protocols/ipc/bridge-v1.md` for the browser–native contract and `docs/architecture/` for implementation notes.
 
 ## Build, Test, and Run
 

@@ -9,8 +9,6 @@ Lima includes the open-source components below. Each is used under its own licen
 | Lima | The browser and its runtime | MPL-2.0 |
 | Zen Browser | The browser Lima is built on | MPL-2.0 |
 | Firefox / Gecko | The web engine inside Zen | MPL-2.0 |
-| whisper.cpp | On-device dictation | MIT |
-| Whisper small.en model | Speech model for dictation (installed separately) | MIT |
 | Unicode emoji data | Emoji names in search | Unicode License v3 |
 
 ## Mozilla Public License 2.0

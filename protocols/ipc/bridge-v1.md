@@ -14,7 +14,6 @@ Event    `{ "v": 1, "event": "notes.changed", "data": ... }`
 | `support.diagnostics` | — | `{ id, name, state, detail }[]`, `state` being `ok`, `warn`, `bad` or `unknown` (it couldn't be checked). Browser only |
 | `support.report` | `description?`, `includeLogs?`, `diagnostics?` (`{ name, state, detail }[]`), `preview?`, `text?`, `open?` | `{ path, bytes }`, or `{ text }` with `preview`, which saves nothing. `text` is a reviewed preview, saved unchanged. Browser only |
 | `pages.prefs` / `pages.pref` / `pages.setPref` / `pages.takePref` | — / `key` / `key`, `value` / `key` | What Lima's pages remember, encrypted. Browser only, and never from private windows. `takePref` reads and removes in one step. `setPref` broadcasts `pages.pref { key }`, without the value |
-| `messages.test` | — | `{ sent }`. Texts a fixed message to the user's own account. Settings uses this, since pages can't call `messages.send` |
 | `auth.evaluate` | `{ operation: ActionOperation, projectRoots: [path] }` | `AuthorizationResult` |
 
 Error codes: `bad_request`, `unsupported_protocol_version`, `unknown_method`, `not_authorized`,
@@ -42,7 +41,7 @@ The MCP server (`lima-host mcp`) runs each `tools/call` on its own runtime conne
   `not_authorized`. Debug builds accept any peer when `LIMA_TRUST_ANY_PEER=1`.
 - `host.shutdown` requires the browser origin or a signature-verified lima-host peer (build replacement).
 - The socket directory must be owned by the user with mode 0700, or neither side uses it.
-- The runtime stops 10 seconds after Lima's last browser connection closes (quit or crash), unless the background launch agent is installed or `LIMA_KEEP_DAEMON` is set. Legacy AI schedules remain stored and their automatic scheduler has been retired.
+- The runtime starts when a browser relay or MCP client connects and stops 10 seconds after its last socket connection closes (`LIMA_IDLE_EXIT_SECONDS` changes the pause, `LIMA_KEEP_DAEMON` keeps it running). A runtime nobody connects to stops after a minute. It starts no repeating timers: the daily backup is checked when a browser connects and when the Mac wakes. At start it removes the Lima 5 background launch agent (`dev.lima.runtime`).
 
 ## Updates
 
@@ -60,7 +59,7 @@ Event `update.status` carries the same object whenever the phase changes. Phases
 
 ## Note images, folders and the archive
 
-`notes.image.add { source, alt?, width? }` turns an HTTPS image address (or a local preview) or a file path (absolute, `~/…`, or relative to the calling workspace's directory) into an encrypted note attachment. Lima fetches it once without cookies, checks that it decodes as an image, re-encodes it as PNG (dropping metadata, longest side at most 2400 px, at most 25 MB in) and returns `{ id, markdown, bytes }`, where `markdown` is `![alt|width](lima-attachment:id)`. In note Markdown, `|width` after the alt text sets an image's width: a percentage such as `50%` or pixels such as `320`.
+`notes.image.add { source, alt?, width? }` turns an HTTPS image address (or a local preview) or an absolute or `~/…` file path into an encrypted note attachment. Lima fetches it once without cookies, checks that it decodes as an image, re-encodes it as PNG (dropping metadata, longest side at most 2400 px, at most 25 MB in) and returns `{ id, markdown, bytes }`, where `markdown` is `![alt|width](lima-attachment:id)`. In note Markdown, `|width` after the alt text sets an image's width: a percentage such as `50%` or pixels such as `320`.
 
 Notes are bookmarks, so folders and the archive are bookmark folders under Notes; these methods ask the browser (`browser.request` kinds `notesOutline`, `notesOrganize`, `notesArchive`, `notesUnarchive`). `notes.folders` (notes:read) returns `[{ folder, archive, notes: [{ id, title }] }]` by folder path. `notes.organize { id, folder }` moves a note into a folder path such as `Recipes/Desserts`, creating folders (up to four levels). `notes.archive { id }` moves a note to Notes/Archive and remembers where it came from; `notes.unarchive { id }` puts it back (or in Notes if that folder is gone). All three need notes:write. The browser reports every note in the archive (subfolders included) with `notes.syncArchived { ids }` (browser only), which the runtime saves; `notes.list` marks them `archived`. `search.query` leaves out trashed, archived and permanently deleted notes, and activity about them.
 
@@ -74,6 +73,20 @@ Notes support value blocks: `{{name := 120}}` defines an adjustable number, show
 Search selection records accept `search.select { key, query }`. The runtime stores query-specific counts with the encrypted search settings. `search.query` can take a `source` filter and returns locally learned ranking signals for matching query words.
 
 Mini Lima and system helpers (browser only): `system.pointerScreen` returns the usable area of the display under the pointer (`{ left, top, width, height, layout }`, top-left desktop coordinates) so Mini Lima opens where you're working, and `layout` keys its remembered size per display arrangement. `system.previousApp` returns `{ bundleId, name }` of the app that was in front before Lima (for per-app link rules), and `system.activatePrevious` gives that app focus back when Mini Lima closes. Only the bundle ID and name are kept, in memory. `emoji.catalog` returns every emoji grouped by category (skin-tone variants left out) for the quick emoji picker. `system.openSettings` also opens `fullDisk` (Full Disk Access).
+
+### Data from earlier versions
+
+Lima 6 removed the built-in AI agents, activity recording and weekly reports, Image Studio, dictation, and the Messages and Google Workspace integrations. Their bridge methods (`chat.*`, `task.*`, `schedule.*`, `workspace.*`, `agents.*`, `journal.*`, `briefing.*`, `context.*`, `dictation.*`, `messages.*`, `integrations.google.*`, `image.*`, `vector.*`, `animation.*`, `studio.*`, `project.*`, `fs.*`, `background.*`) are gone. What they stored stays in the encrypted store and on disk, and is read only by these browser-only methods:
+
+| Method | Params | Result |
+|---|---|---|
+| `legacy.status` | — | `{ activity: { events, reports }, conversations, workspaces }`: what earlier versions left, so the browser can show its one-time notices |
+| `legacy.exportActivity` | `path`, `reveal?` | `{ path, events, reports }`. Writes `Activity.md` and `Weekly Reports/*.md` into a new folder at `path`; refuses an existing path. Reads only |
+| `legacy.deleteActivity` | — | `{ events, reports }`. Deletes stored activity, weekly reports and the old recording settings |
+| `legacy.revealStudio` | `document?` | `{ path }`. Shows an Image Studio document folder (or the folder holding them) in Finder |
+| `data.exportConversations` | `path`, `reveal?` | `{ path, conversations }`. Writes each saved AI conversation as Markdown, with its attachments and saved images, into a new folder. Reads only |
+
+On the first launch with stored activity, browser chrome shows one notification bar offering the export; after an export, Delete, or closing the bar, it calls `legacy.deleteActivity`. If the user had AI conversations or workspaces, one sheet (shown once, `lima.retired.agentsNoticeShown`) points to Settings → Integrations. Old `about:lima?view=image` tabs show a page that reveals the files in Finder.
 
 ### Browser migration and requests
 

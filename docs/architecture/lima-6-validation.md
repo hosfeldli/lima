@@ -29,8 +29,11 @@ The packaging check follows Apple's requirement for usage descriptions and the c
 - [ ] Audit browser overrides, give each retained override a reason, and cover standard windows, menus, shortcuts, navigation, downloads, media, extensions, and error pages in packaged release tests.
 - [ ] Make Mini Lima opt-in and restore upstream link and Find behavior. Reserve Option-Command-N for Quick Note and Option-Command-S for Notebook capture.
 - [ ] Add per-site and global permission controls that build on Gecko permissions.
-- [ ] Preserve and verify user data across 20 representative profiles. Offer legacy conversation and activity exports, then retire activity and remove the unused native integrations and agent services.
-- [ ] Verify Studio access to existing assets independently of workspace IDs. Rewrite the product, repository and website guidance in line with the browser-first model.
+- [x] Offer legacy conversation and activity exports, then retire activity recording and remove the unused native integrations and agent services. The runtime no longer builds LimaAgentSupervisor, chat, the Orchestrator, schedules, Autonomous mode, workspace services, Messages, Google Workspace or dictation. A one-time bar offers the activity export before deleting it, and a one-time sheet points agent users to MCP. Swift tests cover both exports, the deletion and the read-only workspace migration.
+- [x] Stop background work. The weekly report timer, app and media activity recording, the background launch agent and polling timers are gone; the runtime stops 10 seconds after its last connection.
+- [x] Remove Image Studio and Vector Studio (replacing the plan to give Studio its own file access). Their documents stay in the runtime data folder, and an old Studio tab shows them in Finder. Screenshot capture, Save PNG, Save to Notebook and text extraction remain.
+- [ ] Preserve and verify user data across 20 representative profiles.
+- [ ] Rewrite the website guidance in line with the browser-first model. `PRODUCT.md`, `AGENTS.md`, `README.md` and the bridge protocol are updated.
 
 ## 3. Tabs, folders and shared visual design
 
