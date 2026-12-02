@@ -1,0 +1,1191 @@
+/* The structured Notes editor: ProseMirror over the stored Markdown
+ * (note-format.sys.mjs). Behind Settings → Notes → Advanced → "Use the new
+ * editor" for this release; notes.js keeps the classic editor otherwise.
+ * ProseMirror (vendor/prosemirror.js) loads the first time a note opens with
+ * it, so nothing changes for anyone who leaves the setting off. */
+import { bridge, call, debounce, el, errorText, hydrateEmbeds, icon, noteEmbed, onEvent, prefs, setPage } from "./lib.js";
+import { confetti } from "./mascot.js";
+import { artifactFromBlock, CALCULATOR_TEMPLATE, noteFacts, noteScope, parseValueSource, valueChip, wireValues } from "./rich-content.js";
+import { embedURL, openableHref, parseNote, SCHEMA_SPEC, serializeBlock, serializeNote } from "./note-format.sys.mjs";
+
+export const EDITOR_PREF = "notesEditor";
+export const structuredEditorOn = () => prefs.get(EDITOR_PREF, "classic") === "structured";
+
+let loading = null;
+/** The vendored ProseMirror, loaded once per page. */
+export function loadProseMirror() {
+  if (globalThis.LimaProseMirror) return Promise.resolve(globalThis.LimaProseMirror);
+  loading ??= new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "resource://lima-ui/vendor/prosemirror.js";
+    script.onload = () => globalThis.LimaProseMirror ? resolve(globalThis.LimaProseMirror) : reject(new Error("The editor didn't load."));
+    script.onerror = () => { loading = null; reject(new Error("The editor didn't load.")); };
+    document.head.append(script);
+  });
+  return loading;
+}
+
+const schemas = new WeakMap();
+function schemaFor(PM) {
+  if (!schemas.has(PM)) schemas.set(PM, new PM.Schema(SCHEMA_SPEC));
+  return schemas.get(PM);
+}
+
+/** A note's Markdown as a document, plus what keeps untouched blocks exact. */
+function openDocument(PM, markdown) {
+  const schema = schemaFor(PM);
+  const parsed = parseNote(markdown, { artifact: (kind, source) => !!artifactFromBlock(kind, source, el) });
+  const nodes = parsed.blocks.map(block => schema.nodeFromJSON(block.json));
+  const doc = schema.node("doc", null, nodes.length ? nodes : [schema.nodes.paragraph.create()]);
+  doc.check();
+  return { parsed, nodes, doc };
+}
+
+const isEmptyDoc = doc => doc.childCount === 1 && doc.firstChild.type.name === "paragraph" && !doc.firstChild.content.size;
+const interactive = event => !!event.target.closest?.("input, select, textarea, button, a, label, summary, form, output, iframe, [contenteditable='true'], .calc-editor");
+
+// MARK: Node views (the live blocks keep their own DOM and behaviour)
+
+function nodeViews(PM, schema, { attachments, recalc, onBlockError }) {
+  const at = getPos => { const pos = getPos(); return typeof pos === "number" ? pos : null; };
+  return {
+    value(node, view, getPos) {
+      let current = node;
+      const dom = valueChip(node.attrs.source, el);
+      // A slider, switch or choice rewrites its own source; keep the note in step.
+      dom.addEventListener("input", () => {
+        const source = dom.dataset.valueSource ?? "";
+        const pos = at(getPos);
+        if (pos === null || source === current.attrs.source) return;
+        view.dispatch(view.state.tr.setNodeMarkup(pos, null, { source }));
+      });
+      return {
+        dom,
+        update(next) {
+          if (next.type !== current.type || next.attrs.source !== (dom.dataset.valueSource ?? "")) return false;
+          current = next;
+          return true;
+        },
+        stopEvent: event => event.target !== dom && interactive(event),
+        ignoreMutation: () => true,
+      };
+    },
+
+    artifact(node, view, getPos) {
+      let current = node;
+      let shown = null;
+      const dom = el("div", { class: "artifact-host", contenteditable: "false" });
+      const build = item => {
+        const figure = artifactFromBlock(item.attrs.kind, item.attrs.source, el);
+        shown = item.attrs.source;
+        if (figure) { figure.limaLive = true; dom.replaceChildren(figure); return; }
+        dom.replaceChildren(el("div", { class: "artifact-broken", role: "note" },
+          el("strong", { text: `This ${item.attrs.kind} block can't be shown.` }),
+          " Its source is kept as written. Open the Markdown source (⌘/) to fix it."));
+        onBlockError?.(item);
+      };
+      build(node);
+      // Its own controls (Edit, Save answers, a recipe's servings) and
+      // Duplicate change the DOM; the note follows in one transaction.
+      dom.addEventListener("input", () => {
+        const pos = at(getPos);
+        const [own, ...copies] = dom.querySelectorAll(":scope > figure[data-artifact]");
+        if (pos === null || !own) return;
+        const tr = view.state.tr;
+        const source = own.dataset.artifactSource ?? "";
+        if (source !== current.attrs.source) { shown = source; tr.setNodeMarkup(pos, null, { ...current.attrs, source }); }
+        if (copies.length) {
+          tr.insert(pos + current.nodeSize, [...copies].map(copy => schema.nodes.artifact.create({ kind: copy.dataset.artifact, source: copy.dataset.artifactSource ?? "" })));
+          for (const copy of copies) copy.remove();
+        }
+        if (tr.docChanged) view.dispatch(tr);
+      });
+      return {
+        dom,
+        update(next) {
+          if (next.type !== current.type) return false;
+          const rebuild = next.attrs.kind !== current.attrs.kind || next.attrs.source !== shown;
+          current = next;
+          if (rebuild) { build(next); recalc(); }
+          return true;
+        },
+        stopEvent: interactive,
+        ignoreMutation: () => true,
+      };
+    },
+
+    embed(node, view, getPos) {
+      const dom = el("div", { class: "embed-host", contenteditable: "false" });
+      const card = noteEmbed(node.attrs.url);
+      dom.append(card ?? el("p", { class: "artifact-broken", text: `This address can't be shown as a preview: ${node.attrs.url}` }));
+      hydrateEmbeds(dom);
+      dom.addEventListener("lima-embed-remove", event => {
+        event.stopPropagation();
+        const pos = at(getPos);
+        if (pos !== null) view.dispatch(view.state.tr.delete(pos, pos + node.nodeSize));
+      });
+      return { dom, update: next => next.type === node.type && next.attrs.url === node.attrs.url, stopEvent: interactive, ignoreMutation: () => true };
+    },
+
+    image(node) {
+      const { src, alt, width } = node.attrs;
+      let dom;
+      if (src.startsWith("lima-attachment:")) {
+        dom = el("img", { alt, "data-src": src });
+        attachments(src.slice("lima-attachment:".length)).then(url => { dom.src = url; }).catch(() => { dom.title = "This image is unavailable"; });
+      } else if (src.startsWith("data:image/")) dom = el("img", { alt, src });
+      // Addresses on the web aren't loaded into notes; the address stays.
+      else dom = el("span", { class: "note-image-remote", title: src, text: `[image: ${alt}]` });
+      if (width && dom.localName === "img") { dom.dataset.width = width; dom.style.width = width.endsWith("%") ? width : `${width}px`; }
+      return { dom, update: next => next.type === node.type && next.attrs.src === src && next.attrs.alt === alt && next.attrs.width === width };
+    },
+
+    list_item(node, view, getPos) {
+      if (node.attrs.checked === null) {
+        const dom = document.createElement("li");
+        return { dom, contentDOM: dom, update: next => next.type === node.type && next.attrs.checked === null };
+      }
+      let current = node;
+      const box = el("input", { type: "checkbox", contenteditable: "false", "aria-label": "Done" });
+      box.checked = !!node.attrs.checked;
+      const contentDOM = el("div", { class: "task-text" });
+      const dom = el("li", { class: "task" }, box, contentDOM);
+      box.addEventListener("change", () => {
+        const pos = at(getPos);
+        if (pos === null) return;
+        view.dispatch(view.state.tr.setNodeMarkup(pos, null, { checked: box.checked }));
+        // A milestone (a to-do with #milestone) ticked off: a celebration where you ticked it.
+        if (box.checked && /#milestone\b|🏁/i.test(dom.textContent)) {
+          const rect = box.getBoundingClientRect();
+          confetti(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        }
+      });
+      return {
+        dom, contentDOM,
+        update(next) {
+          if (next.type !== current.type || next.attrs.checked === null) return false;
+          current = next;
+          box.checked = !!next.attrs.checked;
+          return true;
+        },
+        stopEvent: event => event.target === box,
+        ignoreMutation: mutation => mutation.target === box || (mutation.type === "attributes" && mutation.target === dom),
+      };
+    },
+  };
+}
+
+// MARK: Find in note
+
+function findPlugin(PM) {
+  const key = new PM.PluginKey("lima-find");
+  const empty = { query: "", matches: [], index: -1, deco: PM.DecorationSet.empty, stale: false };
+  const search = (doc, query, index) => {
+    if (!query) return empty;
+    const needle = query.toLowerCase();
+    const matches = [];
+    doc.descendants((node, pos) => {
+      if (matches.length >= 2000) return false;
+      if (!node.isTextblock) return true;
+      // One character per position: leaves (values, images) are one character.
+      const text = node.textBetween(0, node.content.size, undefined, "￼").toLowerCase();
+      for (let at = text.indexOf(needle); at !== -1 && matches.length < 2000; at = text.indexOf(needle, at + needle.length)) {
+        matches.push({ from: pos + 1 + at, to: pos + 1 + at + needle.length });
+      }
+      return false;
+    });
+    const current = matches.length ? Math.max(0, Math.min(index, matches.length - 1)) : -1;
+    const deco = PM.DecorationSet.create(doc, matches.map((match, i) =>
+      PM.Decoration.inline(match.from, match.to, { class: i === current ? "note-find-match current" : "note-find-match" })));
+    return { query, matches, index: current, deco, stale: false };
+  };
+  const plugin = new PM.Plugin({
+    key,
+    state: {
+      init: () => empty,
+      apply(tr, value, _old, state) {
+        const meta = tr.getMeta(key);
+        if (meta) return search(state.doc, meta.query ?? value.query, meta.index ?? value.index);
+        if (!tr.docChanged || !value.query) return value;
+        return { ...value, deco: value.deco.map(tr.mapping, tr.doc), stale: true };
+      },
+    },
+    props: { decorations: state => key.getState(state).deco },
+  });
+  return { plugin, key };
+}
+
+// MARK: Commands
+
+function commands(PM, schema) {
+  const { nodes, marks } = schema;
+  const inItem = $pos => {
+    for (let depth = $pos.depth; depth > 0; depth--) if ($pos.node(depth).type === nodes.list_item) return depth;
+    return 0;
+  };
+  /** A to-do: the list item becomes one, or the line becomes a checklist. */
+  const task = (checked = false, toggle = true) => (state, dispatch) => {
+    const { $from } = state.selection;
+    const depth = inItem($from);
+    if (depth) {
+      const item = $from.node(depth);
+      if (dispatch) dispatch(state.tr.setNodeMarkup($from.before(depth), null, { checked: toggle && item.attrs.checked !== null ? null : checked }));
+      return true;
+    }
+    const range = $from.blockRange();
+    const wrapping = range && PM.findWrapping(range, nodes.bullet_list);
+    if (!wrapping) return false;
+    if (dispatch) {
+      const tr = state.tr.wrap(range, wrapping);
+      tr.setNodeMarkup(range.start + 1, null, { checked });
+      dispatch(tr.scrollIntoView());
+    }
+    return true;
+  };
+  /** A bulleted or numbered list, or back to text, or the other kind. */
+  const list = type => (state, dispatch) => {
+    const { $from } = state.selection;
+    const depth = inItem($from);
+    if (depth && $from.node(depth - 1).type === type) return PM.liftListItem(nodes.list_item)(state, dispatch);
+    if (depth) {
+      if (dispatch) dispatch(state.tr.setNodeMarkup($from.before(depth - 1), type));
+      return true;
+    }
+    return PM.wrapInList(type)(state, dispatch);
+  };
+  const hardBreak = (state, dispatch) => {
+    if (state.selection.$from.parent.type.spec.code) return false;
+    if (dispatch) dispatch(state.tr.replaceSelectionWith(nodes.hard_break.create()).scrollIntoView());
+    return true;
+  };
+  // Backspace at the start of a heading, quote or code block makes it text.
+  const resetBlock = (state, dispatch) => {
+    const { $from, empty } = state.selection;
+    if (!empty || $from.parentOffset || ![nodes.heading, nodes.blockquote, nodes.code_block].includes($from.parent.type)) return false;
+    return PM.setBlockType(nodes.paragraph)(state, dispatch);
+  };
+  // ``` then Return: a code block (with ```js, a JavaScript one).
+  const fenceOnEnter = (state, dispatch) => {
+    const { $from, empty } = state.selection;
+    const fence = $from.parent.type === nodes.paragraph && empty && $from.parentOffset === $from.parent.content.size && /^```([\w+-]{0,40})$/.exec($from.parent.textContent);
+    if (!fence) return false;
+    if (dispatch) {
+      const start = $from.start();
+      const tr = state.tr.delete(start, $from.pos);
+      dispatch(tr.setBlockType(start, start, nodes.code_block, { language: fence[1].toLowerCase() }).scrollIntoView());
+    }
+    return true;
+  };
+  const splitItem = (state, dispatch) => {
+    const depth = inItem(state.selection.$from);
+    const checked = depth ? state.selection.$from.node(depth).attrs.checked : null;
+    return PM.splitListItem(nodes.list_item, checked === null ? undefined : { checked: false })(state, dispatch);
+  };
+  const tickTask = (state, dispatch) => {
+    const { $from } = state.selection;
+    const depth = inItem($from);
+    if (!depth || $from.node(depth).attrs.checked === null) return false;
+    if (dispatch) dispatch(state.tr.setNodeMarkup($from.before(depth), null, { checked: !$from.node(depth).attrs.checked }));
+    return true;
+  };
+  return { task, list, hardBreak, resetBlock, fenceOnEnter, splitItem, tickTask, mark: name => PM.toggleMark(marks[name]) };
+}
+
+function inputRules(PM, schema, run) {
+  const { nodes, marks } = schema;
+  const markRule = (pattern, type) => new PM.InputRule(pattern, (state, match, start, end) => {
+    const inner = match[1];
+    const textStart = start + match[0].indexOf(inner);
+    const textEnd = textStart + inner.length;
+    const tr = state.tr;
+    if (textEnd < end) tr.delete(textEnd, end);
+    if (textStart > start) tr.delete(start, textStart);
+    return tr.addMark(start, start + inner.length, type.create()).removeStoredMark(type);
+  });
+  return PM.inputRules({ rules: [
+    PM.textblockTypeInputRule(/^(#{1,6})\s$/, nodes.heading, match => ({ level: match[1].length })),
+    PM.wrappingInputRule(/^\s*([-+*])\s$/, nodes.bullet_list),
+    PM.wrappingInputRule(/^(\d+)\.\s$/, nodes.ordered_list),
+    new PM.InputRule(/^\[( |x|X)?\]\s$/, (state, match, start, end) => {
+      let tr = state.tr.delete(start, end);
+      let applied = null;
+      run.task(/x/i.test(match[1] ?? ""), false)(state.apply(tr), next => { applied = next; });
+      if (!applied) return null;
+      for (const step of applied.steps) tr.step(step);
+      return tr;
+    }),
+    PM.textblockTypeInputRule(/^\s*>\s$/, nodes.blockquote),
+    PM.textblockTypeInputRule(/^```([\w+-]{0,40})\s$/, nodes.code_block, match => ({ language: match[1].toLowerCase() })),
+    new PM.InputRule(/^(?:---|\*\*\*)\s$/, (state, _match, start, end) => {
+      const $start = state.doc.resolve(start);
+      if ($start.parent.type !== nodes.paragraph || $start.depth !== 1) return null;
+      const tr = state.tr.replaceWith($start.before(), $start.after(), [nodes.horizontal_rule.create(), nodes.paragraph.create()]);
+      return tr.setSelection(PM.TextSelection.create(tr.doc, $start.before() + 2)).scrollIntoView();
+    }),
+    markRule(/\*\*([^*\s](?:[^*]*[^*\s])?)\*\*$/, marks.strong),
+    markRule(/(?<![*\w])\*([^*\s](?:[^*]*[^*\s])?)\*$/, marks.em),
+    markRule(/~~([^~\s](?:[^~]*[^~\s])?)~~$/, marks.strike),
+    markRule(/`([^`]+)`$/, marks.code),
+  ] });
+}
+
+/** Typing a new word starts a new undo step, so Undo takes back a word. */
+function startsWord(PM, state, tr) {
+  if (!tr.docChanged || tr.steps.length !== 1 || tr.getMeta("uiEvent") || !(tr.steps[0] instanceof PM.ReplaceStep)) return false;
+  const { from, slice } = tr.steps[0];
+  const inserted = slice.content.childCount === 1 && slice.content.firstChild.isText ? slice.content.firstChild.text : null;
+  if (!inserted || !/^\S/.test(inserted)) return false;
+  const before = state.doc.textBetween(Math.max(0, from - 1), from, "\n", "\n");
+  return !before || /\s/.test(before);
+}
+
+// MARK: The page
+
+export async function renderStructured(app, note, shared) {
+  const { placement, trashedNotice, relatedSection, attachments, dateLine, KINDS, valueProblem, encodeImage, downloadExport, shareNote, renderNote } = shared;
+  const PM = await loadProseMirror();
+  const schema = schemaFor(PM);
+  const run = commands(PM, schema);
+  let opened = openDocument(PM, note.markdown);
+
+  let dirty = false;
+  let editGeneration = 0;
+  let editedTitle = false;
+  let saving = Promise.resolve();
+  let conflicted = false;
+  let sourceMode = false;
+  const status = el("span", { class: "page-status", role: "status" });
+  const recover = el("button", { class: "ghost", hidden: true, onclick: saveCopy }, "Save a copy");
+  const title = el("input", { class: "page-title", value: note.title === "Untitled" ? "" : note.title, placeholder: "Untitled", "aria-label": "Title" });
+  const source = el("textarea", { class: "page-source", hidden: true, spellcheck: "false", "aria-label": "Markdown source" });
+
+  const recalc = debounce(() => view?.dom.limaRecalc?.(), 150);
+  const find = findPlugin(PM);
+  let typed = null;
+  let timing = null;
+  let keyStamp = null;
+  const plugins = () => [
+    inputRules(PM, schema, run),
+    new PM.Plugin({ props: { handleTextInput(_view, from, _to, text) { typed = { from, text }; return false; } } }),
+    PM.keymap({
+      "Mod-z": PM.undo, "Shift-Mod-z": PM.redo, "Mod-y": PM.redo,
+      "Mod-b": run.mark("strong"), "Mod-i": run.mark("em"), "Mod-e": run.mark("code"), "Shift-Mod-x": run.mark("strike"),
+      "Shift-Enter": run.hardBreak, "Enter": PM.chainCommands(run.fenceOnEnter, run.splitItem), "Mod-Enter": run.tickTask,
+      "Tab": PM.chainCommands(PM.goToNextCell(1), PM.sinkListItem(schema.nodes.list_item)),
+      "Shift-Tab": PM.chainCommands(PM.goToNextCell(-1), PM.liftListItem(schema.nodes.list_item)),
+      "Backspace": PM.chainCommands(PM.undoInputRule, run.resetBlock),
+      "Mod-Alt-0": PM.setBlockType(schema.nodes.paragraph),
+      "Mod-Alt-1": PM.setBlockType(schema.nodes.heading, { level: 1 }), "Mod-Alt-2": PM.setBlockType(schema.nodes.heading, { level: 2 }),
+      "Mod-Alt-3": PM.setBlockType(schema.nodes.heading, { level: 3 }),
+      "Shift-Mod-8": run.list(schema.nodes.bullet_list), "Shift-Mod-7": run.list(schema.nodes.ordered_list), "Shift-Mod-9": run.task(),
+    }),
+    PM.keymap(PM.baseKeymap),
+    PM.history({ depth: 500, newGroupDelay: 1000 }),
+    PM.dropCursor(), PM.gapCursor(), PM.tableEditing(),
+    find.plugin,
+    new PM.Plugin({ props: { attributes: state => ({ class: isEmptyDoc(state.doc) ? "page-body pm-note empty" : "page-body pm-note" }) } }),
+  ];
+  const stateFor = doc => PM.EditorState.create({ doc, plugins: plugins() });
+
+  const view = new PM.EditorView(null, {
+    state: stateFor(opened.doc),
+    nodeViews: nodeViews(PM, schema, { attachments, recalc: () => recalc(), onBlockError: null }),
+    attributes: { spellcheck: "true", role: "textbox", "aria-multiline": "true", "aria-label": "Page", "data-placeholder": "Start writing…" },
+    dispatchTransaction(tr) {
+      const before = view.state;
+      if (startsWord(PM, before, tr)) PM.closeHistory(tr);
+      view.updateState(before.apply(tr));
+      const trigger = typed;
+      typed = null;
+      if (tr.docChanged) edited(tr, before);
+      afterTransaction(tr, trigger);
+      if (timing && keyStamp !== null && tr.docChanged) {
+        void view.dom.offsetHeight;
+        timing.push(performance.now() - keyStamp);
+        keyStamp = null;
+      }
+    },
+    handleKeyDown: (_view, event) => menuKey(event),
+    handlePaste(_view, event) {
+      const files = imageFiles(event.clipboardData);
+      if (!files.length) return false;
+      event.preventDefault();
+      addImageFiles(files);
+      return true;
+    },
+    handleDrop(_view, event) {
+      const files = imageFiles(event.dataTransfer);
+      if (!files.length) return false;
+      event.preventDefault();
+      addImageFiles(files, view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos);
+      return true;
+    },
+    transformPastedHTML: cleanPastedHTML,
+    clipboardTextSerializer: slice => {
+      const blocks = [];
+      slice.content.forEach(child => blocks.push(serializeBlock(child)));
+      return blocks.filter(Boolean).join("\n\n") || slice.content.textBetween(0, slice.content.size, "\n\n");
+    },
+    handleClickOn(_view, _pos, node, _nodePos, event) {
+      const link = event.target.closest?.("a[href]");
+      if (!link || link.classList.contains("note-link") || !(event.metaKey || !view.hasFocus())) return false;
+      const href = link.getAttribute("href");
+      if (!openableHref(href)) return false;
+      event.preventDefault();
+      if (href.startsWith("lima-attachment:")) downloadAttachment(href, link.textContent);
+      else bridge.openTab(href);
+      return true;
+    },
+  });
+  wireValues(view.dom);
+
+  /** Site styling goes; a cell or quote keeps its words, lines as breaks. */
+  function cleanPastedHTML(html) {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    for (const node of doc.querySelectorAll("style, script, meta, link, template, noscript")) node.remove();
+    for (const holder of doc.querySelectorAll("td, th, blockquote")) {
+      const blocks = holder.querySelectorAll(":scope > :is(p, div, h1, h2, h3, h4, h5, h6, ul, ol, pre, section)");
+      blocks.forEach((block, index) => {
+        const words = doc.createDocumentFragment();
+        if (index) words.append(doc.createElement("br"));
+        words.append(...block.childNodes);
+        block.replaceWith(words);
+      });
+    }
+    return doc.body.innerHTML;
+  }
+
+  // MARK: Saving
+
+  const draft = () => ({
+    markdown: sourceMode ? source.value : serializeNote(view.state.doc, opened.parsed, opened.nodes),
+    title: title.value.trim() || "Untitled", editedTitle,
+  });
+  const idle = () => new Promise(resolve => (globalThis.requestIdleCallback ?? (fn => setTimeout(fn, 1)))(resolve, { timeout: 250 }));
+  // Writing the note waits for a quiet moment, so it never delays typing.
+  const save = debounce((immediate = false) => {
+    const generation = editGeneration;
+    saving = saving.then(async () => {
+      if (!immediate) await idle();
+      if (!dirty || conflicted) return;
+      const current = draft();
+      const edits = [];
+      if (current.markdown.trim() !== note.markdown.trim()) edits.push({ setMarkdown: { _0: current.markdown } });
+      if (current.editedTitle && (note.automaticTitle || current.title !== note.title)) edits.push({ setTitle: { _0: current.title } });
+      if (!edits.length) {
+        dirty = generation !== editGeneration;
+        status.textContent = "";
+        return;
+      }
+      status.textContent = "Saving…";
+      try {
+        note = await call("notes.apply", { id: note.id, edits, baseRevision: note.revision, author: "user" });
+        dirty = generation !== editGeneration;
+        if (!dirty) editedTitle = false;
+        if (!editedTitle && document.activeElement !== title) title.value = note.title === "Untitled" ? "" : note.title;
+        status.textContent = dirty ? "Saving…" : "Saved";
+        setPage(note.title, "note");
+      } catch (error) {
+        conflicted = /changed \(expected revision/.test(errorText(error));
+        recover.hidden = !conflicted;
+        status.textContent = conflicted
+          ? "This note changed elsewhere. Your edits are here. Save a copy to keep them."
+          : `Couldn’t save. ${errorText(error)}`;
+      }
+    });
+    return saving;
+  }, 300);
+
+  function markDirty() {
+    organization.noteEdited();
+    dirty = true;
+    editGeneration++;
+    if (!conflicted) save();
+  }
+
+  async function saveCopy() {
+    const current = draft();
+    try {
+      const copied = await bridge.browser("createNote", { kind: "classic", title: current.title + " (copy)" });
+      await call("notes.apply", { id: copied.id, edits: [{ setMarkdown: { _0: current.markdown } }], author: "user" });
+      status.textContent = "Copy saved";
+      bridge.openTab(`about:lima?note=${encodeURIComponent(copied.id)}`);
+    } catch (error) { status.textContent = errorText(error); }
+  }
+
+  function edited(tr, before) {
+    if (!tr.getMeta("lima-load")) markDirty();
+    recalc();
+    if (find.key.getState(view.state).stale) refind();
+    if (tr.getMeta("uiEvent") === "paste") uploadPastedImages(tr.mapping.map(before.selection.from, -1), view.state.selection.to);
+  }
+
+  // MARK: Images
+
+  const imageFile = el("input", { type: "file", accept: "image/*", hidden: true, onchange: () => {
+    const files = [...imageFile.files];
+    imageFile.value = "";
+    addImageFiles(files);
+  } });
+  const imageFiles = transfer => Array.from(transfer?.items ?? []).filter(item =>
+    item.kind === "file" && item.type.startsWith("image/")).map(item => item.getAsFile()).filter(Boolean);
+  async function addImageFiles(files, pos) {
+    for (const file of files) {
+      if (file.size > 25_000_000) { status.textContent = "That image is larger than 25 MB."; continue; }
+      status.textContent = "Adding image…";
+      try {
+        const { id } = await call("notes.attachment.put", { data: await encodeImage(file) });
+        if (!view.dom.isConnected) return;
+        if (typeof pos === "number" && pos <= view.state.doc.content.size) {
+          view.dispatch(view.state.tr.setSelection(PM.TextSelection.near(view.state.doc.resolve(pos))));
+          pos = undefined;
+        }
+        insertImage(id, file.name.replace(/\.[^.]+$/, ""));
+        status.textContent = "";
+      } catch (error) { status.textContent = errorText(error); }
+    }
+  }
+  async function imageFromAddress() {
+    const value = window.prompt("Image address (HTTPS) or a file path on this Mac");
+    if (!value?.trim()) return;
+    status.textContent = "Adding image…";
+    try {
+      const { id } = await call("notes.image.add", { source: value.trim() });
+      insertImage(id, "");
+      status.textContent = "";
+    } catch (error) { status.textContent = errorText(error); }
+  }
+  function insertImage(id, alt) {
+    insertBlock(schema.nodes.paragraph.create(null, schema.nodes.image.create({ src: `lima-attachment:${id}`, alt: alt.replace(/[\]|\n]/g, " ").trim() })));
+  }
+  /* Pictures pasted from a page are saved with the note, like a picture
+   * added from its address; if that fails the address stays. */
+  async function uploadPastedImages(from, to) {
+    const remote = new Set();
+    view.state.doc.nodesBetween(Math.max(0, from), Math.min(to, view.state.doc.content.size), node => {
+      if (node.type === schema.nodes.image && /^https?:\/\//.test(node.attrs.src)) remote.add(node.attrs.src);
+    });
+    for (const address of remote) {
+      try {
+        const { id } = await call("notes.image.add", { source: address });
+        const tr = view.state.tr;
+        view.state.doc.descendants((node, pos) => {
+          if (node.type === schema.nodes.image && node.attrs.src === address) tr.setNodeMarkup(pos, null, { ...node.attrs, src: `lima-attachment:${id}` });
+        });
+        if (tr.docChanged) view.dispatch(tr.setMeta("addToHistory", false));
+      } catch (error) { status.textContent = `Couldn’t keep a pasted picture: ${errorText(error)}`; }
+    }
+  }
+  async function downloadAttachment(href, label) {
+    try {
+      const url = await attachments(href.slice("lima-attachment:".length));
+      const link = el("a", { href: url, download: `${label.replace(/[\\/:*?"<>|]/g, "-").replace(/\.pdf$/i, "")}.pdf` });
+      document.body.append(link);
+      link.click();
+      link.remove();
+    } catch (error) { status.textContent = `This attachment is unavailable. ${errorText(error)}`; }
+  }
+
+  // Click an image to size it: S, M, L or full width.
+  const sizeSteps = [["25%", "S"], ["50%", "M"], ["75%", "L"], ["100%", "Full"]];
+  const sizeBar = el("div", { class: "image-size", role: "toolbar", "aria-label": "Image size", hidden: true },
+    sizeSteps.map(([width, label]) => el("button", { type: "button", class: "fmt", "data-width": width, title: width === "100%" ? "Full width" : `${width} wide`,
+      onmousedown: event => event.preventDefault(),
+      onclick: () => {
+        const { selection } = view.state;
+        if (!(selection instanceof PM.NodeSelection) || selection.node.type !== schema.nodes.image) return;
+        view.dispatch(view.state.tr.setNodeMarkup(selection.from, null, { ...selection.node.attrs, width: width === "100%" ? null : width })
+          .setSelection(PM.NodeSelection.create(view.state.doc, selection.from)));
+      } }, label)));
+  function placeSizeBar() {
+    const { selection } = view.state;
+    const image = selection instanceof PM.NodeSelection && selection.node.type === schema.nodes.image ? view.nodeDOM(selection.from) : null;
+    sizeBar.hidden = !image;
+    if (!image) return;
+    const rect = image.getBoundingClientRect();
+    sizeBar.style.top = `${Math.max(8, rect.top + 8)}px`;
+    sizeBar.style.left = `${rect.left + 8}px`;
+    for (const button of sizeBar.children) button.setAttribute("aria-pressed", String(button.dataset.width === (selection.node.attrs.width ?? "100%")));
+  }
+  addEventListener("scroll", () => { sizeBar.hidden = true; }, { passive: true, capture: true });
+
+  // MARK: Blocks
+
+  /** Puts a block after the current one (or in place of an empty line) and
+   * leaves the cursor on a line after it. */
+  function insertBlock(node, { focus = true } = {}) {
+    const { state } = view;
+    const { $from } = state.selection;
+    const tr = state.tr;
+    let at = null;
+    if ($from.parent.type === schema.nodes.paragraph && !$from.parent.content.size && $from.depth >= 1 &&
+        $from.node($from.depth - 1).canReplaceWith($from.index($from.depth - 1), $from.indexAfter($from.depth - 1), node.type)) {
+      at = $from.before();
+      tr.replaceWith(at, $from.after(), node);
+    } else {
+      for (let depth = $from.depth; depth > 0; depth--) {
+        const index = $from.indexAfter(depth - 1);
+        if ($from.node(depth - 1).canReplaceWith(index, index, node.type)) { at = $from.after(depth); break; }
+      }
+      if (at === null) at = state.doc.content.size;
+      tr.insert(at, node);
+    }
+    const end = at + node.nodeSize;
+    const next = tr.doc.resolve(end).nodeAfter;
+    if (!next || !next.isTextblock) tr.insert(end, schema.nodes.paragraph.create());
+    tr.setSelection(PM.TextSelection.near(tr.doc.resolve(end + 1)));
+    view.dispatch(tr.scrollIntoView());
+    if (focus) view.focus();
+    return at;
+  }
+  function insertTable() {
+    if (PM.isInTable(view.state)) return;
+    const cell = (type, words) => schema.nodes[type].create(null, words ? schema.text(words) : null);
+    insertBlock(schema.nodes.table.create(null, [
+      schema.nodes.table_row.create(null, [cell("table_header", "Column 1"), cell("table_header", "Column 2")]),
+      schema.nodes.table_row.create(null, [cell("table_cell"), cell("table_cell")]),
+    ]));
+  }
+  function insertArtifact(kind, spec, edit = false) {
+    const at = insertBlock(schema.nodes.artifact.create({ kind, source: JSON.stringify(spec) }));
+    recalc();
+    if (edit) view.nodeDOM(at)?.querySelector(".artifact-edit")?.click();
+  }
+  const insertCalculator = () => insertArtifact("calculator", JSON.parse(CALCULATOR_TEMPLATE));
+  const insertChart = () => insertArtifact("chart", { title: "Chart", values: [{ label: "A", value: 3 }, { label: "B", formula: "tasks" }] });
+  function insertEmbed() {
+    const value = window.prompt("Paste an HTTPS or local preview URL");
+    if (!value) return;
+    const url = embedURL(value.trim());
+    if (!url) { status.textContent = "Enter an HTTPS or local preview URL."; return; }
+    insertBlock(schema.nodes.embed.create({ url }));
+  }
+  function insertLink() {
+    const input = window.prompt("Link address", "https://");
+    if (!input) return;
+    let url;
+    try { url = new URL(input.trim()); } catch { status.textContent = "Enter a valid link address."; return; }
+    if (!["https:", "http:"].includes(url.protocol) && !url.href.startsWith("about:lima")) {
+      status.textContent = "Enter an HTTPS, HTTP, or Lima link.";
+      return;
+    }
+    const mark = schema.marks.link.create({ href: url.href });
+    const { state } = view;
+    view.dispatch(state.selection.empty
+      ? state.tr.insert(state.selection.from, schema.text(url.href, [mark]))
+      : state.tr.removeMark(state.selection.from, state.selection.to).addMark(state.selection.from, state.selection.to, mark));
+    view.focus();
+  }
+  function insertValue(sourceText, from = null) {
+    const { state } = view;
+    const tr = state.tr;
+    const chip = schema.nodes.value.create({ source: sourceText });
+    // Replace the @ that opened the picker with the block.
+    if (from !== null && state.doc.textBetween(from, Math.min(from + 1, state.doc.content.size)) === "@") tr.replaceWith(from, from + 1, [chip, schema.text(" ")]);
+    else tr.replaceSelectionWith(chip).insertText(" ");
+    view.dispatch(tr.scrollIntoView());
+    view.focus();
+    recalc();
+  }
+  function insertNoteLink(noteTitle, from = null) {
+    const link = schema.nodes.note_link.create({ title: noteTitle.trim() });
+    const tr = view.state.tr;
+    if (from !== null) tr.replaceWith(from, view.state.selection.from, [link, schema.text(" ")]);
+    else tr.replaceSelectionWith(link).insertText(" ");
+    view.dispatch(tr.scrollIntoView());
+    view.focus();
+  }
+  function setColumns(count) {
+    const { $from } = view.state.selection;
+    if ($from.depth < 1) return;
+    const top = $from.node(1);
+    const pos = $from.before(1);
+    const { columns, column, paragraph } = schema.nodes;
+    let next;
+    if (top.type === columns) {
+      const parts = [];
+      top.forEach(child => parts.push(child.content));
+      if (count === 1) next = parts.reduce((all, part) => all.append(part));
+      else {
+        // Fewer columns: the extra content joins the last one kept.
+        while (parts.length > count) { const extra = parts.pop(); parts[parts.length - 1] = parts.at(-1).append(extra); }
+        while (parts.length < count) parts.push(PM.Fragment.from(paragraph.create()));
+        next = columns.create(null, parts.map(part => column.create(null, part)));
+      }
+    } else if (count > 1) next = columns.create(null, [column.create(null, top), ...Array.from({ length: count - 1 }, () => column.create(null, paragraph.create()))]);
+    if (!next) return;
+    const tr = view.state.tr.replaceWith(pos, pos + top.nodeSize, next);
+    view.dispatch(tr.setSelection(PM.TextSelection.near(tr.doc.resolve(pos + 2))).scrollIntoView());
+    view.focus();
+  }
+  const columnCount = () => {
+    const { $from } = view.state.selection;
+    return $from.depth >= 1 && $from.node(1).type === schema.nodes.columns ? $from.node(1).childCount : 1;
+  };
+
+  // MARK: Toolbar
+
+  const exec = command => () => { command(view.state, view.dispatch, view); view.focus(); };
+  const tool = (iconOrText, label, fn) => el("button", { class: "fmt", title: label, "aria-label": label,
+    onmousedown: event => event.preventDefault(), onclick: () => fn() },
+  typeof iconOrText === "string" && iconOrText.length < 3 ? el("span", { text: iconOrText }) : iconOrText);
+  const tableTools = [
+    tool("+ Row", "Add row below", exec(PM.addRowAfter)), tool("+ Column", "Add column after", exec(PM.addColumnAfter)),
+    tool("− Row", "Delete this row", exec(PM.deleteRow)), tool("− Column", "Delete this column", exec(PM.deleteColumn)),
+    tool(icon("trash"), "Delete table", exec(PM.deleteTable)),
+  ];
+  const styles = [["p", "Text"], ["h1", "Heading"], ["h2", "Subheading"], ["h3", "Small heading"]];
+  const styleSelect = el("select", { class: "fmt-select fmt-style", title: "Text style", "aria-label": "Text style",
+    onchange: () => {
+      const level = Number(styleSelect.value.slice(1));
+      exec(level ? PM.setBlockType(schema.nodes.heading, { level }) : PM.setBlockType(schema.nodes.paragraph))();
+    } }, styles.map(([value, text]) => el("option", { value, text })));
+  const menus = [];
+  const menu = (iconOrText, label, items) => {
+    const list = el("div", { class: "fmt-menu", role: "menu", hidden: true });
+    const button = el("button", { class: "fmt fmt-menu-button", title: label, "aria-label": label, "aria-haspopup": "menu", "aria-expanded": "false",
+      onmousedown: event => event.preventDefault(), onclick: () => toggle(list.hidden) },
+    typeof iconOrText === "string" ? el("span", { text: iconOrText }) : iconOrText, icon("chevron", "icon fmt-caret"));
+    const toggle = open => {
+      if (open) for (const other of menus) if (other !== entry) other.close();
+      if (list.hidden === !open) return;
+      if (open) fill();
+      list.hidden = !open;
+      button.setAttribute("aria-expanded", String(open));
+      if (open) list.querySelector("button")?.focus({ preventScroll: true });
+    };
+    const fill = () => list.replaceChildren(...items().map(item => item === "-" ? el("i", { class: "fmt-menu-sep", role: "separator" })
+      : el("button", { class: "fmt-menu-item", role: "menuitem", disabled: item.disabled ? "" : null,
+        onmousedown: event => event.preventDefault(),
+        onclick: () => { toggle(false); if (!item.keepFocus) view.focus(); item.run(); } },
+      item.icon ? icon(item.icon) : el("span", { class: "fmt-menu-blank" }), el("span", { text: item.label }), item.hint ? el("kbd", { text: item.hint }) : null)));
+    const entry = { close: () => toggle(false) };
+    menus.push(entry);
+    list.addEventListener("keydown", event => {
+      if (event.key === "Escape") { toggle(false); button.focus(); }
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const buttons = [...list.querySelectorAll("button:not([disabled])")];
+        buttons[(buttons.indexOf(document.activeElement) + (event.key === "ArrowDown" ? 1 : buttons.length - 1)) % buttons.length]?.focus();
+      }
+    });
+    return el("span", { class: "fmt-menu-wrap" }, button, list);
+  };
+  const closeMenus = event => { if (!event.target.closest?.(".fmt-menu-wrap")) for (const entry of menus) entry.close(); };
+  document.addEventListener("mousedown", closeMenus);
+
+  let archived = false;
+  const archivedNotice = el("div", { class: "notice", hidden: true }, "This note is archived. ", el("button", { onclick: () => setArchived(false) }, "Restore"));
+  const organization = placement(note.id, status, current => {
+    archived = current.archived;
+    archivedNotice.hidden = !archived;
+  });
+  const setArchived = value => organization.change(() => bridge.browser(value ? "archiveNote" : "unarchiveNote", { noteId: note.id }));
+  const exportNote = format => downloadExport(title.value, format, { markdown: () => draft().markdown, body: view.dom });
+
+  const insertMenu = menu(icon("plus"), "Insert", () => [
+    { label: "Table", icon: "table", run: insertTable },
+    { label: "Image from a file…", icon: "image", run: () => imageFile.click(), keepFocus: true },
+    { label: "Image from an address…", icon: "globe", run: imageFromAddress },
+    { label: "Calculator", icon: "calc", run: insertCalculator },
+    { label: "Chart", icon: "calc", run: insertChart },
+    { label: "Value or formula (@)", icon: "hash", run: () => { view.dispatch(view.state.tr.insertText("@")); openValues(view.state.selection.from - 1); } },
+    { label: "Link to a note…", icon: "note", run: () => noteLinkForm(null) },
+    { label: "Values & formulas help", icon: "calc", run: () => bridge.openTab("about:lima?view=notes-help") },
+    { label: "Embed a page…", icon: "link", run: insertEmbed },
+  ]);
+  const moreMenu = menu(icon("more"), "More", () => [
+    { label: "Strikethrough", hint: "⇧⌘X", run: exec(run.mark("strike")) },
+    { label: "Inline code", hint: "⌘E", run: exec(run.mark("code")) },
+    { label: "Numbered list", run: exec(run.list(schema.nodes.ordered_list)) },
+    { label: "Quote", run: exec(PM.setBlockType(schema.nodes.blockquote)) },
+    { label: "Code block", run: exec(PM.setBlockType(schema.nodes.code_block)) },
+    "-",
+    ...[1, 2, 3].map(count => ({ label: count === 1 ? "One column" : `${count} columns`, disabled: columnCount() === count, run: () => setColumns(count) })),
+    "-",
+    { label: "Undo", hint: "⌘Z", run: exec(PM.undo) },
+    { label: "Redo", hint: "⇧⌘Z", run: exec(PM.redo) },
+    { label: "Find in note", hint: "⌘F", run: openFind, keepFocus: true },
+    { label: sourceMode ? "Back to the page" : "Markdown source", hint: "⌘/", run: toggleSource, keepFocus: true },
+    "-",
+    { label: "Copy share link", icon: "link", run: () => shareNote(draft(), status) },
+    { label: "Export as Plain Text", icon: "download", run: () => exportNote("txt") },
+    { label: "Export as Markdown", icon: "download", run: () => exportNote("md") },
+    { label: "Export as HTML (values as they are now)", icon: "download", run: () => exportNote("html") },
+    { label: "Print or save as PDF…", icon: "download", run: () => print() },
+    { label: archived ? "Restore from archive" : "Archive note", icon: "archive", run: () => setArchived(!archived) },
+  ]);
+  const toolbar = el("div", { class: "page-tools", role: "toolbar" },
+    styleSelect, el("i", { class: "sep" }),
+    tool("B", "Bold (⌘B)", exec(run.mark("strong"))), tool("I", "Italic (⌘I)", exec(run.mark("em"))), tool(icon("link"), "Link (⌘K)", insertLink),
+    el("i", { class: "sep" }),
+    tool(icon("list"), "Bulleted list", exec(run.list(schema.nodes.bullet_list))), tool(icon("checkbox"), "To-do", exec(run.task())),
+    ...tableTools,
+    el("i", { class: "sep" }),
+    insertMenu, moreMenu, imageFile,
+    tool(icon("mic"), "Dictate (⌃⌥D)", () => bridge.browser("dictate", { noteId: note.id })),
+    el("span", { class: "spacer" }), status, recover);
+
+  let toolbarFrame = 0;
+  function paintToolbar() {
+    toolbarFrame = 0;
+    const { $from } = view.state.selection;
+    const inTable = PM.isInTable(view.state);
+    for (const button of tableTools) button.hidden = button.disabled = !inTable;
+    const level = $from.parent.type === schema.nodes.heading ? $from.parent.attrs.level : 0;
+    if (document.activeElement !== styleSelect) styleSelect.value = level && level <= 3 ? `h${level}` : "p";
+    placeSizeBar();
+  }
+
+  // MARK: Slash menu, @ values and forms
+
+  const picker = el("div", { class: "value-picker", role: "listbox", "aria-label": "Insert", hidden: true });
+  let menuState = null; // { kind: "slash" | "values", from, items, index }
+  const SLASH_FIRST = () => [
+    { label: "Heading", detail: "large title", run: exec(PM.setBlockType(schema.nodes.heading, { level: 1 })) },
+    { label: "Checklist", detail: "to-do items", run: exec(run.task(false, false)) },
+    { label: "Table", run: insertTable },
+    { label: "Image", detail: "from a file", run: () => imageFile.click() },
+    { label: "Code", detail: "a code block", run: exec(PM.setBlockType(schema.nodes.code_block)) },
+    { label: "Quote", run: exec(PM.setBlockType(schema.nodes.blockquote)) },
+    { label: "Link to Note", detail: "another note by name", run: () => noteLinkForm(null) },
+    { label: "Calculator", detail: "inputs and computed rows", run: insertCalculator },
+    { label: "Chart", detail: "bars from values or formulas", run: insertChart },
+  ];
+  const SLASH_MORE = () => [
+    { label: "Subheading", detail: "section title", run: exec(PM.setBlockType(schema.nodes.heading, { level: 2 })) },
+    { label: "Small heading", run: exec(PM.setBlockType(schema.nodes.heading, { level: 3 })) },
+    { label: "Text", detail: "plain paragraph", run: exec(PM.setBlockType(schema.nodes.paragraph)) },
+    { label: "Bulleted list", run: exec(run.list(schema.nodes.bullet_list)) },
+    { label: "Numbered list", run: exec(run.list(schema.nodes.ordered_list)) },
+    { label: "Divider", detail: "a line across", run: () => insertBlock(schema.nodes.horizontal_rule.create()) },
+    { label: "Two columns", run: () => setColumns(2) },
+    { label: "Three columns", run: () => setColumns(3) },
+    ...Object.entries(KINDS).map(([kind, spec]) => ({ label: `${spec.label}…`, detail: spec.detail, form: kind })),
+    { label: "Progress", detail: "how much of the checklist is done", run: () => insertValue("done / tasks as progress") },
+    { label: "Show when…", detail: "a section that appears on a condition", run: () => insertArtifact("when", { when: Object.keys(noteScope(view.dom))[0] ?? "yes", markdown: "Shown when the condition holds." }, true) },
+    { label: "Image from an address…", run: imageFromAddress },
+    { label: "Embed a page…", run: insertEmbed },
+  ];
+  function closePicker() { picker.hidden = true; menuState = null; delete picker.dataset.mode; }
+  function placePicker(pos) {
+    const rect = view.coordsAtPos(Math.min(pos, view.state.doc.content.size));
+    picker.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - 280))}px`;
+    picker.style.top = `${Math.min(rect.bottom + 6, innerHeight - 320)}px`;
+    picker.hidden = false;
+  }
+  function paintPicker() {
+    picker.replaceChildren(...menuState.items.map((item, index) => item === "-" ? el("i", { class: "fmt-menu-sep", role: "separator" })
+      : el("button", { type: "button", role: "option", class: "value-picker-item", "aria-selected": String(index === menuState.index),
+        onmousedown: event => event.preventDefault(), onclick: () => choose(index) },
+      el("span", { class: "value-picker-label", text: item.label }), item.detail ? el("span", { class: "value-picker-detail", text: item.detail }) : null)));
+    picker.querySelector("[aria-selected='true']")?.scrollIntoView({ block: "nearest" });
+  }
+  function filterSlash() {
+    const { state } = view;
+    const to = state.selection.from;
+    if (!menuState || to <= menuState.from || !state.selection.empty) return closePicker();
+    const typed = state.doc.textBetween(menuState.from, to, "\n", "￼");
+    const query = typed.slice(1).toLowerCase();
+    if (!typed.startsWith("/") || query.length > 24 || /\n|\s\s/.test(query)) return closePicker();
+    const items = query
+      ? [...SLASH_FIRST(), ...SLASH_MORE()].filter(item => item.label.toLowerCase().includes(query) || (item.detail ?? "").includes(query))
+      : [...SLASH_FIRST(), "-", ...SLASH_MORE()];
+    if (!items.length) return closePicker();
+    menuState.items = items;
+    menuState.index = 0;
+    picker.dataset.mode = "slash";
+    paintPicker();
+    placePicker(menuState.from);
+  }
+  function openValues(from) {
+    // The note's own values first, then facts (checklist, table columns).
+    const scope = noteScope(view.dom);
+    const facts = noteFacts(view.dom);
+    const entries = Object.entries(scope).sort(([a], [b]) => Number(Object.hasOwn(facts, a)) - Number(Object.hasOwn(facts, b)));
+    menuState = { kind: "values", from, index: 0, items: [
+      ...entries.slice(0, 10).map(([name, value]) => ({ label: name, detail: `${Object.hasOwn(facts, name) ? "note · " : ""}${Math.round(value * 100) / 100}`, use: name })),
+      ...Object.entries(KINDS).map(([kind, spec]) => ({ label: `${spec.label}…`, detail: spec.detail, form: kind })),
+    ] };
+    delete picker.dataset.mode;
+    paintPicker();
+    placePicker(from);
+  }
+  function choose(index) {
+    const item = menuState?.items[index];
+    if (!item || item === "-") return closePicker();
+    const { kind, from } = menuState;
+    if (kind === "slash") {
+      // Remove the "/…" that opened the menu, then insert the block there.
+      view.dispatch(view.state.tr.delete(from, view.state.selection.from));
+      closePicker();
+      if (item.form) return valueForm(item.form, null);
+      return item.run();
+    }
+    if (item.use) { closePicker(); return insertValue(item.use, from); }
+    valueForm(item.form, from);
+  }
+  function menuKey(event) {
+    if (picker.hidden || !menuState || picker.dataset.mode === "form") return false;
+    const selectable = menuState.items.map((item, index) => item === "-" ? -1 : index).filter(index => index >= 0);
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      const at = selectable.indexOf(menuState.index);
+      menuState.index = selectable[(at + (event.key === "ArrowDown" ? 1 : selectable.length - 1)) % selectable.length];
+      paintPicker();
+      return true;
+    }
+    if (event.key === "Enter" || event.key === "Tab") { choose(menuState.index); return true; }
+    if (event.key === "Escape") { closePicker(); return true; }
+    return false;
+  }
+  function afterTransaction(tr, trigger) {
+    if (tr.docChanged || tr.selectionSet) toolbarFrame ||= requestAnimationFrame(paintToolbar);
+    const { $from } = view.state.selection;
+    if (trigger?.text === "/" && !menuState && $from.parent.type === schema.nodes.paragraph && $from.parent.textContent === "/") {
+      menuState = { kind: "slash", from: trigger.from, items: [], index: 0 };
+      filterSlash();
+    } else if (trigger?.text === "@" && !$from.parent.type.spec.code) openValues(trigger.from);
+    else if (menuState?.kind === "slash" && picker.dataset.mode !== "form") filterSlash();
+    else if (menuState && picker.dataset.mode !== "form" && (tr.docChanged || $from.pos <= menuState.from)) closePicker();
+  }
+  view.dom.addEventListener("blur", () => setTimeout(() => { if (!picker.contains(document.activeElement)) closePicker(); }, 150));
+
+  /* A kind's small form; Insert turns it into the block's Markdown ({{…}})
+   * and checks it first, saying in words what's missing. */
+  function valueForm(kind, from) {
+    const spec = KINDS[kind];
+    const names = Object.keys(noteScope(view.dom));
+    const inputs = {};
+    const error = el("p", { class: "value-form-error", role: "alert", hidden: true });
+    const back = () => { closePicker(); view.focus(); };
+    const insert = () => {
+      const values = Object.fromEntries(Object.entries(inputs).map(([key, input]) => [key, input.type === "checkbox" ? input.checked : input.value.trim()]));
+      const text = spec.source(values);
+      const problem = valueProblem(kind, values, parseValueSource(text), names);
+      if (problem) { error.textContent = problem; error.hidden = false; return; }
+      back();
+      insertValue(text, from);
+    };
+    const form = el("form", { class: "value-form", onsubmit: event => { event.preventDefault(); insert(); } },
+      el("p", { class: "value-form-title", text: spec.label }),
+      spec.fields.map(([key, label, placeholder, type]) => {
+        inputs[key] = el("input", type === "checkbox" ? { type: "checkbox" } : type === "date" ? { type: "date", value: new Date().toISOString().slice(0, 10) }
+          : { type: "text", placeholder, autocomplete: "off", spellcheck: "false" });
+        return el("label", { class: `value-form-field${type === "checkbox" ? " inline" : ""}` }, el("span", { text: label }), inputs[key]);
+      }),
+      kind === "formula" && names.length ? el("p", { class: "value-form-hint", text: `Values here: ${names.slice(0, 10).join(", ")}${names.length > 10 ? "…" : ""}` }) : null,
+      error,
+      el("div", { class: "value-form-actions" },
+        el("button", { type: "button", class: "ghost", onclick: back }, "Cancel"),
+        el("button", { type: "submit", class: "primary" }, "Insert")));
+    form.addEventListener("keydown", event => { if (event.key === "Escape") { event.preventDefault(); back(); } event.stopPropagation(); });
+    menuState = { kind: "form", from, items: [], index: 0 };
+    picker.replaceChildren(form);
+    picker.dataset.mode = "form";
+    placePicker(from ?? view.state.selection.from);
+    Object.values(inputs)[0]?.focus();
+  }
+  /** Link to Note: pick a note by name (or name one that doesn't exist yet). */
+  async function noteLinkForm(from) {
+    const at = view.state.selection.from;
+    const input = el("input", { type: "search", placeholder: "Note name", autocomplete: "off", "aria-label": "Note name" });
+    const list = el("div", { class: "note-link-choices" });
+    let notes = [];
+    const pick = name => { closePicker(); view.focus(); if (name.trim()) insertNoteLink(name, from); };
+    const paint = () => {
+      const query = input.value.trim().toLowerCase();
+      list.replaceChildren(...notes.filter(entry => !query || entry.toLowerCase().includes(query)).slice(0, 8).map(entry =>
+        el("button", { type: "button", class: "value-picker-item", onclick: () => pick(entry) }, el("span", { class: "value-picker-label", text: entry }))));
+    };
+    const form = el("form", { class: "value-form", onsubmit: event => { event.preventDefault(); pick(list.querySelector("button")?.textContent ?? input.value); } },
+      el("p", { class: "value-form-title", text: "Link to Note" }), input, list,
+      el("div", { class: "value-form-actions" }, el("button", { type: "button", class: "ghost", onclick: () => { closePicker(); view.focus(); } }, "Cancel")));
+    form.addEventListener("keydown", event => { if (event.key === "Escape") { event.preventDefault(); closePicker(); view.focus(); } event.stopPropagation(); });
+    input.addEventListener("input", paint);
+    menuState = { kind: "form", from, items: [], index: 0 };
+    picker.replaceChildren(form);
+    picker.dataset.mode = "form";
+    placePicker(at);
+    input.focus();
+    try {
+      notes = (await call("notes.list")).filter(entry => !entry.trashed && entry.id !== note.id).map(entry => entry.title || "Untitled");
+      paint();
+    } catch (error) { list.replaceChildren(el("p", { class: "value-form-error", text: errorText(error) })); }
+  }
+
+  // MARK: Find (⌘F) and Markdown source (⌘/)
+
+  const findInput = el("input", { type: "search", placeholder: "Find in note", "aria-label": "Find in note", autocomplete: "off" });
+  const findCount = el("span", { class: "muted note-find-count", role: "status" });
+  const findBar = el("div", { class: "note-find", role: "search", hidden: true }, findInput, findCount,
+    el("button", { type: "button", class: "ghost", title: "Previous (⇧⌘G)", "aria-label": "Previous match", onclick: () => stepFind(-1) }, "↑"),
+    el("button", { type: "button", class: "ghost", title: "Next (⌘G)", "aria-label": "Next match", onclick: () => stepFind(1) }, "↓"),
+    el("button", { type: "button", class: "ghost", "aria-label": "Close find", onclick: () => closeFind() }, "Done"));
+  function showMatch(select) {
+    const found = find.key.getState(view.state);
+    findCount.textContent = !found.query ? "" : found.matches.length ? `${found.index + 1} of ${found.matches.length}${found.matches.length >= 2000 ? "+" : ""}` : "No matches";
+    const match = found.matches[found.index];
+    if (!match || !select) return;
+    view.dispatch(view.state.tr.setSelection(PM.TextSelection.create(view.state.doc, match.from, match.to)).scrollIntoView());
+  }
+  function searchFor(query, index = 0, select = true) {
+    view.dispatch(view.state.tr.setMeta(find.key, { query, index }));
+    showMatch(select);
+  }
+  const refind = debounce(() => {
+    const found = find.key.getState(view.state);
+    if (found.query && found.stale) searchFor(found.query, found.index, false);
+  }, 250);
+  function stepFind(delta) {
+    const found = find.key.getState(view.state);
+    if (found.stale || found.query !== findInput.value) return searchFor(findInput.value, 0);
+    if (!found.matches.length) return;
+    searchFor(found.query, (found.index + delta + found.matches.length) % found.matches.length);
+  }
+  function openFind() {
+    findBar.hidden = false;
+    const { state } = view;
+    const selected = state.selection.empty ? "" : state.doc.textBetween(state.selection.from, state.selection.to, " ").slice(0, 100);
+    if (selected && !selected.includes("\n")) findInput.value = selected;
+    findInput.focus();
+    findInput.select();
+    if (findInput.value) searchFor(findInput.value, 0, false);
+  }
+  function closeFind() {
+    findBar.hidden = true;
+    view.dispatch(view.state.tr.setMeta(find.key, { query: "", index: -1 }));
+    findCount.textContent = "";
+    view.focus();
+  }
+  findInput.addEventListener("input", debounce(() => searchFor(findInput.value, 0), 120));
+  findInput.addEventListener("keydown", event => {
+    if (event.key === "Enter") { event.preventDefault(); stepFind(event.shiftKey ? -1 : 1); }
+    else if (event.key === "Escape") { event.preventDefault(); closeFind(); }
+  });
+
+  function toggleSource() {
+    if (!sourceMode) {
+      source.value = serializeNote(view.state.doc, opened.parsed, opened.nodes);
+      source.dataset.shown = source.value;
+      sourceMode = true;
+      view.dom.hidden = true;
+      source.hidden = false;
+      source.style.height = `${Math.max(320, source.scrollHeight + 24)}px`;
+      source.focus();
+    } else {
+      sourceMode = false;
+      source.hidden = true;
+      view.dom.hidden = false;
+      if (source.value !== source.dataset.shown) {
+        // The source as typed becomes the document, as one undoable change.
+        try {
+          const next = openDocument(PM, source.value);
+          opened = next;
+          view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, next.doc.content).setMeta("lima-load", true));
+          recalc();
+        } catch (error) { status.textContent = `That Markdown couldn't be read: ${errorText(error)}`; }
+      }
+      view.focus();
+    }
+  }
+  source.addEventListener("input", () => { source.style.height = `${Math.max(320, source.scrollHeight + 24)}px`; markDirty(); });
+
+  // MARK: Page
+
+  setPage(note.title || "Untitled", "note");
+  app.replaceChildren(el("div", { class: "page-wrap" },
+    trashedNotice(note, () => renderNote(app, note.id)) ?? "", archivedNotice,
+    toolbar, findBar, sizeBar, picker,
+    el("article", { class: "page-sheet" }, title, el("div", { class: "page-date", text: dateLine(note.createdAt) }), organization.node,
+      view.dom, source, relatedSection(note))));
+  paintToolbar();
+  recalc();
+
+  // Remote edits (an agent, another window) show while you're not editing.
+  const unsubscribe = onEvent(message => {
+    if (message.event === "notes.changed" && message.data.id === note.id && message.data.revision > note.revision &&
+        !dirty && !sourceMode && !view.hasFocus()) {
+      note = message.data;
+      if (document.activeElement !== title) title.value = note.title === "Untitled" ? "" : note.title;
+      setPage(note.title, "note");
+      opened = openDocument(PM, note.markdown);
+      view.updateState(stateFor(opened.doc));
+      recalc();
+    }
+    // Dictation started in this note lands at the cursor.
+    if (message.event === "dictation.result" && message.data.target === note.id && message.data.text) {
+      const { state } = view;
+      const words = (state.doc.textContent.trim() ? " " : "") + message.data.text;
+      view.dispatch(view.hasFocus() ? state.tr.insertText(words) : state.tr.insertText(words, PM.Selection.atEnd(state.doc).from));
+      view.focus();
+    }
+  });
+
+  title.addEventListener("input", () => { editedTitle = true; markDirty(); });
+  title.addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); view.focus(); } });
+  const flush = () => { if (dirty) save.flush(true); };
+  view.dom.addEventListener("keydown", event => { if (timing) keyStamp = event.timeStamp; }, true);
+  // ⌘K in the page is Link, not the command palette.
+  view.dom.addEventListener("keydown", event => {
+    if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      event.stopPropagation();
+      insertLink();
+    }
+  });
+  const onKey = event => {
+    if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+    const key = event.key.toLowerCase();
+    if (key === "f" && !event.shiftKey) { event.preventDefault(); openFind(); }
+    else if (key === "g" && !findBar.hidden) { event.preventDefault(); stepFind(event.shiftKey ? -1 : 1); }
+    else if (key === "/" && !event.shiftKey) { event.preventDefault(); toggleSource(); }
+    else if (key === "s" && !event.shiftKey) { event.preventDefault(); flush(); }
+    else if (key === "z" && !event.shiftKey && !event.defaultPrevented && !view.hasFocus() &&
+        !event.target.closest?.("input, textarea, select") && organization.undo(true)) event.preventDefault();
+  };
+  document.addEventListener("keydown", onKey);
+  view.dom.addEventListener("blur", flush);
+  title.addEventListener("blur", flush);
+  source.addEventListener("blur", flush);
+
+  /* For the rest of Lima (Quick Note ⌥⌘N, Save to Notebook ⌥⌘S) and tests:
+   * the open note's editor. */
+  const handle = {
+    noteId: note.id,
+    structured: true,
+    view,
+    markdown: () => draft().markdown,
+    focus: () => view.focus(),
+    /** Inserts Markdown (as blocks) at the cursor, as one undoable change. */
+    insertMarkdown(markdown) {
+      const blocks = openDocument(PM, markdown).doc.content;
+      view.dispatch(view.state.tr.replaceSelection(new PM.Slice(blocks, 0, 0)).scrollIntoView());
+    },
+    appendMarkdown(markdown) {
+      const blocks = openDocument(PM, markdown).doc.content;
+      view.dispatch(view.state.tr.insert(view.state.doc.content.size, blocks));
+    },
+    find: query => searchFor(query, 0),
+    flush: () => { save.flush(true); return saving; },
+    /** A fresh save of the document, without keeping untouched blocks as written. */
+    canonicalMarkdown: () => serializeNote(view.state.doc),
+    /** Measures each keystroke: from the key event to the updated, laid-out
+     * document. `stop` returns the milliseconds as JSON. */
+    timing: {
+      start() { timing = []; },
+      stop() { const samples = timing ?? []; timing = null; return JSON.stringify(samples); },
+    },
+  };
+  window.limaNoteEditor = handle;
+  window.addEventListener("pagehide", () => {
+    flush();
+    document.removeEventListener("keydown", onKey);
+    document.removeEventListener("mousedown", closeMenus);
+    unsubscribe();
+    if (window.limaNoteEditor === handle) delete window.limaNoteEditor;
+    view.destroy();
+  }, { once: true });
+
+  if (!document.hidden && !note.markdown.trim() && !title.value) view.focus();
+  return handle;
+}

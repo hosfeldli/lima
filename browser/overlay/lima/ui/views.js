@@ -3,7 +3,8 @@ import { SETTINGS_SECTIONS } from "./settings-sections.sys.mjs";
 import { UTILITY_SHORTCUTS, utilityLayout } from "./sidebar-appearance.sys.mjs";
 /* Smaller Lima surfaces, each its own tab. */
 import { deviceFailure } from "./device-check.sys.mjs";
-import { bar, bridge, call, el, errorText, icon, markdown, onEvent, relativeTime, setPage, keepDraft } from "./lib.js";
+import { bar, bridge, call, el, errorText, icon, markdown, onEvent, prefs, relativeTime, setPage, keepDraft } from "./lib.js";
+import { EDITOR_PREF, structuredEditorOn } from "./note-editor.js";
 import { resultView } from "./components.js";
 import { sidebarFeatureCards } from "./sidebar-settings.js";
 import { companion, setCompanionState } from "./companion.js";
@@ -88,6 +89,9 @@ export async function renderIntegrations(app, section) {
     ],
     notes: () => [
       card("Notebook", link("Open Notebook", "about:lima?view=notes"), link("Note editing help", "about:lima?view=notes-help")),
+      advanced("Advanced", card("Editor",
+        toggle("Use the new editor", structuredEditorOn(), value => prefs.set(EDITOR_PREF, value ? "structured" : "classic")),
+        el("p", { class: "muted", text: "Markdown shortcuts as you type, a / menu for blocks, ⌘F to find in a note and ⌘/ for its Markdown. Notes keep the same format, so you can switch back at any time. Applies to notes you open next." }))),
     ],
     shortcuts: () => [
       card("Keyboard commands", el("dl", { class: "shortcut-list" }, [

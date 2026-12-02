@@ -45,6 +45,7 @@ The packaging check follows Apple's requirement for usage descriptions and the c
 ## 4. Notebook
 
 - [ ] Compare structured editors against the existing storage format and reference hardware. Verify round-trip compatibility before changing the default.
+  - ProseMirror was chosen and ships behind Settings → Notes → Advanced, off by default. The fixture corpus round-trips byte for byte, and typing p95 at 50,000 words stays under 10 ms on a development Mac. See [Notes editor](notes-editor.md). Measurement on the reference hardware is still needed.
 - [ ] Verify large-document typing, paste, undo, autosave, recovery and export. Refine optional interactive blocks and canvas without changing existing documents.
 
 ## 5. MCP, Automation and built-in tools

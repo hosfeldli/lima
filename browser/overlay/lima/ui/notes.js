@@ -2,6 +2,7 @@
 import { bar, bridge, call, debounce, el, errorText, hydrateEmbeds, imageCache, icon, installEmbedActions, markdown, noteEmbed, onEvent, relativeTime, setPage } from "./lib.js";
 import { COLLECTIONS, showsNote, sortNotes } from "./notebook.sys.mjs";
 import { confetti } from "./mascot.js";
+import { renderStructured, structuredEditorOn } from "./note-editor.js";
 import { artifactFromBlock, CALCULATOR_TEMPLATE, evaluateFormula, linkedValues, renderers, noteFacts, noteScope, parseValueSource, valueChip, valuesInMarkdown, wireValues } from "./rich-content.js";
 
 installEmbedActions();
@@ -223,6 +224,19 @@ export async function renderNote(app, id) {
     return;
   }
   if (note.kind === "canvas") return (note.tags ?? []).includes("research") ? renderResearch(app, note) : renderCanvas(app, note);
+  if (structuredEditorOn()) {
+    try {
+      return await renderStructured(app, note, { placement, trashedNotice, relatedSection, attachments: attachmentURL, dateLine, KINDS,
+        valueProblem, encodeImage, downloadExport, shareNote, renderNote });
+    } catch (error) {
+      // The classic editor still opens the note; say why.
+      console.error("[lima] new editor", error);
+      await renderClassic(app, note);
+      app.querySelector(".page-wrap")?.prepend(el("div", { class: "notice warn", role: "status",
+        text: `The new editor couldn't open this note, so it opened in the classic editor. ${errorText(error)}` }));
+      return;
+    }
+  }
   return renderClassic(app, note);
 }
 
@@ -297,6 +311,124 @@ function placement(noteId, status, onLocation = () => {}) {
   window.addEventListener("pagehide", off, { once: true });
   refresh().catch(error => { status.textContent = errorText(error); });
   return { node, change, undo, noteEdited() { if (lastMove) lastMove.interveningEdit = true; } };
+}
+
+/* Choosing a kind opens a small form in the picker; Insert turns it into
+ * the block's Markdown ({{…}}) and checks it before it goes in. */
+const KINDS = {
+  number: { label: "Number", detail: "a value you can change", fields: [["name", "Name", "budget"], ["value", "Value", "120"]],
+    source: f => `${f.name} := ${f.value}` },
+  slider: { label: "Slider", detail: "a number on a range", fields: [["name", "Name", "guests"], ["value", "Value", "4"], ["min", "From", "1"], ["max", "To", "12"], ["step", "Step", "1"]],
+    source: f => `${f.name} := ${f.value} in ${f.min}..${f.max}${f.step && Number(f.step) !== 1 ? ` step ${f.step}` : ""}` },
+  toggle: { label: "Switch", detail: "on (1) or off (0)", fields: [["name", "Name", "vegan"], ["value", "On", "", "checkbox"]],
+    source: f => `${f.name} := ${f.value ? "yes" : "no"}` },
+  choice: { label: "Choice", detail: "named options, each a number", fields: [["name", "Name", "size"], ["options", "Options", "small=1, medium=1.5, large=2"]],
+    source: f => `${f.name} := ${(f.options.split(",")[0] ?? "").split("=")[0].trim()} in ${f.options}` },
+  date: { label: "Date", detail: "a day you can change", fields: [["name", "Name", "trip"], ["value", "Date", "", "date"]],
+    source: f => `${f.name} := ${f.value}` },
+  button: { label: "Button", detail: "sets a value when pressed", fields: [["label", "Label", "Reset guests"], ["target", "Sets", "guests"], ["formula", "To", "4"]],
+    source: f => `button "${f.label.replace(/"/g, "'")}": ${f.target} = ${f.formula}` },
+  live: { label: "Live value", detail: "a number from a website, on request", fields: [["name", "Name", "rate"], ["url", "JSON address (https)", "https://api.example.com/rates.json"], ["path", "Number at", "rates.EUR"]],
+    source: f => `${f.name} := live "${f.url}"${f.path ? ` at ${f.path}` : ""}` },
+  linked: { label: "Linked value", detail: "a value from another note", fields: [["name", "Value name", "budget"], ["note", "From note", "Trip plan"]],
+    source: f => `${f.name} := from "${f.note.replace(/"/g, "'")}"` },
+  formula: { label: "Formula", detail: "computed from values", fields: [["formula", "Formula", "budget / guests"], ["name", "Name (optional)", "each"], ["format", "Show as (optional)", "$, %, 0.0 or a unit"]],
+    source: f => `${f.name ? `${f.name} = ` : ""}${f.formula}${f.format ? ` as ${f.format}` : ""}` },
+};
+
+/** Why a value block's form can't be inserted yet, in words, or "". */
+function valueProblem(kind, values, parsed, names) {
+  if (kind === "button") {
+    if (parsed.kind !== "button") return "Give it a label, the value it sets (a name in this note) and a formula.";
+  } else if (kind === "live") {
+    if (parsed.kind !== "live") return "Give it a name, an https address that returns JSON, and where the number is (like rates.EUR).";
+  } else if (kind === "linked") {
+    if (parsed.kind !== "linked") return "Give the value's name (letters, digits and _) and the other note's title.";
+  } else if (kind !== "formula" && (parsed.kind !== (kind === "toggle" ? "toggle" : kind) || !parsed.name)) {
+    return kind === "choice" ? "Give it a name and two or more options written as name=number."
+      : kind === "date" ? "Give it a name (letters, digits and _) and pick a date." : "Give it a name (letters, digits and _) and numbers.";
+  } else if (kind === "formula") {
+    if (values.name && !/^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(values.name)) return "A name uses letters, digits and _.";
+    else if (parsed.kind !== "result" || parsed.format !== values.format) return "Show as takes $, €, £, %, 0, 0.0, 0.00 or a short unit.";
+    else {
+      // Only the shape is checked here: names defined later in the note are fine.
+      const stand = Object.fromEntries((parsed.formula.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? []).map(name => [name, 1]));
+      try { evaluateFormula(parsed.formula, stand); }
+      catch (reason) { if (!/isn't a number/.test(reason.message)) return reason.message; }
+    }
+  } else if (kind !== "button" && kind !== "live" && names.includes(parsed.name)) return `“${parsed.name}” is already used in this note.`;
+  return "";
+}
+
+async function encodeImage(file) {
+  const image = await createImageBitmap(file);
+  try {
+    const canvas = document.createElement("canvas");
+    let scale = Math.min(1, 2400 / Math.max(image.width, image.height));
+    const context = canvas.getContext("2d");
+    for (let attempt = 0; attempt < 8; attempt++, scale *= 0.75) {
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const data = canvas.toDataURL("image/png").split(",")[1];
+      // The bridge accepts a 4 MiB JSON frame, including base64 and metadata.
+      if (data && data.length < 3_900_000) return data;
+    }
+    throw new Error("This image is too large to attach.");
+  } finally { image.close(); }
+}
+
+/* Export: Markdown keeps every live block as source (it reopens live in
+ * Lima); HTML is a snapshot with today's values and no scripts. */
+function downloadExport(heading, format, { markdown, body }) {
+  const name = (heading || "Untitled").replace(/[\\/:*?"<>|]+/g, "-");
+  let blob;
+  if (format === "md") blob = new Blob([`# ${heading || "Untitled"}\n\n${markdown()}\n`], { type: "text/markdown" });
+  else if (format === "txt") blob = new Blob([`${heading || "Untitled"}\n\n${body.innerText}\n`], { type: "text/plain" });
+  else {
+    const copy = body.cloneNode(true);
+    for (const node of copy.querySelectorAll(".artifact-actions, .artifact-menu, button.note-value-button, .resize")) node.remove();
+    for (const input of copy.querySelectorAll("input, select, textarea")) {
+      const value = input.type === "checkbox" ? (input.checked ? "☑" : "☐") : input.localName === "select" ? input.selectedOptions?.[0]?.textContent ?? "" : input.value;
+      input.replaceWith(document.createTextNode(value));
+    }
+    for (const node of copy.querySelectorAll("[contenteditable]")) node.removeAttribute("contenteditable");
+    const escape = text => text.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+    const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escape(heading || "Untitled")}</title>
+<style>body{font:16px/1.6 -apple-system,BlinkMacSystemFont,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;color:#222}.note-value{padding:1px 6px;border-radius:6px;background:#eee;font-weight:600}table{border-collapse:collapse}td,th{border:1px solid #ddd;padding:4px 8px}figure{margin:16px 0;padding:12px;border:1px solid #ddd;border-radius:10px}img{max-width:100%}</style></head>
+<body><h1>${escape(heading || "Untitled")}</h1>${copy.innerHTML}<p style="color:#888;font-size:12px">Exported from Lima ${escape(new Date().toLocaleString())}</p></body></html>`;
+    blob = new Blob([html], { type: "text/html" });
+  }
+  const link = el("a", { href: URL.createObjectURL(blob), download: `${name}.${format}` });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+}
+
+/* A link that carries the note itself (compressed, after the #), opened
+ * read-only on lima.liamhosfeld.com. Browsers never send the part after #
+ * to a server, so nothing is uploaded. Images stay out (they'd make the link
+ * too long); calculators and value blocks still work. */
+async function shareNote(current, status) {
+  try {
+    const images = /!\[([^\]]*)\]\(lima-attachment:[^)]+\)/g;
+    const embeds = /^::embed\s+(\S+).*$/gm;
+    const imageCount = [...current.markdown.matchAll(images)].length;
+    const embedCount = [...current.markdown.matchAll(embeds)].length;
+    const omitted = [imageCount ? `${imageCount} attached image(s)` : "", embedCount ? `${embedCount} embedded preview(s)` : ""].filter(Boolean);
+    if (omitted.length && !window.confirm(`The share link leaves out ${omitted.join(" and ")}. Anyone with the link can read the remaining content. Copy it?`)) return;
+    const markdown = current.markdown.replace(images, "![$1](omitted)").replace(embeds, "[Embedded preview omitted]");
+    const json = JSON.stringify({ v: 1, t: current.title || "Untitled", m: markdown });
+    const stream = new Blob([json]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+    const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    const link = `https://lima.liamhosfeld.com/n#${btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`;
+    if (link.length > 60000) { status.textContent = "This note is too long to share as a link."; return; }
+    await navigator.clipboard.writeText(link);
+    status.textContent = omitted.length ? `Share link copied. Left out ${omitted.join(" and ")}.` : "Share link copied. Anyone with it can read this note.";
+  } catch (error) { status.textContent = errorText(error); }
 }
 
 // MARK: Page (OneNote-style): title, date, and a WYSIWYG body that
@@ -458,23 +590,6 @@ async function renderClassic(app, note) {
     imageFile.value = "";
     addImageFiles(files);
   } });
-  async function encodeImage(file) {
-    const image = await createImageBitmap(file);
-    try {
-      const canvas = document.createElement("canvas");
-      let scale = Math.min(1, 2400 / Math.max(image.width, image.height));
-      const context = canvas.getContext("2d");
-      for (let attempt = 0; attempt < 8; attempt++, scale *= 0.75) {
-        canvas.width = Math.max(1, Math.round(image.width * scale));
-        canvas.height = Math.max(1, Math.round(image.height * scale));
-        context.drawImage(image, 0, 0, canvas.width, canvas.height);
-        const data = canvas.toDataURL("image/png").split(",")[1];
-        // The bridge accepts a 4 MiB JSON frame, including base64 and metadata.
-        if (data && data.length < 3_900_000) return data;
-      }
-      throw new Error("This image is too large to attach.");
-    } finally { image.close(); }
-  }
   async function addImageFiles(files, range = selectionRange) {
     for (const file of files) {
       if (file.size > 25_000_000) { status.textContent = "That image is larger than 25 MB."; continue; }
@@ -559,33 +674,7 @@ async function renderClassic(app, note) {
       if (live) { live.limaLive = true; figure.replaceWith(live); } else figure.limaLive = true;
     }
   }
-  /* Export: Markdown keeps every live block as source (it reopens live in
-   * Lima); HTML is a snapshot with today's values and no scripts. */
-  function exportNote(format) {
-    const name = (title.value || "Untitled").replace(/[\\/:*?"<>|]+/g, "-");
-    let blob;
-    if (format === "md") blob = new Blob([`# ${title.value || "Untitled"}\n\n${toMarkdown(body)}\n`], { type: "text/markdown" });
-    else if (format === "txt") blob = new Blob([`${title.value || "Untitled"}\n\n${body.innerText}\n`], { type: "text/plain" });
-    else {
-      const copy = body.cloneNode(true);
-      for (const node of copy.querySelectorAll(".artifact-actions, .artifact-menu, button.note-value-button, .resize")) node.remove();
-      for (const input of copy.querySelectorAll("input, select, textarea")) {
-        const value = input.type === "checkbox" ? (input.checked ? "☑" : "☐") : input.localName === "select" ? input.selectedOptions?.[0]?.textContent ?? "" : input.value;
-        input.replaceWith(document.createTextNode(value));
-      }
-      for (const node of copy.querySelectorAll("[contenteditable]")) node.removeAttribute("contenteditable");
-      const escape = text => text.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-      const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escape(title.value || "Untitled")}</title>
-<style>body{font:16px/1.6 -apple-system,BlinkMacSystemFont,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;color:#222}.note-value{padding:1px 6px;border-radius:6px;background:#eee;font-weight:600}table{border-collapse:collapse}td,th{border:1px solid #ddd;padding:4px 8px}figure{margin:16px 0;padding:12px;border:1px solid #ddd;border-radius:10px}img{max-width:100%}</style></head>
-<body><h1>${escape(title.value || "Untitled")}</h1>${copy.innerHTML}<p style="color:#888;font-size:12px">Exported from Lima ${escape(new Date().toLocaleString())}</p></body></html>`;
-      blob = new Blob([html], { type: "text/html" });
-    }
-    const link = el("a", { href: URL.createObjectURL(blob), download: `${name}.${format}` });
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
-  }
+  const exportNote = format => downloadExport(title.value, format, { markdown: () => toMarkdown(body), body });
   let archived = false;
   const archivedNotice = el("div", { class: "notice", hidden: true }, "This note is archived. ",
     el("button", { onclick: () => setArchived(false) }, "Restore"));
@@ -624,31 +713,7 @@ async function renderClassic(app, note) {
     { label: "Print or save as PDF…", icon: "download", run: () => print(), dirty: false },
     { label: archived ? "Restore from archive" : "Archive note", icon: "archive", run: () => setArchived(!archived), dirty: false },
   ]);
-  /* A link that carries the note itself (compressed, after the #), opened
-   * read-only on lima.liamhosfeld.com. Browsers never send the part after #
-   * to a server, so nothing is uploaded. Images stay out (they'd make the link
-   * too long); calculators and value blocks still work. */
-  async function copyShareLink() {
-    try {
-      const current = draft();
-      const images = /!\[([^\]]*)\]\(lima-attachment:[^)]+\)/g;
-      const embeds = /^::embed\s+(\S+).*$/gm;
-      const imageCount = [...current.markdown.matchAll(images)].length;
-      const embedCount = [...current.markdown.matchAll(embeds)].length;
-      const omitted = [imageCount ? `${imageCount} attached image(s)` : "", embedCount ? `${embedCount} embedded preview(s)` : ""].filter(Boolean);
-      if (omitted.length && !window.confirm(`The share link leaves out ${omitted.join(" and ")}. Anyone with the link can read the remaining content. Copy it?`)) return;
-      const markdown = current.markdown.replace(images, "![$1](omitted)").replace(embeds, "[Embedded preview omitted]");
-      const json = JSON.stringify({ v: 1, t: current.title || "Untitled", m: markdown });
-      const stream = new Blob([json]).stream().pipeThrough(new CompressionStream("deflate-raw"));
-      const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
-      let binary = "";
-      for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-      const link = `https://lima.liamhosfeld.com/n#${btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`;
-      if (link.length > 60000) { status.textContent = "This note is too long to share as a link."; return; }
-      await navigator.clipboard.writeText(link);
-      status.textContent = omitted.length ? `Share link copied. Left out ${omitted.join(" and ")}.` : "Share link copied. Anyone with it can read this note.";
-    } catch (error) { status.textContent = errorText(error); }
-  }
+  const copyShareLink = () => shareNote(draft(), status);
 
   function insertEmbed() {
     const value = window.prompt("Paste an HTTPS or local preview URL");
@@ -713,28 +778,6 @@ async function renderClassic(app, note) {
     }
     wireValues(body);
   }
-  /* Choosing a kind opens a small form in the picker; Insert turns it into
-   * the block's Markdown ({{…}}) and checks it before it goes in. */
-  const KINDS = {
-    number: { label: "Number", detail: "a value you can change", fields: [["name", "Name", "budget"], ["value", "Value", "120"]],
-      source: f => `${f.name} := ${f.value}` },
-    slider: { label: "Slider", detail: "a number on a range", fields: [["name", "Name", "guests"], ["value", "Value", "4"], ["min", "From", "1"], ["max", "To", "12"], ["step", "Step", "1"]],
-      source: f => `${f.name} := ${f.value} in ${f.min}..${f.max}${f.step && Number(f.step) !== 1 ? ` step ${f.step}` : ""}` },
-    toggle: { label: "Switch", detail: "on (1) or off (0)", fields: [["name", "Name", "vegan"], ["value", "On", "", "checkbox"]],
-      source: f => `${f.name} := ${f.value ? "yes" : "no"}` },
-    choice: { label: "Choice", detail: "named options, each a number", fields: [["name", "Name", "size"], ["options", "Options", "small=1, medium=1.5, large=2"]],
-      source: f => `${f.name} := ${(f.options.split(",")[0] ?? "").split("=")[0].trim()} in ${f.options}` },
-    date: { label: "Date", detail: "a day you can change", fields: [["name", "Name", "trip"], ["value", "Date", "", "date"]],
-      source: f => `${f.name} := ${f.value}` },
-    button: { label: "Button", detail: "sets a value when pressed", fields: [["label", "Label", "Reset guests"], ["target", "Sets", "guests"], ["formula", "To", "4"]],
-      source: f => `button "${f.label.replace(/"/g, "'")}": ${f.target} = ${f.formula}` },
-    live: { label: "Live value", detail: "a number from a website, on request", fields: [["name", "Name", "rate"], ["url", "JSON address (https)", "https://api.example.com/rates.json"], ["path", "Number at", "rates.EUR"]],
-      source: f => `${f.name} := live "${f.url}"${f.path ? ` at ${f.path}` : ""}` },
-    linked: { label: "Linked value", detail: "a value from another note", fields: [["name", "Value name", "budget"], ["note", "From note", "Trip plan"]],
-      source: f => `${f.name} := from "${f.note.replace(/"/g, "'")}"` },
-    formula: { label: "Formula", detail: "computed from values", fields: [["formula", "Formula", "budget / guests"], ["name", "Name (optional)", "each"], ["format", "Show as (optional)", "$, %, 0.0 or a unit"]],
-      source: f => `${f.name ? `${f.name} = ` : ""}${f.formula}${f.format ? ` as ${f.format}` : ""}` },
-  };
   function pickerForm(kind) {
     const spec = KINDS[kind];
     const names = Object.keys(noteScope(body));
@@ -744,26 +787,7 @@ async function renderClassic(app, note) {
       const values = Object.fromEntries(Object.entries(inputs).map(([key, input]) => [key, input.type === "checkbox" ? input.checked : input.value.trim()]));
       const source = spec.source(values);
       const parsed = parseValueSource(source);
-      let problem = "";
-      if (kind === "button") {
-        if (parsed.kind !== "button") problem = "Give it a label, the value it sets (a name in this note) and a formula.";
-      } else if (kind === "live") {
-        if (parsed.kind !== "live") problem = "Give it a name, an https address that returns JSON, and where the number is (like rates.EUR).";
-      } else if (kind === "linked") {
-        if (parsed.kind !== "linked") problem = "Give the value's name (letters, digits and _) and the other note's title.";
-      } else if (kind !== "formula" && (parsed.kind !== (kind === "toggle" ? "toggle" : kind) || !parsed.name)) {
-        problem = kind === "choice" ? "Give it a name and two or more options written as name=number."
-          : kind === "date" ? "Give it a name (letters, digits and _) and pick a date." : "Give it a name (letters, digits and _) and numbers.";
-      } else if (kind === "formula") {
-        if (values.name && !/^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(values.name)) problem = "A name uses letters, digits and _.";
-        else if (parsed.kind !== "result" || parsed.format !== values.format) problem = "Show as takes $, €, £, %, 0, 0.0, 0.00 or a short unit.";
-        else {
-          // Only the shape is checked here: names defined later in the note are fine.
-          const stand = Object.fromEntries((parsed.formula.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? []).map(name => [name, 1]));
-          try { evaluateFormula(parsed.formula, stand); }
-          catch (reason) { if (!/isn't a number/.test(reason.message)) problem = reason.message; }
-        }
-      } else if (kind !== "button" && kind !== "live" && names.includes(parsed.name)) problem = `“${parsed.name}” is already used in this note.`;
+      const problem = valueProblem(kind, values, parsed, names);
       if (problem) { error.textContent = problem; error.hidden = false; return; }
       closePicker();
       returnToPicker();
