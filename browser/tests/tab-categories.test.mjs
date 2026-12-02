@@ -29,7 +29,7 @@ test("only eligible loose tabs are sorted when at least two are related", () => 
     tab("form", "https://ebay.com/new", { unsavedInput: true }),
   ]);
   assert.deepEqual(sorted.map(([name, tabs]) => [name, tabs.map(item => item.id)]),
-    [["Shopping", ["shop1", "shop2"]], ["unlisted.example", ["d1", "d2"]]]);
+    [["Shopping", ["shop1", "shop2"]], ["Example Unlisted", ["d1", "d2"]]]);
 });
 
 test("every Lima page is listed once and belongs to one place", () => {

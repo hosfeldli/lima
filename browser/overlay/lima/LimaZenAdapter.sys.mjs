@@ -1,0 +1,112 @@
+/* Every use Lima makes of Zen's Spaces manager (gZenWorkspaces) goes
+ * through here, so a Zen update that renames or drops one of them fails in
+ * one place, and browser/tests/zen_adapter.py fails in CI on the next Zen
+ * bump instead of a sidebar feature failing quietly for people.
+ *
+ * Lima shows one sidebar over Zen's Spaces (they still hold session data),
+ * so "space" here means that one sidebar's container. Each function takes
+ * the browser window and falls back to plain Firefox behaviour when Zen's
+ * manager isn't there (Mini Lima, early startup). */
+
+/** What Lima needs from gZenWorkspaces, by name and kind. */
+export const ZEN_WORKSPACES_API = Object.freeze({
+  promiseInitialized: "object",
+  activeWorkspace: "string",
+  activeWorkspaceElement: "object",
+  allStoredTabs: "object",
+  workspaceElement: "function",
+  getWorkspaces: "function",
+  getWorkspaceFromId: "function",
+  changeWorkspaceWithID: "function",
+  moveTabToWorkspace: "function",
+  isChangingWorkspace: "boolean",
+});
+
+/** What a Space element must offer: the pinned and temporary containers. */
+export const ZEN_SPACE_API = Object.freeze({ pinnedTabsContainer: "object", tabsContainer: "object" });
+
+const manager = win => win?.gZenWorkspaces ?? null;
+
+export const LimaZen = {
+  /** Names in ZEN_WORKSPACES_API (and the active Space's parts) that are
+   * missing or of the wrong kind in this window. Empty when all is well. */
+  missing(win) {
+    const zen = manager(win);
+    if (!zen) return ["gZenWorkspaces"];
+    const wrong = [];
+    for (const [name, kind] of Object.entries(ZEN_WORKSPACES_API)) {
+      let value;
+      try { value = zen[name]; } catch { wrong.push(name); continue; }
+      if (typeof value !== kind || value === null) wrong.push(name);
+    }
+    const space = (() => { try { return zen.activeWorkspaceElement; } catch { return null; } })();
+    for (const [name, kind] of Object.entries(ZEN_SPACE_API)) if (typeof space?.[name] !== kind || !space[name]) wrong.push(`space.${name}`);
+    return wrong;
+  },
+
+  /** Whether this window has Zen's Spaces at all. */
+  available(win) {
+    return !!manager(win);
+  },
+
+  /** Resolves once Zen has restored its Spaces in this window. */
+  ready(win) {
+    return manager(win)?.promiseInitialized ?? Promise.resolve();
+  },
+
+  /** The id of the Space the sidebar shows. */
+  activeSpaceId(win) {
+    return manager(win)?.activeWorkspace ?? null;
+  },
+
+  /** The element of the Space the sidebar shows, or null. */
+  activeSpace(win) {
+    return manager(win)?.activeWorkspaceElement ?? null;
+  },
+
+  spaceElement(win, id) {
+    return id ? manager(win)?.workspaceElement?.(id) ?? null : null;
+  },
+
+  spaceName(win, id) {
+    try { return id ? manager(win)?.getWorkspaceFromId?.(id)?.name ?? null : null; } catch { return null; }
+  },
+
+  /** Every Space record ({ uuid, name, … }). */
+  spaces(win) {
+    return manager(win)?.getWorkspaces?.() ?? [];
+  },
+
+  changeSpace(win, id) {
+    return manager(win)?.changeWorkspaceWithID(id);
+  },
+
+  /** Every tab in the window, including ones in Spaces it isn't showing. */
+  allTabs(win) {
+    return manager(win)?.allStoredTabs ?? win.gBrowser.tabs;
+  },
+
+  /** Moves a tab into a Space without switching to it (Zen's addTab with a
+   * Space id switches, even for a background tab). */
+  moveTabToSpace(win, tab, id) {
+    const zen = manager(win);
+    if (zen && id && tab.getAttribute("zen-workspace-id") !== id) zen.moveTabToWorkspace(tab, id);
+  },
+
+  /** True while Zen is switching Spaces (motion holds still meanwhile). */
+  isChangingSpace(win) {
+    return !!manager(win)?.isChangingWorkspace;
+  },
+
+  /** Whether a tab belongs in the sidebar the window shows. Essentials and
+   * tabs Zen hasn't tagged with a Space count. */
+  inActiveSpace(win, tab) {
+    const active = this.activeSpaceId(win);
+    return !active || !tab.hasAttribute("zen-workspace-id") || tab.getAttribute("zen-workspace-id") === active || tab.hasAttribute("zen-essential");
+  },
+
+  /** Temporary tab groups (not split views) in the shown Space. */
+  temporaryGroups(win, selector = "") {
+    return [...this.activeSpace(win)?.querySelectorAll(`.zen-workspace-normal-tabs-section tab-group:not([split-view-group])${selector}`) ?? []];
+  },
+};

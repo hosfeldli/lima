@@ -12,7 +12,22 @@ written to build/visual-diff/ in red. Run it before a release (see
 docs/RELEASING.md). Saved images belong to one macOS version and font set, so
 update them on the Mac that releases.
 """
-import base64, json, os, socket, struct, subprocess, sys, tempfile, time
+import base64, html, http.server, json, os, socket, struct, subprocess, sys, tempfile, threading, time
+from urllib.parse import parse_qs, urlsplit
+
+
+class Page(http.server.BaseHTTPRequestHandler):
+    """Fixture pages on loopback, titled by their `t` parameter, so the
+    sidebar looks the same on every run and needs no network."""
+    def do_GET(self):
+        title = parse_qs(urlsplit(self.path).query).get("t", ["Page"])[0]
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(f"<!doctype html><title>{html.escape(title)}</title><p>{html.escape(title)}</p>".encode())
+
+    def log_message(self, *_):
+        pass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -44,6 +59,25 @@ LimaBridge.request = async (method, params) => method === "update.status"
   ? { ...(await original(method, params)), currentVersion: "5.0.99", releaseNotes:
       "## Smaller updates\n\n- Updates download only what changed\n\n## Notes scripting\n\n- Sliders, switches and choices\n\n## Fix the sidebar gap" }
   : original(method, params);
+for (const folder of win.document.querySelectorAll("zen-folder[lima-workspace]")) folder.collapsed = false;
+// The sidebar Lima 6 organizes: a folder with a rule, a temporary group, and
+// a duplicate for Review Cleanup to find.
+const space = win.gZenWorkspaces.activeWorkspace;
+const system = Services.scriptSecurityManager.getSystemPrincipal();
+const page = (url, title) => {
+  const tab = win.gBrowser.addTab(url, { triggeringPrincipal: system, inBackground: true, createLazyBrowser: true, lazyTabTitle: title });
+  tab.setAttribute("zen-workspace-id", space);
+  win.gBrowser._setTabLabel(tab, title, { _zenChangeLabelFlag: true });
+  return tab;
+};
+const at = (path, title) => `{{PAGES}}/${path}?t=${encodeURIComponent(title)}`;
+const reading = win.gZenFolders.createFolder([page(at("swift", "The Swift Programming Language"), "The Swift Programming Language"),
+  page(at("hig", "Human Interface Guidelines"), "Human Interface Guidelines")], { label: "Reading", workspaceId: space });
+Services.prefs.setStringPref("lima.folders.rules", JSON.stringify([[reading.id, { domain: "", address: "", title: "swift" }]]));
+const dev = [page(at("browser", "lima/browser: A Mac browser"), "lima/browser: A Mac browser"), page(at("notes", "lima/notes: Issues"), "lima/notes: Issues")];
+win.gBrowser.addTabGroup(dev, { label: "Development", color: "gray", insertBefore: dev[0] }).setAttribute("lima-automatic-group", "Development");
+page(`${at("story", "A long read about browsers")}&utm_source=feed`, "A long read about browsers");
+page(at("story", "A long read about browsers"), "A long read about browsers");
 win.__visual = { note: note.id };
 await wait(1500);
 return JSON.stringify(win.__visual);
@@ -55,6 +89,7 @@ SCENES = {
     "notes-help": "about:lima?view=notes-help",
     "settings-data": "about:lima?view=integrations&section=data",
     "settings-help": "about:lima?view=integrations&section=help",
+    "cleanup": "about:lima?view=cleanup",
 }
 
 
@@ -149,7 +184,9 @@ def capture(app: Path, theme: str, out: Path):
             send("Marionette:SetContext", {"value": "chrome"})
             send("WebDriver:SetWindowRect", {"width": 1280, "height": 820})
             time.sleep(6)
-            ids = json.loads(chrome(FIXTURE))
+            pages = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
+            threading.Thread(target=pages.serve_forever, daemon=True).start()
+            ids = json.loads(chrome(FIXTURE.replace("{{PAGES}}", f"http://127.0.0.1:{pages.server_address[1]}")))
             steady = json.dumps(STEADY)
             for name, template in SCENES.items():
                 url = template.format(**ids)

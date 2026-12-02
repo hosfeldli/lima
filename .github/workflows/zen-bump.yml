@@ -115,6 +115,7 @@ jobs:
           python3 browser/tests/site_media.py build/Lima.app
           python3 browser/tests/call_protection.py build/Lima.app
           python3 browser/tests/browser_parity.py build/Lima.app
+          python3 browser/tests/zen_adapter.py build/Lima.app
           if grep -q "warning:" "$RUNNER_TEMP/repack-warnings.txt"; then
             { echo "### Repack warnings"; echo '```'; grep "warning:" "$RUNNER_TEMP/repack-warnings.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi

@@ -6,10 +6,11 @@ import { UTILITY_SHORTCUTS, utilityLayout } from "resource://lima-ui/sidebar-app
  *    From a folder's menu, the new item goes into that folder.
  *  - The dock above Zen's footer: the now-playing pill (4.x music bar). */
 
-import { folderIconURL, installFolderColors, paintFolderColor, paintFolderIcon, setFolderIcon } from "resource://lima/LimaFolderIcons.sys.mjs";
+import { folderIconURL, paintFolderColor, paintFolderIcon, setFolderIcon } from "resource://lima/LimaFolderIcons.sys.mjs";
 import { googleEssentialTabs, refreshGoogleEssentials } from "resource://lima/LimaGoogleEssentials.sys.mjs";
 import { isLeaving, popIn, sinkAway } from "resource://lima/LimaMotion.sys.mjs";
-import { sidebarActions } from "resource://lima/LimaSidebarActions.sys.mjs";
+import { openSheet, showToast } from "resource://lima/LimaToast.sys.mjs";
+import { sidebarActions, sidebarWidth } from "resource://lima/LimaSidebarActions.sys.mjs";
 import { hideSpaceControls, keepInPlace } from "resource://lima/LimaSidebarLayout.sys.mjs";
 
 const lazy = {};
@@ -21,6 +22,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaSearchPanel: "resource://lima/LimaSearchPanel.sys.mjs",
   LimaSidebarOrganize: "resource://lima/LimaSidebarOrganize.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
+  LimaZen: "resource://lima/LimaZenAdapter.sys.mjs",
+  LimaFolderMenu: "resource://lima/LimaFolderMenu.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   SessionStore: "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
   tabURL: "resource://lima/LimaTabs.sys.mjs",
@@ -57,67 +60,25 @@ function glyph(doc, name) {
 
 // MARK: Notices
 //
-// Results and failures of sidebar actions appear in a small notice above
-// the dock, never only in a log. Failures stay until dismissed or retried.
+// Results and failures of sidebar actions appear as toasts at the bottom of
+// the sidebar (LimaToast), never only in a log. Failures stay until
+// dismissed or retried.
 
-function noticeNode(win) {
-  const doc = win.document;
-  let notice = doc.getElementById("lima-action-notice");
-  if (!notice) {
-    notice = el(doc, "div", { id: "lima-action-notice", role: "status", hidden: true });
-    const host = doc.getElementById("lima-dock-main") ?? doc.getElementById("lima-dock");
-    if (!host) return null;
-    host.prepend(notice);
-  }
-  win.clearTimeout(notice.limaTimer);
-  // A multi-step card (sidebarCard) learns when something else takes its place.
-  const replaced = notice.limaReplaced;
-  notice.limaReplaced = null;
-  replaced?.();
-  return notice;
-}
-
-/** The sidebar's card for a prompt that changes as it goes (confirm, then
- * working, then done), drawn where every other sidebar notice appears.
- * `paint(children)` fills it; `close()` sinks it away; `closed` resolves once
- * it's gone, whether dismissed, closed or replaced by another notice. */
+/** A card for a prompt that changes as it goes (confirm, then working, then
+ * done), in the same place and style as every other toast. `paint(children)`
+ * fills it; `close()` removes it; `closed` resolves once it's gone. */
 export function sidebarCard(win, { tone = "ask", label = "" } = {}) {
-  const notice = noticeNode(win);
-  if (!notice) return null;
-  let settle;
-  const closed = new Promise(resolve => { settle = resolve; });
-  const finish = () => { win.removeEventListener("unload", finish); notice.limaReplaced = null; settle(); };
-  const close = () => { if (notice.limaReplaced !== finish) return; finish(); sinkAway(notice, { flow: true, done: () => notice.replaceChildren() }); };
-  notice.limaReplaced = finish;
-  win.addEventListener("unload", finish, { once: true });
-  notice.dataset.tone = tone;
-  notice.setAttribute("role", "dialog");
-  notice.setAttribute("aria-label", label);
-  const paint = (...children) => {
-    notice.replaceChildren(el(win.document, "div", { class: "lima-action-copy" }, ...children),
-      el(win.document, "button", { class: "lima-action-close", title: "Dismiss", "aria-label": "Dismiss", onclick: () => notice.limaCloseRequest?.() ?? close() }, glyph(win.document, "close")));
-  };
-  return { notice, paint, close, closed, popIn: () => popIn(notice, { flow: true }) };
+  return openSheet(win, { tone, label });
 }
 
-export function showSidebarNotice(win, { title, detail = "", tone = "ok", actions = [] }) {
-  const doc = win.document;
-  // A save can finish while the next action is waiting on a choice.
-  if (tone === "ok" && doc.getElementById("lima-action-notice")?.limaReplaced) return;
-  const notice = noticeNode(win);
-  if (!notice) { log(`${title}: ${detail}`); return; }
-  notice.limaCloseRequest = null;
-  notice.removeAttribute("aria-label");
-  const hide = () => sinkAway(notice, { flow: true, done: () => notice.replaceChildren() });
-  notice.dataset.tone = tone;
-  notice.setAttribute("role", tone === "bad" ? "alert" : "status");
-  notice.replaceChildren(
-    el(doc, "div", { class: "lima-action-copy" }, el(doc, "strong", { text: title }), detail ? el(doc, "span", { text: detail }) : null,
-      actions.length ? el(doc, "div", { class: "lima-action-buttons" }, ...actions.map(([label, run]) =>
-        el(doc, "button", { onclick: () => { hide(); Promise.resolve().then(run).catch(error => failed(win, label, error, run)); } }, label))) : null),
-    el(doc, "button", { class: "lima-action-close", title: "Dismiss", "aria-label": "Dismiss", onclick: hide }, glyph(doc, "close")));
-  popIn(notice, { flow: true });
-  if (tone !== "bad" && tone !== "ask") notice.limaTimer = win.setTimeout(hide, 8000);
+/** A toast. An action named "Undo" gets the accent; any action closes it. */
+export function showSidebarNotice(win, { title, detail = "", tone = "ok", actions = [], duration } = {}) {
+  const undo = actions.find(([label]) => label === "Undo")?.[1] ?? null;
+  const rest = actions.filter(([label]) => label !== "Undo");
+  const toast = showToast(win, { title, detail, tone, undo, actions: rest, duration,
+    onError: (label, error, run) => failed(win, label, error, run) });
+  if (!toast) log(`${title}: ${detail}`);
+  return toast;
 }
 
 /** A sidebar action failed: say which one and why, and offer a retry. */
@@ -254,37 +215,8 @@ function installMenus(win) {
     }
   }
 
-  // Right-click on a folder to create or manage its contents.
-  const folderMenu = doc.getElementById("zenFolderActions");
-  if (folderMenu && !doc.getElementById("lima-folder-note")) {
-    let target = null;
-    const inFolder = (id, label, iconName, fn) => item(id, label, iconName, () => fn(target));
-    const own = [
-      inFolder("lima-folder-tab", "New Tab Here", "tab", f => { const tab = win.gBrowser.addTab("about:blank", { triggeringPrincipal: system() }); LimaCreate.place(win, tab, f); lazy.LimaSearchPanel.open(win); }),
-      inFolder("lima-folder-note", "New Note Here", "note", f => LimaCreate.note(win, f)),
-      inFolder("lima-folder-save-tabs", "Save Folder to Notebook", "note", f => saveTabsToNotebook(win, f.tabs, f.label)),
-      inFolder("lima-folder-clear", "Clear Tabs…", "broom", f => clearFolder(win, f)),
-      inFolder("lima-folder-cleanup", "Clean Up…", "sliders", f => lazy.LimaTabs.openOrFocus(win, `about:lima?view=cleanup&scope=${encodeURIComponent(f.id)}`)),
-      separator("lima-folder-sep"),
-    ];
-    folderMenu.prepend(...own);
-    if (!lazy.PrivateBrowsingUtils.isWindowPrivate(win)) installFolderColors(folderMenu, () => contextFolder(win, folderMenu));
-    folderMenu.addEventListener("popupshowing", event => {
-      if (event.target !== folderMenu) return;
-      target = contextFolder(win, folderMenu);
-      featureItems(folderMenu, ["folder"], target);
-      doc.getElementById("lima-folder-tab").hidden = !target;
-      doc.getElementById("lima-folder-note").hidden = !target;
-      doc.getElementById("lima-folder-save-tabs").hidden = !target || lazy.PrivateBrowsingUtils.isWindowPrivate(win) ||
-        ![...target.tabs].some(tab => /^https?:/.test(lazy.tabURL(tab)));
-      for (const id of ["lima-folder-clear", "lima-folder-cleanup"]) doc.getElementById(id).hidden = !target || lazy.PrivateBrowsingUtils.isWindowPrivate(win);
-      const move = doc.getElementById("context_zenChangeFolderSpace");
-      if (move) move.hidden = true;
-      const share = doc.getElementById("context_zenShareFolder");
-      if (share) share.hidden = true;
-      Promise.resolve().then(() => tidySeparators(folderMenu));
-    });
-  }
+  // Right-click on a folder: LimaFolderMenu, built on Zen's own menu.
+  try { lazy.LimaFolderMenu.install(win); } catch (error) { log(`folder menu: ${error}\n${error.stack}`); }
 
   // Right-click on a tab: Firefox's and Zen's items in their usual order,
   // then Lima's, together at the bottom (at most three).
@@ -382,6 +314,10 @@ function pageOf(browser) {
 
 function markdownURL(url) {
   return `<${url.replace(/[<>\s]/g, encodeURIComponent)}>`;
+}
+
+export function saveFolderToNotebook(win, folder) {
+  return saveTabsToNotebook(win, folder.tabs, folder.label);
 }
 
 async function saveTabsToNotebook(win, tabs, title) {
@@ -1333,37 +1269,86 @@ function attachMultiSelect(win) {
 // Quick Note (⌥⌘N), Save to Notebook (⌥⌘S) and commands (⌘K) are <key>
 // elements in LimaShortcuts.
 
-// MARK: Tabs bar
+// MARK: Tabs header
 //
-// Between saved and open tabs: New tab (its chevron opens Zen's create menu)
-// and Clean up (its chevron reviews suggestions or clears). Zen's "＋ New Tab"
-// row below it is hidden.
+// On Zen's separator between pinned and temporary tabs: the "Tabs" label,
+// the broom (Cleanup; its arrow opens Review and the rest) and Clear All.
+// It shows only while there are temporary tabs (sidebar-cleanup.css). New
+// Tab is Zen's own row after the temporary tabs.
+
+const cleanupModule = () => ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs").LimaTabCleanup;
+const plural = (number, noun = "tab") => `${number} ${noun}${number === 1 ? "" : "s"}`;
 
 /** Undoes a cleanup, and says if something you've changed since was left. */
 async function undoCleanup(win, id) {
-  const { LimaTabCleanup } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
-  const { kept } = await LimaTabCleanup.undo(win, id);
-  showSidebarNotice(win, { title: "Undone", detail: kept ? "Anything you’ve changed since stayed as it is." : "Everything is back where it was." });
+  const { restored = 0, kept } = await cleanupModule().undo(win, id);
+  showSidebarNotice(win, { title: restored ? `${plural(restored)} back` : "Undone", detail: kept ? `${kept} changed since, left as ${kept === 1 ? "it is" : "they are"}` : "" });
 }
 
+/** Clear All kept these: each shows a small lock for a moment. */
+function showKept(win, tabs) {
+  for (const tab of tabs) {
+    if (!tab?.isConnected || tab.closing) continue;
+    tab.removeAttribute("lima-kept");
+    void tab.getBoundingClientRect();
+    tab.setAttribute("lima-kept", "");
+    win.setTimeout(() => tab.removeAttribute("lima-kept"), 1900);
+  }
+}
 
-/** Tabs in a folder are ones you kept, so this asks before closing them. */
-async function clearFolder(win, folder) {
-  const { LimaTabCleanup } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
-  const count = number => `${number} tab${number === 1 ? "" : "s"}`;
-  const { total, changes } = await LimaTabCleanup.clearable(win, folder);
-  if (!changes.length) {
-    showSidebarNotice(win, { title: "Nothing to clear", detail: total ? `${count(total)} in use or protected stayed open.` : "There are no web pages here." });
+/** "18 tabs cleared · 2 kept · Undo". */
+function clearedToast(win, { closed, kept, keptTabs = [] }, undo) {
+  if (keptTabs.length) showKept(win, keptTabs);
+  if (!closed) {
+    showSidebarNotice(win, { title: "Nothing to clear", detail: kept ? `${kept} in use, kept` : "" });
     return;
   }
-  const clear = async () => {
-    const { id, closed, kept } = await LimaTabCleanup.clearFolder(win, folder);
-    showSidebarNotice(win, { title: `Cleared ${count(closed)}`,
-      detail: `${kept ? `${count(kept)} in use or protected stayed open. ` : ""}${closed ? "They're in Browsing Rewind." : ""}`,
-      actions: closed ? [["Undo", () => undoCleanup(win, id)]] : [] });
+  showSidebarNotice(win, { title: `${plural(closed)} cleared`, detail: kept ? `${kept} kept` : "", actions: [["Undo", undo]] });
+}
+
+/** What a Cleanup did, as a title with a count and a short detail. */
+export function cleanupWords(done) {
+  const parts = [
+    done.duplicates && `${plural(done.duplicates, "duplicate")} closed`,
+    done.blank && `${plural(done.blank, "empty tab")} closed`,
+    !done.duplicates && !done.blank && done.closed && `${plural(done.closed)} closed`,
+    done.sorted && `${plural(done.sorted)} grouped`,
+    done.filed && `${done.filed} filed by rules`,
+    done.emptyGroups && `${plural(done.emptyGroups, "empty group")} removed`,
+  ].filter(Boolean);
+  return parts.length ? { title: parts[0][0].toUpperCase() + parts[0].slice(1), detail: parts.slice(1).join(" · ") } : null;
+}
+
+/** ⌘K: "Close Temporary Tabs in All Windows…". Asks first, then clears
+ * every window's temporary tabs (protected ones stay) with one Undo. */
+export async function closeTemporaryTabsInAllWindows(win) {
+  const LimaTabCleanup = cleanupModule();
+  const windows = [...Services.wm.getEnumerator("navigator:browser")].filter(other => !other.closed && other.gBrowser &&
+    !other.document.documentElement.hasAttribute("lima-mini"));
+  const confirmed = Services.prompt.confirmEx(win, "Close Temporary Tabs in All Windows?",
+    `Temporary tabs in ${plural(windows.length, "window")} will close. Essentials, pinned tabs, folders and tabs in use stay. You can undo this.`,
+    Services.prompt.BUTTON_POS_0 * Services.prompt.BUTTON_TITLE_IS_STRING + Services.prompt.BUTTON_POS_1 * Services.prompt.BUTTON_TITLE_CANCEL,
+    "Close Tabs", null, null, null, {}) === 0;
+  if (!confirmed) return { closed: 0, kept: 0, runs: [] };
+  const runs = [];
+  let closed = 0, kept = 0;
+  for (const other of windows) {
+    try {
+      const done = await LimaTabCleanup.clear(other, { includeSynced: true });
+      if (done.closed) runs.push([other, done.id]);
+      closed += done.closed;
+      kept += done.kept;
+      if (other !== win) showKept(other, done.keptTabs ?? []);
+      else showKept(win, done.keptTabs ?? []);
+    } catch (error) { log(`clear window: ${error}`); }
+  }
+  const undo = async () => {
+    for (const [other, id] of runs) if (!other.closed) await LimaTabCleanup.undo(other, id);
+    showSidebarNotice(win, { title: "Tabs back" });
   };
-  showSidebarNotice(win, { title: `Clear ${count(changes.length)} in ${folder.label}?`, tone: "ask",
-    detail: "Notes and folders stay. You can undo this.", actions: [["Clear", clear], ["Cancel", () => {}]] });
+  if (closed) showSidebarNotice(win, { title: `${plural(closed)} cleared`, detail: [kept && `${kept} kept`, windows.length > 1 && `${windows.length} windows`].filter(Boolean).join(" · "), actions: [["Undo", undo]] });
+  else showSidebarNotice(win, { title: "Nothing to clear" });
+  return { closed, kept, runs: runs.map(([, id]) => id) };
 }
 
 function attachTabsBar(win) {
@@ -1377,24 +1362,16 @@ function attachTabsBar(win) {
     });
     return node;
   };
-  const create = (anchor, event) => {
-    if (privateMode) { doc.getElementById("cmd_newNavigatorTab")?.doCommand(); return; }
-    const popup = doc.getElementById("zenCreateNewPopup");
-    if (!popup) { doc.getElementById("cmd_newNavigatorTab")?.doCommand(); return; }
-    popup.openPopup(anchor, "after_start", 0, 0, true, false, event);
-  };
   let busy = false;
-  const count = (number, noun = "tab") => `${number} ${noun}${number === 1 ? "" : "s"}`;
-  const cleanup = () => ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs").LimaTabCleanup;
-  const undoable = id => [["Undo", () => undoCleanup(win, id)]];
-  // The broom sweeps once, and shows a check only when something changed.
+  // The broom tints with the accent while it works, and shows a check only
+  // when something changed.
   const sweep = async run => {
     if (busy) return;
     busy = true;
     const brooms = [...doc.querySelectorAll(".lima-tabs-bar-clean")];
     const show = (state, icon) => {
       for (const node of brooms) {
-        node.dataset.state = state;
+        if (state) node.dataset.state = state; else delete node.dataset.state;
         node.querySelector(".lima-glyph").style.maskImage = `url("${ICON(icon)}")`;
       }
     };
@@ -1410,84 +1387,58 @@ function attachTabsBar(win) {
       }
     }
   };
-  const cleanUp = (groupOnly = false) => sweep(async () => {
-    const { id, closed, sorted, filed } = await cleanup().tidy(win, { groupOnly });
-    const did = [(sorted + filed) && `${sorted + filed} grouped`, closed && `${count(closed, "duplicate")} closed`].filter(Boolean).join(" · ");
-    if (did) showSidebarNotice(win, { title: "Tabs organized", detail: did, actions: undoable(id) });
-    else showSidebarNotice(win, { title: "Nothing to clean up", detail: "Your temporary tabs are already tidy." });
-    return !!did;
-  }).catch(error => failed(win, "Clean up tabs", error));
-  const clear = (includeSynced = false) => sweep(async () => {
-    const { id, closed, kept } = await cleanup().clear(win, { includeSynced });
-    const stayed = kept ? `${count(kept)} in use or protected stayed open.` : "";
-    if (closed) showSidebarNotice(win, { title: `Cleared ${count(closed)}`, detail: stayed, actions: undoable(id) });
-    else showSidebarNotice(win, { title: "Nothing to clear", detail: stayed || "There are no temporary tabs here." });
-    return closed > 0;
-  }).catch(error => failed(win, "Clear tabs", error));
+  const cleanUp = () => sweep(async () => {
+    const done = await cleanupModule().tidy(win);
+    const words = cleanupWords(done);
+    if (words) showSidebarNotice(win, { ...words, actions: [["Undo", () => undoCleanup(win, done.id)]] });
+    else showSidebarNotice(win, { title: "Already tidy" });
+    return !!words;
+  }).catch(error => failed(win, "Clean Up", error));
+  const clear = (includeSynced = false) => (async () => {
+    const done = await cleanupModule().clear(win, { includeSynced });
+    clearedToast(win, done, () => undoCleanup(win, done.id));
+    return done.closed > 0;
+  })().catch(error => failed(win, "Clear All", error));
   win.limaClearTemporaryTabs = clear;
+  win.limaCloseTemporaryTabsInAllWindows = () => closeTemporaryTabsInAllWindows(win).catch(error => failed(win, "Close Temporary Tabs", error));
   const undoLast = () => {
-    const [last] = cleanup().recent(win);
-    if (last) undoCleanup(win, last.id).catch(error => failed(win, "Undo cleanup", error, undoLast));
+    const [last] = cleanupModule().recent(win);
+    if (last) undoCleanup(win, last.id).catch(error => failed(win, "Undo Cleanup", error, undoLast));
   };
-  const nearbyFolder = () => win.gBrowser.selectedTab.closest("zen-folder");
   const menu = doc.createElementNS(XUL, "menupopup");
   menu.id = "lima-cleanup-menu";
   menu.addEventListener("popupshowing", () => {
-    const set = (id, hidden, label) => {
-      const node = doc.getElementById(`lima-cleanup-${id}`);
-      node.hidden = hidden;
-      if (label) node.setAttribute("label", label);
-    };
-    const folder = nearbyFolder();
-    set("undo", !cleanup().recent(win).length);
-    set("clear-folder", !folder, folder && `Clear Tabs in “${folder.label}”…`);
+    doc.getElementById("lima-cleanup-undo").hidden = !cleanupModule().recent(win).length;
   });
   for (const entry of [
-    ["group", "Group Tabs", "folder", () => cleanUp(true)],
     ["review", "Review Cleanup…", "sliders", () => lazy.LimaTabs.openOrFocus(win, "about:lima?view=cleanup")],
-    ["archive", "Archive Inactive Tabs", "archive", () => sweep(async () => {
-      const { id, archived } = await cleanup().archiveInactive(win);
-      showSidebarNotice(win, { title: archived ? `Archived ${count(archived)}` : "No inactive tabs to archive",
-        actions: archived ? undoable(id) : [] });
-      return archived > 0;
-    }).catch(error => failed(win, "Archive inactive tabs", error))],
     ["undo", "Undo Last Cleanup", "undo", undoLast],
-    null,
-    ["clear-folder", "Clear Tabs in This Folder…", "folder", () => clearFolder(win, nearbyFolder()).catch(error => failed(win, "Clear tabs", error))],
   ]) {
-    const node = doc.createElementNS(XUL, entry ? "menuitem" : "menuseparator");
-    if (entry) {
-      const [id, label, icon, run] = entry;
-      node.id = `lima-cleanup-${id}`;
-      node.className = "menuitem-iconic lima-menuitem";
-      node.setAttribute("label", label);
-      node.setAttribute("image", MENU_ICON(icon));
-      node.addEventListener("command", run);
-    }
+    const [id, label, icon, run] = entry;
+    const node = doc.createElementNS(XUL, "menuitem");
+    node.id = `lima-cleanup-${id}`;
+    node.className = "menuitem-iconic lima-menuitem";
+    node.setAttribute("label", label);
+    node.setAttribute("image", MENU_ICON(icon));
+    node.addEventListener("command", run);
     menu.append(node);
   }
   if (!privateMode) (doc.getElementById("mainPopupSet") ?? doc.documentElement).append(menu);
-  const split = (name, label, icon, run, moreLabel, more) => {
-    const main = button(`lima-tabs-bar-main lima-tabs-bar-${name}`, label, icon, run);
-    main.append(el(doc, "span", { class: "lima-tabs-bar-label", text: label }));
-    const chevron = button("lima-tabs-bar-more", moreLabel, "chevron", more);
-    chevron.setAttribute("aria-haspopup", "menu");
-    return el(doc, "div", { class: "lima-tabs-bar-split" }, main, chevron);
-  };
-  const clearButton = () => {
-    const node = button("lima-tabs-bar-clear", "Clear All", "trash", () => clear());
-    node.append(el(doc, "span", { class: "lima-tabs-bar-label", text: "Clear All" }));
-    return node;
-  };
   const decorate = () => {
     for (const bar of doc.querySelectorAll(".pinned-tabs-container-separator:not([lima-tabs-bar])")) {
       bar.setAttribute("lima-tabs-bar", "");
-      const parts = [split("create", "New tab", "plus", () => doc.getElementById("cmd_newNavigatorTab")?.doCommand(), "New folder or note…", create)];
+      const parts = [el(doc, "span", { class: "lima-tabs-head-label", text: "Tabs" })];
       if (!privateMode) {
-        parts.push(split("clean", "Clean up", "broom", (_node, event) => { if (event.detail <= 1) cleanUp(); }, "More cleanup options",
-          (anchor, event) => menu.openPopup(anchor, "after_end", 0, 0, false, false, event)));
+        const broom = button("lima-tabs-bar-clean", "Clean Up", "broom", (_node, event) => { if (event.detail <= 1) cleanUp(); });
+        const more = button("lima-tabs-bar-more", "More Cleanup", "chevron", (anchor, event) => menu.openPopup(anchor, "after_end", 0, 0, false, false, event));
+        more.setAttribute("aria-haspopup", "menu");
+        parts.push(el(doc, "div", { class: "lima-tabs-bar-split", role: "group", "aria-label": "Cleanup" }, broom, more));
       }
-      bar.prepend(...parts, clearButton());
+      const clearAll = button("lima-tabs-bar-clear", "Clear All", "trash", () => clear());
+      clearAll.title = "Close the temporary tabs in this window";
+      clearAll.append(el(doc, "span", { class: "lima-tabs-bar-label", text: "Clear All" }));
+      parts.push(clearAll);
+      bar.prepend(...parts);
     }
   };
   // Route Zen's alternate entry points through the same protected clear.
@@ -1498,14 +1449,25 @@ function attachTabsBar(win) {
     clear();
   }, true);
   decorate();
-  win.gZenWorkspaces?.promiseInitialized?.then(decorate).catch(() => {});
+  lazy.LimaZen.ready(win).then(decorate).catch(() => {});
   win.addEventListener("ZenWorkspacesUIUpdate", () => decorate());
   win.addEventListener("AfterWorkspacesSessionRestore", () => decorate());
+}
+
+/** A new profile's sidebar starts 248 px wide; after that, Zen keeps the
+ * width you drag it to (200–360 px). */
+function defaultWidth(win) {
+  const pref = "lima.sidebar.defaultWidthApplied";
+  if (Services.prefs.getBoolPref(pref, false) || win.document.documentElement.hasAttribute("lima-mini")) return;
+  const toolbox = win.gNavToolbox;
+  if (toolbox && !toolbox.getAttribute("width") && !toolbox.style.width) sidebarWidth(win, 248);
+  Services.prefs.setBoolPref(pref, true);
 }
 
 export const LimaSidebar = {
   attach(win) {
     hideSpaceControls(win);
+    try { defaultWidth(win); } catch (error) { log(`width: ${error}`); }
     try { installMenus(win); } catch (error) { log(`menus: ${error}\n${error.stack}`); }
     try { attachDock(win); } catch (error) { log(`dock: ${error}\n${error.stack}`); }
     try { attachFolderBehaviour(win); } catch (error) { log(`folders: ${error}\n${error.stack}`); }

@@ -1,45 +1,58 @@
-/* Sidebar motion (FLIP): tabs and folders travel to where they end up.
+/* Sidebar motion: named moves, one engine (FLIP).
  *
- *   const play = captureSidebar(win);   // First: where every row is
+ *   gather   Cleanup and grouping. Rows travel into their groups one after
+ *            another; a new group's name fades in last. 220 ms.
+ *   sweep    Clear All. The cleared rows rise away together as one block and
+ *            the rest close up. 220 ms.
+ *   return   Undo. Rows come back to where they were. 200 ms.
+ *
+ * (The brief's fourth move, capture, belonged to screenshot capture and the
+ * image editor, which Lima 6 drops, so it has no motion here.)
+ *
+ * Everything else is an ordinary move (180 ms) or opening and closing a
+ * folder or tab (140 ms). Use it like this:
+ *
+ *   const play = captureSidebar(win, { motion: "gather" });  // First
  *   ...change tabs at once...
- *   play();                             // Last, Invert, Play
+ *   play();                                                 // Last, Invert, Play
  *
- * The change itself never waits for motion, so an interrupted animation still
- * leaves the right sidebar. Capturing again part-way starts from where rows
- * are on screen. Only rows in view move, and nothing is rebuilt. Motion uses
+ * The change never waits for motion, so an interrupted animation still leaves
+ * the right sidebar: capturing again part-way starts from where rows are on
+ * screen, and the stand-ins of an earlier move are dropped. Batch moves play
+ * as one block. Only rows in view move, and nothing is rebuilt. Motion uses
  * `translate`, which leaves Zen's own transforms alone.
+ *
+ * Under Reduce Motion nothing travels: rows that come and go crossfade, and
+ * rows that only change place are still.
  *
  * Everyday moves, pinning and Essentials are captured automatically: Zen's
  * move events come after the move, so `install` wraps the functions that make
  * one. Changes in the same frame play once, before it's drawn. Zen keeps its
- * own motion for dragging and for opening tabs.
- *
- * Zen also animates closing tabs, and opening and closing folders. Lima only
- * changes how long those take, on the animation Zen has just started. If Zen
- * changes or drops it, there's nothing to change, and Zen's own still plays. */
+ * own motion for dragging and for opening tabs; Lima only retimes its folder
+ * and close animations, on the animation Zen has just started. */
+import { LimaZen } from "resource://lima/LimaZenAdapter.sys.mjs";
 import { SETTLE } from "resource://lima/LimaMotion.sys.mjs";
 
 const HTML = "http://www.w3.org/1999/xhtml";
 const ROWS = ".tabbrowser-tab:not([zen-empty-tab], [zen-essential], [zen-glance-tab]), .tab-group-label-container";
-const REORDER_MS = 180;
-const MOVE_MS = 220;
-const PIN_MS = 260;
-const RESTORE_MS = 200;
-const CLOSE_MS = 140;
-const EXPAND_MS = 160;
-const COLLAPSE_MS = 160;
-const LEAVE_MS = 220;
-const STAGGER_MS = 30;
-const STAGGER_CAP_MS = 150;
-/** Beyond this many leaving rows, they go as one group. */
+
+/** The named timings, in milliseconds. */
+export const MOTION = Object.freeze({ open: 140, move: 180, return: 200, gather: 220, sweep: 220 });
+const EXIT = "cubic-bezier(.5, 0, .75, .2)";
+const STAGGER_MS = 24;
+const STAGGER_CAP_MS = 120;
+/** Beyond this many leaving rows, they go as one block. */
 const GROUP_ROWS = 24;
 const running = new WeakMap();
+const layers = new WeakMap();
 /** Windows with a capture of their own under way (cleanup, Clear, Undo). */
 const manual = new WeakMap();
 const MANUAL_LIMIT_MS = 1000;
 
+const reducedMotion = win => win.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 function visibleRows(win) {
-  const space = win.gZenWorkspaces?.activeWorkspaceElement ?? win.gBrowser.tabContainer;
+  const space = LimaZen.activeSpace(win) ?? win.gBrowser.tabContainer;
   const rows = new Map();
   for (const row of space.querySelectorAll(ROWS)) {
     if (row.closing) continue;
@@ -56,12 +69,20 @@ function animate(row, frames, options) {
   animation.finished.then(() => { if (running.get(row) === animation) running.delete(row); }, () => {});
 }
 
-/** Stand-ins for rows that are gone, so they fade instead of vanishing. */
-function fadeOut(win, gone, batch) {
+/** Drops the stand-ins of an earlier move, so a new one starts clean. */
+function dropLayer(win) {
+  layers.get(win)?.remove();
+  layers.delete(win);
+}
+
+/** Stand-ins for rows that are gone, so they leave instead of vanishing. */
+function fadeOut(win, gone, { motion, still }) {
   const doc = win.document;
+  dropLayer(win);
   const layer = doc.createElementNS(HTML, "div");
   layer.className = "lima-motion-layer";
   layer.setAttribute("aria-hidden", "true");
+  layer.dataset.motion = motion;
   const targets = [];
   for (const { box, label, image, to } of gone) {
     targets.push(to);
@@ -76,17 +97,35 @@ function fadeOut(win, gone, batch) {
     layer.append(ghost);
   }
   doc.documentElement.append(layer);
-  // One that went into a closed folder travels to it. Others fade in place.
-  const frames = index => [{ opacity: 1, scale: "1", translate: "0 0" }, { opacity: 0, scale: ".96",
-    translate: targets[index] ? `${targets[index].left - gone[index].box.left}px ${targets[index].top - gone[index].box.top}px` : "0 0" }];
-  const grouped = batch || gone.length > GROUP_ROWS;
-  const animations = (grouped ? [layer] : [...layer.children]).map((node, index) => node.animate(grouped ? [{ opacity: 1 }, { opacity: 0 }] : frames(index),
-    { duration: targets[index] && !grouped ? MOVE_MS : LEAVE_MS, delay: Math.min(index * STAGGER_MS, STAGGER_CAP_MS), easing: SETTLE, fill: "both" }));
-  Promise.allSettled(animations.map(animation => animation.finished)).then(() => layer.remove());
+  layers.set(win, layer);
+  const length = MOTION[motion] ?? MOTION.move;
+  let animations;
+  if (still) {
+    // Reduce Motion: a crossfade, nothing travels.
+    animations = [layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: length, easing: SETTLE, fill: "both" })];
+  } else if (motion === "sweep" || gone.length > GROUP_ROWS) {
+    // Clear All: the cleared rows rise away together.
+    animations = [layer.animate([{ opacity: 1, translate: "0 0" }, { opacity: 0, translate: motion === "sweep" ? "0 -14px" : "0 0" }],
+      { duration: length, easing: EXIT, fill: "both" })];
+  } else {
+    // One that went into a closed folder travels to it. Others fade in place.
+    animations = [...layer.children].map((node, index) => {
+      const to = targets[index];
+      const frames = [{ opacity: 1, scale: "1", translate: "0 0" }, { opacity: 0, scale: ".96",
+        translate: to ? `${to.left - gone[index].box.left}px ${to.top - gone[index].box.top}px` : "0 0" }];
+      return node.animate(frames, { duration: length, delay: Math.min(index * STAGGER_MS, STAGGER_CAP_MS), easing: to ? SETTLE : EXIT, fill: "both" });
+    });
+  }
+  Promise.allSettled(animations.map(animation => animation.finished)).then(() => {
+    layer.remove();
+    if (layers.get(win) === layer) layers.delete(win);
+  });
 }
 
-export function captureSidebar(win, options) {
-  const play = capture(win, options);
+/** Captures the sidebar before a change; the returned function plays the
+ * named `motion` from there. `batch` is the old name for a sweep. */
+export function captureSidebar(win, { motion = "move", batch = false } = {}) {
+  const play = capture(win, { motion: batch ? "sweep" : motion });
   const token = {};
   manual.set(win, token);
   const release = () => { if (manual.get(win) === token) manual.delete(win); };
@@ -99,8 +138,11 @@ export function captureSidebar(win, options) {
 }
 
 /** `quiet` leaves rows that come and go to Zen's own motion. */
-function capture(win, { quiet = false, batch = false } = {}) {
-  if (win.closed || win.matchMedia("(prefers-reduced-motion: reduce)").matches) return () => {};
+function capture(win, { quiet = false, motion = "move" } = {}) {
+  if (win.closed) return () => {};
+  const still = reducedMotion(win);
+  // Under Reduce Motion an everyday move has nothing to show.
+  if (still && quiet) return () => {};
   const before = visibleRows(win);
   const looks = new Map([...before.keys()].map(row => [row, row.localName === "tab"
     ? { label: row.label, image: row.getAttribute("image") }
@@ -111,30 +153,39 @@ function capture(win, { quiet = false, batch = false } = {}) {
     played = true;
     for (const row of before.keys()) { running.get(row)?.cancel(); running.delete(row); }
     const after = visibleRows(win);
+    const travel = MOTION[motion] ?? MOTION.move;
     // Read every position first, then start every animation.
     let regrouped = 0;
+    const arrivals = [];
     for (const [row, box] of after) {
       const old = before.get(row);
-      if (!old) {
-        // A new folder's row. Its tabs travel to their places in it.
-        const made = row.parentElement?.isZenFolder && row.parentElement.limaMade;
-        if (made) animate(row, [{ opacity: 0, translate: "0 -8px" }, { opacity: 1, translate: "0 0" }], { duration: MOVE_MS });
-        else if (!quiet) animate(row, [{ opacity: 0 }, { opacity: 1 }], { duration: RESTORE_MS });
-        continue;
-      }
+      if (!old) { arrivals.push(row); continue; }
+      if (still) continue;
       const x = old.left - box.left, y = old.top - box.top;
       if (Math.abs(x) < 1 && Math.abs(y) < 1) continue;
       // Rows that changed folder set off one by one; the rest close up at once.
-      const delay = old.parent === box.parent ? 0 : Math.min(regrouped++ * STAGGER_MS, STAGGER_CAP_MS);
-      // In a cleanup, what changed folder is also highlighted as it goes.
-      const lit = !quiet && old.parent !== box.parent ? [{ backgroundColor: "var(--lima-hover)", borderRadius: "7px" }, { backgroundColor: "transparent", borderRadius: "7px" }] : [{}, {}];
-      animate(row, [{ translate: `${x}px ${y}px`, ...lit[0] }, { translate: "0 0", ...lit[1] }], { duration: old.parent === box.parent ? REORDER_MS : MOVE_MS, delay });
+      const changed = old.parent !== box.parent;
+      const delay = changed ? Math.min(regrouped++ * STAGGER_MS, STAGGER_CAP_MS) : 0;
+      // What changed folder in a gather is lit as it goes.
+      const lit = !quiet && changed ? [{ backgroundColor: "var(--lima-state-hover)", borderRadius: "8px" }, { backgroundColor: "transparent", borderRadius: "8px" }] : [{}, {}];
+      animate(row, [{ translate: `${x}px ${y}px`, ...lit[0] }, { translate: "0 0", ...lit[1] }], { duration: changed ? travel : MOTION.move, delay });
+    }
+    // New rows: a group's name fades in last, after its rows have gathered.
+    const settled = Math.min(regrouped * STAGGER_MS, STAGGER_CAP_MS) + (still ? 0 : travel * .6);
+    for (const row of arrivals) {
+      const made = row.parentElement?.isZenFolder && row.parentElement.limaMade;
+      const label = row.localName !== "tab";
+      if (still) { if (!quiet) animate(row, [{ opacity: 0 }, { opacity: 1 }], { duration: MOTION.open }); continue; }
+      if (made || (label && motion === "gather")) animate(row, [{ opacity: 0, translate: "0 -4px" }, { opacity: 1, translate: "0 0" }], { duration: MOTION.open, delay: settled });
+      else if (!quiet) animate(row, [{ opacity: 0, translate: motion === "return" ? "0 -6px" : "0 0" }, { opacity: 1, translate: "0 0" }], { duration: motion === "return" ? MOTION.return : MOTION.open });
     }
     // A tab that became an Essential travels up to its tile.
-    for (const [row, old] of before) {
-      if (after.has(row) || !row.isConnected || row.closing || !row.hasAttribute("zen-essential")) continue;
-      const box = row.getBoundingClientRect();
-      if (box.width > 4) animate(row, [{ translate: `${old.left - box.left}px ${old.top - box.top}px`, opacity: .6 }, { translate: "0 0", opacity: 1 }], { duration: PIN_MS });
+    if (!still) {
+      for (const [row, old] of before) {
+        if (after.has(row) || !row.isConnected || row.closing || !row.hasAttribute("zen-essential")) continue;
+        const box = row.getBoundingClientRect();
+        if (box.width > 4) animate(row, [{ translate: `${old.left - box.left}px ${old.top - box.top}px`, opacity: .6 }, { translate: "0 0", opacity: 1 }], { duration: MOTION.move });
+      }
     }
     const filed = row => {
       if (row.localName !== "tab" || !row.isConnected || row.closing || after.has(row) || row.parentElement === before.get(row).parent || row.hasAttribute("zen-essential")) return null;
@@ -145,10 +196,10 @@ function capture(win, { quiet = false, batch = false } = {}) {
       return null;
     };
     const gone = [...before].filter(([row]) => looks.has(row))
-      .map(([row, box]) => ({ box, ...looks.get(row), to: filed(row),
+      .map(([row, box]) => ({ box, ...looks.get(row), to: still ? null : filed(row),
         left: !quiet && (!row.isConnected || row.closing || (row.localName !== "tab" && !row.parentElement?.tabs?.length)) }))
       .filter(item => item.to || item.left);
-    if (gone.length) fadeOut(win, gone, batch);
+    if (gone.length && !(still && quiet)) fadeOut(win, gone, { motion: motion === "gather" || motion === "return" ? "move" : motion, still });
   };
 }
 
@@ -156,7 +207,7 @@ function capture(win, { quiet = false, batch = false } = {}) {
  * for it to finish, however long it takes, before tidying up. It doesn't
  * follow Reduce Motion, so this does. */
 function retimeFolder(win, folder, duration) {
-  const reduced = win.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reduced = reducedMotion(win);
   for (const animation of folder.getAnimations({ subtree: true })) {
     const own = animation instanceof win.CSSTransition || animation instanceof win.CSSAnimation;
     if (own || animation.playState !== "running" || running.get(animation.effect?.target) === animation) continue;
@@ -183,10 +234,10 @@ export const LimaSidebarMotion = {
     installed.add(win);
     let pending = null;
     const still = () => win.document.hidden || manual.has(win) || win.gBrowser.tabContainer.hasAttribute("movingtab") ||
-      win.gZenWorkspaces?.isChangingWorkspace || win.gZenFolders?._sessionRestoring || !win.gBrowserInit?.delayedStartupFinished;
-    const before = () => {
+      LimaZen.isChangingSpace(win) || win.gZenFolders?._sessionRestoring || !win.gBrowserInit?.delayedStartupFinished;
+    const before = motion => {
       if (pending || still()) return;
-      pending = capture(win, { quiet: true });
+      pending = capture(win, { quiet: true, motion });
       win.requestAnimationFrame(() => {
         const play = pending;
         pending = null;
@@ -201,8 +252,10 @@ export const LimaSidebarMotion = {
       for (const name of names) {
         const real = target?.[name];
         if (typeof real !== "function") continue;
+        // Making a folder around tabs gathers them; everything else is a move.
+        const motion = name === "createFolder" ? "gather" : "move";
         target[name] = function (...args) {
-          try { before(); } catch (error) { Cu.reportError(error); }
+          try { before(motion); } catch (error) { Cu.reportError(error); }
           return real.apply(this, args);
         };
       }
@@ -221,7 +274,7 @@ export const LimaSidebarMotion = {
       rows.animateItemOpen = function (item, ...rest) {
         if (!around || !item?.isZenFolder || !(pending || manual.has(win))) return open.call(this, item, ...rest);
         item.limaMade = true;
-        win.setTimeout(() => { delete item.limaMade; }, MOVE_MS);
+        win.setTimeout(() => { delete item.limaMade; }, MOTION.gather);
         return undefined;
       };
     }
@@ -230,17 +283,17 @@ export const LimaSidebarMotion = {
         const playing = close.apply(this, args);
         try {
           // Lasts as long as you can see it going. Zen's is over in 100 ms.
-          if (playing?.duration > 0 && typeof playing.speed === "number") playing.speed = playing.duration * 1000 / CLOSE_MS;
+          if (playing?.duration > 0 && typeof playing.speed === "number") playing.speed = playing.duration * 1000 / MOTION.open;
         } catch (error) { Cu.reportError(error); }
         return playing;
       };
     }
     // Zen starts its animation as it handles the event, and this runs after.
-    const retime = duration => event => {
+    const retime = event => {
       const folder = event.target;
-      if (folder.isZenFolder) Promise.resolve().then(() => retimeFolder(win, folder, duration)).catch(Cu.reportError);
+      if (folder.isZenFolder) Promise.resolve().then(() => retimeFolder(win, folder, MOTION.open)).catch(Cu.reportError);
     };
-    win.addEventListener("TabGroupExpand", retime(EXPAND_MS));
-    win.addEventListener("TabGroupCollapse", retime(COLLAPSE_MS));
+    win.addEventListener("TabGroupExpand", retime);
+    win.addEventListener("TabGroupCollapse", retime);
   },
 };

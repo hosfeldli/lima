@@ -7,7 +7,8 @@
  * A tab is a plain object: { id, url, title, lastAccessed, pinned, essential,
  * selected, playing, sharing, busy, downloading, split, live,
  * folder, folderId, containerId, privateBrowsingId, unsavedInput, temporary,
- * unloaded, renamed }.
+ * unloaded, renamed, arranged, blank }. `arranged` marks a tab you moved by
+ * hand, which Cleanup never touches; `blank` a new tab never used.
  * A folder is { id, label, parent, parentLabel, tabs, folders, kept },
  * where `tabs` and `folders` list what is directly inside it, and `kept` is
  * true for permanent and live browser folders. */
@@ -57,9 +58,21 @@ export function protection(tab, now = Date.now()) {
   if (tab.unsavedInput) return "Has unsaved input";
   if (tab.busy) return "Loading";
   if (TEMPORARY.test(tab.url ?? "") && now - (tab.lastAccessed || 0) < 60 * 60_000) return "Signing in or confirming right now";
+  // A new tab you never typed into is the one browser page Cleanup may close.
+  if (tab.blank) return null;
   if (!/^https?:/.test(tab.url ?? "")) return "A Lima or browser page";
   return null;
 }
+
+const BLANK = new Set(["", "about:blank", "about:newtab", "about:home", "about:privatebrowsing"]);
+
+/** A new tab that never went anywhere: a blank page with no history behind it. */
+export function isBlankTab({ url, historyLength = 1 }) {
+  return BLANK.has(String(url ?? "")) && historyLength <= 1;
+}
+
+/** Loaded background tabs unused for this long are offered for unloading. */
+export const HEAVY_MINUTES = 60;
 
 /** Folder names from a site: "github.com" → "GitHub", "docs.python.org" → "Python Docs". */
 export function folderName(site) {
@@ -136,7 +149,8 @@ export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, 
   const protectedTabs = [];
   const open = [];
   for (const tab of tabs) {
-    const reason = protection(tab, now);
+    // Tabs you arranged by hand stay exactly where you put them.
+    const reason = protection(tab, now) ?? (tab.arranged ? "You arranged it by hand" : null);
     if (reason) protectedTabs.push({ id: tab.id, title: tab.title, url: tab.url, reason });
     else open.push(tab);
   }
@@ -144,6 +158,12 @@ export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, 
   const taken = new Set();
   const take = (tab, change) => { taken.add(tab.id); return { tabId: tab.id, title: tab.title, url: tab.url, ...change }; };
   const suggest = (id, title, detail, changes) => { if (changes.length) suggestions.push({ id, title, detail, changes }); };
+
+  // New tabs that never went anywhere.
+  const blank = open.filter(tab => tab.blank && tab.temporary)
+    .map(tab => take(tab, { title: tab.title || "New Tab", action: "close", reason: "A new tab you never used" }));
+  suggest("blank", "Empty new tabs", `${plural(blank.length, "new tab")} you never used.`, blank);
+  for (const tab of open) if (tab.blank) taken.add(tab.id);
 
   // Keep the most recently used copy within the same browsing identity.
   // Tabs in user-arranged groups and folders stay where the user put them.
@@ -173,10 +193,7 @@ export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, 
   const unused = open.filter(tab => !taken.has(tab.id) && now - (tab.lastAccessed || now) > inactiveDays * DAY);
   const archived = archive ? unused.filter(tab => tab.temporary && !tab.grouped && !tab.renamed)
     .map(tab => take(tab, { action: "archive", reason: `Not used for ${plural(days(tab), "day")}` })) : [];
-  suggest("archive", "Unused tabs", `${plural(archived.length, "open tab")} you haven't used for ${inactiveDays} days. Archived tabs are in Browsing Rewind for 30 days.`, archived);
-  const inactive = unused.filter(tab => !taken.has(tab.id) && !tab.unloaded)
-    .map(tab => take(tab, { action: "unload", reason: `Not used for ${plural(days(tab), "day")}. It stays in the sidebar` }));
-  suggest("inactive", "Inactive tabs", `${plural(inactive.length, "tab")} taking up memory, unused for ${inactiveDays} days.`, inactive);
+  suggest("archive", "Unused tabs", `${plural(archived.length, "open tab")} you haven't used for ${inactiveDays} days. Archived tabs are in History for 30 days.`, archived);
 
   // Loose tabs join a folder that already holds only their site. Otherwise,
   // three or more from one site become a folder.
@@ -223,23 +240,91 @@ export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, 
   }
   suggest("titles", "Clearer titles", `${plural(renamed.length, "saved tab")} could have a shorter name, from the page's own title.`, renamed);
 
+  // Loaded pages in the background you haven't used for an hour hold memory.
+  // Unloading keeps them in the sidebar; they load again when you open them.
+  const idle = tab => now - (tab.lastAccessed || now);
+  const ago = tab => idle(tab) >= DAY ? plural(days(tab), "day") : plural(Math.floor(idle(tab) / 3_600_000), "hour");
+  const heavy = open.filter(tab => !taken.has(tab.id) && !tab.unloaded && idle(tab) > HEAVY_MINUTES * 60_000)
+    .sort((a, b) => (a.lastAccessed || 0) - (b.lastAccessed || 0))
+    .map(tab => take(tab, { action: "unload", reason: `Not used for ${ago(tab)}. It stays in the sidebar` }));
+  suggest("inactive", "Background tabs using memory", `${plural(heavy.length, "loaded tab")} you haven't used for an hour or more. They reload when you open them.`, heavy);
+
   const { empty, merges } = folderChanges(folders);
   suggest("empty", "Empty folders", `${plural(empty.length, "folder")} with nothing inside.`, empty);
   suggest("folders", "Folders to combine", `${plural(merges.length, "folder")} you may not need. Everything inside is kept.`, merges);
   return { suggestions, protected: protectedTabs, total: tabs.length };
 }
 
-/** The broom only closes obvious clutter from loose temporary tabs. */
+/** What the broom closes on one click: exact duplicates and new tabs never
+ * used, among loose temporary tabs you haven't arranged by hand. (It also
+ * groups related tabs, files tabs by your folder rules and removes empty
+ * temporary groups; those need the sidebar, so LimaTabCleanup.tidy does them.) */
+export const ONE_CLICK = ["duplicates", "blank"];
 export function automaticChanges(tabs, options) {
-  const loose = tabs.filter(tab => tab.temporary && !tab.grouped && !tab.renamed);
+  const loose = tabs.filter(tab => tab.temporary && !tab.grouped && !tab.renamed && !tab.arranged);
   return analyze(loose, { ...options, archive: false }).suggestions
-    .filter(suggestion => suggestion.id === "duplicates")
+    .filter(suggestion => ONE_CLICK.includes(suggestion.id))
     .flatMap(suggestion => suggestion.changes);
+}
+
+/** Temporary groups left with nothing in them. `groups` are { id, label, size }. */
+export function emptyGroups(groups) {
+  return groups.filter(group => group.size === 0).map(group => ({ groupId: group.id, title: group.label, action: "removeGroup", reason: "Nothing left in it" }));
+}
+
+/** The sidebar as it is (`layout`: sections of rows; a row is a tab
+ * { id, title } or a group { id, label, kind, tabs }) and as it would be after
+ * `changes`, for Review Cleanup's side-by-side view. Pure, so the page can
+ * redraw it as you tick changes. */
+export function previewLayout(layout, changes) {
+  const byTab = new Map(changes.filter(change => change.tabId).map(change => [change.tabId, change]));
+  const byFolder = new Map(changes.filter(change => change.folderId).map(change => [change.folderId, change]));
+  const gone = change => ["close", "archive"].includes(change?.action);
+  const lookTab = tab => {
+    const change = byTab.get(tab.id);
+    if (gone(change)) return null;
+    return { ...tab, title: change?.action === "rename" ? change.destination : tab.title, unloaded: tab.unloaded || change?.action === "unload",
+      changed: !!change };
+  };
+  const moved = new Map();
+  const newGroups = new Map();
+  for (const change of changes) {
+    if (change.action === "file" && change.into) moved.set(change.tabId, change.into);
+    if (change.action === "group" && change.destination) newGroups.set(change.destination, [...newGroups.get(change.destination) ?? [], change.tabId]);
+  }
+  const allTabs = new Map(layout.flatMap(section => section.rows.flatMap(row => row.tabs ? row.tabs : [row])).map(tab => [tab.id, tab]));
+  const grouped = new Set([...newGroups.values()].flat());
+  const merges = new Map([...byFolder.values()].filter(change => change.into).map(change => [change.folderId, change.into]));
+  const intoFolder = new Map();
+  for (const [tabId, folderId] of moved) intoFolder.set(folderId, [...intoFolder.get(folderId) ?? [], tabId]);
+  const sections = layout.map(section => ({ ...section, rows: section.rows.flatMap(row => {
+    if (!row.tabs) {
+      if (moved.has(row.id) || grouped.has(row.id)) return [];
+      const tab = lookTab(row);
+      return tab ? [tab] : [];
+    }
+    const change = byFolder.get(row.id);
+    if (change?.action === "removeFolder" || change?.action === "removeGroup" || merges.has(row.id)) return [];
+    const extra = [...intoFolder.get(row.id) ?? [], ...[...merges].filter(([, into]) => into === row.id)
+      .flatMap(([from]) => layout.flatMap(item => item.rows).find(item => item.id === from)?.tabs.map(tab => tab.id) ?? [])]
+      .map(id => allTabs.get(id)).filter(Boolean).map(tab => ({ ...tab, changed: true }));
+    const tabs = [...row.tabs.filter(tab => !moved.has(tab.id) && !grouped.has(tab.id)).map(lookTab).filter(Boolean), ...extra];
+    if (!tabs.length && row.kind !== "folder") return [];
+    return [{ ...row, tabs, changed: extra.length > 0 || tabs.some(tab => tab.changed) }];
+  }) }));
+  const temporary = sections.find(section => section.id === "tabs");
+  if (temporary) {
+    for (const [label, ids] of newGroups) {
+      const tabs = ids.map(id => allTabs.get(id)).filter(Boolean).map(tab => ({ ...tab, changed: true }));
+      if (tabs.length) temporary.rows.unshift({ id: `new:${label}`, label, kind: "group", tabs, changed: true, made: true });
+    }
+  }
+  return sections;
 }
 
 /** What a suggestion does, in a few words. */
 export function actionLabel({ action, destination }) {
-  return { close: "Close", archive: "Archive", unload: "Unload", removeFolder: "Remove folder", mergeFolder: "Combine", unwrapFolder: "Move contents up" }[action] ??
+  return { close: "Close", archive: "Archive", unload: "Unload", removeFolder: "Remove folder", removeGroup: "Remove group", mergeFolder: "Combine", unwrapFolder: "Move contents up" }[action] ??
     (action === "rename" ? `Rename to “${destination}”` : action === "group" ? `New folder: ${destination}` : `Move to ${destination}`);
 }
 

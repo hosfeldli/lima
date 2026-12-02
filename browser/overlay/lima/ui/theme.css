@@ -21,8 +21,53 @@
   --lima-focus: #6586a6;
   --lima-scrim: rgb(22 24 27 / .1);
   --lima-overlay-shadow: 0 12px 32px rgb(20 24 30 / .1), 0 1px 3px rgb(20 24 30 / .06);
+  /* The signature accent: a muted lime, used only while a Lima feature acts
+     (the broom at work, a folder rule matching, Undo).
+     Never decorative and never on page content. */
+  --lima-signal: #7c9a2e;
+  --lima-signal-ink: #4a601a;
+  --lima-signal-fill: color-mix(in srgb, #8fae3a 18%, transparent);
+
+  /* Shapes. Rows and controls 8 px; sheets (toasts, cards and dialogs that
+     belong to the sidebar or a page) 12 px; free-floating panels and
+     popovers (Search, the command palette, Downloads) 14 px. The brief's
+     6 px tab corner yields to its 8 px row rule so tabs, folders and buttons
+     line up. Menus keep macOS's own shape. Separators are hairlines. */
   --lima-radius: 8px;
+  --lima-radius-row: 8px;
+  --lima-radius-sheet: 12px;
   --lima-panel-radius: 14px;
+  --lima-hairline: color-mix(in srgb, var(--lima-border) 85%, transparent);
+  --lima-sheet-shadow: 0 8px 24px -12px rgb(20 24 30 / .22), 0 1px 2px rgb(20 24 30 / .06);
+
+  /* Type: the system font; 13 px labels, 11 px muted section labels. */
+  --lima-font: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --lima-text-label: 13px;
+  --lima-text-meta: 12px;
+  --lima-text-section: 11px;
+
+  /* Sidebar geometry. */
+  --lima-row: 32px;
+  --lima-sidebar-width: 248px;
+  --lima-sidebar-min: 200px;
+  --lima-sidebar-max: 360px;
+
+  /* States, defined once: rows, buttons and menu-like lists use these. */
+  --lima-state-hover: color-mix(in srgb, var(--lima-fg) 6%, transparent);
+  --lima-state-pressed: color-mix(in srgb, var(--lima-fg) 10%, transparent);
+  --lima-state-selected: var(--lima-bg);
+  --lima-state-selected-ink: var(--lima-fg);
+  --lima-state-disabled: .4;
+  --lima-state-destructive: var(--lima-error);
+  --lima-focus-ring: 0 0 0 2px color-mix(in srgb, var(--lima-focus) 70%, transparent);
+
+  /* Motion: the four named moves share these (LimaSidebarMotion). */
+  --lima-ease: cubic-bezier(.2, .8, .25, 1);
+  --lima-ease-exit: cubic-bezier(.5, 0, .75, .2);
+  --lima-motion-open: 140ms;
+  --lima-motion-move: 180ms;
+  --lima-motion-return: 200ms;
+  --lima-motion-gather: 220ms;
 }
 
 /* The same contract mapped to charcoal and neutrals. Windows, Lima pages and
@@ -48,6 +93,13 @@
   --lima-focus: #8fabc7;
   --lima-scrim: rgb(0 0 0 / .28);
   --lima-overlay-shadow: 0 16px 40px rgb(0 0 0 / .45), 0 0 0 1px rgb(255 255 255 / .04);
+  --lima-signal: #b2cb67;
+  --lima-signal-ink: #cfe08f;
+  --lima-signal-fill: color-mix(in srgb, #b2cb67 17%, transparent);
+  --lima-sheet-shadow: 0 10px 28px -12px rgb(0 0 0 / .6), 0 0 0 1px rgb(255 255 255 / .05);
+  --lima-state-hover: color-mix(in srgb, var(--lima-fg) 7%, transparent);
+  --lima-state-pressed: color-mix(in srgb, var(--lima-fg) 11%, transparent);
+  --lima-state-selected: color-mix(in srgb, var(--lima-fg) 10%, transparent);
 }
 
 /* Personal Memory. */

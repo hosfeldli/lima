@@ -1,4 +1,5 @@
 /* Keep Zen's internal tab containers behind a single browsing sidebar. */
+import { LimaZen } from "resource://lima/LimaZenAdapter.sys.mjs";
 import { contents, moveRow } from "resource://lima/LimaSidebarPlaces.sys.mjs";
 
 const lazy = {};
@@ -96,23 +97,23 @@ export function flattenSidebar(win) {
 }
 
 async function migrateSidebar(win) {
-  const manager = win.gZenWorkspaces;
-  if (!manager || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return;
+  if (!LimaZen.available(win) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return;
   await win.gZenStartup?.promiseInitialized;
   await lazy.SessionStore.promiseInitialized;
-  await manager.promiseInitialized;
+  await LimaZen.ready(win);
   if (win.closed) return;
 
   restoreMigratedDisclosure(win);
   const stored = Services.prefs.getStringPref("lima.sidebar.container", "");
   const ai = Services.prefs.getStringPref("lima.spaces.ai", "");
-  const spaces = manager.getWorkspaces();
-  const active = manager.workspaceElement(stored && stored !== ai ? stored : "") ??
-    manager.workspaceElement(manager.activeWorkspace !== ai ? manager.activeWorkspace : "") ??
-    manager.workspaceElement(spaces.find(space => space.uuid !== ai)?.uuid ?? manager.activeWorkspace);
+  const spaces = LimaZen.spaces(win);
+  const current = LimaZen.activeSpaceId(win);
+  const active = LimaZen.spaceElement(win, stored && stored !== ai ? stored : "") ??
+    LimaZen.spaceElement(win, current !== ai ? current : "") ??
+    LimaZen.spaceElement(win, spaces.find(space => space.uuid !== ai)?.uuid ?? current);
   if (!active?.pinnedTabsContainer || !active?.tabsContainer) return;
   const selected = win.gBrowser.selectedTab;
-  if (active.id !== manager.activeWorkspace) await manager.changeWorkspaceWithID(active.id);
+  if (active.id !== LimaZen.activeSpaceId(win)) await LimaZen.changeSpace(win, active.id);
   if (win.closed) return;
   Services.prefs.setStringPref("lima.sidebar.container", active.id);
   if (active.collapsiblePins && !visiblePins.has(active)) {
@@ -129,7 +130,7 @@ async function migrateSidebar(win) {
 
   const disclosure = await legacyGroupDisclosure;
   if (win.closed) return;
-  const moved = moveLegacySpaceRows(win, active, spaces.map(space => manager.workspaceElement(space.uuid)).filter(Boolean), disclosure);
+  const moved = moveLegacySpaceRows(win, active, spaces.map(space => LimaZen.spaceElement(win, space.uuid)).filter(Boolean), disclosure);
   if (moved) {
     if (selected?.isConnected && selected.getAttribute("zen-workspace-id") === active.id && !selected.hasAttribute("zen-empty-tab")) {
       win.gBrowser.selectedTab = selected;

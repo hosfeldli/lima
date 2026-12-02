@@ -53,8 +53,9 @@ def main(app):
             print(json.dumps(result, indent=2))
             if not isinstance(result, list) or len(result) != 4:
                 raise RuntimeError("Could not complete the cleanup benchmark")
-            if result[2]["p95Ms"] >= 100:
-                raise RuntimeError("Cleanup analysis exceeded the 100 ms budget at 200 tabs")
+            # The Lima 6 budget: under 100 ms at 500 tabs.
+            if result[3]["p95Ms"] >= 100:
+                raise RuntimeError("Cleanup analysis exceeded the 100 ms budget at 500 tabs")
         finally:
             if getattr(lima, "process", None) is not None:
                 lima.shut_down()

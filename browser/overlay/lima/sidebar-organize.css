@@ -1,10 +1,5 @@
-/* Context menus share Zen's popup and native command items. */
-#zenFolderActions > [lima-workspace-menu-extra] {
-  display: none !important;
-}
-
-.tabbrowser-tab[lima-organize-drop] > .tab-stack > .tab-background,
-#lima-assistant-toggle[lima-organize-drop] {
+/* A tab dropped onto another tab to make a folder: the target is outlined. */
+.tabbrowser-tab[lima-organize-drop] > .tab-stack > .tab-background {
   outline: 2px solid var(--lima-accent, AccentColor) !important;
   outline-offset: -2px;
   border-radius: var(--tab-border-radius, 8px);

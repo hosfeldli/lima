@@ -1,9 +1,20 @@
 import { matchesFolderRule, normalizeFolderRule } from "resource://lima-ui/folder-rules.sys.mjs";
 import { tabURL } from "resource://lima/LimaTabs.sys.mjs";
 import { sidebarCard } from "resource://lima/LimaSidebar.sys.mjs";
+import { LimaZen } from "resource://lima/LimaZenAdapter.sys.mjs";
+/* Folder Rules: a folder can file loose tabs that match a site, an address
+ * pattern or words in the title, when you run Cleanup. A folder with a rule
+ * carries a small accent dot, and lights up when a tab lands by its rule.
+ * The editor shows the open tabs a rule would match before it's enabled.
+ *
+ * After you drag tabs from one site into the same folder a second time,
+ * Lima offers once, in the toast, to remember that as a rule. "Not for This
+ * Site" is permanent for that site. */
 
 const PREF = "lima.folders.rules";
 const CORRECTIONS = "lima.folders.filingCorrections";
+const DECLINED = "lima.folders.ruleOffersDeclined";
+const OFFERED = "lima.folders.ruleOffersMade";
 const HTML = "http://www.w3.org/1999/xhtml";
 
 function saved() {
@@ -11,20 +22,70 @@ function saved() {
   catch { return new Map(); }
 }
 
+function siteList(pref) {
+  try { return new Set(JSON.parse(Services.prefs.getStringPref(pref, "[]"))); }
+  catch { return new Set(); }
+}
+
+function addSite(pref, domain) {
+  const sites = siteList(pref);
+  sites.add(domain);
+  Services.prefs.setStringPref(pref, JSON.stringify([...sites].slice(-500)));
+}
+
 export function allowsFolderRules(folder) {
   return folder?.isZenFolder && !folder.isLiveFolder;
+}
+
+export function hasFolderRule(folder) {
+  return !!folder && saved().has(folder.id);
 }
 
 export function matchingRules(win) {
   return [...saved()].flatMap(([id, rule]) => {
     const folder = win.document.getElementById(id);
-    return allowsFolderRules(folder) && folder.closest("zen-workspace")?.id === win.gZenWorkspaces.activeWorkspace ?
+    return allowsFolderRules(folder) && folder.closest("zen-workspace")?.id === LimaZen.activeSpaceId(win) ?
       [{ folder, rule }] : [];
   });
 }
 
-/** Count deliberate drops to the same folder locally and offer a rule after
- * two separate moves. Opening or dismissing the offer leaves filing unchanged. */
+/** Marks folders that have a rule (their accent dot), in every window. */
+export function paintRuleFolders() {
+  const rules = saved();
+  for (const win of Services.wm.getEnumerator("navigator:browser")) {
+    for (const folder of win.document.querySelectorAll("zen-folder")) folder.toggleAttribute("lima-rule", rules.has(folder.id));
+  }
+}
+
+/** A tab just landed in `folder` by its rule: the folder lights for a moment. */
+export function flashRuleFolder(win, folder) {
+  if (!folder?.isConnected) return;
+  folder.removeAttribute("lima-rule-hit");
+  void folder.getBoundingClientRect();
+  folder.setAttribute("lima-rule-hit", "");
+  win.setTimeout(() => folder.removeAttribute("lima-rule-hit"), 950);
+}
+
+let observing = false;
+/** Keeps the dots right as rules change and folders are restored. */
+export function installFolderRules(win) {
+  if (!observing) {
+    observing = true;
+    Services.prefs.addObserver(PREF, paintRuleFolders);
+  }
+  const paint = () => paintRuleFolders();
+  win.addEventListener("TabGroupCreate", paint);
+  LimaZen.ready(win).then(() => { paint(); win.setTimeout(paint, 1500); }, () => {});
+}
+
+/** Never offer a rule for this site again. */
+export function declineRuleOffer(domain) {
+  if (domain) addSite(DECLINED, domain);
+}
+
+/** Count deliberate drops to the same folder locally and offer a rule once,
+ * after the second separate move from one site. Returns the site to offer,
+ * or null. Opening or dismissing the offer leaves filing unchanged. */
 export function recordManualFiling(folder, tabs) {
   if (!allowsFolderRules(folder) || saved().has(folder.id)) return null;
   const domains = tabs.map(tab => {
@@ -43,7 +104,16 @@ export function recordManualFiling(folder, tabs) {
   counts.delete(key);
   counts.set(key, count);
   Services.prefs.setStringPref(CORRECTIONS, JSON.stringify([...counts].slice(-50)));
-  return count === 2 ? domain : null;
+  if (count !== 2 || siteList(DECLINED).has(domain) || siteList(OFFERED).has(domain)) return null;
+  addSite(OFFERED, domain);
+  return domain;
+}
+
+/** The open tabs a rule would file: loose temporary tabs in this window. */
+function matchingTabs(win, rule) {
+  return [...win.gBrowser.tabs].filter(tab => !tab.closing && !tab.pinned && !tab.group && !tab.selected &&
+    !tab.hasAttribute("zen-empty-tab") && !tab.hasAttribute("zen-glance-tab") && LimaZen.inActiveSpace(win, tab) &&
+    matchesFolderRule({ url: tabURL(tab), title: tab.label }, rule));
 }
 
 export function openFolderRules(win, folder, defaults = {}) {
@@ -60,10 +130,8 @@ export function openFolderRules(win, folder, defaults = {}) {
 
   const form = element("form");
   const fields = new Map();
-  const status = element("p");
-  status.setAttribute("role", "status");
   for (const [key, text, example, max] of [
-    ["domain", "Domain", "example.com", 253], ["address", "URL pattern", "https://example.com/docs/*", 300],
+    ["domain", "Site", "example.com", 253], ["address", "Address pattern", "https://example.com/docs/*", 300],
     ["title", "Title contains", "Reference", 120],
   ]) {
     const label = element("label", text);
@@ -76,29 +144,53 @@ export function openFolderRules(win, folder, defaults = {}) {
     fields.set(key, field);
   }
 
-  let preview;
+  // The live preview: how many open tabs match, and the first few by name.
+  const status = element("div");
+  status.setAttribute("role", "status");
+  status.className = "lima-folder-rule-status";
+  let preview = null;
   const buttons = element("div");
   buttons.className = "lima-action-buttons";
   const previewButton = element("button", "Preview");
-  const enable = element("button", "Enable Rule");
+  previewButton.hidden = true;
+  const enable = element("button", saved().has(folder.id) ? "Save Rule" : "Enable Rule");
   enable.type = "button";
+  enable.className = "primary";
   enable.disabled = true;
+  const show = () => {
+    try {
+      preview = normalizeFolderRule(Object.fromEntries([...fields].map(([key, field]) => [key, field.value])));
+    } catch (error) {
+      preview = null;
+      enable.disabled = true;
+      // Nothing typed yet isn't a mistake.
+      status.replaceChildren([...fields.values()].some(field => field.value.trim()) ? element("span", error.message) : "");
+      return;
+    }
+    const tabs = matchingTabs(win, preview);
+    const count = element("span", tabs.length ? `${tabs.length} matching tab${tabs.length === 1 ? "" : "s"}` : "No open tabs match yet");
+    const list = element("ul");
+    list.className = "lima-folder-rule-matches";
+    for (const tab of tabs.slice(0, 5)) {
+      const item = element("li");
+      const image = tab.getAttribute("image");
+      if (image) { const icon = doc.createElementNS(HTML, "img"); icon.src = image; icon.alt = ""; item.append(icon); }
+      item.append(element("span", tab.label));
+      list.append(item);
+    }
+    status.replaceChildren(count, tabs.length ? list : "");
+    enable.disabled = false;
+  };
+  let timer;
   form.addEventListener("input", () => {
-    preview = null;
     enable.disabled = true;
-    status.textContent = "";
+    win.clearTimeout(timer);
+    timer = win.setTimeout(show, 160);
   });
   form.addEventListener("submit", event => {
     event.preventDefault();
-    try {
-      preview = normalizeFolderRule(Object.fromEntries([...fields].map(([key, field]) => [key, field.value])));
-      const tabs = [...win.gBrowser.tabs].filter(tab => !tab.closing && !tab.pinned && !tab.group && !tab.selected &&
-        !tab.hasAttribute("zen-empty-tab") && !tab.hasAttribute("zen-glance-tab") &&
-        matchesFolderRule({ url: tabURL(tab), title: tab.label }, preview));
-      status.textContent = tabs.length ? tabs.length + " matching tabs. " + tabs.slice(0, 4).map(tab => tab.label).join(" · ") :
-        "There are no matching tabs in this window.";
-      enable.disabled = false;
-    } catch (error) { status.textContent = error.message; }
+    win.clearTimeout(timer);
+    show();
   });
 
   enable.addEventListener("click", () => {
@@ -121,8 +213,9 @@ export function openFolderRules(win, folder, defaults = {}) {
   buttons.append(previewButton, enable, remove);
   form.className = "lima-folder-rule-form";
   form.append(status, buttons);
-  card.paint(element("strong", "Folder Rules for " + folder.label),
-    element("span", "Enabled rules file matching loose tabs when you run Cleanup."), form);
+  card.paint(element("strong", `Rule for ${folder.label}`),
+    element("span", "Cleanup files matching tabs here."), form);
   card.popIn();
+  if (Object.values(rule).some(Boolean)) show();
   fields.get("domain").focus();
 }

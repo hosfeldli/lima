@@ -62,5 +62,5 @@ export function sidebarWidth(win, requested) {
     toolbox.setAttribute("width", width);
     win.dispatchEvent(new win.Event("resize"));
   }
-  return Math.max(200, Math.min(360, parseInt(toolbox.getAttribute("width"), 10) || 260));
+  return Math.max(200, Math.min(360, parseInt(toolbox.getAttribute("width"), 10) || 248));
 }

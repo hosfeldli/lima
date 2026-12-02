@@ -218,15 +218,21 @@ const compiled = COMPILED;
       const loaded = win.gBrowser.addTab("about:lima?view=notes", { triggeringPrincipal: principal, inBackground: true });
       // Wait for the page's own icon (a slow machine briefly shows Lima's mark first).
       for (let i = 0; i < 100 && !/lima-ui\\/icons\\//.test(loaded.getAttribute("image") ?? ""); i++) await new Promise(resolve => win.setTimeout(resolve, 100));
+      // One icon file in both themes: the chrome passes its ink in as context-stroke.
       const filter = tab => win.getComputedStyle(tab.querySelector(".tab-icon-image")).filter;
-      const result = { sleeping: filter(sleeping), loaded: filter(loaded), image: loaded.getAttribute("image") };
+      // The stroke is the dark theme's secondary ink (#c3c6cc), not the file's graphite.
+      const ink = tab => { const stroke = win.getComputedStyle(tab.querySelector(".tab-icon-image")).stroke; return stroke === "rgb(195, 198, 204)" && stroke; };
+      const light = win.getComputedStyle(win.document.documentElement).getPropertyValue("--lima-secondary").trim();
+      const result = { sleeping: ink(sleeping), loaded: ink(loaded), image: loaded.getAttribute("image"), light };
       // Lima's mark, shown before a page sets its icon, turns light as well.
       win.gBrowser.setIcon(loaded, "resource://lima-ui/marks/lima-mark.svg");
       result.mark = filter(loaded);
       win.gBrowser.removeTab(sleeping);
       win.gBrowser.removeTab(loaded);
       Services.prefs.setStringPref("lima.theme", before);
-      return (/invert/.test(result.sleeping) && /invert/.test(result.loaded) && /invert/.test(result.mark)) || result;
+      const svg = await (await fetch("resource://lima-ui/icons/note.svg")).text();
+      result.contextStroke = svg.includes('stroke="context-stroke');
+      return (!!result.sleeping && result.sleeping === result.loaded && result.contextStroke && /invert/.test(result.mark)) || result;
     })(),
     // Downloads live in the sidebar rail; Zen's animation and Firefox's panel are off.
     downloadsRail: (() => {
@@ -535,7 +541,7 @@ const done = arguments[arguments.length - 1];
     const selected = gBrowser.selectedTab;
     await wait(600);
     const getList = Downloads.getList;
-    const row = document.querySelector(".lima-tabs-bar-clean").getBoundingClientRect();
+    const row = document.querySelector(".pinned-tabs-container-separator[lima-tabs-bar]").getBoundingClientRect();
     let result, kept, layer = 0;
     const monitor = new MutationObserver(() => { layer = Math.max(layer, document.querySelectorAll(".lima-motion-layer").length); });
     monitor.observe(document.documentElement, { childList: true });
@@ -992,10 +998,10 @@ const server = arguments[0];
   menu.openPopup(document.querySelector(".lima-tabs-bar-more"), "after_end", 0, 0, false, false);
   await wait(400);
   const shown = [...menu.children].filter(item => !item.hidden && item.getBoundingClientRect().height > 0).map(item => item.id);
-  const label = document.getElementById("lima-cleanup-clear-folder").getAttribute("label");
   menu.hidePopup();
-  result.scope = (scoped.scope === reading.id && scoped.scopes[0].id === null && shown.includes("lima-cleanup-clear-folder") && !shown.includes("lima-cleanup-clear-space") &&
-    !shown.includes("lima-cleanup-clear-workspace") && label.includes("Reading")) || { scope: scoped.scope, scopes: scoped.scopes, shown, label };
+  // The broom's arrow offers Review; closing a folder's tabs is on the folder's own menu.
+  result.scope = (scoped.scope === reading.id && scoped.scopes[0].id === null && shown.includes("lima-cleanup-review") &&
+    !shown.includes("lima-cleanup-clear-space") && !shown.includes("lima-cleanup-clear-workspace")) || { scope: scoped.scope, scopes: scoped.scopes, shown };
   return result;
 })().then(done, error => done({ error: `${error}\\n${error.stack}` }));
 """
@@ -1105,7 +1111,7 @@ const done = arguments[arguments.length - 1];
   const folder = gZenFolders.createFolder(rows.slice(2, 5), { label: "Motion", workspaceId: home });
   await frame(); await frame();
   seen.create = [times(folder.querySelector(".tab-group-label-container")), rows.slice(2, 5).map(times), getComputedStyle(folder).opacity];
-  result.create = seen.create[0].includes(220) && seen.create[1].every(list => list.includes(220)) && seen.create[2] === "1";
+  result.create = seen.create[0].includes(140) && seen.create[1].every(list => list.includes(220)) && seen.create[2] === "1";
   await wait(600);
   const inside = () => folder.getAnimations({ subtree: true }).filter(animation => !(animation instanceof CSSTransition) && !(animation instanceof CSSAnimation))
     .map(animation => animation.effect.getTiming().duration);
@@ -1118,7 +1124,7 @@ const done = arguments[arguments.length - 1];
   await frame();
   seen.expand = inside();
   await wait(500);
-  result.folders = seen.collapse.length > 0 && seen.collapse.every(time => time === 160) && closed && seen.expand.length > 0 && seen.expand.every(time => time === 160) &&
+  result.folders = seen.collapse.length > 0 && seen.collapse.every(time => time === 140) && closed && seen.expand.length > 0 && seen.expand.every(time => time === 140) &&
     rows.slice(2, 5).every(visible);
   // Opened and closed faster than it can animate, it still ends up right.
   for (let i = 0; i < 7; i++) { folder.collapsed = !folder.collapsed; await wait(35); }
@@ -1139,7 +1145,7 @@ const done = arguments[arguments.length - 1];
   seen.travel = [last?.translate, ghost && times(ghost)];
   await wait(50);
   folder.creating = false;
-  result.travel = !!last && !["none", "0px", "0px 0px"].includes(last.translate) && seen.travel[1].includes(220);
+  result.travel = !!last && !["none", "0px", "0px 0px"].includes(last.translate) && seen.travel[1].includes(180);
   await wait(800);
   result.noGhosts = !document.querySelector(".lima-motion-layer");
   // Closing one tab takes 140 ms, and it's really closed.

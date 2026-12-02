@@ -1,4 +1,5 @@
 /* Presentation and keyboard actions for Zen's native tab and folder rows. */
+import { LimaZen } from "resource://lima/LimaZenAdapter.sys.mjs";
 import { tabURL } from "resource://lima/LimaTabs.sys.mjs";
 import { failed } from "resource://lima/LimaSidebar.sys.mjs";
 import { LimaBridge } from "resource://lima/LimaBridge.sys.mjs";
@@ -132,7 +133,7 @@ export function installSidebarRows(win, { privateWindow = false } = {}) {
   // Zen notes the address a moment after saving a tab, sometimes after its
   // page has loaded; the title or icon that follows is the next chance.
   for (const type of ["TabAttrModified", "SSTabRestored"]) root.addEventListener(type, event => keepSavedAddress(win, event.target));
-  const keepAll = () => { for (const tab of win.gZenWorkspaces?.allStoredTabs ?? win.gBrowser.tabs) keepSavedAddress(win, tab); };
+  const keepAll = () => { for (const tab of LimaZen.allTabs(win)) keepSavedAddress(win, tab); };
   win.addEventListener("AfterWorkspacesSessionRestore", keepAll);
   SessionStore.promiseInitialized.then(() => { if (!win.closed) win.setTimeout(keepAll, 2000); });
   const restored = new WeakSet();

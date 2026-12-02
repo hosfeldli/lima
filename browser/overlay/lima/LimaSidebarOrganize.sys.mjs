@@ -1,5 +1,9 @@
-import { allowsFolderRules, openFolderRules, recordManualFiling } from "resource://lima/LimaFolderRules.sys.mjs";
+import { allowsFolderRules, declineRuleOffer, installFolderRules, openFolderRules, recordManualFiling } from "resource://lima/LimaFolderRules.sys.mjs";
 /* Sidebar menus and drag-to-organize gestures around Zen's native tab rows. */
+const lazy = {};
+ChromeUtils.defineESModuleGetters(lazy, {
+  markArranged: "resource://lima/LimaBrowsingRewind.sys.mjs",
+});
 import { showSidebarNotice, failed } from "resource://lima/LimaSidebar.sys.mjs";
 import { placeOf, putAt } from "resource://lima/LimaSidebarPlaces.sys.mjs";
 import { preserveFolderDisclosure } from "resource://lima/LimaFolderDisclosure.sys.mjs";
@@ -10,28 +14,8 @@ const FOLDER_ROW = ".tab-group-label-container";
 const EXPAND_DELAY = 650;
 function installMenus(win, undo) {
   const doc = win.document;
-  const folderMenu = doc.getElementById("zenFolderActions");
-  if (folderMenu) {
-    const folderMore = doc.createXULElement("menu");
-    folderMore.id = "lima-folder-more";
-    folderMore.setAttribute("label", "More Options");
-    const options = doc.createXULElement("menupopup");
-    const rules = doc.createXULElement("menuitem");
-    rules.setAttribute("label", "Folder Rules…");
-    rules.addEventListener("command", () => {
-      const folder = (folderMenu.triggerNode ?? folderMenu.anchorNode)?.closest?.("zen-folder");
-      openFolderRules(win, folder);
-    });
-    options.append(rules);
-    folderMore.append(options);
-    folderMenu.insertBefore(folderMore, doc.getElementById("lima-folder-sep"));
-  }
-  folderMenu?.addEventListener("popupshowing", event => {
-    if (event.target !== folderMenu) return;
-    const folder = (folderMenu.triggerNode ?? folderMenu.anchorNode)?.closest?.("zen-folder");
-    doc.getElementById("lima-folder-more").hidden = !allowsFolderRules(folder);
-  });
-
+  // The folder menu itself is LimaFolderMenu's.
+  installFolderRules(win);
   const sidebarMenu = doc.getElementById("lima-sidebar-menu");
   if (!sidebarMenu) return;
   const undoItem = doc.createXULElement("menuitem");
@@ -242,16 +226,23 @@ export const LimaSidebarOrganize = {
       const sources = draggedTabs(win, event);
       const target = dropTarget(win, event, sources);
       clear();
-      if (!target) return;
+      if (!target) {
+        // Zen reorders the tabs; Cleanup leaves tabs you placed by hand alone.
+        if (sources.length && event.target.closest?.("#navigator-toolbox")) lazy.markArranged(sources);
+        return;
+      }
       claim(event);
       try {
         pendingUndo = target.kind === "folder" ? moveIntoFolder(win, sources, target) : groupTabs(win, sources, target);
         const { domain, folder } = pendingUndo;
+        const moved = sources.length;
+        // The second drag from one site into a folder: offer, once, to make it a rule.
         const actions = [["Undo", undo.run]];
-        if (domain) actions.push(["Preview Rule", () => openFolderRules(win, folder, { domain })]);
+        if (domain) actions.push(["Remember Rule…", () => openFolderRules(win, folder, { domain })], ["Not for This Site", () => declineRuleOffer(domain)]);
         showSidebarNotice(win, {
-          title: target.kind === "folder" ? `Moved tabs to ${folder.label}` : "Created tab folder",
-          detail: domain ? `You’ve moved tabs from ${domain} here more than once.` : "",
+          title: target.kind === "folder" ? `${moved} tab${moved === 1 ? "" : "s"} moved to ${folder.label}` : "Folder made",
+          detail: domain ? `File ${domain} here automatically?` : "",
+          duration: domain ? 10_000 : undefined,
           actions,
         });
       } catch (error) { failed(win, "Group tabs", error); }

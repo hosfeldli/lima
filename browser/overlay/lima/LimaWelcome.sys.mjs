@@ -1,3 +1,4 @@
+import { LimaZen } from "resource://lima/LimaZenAdapter.sys.mjs";
 import { tabURL } from "resource://lima/LimaTabs.sys.mjs";
 import { isBlockedURL } from "resource://lima/LimaBlockedSites.sys.mjs";
 
@@ -21,7 +22,7 @@ function introTab(win) {
 }
 
 function basicsFolders(win) {
-  const tabs = [...(win.gZenWorkspaces?.allStoredTabs ?? win.gBrowser.tabs)];
+  const tabs = [...(LimaZen.allTabs(win))];
   return [...new Set([...win.document.querySelectorAll("zen-folder"), ...tabs.map(tab => tab.group)])].filter(folder =>
     folder?.isZenFolder && !folder.hasAttribute("lima-workspace") &&
     (folder.label?.toLowerCase() === "zen basics" ||

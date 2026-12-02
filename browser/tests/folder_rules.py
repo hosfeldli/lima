@@ -60,17 +60,42 @@ const done = arguments[arguments.length - 1];
   const oranges = tab("https://store.example.com/oranges", "Oranges");
   await wait(500);
   const firstDrop = drop([apples, pears]);
-  const mask = () => [...document.querySelectorAll("#lima-action-notice button")].find(button => button.textContent === "Preview Rule");
+  const mask = () => [...document.querySelectorAll("#lima-action-notice button")].find(button => button.textContent === "Remember Rule…");
   const noFirstPrompt = !mask();
   const secondDrop = drop([oranges]);
   const dropFiled = firstDrop && secondDrop && [apples, pears, oranges].every(item => item.group === dropFolder);
   mask()?.click();
-  await wait(200);
+  await wait(400);
   const suggested = document.querySelector(".lima-folder-rule-form");
+  // The editor opens filled in and previewing, and saves nothing until you enable it.
   const suggestion = noFirstPrompt && suggested?.querySelector("input")?.value === "store.example.com" &&
-    [...suggested.querySelectorAll("button")].find(button => button.textContent === "Enable Rule")?.disabled === true;
+    !!suggested.querySelector("[role=status]")?.textContent && !Services.prefs.getStringPref("lima.folders.rules", "").includes(dropFolder.id);
   document.querySelector("#lima-action-notice button[aria-label='Dismiss']")?.click();
   const noSilentRules = !(Services.prefs.getStringPref("lima.folders.rules", "").includes(dropFolder.id));
+  // A rule shows as a dot on its folder.
+  await wait(200);
+  const ruleDot = folder.hasAttribute("lima-rule") && !dropFolder.hasAttribute("lima-rule");
+  // Declining is permanent for that site, in any folder.
+  const otherFolder = gZenFolders.createFolder([], { label: "Fruit", workspaceId: space });
+  const fruit = ["kiwi", "plum", "fig", "lime"].map(name => tab(`https://fruit.example.com/${name}`, name));
+  await wait(500);
+  const dropOn = (target, tabs) => {
+    const label = target.querySelector(":scope > .tab-group-label-container");
+    const bounds = label.getBoundingClientRect();
+    const event = new MouseEvent("drop", { bubbles: true, cancelable: true, clientX: bounds.x + 10, clientY: bounds.y + bounds.height / 2 });
+    Object.defineProperty(event, "dataTransfer", { value: { mozItemCount: tabs.length, mozGetDataAt: (_, index) => tabs[index] } });
+    label.dispatchEvent(event);
+  };
+  const decline = () => [...document.querySelectorAll("#lima-action-notice button")].find(button => button.textContent === "Not for This Site");
+  dropOn(otherFolder, [fruit[0]]);
+  dropOn(otherFolder, [fruit[1]]);
+  const offered = !!decline();
+  decline()?.click();
+  const again = gZenFolders.createFolder([], { label: "More fruit", workspaceId: space });
+  await wait(300);
+  dropOn(again, [fruit[2]]);
+  dropOn(again, [fruit[3]]);
+  const declined = offered && !decline() && !mask();
   const group = [tab("https://example.test/first", "First"), tab("https://example.test/second", "Second")];
   gBrowser.selectedTab = group[0];
   for (const row of group) gBrowser.addToMultiSelectedTabs(row);
@@ -94,7 +119,7 @@ const done = arguments[arguments.length - 1];
   commandRow()?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
   await wait(300);
   const paletteGrouped = group[0].group?.localName === "tab-group" && group[0].group === group[1].group;
-  return { required, predicted, untouchedBeforeSave, filed, restored, dropFiled, suggestion, noSilentRules, grouped, manualUndo, paletteGrouped,
+  return { required, predicted, untouchedBeforeSave, filed, restored, dropFiled, suggestion, noSilentRules, ruleDot, declined, grouped, manualUndo, paletteGrouped,
     ...(!grouped ? { selection: selected, groupTypes: group.map(row => row.group?.localName ?? ""), pinned: group.map(row => row.pinned) } : {}) };
 })().then(done, error => done({ error: String(error), stack: error.stack }));
 """
@@ -106,7 +131,7 @@ def main(app):
         try:
             lima.start()
             result = lima.run(RULES)
-            expected = {"required", "predicted", "untouchedBeforeSave", "filed", "restored", "dropFiled", "suggestion", "noSilentRules", "grouped", "manualUndo", "paletteGrouped"}
+            expected = {"required", "predicted", "untouchedBeforeSave", "filed", "restored", "dropFiled", "suggestion", "noSilentRules", "ruleDot", "declined", "grouped", "manualUndo", "paletteGrouped"}
             if result.keys() != expected or not all(result.values()):
                 raise RuntimeError(result)
             print("Folder Rules preview and filing, multi-tab drops, opt-in rule suggestions, manual grouping, and Undo passed.")
