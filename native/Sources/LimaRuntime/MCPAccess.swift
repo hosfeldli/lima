@@ -248,11 +248,13 @@ actor MCPAccess {
         guard var connection = connections[id], connection.enabled else {
             throw BridgeError(.notAuthorized, "\(connections[id]?.name ?? "This app")'s access to Lima is turned off in Settings → Integrations.")
         }
+        // Each tool call opens a connection; "last used" needs only minutes.
+        let stale = Self.now() - connection.lastSeen > 60_000 || sessions[session] == nil
         connection.lastSeen = Self.now()
         connections[id] = connection
         sessions[session] = id
         if let client { clients[session, default: []].append(client) }
-        await saveConnections()
+        if stale { await saveConnections() }
         return connection
     }
 
