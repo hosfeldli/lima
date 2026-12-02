@@ -203,12 +203,6 @@ plutil -insert CFBundleName -string "$DISPLAY_NAME Helper" "$HELPER_PLIST"
 plutil -insert CFBundlePackageType -string APPL "$HELPER_PLIST"
 plutil -insert CFBundleInfoDictionaryVersion -string 6.0 "$HELPER_PLIST"
 plutil -insert LSUIElement -bool true "$HELPER_PLIST"
-# On-device dictation: the whisper-cli 4.x shipped (pinned in vendor-assets.json).
-# The 466 MB model isn't copied; the runtime finds the one Lima 4 installed.
-mkdir -p "$R/Whisper/runtime"
-install -m 0755 "$BROWSER/vendor/whisper/whisper-cli" "$R/Whisper/runtime/whisper-cli"
-# MIT requires the notice to travel with the binary.
-install -m 0644 "$BROWSER/vendor/whisper/LICENSE" "$R/Whisper/runtime/LICENSE"
 mkdir -p "$R/lima-runtime"
 cp "$ROOT/native/Sources/LimaRuntime/Resources/emoji-test.txt" "$R/lima-runtime/"
 
@@ -238,7 +232,9 @@ fi
 plutil -replace LimaEngine -string "$ENGINE_LABEL" "$PLIST"
 plutil -replace LimaSourceCommit -string "$SOURCE_STAMP" "$PLIST"
 # Lima's runtime asks for these through the app, so the app must explain them.
-for key in NSSpeechRecognitionUsageDescription NSAppleEventsUsageDescription \
+# Dictation is gone, so the app no longer carries a speech-recognition string.
+plutil -remove NSSpeechRecognitionUsageDescription "$PLIST" 2>/dev/null || true
+for key in NSAppleEventsUsageDescription \
            NSCalendarsFullAccessUsageDescription NSRemindersFullAccessUsageDescription; do
   plutil -replace "$key" -string "$(plutil -extract "$key" raw "$HOST_PLIST")" "$PLIST"
 done

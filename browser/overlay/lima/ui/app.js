@@ -3,22 +3,38 @@ import { SETTLE } from "./motion.sys.mjs";
  * organizes them lives in Zen's sidebar (docs/architecture/sidebar-workspaces.md).
  * Sources are ES modules; the build bundles them into one classic script
  * because module scripts cannot load cross-origin into about:lima. */
-import { bridge, el, icon, loadPrefs, setPage } from "./lib.js";
+import { bridge, call, el, icon, loadPrefs, setPage } from "./lib.js";
 import { LIMA_PAGES, limaPage, pageURL } from "./lima-pages.sys.mjs";
 import { renderActivity, renderAutomations, renderBrowsingRewind, renderRun, renderTools } from "./home.js";
 import { renderCleanup } from "./cleanup.js";
 import { renderIndex, renderNote, renderNoteGraph, renderNotesHelp } from "./notes.js";
-import { renderExtract, renderStudio } from "./studio.js";
+import { renderExtract } from "./extract.js";
 import { renderWelcome } from "./welcome.js";
 import { renderWhatsNew } from "./whatsnew.js";
 import { renderMini } from "./mini.js";
 import { renderAudio, renderIntegrations } from "./views.js";
-import { renderImageStudio } from "./image-studio.js";
-import { renderStudioAnimation, renderStudioVector } from "./studio-production.js";
 
 document.documentElement.style.setProperty("--lima-motion-settle", SETTLE);
 const params = new URLSearchParams(location.search);
 const app = document.getElementById("app");
+
+/* Image Studio and Screenshot Studio were removed in Lima 6. A saved tab or
+ * a link to one of their pages explains that and shows the files, which stay
+ * where they were on this Mac. */
+function renderRemovedStudio(root) {
+  setPage("Image Studio", "lima");
+  const document = params.get("imageDocument") ?? params.get("vectorDocument") ?? params.get("animationDocument");
+  const status = el("p", { class: "muted", role: "status" });
+  root.replaceChildren(el("main", { class: "page narrow" },
+    el("h1", { text: "Image Studio is no longer part of Lima" }),
+    el("p", { class: "muted", text: "Your images and their earlier versions are still on this Mac. Lima can show them in Finder." }),
+    el("div", { class: "row" },
+      el("button", { class: "primary", onclick: () => call("legacy.revealStudio", document ? { document } : {})
+        .then(() => { status.textContent = "Shown in Finder."; })
+        .catch(error => { status.textContent = error.message ?? String(error); }) }, "Show in Finder"),
+      el("button", { class: "ghost", onclick: () => bridge.openTab("about:lima?view=tools") }, "Lima tools")),
+    status));
+}
 
 function renderStart(root) {
   setPage("Lima");
@@ -41,13 +57,8 @@ const routes = [
   [() => params.get("view") === "cleanup", () => renderCleanup(app, params.get("scope"))],
   [() => params.get("view") === "extract" && params.has("capture"), () => renderExtract(app, params.get("capture"))],
   [() => params.get("view") === "graph" && params.has("note"), () => renderNoteGraph(app, params.get("note"))],
-  [() => params.get("view") === "image", () => {
-    const workspace = params.get("imageWorkspace") || "local";
-    if (workspace && params.has("vectorDocument")) return renderStudioVector(app, workspace, params.get("vectorDocument"));
-    if (workspace && params.has("animationDocument")) return renderStudioAnimation(app, workspace, params.get("animationDocument"));
-    return renderImageStudio(app, workspace, params.get("imageDocument"));
-  }],
-  [() => ["workspaces", "agents"].includes(params.get("view")), () => renderStart(app)],
+  [() => params.get("view") === "image", () => renderRemovedStudio(app)],
+  [() => ["workspaces", "agents", "schedules"].includes(params.get("view")), () => renderStart(app)],
   [() => params.has("note"), () => renderNote(app, params.get("note"))],
   [() => params.get("view") === "notes", () => renderIndex(app)],
   // Old tool URLs open the ordinary start page.
@@ -56,9 +67,9 @@ const routes = [
     () => renderIntegrations(app, "data")],
   [() => params.has("run"), () => renderRun(app, params.get("run"), params.get("input"), params.get("execution"))],
   [() => params.has("tool"), () => renderRun(app, params.get("tool"), params.get("input"))],
-  [() => params.get("view") === "activity", () => renderActivity(app, params.get("tab") ?? "commands")],
-  [() => params.get("view") === "context", () => renderActivity(app, "reports", params.get("report"))],
-  [() => params.get("view") === "studio", () => renderStudio(app)],
+  [() => ["activity", "context"].includes(params.get("view")), () => renderActivity(app)],
+  // Screenshot Studio was removed; capture runs from search and Tools.
+  [() => params.get("view") === "studio", () => renderStart(app)],
   [() => params.get("view") === "audio", () => renderAudio(app)],
   [() => params.get("view") === "integrations", () => renderIntegrations(app, params.get("section"))],
 ];

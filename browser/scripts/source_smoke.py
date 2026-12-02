@@ -102,7 +102,7 @@ const compiled = COMPILED;
   const directRuns = await countRuns();
   const recorded = /[?&#]execution=/.test(tab.linkedBrowser.currentURI.spec);
   gBrowser.removeTab(tab);
-  const tasks = await LimaBridge.request("task.list", { limit: 5 }).catch(() => null);
+  const runtimeMethods = (await LimaBridge.request("host.hello")).methods;
   // Zen's and Firefox's updaters never appear: the About window shows Lima's
   // updater, and Settings hides Firefox's update section and policy banner.
   const about = await new Promise(resolve => {
@@ -407,7 +407,13 @@ const compiled = COMPILED;
     pageActions: ["lima-page-save", "lima-page-save-code", "lima-page-append-note", "lima-tabctx-save-tabs"].every(id => document.getElementById(id)) &&
       ["lima-tabctx-ask", "lima-tabctx-send", "lima-page-summarize", "lima-page-ask", "lima-create-workspace"].every(id => !document.getElementById(id)),
     rightEdgeClear: rightEdge.length ? rightEdge.join(",") : true,
-    orchestrator: Array.isArray(tasks),
+    // The agent stack, activity recording, dictation, Image Studio and the
+    // Messages and Google integrations are retired; only their export and
+    // cleanup methods (legacy.*) remain.
+    retiredServicesGone: !runtimeMethods.some(method =>
+      /^(chat|task|schedule|workspace|agents?|journal|briefing|context|dictation|messages|image|vector|animation|studio|project|fs|background)\\./.test(method)
+      || method.startsWith("integrations.google.")) && runtimeMethods.includes("legacy.exportActivity")
+      || runtimeMethods.filter(method => /^(chat|task|schedule|workspace|context|dictation|image|vector)\\./.test(method)).slice(0, 8).join(","),
     limaUpdaterOnly: (/Lima|updates are off/.test(aboutText) && !/organization|Zen/.test(aboutText) && !firefoxUpdates.length && !!prefsDoc)
       || { aboutText, firefoxUpdates },
     branding: Services.appinfo.name === "Lima" && Services.appinfo.vendor === "Lima",

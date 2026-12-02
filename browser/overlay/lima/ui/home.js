@@ -1,33 +1,20 @@
-/* Activity timeline and the universal Run page — projections of the
+/* Command history and the universal Run page — projections of the
  * capability manifest. */
 import { bar, bridge, call, el, errorText, icon, onEvent, relativeTime, setPage } from "./lib.js";
-import { renderContext } from "./views.js";
 import { capabilities, empty, hueFor, onCapabilityRun, openPalette, resultView, runCapability, skeleton, tile, toast } from "./components.js";
 
 const page = (...children) => el("div", { class: "page narrow" }, ...children);
 const card = (title, ...children) => el("section", { class: "card" }, title ? el("h2", {}, ...[].concat(title)) : null, ...children);
 
-// MARK: Activity timeline (every capability run, every surface)
+// MARK: Command history (every capability run since Lima started, kept in memory)
 
-export async function renderActivity(app, tab = "commands", reportId = null) {
-  setPage("Activity", "activity", 150);
+export async function renderActivity(app) {
+  setPage("Command History", "activity", 150);
   const list = el("div", { class: "timeline" });
   const listTab = el("span", { class: "tab" }, "Commands");
   const listModule = el("section", { class: "mod" }, el("div", { class: "mod-head" }, listTab), list);
-  const body = el("div");
-  const filter = el("select", { "aria-label": "Origin" }, ["all", "browser", "mcp", "chat", "automation"].map(o => el("option", { value: o, text: o === "all" ? "All surfaces" : o })));
-  const tabs = el("div", { class: "segmented", role: "tablist" });
-  const show = name => {
-    tab = name;
-    for (const b of tabs.children) b.setAttribute("aria-pressed", String(b.dataset.tab === name));
-    filter.hidden = name !== "commands";
-    if (name === "commands") body.replaceChildren(listModule);
-    else renderContext(body, name === "reports" ? reportId : null, { embedded: true, section: name });
-  };
-  for (const [name, label] of [["commands", "Commands"], ["activity", "Activity"], ["reports", "Reports"]]) {
-    tabs.append(el("button", { "data-tab": name, onclick: () => show(name) }, label));
-  }
-  app.replaceChildren(bar("Activity", filter, tabs), page(body));
+  const filter = el("select", { "aria-label": "Origin" }, ["all", "browser", "mcp", "automation"].map(o => el("option", { value: o, text: o === "all" ? "All surfaces" : o })));
+  app.replaceChildren(bar("Command History", filter), page(listModule));
 
   const defs = new Map((await capabilities()).map(c => [c.id, c]));
   let runs = await call("capabilities.runs", { limit: 150 }).catch(() => []);
@@ -49,9 +36,8 @@ export async function renderActivity(app, tab = "commands", reportId = null) {
     list.replaceChildren(...(shown.length ? shown.map(eventNode) : [empty("activity", "No commands have run yet. Run one from ⌘T.")]));
   }
   filter.addEventListener("change", draw);
-  onCapabilityRun(run => { runs = [run, ...runs].slice(0, 300); if (tab === "commands") draw(); });
+  onCapabilityRun(run => { runs = [run, ...runs].slice(0, 300); draw(); });
   draw();
-  show(tab);
 }
 
 // MARK: Run — one input, one result

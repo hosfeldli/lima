@@ -17,6 +17,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   startBrowserRequests: "resource://lima/LimaBrowserRequests.sys.mjs",
   LimaMCPApprovals: "resource://lima/LimaMCPApprovals.sys.mjs",
   LimaUpdates: "resource://lima/LimaUpdates.sys.mjs",
+  LimaRetiredFeatures: "resource://lima/LimaRetiredFeatures.sys.mjs",
 });
 
 let initialized = false;
@@ -165,6 +166,7 @@ export const LimaStartup = {
         lazy.startBrowserRequests();
         lazy.LimaMCPApprovals.start();
         lazy.LimaUpdates.start().catch(error => log(`updates unavailable: ${error}`));
+        lazy.LimaRetiredFeatures.start(win).catch(error => log(`retired feature notices: ${error}`));
       } catch (error) {
         log(`runtime unavailable: ${error.message ?? error}`);
       }

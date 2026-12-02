@@ -12,7 +12,7 @@ const list = name => {
 
 // A blocked call only shows as an error on its page, so catch it here.
 test("every runtime method a Lima page calls is allowed", () => {
-  const prefixes = [...list("ALLOWED_PREFIXES"), "journal.", "browsing."];
+  const prefixes = [...list("ALLOWED_PREFIXES"), "browsing."];
   const methods = new Set([...list("ALLOWED_METHODS"), ...list("PERSONAL_METHODS")]);
   const ui = new URL("ui/", overlay);
   const blocked = [];
@@ -23,7 +23,7 @@ test("every runtime method a Lima page calls is allowed", () => {
       if (!methods.has(method) && !prefixes.some(prefix => method.startsWith(prefix))) blocked.push(`${file}: ${method}`);
     }
   }
-  assert.ok(calls > 100, "the calls were found");
+  assert.ok(calls > 80, "the calls were found");
   assert.deepEqual(blocked, []);
 });
 
