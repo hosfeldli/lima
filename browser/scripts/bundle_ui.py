@@ -13,13 +13,16 @@ from pathlib import Path
 
 ORDER = ["page-prefs.sys.mjs", "icons.js", "motion.sys.mjs", "lima-pages.sys.mjs", "recipe.sys.mjs", "rich-content.js", "lib.js", "studio-production.js", "mascot-look.sys.mjs", "mascot.js", "companion.js", "components.js", "notebook.sys.mjs", "notes.js", "studio.js", "sidebar-appearance.sys.mjs", "sidebar-settings.js", "settings-sections.sys.mjs", "device-check.sys.mjs", "mcp-connections.js", "views.js", "home.js", "tab-cleanup.sys.mjs", "cleanup.js", "welcome.js", "whatsnew-art.sys.mjs", "whatsnew.js", "mini.js", "image-studio.js", "app.js"]
 
-SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#383838" '
+# One icon set in one colour token: chrome passes its text colour in with
+# -moz-context-properties, so light and dark need no separate files. Without
+# a context (a page, or a favicon elsewhere) it falls back to graphite.
+SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="context-stroke #383838" '
        'stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="{d}"/></svg>\n')
 
 # Menus follow macOS's appearance, not Lima's theme, so their icons carry no
 # colour of their own. Firefox's menus pass in the menu's text colour. macOS
 # tints an icon itself only when it is pure black, the fallback.
-MENU_SVG = SVG.replace('stroke="#383838"', 'stroke="context-stroke #000"')
+MENU_SVG = SVG.replace('stroke="context-stroke #383838"', 'stroke="context-stroke #000"')
 
 def main(src: Path, out: Path) -> None:
     # One icon set: a JS map for pages, and SVG files (used as masks) for the

@@ -1,5 +1,30 @@
 # Lima 5 interface
 
+## Lima 6 chrome language
+
+The sidebar and Lima's chrome follow the Lima 6 brief ([lima-6-brief.md](docs/architecture/lima-6-brief.md)). Every value below is a token in [theme.css](browser/overlay/lima/ui/theme.css); chrome and pages reuse them rather than restating numbers. Lima builds on Zen's own rows, menus, Essentials, Glance, split view and compact mode, and restyles them with these tokens instead of replacing their behaviour.
+
+| Element | Token | Value |
+| --- | --- | --- |
+| Neutral palette | `--lima-bg`, `--lima-sidebar`, `--lima-fg` … | White content, light-grey sidebar, graphite text; a charcoal set from the same names |
+| Signature accent | `--lima-signal`, `--lima-signal-ink`, `--lima-signal-fill` | Muted lime, only while a Lima feature acts: the broom at work, a folder rule (its dot, and the flash when a tab lands by it), Undo, changes in Review Cleanup's After column |
+| Rows and controls | `--lima-radius`, `--lima-radius-row` | 8 px |
+| Sheets | `--lima-radius-sheet` | 12 px: toasts and the small forms in them, Review's comparison |
+| Panels and popovers | `--lima-panel-radius` | 14 px: Search, the command palette, Downloads |
+| Separators | `--lima-hairline` | 1 px, no cards |
+| Type | `--lima-font`, `--lima-text-label`, `--lima-text-section` | System font, 13 px labels, 11 px muted section labels |
+| Sidebar | `--lima-row`, `--lima-sidebar-width/min/max` | 32 px tab rows; 248 px to start, 200–360 px |
+| States | `--lima-state-hover/pressed/selected/disabled/destructive`, `--lima-focus-ring` | Defined once for rows, buttons and lists |
+| Motion | `--lima-motion-open/move/return/gather`, `--lima-ease` | 140 / 180 / 200 / 220 ms ([LimaSidebarMotion](browser/overlay/lima/LimaSidebarMotion.sys.mjs)) |
+
+The brief gives tab rows 6 px corners in one table and rows 8 px in another, and popovers 14 px in one and 12 px in another. Lima uses 8 px for every row so tabs, folders and buttons line up, 14 px for free-floating panels and popovers, and 12 px for sheets, which sit inside the sidebar or a page. Menus keep macOS's shape.
+
+Icons are one 16 px line set in [icons.json](browser/overlay/lima/ui/icons.json), drawn with `context-stroke` so the chrome passes its ink in; there are no separate light and dark files. Lima's own family adds broom, sweep, gather, rule and lock.
+
+Every Lima action reports in one toast ([LimaToast](browser/overlay/lima/LimaToast.sys.mjs)): a few words, a count, and Undo in the accent, at the foot of the sidebar, for 6 seconds, at most two at once. Clear All says "18 tabs cleared · 2 kept", and each kept tab shows a small lock for a moment. Motion has three named moves: gather (Cleanup and grouping), sweep (Clear All, the rows rise away as one block) and return (Undo). Under Reduce Motion nothing travels; rows that come and go crossfade.
+
+The sidebar reads, top to bottom: window controls, search, Essentials, pinned tabs and folders, the Tabs header (Tabs, the broom with its arrow, Clear All), temporary tabs and groups, Zen's New Tab row, and the utility bar. An empty section takes no space and shows no heading. The sections below describe Lima 5 and are kept for history until Lima 6 replaces them.
+
 Lima uses the density of an agent development environment and the navigation of a browser. The original folded-cap character appears in Home and in agent status. Web content, code, documents, and terminal output use ordinary browser and editor behavior. Orca’s tabbed terminal and persistent session model informed the layout. [Orca terminal reference](https://orca.dev/docs/terminal)
 
 ## Foundations
