@@ -5,6 +5,7 @@
 
 import { removeEmptyFolder, tabId } from "resource://lima/LimaSidebarPlaces.sys.mjs";
 import { mainWindow, tabURL } from "resource://lima/LimaTabs.sys.mjs";
+import { LimaZen } from "resource://lima/LimaZenAdapter.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -26,9 +27,8 @@ function regularWindow() {
 
 /** The current space's tabs, as the sidebar shows them. */
 function visibleTabs(win) {
-  const active = win.gZenWorkspaces?.activeWorkspace;
   return [...win.gBrowser.tabs].filter(tab => !tab.closing && !tab.hasAttribute("zen-empty-tab") && !tab.hasAttribute("zen-glance-tab") &&
-    (!active || !tab.hasAttribute("zen-workspace-id") || tab.getAttribute("zen-workspace-id") === active || tab.hasAttribute("zen-essential")));
+    LimaZen.inActiveSpace(win, tab));
 }
 
 function describe(tab) {
@@ -45,7 +45,7 @@ function findTab(win, id) {
 }
 
 function folders(win) {
-  return [...win.gZenWorkspaces?.activeWorkspaceElement?.querySelectorAll("zen-folder") ?? []].map(folder => ({
+  return [...LimaZen.activeSpace(win)?.querySelectorAll("zen-folder") ?? []].map(folder => ({
     id: folder.id, name: String(folder.label ?? ""), parent: folder.group?.isZenFolder ? folder.group.id : null,
     live: !!folder.isLiveFolder, tabs: folder.querySelectorAll("tab").length,
   }));
@@ -53,7 +53,7 @@ function folders(win) {
 
 function folderById(win, id) {
   const folder = id && win.document.getElementById(id);
-  if (!folder?.isZenFolder || !win.gZenWorkspaces?.activeWorkspaceElement?.contains(folder)) throw new Error("There's no folder with that id.");
+  if (!folder?.isZenFolder || !LimaZen.activeSpace(win)?.contains(folder)) throw new Error("There's no folder with that id.");
   return folder;
 }
 
