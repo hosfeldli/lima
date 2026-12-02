@@ -17,12 +17,15 @@ func answeringApproval(_ runtime: Runtime, approve: Bool, scope: String? = nil,
                        _ body: @escaping @Sendable () async -> BridgeResponse) async throws -> (BridgeResponse, JSONValue?) {
     let task = Task { await body() }
     var card: JSONValue?
+    var mcp = false
     for _ in 0..<200 {
+        if let first = await runtime.mcpApprovals.list().first { card = first; mcp = true; break }
         if let first = await runtime.workspacePrompts.list().arrayValue?.first { card = first; break }
         try await Task.sleep(for: .milliseconds(20))
     }
     if let id = card?["id"]?.stringValue {
-        try await runtime.workspacePrompts.answer(runtime, id: id, approved: approve, text: nil, scope: scope)
+        if mcp { await runtime.mcpApprovals.reply(runtime, id: id, allowed: approve, session: scope == "task") }
+        else { try await runtime.workspacePrompts.answer(runtime, id: id, approved: approve, text: nil, scope: scope) }
     }
     return (await task.value, card)
 }
@@ -42,7 +45,6 @@ func call(_ runtime: Runtime, _ method: String, _ params: [String: JSONValue] = 
     #expect(created.result?["token"]?.stringValue == "", "token must never reach the browser")
 
     let workspace = try await runtime.workspaces.get(id)
-    #expect(workspace.terminalID == nil, "agents use their own shell tools")
     let conversation = try await runtime.conversations.get(workspace.conversationID!)
     #expect(conversation.workspaceID == id && conversation.workingDirectory == directory)
 
@@ -76,7 +78,6 @@ func call(_ runtime: Runtime, _ method: String, _ params: [String: JSONValue] = 
     #expect(stored.bookmarks.first?.folder == "Research/Lang")
     let deleteByAgent = await call(runtime, "workspace.delete", ["id": .string(a)], origin: .chat, workspace: a)
     #expect(deleteByAgent.error?.code == .notAuthorized)
-    for id in [a, b] { if let t = try await runtime.workspaces.get(id).terminalID { try? await runtime.terminals.close(t) } }
 }
 
 @Test(.timeLimit(.minutes(1))) func workspaceNamingAndDeletionStayInSyncWithChat() async throws {
@@ -121,7 +122,6 @@ func call(_ runtime: Runtime, _ method: String, _ params: [String: JSONValue] = 
     try FileManager.default.createDirectory(at: browserDir, withIntermediateDirectories: true)
     let helper = try await runtime.createWorkspace(name: "Tester", directory: nil, provider: .claude, parentID: parent.id, task: nil,
         existingDirectory: browserDir, temporary: true, startTask: false, browserTestURL: scope)
-    #expect(helper.terminalID == nil)
     #expect(helper.directory != parent.directory)
     #expect(helper.tabs.map(\.url) == [scope])
     // Reaching beyond its tab asks the user; declined, the call fails.
@@ -167,24 +167,6 @@ func call(_ runtime: Runtime, _ method: String, _ params: [String: JSONValue] = 
     #expect(!deletion.ok)
     #expect(await runtime.workspaces.list().contains { $0.id == workspace.id })
     try await runtime.workspaces.requireActive(workspace.id)
-}
-
-@Test func anotherTerminalProtectsTheWorkspaceFolderFromArchive() async throws {
-    let (runtime, dir) = try await workspaceRuntime()
-    defer { try? FileManager.default.removeItem(at: dir) }
-    let workspace = try await runtime.createWorkspace(name: "Terminal Archive Guard", directory: nil, provider: .claude,
-        parentID: nil, task: nil, startTask: false)
-    let other = try await runtime.terminals.create(cwd: workspace.directory, shell: "/bin/zsh")
-    let blocked = await call(runtime, "workspace.delete", ["id": .string(workspace.id)])
-    #expect(blocked.error?.code == .badRequest)
-    #expect(FileManager.default.fileExists(atPath: workspace.directory))
-    try await runtime.workspaces.requireActive(workspace.id)
-
-    try await runtime.terminals.close(other.id)
-    let deletion = await call(runtime, "workspace.delete", ["id": .string(workspace.id)])
-    let archive = URL(fileURLWithPath: try #require(deletion.result?["archivePath"]?.stringValue))
-    defer { try? FileManager.default.removeItem(at: archive) }
-    #expect(!FileManager.default.fileExists(atPath: workspace.directory))
 }
 
 @Test func archiveReservesTheOriginalPathWhileTheFolderIsStaged() async throws {
@@ -470,4 +452,29 @@ private func archivedText(_ archive: URL, _ entry: String) throws -> String {
     // The agent can't name it back over yours.
     let agent = await call(runtime, "workspace.rename", ["id": .string(id), "name": .string("Recipes")], origin: .mcp, workspace: id)
     #expect(agent.result?["name"]?.stringValue == "Kitchen Lab")
+}
+
+@Test func sidebarMigrationSnapshotContainsOnlyBrowserData() async throws {
+    let (runtime, dir) = try await workspaceRuntime()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let workspace = await call(runtime, "workspace.create", ["name": .string("Saved Research"), "chat": .bool(false)])
+    let id = try #require(workspace.result?["id"]?.stringValue)
+    let url = "https://example.test/research#outline"
+    let added = await call(runtime, "workspace.organizeTabs", [
+        "id": .string(id), "tabs": .array([.object(["url": .string(url), "title": .string("Outline"), "folder": .string("Documents")])])
+    ])
+    #expect(added.ok)
+    let linked = await call(runtime, "workspace.linkResource", [
+        "id": .string(id), "kind": .string("page"), "reference": .string(url), "title": .string("Related page")
+    ])
+    #expect(linked.ok)
+
+    let response = await call(runtime, "migration.workspaceFolders")
+    let record = try #require(response.result?.arrayValue?.first(where: { $0["id"]?.stringValue == id }))
+    #expect(record["name"]?.stringValue == "Saved Research")
+    #expect(record["tabs"]?.arrayValue?.first?["folder"]?.stringValue == "Documents")
+    #expect(record["pages"]?.arrayValue?.first?["reference"]?.stringValue == url)
+    #expect(record["token"] == nil && record["directory"] == nil && record["conversationID"] == nil)
+    let denied = await call(runtime, "migration.workspaceFolders", origin: .mcp)
+    #expect(denied.error?.code == .notAuthorized)
 }

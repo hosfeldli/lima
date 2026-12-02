@@ -1,3 +1,5 @@
+import { protection } from "./tab-cleanup.sys.mjs";
+
 /* What kind of page a tab is, from its address alone: nothing is looked up or
  * sent anywhere. Pure (no Gecko APIs), so `browser/tests` runs it in Node.
  * The broom sorts temporary tabs into one group per category; a page that
@@ -58,16 +60,20 @@ export function categoryOf(url) {
   return BY_NAME.get(siteName(host)) ?? null;
 }
 
-/** [[category, tabs]] for temporary tabs that aren't in a group yet, in the
- * order the groups go. A tab you (or the broom) grouped stays where it is. */
-export function categorize(tabs) {
+/** Return named groups for loose, related tabs that can safely move. */
+export function categorize(tabs, reusable = new Set()) {
   const found = new Map();
   for (const tab of tabs) {
-    if (!tab.temporary || tab.grouped || tab.agent) continue;
-    const category = categoryOf(tab.url);
-    if (!category) continue;
-    if (!found.has(category)) found.set(category, []);
-    found.get(category).push(tab);
+    if (!tab.temporary || tab.grouped || tab.renamed || protection(tab)) continue;
+    let host;
+    try { host = new URL(tab.url).hostname; } catch { continue; }
+    const label = categoryOf(tab.url) ?? host;
+    if (!found.has(label)) found.set(label, []);
+    found.get(label).push(tab);
   }
-  return CATEGORIES.filter(category => found.has(category)).map(category => [category, found.get(category)]);
+  const names = [...new Set([...CATEGORIES, ...found.keys()])];
+  return names.flatMap(label => {
+    const tabs = found.get(label);
+    return tabs && (tabs.length >= 2 || reusable.has(label)) ? [[label, tabs]] : [];
+  });
 }

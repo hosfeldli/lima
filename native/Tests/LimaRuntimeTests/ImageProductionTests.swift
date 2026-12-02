@@ -55,7 +55,6 @@ private let artworkSVG = """
     let reopened = try StudioVector.parse(bytes)
     #expect(reopened.shapes.first?.fill == "#b02029")
     #expect(try ImageRaster.sample(reopened.raster(), x: 5, y: 4)[3] < 255)
-    await runtime.terminals.closeAll()
 }
 
 @Test func studioRejectsActiveOrExternalSVGContent() throws {
@@ -112,52 +111,35 @@ private let artworkSVG = """
     let manifest = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: folder.appendingPathComponent("sprites.json")))
     #expect(manifest["frames"]?.arrayValue?.last?["y"] == .number(12))
     #expect(manifest["frames"]?.arrayValue?.last?["duration_ms"] == .number(130))
-    await runtime.terminals.closeAll()
 }
 
-private actor TestImageProvider: ImageGenerationProvider {
-    let png: Data
-    private(set) var submits = 0
-    init(_ png: Data) { self.png = png }
-    func checkpoints() async throws -> [String] { ["fixture.safetensors"] }
-    func submit(_ request: ImageGenerationRequest, settings: ImageGenerationSettings) async throws -> String {
-        submits += 1
-        return UUID().uuidString
-    }
-    func result(_ id: String) async throws -> [Data]? { [png] }
-}
-
-@Test func generationKeepsProvenanceAndIdempotencyAndProtectsOriginals() async throws {
+@Test func localVectorStudioUsesSelectedFilesWithoutCreatingAWorkspace() async throws {
     let (runtime, dir) = try await workspaceRuntime()
     defer { try? FileManager.default.removeItem(at: dir) }
-    let created = try #require(await call(runtime, "workspace.create", ["name": .string("Generation")]).result?["id"]?.stringValue)
-    let workspace = try await runtime.workspaces.get(created)
-    let bitmap = try StudioVector.parse(Data(artworkSVG.utf8)).raster()
-    let png = try ImageRaster.encoded(ImageRaster.resized(bitmap, width: 256, height: 256, mode: "contain"), format: "png")
-    let provider = TestImageProvider(png)
-    let jobs = ImageGeneration(root: dir.appendingPathComponent("test-jobs"))
-    let images = ImageDocuments(root: dir.appendingPathComponent("test-images"))
-    var config = ImageGenerationSettings()
-    config.checkpoint = "fixture.safetensors"
-    let payload = JSONValue.object(["prompt": .string("An original folded-cap mascot"), "width": .number(256), "height": .number(256),
-                                    "output_name": .string("generated.png"), "idempotency_key": .string("job-a")])
-    let prepare: @Sendable (String, Bool) async throws -> JSONValue = { filename, _ in
-        try await images.open(workspace: workspace.id, directory: workspace.directory, source: filename)
-    }
-    let job = try await jobs.start(params: payload, workspace: workspace, settings: config, provider: provider, prepare: prepare)
-    let id = try #require(job["operation_id"]?.stringValue)
-    _ = try await jobs.start(params: payload, workspace: workspace, settings: config, provider: provider, prepare: prepare)
-    var state = job
-    for _ in 0..<50 where ["queued", "running"].contains(state["status"]?.stringValue ?? "") {
-        try await Task.sleep(for: .milliseconds(50))
-        state = try await jobs.status(id, workspace: workspace.id)
-    }
-    #expect(state["status"] == .string("completed"))
-    #expect(state["prompt"] == .string("An original folded-cap mascot"))
-    #expect(state["model"] == .string("fixture.safetensors"))
-    #expect(state["documents"]?.arrayValue?.count == 1)
-    #expect(await provider.submits == 1)
-    #expect(await call(runtime, "image.generate", ["prompt": .string("test"), "output_name": .string("blocked.png"), "idempotency_key": .string("not-allowed")],
-                       origin: .mcp, workspace: workspace.id).error?.code == .notAuthorized)
-    await runtime.terminals.closeAll()
+    let source = dir.appendingPathComponent("original.svg")
+    let destination = dir.appendingPathComponent("edited.svg")
+    try Data(artworkSVG.utf8).write(to: source)
+
+    let selection: [String: JSONValue] = ["path": .string(source.path)]
+    #expect(await call(runtime, "studio.importVector", selection, origin: .mcp).error?.code == .notAuthorized)
+    let opened = try #require(await call(runtime, "studio.importVector", selection).result)
+    let id = try #require(opened["document_id"])
+    let revision = try #require(opened["revision_id"])
+    let preview = await call(runtime, "vector.render", ["workspace_id": .string("local"), "document_id": id])
+    #expect(preview.result?["shape_count"]?.intValue == 2)
+    let edited = try #require(await call(runtime, "vector.set_fill", [
+        "workspace_id": .string("local"), "document_id": id, "source_revision": revision,
+        "idempotency_key": .string("recolor"), "target_ids": .array([.string("face")]),
+        "parameters": .object(["color": .string("#b02029")]),
+    ]).result)
+    let export: [String: JSONValue] = [
+        "destination": .string(destination.path),
+        "revision": .object(["document_id": id, "source_revision": try #require(edited["revision_id"])]),
+    ]
+    #expect(await call(runtime, "studio.saveVector", export, origin: .mcp).error?.code == .notAuthorized)
+    #expect(await call(runtime, "studio.saveVector", export).ok)
+    #expect(!(await call(runtime, "studio.saveVector", export)).ok)
+    #expect(try StudioVector.parse(Data(contentsOf: destination)).shapes.first?.fill == "#b02029")
+    #expect(try String(contentsOf: source, encoding: .utf8) == artworkSVG)
+    #expect(await runtime.workspaces.list().isEmpty)
 }

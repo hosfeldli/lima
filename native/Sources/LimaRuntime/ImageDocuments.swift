@@ -26,11 +26,6 @@ actor ImageDocuments {
         var receipts: [String: Receipt] = [:]
     }
 
-    private struct Selection: Codable {
-        let revision: String
-        let instances: [Int]
-    }
-
     private let root: URL
 
     init(root: URL) { self.root = root }
@@ -44,7 +39,10 @@ actor ImageDocuments {
     }
 
     func open(workspace: String, directory: String, source: String) throws -> JSONValue {
-        let data = try ImageWorkspaceFiles.read(root: directory, path: source)
+        try open(workspace: workspace, source: source, data: ImageWorkspaceFiles.read(root: directory, path: source))
+    }
+
+    func open(workspace: String, source: String, data: Data) throws -> JSONValue {
         let input = try ImageRaster.decode(data)
         let id = UUID().uuidString
         let revision = Revision(id: UUID().uuidString, parent: nil, operation: "open", parameters: nil)
@@ -73,7 +71,7 @@ actor ImageDocuments {
             return .object(["document_id": .string(id), "revision_id": .string(document.current), "revisions": try JSONValue.from(document.revisions)])
         }
 
-        let mutable = ["crop", "resize", "rotate", "trim", "color_key", "mask", "remove_background", "undo", "redo", "checkout", "export", "convert"].contains(method)
+        let mutable = ["crop", "resize", "rotate", "trim", "color_key", "mask", "undo", "redo", "checkout", "export", "convert"].contains(method)
         let key = params.optionalString("idempotency_key")
         if mutable {
             guard let key, !key.isEmpty, key.utf8.count <= 128, params.optionalString("source_revision") != nil else {
@@ -89,22 +87,6 @@ actor ImageDocuments {
 
         let image = try load(document, revision.id)
         let settings = params?["parameters"]
-        if method == "select_subject" {
-            let result = try ImageSubject.select(image, requested: try settings?["instances"]?.decode(as: [Int].self))
-            let selectionID = UUID().uuidString
-            let encoded = try ImageRaster.encoded(result.mask, format: "png")
-            let destination = path(id)
-            let count = try FileManager.default.contentsOfDirectory(atPath: destination.path).filter { $0.hasPrefix("selection-") }.count
-            guard count < 24 else { throw ImageRaster.invalid("This document has reached its saved selection limit.") }
-            try encoded.write(to: selectionFile(id, selectionID, extension: "png"), options: .atomic)
-            try JSONEncoder().encode(Selection(revision: source, instances: result.instances))
-                .write(to: selectionFile(id, selectionID, extension: "json"), options: .atomic)
-            var fields: [String: JSONValue] = ["document_id": .string(id), "revision_id": .string(source),
-                "selection_id": .string(selectionID), "instances": try JSONValue.from(result.instances),
-                "warnings": .array([.string("Check fine details and ambiguous edges in the estimated mask.")])]
-            if browser { fields["preview"] = .string(try ImageRaster.preview(result.mask).base64EncodedString()) }
-            return .object(fields)
-        }
         if method == "sample_color" {
             let x = try ImageRaster.integer(settings, "x"), y = try ImageRaster.integer(settings, "y")
             let channels = try ImageRaster.sample(image, x: x, y: y)
@@ -174,20 +156,6 @@ actor ImageDocuments {
                 output = try ImageRaster.colorKey(image, colors: settings.decode("target_colors", as: [String].self),
                                                   tolerance: settings.double("tolerance", default: 8), softness: settings.double("softness", default: 3),
                                                   connected: settings.bool("connected_only", default: true), invert: settings.bool("invert", default: false))
-            case "remove_background":
-                let mask: CGImage
-                if let selectionID = settings.optionalString("selection_id") {
-                    guard UUID(uuidString: selectionID)?.uuidString == selectionID,
-                          let saved = try? Data(contentsOf: selectionFile(id, selectionID, extension: "json")),
-                          let selection = try? JSONDecoder().decode(Selection.self, from: saved), selection.revision == source else {
-                        throw ImageRaster.invalid("This subject mask belongs to another revision. Select the subject again.")
-                    }
-                    mask = try ImageRaster.decode(Data(contentsOf: selectionFile(id, selectionID, extension: "png"))).image
-                } else {
-                    let instances = try settings?["instances"]?.decode(as: [Int].self)
-                    mask = try ImageSubject.select(image, requested: instances).mask
-                }
-                output = try ImageRaster.masked(image, by: mask, channel: "luminance", invert: false)
             case "mask":
                 let mask = try ImageWorkspaceFiles.read(root: directory, path: settings.string("path"))
                 output = try ImageRaster.masked(image, by: ImageRaster.decode(mask).image,
@@ -239,9 +207,6 @@ actor ImageDocuments {
         return document
     }
 
-    private func selectionFile(_ document: String, _ selection: String, extension suffix: String) -> URL {
-        path(document).appendingPathComponent("selection-" + selection + "." + suffix)
-    }
 
     private func load(_ document: Document, _ revision: String) throws -> CGImage {
         try ImageRaster.decode(Data(contentsOf: revisionFile(document, revision))).image
@@ -268,15 +233,32 @@ extension Runtime {
     func registerImages() {
         let images = ImageDocuments(root: paths.data.appendingPathComponent("image-documents", isDirectory: true))
         registerImageProduction(images: images)
-        for method in ["open", "recent", "inspect", "history", "preview", "sample_color", "select_subject", "crop", "resize", "rotate", "trim", "color_key", "mask", "remove_background",
+        register("studio.importImage") { [unowned self] params, context in
+            try Self.requireLocalSettings(context)
+            let source = URL(fileURLWithPath: try params.string("path"))
+            let data = try ImageWorkspaceFiles.read(root: source.deletingLastPathComponent().resolvingSymlinksInPath().path,
+                                                    path: source.lastPathComponent)
+            return try await images.open(workspace: self.localStudio().id, source: source.lastPathComponent, data: data)
+        }
+        register("studio.saveExport") { params, context in
+            try Self.requireLocalSettings(context)
+            let destination = URL(fileURLWithPath: try params.string("destination"))
+            var edit = try params.decode("revision", as: [String: JSONValue].self)
+            edit["output_name"] = .string(destination.lastPathComponent)
+            let directory = destination.deletingLastPathComponent().resolvingSymlinksInPath().path
+            edit["export_directory"] = .string(directory)
+            return try await images.perform("export", workspace: StudioLocation.localID,
+                                            directory: directory, params: .object(edit), browser: true)
+        }
+        for method in ["open", "recent", "inspect", "history", "preview", "sample_color", "crop", "resize", "rotate", "trim", "color_key", "mask",
                        "undo", "redo", "checkout", "export", "convert"] {
             register("image." + method) { [unowned self] params, context in
-                let workspace = try await self.studioWorkspace(params, context)
+                let workspace = try await self.studioLocation(params, context)
                 let id = workspace.id
                 if method == "open" {
                     let source = try params.string("path")
                     let document = try await images.open(workspace: id, directory: workspace.directory, source: source)
-                    if params.bool("show_in_workspace", default: false), let url = document["studio_url"]?.stringValue {
+                    if !workspace.isLocal, params.bool("show_in_workspace", default: false), let url = document["studio_url"]?.stringValue {
                         let name = URL(fileURLWithPath: source).lastPathComponent
                         let changed = try await self.workspaces.update(id) { $0.tabs.append(.init(url: url, title: name)) }
                         self.broadcast("workspace.updated", changed.publicView)
@@ -285,7 +267,7 @@ extension Runtime {
                 }
                 let result = try await images.perform(method, workspace: id, directory: workspace.directory, params: params,
                                                       browser: context.origin == .browser)
-                if ["crop", "resize", "rotate", "trim", "color_key", "mask", "remove_background", "undo", "redo", "checkout"].contains(method),
+                if ["crop", "resize", "rotate", "trim", "color_key", "mask", "undo", "redo", "checkout"].contains(method),
                    !params.bool("preview_only", default: false) {
                     self.broadcast("image.changed", .object(["workspace_id": .string(id),
                         "document_id": result["document_id"] ?? .null, "revision_id": result["revision_id"] ?? .null]))
@@ -294,71 +276,4 @@ extension Runtime {
             }
         }
     }
-}
-
-extension MCPServer {
-    static let imageTools: [Tool] = {
-        let source: [String: [String: String]] = ["document_id": ["type": "string"], "source_revision": ["type": "string"]]
-        let edits = source.merging(["idempotency_key": ["type": "string"]]) { _, new in new }
-        let spec: [(String, String, [String: [String: String]], [String: JSONValue])] = [
-            ("crop", "Crop to x, y, width, height from the top left. Use pixels (default) or normalized coordinate_space.",
-                ["coordinate_space": ["type": "string"]], ["x": .string("number"), "y": .string("number"), "width": .string("number"), "height": .string("number")]),
-            ("resize", "Resize into exact dimensions using contain (default), cover, stretch, or pad.", [:],
-                ["width": .string("integer"), "height": .string("integer"), "mode": .string("string")]),
-            ("rotate", "Rotate clockwise by degrees and expand the canvas to fit.", [:], ["degrees": .string("number")]),
-            ("trim", "Trim fully transparent outer margins.", [:], [:]),
-            ("color_key", "Remove one to four #RRGGBB colors. CIELAB tolerance 0–100, softness 0–50. connected_only defaults true to protect enclosed details.",
-                [:], ["target_colors": .object(["type": .string("array"), "items": .object(["type": .string("string")])]),
-                     "tolerance": .string("number"), "softness": .string("number"), "connected_only": .string("boolean"), "invert": .string("boolean")]),
-            ("remove_background", "Separate foreground with Apple Vision. Optionally supply selection_id returned for the current revision.",
-                [:], ["selection_id": .string("string"), "instances": .object(["type": .string("array"), "items": .object(["type": .string("integer")])])]),
-            ("mask", "Apply an image-sized mask from a workspace-relative image. The mask uses luminance by default. White reveals and black conceals.",
-                [:], ["path": .string("string"), "channel": .string("string"), "invert": .string("boolean")]),
-            ("undo", "Move the document back one revision.", [:], [:]),
-            ("redo", "Restore the last undone revision.", [:], [:]),
-            ("checkout", "Make an existing revision active without deleting any descendants.", [:], ["revision_id": .string("string")]),
-            ("export", "Export and verify a PNG, JPEG, or TIFF in the workspace. Use an unused workspace-relative output_name.", ["output_name": ["type": "string"]],
-                ["format": .string("string"), "quality": .string("number")]),
-            ("convert", "Convert the active revision to PNG, JPEG, or TIFF. Use an unused workspace-relative output_name.", ["output_name": ["type": "string"]],
-                ["format": .string("string"), "quality": .string("number")]),
-        ]
-        let tools = spec.map { name, description, fields, settings in
-            var structured: [String: JSONValue] = [:]
-            if !settings.isEmpty {
-                structured["parameters"] = .object(["type": .string("object"), "properties": .object(settings.mapValues {
-                    if case .string(let type) = $0 { return .object(["type": .string(type)]) }
-                    return $0
-                })])
-            }
-            let required = ["document_id", "source_revision", "idempotency_key"] + (fields["output_name"] == nil ? [] : ["output_name"])
-            return Tool(name: "image_" + name, description: description, properties: edits.merging(fields) { _, new in new },
-                        required: required, structuredProperties: structured) { args, client in
-                try client.call("image." + name, params: args)
-            }
-        }
-        return [
-            Tool(name: "image_open", description: "Open a workspace-relative PNG, JPEG, or TIFF in a non-destructive image document. Set show_in_workspace to open a background Image Studio tab.",
-                 properties: ["path": ["type": "string"], "show_in_workspace": ["type": "boolean"]], required: ["path"]) { args, client in
-                try client.call("image.open", params: args)
-            },
-            Tool(name: "image_inspect", description: "Inspect an image's exact dimensions, original format, color space, active revision and transparency.",
-                 properties: source, required: ["document_id"]) { args, client in try client.call("image.inspect", params: args) },
-            Tool(name: "image_history", description: "Read the image's revision tree and editing operations.", properties: source,
-                 required: ["document_id"]) { args, client in try client.call("image.history", params: args) },
-            Tool(name: "image_sample_color", description: "Sample an exact pixel from the top left and return sRGB hex and RGBA.",
-                 properties: source, required: ["document_id", "parameters"],
-                 structuredProperties: ["parameters": .object(["type": .string("object"), "properties": .object([
-                    "x": .object(["type": .string("integer")]), "y": .object(["type": .string("integer")]),
-                 ]), "required": .array([.string("x"), .string("y")])])]) { args, client in
-                try client.call("image.sample_color", params: args)
-            },
-            Tool(name: "image_select_subject", description: "Estimate foreground locally with Apple Vision. Returns a reusable selection_id scoped to the inspected revision.",
-                 properties: source, required: ["document_id", "source_revision"],
-                 structuredProperties: ["parameters": .object(["type": .string("object"), "properties": .object([
-                    "instances": .object(["type": .string("array"), "items": .object(["type": .string("integer")])]),
-                 ])])]) { args, client in
-                try client.call("image.select_subject", params: args)
-            },
-        ] + tools + productionTools
-    }()
 }

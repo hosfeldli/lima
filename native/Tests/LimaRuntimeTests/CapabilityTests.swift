@@ -23,7 +23,9 @@ func openRuntime() async throws -> (Runtime, URL) {
     }
     let mcp = await runtime.handle(BridgeRequest(id: "1", method: "capabilities.list"), context: CallContext(client: nil, origin: .mcp))
     let exposed = (mcp.result?.arrayValue ?? []).compactMap { $0["id"]?.stringValue }
-    #expect(Set(exposed) == Set(runtime.capabilities.definitions.filter { $0.mcpScope != nil }.map(\.id)))
+    #expect(Set(exposed) == ["note.new", "canvas.new", "calc", "json.format", "uuid.generate", "time.zones"])
+    let capture = await call(runtime, "capabilities.run", ["id": .string("screenshot.region")], origin: .mcp)
+    #expect(capture.error?.code == .notAuthorized)
     // The sidebar replaced the rail: nothing points at a dashboard any more.
     #expect(runtime.capabilities.definitions.filter(\.surfaces.rail).isEmpty)
     #expect(!runtime.capabilities.definitions.contains { ["open.home", "open.workspaces", "open.agents"].contains($0.id) })
@@ -54,7 +56,7 @@ func openRuntime() async throws -> (Runtime, URL) {
     MCPGrants.shared.scopes = []
     let (scoped, scopeCard) = try await answeringApproval(runtime, approve: true) { await authorize(capture, .mcp, nil) }
     #expect(scoped.ok)
-    #expect(scopeCard?["question"]?.stringValue?.hasPrefix("Let outside AI tool use") == true)
+    #expect(scopeCard?["question"]?.stringValue?.hasPrefix("Allow this MCP connection to use") == true)
     // With the scope granted, the risky capability still asks.
     MCPGrants.shared.scopes = ["screen:capture"]
     let (risky, riskyCard) = try await answeringApproval(runtime, approve: false) { await authorize(capture, .mcp, nil) }

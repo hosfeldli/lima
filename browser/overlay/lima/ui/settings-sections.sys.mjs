@@ -1,0 +1,12 @@
+export const SETTINGS_SECTIONS = [
+  ["general", "General", "startup home new tab default browser import update"],
+  ["appearance", "Appearance", "theme dark light macos sidebar width tab density preview animations utility shortcuts"],
+  ["browsing", "Browsing", "navigation tabs unload passwords passkeys apple keychain search suggestions history files results ranking youtube"],
+  ["organization", "Organization", "cleanup grouping folders temporary tabs clear all recently cleared history archive recovery undo"],
+  ["notes", "Notes", "notebook editor folders storage defaults formatting revisions markdown"],
+  ["shortcuts", "Shortcuts", "keyboard commands quick note capture screenshot text clipboard mini lima"],
+  ["integrations", "Integrations", "mcp permission local server connection automation recipes"],
+  ["privacy", "Privacy & Security", "privacy permissions security cookies tracking clipboard data history"],
+  ["data", "Data & Backup", "import export data backup recovery recovery key storage encrypted notes bookmarks"],
+  ["about", "About Lima", "version license release help support diagnostics camera microphone crash report"],
+];

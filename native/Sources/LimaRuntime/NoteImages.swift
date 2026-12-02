@@ -70,13 +70,31 @@ extension LinkPreviews {
 
 extension Runtime {
     func registerNoteImages() {
+        register("notes.attachment.capturePDF") { [unowned self] params, context in
+            guard context.origin == .browser, context.workspaceID == nil else {
+                throw BridgeError(.notAuthorized, "Use Save PDF to Notebook from a browser page.")
+            }
+            guard let url = URL(string: try params.string("url")), LinkPreviews.allowed(url) else {
+                throw BridgeError(.badRequest, "Use an HTTPS PDF address or a local preview.")
+            }
+            // The saved file also fits in one reply to notes.attachment.get.
+            let limit = (BridgeFrame.maximumPayloadBytes - 4096) * 3 / 4
+            let (pdf, response) = try await LinkPreviews.shared.fetchData(url, limit: limit + 1)
+            guard let final = response.url, LinkPreviews.allowed(final), pdf.starts(with: "%PDF-".utf8) else {
+                throw BridgeError(.badRequest, "This address did not return a PDF.")
+            }
+            guard pdf.count <= limit else { throw BridgeError(.badRequest, "This PDF exceeds the Notebook attachment limit of 3 MiB.") }
+            let id = UUID().uuidString
+            try await self.store.putAttachment(pdf, id: id)
+            return .object(["id": .string(id)])
+        }
         // Folders and the archive live in the browser's bookmark tree (notes
         // are bookmarks), so these ask the browser to do it.
-        let organize: @Sendable (Runtime, String, [String: JSONValue], CallContext) async throws -> JSONValue = { runtime, kind, payload, context in
-            try await runtime.browserCalls.call(runtime, kind: kind, workspaceID: context.workspaceID ?? "", payload: payload)
+        let organize: @Sendable (Runtime, String, [String: JSONValue]) async throws -> JSONValue = { runtime, kind, payload in
+            try await runtime.browserCalls.call(runtime, kind: kind, payload: payload)
         }
-        register("notes.folders") { [unowned self] _, context in
-            try await organize(self, "notesOutline", [:], context)
+        register("notes.folders") { [unowned self] _, _ in
+            try await organize(self, "notesOutline", [:])
         }
         register("notes.organize") { [unowned self] params, context in
             try await self.requireNotesWrite(context)
@@ -84,15 +102,7 @@ extension Runtime {
             let note = try await self.notes.get(id)
             let folder = try params.string("folder").trimmingCharacters(in: .whitespacesAndNewlines)
             guard (1...240).contains(folder.count) else { throw BridgeError(.badRequest, "Name a folder path such as Recipes or Work/Clients.") }
-            let result = try await organize(self, "notesOrganize", ["noteId": .string(id), "folder": .string(folder)], context)
-            // A note that's also a tab in a workspace moves into that workspace's
-            // folder of the same name too, so the sidebar shows where it went.
-            let url = "about:lima?note=\(id)"
-            for workspace in await self.workspaces.list() where workspace.tabs.contains(where: { $0.url == url }) {
-                if let updated = try? await self.workspaces.update(workspace.id, { workspace in
-                    if let index = workspace.tabs.firstIndex(where: { $0.url == url }) { workspace.tabs[index].folder = workspace.filingFolder(folder) }
-                }) { self.broadcast("workspace.updated", updated.publicView) }
-            }
+            let result = try await organize(self, "notesOrganize", ["noteId": .string(id), "folder": .string(folder)])
             self.recordActivity(ActivityEvent(kind: .note, title: note.title, detail: "moved to \(result["folder"]?.stringValue ?? folder)", metadata: ["noteId": note.id]))
             return result
         }
@@ -100,7 +110,7 @@ extension Runtime {
             try await self.requireNotesWrite(context)
             let id = try params.string("id")
             let note = try await self.notes.get(id)
-            let result = try await organize(self, "notesArchive", ["noteId": .string(id)], context)
+            let result = try await organize(self, "notesArchive", ["noteId": .string(id)])
             self.recordActivity(ActivityEvent(kind: .note, title: note.title, detail: "archived", metadata: ["noteId": note.id]))
             return result
         }
@@ -108,7 +118,7 @@ extension Runtime {
             try await self.requireNotesWrite(context)
             let id = try params.string("id")
             let note = try await self.notes.get(id)
-            let result = try await organize(self, "notesUnarchive", ["noteId": .string(id)], context)
+            let result = try await organize(self, "notesUnarchive", ["noteId": .string(id)])
             self.recordActivity(ActivityEvent(kind: .note, title: note.title, detail: "restored from the archive", metadata: ["noteId": note.id]))
             return result
         }

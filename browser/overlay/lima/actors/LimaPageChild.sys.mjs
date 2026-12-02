@@ -200,110 +200,18 @@ export class LimaPageChild extends JSWindowActorChild {
     if (name === "recipe") return recipeData(this.document);
     if (name === "teach:start") { this.#record(); return true; }
     if (name === "teach:play") return this.#play(data);
-    if (name !== "action" || this.document.location.origin !== data.origin) throw new Error("The page navigated.");
+    if (name === "notebook:article") return this.#article(data.url);
+    throw new Error("Unknown page request.");
+  }
+
+  async #article(url) {
     const doc = this.document;
-    const win = this.contentWindow;
-    const { action, options } = data;
-    // Sensitive steps are never refused: they come back as needsApproval and
-    // the runtime asks the user, then repeats the step with `confirmed`.
-    if (data.paths && !data.paths.includes(doc.location.pathname) && !data.confirmed) {
-      return { needsApproval: { kind: "path", path: doc.location.pathname, risk: "routine",
-        reason: "The page moved to a path the plan didn't list." } };
-    }
-    const viewport = { width: win.innerWidth, height: win.innerHeight };
-    if (action === "inspect") {
-      const elements = [];
-      for (const node of doc.querySelectorAll("button, a[href], input, select, textarea, summary, [role], [tabindex], [onclick], canvas")) {
-        const rect = node.getBoundingClientRect();
-        const x = Math.round(rect.x + rect.width / 2), y = Math.round(rect.y + rect.height / 2);
-        const hit = doc.elementFromPoint(x, y);
-        if (!hit || !node.contains(hit) || !rect.width || !rect.height) continue;
-        if (!node.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true })) continue;
-        let path;
-        if (node.localName === "a") {
-          const link = new URL(node.href);
-          if (link.origin === doc.location.origin) path = link.pathname;
-        }
-        elements.push({ label: labelFor(node), x, y, role: node.getAttribute("role") || node.localName, path });
-        if (elements.length >= 120) break;
-      }
-      let text = "";
-      if (doc.body) {
-        const walker = doc.createTreeWalker(doc.body, win.NodeFilter.SHOW_TEXT);
-        for (let count = 0, node; count < 2000 && text.length < 9000 && (node = walker.nextNode()); count++) {
-          const label = node.textContent.trim();
-          const parent = node.parentElement;
-          if (!label || !parent?.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true })) continue;
-          const range = doc.createRange();
-          range.selectNodeContents(node);
-          const visible = [...range.getClientRects()].some(rect => {
-            const x = Math.max(0, rect.left) + Math.min(rect.width / 2, 8);
-            const y = rect.top + rect.height / 2;
-            return parent.contains(doc.elementFromPoint(x, y));
-          });
-          if (visible) text += (text ? "\n" : "") + label;
-        }
-      }
-      return { viewport, url: doc.location.href, text: text.slice(0, 9000), elements };
-    }
-    if (action === "click") {
-      let { x, y } = options;
-      let control = Number.isFinite(x) && Number.isFinite(y) && doc.elementFromPoint(x, y)?.closest(interactive);
-      if (typeof options.label === "string" && (!control || labelFor(control) !== options.label)) {
-        const candidates = [...doc.querySelectorAll(interactive)].filter(node => {
-          if (labelFor(node) !== options.label) return false;
-          const point = pointFor(node);
-          return doc.elementFromPoint(point.x, point.y)?.closest(interactive) === node;
-        });
-        if (candidates.length !== 1) throw new Error("That target moved or became ambiguous. Inspect again; this approval is still active.");
-        [control] = candidates;
-        ({ x, y } = pointFor(control));
-      }
-      if (!control) throw new Error("Choose a visible control from a fresh inspection.");
-      const label = [control.innerText, control.value, control.getAttribute("aria-label"), control.getAttribute("href")].join(" ");
-      const sensitive = data.confirmed ? null : sensitivity(doc, control, label);
-      if (sensitive) return { needsApproval: { kind: "click", control: labelFor(control), ...sensitive } };
-      if (control.localName === "a") {
-        const destination = new URL(control.href);
-        if (destination.origin !== data.origin || control.target === "_blank") {
-          throw new Error("This link opens another site or window. Open it as a workspace tab and request a plan for it.");
-        }
-        if (!data.paths?.includes(destination.pathname) && !data.confirmed) {
-          return { needsApproval: { kind: "navigate", control: labelFor(control), path: destination.pathname, risk: "routine",
-            reason: "This link goes to a page the plan didn't list." } };
-        }
-      }
-      const pointer = {
-        identifier: win.windowUtils.DEFAULT_MOUSE_POINTER_ID,
-        button: 0, clickCount: 1, inputSource: win.MouseEvent.MOZ_SOURCE_MOUSE,
-      };
-      win.synthesizeMouseEvent("mousedown", x, y, { ...pointer, buttons: 1 });
-      win.synthesizeMouseEvent("mouseup", x, y, { ...pointer, buttons: 0 });
-      return { ok: true, action, pointer: { x, y } };
-    } else if (action === "type") {
-      const field = doc.activeElement;
-      if (typeof options.text !== "string" || !field || !["input", "textarea"].includes(field.localName) ||
-          (field.localName === "input" && !["text", "search", "number", "tel"].includes(field.type)) ||
-          field.disabled || field.readOnly || !field.getBoundingClientRect().width) {
-        throw new Error("Focus a visible text field before typing.");
-      }
-      if (!data.confirmed && (field.type === "password" || /password|one-time-code|credit card|cc-|social security|private key|secret/i.test(
-        [field.name, field.autocomplete, field.placeholder, field.getAttribute("aria-label")].join(" ")))) {
-        return { needsApproval: { kind: "type", control: labelFor(field), secret: true, risk: "account",
-          reason: "This is a sensitive field (password, code or payment detail)." } };
-      }
-      const pointer = pointFor(field);
-      const prototype = field.localName === "input" ? win.HTMLInputElement.prototype : win.HTMLTextAreaElement.prototype;
-      Object.getOwnPropertyDescriptor(prototype, "value").set.call(field, options.text.slice(0, 2000));
-      field.dispatchEvent(new win.InputEvent("input", { bubbles: true, inputType: "insertText" }));
-      field.dispatchEvent(new win.Event("change", { bubbles: true }));
-      return { ok: true, action, pointer };
-    } else if (action === "scroll") {
-      win.scrollBy({ top: Math.max(-2000, Math.min(2000, Number(options.dy) || 0)), behavior: "instant" });
-    } else {
-      throw new Error("Unknown browser action.");
-    }
-    return { ok: true, action };
+    if (!/^https?:/.test(url) || doc.location.href !== url) throw new Error("The page changed before it could be saved.");
+    const { ReaderMode } = ChromeUtils.importESModule("moz-src:///toolkit/components/reader/ReaderMode.sys.mjs");
+    const article = await ReaderMode.parseDocument(doc);
+    if (this.document !== doc || doc.location.href !== url) throw new Error("The page changed before it could be saved.");
+    if (!article?.textContent?.trim()) return null;
+    return { title: article.title || doc.title, text: article.textContent.trim().slice(0, 40000) };
   }
 }
 

@@ -4,33 +4,15 @@ Supersedes the dashboard/card UI from `unified-architecture.md` (§ AI workspace
 Rule: **every Lima object is a tab or a folder in Zen's sidebar, and every tab does one job.** There are no
 dashboards, card grids or Home page.
 
-## Browse and Workspaces
+## Browser layout transition
 
-Lima has two primary spaces, both real Zen Spaces, switched by **Browse | Workspaces** below the window controls
-(`LimaSidebarSwitcher`). Browse holds your tabs, folders and Essentials. AI workspaces live in Workspaces
-(`LimaSpaces`, `lima.spaces.ai`), which hides Essentials.
+Lima opens one sidebar. On startup, `flattenSidebar` moves live rows from legacy Zen Spaces and the former
+Workspaces container into the ordinary browsing sidebar. The browser retains its internal tab containers so that
+profile, session and contextual identity data can still be read. The Workspace reconciler now creates folders in
+the regular sidebar while the remaining encrypted records are migrated.
 
-- Making a workspace never changes your space. Zen's `addTab({ zenWorkspaceId })` switches space even for a background
-  tab, so Lima adds the tab first and then calls `moveTabToWorkspace`.
-- **Workspaces already in Browse** move only if you choose. `LimaSpaces.offer` opens the review
-  (`about:lima?view=layout`, `REVIEW_PAGE`) once, and only if `plan` finds something. Any page can link to it.
-  `lima.spaces.review` is empty, `shown`, `later` or `done`. Closing the page counts as Not now. Settings → Sidebar
-  leads back to it. Only that page can call `layoutMove`.
-- A folder holding only workspaces moves whole. A unit has a `reason`, and isn't chosen for you, if it's in a folder
-  with your tabs, holds your own folders, or is outside Browse's main Space (`ui/layout-review.sys.mjs`).
-- `move` first saves where each thing was, with its folder and neighbours, as `lima-spaces-backup-*.json` in the
-  profile. If that fails, nothing moves. The file says `moving` until the session and `lima.spaces.movedWorkspaces`
-  are saved, then `done`. If Lima stopped in between, `recover` finishes the move at the next start. It moves the same
-  folders, only if they still hold the same workspaces, so nothing is copied. Anything else waits for the review.
-- Settings → Sidebar also lists what moved and can put it back (`review`, `restore`). A workspace that has moved is
-  never suggested again. If Lima closed before saving the new Space's ID, `prepare` finds that Space by its name and icon.
-- Run `browser/tests/layout_restart.py build/Lima.app` to check this across real restarts, a crash and a second window.
-- `flattenSidebar` merges Zen's other containers into Browse, unless you have used Spaces controls. It never merges
-  Workspaces. Any Spaces of your own stay, and Browse returns to the last one you used.
-- **Notebook**, a row under the switcher in both spaces, opens every note. Lima doesn't add tabs for a workspace's
-  notes. The ones it used to add close once per workspace (`lima.notebook.tidiedWorkspaces`) if they're unloaded, not
-  selected and in the Notebook. The workspace keeps the notes.
-- A closed workspace folder shows one page: the one you're on, or were last on. Open the folder to see the rest.
+The Notebook is available from the utility bar. Workspace-linked notes retain their Note IDs and Places entries
+during migration. See [Browser redesign migration](browser-redesign-migration.md) for verified and pending work.
 
 ## What lives in the sidebar
 

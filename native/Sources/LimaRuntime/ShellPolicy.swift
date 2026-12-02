@@ -93,66 +93,6 @@ public enum ShellPolicy {
     }
 }
 
-/// `lima-host guard`: the PreToolUse hook Lima gives workspace agents
-/// (Claude Code and Codex). Ordinary commands pass silently; a risky one
-/// shows an approval card in Lima and waits for your answer. Anything that
-/// goes wrong while asking refuses the command (it fails closed).
-public enum ShellGuard {
-    public static func run() -> Never {
-        let input = (try? JSONDecoder().decode(JSONValue.self, from: FileHandle.standardInput.readDataToEndOfFile())) ?? .null
-        let token = ProcessInfo.processInfo.environment["LIMA_WORKSPACE_TOKEN"].flatMap { $0.isEmpty ? nil : $0 }
-        // A browser-only helper (Codex, OpenCode) has no shell or file access:
-        // every built-in tool call is refused, before it runs.
-        if ProcessInfo.processInfo.environment["LIMA_BROWSER_ONLY"] == "1",
-           (input["hook_event_name"]?.stringValue ?? input["hookEventName"]?.stringValue ?? "PreToolUse") == "PreToolUse",
-           !(input["tool_name"]?.stringValue ?? "").lowercased().contains("lima") {
-            deny("You are a browser-only helper: Lima allows only its browser tools (the lima MCP server). Use those, or report back.")
-        }
-        // File edits: journaled (before, and after the tool ran) so they can
-        // be restored. Never blocks the edit.
-        let files = ShellPolicy.files(inHookInput: input)
-        if !files.isEmpty {
-            let phase = (input["hook_event_name"]?.stringValue ?? input["hookEventName"]?.stringValue) == "PostToolUse" ? "after" : "before"
-            if let token, let client = try? RuntimeClient.connect(origin: .mcp, workspaceToken: token) {
-                for path in files.prefix(20) {
-                    var fields: [String: JSONValue] = ["step": .string("file"), "path": .string(path), "phase": .string(phase)]
-                    for key in ["session_id", "agent_id", "tool_use_id"] {
-                        fields[key] = input[key]
-                    }
-                    _ = try? client.call("journal.agentStep", params: .object(fields))
-                }
-            }
-            exit(0)
-        }
-        guard let command = ShellPolicy.command(inHookInput: input) else { exit(0) }
-        let journal = { (kind: String?) in
-            guard let token, let client = try? RuntimeClient.connect(origin: .mcp, workspaceToken: token) else { return }
-            _ = try? client.call("journal.agentStep", params: .object(["step": .string("command"), "command": .string(String(command.prefix(2000))), "kind": kind.map(JSONValue.string) ?? .null]))
-        }
-        guard let risk = ShellPolicy.assess(command) else { journal(nil); exit(0) }
-        do {
-            guard let token else { throw BridgeError(.notAuthorized, "this agent isn't connected to a Lima workspace") }
-            let client = try RuntimeClient.connect(origin: .mcp, workspaceToken: token)
-            let answer = try client.call("workspace.approveCommand", params: .object([
-                "command": .string(String(command.prefix(4000))), "kind": .string(risk.kind), "reason": .string(risk.reason),
-            ]))
-            if answer["approved"]?.boolValue == true { journal(risk.kind); exit(0) }
-            deny("The user declined this command in Lima (it \(risk.reason)). Don't retry it or work around it; continue without it or report back.")
-        } catch {
-            let message = (error as? BridgeError)?.message ?? "\(error)"
-            deny("Lima couldn't ask the user about this command (it \(risk.reason)): \(message). Ask with workspace_request_approval instead, then try again.")
-        }
-    }
-
-    static func deny(_ reason: String) -> Never {
-        let output: [String: Any] = ["hookSpecificOutput": [
-            "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason,
-        ]]
-        if let data = try? JSONSerialization.data(withJSONObject: output) { FileHandle.standardOutput.write(data) }
-        exit(0)
-    }
-}
-
 /// Kinds of risky command you allowed "for this task", per workspace family
 /// (the agent and its helpers), for four hours.
 actor CommandGrants {

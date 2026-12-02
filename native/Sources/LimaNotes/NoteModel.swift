@@ -8,6 +8,8 @@ public struct Note: Codable, Equatable, Sendable {
 
     public var id: String
     public var title: String
+    /// New untitled classic notes use their first line until explicitly named.
+    public var automaticTitle: Bool?
     public var kind: Kind
     /// Body of a classic note; for canvas notes, an optional caption.
     public var markdown: String
@@ -43,6 +45,16 @@ public struct Note: Codable, Equatable, Sendable {
         self.revision = 0
         self.legacyID = nil
         self.trashedAt = nil
+    }
+
+    static func titleFromMarkdown(_ markdown: String) -> String {
+        for line in markdown.split(whereSeparator: \.isNewline) {
+            let text = line.trimmingCharacters(in: .whitespaces)
+            guard !text.isEmpty else { continue }
+            let words = text.replacingOccurrences(of: #"^(?:#{1,6}\s+|>\s*|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+\.\s+)"#, with: "", options: .regularExpression)
+            if !words.isEmpty { return String(words.prefix(120)) }
+        }
+        return "Untitled"
     }
 
     public static func now() -> Double { (Date().timeIntervalSince1970 * 1000).rounded() }
@@ -107,6 +119,7 @@ public struct CanvasConnection: Codable, Equatable, Sendable {
 /// makes undo transactional instead of view-state replay.
 public enum NoteEdit: Codable, Equatable, Sendable {
     case setTitle(String)
+    case restoreTitle(String, automatic: Bool?)
     case setMarkdown(String)
     case setTags([String])
     case setPinned(Bool)
@@ -148,10 +161,16 @@ extension Note {
     mutating func apply(_ edit: NoteEdit) throws -> NoteEdit {
         switch edit {
         case .setTitle(let value):
-            defer { title = value }
-            return .setTitle(title)
+            defer { title = value; automaticTitle = false }
+            return .restoreTitle(title, automatic: automaticTitle)
+        case .restoreTitle(let value, let automatic):
+            defer { title = automatic == true ? Self.titleFromMarkdown(markdown) : value; automaticTitle = automatic }
+            return .restoreTitle(title, automatic: automaticTitle)
         case .setMarkdown(let value):
-            defer { markdown = value }
+            defer {
+                markdown = value
+                if automaticTitle == true { title = Self.titleFromMarkdown(value) }
+            }
             return .setMarkdown(markdown)
         case .setTags(let value):
             defer { tags = value }

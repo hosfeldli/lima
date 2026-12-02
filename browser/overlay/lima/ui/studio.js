@@ -27,7 +27,7 @@ export async function renderStudio(app) {
       el("button", { onclick: runOCR }, "Recognize Text"),
       el("button", { onclick: () => current && bridge.browser("openGlance", { url: `about:lima?view=extract&capture=${encodeURIComponent(current.id)}` }).catch(error => { status.textContent = errorText(error); }) }, "Extract…"),
       el("button", { onclick: savePNG }, "Save PNG"),
-      el("button", { onclick: saveToNote }, "Save to Note")),
+      el("button", { onclick: saveToNote }, "Save to Notebook")),
     el("div", { class: "studio" }, tray, el("div", { class: "stage" }, el("span", { class: "tab" }, "Canvas"), canvas, ocrText))
   );
 

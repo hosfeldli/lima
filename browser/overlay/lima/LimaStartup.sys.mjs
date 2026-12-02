@@ -5,6 +5,7 @@ ChromeUtils.defineESModuleGetters(lazy, { PrivateBrowsingUtils: "resource://gre/
 ChromeUtils.defineESModuleGetters(lazy, {
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  readLegacyGroupDisclosure: "resource://lima/LimaSidebarLayout.sys.mjs",
   flattenSidebar: "resource://lima/LimaSidebarLayout.sys.mjs",
   disableSpaceRouting: "resource://lima/LimaSidebarLayout.sys.mjs",
   LimaWelcome: "resource://lima/LimaWelcome.sys.mjs",
@@ -12,8 +13,9 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
   LimaUrlbar: "resource://lima/LimaUrlbar.sys.mjs",
   LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
-  LimaDockBadge: "resource://lima/LimaDockBadge.sys.mjs",
-  LimaWorkspaces: "resource://lima/LimaWorkspaces.sys.mjs",
+  migrateWorkspaceFolders: "resource://lima/LimaWorkspaceMigration.sys.mjs",
+  startBrowserRequests: "resource://lima/LimaBrowserRequests.sys.mjs",
+  LimaMCPApprovals: "resource://lima/LimaMCPApprovals.sys.mjs",
   LimaUpdates: "resource://lima/LimaUpdates.sys.mjs",
 });
 
@@ -62,6 +64,7 @@ export const LimaStartup = {
     });
     // Its modules import from lima-ui, so this comes after the substitution.
     step("sidebar routing", () => lazy.disableSpaceRouting());
+    step("sidebar migration", () => lazy.readLegacyGroupDisclosure());
     step("about:lima", () => {
       ChromeUtils.importESModule("resource://lima/LimaAbout.sys.mjs").registerAboutLima();
       Services.ppmm.loadProcessScript("resource://lima/LimaContentProcess.js", true);
@@ -108,7 +111,7 @@ export const LimaStartup = {
     step("styles", () => {
       const sss = Cc["@mozilla.org/content/style-sheet-service;1"].getService(Ci.nsIStyleSheetService);
       // lima.css first; each sidebar feature keeps its rules in its own sheet.
-      for (const name of ["lima", "sidebar-layouts", "sidebar-focus", "sidebar-organize", "sidebar-appearance", "sidebar-spaces", "sidebar-notebook", "sidebar-switcher", "sidebar-cleanup", "sidebar-extras"]) {
+      for (const name of ["lima", "sidebar-layouts", "sidebar-organize", "sidebar-appearance", "sidebar-spaces", "sidebar-cleanup"]) {
         const uri = Services.io.newURI(`resource://lima/${name}.css`);
         if (!sss.sheetRegistered(uri, sss.AUTHOR_SHEET)) sss.loadAndRegisterSheet(uri, sss.AUTHOR_SHEET);
       }
@@ -122,6 +125,7 @@ export const LimaStartup = {
           lazy.flattenSidebar(win)
             .catch(error => log(`Sidebar setup failed: ${error}`))
             .then(() => lazy.LimaWelcome.install(win))
+            .then(() => lazy.migrateWorkspaceFolders(win))
             .catch(error => log(`Welcome setup failed: ${error}`));
         }
         lazy.LimaNotebook.retire(win).catch(error => log(`Notebook sidebar migration failed: ${error}`));
@@ -156,14 +160,10 @@ export const LimaStartup = {
       })().catch(error => log(`preferred search engine: ${error}`));
       try {
         const hello = await lazy.LimaBridge.request("host.hello");
-        const provider = Services.prefs.getStringPref("lima.agent.provider", "claude");
-        lazy.LimaBridge.request("integrations.grammar.provider", {
-          provider, model: Services.prefs.getStringPref("lima.agent.model." + provider, "default"),
-        }).catch(() => {});
         log(`runtime ${hello.hostVersion} pid ${hello.pid}`);
         await lazy.LimaNotesBookmarks.start();
-        lazy.LimaWorkspaces.start();
-        lazy.LimaDockBadge.start(win);
+        lazy.startBrowserRequests();
+        lazy.LimaMCPApprovals.start();
         lazy.LimaUpdates.start().catch(error => log(`updates unavailable: ${error}`));
       } catch (error) {
         log(`runtime unavailable: ${error.message ?? error}`);

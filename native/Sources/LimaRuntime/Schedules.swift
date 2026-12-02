@@ -396,19 +396,6 @@ public actor ScheduleService {
 // MARK: Bridge and timer
 
 extension Runtime {
-    /// Checks for due tasks every 20 seconds and right after the Mac wakes.
-    /// Lima has to be running for a task to start; one that came due while
-    /// it wasn't runs once, as soon as it is, marked late.
-    func startScheduler() {
-        Task { [weak self] in
-            while !Task.isCancelled {
-                guard let runtime = self else { return }
-                await runtime.runDueSchedules()
-                try? await Task.sleep(for: .seconds(20))
-            }
-        }
-    }
-
     func runDueSchedules(now: Date = Date()) async {
         for task in await schedules.due(now: now) { _ = try? await runSchedule(task.id, now: now) }
     }

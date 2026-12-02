@@ -1,17 +1,17 @@
+import { UTILITY_SHORTCUTS, utilityLayout } from "resource://lima-ui/sidebar-appearance.sys.mjs";
 /* Lima in Zen's sidebar (docs/architecture/sidebar-workspaces.md):
  *
  *  - Creation, in Zen's bottom ＋ and on right-click (empty sidebar, a
- *    folder, a tab): New Tab · New Note · New Terminal · New AI Workspace.
+ *    folder, a tab): New Tab and New Note.
  *    From a folder's menu, the new item goes into that folder.
  *  - The dock above Zen's footer: now-playing pill (4.x music bar), the
- *    dictation pill while recording/transcribing, and the mic.
- *  - A workspace folder's ✦ opens its chat; renaming a folder renames the
- *    workspace or sidebar section. */
+ *    dictation pill while recording/transcribing, and the mic. */
 
+import { folderIconURL, installFolderColors, paintFolderColor, paintFolderIcon, setFolderIcon } from "resource://lima/LimaFolderIcons.sys.mjs";
 import { googleEssentialTabs, refreshGoogleEssentials } from "resource://lima/LimaGoogleEssentials.sys.mjs";
 import { isLeaving, popIn, sinkAway } from "resource://lima/LimaMotion.sys.mjs";
 import { sidebarActions } from "resource://lima/LimaSidebarActions.sys.mjs";
-import { keepInPlace } from "resource://lima/LimaSidebarLayout.sys.mjs";
+import { hideSpaceControls, keepInPlace } from "resource://lima/LimaSidebarLayout.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -21,13 +21,13 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaDownloads: "resource://lima/LimaDownloads.sys.mjs",
   LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
   LimaSearchPanel: "resource://lima/LimaSearchPanel.sys.mjs",
+  LimaSidebarOrganize: "resource://lima/LimaSidebarOrganize.sys.mjs",
   LimaRecipes: "resource://lima/LimaRecipes.sys.mjs",
   LimaTeach: "resource://lima/LimaTeach.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
-  LimaWorkspaces: "resource://lima/LimaWorkspaces.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   SessionStore: "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
-  tabURL: "resource://lima/LimaWorkspaces.sys.mjs",
+  tabURL: "resource://lima/LimaTabs.sys.mjs",
 });
 
 const HTML = "http://www.w3.org/1999/xhtml";
@@ -106,6 +106,8 @@ export function sidebarCard(win, { tone = "ask", label = "" } = {}) {
 
 export function showSidebarNotice(win, { title, detail = "", tone = "ok", actions = [] }) {
   const doc = win.document;
+  // A save can finish while the next action is waiting on a choice.
+  if (tone === "ok" && doc.getElementById("lima-action-notice")?.limaReplaced) return;
   const notice = noticeNode(win);
   if (!notice) { log(`${title}: ${detail}`); return; }
   notice.limaCloseRequest = null;
@@ -146,47 +148,13 @@ export const LimaCreate = {
   },
 
   async note(win, folder = null) {
-    const note = await lazy.LimaNotesBookmarks.createNote({ title: "Untitled", kind: "classic" });
+    const note = await lazy.LimaNotesBookmarks.createNote({ kind: "classic" });
     const url = `about:lima?note=${encodeURIComponent(note.id)}`;
     const tab = win.gBrowser.addTab(url, { triggeringPrincipal: system() });
     this.place(win, tab, folder);
-    const id = folder?.closest("zen-folder[lima-workspace]")?.getAttribute("lima-workspace");
-    if (id) {
-      const path = folder.getAttribute("lima-tab-folder") ?? "";
-      await lazy.LimaBridge.request("workspace.organizeTabs", { id, tabs: [{ url, title: note.title, folder: path }] });
-    }
     return note;
   },
-
-  async workspace(win, { pickFolder = false, chat = true } = {}) {
-    let directory = null;
-    let name = "New Workspace";
-    if (pickFolder) {
-      directory = await pick(win);
-      if (!directory) return false;
-      name = directory.split("/").filter(Boolean).pop() ?? name;
-    }
-    const provider = Services.prefs.getStringPref("lima.agent.provider", "claude");
-    const model = Services.prefs.getStringPref("lima.agent.model." + provider, "default");
-    // Failures reach the caller's notice (with Retry) instead of an alert.
-    const workspace = await lazy.LimaBridge.request("workspace.create", { name, directory, provider, model, chat });
-    // The reconciler builds the folder from the workspace.created event.
-    for (let i = 0; i < 40; i++) {
-      const folder = lazy.LimaWorkspaces.folderFor(workspace.id, "folder", win);
-      if (folder) return true;
-      await new Promise(resolve => win.setTimeout(resolve, 100));
-    }
-    throw new Error(`“${workspace.name}” was created, but its sidebar folder didn't appear. Reopen Lima to restore it.`);
-  },
 };
-
-function pick(win) {
-  return new Promise(resolve => {
-    const picker = Cc["@mozilla.org/filepicker;1"].createInstance(Ci.nsIFilePicker);
-    picker.init(win.browsingContext, "Choose a folder for the AI workspace", Ci.nsIFilePicker.modeGetFolder);
-    picker.open(result => resolve(result === Ci.nsIFilePicker.returnOK ? picker.file.path : null));
-  });
-}
 
 // MARK: Menus
 
@@ -234,15 +202,12 @@ function installMenus(win) {
   const create = doc.getElementById("zenCreateNewPopup");
   if (create && !doc.getElementById("lima-create-note")) {
     create.prepend(
-      item("lima-create-workspace", "New AI Workspace", "star", () => LimaCreate.workspace(win)),
-      item("lima-create-workspace-folder", "New AI Workspace from Folder…", "folder", () => LimaCreate.workspace(win, { pickFolder: true })),
-      item("lima-create-workspace-empty", "New Workspace Without a Chat", "workspace", () => LimaCreate.workspace(win, { chat: false })),
       item("lima-create-note", "New Note", "note", () => LimaCreate.note(win)),
       separator("lima-create-sep"));
   }
 
   // Right-click on the sidebar's empty area: one short menu of Lima's own,
-  // in place of the toolbar menu. An enabled Space's own controls keep Zen's menu.
+  // in place of the toolbar menu.
   if (!doc.getElementById("lima-sidebar-menu")) {
     const menu = doc.createXULElement("menupopup");
     menu.id = "lima-sidebar-menu";
@@ -251,18 +216,15 @@ function installMenus(win) {
       item("lima-sidebar-new-tab", "New Tab", "plus", () => LimaCreate.tab(win)),
       item("lima-sidebar-new-folder", "New Folder", "folder", () => win.gZenFolders.createFolder([], { renameFolder: true })),
       item("lima-sidebar-new-note", "New Note", "note", () => LimaCreate.note(win)),
-      item("lima-sidebar-new-workspace", "New AI Workspace", "star", () => LimaCreate.workspace(win)),
       separator("lima-sidebar-menu-sep"),
       item("lima-sidebar-reopen", "Reopen Closed Tab", "undo", () => win.undoCloseTab()),
       item("lima-sidebar-rewind", "Browsing Rewind…", "history", () => lazy.LimaTabs.openOrFocus(win, "about:lima?view=rewind")),
       item("lima-sidebar-cleanup", "Clean Up Tabs…", "check", () => lazy.LimaTabs.openOrFocus(win, "about:lima?view=cleanup")),
       separator("lima-sidebar-menu-sep2"),
-      siteModeMenu(win),
       item("lima-sidebar-settings", "Sidebar Settings…", "sliders", () => win.switchToTabHavingURI(settingsURL, true, { triggeringPrincipal: system() })));
     menu.addEventListener("popupshowing", event => {
       if (event.target !== menu) return;
       doc.getElementById("lima-sidebar-reopen").disabled = !lazy.SessionStore.getClosedTabCountForWindow?.(win);
-      doc.getElementById("lima-sidebar-site-mode")?.limaLabel?.();
     });
     (doc.getElementById("mainPopupSet") ?? doc.documentElement).append(menu);
     let point = null;
@@ -275,8 +237,6 @@ function installMenus(win) {
       const original = doc.getElementById(id);
       original?.addEventListener("popupshowing", event => {
         if (event.target !== original || (id === "toolbar-context-menu" && !inSidebar(original.triggerNode))) return;
-        if (id === "zenWorkspaceMoreActions" && doc.documentElement.hasAttribute("lima-spaces") &&
-            (original.triggerNode ?? original.anchorNode)?.closest?.(".zen-current-workspace-indicator, #zen-workspaces-button")) return;
         event.preventDefault();
         if (point) menu.openPopupAtScreen(point.x, point.y, true);
         else menu.openPopup(original.triggerNode, "after_pointer");
@@ -284,93 +244,51 @@ function installMenus(win) {
     }
   }
 
-  // Right-click on a folder: create inside it; workspace and agent actions.
+  // Right-click on a folder to create or manage its contents.
   const folderMenu = doc.getElementById("zenFolderActions");
   if (folderMenu && !doc.getElementById("lima-folder-note")) {
     let target = null;
     const inFolder = (id, label, iconName, fn) => item(id, label, iconName, () => fn(target));
     const own = [
-      inFolder("lima-folder-chat", "Open Agent", "star", f => lazy.LimaWorkspaces.openChat(win, f.getAttribute("lima-workspace"))),
-      inFolder("lima-folder-new-chat", "New Conversation", "chat", async f => {
-        const chat = await lazy.LimaBridge.request("workspace.newChat", { id: f.getAttribute("lima-workspace") });
-        lazy.LimaTabs.openOrFocus(win, `about:lima?chat=${encodeURIComponent(chat.id)}`);
-      }),
       inFolder("lima-folder-tab", "New Tab Here", "tab", f => { const tab = win.gBrowser.addTab("about:blank", { triggeringPrincipal: system() }); LimaCreate.place(win, tab, f); lazy.LimaSearchPanel.open(win); }),
       inFolder("lima-folder-note", "New Note Here", "note", f => LimaCreate.note(win, f)),
-      inFolder("lima-folder-image", "Open Image Studio", "image", f => lazy.LimaWorkspaces.openImageStudio(win, f.getAttribute("lima-workspace"))),
-      inFolder("lima-folder-history", "Open Overview", "context", f => lazy.LimaWorkspaces.openOverview(win, f.getAttribute("lima-workspace"))),
-      inFolder("lima-folder-duplicate", "Duplicate Workspace", "copy", async f => {
-        const copy = await lazy.LimaBridge.request("workspace.duplicate", { id: f.getAttribute("lima-workspace") });
-        showSidebarNotice(win, { title: `Made ${copy.name}`, detail: "It has the same pages and linked notes. Files, messages, schedules and permissions weren't copied." });
-      }),
-      inFolder("lima-folder-group", "Put in New Group", "folder", f => lazy.LimaWorkspaces.groupInFolder(win, f.getAttribute("lima-workspace"))),
-      inFolder("lima-folder-settings", "Sidebar Appearance", "sliders", () =>
-        lazy.LimaTabs.openOrFocus(win, "about:lima?view=integrations&section=sidebar")),
+      inFolder("lima-folder-save-tabs", "Save Folder to Notebook", "note", f => saveTabsToNotebook(win, f.tabs, f.label)),
       inFolder("lima-folder-clear", "Clear Tabs…", "broom", f => clearFolder(win, f)),
       inFolder("lima-folder-cleanup", "Clean Up…", "sliders", f => lazy.LimaTabs.openOrFocus(win, `about:lima?view=cleanup&scope=${encodeURIComponent(f.id)}`)),
-      inFolder("lima-folder-rename", "Rename Workspace", "file", f => f.rename()),
-      inFolder("lima-folder-reveal", "Reveal Project Folder", "folder", f => lazy.LimaBridge.request("workspace.reveal", { id: f.getAttribute("lima-workspace") })),
-      inFolder("lima-folder-dismiss", "Dismiss Finished Agent", "close", f => lazy.LimaWorkspaces.archive(win, f.getAttribute("lima-workspace"))),
-      inFolder("lima-folder-remove", "Archive Workspace…", "trash", f => lazy.LimaWorkspaces.archive(win, f.getAttribute("lima-workspace"))),
       separator("lima-folder-sep"),
     ];
     folderMenu.prepend(...own);
+    if (!lazy.PrivateBrowsingUtils.isWindowPrivate(win)) installFolderColors(folderMenu, () => contextFolder(win, folderMenu));
     folderMenu.addEventListener("popupshowing", event => {
       if (event.target !== folderMenu) return;
       target = contextFolder(win, folderMenu);
-      const workspace = target?.hasAttribute("lima-workspace");
-      const agent = target?.hasAttribute("lima-agent");
-      featureItems(folderMenu, workspace ? ["workspace"] : ["folder"], target);
-      doc.getElementById("lima-folder-chat").hidden = !workspace || !lazy.LimaWorkspaces.hasChat(target.getAttribute("lima-workspace"));
-      doc.getElementById("lima-folder-duplicate").hidden = !workspace || agent;
-      doc.getElementById("lima-folder-group").hidden = !workspace || agent;
+      featureItems(folderMenu, ["folder"], target);
       doc.getElementById("lima-folder-tab").hidden = !target;
-      doc.getElementById("lima-folder-new-chat").hidden = !workspace || agent;
       doc.getElementById("lima-folder-note").hidden = !target;
-      for (const id of ["lima-folder-clear", "lima-folder-cleanup"]) doc.getElementById(id).hidden = !target || agent || lazy.PrivateBrowsingUtils.isWindowPrivate(win);
-      doc.getElementById("lima-folder-image").hidden = !workspace;
-      doc.getElementById("lima-folder-dismiss").hidden = !agent;
-      doc.getElementById("lima-folder-remove").hidden = !workspace || agent;
-      doc.getElementById("lima-folder-rename").hidden = !workspace || agent;
-      doc.getElementById("lima-folder-history").hidden = !workspace || agent;
-      doc.getElementById("lima-folder-settings").hidden = !workspace || agent;
-      doc.getElementById("lima-folder-reveal").hidden = !workspace || agent;
+      doc.getElementById("lima-folder-save-tabs").hidden = !target || lazy.PrivateBrowsingUtils.isWindowPrivate(win) ||
+        ![...target.tabs].some(tab => /^https?:/.test(lazy.tabURL(tab)));
+      for (const id of ["lima-folder-clear", "lima-folder-cleanup"]) doc.getElementById(id).hidden = !target || lazy.PrivateBrowsingUtils.isWindowPrivate(win);
       const move = doc.getElementById("context_zenChangeFolderSpace");
-      if (move) move.hidden = !doc.documentElement.hasAttribute("lima-spaces") || !target ||
-        !!target.parentElement?.closest("zen-folder[lima-workspace]") ||
-        (!workspace && !!target.querySelector("zen-folder[lima-workspace]"));
+      if (move) move.hidden = true;
       const share = doc.getElementById("context_zenShareFolder");
       if (share) share.hidden = true;
       Promise.resolve().then(() => tidySeparators(folderMenu));
-      const deleteItem = doc.getElementById("context_zenFolderDelete");
-      if (deleteItem) deleteItem.hidden = !!workspace;
-      // Rename Workspace replaces Zen's own Rename on workspace folders.
-      const renameItem = doc.getElementById("context_zenFolderRename");
-      if (renameItem) renameItem.hidden = !!workspace && !agent;
     });
   }
 
-  // Right-click on a tab: create next to it (in its folder), or bring the
-  // page into Lima: a workspace, a question, or an agent's task.
+  // Right-click on a tab to organize it or save its contents.
   const tabMenu = doc.getElementById("tabContextMenu");
   if (tabMenu && !doc.getElementById("lima-tabctx-note")) {
     const contextTab = () => win.TabContextMenu?.contextTab;
     const folderOfTab = () => contextTab()?.group?.isZenFolder ? contextTab().group : null;
-    const addTo = workspaceMenu(win, "lima-tabctx-add", "Add Tab to Workspace (⌃⌥M)", async (workspace, tab) => {
-      await lazy.LimaWorkspaces.addTab(win, workspace.id, tab);
-      showSidebarNotice(win, { title: `Added to ${workspace.name}`, detail: tab.label, actions: [["Open Agent", () => lazy.LimaWorkspaces.openChat(win, workspace.id)]] });
-    }, contextTab);
-    const share = workspaceMenu(win, "lima-tabctx-share", "Share Tab with Workspace", async (workspace, tab) => {
-      await lazy.LimaWorkspaces.shareTab(win, workspace.id, tab);
-      showSidebarNotice(win, { title: `Shared with ${workspace.name}`, detail: "Its agent can use this tab here, until it goes to another site.",
-        actions: [["Stop Sharing", () => lazy.LimaWorkspaces.stopSharing(tab)]] });
-    }, contextTab);
     tabMenu.prepend(
-      addTo,
-      share,
-      item("lima-tabctx-unshare", "Stop Sharing with Workspaces", "close", () => lazy.LimaWorkspaces.stopSharing(contextTab())),
-      item("lima-tabctx-ask", "Ask Lima About Page", "star", () => askAboutPage(win, pageOf(contextTab()?.linkedBrowser))),
-      item("lima-tabctx-send", "Send Page to Agent", "workspace", () => sendPageToAgent(win, pageOf(contextTab()?.linkedBrowser))),
+      item("lima-tabctx-group", "Group Tabs", "folder", () => win.limaGroupSelection?.()),
+      item("lima-tabctx-save-tabs", "Save Tabs to Notebook", "note", () => {
+        const target = contextTab();
+        if (!target) return;
+        const tabs = target.multiselected ? win.gBrowser.selectedTabs : target.group?.tabs ?? [target];
+        return saveTabsToNotebook(win, tabs, target.multiselected ? "Selected tabs" : target.group?.label ?? target.label);
+      }),
       item("lima-tabctx-snooze", "Snooze Tab", "moon", () => {
         const tab = contextTab();
         if (tab) return lazy.unloadTabs(win, tab.multiselected ? win.gBrowser.selectedTabs : [tab]);
@@ -384,39 +302,38 @@ function installMenus(win) {
       }),
       separator("lima-tabctx-page-sep"),
       item("lima-tabctx-note", "New Note", "note", () => LimaCreate.note(win, folderOfTab())),
-      item("lima-tabctx-workspace", "New AI Workspace", "star", () => LimaCreate.workspace(win)),
       separator("lima-tabctx-sep"));
     tabMenu.addEventListener("popupshowing", event => {
       if (event.target !== tabMenu) return;
       const target = contextTab();
-      const managed = !!target?.closest("zen-folder[lima-workspace]");
-      tabMenu.toggleAttribute("lima-managed-tab", managed);
+      doc.getElementById("lima-tabctx-group").hidden = !target?.multiselected || !win.limaCanGroupSelection?.();
       featureItems(tabMenu, target && lazy.tabURL(target).startsWith("about:lima?note=") ? ["tab", "note"] : ["tab"], target);
       const web = /^https?:/.test(contextTab()?.linkedBrowser?.currentURI?.spec ?? "") && !lazy.PrivateBrowsingUtils.isWindowPrivate(win);
-      for (const id of ["lima-tabctx-add", "lima-tabctx-ask", "lima-tabctx-send", "lima-tabctx-page-sep"]) doc.getElementById(id).hidden = !web;
+      doc.getElementById("lima-tabctx-page-sep").hidden = !web;
       doc.getElementById("lima-tabctx-copy").hidden = !web;
+      doc.getElementById("lima-tabctx-save-tabs").hidden = !web;
+      doc.getElementById("lima-tabctx-save-tabs").setAttribute("label",
+        target?.multiselected || target?.group ? "Save Tabs to Notebook" : "Save to Notebook");
       doc.getElementById("lima-tabctx-snooze").hidden = !web || target?.hasAttribute("pending");
-      addTo.disabled = !lazy.LimaWorkspaces.roots(win).length;
-      share.hidden = !web || managed;
-      share.disabled = addTo.disabled;
-      doc.getElementById("lima-tabctx-unshare").hidden = !target || managed || !lazy.LimaWorkspaces.hasShares(target);
     });
     organizeTabMenu(win, tabMenu);
   }
 
   // Right-click on a page or a selection.
   const content = doc.getElementById("contentAreaContextMenu");
-  if (content && !doc.getElementById("lima-page-ask")) {
-    const page = () => pageOf(win.gContextMenu?.browser);
+  if (content && !doc.getElementById("lima-page-save")) {
+    const browser = () => win.gContextMenu?.browser;
+    const page = () => pageOf(browser());
     const selection = () => String(win.gContextMenu?.selectionInfo?.fullText ?? win.gContextMenu?.contentData?.selectionInfo?.fullText ?? "").trim();
     const items = [
       separator("lima-page-sep"),
-      item("lima-page-summarize", "Summarize Selection", "star", () => {
-        const current = page();
-        lazy.LimaSearchPanel.open(win, "", { context: { kind: "selection", ...current, text: selection() }, ask: "Summarize the selected text." });
-      }),
-      item("lima-page-save", "Save Selection to Note", "note", () => saveSelection(win, page(), selection())),
-      item("lima-page-ask", "Ask Lima About Page", "star", () => askAboutPage(win, page())),
+      item("lima-page-save", "Save to Notebook", "note", () => savePageToNotebook(win, page(), selection())),
+      item("lima-page-save-article", "Save Readable Article", "note", () => saveArticleToNotebook(win, browser())),
+      item("lima-page-save-image", "Save Image to Notebook", "image", () =>
+        saveImageToNotebook(win, page(), win.gContextMenu?.imageURL)),
+      item("lima-page-save-pdf", "Save PDF to Notebook", "file", () => savePDFToNotebook(win, page())),
+      item("lima-page-save-code", "Save Selection as Code", "note", () => savePageToNotebook(win, page(), selection(), { code: true })),
+      item("lima-page-append-note", "Append to Note…", "note", () => savePageToNotebook(win, page(), selection(), { append: true })),
       item("lima-page-teach", "Teach Lima This Task…", "spark", () => {
         try { lazy.LimaTeach.start(win); } catch (error) { showSidebarNotice(win, { title: "Teach Lima", detail: String(error.message ?? error), tone: "ask" }); }
       }),
@@ -432,10 +349,15 @@ function installMenus(win) {
       const allowed = /^https?:/.test(current.url) && !lazy.PrivateBrowsingUtils.isWindowPrivate(win);
       const selected = allowed && win.gContextMenu?.isTextSelected && !!selection();
       doc.getElementById("lima-page-sep").hidden = !allowed;
-      doc.getElementById("lima-page-ask").hidden = !allowed;
       doc.getElementById("lima-page-teach").hidden = !allowed || lazy.LimaTeach.recording;
-      doc.getElementById("lima-page-summarize").hidden = !selected;
-      doc.getElementById("lima-page-save").hidden = !selected;
+      doc.getElementById("lima-page-save").hidden = !allowed;
+      doc.getElementById("lima-page-save-code").hidden = !selected;
+      doc.getElementById("lima-page-save-article").hidden = !allowed || !browser()?.isArticle;
+      doc.getElementById("lima-page-save-pdf").hidden = !allowed ||
+        !(browser()?.documentContentType === "application/pdf" || /\.pdf(?:[?#]|$)/i.test(current.url));
+      doc.getElementById("lima-page-save-image").hidden = !allowed || !win.gContextMenu?.onImage ||
+        !/^https?:/.test(win.gContextMenu.imageURL ?? "");
+      doc.getElementById("lima-page-append-note").hidden = !allowed;
       // Shown once the page turns out to publish a recipe.
       const recipe = doc.getElementById("lima-page-recipe");
       recipe.hidden = true;
@@ -467,17 +389,17 @@ function organizeTabMenu(win, tabMenu) {
   const [holder, holderPopup] = submenu("lima-tabctx-holder", "", null);
   holder.hidden = true;
 
-  limaPopup.append(...["lima-tabctx-add", "lima-tabctx-share", "lima-tabctx-unshare", "lima-tabctx-page-sep", "lima-tabctx-note", "lima-tabctx-workspace"].map(take).filter(Boolean));
   const placed = new Set();
   const group = ids => ids.map(take).filter(node => node && !placed.has(node) && placed.add(node));
   const top = [
     ...group(["context_pinTab", "context_unpinTab", "context_pinSelectedTabs", "context_unpinSelectedTabs"]),
-    ...group(["context_zen-edit-tab-title", "context_zenMoveToFolder", "context_zenSplitTabs", "lima-tabctx-snooze"]),
+    ...group(["context_zen-edit-tab-title", "context_zenMoveToFolder", "context_zenSplitTabs", "lima-tabctx-group", "lima-tabctx-snooze"]),
     sep("lima-tabctx-g1"),
-    ...group(["lima-tabctx-send", "lima-tabctx-copy"]), more,
+    ...group(["lima-tabctx-save-tabs", "lima-tabctx-copy"]), more,
     sep("lima-tabctx-g2"), ...group(["context_closeTab", "context_closeSelectedTabs"]),
   ];
-  morePopup.append(...group(["lima-tabctx-ask"]), lima);
+  limaPopup.append(...group(["lima-tabctx-note"]));
+  morePopup.append(lima);
   for (const node of [...tabMenu.children]) {
     if (node === lima || placed.has(node) || node.id?.startsWith("lima-tabctx-")) {
       if (node.localName === "menuseparator" && node.id?.startsWith("lima-tabctx-") && !node.id.startsWith("lima-tabctx-g")) holderPopup.append(node);
@@ -494,40 +416,6 @@ function organizeTabMenu(win, tabMenu) {
     lima.hidden = !visible(limaPopup);
     for (const popup of [tabMenu, morePopup, limaPopup]) tidySeparators(popup);
   });
-}
-
-/** "Sidebar on chatgpt.com ▸ Expanded / Compact / Hidden / Like other sites". */
-function siteModeMenu(win) {
-  const doc = win.document;
-  const { LimaSidebarModes, hostOf } = ChromeUtils.importESModule("resource://lima/LimaSidebarModes.sys.mjs");
-  const menu = doc.createXULElement("menu");
-  menu.id = "lima-sidebar-site-mode";
-  menu.classList.add("menu-iconic", "lima-menuitem");
-  menu.setAttribute("image", MENU_ICON("sliders"));
-  const popup = doc.createXULElement("menupopup");
-  menu.append(popup);
-  const modes = [["expanded", "Expanded", "Full sidebar"], ["compact", "Compact", "Icons and status"], ["hidden", "Hidden", "All page"], [null, "Like other sites", ""]];
-  popup.addEventListener("popupshowing", event => {
-    if (event.target !== popup) return;
-    const host = hostOf(win.gBrowser.currentURI);
-    const rule = LimaSidebarModes.ruleFor(host);
-    popup.replaceChildren(...modes.map(([mode, label, hint]) => {
-      const entry = doc.createXULElement("menuitem");
-      entry.setAttribute("type", "radio");
-      entry.setAttribute("label", hint ? `${label} — ${hint}` : label);
-      if ((rule ?? null) === mode) entry.setAttribute("checked", "true");
-      entry.addEventListener("command", () => LimaSidebarModes.set(win, host, mode));
-      return entry;
-    }));
-  });
-  // The label names the site; on a Lima page there's no site to set.
-  const label = () => {
-    const host = hostOf(win.gBrowser.currentURI);
-    menu.hidden = !host;
-    menu.setAttribute("label", `Sidebar on ${host}`);
-  };
-  menu.limaLabel = label;
-  return menu;
 }
 
 /** No leading, trailing or doubled separators once items are hidden. */
@@ -547,50 +435,90 @@ function pageOf(browser) {
   return { url: browser?.currentURI?.spec ?? "", title: String(browser?.contentTitle || browser?.currentURI?.host || "").slice(0, 200) };
 }
 
-/** A menu listing this window's workspaces; `choose(workspace, tab)` runs on pick. */
-function workspaceMenu(win, id, label, choose, contextTab) {
+function markdownURL(url) {
+  return `<${url.replace(/[<>\s]/g, encodeURIComponent)}>`;
+}
+
+async function saveTabsToNotebook(win, tabs, title) {
+  if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return;
+  const links = [];
+  for (const tab of tabs) {
+    const url = lazy.tabURL(tab);
+    if (!/^https?:/.test(url)) continue;
+    const label = tab.label.replace(/[\r\n]+/g, " ").replace(/[\[\]\\]/g, "\\$&");
+    links.push(`- [${label}](${markdownURL(url)})`);
+  }
+  if (links.length) await saveNotebookCapture(win, title || "Saved tabs", links.join("\n"));
+}
+
+async function savePageToNotebook(win, page, text, { append = false, code = false } = {}) {
+  if (!/^https?:/.test(page.url) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return;
+  const selected = text.slice(0, 40000);
+  let excerpt = selected.split("\n").map(line => `> ${line}`).join("\n");
+  if (code && selected) {
+    const delimiter = "`".repeat(Math.max(2, ...[...selected.matchAll(/`+/g)].map(match => match[0].length)) + 1);
+    excerpt = [delimiter, selected, delimiter].join("\n");
+  }
+  const markdown = [selected ? excerpt : page.title, markdownURL(page.url)].filter(Boolean).join("\n\n");
+  return saveNotebookCapture(win, page.title || new URL(page.url).hostname, markdown, append);
+}
+
+async function saveArticleToNotebook(win, browser) {
+  const page = pageOf(browser);
+  if (!/^https?:/.test(page.url) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return;
+  const actor = browser.browsingContext?.currentWindowGlobal?.getActor("LimaPage");
+  const article = await actor?.sendQuery("notebook:article", { url: page.url });
+  if (!article) throw new Error("This page has no readable article.");
+  return savePageToNotebook(win, { ...page, title: article.title }, article.text);
+}
+
+async function saveImageToNotebook(win, page, source) {
+  if (!/^https?:/.test(page.url) || !/^https?:/.test(source ?? "") || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return;
+  const image = await lazy.LimaBridge.request("notes.image.add", { source, alt: page.title });
+  const markdown = [image.markdown, markdownURL(source), source !== page.url && markdownURL(page.url)].filter(Boolean).join("\n\n");
+  return saveNotebookCapture(win, page.title || "Saved image", markdown);
+}
+
+async function savePDFToNotebook(win, page) {
+  if (!/^https?:/.test(page.url) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return;
+  const file = await lazy.LimaBridge.request("notes.attachment.capturePDF", { url: page.url });
+  const label = (page.title || "Document").replace(/[\[\]\r\n]+/g, " ").slice(0, 100).trim() || "Document";
+  return saveNotebookCapture(win, label, `[${label}](lima-attachment:${file.id}.pdf)\n\n${markdownURL(page.url)}`);
+}
+
+function chooseNotebookNote(win, notes) {
+  const card = sidebarCard(win, { label: "Append to Note" });
+  if (!card) return null;
   const doc = win.document;
-  const menu = doc.createXULElement("menu");
-  menu.id = id;
-  menu.setAttribute("label", label);
-  menu.classList.add("menu-iconic", "lima-menuitem");
-  menu.setAttribute("image", MENU_ICON("workspace"));
-  const popup = doc.createXULElement("menupopup");
-  menu.append(popup);
-  popup.addEventListener("popupshowing", event => {
-    if (event.target !== popup) return;
-    const tab = contextTab();
-    popup.replaceChildren(...lazy.LimaWorkspaces.roots(win).map(workspace => {
-      const entry = doc.createXULElement("menuitem");
-      entry.setAttribute("label", workspace.name);
-      entry.addEventListener("command", () => {
-        Promise.resolve().then(() => choose(workspace, tab))
-          .catch(error => failed(win, label, error, () => choose(workspace, tab)));
-      });
-      return entry;
-    }));
+  const select = el(doc, "select", { "aria-label": "Choose a note" }, notes.map(note =>
+    el(doc, "option", { value: note.id, title: note.excerpt, text: note.title })));
+  return new Promise(resolve => {
+    const append = () => { resolve(select.value); card.close(); };
+    card.paint(el(doc, "strong", { text: "Append to Note" }), select,
+      el(doc, "div", { class: "lima-action-buttons" },
+        el(doc, "button", { text: "Append", onclick: append }),
+        el(doc, "button", { text: "Cancel", onclick: card.close })));
+    card.closed.then(() => resolve(null));
+    card.popIn();
+    select.focus();
   });
-  return menu;
 }
 
-function askAboutPage(win, page) {
-  if (!/^https?:/.test(page.url)) throw new Error("Lima can only ask about web pages.");
-  lazy.LimaSearchPanel.open(win, "", { context: { kind: "page", ...page } });
-}
-
-/** The Companion opens with the page named in its draft; nothing is sent
- * until the user sends it, and they can see exactly what is shared. */
-function sendPageToAgent(win, page) {
-  if (!/^https?:/.test(page.url)) throw new Error("Only web pages can be sent to an agent.");
-  win.dispatchEvent(new win.CustomEvent("LimaAssistantOpen", { detail: { draft: `Use this page: ${page.title}\n${page.url}\n\n` } }));
-}
-
-async function saveSelection(win, page, text) {
-  if (!text) throw new Error("Select some text on the page first.");
-  const quoted = text.slice(0, 40000).split("\n").map(line => `> ${line}`).join("\n");
-  const title = page.title ? `From ${page.title}`.slice(0, 100) : "Saved Selection";
-  const note = await lazy.LimaNotesBookmarks.createNote({ title, kind: "classic", markdown: `${quoted}\n\nSource: [${page.title || page.url}](${page.url})\n` });
-  showSidebarNotice(win, { title: "Selection saved", detail: note.title,
+async function saveNotebookCapture(win, title, markdown, append = false) {
+  if (append) {
+    const notes = (await lazy.LimaBridge.request("notes.list")).filter(note => note.kind === "classic" && !note.trashed && !note.archived);
+    if (!notes.length) { showSidebarNotice(win, { title: "No notes to append to" }); return; }
+    const id = await chooseNotebookNote(win, notes);
+    if (!id) return;
+    const note = await lazy.LimaBridge.request("notes.get", { id });
+    const updated = [note.markdown, markdown].filter(Boolean).join("\n\n");
+    await lazy.LimaBridge.request("notes.apply", { id: note.id, baseRevision: note.revision, author: "user",
+      edits: [{ setMarkdown: { _0: updated } }] });
+    showSidebarNotice(win, { title: "Added to Notebook", detail: note.title });
+    return;
+  }
+  const note = await lazy.LimaNotesBookmarks.createNote({ title: title.slice(0, 120), kind: "classic", markdown });
+  showSidebarNotice(win, { title: "Saved to Notebook", detail: note.title,
     actions: [["Open Note", () => lazy.LimaTabs.openOrFocus(win, `about:lima?note=${encodeURIComponent(note.id)}`)]] });
 }
 
@@ -1151,7 +1079,6 @@ function attachServices(win, dock, rail, spotify, mic, hideSpotify) {
   const main = dock.querySelector("#lima-dock-main");
   const privateMode = lazy.PrivateBrowsingUtils.isWindowPrivate(win);
   const pref = "lima.sidebar.shortcuts";
-  const definitions = { tools: "Tools", inbox: "Gmail", calendar: "Google Calendar", spotify: "Music", schedules: "Scheduled tasks", downloads: "Downloads", mic: "Dictation", grammar: "Grammar settings" };
   const settingsURL = section => `about:lima?view=integrations&section=${section}`;
   const gmailURL = "https://mail.google.com/mail/u/0/#inbox";
   const calendarURL = "https://calendar.google.com/calendar/u/0/r";
@@ -1188,30 +1115,50 @@ function attachServices(win, dock, rail, spotify, mic, hideSpotify) {
   const downloads = lazy.LimaDownloads.attach(win, dock);
   const tools = control("Tools: everything Lima can do", "app", () => launch("about:lima?view=tools"));
   const schedules = control("Scheduled tasks", "clock", () => launch("about:lima?view=schedules"));
-  const buttons = { tools, inbox, calendar, spotify, schedules, downloads, mic, grammar };
-  const settings = control("Settings", "sliders", () => launch("about:lima?view=integrations"));
-  settings.id = "lima-settings-button";
-  // Settings sits at the top right of the sidebar, outside the rows you
-  // customize, so editing the toolbar can't move it.
-  const top = doc.getElementById("zen-sidebar-top-buttons");
-  if (top) keepInPlace(win, settings, () => {
-    if (top.lastElementChild !== settings) top.append(settings);
-    return top;
-  });
-  else dock.append(settings);
-  const defaultOrder = Object.keys(definitions);
+  const notes = control("Notes", "notebook", () => launch("about:lima?view=notes"));
+  notes.id = "lima-notes-shortcut";
+  const history = control("History", "history", () => openUtilities(history, [
+    ["Browsing History", "history", () => win.PlacesCommandHook.showPlacesOrganizer("History")],
+    ...(!privateMode ? [["Recently Closed and Cleared", "undo", () => launch("about:lima?view=rewind")]] : []),
+  ]));
+  const more = control("More", "more", () => openUtilities(more, Object.keys(extra).filter(id => !privateMode || id === "bookmarks")
+    .map(id => [UTILITY_SHORTCUTS[id], extra[id][0], extra[id][1]])));
+  history.setAttribute("aria-haspopup", "menu");
+  more.setAttribute("aria-haspopup", "menu");
+  const extra = {
+    integrations: ["integrations", () => launch("about:lima?view=integrations&section=connections")],
+    bookmarks: ["bookmark", () => win.PlacesCommandHook.showPlacesOrganizer("AllBookmarks")],
+    image: ["image", () => launch("about:lima?view=image")],
+    screenshot: ["studio", () => launch("about:lima?tool=screenshot.region")],
+    clipboard: ["copy", () => lazy.LimaSearchPanel.open(win, "", { target: "clipboard" })],
+    settings: ["sliders", () => launch("about:lima?view=integrations")],
+  };
+  const popup = doc.createElementNS(XUL, "menupopup");
+  popup.id = "lima-utility-menu";
+  (doc.getElementById("mainPopupSet") ?? doc.documentElement).append(popup);
+  function openUtilities(anchor, actions) {
+    popup.replaceChildren(...actions.map(([label, icon, run]) => {
+      const item = doc.createElementNS(XUL, "menuitem");
+      item.className = "menuitem-iconic lima-menuitem";
+      item.setAttribute("label", label);
+      item.setAttribute("image", MENU_ICON(icon));
+      item.addEventListener("command", run);
+      return item;
+    }));
+    popup.openPopup(anchor, "before_start", 0, 0, false, false);
+  }
+  const buttons = { notes, downloads, history, more, tools, inbox, calendar, spotify, schedules, mic, grammar,
+    ...Object.fromEntries(Object.entries(extra).map(([id, [icon, run]]) => [id, control(UTILITY_SHORTCUTS[id], icon, run)])) };
 
   function layout() {
     let stored;
     try { stored = JSON.parse(Services.prefs.getStringPref(pref, "{}")); } catch {}
-    const ordered = [...new Set((Array.isArray(stored?.order) ? stored.order : []).filter(id => Object.hasOwn(definitions, id)))];
-    const hidden = new Set(Array.isArray(stored?.hidden) ? stored.hidden : ["grammar"]);
-    return { order: [...ordered, ...defaultOrder.filter(id => !ordered.includes(id))], hidden };
+    return utilityLayout(stored);
   }
 
   function paintRail() {
     const { order, hidden } = layout();
-    const visible = order.filter(id => !hidden.has(id) && (!privateMode || !["inbox", "calendar"].includes(id)));
+    const visible = order.filter(id => !hidden.has(id) && (!privateMode || ["downloads", "history", "more", "bookmarks"].includes(id)));
     hideSpotify(visible.includes("spotify"));
     const current = doc.activeElement;
     rail.replaceChildren(...visible.map(id => buttons[id]));
@@ -1447,30 +1394,15 @@ async function deliverDictation(win, { text, target, meeting }) {
 
 function attachFolderBehaviour(win) {
   const doc = win.document;
-  const openWorkspaceHeader = event => {
-    if (event.button !== 0 || event.target.closest?.(".lima-workspace-disclosure, input")) return;
-    const label = event.target.closest?.(".tab-group-label-container");
-    const folder = label?.parentElement;
-    if (!folder?.hasAttribute("lima-workspace")) return;
-    event.stopPropagation();
-    if (event.type === "click") {
-      event.preventDefault();
-      lazy.LimaWorkspaces.openHeader(win, folder.getAttribute("lima-workspace"));
-    }
-  };
-  doc.addEventListener("click", openWorkspaceHeader, true);
-  win.gBrowser.tabContainer.addEventListener("TabSelect", () => lazy.LimaWorkspaces.onTabSelect(win));
-
-  win.addEventListener("ZenFolderRenamed", event => {
-    const folder = event.target;
-    if (folder.hasAttribute?.("lima-workspace")) lazy.LimaWorkspaces.onFolderRenamed(folder);
-  });
-
   // Folder icons: Zen's Change Icon picker, with emoji too, drawn in Lima's
   // style. Zen stores the choice with the folder; it's painted on restore.
-  const paintAll = () => { for (const folder of doc.querySelectorAll("zen-folder")) lazy.LimaWorkspaces.paintFolderIcon(folder); };
-  win.addEventListener("TabGroupUpdate", event => lazy.LimaWorkspaces.paintFolderIcon(event.target));
-  win.addEventListener("TabGroupCreate", event => lazy.LimaWorkspaces.paintFolderIcon(event.target));
+  const paint = folder => {
+    paintFolderIcon(folder);
+    if (!lazy.PrivateBrowsingUtils.isWindowPrivate(win)) paintFolderColor(folder);
+  };
+  const paintAll = () => { for (const folder of doc.querySelectorAll("zen-folder")) paint(folder); };
+  win.addEventListener("TabGroupUpdate", event => paint(event.target));
+  win.addEventListener("TabGroupCreate", event => paint(event.target));
   win.gZenStartup?.promiseInitialized?.then(() => { paintAll(); win.setTimeout(paintAll, 1500); win.setTimeout(paintAll, 5000); }, () => {});
   const folderMenu = doc.getElementById("zenFolderActions");
   folderMenu?.addEventListener("command", event => {
@@ -1486,17 +1418,11 @@ function attachFolderBehaviour(win) {
       closeOnSelect: true,
       onSelect: icon => {
         // An emoji arrives as the character itself; draw it as an image.
-        const url = !icon ? null : /^(chrome|resource|data|moz-extension):/.test(icon) ? icon : lazy.LimaWorkspaces.iconURL(icon);
-        lazy.LimaWorkspaces.setFolderIcon(win, folder, url);
+        const url = !icon ? null : /^(chrome|resource|data|moz-extension):/.test(icon) ? icon : folderIconURL(icon);
+        setFolderIcon(win, folder, url);
       },
     });
   }, true);
-  folderMenu?.addEventListener("popupshowing", event => {
-    if (event.target !== folderMenu) return;
-    const item = doc.getElementById("context_zenFolderChangeIcon");
-    if (item) item.hidden = !!contextFolder(win, folderMenu)?.hasAttribute("lima-workspace");
-  });
-
   // The tab list only scrolls up and down. Revealing a deeply nested tab
   // could scroll it sideways too, cutting off the start of every row.
   const pinned = new WeakSet();
@@ -1588,6 +1514,13 @@ function attachMultiSelect(win) {
 
 function attachKeys(win) {
   win.addEventListener("keydown", event => {
+    if (event.metaKey && event.altKey && event.shiftKey && !event.ctrlKey &&
+        !event.repeat && event.code === "KeyN" && !lazy.PrivateBrowsingUtils.isWindowPrivate(win)) {
+      event.preventDefault();
+      event.stopPropagation();
+      LimaCreate.note(win).catch(error => failed(win, "Quick Note", error));
+      return;
+    }
     // ⌃⌥D: dictation (4.x default shortcut).
     if (event.ctrlKey && event.altKey && !event.metaKey && event.code === "KeyD") {
       event.preventDefault();
@@ -1610,7 +1543,6 @@ async function undoCleanup(win, id) {
   showSidebarNotice(win, { title: "Undone", detail: kept ? "Anything you’ve changed since stayed as it is." : "Everything is back where it was." });
 }
 
-const WORKSPACE_FOLDER = "zen-folder[lima-workspace]:not([lima-agent])";
 
 /** Tabs in a folder are ones you kept, so this asks before closing them. */
 async function clearFolder(win, folder) {
@@ -1628,7 +1560,7 @@ async function clearFolder(win, folder) {
       actions: closed ? [["Undo", () => undoCleanup(win, id)]] : [] });
   };
   showSidebarNotice(win, { title: `Clear ${count(changes.length)} in ${folder.label}?`, tone: "ask",
-    detail: "Notes, chats, folders and files stay. You can undo this.", actions: [["Clear", clear], ["Cancel", () => {}]] });
+    detail: "Notes and folders stay. You can undo this.", actions: [["Clear", clear], ["Cancel", () => {}]] });
 }
 
 function attachTabsBar(win) {
@@ -1675,30 +1607,26 @@ function attachTabsBar(win) {
       }
     }
   };
-  const cleanUp = () => sweep(async () => {
-    const { id, closed, unloaded, sorted, categories } = await cleanup().tidy(win);
-    const did = [closed && `closed ${closed}`, unloaded && `unloaded ${unloaded}`,
-      sorted && `sorted ${sorted} into ${count(categories, "group")}`].filter(Boolean).join(", ");
-    if (did) showSidebarNotice(win, { title: `Tidied ${count(closed + unloaded + sorted)}`, detail: `${did[0].toUpperCase()}${did.slice(1)}.`, actions: undoable(id) });
+  const cleanUp = (groupOnly = false) => sweep(async () => {
+    const { id, closed, sorted, filed } = await cleanup().tidy(win, { groupOnly });
+    const did = [(sorted + filed) && `${sorted + filed} grouped`, closed && `${count(closed, "duplicate")} closed`].filter(Boolean).join(" · ");
+    if (did) showSidebarNotice(win, { title: "Tabs organized", detail: did, actions: undoable(id) });
     else showSidebarNotice(win, { title: "Nothing to clean up", detail: "Your temporary tabs are already tidy." });
     return !!did;
   }).catch(error => failed(win, "Clean up tabs", error));
-  const clear = () => sweep(async () => {
-    const { id, closed, kept } = await cleanup().clear(win);
-    const stayed = kept ? `${count(kept)} in use or protected stayed open. ` : "";
-    if (closed) showSidebarNotice(win, { title: `Cleared ${count(closed)}`, detail: `${stayed}They're in Browsing Rewind.`, actions: undoable(id) });
+  const clear = (includeSynced = false) => sweep(async () => {
+    const { id, closed, kept } = await cleanup().clear(win, { includeSynced });
+    const stayed = kept ? `${count(kept)} in use or protected stayed open.` : "";
+    if (closed) showSidebarNotice(win, { title: `Cleared ${count(closed)}`, detail: stayed, actions: undoable(id) });
     else showSidebarNotice(win, { title: "Nothing to clear", detail: stayed || "There are no temporary tabs here." });
     return closed > 0;
   }).catch(error => failed(win, "Clear tabs", error));
+  win.limaClearTemporaryTabs = clear;
   const undoLast = () => {
     const [last] = cleanup().recent(win);
     if (last) undoCleanup(win, last.id).catch(error => failed(win, "Undo cleanup", error, undoLast));
   };
-  // The folder and the workspace around the tab you're on.
-  const nearby = selector => {
-    const folder = win.gBrowser.selectedTab.closest(selector);
-    return folder && selector === "zen-folder" && folder.closest(WORKSPACE_FOLDER) ? null : folder;
-  };
+  const nearbyFolder = () => win.gBrowser.selectedTab.closest("zen-folder");
   const menu = doc.createElementNS(XUL, "menupopup");
   menu.id = "lima-cleanup-menu";
   menu.addEventListener("popupshowing", () => {
@@ -1707,22 +1635,22 @@ function attachTabsBar(win) {
       node.hidden = hidden;
       if (label) node.setAttribute("label", label);
     };
-    const folder = nearby("zen-folder"), workspace = nearby(WORKSPACE_FOLDER);
+    const folder = nearbyFolder();
     set("undo", !cleanup().recent(win).length);
     set("clear-folder", !folder, folder && `Clear Tabs in “${folder.label}”…`);
-    set("clear-workspace", !workspace, workspace && `Clear Web Pages in “${workspace.label}”…`);
-    const { LimaSpaces } = ChromeUtils.importESModule("resource://lima/LimaSpaces.sys.mjs");
-    set("clear-space", false, `Clear All of ${LimaSpaces.label(win, win.gZenWorkspaces?.activeWorkspace)}…`);
   });
   for (const entry of [
-    ["smart", "Smart Cleanup", "broom", cleanUp],
-    ["review", "Review Suggestions…", "sliders", () => lazy.LimaTabs.openOrFocus(win, "about:lima?view=cleanup")],
+    ["group", "Group Tabs", "folder", () => cleanUp(true)],
+    ["review", "Review Cleanup…", "sliders", () => lazy.LimaTabs.openOrFocus(win, "about:lima?view=cleanup")],
+    ["archive", "Archive Inactive Tabs", "archive", () => sweep(async () => {
+      const { id, archived } = await cleanup().archiveInactive(win);
+      showSidebarNotice(win, { title: archived ? `Archived ${count(archived)}` : "No inactive tabs to archive",
+        actions: archived ? undoable(id) : [] });
+      return archived > 0;
+    }).catch(error => failed(win, "Archive inactive tabs", error))],
     ["undo", "Undo Last Cleanup", "undo", undoLast],
     null,
-    ["clear", "Clear Temporary Tabs", "trash", clear],
-    ["clear-folder", "Clear Tabs in This Folder…", "folder", () => clearFolder(win, nearby("zen-folder")).catch(error => failed(win, "Clear tabs", error))],
-    ["clear-workspace", "Clear Workspace Web Pages…", "workspace", () => clearFolder(win, nearby(WORKSPACE_FOLDER)).catch(error => failed(win, "Clear tabs", error))],
-    ["clear-space", "Clear This Space…", "web", () => lazy.LimaTabs.openOrFocus(win, "about:lima?view=cleanup&scope=")],
+    ["clear-folder", "Clear Tabs in This Folder…", "folder", () => clearFolder(win, nearbyFolder()).catch(error => failed(win, "Clear tabs", error))],
   ]) {
     const node = doc.createElementNS(XUL, entry ? "menuitem" : "menuseparator");
     if (entry) {
@@ -1743,22 +1671,28 @@ function attachTabsBar(win) {
     chevron.setAttribute("aria-haspopup", "menu");
     return el(doc, "div", { class: "lima-tabs-bar-split" }, main, chevron);
   };
+  const clearButton = () => {
+    const node = button("lima-tabs-bar-clear", "Clear All", "trash", () => clear());
+    node.append(el(doc, "span", { class: "lima-tabs-bar-label", text: "Clear All" }));
+    return node;
+  };
   const decorate = () => {
     for (const bar of doc.querySelectorAll(".pinned-tabs-container-separator:not([lima-tabs-bar])")) {
       bar.setAttribute("lima-tabs-bar", "");
-      const parts = [split("create", "New tab", "plus", () => doc.getElementById("cmd_newNavigatorTab")?.doCommand(), "New folder, note, workspace…", create)];
+      const parts = [split("create", "New tab", "plus", () => doc.getElementById("cmd_newNavigatorTab")?.doCommand(), "New folder or note…", create)];
       if (!privateMode) {
         parts.push(split("clean", "Clean up", "broom", (_node, event) => { if (event.detail <= 1) cleanUp(); }, "More cleanup options",
           (anchor, event) => menu.openPopup(anchor, "after_end", 0, 0, false, false, event)));
       }
-      bar.prepend(...parts);
+      bar.prepend(...parts, clearButton());
     }
   };
-  // Zen's Clear skips tabs it can't see, which left closed groups behind.
+  // Route Zen's alternate entry points through the same protected clear.
   doc.addEventListener("command", event => {
     if ((event.target.getAttribute?.("command") || event.target.id) !== "cmd_zenCloseUnpinnedTabs") return;
-    const space = win.gZenWorkspaces?.workspaceElement?.(win.gZenWorkspaces.activeWorkspace);
-    for (const group of space?.querySelectorAll(".zen-workspace-normal-tabs-section tab-group[collapsed]:not([split-view-group])") ?? []) group.collapsed = false;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    clear();
   }, true);
   decorate();
   win.gZenWorkspaces?.promiseInitialized?.then(decorate).catch(() => {});
@@ -1768,14 +1702,17 @@ function attachTabsBar(win) {
 
 export const LimaSidebar = {
   attach(win) {
+    hideSpaceControls(win);
     try { installMenus(win); } catch (error) { log(`menus: ${error}\n${error.stack}`); }
     try { attachDock(win); } catch (error) { log(`dock: ${error}\n${error.stack}`); }
     try { attachFolderBehaviour(win); } catch (error) { log(`folders: ${error}\n${error.stack}`); }
     try { attachKeys(win); } catch (error) { log(`keys: ${error}`); }
     try { attachTabsBar(win); } catch (error) { log(`tabs bar: ${error}\n${error.stack}`); }
     // Sidebar features, one module each (docs/architecture/sidebar-workspaces.md).
-    if (!lazy.PrivateBrowsingUtils.isWindowPrivate(win)) {
-      for (const name of ["Layouts", "Focus", "Organize", "Appearance", "Spaces", "Notebook", "Switcher", "Motion"]) {
+    const privateWindow = lazy.PrivateBrowsingUtils.isWindowPrivate(win);
+    try { lazy.LimaSidebarOrganize.install(win, { privateWindow }); } catch (error) { log(`Organize: ${error}\n${error.stack}`); }
+    if (!privateWindow) {
+      for (const name of ["Appearance", "Motion"]) {
         try {
           ChromeUtils.importESModule(`resource://lima/LimaSidebar${name}.sys.mjs`)[`LimaSidebar${name}`].install(win);
         } catch (error) { log(`${name}: ${error}\n${error.stack}`); }

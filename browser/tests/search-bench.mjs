@@ -10,7 +10,7 @@
  * Marionette smoke test (browser/scripts/source_smoke.py) records panel open
  * time in the running browser. */
 
-import { ResultSet, aiSuggestion, navigationURL, parseQuery } from "../overlay/lima/ui/search-ranking.sys.mjs";
+import { ResultSet, navigationURL, parseQuery } from "../overlay/lima/ui/search-ranking.sys.mjs";
 
 const arg = (name, fallback) => {
   const index = process.argv.indexOf(`--${name}`);
@@ -81,7 +81,6 @@ for (let round = 0; round < 3; round++) {
       const started = performance.now();
       const { text, target } = parseQuery(raw);
       navigationURL(text);
-      aiSuggestion(text);
       const set = new ResultSet(text, { webExpected: !target });
       set.setBest([{ key: "web", title: text }]);
       // Sources arrive separately, as in the panel; each arrival re-lays out.

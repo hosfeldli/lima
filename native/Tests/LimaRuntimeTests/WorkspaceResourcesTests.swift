@@ -43,8 +43,8 @@ private func agent(_ id: String) -> CallContext { CallContext(client: nil, origi
     }
     #expect(await runtime.resources.list(reference: note).count == 2)
     #expect(await runtime.notes.all().count == 1)
-    let byNote = await call(runtime, "notes.workspaces").result?[note]?.arrayValue?.compactMap(\.stringValue)
-    #expect(Set(byNote ?? []) == [first, second])
+    let byNote = await runtime.resources.list(kind: .note, reference: note).map(\.workspaceID)
+    #expect(Set(byNote) == [first, second])
 }
 
 @Test(.timeLimit(.minutes(1))) func anUnlinkedNoteStaysUnlinked() async throws {

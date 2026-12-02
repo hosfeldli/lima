@@ -131,3 +131,18 @@ func makeService() async throws -> (NotesService, EncryptedStore, URL) {
     try await reopened.syncArchived([])
     #expect(await reopened.searchableIDs() == [kept.id, archived.id])
 }
+
+@Test func untitledClassicNotesFollowTheirFirstLineUntilRenamed() async throws {
+    let (service, store, dir) = try await makeService()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let note = try await service.create(title: "", kind: .classic)
+    let first = try await service.apply([.setMarkdown("\n# Draft heading\n\nBody text")], to: note.id, author: .user)
+    #expect(first.title == "Draft heading")
+    let reopened = try await NotesService(store: store)
+    let renamed = try await reopened.apply([.setTitle("Draft heading"), .setMarkdown("Rewritten")], to: note.id, author: .user)
+    #expect(renamed.title == "Draft heading")
+    #expect(renamed.automaticTitle == false)
+    _ = try await reopened.undo(note.id, author: .user)
+    let revised = try await reopened.apply([.setMarkdown("Revised")], to: note.id, author: .user)
+    #expect(revised.title == "Revised")
+}

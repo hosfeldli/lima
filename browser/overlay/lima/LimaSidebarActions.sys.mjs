@@ -1,7 +1,6 @@
 import { CLOSE_BUTTONS } from "resource://lima-ui/sidebar-appearance.sys.mjs";
 
-/* Shared plumbing for the sidebar features (layouts, focus, organize,
- * appearance, spaces), so each lives in its own module:
+/* Shared plumbing for sidebar actions and appearance:
  *  - an action registry the per-type context menus are built from, and
  *  - the `lima.sidebar.*` preferences Settings may read and change. */
 
@@ -23,30 +22,13 @@ export function sidebarActions(...kinds) {
 
 /** Preferences Settings → Sidebar may read and write: name → [pref, type, default, (min, max | choices)]. */
 export const SIDEBAR_PREFS = {
-  // Layouts
-  // Focus
-  workspaceFocus: ["lima.sidebar.workspaceFocus", "bool", true],
-  workspaceSummaries: ["lima.sidebar.workspaceSummaries", "bool", true],
-  // Organize
-  // Appearance
-  shadeWorkspaces: ["lima.sidebar.shadeWorkspaces", "bool", true],
   density: ["lima.tabs.height", "int", 28, 22, 40],
+  tabPreviews: ["browser.tabs.hoverPreview.enabled", "bool", false],
   showDomains: ["lima.sidebar.showDomains", "bool", false],
   showGuides: ["lima.sidebar.showGuides", "bool", true],
   closeButtons: ["lima.sidebar.closeButtons", "choice", "hover", CLOSE_BUTTONS],
   lazyRows: ["lima.sidebar.lazyRows", "bool", true],
-  // Spaces
-  spaces: ["lima.sidebar.spaces", "bool", false],
 };
-
-/** Watch a boolean setting for the lifetime of a browser window. */
-export function watchSidebarToggle(win, key, update) {
-  const [pref, , fallback] = SIDEBAR_PREFS[key];
-  const refresh = () => update(Services.prefs.getBoolPref(pref, fallback));
-  Services.prefs.addObserver(pref, refresh);
-  win.addEventListener("unload", () => Services.prefs.removeObserver(pref, refresh), { once: true });
-  refresh();
-}
 
 export function readSidebarPrefs() {
   const out = {};

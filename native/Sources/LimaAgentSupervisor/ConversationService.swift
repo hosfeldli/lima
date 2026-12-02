@@ -285,7 +285,7 @@ public actor ConversationService {
     public func setRunConfigurator(_ configurator: @escaping RunConfigurator) { self.configurator = configurator }
     public func setFailover(_ failover: Failover?) { self.failover = failover }
 
-    public init(store: EncryptedStore, discovery: CLIDiscovery = CLIDiscovery(), emit: @escaping @Sendable (ConversationEvent) -> Void) async throws {
+    public init(store: EncryptedStore, discovery: CLIDiscovery = CLIDiscovery(), resumeRetries: Bool = true, emit: @escaping @Sendable (ConversationEvent) -> Void) async throws {
         self.store = store
         agentRegistry = try await UniversalAgentRegistry(store: store)
         self.discovery = discovery
@@ -306,11 +306,14 @@ public actor ConversationService {
             }
             conversations[conversation.id] = conversation
         }
-        // Replies waiting out a usage limit keep their retry across restarts.
-        let waiting = conversations.values.flatMap { conversation in
-            conversation.messages.compactMap { message in message.retryAt.map { (conversation.id, message.id, $0) } }
+        if resumeRetries {
+            let waiting = conversations.values.flatMap { conversation in
+                conversation.messages.compactMap { message in message.retryAt.map { (conversation.id, message.id, $0) } }
+            }
+            if !waiting.isEmpty {
+                Task { for (id, reply, at) in waiting { self.scheduleAutoRetry(id, replyID: reply, at: at) } }
+            }
         }
-        if !waiting.isEmpty { Task { for (id, reply, at) in waiting { await self.scheduleAutoRetry(id, replyID: reply, at: at) } } }
     }
 
     /// Running, or about to: OpenCode's server takes a moment to start.

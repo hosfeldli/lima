@@ -1,7 +1,7 @@
 /* Lima results in Zen's own address bar (Universal Search, spec v2 §3):
- * notes, chats, reports, terminal history and Lima tools appear next to
+ * notes, reports and Lima tools appear next to
  * history and bookmarks, and every result opens as a normal tab.
- * Questions offer Quick Ask; nothing is sent to an AI unless chosen. */
+ * Gecko handles web navigation. */
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -11,7 +11,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
 });
 
 const icon = name => `resource://lima-ui/icons/${name}.svg`;
-const SOURCE_ICONS = { note: "note", conversation: "chat", report: "context", terminal: "terminal", context: "activity", ai: "spark" };
+const SOURCE_ICONS = { note: "note", report: "context", context: "activity" };
 /** capability id → icon, from the manifest (shared with rail, palette, Home). */
 let capabilityIcons = new Map();
 
@@ -21,12 +21,9 @@ export function urlForAction(action, query) {
   const q = encodeURIComponent;
   switch (action.type) {
     case "openNote": return `about:lima?note=${q(p.id)}`;
-    case "openConversation": return `about:lima?chat=${q(p.id)}`;
     case "openReport": return `about:lima?view=context&report=${q(p.id)}`;
     case "openContext": return `about:lima?view=context`;
     case "runCapability": return `about:lima?run=${q(p.id)}${toolInput(query) ? `&input=${q(toolInput(query))}` : ""}`;
-    case "quickAsk": return `about:lima?ask=${q(p.prompt)}`;
-    case "agentAsk": return `about:lima?chat=new&prompt=${q(p.prompt)}`;
     case "copyText": return null;
     default: return null;
   }
@@ -70,15 +67,12 @@ function makeProvider() {
         // The address bar already handles web search and URL navigation;
         // open tabs and apps are left to Zen and Spotlight.
         if (["web", "tab", "app"].includes(result.source)) continue;
-        if (result.action.type === "agentAsk") continue;
+        if (/^(?:ai|chat|workspace)\./.test(result.action.payload?.id ?? "")) continue;
         const url = urlForAction(result.action, query);
         if (!url) continue;
-        const isAsk = result.action.type === "quickAsk";
-        if (isAsk && !response.intent.looksLikeQuestion && response.intent.mode !== "quickAsk") continue;
         addCallback(this, new lazy.UrlbarResult({
           type: lazy.UrlbarShared.RESULT_TYPE.URL,
           source: lazy.UrlbarShared.RESULT_SOURCE.OTHER_LOCAL,
-          suggestedIndex: isAsk ? 1 : undefined,
           payload: {
             url,
             title: result.subtitle ? `${result.title} — ${result.subtitle}` : result.title,

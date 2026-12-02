@@ -17,13 +17,19 @@ import LimaAgentSupervisor
 @Test(.timeLimit(.minutes(1))) func exportWritesNotesAsMarkdownAndWorkspacesWithoutTokens() async throws {
     let (runtime, dir) = try await workspaceRuntime()
     defer { try? FileManager.default.removeItem(at: dir) }
-    _ = await call(runtime, "notes.create", ["title": .string("Plan: A/B"), "markdown": .string("Hello {{x := 2}}")])
+    let pdfID = UUID().uuidString
+    let pdf = Data("%PDF-1.4\nfixture".utf8)
+    try await runtime.store.putAttachment(pdf, id: pdfID)
+    _ = await call(runtime, "notes.create", ["title": .string("Plan: A/B"),
+        "markdown": .string("Hello {{x := 2}}\n\n[Document](lima-attachment:\(pdfID).pdf)")])
     _ = await call(runtime, "workspace.create", ["name": .string("Trip")])
     let out = dir.appendingPathComponent("export")
     let result = await call(runtime, "data.export", ["path": .string(out.path), "reveal": .bool(false)])
     #expect(result.result?["notes"] == .number(1))
     let note = try String(contentsOf: out.appendingPathComponent("Notes/Plan- A-B.md"), encoding: .utf8)
     #expect(note.contains("# Plan: A/B") && note.contains("{{x := 2}}"))
+    #expect(note.contains("[Document](images/\(pdfID).pdf)"))
+    #expect(try Data(contentsOf: out.appendingPathComponent("Notes/images/\(pdfID).pdf")) == pdf)
     let workspaces = try String(contentsOf: out.appendingPathComponent("workspaces.json"), encoding: .utf8)
     #expect(workspaces.contains("Trip") && workspaces.contains("\"token\" : \"\""))
     // Agents can't export the user's data.
@@ -179,4 +185,42 @@ private func oldWorkspace() -> Workspace {
     defer { try? FileManager.default.removeItem(atPath: path) }
     #expect(try String(contentsOfFile: path, encoding: .utf8) == text)
     #expect(await call(runtime, "support.diagnostics", [:], origin: .mcp).error != nil)
+}
+
+@Test func legacyConversationExportIsExplicitAndWorksAfterWorkspaceArchive() async throws {
+    let (runtime, dir) = try await workspaceRuntime()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let workspace = try #require(await call(runtime, "workspace.create", ["name": .string("Old project")]).result)
+    let id = try #require(workspace["id"])
+    let chat = try #require(workspace["conversationID"]?.stringValue)
+    _ = try await runtime.conversations.record(chat, role: .user, text: "Preserve this request")
+    let conversation = try await runtime.conversations.record(chat, role: .assistant, text: "Preserve this reply")
+    let mediaID = UUID().uuidString + ".png"
+    let media = Data("saved image bytes".utf8)
+    let mediaFolder = dir.appendingPathComponent("chat-media/" + chat)
+    try FileManager.default.createDirectory(at: mediaFolder, withIntermediateDirectories: true)
+    try media.write(to: mediaFolder.appendingPathComponent(mediaID))
+    #expect((try await runtime.archiveWorkspace(try #require(id.stringValue)))["archivePath"]?.stringValue != nil)
+
+    var record = try #require(JSONValue.from(conversation).objectValue)
+    var messages = try #require(record["messages"]?.arrayValue)
+    var reply = try #require(messages.last?.objectValue)
+    reply["steps"] = .array([.object(["images": .array([.string(mediaID), .string(mediaID), .string("../invalid.png")])])])
+    messages[messages.count - 1] = .object(reply)
+    record["messages"] = .array(messages)
+    record["provider"] = .string("removed-provider")
+    try await runtime.store.put(JSONValue.object(record), collection: ConversationService.collection, id: chat)
+
+    let root = dir.appendingPathComponent("Conversation export")
+    let params: [String: JSONValue] = ["path": .string(root.path), "reveal": .bool(false)]
+    #expect(await call(runtime, "data.exportConversations", params, origin: .mcp).error?.code == .notAuthorized)
+    #expect(!FileManager.default.fileExists(atPath: root.path))
+    let exported = await call(runtime, "data.exportConversations", params)
+    #expect(exported.result?["conversations"]?.intValue == 1)
+    let transcript = try String(contentsOf: root.appendingPathComponent("Conversation 1.md"), encoding: .utf8)
+    #expect(transcript.contains("## You") && transcript.contains("Preserve this request"))
+    #expect(transcript.contains("## Assistant") && transcript.contains("Preserve this reply"))
+    #expect(transcript.components(separatedBy: "![Saved image]").count == 2)
+    #expect(try Data(contentsOf: root.appendingPathComponent("Attachments/1-1/" + mediaID)) == media)
+    #expect(await call(runtime, "data.exportConversations", params).error?.code == .badRequest)
 }

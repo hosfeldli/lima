@@ -1,39 +1,16 @@
-/* Workspace accents belong to the header and the workspace's own tree guide.
-   Each top-level workspace resets the inherited accent, even when nested. */
-#navigator-toolbox zen-folder[lima-color="default"] { --lima-workspace-color: initial; }
-#navigator-toolbox zen-folder[lima-color="red"] { --lima-workspace-color: light-dark(#ae3b50, #f08095); }
-#navigator-toolbox zen-folder[lima-color="orange"] { --lima-workspace-color: light-dark(#9e4e15, #f7a66d); }
-#navigator-toolbox zen-folder[lima-color="green"] { --lima-workspace-color: light-dark(#2f7651, #7bd4a2); }
-#navigator-toolbox zen-folder[lima-color="blue"] { --lima-workspace-color: light-dark(#315eb2, #90b8ff); }
-#navigator-toolbox zen-folder[lima-color="purple"] { --lima-workspace-color: light-dark(#7850a4, #c9a3ef); }
+/* Folder accents appear on the folder label and its own tree guide. */
+#navigator-toolbox zen-folder[lima-color="red"] { --lima-folder-color: light-dark(#ae3b50, #f08095); }
+#navigator-toolbox zen-folder[lima-color="orange"] { --lima-folder-color: light-dark(#9e4e15, #f7a66d); }
+#navigator-toolbox zen-folder[lima-color="green"] { --lima-folder-color: light-dark(#2f7651, #7bd4a2); }
+#navigator-toolbox zen-folder[lima-color="blue"] { --lima-folder-color: light-dark(#315eb2, #90b8ff); }
+#navigator-toolbox zen-folder[lima-color="purple"] { --lima-folder-color: light-dark(#7850a4, #c9a3ef); }
 
-#navigator-toolbox zen-folder[lima-color]:not([lima-color="default"]) > .tab-group-label-container {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lima-workspace-color) 45%, transparent);
+#navigator-toolbox zen-folder[lima-color] > .tab-group-label-container {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lima-folder-color) 45%, transparent);
   border-radius: var(--border-radius-medium, 8px);
 }
 
 /* The guide takes the colour; when it shows is the same for every folder (lima.css). */
-:root[zen-sidebar-expanded="true"] #navigator-toolbox zen-folder[lima-color]:not([lima-color="default"]) > .tab-group-container::before {
-  background: var(--lima-workspace-color);
-}
-
-/* Grouped sets first-level folders apart as sections, with space, not lines. The native rows stay
-   in place, so dragging, keyboard navigation and disclosure agree. */
-:root[zen-sidebar-expanded="true"] #navigator-toolbox zen-folder[lima-layout="grouped"] > .tab-group-container >
-    zen-folder > .tab-group-label-container:not([style*="height: 0"]) {
-  margin-block-start: 6px !important;
-}
-
-:root[zen-sidebar-expanded="true"] #navigator-toolbox zen-folder[lima-layout="compact"] {
-  --tab-min-height: max(20px, calc(var(--lima-tab-height, 28px) - 4px));
-  --lima-row-height: calc(var(--tab-min-height) + 4px);
-  --lima-folder-indent: 8px;
-  --lima-row-icon-size: 14px;
-}
-
-:root[zen-sidebar-expanded="true"] #navigator-toolbox zen-folder:is([lima-layout="freeform"], [lima-layout="grouped"]) {
-  --tab-min-height: var(--lima-tab-height, 28px);
-  --lima-row-height: calc(var(--tab-min-height) + 4px);
-  --lima-folder-indent: 12px;
-  --lima-row-icon-size: 16px;
+:root[zen-sidebar-expanded="true"] #navigator-toolbox zen-folder[lima-color] > .tab-group-container::before {
+  background: var(--lima-folder-color);
 }

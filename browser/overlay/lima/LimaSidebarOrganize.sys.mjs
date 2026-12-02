@@ -1,41 +1,35 @@
+import { allowsFolderRules, openFolderRules, recordManualFiling } from "resource://lima/LimaFolderRules.sys.mjs";
 /* Sidebar menus and drag-to-organize gestures around Zen's native tab rows. */
 import { showSidebarNotice, failed } from "resource://lima/LimaSidebar.sys.mjs";
-import { tabURL } from "resource://lima/LimaTabs.sys.mjs";
+import { placeOf, putAt } from "resource://lima/LimaSidebarPlaces.sys.mjs";
 import { preserveFolderDisclosure } from "resource://lima/LimaFolderDisclosure.sys.mjs";
 
 const TAB_TYPE = "application/x-moz-tabbrowser-tab";
 const TAB_ROW = ".tabbrowser-tab";
 const FOLDER_ROW = ".tab-group-label-container";
 const EXPAND_DELAY = 650;
-const WORKSPACE_MENU_ITEMS = new Set([
-  "lima-folder-chat", "lima-folder-new-chat", "lima-folder-tab", "lima-folder-note", "lima-folder-clear", "lima-folder-cleanup", "lima-folder-rename", "lima-folder-history", "lima-folder-duplicate", "lima-folder-group", "lima-folder-settings",
-  "context_zenFolderUnloadAll", "lima-folder-dismiss", "lima-folder-remove", "lima-workspace-menu-more",
-]);
 function installMenus(win, undo) {
   const doc = win.document;
   const folderMenu = doc.getElementById("zenFolderActions");
   if (folderMenu) {
-    const workspaceMore = doc.createXULElement("menu");
-    workspaceMore.id = "lima-workspace-menu-more";
-    workspaceMore.setAttribute("label", "More");
-    const popup = doc.createXULElement("menupopup");
-    workspaceMore.append(popup);
-    for (const id of ["lima-folder-image", "lima-folder-reveal"]) {
-      const item = doc.getElementById(id);
-      if (item) popup.append(item);
-    }
-    folderMenu.insertBefore(workspaceMore, doc.getElementById("lima-folder-dismiss"));
+    const folderMore = doc.createXULElement("menu");
+    folderMore.id = "lima-folder-more";
+    folderMore.setAttribute("label", "More Options");
+    const options = doc.createXULElement("menupopup");
+    const rules = doc.createXULElement("menuitem");
+    rules.setAttribute("label", "Folder Rules…");
+    rules.addEventListener("command", () => {
+      const folder = (folderMenu.triggerNode ?? folderMenu.anchorNode)?.closest?.("zen-folder");
+      openFolderRules(win, folder);
+    });
+    options.append(rules);
+    folderMore.append(options);
+    folderMenu.insertBefore(folderMore, doc.getElementById("lima-folder-sep"));
   }
   folderMenu?.addEventListener("popupshowing", event => {
     if (event.target !== folderMenu) return;
     const folder = (folderMenu.triggerNode ?? folderMenu.anchorNode)?.closest?.("zen-folder");
-    const workspace = folder?.hasAttribute("lima-workspace");
-    const workspaceMore = doc.getElementById("lima-workspace-menu-more");
-    workspaceMore.hidden = !workspace || ![...workspaceMore.firstElementChild.children].some(item => !item.hidden);
-    for (const item of folderMenu.children) {
-      item.toggleAttribute("lima-workspace-menu-extra", !!workspace &&
-        !WORKSPACE_MENU_ITEMS.has(item.id) && !item.hasAttribute("lima-sidebar-action"));
-    }
+    doc.getElementById("lima-folder-more").hidden = !allowsFolderRules(folder);
   });
 
   const sidebarMenu = doc.getElementById("lima-sidebar-menu");
@@ -62,11 +56,11 @@ function draggedTabs(win, event) {
         tab.hasAttribute("zen-empty-tab") || tab.hasAttribute("zen-glance-tab")) return [];
     tabs.push(tab);
   }
-  return [...new Set(tabs)];
+  return [...new Set(tabs.length === 1 && tabs[0].multiselected ? win.gBrowser.selectedTabs : tabs)];
 }
 
 function canGroup(tab) {
-  return !tab.closing && !tab.splitview && !tab.hasAttribute("zen-essential") &&
+  return !tab.closing && !tab.splitView && !tab.splitview && !tab.hasAttribute("zen-essential") &&
     !tab.hasAttribute("zen-empty-tab") && !tab.hasAttribute("zen-glance-tab") &&
     !tab.hasAttribute("zen-live-folder-item-id") &&
     (!tab.group || tab.group.isZenFolder && !tab.group.isLiveFolder) &&
@@ -75,13 +69,18 @@ function canGroup(tab) {
 
 function dropTarget(win, event, sources) {
   if (!sources.length) return null;
-  const pip = event.target.closest?.("#lima-assistant-toggle");
-  if (pip && sources.every(tab => /^(?:https?:|about:lima\?note=)/.test(tabURL(tab)))) return { kind: "pip", row: pip };
+  const label = event.target.closest?.(FOLDER_ROW);
+  const folder = label?.parentElement;
+  if (allowsFolderRules(folder) && sources.every(canGroup) && sources.some(tab => tab.group !== folder)) {
+    const space = folder.getAttribute("zen-workspace-id");
+    const { top, height } = win.windowUtils.getBoundsWithoutFlushing(label);
+    const position = (event.clientY - top) / height;
+    if (position >= .25 && position <= .75 && sources.every(tab => tab.getAttribute("zen-workspace-id") === space)) {
+      return { kind: "folder", row: label, folder, space };
+    }
+  }
   const target = event.target.closest?.(TAB_ROW);
   if (!target || sources.includes(target) || ![target, ...sources].every(canGroup)) return null;
-  const workspace = target.closest("zen-folder[lima-workspace]");
-  if (sources.some(tab => workspace !== tab.closest("zen-folder[lima-workspace]")) ||
-      (workspace && ![...sources, target].every(tab => /^https?:/.test(tabURL(tab))))) return null;
   const space = target.getAttribute("zen-workspace-id");
   if (sources.some(tab => tab.getAttribute("zen-workspace-id") !== space)) return null;
   const parent = target.group;
@@ -143,8 +142,42 @@ function groupTabs(win, sources, target) {
   };
 }
 
+function moveIntoFolder(win, sources, { folder, space }) {
+  const tabs = sources.filter(tab => tab.group !== folder).sort((a, b) => a.index - b.index);
+  const original = tabs.map(tab => [tab, placeOf(tab)]);
+  try {
+    for (const tab of tabs) putAt(win, tab, { parent: folder.id, space, pinned: true, before: [], after: [] });
+  } catch (error) {
+    for (const [tab, position] of original.toReversed()) if (tab.group === folder) putAt(win, tab, position);
+    throw error;
+  }
+  return {
+    folder, domain: recordManualFiling(folder, tabs),
+    run() {
+      for (const [tab, position] of original.toReversed()) {
+        if (tab.isConnected && !tab.closing && tab.group === folder) putAt(win, tab, position);
+      }
+    },
+  };
+}
+
+function manualTemporaryGroup(win, tabs) {
+  const original = tabs.toSorted((a, b) => a.index - b.index).map(tab => [tab, placeOf(tab)]);
+  const group = win.gBrowser.addTabGroup(original.map(([tab]) => tab), {
+    label: "Tab group", color: "gray", insertBefore: original[0][0],
+  });
+  return {
+    folder: group,
+    run() {
+      for (const [tab, position] of original.toReversed()) {
+        if (tab.isConnected && !tab.closing && tab.group === group) putAt(win, tab, position);
+      }
+    },
+  };
+}
+
 export const LimaSidebarOrganize = {
-  install(win) {
+  install(win, { privateWindow = false } = {}) {
     let pendingUndo;
     const undo = {
       available: () => !!pendingUndo?.folder.isConnected,
@@ -160,7 +193,17 @@ export const LimaSidebarOrganize = {
         }
       },
     };
-    installMenus(win, undo);
+    if (!privateWindow) installMenus(win, undo);
+    const selection = () => win.gBrowser.selectedTabs.filter(tab => !tab.pinned && !tab.group && canGroup(tab));
+    win.limaCanGroupSelection = () => selection().length >= 2;
+    win.limaGroupSelection = () => {
+      const tabs = selection();
+      if (tabs.length < 2) return false;
+      pendingUndo = manualTemporaryGroup(win, tabs);
+      showSidebarNotice(win, { title: "Grouped " + tabs.length + " tabs", actions: [["Undo", undo.run]] });
+      return true;
+    };
+    if (privateWindow) return;
 
     let preview;
     let hoverFolder;
@@ -201,15 +244,16 @@ export const LimaSidebarOrganize = {
       clear();
       if (!target) return;
       claim(event);
-      if (target.kind === "pip") {
-        const links = sources.map(tab => `${tab.label}\n${tabURL(tab)}`);
-        const draft = `Use these resources:\n\n${links.join("\n\n")}\n\n`;
-        win.dispatchEvent(new win.CustomEvent("LimaAssistantOpen", { detail: { draft } }));
-        return;
-      }
       try {
-        pendingUndo = groupTabs(win, sources, target);
-        showSidebarNotice(win, { title: "Created tab folder", actions: [["Undo", undo.run]] });
+        pendingUndo = target.kind === "folder" ? moveIntoFolder(win, sources, target) : groupTabs(win, sources, target);
+        const { domain, folder } = pendingUndo;
+        const actions = [["Undo", undo.run]];
+        if (domain) actions.push(["Preview Rule", () => openFolderRules(win, folder, { domain })]);
+        showSidebarNotice(win, {
+          title: target.kind === "folder" ? `Moved tabs to ${folder.label}` : "Created tab folder",
+          detail: domain ? `You’ve moved tabs from ${domain} here more than once.` : "",
+          actions,
+        });
       } catch (error) { failed(win, "Group tabs", error); }
     }, true);
     win.addEventListener("dragleave", event => {

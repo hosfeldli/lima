@@ -307,12 +307,6 @@ func developerIDAppMatchesOnlyItsOwnTeam() throws {
     #expect(UpdateConfiguration.originalApp(lost) == lost, "without a translocation mount there's nothing to map")
 }
 
-@MainActor @Test func grammarFixesPlainTyposOnThisMacAndLeavesTheRestToTheAI() {
-    #expect(GrammarShortcut.localCorrection("I recieve the package tomorow.") == "I receive the package tomorrow.")
-    #expect(GrammarShortcut.localCorrection("This sentence is fine.") == nil, "nothing to fix locally: the AI still checks grammar")
-    #expect(GrammarShortcut.localCorrection(String(repeating: "Recieve it. ", count: 40)) == nil, "long text goes to the AI")
-}
-
 @Test func onlyStrayLimaCopiesAreForgotten() throws {
     let kept = FileManager.default.temporaryDirectory.appendingPathComponent("kept-\(UUID().uuidString)/Lima.app")
     try FileManager.default.createDirectory(at: kept, withIntermediateDirectories: true)

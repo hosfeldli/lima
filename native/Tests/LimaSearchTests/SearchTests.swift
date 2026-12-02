@@ -6,10 +6,10 @@ import Testing
 
 @Test func intentRoutingHonorsPrefixesAndShapes() {
     #expect(SearchIntent.parse("web: latest macOS updates").mode == .web)
-    #expect(SearchIntent.parse("What is the capital of Norway?").looksLikeQuestion)
+    #expect(SearchIntent.parse("What is the capital of Norway?").mode == .everything)
     #expect(SearchIntent.parse("github.com/hosfeldli").looksLikeURL)
     #expect(!SearchIntent.parse("github").looksLikeURL)
-    #expect(SearchIntent.parse("? explain monads").mode == .quickAsk)
+    #expect(SearchIntent.parse("? explain monads").query == "? explain monads")
 }
 
 @Test func rankingPrefersTitlePrefixAndLearnsSelections() async {

@@ -1,6 +1,6 @@
 /* Retire the generated Notebook folder. Notes are stored separately and
  * remain available from search and the Notes index. */
-import { tabURL } from "resource://lima/LimaWorkspaces.sys.mjs";
+import { tabURL } from "resource://lima/LimaTabs.sys.mjs";
 
 export const LimaNotebook = {
   async retire(win) {

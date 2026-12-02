@@ -2,8 +2,26 @@ import CoreGraphics
 import Foundation
 import LimaProtocol
 
+struct StudioLocation {
+    static let localID = "local"
+    let id: String
+    let directory: String
+
+    var isLocal: Bool { id == Self.localID }
+}
+
 extension Runtime {
-    func studioWorkspace(_ params: JSONValue?, _ context: CallContext) async throws -> Workspace {
+    func localStudio() throws -> StudioLocation {
+        let folder = paths.data.appendingPathComponent("studio-files", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        return StudioLocation(id: StudioLocation.localID, directory: folder.path)
+    }
+
+    func studioLocation(_ params: JSONValue?, _ context: CallContext) async throws -> StudioLocation {
+        if params.optionalString("workspace_id") == StudioLocation.localID {
+            try Self.requireLocalSettings(context)
+            return try localStudio()
+        }
         let id: String
         if let bound = context.workspaceID {
             guard params.optionalString("workspace_id").map({ $0 == bound }) ?? true else {
@@ -16,7 +34,7 @@ extension Runtime {
         }
         let workspace = try await workspaces.get(id)
         try await workspaces.requireActive(id)
-        return workspace
+        return StudioLocation(id: workspace.id, directory: workspace.directory)
     }
 
     func showStudioResult(_ result: JSONValue, title: String, workspace: String) async throws {
@@ -28,60 +46,28 @@ extension Runtime {
     }
 
     func registerImageProduction(images: ImageDocuments) {
-        let generation = ImageGeneration(root: paths.data.appendingPathComponent("image-generation", isDirectory: true))
         let vectors = VectorStudio(root: paths.data.appendingPathComponent("vector-documents", isDirectory: true))
         let animation = AnimationStudio(root: paths.data.appendingPathComponent("animation-documents", isDirectory: true))
 
-        register("image.generation_config") { [unowned self] params, context in
-            guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Only Lima Settings can configure generation.") }
-            if params?["checkpoint"] != nil {
-                let settings = try ImageGenerationSettings(params)
-                try await self.store.put(settings, collection: "settings", id: ImageGenerationSettings.key)
-                return settings.publicView
-            }
-            return try await self.generationSettings().publicView
+        register("studio.importVector") { params, context in
+            try Self.requireLocalSettings(context)
+            let source = URL(fileURLWithPath: try params.string("path"))
+            let folder = source.deletingLastPathComponent().resolvingSymlinksInPath().path
+            return try await vectors.perform("open", workspace: StudioLocation(id: StudioLocation.localID, directory: folder),
+                                             params: .object(["path": .string(source.lastPathComponent)]), browser: true)
         }
-        register("image.generation_models") { [unowned self] params, context in
-            guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Choose a checkpoint in Lima Settings.") }
-            let saved = try await self.generationSettings()
-            let port = try params?["port"].map { _ in try ImageRaster.integer(params, "port") } ?? saved.port
-            guard (1024...65535).contains(port) else { throw ImageRaster.invalid("Choose a local port between 1,024 and 65,535.") }
-            return .array(try await ComfyImageProvider(port: port).checkpoints().map(JSONValue.string))
-        }
-        register("image.generate") { [unowned self] params, context in
-            let workspace = try await self.studioWorkspace(params, context)
-            let settings = try await self.generationSettings()
-            guard context.origin == .browser || settings.allowAgents else {
-                throw BridgeError(.notAuthorized, "Enable Allow Workspace Agents in Image Generation settings first.")
-            }
-            return try await generation.start(params: params, workspace: workspace, settings: settings,
-                                              provider: ComfyImageProvider(port: settings.port),
-                                              checkAccess: { [unowned self] in
-                try await self.workspaces.requireActive(workspace.id)
-                if context.origin != .browser, try await !self.generationSettings().allowAgents {
-                    throw BridgeError(.notAuthorized, "Workspace generation was disabled before import.")
-                }
-            }) { [weak self] output, show in
-                let document = try await images.open(workspace: workspace.id, directory: workspace.directory, source: output)
-                if show { try await self?.showStudioResult(document, title: URL(fileURLWithPath: output).lastPathComponent, workspace: workspace.id) }
-                return document
-            }
-        }
-        register("image.generation_status") { [unowned self] params, context in
-            let workspace = try await self.studioWorkspace(params, context)
-            return try await generation.status(params.string("operation_id"), workspace: workspace.id)
-        }
-        register("image.generation_latest") { [unowned self] params, context in
-            let workspace = try await self.studioWorkspace(params, context)
-            return try await generation.latest(workspace: workspace.id)
-        }
-        register("image.generation_cancel") { [unowned self] params, context in
-            let workspace = try await self.studioWorkspace(params, context)
-            return try await generation.cancel(params.string("operation_id"), workspace: workspace.id)
+        register("studio.saveVector") { params, context in
+            try Self.requireLocalSettings(context)
+            let destination = URL(fileURLWithPath: try params.string("destination"))
+            let folder = destination.deletingLastPathComponent().resolvingSymlinksInPath().path
+            var edit = try params.decode("revision", as: [String: JSONValue].self)
+            edit["output_name"] = .string(destination.lastPathComponent)
+            return try await vectors.perform("export", workspace: StudioLocation(id: StudioLocation.localID, directory: folder),
+                                             params: .object(edit), browser: true)
         }
 
         register("vector.trace") { [unowned self] params, context in
-            let workspace = try await self.studioWorkspace(params, context)
+            let workspace = try await self.studioLocation(params, context)
             let bytes = try await images.snapshot(workspace: workspace.id, id: params.string("document_id"), revision: params.string("source_revision"))
             let settings = params?["parameters"]
             let colors = try settings?["colors"].map { _ in try ImageRaster.integer(settings, "colors") } ?? 6
@@ -89,7 +75,7 @@ extension Runtime {
             let area = try settings?["minimum_area"].map { _ in try ImageRaster.integer(settings, "minimum_area") } ?? 2
             let document = try await vectors.trace(bytes, workspace: workspace.id, colors: colors, edge: edge, minimumArea: area,
                                                    mode: settings.optionalString("mode") ?? "flat_color")
-            if params.bool("show_in_workspace", default: false) {
+            if !workspace.isLocal, params.bool("show_in_workspace", default: false) {
                 try await self.showStudioResult(document, title: "Vector trace", workspace: workspace.id)
             }
             return document
@@ -98,9 +84,9 @@ extension Runtime {
                        "set_path", "edit_nodes", "move", "scale", "rotate", "transform", "group", "ungroup", "reorder",
                        "duplicate", "delete", "undo", "redo"] {
             register("vector." + method) { [unowned self] params, context in
-                let workspace = try await self.studioWorkspace(params, context)
+                let workspace = try await self.studioLocation(params, context)
                 let result = try await vectors.perform(method, workspace: workspace, params: params, browser: context.origin == .browser)
-                if method == "open" && params.bool("show_in_workspace", default: false) {
+                if !workspace.isLocal, method == "open", params.bool("show_in_workspace", default: false) {
                     try await self.showStudioResult(result, title: URL(fileURLWithPath: params.string("path")).lastPathComponent, workspace: workspace.id)
                 }
                 return result
@@ -110,7 +96,7 @@ extension Runtime {
         for method in ["create", "recent", "inspect", "add_frame", "duplicate_frame", "set_duration", "remove_frame", "move_frame",
                        "set_loop", "tween", "undo", "redo", "render_preview", "export", "export_spritesheet"] {
             register("animation." + method) { [unowned self] params, context in
-                let workspace = try await self.studioWorkspace(params, context)
+                let workspace = try await self.studioLocation(params, context)
                 let frames: [Data]
                 switch method {
                 case "add_frame":
@@ -132,16 +118,12 @@ extension Runtime {
                 }
                 let result = try await animation.perform(method, workspace: workspace, params: params, rendered: frames,
                                                          browser: context.origin == .browser)
-                if method == "create", params.bool("show_in_workspace", default: false) {
+                if !workspace.isLocal, method == "create", params.bool("show_in_workspace", default: false) {
                     try await self.showStudioResult(result, title: "Animation timeline", workspace: workspace.id)
                 }
                 return result
             }
         }
-    }
-
-    private func generationSettings() async throws -> ImageGenerationSettings {
-        try await store.get(ImageGenerationSettings.self, collection: "settings", id: ImageGenerationSettings.key) ?? ImageGenerationSettings()
     }
 }
 

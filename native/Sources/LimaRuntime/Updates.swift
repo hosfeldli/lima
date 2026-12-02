@@ -752,10 +752,9 @@ extension Runtime {
         register("update.install") { [unowned self] params, context in
             try Self.requireLocalSettings(context)
             let chats = await self.conversations.list()
-            let shells = await self.terminals.list()
-            guard !chats.contains(where: \.running), !shells.contains(where: {
-                $0.state == .running || $0.state == .waitingForInput || $0.userEditing == true
-            }) else { throw BridgeError(.badRequest, "Finish active agents and terminal commands before restarting Lima.") }
+            guard !chats.contains(where: \.running) else {
+                throw BridgeError(.badRequest, "Finish active agents before restarting Lima.")
+            }
             try self.updates.install(browserPID: pid_t(params?["browserPid"]?.doubleValue ?? 0), profilePath: try params.string("profilePath"),
                                      relaunch: params?["relaunch"]?.boolValue ?? true)
             return self.updates.status

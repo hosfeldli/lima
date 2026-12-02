@@ -22,10 +22,9 @@ export async function renderActivity(app, tab = "commands", reportId = null) {
     for (const b of tabs.children) b.setAttribute("aria-pressed", String(b.dataset.tab === name));
     filter.hidden = name !== "commands";
     if (name === "commands") body.replaceChildren(listModule);
-    else if (name === "agents") renderAgentTimeline(body);
     else renderContext(body, name === "reports" ? reportId : null, { embedded: true, section: name });
   };
-  for (const [name, label] of [["commands", "Commands"], ["activity", "Activity"], ["agents", "Agent activity"], ["reports", "Reports"]]) {
+  for (const [name, label] of [["commands", "Commands"], ["activity", "Activity"], ["reports", "Reports"]]) {
     tabs.append(el("button", { "data-tab": name, onclick: () => show(name) }, label));
   }
   app.replaceChildren(bar("Activity", filter, tabs), page(body));
@@ -53,49 +52,6 @@ export async function renderActivity(app, tab = "commands", reportId = null) {
   onCapabilityRun(run => { runs = [run, ...runs].slice(0, 300); if (tab === "commands") draw(); });
   draw();
   show(tab);
-}
-
-async function renderAgentTimeline(body) {
-  const byAgent = el("select", { "aria-label": "Filter activity by agent" });
-  const list = el("ol", { class: "tracked-agent-events" });
-  const root = el("section", { class: "tracked-agent-overview" }, byAgent, list);
-  body.replaceChildren(root);
-  let rows = [];
-  let generation = 0;
-  function draw() {
-    const shown = rows.filter(row => !byAgent.value || row.agentID === byAgent.value);
-    list.replaceChildren(...(shown.length ? shown.map(row => el("li", {},
-      el("time", { text: new Date(row.timestamp).toLocaleString() }), " · ",
-      el("strong", { text: row.agentName }), " · ", row.title,
-      row.detail ? el("span", { class: "muted", text: ` · ${row.detail}` }) : null))
-      : [el("li", { class: "muted", text: "No recorded agent activity." })]));
-  }
-  async function refresh() {
-    const version = ++generation;
-    try {
-      const next = await call("agents.activity", { limit: 400 });
-      if (version !== generation || !root.isConnected) return;
-      rows = next;
-      const selected = byAgent.value;
-      const agents = new Map(rows.map(row => [row.agentID, row.agentName]));
-      byAgent.replaceChildren(el("option", { value: "", text: "All agents" }),
-        ...[...agents].sort((a, b) => a[1].localeCompare(b[1])).map(([value, text]) => el("option", { value, text })));
-      if (agents.has(selected)) byAgent.value = selected;
-      draw();
-    } catch (error) {
-      if (version === generation) list.replaceChildren(el("li", { class: "error", text: errorText(error) }));
-    }
-  }
-  byAgent.addEventListener("change", draw);
-  let timer = 0;
-  const off = onEvent(({ event }) => {
-    if (!root.isConnected) { off(); clearTimeout(timer); return; }
-    if (event !== "agents.updated" && event !== "journal.recorded") return;
-    clearTimeout(timer);
-    timer = setTimeout(refresh, 200);
-  });
-  window.addEventListener("pagehide", () => { off(); clearTimeout(timer); }, { once: true });
-  await refresh();
 }
 
 // MARK: Run — one input, one result
@@ -214,7 +170,7 @@ export async function renderRun(app, id, initialInput, executionId = null) {
 
 // MARK: Browsing Rewind
 
-const REASONS = { closed: "Closed tab", cleanup: "Tab cleanup", archive: "Archived by cleanup", dismissed: "Mini Lima", folder: "Closed folder", agent: "Closed by an agent" };
+const REASONS = { clear: "Recently Cleared", closed: "Closed tab", cleanup: "Tab cleanup", archive: "Archived by cleanup", dismissed: "Mini Lima", folder: "Closed folder", agent: "Closed by an agent" };
 
 /* Pages you closed, by day, with where they were. Restoring puts them back
  * in their space and folder; pages closed together come back together. */
@@ -231,7 +187,7 @@ export async function renderBrowsingRewind(app) {
   }
   app.replaceChildren(bar("Browsing Rewind", range, search, reason, space,
       el("button", { class: "ghost", onclick: async () => { if (confirm("Forget every closed page in Browsing Rewind?")) { await call("browsing.delete", { all: true }); load(); } } }, "Clear")),
-    el("main", { class: "page browsing-page" }, el("p", { class: "muted", text: "Pages you closed in the last 30 days, with the space and folder they were in. Private windows are never recorded." }),
+    el("main", { class: "page browsing-page" }, el("p", { class: "muted", text: "Pages you closed in the last 30 days, with their folders. Private windows are never recorded." }),
       thumbnailSettings(), list));
   let entries = [];
   const dayStart = offset => { const date = new Date(); date.setHours(0, 0, 0, 0); date.setDate(date.getDate() - offset); return date.getTime(); };
@@ -255,11 +211,12 @@ export async function renderBrowsingRewind(app) {
       days.get(day).push(entry);
     }
     list.replaceChildren(...[...days.entries()].map(([day, items]) => el("section", { class: "browsing-day" }, el("h2", { text: day }),
-      el("ol", {}, groupRuns(items).map(run => run.length > 1 && run[0].groupId
+      el("ol", {}, groupRuns(items).map(run => run[0].groupId && (run.length > 1 || run[0].reason === "clear")
         ? el("li", { class: "browsing-group" },
-          el("div", { class: "browsing-group-head" }, el("strong", { text: ["cleanup", "archive"].includes(run[0].reason) ? `Tab cleanup · ${run.length} tabs` : `${run[0].folder ?? "Folder"} · ${run.length} tabs` }),
+          el("div", { class: "browsing-group-head" }, el("strong", { text: run[0].reason === "clear" ? "Recently Cleared" : ["cleanup", "archive"].includes(run[0].reason) ? `Tab cleanup · ${run.length} tabs` : `${run[0].folder ?? "Folder"} · ${run.length} tabs` }),
             el("span", { class: "muted", text: new Date(run[0].at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) }),
-            el("button", { class: "ghost", onclick: () => restore(run.map(entry => entry.id)) }, "Restore all")),
+            el("button", { class: "ghost", disabled: run[0].reason === "clear" && run.every(entry => entry.restoredAt) && !search.value,
+              onclick: () => run[0].reason === "clear" ? restore([], run[0].groupId) : restore(run.map(entry => entry.id)) }, "Restore all")),
           el("ol", {}, run.map(row)))
         : row(run[0]))))));
   }
@@ -281,11 +238,11 @@ export async function renderBrowsingRewind(app) {
         : entry.icon ? el("img", { class: "browsing-icon", src: entry.icon, alt: "" }) : el("span", { class: "browsing-icon" }, icon("globe")),
       el("span", { class: "browsing-copy" }, el("strong", { text: entry.title }), el("span", { class: "muted", text: [host, where, REASONS[entry.reason]].filter(Boolean).join(" · ") })),
       el("span", { class: "num", text: new Date(entry.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) }),
-      el("button", { class: "ghost", onclick: () => restore([entry.id]) }, entry.restoredAt ? "Open again" : "Restore"),
+      el("button", { class: "ghost", onclick: () => restore([entry.id]), hidden: entry.reason === "clear" && !entry.restoredAt }, entry.restoredAt ? "Open again" : "Restore"),
       el("button", { class: "ghost", "aria-label": `Forget ${entry.title}`, onclick: async () => { await call("browsing.delete", { id: entry.id }); load(); } }, "×"));
   }
-  async function restore(ids) {
-    try { const result = await bridge.browser("browsingRestore", { ids }); toast(`Restored ${result.restored} page${result.restored === 1 ? "" : "s"}`); load(); }
+  async function restore(ids, clearedBatch = null) {
+    try { const result = await bridge.browser("browsingRestore", { ids, clearedBatch }); toast(`Restored ${result.restored} page${result.restored === 1 ? "" : "s"}`); load(); }
     catch (error) { toast(errorText(error), "bad"); }
   }
   search.addEventListener("input", () => { clearTimeout(search.timer); search.timer = setTimeout(load, 200); });
@@ -314,73 +271,8 @@ const BRIEFING_SECTIONS = [["attention", "Needs your attention"], ["upcoming", "
 /* What needs you, what's next and what finished, from Lima's own records
  * and the calendar you connected. Every item opens the real thing; marked
  * reviewed, it isn't shown again. */
-export async function renderBriefing(app, id = null) {
-  setPage("Daily briefing", "calendar");
-  const body = el("main", { class: "page narrow briefing-page" });
-  app.replaceChildren(bar("Daily briefing", el("button", { class: "ghost", onclick: () => draw(null) }, "Refresh")), body);
-  const greeting = () => { const hour = new Date().getHours(); return hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"; };
-  async function draw(which) {
-    body.replaceChildren(skeleton(5));
-    let briefing, history, settings;
-    try { [briefing, history, settings] = await Promise.all([call("briefing.get", which ? { id: which } : {}), call("briefing.history"), call("briefing.settings", {})]); }
-    catch (error) { body.replaceChildren(el("p", { class: "error", text: errorText(error) })); return; }
-    const when = new Date(briefing.createdAt);
-    const time = at => at ? new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
-    const dismiss = async ids => { await call("briefing.dismiss", { ids }); draw(which); };
-    const open = item => { if (item.link) bridge.openTab(item.link); };
-    const sections = BRIEFING_SECTIONS.map(([key, title]) => {
-      const items = briefing.items.filter(item => item.section === key);
-      if (!items.length) return null;
-      return el("section", { class: `card briefing-section briefing-${key}` }, el("h2", { text: title }),
-        el("ul", {}, items.map(item => el("li", {},
-          el("span", { class: "num briefing-time", text: key === "upcoming" ? time(item.at) : "" }),
-          el("button", { class: "briefing-item", disabled: !item.link, onclick: () => open(item) }, el("strong", { text: item.title }), el("span", { class: "muted", text: item.detail })),
-          el("button", { class: "ghost", title: "Don't show this again", onclick: () => dismiss([item.id]) }, "Reviewed")))));
-    }).filter(Boolean);
-    body.replaceChildren(
-      el("header", { class: "briefing-head" }, el("h1", { text: which ? "Briefing" : greeting() }),
-        el("p", { class: "muted", text: when.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" }) + (which ? ` · ${time(briefing.createdAt)}` : "") })),
-      ...(sections.length ? sections : [empty("check", "Nothing needs you, and nothing new finished. Enjoy the quiet.")]),
-      briefing.items.length ? el("div", { class: "row" },
-        el("button", { class: "ghost", onclick: () => dismiss(briefing.items.map(item => item.id)) }, "Mark all reviewed"),
-        el("button", { class: "ghost", title: "Sends these titles to your AI provider", onclick: () => bridge.openTab(`about:lima?chat=new&prompt=${encodeURIComponent(`Give me a short, friendly summary of my day from these items (don't add anything that isn't here):\n\n${briefing.items.map(item => `- ${item.title} (${item.detail}${item.at ? `, ${new Date(item.at).toLocaleString()}` : ""})`).join("\n")}`)}`) }, "Summarize with AI…")) : null,
-      history.length ? el("details", { class: "briefing-history" }, el("summary", {}, `Past briefings · ${history.length}`),
-        el("ul", {}, history.map(entry => el("li", {}, el("button", { class: "ghost", onclick: () => draw(entry.id) },
-          `${new Date(entry.createdAt).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })} · ${entry.items.length} item${entry.items.length === 1 ? "" : "s"}`))))) : null,
-      briefingSettingsCard(settings));
-  }
-  draw(id);
-}
+const STEP_ICONS = { open: "globe", click: "pointer", fill: "edit", select: "menu", wait: "clock", press: "key" };
 
-function briefingSettingsCard(settings) {
-  const enabled = el("input", { type: "checkbox", checked: !!settings.enabled });
-  const time = el("input", { type: "time", value: `${String(Math.floor(settings.time / 60)).padStart(2, "0")}:${String(settings.time % 60).padStart(2, "0")}`, "aria-label": "Delivery time" });
-  const names = ["S", "M", "T", "W", "T", "F", "S"];
-  const days = names.map((name, index) => el("input", { type: "checkbox", checked: settings.days.includes(index + 1), "aria-label": ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][index] }));
-  const sources = [["calendar", "Calendar events"], ["schedules", "Scheduled tasks"], ["agents", "Agent work"], ["approvals", "Approvals"]]
-    .map(([key, label]) => [key, el("input", { type: "checkbox", checked: settings[key] !== false }), label]);
-  const save = () => {
-    const [hours, minutes] = time.value.split(":").map(Number);
-    call("briefing.settings", { settings: { ...settings, enabled: enabled.checked, time: (hours || 0) * 60 + (minutes || 0),
-      days: days.map((box, index) => box.checked ? index + 1 : 0).filter(Boolean), ...Object.fromEntries(sources.map(([key, box]) => [key, box.checked])) } })
-      .then(() => toast("Briefing settings saved")).catch(error => toast(errorText(error), "bad"));
-  };
-  for (const input of [enabled, time, ...days, ...sources.map(([, box]) => box)]) input.addEventListener("change", save);
-  return el("details", { class: "card briefing-settings" }, el("summary", {}, "Delivery"),
-    el("label", { class: "row" }, enabled, "Prepare a briefing each morning"),
-    el("label", { class: "row" }, "At", time),
-    el("div", { class: "row briefing-days", role: "group", "aria-label": "Days" }, days.map((box, index) => el("label", {}, box, names[index]))),
-    el("div", { class: "row", role: "group", "aria-label": "Include" }, sources.map(([, box, label]) => el("label", {}, box, ` ${label}`))),
-    el("p", { class: "muted", text: "Built on your Mac from Lima's tasks and the calendar you connected. If Lima is closed at that time, it's ready when you open it." }));
-}
-
-// MARK: Teach Lima — automations
-
-const STEP_ICONS = { open: "globe", click: "arrow", fill: "paragraph", select: "list", press: "send", wait: "history", download: "download", manual: "key" };
-
-/* Your recorded automations. One opens for review: rename it, reorder,
- * turn off or edit steps, turn a typed value into a parameter, choose when
- * it may run, and test it (a supervised run you step through). */
 export async function renderAutomations(app, id = null) {
   setPage("Automations", "bolt");
   const body = el("main", { class: "page narrow automations-page" });
@@ -432,13 +324,6 @@ export async function renderAutomations(app, id = null) {
         el("input", { type: parameter.type === "date" ? "date" : "text", value: parameter.defaultValue ?? "", "aria-label": `Default for ${parameter.label}`,
           onchange: event => { parameter.defaultValue = event.target.value; save(); } }),
         el("button", { class: "ghost", onclick: () => { automation.parameters.splice(index, 1); save(); } }, "Remove"))))) : null;
-    const time = automation.schedule ? `${String(Math.floor(automation.schedule.time / 60)).padStart(2, "0")}:${String(automation.schedule.time % 60).padStart(2, "0")}` : "09:00";
-    const scheduled = el("input", { type: "checkbox", checked: !!automation.schedule, disabled: !automation.tested });
-    const at = el("input", { type: "time", value: time, disabled: !automation.schedule });
-    const agents = el("input", { type: "checkbox", checked: !!automation.agents, disabled: !automation.tested });
-    scheduled.addEventListener("change", () => { automation.schedule = scheduled.checked ? { time: 9 * 60, days: [] } : null; save(); });
-    at.addEventListener("change", () => { const [h, m] = at.value.split(":").map(Number); automation.schedule = { ...(automation.schedule ?? { days: [] }), time: h * 60 + m }; save(); });
-    agents.addEventListener("change", () => { automation.agents = agents.checked; save(); });
     body.replaceChildren(
       el("header", { class: "automation-head" }, title, el("p", { class: "muted", text: `${new URL(automation.site).host} · version ${automation.revision}` })),
       automation.tested ? null : el("p", { class: "notice", text: "Review the steps, then run a supervised test: Lima does one step at a time and waits for you. After a test passes it can run on its own." }),
@@ -448,11 +333,6 @@ export async function renderAutomations(app, id = null) {
         el("button", { class: "ghost danger", onclick: async () => { if (confirm(`Delete “${automation.title}”?`)) { await call("automation.delete", { id: automation.id }); bridge.openTab("about:lima?view=automations"); } } }, "Delete")),
       el("section", { class: "card" }, el("h2", { text: "Steps" }), steps, addWait),
       parameters,
-      el("section", { class: "card" }, el("h2", { text: "Run automation" }),
-        el("label", { class: "row" }, el("input", { type: "checkbox", checked: true, disabled: true }), "When I ask (⌘T → its name, or here)"),
-        el("label", { class: "row" }, scheduled, "Every day at", at),
-        el("label", { class: "row" }, agents, "When an authorized agent asks (you approve each run)"),
-        automation.tested ? null : el("p", { class: "muted", text: "Scheduling and agents unlock after a test run." })),
       automation.runs.length ? el("section", { class: "card" }, el("h2", { text: "History" }), el("ul", { class: "list" }, [...automation.runs].reverse().map(entry => el("li", {},
         el("span", { class: "grow" }, el("strong", { text: entry.ok ? "Finished" : "Stopped" }), el("span", { class: "muted", text: ` · ${new Date(entry.at).toLocaleString()} · ${entry.by}${entry.supervised ? " · test" : ""}` }),
           entry.error ? el("div", { class: "error", text: entry.error }) : null),
@@ -482,27 +362,11 @@ export async function renderTools(app) {
       bridge.openTab(`about:lima?note=${encodeURIComponent(note.id)}`);
     } catch (error) { fail(error); }
   };
-  const autonomous = await call("chat.autonomous").catch(() => []);
-  const working = autonomous.filter(chat => chat.running).length;
   const SECTIONS = [
-    ["AI that works for you", [
-      { icon: "bolt", hue: 42, title: "Autonomous mode", text: "Let a workspace finish its task without routine approvals. Payments, sign-ins and Lima's security settings always stay with you.",
-        status: autonomous.length ? `${autonomous.length} autonomous${working ? ` · ${working} working now` : ""}` : "Off in every chat",
-        how: "Switch it on in a workspace chat's header, from the Companion, or for a scheduled task.",
-        actions: [["Open workspaces", open("about:lima?view=workspaces")], ["Manage", open("about:lima?view=integrations&section=agents")]] },
-      { icon: "calendar", hue: 205, title: "Scheduled tasks", text: "Have an agent do something at a set time or on repeat — optionally autonomously.",
-        actions: [["Open", open("about:lima?view=schedules")]] },
-      { icon: "spark", hue: 268, title: "Teach Lima", text: "Do a task on a website once; Lima turns it into steps it can repeat, on demand or on a schedule.",
-        actions: [["Automations", open("about:lima?view=automations")]] },
-      { icon: "agents", hue: 222, title: "Collaboration map", text: "See an agent's helpers, what each is doing and how their work fits together.",
-        how: "Open a workspace chat, then its Agents view." },
-      { icon: "calendar", hue: 30, title: "Daily briefing", text: "Your day at a glance: meetings, scheduled tasks, what needs you and what your agents finished.",
-        actions: [["Open", open("about:lima?view=briefing")]] },
-    ]],
     ["Browse", [
       { icon: "redo", hue: 225, title: "Rewind this tab", text: "Every page a tab visited, on a timeline with pictures. Click one to jump back.",
         how: "Click the double arrow to the left of Back." },
-      { icon: "history", hue: 250, title: "Browsing Rewind", text: "Pages you closed, with the space and folder they were in — restore one or a whole group.",
+      { icon: "history", hue: 250, title: "Browsing Rewind", text: "Pages you closed, with their folders — restore one or a whole group.",
         actions: [["Open", open("about:lima?view=rewind")]] },
       { icon: "check", hue: 150, title: "Smart tab cleanup", text: "The broom tidies your temporary tabs and sorts them into groups like Shopping or Development, with Undo. Or review every tab and choose what changes.",
         how: "Click the broom on the line above your open tabs.", actions: [["Review tabs", open("about:lima?view=cleanup")]] },
@@ -512,7 +376,7 @@ export async function renderTools(app) {
         how: "⇧⌘2 anywhere (change it in Settings → Search).", actions: [["Select an area", extract]] },
     ]],
     ["Notes", [
-      { icon: "canvas", hue: 268, title: "Research board", text: "Collect sources and ideas as cards, connect them, and let an agent compare and cite.",
+      { icon: "canvas", hue: 268, title: "Research board", text: "Collect sources and ideas as cards, connect them, and link related material.",
         actions: [["New board", board]] },
       { icon: "note", hue: 205, title: "Living & connected notes", text: "Notes with live values, checklists and formulas, linked to related notes and shown on a graph.",
         actions: [["Notebook", open("about:lima?view=notes")], ["How it works", open("about:lima?view=notes-help")]] },
@@ -520,10 +384,6 @@ export async function renderTools(app) {
         how: "On a recipe page, search “Import recipe”.", actions: [["Show command", () => bridge.browser("toolsOpen", { command: "import recipe" }).catch(fail)]] },
       { icon: "check", hue: 140, title: "Milestones", text: "Tag a checklist item #milestone and tick it off for a little celebration.",
         how: "Celebration style is in Settings → Appearance." },
-    ]],
-    ["Connect your AI tools", [
-      { icon: "integrations", hue: 205, title: "Lima in Claude Code, Codex, OpenCode and more", text: "Give your AI tools your notes, search and activity through Lima's MCP server.",
-        actions: [["Set up", open("about:lima?view=integrations&section=data")]] },
     ]],
   ];
   const card = item => el("article", { class: "tool-card", style: `--tool-hue: ${item.hue}` },

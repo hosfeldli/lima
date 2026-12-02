@@ -14,7 +14,6 @@ import LimaAuthorization
 
     #expect(helper.parentID == parentID && helper.temporary == true && helper.task == "Find pricing pages")
     #expect(helper.directory == parent.directory)
-    #expect(helper.terminalID == nil)
     #expect(try await runtime.conversations.get(helper.conversationID!).workspaceID == helper.id)
 
     // The parent's agent sees its helpers; a helper can't spawn more.
@@ -95,7 +94,6 @@ import LimaAuthorization
     #expect(await runtime.workspacePrompts.permittedPaths(token, family: id, url: "http://localhost:3000/", action: "click") == Set(["/", "/details", "/search"]))
     #expect(await runtime.workspacePrompts.permittedPaths(token, family: id, url: "http://localhost:3000/", action: "type") == nil)
     #expect(await runtime.workspacePrompts.permittedPaths(token, family: "another", url: "http://localhost:3000/", action: "click") == nil)
-    await runtime.terminals.closeAll()
 }
 
 @Test(.timeLimit(.minutes(1))) func browserAnswersTabRequestsForTheAgent() async throws {
@@ -136,7 +134,6 @@ import LimaAuthorization
     #expect(await call(runtime, "fs.list", ["path": .string("/etc")]).error?.code == .notAuthorized)
     #expect(await call(runtime, "fs.list", ["path": .string("~/Library")]).error?.code == .notAuthorized)
     #expect(await call(runtime, "fs.read", ["path": .string(workspace.directory + "/src/main.py")], origin: .mcp).error?.code == .notAuthorized)
-    if let t = workspace.terminalID { try await runtime.terminals.close(t) }
 }
 
 @Test func whisperMarkersAreRemovedFromDictation() {
@@ -184,7 +181,6 @@ import LimaAuthorization
     #expect(sent.ok)
     #expect(await waiting.value.result?["values"] == .object(answers))
     #expect(await runtime.workspacePrompts.list().arrayValue?.isEmpty == true)
-    if let terminal = created.result?["terminalID"]?.stringValue { try await runtime.terminals.close(terminal) }
 }
 
 @Test(.timeLimit(.minutes(1))) func locationRequestDoesNotQueryTheBrowserWithoutApproval() async throws {
@@ -206,7 +202,6 @@ import LimaAuthorization
     #expect(declined.ok)
     #expect(await waiting.value.result == .object(["approved": .bool(false)]))
     #expect(runtime.browserCalls.pendingIDs.isEmpty)
-    if let terminal = created.result?["terminalID"]?.stringValue { try await runtime.terminals.close(terminal) }
 }
 
 @Test func routineBrowserPlansSkipThePromptAndRealMoneyPlansAlwaysAsk() async throws {
@@ -239,7 +234,6 @@ import LimaAuthorization
         let result = await wager.value
         #expect(result.result?["approved"]?.boolValue == answer)
     }
-    await runtime.terminals.closeAll()
 }
 
 private func pendingPrompt(_ runtime: Runtime) async throws -> JSONValue {
@@ -272,7 +266,6 @@ private func pendingPrompt(_ runtime: Runtime) async throws -> JSONValue {
     let shared = await call(runtime, "workspace.browserPlan", plan, origin: .chat, workspace: helper.id)
     #expect(shared.result?["session"]?.stringValue == token)
     #expect(await runtime.workspacePrompts.permittedPaths(token, family: leadID, url: "https://stake.example/casino/games/blackjack", action: "click") != nil)
-    await runtime.terminals.closeAll()
 }
 
 @Test func onceApprovalsDontCoverMoneyStepsButTaskApprovalsDo() async {

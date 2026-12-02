@@ -24,6 +24,7 @@ struct BrowsingEntry: Codable, Equatable, Sendable {
     /// Pages closed together (a folder, a cleanup) share one.
     var groupId: String?
     var restoredAt: Double?
+    var recovery: JSONValue?
 }
 
 extension Runtime {
@@ -43,6 +44,9 @@ extension Runtime {
                 entry.title = String(entry.title.prefix(300))
                 entry.icon = entry.icon.flatMap { $0.count <= 8000 && ($0.hasPrefix("data:image/") || $0.hasPrefix("https://")) ? $0 : nil }
                 entry.thumbnail = entry.thumbnail.flatMap { $0.count <= 60_000 && $0.hasPrefix("data:image/jpeg;base64,") ? $0 : nil }
+                if entry.reason != "clear" || (try? JSONEncoder().encode(entry.recovery))?.count ?? Int.max > 196_608 {
+                    entry.recovery = nil
+                }
                 try await self.store.put(entry, collection: Self.browsingCollection, id: entry.id)
             }
             // 30 days and 3,000 pages.
@@ -59,8 +63,18 @@ extension Runtime {
             var all = try await self.store.all(BrowsingEntry.self, collection: Self.browsingCollection)
             let terms = (params.optionalString("query") ?? "").lowercased().split(separator: " ").map(String.init)
             if !terms.isEmpty { all = all.filter { entry in terms.allSatisfy { entry.title.lowercased().contains($0) || entry.url.lowercased().contains($0) } } }
+            if let group = params.optionalString("groupId") { all = all.filter { $0.groupId == group } }
             if let since = params?["since"]?.doubleValue { all = all.filter { $0.at >= since } }
-            return try JSONValue.from(Array(all.sorted { $0.at > $1.at }.prefix(min(max(params?["limit"]?.intValue ?? 500, 1), 3000))))
+            let limit = min(max(params?["limit"]?.intValue ?? 500, 1), 3000)
+            return try JSONValue.from(all.sorted { $0.at > $1.at }.prefix(limit).map { entry in
+                var summary = entry
+                summary.recovery = nil
+                return summary
+            })
+        }
+        register("browsing.recovery") { [unowned self] params, context in
+            try browserOnly(context)
+            return try await self.store.get(BrowsingEntry.self, collection: Self.browsingCollection, id: params.string("id"))?.recovery ?? .null
         }
         register("browsing.markRestored") { [unowned self] params, context in
             try browserOnly(context)
@@ -71,17 +85,16 @@ extension Runtime {
             }
             return .null
         }
-        // Agents: your open tabs only with your OK, and cleanup only as a
-        // review you decide on.
+        // Surface cleanup through the regular browser window after approval.
         register("tabs.analyze") { [unowned self] _, context in
             guard context.origin != .browser else { throw BridgeError(.badRequest, "use the cleanup page") }
-            _ = try await self.approveAction(context, question: "Let \(await self.journalAgent(context).name) look at the tabs in your current space?",
+            _ = try await self.approveAction(context, question: "Allow this MCP connection to analyze tabs in your current browser window?",
                 facts: [.init(label: "Shares", value: "Tab titles and addresses, to suggest a cleanup")], risk: "access", allowTask: true, autonomy: false)
-            return try await self.browserCalls.call(self, kind: "tabsAnalyze", workspaceID: context.workspaceID ?? "", payload: [:])
+            return try await self.browserCalls.call(self, kind: "tabsAnalyze")
         }
         register("tabs.proposeCleanup") { [unowned self] _, context in
             guard context.origin != .browser else { throw BridgeError(.badRequest, "use the cleanup page") }
-            return try await self.browserCalls.call(self, kind: "tabsProposeCleanup", workspaceID: context.workspaceID ?? "", payload: [:])
+            return try await self.browserCalls.call(self, kind: "tabsProposeCleanup")
         }
         register("browsing.delete") { [unowned self] params, context in
             try browserOnly(context)

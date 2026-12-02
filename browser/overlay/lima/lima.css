@@ -920,49 +920,8 @@ zen-folder[lima-archiving] > .tab-group-label-container { opacity: .7; }
    menu in any theme, and when pointed at or disabled. */
 .lima-menuitem > .menu-icon { -moz-context-properties: stroke; stroke: currentColor; }
 
-/* Lima Assistant sits in the browser toolbar and keeps its chat alive when closed. */
-#lima-assistant-toggle {
-  appearance: none;
-  display: grid;
-  place-items: center;
-  flex: 0 0 30px;
-  width: 30px;
-  height: 30px;
-  align-self: center;
-  padding: 0;
-  border: 0;
-  border-radius: var(--lima-radius);
-  color: inherit;
-  background: transparent;
-}
-/* Sidebar closed: the Companion rests at the window's left edge, below the
- * window buttons (LimaAssistant carries it there with the sliding sidebar).
- * With the sidebar on the right it sits beside the window buttons. */
-:root[zen-right-side="true"] #lima-assistant-toggle[floating] { left: 74px; top: 6px; }
-#lima-assistant-toggle[floating] { position: fixed; left: 10px; top: 44px; z-index: 12; background: var(--lima-panel); color: var(--lima-ink); box-shadow: 0 4px 14px -6px rgb(0 0 0 / .3); }
-#lima-assistant-slot { flex: 0 0 36px; width: 36px; height: 36px; align-self: center; }
-#lima-assistant-toggle:hover,
-#lima-assistant-toggle[aria-expanded="true"] { background: var(--lima-hover); color: var(--lima-ink); }
-#lima-assistant-toggle:focus-visible { outline: 2px solid var(--lima-accent); outline-offset: -2px; }
-#lima-assistant-toggle > html|span {
-  width: 24px;
-  height: 24px;
-  background: currentColor;
-  mask: var(--lima-character) center / contain no-repeat;
-}
-#lima-assistant-toggle:is([data-activity="think"], [data-activity="planning"], [data-activity="read"], [data-activity="tabs"], [data-activity="write"], [data-activity="terminal"], [data-activity="test"]) > html|span {
-  animation: lima-assistant-breathe 2s ease-in-out infinite;
-}
-#lima-assistant-toggle:is([data-activity="read"], [data-activity="tabs"]) > html|span {
-  animation-name: lima-assistant-glance;
-}
-#lima-assistant-toggle:is([data-activity="write"], [data-activity="terminal"], [data-activity="test"]) > html|span {
-  animation-name: lima-assistant-tap;
-}
-#lima-assistant-toggle:is([data-activity="delegate"], [data-activity="complete"]) > html|span { animation: lima-assistant-hop 650ms steps(9) 1; }
 /* Attention is a small dot on the character, not a replacement for it.
    The reason and next step are in the chat and the Companion. */
-#lima-assistant-toggle[lima-attention]::after,
 zen-folder[lima-workspace]:is([lima-attention], [lima-task="blocked"]) > .tab-group-label-container > .tab-group-folder-icon::before {
   content: "";
   position: absolute;
@@ -979,33 +938,6 @@ zen-folder[lima-workspace]:is([lima-attention], [lima-task="blocked"]) > .tab-gr
   inset-block-start: -1px;
   inset-inline-end: -2px;
 }
-
-#lima-assistant-panel {
-  position: fixed;
-  z-index: 10;
-  top: var(--lima-assistant-top, 48px);
-  left: 8px;
-  width: min(362px, calc(100vw - 16px));
-  height: min(680px, calc(100vh - var(--lima-assistant-top, 48px) - 10px));
-  overflow: clip;
-  border: 1px solid var(--lima-line-strong);
-  border-radius: 16px;
-  background: var(--lima-bg);
-  box-shadow: 0 12px 38px rgb(0 0 0 / .14);
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transform: translateX(-22px) scale(.985);
-  transform-origin: top left;
-  transition: opacity 190ms ease, transform 240ms cubic-bezier(.2,.75,.25,1), visibility 240ms;
-}
-#lima-assistant-panel[open] {
-  opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
-  transform: none;
-}
-#lima-assistant-panel > browser { flex: 1; min-height: 0; width: 100%; height: 100%; }
 
 :root[lima-window] #zen-toast-container .zen-toast {
   --zen-toast-shortcut-background: var(--lima-hover);
@@ -1036,13 +968,6 @@ zen-folder[lima-workspace]:is([lima-attention], [lima-task="blocked"]) > .tab-gr
 @keyframes lima-assistant-glance { 30%, 46% { transform: translateX(2px) rotate(12deg); } 72% { transform: translateX(-2px) rotate(-6deg); } }
 @keyframes lima-assistant-tap { 22%, 50% { transform: translateY(2px) scale(1.08, .79); } 34%, 68% { transform: none; } }
 @keyframes lima-assistant-hop { 40% { transform: translateY(-3px) scale(1.08); } 65% { transform: translateY(1px) scale(.95); } }
-
-@media (prefers-reduced-motion: reduce) {
-  #lima-assistant-toggle > html|span { animation: none !important; }
-  #lima-assistant-panel { transition: none; }
-}
-
-#lima-assistant-toggle[data-personality]:not([data-personality="full"]) > html|span { animation: none; }
 
 .lima-music-notes {
   display: flex;
@@ -1216,8 +1141,7 @@ zen-folder:is([lima-agents], [lima-tabs], [lima-images])[collapsed] > .tab-group
 }
 
 #lima-assistant-toggle { flex-basis: 36px; width: 36px; height: 36px; background: var(--lima-bg); border: 1px solid var(--lima-line); }
-#lima-assistant-outside:not([hidden]) { position: fixed; inset: 0; z-index: 9; }
-#lima-assistant-outside[hidden], .lima-audio-outputs[hidden] { display: none; }
+.lima-audio-outputs[hidden] { display: none; }
 #lima-music input[type="range"] { appearance: none; height: 4px; background: var(--lima-line); border-radius: 4px; }
 #lima-music input[type="range"]::-moz-range-thumb { width: 9px; height: 9px; border: 1px solid var(--lima-bg); border-radius: 100%; background: var(--lima-fg); }
 #lima-dock .lima-audio-outputs button { display: flex; gap: 7px; padding: 5px 7px; align-items: center; text-align: start; width: 100%; border: 0; border-radius: 6px; background: transparent; color: inherit; }

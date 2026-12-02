@@ -104,6 +104,16 @@ extension Orchestrator {
 }
 
 extension Runtime {
+    static func workspaceRequest(in text: String) -> (requested: Bool, name: String?) {
+        let pattern = #"^\s*(?:please\s+)?create\s+(?:an?\s+)?(?:new\s+)?(?:AI\s+)?workspace\b(?:\s+(?:called|named)\s+(\*\*[^*\r\n]+\*\*|“[^”\r\n]+”|"[^"\r\n]+"|[^\r\n.!?]+))?"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
+              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return (false, nil) }
+        guard let range = Range(match.range(at: 1), in: text) else { return (true, nil) }
+        let marks = CharacterSet.whitespaces.union(CharacterSet(charactersIn: "*“”\""))
+        let name = String(text[range]).trimmingCharacters(in: marks)
+        return (true, name.isEmpty ? nil : name)
+    }
+
     private func taskTreeWithProviderAgents(_ id: String) async throws -> JSONValue {
         let tree = try await orchestrator.tree(id)
         let records = [tree["task"]].compactMap { $0 } + (tree["children"]?.arrayValue ?? [])

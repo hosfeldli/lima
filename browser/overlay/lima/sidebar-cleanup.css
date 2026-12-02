@@ -9,8 +9,8 @@
   opacity: 1 !important;
 }
 .pinned-tabs-container-separator[lima-tabs-bar] > toolbarseparator { display: none !important; }
-/* Clear is in the Clean up menu. Private windows have no cleanup, so keep Zen's. */
-.pinned-tabs-container-separator[lima-tabs-bar]:has(.lima-tabs-bar-clean) > .zen-workspace-close-unpinned-tabs-button { display: none !important; }
+/* Clear All is available from the bar in every window. */
+.pinned-tabs-container-separator[lima-tabs-bar]:has(.lima-tabs-bar-clear) > .zen-workspace-close-unpinned-tabs-button { display: none !important; }
 .lima-tabs-bar-split { display: flex; flex: 1 1 0; min-inline-size: 0; border-radius: 7px; }
 .lima-tabs-bar-split:hover { background: color-mix(in srgb, var(--lima-hover) 60%, transparent); }
 .lima-tabs-bar-button {
@@ -35,9 +35,11 @@
   & .lima-tabs-bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 .lima-tabs-bar-main { flex: 1; }
+.lima-tabs-bar-clear { flex: 0 0 auto; }
+.lima-tabs-bar-clear .lima-glyph { display: none; }
 .lima-tabs-bar-more { flex: none; padding: 0 3px; }
 .lima-tabs-bar-more .lima-glyph { inline-size: 11px; block-size: 11px; rotate: 90deg; }
-:root:not([zen-sidebar-expanded="true"]) :is(.lima-tabs-bar-split) { display: none; }
+:root:not([zen-sidebar-expanded="true"]) :is(.lima-tabs-bar-split, .lima-tabs-bar-clear) { display: none; }
 
 .lima-tabs-bar-clean .lima-glyph { transform-origin: 50% 20%; transition: rotate 120ms ease-out; }
 .lima-tabs-bar-clean:hover .lima-glyph { rotate: -10deg; }
@@ -90,3 +92,8 @@
   height: 16px;
   margin-inline-end: 10px;
 }
+
+.lima-folder-rule-form { display: grid; gap: 6px; margin-block: 8px; }
+.lima-folder-rule-form label { display: grid; gap: 4px; }
+.lima-folder-rule-form input { min-inline-size: 0; width: 100%; box-sizing: border-box; }
+.lima-folder-rule-form p:empty { display: none; }

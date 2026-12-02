@@ -5,26 +5,35 @@
  * and the sidebar's broom applies `automaticChanges` to temporary tabs.
  *
  * A tab is a plain object: { id, url, title, lastAccessed, pinned, essential,
- * selected, playing, sharing, busy, agent, downloading, shared, split, live,
- * folder, folderId, workspace, workspaceDone, unsavedInput, temporary,
+ * selected, playing, sharing, busy, downloading, split, live,
+ * folder, folderId, containerId, privateBrowsingId, unsavedInput, temporary,
  * unloaded, renamed }.
- * A folder is { id, label, parent, parentLabel, space, tabs, folders, kept },
+ * A folder is { id, label, parent, parentLabel, tabs, folders, kept },
  * where `tabs` and `folders` list what is directly inside it, and `kept` is
- * true for workspaces, anything in one, Lima's own folders and live folders. */
+ * true for permanent and live browser folders. */
 
 const DAY = 86_400_000;
 export const INACTIVE_DAYS = 14;
 
-/** The same page, whatever the tracking parameters and fragments. */
+const TRACKING_PARAMETERS = new Set([
+  "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "utm_id",
+  "fbclid", "gclid", "msclkid", "dclid", "mc_cid", "mc_eid",
+]);
+
+/** Keep the full address and remove only recognized tracking parameters. */
 export function pageKey(url) {
   try {
     const parsed = new URL(url);
     if (!/^https?:$/.test(parsed.protocol)) return url;
-    for (const name of [...parsed.searchParams.keys()]) {
-      if (/^(utm_|fbclid$|gclid$|mc_|ref$|ref_src$|igshid$|si$)/i.test(name)) parsed.searchParams.delete(name);
+    if (parsed.search) {
+      // Retain the original encoding and order of parameters the site may use.
+      const query = parsed.search.slice(1).split("&").filter(parameter => {
+        const name = new URLSearchParams(parameter).keys().next().value;
+        return !TRACKING_PARAMETERS.has(name);
+      });
+      parsed.search = query.join("&");
     }
-    parsed.hash = "";
-    return `${parsed.host.replace(/^www\./, "")}${parsed.pathname.replace(/\/$/, "")}${parsed.search}`;
+    return parsed.href;
   } catch { return url; }
 }
 
@@ -42,11 +51,10 @@ export function protection(tab, now = Date.now()) {
   if (tab.playing) return "Playing sound";
   if (tab.sharing) return "Sharing your camera, microphone or screen";
   if (tab.downloading) return "Downloading";
-  if (tab.agent) return "An agent is using it";
-  if (tab.shared) return "Shared with a workspace";
   if (tab.split) return "In a split view";
   if (tab.live) return "In a live folder, which updates itself";
   if (tab.unsavedInput) return "Has unsaved input";
+  if (tab.busy) return "Loading";
   if (TEMPORARY.test(tab.url ?? "") && now - (tab.lastAccessed || 0) < 60 * 60_000) return "Signing in or confirming right now";
   if (!/^https?:/.test(tab.url ?? "")) return "A Lima or browser page";
   return null;
@@ -80,8 +88,8 @@ export function clearerTitle(title, url) {
 
 /** Identifies one suggestion, with everything it would do. Before applying,
  * Lima looks again and skips any suggestion it would no longer make. */
-export function changeKey({ action, tabId = null, folderId = null, into = null, destination = null }) {
-  return JSON.stringify([action, tabId, folderId, into, ["group", "rename"].includes(action) ? destination : null]);
+export function changeKey({ action, tabId = null, folderId = null, into = null, destination = null, url = null, keepTabId = null }) {
+  return JSON.stringify([action, tabId, folderId, into, url, keepTabId, ["group", "rename"].includes(action) ? destination : null]);
 }
 
 const plural = (count, noun) => `${count} ${noun}${count === 1 ? "" : "s"}`;
@@ -102,7 +110,7 @@ function folderChanges(folders) {
   for (const folder of open) {
     const name = String(folder.label ?? "").trim().toLowerCase();
     if (taken.has(folder.id) || !name) continue;
-    const key = JSON.stringify([folder.space, folder.parent, name]);
+    const key = JSON.stringify([folder.parent, name]);
     const first = named.get(key);
     if (!first) { named.set(key, folder); continue; }
     taken.add(first.id);
@@ -136,25 +144,22 @@ export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, 
   const take = (tab, change) => { taken.add(tab.id); return { tabId: tab.id, title: tab.title, url: tab.url, ...change }; };
   const suggest = (id, title, detail, changes) => { if (changes.length) suggestions.push({ id, title, detail, changes }); };
 
-  // Exact duplicates: keep the most recently used copy. The same page in two
-  // workspaces isn't a duplicate, because each workspace needs its own.
+  // Keep the most recently used copy within the same browsing identity.
+  // Tabs in user-arranged groups and folders stay where the user put them.
   const byPage = new Map();
   for (const tab of open) {
-    const key = JSON.stringify([tab.workspace ?? null, pageKey(tab.url)]);
+    if (tab.grouped || tab.folderId || tab.folder || tab.renamed) continue;
+    const key = JSON.stringify([tab.containerId ?? 0, tab.privateBrowsingId ?? 0,
+      pageKey(tab.url), tab.title && tab.title !== tab.url ? tab.title : "", tab.applicationState ?? null]);
     if (!byPage.has(key)) byPage.set(key, []);
     byPage.get(key).push(tab);
   }
   const duplicates = [...byPage.values()].filter(group => group.length > 1).flatMap(group => {
     const [keep, ...rest] = [...group].sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
     taken.add(keep.id);
-    return rest.map(tab => take(tab, { action: "close", reason: `The copy you used last stays open${keep.folder ? ` in ${keep.folder}` : ""}` }));
+    return rest.map(tab => take(tab, { action: "close", keepTabId: keep.id, reason: `The copy you used last stays open${keep.folder ? ` in ${keep.folder}` : ""}` }));
   });
   suggest("duplicates", "Duplicate tabs", `${plural(duplicates.length, "tab")} ${duplicates.length === 1 ? "repeats" : "repeat"} a page that's already open.`, duplicates);
-
-  // Finished agent research: the workspace keeps its notes, its pages go.
-  const finished = open.filter(tab => !taken.has(tab.id) && tab.workspace && tab.workspaceDone)
-    .map(tab => take(tab, { action: "archive", reason: "Its task has finished. The workspace keeps its notes, chats and files" }));
-  suggest("completed", "Completed research", `${plural(finished.length, "page")} from finished agent tasks.`, finished);
 
   // Sign-in, confirmation and thank-you pages you've moved on from.
   const temporary = open.filter(tab => !taken.has(tab.id) && TEMPORARY.test(tab.url))
@@ -165,7 +170,7 @@ export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, 
   // are and are only unloaded.
   const days = tab => Math.floor((now - tab.lastAccessed) / DAY);
   const unused = open.filter(tab => !taken.has(tab.id) && now - (tab.lastAccessed || now) > inactiveDays * DAY);
-  const archived = archive ? unused.filter(tab => tab.temporary && !tab.workspace)
+  const archived = archive ? unused.filter(tab => tab.temporary && !tab.grouped && !tab.renamed)
     .map(tab => take(tab, { action: "archive", reason: `Not used for ${plural(days(tab), "day")}` })) : [];
   suggest("archive", "Unused tabs", `${plural(archived.length, "open tab")} you haven't used for ${inactiveDays} days. Archived tabs are in Browsing Rewind for 30 days.`, archived);
   const inactive = unused.filter(tab => !taken.has(tab.id) && !tab.unloaded)
@@ -176,23 +181,30 @@ export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, 
   // three or more from one site become a folder.
   const bySite = new Map();
   for (const tab of open) {
-    const site = !taken.has(tab.id) && !tab.folder && !tab.workspace && !tab.grouped ? siteOf(tab.url) : "";
+    const site = !taken.has(tab.id) && !tab.folder && !tab.grouped && !tab.renamed ? siteOf(tab.url) : "";
     if (!site) continue;
     if (!bySite.has(site)) bySite.set(site, []);
     bySite.get(site).push(tab);
   }
+  const sitesByFolder = new Map();
+  for (const tab of tabs) {
+    if (!tab.folderId) continue;
+    const sites = sitesByFolder.get(tab.folderId) ?? new Set();
+    sites.add(siteOf(tab.url));
+    sitesByFolder.set(tab.folderId, sites);
+  }
   const homes = new Map();
   for (const folder of folders) {
-    const sites = new Set(tabs.filter(tab => tab.folderId === folder.id).map(tab => siteOf(tab.url)));
-    const site = [...sites][0];
-    if (!folder.kept && folder.tabs.length >= 2 && sites.size === 1 && site && !homes.has(site)) homes.set(site, folder);
+    const sites = sitesByFolder.get(folder.id);
+    const site = sites?.values().next().value;
+    if (!folder.kept && folder.tabs.length >= 2 && site && sites.size === 1 && !homes.has(site)) homes.set(site, folder);
   }
   const related = [];
   const filed = [];
   for (const [site, group] of bySite) {
     const home = homes.get(site);
     if (home) filed.push(...group.map(tab => take(tab, { action: "file", into: home.id, destination: home.label, reason: `Everything in ${home.label} is from ${site}` })));
-    else if (group.length >= 3) related.push(...group.map(tab => take(tab, { action: "group", destination: folderName(site), reason: `${group.length} open tabs are from ${site}` })));
+    else if (group.length >= 2) related.push(...group.map(tab => take(tab, { action: "group", destination: folderName(site), reason: `${group.length} open tabs are from ${site}` })));
   }
   suggest("related", "Related tabs", `${plural(related.length, "tab")} could form ${plural(new Set(related.map(change => change.destination)).size, "folder")}.`, related);
   suggest("file", "Tabs that fit a folder", `${plural(filed.length, "tab")} could join the rest of ${filed.length === 1 ? "its" : "their"} site.`, filed);
@@ -202,7 +214,7 @@ export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, 
   const names = new Set(tabs.map(tab => fold(tab.title)));
   const renamed = [];
   for (const tab of open) {
-    if (taken.has(tab.id) || tab.renamed || !tab.folder || tab.workspace) continue;
+    if (taken.has(tab.id) || tab.renamed || !tab.folder || tab.keptFolder) continue;
     const title = clearerTitle(tab.title, tab.url);
     if (!title || names.has(fold(title))) continue;
     names.add(fold(title));
@@ -216,12 +228,12 @@ export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, 
   return { suggestions, protected: protectedTabs, total: tabs.length };
 }
 
-/** What the broom does without asking: only to temporary tabs (the loose
- * ones below the bar), compared only with each other. It closes and unloads
- * but never groups, since a folder would make them saved tabs. */
+/** The broom only closes obvious clutter from loose temporary tabs. */
 export function automaticChanges(tabs, options) {
-  return analyze(tabs.filter(tab => tab.temporary), { ...options, archive: false }).suggestions
-    .flatMap(suggestion => suggestion.changes).filter(change => ["close", "unload"].includes(change.action));
+  const loose = tabs.filter(tab => tab.temporary && !tab.grouped && !tab.renamed);
+  return analyze(loose, { ...options, archive: false }).suggestions
+    .filter(suggestion => suggestion.id === "duplicates")
+    .flatMap(suggestion => suggestion.changes);
 }
 
 /** What a suggestion does, in a few words. */

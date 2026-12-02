@@ -13,7 +13,7 @@ actor VectorStudio {
         return try summary(document, artwork, revision: document.current)
     }
 
-    func perform(_ method: String, workspace: Workspace, params: JSONValue?, browser: Bool) throws -> JSONValue {
+    func perform(_ method: String, workspace: StudioLocation, params: JSONValue?, browser: Bool) throws -> JSONValue {
         if method == "recent" { return store.recent(workspace: workspace.id).map(JSONValue.string) ?? .null }
         if method == "open" {
             let data = try ImageWorkspaceFiles.read(root: workspace.directory, path: params.string("path"))

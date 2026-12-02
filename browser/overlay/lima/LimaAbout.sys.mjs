@@ -1,6 +1,6 @@
 /* about:lima — every Lima surface is a page in a normal Zen tab, so tabs,
  * workspaces, Essentials, split view, Glance, session restore, history and
- * bookmarks apply to notes, terminals and chats exactly as to websites.
+ * bookmarks apply to notes and chats exactly as to websites.
  *
  * The page is untrusted content (not chrome): it runs in a content process
  * and reaches the runtime only through the LimaChild actor's narrow bridge.

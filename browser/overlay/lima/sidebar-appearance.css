@@ -60,9 +60,3 @@
     > .tab-stack > .tab-content {
   content-visibility: auto;
 }
-
-:root[lima-shade-workspaces][zen-sidebar-expanded="true"] #navigator-toolbox
-    zen-folder[lima-workspace][lima-layout]:not([collapsed]) {
-  background: color-mix(in srgb, currentColor 4%, transparent);
-  border-radius: 10px;
-}

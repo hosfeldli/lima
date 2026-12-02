@@ -19,21 +19,24 @@ test("a page's category comes from its site, and its part of the site", () => {
   }
 });
 
-test("only loose temporary tabs are sorted, in a fixed order", () => {
+test("only eligible loose tabs are sorted when at least two are related", () => {
   const tab = (id, url, extra = {}) => ({ id, url, temporary: true, ...extra });
   const sorted = categorize([
     tab("note", "about:lima?note=1"), tab("hub", "https://github.com/a"), tab("shop1", "https://etsy.com/a"), tab("shop2", "https://ebay.com/b"),
     tab("saved", "https://etsy.com/c", { temporary: false }), tab("mine", "https://etsy.com/d", { grouped: true }),
-    tab("agent", "https://etsy.com/e", { agent: true }), tab("other", "https://example.com/"),
+    tab("download", "https://etsy.com/e", { downloading: true }), tab("other", "https://example.com/"),
+    tab("d1", "https://unlisted.example/a"), tab("d2", "https://unlisted.example/b"),
+    tab("form", "https://ebay.com/new", { unsavedInput: true }),
   ]);
   assert.deepEqual(sorted.map(([name, tabs]) => [name, tabs.map(item => item.id)]),
-    [["Shopping", ["shop1", "shop2"]], ["Development", ["hub"]], ["Notes", ["note"]]]);
+    [["Shopping", ["shop1", "shop2"]], ["unlisted.example", ["d1", "d2"]]]);
 });
 
 test("every Lima page is listed once and belongs to one place", () => {
   const views = LIMA_PAGES.flatMap(page => [page.id, ...(page.also ?? [])]);
   assert.equal(new Set(views).size, views.length);
-  assert.equal(limaPage("context").id, "activity");
+  assert.equal(limaPage("notes-help").id, "notes");
+  assert.equal(limaPage("context"), null);
   assert.equal(limaPage("assistant"), null);
   assert.equal(limaPage(null), null);
   assert.deepEqual(limaPageGroups().flatMap(([, pages]) => pages), LIMA_PAGES);

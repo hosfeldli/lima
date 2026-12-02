@@ -14,8 +14,6 @@ let package = Package(
     targets: [
         .target(name: "LimaProtocol"),
         .target(name: "LimaAuthorization", dependencies: ["LimaProtocol"]),
-        .target(name: "CLimaPTY"),
-        .target(name: "LimaTerminal", dependencies: ["LimaProtocol", "CLimaPTY"]),
         .target(name: "LimaStorage"),
         .target(name: "LimaAgentSupervisor", dependencies: ["LimaProtocol", "LimaStorage"]),
         .target(name: "LimaNotes", dependencies: ["LimaStorage"]),
@@ -23,20 +21,19 @@ let package = Package(
         .target(name: "LimaContext", dependencies: ["LimaStorage"]),
         .target(
             name: "LimaRuntime",
-            dependencies: ["LimaProtocol", "LimaAuthorization", "LimaTerminal", "LimaStorage", "LimaAgentSupervisor",
+            dependencies: ["LimaProtocol", "LimaAuthorization", "LimaStorage", "LimaAgentSupervisor",
                            "LimaNotes", "LimaSearch", "LimaContext"],
             resources: [.copy("Resources/emoji-test.txt")]
         ),
         .executableTarget(
             name: "LimaHost",
-            dependencies: ["LimaRuntime", "LimaProtocol", "LimaAgentSupervisor", "LimaAuthorization"],
+            dependencies: ["LimaRuntime", "LimaProtocol", "LimaAuthorization"],
             exclude: ["Support"],
             linkerSettings: [.unsafeFlags(["-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__info_plist",
                                            "-Xlinker", Context.packageDirectory + "/Sources/LimaHost/Support/Info.plist"])]
         ),
         .testTarget(name: "LimaProtocolTests", dependencies: ["LimaProtocol"]),
         .testTarget(name: "LimaAuthorizationTests", dependencies: ["LimaAuthorization"]),
-        .testTarget(name: "LimaTerminalTests", dependencies: ["LimaTerminal"]),
         .testTarget(name: "LimaAgentSupervisorTests", dependencies: ["LimaAgentSupervisor", "LimaStorage"]),
         .testTarget(name: "LimaStorageTests", dependencies: ["LimaStorage"]),
         .testTarget(name: "LimaNotesTests", dependencies: ["LimaNotes", "LimaStorage"]),

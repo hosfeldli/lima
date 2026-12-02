@@ -311,12 +311,10 @@ extension Runtime {
         }
         register("support.diagnostics") { [unowned self] _, context in
             try userOnly(context)
-            async let readiness = self.discovery.readinessByProvider()
-            async let manifests = self.discovery.discoverAll()
             // Checking every nested binary takes a while, so not on an actor.
             let signature = await Task.detached { Support.signatureCheck(CodeTrust.bundleContents?.deletingLastPathComponent()) }.value
             let crashes = Support.passwordHelperCrashes()
-            var checks = [
+            let checks = [
                 Support.Check(id: "version", name: "Lima", state: "ok",
                               detail: "\(limaRuntimeVersion) on macOS \(ProcessInfo.processInfo.operatingSystemVersionString)"),
                 signature,
@@ -327,21 +325,6 @@ extension Runtime {
                               detail: crashes.map { $0 == 0 ? "No crashes this week." : "Crashed \($0) times this week. macOS only lets approved browsers start it." }
                                   ?? "Crash reports couldn't be listed."),
             ]
-            let states = await readiness
-            for manifest in await manifests {
-                let ready = states[manifest.provider.rawValue] ?? .notFound
-                let version = manifest.version.map { " (\($0))" } ?? ""
-                let detail = switch (manifest.status, ready) {
-                case (.notInstalled, _): "Not installed."
-                case (.versionProbeFailed, _): "Installed, but its version check failed."
-                case (_, .signedIn): "Signed in\(version)."
-                case (_, .configured): "Uses a provider from its own configuration\(version)."
-                case (_, .notFound): "Installed\(version), but no sign-in was found."
-                }
-                // Not using a provider isn't a problem.
-                let state = manifest.status == .notInstalled || (manifest.status == .available && ready != .notFound) ? "ok" : "warn"
-                checks.append(Support.Check(id: "provider.\(manifest.provider.rawValue)", name: manifest.provider.rawValue.capitalized, state: state, detail: detail))
-            }
             return try JSONValue.from(checks)
         }
         register("data.export") { [unowned self] params, context in
@@ -352,6 +335,16 @@ extension Runtime {
             let count = try await self.exportData(to: root)
             if params?["reveal"]?.boolValue != false { await MainActor.run { NSWorkspace.shared.activateFileViewerSelecting([root]) } }
             return .object(["path": .string(root.path), "notes": .number(Double(count.notes)), "workspaces": .number(Double(count.workspaces))])
+        }
+        register("data.exportConversations") { [unowned self] params, context in
+            try userOnly(context)
+            let stamp = DateFormatter.snapshotStamp.string(from: Date())
+            let suffix = UUID().uuidString.prefix(8)
+            let root = params.optionalString("path").map { URL(fileURLWithPath: $0) }
+                ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads/Lima Conversations \(stamp)-\(suffix)")
+            let count = try await LegacyConversationExport.write(store: self.store, data: self.paths.data.resolvingSymlinksInPath(), to: root)
+            if params?["reveal"]?.boolValue != false { await MainActor.run { NSWorkspace.shared.activateFileViewerSelecting([root]) } }
+            return .object(["path": .string(root.path), "conversations": .number(Double(count))])
         }
         register("storage.snapshots") { [unowned self] _, context in
             try userOnly(context)
@@ -382,7 +375,7 @@ extension Runtime {
         var count = 0
         for note in await notes.all() where note.trashedAt == nil {
             var markdown = note.markdown
-            for match in markdown.matches(of: /lima-attachment:([A-Za-z0-9_\-]+)/).reversed() {
+            for match in markdown.matches(of: /lima-attachment:([A-Za-z0-9_\-]+)(?:\.pdf)?/).reversed() {
                 let id = String(match.1)
                 guard let data = try? await store.attachment(id: id) else { continue }
                 let name = "\(id).\(ImageKind.extensionFor(data))"
@@ -413,6 +406,7 @@ enum ImageKind {
         if head.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return "png" }
         if head.starts(with: [0xFF, 0xD8, 0xFF]) { return "jpg" }
         if head.starts(with: [0x47, 0x49, 0x46]) { return "gif" }
+        if head.starts(with: "%PDF-".utf8) { return "pdf" }
         if head.count >= 12, head[8...11] == [0x57, 0x45, 0x42, 0x50] { return "webp" }
         return "bin"
     }

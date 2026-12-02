@@ -1,16 +1,12 @@
 /* What each Notebook view shows. Pure (no Gecko APIs), so `browser/tests`
  * runs it in Node. `summary` is a row of notes.list. */
 export const COLLECTIONS = [
-  ["all", "All Notes"], ["recent", "Recent"], ["favorites", "Favorites"], ["unfiled", "Unfiled"], ["archive", "Archive"],
+  ["all", "All Notes"], ["favorites", "Favorites"], ["recent", "Recent"], ["folders", "Folders"], ["trash", "Trash"],
 ];
 const RECENT_MS = 14 * 86_400_000;
 
-/** `folder` is the note's folder ({ archived, isDefault }), `workspaces` the
- * ids it's linked to, and `project` the workspace being shown, or null.
- * Unfiled notes are in no folder of yours and no workspace. */
-export function showsNote({ collection = "all", project = null, summary, folder, workspaces = [], now = Date.now() }) {
-  if (!summary || summary.trashed) return false;
-  if (project && !workspaces.includes(project)) return false;
+export function showsNote({ collection = "all", summary, folder, now = Date.now() }) {
+  if (!summary || summary.trashed || collection === "trash") return false;
   // Archived notes show only in Archive.
   const archived = !!folder?.archived || !!summary.archived;
   if (collection === "archive") return archived;
@@ -18,13 +14,13 @@ export function showsNote({ collection = "all", project = null, summary, folder,
   switch (collection) {
     case "recent": return now - (summary.modifiedAt || 0) <= RECENT_MS;
     case "favorites": return !!summary.favorite;
-    case "unfiled": return !!folder?.isDefault && !workspaces.length;
+    case "folders": return !folder?.isDefault;
     default: return true;
   }
 }
 
-/** Pinned in this workspace first, then (in Recent) the latest change. */
-export function sortNotes(rows, { collection = "all", pinned = new Set() } = {}) {
-  return [...rows].sort((a, b) => Number(pinned.has(b.id)) - Number(pinned.has(a.id)) ||
+/** Pinned notes first, followed by the most recent edits in Recent. */
+export function sortNotes(rows, { collection = "all" } = {}) {
+  return [...rows].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) ||
     (collection === "recent" ? (b.modifiedAt || 0) - (a.modifiedAt || 0) : 0));
 }

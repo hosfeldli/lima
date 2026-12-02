@@ -224,7 +224,6 @@ export async function loadPrefs() {
   if (!bridge) return;
   await prefs.load({ load: () => call("pages.prefs"), save: (key, value) => call("pages.setPref", { key, value }) });
   onEvent(({ event, data }) => {
-    // Text left for a chat is taken by that chat, once.
     if (event !== "pages.pref" || typeof data?.key !== "string" || data.key.startsWith("insert.")) return;
     call("pages.pref", { key: data.key }).then(value => prefs.update(data.key, value), () => {});
   });
@@ -491,7 +490,7 @@ document.addEventListener("click", async event => {
 });
 
 /* The block menu's actions (rich-content.js): Copy, Save to note, Duplicate,
- * Export and Continue with AI. A block keeps its current state (your inputs). */
+ * Export. A block keeps its current state (your inputs). */
 const fence = (kind, spec) => `\`\`\`${kind}\n${JSON.stringify(spec, null, 2)}\n\`\`\``;
 document.addEventListener("lima-artifact", async event => {
   const { action, kind, spec, text } = event.detail ?? {};
@@ -520,8 +519,7 @@ document.addEventListener("lima-artifact", async event => {
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
-    } else if (action === "continue") {
-      bridge.openTab(`about:lima?chat=new&prompt=${encodeURIComponent(`Here's an interactive result I'm working with (my current values are in it):\n\n${source}\n\n`)}`);
+
     }
   } catch (error) { console.error("[lima] block action failed", error); }
 });
@@ -573,6 +571,25 @@ function inlineText(node, text, attachments) {
         if (href.startsWith("about:lima")) a.addEventListener("click", e => { e.preventDefault(); bridge.openTab(href); });
         else a.target = "_blank";
         node.append(a);
+      } else if (/^lima-attachment:[0-9a-f-]{36}\.pdf$/i.test(href) && attachments) {
+        const label = match[5];
+        const link = el("a", { href, title: "Download PDF" }, label);
+        link.addEventListener("click", async event => {
+          event.preventDefault();
+          if (link.closest("[contenteditable=true]")) return;
+          try {
+            const source = await attachments(href.slice("lima-attachment:".length));
+            const filename = label.replace(/[\\/:*?"<>|]/g, "-").replace(/\.pdf$/i, "") + ".pdf";
+            const download = el("a", { href: source, download: filename });
+            link.after(download);
+            download.click();
+            download.remove();
+          } catch (error) {
+            link.title = "Attachment is unavailable";
+            console.error("[lima] PDF download failed", error);
+          }
+        });
+        node.append(link);
       } else node.append(match[5]);
     } else if (match[7]) node.append(el("code", { text: match[8] }));
     else if (match[9]) node.append(el("strong", { text: match[10] }));

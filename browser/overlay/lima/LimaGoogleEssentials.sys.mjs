@@ -1,4 +1,4 @@
-import { tabURL } from "resource://lima/LimaWorkspaces.sys.mjs";
+import { tabURL } from "resource://lima/LimaTabs.sys.mjs";
 
 const origins = { mail: "https://mail.google.com", calendar: "https://calendar.google.com" };
 

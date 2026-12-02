@@ -1,10 +1,10 @@
 /* Preferences and browser events for rendering the native sidebar rows. */
 import { SIDEBAR_PREFS, sidebarWidth } from "resource://lima/LimaSidebarActions.sys.mjs";
-import { tabURL } from "resource://lima/LimaWorkspaces.sys.mjs";
+import { tabURL } from "resource://lima/LimaTabs.sys.mjs";
 import { LAZY_ROW_THRESHOLD, closeButtonMode, domainExtraHeight, domainsFit, shouldLazyRender, tabDomain } from "resource://lima-ui/sidebar-appearance.sys.mjs";
 
 const TAB_HEIGHT = "lima.tabs.height";
-const appearancePrefs = ["showDomains", "showGuides", "closeButtons", "lazyRows", "shadeWorkspaces"].map(name => SIDEBAR_PREFS[name][0]);
+const appearancePrefs = ["showDomains", "showGuides", "closeButtons", "lazyRows"].map(name => SIDEBAR_PREFS[name][0]);
 
 export const LimaSidebarAppearance = {
   install(win) {
@@ -73,7 +73,6 @@ export const LimaSidebarAppearance = {
       doc.style.setProperty("--lima-compact-domain-extra-height", `${domainExtraHeight(compactHeight)}px`);
       doc.toggleAttribute("lima-sidebar-hide-guides", !prefs.getBoolPref(SIDEBAR_PREFS.showGuides[0], SIDEBAR_PREFS.showGuides[2]));
       doc.setAttribute("lima-close-buttons", closeButtonMode(prefs.getStringPref(SIDEBAR_PREFS.closeButtons[0], SIDEBAR_PREFS.closeButtons[2])));
-      doc.toggleAttribute("lima-shade-workspaces", prefs.getBoolPref(SIDEBAR_PREFS.shadeWorkspaces[0], SIDEBAR_PREFS.shadeWorkspaces[2]));
       lazyRows = prefs.getBoolPref(SIDEBAR_PREFS.lazyRows[0], SIDEBAR_PREFS.lazyRows[2]);
       scheduleCount();
       if (showDomains && !wasShowingDomains) {

@@ -476,7 +476,6 @@ export const LimaMini = {
       return moved;
     }
     function openHandoffMenu(anchor) {
-      const main = mainWindow();
       const popup = doc.createXULElement("menupopup");
       const item = (label, run, key) => {
         const node = doc.createXULElement("menuitem");
@@ -486,26 +485,7 @@ export const LimaMini = {
         return node;
       };
       popup.append(item("Open in Lima", () => moveToMain(), "⌘O"));
-      try {
-        const { LimaWorkspaces } = ChromeUtils.importESModule("resource://lima/LimaWorkspaces.sys.mjs");
-        const roots = main ? LimaWorkspaces.roots(main) : [];
-        if (roots.length) {
-          const menu = doc.createXULElement("menu");
-          menu.setAttribute("label", "Open in Workspace");
-          const list = doc.createXULElement("menupopup");
-          for (const workspace of roots) {
-            list.append(item(workspace.name, () => moveToMain({ then: (target, tab) => LimaWorkspaces.addTab(target, workspace.id, tab).catch(log) })));
-          }
-          menu.append(list);
-          popup.append(menu);
-        }
-      } catch (error) { log(error); }
       popup.append(
-        item("Continue with an Agent…", () => {
-          const spec = gBrowser.currentURI.spec;
-          const name = gBrowser.selectedTab.label;
-          moveToMain({ then: target => target.dispatchEvent(new target.CustomEvent("LimaAssistantOpen", { detail: { draft: `Use this page: ${name}\n${spec}\n\n` } })) });
-        }),
         doc.createXULElement("menuseparator"),
         item("Save for Later", () => saveForLater()));
       (doc.getElementById("mainPopupSet") ?? root).append(popup);

@@ -1,6 +1,5 @@
 import Foundation
 import LimaProtocol
-import LimaTerminal
 
 struct WorkspaceArchive: Sendable {
     let zip: URL
@@ -99,7 +98,6 @@ extension Runtime {
     func archiveWorkspace(_ id: String) async throws -> JSONValue {
         let group = try await workspaces.beginRemoval(id)
         let ids = group.map(\.id)
-        var terminalsClosed = false
         do {
             let workspace = group[0]
             let summaries = await conversations.list()
@@ -109,12 +107,6 @@ extension Runtime {
                 throw BridgeError(.badRequest, "Stop the active workspace agents before archiving.")
             }
             let managed = workspace.parentID == nil ? await workspaces.ownsDirectory(workspace) : false
-            do {
-                try await terminals.closeForArchive(group.compactMap(\.terminalID), managedDirectory: managed ? workspace.directory : nil)
-                terminalsClosed = true
-            } catch TerminalServiceError.busy {
-                throw BridgeError(.badRequest, "Finish active terminal commands, clear pending input, and close other terminals using this folder before archiving.")
-            }
             let archive: WorkspaceArchive?
             if workspace.parentID == nil {
                 archive = try await Task.detached(priority: .utility) {
@@ -154,11 +146,6 @@ extension Runtime {
             ])
         } catch {
             await workspaces.cancelRemoval(ids)
-            if terminalsClosed {
-                for workspace in group where workspace.terminalID != nil && FileManager.default.fileExists(atPath: workspace.directory) {
-                    _ = try? await ensureTerminal(workspace)
-                }
-            }
             throw error
         }
     }

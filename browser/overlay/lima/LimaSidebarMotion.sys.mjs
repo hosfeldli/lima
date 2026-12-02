@@ -22,13 +22,13 @@ import { SETTLE } from "resource://lima/LimaMotion.sys.mjs";
 const HTML = "http://www.w3.org/1999/xhtml";
 const ROWS = ".tabbrowser-tab:not([zen-empty-tab], [zen-essential], [zen-glance-tab]), .tab-group-label-container";
 const REORDER_MS = 180;
-const MOVE_MS = 240;
+const MOVE_MS = 220;
 const PIN_MS = 260;
 const RESTORE_MS = 200;
-const CLOSE_MS = 160;
-const EXPAND_MS = 180;
+const CLOSE_MS = 140;
+const EXPAND_MS = 160;
 const COLLAPSE_MS = 160;
-const LEAVE_MS = 200;
+const LEAVE_MS = 220;
 const STAGGER_MS = 30;
 const STAGGER_CAP_MS = 150;
 /** Beyond this many leaving rows, they go as one group. */
@@ -57,7 +57,7 @@ function animate(row, frames, options) {
 }
 
 /** Stand-ins for rows that are gone, so they fade instead of vanishing. */
-function fadeOut(win, gone) {
+function fadeOut(win, gone, batch) {
   const doc = win.document;
   const layer = doc.createElementNS(HTML, "div");
   layer.className = "lima-motion-layer";
@@ -79,14 +79,14 @@ function fadeOut(win, gone) {
   // One that went into a closed folder travels to it. Others fade in place.
   const frames = index => [{ opacity: 1, scale: "1", translate: "0 0" }, { opacity: 0, scale: ".96",
     translate: targets[index] ? `${targets[index].left - gone[index].box.left}px ${targets[index].top - gone[index].box.top}px` : "0 0" }];
-  const grouped = gone.length > GROUP_ROWS;
+  const grouped = batch || gone.length > GROUP_ROWS;
   const animations = (grouped ? [layer] : [...layer.children]).map((node, index) => node.animate(grouped ? [{ opacity: 1 }, { opacity: 0 }] : frames(index),
     { duration: targets[index] && !grouped ? MOVE_MS : LEAVE_MS, delay: Math.min(index * STAGGER_MS, STAGGER_CAP_MS), easing: SETTLE, fill: "both" }));
   Promise.allSettled(animations.map(animation => animation.finished)).then(() => layer.remove());
 }
 
-export function captureSidebar(win) {
-  const play = capture(win);
+export function captureSidebar(win, options) {
+  const play = capture(win, options);
   const token = {};
   manual.set(win, token);
   const release = () => { if (manual.get(win) === token) manual.delete(win); };
@@ -99,11 +99,12 @@ export function captureSidebar(win) {
 }
 
 /** `quiet` leaves rows that come and go to Zen's own motion. */
-function capture(win, { quiet = false } = {}) {
+function capture(win, { quiet = false, batch = false } = {}) {
   if (win.closed || win.matchMedia("(prefers-reduced-motion: reduce)").matches) return () => {};
   const before = visibleRows(win);
-  const looks = new Map([...before.keys()].filter(row => row.localName === "tab")
-    .map(row => [row, { label: row.label, image: row.getAttribute("image") }]));
+  const looks = new Map([...before.keys()].map(row => [row, row.localName === "tab"
+    ? { label: row.label, image: row.getAttribute("image") }
+    : { label: row.parentElement.label, image: row.parentElement.iconURL }]));
   let played = false;
   return () => {
     if (played || win.closed) return;
@@ -136,7 +137,7 @@ function capture(win, { quiet = false } = {}) {
       if (box.width > 4) animate(row, [{ translate: `${old.left - box.left}px ${old.top - box.top}px`, opacity: .6 }, { translate: "0 0", opacity: 1 }], { duration: PIN_MS });
     }
     const filed = row => {
-      if (!row.isConnected || row.closing || after.has(row) || row.parentElement === before.get(row).parent || row.hasAttribute("zen-essential")) return null;
+      if (row.localName !== "tab" || !row.isConnected || row.closing || after.has(row) || row.parentElement === before.get(row).parent || row.hasAttribute("zen-essential")) return null;
       for (let group = row.group; group; group = group.group) {
         const label = after.get(group.querySelector(":scope > .tab-group-label-container"));
         if (label) return label;
@@ -144,9 +145,10 @@ function capture(win, { quiet = false } = {}) {
       return null;
     };
     const gone = [...before].filter(([row]) => looks.has(row))
-      .map(([row, box]) => ({ box, ...looks.get(row), to: filed(row), left: !quiet && (!row.isConnected || row.closing) }))
+      .map(([row, box]) => ({ box, ...looks.get(row), to: filed(row),
+        left: !quiet && (!row.isConnected || row.closing || (row.localName !== "tab" && !row.parentElement?.tabs?.length)) }))
       .filter(item => item.to || item.left);
-    if (gone.length) fadeOut(win, gone);
+    if (gone.length) fadeOut(win, gone, batch);
   };
 }
 

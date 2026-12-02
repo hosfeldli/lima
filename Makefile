@@ -10,7 +10,7 @@ help:
 	@echo "make source-prepare  verify and prepare the pinned engine source"
 	@echo "make run        build and launch Lima with a disposable dev profile"
 	@echo "make lint       lint workflows and release scripts"
-	@echo "make ui-test    JavaScript unit tests and the headless smoke test (sidebar, search, notes, chat, accessibility)"
+	@echo "make ui-test    JavaScript unit tests and packaged browser regression tests"
 	@echo "make visual     compare Lima's screens (light and dark) with the saved images; visual-update saves new ones"
 	@echo "make release-rehearsal  signed local release build + updater integration tests (no upload)"
 	@echo "Releases: browser/scripts/release/release.sh help, docs/RELEASING.md"
@@ -46,6 +46,12 @@ lint:
 ui-test: browser
 	node --test browser/tests/*.test.mjs
 	python3 browser/scripts/source_smoke.py build/Lima.app
+	python3 browser/tests/browse_migration.py build/Lima.app
+	python3 browser/tests/clear_restart.py build/Lima.app
+	python3 browser/tests/folder_rules.py build/Lima.app
+	python3 browser/tests/mcp_access.py build/Lima.app
+	python3 browser/tests/mcp_client.py build/Lima.app
+	python3 browser/tests/notebook_capture.py build/Lima.app
 
 visual: browser
 	python3 browser/tests/visual/visual.py build/Lima.app

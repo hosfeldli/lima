@@ -96,23 +96,10 @@ actor ClipboardHistory {
     private var lastChange = -1
     /// Changes Lima makes itself (Copy, Paste from history) aren't recorded again.
     private var ownChange = -1
-    /// While ⌘G borrows the clipboard, nothing is recorded until it says which
-    /// changes were its own (or the hold runs out).
-    private var heldUntil = Date.distantPast
-    private var borrowedChanges: Set<Int> = []
-
-    func hold(now: Date = Date()) { heldUntil = now.addingTimeInterval(3) }
-
-    func release(ignoring changes: Set<Int>) {
-        borrowedChanges = changes
-        heldUntil = .distantPast
-    }
-
-    /// Whether a change should be looked at now; ⌘G's own count as seen.
-    func shouldRecord(change: Int, now: Date = Date()) -> Bool {
-        guard now >= heldUntil, change != lastChange else { return false }
+    private func shouldRecord(change: Int) -> Bool {
+        guard change != lastChange else { return false }
         lastChange = change
-        return change != ownChange && !borrowedChanges.contains(change)
+        return change != ownChange
     }
     var onChange: (@Sendable () -> Void)?
 
@@ -391,17 +378,6 @@ extension Runtime {
                 await shortcut.configure(clipboard: settings.enabled && !settings.paused)
             }
             return try JSONValue.from(await history.current())
-        }
-        // For the ⌘G helper, around its temporary copy.
-        register("clipboard.hold") { _, context in
-            try Self.requireLocalSettings(context)
-            await history.hold()
-            return .null
-        }
-        register("clipboard.release") { params, context in
-            try Self.requireLocalSettings(context)
-            await history.release(ignoring: Set(try params.decode("changes", as: [Int].self).prefix(8)))
-            return .null
         }
         register("clipboard.list") { [unowned self] params, context in
             try await self.clipboardReader(context)

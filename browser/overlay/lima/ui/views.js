@@ -1,62 +1,16 @@
+import { mcpConnectionSettings } from "./mcp-connections.js";
+import { SETTINGS_SECTIONS } from "./settings-sections.sys.mjs";
+import { UTILITY_SHORTCUTS, utilityLayout } from "./sidebar-appearance.sys.mjs";
 /* Smaller Lima surfaces, each its own tab. */
 import { deviceFailure } from "./device-check.sys.mjs";
-import { bar, bridge, call, el, errorText, icon, markdown, onEvent, prefs, relativeTime, setPage, permissionSheet, markTextLive, keepDraft } from "./lib.js";
+import { bar, bridge, call, el, errorText, icon, markdown, onEvent, relativeTime, setPage, keepDraft } from "./lib.js";
 import { resultView } from "./components.js";
 import { sidebarFeatureCards } from "./sidebar-settings.js";
-import { agentControls, PROVIDERS } from "./composer.js";
 import { companion, setCompanionState } from "./companion.js";
-import { mascotTheme, setMascotTheme, THEMES } from "./mascot.js";
-import { generationSettings } from "./studio-production.js";
-import { companionMemorySettings, locationSettings, personalMemoryForm } from "./personal-memory.js";
 
 const page = (...children) => el("div", { class: "page narrow" }, ...children);
 const card = (title, ...children) => el("section", { class: "card" }, title ? el("h2", { text: title }) : null, ...children);
 const fail = (node, error) => node.replaceChildren(el("p", { class: "error", text: errorText(error) }));
-
-// MARK: Quick Ask (spec v1 §3.4): no tools, no page access, lowest effort.
-
-export async function renderAsk(app, prompt) {
-  setPage(`Ask: ${prompt}`, "chat");
-  const provider = prefs.get("provider", "claude");
-  const answer = el("div", { class: "typing" });
-  const meta = el("p", { class: "muted", text: `Quick Ask via ${provider} · no tools, no page or file access` });
-  const actions = el("div", { class: "row", hidden: true });
-  app.replaceChildren(bar("Quick Ask"), el("div", { class: "prism-rule" }),
-    page(el("h2", { text: prompt, style: { marginTop: 0 } }), meta, answer, actions));
-
-  const requestId = crypto.randomUUID();
-  let text = "";
-  const off = onEvent(message => {
-    if (message.event === "quickAsk.delta" && message.data.requestId === requestId) {
-      text += message.data.text;
-      markTextLive();
-      answer.replaceChildren(markdown(text));
-    }
-  });
-  const started = performance.now();
-  try {
-    const result = await call("quickAsk", { requestId, prompt, provider });
-    off();
-    answer.classList.remove("typing");
-    if (result.error) {
-      answer.replaceChildren(el("div", { class: "notice bad" }, el("strong", { text: `${result.error.kind}: ` }), result.error.message));
-      actions.replaceChildren(el("button", { onclick: () => bridge.replaceURL(location.href) }, "Retry"));
-    } else {
-      text = result.text;
-      answer.replaceChildren(markdown(text));
-      actions.replaceChildren(
-        el("button", { onclick: () => bridge.copy(text) }, "Copy"),
-        el("button", { onclick: () => bridge.openTab(`about:lima?chat=new&prompt=${encodeURIComponent(prompt)}`) }, "Continue in chat"));
-    }
-    actions.hidden = false;
-    // Lima overhead is measured apart from model latency (spec v1 §3.4).
-    meta.textContent += ` · ${Math.round(result.elapsedMs)} ms in CLI, ${Math.round(performance.now() - started - result.elapsedMs)} ms Lima overhead`;
-  } catch (error) {
-    off();
-    answer.classList.remove("typing");
-    fail(answer, error);
-  }
-}
 
 // MARK: Context Shelf
 
@@ -177,90 +131,89 @@ export function renderAudioOutputs(node, items) {
 // MARK: Integrations & settings
 
 export async function renderIntegrations(app, section) {
-  setPage("Integrations & Settings", "integrations");
-  const services = el("div"), mcp = el("div"), storage = el("div");
-  const personality = el("select", { "aria-label": "Companion Animations", onchange: event => {
-    prefs.set("personality", event.target.value);
-    bridge.browser("personalityChanged", { value: event.target.value }).catch(() => {});
-  } }, ["Full", "Subtle", "Off"].map(label => el("option", { value: label.toLowerCase(), text: label })));
-  personality.value = prefs.get("personality", "full");
-  // Naps and celebrations (mascot.js): quiet by default, off entirely if you like.
-  const pipNap = el("select", { "aria-label": "Pip naps when idle", onchange: event => bridge.browser("pipPrefsChanged", { key: "nap", value: Number(event.target.value) }).catch(() => {}) },
-    [[2, "After 2 minutes"], [5, "After 5 minutes"], [10, "After 10 minutes"], [30, "After 30 minutes"], [0, "Never"]].map(([value, text]) => el("option", { value: String(value), text })));
-  const celebrations = el("select", { "aria-label": "Celebrations", onchange: event => bridge.browser("pipPrefsChanged", { key: "celebrations", value: event.target.value }).catch(() => {}) },
-    [["subtle", "Subtle"], ["expressive", "Expressive"], ["off", "Off"]].map(([value, text]) => el("option", { value, text })));
-  bridge.browser("agentPreferences", {}).then(data => { pipNap.value = String(data?.nap ?? 5); celebrations.value = data?.celebrations ?? "subtle"; }).catch(() => {});
-  bridge.browser("agentPreferences", {}).then(data => { if (data?.personality) personality.value = data.personality; }).catch(() => {});
-  const mascotStyle = el("select", { "aria-label": "Mascot style", onchange: event => {
-    setMascotTheme(event.target.value);
-    bridge.browser("mascotThemeChanged", { value: event.target.value }).catch(() => {});
-  } }, Object.entries(THEMES).map(([value, text]) => el("option", { value, text })));
-  mascotStyle.value = mascotTheme();
-  const theme = el("select", { "aria-label": "Theme", onchange: event =>
-    bridge.browser("themeChanged", { value: event.target.value }).catch(() => {}) },
-    [["system", "Match macOS"], ["light", "Light"], ["dark", "Dark"]].map(([value, text]) => el("option", { value, text })));
-  bridge.browser("agentPreferences", {}).then(data => { if (data?.themeSetting) theme.value = data.themeSetting; }).catch(() => {});
-  const overlay = el("input", { type: "checkbox", onchange: event =>
-    bridge.browser("browserActionOverlayChanged", { value: event.target.checked }).catch(() => {}) });
-  bridge.browser("agentPreferences", {}).then(data => { overlay.checked = data?.browserActionOverlay === true; }).catch(() => {});
-  const groups = [
-    ["general", "General", "appearance theme dark light mode animation preferences tabs size height compact large passwords icloud keychain apple autofill", [
-      card("Appearance", el("label", { class: "row" }, "Theme", theme),
-        el("label", { class: "row" }, "Pip’s animations", personality),
-        el("label", { class: "row" }, "Pip naps when idle", pipNap),
-        el("label", { class: "row" }, "Celebrations", celebrations),
-        el("label", { class: "row" }, "Pip’s style", mascotStyle),
-        el("p", { class: "muted", text: "Pip is Lima’s companion, and each workspace gets a Pip of its own. Graphite keeps them in Lima's greys; Pastel gives each its own soft colour. Off keeps them still, and Lima respects macOS Reduce Motion." }),
-        el("label", { class: "row appearance-checkbox" }, overlay, "Show agent click and typing markers on webpages")),
+  setPage("Settings", "integrations");
+  const mcp = el("div"), storage = el("div");
+  const link = (label, url) => el("button", { class: "ghost", onclick: () => bridge.openTab(url) }, label);
+  const browserPreferences = (label, pane) => el("button", { class: "ghost", onclick: () =>
+    bridge.browser("openBrowserPreferences", { pane }).catch(error => alert(errorText(error))) }, label);
+  const advanced = (title, ...children) => el("details", { open: section === "help" && title === "Diagnostics and support" }, el("summary", { text: title }), ...children);
+  const sections = {
+    general: () => [
+      card("Browser defaults", browserPreferences("Startup and default browser", "general")),
+      card("Updates", updateSettings()),
+    ],
+    appearance: () => {
+      const theme = el("select", { "aria-label": "Theme", onchange: event =>
+        bridge.browser("themeChanged", { value: event.target.value }).catch(() => {}) },
+        [["system", "Match macOS"], ["light", "Light"], ["dark", "Dark"]].map(([value, text]) => el("option", { value, text })));
+      bridge.browser("appearanceTheme", {}).then(value => { theme.value = value; }).catch(() => {});
+      return [card("Theme", el("label", { class: "row" }, "Color scheme", theme)), card("Sidebar shortcuts", sidebarSettings()),
+        ...sidebarFeatureCards().map(([title, node]) => card(title, node))];
+    },
+    browsing: () => [
       card("Tabs", tabSizeSettings()),
-      card("Mini Lima", miniSettings()),
-      card("Passwords", passwordSettings()),
-    ]],
-    ["search", "Search", "universal search suggestions dimming sources files history tools commands address bar ai overview answers copilot sponsored ads google bing duckduckgo yahoo brave results youtube shorts ranking index", searchSettings()],
-    ["sidebar", "Sidebar", "dock shortcuts edit order spotify music calendar mail dictation workspace focus hover summaries spaces", [card("Sidebar shortcuts", sidebarSettings()), ...sidebarFeatureCards().map(([title, node]) => card(title, node))]],
-    ["personal", "Personal Memory", "profile name email phone home address location privacy context companion memory learned daily", [
-      card("Your information", personalMemoryForm()), card("What the Companion remembers", companionMemorySettings()),
-      card("Location Services", locationSettings()),
-    ]],
-    ["agents", "AI providers", "claude codex opencode sign in install default model setup limits steps minutes guardrails", [
-      card("AI providers", providerSettings(), policyLinks([["AI Usage Policy", "ai-usage"], ["Acceptable Use", "acceptable-use"]])),
-      card("Limits for one run", limitSettings()),
-      card("Autonomous execution", autonomySettings()),
-    ]],
-    ["image-generation", "Image Generation", "local ComfyUI checkpoints model artwork generator", [card("Local provider", generationSettings())]],
-    ["writing", "Writing tools", "grammar accessibility global shortcut ai replace", [card("Grammar checker", grammarSettings())]],
-    ["connections", "Integrations", "gmail google calendar oauth github reminders login spotify automation messages imessage sms texts", [
-      card("Gmail & Google Calendar", googleSettings()), card("GitHub", services),
-      card("Messages", messagesSettings()),
-    ]],
-    ["privacy", "Privacy", "privacy data tracking legal license terms disclaimer trademark", [
-      card("Your data stays on your Mac", privacySummary(), policyLinks([["Privacy Policy", "privacy"]])),
-      card("Legal & notices", legalNotices()),
-    ]],
-    ["data", "Data & permissions", "backup recovery encryption MCP storage grants permission", [
-      card("Backups & export", backupSettings()),
-      card("MCP for external agents", mcp), card("Encrypted storage", storage, policyLinks([["Data Retention", "retention"], ["Security Policy", "security"], ["Incident Response", "incident-response"]])),
-    ]],
-    ["help", "Help & support", "help support bug report problem crash logs feedback contact email diagnostics camera microphone speaker device test signature", [
-      card("Diagnostics", diagnosticsSettings()), card("Camera & microphone", deviceSettings()), card("Report a problem", supportSettings())]],
-    ["updates", "Updates", "version download release restart stable check", [card(null, updateSettings())]],
-  ];
-  const aliases = { google: "connections", grammar: "writing", browsing: "search" };
-  let active = aliases[section] ?? (groups.some(([id]) => id === section) ? section : "general");
+      card("Search", ...searchSettings()),
+      card("Passwords", passwordSettings(), browserPreferences("Browser passwords and autofill", "privacy")),
+    ],
+    organization: () => [
+      card("Tab organization", link("Review Cleanup", "about:lima?view=cleanup"),
+        link("Recently Cleared", "about:lima?view=rewind")),
+    ],
+    notes: () => [
+      card("Notebook", link("Open Notebook", "about:lima?view=notes"), link("Note editing help", "about:lima?view=notes-help")),
+    ],
+    shortcuts: () => [
+      card("Keyboard commands", el("dl", { class: "shortcut-list" }, [
+        ["New Tab", "⌘T"], ["Address bar", "⌘L"], ["Commands", "⌘K"], ["Find", "⌘F"],
+        ["Find next", "⌘G"], ["Find previous", "⇧⌘G"], ["Close tab", "⌘W"], ["Restore closed tab", "⇧⌘T"],
+        ["Back", "⌘["], ["Forward", "⌘]"], ["Reload", "⌘R"], ["Quick Note", "⌥⇧⌘N"],
+      ].flatMap(([label, key]) => [el("dt", { text: label }), el("dd", {}, el("kbd", { text: key }))]))),
+      extractionSettings(),
+      advanced("Mini Lima", miniSettings()),
+    ],
+    integrations: () => {
+      drawMCP().catch(error => fail(mcp, error));
+      return [card("MCP Connections", mcpConnectionSettings()), advanced("External access", mcp), advanced("Browser automation", link("Open saved recipes", "about:lima?view=automations"))];
+    },
+    privacy: () => [
+      card("Browsing data and permissions", browserPreferences("Open browser privacy preferences", "privacy"),
+        privacySummary(), policyLinks([["Privacy Policy", "privacy"]])),
+      clipboardSettings(),
+    ],
+    data: () => {
+      drawStorage().catch(error => fail(storage, error));
+      return [card("Backups & export", backupSettings()), card("Encrypted storage", storage,
+        policyLinks([["Data Retention", "retention"], ["Security Policy", "security"], ["Incident Response", "incident-response"]]))];
+    },
+    about: () => [
+      card("About Lima", el("p", { text: "Your browser, organized." }), legalNotices()),
+      advanced("Diagnostics and support", card("Diagnostics", diagnosticsSettings()),
+        card("Camera & microphone", deviceSettings()), card("Report a problem", supportSettings())),
+    ],
+  };
+  const aliases = { sidebar: "appearance", search: "browsing", connections: "integrations", google: "integrations",
+    agents: "integrations", grammar: "notes", writing: "notes", help: "about", updates: "general" };
+  let active = aliases[section] ?? (Object.hasOwn(sections, section) ? section : "general");
   const search = el("input", { type: "search", placeholder: "Search settings", "aria-label": "Search settings" });
   const nav = el("nav", { class: "settings-nav", "aria-label": "Settings categories" });
   const empty = el("p", { class: "muted", hidden: true, text: "No settings match your search." });
-  const panes = groups.map(([id, label, words, cards]) => {
-    const pane = el("section", { class: "settings-pane", "aria-label": label }, el("h1", { text: label }), cards);
+  const panes = SETTINGS_SECTIONS.map(([id, label, words]) => {
+    const build = sections[id];
+    const pane = el("section", { class: "settings-pane", "aria-label": label }, el("h1", { text: label }));
     const button = el("button", { class: "ghost", onclick: () => { active = id; search.value = ""; paint(); } }, label);
     nav.append(button);
-    return { id, label, words, pane, button };
+    return { id, label, words, pane, button, build, loaded: false };
   });
   function paint() {
     const terms = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    for (const { id, label, words, pane, button } of panes) {
+    for (const item of panes) {
+      const { id, label, words, pane, button, build } = item;
       const index = `${label} ${words} ${pane.textContent}`.toLowerCase();
       pane.hidden = terms.length ? !terms.every(term => index.includes(term)) : id !== active;
+      if (!pane.hidden && !item.loaded) {
+        pane.append(...build());
+        item.loaded = true;
+      }
       button.setAttribute("aria-current", String(id === active && !terms.length));
     }
     empty.hidden = panes.some(item => !item.pane.hidden);
@@ -270,81 +223,46 @@ export async function renderIntegrations(app, section) {
     el("div", { class: "settings-layout" }, nav, el("div", { class: "settings-content" }, ...panes.map(item => item.pane), empty)));
   paint();
 
-  call("integrations.status").then(list => {
-    const github = list.find(service => service.id === "github");
-    const connected = github?.state === "connected";
-    services.replaceChildren(
-      el("div", { class: "integration-service row" },
-        el("div", { class: "grow" }, el("strong", { text: connected ? "Connected" : "Sign-in required" }),
-          el("p", { class: "muted", text: "Review pull requests using the GitHub CLI account on this Mac." })),
-        connected ? el("button", { class: "ghost", onclick: () => bridge.openTab("about:lima?tool=github.inbox") }, "Open inbox") : null),
-      connected ? null : el("details", {}, el("summary", {}, "Set up GitHub"), el("code", { text: "gh auth login" }),
-        el("button", { class: "ghost", onclick: () => bridge.copy("gh auth login") }, "Copy command")));
-  }).catch(error => fail(services, error));
-
   async function drawMCP() {
-    const scopes = new Set(await call("mcp.grants.get"));
-    const all = [["notes:read", "Read notes"], ["search:read", "Search Lima"], ["context:read", "Read activity & reports"],
-      ["notes:write", "Create and edit notes (undoable agent edits)"],
-      ["clipboard:read", "Search your clipboard history (text and links only)"]];
-    const save = async () => { await call("mcp.grants.set", { scopes: [...scopes] }); };
-    const host = await bridge.browser("hostPath", {}).catch(() => "/Applications/Lima.app/Contents/MacOS/lima-host");
-    const json = value => JSON.stringify(value, null, 2);
-    // In a shell, $HOME stands in for your home folder (configs need the real path).
-    const shellHost = host.replace(/^\/Users\/[^/]+(?=\/)/, "$HOME");
-    // How to add Lima to each AI client, as a command or a config entry.
-    const CLIENTS = [
-      { id: "claude", name: "Claude Code", steps: [["Run in Terminal", `claude mcp add --scope user lima -- "${shellHost}" mcp`]],
-        note: "Available in every project. Check it with claude mcp list." },
-      { id: "codex", name: "Codex", steps: [["Run in Terminal", `codex mcp add lima -- "${shellHost}" mcp`],
-        ["Or add to ~/.codex/config.toml", `[mcp_servers.lima]\ncommand = ${JSON.stringify(host)}\nargs = ["mcp"]`]],
-        note: "Check it with codex mcp list." },
-      { id: "opencode", name: "OpenCode", steps: [["Add to ~/.config/opencode/opencode.json", json({ $schema: "https://opencode.ai/config.json", mcp: { servers: { lima: { type: "local", command: [host, "mcp"] } } } })]],
-        note: "For OpenCode 2. Merge the mcp entry into your existing file, then restart OpenCode." },
-      { id: "gemini", name: "Gemini CLI", steps: [["Run in Terminal", `gemini mcp add --scope user lima "${shellHost}" mcp`]],
-        note: "Or add it under mcpServers in ~/.gemini/settings.json." },
-      { id: "desktop", name: "Claude app", steps: [["Add to ~/Library/Application Support/Claude/claude_desktop_config.json", json({ mcpServers: { lima: { command: host, args: ["mcp"] } } })]],
-        note: "Settings → Developer → Edit Config opens this file. Restart the app afterwards." },
-      { id: "other", name: "Other", steps: [["Any MCP client (stdio)", json({ command: host, args: ["mcp"] })]],
-        note: "Cursor, VS Code, Zed and others take the same command and argument." },
-    ];
-    let chosen = prefs.get("mcpClient") ?? "claude";
-    const panel = el("div", { class: "mcp-client-panel", role: "tabpanel" });
-    const tabs = el("div", { class: "mcp-clients", role: "tablist", "aria-label": "AI client" });
-    const paint = () => {
-      const client = CLIENTS.find(item => item.id === chosen) ?? CLIENTS[0];
-      for (const tab of tabs.children) tab.setAttribute("aria-selected", String(tab.dataset.id === client.id));
-      panel.setAttribute("aria-label", client.name);
-      panel.replaceChildren(...client.steps.map(([label, text]) => el("div", { class: "mcp-step" },
-        el("div", { class: "row" }, el("span", { class: "muted", text: label }), el("span", { class: "spacer" }),
-          el("button", { class: "ghost", onclick: event => { bridge.copy(text); const button = event.currentTarget; button.textContent = "Copied"; setTimeout(() => { button.textContent = "Copy"; }, 1400); } }, "Copy")),
-        el("pre", { class: "mcp-code", text }))),
-        el("p", { class: "muted mcp-note", text: client.note }));
-    };
-    tabs.append(...CLIENTS.map(client => el("button", { type: "button", role: "tab", class: "mcp-client", "data-id": client.id,
-      onclick: () => { chosen = client.id; prefs.set("mcpClient", chosen); paint(); } }, client.name)));
-    tabs.addEventListener("keydown", event => {
-      const items = [...tabs.children];
-      const at = items.indexOf(document.activeElement);
-      const next = event.key === "ArrowRight" ? at + 1 : event.key === "ArrowLeft" ? at - 1 : -2;
-      if (next === -2 || !items[(next + items.length) % items.length]) return;
-      items[(next + items.length) % items.length].click();
-      items[(next + items.length) % items.length].focus();
-      event.preventDefault();
+    const enabled = await call("mcp.external");
+    const [switchAccess, accessRow] = (() => {
+      const input = el("input", { type: "checkbox", checked: enabled });
+      return [input, el("label", { class: "row" }, input, "Allow external MCP access")];
+    })();
+    const status = el("p", { class: "muted", role: "status" });
+    switchAccess.addEventListener("change", async () => {
+      switchAccess.disabled = true;
+      const desired = switchAccess.checked;
+      try {
+        await call("mcp.external", { enabled: desired });
+        await drawMCP();
+      } catch (error) {
+        switchAccess.checked = !desired;
+        status.textContent = errorText(error);
+      } finally { switchAccess.disabled = false; }
     });
-    paint();
-    mcp.replaceChildren(
-      el("p", { class: "muted", text: "Use Lima's notes, search and activity from your AI tools. Pick your client and add Lima as a local (stdio) MCP server:" }),
-      tabs, panel,
-      ...all.map(([scope, label]) => toggle(`${label} (${scope})`, scopes.has(scope), v => { v ? scopes.add(scope) : scopes.delete(scope); save(); })));
+    mcp.replaceChildren(accessRow, status);
+    if (!enabled) return;
+    const [grants, host] = await Promise.all([call("mcp.grants.get"), bridge.browser("hostPath", {})]);
+    const scopes = new Set(grants);
+    const permissions = [
+      ["notes:read", "Read notes"], ["search:read", "Search notes"], ["utilities", "Run local utilities"],
+      ["notes:write", "Create and edit notes"], ["clipboard:read", "Search clipboard text and links"],
+    ];
+    const config = JSON.stringify({ command: host, args: ["mcp"] }, null, 2);
+    mcp.append(...permissions.map(([scope, label]) => toggle(label, scopes.has(scope), async checked => {
+      checked ? scopes.add(scope) : scopes.delete(scope);
+      try { await call("mcp.grants.set", { scopes: [...scopes] }); }
+      catch (error) { await drawMCP(); mcp.querySelector('[role="status"]').textContent = errorText(error); }
+    })), el("details", {}, el("summary", {}, "Local client configuration"), el("pre", { class: "mcp-code", text: config }),
+      el("button", { class: "ghost", onclick: () => bridge.copy(config) }, "Copy configuration")));
   }
-  drawMCP().catch(e => fail(mcp, e));
 
   async function drawStorage() {
     const s = await call("storage.status");
     const passphrase = el("input", { type: "password", placeholder: "Recovery passphrase (12+ characters)", style: { minWidth: "280px" } });
     storage.replaceChildren(
-      el("p", { text: `Encrypted locally with a key in your Keychain. ${s.notes} notes · ${s.conversations} conversations · ${s.events} activity events. Works offline.` }),
+      el("p", { text: `Encrypted locally with a key in your Keychain. ${s.notes} notes. Works offline.` }),
       el("p", { class: "muted", text: s.location }),
       s.legacyNotesMigration ? el("p", { class: "muted", text: `Lima 4.x notes imported and verified (${s.legacyNotesMigration}).` })
         : el("button", { onclick: async () => { const r = await call("notes.migrateLegacy"); alert(`Imported ${r.imported} of ${r.found} notes${r.verified ? " (verified)" : " — verification failed, originals untouched"}.`); drawStorage(); } }, "Import Lima 4.x notes"),
@@ -356,7 +274,6 @@ export async function renderIntegrations(app, section) {
         catch (error) { alert(errorText(error)); }
       } }, "Export recovery key")));
   }
-  drawStorage().catch(e => fail(storage, e));
 }
 
 /** Tab height with a preview of sidebar tabs at that size. */
@@ -364,7 +281,7 @@ function tabSizeSettings() {
   const PRESETS = [["Compact", 22], ["Balanced", 28], ["Comfortable", 34]];
   const slider = el("input", { type: "range", min: 22, max: 40, step: 1, value: 28, "aria-label": "Tab height" });
   const readout = el("span", { class: "muted tab-size-readout" });
-  const sample = [["web", "Lima — Release notes"], ["note", "Trip ideas"], ["globe", "Weather · San Francisco"], ["chat", "Plan the launch"]];
+  const sample = [["web", "Lima — Release notes"], ["note", "Trip ideas"], ["globe", "Weather · San Francisco"], ["bookmarks", "Reading list"]];
   const preview = el("div", { class: "tab-size-preview", "aria-hidden": "true" },
     sample.map(([glyph, label], index) => el("div", { class: index === 1 ? "tab-size-row selected" : "tab-size-row" }, icon(glyph), el("span", { text: label }))));
   const presets = el("div", { class: "row tab-size-presets" }, PRESETS.map(([label, value]) =>
@@ -392,38 +309,6 @@ function tabSizeSettings() {
     el("p", { class: "muted", text: "Changes every window's sidebar tabs as you drag." }),
     el("label", { class: "row" }, "Unload tabs you haven't used for", unload),
     el("p", { class: "muted", text: "Unloaded tabs stay in your sidebar and load again when you click them. Tabs playing sound, sharing your camera or holding unsaved input stay loaded." }));
-}
-
-/** Autonomous mode, Lima-wide: what autonomous chats may do and the list of
- * chats that have it (revoke one or all). Payments are always protected. */
-function autonomySettings() {
-  const box = (key, label, detail) => {
-    const input = el("input", { type: "checkbox" });
-    input.addEventListener("change", async () => { current[key] = input.checked; current = await call("autonomy.settings", { settings: current }).catch(() => current); });
-    return [key, input, el("label", { class: "row appearance-checkbox setting-check" }, input, el("span", {}, el("strong", { text: label }), el("small", { class: "muted", text: detail })))];
-  };
-  let current = { remember: true, helpers: true, notify: true };
-  const boxes = [
-    box("remember", "Remember autonomous chats", "Keep a chat's mode across restarts. Interrupted work isn't restarted on its own."),
-    box("helpers", "Allow helper agents", "Helpers an autonomous chat starts inherit its authorization (never more)."),
-    box("notify", "Notify when tasks complete", "One notice when an autonomous chat finishes."),
-  ];
-  const list = el("ul", { class: "list" });
-  const paintList = async () => {
-    const chats = await call("chat.autonomous").catch(() => []);
-    list.replaceChildren(...(chats.length ? chats.map(chat => el("li", {},
-      el("span", { class: "grow" }, el("strong", { text: `⚡ ${chat.title}` }), el("span", { class: "muted", text: chat.running ? " · working" : "" })),
-      el("button", { class: "ghost", onclick: () => bridge.openTab(`about:lima?chat=${encodeURIComponent(chat.id)}`) }, "Open"),
-      el("button", { class: "ghost", onclick: async () => { await call("chat.setAutonomy", { id: chat.id, on: false }); paintList(); } }, "Revoke")))
-      : [el("li", { class: "muted", text: "No chat has Autonomous mode. Turn it on from a workspace chat's composer." })]));
-  };
-  call("autonomy.settings", {}).then(settings => { current = settings ?? current; for (const [key, input] of boxes) input.checked = current[key] !== false; }).catch(() => {});
-  paintList();
-  return el("div", {}, ...boxes.map(([, , row]) => row),
-    el("p", { class: "row" }, el("strong", { text: "Payment protection" }), el("span", { class: "badge", text: "Always enforced" })),
-    el("p", { class: "muted", text: "Autonomous chats never pay, buy, subscribe, trade or bet: they prepare everything and hand the payment to you. Lima's security settings, your clipboard and other personal data still ask, and the sandbox still applies. Background work continues while you browse; closing Lima stops it unless background running is on." }),
-    el("h3", { text: "Autonomous chats" }), list,
-    el("div", { class: "row" }, el("button", { class: "danger", onclick: async () => { if (confirm("Return every chat to Standard mode?")) { await call("chat.revokeAllAutonomy"); paintList(); } } }, "Revoke all autonomous authorizations")));
 }
 
 /** The global shortcut that reads text from any part of the screen. */
@@ -506,7 +391,7 @@ function searchSettings() {
   const sources = [
     ["searchTabs", "Search open tabs"], ["searchHistory", "Search bookmarks and history"], ["searchNotes", "Search notes and note contents"],
     ["searchFiles", "Search local files", "Files on this Mac that Spotlight can see, in every search. @files always searches them."],
-    ["searchWorkspaces", "Search AI workspaces"], ["searchTools", "Show native tool results", "Calculations, conversions, time zones, colors and generators, computed on your Mac."],
+    ["searchTools", "Show native tool results", "Calculations, conversions, time zones, colors and generators, computed on your Mac."],
     ["searchRecent", "Show recent items when Search opens"],
   ].map(([key, label, detail]) => [key, ...box(key, label, detail)]);
   const [suggest, suggestRow] = box("searchSuggest", "Show search suggestions",
@@ -558,7 +443,6 @@ function policyLinks(items) {
     el("button", { type: "button", class: "ghost", onclick: () => bridge.openTab(`https://lima.liamhosfeld.com/legal/${slug}`) }, label)));
 }
 
-/** Standard notices that hold for every user, with links to the full texts. */
 /* Mini Lima: links from other apps open in a small floating window. */
 function miniSettings() {
   const save = (key, value) => bridge.browser("miniPrefs", { key, value }).then(paint).catch(() => {});
@@ -649,26 +533,6 @@ function passwordSettings() {
   });
   bridge.browser("applePasswords", { action: "status" }).then(paint).catch(error => { status.textContent = errorText(error); });
   return el("div", {}, el("div", { class: "row" }, button), status);
-}
-
-/* How far one agent run may go before Lima stops it and says so. */
-function limitSettings() {
-  const steps = el("input", { type: "number", min: "10", max: "2000", step: "10", "aria-label": "Most steps in one run" });
-  const minutes = el("input", { type: "number", min: "2", max: "600", step: "1", "aria-label": "Most minutes in one run" });
-  const status = el("p", { class: "muted", role: "status" });
-  const save = async () => {
-    try {
-      const limits = await call("agents.limits", { maxSteps: Number(steps.value), maxMinutes: Number(minutes.value) });
-      steps.value = limits.maxSteps; minutes.value = limits.maxMinutes;
-      status.textContent = "Saved. Runs already going keep the limits they started with.";
-    } catch (error) { status.textContent = errorText(error); }
-  };
-  steps.addEventListener("change", save);
-  minutes.addEventListener("change", save);
-  call("agents.limits", {}).then(limits => { steps.value = limits.maxSteps; minutes.value = limits.maxMinutes; }).catch(() => {});
-  return el("div", {},
-    el("p", { class: "muted", text: "Lima stops a run that goes past these and tells you in the chat; reply “continue” to let it keep going. Agents also read web pages as information only, and a reply lists any files it changed outside its workspace." }),
-    el("label", { class: "row" }, "Most steps", steps), el("label", { class: "row" }, "Most minutes", minutes), status);
 }
 
 /* Report a problem: Lima writes a report on this Mac (recent logs with
@@ -887,17 +751,21 @@ function backupSettings() {
       status.textContent = `Exported ${result.notes} note${result.notes === 1 ? "" : "s"} and ${result.workspaces} workspace${result.workspaces === 1 ? "" : "s"} to ${result.path.replace(/^\/Users\/[^/]+/, "~")}.`;
     } catch (error) { status.textContent = errorText(error); }
   } }, "Export notes & workspaces…");
+  const conversations = el("button", { class: "ghost", onclick: async () => {
+    try {
+      const result = await call("data.exportConversations");
+      status.textContent = "Exported " + result.conversations + " conversations to " + result.path.replace(/^\/Users\/[^/]+/, "~") + ".";
+    } catch (error) { status.textContent = errorText(error); }
+  } }, "Export conversation transcripts…");
   draw().catch(error => { status.textContent = errorText(error); });
   return el("div", {},
     el("p", { class: "muted", text: "Lima backs up its encrypted store once a day and keeps a week of backups on this Mac. Export saves your notes as Markdown files (with their images) and your workspaces as JSON." }),
-    list, el("div", { class: "row" }, now, exporter), status);
+    list, el("div", { class: "row" }, now, exporter, conversations), status);
 }
 
 function legalNotices() {
   const notices = [
-    ["AI can make mistakes.", "Agents and answers can be wrong or out of date. Check important details before you rely on them."],
-    ["You approve what agents do.", "Purchases, messages, account changes and commands you approve are your decisions and your responsibility."],
-    ["Other services have their own terms.", "Your AI provider, Google, websites and other services you use through Lima are governed by their own terms and privacy policies."],
+    ["Website terms.", "Websites and services you use through Lima have their own terms and privacy policies."],
     ["No tracking.", "Lima collects no usage statistics, analytics or telemetry."],
     ["Google is the default search engine.", "For new installs. Change it in Settings → Search; Lima never changes your choice."],
     ["Provided as is.", "Lima is free software provided without warranties of any kind, to the extent the law allows."],
@@ -917,11 +785,9 @@ function legalNotices() {
 /** What Lima keeps and where: plain facts, first. */
 function privacySummary() {
   const facts = [
-    "Notes, chats, activity and memory are encrypted on this Mac with a key in your Keychain. Lima has no account and no cloud copy.",
-    "Your AI provider (Claude, Codex or OpenCode) receives what you send and what its agents read while working for you, under that provider's own terms. Lima keeps no copy on any server.",
-    "Once a day, Companion memory sends your recent requests and activity to your default AI to update its notes. Turn it off in Personal Memory.",
-    "Agents and outside AI tools ask before they read your chats, take screenshots, open apps or touch your settings.",
-    "Private windows are never recorded, counted or shown to agents.",
+    "Lima encrypts Notebook data on this Mac with a key in your Keychain.",
+    "External MCP access is off by default and can be changed in Integrations.",
+    "Private browsing history stays out of Browsing Rewind and Recently Cleared.",
     "Page cleanup (hiding AI answers, ads and Shorts) runs on your Mac and sends nothing anywhere.",
   ];
   return el("ul", { class: "privacy-facts" }, facts.map(text => el("li", {}, icon("check"), el("span", { text }))));
@@ -1016,11 +882,10 @@ function updateSettings() {
 
 function sidebarSettings() {
   const node = el("div", { class: "settings-shortcuts" });
-  const names = { tools: "Tools (everything Lima can do)", inbox: "Gmail", calendar: "Calendar", spotify: "Music (Spotify, Apple Music, tabs)", schedules: "Scheduled tasks", downloads: "Downloads", mic: "Dictation", grammar: "Grammar settings" };
+  const names = UTILITY_SHORTCUTS;
   async function draw() {
     const saved = await bridge.browser("sidebarShortcuts", {});
-    const order = [...new Set([...(saved.order ?? []), ...Object.keys(names)])].filter(id => Object.hasOwn(names, id));
-    const hidden = new Set(saved.hidden ?? ["grammar"]);
+    const { order, hidden } = utilityLayout(saved);
     async function save(next) {
       await bridge.browser("saveSidebarShortcuts", { order: next, hidden: [...hidden] });
       await draw();
@@ -1040,288 +905,5 @@ function sidebarSettings() {
     }));
   }
   draw().catch(error => fail(node, error));
-  return node;
-}
-
-export function setupAction(id, label, approval, finished) {
-  const row = el("div", { class: "settings-setup" });
-  const start = el("button", { class: "primary", onclick: () => { confirm.hidden = false; } }, label);
-  const feedback = el("span", { class: "muted", role: "status" });
-  const open = el("button", { class: "primary", hidden: true }, "Continue in browser");
-  const confirm = el("div", { class: "notice", hidden: true }, el("p", { text: approval }),
-    el("div", { class: "row" }, el("button", { class: "primary", onclick: run }, "Approve"),
-      el("button", { class: "ghost", onclick: () => { confirm.hidden = true; } }, "Cancel")));
-  let previous;
-  function show(state) {
-    if (state?.id !== id) return;
-    start.disabled = ["running", "consent"].includes(state.phase);
-    feedback.textContent = state.message ?? ({ running: "Working…", consent: "Waiting for your sign-in.", done: "Completed." }[state.phase] ?? "");
-    open.hidden = state.phase !== "consent" || !state.url;
-    open.onclick = () => bridge.openTab(state.url);
-    if (state.phase === "done" && previous && previous !== "done") finished?.();
-    previous = state.phase;
-  }
-  async function run() {
-    confirm.hidden = true;
-    start.disabled = true;
-    try { show(await call("integrations.setup.start", { id })); }
-    catch (error) { feedback.textContent = errorText(error); start.disabled = false; }
-  }
-  const off = onEvent(({ event, data }) => {
-    if (!row.isConnected) { off(); return; }
-    if (event === "integrations.setup.updated") show(data);
-  });
-  window.addEventListener("pagehide", off, { once: true });
-  call("integrations.setup.status", { id }).then(show).catch(() => {});
-  row.append(el("div", { class: "row" }, start, open, feedback), confirm);
-  return row;
-}
-
-function providerSettings() {
-  const node = el("div");
-  const items = el("div");
-  const controls = agentControls();
-  const mappings = {
-    claude: ["brew install --cask claude-code", "https://code.claude.com/docs/en/setup"],
-    codex: ["npm install -g @openai/codex", "https://github.com/openai/codex#quickstart"],
-    opencode: ["brew install anomalyco/tap/opencode-v2", "https://opencode.ai/docs/providers"],
-  };
-  // One row per provider. The state separates a missing CLI, a CLI that
-  // won't report its version, and an installed CLI that isn't signed in.
-  const STATES = {
-    ready: ["Ready", name => `${name} is installed and signed in.`],
-    configured: ["Configured", name => `${name} uses a provider from its own configuration, so no sign-in is needed.`],
-    notInstalled: ["Not Installed", name => `${name} isn't installed on this Mac. Install it, then check again.`],
-    signIn: ["Sign-In Required", name => name === "OpenCode"
-      ? "OpenCode is installed, but Lima found no sign-in and no provider in its configuration that answers. Sign in, or check your provider's address, then check again."
-      : `${name} is installed, but Lima couldn't verify its sign-in. Sign in and check again.`],
-    unavailable: ["Unavailable", name => `${name} was found, but it didn't respond to Lima's version check. Reinstall it or view the details.`],
-  };
-  async function draw() {
-    items.replaceChildren(el("p", { class: "muted", role: "status", text: "Checking…" }));
-    let providers, readiness;
-    try {
-      [providers, readiness] = await Promise.all([call("agents.discover"), call("agents.readiness")]);
-    } catch (error) {
-      items.replaceChildren(el("div", { class: "notice bad" }, icon("warning"),
-        el("span", { class: "grow" }, el("strong", { text: "Disconnected. " }), "Lima's runtime didn't answer, so provider status is unknown. ", errorText(error)),
-        el("button", { class: "ghost", onclick: () => draw() }, "Check Again")));
-      return;
-    }
-    await controls.refresh();
-    items.replaceChildren(...providers.map(provider => {
-      const id = provider.provider;
-      const name = { claude: "Claude Code", codex: "Codex", opencode: "OpenCode" }[id] ?? PROVIDERS[id];
-      const [command, docs] = mappings[id];
-      const installed = provider.status === "available";
-      const ready = ["signed_in", "configured"].includes(readiness[id]);
-      const state = ready ? (readiness[id] === "configured" ? "configured" : "ready") : provider.status === "not_installed" ? "notInstalled" : provider.status === "version_probe_failed" ? "unavailable" : "signIn";
-      const [label, explain] = STATES[state];
-      return el("article", { class: "settings-provider", "data-state": state },
-        el("div", { class: "row" }, el("strong", { text: name }), el("span", { class: "spacer" }), el("span", { class: "badge", text: label })),
-        el("p", { class: "muted", text: explain(name) }),
-        provider.executablePath ? el("code", { text: provider.executablePath, title: provider.installations?.[0]?.resolvedPath }) : null,
-        state === "notInstalled" ? setupAction("install." + id, "Install", "Run " + command + " on this Mac?", draw) : null,
-        installed && !ready && id !== "opencode" ? setupAction(id, "Sign In", "Start " + name + " sign-in?", draw) : null,
-        !ready ? el("div", { class: "row" },
-          el("button", { class: "ghost", onclick: () => bridge.openTab(docs) }, "Open Setup"),
-          el("button", { class: "ghost", onclick: () => draw() }, "Check Again")) : null,
-        provider.diagnostic || provider.version ? el("details", {}, el("summary", { text: "View Details" }),
-          el("pre", { class: "muted", text: [provider.version && `Version: ${provider.version}`, provider.diagnostic].filter(Boolean).join("\n") })) : null);
-    }));
-  }
-  const failover = el("input", { type: "checkbox", disabled: true, onchange: async () => {
-    failover.disabled = true;
-    try { failover.checked = await call("agents.failover", { enabled: failover.checked }); }
-    catch { failover.checked = !failover.checked; }
-    finally { failover.disabled = false; }
-  } });
-  call("agents.failover").then(enabled => { failover.checked = enabled !== false; failover.disabled = false; }).catch(() => {});
-  node.append(el("div", { class: "row" }, el("strong", { text: "Default AI" }), controls.provider, controls.model,
-    el("button", { class: "ghost", onclick: () => draw().catch(error => fail(items, error)) }, "Check Again")),
-  el("label", { class: "personal-check" }, failover, "When a provider hits its usage limit, continue with another signed-in provider"), items);
-  draw().catch(error => fail(items, error));
-  return node;
-}
-
-/* Messages: agents can read recent texts and send one, with your OK each
- * time. Off until turned on; reading needs Full Disk Access for Lima. */
-function messagesSettings() {
-  const toggle = el("input", { type: "checkbox" });
-  const access = el("p", { class: "muted", role: "status" });
-  const allow = el("button", { class: "ghost", hidden: true, onclick: () => call("system.openSettings", { pane: "fullDisk" }).catch(() => {}) },
-    "Open Full Disk Access…");
-  const paint = state => {
-    toggle.checked = !!state.enabled;
-    allow.hidden = !state.enabled || state.fullDiskAccess;
-    access.textContent = !state.enabled ? "Off. Agents can't read or send your texts."
-      : state.fullDiskAccess ? "On. An agent asks before it reads your texts (once per task) and before it sends each one."
-      : "On, but Lima can't read Messages yet: allow Lima in System Settings → Privacy & Security → Full Disk Access. Sending works once macOS asks about Messages.";
-  };
-  // Check access: reads the newest text and asks Messages for your account,
-  // so both permissions are settled (and shown) before an agent needs them.
-  const results = el("ul", { class: "messages-checks", hidden: true });
-  const verify = el("button", { class: "ghost", hidden: true }, "Check access");
-  const test = el("button", { class: "ghost", hidden: true }, "Send yourself a test text");
-  let account = "";
-  const line = (ok, title, detail) => el("li", { class: ok ? "ok" : "fail" },
-    el("strong", { text: `${ok ? "✓" : "✕"} ${title}` }), detail ? el("span", { class: "muted", text: ` ${detail}` }) : "");
-  verify.addEventListener("click", async () => {
-    verify.disabled = test.disabled = true;
-    results.hidden = false;
-    results.replaceChildren(el("li", { class: "muted", text: "Checking… macOS may ask whether Lima can use Messages." }));
-    try {
-      const { read, send } = await call("messages.verify", {});
-      account = send.ok ? send.account : "";
-      results.replaceChildren(
-        line(read.ok, read.ok ? "Lima can read your texts." : "Lima can't read your texts yet.",
-          read.ok ? (read.latest ? `Newest: ${new Date(read.latest).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}.` : "No texts yet.") : read.detail),
-        line(send.ok, send.ok ? "Lima can send texts." : "Lima can't send texts yet.", send.ok ? `From ${send.account}.` : send.detail));
-      test.hidden = !send.ok;
-      check();
-    } catch (error) {
-      results.replaceChildren(line(false, "The check didn't finish.", errorText(error)));
-    } finally { verify.disabled = test.disabled = false; }
-  });
-  test.addEventListener("click", async () => {
-    if (!account || !confirm(`Send “Lima test ✓” to yourself (${account})?`)) return;
-    test.disabled = true;
-    try {
-      await call("messages.test");
-      results.append(line(true, "Test text sent.", "It should appear in Messages in a moment."));
-    } catch (error) { results.append(line(false, "The test text didn't send.", errorText(error))); }
-    finally { test.disabled = false; }
-  });
-  const repaint = state => { paint(state); verify.hidden = !state.enabled; if (!state.enabled) { results.hidden = test.hidden = true; } };
-  toggle.addEventListener("change", () => call("messages.settings", { enabled: toggle.checked }).then(repaint).catch(error => { access.textContent = errorText(error); }));
-  const check = () => call("messages.settings", {}).then(repaint).catch(error => { access.textContent = errorText(error); });
-  check();
-  addEventListener("focus", check);
-  return el("div", { class: "messages-settings" },
-    el("label", { class: "row appearance-checkbox" }, toggle, "Let agents read and send texts"),
-    el("p", { class: "muted", text: "Lets an agent check a conversation (“did the restaurant text back?”) or send a text for you. Texts an agent reads go to your AI provider for that task." }),
-    access, el("div", { class: "row" }, verify, test, allow), results);
-}
-
-function googleSettings() {
-  const node = el("div", { id: "google-settings" });
-  const detail = el("div");
-  const progress = el("p", { class: "muted", role: "status" });
-  node.append(detail, progress);
-  const install = "npm install -g @googleworkspace/cli";
-  function action(label, handler, primary = false) {
-    return el("button", { class: primary ? "primary" : "ghost", onclick: async event => {
-      event.currentTarget.disabled = true;
-      const button = event.currentTarget;
-      progress.textContent = "";
-      try { await handler(); }
-      catch (error) { progress.textContent = errorText(error); }
-      finally { button.disabled = false; }
-    } }, label);
-  }
-  async function refresh() {
-    progress.textContent = "Checking Google Workspace…";
-    try { draw(await call("integrations.google.refresh", { force: true })); }
-    finally { progress.textContent = ""; }
-  }
-  let displayed, current;
-  let essentials = {};
-  function draw(value) {
-    current = value;
-    const state = JSON.stringify([value.installed, value.enabled, value.mail, value.calendar, value.mailReconnect,
-      value.calendarReconnect, value.mailIssue, value.calendarIssue, essentials.mail, essentials.calendar]);
-    if (state === displayed) return;
-    displayed = state;
-    const connected = value.mail === "connected" && value.calendar === "connected";
-    function row(title, service, api) {
-      const state = value[service];
-      const issue = value[`${service}Issue`];
-      const status = state === "connected" ? "Connected"
-        : issue === "apiDisabled" ? "API disabled"
-        : value[`${service}Reconnect`] ? "Reconnect needed"
-        : state === "unavailable" ? "Couldn’t verify" : "Not connected";
-      return el("div", { class: "integration-service google-service" },
-        el("strong", { class: "grow", text: title }),
-        essentials[service] && state !== "connected" ? el("span", { class: "badge", text: "Via Essentials" }) : null,
-        el("span", { class: `badge ${state === "connected" ? "ok" : issue ? "warn" : ""}`, text: status }),
-        issue === "apiDisabled" ? el("div", { class: "google-service-help" },
-          action("Open API settings", () => bridge.openTab(`https://console.cloud.google.com/apis/library/${api}.googleapis.com`))) : null);
-    }
-    const needsSignIn = ["mail", "calendar"].some(service => value[service] === "setup" && value[`${service}Issue`] !== "apiDisabled");
-    const firstStep = !value.installed
-      ? setupAction("install.google", "Install Google Workspace CLI", "Install the Google Workspace CLI on this Mac?", () => call("integrations.google.status").then(draw))
-      : !value.enabled ? action("Connect Google Workspace", async () => {
-        await call("integrations.google.configure", { enabled: true });
-        await refresh();
-      }, true)
-      : needsSignIn ? setupAction("google", value.mailReconnect || value.calendarReconnect ? "Sign in again" : "Sign in with Google",
-        "Allow read-only Google sign-in for unread mail and upcoming meetings?", refresh)
-      : !connected ? action("Check connection", refresh, true) : null;
-    detail.replaceChildren(
-      el("p", { class: "muted", text: "Summary counts and upcoming meetings appear in the sidebar. Gmail and Calendar tabs in Essentials can also supply reminders." }),
-      row("Gmail", "mail", "gmail"), row("Google Calendar", "calendar", "calendar"),
-      firstStep,
-      el("details", { class: "integration-help" }, el("summary", {}, connected ? "Connection options" : "Setup help"),
-        el("p", { class: "muted", text: value.installed
-          ? "Lima checks for an existing Google Workspace CLI login first. If Google asks for an OAuth client, use the setup guide."
-          : "The Google Workspace CLI is required for account access outside Essentials." }),
-        el("div", { class: "row" },
-          action("Check connection", refresh),
-          value.installed ? action("Google sign-in guide", () => bridge.openTab("https://github.com/googleworkspace/cli#authentication"))
-            : action("Copy install command", () => bridge.copy(install)),
-          value.enabled ? action("Turn off account access", async () => draw(await call("integrations.google.configure", { enabled: false }))) : null)));
-  }
-  function readEssentials() {
-    bridge.browser("googleEssentialStatus", {}).then(result => {
-      essentials = result ?? {};
-      if (current) draw(current);
-    }).catch(() => {});
-  }
-  call("integrations.google.status").then(value => {
-    draw(value);
-    if (value.enabled) return call("integrations.google.refresh").then(draw);
-  }).catch(error => { progress.textContent = errorText(error); });
-  readEssentials();
-  window.addEventListener("focus", readEssentials);
-  const off = onEvent(({ event, data }) => { if (event === "integrations.google.updated" && data) draw(data); });
-  window.addEventListener("pagehide", off, { once: true });
-  return node;
-}
-
-function grammarSettings() {
-  const node = el("div", { id: "grammar-settings" });
-  const status = el("p", { class: "muted", role: "status" });
-  const control = el("input", { type: "checkbox", disabled: true });
-  const SHORTCUTS = { commandG: "⌘G", controlOptionG: "⌃⌥G", optionCommandG: "⌥⌘G" };
-  const keys = el("select", { "aria-label": "Grammar shortcut", disabled: true },
-    Object.entries(SHORTCUTS).map(([value, text]) => el("option", { value, text })));
-  let last = null;
-  function draw(value) {
-    last = value;
-    control.checked = value.enabled;
-    keys.value = value.shortcut ?? "commandG";
-    status.textContent = !value.enabled ? "" : value.running ? `${SHORTCUTS[keys.value]} works in every app.`
-      : `Lima couldn't use ${SHORTCUTS[keys.value]}. Another app may be using it, so choose a different shortcut, or turn this off and on again.`;
-  }
-  const save = async () => {
-    control.disabled = keys.disabled = true;
-    try {
-      await call("integrations.grammar.configure", { enabled: control.checked, shortcut: keys.value });
-      await new Promise(resolve => setTimeout(resolve, 350));
-      draw(await call("integrations.grammar.status"));
-    } catch (error) {
-      if (last) draw(last);
-      status.textContent = errorText(error);
-    } finally { control.disabled = keys.disabled = false; }
-  };
-  control.addEventListener("change", save);
-  keys.addEventListener("change", save);
-  node.append(el("p", { class: "muted", text: "Select text in any app and press the shortcut to fix its grammar, rewrite it, shorten it or change its tone with your AI. Lima sends only the selection, and nothing changes until you choose Replace. With nothing selected, Lima does nothing and passes the shortcut to the app, so ⌘G can still be Find Next." }),
-    el("p", { class: "muted", text: "If an app doesn't share the selection, Lima copies it for a moment, then puts your clipboard back unless something else was copied. That copy stays out of Lima's clipboard history, and you can only copy the result. Lima doesn't do this while macOS is protecting what you type, as in password fields." }),
-    el("label", { class: "toggle" }, control, "Improve selected text with a shortcut"), keys,
-    el("button", { class: "ghost", onclick: () => permissionSheet("accessibility", { onGranted: () => call("integrations.grammar.status").then(draw).catch(() => {}) }) }, "Allow Accessibility…"),
-    el("p", { class: "muted", text: "Allow Lima’s grammar helper in macOS Accessibility to read and replace your selection." }), status);
-  call("integrations.grammar.status").then(draw).catch(error => { status.textContent = errorText(error); })
-    .finally(() => { control.disabled = keys.disabled = false; });
   return node;
 }

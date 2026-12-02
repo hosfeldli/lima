@@ -7,9 +7,18 @@ import LimaNotes
 import LimaProtocol
 import LimaSearch
 import LimaStorage
-import LimaTerminal
 
 extension Runtime {
+    func externalMCPEnabled() async throws -> Bool {
+        try await store.get(Bool.self, collection: "settings", id: "mcp.external.enabled") ?? false
+    }
+
+    func requireExternalMCP() async throws {
+        guard try await externalMCPEnabled() else {
+            throw BridgeError(.notAuthorized, "Enable external MCP access in Lima Settings → Integrations.")
+        }
+    }
+
     // MARK: Core
 
     func registerCore() {
@@ -30,12 +39,9 @@ extension Runtime {
                 throw BridgeError(.notAuthorized, "Only Lima can stop its runtime.")
             }
             let activeChats = await self.conversations.list()
-            let shells = await self.terminals.list()
-            guard !activeChats.contains(where: \.running),
-                  !shells.contains(where: { $0.state == .running || $0.userEditing == true }) else {
-                throw BridgeError(.badRequest, "A Lima agent or terminal is still active. Finish the work before replacing the runtime.")
+            guard !activeChats.contains(where: \.running) else {
+                throw BridgeError(.badRequest, "A Lima agent is still active. Finish the work before replacing the runtime.")
             }
-            await self.terminals.closeAll()
             DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { exit(0) }
             return .bool(true)
         }
@@ -76,11 +82,10 @@ extension Runtime {
         }
     }
 
-    // MARK: Terminal
+    // MARK: Approvals
 
-    /// Explicit user approvals for exact operations (the Lima terminal is gone;
-    /// agents run commands with their own tools).
-    func registerTerminal() {
+    /// Explicit user approvals for exact operations.
+    func registerApprovals() {
         register("auth.approve") { params, context in
             // The browser UI records an explicit user approval for one exact operation.
             guard context.origin == .browser else { throw BridgeError(.notAuthorized, "approvals come from the user interface") }
@@ -90,14 +95,6 @@ extension Runtime {
     }
 
     // MARK: Chat
-
-    static func terminalCommandResult(_ result: (timedOut: Bool, exitStatus: Int?, output: Data)) -> JSONValue {
-        .object([
-            "timedOut": .bool(result.timedOut),
-            "exitStatus": result.exitStatus.map { .number(Double($0)) } ?? .null,
-            "output": .string(String(decoding: result.output.suffix(64 * 1024), as: UTF8.self))
-        ])
-    }
 
     /// `mode: "interrupt"` stops a reply in progress; anything else queues.
     static func sendMode(_ params: JSONValue?) -> ConversationService.SendMode {
@@ -282,19 +279,7 @@ extension Runtime {
             self.search.index.remove(source: "conversation", id: id)
             return .null
         }
-        register("quickAsk") { [unowned self] params, _ in
-            let requestID = try params.string("requestId")
-            let provider = CLIProvider(rawValue: params.optionalString("provider") ?? "claude") ?? .claude
-            let started = Date()
-            let result = await self.conversations.quickAsk(provider: provider, model: params.optionalString("model"), prompt: try params.string("prompt")) { [weak self] chunk in
-                self?.broadcast("quickAsk.delta", .object(["requestId": .string(requestID), "text": .string(chunk)]))
-            }
-            let elapsed = Date().timeIntervalSince(started) * 1000
-            switch result {
-            case .success(let text): return .object(["text": .string(text), "elapsedMs": .number(elapsed)])
-            case .failure(let failure): return .object(["error": try JSONValue.from(failure), "elapsedMs": .number(elapsed)])
-            }
-        }
+
     }
 
     // MARK: Notes
@@ -392,11 +377,14 @@ extension Runtime {
     // MARK: Search & tools
 
     func registerSearch() {
-        register("search.query") { [unowned self] params, _ in
-            let mode = params.optionalString("mode").flatMap(SearchIntent.Mode.init(rawValue:))
-            var response = await self.search.search(try params.string("query"), mode: mode, limit: params.limit("limit", default: 30, maximum: 200), source: params.optionalString("source"),
+        register("search.query") { [unowned self] params, context in
+            let mode = context.origin == .mcp ? .everything : params.optionalString("mode").flatMap(SearchIntent.Mode.init(rawValue:))
+            let source = context.origin == .mcp ? "note" : params.optionalString("source")
+            var response = await self.search.search(try params.string("query"), mode: mode, limit: params.limit("limit", default: 30, maximum: 200), source: source,
                                                     notes: await self.notes.searchableIDs())
-            if let instant = InstantAnswers.answer(for: response.intent.query) {
+            if context.origin == .mcp {
+                response.results.removeAll { $0.source != "note" }
+            } else if let instant = InstantAnswers.answer(for: response.intent.query) {
                 response.results.insert(instant, at: 0)
             }
             return try JSONValue.from(response)
@@ -434,11 +422,17 @@ extension Runtime {
         // Unified capabilities: the only way any surface runs a Lima function.
         register("capabilities.list") { [unowned self] _, context in
             let all = self.capabilities.definitions.sorted { $0.rank < $1.rank }
-            // External agents only see what they could run.
-            return try JSONValue.from(context.origin == .mcp ? all.filter { $0.mcpScope != nil } : all)
+            if context.origin == .mcp {
+                return try JSONValue.from(all.filter { MCPServer.externalCapabilities.contains($0.id) && $0.mcpScope != nil })
+            }
+            return try JSONValue.from(all)
         }
         register("capabilities.run") { [unowned self] params, context in
-            return try await self.capabilities.run(try params.string("id"), input: params.optionalString("input") ?? "", runtime: self,
+            let id = try params.string("id")
+            if context.origin == .mcp, context.workspaceID == nil, !MCPServer.externalCapabilities.contains(id) {
+                throw BridgeError(.notAuthorized, "This capability is unavailable to external MCP connections.")
+            }
+            return try await self.capabilities.run(id, input: params.optionalString("input") ?? "", runtime: self,
                                             context: context, approvalDigest: params.optionalString("approvalDigest"),
                                             executionID: params.optionalString("executionId"))
         }
@@ -479,7 +473,6 @@ extension Runtime {
         register("context.deleteAll") { [unowned self] _, _ in
             let count = try await self.context.deleteAllActivity()
             self.search.index.removeAll(source: "context")
-            self.search.index.removeAll(source: "terminal")
             return .number(Double(count))
         }
         register("context.reports") { [unowned self] _, _ in try JSONValue.from(try await self.context.reports()) }
@@ -531,34 +524,32 @@ extension Runtime {
         }
         register("integrations.status") { _, _ in try JSONValue.from(await Integrations.status()) }
         register("integrations.github.summary") { _, _ in try await Integrations.githubSummary() }
-        register("mcp.grants.get") { _, _ in try JSONValue.from(MCPGrants.shared.scopes) }
+        register("mcp.external") { [unowned self] params, context in
+            guard context.origin == .browser, context.workspaceID == nil else {
+                throw BridgeError(.notAuthorized, "Only Lima Settings can change external MCP access.")
+            }
+            if let enabled = params?["enabled"]?.boolValue {
+                try await self.store.put(enabled, collection: "settings", id: "mcp.external.enabled")
+                if !enabled {
+                    MCPGrants.shared.clearSessions()
+                    await self.mcpApprovals.revokeAll(self)
+                }
+                return .bool(enabled)
+            }
+            return .bool(try await self.externalMCPEnabled())
+        }
+        register("mcp.grants.get") { _, context in
+            try Self.requireLocalSettings(context)
+            return try JSONValue.from(MCPGrants.shared.scopes)
+        }
         register("mcp.grants.set") { [unowned self] params, context in
-            // Non-browser callers reach this only after the user approved it (SecurityPolicy).
+            try Self.requireLocalSettings(context)
             let scopes = (params?["scopes"]?.arrayValue ?? []).compactMap(\.stringValue)
-            MCPGrants.shared.scopes = Set(scopes)
             try await self.store.put(scopes, collection: "settings", id: "mcp.grants")
+            MCPGrants.shared.scopes = Set(scopes)
             return .null
         }
         registerMedia()
-    }
-}
-
-/// Splits a command line into words for classification (quotes and
-/// backslashes; not a full shell parser — unknown shapes stay "declared").
-enum ShellWords {
-    static func split(_ line: String) -> [String] {
-        var words: [String] = [], current = "", quote: Character?, escaped = false
-        for char in line {
-            if escaped { current.append(char); escaped = false; continue }
-            if char == "\\" && quote != "'" { escaped = true; continue }
-            if let q = quote { if char == q { quote = nil } else { current.append(char) }; continue }
-            if char == "'" || char == "\"" { quote = char; continue }
-            if char == " " || char == "\t" { if !current.isEmpty { words.append(current); current = "" }; continue }
-            if char == ";" || char == "|" || char == "&" { if !current.isEmpty { words.append(current); current = "" }; break }
-            current.append(char)
-        }
-        if !current.isEmpty { words.append(current) }
-        return words
     }
 }
 
@@ -607,6 +598,7 @@ final class MCPGrants: @unchecked Sendable {
         return _scopes.contains(scope) || session.map { sessions[$0]?.contains(scope) == true } == true
     }
     func grant(_ scope: String, session: String) { lock.lock(); sessions[session, default: []].insert(scope); lock.unlock() }
+    func clearSessions() { lock.lock(); sessions.removeAll(); lock.unlock() }
 }
 
 enum LegacyAudit {

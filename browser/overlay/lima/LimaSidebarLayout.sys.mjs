@@ -1,10 +1,55 @@
-/* Zen stores its tabs in internal containers. Present one Browse sidebar in
- * Lima; the Workspaces space (LimaSpaces) is never merged into it. */
-import { LimaSpaces } from "resource://lima/LimaSpaces.sys.mjs";
-import { preserveSpaceLayout } from "resource://lima/LimaSidebarSpaces.sys.mjs";
+/* Keep Zen's internal tab containers behind a single browsing sidebar. */
+import { contents, moveRow } from "resource://lima/LimaSidebarPlaces.sys.mjs";
+
+const lazy = {};
+ChromeUtils.defineESModuleGetters(lazy, {
+  SessionSaver: "moz-src:///browser/components/sessionstore/SessionSaver.sys.mjs",
+  SessionStore: "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
+  PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
+});
+
+const MIGRATED_GROUPS = "lima.migratedGroupDisclosure";
+const rememberedByWindow = new WeakMap();
+
+function migratedGroups(win) {
+  let state = rememberedByWindow.get(win);
+  if (state) return state;
+  try { state = new Map(JSON.parse(lazy.SessionStore.getCustomWindowValue(win, MIGRATED_GROUPS) || "[]")); }
+  catch { state = new Map(); }
+  const persist = () => lazy.SessionStore.setCustomWindowValue(win, MIGRATED_GROUPS, JSON.stringify([...state]));
+  const update = event => {
+    const group = event.target;
+    if (!state.has(group.id)) return;
+    if (event.type === "TabGroupRemoved") {
+      if (group.isConnected) return;
+      state.delete(group.id);
+    } else state.set(group.id, group.collapsed);
+    persist();
+  };
+  for (const type of ["TabGroupCollapse", "TabGroupExpand", "TabGroupRemoved"]) {
+    win.addEventListener(type, update, true);
+  }
+  const tracking = { state, persist };
+  rememberedByWindow.set(win, tracking);
+  return tracking;
+}
 
 const installed = new WeakSet();
 const visiblePins = new WeakSet();
+const sidebarMigrations = new WeakMap();
+const SPACE_MIGRATION = "lima.migration.unifiedSidebar";
+let legacyGroupDisclosure;
+
+export function readLegacyGroupDisclosure() {
+  const prefs = Services.prefs;
+  if (prefs.getBoolPref(SPACE_MIGRATION, false) ||
+      !["lima.spaces.ai", "lima.sidebar.container", "lima.sidebar.hasUsedSpaces"].some(name => prefs.prefHasUserValue(name))) return;
+  // Zen can expand a restored group while selecting a window's first tab.
+  // Capture the saved disclosure before startup writes the new live state.
+  legacyGroupDisclosure ??= IOUtils.readJSON(PathUtils.join(PathUtils.profileDir, "zen-sessions.jsonlz4"), { decompress: true })
+    .then(session => new Map((session.groups ?? []).filter(group => group.id && typeof group.collapsed === "boolean")
+      .map(group => [group.id, group.collapsed]))).catch(() => new Map());
+}
 
 export function disableSpaceRouting() {
   const { gZenSpaceRoutingManager } = ChromeUtils.importESModule(
@@ -16,40 +61,62 @@ export function disableSpaceRouting() {
   gZenSpaceRoutingManager.routeUri = () => "most-recent-space";
 }
 
-export async function flattenSidebar(win) {
+const spaceCommand = /^cmd_zen(?:Workspace(?:Forward|Backward|Switch\d+)|Ctx(?:Delete|Share)Workspace|Unload(?:AllOther)?Workspace|OpenSpaceRoutingSettings|(?:OpenWorkspaceCreation|ManageWorkspaces|ChangeWorkspace(?:Tab|Name|Icon)))$/;
+const spaceMenu = "#zen-spaces-menubar, #context_zenWorkspaces, #context_zenChangeFolderSpace, #zen-workspaces-button";
+
+export function hideSpaceControls(win) {
+  if (installed.has(win)) return;
+  installed.add(win);
+  const doc = win.document;
+  for (const node of doc.querySelectorAll(spaceMenu)) node.hidden = true;
+  for (const node of doc.querySelectorAll("[command], command")) {
+    if (!spaceCommand.test(node.getAttribute("command") ?? node.id)) continue;
+    node.setAttribute("disabled", "true");
+    if (node.localName.startsWith("menu")) node.hidden = true;
+  }
+  doc.addEventListener("command", event => {
+    const command = event.target.getAttribute?.("command") || event.target.id;
+    if (spaceCommand.test(command)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
+}
+
+export function flattenSidebar(win) {
+  if (!sidebarMigrations.has(win)) {
+    sidebarMigrations.set(win, migrateSidebar(win).catch(error => {
+      sidebarMigrations.delete(win);
+      throw error;
+    }));
+  }
+  return sidebarMigrations.get(win);
+}
+
+async function migrateSidebar(win) {
   const manager = win.gZenWorkspaces;
-  if (!manager) return;
+  if (!manager || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return;
   await win.gZenStartup?.promiseInitialized;
-  const { SessionStore } = ChromeUtils.importESModule("moz-src:///browser/components/sessionstore/SessionStore.sys.mjs");
-  await SessionStore.promiseInitialized;
+  await lazy.SessionStore.promiseInitialized;
+  await manager.promiseInitialized;
   if (win.closed) return;
 
-  if (!installed.has(win)) {
-    installed.add(win);
-    win.document.addEventListener("command", event => {
-      const command = event.target.getAttribute?.("command") || event.target.id;
-      const enabled = win.document.documentElement.hasAttribute("lima-spaces");
-      if (command === "cmd_zenOpenSpaceRoutingSettings" || (!enabled &&
-          /^cmd_zen(?:Workspace(?:Forward|Backward|Switch\d+)|OpenWorkspaceCreation|ManageWorkspaces|ChangeWorkspaceTab)$/.test(command))) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-      }
-    }, true);
-  }
-  if (preserveSpaceLayout()) return;
+  restoreMigratedDisclosure(win);
   const stored = Services.prefs.getStringPref("lima.sidebar.container", "");
-  const ai = LimaSpaces.aiSpace(win);
-  const id = stored !== ai && manager.workspaceElement(stored) ? stored
-    : manager.activeWorkspace !== ai ? manager.activeWorkspace
-    : manager.getWorkspaces().find(space => space.uuid !== ai)?.uuid;
-  if (id !== manager.activeWorkspace && manager.activeWorkspace !== ai) await manager.changeWorkspaceWithID(id);
-  if (!id || win.closed || preserveSpaceLayout()) return;
-  Services.prefs.setStringPref("lima.sidebar.container", id);
-  const active = manager.workspaceElement(id);
-  if (active?.collapsiblePins && !visiblePins.has(active)) {
+  const ai = Services.prefs.getStringPref("lima.spaces.ai", "");
+  const spaces = manager.getWorkspaces();
+  const active = manager.workspaceElement(stored && stored !== ai ? stored : "") ??
+    manager.workspaceElement(manager.activeWorkspace !== ai ? manager.activeWorkspace : "") ??
+    manager.workspaceElement(spaces.find(space => space.uuid !== ai)?.uuid ?? manager.activeWorkspace);
+  if (!active?.pinnedTabsContainer || !active?.tabsContainer) return;
+  const selected = win.gBrowser.selectedTab;
+  if (active.id !== manager.activeWorkspace) await manager.changeWorkspaceWithID(active.id);
+  if (win.closed) return;
+  Services.prefs.setStringPref("lima.sidebar.container", active.id);
+  if (active.collapsiblePins && !visiblePins.has(active)) {
     visiblePins.add(active);
     const expand = () => {
-      if (!win.document.documentElement.hasAttribute("lima-spaces") && active.hasCollapsedPinnedTabs) active.collapsiblePins.collapsed = false;
+      if (active.hasCollapsedPinnedTabs) active.collapsiblePins.collapsed = false;
     };
     expand();
     // Zen reapplies the saved collapse state in a deferred restore callback.
@@ -57,28 +124,62 @@ export async function flattenSidebar(win) {
     restore.observe(active, { attributes: true, attributeFilter: ["collapsedpinnedtabs"] });
     win.addEventListener("unload", () => restore.disconnect(), { once: true });
   }
-  const pinned = active?.pinnedTabsContainer;
-  if (!pinned) return;
-  const tabs = [...manager.allStoredTabs].filter(tab =>
-    !tab.closing && !tab.hasAttribute("zen-essential") && !tab.hasAttribute("zen-empty-tab") &&
-    tab.getAttribute("zen-workspace-id") && tab.getAttribute("zen-workspace-id") !== id &&
-    tab.getAttribute("zen-workspace-id") !== ai);
-  const folders = new Set(manager.getWorkspaces().filter(space => space.uuid !== id && space.uuid !== ai).flatMap(space =>
-    [...(manager.workspaceElement(space.uuid)?.pinnedTabsContainer?.children ?? [])].filter(item => item.isZenFolder)));
-  const ungrouped = [];
-  for (const tab of tabs) {
-    let group = tab.group;
-    while (group?.group?.isZenFolder) group = group.group;
-    if (group?.isZenFolder) folders.add(group);
-    else ungrouped.push(tab);
+
+  const disclosure = await legacyGroupDisclosure;
+  if (win.closed) return;
+  const moved = moveLegacySpaceRows(win, active, spaces.map(space => manager.workspaceElement(space.uuid)).filter(Boolean), disclosure);
+  if (moved) {
+    if (selected?.isConnected && selected.getAttribute("zen-workspace-id") === active.id && !selected.hasAttribute("zen-empty-tab")) {
+      win.gBrowser.selectedTab = selected;
+    }
+    await lazy.SessionSaver.run();
   }
-  for (const folder of folders) {
-    if (folder.parentElement === pinned) continue;
-    pinned.insertBefore(folder, pinned.lastChild);
-    win.gZenFolders.changeFolderToSpace(folder, id, { hasDndSwitch: true });
+  if (disclosure) Services.prefs.setBoolPref(SPACE_MIGRATION, true);
+}
+
+function restoreMigratedDisclosure(win) {
+  if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return;
+  for (const [id, collapsed] of migratedGroups(win).state) {
+    const group = win.document.getElementById(id);
+    if (group?.localName === "tab-group" && !group.contains(win.gBrowser.selectedTab)) {
+      group.collapsed = collapsed;
+    }
   }
-  if (ungrouped.length) manager.moveTabsToWorkspace(ungrouped, id);
-  if (folders.size) win.gBrowser.tabContainer._invalidateCachedTabs();
+}
+
+/** Move live top-level rows in reading order. Moving the group node preserves
+ * its member tabs, collapsed state, folder decorations and split-view identity. */
+function moveLegacySpaceRows(win, destination, sources, savedDisclosure) {
+  let moved = 0;
+  const groupStates = lazy.PrivateBrowsingUtils.isWindowPrivate(win) ? null : migratedGroups(win);
+  for (const source of sources) {
+    if (source === destination) continue;
+    for (const key of ["pinnedTabsContainer", "tabsContainer"]) {
+      const target = destination[key];
+      if (!source[key] || !target) continue;
+      const end = target.querySelector(":scope > :is(.pinned-tabs-container-separator, #tabbrowser-arrowscrollbox-periphery)");
+      for (const row of contents(source[key])) {
+        if (row.hasAttribute("zen-essential")) continue;
+        const collapsed = savedDisclosure?.get(row.id) ?? row.collapsed;
+        moveRow(win, row, () => {
+          const members = [row, ...row.querySelectorAll("zen-folder, tab-group, .tabbrowser-tab")];
+          for (const member of members) member.setAttribute("zen-workspace-id", destination.id);
+          target.insertBefore(row, end);
+        });
+        if (groupStates && row.localName === "tab-group" && !row.hasAttribute("split-view-group") && !row.contains(win.gBrowser.selectedTab)) {
+          groupStates.state.set(row.id, collapsed);
+          if (row.collapsed !== collapsed) row.collapsed = collapsed;
+        }
+        moved++;
+      }
+    }
+  }
+  if (moved) {
+    if (groupStates?.state.size) groupStates.persist();
+    win.gBrowser.tabContainer._invalidateCachedTabs();
+    win.limaRelayoutFolders?.();
+  }
+  return moved;
 }
 
 /** Keeps one of Lima's own buttons where it belongs in Zen's customizable

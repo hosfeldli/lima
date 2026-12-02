@@ -1,5 +1,5 @@
 /* Clean up (about:lima?view=cleanup): review suggestions for a folder, a
- * workspace or the whole Space, clear its tabs, and undo recent changes.
+ * folder or the current window, clear its tabs, and undo recent changes.
  * Suggestions start unticked, and Lima checks each again before applying it. */
 import { bar, bridge, el, errorText, icon, relativeTime, setPage } from "./lib.js";
 import { skeleton } from "./components.js";
@@ -63,11 +63,11 @@ export async function renderCleanup(app, start) {
   }
   function draw() {
     scopes.replaceChildren(...result.scopes.map(item => el("option", { value: same(item.id), selected: item.id === scope,
-      text: item.kind === "space" ? `All of ${item.label}` : `${item.kind === "workspace" ? "Workspace" : "Folder"}: ${item.label}` })));
+      text: item.kind === "window" ? item.label : `Folder: ${item.label}` })));
     tally();
     groups.replaceChildren(...result.suggestions.length ? result.suggestions.map(group) : [el("div", { class: "cleanup-tidy" },
-      icon("check"), el("h2", { text: `${result.space} is tidy` }),
-      el("p", { class: "muted", text: result.scopes.length > 1 && scope !== null ? "Nothing to suggest here. You can check all of this Space above." : "Lima has nothing to suggest." }))]);
+      icon("check"), el("h2", { text: `${result.scopeTitle} is tidy` }),
+      el("p", { class: "muted", text: result.scopes.length > 1 && scope !== null ? "Nothing to suggest here. Choose Current window to look at all tabs." : "Lima has nothing to suggest." }))]);
     side.replaceChildren(...[clearing, recent(), protectedList(result.protected, "Left alone")].filter(Boolean));
   }
   function group(suggestion) {
@@ -105,7 +105,7 @@ export async function renderCleanup(app, start) {
     const reasons = new Map();
     for (const item of items) reasons.set(item.reason, [...reasons.get(item.reason) ?? [], item.title]);
     return el("details", { class: "cleanup-protected" }, el("summary", {}, `${title} (${items.length})`),
-      el("p", { class: "muted", text: "Essentials, workspaces, Lima’s own folders and private windows are never changed either." }),
+      el("p", { class: "muted", text: "Protected tabs and private windows are skipped." }),
       el("dl", {}, [...reasons].flatMap(([reason, titles]) => [el("dt", { text: reason }), el("dd", {}, el("ul", {}, titles.map(text => el("li", { text }))))])));
   }
   function recent() {
@@ -125,11 +125,11 @@ export async function renderCleanup(app, start) {
   const clearStatus = el("p", { class: "muted", role: "status" });
   const clearList = el("div");
   const clearing = el("section", { class: "cleanup-clear", "aria-labelledby": "cleanup-clear-title" }, el("h2", { id: "cleanup-clear-title", text: "Clear tabs" }),
-    el("p", { class: "muted", text: "Closes web pages only. Notes, chats, workspaces, folders and files stay. You can undo this." }),
+    el("p", { class: "muted", text: "Closes web pages only. Notes and folders stay. You can undo this." }),
     el("label", { class: "row" }, pinned, "Keep pinned pages"), clearStatus, clearList, clear);
   let clearable = [];
   async function drawClear() {
-    const name = result.scopes.find(item => item.id === scope)?.label ?? result.space;
+    const name = result.scopes.find(item => item.id === scope)?.label ?? result.scopeTitle;
     clearing.querySelector("h2").textContent = `Clear tabs in ${name}`;
     clear.disabled = true;
     let found;

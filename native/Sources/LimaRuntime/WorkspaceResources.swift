@@ -226,12 +226,5 @@ extension Runtime {
             self.broadcast("workspace.resources", .object(["id": .string(id)]))
             return try JSONValue.from(link)
         }
-        // Every note's workspaces at once, for the Notebook: { noteID: [workspaceID] }.
-        register("notes.workspaces") { [unowned self] _, context in
-            try userOnly(context)
-            var byNote: [String: [JSONValue]] = [:]
-            for link in await self.resources.list(kind: .note) { byNote[link.reference, default: []].append(.string(link.workspaceID)) }
-            return .object(byNote.mapValues(JSONValue.array))
-        }
     }
 }

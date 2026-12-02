@@ -50,38 +50,6 @@ public final class WorkspaceFocus: @unchecked Sendable {
     }
 }
 
-/// Requests the runtime makes of the browser (list or read the tabs in a
-/// workspace folder). The runtime broadcasts `workspace.browserRequest`; the
-/// browser chrome answers with `workspace.browserReply`.
-final class BrowserCalls: @unchecked Sendable {
-    private let lock = NSLock()
-    private var pending: [String: CheckedContinuation<JSONValue, Error>] = [:]
-
-    func call(_ runtime: Runtime, kind: String, workspaceID: String, payload: [String: JSONValue], timeout: Double = 20) async throws -> JSONValue {
-        let requestID = UUID().uuidString
-        return try await withCheckedThrowingContinuation { continuation in
-            lock.lock(); pending[requestID] = continuation; lock.unlock()
-            var data = payload
-            data["requestId"] = .string(requestID)
-            data["workspaceId"] = .string(workspaceID)
-            data["kind"] = .string(kind)
-            runtime.broadcast("workspace.browserRequest", .object(data))
-            Task {
-                try? await Task.sleep(for: .seconds(timeout))
-                self.finish(requestID, .failure(BridgeError(.deadlineExceeded, "Lima Browser didn't answer (is a Lima window open?)")))
-            }
-        }
-    }
-
-    var pendingIDs: [String] { lock.lock(); defer { lock.unlock() }; return Array(pending.keys) }
-
-    /// Resolves a pending request; later replies for the same ID are ignored.
-    func finish(_ requestID: String, _ result: Result<JSONValue, Error>) {
-        lock.lock(); let continuation = pending.removeValue(forKey: requestID); lock.unlock()
-        continuation?.resume(with: result)
-    }
-}
-
 extension Runtime {
     func setFocus(_ workspaceID: String, _ surface: WorkspaceFocus.Surface, url: String? = nil, replacing expected: WorkspaceFocus.State? = nil) {
         guard let state = focus.set(workspaceID, surface, url: url, replacing: expected) else { return }
@@ -140,23 +108,13 @@ extension Runtime {
                 .object(["surface": .string(state.surface.rawValue), "url": state.url.map(JSONValue.string) ?? .null])
             })
         }
-        register("workspace.browserReply") { [unowned self] params, context in
-            guard context.origin == .browser else { throw BridgeError(.notAuthorized, "only the browser answers browser requests") }
-            let id = try params.string("requestId")
-            if let message = params.optionalString("error") {
-                self.browserCalls.finish(id, .failure(BridgeError(.badRequest, message)))
-            } else {
-                self.browserCalls.finish(id, .success(params?["result"] ?? .null))
-            }
-            return .null
-        }
         registerFiles()
     }
 
-    // MARK: File tree (Orca-style explorer beside the terminal)
+    // MARK: File tree
 
-    /// Browser-only paths within home, a workspace, or the attached shell’s current directory.
-    private func readableURL(_ path: String, terminalID: String?) async throws -> URL {
+    /// Browser-only paths within home or a workspace.
+    private func readableURL(_ path: String) async throws -> URL {
         let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath).standardizedFileURL.resolvingSymlinksInPath()
         let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.resolvingSymlinksInPath().path
         let roots = [home] + (await workspaces.list().map { URL(fileURLWithPath: $0.directory).resolvingSymlinksInPath().path })
@@ -168,15 +126,13 @@ extension Runtime {
             guard !["Library", ".ssh", ".gnupg", ".aws"].contains(first) else { throw BridgeError(.notAuthorized, "\(first) is private") }
         }
         if roots.contains(where: contains) { return url }
-        if let terminalID, let terminal = try? await terminals.info(terminalID),
-           contains(URL(fileURLWithPath: terminal.cwd).resolvingSymlinksInPath().path) { return url }
-        throw BridgeError(.notAuthorized, "the path is outside your home, workspace, or current terminal directory")
+        throw BridgeError(.notAuthorized, "the path is outside your home and workspace directories")
     }
 
     private func registerFiles() {
         register("fs.list") { [unowned self] params, context in
             guard context.origin == .browser else { throw BridgeError(.notAuthorized, "the file tree is for the user") }
-            let url = try await self.readableURL(try params.string("path"), terminalID: params.optionalString("terminalId"))
+            let url = try await self.readableURL(try params.string("path"))
             let keys: [URLResourceKey] = [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey]
             let entries = (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: keys, options: [])) ?? []
             let hidden: Set<String> = [".git", ".DS_Store", "node_modules", ".build", "__pycache__"]
@@ -193,7 +149,7 @@ extension Runtime {
         }
         register("fs.gitBranch") { [unowned self] params, context in
             guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Git branch is shown in the workspace interface.") }
-            let directory = try await self.readableURL(try params.string("path"), terminalID: nil)
+            let directory = try await self.readableURL(try params.string("path"))
             return try await Task.detached(priority: .utility) {
                 guard let data = try Self.git(["branch", "--show-current"], in: directory) else { return .null as JSONValue }
                 let branch = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .newlines)
@@ -202,7 +158,7 @@ extension Runtime {
         }
         register("fs.read") { [unowned self] params, context in
             guard context.origin == .browser else { throw BridgeError(.notAuthorized, "the file tree is for the user") }
-            let url = try await self.readableURL(try params.string("path"), terminalID: params.optionalString("terminalId"))
+            let url = try await self.readableURL(try params.string("path"))
             let handle = try FileHandle(forReadingFrom: url)
             defer { try? handle.close() }
             let limit = 256 * 1024

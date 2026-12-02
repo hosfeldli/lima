@@ -23,7 +23,7 @@ enum SecurityPolicy {
         "notes.get": ("notes:read", "read your notes"),
         "notes.folders": ("notes:read", "read your notes"),
         "research.document": ("notes:read", "read your research boards"),
-        "search.query": ("search:read", "search your notes, chats and activity"),
+        "search.query": ("search:read", "search your notes"),
         "context.recent": ("context:read", "read your recent activity"),
         "context.reports": ("context:read", "read your weekly reports"),
     ]
@@ -35,23 +35,20 @@ enum SecurityPolicy {
         }
         add(["storage.exportRecoveryKey"], "export the recovery key for your encrypted Lima data", "system")
         add(["capture.take", "capture.list", "capture.ocr", "capture.discard", "capture.extract"], "capture or read screenshots of your screen")
-        add(["companionMemory.get", "companionMemory.update", "companionMemory.run"], "read or change what the Companion remembers about you")
         add(["context.deleteAll", "context.settings.set"], "change or delete your activity history", "system")
         add(["context.settings.get"], "read your activity-tracking settings")
         add(["chat.list", "chat.get", "chat.create", "chat.record", "chat.configure", "chat.mascot", "chat.send", "chat.attach", "chat.attachment", "chat.media",
              "chat.interrupt", "chat.unqueue", "chat.retry", "chat.cancelRetry", "chat.edit", "chat.cancel", "chat.delete", "chat.resources"],
             "read or change your AI chats")
-        add(["quickAsk"], "ask your AI provider a question on your account")
         add(["system.openApp", "system.openSettings"], "open apps or System Settings", "system")
         add(["integrations.messages.compose"], "write a message in Messages for you", "account")
         add(["messages.recent", "messages.send", "messages.settings", "messages.verify", "messages.test"], "read or send your texts", "account")
-        add(["integrations.grammar.configure", "integrations.google.configure", "integrations.google.refresh", "integrations.setup.start"],
+        add(["integrations.google.configure", "integrations.google.refresh", "integrations.setup.start"],
             "change Lima's integrations", "system")
         add(["update.install", "update.rollback", "update.check", "update.moveToApplications"], "install, check or roll back Lima updates", "system")
         add(["agents.failover"], "change provider failover", "system")
         add(["search.select", "search.resetLearning", "search.rebuild", "search.indexTabs"], "change Lima Search's index", "system")
         add(["notes.migrateLegacy"], "import your Lima 4 notes", "system")
-        add(["mcp.grants.set"], "change what outside AI tools may do", "system")
         add(["audio.setOutput"], "switch your audio output", "system")
         return rules
     }()

@@ -6,7 +6,6 @@ import LimaNotes
 import LimaProtocol
 import LimaSearch
 import LimaStorage
-import LimaTerminal
 
 public let limaRuntimeVersion = "5.0.23"
 
@@ -56,7 +55,6 @@ public final class Runtime: @unchecked Sendable {
     let executionProcesses: ExecutionProcessLedger
     public let notes: NotesService
     public let conversations: ConversationService
-    public let terminals: TerminalService
     public let search: SearchService
     public let context: ContextService
     public let workspaces: WorkspaceService
@@ -68,10 +66,10 @@ public final class Runtime: @unchecked Sendable {
     public let focus = WorkspaceFocus()
     let browserCalls = BrowserCalls()
     let workspacePrompts = WorkspacePrompts()
+    let mcpApprovals = MCPApprovals()
     let blockedCards = BlockedTaskCards()
     let googleWorkspace = GoogleWorkspace()
     let setup = SetupSessions()
-    let grammar = GrammarProcess()
     let dictation = DictationService()
     let updates = UpdateService()
     public let startedAt = Date()
@@ -92,10 +90,9 @@ public final class Runtime: @unchecked Sendable {
         try await StoreSchema.upgrade(store, data: paths.data)
         let sink = EventSink()
         let notes = try await NotesService(store: store)
-        let conversations = try await ConversationService(store: store) { event in sink.conversation(event) }
+        let conversations = try await ConversationService(store: store, resumeRetries: false) { event in sink.conversation(event) }
         await conversations.setMediaDirectory(paths.data.appendingPathComponent("chat-media", isDirectory: true))
         if let limits = try? await store.get(RunLimits.self, collection: "settings", id: "agents.limits") { await conversations.setLimits(limits) }
-        let terminals = TerminalService(integrationDirectory: paths.data.appendingPathComponent("shell-integration")) { event in sink.terminal(event) }
         let selections = try await store.get([String: Int].self, collection: "settings", id: "search.selections") ?? [:]
         let search = SearchService(selections: selections)
         let context = try await ContextService(store: store)
@@ -112,29 +109,23 @@ public final class Runtime: @unchecked Sendable {
         // Lima no longer keeps usage statistics; earlier versions' counts go.
         try? await store.delete(collection: "settings", id: "usage")
         let runtime = try await Runtime(paths: paths, store: store, notes: notes, conversations: conversations,
-                                        terminals: terminals, search: search, context: context, workspaces: workspaces, resources: resources,
+                                        search: search, context: context, workspaces: workspaces, resources: resources,
                                         orchestrator: orchestrator, schedules: schedules, sink: sink)
         executor.runtime = runtime
-        // Report turns a restart interrupted, and pick up queued work.
-        Task { await orchestrator.recover() }
-        Task { await conversations.reconcileRecentProviderSessions() }
-        runtime.startScheduler()
         await conversations.setProcessObserver { [weak runtime] in
             Task { await runtime?.sampleExecutionProcesses() }
         }
-        runtime.monitorExecutionProcesses()
         return runtime
     }
 
     private init(paths: RuntimePaths, store: EncryptedStore, notes: NotesService, conversations: ConversationService,
-                 terminals: TerminalService, search: SearchService, context: ContextService, workspaces: WorkspaceService, resources: WorkspaceResources,
+                 search: SearchService, context: ContextService, workspaces: WorkspaceService, resources: WorkspaceResources,
                  orchestrator: Orchestrator, schedules: ScheduleService, sink: EventSink) async throws {
         self.paths = paths
         self.store = store
         self.executionProcesses = ExecutionProcessLedger(store: store)
         self.notes = notes
         self.conversations = conversations
-        self.terminals = terminals
         self.search = search
         self.context = context
         self.workspaces = workspaces
@@ -145,9 +136,9 @@ public final class Runtime: @unchecked Sendable {
         sink.runtime = self
 
         registerCore()
-        registerPersonalMemory()
-        registerCompanionMemory()
-        registerTerminal()
+        registerBrowserCalls()
+        registerLegacyBrowserMigration()
+        registerApprovals()
         registerChat()
         registerChatResources()
         registerAgentTracking()
@@ -162,19 +153,15 @@ public final class Runtime: @unchecked Sendable {
         registerSearch()
         registerContext()
         registerSystem()
+        registerMCPConnections()
+        registerMCPApprovals()
         registerGoogleWorkspace()
         registerSetup()
-        registerGrammar()
         if let settings = try await store.get(GoogleWorkspace.Settings.self, collection: "settings", id: "google.workspace") {
             await googleWorkspace.restore(settings)
         }
-        if try await store.get(Bool.self, collection: "settings", id: "grammar.shortcut") == true {
-            let keys = try await store.get(String.self, collection: "settings", id: "grammar.keys")
-            try? await grammar.configure(true, shortcut: keys.flatMap(GrammarSelection.Shortcut.init(rawValue:)))
-        }
         registerWorkspaces()
         registerImages()
-        registerAssistant()
         registerOrchestrator()
         registerSchedules()
         registerWorkspaceActivity()
@@ -194,16 +181,13 @@ public final class Runtime: @unchecked Sendable {
         registerMessages()
         registerFrontApps()
         registerUpdates()
-        // A usage limit on one provider continues the turn on another ready
-        // one: the user's default first, then Lima's usual order.
+        // Legacy conversations can finish on another configured provider after a usage limit.
         await conversations.setFailover { [weak self] failed, tried in
             guard let self else { return nil }
             let enabled = (try? await self.store.get(Bool.self, collection: "settings", id: "agents.failover")) ?? true
             guard enabled else { return nil }
-            let preferred = ((try? await self.store.get([String].self, collection: "settings", id: "grammar.provider")) ?? [])
-                .first.flatMap(CLIProvider.init(rawValue:))
             let ready = await self.discovery.configuredProviders()
-            let order = ([preferred, .claude, .codex, .opencode].compactMap { $0 })
+            let order: [CLIProvider] = [.claude, .codex, .opencode]
             return order.first { $0 != failed && !tried.contains($0) && ready.contains($0) }
         }
         // A helper works for another agent, and a schedule runs by itself.
@@ -283,10 +267,6 @@ public final class Runtime: @unchecked Sendable {
             return .success(id: request.id, try await handler(request.params, context))
         } catch let error as BridgeError {
             return .failure(id: request.id, error)
-        } catch TerminalServiceError.directoryAccess(let path) {
-            return .failure(id: request.id, BridgeError(.notAuthorized, TerminalServiceError.directoryAccess(path).description))
-        } catch TerminalServiceError.shellNotReady {
-            return .failure(id: request.id, BridgeError(.deadlineExceeded, TerminalServiceError.shellNotReady.description))
         } catch {
             return .failure(id: request.id, BridgeError(.internalError, String(describing: error)))
         }
@@ -326,10 +306,6 @@ public final class Runtime: @unchecked Sendable {
     private func buildSearchIndex() async {
         let index = search.index
         for note in await notes.all() { index.upsert(Self.document(for: note)) }
-        for summary in await visibleConversations() {
-            index.upsert(SearchDocument(source: "conversation", id: summary.id, title: summary.title, subtitle: "AI conversation · \(summary.provider.rawValue)",
-                                        timestamp: summary.updatedAt, action: SearchAction("openConversation", ["id": summary.id])))
-        }
         for capability in capabilities.definitions where capability.surfaces.search { index.upsert(capability.searchDocument) }
         if let reports = try? await context.reports() {
             for report in reports { index.upsert(Self.document(for: report)) }
@@ -351,11 +327,7 @@ public final class Runtime: @unchecked Sendable {
 
     static func document(for event: ActivityEvent) -> SearchDocument? {
         switch event.kind {
-        case .terminal:
-            return SearchDocument(source: "terminal", id: event.id, title: event.title, body: event.detail,
-                                  subtitle: "Command · \(event.project.map { ($0 as NSString).lastPathComponent } ?? "terminal")",
-                                  timestamp: event.timestamp, action: SearchAction("copyText", ["text": event.title]))
-        case .browser, .app, .media:
+        case .browser, .app, .media, .terminal:
             return nil
         default:
             return SearchDocument(source: "context", id: event.id, title: event.title, body: event.detail,
@@ -399,23 +371,6 @@ final class EventSink: @unchecked Sendable {
     func schedule(_ task: ScheduledTask?, id: String) {
         if let task { runtime?.broadcast("schedule.updated", task.publicView) }
         else { runtime?.broadcast("schedule.deleted", .object(["id": .string(id)])) }
-    }
-
-    func terminal(_ event: TerminalEvent) {
-        guard let runtime else { return }
-        switch event {
-        case .output(let id, let data, let offset):
-            runtime.broadcast("terminal.output", .object(["id": .string(id), "data": .string(data.base64EncodedString()), "offset": .number(Double(offset))]))
-        case .state(let info):
-            runtime.broadcast("terminal.state", (try? JSONValue.from(info)) ?? .null)
-        case .command(let id, let command):
-            runtime.broadcast("terminal.command", .object(["id": .string(id), "command": .string(command.command)]))
-            Task {
-                let cwd = (try? await runtime.terminals.info(id))?.cwd
-                runtime.recordActivity(ActivityEvent(kind: .terminal, title: command.command, project: cwd,
-                                                     metadata: ["terminal": id]))
-            }
-        }
     }
 
     func conversation(_ event: ConversationEvent) {

@@ -1,11 +1,10 @@
-/* Zen owns the switcher and the active Space heading when enabled. */
-:root[lima-window]:not([lima-spaces]) :is(
+/* Zen retains its internal containers for session data. */
+:root[lima-window] :is(
   #zen-workspaces-button,
   #zen-spaces-menubar,
   #context_zenWorkspaces,
+  #context_zenChangeFolderSpace,
   [command="cmd_zenOpenWorkspaceCreation"],
   [data-l10n-id="zen-menubar-toggle-pinned-tabs"],
   .zen-current-workspace-indicator
 ) { display: none !important; }
-
-#tabContextMenu[lima-managed-tab] #context_zenWorkspaces { display: none !important; }

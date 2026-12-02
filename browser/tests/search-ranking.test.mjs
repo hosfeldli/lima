@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  AI_THRESHOLD, EXPANDED_LIMIT, INITIAL_LIMIT, ResultSet, aiIntent, aiSuggestion, dedupe, matchScore,
-  WEB_LIMIT, nearly, navigationURL, normalizeURL, parseQuery, partialScopes, rankLocal, recentDestinations, suggestionParts,
+  EXPANDED_LIMIT, INITIAL_LIMIT, ResultSet, dedupe, matchScore,
+  WEB_LIMIT, nearly, navigationURL, normalizeURL, sameNavigationURL, parseQuery, partialScopes, rankLocal, recentDestinations, suggestionParts,
 } from "../overlay/lima/ui/search-ranking.sys.mjs";
 import { calculate, convert, nativeTool, password, uuid } from "../overlay/lima/ui/search-tools.sys.mjs";
 
@@ -22,24 +22,11 @@ test("URLs open directly and only real addresses count as URLs", () => {
   }
 });
 
-test("ordinary searches never surface AI", () => {
-  for (const text of ["github", "weather", "best pizza near me", "how to cook rice", "python list comprehension", "fix", "news today"]) {
-    assert.equal(aiSuggestion(text), null, text);
+test("exact navigation does not switch to a different route or case-sensitive path", () => {
+  assert.ok(sameNavigationURL("https://example.com", "https://EXAMPLE.COM/"));
+  for (const other of ["https://example.com/Docs#settings", "https://example.com/docs#notes", "http://example.com/Docs#notes"]) {
+    assert.equal(sameNavigationURL("https://example.com/Docs#notes", other), false);
   }
-});
-
-test("questions and explicit Lima references offer Ask Lima", () => {
-  for (const text of ["what is the capital of norway", "is it going to rain tomorrow?", "lima summarize my day", "explain quantum tunnelling simply"]) {
-    assert.equal(aiSuggestion(text), "ask", text);
-    assert.ok(aiIntent(text).ask >= AI_THRESHOLD);
-  }
-});
-
-test("multi-step work offers delegation, never both suggestions", () => {
-  for (const text of ["research flights to tokyo and make a plan", "write a cover letter for my job application", "organize my downloads, and then summarize them"]) {
-    assert.equal(aiSuggestion(text), "delegate", text);
-  }
-  assert.equal(aiSuggestion("create note"), null);
 });
 
 test("explicit @targets are stripped from the query wherever they appear", () => {
@@ -48,15 +35,15 @@ test("explicit @targets are stripped from the query wherever they appear", () =>
   assert.deepEqual(parseQuery("summarize @page this"), { text: "summarize this", target: "page" });
   assert.deepEqual(parseQuery("email me@tabs.com"), { text: "email me@tabs.com", target: null });
   assert.deepEqual(parseQuery("  plain  "), { text: "plain", target: null });
-  assert.deepEqual(parseQuery("@workspaces decant"), { text: "decant", target: "workspace" });
+  assert.deepEqual(parseQuery("@workspaces decant"), { text: "@workspaces decant", target: null });
   assert.deepEqual(parseQuery("@history capital one"), { text: "capital one", target: "history" });
   assert.deepEqual(parseQuery("@bookmarks furniture"), { text: "furniture", target: "bookmarks" });
 });
 
-test("> starts a command search and ? an explicit AI question", () => {
+test("> starts a command search and question marks remain in searches", () => {
   assert.deepEqual(parseQuery(">mute"), { text: "mute", target: "commands" });
   assert.deepEqual(parseQuery("> new note"), { text: "new note", target: "commands" });
-  assert.deepEqual(parseQuery("? what is a heat pump"), { text: "what is a heat pump", target: "ask" });
+  assert.deepEqual(parseQuery("? what is a heat pump"), { text: "? what is a heat pump", target: null });
   assert.deepEqual(parseQuery("what is it?"), { text: "what is it?", target: null }, "a trailing ? is just a question");
   assert.deepEqual(partialScopes("@no"), ["notes"]);
   assert.deepEqual(partialScopes("@b"), ["bookmarks"]);
@@ -139,10 +126,9 @@ test("headings appear only when more than one category is visible", () => {
   assert.deepEqual(set.layout().sections.map(section => section.title), ["Best match", "In Lima"]);
 });
 
-test("at most three search suggestions show, below local results and AI actions", () => {
+test("at most three search suggestions show, below local results", () => {
   const set = new ResultSet("lima", { webExpected: true });
   set.setBest(best("lima"));
-  set.setAI([{ key: "ask" }]);
   set.addLocal(Array.from({ length: 12 }, (_, index) => local(`n${index}`, `lima ${index}`)), NOW);
   const before = keys(set);
   assert.equal(set.layout().reserve, WEB_LIMIT, "room is kept while suggestions load");
@@ -165,10 +151,9 @@ test("suggestions bold only what differs from the query", () => {
 test("a row Best Match already shows isn't repeated below", () => {
   const set = new ResultSet("lima", { webExpected: false });
   set.setBest([{ key: "tab:1", url: "https://lima.liamhosfeld.com/" }]);
-  set.setAI([{ key: "web" }, { key: "tab:1" }]);
   set.addLocal([{ key: "tab:1", kind: "tab", title: "Lima", url: "https://lima.liamhosfeld.com/" },
     { key: "hist:x", kind: "history", title: "Lima", url: "https://lima.liamhosfeld.com" }], NOW);
-  assert.deepEqual(keys(set), ["tab:1", "web"]);
+  assert.deepEqual(keys(set), ["tab:1"]);
 });
 
 test("web suggestions that repeat a visible title are dropped", () => {

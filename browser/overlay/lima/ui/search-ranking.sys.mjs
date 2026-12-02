@@ -7,7 +7,7 @@
  *   tool answer, otherwise "Search the web". Slower sources never take row
  *   one, so Enter is predictable.
  * - "In Lima" holds tabs, notes, workspaces, bookmarks, history, files and
- *   commands; "Web & AI" always offers web search, Ask Lima and (for tasks)
+ *   commands.
  *   Assign to an agent; at most three search suggestions come last.
  * - Rows pointing at the same page merge into one row.
  * - Once the user moves the selection, the visible rows are frozen: later
@@ -16,13 +16,11 @@
 export const INITIAL_LIMIT = 8;
 export const EXPANDED_LIMIT = 40;
 export const EMPTY_LIMIT = 4;
-export const AI_THRESHOLD = 0.6;
 export const WEB_LIMIT = 3;
 
 export const SECTIONS = [
   { id: "best", title: "Best match" },
   { id: "local", title: "In Lima" },
-  { id: "ai", title: "Web & AI" },
   { id: "web", title: "Search suggestions" },
 ];
 
@@ -32,14 +30,14 @@ export const SCOPES = [
   { id: "tabs", label: "Tabs", aliases: ["tab"] },
   { id: "notes", label: "Notes", aliases: ["note"] },
   { id: "files", label: "Files", aliases: ["file"] },
-  { id: "workspace", label: "Workspaces", aliases: ["workspaces"] },
+  { id: "apps", label: "Apps", aliases: ["app"] },
+  { id: "mcp", label: "MCP" },
   { id: "history", label: "History" },
   { id: "bookmarks", label: "Bookmarks", aliases: ["bookmark"] },
   { id: "clipboard", label: "Clipboard", aliases: ["clip", "copied"] },
   { id: "web", label: "Web" },
   { id: "page", label: "This page" },
   { id: "commands", label: "Commands", prefix: ">" },
-  { id: "ask", label: "Ask Lima", prefix: "?" },
 ];
 export const TARGETS = SCOPES.filter(scope => scope.id).map(scope => scope.id);
 const NAMES = new Map(SCOPES.flatMap(scope => scope.id ? [scope.id, ...(scope.aliases ?? [])].map(name => [name, scope.id]) : []));
@@ -48,11 +46,11 @@ const TARGET_PATTERN = new RegExp(`(^|\\s)@(${[...NAMES.keys()].sort((a, b) => b
 export const scopeLabel = id => SCOPES.find(scope => scope.id === id)?.label ?? "All";
 
 /** Splits a scope from the query text: `@target` anywhere, or a leading
- * `>` (commands) or `?` (ask Lima). */
+ * `>` for commands. */
 export function parseQuery(raw) {
   const value = String(raw ?? "");
-  const lead = value.match(/^\s*([>?])\s*/);
-  if (lead) return { text: value.slice(lead[0].length).trim(), target: lead[1] === ">" ? "commands" : "ask" };
+  const lead = value.match(/^\s*>\s*/);
+  if (lead) return { text: value.slice(lead[0].length).trim(), target: "commands" };
   const match = value.match(TARGET_PATTERN);
   if (!match) return { text: value.trim(), target: null };
   const text = (value.slice(0, match.index) + match[1] + value.slice(match.index + match[0].length)).replace(/\s+/g, " ").trim();
@@ -86,6 +84,11 @@ export function looksLikeURL(text) {
     /^[\w-]+(\.[\w-]+)*\.[a-z][a-z0-9-]{1,62}(:\d+)?([/?#].*)?$/i.test(text);
 }
 
+/** Exact page identity when deciding whether to switch to an existing tab. */
+export function sameNavigationURL(a, b) {
+  try { return new URL(a).href === new URL(b).href; } catch { return false; }
+}
+
 /** The address Enter opens for URL-like input, or null. */
 export function navigationURL(text) {
   if (!looksLikeURL(text)) return null;
@@ -94,78 +97,45 @@ export function navigationURL(text) {
   return /^(localhost|127\.0\.0\.1)(?=[:/]|$)/i.test(text) ? `http://${text}` : `https://${text}`;
 }
 
-const WH = /^(what|who|whom|whose|why|how|when|where|which)\b/i;
-const AUX = /^(is|are|was|were|can|could|does|do|did|should|would|will|has|have|may|might)\b/i;
-const ASK_VERB = /^(explain|define|summarize|summarise|tell me|translate)\b/i;
-const TASK_VERB = /^(research|create|build|make|write|draft|plan|organize|organise|refactor|fix|implement|migrate|analyze|analyse|automate|prepare|review|set up|clean up|investigate|compile|collect|find and|compare and|update|debug)\b/i;
-
-/** Confidence (0–1) that a query is a question for Lima or a task to delegate.
- * Single words, URLs and short phrases never qualify. */
-export function aiIntent(text) {
-  const query = String(text ?? "").trim();
-  const words = query ? query.split(/\s+/).length : 0;
-  if (words < 2 || looksLikeURL(query)) return { ask: 0, task: 0 };
-  const lima = /\blima\b/i.test(query);
-  const body = query.replace(/^(hey\s+|ask\s+)?lima[,:]?\s*/i, "");
-  let ask = 0;
-  let task = 0;
-  if (/\?\s*$/.test(query)) ask += 0.55;
-  if (WH.test(body)) {
-    ask += 0.4;
-    if (AUX.test(body.replace(WH, "").trim())) ask += 0.2;
-  } else if (AUX.test(body)) ask += 0.4;
-  if (ASK_VERB.test(body)) ask += 0.45;
-  if (words >= 4) ask += 0.15;
-  if (lima) ask += 0.6;
-  if (TASK_VERB.test(body)) task += 0.45;
-  if (words >= 4) task += 0.2;
-  if (/\b(and then|then|and also|after that|step by step)\b|,\s*and\b/i.test(body)) task += 0.2;
-  if (/\bfor me\b/i.test(body)) task += 0.1;
-  if (words < 3) task = Math.min(task, 0.4);
-  if (task >= AI_THRESHOLD && TASK_VERB.test(body)) ask = Math.min(ask, task - 0.05);
-  const clamp = value => Math.round(Math.min(1, Math.max(0, value)) * 100) / 100;
-  return { ask: clamp(ask), task: clamp(task) };
-}
-
-/** The one AI suggestion Best Match may carry: "ask", "delegate" or null. */
-export function aiSuggestion(text) {
-  const { ask, task } = aiIntent(text);
-  if (Math.max(ask, task) < AI_THRESHOLD) return null;
-  return task > ask ? "delegate" : "ask";
-}
-
 /** Text relevance from 0 to 100: exact, prefix, word prefix, substring. */
-export function matchScore(query, title = "", url = "") {
+export function matchScore(query, title, url) {
+  return prepareMatcher(query)(title, url);
+}
+
+function prepareMatcher(query) {
   const q = String(query ?? "").trim().toLowerCase();
-  if (!q) return 0;
-  const t = String(title ?? "").toLowerCase();
-  const host = hostOf(url);
-  if (t === q || host === q || host === `${q}.com`) return 100;
-  if (t.startsWith(q) || host.startsWith(q)) return 80;
-  // A word can only start with it if the title has it at all.
-  if (t.includes(q)) return t.split(/[\s\-_/.:|·]+/).some(word => word.startsWith(q)) ? 62 : 45;
-  if (String(url ?? "").toLowerCase().includes(q)) return 30;
+  if (!q) return () => 0;
   const terms = q.split(/\s+/);
-  if (terms.length > 1 && terms.every(term => t.includes(term) || String(url ?? "").toLowerCase().includes(term))) return 38;
-  // Abbreviations: "ln" for "Lima Notes", "gh" for "GitHub" (word or
-  // capital initials).
-  let parts;
-  if (q.length >= 2 && terms.length === 1) {
-    const name = String(title ?? "");
-    parts = name.split(/[\s\-_/.:|·]+/);
-    let initials = "";
-    for (const word of parts) if (word) initials += word[0];
-    if (initials.toLowerCase().startsWith(q)) return 34;
-    const capitals = name.replace(/[^A-Z]/g, "").toLowerCase();
-    if (capitals.length >= 2 && capitals.startsWith(q)) return 34;
-  }
-  // One slip per word: "gooogle", "lmia", "recipie".
-  if (q.length >= 4) {
-    let words;
-    if (terms.every(term => term.length < 4 ? t.includes(term)
-      : (words ??= [...(parts ? parts.map(word => word.toLowerCase()) : t.split(/[\s\-_/.:|·]+/)), host.split(".")[0]]).some(word => nearly(term, word)))) return 32;
-  }
-  return 0;
+  return (title = "", url = "") => {
+    const t = String(title ?? "").toLowerCase();
+    const address = String(url ?? "").toLowerCase();
+    const host = hostOf(address);
+    if (t === q || host === q || host === `${q}.com`) return 100;
+    if (t.startsWith(q) || host.startsWith(q)) return 80;
+    // A word can only start with it if the title has it at all.
+    if (t.includes(q)) return t.split(/[\s\-_/.:|·]+/).some(word => word.startsWith(q)) ? 62 : 45;
+    if (address.includes(q)) return 30;
+    if (terms.length > 1 && terms.every(term => t.includes(term) || address.includes(term))) return 38;
+    // Abbreviations: "ln" for "Lima Notes", "gh" for "GitHub" (word or
+    // capital initials).
+    let parts;
+    if (q.length >= 2 && terms.length === 1) {
+      const name = String(title ?? "");
+      parts = name.split(/[\s\-_/.:|·]+/);
+      let initials = "";
+      for (const word of parts) if (word) initials += word[0];
+      if (initials.toLowerCase().startsWith(q)) return 34;
+      const capitals = name.replace(/[^A-Z]/g, "").toLowerCase();
+      if (capitals.length >= 2 && capitals.startsWith(q)) return 34;
+    }
+    // One slip per word: "gooogle", "lmia", "recipie".
+    if (q.length >= 4) {
+      let words;
+      if (terms.every(term => term.length < 4 ? t.includes(term)
+        : (words ??= [...(parts ? parts.map(word => word.toLowerCase()) : t.split(/[\s\-_/.:|·]+/)), host.split(".")[0]]).some(word => nearly(term, word)))) return 32;
+    }
+    return 0;
+  };
 }
 
 /** True when `a` and `b` are at most one edit apart (insert, delete,
@@ -194,7 +164,7 @@ function withinOneEdit(a, b) {
 }
 
 function hostOf(url) {
-  const match = String(url ?? "").toLowerCase().match(/^[a-z][\w+.-]*:\/\/(?:www\.)?([^/:?#]+)/);
+  const match = url.match(/^[a-z][\w+.-]*:\/\/(?:www\.)?([^/:?#]+)/);
   return match?.[1] ?? "";
 }
 
@@ -215,7 +185,10 @@ const DAY = 86_400_000;
 /** One local candidate's score. `item.score` (from the native index) counts
  * as relevance when the text match can't be computed locally. */
 export function scoreItem(query, item, now = Date.now()) {
-  let relevance = matchScore(query, item.title, item.url);
+  return scoreWithMatch(prepareMatcher(query)(item.title, item.url), item, now);
+}
+
+function scoreWithMatch(relevance, item, now) {
   if (!relevance && Number.isFinite(item.score)) relevance = Math.min(70, Math.max(20, item.score / 15));
   if (!relevance) return 0;
   let score = relevance + (KIND_BONUS[item.kind] ?? 0);
@@ -265,9 +238,11 @@ function mergedSubtitle(item) {
 export function rankLocal(query, items, now = Date.now()) {
   // Copy only what matches: most candidates don't.
   const scored = [];
+  const match = prepareMatcher(query);
   for (let arrival = 0; arrival < items.length; arrival++) {
-    const rank = scoreItem(query, items[arrival], now);
-    if (rank > 0) scored.push({ ...items[arrival], rank, arrival });
+    const item = items[arrival];
+    const rank = scoreWithMatch(match(item.title, item.url), item, now);
+    if (rank > 0) scored.push({ ...item, rank, arrival });
   }
   return dedupe(scored).sort((a, b) => b.rank - a.rank || a.arrival - b.arrival);
 }
@@ -296,7 +271,6 @@ export class ResultSet {
     this.limit = limit;
     this.webLimit = webLimit;
     this.best = [];
-    this.ai = [];
     this.learning = {};
     this.pool = [];
     this.local = [];
@@ -307,13 +281,6 @@ export class ResultSet {
   }
 
   setBest(items) { this.best = items.slice(0, 3); }
-
-  /** Web search, Ask Lima and Assign to an agent (whichever Best Match
-   * doesn't already hold). */
-  setAI(items) {
-    const best = new Set(this.best.map(item => item.key));
-    this.ai = items.filter(item => !best.has(item.key));
-  }
 
   addLocal(items, now = Date.now()) {
     this.pool.push(...items);
@@ -354,7 +321,6 @@ export class ResultSet {
   layout() {
     const cap = this.expanded ? EXPANDED_LIMIT : this.limit;
     const best = this.best;
-    const ai = this.ai;
     const webCap = this.expanded ? EXPANDED_LIMIT : this.webLimit;
     // Room for suggestions is kept while they load, so their arrival fills
     // reserved space instead of pushing rows around.
@@ -384,12 +350,11 @@ export class ResultSet {
     const sections = [
       { ...SECTIONS[0], title: this.titles?.[0] ?? SECTIONS[0].title, items: best },
       { ...SECTIONS[1], title: this.titles?.[1] ?? SECTIONS[1].title, items: local },
-      { ...SECTIONS[2], items: ai },
-      { ...SECTIONS[3], items: web },
+      { ...SECTIONS[2], items: web },
     ].filter(section => section.items.length);
     const shown = sections.reduce((sum, section) => sum + section.items.length, 0);
     // Extra suggestions aren't "more results": @web shows them.
-    const total = best.length + ai.length + this.local.length + web.length;
+    const total = best.length + this.local.length + web.length;
     // A single section needs no heading.
     const headings = sections.length > 1;
     return { sections, headings, hidden: Math.max(0, total - shown), reserve: Math.max(0, reserve - web.length) };

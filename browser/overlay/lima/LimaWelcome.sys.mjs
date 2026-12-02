@@ -1,4 +1,4 @@
-import { tabURL } from "resource://lima/LimaWorkspaces.sys.mjs";
+import { tabURL } from "resource://lima/LimaTabs.sys.mjs";
 import { isBlockedURL } from "resource://lima/LimaBlockedSites.sys.mjs";
 
 const INTRO = "about:lima?view=welcome";
@@ -45,31 +45,12 @@ async function retireBasics(win, keep = null) {
   }
 }
 
-/** First launch: the sidebar waits off to the left (Zen's compact mode) so
- * the walkthrough has the whole window. */
-function tuckSidebar(win) {
-  const manager = win.gZenCompactModeManager;
-  if (!manager || manager.preference) return;
-  Services.prefs.setBoolPref("zen.tabs.vertical.right-side", false);
-  Services.prefs.setBoolPref(TUCKED, true);
-  try { manager.preference = true; } catch (error) { Services.prefs.clearUserPref(TUCKED); console.error(error); }
-}
-
 /** After the walkthrough, the sidebar slides back in from the left. */
 function revealSidebar(win) {
   if (!Services.prefs.getBoolPref(TUCKED, false)) return;
   Services.prefs.clearUserPref(TUCKED);
   const manager = win.gZenCompactModeManager;
   try { if (manager?.preference) manager.preference = false; } catch (error) { console.error(error); }
-}
-
-function acknowledge(win, browser) {
-  const destination = win.document.getElementById("lima-assistant-toggle");
-  if (!destination || win.gBrowser.selectedBrowser !== browser ||
-      win.matchMedia("(prefers-reduced-motion: reduce)").matches ||
-      Services.prefs.getStringPref("lima.personality", "full") !== "full") return;
-  destination.animate([{ transform: "scale(.94)" }, { transform: "scale(1.06)" }, { transform: "scale(1)" }],
-    { duration: 250, easing: "ease-out" });
 }
 
 export const LimaWelcome = {
@@ -106,10 +87,11 @@ export const LimaWelcome = {
 
   async finish(win, browser) {
     revealSidebar(win);
-    acknowledge(win, browser);
     Services.prefs.setBoolPref(FINISHED, true);
-    const { LimaTabs } = ChromeUtils.importESModule("resource://lima/LimaTabs.sys.mjs");
-    LimaTabs.openOrFocus(win, "about:lima");
+    const target = win.gBrowser.addTab("about:newtab", {
+      triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+    });
+    win.gBrowser.selectedTab = target;
     const source = win.gBrowser.getTabForBrowser(browser);
     await retireBasics(win, source);
     if (source && !source.closing) win.gBrowser.removeTab(source, { animate: false });
@@ -128,14 +110,7 @@ export const LimaWelcome = {
         !isZenOnboarding(tabURL(tab)));
     Services.prefs.setBoolPref(CREATED, true);
     const walkthrough = finished ? null : existing ?? (firstLaunch ? introTab(win) : null);
-    if (firstLaunch && walkthrough) {
-      win.gBrowser.selectedTab = walkthrough;
-      tuckSidebar(win);
-    }
-    // Finished elsewhere, or the walkthrough tab is gone: never leave the
-    // sidebar hidden. Closing the walkthrough tab also brings it back.
-    if (finished || !walkthrough) revealSidebar(win);
-    walkthrough?.addEventListener("TabClose", () => revealSidebar(win), { once: true });
+    revealSidebar(win);
     await retireBasics(win, walkthrough);
   },
 };

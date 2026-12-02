@@ -4,16 +4,15 @@ import Foundation
 /// router never sends a query to the web or a model unless the user picks
 /// that row or uses an explicit prefix.
 public struct SearchIntent: Codable, Equatable, Sendable {
-    public enum Mode: String, Codable, Sendable { case everything, web, tools, quickAsk, agentAsk }
+    public enum Mode: String, Codable, Sendable { case everything, web, tools }
     public var mode: Mode
     public var query: String
-    public var looksLikeQuestion: Bool
     public var looksLikeURL: Bool
 
     public static func parse(_ raw: String, mode explicit: Mode? = nil) -> SearchIntent {
         var text = raw.trimmingCharacters(in: .whitespaces)
         var mode = explicit ?? .everything
-        let prefixes: [(String, Mode)] = [("web:", .web), ("?", .quickAsk), ("ask:", .quickAsk), ("agent:", .agentAsk), (">", .tools)]
+        let prefixes: [(String, Mode)] = [("web:", .web), (">", .tools)]
         if explicit == nil {
             for (prefix, prefixMode) in prefixes where text.lowercased().hasPrefix(prefix) {
                 mode = prefixMode
@@ -22,11 +21,9 @@ public struct SearchIntent: Codable, Equatable, Sendable {
             }
         }
         let lower = text.lowercased()
-        let questionWords = ["what", "who", "why", "how", "when", "where", "which", "is ", "are ", "can ", "does ", "should ", "explain", "define"]
-        let question = text.hasSuffix("?") || questionWords.contains { lower.hasPrefix($0) }
         let url = !text.contains(" ") && (lower.hasPrefix("http://") || lower.hasPrefix("https://")
             || lower.range(of: #"^[a-z0-9-]+(\.[a-z0-9-]+)+(/\S*)?$"#, options: .regularExpression) != nil)
-        return SearchIntent(mode: mode, query: text, looksLikeQuestion: question, looksLikeURL: url)
+        return SearchIntent(mode: mode, query: text, looksLikeURL: url)
     }
 }
 
@@ -44,7 +41,7 @@ public actor SearchService {
     public nonisolated let index: SearchIndex
     private var selections: [String: Int]
     private let sourceWeights: [String: Double] = [
-        "tool": 1.6, "app": 1.5, "note": 1.3, "conversation": 1.0, "terminal": 0.9, "report": 1.1, "context": 0.7, "tab": 1.4
+        "tool": 1.6, "app": 1.5, "note": 1.3, "conversation": 1.0, "report": 1.1, "context": 0.7, "tab": 1.4
     ]
     private var excludedSources: Set<String> = []
 
@@ -90,18 +87,11 @@ public actor SearchService {
             let url = intent.query.contains("://") ? intent.query : "https://\(intent.query)"
             results.insert(SearchResult(key: "navigate:\(url)", source: "web", title: "Open \(intent.query)", subtitle: url, score: 100, action: SearchAction("navigate", ["url": url])), at: 0)
         }
-        let ask = SearchResult(key: "quickask", source: "ai", title: "Ask: \(intent.query)", subtitle: "Quick Ask · no tools, no page access",
-                               score: 0, action: SearchAction("quickAsk", ["prompt": intent.query]))
-        let agent = SearchResult(key: "agentask", source: "ai", title: "Start agent task: \(intent.query)", subtitle: "Opens AI Chat in the workspace",
-                                 score: 0, action: SearchAction("agentAsk", ["prompt": intent.query]))
         let web = SearchResult(key: "websearch", source: "web", title: "Search the web for “\(intent.query)”", subtitle: "Default search engine",
                                score: 0, action: SearchAction("webSearch", ["query": intent.query]))
         switch intent.mode {
         case .web: results.insert(web, at: 0)
-        case .quickAsk: results.insert(ask, at: 0)
-        case .agentAsk: results.insert(agent, at: 0)
         case .everything:
-            if intent.looksLikeQuestion { results.insert(ask, at: min(results.count, 1)) } else { results.append(ask) }
             results.append(web)
         case .tools: break
         }

@@ -23,7 +23,7 @@ actor AnimationStudio {
 
     init(root: URL) { store = StudioHistory(root: root) }
 
-    func perform(_ method: String, workspace: Workspace, params: JSONValue?, rendered: [Data] = [], browser: Bool) throws -> JSONValue {
+    func perform(_ method: String, workspace: StudioLocation, params: JSONValue?, rendered: [Data] = [], browser: Bool) throws -> JSONValue {
         if method == "recent" { return store.recent(workspace: workspace.id).map(JSONValue.string) ?? .null }
         if method == "create" {
             let timeline = Timeline(loop: params.bool("loop", default: true))

@@ -113,7 +113,7 @@ export function artifactFromBlock(kind, source, el) {
   return article;
 }
 
-export const ARTIFACT_ACTIONS = [["copy", "Copy"], ["save", "Save to note"], ["duplicate", "Duplicate"], ["export", "Export"], ["continue", "Continue with AI"]];
+export const ARTIFACT_ACTIONS = [["copy", "Copy"], ["save", "Save to note"], ["duplicate", "Duplicate"], ["export", "Export"]];
 
 /** The block's current state as its JSON (a calculator keeps your inputs). */
 export function artifactSnapshot(article) {
@@ -122,7 +122,7 @@ export function artifactSnapshot(article) {
   try { return JSON.parse(article.dataset.artifactSource ?? "{}"); } catch { return {}; }
 }
 
-/* Copy, Save to note, Duplicate, Export and Continue with AI, from a small
+/* Copy, Save to note, Duplicate, Export, from a small
  * menu on the block or its context menu. The page (lib.js) carries them out
  * through a "lima-artifact" event, so this module needs no bridge. */
 function addArtifactMenu(article, kind, el) {
@@ -289,10 +289,9 @@ function cookingMode(spec, el) {
   next.focus();
 }
 
-/* More trusted components for AI results (and notes): a form that gathers
+/* Interactive blocks for notes: a form that gathers
  * your choices, a color picker, a timeline, a diagram, a document preview
- * and an image comparison. Each is drawn by Lima from plain data; nothing an
- * agent writes runs as code. */
+ * and an image comparison. Each is drawn by Lima from plain data; they use declarative data. */
 function interactiveComponent(kind, spec, el, article) {
   const text = value => typeof value === "string" ? value.slice(0, 2000) : "";
   if (kind === "form") {
@@ -307,13 +306,12 @@ function interactiveComponent(kind, spec, el, article) {
       if (field.type === "toggle") input.checked = !!field.value;
       return { field, input };
     });
-    const answers = () => inputs.map(({ field, input }) => `${field.label}: ${input.type === "checkbox" ? (input.checked ? "yes" : "no") : input.value || "—"}`).join("\n");
     const form = el("form", { class: "ai-form", onsubmit: event => {
       event.preventDefault();
       article.dataset.artifactSource = JSON.stringify({ ...spec, fields: inputs.map(({ field, input }) => ({ ...field, value: input.type === "checkbox" ? input.checked : input.value })) });
-      article.dispatchEvent(new CustomEvent("lima-artifact", { bubbles: true, detail: { action: "continue", kind: "form", spec: JSON.parse(article.dataset.artifactSource), text: answers() } }));
+      article.dispatchEvent(new Event("input", { bubbles: true }));
     } }, inputs.map(({ field, input }) => el("label", { class: "calc-edit-field" }, field.label, input)),
-      el("div", { class: "calc-edit-actions" }, el("button", { type: "submit", class: "primary" }, text(spec.submit) || "Send my answers")));
+      el("div", { class: "calc-edit-actions" }, el("button", { type: "submit", class: "primary" }, "Save answers")));
     return form;
   }
   if (kind === "color") {

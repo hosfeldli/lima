@@ -240,7 +240,6 @@ public final class CapabilityRegistry: @unchecked Sendable {
 
     private func registerAll() {
         func open(_ url: String) -> CapabilityHandler { { _, _, _ in CapabilityResult.open(url) } }
-        let q: @Sendable (String) -> String = { $0.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? $0 }
 
         // Navigate: every Lima surface (rail order is bottom-up by rank)
         add("open.notes", "Notes", "All notes, organized by your bookmark folders", category: "navigate", icon: "note", keywords: ["notebook"], rank: 1, handler: open("about:lima?view=notes"))
@@ -272,21 +271,6 @@ public final class CapabilityRegistry: @unchecked Sendable {
             note = try await runtime.notes.apply(edits, to: note.id, author: .user)
             return CapabilityResult.open("about:lima?note=\(note.id)")
         }
-        add("workspace.new", "New AI Workspace", "A folder and an agent that work together in their own tab folder", category: "ai", icon: "workspace",
-            keywords: ["project", "agent", "folder"], input: ("Name", false), home: true, risk: .runBuildOrTest, mcp: "workspaces:create", rank: 9) { input, runtime, context in
-            let workspace = try await runtime.createWorkspace(name: input.isEmpty ? "Workspace" : input, directory: nil, provider: .claude,
-                                                              parentID: context.workspaceID, task: nil)
-            return CapabilityResult.open("about:lima?workspace=\(workspace.id)")
-        }
-        add("chat.new", "New AI Chat", "Start a conversation, optionally with a first message", category: "ai", icon: "chat", keywords: ["claude", "codex", "opencode"],
-            input: ("Message", false), home: true, rank: 13) { input, _, _ in
-            CapabilityResult.open(input.isEmpty ? "about:lima?chat=new" : "about:lima?chat=new&prompt=\(q(input))")
-        }
-        add("ai.ask", "Quick Ask", "Fast answer: no tools, no page or file access", category: "ai", icon: "spark", keywords: ["question", "answer"],
-            input: ("Question", true), home: true, rank: 14) { input, _, _ in
-            CapabilityResult.open("about:lima?ask=\(q(input))")
-        }
-
         // Capture
         for (id, title, mode, rank) in [("screenshot.region", "Screenshot Region", "region", 20), ("screenshot.window", "Screenshot Window", "window", 21), ("screenshot.display", "Screenshot Display", "display", 22)] {
             add(id, title, "Capture to Screenshot Studio (never added to activity history)", category: "capture", icon: "studio", keywords: ["capture", "screen", "snip"],

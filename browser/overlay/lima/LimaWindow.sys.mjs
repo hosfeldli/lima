@@ -7,18 +7,15 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaBrowsingRewind: "resource://lima/LimaBrowsingRewind.sys.mjs",
   LimaTeach: "resource://lima/LimaTeach.sys.mjs",
   LimaWebSurface: "resource://lima/LimaWebSurface.sys.mjs",
-  LimaAssistant: "resource://lima/LimaAssistant.sys.mjs",
   LimaAppearance: "resource://lima/LimaAppearance.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaSidebar: "resource://lima/LimaSidebar.sys.mjs",
   LimaMini: "resource://lima/LimaMini.sys.mjs",
   installCopyLink: "resource://lima/LimaCopyLink.sys.mjs",
   LimaEmoji: "resource://lima/LimaEmoji.sys.mjs",
-  LimaSidebarModes: "resource://lima/LimaSidebarModes.sys.mjs",
   LimaMemory: "resource://lima/LimaMemory.sys.mjs",
   installSidebarRows: "resource://lima/LimaSidebarRows.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
-  LimaWorkspaces: "resource://lima/LimaWorkspaces.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
 });
 
@@ -73,16 +70,11 @@ export const LimaWindow = {
     lazy.LimaSidebar.attach(win);
     try { lazy.installCopyLink(win); } catch (error) { Services.console.logStringMessage(`[lima] copy link: ${error}`); }
     try { lazy.LimaEmoji.install(win); } catch (error) { Services.console.logStringMessage(`[lima] emoji: ${error}`); }
-    try { lazy.LimaSidebarModes.install(win); } catch (error) { Services.console.logStringMessage(`[lima] sidebar modes: ${error}`); }
     try { lazy.LimaMemory.install(win); } catch (error) { Services.console.logStringMessage(`[lima] memory: ${error}`); }
     try { lazy.LimaBrowsingRewind.install(win); } catch (error) { Services.console.logStringMessage(`[lima] rewind: ${error}`); }
     try { lazy.LimaWebSurface.install(win); } catch (error) { Services.console.logStringMessage(`[lima] web surface: ${error}`); }
     try { lazy.LimaTeach.install(win); } catch (error) { Services.console.logStringMessage(`[lima] teach: ${error}`); }
     lazy.installSidebarRows(win, { privateWindow: lazy.PrivateBrowsingUtils.isWindowPrivate(win) });
-    lazy.LimaAssistant.attach(win);
-    lazy.LimaWorkspaces.keepChatFoldersCollapsed(win);
-    lazy.LimaWorkspaces.watchLayout(win);
-    lazy.LimaWorkspaces.watchAgentIcons(win);
     // Tab size (Settings → General → Tabs): row height, with the label scaled to match.
     const applyTabSize = () => {
       const height = Math.max(22, Math.min(40, Services.prefs.getIntPref("lima.tabs.height", 28)));
@@ -148,8 +140,6 @@ export const LimaWindow = {
       Services.prefs.removeObserver("lima.personality", applyPersonality);
       unwatchTheme();
     }, { once: true });
-    win.gBrowser.tabContainer.addEventListener("TabGroupRemoved", event => lazy.LimaWorkspaces.onFolderRemoved(event));
-    win.gBrowser.tabContainer.addEventListener("TabClose", event => lazy.LimaWorkspaces.onTabClose(event.target));
     attachContextRecorder(win);
     // Development/testing aid: open a Lima URL once the window has settled
     // (Zen's first-run flow replaces command-line tabs on new profiles).

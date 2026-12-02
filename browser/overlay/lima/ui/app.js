@@ -5,32 +5,29 @@ import { SETTLE } from "./motion.sys.mjs";
  * because module scripts cannot load cross-origin into about:lima. */
 import { bridge, el, icon, loadPrefs, setPage } from "./lib.js";
 import { LIMA_PAGES, limaPage, pageURL } from "./lima-pages.sys.mjs";
-import { renderActivity, renderAutomations, renderBriefing, renderBrowsingRewind, renderRun, renderTools } from "./home.js";
+import { renderActivity, renderAutomations, renderBrowsingRewind, renderRun, renderTools } from "./home.js";
 import { renderCleanup } from "./cleanup.js";
-import { renderLayoutReview } from "./layout.js";
 import { renderIndex, renderNote, renderNoteGraph, renderNotesHelp } from "./notes.js";
-import { renderFiles } from "./files.js";
-import { renderTrackedAgent } from "./agent-tracking.js";
-import { renderAssistant } from "./assistant.js";
-import { renderWorkspace } from "./workspace.js";
-import { renderChat, renderMedia } from "./chat.js";
-import { renderAttachment } from "./composer.js";
 import { renderExtract, renderStudio } from "./studio.js";
 import { renderWelcome } from "./welcome.js";
 import { renderWhatsNew } from "./whatsnew.js";
 import { renderMini } from "./mini.js";
-import { renderAsk, renderAudio, renderIntegrations } from "./views.js";
+import { renderAudio, renderIntegrations } from "./views.js";
 import { renderImageStudio } from "./image-studio.js";
-import { renderSchedules } from "./schedules.js";
 import { renderStudioAnimation, renderStudioVector } from "./studio-production.js";
 
 document.documentElement.style.setProperty("--lima-motion-settle", SETTLE);
 const params = new URLSearchParams(location.search);
 const app = document.getElementById("app");
 
-/** Home and Companion use the same workspace handoff composer. */
 function renderStart(root) {
-  return renderAssistant(root, null, { home: true });
+  setPage("Lima");
+  root.replaceChildren(el("main", { class: "page narrow" },
+    el("h1", { text: "Lima" }),
+    el("p", { class: "muted", text: "Your browser, organized." }),
+    el("div", { class: "row" },
+      el("button", { class: "primary", onclick: () => bridge.browser("searchText", { text: "" }) }, "Search the web"),
+      el("button", { class: "ghost", onclick: () => bridge.openTab("about:lima?view=notes") }, "Open Notebook"))));
 }
 
 const routes = [
@@ -41,34 +38,25 @@ const routes = [
   [() => params.get("view") === "rewind", () => renderBrowsingRewind(app)],
   [() => params.get("view") === "tools", () => renderTools(app)],
   [() => params.get("view") === "automations", () => renderAutomations(app, params.get("id"))],
-  [() => params.get("view") === "briefing", () => renderBriefing(app, params.get("id"))],
   [() => params.get("view") === "cleanup", () => renderCleanup(app, params.get("scope"))],
-  [() => params.get("view") === "layout", () => renderLayoutReview(app)],
   [() => params.get("view") === "extract" && params.has("capture"), () => renderExtract(app, params.get("capture"))],
   [() => params.get("view") === "graph" && params.has("note"), () => renderNoteGraph(app, params.get("note"))],
   [() => params.get("view") === "image", () => {
-    const workspace = params.get("imageWorkspace");
+    const workspace = params.get("imageWorkspace") || "local";
     if (workspace && params.has("vectorDocument")) return renderStudioVector(app, workspace, params.get("vectorDocument"));
     if (workspace && params.has("animationDocument")) return renderStudioAnimation(app, workspace, params.get("animationDocument"));
     return renderImageStudio(app, workspace, params.get("imageDocument"));
   }],
-  [() => params.get("view") === "files" && params.has("project"), () => renderFiles(app, params.get("project"), params.get("path"))],
-  [() => params.get("view") === "agent" && params.has("id"), () => renderTrackedAgent(app, params.get("id"))],
-  [() => params.get("view") === "assistant", () => renderAssistant(app, params.get("workspaceId"))],
-  [() => params.has("workspace"), () => renderWorkspace(app, params.get("workspace"))],
   [() => ["workspaces", "agents"].includes(params.get("view")), () => renderStart(app)],
   [() => params.has("note"), () => renderNote(app, params.get("note"))],
-  [() => params.get("view") === "notes", () => renderIndex(app, params.get("project"))],
-  // The terminal was removed (agents use their own tools); old tabs land home.
+  [() => params.get("view") === "notes", () => renderIndex(app)],
+  // Old tool URLs open the ordinary start page.
   [() => params.has("terminal") || params.get("view") === "terminal", () => renderStart(app)],
-  [() => params.get("view") === "media", () => renderMedia(app, params.get("chat"), params.get("media"))],
-  [() => params.get("view") === "attachment", () => renderAttachment(app, params.get("chat"), params.get("path"))],
-  [() => params.has("chat") || params.get("view") === "chat", () => renderChat(app, params.get("chat") ?? "new", params.get("prompt"))],
-  [() => params.has("ask"), () => renderAsk(app, params.get("ask"))],
+  [() => params.has("chat") || ["chat", "attachment", "media"].includes(params.get("view")),
+    () => renderIntegrations(app, "data")],
   [() => params.has("run"), () => renderRun(app, params.get("run"), params.get("input"), params.get("execution"))],
   [() => params.has("tool"), () => renderRun(app, params.get("tool"), params.get("input"))],
-  [() => params.get("view") === "schedules", () => renderSchedules(app)],
-  [() => params.get("view") === "activity", () => renderActivity(app, params.get("tab") === "rewind" ? "agents" : params.get("tab") ?? "commands")],
+  [() => params.get("view") === "activity", () => renderActivity(app, params.get("tab") ?? "commands")],
   [() => params.get("view") === "context", () => renderActivity(app, "reports", params.get("report"))],
   [() => params.get("view") === "studio", () => renderStudio(app)],
   [() => params.get("view") === "audio", () => renderAudio(app)],
@@ -86,11 +74,11 @@ function pageStrip(current) {
   strip.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "center", behavior: "instant" });
 }
 
-// ⌘K in a Lima tab opens Lima Search, same as ⌘T.
+// ⌘K opens the command palette from a Lima page.
 document.addEventListener("keydown", event => {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
     event.preventDefault();
-    bridge?.browser("search", {});
+    bridge?.browser("search", { commands: true });
   }
 });
 

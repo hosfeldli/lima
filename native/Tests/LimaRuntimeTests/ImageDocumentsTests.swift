@@ -76,5 +76,28 @@ private func imageFixture() throws -> Data {
     #expect(await call(runtime, "image.inspect", ["document_id": document], origin: .mcp, workspace: other).error?.code == .notAuthorized)
     try FileManager.default.createSymbolicLink(at: folder.appendingPathComponent("shortcut.png"), withDestinationURL: source)
     #expect(await call(runtime, "image.open", ["path": .string("shortcut.png")], origin: .mcp, workspace: id).error != nil)
-    await runtime.terminals.closeAll()
+}
+
+@Test func localImageStudioUsesAnExplicitSourceAndExportWithoutAWorkspace() async throws {
+    let (runtime, root) = try await workspaceRuntime()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let source = root.appendingPathComponent("original.png")
+    let export = root.appendingPathComponent("converted.jpg")
+    let bytes = try imageFixture()
+    try bytes.write(to: source)
+
+    let selection = ["path": JSONValue.string(source.path)]
+    #expect(await call(runtime, "studio.importImage", selection, origin: .mcp).error?.code == .notAuthorized)
+    let opened = try #require(await call(runtime, "studio.importImage", selection).result)
+    let document = try #require(opened["document_id"])
+    let revision = try #require(opened["revision_id"])
+    let preview = await call(runtime, "image.preview", ["workspace_id": .string("local"), "document_id": document])
+    #expect(preview.ok)
+    let edit: JSONValue = .object(["document_id": document, "source_revision": revision, "idempotency_key": .string(UUID().uuidString),
+                                    "parameters": .object(["format": .string("jpeg")])])
+    #expect(await call(runtime, "studio.saveExport", ["destination": .string(export.path), "revision": edit]).ok)
+    let encoded = try Data(contentsOf: export)
+    #expect(try ImageRaster.decode(encoded).format == "jpeg")
+    #expect(try Data(contentsOf: source) == bytes)
+    #expect(await runtime.workspaces.list().isEmpty)
 }

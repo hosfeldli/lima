@@ -1,14 +1,12 @@
 /* Presentation and keyboard actions for Zen's native tab and folder rows. */
-import { LimaWorkspaces, tabURL } from "resource://lima/LimaWorkspaces.sys.mjs";
-import { showSidebarNotice, failed } from "resource://lima/LimaSidebar.sys.mjs";
+import { tabURL } from "resource://lima/LimaTabs.sys.mjs";
+import { failed } from "resource://lima/LimaSidebar.sys.mjs";
 import { LimaBridge } from "resource://lima/LimaBridge.sys.mjs";
 
 const STATE_KEY = "lima-folder-disclosure";
-const TAB_TYPE = "application/x-moz-tabbrowser-tab";
 const rowSelector = ".tab-group-label-container, .tabbrowser-tab";
 const labelOf = folder => folder?.querySelector(":scope > .tab-group-label-container");
-const folderKey = folder => folder.getAttribute("lima-workspace") ??
-  (folder.id ? `folder:${folder.id}` : null);
+const folderKey = folder => folder.id ? `folder:${folder.id}` : null;
 
 /** A tab row's two buttons: the line unloads the page (the tab stays where
  * it is, ready to reload when you click it) and the × deletes the tab, or
@@ -146,8 +144,7 @@ export function installSidebarRows(win, { privateWindow = false } = {}) {
       const row = labelOf(folder);
       if (!row) continue;
       if (!row.hasAttribute("tabindex")) row.setAttribute("tabindex", "0");
-      const workspace = folder.hasAttribute("lima-workspace");
-      row.setAttribute("aria-keyshortcuts", workspace ? "F2 Enter Delete Shift+F10" : "F2 Enter Shift+F10");
+      row.setAttribute("aria-keyshortcuts", "F2 Enter Shift+F10");
       const key = folderKey(folder);
       if (ready && key && !restored.has(folder)) {
         restored.add(folder);
@@ -157,10 +154,10 @@ export function installSidebarRows(win, { privateWindow = false } = {}) {
   };
   const schedule = () => { if (!frame) frame = win.requestAnimationFrame(refresh); };
   const observer = new win.MutationObserver(records => {
-    if (records.some(record => record.type === "attributes" || [...record.addedNodes].some(node =>
+    if (records.some(record => [...record.addedNodes].some(node =>
       node.nodeType === 1 && (node.isZenFolder || node.matches?.(".tab-group-label-container") || node.querySelector?.("zen-folder"))))) schedule();
   });
-  observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["lima-workspace"] });
+  observer.observe(root, { childList: true, subtree: true });
   SessionStore.promiseInitialized.then(() => {
     if (win.closed || privateWindow) return;
     try { saved = JSON.parse(SessionStore.getCustomWindowValue(win, STATE_KEY) || "{}"); } catch {}
@@ -176,81 +173,18 @@ export function installSidebarRows(win, { privateWindow = false } = {}) {
     });
   }
 
-  const workspaces = () => LimaWorkspaces.roots(win);
-  const moveTab = async (tab, id) => {
-    const workspace = await LimaWorkspaces.addTab(win, id, tab);
-    showSidebarNotice(win, { title: `Added to ${workspace.name}`, detail: tab.label,
-      actions: [["Open Agent", () => LimaWorkspaces.openChat(win, id)]] });
-  };
-  let preview;
-  const clearDrop = () => {
-    if (!preview) return;
-    preview.removeAttribute("lima-drop-target");
-    preview = null;
-  };
-  const targetFor = event => {
-    const row = event.target.closest?.(".tab-group-label-container");
-    const folder = row?.parentElement;
-    const id = folder?.getAttribute("lima-workspace");
-    if (!id || folder.hasAttribute("lima-agent")) return null;
-    let tab;
-    try { tab = event.dataTransfer?.mozGetDataAt(TAB_TYPE, 0); } catch {}
-    if (tab?.localName !== "tab" || tab.ownerGlobal !== win || tab.closing || !(/^(?:https?:|about:lima\?note=)/.test(tabURL(tab))) ||
-        LimaWorkspaces.workspaceForTab(tab) === id) return null;
-    return { row, folder, tab, id };
-  };
-  if (!privateWindow) {
-    root.addEventListener("dragover", event => {
-      const target = targetFor(event);
-      if (!target) { clearDrop(); return; }
-      if (preview !== target.row) {
-        clearDrop();
-        preview = target.row;
-        preview.setAttribute("lima-drop-target", `Move to ${target.folder.label}`);
-      }
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      event.dataTransfer.dropEffect = "move";
-    }, true);
-    root.addEventListener("drop", event => {
-      const target = targetFor(event);
-      clearDrop();
-      if (!target) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      moveTab(target.tab, target.id).catch(error => failed(win, "Move tab", error));
-    }, true);
-    root.addEventListener("dragleave", event => { if (!preview?.contains(event.relatedTarget)) clearDrop(); });
-    root.addEventListener("dragend", clearDrop);
-  }
-
   root.addEventListener("keydown", event => {
     const row = event.target.closest?.(rowSelector);
     if (!row || event.target.matches?.("input, button, textarea")) return;
     const folder = row.matches(".tab-group-label-container") ? row.parentElement : null;
-    const id = folder?.getAttribute("lima-workspace");
-    const tab = folder ? null : row;
     let action;
     if (folder && event.key === "F2") action = () => folder.rename();
-    else if (id && event.key === "Delete" && !event.metaKey) action = () => LimaWorkspaces.archive(win, id);
-    else if (folder && ["Enter", " "].includes(event.key)) action = () => {
-      if (event.key === "Enter" && id && !event.altKey) LimaWorkspaces.openHeader(win, id);
-      else folder.collapsed = !folder.collapsed;
-    };
+    else if (folder && ["Enter", " "].includes(event.key)) action = () => { folder.collapsed = !folder.collapsed; };
     else if (event.key === "F10" && event.shiftKey) action = () => {
-      const menu = folder ? [...win.document.querySelectorAll("menupopup")].find(node => node.querySelector("#lima-folder-rename"))
+      const menu = folder ? win.document.getElementById("zenFolderActions")
         : win.document.getElementById("tabContextMenu");
       menu?.openPopup(row, "after_start", 0, 0, true, false, event);
     };
-    else if (tab && event.code === "KeyM" && event.ctrlKey && event.altKey && !privateWindow && /^https?:/.test(tabURL(tab))) {
-      action = () => {
-        const targets = workspaces().filter(workspace => LimaWorkspaces.workspaceForTab(tab) !== workspace.id);
-        if (!targets.length) return;
-        const choices = targets.map(workspace => workspace.name);
-        const selection = {};
-        if (Services.prompt.select(win, "Move tab", "Choose a workspace", choices, selection)) return moveTab(tab, targets[selection.value].id);
-      };
-    }
     if (!action) return;
     event.preventDefault();
     event.stopPropagation();
@@ -261,7 +195,6 @@ export function installSidebarRows(win, { privateWindow = false } = {}) {
     observer.disconnect();
     win.gBrowser.removeTabsProgressListener(progress);
     if (frame) win.cancelAnimationFrame(frame);
-    clearDrop();
   }, { once: true });
   schedule();
 }

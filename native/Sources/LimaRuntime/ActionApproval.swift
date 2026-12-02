@@ -18,6 +18,16 @@ extension Runtime {
                        risk: String = "system", allowTask: Bool = false, autonomy: Bool = true) async throws -> ApprovalScope {
         // The user acting in Lima's own interface is the approval.
         if context.origin == .browser { return .once }
+        if context.origin == .mcp {
+            if context.client != nil {
+                try await requireExternalMCP()
+                guard hasBrowserClients else { throw BridgeError(.notAuthorized, "Open a regular Lima window to review access.") }
+            }
+            let scope = try await mcpApprovals.request(self, question: question, facts: facts, detail: detail, risk: risk,
+                                                       allowSession: allowTask && context.session != nil)
+            if context.client != nil { try await requireExternalMCP() }
+            return scope
+        }
         // Autonomous mode: standing authorization replaces routine approvals,
         // never payments or Lima's own security controls (autonomy: false).
         if autonomy, risk != "money", !Self.looksFinancial("\(question) \(detail ?? "")"), await isAutonomous(context) { return .task }
@@ -38,7 +48,7 @@ extension Runtime {
 
     static func callerName(_ origin: ActionOrigin) -> String {
         switch origin {
-        case .mcp: "Outside AI tool"
+        case .mcp: "MCP connection"
         case .automation: "Automation"
         case .terminal: "Terminal"
         default: "AI agent"
@@ -51,27 +61,15 @@ extension Runtime {
     func requireMCPScope(_ scope: String, context: CallContext, unbound: Bool = false, action: String) async throws {
         let applies = context.origin == .mcp || (unbound && context.origin != .browser && context.workspaceID == nil)
         guard applies, !(context.origin == .mcp && MCPGrants.shared.allows(scope: scope, session: context.session)) else { return }
-        let reach = try await approveAction(context, question: "Let \(Self.callerName(context.origin).lowercased().replacingOccurrences(of: "ai", with: "AI")) \(action)?",
-            facts: [.init(label: "Permission", value: scope), .init(label: "Always allow", value: "Lima → Integrations → MCP")],
+        let caller = context.origin == .mcp ? "this MCP connection" : Self.callerName(context.origin)
+        let reach = try await approveAction(context, question: "Allow \(caller) to \(action)?",
+            facts: [.init(label: "Permission", value: scope)],
             risk: "access", allowTask: context.session != nil, autonomy: !["clipboard:read"].contains(scope))
-        // Covers this outside tool's session only, never other MCP clients.
+        if context.origin == .mcp, context.client != nil {
+            try await requireExternalMCP()
+        }
+        // Session approval applies only to the requesting MCP connection.
         if reach == .task, context.origin == .mcp, let session = context.session { MCPGrants.shared.grant(scope, session: session) }
-    }
-
-    /// Shell commands an agent runs: routine ones go straight through;
-    /// anything the policy flags asks first, with the command and why.
-    func authorizeTerminalCommand(_ command: String, cwd: String, context: CallContext, approvalDigest: String?) async throws {
-        let words = ShellWords.split(command)
-        let operation = ActionOperation(kind: .runBuildOrTest, origin: context.origin, targets: [cwd],
-                                        executable: words.first, arguments: Array(words.dropFirst()))
-        let broker = AuthorizationBroker(projectRoots: [URL(fileURLWithPath: cwd)])
-        let verdict = await broker.evaluate(operation)
-        guard verdict.decision != .allow else { return }
-        if let approvalDigest, approvalDigest == (try? ApprovalLedger.shared.digest(operation)), ApprovalLedger.shared.consume(operation) { return }
-        try await approveAction(context, question: "Run this command?",
-            facts: [.init(label: "Command", value: command), .init(label: "Folder", value: cwd),
-                    .init(label: "Why it asks", value: Self.brief(verdict.effectiveKind, reasons: verdict.reasons))],
-            risk: verdict.decision == .block ? "system" : "access")
     }
 
     /// One plain sentence for an approval card.

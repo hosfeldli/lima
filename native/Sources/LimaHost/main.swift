@@ -1,5 +1,4 @@
 import Foundation
-import LimaAgentSupervisor
 import LimaAuthorization
 import LimaProtocol
 import LimaRuntime
@@ -9,22 +8,12 @@ let arguments = Array(CommandLine.arguments.dropFirst())
 switch arguments.first {
 case "daemon":
     await Daemon.run()
-case "grammar-shortcut":
-    GrammarShortcut.run()
 case "clipboard-shortcut":
     ClipboardShortcut.run()
 case "--stdio":
     StdioRelay.run()
 case "mcp":
     MCPServer.run()
-case "sandbox-profile":
-    // Diagnostics: the sandbox a workspace agent in <folder> runs in.
-    guard arguments.count == 2 else { print("usage: lima-host sandbox-profile <folder>"); exit(64) }
-    let paths = RuntimePaths.resolve()
-    print(AgentSandbox.workspace(directory: URL(fileURLWithPath: arguments[1]), runtimeData: paths.data, socket: paths.socket).profile)
-case "guard":
-    // Workspace agents' PreToolUse hook: risky shell commands ask in Lima.
-    ShellGuard.run()
 case "chunk-manifest":
     // Release tooling: lima-host chunk-manifest <Lima.app> <out-directory>
     guard arguments.count == 3 else { print("usage: lima-host chunk-manifest <app> <out>"); exit(64) }
@@ -59,10 +48,6 @@ case "chunk-assemble":
     }
 case "apply-update":
     UpdateApplier.run(Array(arguments.dropFirst()))
-case "discover":
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-    print(String(decoding: try encoder.encode(await CLIDiscovery().discoverAll()), as: UTF8.self))
 case "call":
     // Developer utility: lima-host call <method> ['{"json":"params"}']
     guard arguments.count >= 2 else { print("usage: lima-host call <method> [json]"); exit(64) }
@@ -91,9 +76,7 @@ default:
     usage: lima-host <command>
       daemon      run the Lima runtime (normally started automatically or by launchd)
       --stdio     browser bridge relay (used by Lima Browser)
-      mcp         MCP server over stdio for external agents
-      guard       workspace agents' command hook (asks before risky commands)
-      discover    print installed AI CLIs
+      mcp         MCP server over stdio for external clients
       call        call a runtime method (development)
 
     """.utf8))

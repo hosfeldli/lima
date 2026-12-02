@@ -3,7 +3,6 @@ import Darwin
 import Foundation
 import LimaAuthorization
 import LimaProtocol
-import LimaTerminal
 
 /// The long-lived runtime process.
 public enum Daemon {
@@ -31,24 +30,20 @@ public enum Daemon {
         let origins = OriginTable()
         runtime.register("host.identify") { [unowned runtime] params, context in
             guard let client = context.client else { return .null }
-            var requested = ActionOrigin(rawValue: params.optionalString("origin") ?? "mcp") ?? .mcp
-            var workspaceID: String?
-            if let token = params.optionalString("workspaceToken") {
-                // A workspace agent: bound to exactly one workspace.
-                guard let id = await runtime.workspaces.id(forToken: token) else { throw BridgeError(.notAuthorized, "unknown workspace token") }
-                workspaceID = id
-                requested = .chat
-            } else if requested == .chat {
-                requested = .mcp // "chat" is reserved for token-bound workspace agents
-            } else if requested == .browser, !client.peerIsLimaHost {
-                // Only the signed relay (which verified its parent is the
-                // Lima engine) or the daemon's own helpers may speak for the user.
+            guard params?["workspaceToken"] == nil else {
+                throw BridgeError(.notAuthorized, "Workspace authentication has been retired.")
+            }
+            let requested: ActionOrigin = params.optionalString("origin") == "browser" ? .browser : .mcp
+            if requested == .browser, !client.peerIsLimaHost {
                 throw BridgeError(.notAuthorized, "The browser origin is reserved for Lima itself.")
             }
+            if requested == .mcp {
+                try await runtime.requireExternalMCP()
+            }
             let session = params.optionalString("session").flatMap { $0.range(of: #"^[0-9A-Fa-f-]{36}$"#, options: .regularExpression) != nil ? $0 : nil }
-            origins.set(client, requested, workspaceID: workspaceID, session: session)
+            origins.set(client, requested, workspaceID: nil, session: session)
             if requested == .browser { runtime.connect(client) } else { runtime.disconnect(client) }
-            return .object(["origin": .string(requested.rawValue), "workspace": workspaceID.map(JSONValue.string) ?? .null])
+            return .object(["origin": .string(requested.rawValue)])
         }
         let server = SocketServer(path: paths.socket,
             onConnect: { _ in },
@@ -63,10 +58,7 @@ public enum Daemon {
                 DispatchQueue.global().asyncAfter(deadline: .now() + 10) {
                     guard !runtime.hasBrowserClients else { return }
                     FileHandle.standardError.write(Data("lima-host: Lima quit; stopping the runtime\n".utf8))
-                    Task {
-                        await runtime.terminals.closeAll()
-                        exit(0)
-                    }
+                    exit(0)
                 }
             },
             handler: { client, payload in
@@ -76,7 +68,20 @@ public enum Daemon {
                 }
                 Task {
                     let (origin, workspaceID, session) = origins.binding(client)
-                    let response = await runtime.handle(request, context: CallContext(client: client, origin: origin, workspaceID: workspaceID, session: session))
+                    let response: BridgeResponse
+                    do {
+                        if origin == .mcp, request.method != "host.hello", request.method != "host.identify" {
+                            try await runtime.requireExternalMCP()
+                            guard MCPServer.externalMethods.contains(request.method) else {
+                                throw BridgeError(.notAuthorized, "This method is unavailable to external MCP connections.")
+                            }
+                        }
+                        response = await runtime.handle(request, context: CallContext(client: client, origin: origin, workspaceID: workspaceID, session: session))
+                    } catch let error as BridgeError {
+                        response = .failure(id: request.id, error)
+                    } catch {
+                        response = .failure(id: request.id, BridgeError(.notAuthorized, "Could not verify external MCP access."))
+                    }
                     if let data = try? JSONEncoder().encode(response) { client.send(data) }
                 }
             })
@@ -89,9 +94,9 @@ public enum Daemon {
 
         await MainActor.run { runtime.activity = ActivityRecorder(runtime: runtime) }
 
-        // Weekly report and Companion memory: check at startup, every 15
+        // Weekly report: check at startup, every 15
         // minutes, and on wake, so a Mac asleep at Friday 3 PM catches up
-        // once (dedupe by week ID; memory resumes from its last window).
+        // once (dedupe by week ID).
         let checkReports: @Sendable () -> Void = {
             Task { _ = try? await Snapshots.take(store: runtime.store, data: paths.data) }
             Task {
@@ -99,10 +104,6 @@ public enum Daemon {
                     runtime.search.index.upsert(Runtime.document(for: report))
                     runtime.broadcast("context.report", (try? JSONValue.from(report)) ?? .null)
                 }
-                // The Companion's daily memory update rides the same checks, so
-                // a day missed while the Mac was off or a failed request runs
-                // at the next one.
-                _ = try? await runtime.runCompanionMemoryIfDue()
             }
         }
         checkReports()
@@ -111,12 +112,6 @@ public enum Daemon {
         timer.setEventHandler(handler: checkReports)
         timer.resume()
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in checkReports() }
-
-        // Return idle keyboard leases to the user (spec §4.2 step 5).
-        let leaseTimer = DispatchSource.makeTimerSource(queue: .global())
-        leaseTimer.schedule(deadline: .now() + 30, repeating: 30)
-        leaseTimer.setEventHandler { Task { await runtime.terminals.expireIdleLeases(timeout: 300) } }
-        leaseTimer.resume()
 
         // A runtime no Lima window has used for 15 minutes, with no agent
         // working and background mode off, stops: one started by a test, a
@@ -140,14 +135,13 @@ public enum Daemon {
                     || ProcessInfo.processInfo.environment["LIMA_KEEP_DAEMON"] != nil
                 guard idle.tick(busy: keep) else { return }
                 FileHandle.standardError.write(Data("lima-host: idle with no Lima window; stopping the runtime\n".utf8))
-                await runtime.terminals.closeAll()
                 exit(0)
             }
         }
         idleTimer.resume()
 
         let appearance = runtime.watchAppearance()
-        defer { withExtendedLifetime((server, timer, leaseTimer, idleTimer, appearance)) {} }
+        defer { withExtendedLifetime((server, timer, idleTimer, appearance)) {} }
         FileHandle.standardError.write(Data("lima-host: runtime \(limaRuntimeVersion) listening on \(paths.socket)\n".utf8))
         // The async entry point already runs the main dispatch loop. Keep
         // the server alive without driving that loop from a worker thread.
@@ -180,7 +174,7 @@ public final class RuntimeClient: @unchecked Sendable {
 
     /// Connects, starting the daemon if needed and replacing a daemon left
     /// running from a different build.
-    public static func connect(paths: RuntimePaths = .resolve(), executable: String = CommandLine.arguments[0], origin: ActionOrigin, workspaceToken: String? = nil, session: String? = nil) throws -> RuntimeClient {
+    public static func connect(paths: RuntimePaths = .resolve(), executable: String = CommandLine.arguments[0], origin: ActionOrigin, session: String? = nil) throws -> RuntimeClient {
         var client = try connectOrSpawn(paths: paths, executable: executable)
         func timeout(_ socket: Int32, seconds: Int) {
             var interval = timeval(tv_sec: seconds, tv_usec: 0)
@@ -190,10 +184,9 @@ public final class RuntimeClient: @unchecked Sendable {
             timeout(client.fd, seconds: 5)
             let hello = try client.call("host.hello")
             var identity: [String: JSONValue] = ["origin": .string(origin.rawValue)]
-            if let workspaceToken { identity["workspaceToken"] = .string(workspaceToken) }
             if let session { identity["session"] = .string(session) }
             _ = try client.call("host.identify", params: .object(identity))
-            if origin == .browser, workspaceToken == nil, hello["buildID"]?.stringValue != RuntimeBuild.id,
+            if origin == .browser, hello["buildID"]?.stringValue != RuntimeBuild.id,
                ProcessInfo.processInfo.environment["LIMA_KEEP_DAEMON"] == nil,
                BackgroundAgent.status().executable.map({ ($0 as NSString).resolvingSymlinksInPath == (executable as NSString).resolvingSymlinksInPath }) ?? true {
                 _ = try client.call("host.shutdown")
@@ -302,7 +295,7 @@ public final class RuntimeClient: @unchecked Sendable {
 }
 
 /// `lima-host --stdio`: pumps frames between the browser's pipes and the
-/// daemon socket. When the browser exits, only the relay exits; terminals
+/// daemon socket. When the browser exits, only the relay exits; services
 /// and jobs continue in the daemon.
 public enum StdioRelay {
     public static func run() -> Never {

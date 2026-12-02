@@ -1,0 +1,58 @@
+"""Packaged Lima running against an isolated Marionette and runtime profile."""
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from source_smoke import marionette, run_script  # noqa: E402
+
+class Lima:
+    def __init__(self, app, root):
+        self.app, self.root = app, root
+        self.profile = root / "profile"
+        self.profile.mkdir()
+        key = root / "key"
+        key.write_bytes(os.urandom(32))
+        key.chmod(0o600)
+        self.environment = dict(os.environ, MOZ_HEADLESS="1", MOZ_REMOTE_ALLOW_SYSTEM_ACCESS="1", LIMA_DATA_DIR=str(root / "runtime"),
+                                LIMA_KEY_FILE=str(key), LIMA_WORKSPACES_ROOT=str(root / "workspaces"))
+
+    def start(self):
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        (self.profile / "user.js").write_text(f'user_pref("marionette.port", {port});\n')
+        self.log = (self.root / "browser.log").open("ab")
+        self.process = subprocess.Popen([self.app / "Contents/MacOS/lima", "-profile", self.profile, "-no-remote", "-headless", "--marionette"],
+                                        env=self.environment, stdout=self.log, stderr=self.log)
+        for _ in range(160):
+            try:
+                self.connection = socket.create_connection(("127.0.0.1", port), timeout=1)
+                break
+            except OSError:
+                time.sleep(.25)
+        else:
+            raise RuntimeError("Marionette did not start")
+        self.connection.settimeout(150)
+        self.send = marionette(self.connection)
+        self.send("WebDriver:SetTimeouts", {"script": 120000})
+
+    def run(self, script):
+        return run_script(self.send, "chrome", script)
+
+    def quit(self):
+        self.run("const done = arguments[arguments.length - 1]; window.setTimeout(() => Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit), 300); done(true);")
+        self.process.wait(timeout=60)
+        self.connection.close()
+
+    def shut_down(self):
+        if self.process.poll() is None:
+            try:
+                self.run('const done = arguments[arguments.length - 1]; ChromeUtils.importESModule("resource://lima/LimaBridge.sys.mjs")'
+                         '.LimaBridge.request("host.shutdown").then(() => done(true), () => done(false));')
+            finally:
+                self.process.terminate()
+                self.process.wait(timeout=30)

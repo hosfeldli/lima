@@ -99,7 +99,10 @@ public actor NotesService {
     // MARK: Mutations
 
     public func create(title: String, kind: Note.Kind, markdown: String = "") async throws -> Note {
-        let note = Note(title: title.isEmpty ? "Untitled" : title, kind: kind, markdown: markdown)
+        let automaticTitle = kind == .classic && title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        var note = Note(title: automaticTitle ? Note.titleFromMarkdown(markdown) : title.isEmpty ? "Untitled" : title,
+                        kind: kind, markdown: markdown)
+        if automaticTitle { note.automaticTitle = true }
         try await persist(note)
         return note
     }

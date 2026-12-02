@@ -11,7 +11,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
 const PROTOCOL_VERSION = 1;
 const REQUEST_TIMEOUT_MS = 15000;
 const STUDIO_RENDER_TIMEOUT_MS = 90000;
-const STUDIO_RENDER_METHODS = new Set(["image.select_subject", "image.remove_background", "vector.trace",
+const STUDIO_RENDER_METHODS = new Set(["vector.trace",
   "animation.tween", "animation.render_preview", "animation.export", "animation.export_spritesheet"]);
 const MAX_RESTARTS = 3;
 
@@ -67,7 +67,8 @@ class Bridge {
           this.#pending.delete(id);
           reject(new Error(`lima-host: ${method} timed out`));
         },
-        ["workspace.delete", "assistant.plan", "assistant.delegate"].includes(method) ? 600000
+        method === "workspace.delete" ? 600000
+          : ["mcp.connection.inspect", "mcp.connection.tool", "mcp.connection.resource"].includes(method) ? 90000
           : STUDIO_RENDER_METHODS.has(method) ? STUDIO_RENDER_TIMEOUT_MS : method === "integrations.google.refresh" ? 30000
           // Waits while macOS asks you to let Lima use Messages.
           : ["messages.verify", "messages.test"].includes(method) ? 130000

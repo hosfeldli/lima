@@ -4,12 +4,10 @@ import LimaAgentSupervisor
 import LimaAuthorization
 import LimaProtocol
 import LimaStorage
-import LimaTerminal
 
 /// An AI workspace: a self-contained unit an agent works in.
 ///
-/// - a directory on disk (where its terminal and agent operate)
-/// - a terminal session bound to that directory, keyboard-leased to the agent
+/// - a directory on disk for the agent
 /// - an AI conversation bound to that directory, with Lima's MCP tools
 /// - desired tabs and bookmarks, which the browser reconciles into a Zen
 ///   tab folder and a bookmark folder so the work is visible
@@ -66,7 +64,6 @@ public struct Workspace: Codable, Sendable, Equatable {
     public var directory: String
     public var hue: Int
     public var provider: CLIProvider
-    public var terminalID: String?
     public var conversationID: String?
     public var tabs: [Tab]
     /// Icons and open state of the agent's tab folders (also keeps an empty folder it made).
@@ -77,7 +74,7 @@ public struct Workspace: Codable, Sendable, Equatable {
     public var createdAt: Double
     public var parentID: String?
     /// A helper agent spawned by another workspace's agent: shares its
-    /// parent's directory, gets a terminal only when it first needs one, and
+    /// parent's directory and
     /// is dismissed when done (its conversation is kept).
     public var temporary: Bool?
     var companionTask: String?
@@ -395,7 +392,7 @@ extension Runtime {
         (workspace_open_tab), see and read the pages in your Tabs folder (workspace_list_tabs, workspace_read_tab), run shell \
         commands with your own built-in shell tool in your working directory, organize files into folders (workspace_make_folder, or mkdir in your shell), keep the workspace organized as it grows: group its tabs into sidebar folders (only when a folder adds meaning: never one that just repeats the workspace's name or holds everything), order them, and give tabs and folders icons and short names (workspace_arrange, or folder on workspace_open_tab), collapse folders you are done with, and file notes into Notebook folders (notes_organize) (start long-running servers in the background and check their logs). Use Lima for file links (workspace_bookmark, folder paths like "Research/Docs") and \
         write summaries or findings as notes (workspace_note). Use workspace_ask_user for missing decisions. Prefer labeled fields of the appropriate types for dates, times, numbers or choices. Use workspace_location to request approximate location when needed and workspace_browser_plan before browser interactions. Include the exact same-site paths you will visit and re-inspect live controls when a target moves.
-        Use Lima's Studio tools for visual work. image_generate queues local text-to-image generation when configured and allowed. Check the operation ID through image_generation_status before reporting or retrying; reuse the same idempotency key across retries. Open supported files with image_open, inspect the exact revision, and use image_select_subject and image_remove_background for local foreground masks. vector_trace makes editable paths; get exact IDs with vector_inspect before editing. Build and verify animation exports with animation_create, animation_add_frame or animation_tween, then animation_export or animation_export_spritesheet. Give users the returned studio_url and verified workspace paths. Preserve originals and never claim an unsupported result.
+        Use Lima’s Studio tools for local image editing.
         Before you start the work, think through what it will need from the user. If you can foresee approvals (a destructive \
         command, spending, acting on their account), sign-ins or interaction on particular sites, ask for all of them at once with \
         workspace_request_permissions, together with any decisions you need (workspace_ask_user, one card with fields), so the \
@@ -493,10 +490,6 @@ extension Runtime {
         }
         register("workspace.get") { [unowned self] params, context in
             try await self.workspaces.get(try target(params, context)).publicView
-        }
-        /// Opening a workspace heals its terminal if the runtime restarted.
-        register("workspace.ensureTerminal") { [unowned self] params, context in
-            try await self.ensureTerminal(try await self.workspaces.get(try target(params, context))).publicView
         }
         register("workspace.create") { [unowned self] params, context in
             if context.origin != .browser, context.workspaceID == nil {
@@ -1043,40 +1036,6 @@ extension Runtime {
         }
     }
 
-    /// Terminals live in the runtime's memory; after a runtime restart (or if
-    /// the shell exited) a workspace gets a fresh one in the same folder,
-    /// keyboard-leased to its agent, and the browser shows the new tab.
-    func ensureTerminal(_ workspace: Workspace) async throws -> Workspace {
-        try await workspaces.requireActive(workspace.id)
-        if let id = workspace.terminalID, let info = try? await terminals.info(id), info.state != .exited { return workspace }
-        var updated = workspace
-        let terminal = try await terminals.create(cwd: workspace.directory, shell: "/bin/zsh")
-        do {
-            updated = try await workspaces.get(workspace.id)
-        } catch {
-            try? await terminals.close(terminal.id)
-            throw error
-        }
-        if updated.terminalID != workspace.terminalID {
-            try? await terminals.close(terminal.id)
-            return updated
-        }
-        do {
-            updated = try await workspaces.update(workspace.id) { current in
-                if current.terminalID == workspace.terminalID { current.terminalID = terminal.id }
-            }
-        } catch {
-            try? await terminals.close(terminal.id)
-            throw error
-        }
-        if updated.terminalID != terminal.id {
-            try? await terminals.close(terminal.id)
-            return updated
-        }
-        broadcast("workspace.updated", updated.publicView)
-        return updated
-    }
-
     /// The lead workspace of a helper tree; approvals are shared within it.
     func familyRoot(_ id: String) async -> String {
         var current = id
@@ -1139,8 +1098,7 @@ extension Runtime {
         ["localhost", "127.0.0.1", "[::1]", "::1"].contains(URL(string: url)?.host?.lowercased() ?? "")
     }
 
-    /// A temporary helper agent inside `parent`: same directory, own chat;
-    /// its terminal is created the first time it runs a command.
+    /// A temporary helper agent inside `parent`: same directory, own chat.
     func spawnAgent(parent: Workspace, name: String, task: String, provider: CLIProvider?, browserURL: String? = nil, startTask: Bool = true,
                     directory: URL? = nil, model: String? = nil) async throws -> Workspace {
         if parent.temporary == true {
@@ -1192,11 +1150,11 @@ extension Runtime {
         _ = SecRandomCopyBytes(kSecRandomDefault, 32, &tokenBytes)
         var workspace = Workspace(
             id: UUID().uuidString, name: cleanName, needsName: !temporary && directory == nil && ["Workspace", "New Workspace", "Untitled Workspace"].contains(cleanName), managedDirectory: (directory?.isEmpty ?? true) && existingDirectory == nil, directory: folder.path, hue: Int.random(in: 0..<360), provider: provider,
-            terminalID: nil, conversationID: nil, tabs: browserTestURL.map { [.init(url: $0, title: "Assigned page")] } ?? [], bookmarks: [], createdAt: Date().timeIntervalSince1970 * 1000,
+            conversationID: nil, tabs: browserTestURL.map { [.init(url: $0, title: "Assigned page")] } ?? [], bookmarks: [], createdAt: Date().timeIntervalSince1970 * 1000,
             parentID: parentID, temporary: temporary ? true : nil, companionTask: companionTask, task: task, browserTestURL: browserTestURL, token: tokenBytes.map { String(format: "%02x", $0) }.joined()
         )
 
-        // No Lima terminal: agents run commands with their own shell tools
+        // Agents run commands with their own shell tools
         // in the workspace directory.
 
         // A workspace can start without a chat; helpers and tasks need one.
@@ -1210,7 +1168,6 @@ extension Runtime {
         }
         do { try await workspaces.save(workspace) }
         catch {
-            if let terminal = workspace.terminalID { try? await terminals.close(terminal) }
             if let conversation { try? await conversations.delete(conversation.id) }
             throw error
         }

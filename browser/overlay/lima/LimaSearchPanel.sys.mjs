@@ -1,28 +1,7 @@
+import { SETTINGS_SECTIONS } from "resource://lima-ui/settings-sections.sys.mjs";
 import { SETTLE } from "resource://lima/LimaMotion.sys.mjs";
-/* Lima Universal Search (docs/spec/universal-search.md). ⌘T, ⌘L, Zen's New
- * Tab and ＋ → New Tab open one floating surface over the current page: an
- * input, results grouped as Best match · In Lima · Web & AI · Search
- * suggestions, and a footer that names only what the selection can do. The
- * page underneath is never resized, and the window's top edge never moves.
- *
- * One input, four states that follow from what you type and choose: idle
- * (recent items), searching, commands (`>` or ⌘K) and an AI answer (⌥↩).
- * Scopes are inline tokens (`@tabs`, `@notes`…, Tab cycles them).
- *
- * Best Match is decided synchronously from the query (a native tool answer,
- * the address or the tab already showing it, a strongly matching tab,
- * otherwise "Search the web"), so Enter is predictable. Slower sources run in
- * parallel, each with its own deadline; once the selection moves the visible
- * rows are frozen (see ui/search-ranking.sys.mjs).
- *
- * AI is only ever offered, never run because you typed: ⌥↩ answers in place
- * (Quick Ask: no tools, no page or file access unless the context chip says
- * so), ⌘↩ assigns the request to an agent through the Companion. Commands run
- * once per invocation: the result tab reads the stored result by execution
- * ID. Failures stay in the panel with the query. */
-
 import {
-  INITIAL_LIMIT, ResultSet, SCOPES, TARGETS, WEB_LIMIT, aiIntent, aiSuggestion, matchScore, navigationURL, normalizeURL,
+  INITIAL_LIMIT, ResultSet, SCOPES, TARGETS, WEB_LIMIT, matchScore, navigationURL, sameNavigationURL,
   parseQuery, partialScopes, recentDestinations, scopeLabel, suggestionParts,
 } from "resource://lima/ui/search-ranking.sys.mjs";
 import { nativeTool } from "resource://lima/ui/search-tools.sys.mjs";
@@ -30,53 +9,38 @@ import { nativeTool } from "resource://lima/ui/search-tools.sys.mjs";
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  LimaCreate: "resource://lima/LimaSidebar.sys.mjs",
   LimaAppearance: "resource://lima/LimaAppearance.sys.mjs",
   LimaMini: "resource://lima/LimaMini.sys.mjs",
   LimaRecipes: "resource://lima/LimaRecipes.sys.mjs",
   LimaTeach: "resource://lima/LimaTeach.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   tabURL: "resource://lima/LimaTabs.sys.mjs",
-  LimaWorkspaces: "resource://lima/LimaWorkspaces.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   SearchService: "moz-src:///toolkit/components/search/SearchService.sys.mjs",
   SearchSuggestionController: "moz-src:///toolkit/components/search/SearchSuggestionController.sys.mjs",
-  preserveFolderDisclosure: "resource://lima/LimaFolderDisclosure.sys.mjs",
   toggleDictation: "resource://lima/LimaSidebar.sys.mjs",
 });
 
 const HTML = "http://www.w3.org/1999/xhtml";
 const ICON = name => `resource://lima-ui/icons/${name}.svg`;
 const SOURCE = {
-  note: { kind: "note", icon: "note" }, conversation: { kind: "chat", icon: "chat" }, report: { kind: "other", icon: "context" },
-  terminal: { kind: "other", icon: "terminal" }, context: { kind: "other", icon: "activity" }, ai: { kind: "other", icon: "spark" },
+  note: { kind: "note", icon: "note" },
   app: { kind: "app", icon: "app" }, tool: { kind: "command", icon: "bolt" }, file: { kind: "file", icon: "file" },
 };
-const SCOPE_ICON = { tabs: "tab", notes: "note", files: "file", workspace: "workspace", history: "history", bookmarks: "bookmark", clipboard: "copy",
-  web: "globe", page: "web", commands: "bolt", ask: "spark" };
+const obsoleteCapability = id => /^(?:ai|chat|workspace)\./.test(id ?? "");
+const SCOPE_ICON = { apps: "app", mcp: "integrations", tabs: "tab", notes: "note", files: "file", history: "history", bookmarks: "bookmark", clipboard: "copy",
+  web: "globe", page: "web", commands: "bolt" };
 // What Search may look in by default (Settings → Search → Universal Search).
 export const PREFS = {
   source: name => `lima.search.sources.${name}`,
   tools: "lima.search.tools", recent: "lima.search.recent", webSuggestions: "lima.search.webSuggestions",
   dimming: "lima.search.dimming", suggest: "browser.search.suggest.enabled",
 };
-export const SOURCE_DEFAULTS = { tabs: true, history: true, notes: true, workspaces: true, files: false };
+export const SOURCE_DEFAULTS = { tabs: true, history: true, notes: true, files: false };
 const sourceOn = name => Services.prefs.getBoolPref(PREFS.source(name), SOURCE_DEFAULTS[name]);
 const clipboard = () => Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper);
-
-// Settings pages that commands open (ids from ui/views.js).
-const SETTINGS = [
-  ["general", "Appearance & tabs settings", "theme dark light tabs passwords"],
-  ["search", "Search settings", "universal search suggestions engine address bar dimming sources"],
-  ["sidebar", "Sidebar settings", "dock shortcuts music"],
-  ["personal", "Personal Memory settings", "profile memory location"],
-  ["agents", "AI provider settings", "claude codex opencode model sign in"],
-  ["writing", "Writing tools settings", "grammar"],
-  ["connections", "Integrations settings", "gmail calendar github messages spotify"],
-  ["privacy", "Privacy settings", "privacy legal data"],
-  ["data", "Data & permissions settings", "backup mcp storage export"],
-  ["updates", "Update settings", "version update release"],
-];
 
 /** "now", "5m", "3h", "2d", "Nov 3": how long ago, compactly. */
 function ago(when, now = Date.now()) {
@@ -88,10 +52,8 @@ function ago(when, now = Date.now()) {
   if (minutes < 7 * 24 * 60) return `${Math.round(minutes / 1440)}d`;
   return new Date(when).toLocaleDateString([], { month: "short", day: "numeric" });
 }
-const EMPTY_HINT = "Type to search · > for commands · ? to ask Lima · @ for a scope";
+const EMPTY_HINT = "Type to search · ⌘K for commands · @ for a scope";
 const MORE = "more";
-/** A workspace's main chat, or its overview when it has none. */
-const workspaceURL = ({ id, conversationID }) => conversationID ? `about:lima?chat=${encodeURIComponent(conversationID)}` : `about:lima?workspace=${encodeURIComponent(id)}`;
 const ms = value => (value && value < 1e12 ? value * 1000 : value) || 0;
 
 function el(doc, tag, props = {}, ...children) {
@@ -138,49 +100,6 @@ function macIcon(path) {
   } catch { return undefined; }
 }
 
-/** A small, safe Markdown subset for Quick Ask answers: paragraphs, lists,
- * headings, `code`, code blocks, **bold** and *italic*. Text only, never
- * HTML from the answer. */
-function markdown(doc, source) {
-  const root = el(doc, "div", { class: "lima-s-md" });
-  const inline = (parent, text) => {
-    for (const part of text.split(/(`[^`]+`|\*\*[^*]+\*\*|\*[^*\s][^*]*\*)/g)) {
-      if (!part) continue;
-      if (part.startsWith("`")) parent.append(el(doc, "code", { text: part.slice(1, -1) }));
-      else if (part.startsWith("**")) parent.append(el(doc, "strong", { text: part.slice(2, -2) }));
-      else if (part.startsWith("*") && part.length > 2) parent.append(el(doc, "em", { text: part.slice(1, -1) }));
-      else parent.append(part);
-    }
-  };
-  const lines = String(source ?? "").replace(/\r/g, "").split("\n");
-  let list = null, paragraph = null, code = null;
-  for (const line of lines) {
-    if (code) {
-      if (/^```/.test(line)) { code = null; continue; }
-      code.textContent += (code.textContent ? "\n" : "") + line;
-      continue;
-    }
-    if (/^```/.test(line)) { list = paragraph = null; code = el(doc, "pre"); root.append(code); continue; }
-    const item = line.match(/^\s*(?:[-*•]|(\d+)[.)])\s+(.*)$/);
-    if (item) {
-      paragraph = null;
-      const tag = item[1] ? "ol" : "ul";
-      if (!list || list.localName !== tag) { list = el(doc, tag); root.append(list); }
-      const li = el(doc, "li");
-      inline(li, item[2]);
-      list.append(li);
-      continue;
-    }
-    list = null;
-    const heading = line.match(/^#{1,4}\s+(.*)$/);
-    if (heading) { paragraph = null; const h = el(doc, "p", { class: "lima-s-md-h" }); inline(h, heading[1]); root.append(h); continue; }
-    if (!line.trim()) { paragraph = null; continue; }
-    if (!paragraph) { paragraph = el(doc, "p"); root.append(paragraph); } else paragraph.append(el(doc, "br"));
-    inline(paragraph, line);
-  }
-  return root;
-}
-
 class Panel {
   constructor(win) {
     this.win = win;
@@ -199,7 +118,7 @@ class Panel {
     const doc = this.doc;
     this.input = el(doc, "input", { id: "lima-search-input", type: "text", role: "combobox", "aria-label": "Lima Search",
       "aria-controls": "lima-search-results", "aria-expanded": "false", "aria-autocomplete": "list",
-      placeholder: "Search, open, or ask Lima", autocomplete: "off", spellcheck: "false" });
+      placeholder: "Search or enter an address", autocomplete: "off", spellcheck: "false" });
     this.mark = el(doc, "span", { id: "lima-search-mark", "aria-hidden": "true" }, glyph(doc, "search"));
     // The active scope, as a token before the query. Backspace at the start
     // of the query or a click removes it.
@@ -210,7 +129,7 @@ class Panel {
     this.where = el(doc, "button", { id: "lima-search-where", type: "button", hidden: true, title: "Switch where pages open",
       onmousedown: event => event.preventDefault(), onclick: () => { this.cycleMode(); this.input.focus(); } });
     this.spinner = el(doc, "span", { id: "lima-search-spinner", hidden: true, "aria-hidden": "true" });
-    // What a Quick Ask shares beyond the question (a page or a selection).
+    // Context for local actions on a page or selected text.
     this.contextChip = el(doc, "div", { id: "lima-search-context", hidden: true });
     this.results = el(doc, "div", { id: "lima-search-results", role: "listbox", "aria-label": "Results" });
     this.status = el(doc, "div", { id: "lima-search-status", role: "status", hidden: true });
@@ -225,7 +144,6 @@ class Panel {
     doc.documentElement.append(this.scrim);
 
     this.input.addEventListener("input", () => {
-      this.answering = null;
       this.actionsFor = null;
       this.selectedKey = null;
       this.clearStatus();
@@ -258,21 +176,20 @@ class Panel {
   }
 
   /** `context` (optional): { kind: "page" | "selection", title, url, text }.
-   * The chip says exactly what Quick Ask will share. Opening again while
+   * The chip identifies the source page. Opening again while
    * open keeps the query and returns focus to the input. */
-  open(initial = "", { context = null, ask = null, mode = "new", target = null, summoned = false } = {}) {
-    if (this.isOpen && !initial && !context && !ask && !target) {
+  open(initial = "", { context = null, mode = "new", target = null, summoned = false } = {}) {
+    if (this.isOpen && !initial && !context && !target) {
       this.input.focus();
       return;
     }
     const started = this.win.performance.now();
-    this.workspace = this.workspaceContext();
-    this.setMode(mode === "here" ? "here" : this.workspace && mode === "new" ? "workspace" : "new");
+    this.setMode(mode);
     this.selectedEngine().then(async engine => {
       this.engineName = engine?.name;
       this.engineIcon = await Promise.resolve(engine?.getIconURL?.(16)).catch(() => null) || null;
-      if (this.isOpen && !this.answering && this.set) {
-        for (const item of [...this.set.best, ...this.set.ai]) if (item.key === "web") { item.subtitle = this.webSubtitle(); item.image = this.engineIcon; }
+      if (this.isOpen && this.set) {
+        for (const item of this.set.best) if (item.key === "web") { item.subtitle = this.webSubtitle(); item.image = this.engineIcon; }
         this.paint();
       }
     }).catch(() => {});
@@ -284,11 +201,9 @@ class Panel {
     this.clipKind = null;
     this.pendingCommand = null;
     this.confirming = null;
-    this.followUp = null;
     this.actionsFor = null;
     this.input.value = initial;
     this.selectedKey = null;
-    this.answering = null;
     this.running = false;
     this.clearStatus();
     this.setContext(context);
@@ -296,38 +211,23 @@ class Panel {
     this.takeScope();
     this.input.focus();
     this.input.select();
-    if (ask) this.quickAsk(ask);
-    else this.query();
+    this.query();
     this.metrics.open = this.win.performance.now() - started;
   }
 
-  /** The Lima workspace the current tab belongs to, if any. */
-  workspaceContext() {
-    if (this.private) return null;
-    try {
-      const tab = this.win.gBrowser.selectedTab;
-      const id = lazy.LimaWorkspaces.workspaceForTab(tab);
-      if (!id) return null;
-      const folder = lazy.LimaWorkspaces.folderFor(id, "folder", this.win);
-      return { id, name: folder?.label || "this workspace" };
-    } catch { return null; }
-  }
-
   setMode(mode) {
-    this.mode = ["here", "workspace"].includes(mode) ? mode : "new";
+    this.mode = mode === "here" ? "here" : "new";
     const doc = this.doc;
     this.where.hidden = false;
     this.where.dataset.mode = this.mode;
-    const label = this.mode === "here" ? "This tab" : this.mode === "workspace" ? `In ${this.workspace?.name ?? "workspace"}` : "New tab";
-    this.where.replaceChildren(glyph(doc, this.mode === "here" ? "tab" : this.mode === "workspace" ? "workspace" : "plus"), el(doc, "span", { text: label }));
+    const label = this.mode === "here" ? "This tab" : "New tab";
+    this.where.replaceChildren(glyph(doc, this.mode === "here" ? "tab" : "plus"), el(doc, "span", { text: label }));
     this.where.setAttribute("aria-label", `Pages open: ${label}. Click to change`);
-    this.input.placeholder = this.mode === "here" ? "Edit the address, search, or ask Lima"
-      : this.mode === "workspace" ? `Search ${this.workspace?.name ?? "this workspace"} and everything else`
-      : this.private ? "Search the web or enter an address" : "Search, open, or ask Lima";
+    this.input.placeholder = "Search or enter an address";
   }
 
   cycleMode() {
-    const modes = ["new", "here", ...(this.workspace ? ["workspace"] : [])];
+    const modes = ["new", "here"];
     this.setMode(modes[(modes.indexOf(this.mode) + 1) % modes.length]);
     this.paintFoot();
   }
@@ -337,10 +237,10 @@ class Panel {
   /** Moves a typed scope (`@tabs `, a leading `>` or `?`) into the token. */
   takeScope() {
     const value = this.input.value;
-    const lead = value.match(/^\s*([>?])\s*/);
+    const lead = value.match(/^\s*>\s*/);
     const word = value.match(/(^|\s)@([a-z]+)\s/i);
     let target = null, rest = value;
-    if (lead && !this.target) { target = lead[1] === ">" ? "commands" : "ask"; rest = value.slice(lead[0].length); }
+    if (lead && !this.target) { target = "commands"; rest = value.slice(lead[0].length); }
     else if (word) {
       const parsed = parseQuery(value.slice(0, word.index + word[0].length));
       if (parsed.target) { target = parsed.target; rest = (value.slice(0, word.index) + word[1] + value.slice(word.index + word[0].length)).replace(/^\s+/, ""); }
@@ -353,6 +253,7 @@ class Panel {
 
   allowed(target) {
     if (!target) return true;
+    if (!TARGETS.includes(target)) return false;
     if (this.private) return ["tabs", "web", "page", "commands"].includes(target);
     return true;
   }
@@ -361,7 +262,6 @@ class Panel {
     this.target = target;
     this.pendingCommand = null;
     this.confirming = null;
-    if (target !== "ask") this.followUp = null;
     if (target !== "page" && this.context?.kind === "page" && this.context.auto) this.setContext(null);
     this.paintScope();
   }
@@ -371,7 +271,6 @@ class Panel {
     if (!this.allowed(target)) return;
     this.applyTarget(target);
     this.selectedKey = null;
-    this.answering = null;
     this.actionsFor = null;
     this.clearStatus();
     this.input.focus();
@@ -379,7 +278,7 @@ class Panel {
   }
 
   cycleTarget(backward) {
-    const order = SCOPES.map(scope => scope.id).filter(id => id !== "ask" && this.allowed(id));
+    const order = SCOPES.map(scope => scope.id).filter(id => this.allowed(id));
     const index = Math.max(0, order.indexOf(this.target));
     this.setTarget(order[(index + (backward ? order.length - 1 : 1)) % order.length]);
   }
@@ -394,7 +293,6 @@ class Panel {
     this.scope.setAttribute("aria-label", label ? `Searching ${label}. Remove to search everything` : "");
     if (command) this.input.placeholder = command.input?.placeholder ?? "Details";
     else if (this.target === "commands") this.input.placeholder = "Search commands…";
-    else if (this.target === "ask") this.input.placeholder = this.followUp ? "Ask a follow-up…" : "Ask Lima anything…";
     else if (this.target) this.input.placeholder = `Search ${scopeLabel(this.target).toLowerCase()}…`;
     else this.setMode(this.mode);
   }
@@ -405,7 +303,7 @@ class Panel {
     this.scopeHint.hidden = !partial.length;
     this.scopeHint.replaceChildren(...partial.map(id => el(this.doc, "button", { type: "button", class: "lima-s-hint-scope",
       onmousedown: event => event.preventDefault(), onclick: () => this.completeScope(id) },
-    glyph(this.doc, SCOPE_ICON[id] ?? "search"), `@${id === "workspace" ? "workspaces" : id}`)),
+    glyph(this.doc, SCOPE_ICON[id] ?? "search"), `@${id}`)),
     partial.length ? el(this.doc, "span", { class: "lima-s-hint-key" }, el(this.doc, "kbd", { text: "⇥" }), " to choose") : null);
   }
 
@@ -435,25 +333,12 @@ class Panel {
         onclick: () => { this.setContext(null); this.input.focus(); this.query(); } }, "×"));
   }
 
-  /** The question as sent, with only the context the chip names, and the
-   * previous exchange for a follow-up. */
-  prompt(text) {
-    const context = this.context;
-    let asked = text;
-    if (this.followUp) asked = `Earlier question: ${this.followUp.question}\nYour answer: ${this.followUp.answer.slice(0, 6000)}\n\nFollow-up: ${text}`;
-    if (!context) return asked;
-    const page = `Page: ${context.title || "(untitled)"}\nURL: ${context.url}`;
-    if (context.kind === "selection") return `${page}\n\nSelected text:\n"""\n${context.text.slice(0, 12000)}\n"""\n\n${asked}`;
-    return `${page}\n\n${asked}`;
-  }
-
   close({ restoreFocus = true } = {}) {
     if (!this.isOpen) return;
     this.scrim.hidden = true;
     this.win.clearTimeout(this.holdTimer);
     this.results.style.removeProperty("min-height");
     this.generation++;
-    this.answering = null;
     this.actionsFor = null;
     this.pendingCommand = null;
     this.confirming = null;
@@ -520,17 +405,17 @@ class Panel {
       this.set.setBest([]);
       local(this.commandRows(text, { all: true }));
       run(() => this.capabilityRows(text, { all: true }).then(local));
+      if (!this.private) run(() => this.pinnedMCPRows(text).then(local));
+      this.paint();
+      return;
+    }
+    if (target === "mcp") {
+      this.set.setBest(this.commandRows(text, { all: true }).filter(row => row.key === "cmd:mcp"));
+      if (!this.private) run(() => this.pinnedMCPRows(text).then(local));
       this.paint();
       return;
     }
     if (target === "clipboard") return this.clipboardQuery(text, generation);
-    if (target === "ask") {
-      this.set.setBest(text ? [this.askRow(text, { primary: true })] : []);
-      if (text && !this.private) this.set.setAI([this.delegateRow(text)]);
-      this.set.titles = ["Ask Lima"];
-      this.paint();
-      return;
-    }
     if (!text) {
       this.set.titles = ["Suggested", "Recent"];
       if (!target) this.set.setBest(this.contextActions());
@@ -538,17 +423,15 @@ class Panel {
       return;
     }
     this.set.setBest(this.bestRows(text, target));
-    if (!target) this.set.setAI(this.aiRows(text));
     if ((!target && sourceOn("tabs")) || target === "tabs") local(this.tabRows(text).filter(row => !this.set.best.some(best => best.key === row.key)));
     if (!target) local(this.commandRows(text));
-    if (!this.private && (!target || target === "notes") && (target || sourceOn("notes"))) run(async () => {
-      const response = await lazy.LimaBridge.request("search.query", { query: text, limit: 18, ...(target === "notes" ? { source: "note" } : {}) });
+    if (!this.private && (!target || target === "notes" || target === "apps")) run(async () => {
+      const response = await lazy.LimaBridge.request("search.query", { query: text, limit: 18, ...(target === "notes" ? { source: "note" } : target === "apps" ? { source: "app" } : {}) });
       if (generation !== this.generation) return;
       this.set.learning = response.learning ?? {};
       local(this.limaRows(text, target, response));
     });
     if (target === "files" || (!target && sourceOn("files"))) run(() => this.fileRows(text).then(local), 2500);
-    if (target === "workspace" || (!target && sourceOn("workspaces"))) run(() => this.workspaceRows(text).then(local));
     if (target === "history" || target === "bookmarks" || (!target && sourceOn("history"))) run(() => this.historyRows(text, { bookmarksOnly: target === "bookmarks", limit: target ? 30 : 12 }).then(local));
     if (suggest) run(() => this.webRows(text, webLimit).then(rows => {
       if (generation !== this.generation) return;
@@ -575,20 +458,9 @@ class Panel {
 
   webSubtitle() { return `Search with ${this.engineName ?? "your search engine"}`; }
 
-  webRow(text, { inAI = false } = {}) {
-    return { key: "web", icon: "search", image: this.engineIcon, title: inAI ? `Search the web for “${text}”` : text, subtitle: this.webSubtitle(),
+  webRow(text) {
+    return { key: "web", icon: "search", image: this.engineIcon, title: `Search the web for “${text}”`, subtitle: this.webSubtitle(),
       action: "Search", run: () => this.webSearch(text), browser: true, url: null };
-  }
-
-  askRow(text, { primary = false } = {}) {
-    return { key: "ask", kind: "ai", icon: "spark", title: primary ? text : "Ask Lima",
-      subtitle: this.context ? `Quick answer about ${this.context.kind === "selection" ? "the selected text" : "this page"}` : "Quick answer, without leaving search",
-      action: "Ask", shortcut: primary ? null : "⌥↩", inline: true, ai: true, run: () => this.quickAsk(text) };
-  }
-
-  delegateRow(text) {
-    return { key: "delegate", kind: "ai", icon: "workspace", title: "Assign to an agent", subtitle: "Research, browse or use tools in a workspace",
-      action: "Assign", shortcut: "⌘↩", ai: true, run: () => this.assign(text) };
   }
 
   /** Synchronous, so row one never changes while sources load. */
@@ -597,7 +469,6 @@ class Panel {
     if (target && !["page", "web"].includes(target)) return [];
     if (target === "page") {
       const rows = [{ key: "find", icon: "search", title: text, subtitle: "Find on this page", action: "Find", run: () => this.findInPage(text) }];
-      if (this.context && !this.private) rows.push(this.askRow(text));
       return rows;
     }
     if (target === "web") return [this.webRow(text)];
@@ -613,7 +484,7 @@ class Panel {
     const tabs = this.tabRows(text, { includeSelected: true });
     if (url) {
       // The address is already open: switch to it instead of a duplicate.
-      const open = tabs.find(tab => normalizeURL(tab.url) === normalizeURL(url));
+      const open = tabs.find(tab => sameNavigationURL(tab.url, url));
       if (open) rows.push({ ...open, subtitle: `Open tab · ${open.host || url}` });
       else {
         const row = { key: `nav:${url}`, icon: "globe", title: text, subtitle: url, url, action: "Open", browser: true, run: () => this.openURL(url) };
@@ -626,51 +497,26 @@ class Panel {
         });
       }
     } else if (!rows.length && sourceOn("tabs")) {
-      // A strongly matching open tab beats a duplicate search, unless the
-      // query reads as a question or a sentence (obvious web or AI intent).
-      const words = text.split(/\s+/).length;
-      const intent = aiIntent(text);
-      if (words <= 2 && Math.max(intent.ask, intent.task) < 0.5) {
-        const strong = tabs.filter(tab => !tab.selected && matchScore(text, tab.title, tab.url) >= 80)
-          .sort((a, b) => matchScore(text, b.title, b.url) - matchScore(text, a.title, a.url) || (b.lastUsed ?? 0) - (a.lastUsed ?? 0))[0];
-        if (strong) rows.push(strong);
-      }
+      const strong = tabs.filter(tab => !tab.selected && matchScore(text, tab.title, tab.url) >= 80)
+        .sort((a, b) => matchScore(text, b.title, b.url) - matchScore(text, a.title, a.url) || (b.lastUsed ?? 0) - (a.lastUsed ?? 0))[0];
+      if (strong) rows.push(strong);
     }
-    if (this.context && !this.private) rows.push(this.askRow(text));
-    if (!rows.some(row => row.kind === "tab") && !rows.some(row => row.key.startsWith("nav:"))) rows.push(this.webRow(text));
-    if (this.private || this.context || url) return rows;
-    if (aiSuggestion(text) === "ask" && rows.length < 3) rows.push(this.askRow(text));
+    if (!url) rows.push(this.webRow(text));
     return rows;
   }
 
-  /** Web & AI: whichever of web search, Ask Lima and Assign to an agent
-   * Best Match doesn't already offer. */
-  aiRows(text) {
-    const rows = [];
-    if (!this.set.best.some(row => row.key === "web") && !navigationURL(text)) rows.push(this.webRow(text, { inAI: true }));
-    if (this.private) return rows;
-    if (!this.set.best.some(row => row.key === "ask")) rows.push(this.askRow(text));
-    const intent = aiIntent(text);
-    if (intent.task >= 0.4 || text.split(/\s+/).length >= 4 || aiSuggestion(text) === "delegate") rows.push(this.delegateRow(text));
-    return rows;
-  }
-
-  /** Empty query with a selection: actions on it. */
   contextActions() {
     if (this.context?.kind !== "selection" || this.private) return [];
     const text = this.context.text?.trim();
     if (!text) return [];
     const short = text.length > 60 ? `${text.slice(0, 57)}…` : text;
     return [
-      { key: "sel:explain", kind: "ai", icon: "spark", title: "Explain", subtitle: short, action: "Ask", inline: true, run: () => this.quickAsk("Explain the selected text simply.") },
-      { key: "sel:translate", kind: "ai", icon: "globe", title: "Translate to English", subtitle: short, action: "Ask", inline: true, run: () => this.quickAsk("Translate the selected text to English. Reply with only the translation.") },
       { key: "sel:search", icon: "search", title: "Search the web", subtitle: short, action: "Search", browser: true, run: () => this.webSearch(text.slice(0, 300)) },
       { key: "sel:copy", icon: "copy", title: "Copy as plain text", subtitle: short, action: "Copy", inline: true, run: () => this.copy(text, "Copied") },
     ];
   }
 
   tabRows(text = "", { includeSelected = false } = {}) {
-    const active = this.win.gZenWorkspaces?.activeWorkspace;
     return [...this.win.gBrowser.tabs]
       .filter(tab => !tab.hasAttribute("zen-empty-tab") && (includeSelected || !tab.selected) && !tab.closing)
       .map(tab => {
@@ -679,20 +525,18 @@ class Panel {
         const image = tab.image && /^(data|https?|page-icon|moz-remote-image|chrome|resource):/.test(tab.image) ? tab.image : null;
         let host = "";
         try { host = /^https?:/.test(url) ? new URL(url).host.replace(/^www\./, "") : ""; } catch {}
-        const inWorkspace = !!this.workspace && !!tab.closest?.(`zen-folder[lima-workspace="${this.workspace.id}"]`);
         return { key: `tab:${tab.linkedPanel ?? url}`, kind: "tab", icon: "tab", image, title: tab.label, url, group, host, selected: tab.selected,
           subtitle: [group ? `Tab in ${group}` : "Open tab", host].filter(Boolean).join(" · "), action: "Switch to tab", lastUsed: tab.lastAccessed,
-          inCurrentWorkspace: inWorkspace || (!this.workspace && !!active && tab.getAttribute("zen-workspace-id") === active),
           closeTab: () => this.win.gBrowser.removeTab(tab, { animate: false }),
           run: () => { this.win.gBrowser.selectedTab = tab; } };
       });
   }
 
   limaRows(text, target, response) {
-    const wanted = target === "notes" ? "note" : target === "files" ? "file" : null;
+    const wanted = target === "notes" ? "note" : target === "files" ? "file" : target === "apps" ? "app" : null;
     const notesOn = target === "notes" || sourceOn("notes");
     const results = response.results
-      .filter(r => !["web", "tab"].includes(r.source) && !["agentAsk", "quickAsk", "webSearch", "navigate", "switchTab"].includes(r.action.type))
+      .filter(r => ["note", "app", "tool", "file"].includes(r.source) && !obsoleteCapability(r.action.payload?.id))
       .filter(r => !wanted || r.source === wanted)
       .filter(r => notesOn || r.source !== "note");
     // An activity record of opening a note or chat repeats that note or chat.
@@ -709,8 +553,7 @@ class Panel {
           // Apps show their own icon, as in the Dock.
           image: r.action.type === "openApp" && r.action.payload?.path ? macIcon(r.action.payload.path) : undefined,
           subtitle: r.subtitle, score: r.score, learned: r.learned, nativeKey: r.key, command,
-          url: r.action.type === "openNote" ? `about:lima?note=${encodeURIComponent(r.action.payload.id)}` :
-            r.action.type === "openConversation" ? `about:lima?chat=${encodeURIComponent(r.action.payload.id)}` : undefined,
+          url: r.action.type === "openNote" ? `about:lima?note=${encodeURIComponent(r.action.payload.id)}` : undefined,
           highlights: r.source === "note" ? text.match(/[\p{L}\p{N}]+/gu) : null,
           action: r.action.type === "openApp" ? "Launch" : command ? "Run" : r.action.type === "copyText" ? "Copy" : "Open",
           run: () => this.runLima(r) };
@@ -745,16 +588,6 @@ class Panel {
         if (/\.(?:md|markdown)$/i.test(file.path)) return lazy.LimaTabs.openOrFocus(this.win, `view-source:${url}`);
         local.launch();
       },
-    }));
-  }
-
-  async workspaceRows() {
-    if (this.private) return [];
-    const workspaces = await lazy.LimaBridge.request("workspace.list");
-    return workspaces.filter(workspace => !workspace.parentID).map(workspace => ({
-      key: `workspace:${workspace.id}`, kind: "workspace", icon: "workspace", title: workspace.name, subtitle: "AI workspace",
-      inCurrentWorkspace: workspace.id === this.workspace?.id,
-      action: "Open", run: () => lazy.LimaTabs.openOrFocus(this.win, workspaceURL(workspace)),
     }));
   }
 
@@ -805,36 +638,20 @@ class Panel {
       if (target === "tabs") rows = tabs;
       else if (target === "history" || target === "bookmarks") rows = (await this.historyRows("", { bookmarksOnly: target === "bookmarks", limit: 8 }))
         .map(row => ({ ...row, when: row.lastUsed || Date.now() - 1000 }));
-      else if (target === "files" || target === "page" || target === "web") rows = [];
+      else if (target === "files" || target === "page" || target === "web" || target === "apps" || target === "mcp") rows = [];
       else {
-        const [notes, chats, workspaces] = await Promise.all([
-          lazy.LimaBridge.request("notes.list").catch(() => []),
-          lazy.LimaBridge.request("chat.list").catch(() => []),
-          lazy.LimaBridge.request("workspace.list").catch(() => []),
-        ]);
-        const chatsByID = new Map(chats.map(chat => [chat.id, chat]));
+        const notes = await lazy.LimaBridge.request("notes.list").catch(() => []);
         const open = url => () => lazy.LimaTabs.openOrFocus(this.win, url);
-        const workspaceRows = workspaces.filter(w => !w.parentID).map(w => {
-          const chat = chatsByID.get(w.conversationID);
-          const url = workspaceURL(w);
-          return { key: `workspace:${w.id}`, kind: "workspace", icon: "workspace", title: w.name, url, when: ms(chat?.updatedAt ?? w.createdAt),
-            unfinished: !!chat?.running, subtitle: chat?.running ? "AI workspace · agent working" : "AI workspace", action: "Open", run: open(url) };
-        });
-        const inWorkspace = new Set(workspaces.map(w => w.conversationID));
         const noteRows = notes.filter(n => !n.trashed && !n.archived).map(n => {
           const url = `about:lima?note=${encodeURIComponent(n.id)}`;
           return { key: `note:${n.id}`, kind: "note", icon: n.kind === "canvas" ? "canvas" : "note", title: n.title || "Untitled", url, when: ms(n.modifiedAt),
             subtitle: "Note", action: "Open", run: open(url) };
         });
-        const chatRows = chats.filter(c => !inWorkspace.has(c.id)).map(c => {
-          const url = `about:lima?chat=${encodeURIComponent(c.id)}`;
-          return { key: `chat:${c.id}`, kind: "chat", icon: "chat", title: c.title, url, when: ms(c.updatedAt), unfinished: !!c.running,
-            subtitle: c.running ? "AI chat · working" : "AI chat", action: "Open", run: open(url) };
-        });
-        rows = target === "notes" ? noteRows : target === "workspace" ? workspaceRows : [...workspaceRows, ...tabs, ...noteRows, ...chatRows];
+        rows = target === "notes" ? noteRows : [...tabs, ...noteRows];
+
       }
     } catch {}
-    if (generation !== this.generation || this.answering) return;
+    if (generation !== this.generation) return;
     this.set.loading = false;
     this.set.local = recentDestinations(rows, target ? INITIAL_LIMIT : undefined);
     this.paint();
@@ -935,22 +752,25 @@ class Panel {
       return { notice: value === "system" ? "Matching macOS" : `${value === "dark" ? "Dark" : "Light"} appearance` };
     };
     const commands = [
-      { id: "note", title: "Create note", icon: "note", aliases: ["new note", "write a note", "notebook"], run: async () => {
-        const note = await lazy.LimaBridge.request("notes.create", { title: "Untitled", markdown: "" });
-        lazy.LimaTabs.openOrFocus(this.win, `about:lima?note=${encodeURIComponent(note.id)}`);
-      } },
-      { id: "workspace", title: "Create AI workspace", icon: "workspace", aliases: ["new workspace", "new agent", "start a project"], capability: "workspace.new" },
-      { id: "chat", title: "New AI chat", icon: "chat", aliases: ["chat", "talk to claude", "codex", "opencode"], run: open("about:lima?chat=new") },
-      { id: "companion", title: "Ask the Companion", icon: "spark", aliases: ["pip", "delegate", "hand off"], run: () => this.win.dispatchEvent(new this.win.CustomEvent("LimaAssistantOpen", { detail: {} })) },
+      { id: "note", title: "Create Note", icon: "note", aliases: ["new note", "write a note", "notebook"],
+        run: () => lazy.LimaCreate.note(this.win) },
       { id: "mini", title: "Open Mini Lima", icon: "web", aliases: ["mini window", "quick view", "small window", "floating window"], run: () => lazy.LimaMini.open() },
       { id: "private", title: "Open private window", icon: "key", aliases: ["incognito", "private browsing", "new private window"], private: true, run: () => this.win.OpenBrowserWindow({ private: true }) },
       { id: "reopen", title: "Reopen closed tab", icon: "undo", aliases: ["undo close tab", "restore tab", "bring back tab"], private: true, run: () => this.win.undoCloseTab() },
-      { id: "close-others", title: "Close other tabs", icon: "close", aliases: ["clean up tabs", "close all tabs", "declutter"], private: true,
-        confirm: () => {
-          const count = this.otherTabs().length;
-          return count ? `Close ${count} other tab${count === 1 ? "" : "s"} in this space? Pinned tabs and workspaces stay.` : null;
-        },
-        run: () => { const tabs = this.otherTabs(); this.win.gBrowser.removeTabs(tabs, { animate: false }); return { notice: `Closed ${tabs.length} tab${tabs.length === 1 ? "" : "s"}` }; } },
+      { id: "group-selection", title: "Group Selected Tabs", icon: "folder", aliases: ["group tabs", "new tab group"], private: true,
+        run: () => this.win.limaGroupSelection?.() ? undefined : { notice: "Select at least two ungrouped tabs." } },
+      { id: "image", title: "Open Image Studio", icon: "image", aliases: ["convert image", "edit image", "resize image"],
+        run: open("about:lima?view=image") },
+      { id: "clear-all", title: "Clear All Tabs", icon: "trash", aliases: ["close temporary tabs", "clear temporary tabs", "close all tabs"], private: true,
+        run: () => this.win.document.getElementById("cmd_zenCloseUnpinnedTabs").doCommand() },
+      { id: "clear-all-windows", title: "Close Temporary Tabs in All Windows…", icon: "trash",
+        aliases: ["clear every window", "close temporary tabs in all windows"],
+        confirm: () => "Close temporary tabs in all regular windows?",
+        run: async () => {
+          for (const win of Services.wm.getEnumerator("navigator:browser")) {
+            if (!win.closed && !lazy.PrivateBrowsingUtils.isWindowPrivate(win)) await win.limaClearTemporaryTabs?.(true);
+          }
+        } },
       { id: "mute", title: "Mute sound", icon: "mute", aliases: ["mute", "silence", "turn off audio", "quiet", "shh"], capability: "audio.volume", input: "mute" },
       { id: "output", title: "Change audio output", icon: "audio", aliases: ["speakers", "headphones", "airpods", "sound output", "audio device"], capability: "audio.output" },
       { id: "volume", title: "Set volume", icon: "volume", aliases: ["volume", "louder", "quieter", "turn it up", "turn it down"], capability: "audio.volume" },
@@ -965,7 +785,6 @@ class Panel {
       } },
       { id: "teach", title: "Teach Lima a task", icon: "spark", aliases: ["record", "automate", "automation", "macro", "teach", "repeat this"], run: () => lazy.LimaTeach.start(this.win) },
       { id: "automations", title: "Your automations", icon: "bolt", aliases: ["automations", "recorded tasks", "macros"], run: () => lazy.LimaTabs.openOrFocus(this.win, "about:lima?view=automations") },
-      { id: "briefing", title: "Daily briefing", icon: "calendar", aliases: ["briefing", "my day", "good morning", "what's next", "agenda"], run: () => lazy.LimaTabs.openOrFocus(this.win, "about:lima?view=briefing") },
       { id: "tools", title: "Lima tools", icon: "app", aliases: ["tools", "features", "what can lima do", "autonomous", "help"], run: () => lazy.LimaTabs.openOrFocus(this.win, "about:lima?view=tools") },
       { id: "rewind", title: "Browsing Rewind", icon: "history", aliases: ["recently closed", "closed tabs", "reopen", "restore tabs", "history timeline"], run: () => lazy.LimaTabs.openOrFocus(this.win, "about:lima?view=rewind") },
       { id: "cleanup", title: "Clean up tabs", icon: "check", aliases: ["organize tabs", "tidy tabs", "declutter", "duplicate tabs", "too many tabs"], run: () => lazy.LimaTabs.openOrFocus(this.win, "about:lima?view=cleanup") },
@@ -976,22 +795,31 @@ class Panel {
       } },
       { id: "research", title: "New research board", icon: "canvas", aliases: ["research", "compare options", "research board"], capability: "research.new" },
       { id: "dictation", title: "Start dictation", icon: "mic", aliases: ["dictate", "voice", "transcribe", "speak"], run: () => lazy.toggleDictation(this.win) },
-      { id: "schedules", title: "View scheduled tasks", icon: "calendar", aliases: ["schedules", "automations", "recurring", "cron"], run: open("about:lima?view=schedules") },
       { id: "downloads", title: "Show downloads", icon: "download", aliases: ["downloads", "downloaded files"], private: true, run: () => lazy.LimaTabs.openOrFocus(this.win, "about:downloads") },
       { id: "dark", title: "Use dark appearance", icon: "moon", aliases: ["dark mode", "night mode", "theme dark"], run: theme("dark") },
       { id: "light", title: "Use light appearance", icon: "moon", aliases: ["light mode", "day mode", "theme light"], run: theme("light") },
       { id: "system", title: "Match macOS appearance", icon: "moon", aliases: ["auto theme", "system theme"], run: theme("system") },
+      { id: "mcp", title: "Manage MCP Connections", icon: "sliders", aliases: ["integrations", "external MCP access"],
+        run: open("about:lima?view=integrations&section=connections") },
       { id: "settings", title: "Open settings", icon: "sliders", aliases: ["preferences", "settings", "options"], run: open("about:lima?view=integrations") },
-      ...SETTINGS.map(([section, title, words]) => ({ id: `settings:${section}`, title, icon: "sliders", aliases: words.split(" "), settings: true,
+      ...SETTINGS_SECTIONS.map(([section, title, words]) => ({ id: `settings:${section}`, title: title + " settings", icon: "sliders", aliases: [words, ...words.split(" ")], settings: true,
         run: open(`about:lima?view=integrations&section=${section}`) })),
     ];
     return this.private ? commands.filter(command => command.private) : commands;
   }
 
-  otherTabs() {
-    const gBrowser = this.win.gBrowser;
-    return [...gBrowser.visibleTabs].filter(tab => tab !== gBrowser.selectedTab && !tab.pinned && !tab.hasAttribute("zen-essential")
-      && !tab.hasAttribute("zen-empty-tab") && !tab.group && !tab.closing);
+  async pinnedMCPRows(text) {
+    const connections = await lazy.LimaBridge.request("mcp.connection.list");
+    return connections.flatMap(connection => (connection.pinned ?? []).flatMap(name => {
+      const title = name.replace(/[_-]+/g, " ").trim() || name;
+      const matched = text ? Math.max(matchScore(text, title), matchScore(text, connection.name + " " + title)) : 1;
+      if (!matched) return [];
+      const url = "about:lima?view=integrations&section=integrations&connection=" + encodeURIComponent(connection.id) +
+        "&mcpTool=" + encodeURIComponent(name);
+      return [{ key: "mcp:" + connection.id + ":" + name, kind: "command", icon: "integrations", title,
+        subtitle: connection.name, action: "Open Tool", command: true, matched,
+        run: () => lazy.LimaTabs.openOrFocus(this.win, url) }];
+    }));
   }
 
   /** How well `text` names a command: its title or any alias. */
@@ -1035,7 +863,7 @@ class Panel {
     if (this.private) return [];
     const builtins = new Set(this.builtinCommands().map(command => command.capability).filter(Boolean));
     const manifest = await this.manifest();
-    return manifest.filter(item => item.surfaces?.search !== false && !builtins.has(item.id)).map(item => {
+    return manifest.filter(item => item.surfaces?.search !== false && !builtins.has(item.id) && !obsoleteCapability(item.id)).map(item => {
       const score = text ? Math.max(matchScore(text, item.title), ...item.keywords.map(word => matchScore(text, word))) : 1;
       if (!score) return null;
       return { key: `cap:${item.id}`, kind: "command", icon: item.icon || "bolt", title: item.title, subtitle: item.summary, action: "Run", command: true,
@@ -1143,17 +971,8 @@ class Panel {
     if (where === "here" && !background && !current.pinned && !current.hasAttribute("zen-essential")) {
       return this.win.openTrustedLinkIn(url, "current", { postData });
     }
-    // A new tab; from a workspace, it joins that workspace's Tabs folder.
-    let opened = null;
-    const take = event => { opened = event.target; };
-    this.win.gBrowser.tabContainer.addEventListener("TabOpen", take, { once: true });
-    try { this.win.openTrustedLinkIn(url, "tab", { postData, inBackground: background }); }
-    finally { this.win.gBrowser.tabContainer.removeEventListener("TabOpen", take); }
-    if (opened && where === "workspace" && this.workspace) {
-      const folder = lazy.LimaWorkspaces.folderFor(this.workspace.id, "tabs", this.win) ?? lazy.LimaWorkspaces.folderFor(this.workspace.id, "folder", this.win);
-      if (folder) try { lazy.preserveFolderDisclosure(folder, () => folder.addTabs([opened])); } catch {}
-    }
-    return opened;
+    return this.win.openTrustedLinkIn(url, "tab", { postData, inBackground: background });
+
   }
 
   async webSearch(text) {
@@ -1163,29 +982,11 @@ class Panel {
     this.openURL(submission.uri.spec, submission.postData);
   }
 
-  /** Continue in AI Chat: a new chat tab with the question. */
-  ask(text = this.prompt(this.text())) {
-    if (this.private) return;
-    this.close({ restoreFocus: false });
-    lazy.LimaTabs.openOrFocus(this.win, text ? `about:lima?chat=new&prompt=${encodeURIComponent(text)}` : "about:lima?chat=new");
-  }
-
-  /** ⌘↩ Assign to an agent: the Companion takes the request (it decides
-   * whether an existing workspace fits or a new one is needed) and starts
-   * on it right away. */
-  assign(text = this.text()) {
-    if (this.private || !text) return;
-    const request = this.context ? `${text}\n\n${this.context.kind === "selection" ? `Selected text from ${this.context.url}:\n"""\n${this.context.text.slice(0, 8000)}\n"""` : `Page: ${this.context.title}\n${this.context.url}`}` : text;
-    this.close({ restoreFocus: false });
-    this.win.dispatchEvent(new this.win.CustomEvent("LimaAssistantOpen", { detail: { draft: request, send: true } }));
-  }
-
   async runLima(result) {
     const p = result.action.payload ?? {};
     const q = encodeURIComponent;
     switch (result.action.type) {
       case "openNote": return lazy.LimaTabs.openOrFocus(this.win, `about:lima?note=${q(p.id)}`);
-      case "openConversation": return lazy.LimaTabs.openOrFocus(this.win, `about:lima?chat=${q(p.id)}`);
       case "openReport": return lazy.LimaTabs.openOrFocus(this.win, `about:lima?view=context&report=${q(p.id)}`);
       case "openContext": return lazy.LimaTabs.openOrFocus(this.win, "about:lima?view=activity");
       case "openApp": return lazy.LimaBridge.request("system.openApp", { path: p.path });
@@ -1255,7 +1056,6 @@ class Panel {
     if (item.clip) actions.push(...this.clipActions(item));
     else if (item.browser) {
       actions.push(where("Open in a new tab", "plus", "new"), where("Open in this tab", "tab", "here"), where("Open in the background", "tab", "new", true));
-      if (this.workspace) actions.push(where(`Open in ${this.workspace.name}`, "workspace", "workspace"));
       if (!this.private) actions.push(where("Open in Mini Lima", "web", "mini"));
     } else if (item.kind === "tab") {
       actions.push({ key: "act:switch", icon: "tab", title: "Switch to tab", action: "Switch", run: item.run });
@@ -1275,7 +1075,7 @@ class Panel {
     return true;
   }
 
-  // MARK: Inline status, Quick Ask
+  // MARK: Inline status
 
   clearStatus() {
     this.status.hidden = true;
@@ -1308,80 +1108,6 @@ class Panel {
       this.button("Retry", () => { this.clearStatus(); this.activate(item); }, true),
       item.command ? this.button("View details", () => { this.close(); lazy.LimaTabs.openOrFocus(this.win, "about:lima?view=activity&tab=commands"); }) : null);
     this.input.focus();
-  }
-
-  /** Streams a Quick Ask answer in place of the results. Escape returns to
-   * them; closing ignores the rest of the stream. */
-  async quickAsk(text) {
-    if (this.private || !text) return;
-    const doc = this.doc;
-    const generation = ++this.generation;
-    const requestId = Services.uuid.generateUUID().toString().slice(1, -1);
-    const provider = Services.prefs.getStringPref("lima.agent.provider", "claude");
-    const model = Services.prefs.getStringPref(`lima.agent.model.${provider}`, "default");
-    const asked = this.prompt(text);
-    this.answering = { text, requestId };
-    this.actionsFor = null;
-    this.items = [];
-    this.input.removeAttribute("aria-activedescendant");
-    this.spinner.hidden = false;
-    const answer = el(doc, "div", { class: "lima-s-answer-text", "aria-live": "polite", tabindex: "0" });
-    const actions = el(doc, "div", { class: "lima-s-answer-actions", hidden: true });
-    const meta = el(doc, "span", { class: "lima-s-answer-meta", text: "Lima is answering…" });
-    this.clearStatus();
-    this.resize(() => this.results.replaceChildren(el(doc, "div", { class: "lima-s-answer", role: "region", "aria-label": "Lima's answer" },
-      el(doc, "div", { class: "lima-s-answer-head" }, glyph(doc, "spark"), el(doc, "span", { class: "lima-s-answer-question", text: text })),
-      answer, el(doc, "div", { class: "lima-s-answer-foot" }, meta, actions),
-      el(doc, "p", { class: "lima-s-disclaimer", text: "Quick answers don't browse or use tools. AI can make mistakes." }))));
-    this.paintFoot();
-    let streamed = "";
-    const current = () => generation === this.generation && this.answering?.requestId === requestId;
-    const show = value => answer.replaceChildren(markdown(doc, value));
-    const off = lazy.LimaBridge.onEvent(message => {
-      if (message.event !== "quickAsk.delta" || message.data?.requestId !== requestId || !current()) return;
-      streamed += message.data.text;
-      show(streamed);
-    });
-    const done = (final, ...buttons) => {
-      off();
-      if (!current()) return;
-      this.spinner.hidden = true;
-      if (final !== undefined) show(final);
-      actions.replaceChildren(...buttons.filter(Boolean));
-      actions.hidden = false;
-    };
-    const chat = () => this.button("Continue in AI Chat", () => this.ask(asked));
-    const agent = () => this.button("Assign to an agent", () => this.assign(text));
-    try {
-      const result = await lazy.LimaBridge.request("quickAsk", { requestId, prompt: asked, provider, ...(model !== "default" ? { model } : {}) });
-      if (result?.error) {
-        meta.textContent = "Couldn't get an answer.";
-        answer.textContent = friendlyError(result.error.message || "The AI provider didn't answer.");
-        answer.dataset.tone = "bad";
-        done(undefined, this.button("Retry", () => this.quickAsk(text), true), chat(),
-          this.button("Open settings", () => { this.close(); lazy.LimaTabs.openOrFocus(this.win, "about:lima?view=integrations&section=agents"); }));
-        return;
-      }
-      meta.textContent = this.context ? "Quick answer · shared what the chip shows" : "Quick answer · no page or file access";
-      const final = result?.text ?? streamed;
-      this.answering.answer = final;
-      done(final, this.button("Copy", () => { clipboard().copyString(final); meta.textContent = "Copied"; }, true),
-        this.button("Ask a follow-up", () => this.startFollowUp(text, final)), chat(), agent());
-    } catch (error) {
-      meta.textContent = "Couldn't get an answer.";
-      answer.textContent = friendlyError(error);
-      answer.dataset.tone = "bad";
-      done(undefined, this.button("Retry", () => this.quickAsk(text), true), chat(), agent());
-    }
-  }
-
-  startFollowUp(question, answer) {
-    this.followUp = { question, answer };
-    this.answering = null;
-    this.input.value = "";
-    this.applyTarget("ask");
-    this.input.focus();
-    this.query();
   }
 
   // MARK: View
@@ -1419,7 +1145,7 @@ class Panel {
   }
 
   paint() {
-    if (this.answering || this.actionsFor) return;
+    if (this.actionsFor) return;
     this.resize(() => this.paintRows());
   }
 
@@ -1477,11 +1203,9 @@ class Panel {
     }
     if (!this.items.length && !this.set.loading) {
       const hint = this.pendingCommand ? (this.pendingCommand.input?.placeholder ?? "Type the details")
-        : this.target === "ask" ? "Type a question, then press ↩" : text ? "No matches" : this.target ? `Type to search ${scopeLabel(this.target).toLowerCase()}` : EMPTY_HINT;
+        : text ? "No matches" : this.target ? `Type to search ${scopeLabel(this.target).toLowerCase()}` : EMPTY_HINT;
       nodes.push(el(doc, "div", { class: "lima-s-empty", text: hint }));
     }
-    if (this.workspace && !this.target && !text) nodes.unshift(el(doc, "div", { class: "lima-s-context-hint" }, glyph(doc, "workspace"),
-      el(doc, "span", { text: `Searching ${this.workspace.name} first` })));
     this.results.replaceChildren(...nodes);
     this.markSelection();
     this.paintFoot();
@@ -1503,15 +1227,8 @@ class Panel {
     const item = this.items.find(entry => entry.key === this.selectedKey);
     const parts = [];
     const text = this.text();
-    if (this.answering) {
-      if (this.answering.answer !== undefined) parts.push(hint("⌘↩", "Assign to agent"));
-      parts.push(hint("esc", "Back to results"));
-    } else if (this.actionsFor) {
+    if (this.actionsFor) {
       parts.push(hint("↑↓", "Navigate"), hint("↩", item?.action ?? "Choose"), hint("esc", "Back"));
-    } else if (item?.ai || this.target === "ask") {
-      parts.push(hint("↩", item?.action ?? "Ask"));
-      if (text && !this.private) parts.push(hint("⌥↩", "Quick answer"), hint("⌘↩", "Assign to agent"));
-      parts.push(hint("esc", "Close"));
     } else {
       if (this.items.length > 1) parts.push(hint("↑↓", "Navigate"));
       if (item) parts.push(hint("↩", item.action ?? "Open"));
@@ -1535,7 +1252,7 @@ class Panel {
   announce(text) {
     this.win.clearTimeout(this.announceTimer);
     this.announceTimer = this.win.setTimeout(() => {
-      if (!this.isOpen || this.answering) return;
+      if (!this.isOpen) return;
       const count = this.items.filter(item => item.key !== MORE).length;
       this.live.textContent = text ? `${count} result${count === 1 ? "" : "s"}` : count ? `${count} recent` : EMPTY_HINT;
     }, 450);
@@ -1587,7 +1304,6 @@ class Panel {
       // Close what's expanded first, then Search.
       if (this.actionsFor) { this.actionsFor = null; this.paint(); }
       else if (this.confirming) { this.confirming = null; this.clearStatus(); }
-      else if (this.answering) { this.answering = null; this.generation++; this.spinner.hidden = true; this.query(); }
       else if (this.pendingCommand) { this.pendingCommand = null; this.paintScope(); this.query(); }
       else this.close();
     } else if (event.key === "k" && event.metaKey && !event.shiftKey && !event.altKey) {
@@ -1597,21 +1313,21 @@ class Panel {
       event.preventDefault();
       if (this.pendingCommand) { this.pendingCommand = null; this.paintScope(); this.query(); }
       else this.setTarget(null);
-    } else if (event.key === "Backspace" && event.metaKey && !this.answering && item?.closeTab && caretAtEnd) {
+    } else if (event.key === "Backspace" && event.metaKey && item?.closeTab && caretAtEnd) {
       event.preventDefault();
       this.closeTab(item);
-    } else if (event.key === "c" && event.metaKey && !event.altKey && !this.answering && input.selectionStart === input.selectionEnd
+    } else if (event.key === "c" && event.metaKey && !event.altKey && input.selectionStart === input.selectionEnd
                && (event.shiftKey ? item?.url : item?.copyText ?? item?.url ?? (item?.kind === "suggestion" ? item.title : null))) {
       // ⌘C with nothing selected in the field copies the selected result;
       // ⌘⇧C copies its link.
       event.preventDefault();
       const value = event.shiftKey ? item.url : item.copyText ?? item.url ?? item.title;
       this.copy(value, value === item.url ? "Link copied" : "Copied");
-    } else if (event.key === "Tab" && !event.altKey && !event.metaKey && !event.ctrlKey && !this.answering && !this.pendingCommand) {
+    } else if (event.key === "Tab" && !event.altKey && !event.metaKey && !event.ctrlKey && !this.pendingCommand) {
       event.preventDefault();
       if (this.scopeMatches?.length) { this.completeScope(this.scopeMatches[event.shiftKey ? this.scopeMatches.length - 1 : 0]); return; }
       this.cycleTarget(event.shiftKey);
-    } else if (event.key === "ArrowRight" && !event.altKey && !event.metaKey && !this.answering && !this.actionsFor && caretAtEnd && item) {
+    } else if (event.key === "ArrowRight" && !event.altKey && !event.metaKey && !this.actionsFor && caretAtEnd && item) {
       if (this.rowActions(item)) event.preventDefault();
     } else if (event.key === "ArrowLeft" && this.actionsFor) {
       event.preventDefault();
@@ -1621,17 +1337,6 @@ class Panel {
       // ⌘⇧↩ opens a browser result in the background.
       event.preventDefault();
       if (item?.browser) { this.background = true; this.activate(item); }
-    } else if (event.key === "Enter" && event.metaKey) {
-      event.preventDefault();
-      const question = this.answering?.text ?? text;
-      if (question) this.assign(question);
-    } else if (event.key === "Enter" && event.altKey) {
-      event.preventDefault();
-      if (text) this.quickAsk(text);
-    } else if (this.answering && event.key === "Enter") {
-      event.preventDefault();
-    } else if (this.answering) {
-      // Typing a new query leaves the answer; arrows stay in the text field.
     } else if (event.key === " " && item?.clip && !input.value && !this.actionsFor) {
       event.preventDefault();
       this.previewClip(item);
@@ -1720,19 +1425,6 @@ export const LimaSearchPanel = {
    * is open keeps the query and focuses the input. */
   install(win) {
     this.installAddressBar(win);
-    // The Daily Briefing, when it's ready: one quiet notice, never a tab.
-    if (!win.limaBriefingListener && !lazy.PrivateBrowsingUtils.isWindowPrivate(win)) {
-      win.limaBriefingListener = true;
-      const off = lazy.LimaBridge.onEvent(message => {
-        if (message.event !== "briefing.ready" || Services.wm.getMostRecentWindow("navigator:browser") !== win) return;
-        const count = message.data?.count ?? 0;
-        import("resource://lima/LimaSidebar.sys.mjs").then(({ showSidebarNotice }) => showSidebarNotice(win, {
-          title: "Your briefing is ready", detail: count ? `${count} item${count === 1 ? "" : "s"}` : "Nothing needs you today", tone: "ok",
-          actions: [["Open", () => lazy.LimaTabs.openOrFocus(win, "about:lima?view=briefing")]],
-        })).catch(() => {});
-      });
-      win.addEventListener("unload", off, { once: true });
-    }
     // ⌘⇧H: Browsing Rewind. History menu: the same.
     if (!win.limaRewindKey && !lazy.PrivateBrowsingUtils.isWindowPrivate(win)) {
       win.limaRewindKey = true;

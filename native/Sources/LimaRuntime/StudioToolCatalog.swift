@@ -8,12 +8,6 @@ extension MCPServer {
         let changed = source.merging(["idempotency_key": string]) { _, new in new }
         let editRequired = ["document_id", "source_revision", "idempotency_key"]
         var tools = [
-            studioTool("image.generate", "Queue local text-to-image generation with the configured ComfyUI checkpoint. Poll image_generation_status using operation_id.",
-                       ["prompt": string, "negative_prompt": string, "width": integer, "height": integer, "count": integer, "seed": integer,
-                        "output_name": string, "idempotency_key": string, "show_in_workspace": bool],
-                       ["prompt", "output_name", "idempotency_key"]),
-            studioTool("image.generation_status", "Check a queued generation job. Completed jobs include actual verified asset paths and editable documents.", ["operation_id": string], ["operation_id"]),
-            studioTool("image.generation_cancel", "Stop importing a generation job. An active ComfyUI request can continue locally.", ["operation_id": string], ["operation_id"]),
             studioTool("vector.trace", "Trace an exact raster revision into editable vector paths. Modes are flat_color, monochrome, and outline. Use fewer colors or less resolution for detailed inputs.",
                        source.merging(["parameters": object(["mode": string, "colors": integer, "max_edge": integer, "minimum_area": integer]),
                                        "show_in_workspace": bool]) { _, new in new }, ["document_id", "source_revision"]),

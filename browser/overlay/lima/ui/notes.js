@@ -8,7 +8,10 @@ installEmbedActions();
 
 const attachmentCache = imageCache(60);
 function attachmentURL(id) {
-  return attachmentCache(id, () => call("notes.attachment.get", { id }).then(result => ({ type: "image/png", data: result.data })));
+  const pdf = id.endsWith(".pdf");
+  const attachmentId = pdf ? id.slice(0, -4) : id;
+  return attachmentCache(id, () => call("notes.attachment.get", { id: attachmentId })
+    .then(result => ({ type: pdf ? "application/pdf" : "image/png", data: result.data })));
 }
 
 // MARK: Index
@@ -26,19 +29,22 @@ export function renderNotesHelp(app) {
 
 const NOTES_HELP = "Light grey blocks make a note live: change a value and everything that uses it updates. Type **@** in a note to add one, or write them yourself between double braces. Try the examples below; they're live.\n\n## Values you can change\n\n| Write | You get |\n| --- | --- |\n| `{{budget := 120}}` | A number: {{budget := 120}} |\n| `{{guests := 4 in 1..12}}` | A slider: {{guests := 4 in 1..12}} |\n| `{{vegan := yes}}` | A switch (1 on, 0 off): {{vegan := yes}} |\n| `{{size := medium in small=1, medium=1.5, large=2}}` | A choice: {{size := medium in small=1, medium=1.5, large=2}} |\n\n## Results\n\n| Write | You get |\n| --- | --- |\n| `{{budget / guests}}` | {{budget / guests}} |\n| `{{each = budget / guests as $}}` | A named result: {{each = budget / guests as $}} |\n| `{{each * size as $}}` | Uses the result above: {{each * size as $}} |\n| `{{if(vegan, 0, guests * 2) as int}}` | {{if(vegan, 0, guests * 2) as int}} eggs |\n\nAfter **as**, show a result as money (`$`, `\u20ac`, `\u00a3`), a percent (`%`), with set decimals (`0`, `0.0`, `0.00`) or with a unit (`kg`, `min`).\n\n## Formulas\n\nUse `+ - * / % ^` and parentheses, comparisons `< <= > >= == !=` (1 when true, 0 when false), `and`, `or`, `not(x)`, and `if(test, then, else)`. Functions: `round(x, digits)`, `ceil`, `floor`, `min`, `max`, `sum`, `avg`, `abs`, `sqrt`, `pow`, `clamp(x, low, high)`, `pct(part, whole)`, `log`, `ln` and `exp`, plus `pi`, `yes` and `no`.\n\n## Facts about the note\n\nEvery note offers these without writing anything:\n\n- `tasks` and `done` count its checklist: {{done}} of {{tasks}} done, {{done / tasks * 100 as %}}.\n- Each table column of numbers gives `<column>_sum`, `_avg`, `_min`, `_max` and `_count`.\n\n- [x] Try a slider\n- [ ] Add a value with @\n\n| Item | Cost |\n| --- | --- |\n| Flour | 4.50 |\n| Berries | 12.25 |\n\nThe table above adds up to {{cost_sum as $}}.\n\n## Calculators\n\nFor a block of inputs and rows, choose **Insert \u2192 Calculator**, then **Edit** it. Inputs can be numbers, sliders or switches, and rows can use any value in the note.\n\n```calculator\n{\"title\": \"Pancakes\", \"inputs\": [{\"id\": \"servings\", \"label\": \"Servings\", \"type\": \"slider\", \"value\": 4, \"min\": 1, \"max\": 12}], \"rows\": [{\"label\": \"Flour\", \"value\": \"servings * 50\", \"unit\": \"g\", \"decimals\": 0}, {\"label\": \"Eggs\", \"value\": \"ceil(servings / 2)\", \"decimals\": 0}]}\n```\n\nIf a block shows **?**, point at it to see why, for example a name that isn't defined yet.";
 
-export async function renderIndex(app, project = null) {
+export async function renderIndex(app) {
   setPage("Notebook", "note");
   let collection = "all";
   let redraws = 0;
-  // Which note's workspace list is open, kept while the page redraws.
-  let choosing = null;
   const collections = el("div", { class: "segmented notebook-collections", role: "group", "aria-label": "Notes to show" },
     COLLECTIONS.map(([id, label]) => el("button", { type: "button", "data-collection": id, "aria-pressed": String(id === collection), onclick: () => {
       collection = id;
       for (const button of collections.children) button.setAttribute("aria-pressed", String(button.dataset.collection === id));
       load();
     } }, label)));
-  const projects = el("select", { "aria-label": "Workspace", onchange: () => { project = projects.value || null; load(); } });
+  const archive = el("button", { type: "button", hidden: true, "data-collection": "archive", onclick: () => {
+    collection = "archive";
+    for (const button of collections.children) button.setAttribute("aria-pressed", String(button === archive));
+    load();
+  } }, "Archive");
+  collections.append(archive);
   const body = el("div", { class: "page narrow" });
   const filter = el("input", { type: "search", placeholder: "Filter notes", style: { minWidth: "220px" } });
   const moveStatus = el("span", { class: "muted", role: "status" });
@@ -49,19 +55,15 @@ export async function renderIndex(app, project = null) {
     bar("Notebook",
       filter,
       el("button", { onclick: () => createNote("classic") }, "New Note"),
-      el("button", { onclick: () => createNote("canvas") }, "New Canvas"),
-      el("button", { onclick: () => createNote("research") }, "New Research Board"),
+      el("button", { class: "ghost", onclick: () => createNote("canvas") }, "New Canvas"),
       el("button", { class: "ghost", onclick: newFolder }, "New Folder"), moveStatus, undoMove),
     el("div", { class: "prism-rule" }),
-    el("div", { class: "notebook-views" }, collections, projects),
+    el("div", { class: "notebook-views" }, collections),
     body
   );
 
   async function createNote(kind) {
-    const research = kind === "research";
-    const note = await bridge.browser("createNote", { kind: research ? "canvas" : kind, title: research ? "Research" : kind === "canvas" ? "Untitled Canvas" : "Untitled" });
-    if (research) await call("notes.apply", { id: note.id, edits: [{ setTags: { _0: ["research"] } }], author: "user" });
-    if (project) await call("workspace.linkResource", { id: project, kind: "note", reference: note.id });
+    const note = await bridge.browser("createNote", { kind, title: kind === "canvas" ? "Untitled Canvas" : "" });
     bridge.openTab(`about:lima?note=${encodeURIComponent(note.id)}`);
   }
 
@@ -105,45 +107,29 @@ export async function renderIndex(app, project = null) {
     load();
   }
 
-  function workspaceChoices(note, roots, linked) {
-    return el("div", { class: "notebook-workspaces", role: "group", "aria-label": "Workspaces with this note", onclick: event => event.stopPropagation() },
-      roots.length ? roots.map(workspace => {
-        const box = el("input", { type: "checkbox", checked: linked.includes(workspace.id), onchange: () => change(() =>
-          call(box.checked ? "workspace.linkResource" : "workspace.unlinkResource", { id: workspace.id, kind: "note", reference: note.id })) });
-        return el("label", { class: "row" }, box, workspace.name);
-      }) : el("span", { class: "muted", text: "There are no workspaces yet." }));
-  }
-
   async function load() {
     const redraw = ++redraws;
     try {
-      const [tree, notes, links, all, own] = await Promise.all([bridge.browser("noteFolders"), call("notes.list"), call("notes.workspaces"),
-        call("workspace.list"), project ? call("workspace.resources", { id: project, kind: "note" }).catch(() => []) : []]);
-      // A later change has already started a newer redraw.
+      const [tree, notes] = await Promise.all([bridge.browser("noteFolders"), call("notes.list")]);
       if (redraw !== redraws) return;
-      const roots = all.filter(workspace => !workspace.parentID).sort((a, b) => a.name.localeCompare(b.name));
-      // The workspace was deleted: show every note again.
-      if (project && !roots.some(workspace => workspace.id === project)) project = null;
-      projects.replaceChildren(el("option", { value: "", text: "All workspaces" }),
-        ...roots.map(workspace => el("option", { value: workspace.id, text: workspace.name })));
-      projects.value = project ?? "";
-      const pinned = new Set(own.filter(link => link.pinned).map(link => link.reference));
+      archive.hidden = collection !== "archive" && !notes.some(note => note.archived) && !tree.folders.some(folder => folder.archived && folder.notes.length);
       const byId = new Map(notes.map(n => [n.id, n]));
       const q = filter.value.trim().toLowerCase();
       // Full text: notes whose content matches, from Lima's search index.
       const found = q ? new Set((await call("search.query", { query: q, limit: 200 }).catch(() => ({ results: [] }))).results
         .filter(result => result.source === "note").map(result => result.action?.payload?.id)) : null;
+      if (redraw !== redraws) return;
       const match = n => !q || n.title.toLowerCase().includes(q) || (byId.get(n.id)?.excerpt ?? "").toLowerCase().includes(q) || found.has(n.id);
       const content = [];
-      const narrowed = !!project || collection !== "all";
+      const narrowed = collection !== "all" && collection !== "folders";
       for (const folder of tree.folders) {
-        // Archived notes never match a search.
-        if (q && folder.archived) continue;
+        if (collection === "folders" && folder.guid === tree.defaultGuid) continue;
+        if (q && folder.archived && collection !== "archive") continue;
         // A folder whose name matches shows all of its notes.
         const named = q && folder.title.toLowerCase().includes(q) ? folder.notes : folder.notes.filter(match);
-        const rows = sortNotes(named.filter(entry => showsNote({ collection, project, summary: byId.get(entry.id),
-          folder: { archived: folder.archived, isDefault: folder.guid === tree.defaultGuid }, workspaces: links[entry.id] ?? [] }))
-          .map(entry => ({ ...entry, modifiedAt: byId.get(entry.id)?.modifiedAt })), { collection, pinned });
+        const rows = sortNotes(named.filter(entry => showsNote({ collection, summary: byId.get(entry.id),
+          folder: { archived: folder.archived, isDefault: folder.guid === tree.defaultGuid } }))
+          .map(entry => ({ ...entry, modifiedAt: byId.get(entry.id)?.modifiedAt, pinned: byId.get(entry.id)?.pinned })), { collection });
         // An empty folder is somewhere to put notes, except in a narrower view.
         if (!rows.length && (q || narrowed || folder.archived)) continue;
         const list = el("ul", { class: "list" });
@@ -159,25 +145,15 @@ export async function renderIndex(app, project = null) {
               el("span", { class: "muted", text: summary ? plain(summary.excerpt).slice(0, 90) : "(content unavailable)" })),
             summary?.kind === "canvas" ? el("span", { class: "badge", text: "canvas" }) : null,
             summary ? el("span", { class: "muted", text: relativeTime(summary.modifiedAt) }) : null,
-            project ? el("button", { class: "ghost", "aria-pressed": String(pinned.has(entry.id)), onclick: e => {
-              e.stopPropagation();
-              change(() => call("workspace.pinResource", { id: project, kind: "note", reference: entry.id, pinned: !pinned.has(entry.id) }));
-            } }, pinned.has(entry.id) ? "Unpin" : "Pin") : null,
             el("button", { class: "ghost", "aria-pressed": String(!!summary?.favorite), title: "Favorite", onclick: e => {
               e.stopPropagation();
               change(() => call("notes.apply", { id: entry.id, edits: [{ setFavorite: { _0: !summary?.favorite } }], author: "user" }));
             } }, summary?.favorite ? "★" : "☆"),
-            el("button", { class: "ghost", "aria-expanded": String(choosing === entry.id), onclick: e => {
-              e.stopPropagation();
-              choosing = choosing === entry.id ? null : entry.id;
-              load();
-            } }, "Workspaces", links[entry.id]?.length ? el("span", { class: "count", text: String(links[entry.id].length) }) : null),
             el("button", { class: "ghost danger icon-only", title: "Move to trash", "aria-label": "Move to trash", onclick: async e => {
               e.stopPropagation();
               await bridge.browser("trashNote", { noteId: entry.id });
               load();
-            } }, icon("trash")),
-            choosing === entry.id ? workspaceChoices(entry, roots, links[entry.id] ?? []) : null));
+            } }, icon("trash"))));
         }
         if (!rows.length) list.append(el("li", { class: "muted", text: "No notes. Drag a note here." }));
         content.push(el("section", {
@@ -189,7 +165,7 @@ export async function renderIndex(app, project = null) {
           },
         }, el("h3", {}, folder.title, el("span", { class: "count", text: String(rows.length) })), list));
       }
-      const trashed = q || narrowed ? [] : notes.filter(n => n.trashed);
+      const trashed = collection === "trash" ? notes.filter(n => n.trashed && match(n)) : [];
       if (trashed.length) {
         content.push(el("section", { class: "folder" }, el("h3", { text: "Trash" }), el("ul", { class: "list" },
           trashed.map(n => el("li", {},
@@ -199,7 +175,7 @@ export async function renderIndex(app, project = null) {
               if (confirm(`Permanently delete “${n.title}”? This cannot be undone.`)) { await call("notes.purge", { id: n.id }); load(); }
             } }, "Delete forever"))))));
       }
-      if (!content.length) content.push(el("p", { class: "muted", text: q ? "No notes match." : project ? "This workspace has no notes here yet." : "No notes here yet." }));
+      if (!content.length) content.push(el("p", { class: "muted", text: q ? "No notes match." : "No notes here yet." }));
       body.replaceChildren(...content);
     } catch (error) {
       if (redraw !== redraws) return;
@@ -217,7 +193,7 @@ export async function renderIndex(app, project = null) {
     }
   };
   document.addEventListener("keydown", keydown);
-  const off = onEvent(m => { if (["notes.changed", "notes.deleted", "notes.bookmarks", "workspace.resources", "workspace.created", "workspace.updated", "workspace.deleted"].includes(m.event)) load(); });
+  const off = onEvent(m => { if (["notes.changed", "notes.deleted", "notes.bookmarks"].includes(m.event)) load(); });
   window.addEventListener("pagehide", () => { off(); document.removeEventListener("keydown", keydown); }, { once: true });
   load();
 }
@@ -403,6 +379,8 @@ const dateLine = ms => new Date(ms).toLocaleString([], { weekday: "long", month:
 
 async function renderClassic(app, note) {
   let dirty = false;
+  let editGeneration = 0;
+  let editedTitle = false;
   let saving = Promise.resolve();
   let conflicted = false;
   let selectionRange;
@@ -587,6 +565,7 @@ async function renderClassic(app, note) {
     const name = (title.value || "Untitled").replace(/[\\/:*?"<>|]+/g, "-");
     let blob;
     if (format === "md") blob = new Blob([`# ${title.value || "Untitled"}\n\n${toMarkdown(body)}\n`], { type: "text/markdown" });
+    else if (format === "txt") blob = new Blob([`${title.value || "Untitled"}\n\n${body.innerText}\n`], { type: "text/plain" });
     else {
       const copy = body.cloneNode(true);
       for (const node of copy.querySelectorAll(".artifact-actions, .artifact-menu, button.note-value-button, .resize")) node.remove();
@@ -639,6 +618,7 @@ async function renderClassic(app, note) {
     { label: "Redo", hint: "⇧⌘Z", run: exec("redo") },
     "-",
     { label: "Copy share link", icon: "link", run: () => copyShareLink(), dirty: false },
+    { label: "Export as Plain Text", icon: "download", run: () => exportNote("txt"), dirty: false },
     { label: "Export as Markdown", icon: "download", run: () => exportNote("md"), dirty: false },
     { label: "Export as HTML (values as they are now)", icon: "download", run: () => exportNote("html"), dirty: false },
     { label: "Print or save as PDF…", icon: "download", run: () => print(), dirty: false },
@@ -1243,26 +1223,28 @@ async function renderClassic(app, note) {
   });
 
   function draft() {
-    return { markdown: toMarkdown(body), title: title.value.trim() || "Untitled" };
+    return { markdown: toMarkdown(body), title: title.value.trim() || "Untitled", editedTitle };
   }
 
   const save = debounce(() => {
     const current = draft();
+    const generation = editGeneration;
     saving = saving.then(async () => {
       if (!dirty || conflicted) return;
       const edits = [];
       if (current.markdown.trim() !== note.markdown.trim()) edits.push({ setMarkdown: { _0: current.markdown } });
-      if (current.title !== note.title) edits.push({ setTitle: { _0: current.title } });
+      if (current.editedTitle && (note.automaticTitle || current.title !== note.title)) edits.push({ setTitle: { _0: current.title } });
       if (!edits.length) {
-        dirty = draft().markdown !== current.markdown || draft().title !== current.title;
+        dirty = generation !== editGeneration;
         status.textContent = "";
         return;
       }
       status.textContent = "Saving…";
       try {
         note = await call("notes.apply", { id: note.id, edits, baseRevision: note.revision, author: "user" });
-        const latest = draft();
-        dirty = latest.markdown !== current.markdown || latest.title !== current.title;
+        dirty = generation !== editGeneration;
+        if (!dirty) editedTitle = false;
+        if (!editedTitle && document.activeElement !== title) title.value = note.title === "Untitled" ? "" : note.title;
         status.textContent = dirty ? "Saving…" : "Saved";
         setPage(note.title, "note");
       } catch (error) {
@@ -1279,6 +1261,7 @@ async function renderClassic(app, note) {
   function markDirty() {
     organization.noteEdited();
     dirty = true;
+    editGeneration++;
     body.classList.toggle("empty", !body.textContent.trim() && !body.querySelector("img, table, [data-artifact], [data-note-embed]"));
     if (!conflicted) save();
   }
@@ -1330,7 +1313,7 @@ async function renderClassic(app, note) {
     }
     markDirty();
   });
-  title.addEventListener("input", markDirty);
+  title.addEventListener("input", () => { editedTitle = true; markDirty(); });
   title.addEventListener("keydown", event => {
     if (event.key === "Enter") { event.preventDefault(); body.focus(); }
   });
@@ -1376,7 +1359,7 @@ async function renderClassic(app, note) {
     }
   });
   paint();
-  if (!document.hidden && !note.markdown.trim() && !title.value) title.focus();
+  if (!document.hidden && !note.markdown.trim() && !title.value) body.focus();
 }
 
 // MARK: Canvas

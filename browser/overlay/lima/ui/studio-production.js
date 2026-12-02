@@ -1,59 +1,8 @@
 import { bridge, call, el, errorText, setPage } from "./lib.js";
 
-export const imageGenerationSettingsURL = "about:lima?view=integrations&section=image-generation";
 export function studioURL(workspace, kind, id = "new") {
   const field = { vector: "vectorDocument", animation: "animationDocument" }[kind];
   return `about:lima?view=image&imageWorkspace=${encodeURIComponent(workspace)}&${field}=${encodeURIComponent(id)}`;
-}
-
-export function generationSettings() {
-  const port = numberInput(8188, 1024, 65535);
-  const steps = numberInput(24, 1, 60);
-  const checkpoint = el("input", { list: "lima-image-models", placeholder: "model.safetensors", "aria-label": "Checkpoint" });
-  const models = el("datalist", { id: "lima-image-models" });
-  const agents = el("input", { type: "checkbox" });
-  const status = el("p", { role: "status" });
-  const form = el("form", { class: "image-settings-form" },
-    el("p", { class: "muted", text: "Run ComfyUI with a compatible Stable Diffusion checkpoint on this Mac. Lima sends generation prompts to its localhost API." }),
-    field("Local server port", port), field("Sampling steps", steps), field("Default checkpoint", checkpoint), models,
-    el("label", { class: "row" }, agents, "Allow workspace agents to generate images"),
-    el("div", { class: "row" },
-      el("button", { class: "primary", type: "submit" }, "Save"),
-      el("button", { type: "button", onclick: async () => {
-        status.textContent = "Checking local ComfyUI…";
-        try {
-          const options = await call("image.generation_models", { port: port.valueAsNumber });
-          models.replaceChildren(...options.map(value => el("option", { value })));
-          if (!checkpoint.value && options.length) checkpoint.value = options[0];
-          status.textContent = options.length ? `Found ${options.length} installed checkpoints.` : "No compatible checkpoints appeared.";
-        } catch (error) { status.textContent = errorText(error); }
-      } }, "Check connection")), status);
-  form.addEventListener("submit", async event => {
-    event.preventDefault();
-    try {
-      const result = await call("image.generation_config", { port: port.valueAsNumber, checkpoint: checkpoint.value,
-        steps: steps.valueAsNumber, allow_agents: agents.checked });
-      status.textContent = result.configured ? "Image generation settings saved." : "Image generation disabled until you choose a checkpoint.";
-    } catch (error) { status.textContent = errorText(error); }
-  });
-  call("image.generation_config").then(data => {
-    port.value = data.port;
-    steps.value = data.steps;
-    checkpoint.value = data.checkpoint;
-    agents.checked = data.allow_agents;
-  }).catch(error => { status.textContent = errorText(error); });
-  return form;
-}
-
-export async function watchGeneration(workspace, operation, progress, signal) {
-  while (!signal?.aborted) {
-    const job = await call("image.generation_status", { workspace_id: workspace, operation_id: operation });
-    if (signal?.aborted) return null;
-    progress(job);
-    if (!["queued", "running"].includes(job.status)) return job;
-    await new Promise(resolve => setTimeout(resolve, 1200));
-  }
-  return null;
 }
 
 function field(label, input) { return el("label", {}, label, input); }
@@ -120,6 +69,7 @@ function surface(app, workspace, kind, action) {
 export function renderStudioVector(app, workspace, document) {
   surface(app, workspace, "vector", ui => {
     const request = (method, payload = {}) => call("vector." + method, { workspace_id: workspace, ...payload });
+    const local = workspace === "local";
     const shapes = el("select", { "aria-label": "Vector object" });
     let current;
     const revise = () => ({ document_id: current.document_id, source_revision: current.revision_id, idempotency_key: crypto.randomUUID() });
@@ -140,6 +90,10 @@ export function renderStudioVector(app, workspace, document) {
     ui.controls.hidden = true;
     ui.controls.append(shapes);
     ui.button("Open SVG", () => {
+      if (local) return ui.run(async () => {
+        const result = await bridge.browser("studioImportVector", {});
+        if (result) await load(result.document_id);
+      });
       const path = textInput("", "assets/icon.svg");
       ui.configure("Open SVG", [field("Workspace SVG path", path)], async () => {
         const result = await request("open", { path: path.value, show_in_workspace: true });
@@ -166,6 +120,10 @@ export function renderStudioVector(app, workspace, document) {
     const undo = ui.button("Undo", () => ui.run(() => update("undo")));
     const redo = ui.button("Redo", () => ui.run(() => update("redo")));
     ui.button("Export SVG", () => {
+      if (local) return ui.run(async () => {
+        const result = await bridge.browser("studioSaveVector", { name: "artwork.svg", revision: revise() });
+        if (result) ui.status.textContent = `Saved ${result.artifact_ids[0]}`;
+      });
       const name = textInput("artwork.svg");
       ui.configure("Export SVG", [field("Workspace export path", name)], async () => {
         const result = await request("export", { ...revise(), output_name: name.value });

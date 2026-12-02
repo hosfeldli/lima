@@ -11,11 +11,6 @@ import Testing
     #expect(Calculator.evaluate("2+") == nil)
 }
 
-@Test func shellWordsSplitQuotesAndStopAtOperators() {
-    #expect(ShellWords.split(#"git push --force "origin" main; rm -rf /"#) == ["git", "push", "--force", "origin", "main"])
-    #expect(ShellWords.split(#"echo 'a b' c\ d"#) == ["echo", "a b", "c d"])
-}
-
 @Test func ansiIsStripped() {
     #expect(ANSI.strip("\u{1B}[31mred\u{1B}[0m\r\n\u{1B}]0;title\u{07}ok") == "red\nok")
 }
@@ -33,7 +28,7 @@ import Testing
     let (denied, card) = try await answeringApproval(runtime, approve: false) {
         await runtime.handle(BridgeRequest(id: "2", method: "notes.create", params: .object(["title": .string("x")])), context: mcp)
     }
-    #expect(card?["question"]?.stringValue == "Let outside AI tool change your notes?")
+    #expect(card?["question"]?.stringValue == "Allow this MCP connection to change your notes?")
     #expect(card?["risk"]?.stringValue == "access")
     #expect(denied.error?.code == .notAuthorized)
     let (allowed, _) = try await answeringApproval(runtime, approve: true) {
@@ -98,7 +93,7 @@ import Testing
         await call(runtime, "chat.attach", ["id": .string(chat), "data": .string("")], origin: .mcp)
     }
     #expect(outside.error?.code == .notAuthorized)
-    #expect(card?["question"]?.stringValue == "Let Outside AI tool read or change your AI chats?")
+    #expect(card?["question"]?.stringValue == "Let MCP connection read or change your AI chats?")
     let forged = await call(runtime, "chat.send", ["id": .string(chat), "text": .string("read this"), "attachments": .array([.object(["path": .string("/etc/hosts")])])])
     #expect(forged.error?.code == .badRequest)
     let sent = await call(runtime, "chat.send", ["id": .string(chat), "text": .string("read this"),
@@ -141,7 +136,9 @@ import Testing
     #expect(MCPServer.validate(.object(["query": .string("  ")]), for: search) != nil)
     #expect(MCPServer.validate(.object(["query": .number(3)]), for: search) != nil)
     #expect(MCPServer.validate(.object(["query": .string("notes")]), for: search) == nil)
-    let recent = try #require(MCPServer.contentTools.first { $0.name == "context_recent" })
+    let recent = MCPServer.Tool(name: "numeric_fixture", description: "", properties: [:], required: [],
+        structuredProperties: ["limit": .object(["type": .string("integer"), "minimum": .number(1), "maximum": .number(1000)])],
+        call: { _, _ in .null })
     #expect(MCPServer.validate(.object(["limit": .number(-1)]), for: recent) != nil)
     #expect(MCPServer.validate(.object(["limit": .number(1e300)]), for: recent) != nil)
     #expect(MCPServer.validate(.object(["limit": .number(2.5)]), for: recent) != nil)
