@@ -358,3 +358,10 @@ Open decisions:
 3. Whether local stdio servers run in a macOS sandbox profile by default.
 4. Whether Mini Lima stays, or links from other apps open as normal tabs.
 5. Upgrade path for users who relied on built-in agents: a one-time sheet pointing them to connect their AI client over MCP.
+
+## Amendments (Dec 2, 2026)
+
+- Zen is the behaviour baseline. Where Zen differs from stock Firefox or Safari, Zen's behaviour wins. Remove Lima overrides that diverge from Zen without a clear reason.
+- ⌘Space does the same as ⌘T. macOS reserves ⌘Space for Spotlight, so it reaches Lima only when that system shortcut is changed.
+- Image Studio and Vector Studio are removed. Existing files stay on disk. Plain screenshot capture stays.
+- Focus is browsing and what makes Lima special: tabs, folders, Cleanup, Clear All and the Notebook. Utilities stay lightweight.
