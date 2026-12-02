@@ -161,8 +161,10 @@ run(async () => {
 """
 
 
-# "Stored only" is the newer workspace, so the migration (newest first) adds its
-# saved tab before importing the other workspace's bookmarks.
+# The runtime hands workspaces to the migration newest first, and Lima 5
+# profiles can hold them in any order, so the test seeds both. With "Stored
+# only" newer, its saved tab is added before the other workspace's bookmarks are
+# imported; with it older, that tab is the last row added before the session save.
 LEGACY_WORKSPACES = {
     "workspaces": [
         {"id": "11111111-1111-4111-8111-111111111111", "value": {
@@ -182,14 +184,28 @@ LEGACY_WORKSPACES = {
 }
 
 
-def seed_legacy_workspaces(app, lima, root):
+ORDERS = {
+    # Creation times of ("Legacy resources", "Stored only").
+    "stored-first": (1, 2),
+    "stored-last": (2, 1),
+}
+
+
+def legacy_workspaces(order):
+    records = json.loads(json.dumps(LEGACY_WORKSPACES))
+    for record, created in zip(records["workspaces"], ORDERS[order]):
+        record["value"]["createdAt"] = created
+    return records
+
+
+def seed_legacy_workspaces(app, lima, root, order):
     """Writes Lima 5 workspace records the way that version saved them."""
     records = root / "legacy.json"
-    records.write_text(json.dumps(LEGACY_WORKSPACES))
+    records.write_text(json.dumps(legacy_workspaces(order)))
     subprocess.run([app / "Contents/MacOS/lima-host", "seed-legacy-fixture", records], env=lima.environment, check=True)
 
 
-def main(app):
+def check(app, order):
     expected = {"visible": True, "splitVisible": True, "split": ["split-left", "split-right"], "folderVisible": True, "nested": "Nested folder", "nestedContainer": 2, "label": "Migrated temporary group", "collapsed": True,
                 "color": "orange", "members": [["one", 1], ["two", 2]], "resource": 1}
     with tempfile.TemporaryDirectory(prefix="lima-browse-qa-", dir="/tmp") as folder:
@@ -201,7 +217,7 @@ def main(app):
             if first.get("layout") != {**expected, "visible": False, "folderVisible": False, "splitVisible": False}:
                 raise RuntimeError(f"Could not create the legacy layout: {first}")
             # Seeded while Lima runs, so the migration first sees them at the restart.
-            seed_legacy_workspaces(app, lima, root)
+            seed_legacy_workspaces(app, lima, root, order)
             lima.quit()
             lima.start()
             expected_restart = {"layout": expected, "legacyMenu": False, "legacyFolder": False, "workspace": {
@@ -222,7 +238,7 @@ def main(app):
             repeated = lima.run(CHECK)
             if repeated != expected_restart:
                 raise RuntimeError(f"Merge repeated or changed the layout: {repeated}")
-            print(json.dumps(repeated, indent=2))
+            print(f"{order}: passed")
         except Exception:
             if (root / "browser.log").exists():
                 sys.stderr.write((root / "browser.log").read_text(errors="replace")[-5000:])
@@ -232,5 +248,11 @@ def main(app):
                 lima.shut_down()
 
 
+def main(app, orders):
+    for order in orders:
+        check(app, order)
+
+
 if __name__ == "__main__":
-    main(Path(sys.argv[1]).resolve())
+    # browse_migration.py <Lima.app> [stored-first|stored-last ...]; both by default.
+    main(Path(sys.argv[1]).resolve(), sys.argv[2:] or list(ORDERS))

@@ -193,7 +193,11 @@ async function migrate(win) {
   if (imported.size) {
     const profileFile = PathUtils.join(PathUtils.profileDir, "zen-sessions.jsonlz4");
     const folderIDs = [...imported.values()].map(folder => folder.id);
-    const tabIDs = newTabs.map(tab => tab.id);
+    // The session keys tabs by Zen's sync ID, which Zen may not have assigned
+    // to a tab opened a moment ago. Without one the tab is saved unkeyed and
+    // the check below never finds it, however the workspaces were ordered.
+    const tabIDs = newTabs.filter(tab => !tab.closing).map(tab => LimaZen.tabSyncId(tab.documentGlobal, tab));
+    if (tabIDs.includes(null)) throw new Error("An imported tab has no Zen sync ID. Lima will retry.");
     Services.prefs.savePrefFile(null);
     await lazy.SessionSaver.run();
     let saved = false;

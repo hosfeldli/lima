@@ -25,7 +25,19 @@ export const ZEN_WORKSPACES_API = Object.freeze({
 /** What a Space element must offer: the pinned and temporary containers. */
 export const ZEN_SPACE_API = Object.freeze({ pinnedTabsContainer: "object", tabsContainer: "object" });
 
+/** What Lima needs from Zen's window sync (ZenWindowSync), by name and kind. */
+export const ZEN_WINDOW_SYNC_API = Object.freeze({ on_TabOpen: "function" });
+
+const lazy = {};
+ChromeUtils.defineESModuleGetters(lazy, {
+  ZenWindowSync: "resource:///modules/zen/ZenWindowSync.sys.mjs",
+});
+
 const manager = win => win?.gZenWorkspaces ?? null;
+
+function windowSync() {
+  try { return lazy.ZenWindowSync ?? null; } catch { return null; }
+}
 
 export const LimaZen = {
   /** Names in ZEN_WORKSPACES_API (and the active Space's parts) that are
@@ -41,7 +53,23 @@ export const LimaZen = {
     }
     const space = (() => { try { return zen.activeWorkspaceElement; } catch { return null; } })();
     for (const [name, kind] of Object.entries(ZEN_SPACE_API)) if (typeof space?.[name] !== kind || !space[name]) wrong.push(`space.${name}`);
+    const sync = windowSync();
+    for (const [name, kind] of Object.entries(ZEN_WINDOW_SYNC_API)) if (typeof sync?.[name] !== kind) wrong.push(`ZenWindowSync.${name}`);
     return wrong;
+  },
+
+  /** The tab's Zen sync ID: the id its saved session record (zenSyncId) is
+   * keyed by. Zen assigns it from a TabOpen handler queued behind its other
+   * window-sync events, and drops the event outright before startup finishes,
+   * so a tab opened a moment ago may have none yet. This runs Zen's own TabOpen
+   * handling for such a tab now, as Zen does for a window's first tab; the
+   * queued handler then sees the id and does nothing. */
+  tabSyncId(win, tab) {
+    if (!tab.id && !tab.closing) {
+      const sync = windowSync();
+      if (typeof sync?.on_TabOpen === "function") sync.on_TabOpen({ target: tab }, { ignoreExistingId: true });
+    }
+    return tab.id || null;
   },
 
   /** Whether this window has Zen's Spaces at all. */
