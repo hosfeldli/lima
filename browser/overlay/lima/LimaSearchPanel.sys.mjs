@@ -1377,6 +1377,13 @@ export const LimaSearchPanel = {
     panels.get(win).open(initial, options);
   },
 
+  /** ⌘K (LimaShortcuts): commands, or closes them when they're showing. */
+  toggleCommands(win) {
+    const panel = panels.get(win);
+    if (panel?.isOpen && panel.target === "commands") panel.close();
+    else this.open(win, "", { target: "commands" });
+  },
+
   toggle(win) {
     const panel = panels.get(win);
     if (panel?.isOpen) panel.close();
@@ -1398,6 +1405,7 @@ export const LimaSearchPanel = {
     win.limaAddressBar = true;
     const enabled = () => Services.prefs.getBoolPref("lima.search.replaceAddressBar", false);
     const original = win.openLocation?.bind(win);
+    // Override: opt-in only (Settings → Browsing, off by default); otherwise Firefox's ⌘L runs unchanged.
     win.openLocation = (...args) => {
       if (!enabled()) return original?.(...args);
       LimaSearchPanel.openAddress(win);
@@ -1423,37 +1431,20 @@ export const LimaSearchPanel = {
    * is open keeps the query and focuses the input. */
   install(win) {
     this.installAddressBar(win);
-    if (!win.limaCommandPaletteKey) {
-      win.limaCommandPaletteKey = true;
-      win.addEventListener("keydown", event => {
-        if (!event.metaKey || event.shiftKey || event.altKey || event.ctrlKey || event.code !== "KeyK") return;
-        event.preventDefault();
-        event.stopPropagation();
-        if (event.repeat) return;
-        const panel = panels.get(win);
-        if (panel?.isOpen && panel.target === "commands") panel.close();
-        else LimaSearchPanel.open(win, "", { target: "commands" });
-      }, true);
-    }
-    // ⌘⇧H: Browsing Rewind. History menu: the same.
-    if (!win.limaRewindKey && !lazy.PrivateBrowsingUtils.isWindowPrivate(win)) {
-      win.limaRewindKey = true;
-      win.addEventListener("keydown", event => {
-        if (event.metaKey && event.shiftKey && !event.altKey && !event.ctrlKey && event.code === "KeyH") {
-          event.preventDefault();
-          event.stopPropagation();
-          lazy.LimaTabs.openOrFocus(win, "about:lima?view=rewind");
-        }
-      }, true);
-      const history = win.document.getElementById("goPopup") ?? win.document.getElementById("historyMenuPopup");
-      if (history && !win.document.getElementById("lima-history-rewind")) {
-        const item = win.document.createXULElement("menuitem");
+    // Browsing Rewind in the History menu, after Firefox's recently closed
+    // tabs and windows. ⇧⌘H stays Firefox's History sidebar.
+    if (!win.limaRewindMenu && !lazy.PrivateBrowsingUtils.isWindowPrivate(win)) {
+      win.limaRewindMenu = true;
+      const doc = win.document;
+      const history = doc.getElementById("historyMenuPopup") ?? doc.getElementById("goPopup");
+      if (history && !doc.getElementById("lima-history-rewind")) {
+        const item = doc.createXULElement("menuitem");
         item.id = "lima-history-rewind";
-        item.setAttribute("label", "Browsing Rewind");
-        item.setAttribute("key", "");
-        item.setAttribute("acceltext", "⇧⌘H");
+        item.setAttribute("label", "Browsing Rewind…");
         item.addEventListener("command", () => lazy.LimaTabs.openOrFocus(win, "about:lima?view=rewind"));
-        history.prepend(item, win.document.createXULElement("menuseparator"));
+        const anchor = doc.getElementById("historyUndoWindowMenu") ?? doc.getElementById("historyUndoMenu");
+        if (anchor?.parentNode === history) anchor.after(item);
+        else history.append(item);
       }
     }
     // ⌘⇧V anywhere (the runtime's shortcut helper): clipboard history in the
@@ -1475,6 +1466,7 @@ export const LimaSearchPanel = {
     const ui = win.gZenUIManager;
     if (!ui?.handleNewTab || ui.limaWrapped) return;
     const original = ui.handleNewTab.bind(ui);
+    // Override: opt-in only (lima.search.replaceNewTab, off by default); otherwise Zen's ⌘T runs unchanged.
     ui.handleNewTab = (...args) => {
       const [werePassedURL, searchClipboard, where, forceUpstream, closeToken] = args;
       if (!werePassedURL && !searchClipboard && where === "tab" && !forceUpstream && !closeToken &&

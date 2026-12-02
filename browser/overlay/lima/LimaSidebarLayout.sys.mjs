@@ -58,12 +58,14 @@ export function disableSpaceRouting() {
   // out of Lima's sidebar, even during startup or external navigation.
   // Zen's little window would also take links from other apps before Mini
   // Lima sees them.
+  // Override: Lima hides Spaces, so a routing rule could send a tab to a space you can't see.
   gZenSpaceRoutingManager.routeUri = () => "most-recent-space";
 }
 
 const spaceCommand = /^cmd_zen(?:Workspace(?:Forward|Backward|Switch\d+)|Ctx(?:Delete|Share)Workspace|Unload(?:AllOther)?Workspace|OpenSpaceRoutingSettings|(?:OpenWorkspaceCreation|ManageWorkspaces|ChangeWorkspace(?:Tab|Name|Icon)))$/;
 const spaceMenu = "#zen-spaces-menubar, #context_zenWorkspaces, #context_zenChangeFolderSpace, #zen-workspaces-button";
 
+// Override: Lima keeps one sidebar without Spaces, so Zen's space commands and keys are off.
 export function hideSpaceControls(win) {
   if (installed.has(win)) return;
   installed.add(win);

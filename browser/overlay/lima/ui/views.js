@@ -153,6 +153,7 @@ export async function renderIntegrations(app, section) {
     browsing: () => [
       card("Tabs", tabSizeSettings()),
       card("Search", ...searchSettings()),
+      card("Links from other apps", miniSettings()),
       card("Passwords", passwordSettings(), browserPreferences("Browser passwords and autofill", "privacy")),
     ],
     organization: () => [
@@ -164,12 +165,13 @@ export async function renderIntegrations(app, section) {
     ],
     shortcuts: () => [
       card("Keyboard commands", el("dl", { class: "shortcut-list" }, [
-        ["New Tab", "⌘T"], ["Address bar", "⌘L"], ["Commands", "⌘K"], ["Find", "⌘F"],
+        ["New Tab", "⌘T or ⌘Space"], ["Address bar", "⌘L"], ["Commands", "⌘K"], ["Find", "⌘F"],
         ["Find next", "⌘G"], ["Find previous", "⇧⌘G"], ["Close tab", "⌘W"], ["Restore closed tab", "⇧⌘T"],
-        ["Back", "⌘["], ["Forward", "⌘]"], ["Reload", "⌘R"], ["Quick Note", "⌥⇧⌘N"],
-      ].flatMap(([label, key]) => [el("dt", { text: label }), el("dd", {}, el("kbd", { text: key }))]))),
+        ["Back", "⌘["], ["Forward", "⌘]"], ["Reload", "⌘R"], ["Quick Note", "⌥⌘N"], ["Save to Notebook", "⌥⌘S"],
+      ].flatMap(([label, key]) => [el("dt", { text: label }), el("dd", {}, el("kbd", { text: key }))])),
+        el("p", { class: "muted", text: "macOS uses ⌘Space for Spotlight. To use it in Lima, change the Spotlight shortcut in System Settings → Keyboard → Keyboard Shortcuts." }),
+        el("button", { class: "ghost", onclick: () => bridge.openTab("about:keyboard") }, "Change shortcuts…")),
       extractionSettings(),
-      advanced("Mini Lima", miniSettings()),
     ],
     integrations: () => {
       drawMCP().catch(error => fail(mcp, error));
@@ -299,16 +301,16 @@ function tabSizeSettings() {
   }
   slider.addEventListener("input", () => apply(Number(slider.value), false));
   slider.addEventListener("change", () => apply(Number(slider.value), true));
-  // Unloading idle tabs keeps memory in check; they reload when clicked.
+  // Firefox unloads tabs when macOS runs low on memory; a timer is optional.
   const unload = el("select", { "aria-label": "Unload tabs you haven't used for",
     onchange: () => bridge.browser("browsingPrefs", { key: "unloadAfter", value: Number(unload.value) }).catch(() => {}) },
-    [[15, "15 minutes"], [30, "30 minutes"], [60, "1 hour"], [120, "2 hours"], [0, "Never"]].map(([value, text]) => el("option", { value: String(value), text })));
-  bridge.browser("browsingPrefs", {}).then(prefs => { paint(prefs?.tabHeight ?? 28); unload.value = String(prefs?.unloadAfter ?? 30); }).catch(() => paint(28));
+    [[0, "Only when memory is low"], [15, "15 minutes"], [30, "30 minutes"], [60, "1 hour"], [120, "2 hours"]].map(([value, text]) => el("option", { value: String(value), text })));
+  bridge.browser("browsingPrefs", {}).then(prefs => { paint(prefs?.tabHeight ?? 28); unload.value = String(prefs?.unloadAfter ?? 0); }).catch(() => paint(28));
   return el("div", { class: "tab-size-settings" },
     el("label", { class: "row" }, "Tab size", slider, readout), presets, preview,
     el("p", { class: "muted", text: "Changes every window's sidebar tabs as you drag." }),
     el("label", { class: "row" }, "Unload tabs you haven't used for", unload),
-    el("p", { class: "muted", text: "Unloaded tabs stay in your sidebar and load again when you click them. Tabs playing sound, sharing your camera or holding unsaved input stay loaded." }));
+    el("p", { class: "muted", text: "Unloaded tabs stay in your sidebar and load again when you click them. Tabs in a call, playing sound or holding unsaved input stay loaded." }));
 }
 
 /** The global shortcut that reads text from any part of the screen. */
@@ -414,7 +416,7 @@ function searchSettings() {
   const restore = el("button", { onclick: async () => paintSearch(await bridge.browser("browsingPrefs", { key: "searchDefaults", value: true }).catch(() => null)) }, "Restore defaults");
   bridge.browser("browsingPrefs", {}).then(prefs => {
     ai.checked = prefs?.hideSearchAI !== false; ads.checked = prefs?.hideSearchAds !== false;
-    address.checked = prefs?.searchAsAddressBar !== false; shorts.checked = prefs?.hideShorts !== false;
+    address.checked = prefs?.searchAsAddressBar === true; shorts.checked = prefs?.hideShorts !== false;
     if (Array.isArray(prefs?.cleanEngines)) enabled = new Set(prefs.cleanEngines);
     paintEngines();
     paintSearch(prefs);
@@ -467,8 +469,12 @@ function miniSettings() {
     const mods = [event.ctrlKey && "ctrl", event.altKey && "alt", event.shiftKey && "shift", event.metaKey && "meta"].filter(Boolean);
     recording = false;
     if (!mods.includes("meta") && !mods.includes("ctrl")) { shortcutNote.textContent = "Include ⌘ or ⌃ in the shortcut."; paint(); return; }
+    const spec = [...mods, event.code].join("+");
     shortcutNote.textContent = "";
-    save("shortcut", [...mods, event.code].join("+"));
+    bridge.browser("miniPrefs", { key: "shortcut", value: spec }).then(state => {
+      if (state.shortcut !== spec) shortcutNote.textContent = "That shortcut belongs to the browser. Choose another.";
+      paint(state);
+    }).catch(() => {});
   });
   const shortcutNote = el("small", { class: "muted", role: "status" });
   const sites = el("textarea", { rows: 2, placeholder: "github.com, docs.google.com", "aria-label": "Sites that always open in your main window" });
@@ -478,7 +484,7 @@ function miniSettings() {
     if (!state) { bridge.browser("miniPrefs", {}).then(paint).catch(() => {}); return; }
     for (const [key, box] of Object.entries(boxes)) box.checked = !!state[key];
     outside.value = state.outside;
-    if (!recording) shortcut.textContent = state.shortcutLabel;
+    if (!recording) shortcut.textContent = state.shortcutLabel || "None";
     if (document.activeElement !== sites) sites.value = state.siteRules.join(", ");
     apps.replaceChildren(...Object.entries(state.appRules).map(([bundleId, rule]) => el("div", { class: "row" },
       el("span", { class: "grow", text: `Links from ${rule.name} open in ${rule.open === "main" ? "your Lima window" : "Mini Lima"}` }),
@@ -492,11 +498,11 @@ function miniSettings() {
   }
   paint();
   return el("div", { class: "mini-settings" },
-    check("external", "Open links from other apps in Mini Lima", "Links you click in Mail, Messages or Slack open in a small window instead of your sidebar."),
+    check("external", "Open links from other apps in Mini Lima", "Off: links you click in Mail, Messages or Slack open as a new tab in your last-used window. On: they open in a small window."),
     check("restoreFocus", "Go back to the app the link came from", "When you close Mini Lima."),
     check("reuse", "Reuse the open Mini Lima", "A second link joins it as a tab instead of opening another window."),
     check("rememberSize", "Remember its size", "For each arrangement of displays."),
-    check("pinned", "Keep it above other apps", "Every Mini Lima starts pinned. ⇧⌘P pins one."),
+    check("pinned", "Keep it above other apps", "Every Mini Lima starts pinned. The pin button pins one."),
     check("hints", "Show quick keyboard hints"),
     el("label", { class: "row" }, "Clicking outside", outside),
     el("div", { class: "row" }, el("span", { class: "grow" }, "Open Mini Lima"), shortcut), shortcutNote,

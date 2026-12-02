@@ -15,6 +15,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   installCopyLink: "resource://lima/LimaCopyLink.sys.mjs",
   LimaEmoji: "resource://lima/LimaEmoji.sys.mjs",
   LimaMemory: "resource://lima/LimaMemory.sys.mjs",
+  LimaShortcuts: "resource://lima/LimaShortcuts.sys.mjs",
   installSidebarRows: "resource://lima/LimaSidebarRows.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
@@ -51,6 +52,7 @@ export const LimaWindow = {
     if (win.limaAttached) return;
     win.limaAttached = true;
     installCallProtection(win);
+    try { lazy.LimaShortcuts.restore(win); } catch (error) { Services.console.logStringMessage(`[lima] shortcuts: ${error}`); }
     // Pages dismissed with Mini Lima can be found again in Browsing Rewind.
     try { lazy.LimaBrowsingRewind.install(win); } catch (error) { Services.console.logStringMessage(`[lima] rewind: ${error}`); }
     const root = win.document.documentElement;
@@ -67,6 +69,7 @@ export const LimaWindow = {
     if (win.limaAttached) return;
     win.limaAttached = true;
     installCallProtection(win);
+    try { lazy.LimaShortcuts.install(win); } catch (error) { Services.console.logStringMessage(`[lima] shortcuts: ${error}`); }
     lazy.LimaMini.installInMainWindow(win);
     win.document.documentElement.setAttribute("lima-window", "true");
     win.document.documentElement.style.setProperty("--lima-motion-settle", SETTLE);

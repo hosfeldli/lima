@@ -1,14 +1,14 @@
-/* Memory: tabs you haven't looked at in a while are unloaded. They stay in
- * your sidebar exactly where they were and load again when you click them.
- * Firefox only unloads tabs when macOS is already short of memory; after a
- * day of browsing that left dozens of pages (and their processes) resident.
+/* Memory: by default Lima leaves unloading to Firefox, which unloads tabs
+ * when macOS is short of memory (browser.tabs.unloadOnLowMemory). If you pick
+ * a time in Settings → Browsing → Tabs, tabs you haven't looked at for that
+ * long are unloaded too. They stay in your sidebar exactly where they were
+ * and load again when you click them.
  *
  * Never unloaded: the tab you're on, tabs playing sound or sharing your
  * camera, microphone or screen, a page that asks before leaving (unsaved
  * input), a tab an agent is working in or a workspace chat while its agent
  * works, Mini Lima's tabs, and tabs marked to stay loaded (the Gmail and
- * Calendar essentials that show your unread counts). Settings → General →
- * Tabs sets the time, or turns it off. */
+ * Calendar essentials that show your unread counts). */
 
 import { callProtection } from "resource://lima/LimaCallProtection.sys.mjs";
 
@@ -16,8 +16,10 @@ const PREF = "lima.tabs.unloadAfterMinutes";
 const CHECK_MS = 2 * 60_000;
 const log = message => Services.console.logStringMessage(`[lima] memory: ${message}`);
 
+/** Override: an idle timer on top of Firefox's low-memory unloading, only
+ * when you set one (0, the default, leaves Firefox's behaviour alone). */
 export function unloadAfterMs() {
-  const minutes = Services.prefs.getIntPref(PREF, 30);
+  const minutes = Services.prefs.getIntPref(PREF, 0);
   return minutes > 0 ? minutes * 60_000 : 0;
 }
 

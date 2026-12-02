@@ -26,8 +26,8 @@ The packaging check follows Apple's requirement for usage descriptions and the c
 
 ## 2. Browser parity and runtime retirement
 
-- [ ] Audit browser overrides, give each retained override a reason, and cover standard windows, menus, shortcuts, navigation, downloads, media, extensions, and error pages in packaged release tests.
-- [ ] Make Mini Lima opt-in and restore upstream link and Find behavior. Reserve Option-Command-N for Quick Note and Option-Command-S for Notebook capture.
+- [ ] Audit browser overrides, give each retained override a reason, and cover standard windows, menus, shortcuts, navigation, downloads, media, extensions, and error pages in packaged release tests. The [override audit](browser-overrides.md) is done against Zen as the baseline. `browser_parity.py` covers shortcuts, the menu bar, address-field flows and context menus. Downloads, media, extensions and error pages are still to do.
+- [x] Make Mini Lima opt-in and restore upstream link and Find behavior. Reserve Option-Command-N for Quick Note and Option-Command-S for Notebook capture. Command-Space runs the same command as Command-T.
 - [ ] Add per-site and global permission controls that build on Gecko permissions.
 - [ ] Preserve and verify user data across 20 representative profiles. Offer legacy conversation and activity exports, then retire activity and remove the unused native integrations and agent services.
 - [ ] Verify Studio access to existing assets independently of workspace IDs. Rewrite the product, repository and website guidance in line with the browser-first model.

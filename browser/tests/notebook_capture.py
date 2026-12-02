@@ -35,9 +35,6 @@ const done = arguments[arguments.length - 1];
       isTextSelected: true, selectionInfo: { fullText: "An excerpt\nA second line" } };
     command(noteMenu.id);
     const selection = await find("> An excerpt\n> A second line\n\n<" + url + ">");
-    window.gContextMenu.selectionInfo = { fullText: "let x = 42;" };
-    command("lima-page-save-code");
-    const code = await find("\u0060\u0060\u0060\nlet x = 42;\n\u0060\u0060\u0060\n\n<" + url + ">");
     window.gContextMenu.selectionInfo = { fullText: "" };
     command(noteMenu.id);
     const page = await find(title + "\n\n<" + url + ">");
@@ -83,9 +80,12 @@ const done = arguments[arguments.length - 1];
     window.TabContextMenu.contextTab = previous;
     const sameTab = gBrowser.selectedTab === selected;
     const noteOpen = () => gBrowser.selectedBrowser.currentURI.spec.startsWith("about:lima?note=");
-    window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyN", key: "n", metaKey: true, altKey: true, shiftKey: true }));
+    // ⌥⌘N is a <key> (LimaShortcuts) bound to this command.
+    const quickKey = document.getElementById("lima-key-quick-note");
+    const bound = quickKey?.getAttribute("key") === "N" && quickKey.getAttribute("modifiers") === "accel,alt";
+    document.getElementById(quickKey?.getAttribute("command") ?? "cmd_limaQuickNote").doCommand();
     for (let i = 0; i < 40 && !noteOpen(); i++) await wait(100);
-    return { selection, code, page, appended, grouped, sameTab, quickNote: noteOpen(),
+    return { selection, page, appended, grouped, sameTab, quickNote: bound && noteOpen(),
       ...(appendDiagnostics ? { appendDiagnostics } : {}) };
   } finally {
     window.gContextMenu = originalMenu;
@@ -126,13 +126,13 @@ const done = arguments[arguments.length - 1];
     command("lima-page-save-article");
     const readable = await noteWith("Garden notes", body => body.includes("save the seed") && body.includes(articleURL));
     window.gContextMenu = { browser, onImage: true, imageURL };
-    command("lima-page-save-image");
+    command("lima-page-save");
     const image = await noteWith("Garden notes", body => body.includes("![Garden notes](lima-attachment:") &&
       body.includes(imageURL) && body.includes(articleURL));
     const imageID = image?.markdown.match(/lima-attachment:([a-f0-9-]+)/i)?.[1];
     const imageData = imageID && (await LimaBridge.request("notes.attachment.get", { id: imageID })).data;
     window.gContextMenu = { browser: { contentTitle: "Garden PDF", currentURI: Services.io.newURI(pdfURL), documentContentType: "application/pdf" } };
-    command("lima-page-save-pdf");
+    command("lima-page-save");
     const pdf = await noteWith("Garden PDF", body => body.includes("lima-attachment:") && body.includes(".pdf)") && body.includes(pdfURL));
     const pdfID = pdf?.markdown.match(/lima-attachment:([a-f0-9-]+)[.]pdf/i)?.[1];
     const pdfData = pdfID && (await LimaBridge.request("notes.attachment.get", { id: pdfID })).data;
@@ -183,7 +183,7 @@ def main(app):
         try:
             lima.start()
             result = lima.run(CAPTURE)
-            expected = {"selection", "code", "page", "appended", "grouped", "sameTab", "quickNote"}
+            expected = {"selection", "page", "appended", "grouped", "sameTab", "quickNote"}
             if result.keys() != expected or not all(result.values()):
                 raise RuntimeError(result)
             with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Captures) as server:
@@ -204,7 +204,7 @@ def main(app):
                 else:
                     raise RuntimeError("The saved PDF did not render a download link.")
                 server.shutdown()
-            print("Page, selection, code, article, image, PDF and tab group capture, append to note, and Quick Note passed.")
+            print("Page, selection, article, image, PDF and tab group capture, append to note, and Quick Note passed.")
         finally:
             if getattr(lima, "process", None) is not None:
                 lima.shut_down()

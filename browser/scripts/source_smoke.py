@@ -311,10 +311,16 @@ const compiled = COMPILED;
       idle.setAttribute("soundplaying", "true");
       const playing = canUnload(idle, { after: 30 * 60_000 });
       idle.removeAttribute("soundplaying");
+      // Firefox's low-memory unloading is the default; the idle timer runs only once set.
       window.limaMemorySweep?.();
+      const keptByDefault = !idle.hasAttribute("pending") && !!idle.linkedPanel;
+      Services.prefs.setIntPref("lima.tabs.unloadAfterMinutes", 30);
+      window.limaMemorySweep?.();
+      Services.prefs.clearUserPref("lima.tabs.unloadAfterMinutes");
       const unloaded = idle.hasAttribute("pending") || !idle.linkedPanel;
       gBrowser.removeTab(idle);
-      return (before && !selected && !playing && unloaded) || { before, selected, playing, unloaded, installed: !!window.limaMemorySweep };
+      return (before && !selected && !playing && keptByDefault && unloaded) ||
+        { before, selected, playing, keptByDefault, unloaded, installed: !!window.limaMemorySweep };
     })(),
     // The top toolbar's icons follow Lima's theme (they sit outside the
     // sidebar, so Zen's own colours used to keep them dark in dark mode).
@@ -359,13 +365,13 @@ const compiled = COMPILED;
       gBrowser.removeTab(tab);
       return (discarded && live && !isMiniWindow(window)) || { discarded, ...state };
     })(),
-    // Right-click menus: a short sidebar menu (with New Folder), and the tab
-    // menu grouped with the rest under More.
+    // Right-click menus: a short sidebar menu (with New Folder), and Zen's
+    // tab menu with its items where Zen puts them.
     menus: (() => {
       const side = document.getElementById("lima-sidebar-menu");
       const tab = document.getElementById("tabContextMenu");
-      const ok = !!side?.querySelector("#lima-sidebar-new-folder") && !!tab?.querySelector(":scope > #lima-tabctx-more")
-        && !!tab.querySelector("#lima-tabctx-more #context_bookmarkTab") && tab.querySelector(":scope > #context_closeTab") !== null;
+      const ok = !!side?.querySelector("#lima-sidebar-new-folder") && !tab?.querySelector("#lima-tabctx-more")
+        && tab?.querySelector(":scope > #context_bookmarkTab") !== null && tab.querySelector(":scope > #context_closeTab") !== null;
       return ok || { side: !!side, more: !!tab?.querySelector("#lima-tabctx-more") };
     })(),
     shortsHidden: (() => {
@@ -404,7 +410,7 @@ const compiled = COMPILED;
       return !intro || (!tucked && window.gZenCompactModeManager?.preference !== true)
         || { intro, tucked, compact: window.gZenCompactModeManager?.preference };
     })(),
-    pageActions: ["lima-page-save", "lima-page-save-code", "lima-page-append-note", "lima-tabctx-save-tabs"].every(id => document.getElementById(id)) &&
+    pageActions: ["lima-page-save", "lima-page-append-note", "lima-tabctx-save-tabs"].every(id => document.getElementById(id)) &&
       ["lima-tabctx-ask", "lima-tabctx-send", "lima-page-summarize", "lima-page-ask", "lima-create-workspace"].every(id => !document.getElementById(id)),
     rightEdgeClear: rightEdge.length ? rightEdge.join(",") : true,
     orchestrator: Array.isArray(tasks),
@@ -664,10 +670,18 @@ const done = arguments[arguments.length - 1];
   const before = main.gBrowser.tabs.length;
   const external = url => main.browserDOMWindow.openURI(Services.io.newURI(url), null, Ci.nsIBrowserDOMWindow.OPEN_NEWTAB,
     Ci.nsIBrowserDOMWindow.OPEN_EXTERNAL, Services.scriptSecurityManager.getSystemPrincipal());
+  // Off by default: a link from another app is an ordinary tab in the last-used window.
+  external("https://example.com/plain-tab");
+  const plain = () => main.gBrowser.tabs.find(tab => tab.linkedBrowser?.currentURI?.spec === "https://example.com/plain-tab");
+  for (let i = 0; i < 60 && !plain(); i++) await wait(100);
+  const offByDefault = !!plain() && !windows().some(win => win.limaMini);
+  if (!offByDefault) return { offByDefault };
+  main.gBrowser.removeTab(plain());
+  Services.prefs.setBoolPref("lima.mini.externalLinks", true);
   external("https://example.com/from-mail");
   let mini;
   for (let i = 0; i < 60 && !(mini = windows().find(win => win.limaMini && win.document.getElementById("lima-mini-bar"))); i++) await wait(100);
-  if (!mini) return { opened: false };
+  if (!mini) { Services.prefs.clearUserPref("lima.mini.externalLinks"); return { opened: false }; }
   const doc = mini.document;
   // Only the sidebar's corner with the close, minimize and zoom buttons shows.
   const buttons = doc.querySelector(".titlebar-buttonbox-container")?.getBoundingClientRect();
@@ -690,6 +704,7 @@ const done = arguments[arguments.length - 1];
   doc.querySelector(".lima-mini-handoff").click();
   for (let i = 0; i < 40 && !mini.closed; i++) await wait(100);
   result.moved = mini.closed && main.gBrowser.tabs.length === before + 2;
+  Services.prefs.clearUserPref("lima.mini.externalLinks");
   return Object.values(result).every(Boolean) || result;
 })().then(done, error => done({ error: String(error) }));
 """

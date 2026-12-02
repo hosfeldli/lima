@@ -201,6 +201,7 @@ export class LimaPageChild extends JSWindowActorChild {
     if (name === "teach:start") { this.#record(); return true; }
     if (name === "teach:play") return this.#play(data);
     if (name === "notebook:article") return this.#article(data.url);
+    if (name === "notebook:selection") return String(this.contentWindow?.getSelection?.() ?? "").slice(0, 40000);
     throw new Error("Unknown page request.");
   }
 

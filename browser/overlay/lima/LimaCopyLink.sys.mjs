@@ -57,6 +57,7 @@ export function installCopyLink(win) {
     try { Services.zen.share(uri, "", "", rect.left, win.innerHeight - rect.bottom, rect.width, rect.height); } catch {}
   });
 
+  // Override: same copy as Zen's ⇧⌘C, with a card (Markdown, Share) in place of Zen's toast.
   actions.copyCurrentURLToClipboard = function () {
     const [urls, multiple] = this.getCurrentURLs();
     const { BrowserUtils } = ChromeUtils.importESModule("resource://gre/modules/BrowserUtils.sys.mjs");
