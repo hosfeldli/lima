@@ -22,9 +22,11 @@ export function renderMini(app) {
     chip("GitHub", "github", () => go("https://github.com/")));
   bridge.browser("miniInfo", {}).then(info => {
     if (info?.lastClosed) chips.append(chip("Reopen last", "history", () => go(info.lastClosed)));
-    shortcut.textContent = info?.shortcut ?? "⌥⌘N";
+    shortcut.textContent = info?.shortcut ?? "";
+    shortcutHint.hidden = !info?.shortcut;
   }).catch(() => {});
-  const shortcut = el("kbd", { text: "⌥⌘N" });
+  const shortcut = el("kbd");
+  const shortcutHint = el("span", { hidden: true }, shortcut, " Mini Lima from anywhere in Lima");
   app.replaceChildren(el("main", { class: "mini" },
     el("p", { class: "mini-eyebrow", text: "Mini Lima" }),
     el("h1", { class: "mini-title", text: "A quick look at the web." }),
@@ -32,7 +34,7 @@ export function renderMini(app) {
       el("kbd", { class: "mini-enter", "aria-hidden": "true", text: "↵" })),
     chips,
     el("p", { class: "mini-keys muted" }, el("span", {}, el("kbd", { text: "esc" }), " Close"), el("span", {}, el("kbd", { text: "⌘O" }), " Open in Lima"),
-      el("span", {}, shortcut, " Mini Lima from anywhere in Lima")),
+      shortcutHint),
     status));
   requestAnimationFrame(() => input.focus());
 }

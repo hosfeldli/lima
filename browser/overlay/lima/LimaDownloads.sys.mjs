@@ -1,4 +1,4 @@
-/* Downloads in the sidebar's bottom rail: a button with live progress and a
+/* Override: downloads in the sidebar's bottom rail: a button with live progress and a
  * panel of recent files (open, show in Finder, retry, cancel, drag out).
  * Replaces Zen's download animation and Firefox's auto-opening panel
  * (both turned off in lima.cfg). Private windows list only their own. */

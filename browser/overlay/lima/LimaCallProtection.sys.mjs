@@ -46,6 +46,7 @@ export function installCallProtection(win) {
 
   // Low-memory and explicit unload both reach discardBrowser. Check again
   // after Gecko's asynchronous preparation, which can overlap a call start.
+  // Override: Gecko would unload a tab mid-call; calls come first (brief, priority 1).
   const discard = gBrowser.discardBrowser;
   gBrowser.discardBrowser = function (tab, ...args) {
     return callProtection(tab) ? false : discard.call(this, tab, ...args);

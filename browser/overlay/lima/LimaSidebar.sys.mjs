@@ -16,14 +16,11 @@ import { hideSpaceControls, keepInPlace } from "resource://lima/LimaSidebarLayou
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
-  unloadTabs: "resource://lima/LimaSidebarRows.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaDownloads: "resource://lima/LimaDownloads.sys.mjs",
   LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
   LimaSearchPanel: "resource://lima/LimaSearchPanel.sys.mjs",
   LimaSidebarOrganize: "resource://lima/LimaSidebarOrganize.sys.mjs",
-  LimaRecipes: "resource://lima/LimaRecipes.sys.mjs",
-  LimaTeach: "resource://lima/LimaTeach.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   SessionStore: "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
@@ -154,6 +151,19 @@ export const LimaCreate = {
     this.place(win, tab, folder);
     return note;
   },
+
+  /** ⌥⌘S: the current page, or its selected text, saved to the Notebook. */
+  async savePage(win) {
+    const browser = win.gBrowser.selectedBrowser;
+    const page = pageOf(browser);
+    if (!/^https?:/.test(page.url) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) {
+      showSidebarNotice(win, { title: "Only web pages can be saved to the Notebook", tone: "ask" });
+      return null;
+    }
+    const actor = browser.browsingContext?.currentWindowGlobal?.getActor("LimaPage");
+    const text = await actor?.sendQuery("notebook:selection").catch(() => "");
+    return savePageToNotebook(win, page, String(text ?? "").trim());
+  },
 };
 
 // MARK: Menus
@@ -233,6 +243,7 @@ function installMenus(win) {
     const inSidebar = node => !!node?.closest?.("#navigator-toolbox")
       && !!node.closest("#tabbrowser-tabs, zen-workspace, .zen-workspace-tabs-section, #tabbrowser-arrowscrollbox")
       && !node.closest(".tabbrowser-tab, zen-folder, #lima-dock, #lima-music, toolbarbutton:not(.zen-workspaces-actions), #urlbar");
+    // Override: Zen's toolbar and space menus there are about Spaces, which Lima hides.
     for (const id of ["toolbar-context-menu", "zenWorkspaceMoreActions"]) {
       const original = doc.getElementById(id);
       original?.addEventListener("popupshowing", event => {
@@ -276,23 +287,14 @@ function installMenus(win) {
     });
   }
 
-  // Right-click on a tab to organize it or save its contents.
+  // Right-click on a tab: Firefox's and Zen's items in their usual order,
+  // then Lima's, together at the bottom (at most three).
   const tabMenu = doc.getElementById("tabContextMenu");
-  if (tabMenu && !doc.getElementById("lima-tabctx-note")) {
+  if (tabMenu && !doc.getElementById("lima-tabctx-save-tabs")) {
     const contextTab = () => win.TabContextMenu?.contextTab;
-    const folderOfTab = () => contextTab()?.group?.isZenFolder ? contextTab().group : null;
-    tabMenu.prepend(
+    const own = [
+      separator("lima-tabctx-sep"),
       item("lima-tabctx-group", "Group Tabs", "folder", () => win.limaGroupSelection?.()),
-      item("lima-tabctx-save-tabs", "Save Tabs to Notebook", "note", () => {
-        const target = contextTab();
-        if (!target) return;
-        const tabs = target.multiselected ? win.gBrowser.selectedTabs : target.group?.tabs ?? [target];
-        return saveTabsToNotebook(win, tabs, target.multiselected ? "Selected tabs" : target.group?.label ?? target.label);
-      }),
-      item("lima-tabctx-snooze", "Snooze Tab", "moon", () => {
-        const tab = contextTab();
-        if (tab) return lazy.unloadTabs(win, tab.multiselected ? win.gBrowser.selectedTabs : [tab]);
-      }),
       item("lima-tabctx-copy", "Copy Link", "copy", () => {
         const clipboard = Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper);
         const target = contextTab();
@@ -300,122 +302,66 @@ function installMenus(win) {
         const links = tabs.filter(Boolean).map(lazy.tabURL).filter(url => /^https?:/.test(url));
         if (links.length) clipboard.copyString(links.join("\n"));
       }),
-      separator("lima-tabctx-page-sep"),
-      item("lima-tabctx-note", "New Note", "note", () => LimaCreate.note(win, folderOfTab())),
-      separator("lima-tabctx-sep"));
+      item("lima-tabctx-save-tabs", "Save Tabs to Notebook", "note", () => {
+        const target = contextTab();
+        if (!target) return;
+        const tabs = target.multiselected ? win.gBrowser.selectedTabs : target.group?.tabs ?? [target];
+        return saveTabsToNotebook(win, tabs, target.multiselected ? "Selected tabs" : target.group?.label ?? target.label);
+      }),
+    ];
+    tabMenu.append(...own);
     tabMenu.addEventListener("popupshowing", event => {
       if (event.target !== tabMenu) return;
       const target = contextTab();
-      doc.getElementById("lima-tabctx-group").hidden = !target?.multiselected || !win.limaCanGroupSelection?.();
+      // Zen and add-ons may add items after Lima did; Lima's stay last.
+      tabMenu.append(...own);
       featureItems(tabMenu, target && lazy.tabURL(target).startsWith("about:lima?note=") ? ["tab", "note"] : ["tab"], target);
-      const web = /^https?:/.test(contextTab()?.linkedBrowser?.currentURI?.spec ?? "") && !lazy.PrivateBrowsingUtils.isWindowPrivate(win);
-      doc.getElementById("lima-tabctx-page-sep").hidden = !web;
+      const web = /^https?:/.test(target?.linkedBrowser?.currentURI?.spec ?? "") && !lazy.PrivateBrowsingUtils.isWindowPrivate(win);
+      const foldersSelected = !!doc.querySelector("zen-folder[lima-selected]");
+      doc.getElementById("lima-tabctx-group").hidden = !target?.multiselected || foldersSelected || !win.limaCanGroupSelection?.();
       doc.getElementById("lima-tabctx-copy").hidden = !web;
+      doc.getElementById("lima-tabctx-copy").setAttribute("label", target?.multiselected ? "Copy Links" : "Copy Link");
       doc.getElementById("lima-tabctx-save-tabs").hidden = !web;
       doc.getElementById("lima-tabctx-save-tabs").setAttribute("label",
         target?.multiselected || target?.group ? "Save Tabs to Notebook" : "Save to Notebook");
-      doc.getElementById("lima-tabctx-snooze").hidden = !web || target?.hasAttribute("pending");
+      const deleteSelected = doc.getElementById("lima-delete-selected-tab");
+      if (deleteSelected) tabMenu.append(deleteSelected);
+      doc.getElementById("lima-tabctx-sep").hidden = !own.slice(1).some(node => !node.hidden) && !(deleteSelected && foldersSelected);
     });
-    organizeTabMenu(win, tabMenu);
   }
 
-  // Right-click on a page or a selection.
+  // Right-click on a page or a selection: Firefox's items, then at most
+  // three of Lima's at the bottom. Save to Notebook saves what you clicked:
+  // the image, the PDF, the selection or the page.
   const content = doc.getElementById("contentAreaContextMenu");
   if (content && !doc.getElementById("lima-page-save")) {
     const browser = () => win.gContextMenu?.browser;
     const page = () => pageOf(browser());
     const selection = () => String(win.gContextMenu?.selectionInfo?.fullText ?? win.gContextMenu?.contentData?.selectionInfo?.fullText ?? "").trim();
+    const image = () => win.gContextMenu?.onImage && /^https?:/.test(win.gContextMenu.imageURL ?? "") ? win.gContextMenu.imageURL : null;
+    const pdf = () => browser()?.documentContentType === "application/pdf" || /\.pdf(?:[?#]|$)/i.test(page().url);
     const items = [
       separator("lima-page-sep"),
-      item("lima-page-save", "Save to Notebook", "note", () => savePageToNotebook(win, page(), selection())),
+      item("lima-page-save", "Save to Notebook", "note", () => {
+        if (image()) return saveImageToNotebook(win, page(), image());
+        if (pdf() && !selection()) return savePDFToNotebook(win, page());
+        return savePageToNotebook(win, page(), selection());
+      }),
       item("lima-page-save-article", "Save Readable Article", "note", () => saveArticleToNotebook(win, browser())),
-      item("lima-page-save-image", "Save Image to Notebook", "image", () =>
-        saveImageToNotebook(win, page(), win.gContextMenu?.imageURL)),
-      item("lima-page-save-pdf", "Save PDF to Notebook", "file", () => savePDFToNotebook(win, page())),
-      item("lima-page-save-code", "Save Selection as Code", "note", () => savePageToNotebook(win, page(), selection(), { code: true })),
       item("lima-page-append-note", "Append to Note…", "note", () => savePageToNotebook(win, page(), selection(), { append: true })),
-      item("lima-page-teach", "Teach Lima This Task…", "spark", () => {
-        try { lazy.LimaTeach.start(win); } catch (error) { showSidebarNotice(win, { title: "Teach Lima", detail: String(error.message ?? error), tone: "ask" }); }
-      }),
-      item("lima-page-recipe", "Import Recipe", "note", async () => {
-        const result = await lazy.LimaRecipes.importFrom(win, win.gContextMenu?.browser ?? win.gBrowser.selectedBrowser).catch(error => ({ error: String(error?.message ?? error) }));
-        if (result?.error) showSidebarNotice(win, { title: "No recipe to import", detail: result.error, tone: "ask" });
-      }),
     ];
     content.append(...items);
     content.addEventListener("popupshowing", event => {
       if (event.target !== content) return;
-      const current = page();
-      const allowed = /^https?:/.test(current.url) && !lazy.PrivateBrowsingUtils.isWindowPrivate(win);
-      const selected = allowed && win.gContextMenu?.isTextSelected && !!selection();
-      doc.getElementById("lima-page-sep").hidden = !allowed;
-      doc.getElementById("lima-page-teach").hidden = !allowed || lazy.LimaTeach.recording;
-      doc.getElementById("lima-page-save").hidden = !allowed;
-      doc.getElementById("lima-page-save-code").hidden = !selected;
-      doc.getElementById("lima-page-save-article").hidden = !allowed || !browser()?.isArticle;
-      doc.getElementById("lima-page-save-pdf").hidden = !allowed ||
-        !(browser()?.documentContentType === "application/pdf" || /\.pdf(?:[?#]|$)/i.test(current.url));
-      doc.getElementById("lima-page-save-image").hidden = !allowed || !win.gContextMenu?.onImage ||
-        !/^https?:/.test(win.gContextMenu.imageURL ?? "");
-      doc.getElementById("lima-page-append-note").hidden = !allowed;
-      // Shown once the page turns out to publish a recipe.
-      const recipe = doc.getElementById("lima-page-recipe");
-      recipe.hidden = true;
-      if (allowed) lazy.LimaRecipes.pageRecipe(win.gContextMenu?.browser).then(found => { if (found && content.state === "open") recipe.hidden = false; }).catch(() => {});
+      content.append(...items);
+      const allowed = /^https?:/.test(page().url) && !lazy.PrivateBrowsingUtils.isWindowPrivate(win);
+      for (const node of items) node.hidden = !allowed;
+      const save = doc.getElementById("lima-page-save");
+      save.setAttribute("label", image() ? "Save Image to Notebook" : pdf() && !selection() ? "Save PDF to Notebook"
+        : selection() ? "Save Selection to Notebook" : "Save to Notebook");
+      doc.getElementById("lima-page-save-article").hidden = !allowed || !!image() || !!selection() || !browser()?.isArticle;
     });
   }
-}
-
-/* Keep the native command IDs so Zen can update and run its actions. */
-function organizeTabMenu(win, tabMenu) {
-  const doc = win.document;
-  if (doc.getElementById("lima-tabctx-more")) return;
-  const submenu = (id, label, iconName) => {
-    const node = doc.createXULElement("menu");
-    node.id = id;
-    node.setAttribute("label", label);
-    node.classList.add("menu-iconic", "lima-menuitem");
-    if (iconName) node.setAttribute("image", MENU_ICON(iconName));
-    const popup = doc.createXULElement("menupopup");
-    node.append(popup);
-    return [node, popup];
-  };
-  const sep = id => Object.assign(doc.createXULElement("menuseparator"), { id });
-  const take = id => doc.getElementById(id);
-  const [lima, limaPopup] = submenu("lima-tabctx-lima", "Lima", "lima");
-  const [more, morePopup] = submenu("lima-tabctx-more", "More", "more");
-  // Firefox's own separators would stack up inside More; they're kept (code
-  // looks some up by id) in a menu that never shows.
-  const [holder, holderPopup] = submenu("lima-tabctx-holder", "", null);
-  holder.hidden = true;
-
-  const placed = new Set();
-  const group = ids => ids.map(take).filter(node => node && !placed.has(node) && placed.add(node));
-  const top = [
-    ...group(["context_pinTab", "context_unpinTab", "context_pinSelectedTabs", "context_unpinSelectedTabs"]),
-    ...group(["context_zen-edit-tab-title", "context_zenMoveToFolder", "context_zenSplitTabs", "lima-tabctx-group", "lima-tabctx-snooze"]),
-    sep("lima-tabctx-g1"),
-    ...group(["lima-tabctx-save-tabs", "lima-tabctx-copy"]), more,
-    sep("lima-tabctx-g2"), ...group(["context_closeTab", "context_closeSelectedTabs"]),
-  ];
-  limaPopup.append(...group(["lima-tabctx-note"]));
-  morePopup.append(lima);
-  for (const node of [...tabMenu.children]) {
-    if (node === lima || placed.has(node) || node.id?.startsWith("lima-tabctx-")) {
-      if (node.localName === "menuseparator" && node.id?.startsWith("lima-tabctx-") && !node.id.startsWith("lima-tabctx-g")) holderPopup.append(node);
-      continue;
-    }
-    (node.localName === "menuseparator" ? holderPopup : morePopup).append(node);
-  }
-  tabMenu.replaceChildren(...top, holder);
-  // Hide a submenu with nothing to show, once Firefox has updated its items.
-  tabMenu.addEventListener("popupshown", event => {
-    if (event.target !== tabMenu) return;
-    const visible = popup => [...popup.children].some(node => !node.hidden && !node.collapsed && node.localName !== "menuseparator");
-    more.hidden = !visible(morePopup);
-    lima.hidden = !visible(limaPopup);
-    for (const popup of [tabMenu, morePopup, limaPopup]) tidySeparators(popup);
-  });
 }
 
 /** No leading, trailing or doubled separators once items are hidden. */
@@ -451,14 +397,10 @@ async function saveTabsToNotebook(win, tabs, title) {
   if (links.length) await saveNotebookCapture(win, title || "Saved tabs", links.join("\n"));
 }
 
-async function savePageToNotebook(win, page, text, { append = false, code = false } = {}) {
+async function savePageToNotebook(win, page, text, { append = false } = {}) {
   if (!/^https?:/.test(page.url) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return;
   const selected = text.slice(0, 40000);
-  let excerpt = selected.split("\n").map(line => `> ${line}`).join("\n");
-  if (code && selected) {
-    const delimiter = "`".repeat(Math.max(2, ...[...selected.matchAll(/`+/g)].map(match => match[0].length)) + 1);
-    excerpt = [delimiter, selected, delimiter].join("\n");
-  }
+  const excerpt = selected.split("\n").map(line => `> ${line}`).join("\n");
   const markdown = [selected ? excerpt : page.title, markdownURL(page.url)].filter(Boolean).join("\n\n");
   return saveNotebookCapture(win, page.title || new URL(page.url).hostname, markdown, append);
 }
@@ -1494,7 +1436,8 @@ function attachMultiSelect(win) {
     popup.addEventListener("popupshowing", event => {
       if (event.target !== popup) return;
       const n = count();
-      menuitem.hidden = n < 2;
+      // In the tab menu, Firefox's Close Tabs covers tabs alone.
+      menuitem.hidden = n < 2 || (id === "lima-delete-selected-tab" && !folders().length);
       menuitem.setAttribute("label", `Delete ${n} Selected…`);
     });
   };
@@ -1511,17 +1454,13 @@ function attachMultiSelect(win) {
 }
 
 // MARK: Keys
+//
+// Quick Note (⌥⌘N), Save to Notebook (⌥⌘S) and commands (⌘K) are <key>
+// elements in LimaShortcuts.
 
 function attachKeys(win) {
   win.addEventListener("keydown", event => {
-    if (event.metaKey && event.altKey && event.shiftKey && !event.ctrlKey &&
-        !event.repeat && event.code === "KeyN" && !lazy.PrivateBrowsingUtils.isWindowPrivate(win)) {
-      event.preventDefault();
-      event.stopPropagation();
-      LimaCreate.note(win).catch(error => failed(win, "Quick Note", error));
-      return;
-    }
-    // ⌃⌥D: dictation (4.x default shortcut).
+    // Override: ⌃⌥D dictation (4.x default); no standard browser shortcut uses it.
     if (event.ctrlKey && event.altKey && !event.metaKey && event.code === "KeyD") {
       event.preventDefault();
       event.stopPropagation();

@@ -1,10 +1,10 @@
 export const SETTINGS_SECTIONS = [
   ["general", "General", "startup home new tab default browser import update"],
   ["appearance", "Appearance", "theme dark light macos sidebar width tab density preview animations utility shortcuts"],
-  ["browsing", "Browsing", "navigation tabs unload passwords passkeys apple keychain search suggestions history files results ranking youtube"],
+  ["browsing", "Browsing", "navigation tabs unload memory passwords passkeys apple keychain search suggestions history files results ranking youtube mini lima links other apps"],
   ["organization", "Organization", "cleanup grouping folders temporary tabs clear all recently cleared history archive recovery undo"],
   ["notes", "Notes", "notebook editor folders storage defaults formatting revisions markdown"],
-  ["shortcuts", "Shortcuts", "keyboard commands quick note capture screenshot text clipboard mini lima"],
+  ["shortcuts", "Shortcuts", "keyboard commands quick note save notebook capture screenshot text clipboard"],
   ["integrations", "Integrations", "mcp permission local server connection automation recipes"],
   ["privacy", "Privacy & Security", "privacy permissions security cookies tracking clipboard data history"],
   ["data", "Data & Backup", "import export data backup recovery recovery key storage encrypted notes bookmarks"],

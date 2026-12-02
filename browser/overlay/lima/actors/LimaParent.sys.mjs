@@ -131,7 +131,7 @@ export class LimaParent extends JSWindowActorParent {
         // privileges, as if you'd followed a link.
         let parsed;
         try { parsed = new URL(String(url)); } catch { throw new Error("Not an address Lima can open."); }
-        const own = /^about:lima(\?|$)/.test(parsed.href) || ["about:downloads", "about:license"].includes(parsed.href);
+        const own = /^about:lima(\?|$)/.test(parsed.href) || ["about:downloads", "about:license", "about:keyboard"].includes(parsed.href);
         const web = ["http:", "https:"].includes(parsed.protocol) && !parsed.username && !parsed.password;
         if (!own && !web) throw new Error("Lima pages can open only Lima pages and web addresses.");
         const { LimaTabs } = ChromeUtils.importESModule("resource://lima/LimaTabs.sys.mjs");
@@ -289,10 +289,10 @@ export class LimaParent extends JSWindowActorParent {
       }
       // Browsing preferences set from Settings: tab size and search-result cleanup.
       case "browsingPrefs": {
-        const ints = { tabHeight: ["lima.tabs.height", 22, 40, 28], unloadAfter: ["lima.tabs.unloadAfterMinutes", 0, 1440, 30],
+        const ints = { tabHeight: ["lima.tabs.height", 22, 40, 28], unloadAfter: ["lima.tabs.unloadAfterMinutes", 0, 1440, 0],
           searchWebSuggestions: ["lima.search.webSuggestions", 0, 8, 3], searchDimming: ["lima.search.dimming", 0, 30, 0] };
         const bools = { hideSearchAI: ["lima.search.hideAI", true], hideSearchAds: ["lima.search.hideAds", true],
-          searchAsAddressBar: ["lima.search.replaceAddressBar", true], hideShorts: ["lima.youtube.hideShorts", true],
+          searchAsAddressBar: ["lima.search.replaceAddressBar", false], hideShorts: ["lima.youtube.hideShorts", true],
           // Universal Search: where it looks and what it shows.
           searchTabs: ["lima.search.sources.tabs", true], searchHistory: ["lima.search.sources.history", true],
           searchNotes: ["lima.search.sources.notes", true], searchFiles: ["lima.search.sources.files", false],
@@ -375,17 +375,28 @@ export class LimaParent extends JSWindowActorParent {
         const { PREFS, shortcutLabel } = ChromeUtils.importESModule("resource://lima/LimaMini.sys.mjs");
         return { lastClosed: Services.prefs.getStringPref(PREFS.lastClosed, "") || null, shortcut: shortcutLabel() };
       }
-      // Mini Lima's settings (Settings → General → Mini Lima).
+      // Mini Lima's settings (Settings → Browsing → Links from other apps).
       case "miniPrefs": {
-        const { PREFS, shortcutLabel } = ChromeUtils.importESModule("resource://lima/LimaMini.sys.mjs");
+        const { PREFS, RESERVED_SHORTCUTS, shortcutLabel } = ChromeUtils.importESModule("resource://lima/LimaMini.sys.mjs");
         const bools = ["external", "reuse", "rememberSize", "pinned", "restoreFocus", "hints"];
+        // A browser shortcut (a <key> in this window) is never taken over.
+        const taken = spec => {
+          const parts = spec.split("+");
+          const letter = parts.pop().replace(/^Key|^Digit/, "").replace("Space", " ");
+          const wanted = parts.map(part => ({ ctrl: "control", meta: "accel" })[part] ?? part).sort().join(",");
+          const modifiers = node => (node.getAttribute("modifiers") ?? "").split(",").map(part => part.trim())
+            .map(part => part === "meta" ? "accel" : part).filter(Boolean).sort().join(",");
+          return RESERVED_SHORTCUTS.has(spec) || [...win.document.querySelectorAll("key")].some(node =>
+            node.getAttribute("disabled") !== "true" && (node.getAttribute("key") ?? "").toUpperCase() === letter.toUpperCase() &&
+            modifiers(node) === wanted);
+        };
         const { key, value } = payload ?? {};
         const writable = !lazy.PrivateBrowsingUtils.isWindowPrivate(win) && isSettingsPage(browser);
         if (key && writable) {
           if (bools.includes(key) && typeof value === "boolean") Services.prefs.setBoolPref(PREFS[key], value);
           if (key === "outside" && ["dismiss", "keep"].includes(value)) Services.prefs.setStringPref(PREFS.outside, value);
           // A shortcut needs ⌘ or ⌃ and a letter, digit or space.
-          if (key === "shortcut" && /^(?:(?:ctrl|alt|shift|meta)\+){1,4}(?:Key[A-Z]|Digit[0-9]|Space)$/.test(value) && /\b(meta|ctrl)\+/.test(value)) {
+          if (key === "shortcut" && /^(?:(?:ctrl|alt|shift|meta)\+){1,4}(?:Key[A-Z]|Digit[0-9]|Space)$/.test(value) && /\b(meta|ctrl)\+/.test(value) && !taken(value)) {
             Services.prefs.setStringPref(PREFS.shortcut, value);
           }
           if (key === "siteRules" && Array.isArray(value)) {
@@ -404,11 +415,11 @@ export class LimaParent extends JSWindowActorParent {
         }
         const json = (pref, fallback) => { try { return JSON.parse(Services.prefs.getStringPref(pref, "")); } catch { return fallback; } };
         return {
-          external: Services.prefs.getBoolPref(PREFS.external, true), reuse: Services.prefs.getBoolPref(PREFS.reuse, true),
+          external: Services.prefs.getBoolPref(PREFS.external, false), reuse: Services.prefs.getBoolPref(PREFS.reuse, true),
           rememberSize: Services.prefs.getBoolPref(PREFS.rememberSize, true), pinned: Services.prefs.getBoolPref(PREFS.pinned, false),
           restoreFocus: Services.prefs.getBoolPref(PREFS.restoreFocus, true), hints: Services.prefs.getBoolPref(PREFS.hints, true),
           outside: Services.prefs.getStringPref(PREFS.outside, "dismiss"),
-          shortcut: Services.prefs.getStringPref(PREFS.shortcut, "alt+meta+KeyN"), shortcutLabel: shortcutLabel(),
+          shortcut: Services.prefs.getStringPref(PREFS.shortcut, ""), shortcutLabel: shortcutLabel(),
           siteRules: json(PREFS.siteRules, []), appRules: json(PREFS.appRules, {}),
         };
       }

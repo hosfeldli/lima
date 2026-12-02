@@ -18,7 +18,7 @@
 - **Universal search (⌘T).** One box over the web, open tabs, bookmarks, history, workspaces and notes, with scopes. Ask Lima streams an answer in place; ⌘↩ hands the task to an agent.
 - **Companion.** Takes a request, sends it to the right workspace and reports its state. Its list follows the user's sidebar folders and shows what's working, what needs the user and what's scheduled. It can create scheduled tasks (confirmed with a card first) and keeps an editable personal memory.
 - **Complete browser.** Import bookmarks, history and passwords from Chrome, Safari, Edge, Brave and others; Firefox add-ons; vertical tabs, folders and split view; Firefox's engine and security updates.
-- **Mini Lima.** Links opened from other apps open in a small window; ⌘O moves the page into the main window, and ⌥⌘N opens Mini Lima for a quick search.
+- **Mini Lima.** An opt-in setting: links opened from other apps open in a small window, and ⌘O moves the page into the main window.
 - **Everyday tools.** Notes and canvases, one music bar for Spotify, Apple Music and tab audio, dictation (⌃⌥D), downloads, and switches that hide AI answers and sponsored results on Google, Bing, DuckDuckGo, Yahoo and Brave, plus YouTube Shorts.
 
 ## Privacy

@@ -9,7 +9,7 @@
  *                  that loses nothing.
  *   Interactive  – entered by itself once you type into the page, play
  *                  media or download: it stays until you close it.
- *   Pinned       – ⇧⌘P or the pin: floats above other apps.
+ *   Pinned       – the pin button: floats above other apps.
  *
  * It is an ordinary Lima window that Zen doesn't sync with your sidebar,
  * with the sidebar hidden and a 44-point toolbar in its place: back,
@@ -84,8 +84,18 @@ function wrapLinkHandler(win, openURI) {
   win.browserDOMWindow = wrapper;
 }
 
-/** "alt+meta+KeyN" → matches a keydown. */
-export function matchesShortcut(event, spec = Services.prefs.getStringPref(PREFS.shortcut, "alt+meta+KeyN")) {
+/** Shortcuts Mini Lima may not take: Lima's own (LimaShortcuts). */
+export const RESERVED_SHORTCUTS = new Set(["meta+KeyK", "alt+meta+KeyN", "alt+meta+KeyS"]);
+
+/** The shortcut that opens Mini Lima; none unless you record one. */
+function shortcutSpec() {
+  const spec = Services.prefs.getStringPref(PREFS.shortcut, "");
+  return RESERVED_SHORTCUTS.has(spec) ? "" : spec;
+}
+
+/** "alt+meta+KeyD" → matches a keydown. */
+export function matchesShortcut(event, spec = shortcutSpec()) {
+  if (!spec) return false;
   const parts = String(spec).split("+");
   const code = parts.pop();
   const want = new Set(parts);
@@ -93,8 +103,9 @@ export function matchesShortcut(event, spec = Services.prefs.getStringPref(PREFS
     && event.shiftKey === want.has("shift") && event.ctrlKey === want.has("ctrl");
 }
 
-/** "alt+meta+KeyN" → "⌥⌘N" */
-export function shortcutLabel(spec = Services.prefs.getStringPref(PREFS.shortcut, "alt+meta+KeyN")) {
+/** "alt+meta+KeyD" → "⌥⌘D"; "" when there is none. */
+export function shortcutLabel(spec = shortcutSpec()) {
+  if (!spec) return "";
   const parts = String(spec).split("+");
   const code = parts.pop() ?? "";
   const key = code.replace(/^Key|^Digit/, "").replace("Space", "Space").replace("Period", ".").replace("Comma", ",");
@@ -151,7 +162,9 @@ async function started(win) {
 }
 
 export const LimaMini = {
-  get handlesExternalLinks() { return bool(PREFS.external, true); },
+  /** Off unless turned on in Settings → Browsing. Profiles that never
+   * changed it have no user value, so they get this default too. */
+  get handlesExternalLinks() { return bool(PREFS.external, false); },
 
   /** Where a link from another app goes: Mini Lima, unless a rule for its
    * site or the app it came from says the main window. */
@@ -207,6 +220,7 @@ export const LimaMini = {
   installInMainWindow(win) {
     if (win.limaMiniInstalled || win.limaMini || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return;
     win.limaMiniInstalled = true;
+    // Override: opt-in only (Settings → Browsing). When off, the link opens as a tab in the last-used window.
     wrapLinkHandler(win, (original, uri, openWindowInfo, where, flags, principal, csp) => {
       const external = !!(flags & Ci.nsIBrowserDOMWindow.OPEN_EXTERNAL);
       const web = uri && /^(https?|file):$/.test(`${uri.scheme}:`);
@@ -222,6 +236,7 @@ export const LimaMini = {
       }
       return original.openURI(uri, openWindowInfo, where, flags, principal, csp);
     });
+    // Only a shortcut you recorded in Settings; none by default.
     win.addEventListener("keydown", event => {
       if (!matchesShortcut(event)) return;
       event.preventDefault();
@@ -261,7 +276,7 @@ export const LimaMini = {
     const field = el("input", { class: "lima-mini-field", type: "text", spellcheck: "false", "aria-label": "Address", hidden: true });
     const address = el("div", { class: "lima-mini-address", role: "group", "aria-label": "Address" }, identity, shown, field);
     const share = button("Share", "external", event => sharePage(event.currentTarget));
-    const pin = button("Keep on top (⇧⌘P)", "bookmark", () => togglePin(), { "aria-pressed": String(!!state.pinned) });
+    const pin = button("Keep on top", "bookmark", () => togglePin(), { "aria-pressed": String(!!state.pinned) });
     const handoff = el("button", { type: "button", class: "lima-mini-handoff", title: "Open in your Lima window (⌘O)", onclick: () => moveToMain() }, "Open in Lima");
     const handoffMore = el("button", { type: "button", class: "lima-mini-handoff-more", title: "Choose where to open it (⇧⌘O)",
       "aria-label": "Choose where to open it", onclick: event => openHandoffMenu(event.currentTarget) }, glyph("chevron"));
@@ -418,9 +433,11 @@ export const LimaMini = {
       showHint(state.dirty ? "This page has your input. Press ⌘W to close it anyway." : "A download or sign-in is still going. Press ⌘W to close.");
     }
     // Escape, only when the page didn't use it (it arrives here last):
-    // Firefox's own Escape key element stops loading; Mini Lima takes it over.
+    // Firefox's Escape key element stops loading; Mini Lima takes it over.
+    // Zen leaves that element without a key, so Mini Lima gives it Escape.
     const escapeKey = doc.getElementById("key_stop");
     if (escapeKey) {
+      if (!escapeKey.hasAttribute("keycode")) escapeKey.setAttribute("keycode", "VK_ESCAPE");
       escapeKey.removeAttribute("command");
       escapeKey.addEventListener("command", () => {
         if (gBrowser.selectedBrowser.isNavigating) { gBrowser.stop(); return; }
@@ -556,19 +573,20 @@ export const LimaMini = {
     root.setAttribute("lima-mini-mode", state.mode);
     pin.setAttribute("aria-pressed", String(!!state.pinned));
     root.toggleAttribute("lima-mini-pinned", !!state.pinned);
-    if (bool(PREFS.hints, true)) win.setTimeout(() => showHint(`Esc closes · ⌘O opens in Lima${state.pinned ? "" : " · ⇧⌘P keeps it on top"}`), 500);
+    if (bool(PREFS.hints, true)) win.setTimeout(() => showHint("Esc closes · ⌘O opens in Lima"), 500);
 
     // New tabs (target=_blank, sign-in pop-ups' follow-ups) stay here as
     // temporary tabs; nothing is pushed into your main window on its own.
     wrapLinkHandler(win, (original, uri, openWindowInfo, where, flags, principal, csp) =>
       original.openURI(uri, openWindowInfo, where, flags & ~Ci.nsIBrowserDOMWindow.OPEN_EXTERNAL, principal, csp));
 
+    // Override: Mini Lima (opt-in) has its own address field, so ⌘L edits it
+    // and ⌘T opens a tab here; ⌘O and ⇧⌘O hand the page to a main window.
     win.addEventListener("keydown", event => {
       const meta = event.metaKey && !event.ctrlKey;
       if (meta && !event.altKey && !event.shiftKey && event.code === "KeyO") { event.preventDefault(); moveToMain(); }
       else if (meta && !event.altKey && event.shiftKey && event.code === "KeyO") { event.preventDefault(); openHandoffMenu(handoffMore); }
       else if (meta && !event.altKey && !event.shiftKey && event.code === "KeyL") { event.preventDefault(); editAddress(); }
-      else if (meta && !event.altKey && event.shiftKey && event.code === "KeyP") { event.preventDefault(); togglePin(); }
       else if (meta && !event.altKey && !event.shiftKey && event.code === "KeyT") {
         event.preventDefault();
         gBrowser.selectedTab = gBrowser.addTrustedTab(START);
