@@ -3,18 +3,9 @@
 }
 
 /* Keep Zen's alternate subtitle for a pinned tab's reset action. */
-#navigator-toolbox, #navigator-toolbox zen-folder:is([lima-layout="freeform"], [lima-layout="grouped"]) {
+#navigator-toolbox {
   --lima-domain-height: var(--lima-domain-extra-height);
   --lima-domain-display: block;
-}
-
-#navigator-toolbox zen-folder[lima-layout="compact"] {
-  --lima-domain-height: var(--lima-compact-domain-extra-height);
-}
-
-:root:not([lima-compact-domains]) #navigator-toolbox zen-folder[lima-layout="compact"] {
-  --lima-domain-height: 0px;
-  --lima-domain-display: none;
 }
 
 :root[lima-sidebar-domains][zen-sidebar-expanded="true"] #navigator-toolbox #tabbrowser-tabs

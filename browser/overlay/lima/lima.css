@@ -5,7 +5,6 @@
 @namespace html url("http://www.w3.org/1999/xhtml");
 
 :root[lima-window], #lima-search-scrim {
-  --lima-character: url("resource://lima-ui/marks/companion-glyph.svg");
   --lima-panel: var(--lima-sidebar);
   --lima-hover: var(--lima-elevated);
   --lima-select: var(--lima-accent-fill);
@@ -87,6 +86,12 @@
   box-shadow: none !important;
   border-radius: 0 !important;
 }
+/* Zen keeps its Spaces for session data; Lima shows one sidebar, so their
+   controls stay hidden. */
+:root[lima-window] :is(#zen-workspaces-button, #zen-spaces-menubar, #context_zenWorkspaces, #context_zenChangeFolderSpace,
+  [command="cmd_zenOpenWorkspaceCreation"], [data-l10n-id="zen-menubar-toggle-pinned-tabs"], .zen-current-workspace-indicator) {
+  display: none !important;
+}
 :root[lima-window] #zen-library-button,
 :root[lima-window] zen-folder[lima-notebook] { display: none !important; }
 #navigator-toolbox[orient="vertical"], #navigator-toolbox:has(#tabbrowser-tabs[orient="vertical"]) {
@@ -109,36 +114,32 @@
   --lima-row-chevron: 5px;
   --lima-row-chevron-ink: var(--lima-ink-2, currentColor);
 }
-/* A collapsed workspace whose chat is the selected tab shows
-   nothing inside it. Zen keeps a collapsed folder's selected tab in view and
-   left the next row (the Tabs folder) taking up its space, a blank gap. */
-zen-folder[lima-workspace][lima-chat-selected][collapsed] > .tab-group-container { display: none !important; }
 
 /* One folder icon everywhere (workspaces keep their Pip): Lima's outline
    folder, open while expanded, drawn in the sidebar's text colour at the
    size of a tab's icon. Replaces Zen's filled folder and Lima's older glyphs. */
-#navigator-toolbox zen-folder:not([lima-workspace]) > .tab-group-label-container > .tab-group-folder-icon > :is(svg, image, .icon, .dots) { display: none !important; }
-#navigator-toolbox zen-folder:not([lima-workspace]) > .tab-group-label-container > .tab-group-folder-icon {
+#navigator-toolbox zen-folder > .tab-group-label-container > .tab-group-folder-icon > :is(svg, image, .icon, .dots) { display: none !important; }
+#navigator-toolbox zen-folder > .tab-group-label-container > .tab-group-folder-icon {
   display: grid !important; place-items: center; filter: none !important;
 }
-#navigator-toolbox zen-folder:not([lima-workspace]) > .tab-group-label-container > .tab-group-folder-icon::after {
+#navigator-toolbox zen-folder > .tab-group-label-container > .tab-group-folder-icon::after {
   content: ""; display: block; width: var(--lima-row-icon-size); height: var(--lima-row-icon-size); background: currentColor; opacity: .82;
   mask: url("resource://lima-ui/marks/folder.svg") center / contain no-repeat;
 }
-#navigator-toolbox zen-folder:not([lima-workspace]):not([collapsed]) > .tab-group-label-container > .tab-group-folder-icon::after {
+#navigator-toolbox zen-folder:not([collapsed]) > .tab-group-label-container > .tab-group-folder-icon::after {
   mask-image: url("resource://lima-ui/marks/folder-open.svg");
 }
 
 /* Every folder shows the disclosure arrow workspaces have, in the same place
    at the row's end: down while open, right while collapsed. The whole row
    still toggles the folder; the arrow only shows which way it will go. */
-#navigator-toolbox zen-folder:not([lima-workspace]) > .tab-group-label-container:not([lima-drop-target])::after {
+#navigator-toolbox zen-folder > .tab-group-label-container:not([lima-drop-target])::after {
   content: ""; display: block !important; flex: none; box-sizing: border-box; width: var(--lima-row-chevron); height: var(--lima-row-chevron);
   margin-inline: auto 8px; border: solid var(--lima-row-chevron-ink); border-width: 0 1.5px 1.5px 0;
   transform: translateY(-2px) rotate(45deg); transition: transform 160ms var(--lima-motion-settle, ease); pointer-events: none;
 }
-#navigator-toolbox zen-folder:not([lima-workspace])[collapsed] > .tab-group-label-container:not([lima-drop-target])::after { transform: rotate(-45deg); }
-#navigator-toolbox zen-folder:not([lima-workspace]) > .tab-group-label-container > .tab-group-label { flex: 1 1 auto; min-inline-size: 0; }
+#navigator-toolbox zen-folder[collapsed] > .tab-group-label-container:not([lima-drop-target])::after { transform: rotate(-45deg); }
+#navigator-toolbox zen-folder > .tab-group-label-container > .tab-group-label { flex: 1 1 auto; min-inline-size: 0; }
 :root:not([zen-sidebar-expanded]) #navigator-toolbox zen-folder > .tab-group-label-container::after { display: none; }
 
 /* Renaming a folder or tab keeps the label's own size and weight; Zen's
@@ -148,13 +149,6 @@ zen-folder[lima-workspace][lima-chat-selected][collapsed] > .tab-group-container
 }
 #navigator-toolbox zen-folder > .tab-group-label-container > #tab-label-input { flex: 1; font-weight: var(--font-weight-semibold, 600); }
 
-
-zen-folder[lima-workspace] > .tab-group-label-container > .tab-group-folder-icon:has(.lima-sidebar-pip)::after { display: none !important; }
-zen-folder[lima-workspace] > .tab-group-label-container > .tab-group-folder-icon > svg.lima-sidebar-pip {
-  display: block !important; width: var(--lima-row-icon-size); height: var(--lima-row-icon-size);
-  --ink: var(--lima-ink); --ink-2: var(--lima-ink-2); --paper: var(--lima-bg, Canvas); --panel-2: var(--lima-hover);
-}
-.lima-sidebar-pip .companion-body { rotate: var(--mascot-tilt, 0deg); transform-origin: center; }
 #navigator-toolbox .tab-group-label-container[lima-drop-target]::after {
   content: attr(lima-drop-target); color: var(--lima-ink); max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
@@ -183,15 +177,7 @@ zen-folder[lima-workspace] > .tab-group-label-container > .tab-group-folder-icon
 #navigator-toolbox zen-folder:not([collapsed]):has(> .tab-group-container > .tabbrowser-tab[visuallyselected]) > .tab-group-container::before { opacity: .16; }
 #navigator-toolbox zen-folder:not([collapsed]):is(:has(> .tab-group-label-container:hover), :has(> .tab-group-container > .tabbrowser-tab:hover),
   :has(> .tab-group-container > zen-folder > .tab-group-label-container:hover)) > .tab-group-container::before { opacity: .3; }
-#navigator-toolbox zen-folder:not([lima-workspace]) > .tab-group-label-container > .tab-group-label { font-weight: 500; }
-#navigator-toolbox zen-folder[lima-workspace] > .tab-group-label-container > .tab-group-label { font-weight: 600; }
-#navigator-toolbox zen-folder[lima-workspace]:not([lima-agent]) > .tab-group-label-container:not([style*="height: 0"]) {
-  min-block-size: calc(var(--lima-row-height) + 8px);
-}
-/* Helper agents: compact 26 pt rows with a small Pip. */
-#navigator-toolbox zen-folder[lima-agent] > .tab-group-label-container {
-  --tab-min-height: 22px; --lima-row-height: 26px; --lima-pip-size: 14px;
-}
+#navigator-toolbox zen-folder > .tab-group-label-container > .tab-group-label { font-weight: 500; }
 @media (prefers-reduced-motion: reduce) { #navigator-toolbox zen-folder > .tab-group-container::before { transition: none; } }
 /* Keep deeper branches readable and carry the hover cue across the subtree. */
 #navigator-toolbox zen-folder zen-folder zen-folder zen-folder > .tab-group-container {
@@ -237,20 +223,6 @@ zen-folder[lima-workspace] > .tab-group-label-container > .tab-group-folder-icon
 }
 #navigator-toolbox .tab-group-label-container[lima-drop-target] > .tab-group-label { opacity: .65; }
 .lima-s-sub mark { background: transparent; color: inherit; font-weight: 750; text-decoration: underline; }
-/* A workspace's Pip gets its own slot, 1.5× a row icon and never taller
-   than the row allows, so it doesn't overhang its space. Its art is cropped
-   to Pip's outline (LimaWorkspaces), so Pip fills the slot head to toe. */
-#navigator-toolbox zen-folder[lima-workspace] {
-  --lima-pip-size: min(calc(var(--lima-row-icon-size) * 1.5), calc(var(--lima-row-height) - 6px));
-}
-#navigator-toolbox zen-folder[lima-workspace] > .tab-group-label-container > .tab-group-folder-icon {
-  width: var(--lima-pip-size) !important; height: var(--lima-pip-size) !important;
-  min-width: var(--lima-pip-size) !important; flex: none !important; overflow: hidden !important;
-}
-#navigator-toolbox zen-folder[lima-workspace] > .tab-group-label-container > .tab-group-folder-icon::after,
-#navigator-toolbox zen-folder[lima-workspace] > .tab-group-label-container > .tab-group-folder-icon > svg.lima-sidebar-pip {
-  width: var(--lima-pip-size); height: var(--lima-pip-size); margin: 0; translate: none;
-}
 #navigator-toolbox .bookmark-item { padding-block: 2px; }
 /* The shared icon set is drawn in graphite (#383838) for use as favicons,
    and result icons, where currentColor can't reach. In the dark
@@ -266,61 +238,7 @@ zen-folder[lima-workspace] > .tab-group-label-container > .tab-group-folder-icon
   filter: grayscale(1);
 }
 
-/* ── Where the agent is ─────────────────────────────────────────────── */
-
-/* Small edge and icon signals keep the active page unobstructed. */
-.tabbrowser-tab[lima-ai="here"] > .tab-stack > .tab-background {
-  box-shadow: inset 2px 0 currentColor !important;
-  animation: lima-tab-arrive 280ms ease-out;
-}
-.tabbrowser-tab[lima-ai="thinking"] .tab-icon-stack::after {
-  content: "";
-  grid-area: 1 / 1;
-  align-self: end;
-  justify-self: end;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-  animation: lima-assistant-breathe 2s ease-in-out infinite;
-}
-@keyframes lima-tab-arrive { from { opacity: .62; transform: scaleX(.98); } }
-
-/* The workspace companion opens its chat. */
-zen-folder[lima-workspace] > .tab-group-label-container > .tab-group-folder-icon {
-  display: grid !important;
-  place-items: center;
-  cursor: pointer;
-}
-zen-folder[lima-workspace] > .tab-group-label-container > .tab-group-folder-icon > svg { display: none !important; }
-zen-folder[lima-workspace] > .tab-group-label-container > .tab-group-folder-icon::after {
-  content: "";
-  width: 15px;
-  height: 15px;
-  background: currentColor;
-  mask: var(--lima-character) center / contain no-repeat;
-  transition: transform 180ms cubic-bezier(.23, 1, .32, 1);
-}
-zen-folder[lima-workspace] > .tab-group-label-container > .tab-group-folder-icon:hover::after { transform: translateY(-1px) scale(1.08); }
-zen-folder[lima-workspace][lima-ai="thinking"] > .tab-group-label-container > .tab-group-folder-icon::after {
-  animation: lima-assistant-breathe 2s ease-in-out infinite;
-}
-zen-folder[lima-workspace][lima-ai="working"] > .tab-group-label-container > .tab-group-folder-icon::after {
-  animation: lima-assistant-glance 2.4s ease-in-out infinite;
-}
-zen-folder[lima-agent] > .tab-group-label-container > .tab-group-folder-icon::after { width: 14px; height: 14px; }
-zen-folder[lima-workspace][lima-archiving] > .tab-group-label-container > .tab-group-folder-icon::after {
-  mask-image: url("resource://lima-ui/icons/folder.svg");
-  animation: lima-assistant-tap 1.5s ease-in-out infinite;
-}
-zen-folder[lima-archiving] > .tab-group-label-container { opacity: .7; }
-
 @media (prefers-reduced-motion: reduce) {
-  .tabbrowser-tab[lima-ai] *,
-  .tabbrowser-tab[lima-ai] > .tab-stack > .tab-background::before,
-  .tabbrowser-tab[lima-ai] > .tab-stack > .tab-background::after,
-  .tabbrowser-tab[lima-ai] .tab-icon-stack::after,
-  zen-folder[lima-workspace] > .tab-group-label-container > .tab-group-folder-icon::after,
   #lima-dock *, .lima-dock-rail *, #lima-search, #lima-search * { animation: none !important; transition: none !important; }
 }
 
@@ -920,25 +838,6 @@ zen-folder[lima-archiving] > .tab-group-label-container { opacity: .7; }
    menu in any theme, and when pointed at or disabled. */
 .lima-menuitem > .menu-icon { -moz-context-properties: stroke; stroke: currentColor; }
 
-/* Attention is a small dot on the character, not a replacement for it.
-   The reason and next step are in the chat and the Companion. */
-zen-folder[lima-workspace]:is([lima-attention], [lima-task="blocked"]) > .tab-group-label-container > .tab-group-folder-icon::before {
-  content: "";
-  position: absolute;
-  inset-block-start: 3px;
-  inset-inline-end: 3px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #b55d67;
-  box-shadow: 0 0 0 1.5px var(--lima-bg);
-  pointer-events: none;
-}
-zen-folder[lima-workspace]:is([lima-attention], [lima-task="blocked"]) > .tab-group-label-container > .tab-group-folder-icon::before {
-  inset-block-start: -1px;
-  inset-inline-end: -2px;
-}
-
 :root[lima-window] #zen-toast-container .zen-toast {
   --zen-toast-shortcut-background: var(--lima-hover);
   --zen-toast-max-height: none;
@@ -964,11 +863,6 @@ zen-folder[lima-workspace]:is([lima-attention], [lima-task="blocked"]) > .tab-gr
 :root[lima-window] #zen-toast-container .zen-toast button:hover { background: var(--lima-hover) !important; }
 :root[lima-window] #zen-toast-container .zen-toast button:focus-visible { outline: 2px solid var(--lima-accent); }
 
-@keyframes lima-assistant-breathe { 42%, 62% { opacity: .68; transform: translateY(-1px) scale(.82); } }
-@keyframes lima-assistant-glance { 30%, 46% { transform: translateX(2px) rotate(12deg); } 72% { transform: translateX(-2px) rotate(-6deg); } }
-@keyframes lima-assistant-tap { 22%, 50% { transform: translateY(2px) scale(1.08, .79); } 34%, 68% { transform: none; } }
-@keyframes lima-assistant-hop { 40% { transform: translateY(-3px) scale(1.08); } 65% { transform: translateY(1px) scale(.95); } }
-
 .lima-music-notes {
   display: flex;
   gap: 2px;
@@ -986,166 +880,10 @@ zen-folder[lima-workspace]:is([lima-attention], [lima-task="blocked"]) > .tab-gr
   80% { transform: translateY(1px) rotate(-5deg); opacity: .55; }
 }
 
-zen-folder[lima-workspace] > .tab-group-label-container > .tab-group-folder-icon::after {
-  width: 23px;
-  height: 23px;
-  background: var(--lima-workspace-mascot, url("resource://lima-ui/marks/companion.svg")) center / contain no-repeat;
-  mask: none;
-}
-zen-folder[lima-mascot="builder"] { --lima-workspace-mascot: url("resource://lima-ui/marks/companion.svg#builder"); }
-zen-folder[lima-mascot="explorer"] { --lima-workspace-mascot: url("resource://lima-ui/marks/companion.svg#explorer"); }
-zen-folder[lima-mascot="chef"] { --lima-workspace-mascot: url("resource://lima-ui/marks/companion.svg#chef"); }
-zen-folder[lima-mascot="traveler"] { --lima-workspace-mascot: url("resource://lima-ui/marks/companion.svg#traveler"); }
-zen-folder[lima-mascot="artist"] { --lima-workspace-mascot: url("resource://lima-ui/marks/companion.svg#artist"); }
-zen-folder[lima-mascot="analyst"] { --lima-workspace-mascot: url("resource://lima-ui/marks/companion.svg#analyst"); }
-zen-folder[lima-mascot="classic"] { --lima-workspace-mascot: url("resource://lima-ui/marks/companion.svg"); }
-zen-folder[lima-workspace]:is([lima-motion="read"], [lima-motion="tabs"]) > .tab-group-label-container > .tab-group-folder-icon::after {
-  animation: lima-assistant-glance 2.4s steps(16) infinite;
-}
-zen-folder[lima-workspace]:is([lima-motion="write"], [lima-motion="terminal"], [lima-motion="test"]) > .tab-group-label-container > .tab-group-folder-icon::after {
-  animation: lima-assistant-tap 1.5s steps(12) infinite;
-}
-zen-folder[lima-workspace]:is([lima-motion="delegate"], [lima-motion="complete"]) > .tab-group-label-container > .tab-group-folder-icon::after {
-  animation: lima-assistant-hop 650ms steps(9) 1;
-}
-zen-folder[lima-workspace] > .tab-group-label-container[lima-offscreen] > .tab-group-folder-icon::after,
-:root[lima-window]:-moz-window-inactive zen-folder[lima-workspace] > .tab-group-label-container > .tab-group-folder-icon::after {
-  animation-play-state: paused;
-}
-@media (prefers-reduced-motion: reduce) {
-  zen-folder[lima-workspace] > .tab-group-label-container > .tab-group-folder-icon::after { animation: none !important; }
-}
-
-:root[data-lima-personality]:not([data-lima-personality="full"]) zen-folder[lima-workspace] > .tab-group-label-container > .tab-group-folder-icon::after {
-  animation: none;
-}
-:root[data-lima-personality]:not([data-lima-personality="full"]) .tabbrowser-tab[lima-ai] > .tab-stack > .tab-background,
-:root[data-lima-personality]:not([data-lima-personality="full"]) .tabbrowser-tab[lima-ai] .tab-icon-stack::after {
-  animation: none;
-}
-
-/* A helper's header opens its chat. A workspace's opens its overview, so
-   its main chat has a row like its others. */
-:root[lima-window] zen-folder[lima-agent] .tabbrowser-tab[lima-workspace-chat] { display: none !important; }
-zen-folder[lima-workspace] > .tab-group-label-container { cursor: pointer; }
-zen-folder[lima-workspace][lima-chat-selected]:is([lima-agent], [collapsed]) > .tab-group-label-container {
-  background: var(--lima-bg);
-  border-radius: 7px;
-}
-.lima-workspace-disclosure {
-  appearance: none;
-  width: 21px;
-  height: 22px;
-  flex: none;
-  margin-inline-start: auto;
-  padding: 0;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--lima-ink-2);
-}
-.lima-workspace-disclosure:hover { background: var(--lima-hover); }
-/* The same arrow folders draw: same box (border included), same weight,
-   centred in its button rather than sitting on the text baseline. */
-.lima-workspace-disclosure { display: grid !important; place-items: center; }
-.lima-workspace-disclosure::before {
-  content: "";
-  display: block;
-  box-sizing: border-box;
-  width: var(--lima-row-chevron, 5px);
-  height: var(--lima-row-chevron, 5px);
-  border: solid var(--lima-row-chevron-ink, currentColor);
-  border-width: 0 1.5px 1.5px 0;
-  transform: translateY(-1px) rotate(45deg);
-  transition: transform 160ms var(--lima-motion-settle, ease);
-}
-zen-folder[collapsed] > .tab-group-label-container > .lima-workspace-disclosure::before { transform: rotate(-45deg); }
-zen-folder:is([lima-agents], [lima-tabs], [lima-images]) > .tab-group-label-container > .tab-group-folder-icon > svg {
-  display: none;
-}
-zen-folder:is([lima-agents], [lima-tabs], [lima-images]) > .tab-group-label-container > .tab-group-folder-icon::after {
-  content: "";
-  display: block;
-  width: 17px;
-  height: 17px;
-  background: currentColor;
-  mask: url("resource://lima-ui/icons/folder-open.svg") center / contain no-repeat;
-}
-zen-folder:is([lima-agents], [lima-tabs], [lima-images])[collapsed] > .tab-group-label-container > .tab-group-folder-icon::after {
-  mask-image: url("resource://lima-ui/icons/folder.svg");
-}
-
-/* The agent's cursor: stays on the tab an agent is working in while you
-   watch, glides to each action, and says what it's doing. */
-#lima-agent-pointer {
-  position: fixed;
-  z-index: 2147482990;
-  width: 0;
-  height: 0;
-  pointer-events: none;
-  transition: left 420ms cubic-bezier(.25, .9, .3, 1), top 420ms cubic-bezier(.25, .9, .3, 1);
-  animation: lima-agent-arrive 220ms ease-out both;
-}
-#lima-agent-pointer .lima-agent-arrow {
-  position: absolute;
-  top: -2px;
-  left: -2px;
-  width: 16px;
-  height: 22px;
-  background: var(--lima-fg, #222428);
-  clip-path: polygon(0 0, 100% 62%, 56% 68%, 78% 96%, 60% 100%, 38% 73%, 0 96%);
-  filter: drop-shadow(0 0 1px var(--lima-bg, #fff)) drop-shadow(0 1px 2px rgba(0, 0, 0, .3));
-}
-#lima-agent-pointer .lima-agent-label {
-  position: absolute;
-  top: 20px;
-  left: 14px;
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: var(--lima-fg, #222428);
-  color: var(--lima-bg, #fff);
-  font: 600 11px/1.3 -apple-system, system-ui, sans-serif;
-  white-space: nowrap;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, .18);
-}
-#lima-agent-pointer[data-action="type"] .lima-agent-label::after {
-  content: "";
-  display: inline-block;
-  vertical-align: -1px;
-  width: 1.5px;
-  height: 10px;
-  margin-inline-start: 4px;
-  background: currentColor;
-  animation: lima-agent-typing 650ms steps(2, start) infinite;
-}
-#lima-agent-pointer .lima-agent-ring {
-  position: absolute;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  border: 2px solid var(--lima-focus, #6586a6);
-  transform: translate(-50%, -50%) scale(.5);
-  opacity: 0;
-}
-#lima-agent-pointer[data-pulse] .lima-agent-ring { animation: lima-agent-click 640ms ease-out both; }
-@keyframes lima-agent-arrive { from { opacity: 0; } }
-@keyframes lima-agent-click {
-  from { transform: translate(-50%, -50%) scale(.5); opacity: .9; }
-  to { transform: translate(-50%, -50%) scale(1.7); opacity: 0; }
-}
-@keyframes lima-agent-typing { to { opacity: .25; } }
-@media (prefers-reduced-motion: reduce) {
-  #lima-agent-pointer { transition: none; animation: none; }
-  #lima-agent-pointer .lima-agent-ring, #lima-agent-pointer .lima-agent-label::after { animation: none !important; }
-}
-}
-
-#lima-assistant-toggle { flex-basis: 36px; width: 36px; height: 36px; background: var(--lima-bg); border: 1px solid var(--lima-line); }
 .lima-audio-outputs[hidden] { display: none; }
 #lima-music input[type="range"] { appearance: none; height: 4px; background: var(--lima-line); border-radius: 4px; }
 #lima-music input[type="range"]::-moz-range-thumb { width: 9px; height: 9px; border: 1px solid var(--lima-bg); border-radius: 100%; background: var(--lima-fg); }
 #lima-dock .lima-audio-outputs button { display: flex; gap: 7px; padding: 5px 7px; align-items: center; text-align: start; width: 100%; border: 0; border-radius: 6px; background: transparent; color: inherit; }
-#lima-assistant-toggle:not([floating]) { position: relative; z-index: 12; }
 #lima-music input[type="range"]::-moz-range-progress { height: 4px; background: var(--lima-ink-3); border-radius: 4px; }
 
 :root[lima-window] :is(#context_zenFolderChangeWorkspace, #context_zenFolderToSpace, #context_zen-add-domain-to-routing,
@@ -1341,9 +1079,7 @@ zen-folder:is([lima-agents], [lima-tabs], [lima-images])[collapsed] > .tab-group
 :root[lima-mini] #zen-appcontent-navbar-container,
 :root[lima-mini] #nav-bar,
 :root[lima-mini] #zen-sidebar-splitter,
-:root[lima-mini] #lima-dock,
-:root[lima-mini] #lima-assistant-button,
-:root[lima-mini] .lima-companion-float { display: none !important; }
+:root[lima-mini] #lima-dock { display: none !important; }
 /* macOS draws the close, minimize and zoom buttons where Zen's button box
    sits, at the top of the sidebar. Mini keeps just that corner: the rest of
    the sidebar stays hidden, and the box lands in the toolbar's left inset. */
@@ -1487,16 +1223,6 @@ zen-folder:is([lima-agents], [lima-tabs], [lima-images])[collapsed] > .tab-group
 .lima-emoji-hint { min-height: 15px; padding: 0 2px; color: var(--lima-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (prefers-reduced-motion: reduce) { #lima-emoji { transition: none; } }
 
-/* A workspace's status, as a dot on its Pip: needs approval (amber),
-   failed (red), finished and unseen (green). Only working Pips move. */
-zen-folder[lima-workspace][lima-status="approval"] > .tab-group-label-container > .tab-group-folder-icon::before { background: var(--lima-warning) !important; }
-zen-folder[lima-workspace][lima-status="failed"] > .tab-group-label-container > .tab-group-folder-icon::before { background: var(--lima-error) !important; }
-zen-folder[lima-workspace][lima-status="done"] > .tab-group-label-container > .tab-group-folder-icon::before {
-  content: ""; position: absolute; inset-block-start: -1px; inset-inline-end: -2px; width: 6px; height: 6px; border-radius: 50%;
-  background: var(--lima-success); box-shadow: 0 0 0 1.5px var(--lima-bg); pointer-events: none;
-}
-zen-folder[lima-workspace]:not([lima-status="working"], [lima-archiving], [lima-ai]) > .tab-group-label-container > .tab-group-folder-icon::after { animation: none !important; }
-
 /* MARK: Pinned sites (Essentials): compact 38-point tiles in one row, their
    own icons, the page's name on hover, and a quiet background and underline
    for the one you're on instead of a heavy outline. */
@@ -1518,15 +1244,6 @@ zen-folder[lima-workspace]:not([lima-status="working"], [lima-archiving], [lima-
     content: ""; position: absolute; inset-inline: 30%; bottom: 1px; height: 2px; border-radius: 2px; background: var(--lima-ink-2);
   }
   & .tab-icon-image, & .tab-icon-stack { width: 18px !important; height: 18px !important; }
-}
-
-/* Scheduled work: a small clock at the foot of the workspace's Pip. */
-zen-folder[lima-workspace][lima-scheduled] > .tab-group-label-container > .tab-group-folder-icon {
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Ccircle cx='6' cy='6' r='5' fill='%23fff' stroke='%23555' stroke-width='1.2'/%3E%3Cpath d='M6 3.4V6l1.8 1.1' fill='none' stroke='%23555' stroke-width='1.2' stroke-linecap='round'/%3E%3C/svg%3E")
-    no-repeat right 1px bottom 2px / 9px 9px !important;
-}
-:root[lima-theme="dark"] zen-folder[lima-workspace][lima-scheduled] > .tab-group-label-container > .tab-group-folder-icon {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Ccircle cx='6' cy='6' r='5' fill='%23222' stroke='%23ccc' stroke-width='1.2'/%3E%3Cpath d='M6 3.4V6l1.8 1.1' fill='none' stroke='%23ccc' stroke-width='1.2' stroke-linecap='round'/%3E%3C/svg%3E") !important;
 }
 
 /* MARK: Extended Web Surface (LimaWebSurface.sys.mjs). The toolbar sits on
@@ -1597,16 +1314,10 @@ zen-folder[lima-workspace][lima-scheduled] > .tab-group-label-container > .tab-g
 /* The archive prompt, in the sidebar card (LimaWorkspaces #archivePanel). */
 #lima-action-notice[role="dialog"] { flex-wrap: nowrap; }
 #lima-action-notice[data-tone="ok"][role="dialog"] { border-color: color-mix(in srgb, var(--lima-success) 55%, var(--lima-line)); }
-#lima-action-notice .lima-archive-location { display: grid; gap: 2px; margin-block: 3px 2px; max-inline-size: 100%; }
-#lima-action-notice .lima-archive-location > span { font-size: 10.5px; font-weight: 600; color: var(--lima-ink-2); }
-#lima-action-notice .lima-archive-location > code { font: 10.5px/1.35 ui-monospace, monospace; color: var(--lima-ink-2); overflow-wrap: anywhere; }
 #lima-dock .lima-action-buttons { margin-block-start: 4px; }
 #lima-dock .lima-action-buttons button.lima-action-primary { text-decoration: none; padding: 2px 9px; border-radius: 6px; background: var(--lima-ink); color: var(--lima-bg); }
 #lima-dock .lima-action-buttons button.lima-action-primary:hover { background: color-mix(in srgb, var(--lima-ink) 86%, transparent); }
 
-/* A workspace's Tabs folder shows only while it holds a page: an agent that
-   files its pages into its own folders leaves no empty "Tabs" behind. */
-#navigator-toolbox zen-folder[lima-tabs]:not(:has(.tabbrowser-tab:not([zen-empty-tab]))) { display: none !important; }
 /* Clipboard history in Search: type filters, previews. */
 #lima-search-scope-hint .lima-s-hint-scope[aria-pressed="true"] { background: color-mix(in srgb, var(--lima-accent) 14%, transparent); border-color: transparent; }
 #lima-search-scope-hint .lima-s-hint-scope[aria-pressed="false"] { background: transparent; border-color: var(--lima-line); }
@@ -1626,11 +1337,6 @@ zen-folder[lima-workspace][lima-scheduled] > .tab-group-label-container > .tab-g
 #lima-teach button { appearance: none; height: 20px; padding: 0 9px; border: 0; border-radius: 999px; background: var(--lima-ink); color: var(--lima-bg); font: 600 11.5px/1 -apple-system, sans-serif; }
 #lima-teach button.ghost { background: transparent; color: var(--lima-ink-2); }
 @media (prefers-reduced-motion: reduce) { .lima-teach-dot { animation: none; } }
-/* A conversation with Autonomous mode on: a small lightning mark after its name. */
-#navigator-toolbox .tabbrowser-tab[lima-autonomous] > .tab-stack > .tab-content::after {
-  content: "⚡"; order: 1; flex: none; margin-inline: 2px; font-size: 10px; color: var(--lima-ink-2);
-}
-#navigator-toolbox .tabbrowser-tab[lima-autonomous] > .tab-stack > .tab-content > :is(.tab-close-button, .tab-reset-button) { order: 2; }
 /* Browsing Rewind, left of Back: Back's own arrow with one more chevron. An
    ordinary toolbar icon, so its size, colour and hover are always Back's. */
 #lima-rewind-button { list-style-image: url("resource://lima-ui/marks/rewind.svg") !important; }
@@ -1730,52 +1436,3 @@ zen-folder[lima-workspace][lima-scheduled] > .tab-group-label-container > .tab-g
   &[collapsed] .tabbrowser-tab:not([visuallyselected]) { display: none !important; }
 }
 :root[lima-window]:not([zen-sidebar-expanded="true"]) .zen-workspace-normal-tabs-section tab-group:not([split-view-group]) > .tab-group-label-container { display: none; }
-
-/* Provider subagents are sidebar controls. Only an explicit click opens a tab. */
-.lima-provider-subagents {
-  margin-inline: 24px 4px;
-  font-size: 11px;
-  color: var(--lima-ink-2, inherit);
-
-  & ul { list-style: none; margin: 0; padding-inline-start: 8px; }
-  & ul ul { border-inline-start: 1px solid color-mix(in srgb, currentColor 9%, transparent); margin-inline-start: 6px; }
-  & summary { cursor: pointer; min-block-size: 22px; display: flex; align-items: center; gap: 4px; border-radius: 6px; padding-inline: 4px; }
-  & summary:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
-  & > summary { font-weight: 500; }
-  & .lima-agent-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  & button {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    width: 100%;
-    min-block-size: 26px;
-    padding: 0 4px;
-    border: 0;
-    border-radius: 6px;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    text-align: start;
-    cursor: pointer;
-  }
-  & button:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
-  & button:focus-visible { outline: 2px solid var(--lima-ink, currentColor); outline-offset: -2px; }
-  & button strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--lima-ink, inherit); }
-  & button span { flex: none; opacity: .7; }
-  & .lima-agent-history > summary { opacity: .75; }
-}
-/* Status: one dot, colour by state. Only a working agent moves. */
-.lima-agent-dot {
-  flex: none; width: 6px; height: 6px; border-radius: 50%;
-  background: color-mix(in srgb, currentColor 40%, transparent);
-}
-.lima-provider-subagents button[data-status="working"] .lima-agent-dot { background: #c27a3a; animation: lima-assistant-breathe 2s ease-in-out infinite; }
-.lima-provider-subagents button[data-status="attention"] .lima-agent-dot { background: #d0435f; }
-.lima-provider-subagents button[data-status="attention"] span { color: #d0435f; opacity: 1; }
-.lima-provider-subagents button:is([data-status="waiting"], [data-status="queued"], [data-status="paused"]) .lima-agent-dot { background: #c9a227; }
-.lima-provider-subagents button[data-status="completed"] .lima-agent-dot { background: #3f8f5a; }
-.lima-provider-subagents button[data-status="failed"] .lima-agent-dot { background: #d0435f; border-radius: 1px; }
-.lima-provider-subagents button:is([data-status="disconnected"], [data-status="cancelled"]) .lima-agent-dot { background: transparent; box-shadow: inset 0 0 0 1px currentColor; opacity: .6; }
-@media (prefers-reduced-motion: reduce) { .lima-agent-dot { animation: none !important; } }
-zen-folder[collapsed] .lima-provider-subagents,
-:root:not([zen-sidebar-expanded="true"]) .lima-provider-subagents { display: none; }
