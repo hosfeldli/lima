@@ -44,6 +44,18 @@ const done = arguments[arguments.length - 1];
   LimaZen.moveTabToSpace(window, tab, id);
   result.tabs = [...LimaZen.allTabs(window)].includes(tab) && LimaZen.inActiveSpace(window, tab) && gBrowser.selectedTab === selected &&
     tab.getAttribute("zen-workspace-id") === id;
+  // A sync ID: an existing one is kept, and a tab Zen hasn't keyed yet gets
+  // one straight away, which its session record then carries.
+  const keyed = tab.id;
+  const fresh = gBrowser.addTab("https://example.com/zen-adapter-sync", { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+    inBackground: true, createLazyBrowser: true, lazyTabTitle: "Adapter sync" });
+  const freshID = LimaZen.tabSyncId(window, fresh);
+  const { TabState } = ChromeUtils.importESModule("moz-src:///browser/components/sessionstore/TabState.sys.mjs");
+  result.syncId = !!keyed && LimaZen.tabSyncId(window, tab) === keyed && !!freshID && fresh.id === freshID &&
+    TabState.collect(fresh).zenSyncId === freshID;
+  await wait(300);
+  result.syncIdStable = fresh.id === freshID;
+  gBrowser.removeTab(fresh, { animate: false });
   // Temporary groups below the Tabs header, but not split views.
   const other = gBrowser.addTab("https://example.org/zen-adapter", { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
     inBackground: true, createLazyBrowser: true, lazyTabTitle: "Adapter two" });
