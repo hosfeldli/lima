@@ -1,4 +1,5 @@
 /* Preferences and browser events for rendering the native sidebar rows. */
+import { LimaZen } from "resource://lima/LimaZenAdapter.sys.mjs";
 import { SIDEBAR_PREFS, sidebarWidth } from "resource://lima/LimaSidebarActions.sys.mjs";
 import { tabURL } from "resource://lima/LimaTabs.sys.mjs";
 import { LAZY_ROW_THRESHOLD, closeButtonMode, domainExtraHeight, domainsFit, shouldLazyRender, tabDomain } from "resource://lima-ui/sidebar-appearance.sys.mjs";
@@ -46,7 +47,7 @@ export const LimaSidebarAppearance = {
     };
     const updateLazyRows = () => {
       frame = 0;
-      const tabs = win.gZenWorkspaces?.allStoredTabs ?? gBrowser.tabs;
+      const tabs = LimaZen.allTabs(win);
       // TabClose fires before Zen removes the row. Ignore closing tabs for
       // the threshold, and exclude Zen's hidden placeholder tabs.
       let count = 0;
@@ -76,7 +77,7 @@ export const LimaSidebarAppearance = {
       lazyRows = prefs.getBoolPref(SIDEBAR_PREFS.lazyRows[0], SIDEBAR_PREFS.lazyRows[2]);
       scheduleCount();
       if (showDomains && !wasShowingDomains) {
-        for (const tab of win.gZenWorkspaces?.allStoredTabs ?? gBrowser.tabs) updateTab(tab);
+        for (const tab of LimaZen.allTabs(win)) updateTab(tab);
       }
       if (wasShowingDomains !== showDomains || showDomains) win.limaRelayoutFolders?.();
     };

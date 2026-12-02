@@ -10,6 +10,7 @@
  * Calendar essentials that show your unread counts). Settings → General →
  * Tabs sets the time, or turns it off. */
 
+import { LimaZen } from "resource://lima/LimaZenAdapter.sys.mjs";
 import { callProtection } from "resource://lima/LimaCallProtection.sys.mjs";
 
 const PREF = "lima.tabs.unloadAfterMinutes";
@@ -44,7 +45,7 @@ export const LimaMemory = {
       if (win.closed) return;
       const after = unloadAfterMs();
       if (!after) return;
-      const tabs = win.gZenWorkspaces?.allStoredTabs ?? win.gBrowser.tabs;
+      const tabs = LimaZen.allTabs(win);
       let unloaded = 0;
       for (const tab of [...tabs]) {
         if (!canUnload(tab, { after })) continue;

@@ -4,6 +4,7 @@
  * ID, never by number or node: a number is wrong once anything else moves,
  * and a closed tab or removed folder comes back as a different node. */
 
+import { LimaZen } from "resource://lima/LimaZenAdapter.sys.mjs";
 import { preserveFolderDisclosure } from "resource://lima/LimaFolderDisclosure.sys.mjs";
 
 /** A stable ID for a tab while it's open. Undo gives it to the tab again. */
@@ -41,7 +42,7 @@ export const whereabouts = node => JSON.stringify([parentOf(node)?.id ?? null, n
 
 /** Every row in this window by key. */
 export function rowsByKey(win) {
-  const tabs = [...(win.gZenWorkspaces?.allStoredTabs ?? win.gBrowser.tabs)].filter(tab => !tab.closing && isRow(tab));
+  const tabs = [...(LimaZen.allTabs(win))].filter(tab => !tab.closing && isRow(tab));
   return new Map([...tabs, ...win.document.querySelectorAll("zen-folder, tab-group")].filter(node => node.isConnected)
     .map(node => [rowKey(node), node]));
 }
@@ -49,8 +50,7 @@ export function rowsByKey(win) {
 function container(win, place) {
   const parent = place.parent && win.document.getElementById(place.parent);
   if (isGroup(parent)) return { parent, node: parent.groupContainer ?? parent };
-  const manager = win.gZenWorkspaces;
-  const space = manager.workspaceElement(place.space) ?? manager.workspaceElement(manager.activeWorkspace);
+  const space = LimaZen.spaceElement(win, place.space) ?? LimaZen.activeSpace(win);
   return { parent: null, node: place.pinned ? space.pinnedTabsContainer : space.tabsContainer };
 }
 

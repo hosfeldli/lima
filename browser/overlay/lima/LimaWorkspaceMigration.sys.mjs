@@ -1,4 +1,5 @@
 /* One-time conversion of saved workspace records and live folders. */
+import { LimaZen } from "resource://lima/LimaZenAdapter.sys.mjs";
 import { LimaBridge } from "resource://lima/LimaBridge.sys.mjs";
 import { flattenSidebar } from "resource://lima/LimaSidebarLayout.sys.mjs";
 import { folderIconURL, setFolderColor, setFolderIcon } from "resource://lima/LimaFolderIcons.sys.mjs";
@@ -43,11 +44,11 @@ function importURL(raw, { webOnly = false } = {}) {
 
 function currentWindows() {
   return lazy.BrowserWindowTracker.getOrderedWindows({ private: false })
-    .filter(win => !lazy.PrivateBrowsingUtils.isWindowPrivate(win) && !win.closed && !win.limaMini && win.gBrowser && win.gZenWorkspaces?.activeWorkspaceElement);
+    .filter(win => !lazy.PrivateBrowsingUtils.isWindowPrivate(win) && !win.closed && !win.limaMini && win.gBrowser && LimaZen.activeSpace(win));
 }
 
 function newFolder(win, name, parent, collapsed) {
-  const space = parent?.closest("zen-workspace")?.id ?? win.gZenWorkspaces.activeWorkspace;
+  const space = parent?.closest("zen-workspace")?.id ?? LimaZen.activeSpaceId(win);
   const folder = win.gZenFolders.createFolder([], { label: name, collapsed, workspaceId: space });
   if (!folder) throw new Error("Could not create a folder for the imported tabs.");
   if (parent) putAt(win, folder, { parent: parent.id, space, pinned: true, before: [], after: [] });
@@ -139,7 +140,7 @@ function ordinaryRows(win) {
     folder.querySelector(":scope > .tab-group-label-container .lima-workspace-disclosure")?.remove();
     folder.querySelector(":scope > .lima-workspace-extras")?.remove();
   }
-  for (const tab of win.gZenWorkspaces.allStoredTabs) {
+  for (const tab of LimaZen.allTabs(win)) {
     for (const name of tabs) tab.removeAttribute(name);
     for (const key of values) {
       if (lazy.SessionStore.getCustomTabValue(tab, key)) lazy.SessionStore.deleteCustomTabValue(tab, key);

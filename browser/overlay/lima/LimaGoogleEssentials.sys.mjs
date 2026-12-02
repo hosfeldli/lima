@@ -1,3 +1,4 @@
+import { LimaZen } from "resource://lima/LimaZenAdapter.sys.mjs";
 import { tabURL } from "resource://lima/LimaTabs.sys.mjs";
 
 const origins = { mail: "https://mail.google.com", calendar: "https://calendar.google.com" };
@@ -15,7 +16,7 @@ function serviceFor(url) {
 }
 
 function matchingTabs(win) {
-  const source = win.gZenWorkspaces?.allStoredTabs ?? win.gBrowser.tabs;
+  const source = LimaZen.allTabs(win);
   const tabs = [...source].filter(tab => tab.isConnected && !tab.closing && tab.hasAttribute("zen-essential"));
   const selected = tabs.indexOf(win.gBrowser.selectedTab);
   if (selected > 0) tabs.unshift(...tabs.splice(selected, 1));
