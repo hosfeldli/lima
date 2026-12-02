@@ -1,7 +1,6 @@
 import { LimaBridge } from "resource://lima/LimaBridge.sys.mjs";
+import { LimaMCPTools } from "resource://lima/LimaMCPTools.sys.mjs";
 import { LimaNotesBookmarks } from "resource://lima/LimaNotesBookmarks.sys.mjs";
-import { LimaTabCleanup } from "resource://lima/LimaBrowsingRewind.sys.mjs";
-import { LimaTabs } from "resource://lima/LimaTabs.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -21,17 +20,7 @@ async function answer(request) {
     .find(window => !window.limaMini && !lazy.PrivateBrowsingUtils.isWindowPrivate(window));
   if (!win) throw new Error("Open a regular Lima window.");
   if (Object.hasOwn(noteRequests, request.kind)) return noteRequests[request.kind](request);
-  if (request.kind === "tabsProposeCleanup") {
-    LimaTabs.openOrFocus(win, "about:lima?view=cleanup", { background: true });
-    return { opened: true, message: "The cleanup review is open in a background tab." };
-  }
-  if (request.kind === "tabsAnalyze") {
-    const { total, protected: protectedTabs, suggestions } = LimaTabCleanup.analyze(win, null);
-    return { total, protected: protectedTabs.length,
-      suggestions: suggestions.filter(entry => !["file", "empty", "folders"].includes(entry.id))
-        .map(entry => ({ category: entry.id, title: entry.title, detail: entry.detail,
-          tabs: entry.changes.map(({ title, action, destination }) => ({ title, action, destination })) })) };
-  }
+  if (LimaMCPTools.handles(request.kind)) return LimaMCPTools.answer(request);
   throw new Error("This browser request has been retired.");
 }
 

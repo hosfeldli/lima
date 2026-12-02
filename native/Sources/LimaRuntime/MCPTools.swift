@@ -178,7 +178,8 @@ enum MCPTools {
         if output["type"]?.stringValue == "image", let png = output["png"]?.stringValue {
             return .object(["content": .array([.object(["type": .string("image"), "data": .string(png), "mimeType": .string("image/png")])])])
         }
-        let text = output.stringValue ?? String(decoding: (try? JSONEncoder().encode(output)) ?? Data(), as: UTF8.self)
+        // A command's text result is just its text.
+        let text = output.stringValue ?? (output["type"]?.stringValue == "text" ? output["text"]?.stringValue : nil) ?? String(decoding: (try? JSONEncoder().encode(output)) ?? Data(), as: UTF8.self)
         return .object(["content": .array([.object(["type": .string("text"), "text": .string(text)])])])
     }
 
