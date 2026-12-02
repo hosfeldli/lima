@@ -53,6 +53,7 @@ ui-test: browser
 	python3 browser/tests/folder_rules.py build/Lima.app
 	python3 browser/tests/mcp_access.py build/Lima.app
 	python3 browser/tests/mcp_client.py build/Lima.app
+	python3 browser/tests/command_palette.py build/Lima.app
 	python3 browser/tests/notebook_capture.py build/Lima.app
 
 visual: browser
