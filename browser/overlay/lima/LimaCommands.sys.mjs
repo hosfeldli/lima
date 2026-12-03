@@ -249,9 +249,16 @@ const BUILTINS = [
     aliases: ["research", "compare options"],
     form: { type: "object", properties: { topic: { type: "string", title: "What you're researching" } } },
     run: (ctx, values) => capability(ctx, "research.new", values.topic ?? "") },
-  { id: "recipe", title: "Import Recipe from This Page", description: "Ingredients and steps as a note", icon: "note", group: "Notes", order: 8,
-    contexts: ["page"], aliases: ["save recipe", "cooking"],
+  { id: "recipe", title: "Save Recipe to Notebook", description: "Ingredients, steps, timers and a timeline", icon: "note", group: "Notes", order: 8,
+    contexts: ["page"], aliases: ["import recipe", "save recipe", "cooking", "recipe timer"],
     run: async ctx => { const result = await lazy.LimaRecipes.importFrom(ctx.win); return result?.error ? { notice: result.error } : undefined; } },
+  { id: "recipe-timer-sound", title: "Recipe Timer Sound", description: "Turn the chime for finished recipe timers on or off", icon: "volume", group: "Notes", order: 9,
+    aliases: ["kitchen timer", "timer chime", "timer sound"],
+    run: () => {
+      const on = !Services.prefs.getBoolPref("lima.recipes.timerSound", true);
+      Services.prefs.setBoolPref("lima.recipes.timerSound", on);
+      return { notice: on ? "Recipe timers chime when they finish" : "Recipe timers finish quietly" };
+    } },
 
   // Tools
   // The calculator answers in Search as you type; "=" shows your recent

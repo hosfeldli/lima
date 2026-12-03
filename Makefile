@@ -66,6 +66,7 @@ ui-test: browser
 	python3 browser/tests/sidebar_popups.py build/Lima.app
 	python3 browser/tests/app_lock.py build/Lima.app
 	python3 browser/tests/censor_mode.py build/Lima.app
+	python3 browser/tests/recipe_import.py build/Lima.app
 
 visual: browser
 	python3 browser/tests/visual/visual.py build/Lima.app

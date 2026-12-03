@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { convertIngredient, findRecipes, formatQuantity, ingredientLine, minutes, parseIngredient, recipeFrom, scaleIngredient, shoppingList, stepMinutes, substitution } from "../overlay/lima/ui/recipe.sys.mjs";
+import { readFileSync } from "node:fs";
+import { convertIngredient, formatQuantity, ingredientLine, minutes, parseIngredient, recipeFrom, recipeTimeline, scaleIngredient, shoppingList, stepMinutes, stepTimers, substitution } from "../overlay/lima/ui/recipe.sys.mjs";
+import { detectRecipe, findRecipes, parseJSONLD } from "../overlay/lima/ui/recipe-detect.sys.mjs";
+import { parseHTML } from "./mini-dom.mjs";
 
 test("ingredients keep their quantity, unit, measure and notes", () => {
   assert.deepEqual(parseIngredient("2 1/2 cups (300 g) all-purpose flour, sifted"),
@@ -53,4 +56,124 @@ test("a shopping list adds up the same ingredient across recipes", () => {
   const list = shoppingList([{ ingredients: [parseIngredient("200 g flour"), parseIngredient("2 eggs")] }, { ingredients: [parseIngredient("300 g flour"), parseIngredient("1 egg")] }]);
   assert.deepEqual(list, ["500 g flour", "3 eggs"]);
   assert.match(substitution("buttermilk"), /lemon/);
+});
+
+/* Saved recipe pages, one per common way sites publish recipes. Each must
+ * come out with the right title, yield, times, ingredients and steps. */
+const FIXTURES = {
+  "wprm-yoast-graph.html": { from: "json-ld", title: "Creamy Tuscan Chicken Pasta", servings: 4, prep: 10, cook: 25, total: 35, author: "Maya Ortiz",
+    ingredients: [11, "12 oz penne pasta", "3 cups baby spinach"], steps: [5, "Bring a large pot", "Stir in the parmesan"], sections: ["Chicken", "Sauce"],
+    appendix: { equipment: ["12-inch skillet", "Large pot"], cuisine: ["Italian"], rating: { value: 4.9, count: 212 }, storage: /keeps in the fridge/, substitutions: /shrimp/ } },
+  "tasty-broken-json.html": { from: "json-ld", title: "Brown Butter Chocolate Chip Cookies", servings: 24, yield: "24 cookies", prep: 20, cook: 20, total: 160, author: "Jess O’Neill",
+    ingredients: [9, "1 cup (226g) unsalted butter", "1 1/2 cups (255g) semisweet chocolate chips"], steps: [6, "Brown the butter", "Sprinkle with flaky salt"],
+    appendix: { equipment: ["Stand mixer", "2 rimmed baking sheets"], storage: /airtight/, rating: { value: 4.9, count: 96 } } },
+  "news-cooking-array.html": { from: "json-ld", title: "Miso-Butter Roast Chicken With Acorn Squash Panzanella", servings: 4, prep: null, cook: null, total: 105,
+    author: "Priya Natarajan and Sam Keller", ingredients: [17, "1 (3½–4-lb.) whole chicken", "2 tsp. white wine vinegar"], steps: [7, "Pat chicken dry", "Whisk flour into the drippings"],
+    appendix: { cuisine: ["Japanese"], notes: /toast it in the oven/, storage: /2 days ahead/, nutrition: 10 } },
+  "broadcaster-main-entity.html": { from: "json-ld", title: "Easy chicken korma", servings: 4, prep: 10, cook: 30, total: 40, author: "Anjali Mehra",
+    ingredients: [12, "1 onion, chopped", "toasted flaked almonds, to serve"], steps: [4, "Put the onion, garlic and ginger", "Remove the pan from the heat"],
+    difficulty: "Easy", appendix: { diet: ["Gluten free"], storage: /freeze in portions/, rating: { value: 4.5, count: 861 } } },
+  "food-lab-cdata.html": { from: "json-ld", title: "Foolproof Pan Pizza", servings: 2, prep: 15, cook: 20, total: 540, author: "Kenji Alvarez",
+    ingredients: [8, "2 cups (10 ounces; 280g) all-purpose or bread flour", "2 ounces (55g) sliced pepperoni (optional)"], steps: [5, "Combine flour, salt, yeast", "Loosen the pizzas"],
+    appendix: { equipment: ["Two 10-inch cast iron skillets"], storage: /refrigerated for up to 3 days/, notes: /bread flour gives/ } },
+  "microdata-classic.html": { from: "microdata", title: "Grandma Ruth's Banana Bread", servings: 1, yield: "1 loaf (10 slices)", prep: 15, cook: 60, total: 75, author: "Ruth Halvorsen",
+    ingredients: [8, "3 very ripe bananas, mashed", "1 1/2 cups all-purpose flour"], steps: [5, "Preheat the oven to 350°F", "Cool in the pan for 10 minutes"],
+    appendix: { rating: { value: 4.6, count: 1284 }, storage: /freeze for 3 months/ } },
+  "rdfa-lite.html": { from: "rdfa", title: "Shakshuka with Feta", servings: 4, prep: 10, cook: 25, total: null, author: "Leila Haddad",
+    ingredients: [9, "2 tbsp olive oil", "100 g feta, crumbled"], steps: [5, "Heat the oil in a deep skillet", "Scatter with feta"],
+    appendix: { equipment: ["12-inch skillet with a lid"], cuisine: ["Middle Eastern"], course: ["Breakfast"] } },
+  "blog-no-schema.html": { from: "page", title: "My Weeknight Black Bean Soup", servings: 6, prep: 15, cook: 40, total: null, author: "Tom Becker",
+    ingredients: [11, "2 tablespoons olive oil", "Sour cream and cilantro, for serving"], steps: [5, "Heat the olive oil", "Stir in the lime juice"],
+    appendix: { storage: /keeps in the fridge for 4 days/, substitutions: /No immersion blender/ } },
+  "blog-paragraph-steps.html": { from: "page", title: "Blueberry Oat Muffins", servings: 12, yield: "12 muffins", prep: null, cook: null, total: 35,
+    ingredients: [10, "1 cup rolled oats", "1 1/4 cups blueberries, fresh or frozen"], steps: [5, "Soak the oats in the buttermilk", "Cool in the tin"], appendix: { notes: /Frozen blueberries/ } },
+  "string-instructions.html": { from: "json-ld", title: "Slow-Cooker Beef Ragù", servings: 8, prep: 25, cook: 480, total: 505, author: "Daniela Russo",
+    ingredients: [11, "2 tbsp olive oil", "Parmesan & pappardelle, to serve"], steps: [5, "Heat the oil in a large frying pan", "Shred the beef"],
+    appendix: { equipment: ["Slow cooker (at least 5 litres)", "Large frying pan"] } },
+  "carousel-and-sections.html": { from: "json-ld", title: "Lemon ricotta pancakes with blueberry compote", servings: 4, prep: 15, cook: 25, total: null, author: "Brunch Club Test Kitchen",
+    ingredients: [11, "250 g ricotta", "Greek yoghurt, to serve"], steps: [5, "Put the blueberries", "Serve stacked"], sections: ["For the compote", "For the pancakes"],
+    appendix: { diet: ["Vegetarian"], substitutions: /cottage cheese/ } },
+  "plugin-markup-only.html": { from: "page", title: "Overnight Focaccia", servings: 12, yield: "12 squares", prep: 20, cook: 25, total: null, author: "Hannah Lindqvist",
+    ingredients: [7, "500 g bread flour", "2 sprigs rosemary"], steps: [5, "Whisk the flour, salt and yeast", "Bake for 25 minutes"],
+    appendix: { equipment: ["9x13-inch metal pan"], storage: /Reheat leftovers/, nutrition: 1 } },
+  "partial-schema.html": { from: "json-ld", title: "Classic Guacamole", servings: 2, yield: "2 cups", prep: null, cook: null, total: 10,
+    ingredients: [7, "3 ripe avocados", "3 tbsp chopped cilantro"], steps: [4, "Halve the avocados", "Press plastic wrap"] },
+};
+
+const fixture = name => parseHTML(readFileSync(new URL(`./fixtures/recipes/${name}`, import.meta.url), "utf8"));
+
+for (const [name, want] of Object.entries(FIXTURES)) {
+  test(`recognizes ${name}`, () => {
+    const recipe = detectRecipe(fixture(name), { url: `https://recipes.example/${name}` });
+    assert.ok(recipe, "recognized");
+    assert.equal(recipe.detectedFrom, want.from);
+    assert.equal(recipe.title, want.title);
+    assert.equal(recipe.servings, want.servings);
+    assert.equal(recipe.yieldText, want.yield ?? "");
+    assert.deepEqual([recipe.prepMinutes, recipe.cookMinutes, recipe.totalMinutes], [want.prep, want.cook, want.total]);
+    if (want.author) assert.equal(recipe.author, want.author);
+    const [count, firstIngredient, lastIngredient] = want.ingredients;
+    assert.equal(recipe.ingredients.length, count);
+    assert.equal(recipe.ingredients[0].text, firstIngredient);
+    assert.equal(recipe.ingredients.at(-1).text, lastIngredient);
+    const [steps, firstStep, lastStep] = want.steps;
+    assert.equal(recipe.steps.length, steps);
+    assert.ok(recipe.steps[0].text.startsWith(firstStep), recipe.steps[0].text);
+    assert.ok(recipe.steps.at(-1).text.startsWith(lastStep), recipe.steps.at(-1).text);
+    assert.ok(recipe.steps.every(step => step.text.length > 10 && !/<|&[a-z]+;/.test(step.text)), "steps are clean text");
+    if (want.sections) assert.deepEqual([...new Set(recipe.steps.map(step => step.section))], want.sections);
+    if (want.difficulty) assert.equal(recipe.difficulty.label, want.difficulty);
+    for (const [key, value] of Object.entries(want.appendix ?? {})) {
+      const got = recipe.appendix[key];
+      if (value instanceof RegExp) assert.ok(got.some(line => value.test(line)), `${key}: ${JSON.stringify(got)}`);
+      else if (key === "nutrition") assert.equal(got?.rows.length, value);
+      else assert.deepEqual(got, value, key);
+    }
+  });
+}
+
+test("pages that only mention food aren't recipes", () => {
+  assert.equal(detectRecipe(fixture("not-a-recipe-article.html"), { url: "https://news.example/budget" }), null);
+  assert.equal(detectRecipe(fixture("not-a-recipe-product.html"), { url: "https://shop.example/ketchup" }), null);
+});
+
+test("JSON-LD as sites publish it: broken, wrapped, referenced", () => {
+  assert.equal(parseJSONLD('{"name": "A\nB", "x": [1, 2,],}').name, "A\nB");
+  assert.equal(parseJSONLD("//<![CDATA[\n{\"a\": 1}\n//]]>").a, 1);
+  assert.equal(parseJSONLD("<!--\n{\"a\": 2}\n-->").a, 2);
+  const [recipe] = findRecipes({ "@graph": [{ "@id": "#p", "@type": "Person", name: "Ada" }, { "@type": "schema:Recipe", name: "Bread", author: { "@id": "#p" } }] });
+  assert.equal(recipe.author.name, "Ada");
+});
+
+test("step timers read the durations cooks write", () => {
+  const one = text => stepTimers(text).map(({ minutes, max, passive, perSide }) => ({ minutes, max, passive, perSide }));
+  assert.deepEqual(one("Simmer for 20 minutes."), [{ minutes: 20, max: null, passive: false, perSide: false }]);
+  assert.deepEqual(one("Let the dough rise for 1 to 2 hours."), [{ minutes: 60, max: 120, passive: true, perSide: false }]);
+  assert.deepEqual(one("Chill overnight."), [{ minutes: 480, max: 720, passive: true, perSide: false }]);
+  assert.deepEqual(one("Sear for 5 to 6 minutes per side"), [{ minutes: 5, max: 6, passive: false, perSide: true }]);
+  assert.equal(one("Rest for at least 8 hours and up to 24 hours")[0].max, 1440);
+  assert.equal(one("Bake for 50 minutes to 1 hour")[0].max, 60);
+  assert.equal(one("Cook for 1 hour 30 minutes")[0].minutes, 90);
+  assert.equal(one("Whisk for 30 seconds")[0].minutes, 0.5);
+  assert.equal(one("Cook for an hour and a half")[0].minutes, 90);
+  assert.deepEqual(one("About 30 minutes before baking, preheat the oven."), [], "a lead time isn't a timer");
+  assert.deepEqual(one("Cut into 1-inch pieces and heat to 350°F."), []);
+  assert.equal(minutes("1 hr 15 mins"), 75);
+  assert.equal(minutes("P0DT8H0M"), 480);
+});
+
+test("the timeline overlaps what can happen meanwhile", () => {
+  const timeline = recipeTimeline({ totalMinutes: null, steps: [
+    { text: "Salt the chicken and let it sit for 1 hour." },
+    { text: "Meanwhile, cut the squash into wedges and toss with butter." },
+    { text: "Roast for 45 minutes." },
+    { text: "About 10 minutes before the chicken is done, warm the plates." },
+  ] });
+  const [rest, meanwhile, roast, plates] = timeline.entries;
+  assert.ok(rest.passive && rest.duration === 60);
+  assert.ok(meanwhile.start < rest.end, "meanwhile runs during the rest");
+  assert.equal(roast.start, 60);
+  assert.equal(plates.start, 95, "a lead step finishes as the step before does");
+  assert.equal(timeline.total, 105);
+  assert.ok(timeline.handsOff >= 90);
 });

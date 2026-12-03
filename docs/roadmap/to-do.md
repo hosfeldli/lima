@@ -52,10 +52,10 @@ condensed to its items.
 - [x] Replace Keychain storage of the encryption key (6.0.1: sealed to the Secure Enclave)
 
 ### Recipes
-- [ ] Recipe recognition doesn't work; make it work very well
-- [ ] Pull in extra recipe details and put them in an appendix
-- [ ] Timings derived into a timeline for the whole recipe, with built-in timers
-- [ ] Recipe pages look distinctly like recipes
+- [x] Recipe recognition doesn't work; make it work very well (JSON-LD incl. broken JSON, microdata, RDFa and pages without schema; recognized on load, Save Recipe in the page menu; 13 fixture pages tested)
+- [x] Pull in extra recipe details and put them in an appendix (notes, storage, swaps, equipment, nutrition, cuisine, course, diet, rating, source)
+- [x] Timings derived into a timeline for the whole recipe, with built-in timers (inline step timers that survive reloads, Cook along, chime and toast)
+- [x] Recipe pages look distinctly like recipes (photo, key facts, side-by-side ingredients and method, serif step numbers, print styles)
 
 ### Identity and the day
 - [x] Updates change the app's icon too (6.0.1 re-registers the app after an update)
