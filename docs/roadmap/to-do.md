@@ -46,9 +46,9 @@ condensed to its items.
 - [x] When an automation exists for the page you're on, show its icon in the toolbar (6.1: a bolt in the address field runs it)
 
 ### Security and privacy
-- [ ] Better security overall
-- [ ] Optional PIN when opening Lima
-- [ ] Censor mode: all text on screen becomes random characters
+- [x] Better security overall (6.1: review of the bridge, MCP, actors, about:lima, updates and the device key; fixes listed in the commit)
+- [x] Optional PIN when opening Lima (6.1: Settings → Privacy & Security, Touch ID or Mac password, MCP waits while locked)
+- [x] Censor mode: all text on screen becomes random characters (6.1: ⌃⌘H, ⌘K and the sidebar ⋯ menu)
 - [x] Replace Keychain storage of the encryption key (6.0.1: sealed to the Secure Enclave)
 
 ### Recipes

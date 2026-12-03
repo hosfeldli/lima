@@ -22,6 +22,7 @@ const PERSONAL_METHODS = new Set(["mcp.external", "mcp.access.connections", "mcp
   "mcp.connection.list", "mcp.connection.add", "mcp.connection.remove", "mcp.connection.inspect", "mcp.connection.tool",
   "mcp.connection.resource", "mcp.connection.cancel", "mcp.connection.pin", "clipboard.settings", "clipboard.clear", "shortcuts.extract",
   "system.permissions", "system.openSettings", "system.previousApp", "support.report", "support.diagnostics", "data.export", "data.exportConversations", "storage.restoreSnapshot",
+  "storage.exportRecoveryKey", "storage.snapshotNow",
 ]);
 
 function isWelcomePage(browser) {
@@ -115,6 +116,11 @@ export class LimaParent extends JSWindowActorParent {
         if (method.startsWith("pages.") && (!win || lazy.PrivateBrowsingUtils.isWindowPrivate(win))) {
           return { ok: false, code: "not_authorized", message: "This feature uses saved data from regular windows." };
         }
+        // A personal method is refused outside Settings even when its
+        // namespace (storage.) is otherwise open to Lima pages.
+        if (personal && !personalAllowed) {
+          return { ok: false, code: "not_authorized", message: "Open Lima Settings to do this." };
+        }
         if (!personalAllowed && !rewindAllowed && !ALLOWED_PREFIXES.some(p => method.startsWith(p)) && !ALLOWED_METHODS.has(method)) {
           return { ok: false, code: "not_authorized", message: `${method} is not available to Lima pages` };
         }
@@ -143,7 +149,7 @@ export class LimaParent extends JSWindowActorParent {
       }
       case "replaceURL": {
         const browser = this.browsingContext.top.embedderElement;
-        if (browser && message.data.url.startsWith("about:lima")) {
+        if (browser && /^about:lima(\?|#|$)/.test(String(message.data?.url ?? ""))) {
           browser.loadURI(Services.io.newURI(message.data.url), {
             triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
             loadFlags: Ci.nsIWebNavigation.LOAD_FLAGS_REPLACE_HISTORY,
@@ -223,6 +229,15 @@ export class LimaParent extends JSWindowActorParent {
         const tab = win.gBrowser.getTabForBrowser(browser);
         if (tab) win.gBrowser.removeTab(tab);
         return null;
+      }
+      // Require a PIN to open Lima: from Settings → Privacy & Security only.
+      case "appLock": {
+        if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win) || win.gBrowser.selectedBrowser !== browser) {
+          throw new Error("Change Lima's PIN in Settings → Privacy & Security.");
+        }
+        const { LimaAppLock } = ChromeUtils.importESModule("resource://lima/LimaAppLock.sys.mjs");
+        const data = payload && typeof payload === "object" ? payload : {};
+        return LimaAppLock.manage(win, String(data.action ?? "status"), data);
       }
       case "updateStatus":
       case "checkForUpdate":

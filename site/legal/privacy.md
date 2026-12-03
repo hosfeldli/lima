@@ -12,6 +12,7 @@ The same encrypted store keeps, all on your Mac:
 - **Browsing Rewind (the timeline)**: pages you closed, cleared or archived, with the folder they were in, for 30 days (up to 10,000 entries), and a small encrypted picture of pages you looked at or closed, within the space you choose (200 MB to start, oldest first). Pictures are never taken of pages that look like sign-in, payment, bank, mail or health pages, or of sites you exclude. You can turn them off under Privacy & Security → Advanced, and clearing History deletes them. Private windows are never recorded.
 - **Clipboard history**, only if you turn it on: what you copy, for 7 days by default. Password managers, apps you exclude, items apps mark as passwords or one-time codes, and text that looks like a key or token are never kept.
 - **Automations** you create, with their last 20 runs and why any stopped, and the grants and 30-day activity log of apps you connect over MCP.
+- **Your PIN**, only if you turn on Require a PIN to open Lima: a salted, slow hash of it (never the PIN itself) and a count of wrong tries. Touch ID and your Mac's password are checked by macOS; Lima never sees them.
 
 Your Today settings (whether it opens each day, and the city or rounded location its weather is for) live in your browser profile on your Mac.
 
@@ -86,6 +87,7 @@ We announce material changes in the release notes and on this website before the
 - **December 3, 2026 (Lima 6.1).** Apps you connect over MCP are allowed once, when you sign off for them, instead of asking for each kind of access. Connect edits the app's own settings file on your Mac, with a backup. Lima no longer adds new connections to other MCP servers.
 - **December 3, 2026 (Lima 6.1).** Explained that the music player reads how loud a playing tab is, on your Mac, so its notes keep time, and keeps nothing.
 - **December 3, 2026 (Lima 6.1).** Added the Google Mail and Calendar connection (off until you turn it on; it reads your open Gmail and Calendar tabs on your Mac and contacts no one), the Calendar app (only after macOS asks you), and Today, whose weather comes from Open-Meteo for a place you choose, rounded to about a kilometre.
+- **December 3, 2026 (Lima 6.1).** Added the optional PIN that opens Lima, which is kept only as a salted hash in the encrypted store, and Censor Mode, which changes only what's drawn on your screen and keeps and sends nothing.
 - **December 3, 2026 (Lima 6.0.1).** The key that encrypts your notes and timeline is now sealed to your Mac's Secure Enclave instead of kept in the Keychain. It still never leaves your Mac.
 - **December 2, 2026 (Lima 6).** Removed AI providers, Companion memory, Google, Messages, dictation and location from the list of recipients, because Lima no longer has those features. Added apps and servers you connect over MCP, exchange rates from the European Central Bank, bookmark import, camera and microphone, and what happens to stored AI conversations and activity.
 - **November 26, 2026 (Lima 5.0.10).** Removed anonymous usage statistics entirely.

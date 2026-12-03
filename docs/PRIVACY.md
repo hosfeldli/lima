@@ -13,6 +13,8 @@ Lima is a Mac browser that keeps your browsing, notes and bookmarks on your Mac.
 - **Google Mail and Calendar** (off until turned on in Settings → Integrations). Lima reads the unread count, the newest unread messages (sender, subject, a line of preview) and the next two days of meetings from the Gmail and Calendar tabs already open, in the page's own process (`ui/google-readers.sys.mjs`). It never signs in to Google and keeps the latest reading in memory only, for the Mail Essential's count, meeting reminders and Today. Turning it off forgets it.
 - **Calendar app**, only after the user turns it on and macOS grants access: today's and tomorrow's events, read through EventKit each time they're shown (`calendar.events`), never changed or stored.
 - **Today** settings (shown each day, the place for its weather, rounded to about a kilometre) are browser preferences in the profile.
+- **PIN to open Lima**, only when turned on: a salted PBKDF2-SHA256 hash of the PIN and a count of wrong tries, in the encrypted store. Touch ID and the Mac password are checked by macOS (LocalAuthentication); Lima never sees them. Apps connected over MCP are refused while Lima is locked.
+- **Censor Mode** changes only what's drawn: pages' text nodes get scrambled copies (restored exactly when it ends), and form fields and editable text are blurred. Values, the clipboard and page data are untouched, and nothing is stored or sent.
 
 ## What leaves your Mac
 - **Websites** you visit, as in any browser. Link previews and note images are fetched once, without cookies. A live value in a note is fetched only when you press refresh, after Lima asks.

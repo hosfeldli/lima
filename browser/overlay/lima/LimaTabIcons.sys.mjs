@@ -17,12 +17,24 @@ export function iconForTheme(icons, theme) {
   return wanted ?? icons.find(icon => !icon.media) ?? null;
 }
 
+/** The icons a page reported, as far as the browser will use them. They
+ * come from web content (which may be compromised), and the browser fetches
+ * them with its own privileges, so only web addresses and image data: URLs
+ * are kept: never file:, resource:, chrome: or other local addresses. */
+export function safeIcons(icons) {
+  if (!Array.isArray(icons)) return [];
+  return icons.slice(0, 12).filter(icon => icon && typeof icon.href === "string" && icon.href.length <= 300_000 &&
+    (/^https?:\/\/[^/\s]/i.test(icon.href) || /^data:image\/(png|jpeg|gif|webp|svg\+xml|x-icon|vnd\.microsoft\.icon)[;,]/i.test(icon.href)))
+    .map(icon => ({ href: icon.href, media: typeof icon.media === "string" ? icon.media.slice(0, 200) : "" }));
+}
+
 const cache = new Map();
 const MAX_ICON = 256 * 1024;
 
 /** A tab icon must be a data: address; the site's icon, fetched once. */
 async function asData(href) {
   if (href.startsWith("data:")) return href;
+  if (!/^https?:/i.test(href)) throw new Error("not a web address");
   if (cache.has(href)) return cache.get(href);
   const response = await fetch(href, { credentials: "omit", cache: "force-cache" });
   const type = (response.headers.get("content-type") ?? "").split(";")[0].trim();
@@ -82,7 +94,7 @@ async function refreshWindow(win) {
     if (!/^https?:/.test(browser.currentURI?.spec ?? "")) continue;
     let icons = null;
     try { icons = await browser.browsingContext?.currentWindowGlobal?.getActor("LimaPage").sendQuery("icons"); } catch {}
-    const chosen = icons && iconForTheme(icons, theme);
+    const chosen = icons && iconForTheme(safeIcons(icons), theme);
     if (chosen) await setIcon(browser, chosen.href);
     else redraw(tab);
   }
@@ -93,7 +105,7 @@ let watching = false;
 export const LimaTabIcons = {
   /** A page just showed: pick its icon for the current theme. */
   apply(browser, icons) {
-    const chosen = iconForTheme(Array.isArray(icons) ? icons : [], lazy.LimaAppearance.theme());
+    const chosen = iconForTheme(safeIcons(icons), lazy.LimaAppearance.theme());
     return chosen ? setIcon(browser, chosen.href) : Promise.resolve();
   },
 

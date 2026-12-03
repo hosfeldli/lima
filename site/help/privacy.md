@@ -1,3 +1,4 @@
+| Your PIN, as a salted hash (only if you set one) | Until you turn it off | Settings → Privacy & Security → Lock Lima |
 ---
 title: Privacy
 summary: What Lima keeps, where it goes, and the switches that control it.
@@ -25,6 +26,19 @@ Notes, the timeline and clipboard history are encrypted with a key that only you
 - **The European Central Bank** is asked for its public exchange rates only when you type something that looks like money.
 - **Update checks** download Lima's signed updates without sending anything that identifies you.
 - **Apps you connect** get only what you allowed when you signed off for them (see [Connect an AI app](/help/connect-an-ai-app)).
+
+## Lock Lima with a PIN
+Turn on **Require a PIN to open Lima** in Settings → Privacy & Security → Lock Lima. Choose 4 to 12 digits. From then on Lima opens to a lock screen, and your pages, tabs and menus stay hidden until you enter the PIN. You can also have Lima lock after you've been away for a while or when your Mac sleeps, and lock it yourself with **Lock Lima** in ⌘K.
+
+- **Forgot the PIN?** Click **Use Touch ID or Password** on the lock screen. Your Mac's password always unlocks Lima.
+- **Wrong PINs.** After four wrong tries Lima makes you wait: 30 seconds, then longer each time, up to an hour. Your Mac's password still works while you wait.
+- **Connected apps** can't use Lima while it's locked. They carry on once you unlock it.
+- Lima keeps only a salted hash of your PIN, never the PIN itself. To change it or turn it off, go back to Lock Lima; you'll need the PIN or your Mac's password.
+
+## Censor Mode
+Censor Mode turns every letter and number on screen into random ones, so you can share your screen or work in public without anyone reading it. Pages, Lima's own pages and the names of your tabs and folders are scrambled; form fields, the address bar and text you're editing are blurred instead. Turn it on and off with ⌃⌘H, **Censor Mode** in ⌘K, or **⋯** at the bottom of the sidebar. The green **Censor Mode** button at the foot of the sidebar shows it's on; click it to turn it off.
+
+Censor Mode only changes what's drawn. What you type, what websites save and what you copy stay real: ⌘C copies the original text. It lasts until you turn it off or quit Lima, and new tabs open censored while it's on. Text inside pictures, videos and canvases isn't changed.
 
 ## Private windows
 Private windows (⇧⌘P) aren't recorded in Browsing Rewind or Recently Cleared, don't save to the Notebook, don't ask for search suggestions, and are invisible to connected apps.

@@ -99,21 +99,24 @@ public struct DeviceKeyProvider: KeyProvider {
     static let info = Data("lima-device-key-v1".utf8)
 
     public func loadOrCreateKey() throws -> SymmetricKey {
-        if let data = try? Data(contentsOf: url) {
+        // Only a missing file means "no key yet". Any other failure to read
+        // it stops here: a new key would orphan every record sealed with
+        // the old one.
+        if let data = try PrivateFile.readIfPresent(url) {
             return try Self.open(try JSONDecoder().decode(Sealed.self, from: data))
         }
         let key = try legacy?.existingKey() ?? SymmetricKey(size: .bits256)
-        try write(Self.seal(key))
+        let sealed = try Self.seal(key)
+        // The Keychain copy goes only once the sealed copy is known to open.
+        guard let reopened = try? Self.open(sealed), reopened.withUnsafeBytes({ Data($0) }) == key.withUnsafeBytes({ Data($0) }) else { throw KeyProviderError.corruptKey }
+        try write(sealed)
         // The Keychain copy has moved; remove it so it can't prompt again.
         legacy?.remove()
         return key
     }
 
     func write(_ sealed: Sealed) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
-                                                attributes: [.posixPermissions: 0o700])
-        try JSONEncoder().encode(sealed).write(to: url, options: [.atomic])
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        try PrivateFile.write(try JSONEncoder().encode(sealed), to: url)
     }
 
     static func seal(_ key: SymmetricKey, enclave available: Bool = SecureEnclave.isAvailable) throws -> Sealed {
@@ -172,15 +175,47 @@ public struct FileKeyProvider: KeyProvider {
     public init(url: URL) { self.url = url }
 
     public func loadOrCreateKey() throws -> SymmetricKey {
-        if let data = try? Data(contentsOf: url) {
+        if let data = try PrivateFile.readIfPresent(url) {
             guard data.count == 32 else { throw KeyProviderError.corruptKey }
             return SymmetricKey(data: data)
         }
         let key = SymmetricKey(size: .bits256)
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try key.withUnsafeBytes { Data($0) }.write(to: url, options: [.atomic])
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        try PrivateFile.write(key.withUnsafeBytes { Data($0) }, to: url)
         return key
+    }
+}
+
+/// Files only you can read, never readable by anyone else even for a
+/// moment: a 0600 temporary file in a 0700 folder, renamed into place.
+public enum PrivateFile {
+    /// The file's contents, or nil only when it doesn't exist.
+    public static func readIfPresent(_ url: URL) throws -> Data? {
+        do {
+            return try Data(contentsOf: url)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return nil
+        } catch let error as NSError where error.domain == NSPOSIXErrorDomain && error.code == Int(ENOENT) {
+            return nil
+        }
+    }
+
+    public static func write(_ data: Data, to url: URL) throws {
+        let folder = url.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        chmod(folder.path, 0o700)
+        let temporary = folder.appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString).tmp")
+        let fd = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: temporary.path]) }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        do {
+            try handle.write(contentsOf: data)
+            try handle.synchronize()
+            try handle.close()
+            guard rename(temporary.path, url.path) == 0 else { throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: url.path]) }
+        } catch {
+            unlink(temporary.path)
+            throw error
+        }
     }
 }
 

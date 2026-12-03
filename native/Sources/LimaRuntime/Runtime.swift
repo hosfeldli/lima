@@ -20,6 +20,25 @@ public struct RuntimePaths: Sendable {
         if socket.utf8.count > 100 { socket = "/tmp/lima-\(getuid())/runtime.sock" }
         return RuntimePaths(data: data, socket: socket, lock: data.appendingPathComponent("runtime.lock").path)
     }
+
+    /// Earlier versions could leave Lima's data readable by other accounts on
+    /// this Mac (folders made before 0700 was enforced, files written with
+    /// the default umask). Closes them to everyone but you, every launch.
+    public func tightenPermissions() {
+        let fm = FileManager.default
+        guard let names = try? fm.subpathsOfDirectory(atPath: data.path) else { return }
+        chmod(data.path, 0o700)
+        for name in names {
+            let path = data.appendingPathComponent(name).path
+            var info = stat()
+            guard lstat(path, &info) == 0, info.st_uid == getuid() else { continue }
+            switch info.st_mode & S_IFMT {
+            case S_IFDIR: if info.st_mode & 0o077 != 0 { chmod(path, 0o700) }
+            case S_IFREG: if info.st_mode & 0o077 != 0 { chmod(path, mode_t(info.st_mode & 0o700)) }
+            default: break
+            }
+        }
+    }
 }
 
 /// Context for one call: which client, and on whose behalf.
@@ -51,6 +70,8 @@ public final class Runtime: @unchecked Sendable {
     /// Apps connected to Lima: connections, grants and their activity.
     let mcpAccess: MCPAccess
     let updates = UpdateService()
+    /// "Require a PIN to open Lima": whether Lima is locked right now.
+    let appLock = AppLock()
     /// Browsing Rewind's records and thumbnails.
     let browsingTimeline: BrowsingTimeline
     public let startedAt = Date()
@@ -65,6 +86,7 @@ public final class Runtime: @unchecked Sendable {
     public static func open(paths: RuntimePaths = .resolve()) async throws -> Runtime {
         let keyProvider: KeyProvider = ProcessInfo.processInfo.environment["LIMA_KEY_FILE"].map { FileKeyProvider(url: URL(fileURLWithPath: $0)) }
             ?? DeviceKeyProvider(url: paths.data.appendingPathComponent("device-key"))
+        paths.tightenPermissions()
         Snapshots.applyPendingRestore(data: paths.data)
         let store = try EncryptedStore(directory: paths.data.appendingPathComponent("store"), keyProvider: keyProvider)
         try await StoreSchema.upgrade(store, data: paths.data)
@@ -112,6 +134,8 @@ public final class Runtime: @unchecked Sendable {
         registerSystemSettings()
         registerFrontApps()
         registerUpdates()
+        registerAppLock()
+        await relockIfPINSet()
         await buildSearchIndex()
         await notes.onChange { [weak self] note, id in self?.noteChanged(note, id: id) }
     }

@@ -6,7 +6,7 @@ export const SETTINGS_SECTIONS = [
   ["notes", "Notes", "notebook editor new editor advanced folders storage defaults formatting revisions markdown"],
   ["shortcuts", "Shortcuts", "keyboard commands quick note save notebook capture screenshot text clipboard mini lima"],
   ["integrations", "Integrations", "mcp apps connect claude codex opencode cursor sign-off permission local server connection activity automation automations shortcut schedule google gmail calendar mail meetings today weather location briefing"],
-  ["privacy", "Privacy & Security", "privacy permissions security cookies tracking clipboard data history app access grants revoke"],
+  ["privacy", "Privacy & Security", "privacy permissions security cookies tracking clipboard data history app access grants revoke pin lock passcode touch id"],
   ["data", "Data & Backup", "import export data backup recovery recovery key storage encrypted notes bookmarks"],
   ["about", "About Lima", "version license release help support diagnostics camera microphone crash report"],
 ];
