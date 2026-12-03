@@ -1928,3 +1928,85 @@ button.import-undo:hover { background: color-mix(in srgb, var(--lima-signal) 26%
 .automation-sheet-foot { display: flex; gap: var(--s2); align-items: center; padding-top: var(--s3); border-top: 1px solid var(--line); }
 .automation-sheet-foot .grow { flex: 1; }
 .automation-tool { display: grid; gap: var(--s2); }
+
+/* ── Settings: one centred column of grouped rows ─────────────────────
+   Each card is a group with its title above it; inside, a setting's name
+   and note sit on the left and its control on the right, rows divided by
+   hairlines, as in macOS System Settings. Switches replace checkboxes. */
+.settings-header { justify-content: center; border-bottom: 0; padding-block: 14px 6px; }
+.settings-header > strong { display: none; }
+.settings-header input { width: min(420px, 90%); height: 30px; border-radius: var(--lima-radius); padding-inline: 10px; }
+.settings-layout { grid-template-columns: 208px minmax(0, 1fr); }
+.settings-nav { gap: 1px; padding: 10px 10px; border-inline-end: 0; }
+.settings-nav button { height: 30px; padding-inline: 10px; border-radius: var(--lima-radius); font-size: 13px; font-weight: 500; color: var(--ink-2); }
+.settings-nav button:hover { background: var(--lima-state-hover); color: var(--ink); }
+.settings-nav button[aria-current="true"] { background: var(--lima-elevated); color: var(--ink); font-weight: 600; }
+.settings-content { padding: 8px clamp(16px, 4vw, 48px) 64px; }
+.settings-pane { max-width: 660px; margin-inline: auto; }
+.settings-pane h1 { font-size: 22px; font-weight: 700; letter-spacing: -.01em; margin: 10px 0 8px; }
+.settings-pane .card, .settings-pane details > .card {
+  position: relative; margin: 34px 0 0; padding: 2px 14px; border: 1px solid var(--line); border-radius: var(--lima-radius-sheet);
+  background: var(--paper);
+}
+.settings-pane .card + .card { border-top: 1px solid var(--line); padding-top: 2px; }
+.settings-pane .card > h2 {
+  position: absolute; inset-block-start: -24px; inset-inline-start: 2px; margin: 0; min-height: 0;
+  font: 600 12px/1.2 var(--font); color: var(--ink-2);
+}
+.settings-pane .card .card { margin-top: 30px; border: 0; padding: 0; background: transparent; }
+/* Rows: hairline between them; a note belongs to the row above it. */
+.settings-pane .card > :not(h2):not(p.muted):not(:first-of-type) { border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent); }
+.settings-pane .card > h2 + * { border-top: 0 !important; }
+.settings-pane .card > .row, .settings-pane .card > label.row, .settings-pane .card > div:not(.notice) { padding-block: 9px; margin: 0; }
+.settings-pane .card > p { margin: 0; padding-block: 8px; font-size: 13px; }
+.settings-pane .card > p.muted { margin-top: -6px; padding-block: 0 10px; font-size: 12px; line-height: 1.45; color: var(--ink-3); }
+.settings-pane label.row { min-height: 26px; font-size: 13px; color: var(--ink); }
+.settings-pane label.row > :is(select, input[type="range"], input[type="text"], input[type="number"]):first-of-type { margin-inline-start: auto; }
+.settings-pane label.row.column { flex-direction: column; align-items: stretch; }
+.settings-pane label.row.column > :is(textarea, input) { margin-inline-start: 0; }
+.settings-pane select { min-width: 150px; height: 28px; border-radius: 7px; }
+/* Switches */
+.settings-pane label.setting-check { flex-direction: row-reverse; justify-content: space-between; align-items: center; gap: 16px; margin: 0; }
+.settings-pane label.setting-check > span { flex: 1; }
+.settings-pane label.setting-check strong { font-weight: 500; font-size: 13px; }
+.settings-pane input[type="checkbox"]:is(.setting-check > input, .appearance-checkbox > input) {
+  appearance: none; flex: none; inline-size: 30px; block-size: 18px; margin: 0; border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 18%, transparent); position: relative; transition: background-color 160ms var(--lima-ease, ease);
+}
+.settings-pane input[type="checkbox"]:is(.setting-check > input, .appearance-checkbox > input)::after {
+  content: ""; position: absolute; inset-block-start: 2px; inset-inline-start: 2px; inline-size: 14px; block-size: 14px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .25); transition: transform 160ms var(--lima-ease, ease);
+}
+.settings-pane input[type="checkbox"]:is(.setting-check > input, .appearance-checkbox > input):checked { background: var(--action); }
+.settings-pane input[type="checkbox"]:is(.setting-check > input, .appearance-checkbox > input):checked::after { transform: translateX(12px); background: var(--action-contrast); }
+.settings-pane input[type="checkbox"]:is(.setting-check > input, .appearance-checkbox > input):disabled { opacity: .45; }
+.settings-pane input[type="checkbox"]:focus-visible { outline: 2px solid var(--lima-focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .settings-pane input[type="checkbox"], .settings-pane input[type="checkbox"]::after { transition: none !important; } }
+/* Buttons in settings are visible buttons, not bare text. */
+.settings-pane .card button:not(.segmented button):not(.tab-size-presets button):not(.danger) {
+  height: 28px; padding-inline: 12px; border: 0; border-radius: var(--lima-radius);
+  background: var(--lima-elevated); color: var(--ink); font-size: 12.5px; font-weight: 550;
+}
+.settings-pane .card button:not(.segmented button):not(.tab-size-presets button):not(.danger):hover { background: color-mix(in srgb, var(--ink) 9%, var(--lima-elevated)); }
+.settings-pane .card .policy-links button.ghost:not(.danger) { background: transparent; padding-inline: 6px; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; }
+.settings-pane .card .policy-links button.ghost:not(.danger):hover { background: var(--lima-state-hover); color: var(--ink); }
+.settings-pane .row { gap: 8px; }
+.settings-link-row { display: flex; align-items: center; gap: 16px; }
+.settings-link-row > span { flex: 1; display: grid; gap: 2px; }
+.settings-link-row strong { font-weight: 500; font-size: 13px; }
+.settings-link-row small { font-size: 12px; }
+/* Advanced: a quiet disclosure under the groups. */
+.settings-pane details { margin-top: 30px; }
+.settings-pane details > summary {
+  display: flex; align-items: center; gap: 6px; inline-size: max-content; padding: 4px 6px; margin-inline-start: -6px;
+  border-radius: 6px; font-size: 12px; font-weight: 600; color: var(--ink-2); list-style: none; cursor: default;
+}
+.settings-pane details > summary::-webkit-details-marker { display: none; }
+.settings-pane details > summary::before { content: ""; inline-size: 6px; block-size: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform 140ms ease; }
+.settings-pane details[open] > summary::before { transform: rotate(45deg); }
+.settings-pane details > summary:hover { background: var(--lima-state-hover); color: var(--ink); }
+.settings-pane .tab-size-preview { margin-block: 6px 10px; }
+@media (max-width: 720px) {
+  .settings-layout { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+  .settings-nav { flex-direction: row; overflow-x: auto; }
+}

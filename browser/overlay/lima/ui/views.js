@@ -75,7 +75,9 @@ export async function renderIntegrations(app, section) {
   const advanced = (title, ...children) => el("details", { open: section === "help" && title === "Diagnostics and support" }, el("summary", { text: title }), ...children);
   const sections = {
     general: () => [
-      card("Browser defaults", browserPreferences("Startup and default browser", "general")),
+      card("Browser defaults", el("div", { class: "settings-link-row" }, el("span", {}, el("strong", { text: "Startup and default browser" }),
+        el("small", { class: "muted", text: "What opens when Lima starts, and whether Lima opens your links." })),
+        browserPreferences("Open…", "general"))),
       card("Updates", updateSettings()),
     ],
     appearance: () => {
@@ -112,8 +114,8 @@ export async function renderIntegrations(app, section) {
     integrations: () => [card("Apps that connect to Lima", appAccessSettings()), card("MCP Connections", mcpConnectionSettings()),
       card("Automations", automationSettings())],
     privacy: () => [
-      card("Browsing data and permissions", browserPreferences("Open browser privacy preferences", "privacy"),
-        privacySummary(), policyLinks([["Privacy Policy", "privacy"]])),
+      card("Your privacy in Lima", privacySummary(), el("div", { class: "row" }, browserPreferences("Cookies, site data and permissions…", "privacy"),
+        policyLinks([["Privacy Policy", "privacy"]]))),
       card("App access", appGrantSettings()),
       clipboardSettings(),
       advanced("Advanced", card("Browsing Rewind pictures", rewindPictureSettings())),
@@ -167,13 +169,13 @@ export async function renderIntegrations(app, section) {
     const s = await call("storage.status");
     const passphrase = el("input", { type: "password", placeholder: "Recovery passphrase (12+ characters)", style: { minWidth: "280px" } });
     storage.replaceChildren(
-      el("p", { text: `Encrypted locally with a key in your Keychain. ${s.notes} ${s.notes === 1 ? "note" : "notes"}. Works offline.` }),
+      el("p", { text: `Encrypted on this Mac with a key only its Secure Enclave can unlock. ${s.notes} ${s.notes === 1 ? "note" : "notes"}. Works offline.` }),
       el("p", { class: "muted", text: s.location }),
       s.legacyNotesMigration ? el("p", { class: "muted", text: `Lima 4.x notes imported and verified (${s.legacyNotesMigration}).` })
         : el("button", { onclick: async () => { const r = await call("notes.migrateLegacy"); alert(`Imported ${r.imported} of ${r.found} notes${r.verified ? " (verified)" : " — verification failed, originals untouched"}.`); drawStorage(); } }, "Import Lima 4.x notes"),
       s.legacyPlaintext.length ? el("div", { class: "notice warn" }, "Lima 4.x plaintext data still on disk (not deleted automatically): ", el("code", { text: s.legacyPlaintext.join(", ") })) : null,
       el("div", { class: "row-label", text: "Recovery key" }),
-      el("p", { class: "muted", text: "Without a recovery key, losing this Mac's Keychain makes your Lima data unrecoverable." }),
+      el("p", { class: "muted", text: "The key works only on this Mac. To move your data to another Mac, or recover it if this one fails, export a recovery key." }),
       el("div", { class: "row" }, passphrase, el("button", { onclick: async () => {
         try { const r = await call("storage.exportRecoveryKey", { passphrase: passphrase.value }); passphrase.value = ""; alert(`Recovery key saved to ${r.path}. Keep it and the passphrase somewhere safe.`); }
         catch (error) { alert(errorText(error)); }
@@ -328,14 +330,12 @@ function searchSettings() {
     card("Universal Search", ...sources.map(([, , row]) => row), suggestRow,
       el("label", { class: "row" }, "Search suggestions to show", webCount),
       el("label", { class: "row" }, "Background dimming", dimming, dimValue),
-      el("p", { class: "muted", text: "Type > for commands, ? to ask Lima, or @tabs, @notes, @files, @workspaces, @history, @bookmarks, @web and @page to search one place. ⌥↩ gets a quick answer; ⌘↩ assigns the request to an agent." }),
+      el("p", { class: "muted", text: "Type > for commands, or @tabs, @notes, @history, @bookmarks, @files, @clipboard, @web or @page to search one place." }),
       el("div", { class: "row" }, restore)),
     card("Lima Search", addressRow, policyLinks([["Search and Commercial Data", "commercial-data"]]),
       el("div", { class: "row" },
         el("button", { onclick: async () => { await call("search.resetLearning"); alert("Learned ranking reset."); } }, "Reset learned ranking"),
         el("button", { onclick: async () => { const n = await call("search.rebuild", { source: "app" }); alert(`Index rebuilt (${n} items).`); } }, "Rebuild app index"))),
-    clipboardSettings(),
-    extractionSettings(),
     card("Search result pages", aiRow, adsRow,
       el("p", { class: "settings-subhead", text: "Filter results on" }), engines,
       el("p", { class: "muted", text: "Lima only hides these blocks on your Mac. Your searches and results are unchanged and nothing is sent anywhere. If a results page ever looks wrong, turn its engine off here and reload the page." })),
@@ -740,7 +740,7 @@ function rewindPictureSettings() {
 /** What Lima keeps and where: plain facts, first. */
 function privacySummary() {
   const facts = [
-    "Lima encrypts Notebook data, Browsing Rewind and clipboard history on this Mac with a key in your Keychain.",
+    "Lima encrypts Notebook data, Browsing Rewind and clipboard history on this Mac with a key only this Mac's Secure Enclave can unlock.",
     "Lima collects no usage statistics or telemetry and doesn’t record your activity.",
     "Other apps can’t use Lima unless you let them in Integrations, and never see passwords, cookies or private windows.",
     "Private browsing history stays out of Browsing Rewind and Recently Cleared.",
