@@ -1184,12 +1184,19 @@
   100% { opacity: 0; transform: translate(-16px, -13px) rotate(-12deg) scale(1); }
 }
 
-/* No site-controls button at the end of the address bar. It stays in the
-   layout at zero width because permission prompts are anchored to it. */
-:root[lima-window] #urlbar #zen-site-data-icon-button {
-  min-width: 0 !important; width: 0 !important; padding: 0 !important; margin: 0 !important;
-  opacity: 0 !important; pointer-events: none !important; overflow: hidden !important;
+/* Zen's site controls at the end of the address field stay: they are the
+   site panel (connection security, camera, microphone and the other
+   permissions), and the only way to it. Lima's line in it says what
+   search-page cleanup hid (LimaSiteInfo). */
+#lima-site-cleanup[hidden] { display: none; }
+#lima-site-cleanup .lima-site-cleanup-row { gap: 10px; padding: 6px 8px; }
+#lima-site-cleanup .lima-site-cleanup-tick {
+  width: 16px; height: 16px; flex: none; background-color: var(--lima-signal);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 16px no-repeat;
 }
+#lima-site-cleanup[off] .lima-site-cleanup-tick { background-color: var(--lima-muted, GrayText); }
+#lima-site-cleanup .lima-site-cleanup-label { margin: 0; font-size: 12px; }
+#lima-site-cleanup .lima-site-cleanup-detail { margin: 0; font-size: 11px; opacity: .65; }
 /* Copy link stays visible in the address bar, not only on hover. */
 :root[lima-window] #urlbar #zen-copy-url-button:not([disabled]) {
   opacity: 1 !important;
@@ -1374,48 +1381,42 @@
   & .tab-icon-image, & .tab-icon-stack { width: 18px !important; height: 18px !important; }
 }
 
-/* MARK: Extended Web Surface (LimaWebSurface.sys.mjs). The toolbar sits on
-   the page: the page's top edge continues behind the controls, with no
-   toolbar background, border, blur, gradient or seam shadow. */
-:root[lima-window]:not([lima-mini]):not([inDOMFullscreen="true"]) #zen-appcontent-navbar-wrapper {
-  position: relative !important;
-  z-index: 3 !important;
+/* MARK: Tinted toolbar (LimaWebSurface.sys.mjs). The toolbar and address
+   bar area take on the colour at the top of the page, with ink chosen to
+   read on it, and fade between colours over 180 ms. A tab switch shows the
+   tab's colour at once. Private windows keep Zen's look. */
+:root[lima-window]:not([lima-mini]) #zen-appcontent-navbar-wrapper {
+  transition: background-color var(--lima-motion-move, 180ms) var(--lima-ease, ease), color var(--lima-motion-move, 180ms) var(--lima-ease, ease);
 }
-#lima-web-surface {
-  position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; pointer-events: none;
-  image-rendering: auto;
+:root[lima-window][lima-tint-instant] #zen-appcontent-navbar-wrapper { transition: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  :root[lima-window] #zen-appcontent-navbar-wrapper { transition: none !important; }
 }
-#lima-web-surface[hidden] { display: none; }
-:root[lima-window][lima-surface] #zen-appcontent-navbar-wrapper > :not(#lima-web-surface) { position: relative; z-index: 1; }
-:root[lima-window][lima-surface]:not([zen-private-window="true"]) :is(#zen-appcontent-navbar-wrapper, #zen-appcontent-navbar-container, #zen-appcontent-wrapper #nav-bar) {
+/* The ID twice outweighs the neutral toolbar rule above, whose :is() counts two IDs. */
+:root[lima-window][lima-tint]:not([zen-private-window="true"]) #zen-appcontent-navbar-wrapper#zen-appcontent-navbar-wrapper {
+  background-color: var(--lima-tint-background) !important;
+}
+:root[lima-window][lima-tint]:not([zen-private-window="true"]) :is(#zen-appcontent-navbar-container, #zen-appcontent-wrapper #nav-bar) {
   background: transparent !important;
 }
-/* Ink that reads on the page: dark on light pages, light on dark ones. */
-:root[lima-window][lima-surface="light"] :is(#zen-appcontent-navbar-wrapper, #nav-bar) {
-  --toolbar-color: rgb(28 28 30) !important; --toolbarbutton-icon-fill: rgb(28 28 30 / .72) !important;
-  --toolbar-field-color: rgb(28 28 30) !important; --urlbar-box-text-color: rgb(28 28 30 / .6) !important;
-  --lima-surface-field: rgb(0 0 0 / .1); --lima-surface-field-hover: rgb(0 0 0 / .15);
-  color: rgb(28 28 30) !important; color-scheme: light !important;
+:root[lima-window][lima-tint]:not([zen-private-window="true"]) :is(#zen-appcontent-navbar-wrapper, #nav-bar) {
+  --toolbar-color: var(--lima-tint-ink) !important; --toolbarbutton-icon-fill: var(--lima-tint-icon) !important;
+  --toolbar-field-color: var(--lima-tint-ink) !important; --urlbar-box-text-color: var(--lima-tint-secondary) !important;
+  --toolbar-field-background-color: var(--lima-tint-field) !important;
+  --toolbar-field-focus-background-color: var(--lima-tint-field-hover) !important;
+  --zen-urlbar-background: var(--lima-tint-field) !important;
+  --zen-toolbar-element-bg: var(--lima-tint-field) !important;
+  color: var(--lima-tint-ink) !important;
 }
-:root[lima-window][lima-surface="dark"] :is(#zen-appcontent-navbar-wrapper, #nav-bar) {
-  --toolbar-color: rgb(245 245 247) !important; --toolbarbutton-icon-fill: rgb(245 245 247 / .78) !important;
-  --toolbar-field-color: rgb(245 245 247) !important; --urlbar-box-text-color: rgb(245 245 247 / .65) !important;
-  --lima-surface-field: rgb(255 255 255 / .14); --lima-surface-field-hover: rgb(255 255 255 / .2);
-  color: rgb(245 245 247) !important; color-scheme: dark !important;
+:root[lima-window][lima-tint="light"]:not([zen-private-window="true"]) :is(#zen-appcontent-navbar-wrapper, #nav-bar) { color-scheme: light !important; }
+:root[lima-window][lima-tint="dark"]:not([zen-private-window="true"]) :is(#zen-appcontent-navbar-wrapper, #nav-bar) { color-scheme: dark !important; }
+/* The address field sits on the tint as a translucent field. */
+:root[lima-window][lima-tint]:not([zen-private-window="true"]) #urlbar:not([open]) #urlbar-background {
+  background: var(--lima-tint-field) !important; border: 0 !important; box-shadow: none !important; backdrop-filter: none !important;
+  transition: background-color var(--lima-motion-move, 180ms) var(--lima-ease, ease);
 }
-/* The address bar floats on the page as a translucent field. */
-:root[lima-window][lima-surface] :is(#zen-appcontent-navbar-wrapper, #nav-bar) {
-  --toolbar-field-background-color: var(--lima-surface-field) !important;
-  --toolbar-field-focus-background-color: var(--lima-surface-field-hover) !important;
-  --zen-urlbar-background: var(--lima-surface-field) !important;
-  --zen-toolbar-element-bg: var(--lima-surface-field) !important;
-}
-:root[lima-window][lima-surface] #urlbar:not([open]) #urlbar-background,
-:root[lima-window][lima-surface] #urlbar:not([open]) > #urlbar-background {
-  background: var(--lima-surface-field) !important; border: 0 !important; box-shadow: none !important; backdrop-filter: none !important;
-}
-:root[lima-window][lima-surface] #urlbar:not([open]):hover > #urlbar-background { background: var(--lima-surface-field-hover) !important; }
-:root[lima-window][lima-surface] #nav-bar toolbarbutton:hover > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) { background: var(--lima-surface-field) !important; }
+:root[lima-window][lima-tint]:not([zen-private-window="true"]) #urlbar:not([open]):hover #urlbar-background { background: var(--lima-tint-field-hover) !important; }
+:root[lima-window][lima-tint]:not([zen-private-window="true"]) #nav-bar toolbarbutton:hover > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) { background: var(--lima-tint-field) !important; }
 
 /* MARK: Picture-in-Picture. Close and Back to Tab stay softly in view, not
    only on hover, so a video that followed you is easy to dismiss or return. */

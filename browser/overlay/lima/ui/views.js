@@ -21,6 +21,13 @@ function toggle(label, value, onChange) {
   return el("label", { class: "toggle" }, box, label);
 }
 
+/** One switch backed by a browser preference (LimaParent `browsingPrefs`). */
+function browsingToggle(key, label, fallback) {
+  const node = toggle(label, fallback, value => bridge.browser("browsingPrefs", { key, value }).catch(() => {}));
+  bridge.browser("browsingPrefs", {}).then(prefs => { node.querySelector("input").checked = prefs?.[key] ?? fallback; }).catch(() => {});
+  return node;
+}
+
 // MARK: Audio (spec v2 §10): compact output switching, one volume control.
 
 export async function renderAudio(app) {
@@ -77,13 +84,15 @@ export async function renderIntegrations(app, section) {
         [["system", "Match macOS"], ["light", "Light"], ["dark", "Dark"]].map(([value, text]) => el("option", { value, text })));
       bridge.browser("appearanceTheme", {}).then(value => { theme.value = value; }).catch(() => {});
       return [card("Theme", el("label", { class: "row" }, "Color scheme", theme)), card("Sidebar shortcuts", sidebarSettings()),
-        ...sidebarFeatureCards().map(([title, node]) => card(title, node))];
+        ...sidebarFeatureCards().map(([title, node]) => card(title, node)),
+        advanced("Advanced", card("Toolbar", browsingToggle("tintToolbar", "Tint the toolbar to match the page", true)))];
     },
     browsing: () => [
       card("Tabs", tabSizeSettings()),
       card("Search", ...searchSettings()),
       card("Links from other apps", miniSettings()),
       card("Passwords", passwordSettings(), browserPreferences("Browser passwords and autofill", "privacy")),
+      advanced("Advanced", card("Links", browsingToggle("glanceLinks", "⌥-click links from search results and link lists to preview them", false))),
     ],
     organization: () => [
       card("Tab organization", link("Review Cleanup", "about:lima?view=cleanup"),

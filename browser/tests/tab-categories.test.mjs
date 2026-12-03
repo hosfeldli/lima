@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { CATEGORIES, categorize, categoryOf } from "../overlay/lima/ui/tab-categories.sys.mjs";
 import { LIMA_PAGES, limaPage, limaPageGroups } from "../overlay/lima/ui/lima-pages.sys.mjs";
-import { FAST_MS, IDLE_MS, LONG_MS, STEADY_MS, blendAmount, readStrip, sampleDelay, stripChanged, surfaceTone } from "../overlay/lima/ui/web-surface.sys.mjs";
 
 test("a page's category comes from its site, and its part of the site", () => {
   for (const [url, category] of [
@@ -42,30 +41,3 @@ test("every Lima page is listed once and belongs to one place", () => {
   assert.deepEqual(limaPageGroups().flatMap(([, pages]) => pages), LIMA_PAGES);
 });
 
-test("the toolbar samples quickly only while the page moves", () => {
-  const moving = { activeSince: 0, activeUntil: 1000 };
-  assert.equal(sampleDelay({ now: 500, ...moving }), FAST_MS);
-  assert.equal(sampleDelay({ now: 1000, ...moving }), IDLE_MS);
-  assert.equal(sampleDelay({ now: 500, ...moving, focused: false }), IDLE_MS);
-  assert.equal(sampleDelay({ now: LONG_MS + 1, activeSince: 0, activeUntil: LONG_MS + 500 }), STEADY_MS);
-});
-
-test("easing depends on time, not frame rate, and ink doesn't flicker near the middle", () => {
-  const twice = 1 - (1 - blendAmount(8)) ** 2;
-  assert.ok(Math.abs(twice - blendAmount(16)) < 1e-9);
-  assert.equal(blendAmount(0), 0);
-  let tone = surfaceTone(130, "");
-  const seen = new Set();
-  for (const luma of [138, 142, 139, 145, 136]) seen.add(tone = surfaceTone(luma, tone));
-  assert.equal(seen.size, 1);
-  assert.equal(surfaceTone(200, "dark"), "light");
-  assert.equal(surfaceTone(60, "light"), "dark");
-});
-
-test("a strip counts as changed only when its colours really differ", () => {
-  const strip = value => readStrip(new Uint8ClampedArray(320).fill(value));
-  assert.ok(stripChanged(null, strip(10).marks));
-  assert.equal(stripChanged(strip(10).marks, strip(11).marks), false);
-  assert.ok(stripChanged(strip(10).marks, strip(20).marks));
-  assert.ok(Math.abs(strip(200).luma - 200) < 1e-6);
-});

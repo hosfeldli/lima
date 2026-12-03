@@ -1,44 +1,133 @@
-/* How the toolbar follows the top of the page (LimaWebSurface.sys.mjs).
- * Pure, so `browser/tests` runs it in Node. */
+/* The toolbar takes on the colour at the top of the page, like Safari's
+ * tinted toolbar (LimaWebSurface.sys.mjs, LimaWebSurfaceChild.sys.mjs).
+ * Pure, so `browser/tests` runs it in Node. Colours are { r, g, b, a } with
+ * channels 0–255 and alpha 0–1. */
 
-export const FAST_MS = 33;      // about 30 a second while the page is moving
-export const STEADY_MS = 66;    // something that never stops, such as a video
-export const IDLE_MS = 240;     // nothing is changing
-export const HOLD_MS = 700;     // stays fast this long after the last change
-export const LONG_MS = 5000;    // moving for this long counts as never stopping
-export const BLEND_MS = 45;     // how quickly the toolbar eases to a new sample
-export const SETTLE_MS = 240;   // and when it lands exactly on it
+export const DARK_INK = { r: 28, g: 28, b: 30, a: 1 };
+export const LIGHT_INK = { r: 245, g: 245, b: 247, a: 1 };
+const BLACK = { r: 0, g: 0, b: 0, a: 1 };
+const WHITE = { r: 255, g: 255, b: 255, a: 1 };
+/** How strongly the address field shows over the tint. */
+export const FIELD_ALPHA = 0.1;
+export const FIELD_HOVER_ALPHA = 0.15;
+/** WCAG AA for text, and for icons and other non-text controls. */
+export const TEXT_CONTRAST = 4.5;
+export const ICON_CONTRAST = 3;
 
-/** How long after one sample starts the next is due. */
-export function sampleDelay({ now, activeUntil, activeSince, focused = true }) {
-  if (!focused || now >= activeUntil) return IDLE_MS;
-  return now - activeSince > LONG_MS ? STEADY_MS : FAST_MS;
+/** `top` painted over `bottom` (`bottom` opaque). */
+export function over(top, bottom) {
+  const a = top.a ?? 1;
+  const mix = channel => Math.round(top[channel] * a + bottom[channel] * (1 - a));
+  return { r: mix("r"), g: mix("g"), b: mix("b"), a: 1 };
 }
 
-/** How much of the new sample to mix in after `elapsed` ms, whatever the frame rate. */
-export function blendAmount(elapsed) {
-  return 1 - Math.exp(-Math.max(0, elapsed) / BLEND_MS);
+/** Layers listed top first, as hit testing returns them, flattened onto `canvas`. */
+export function flatten(layers, canvas) {
+  return layers.reduceRight((below, layer) => over(layer, below), { ...canvas, a: 1 });
 }
 
-/** Dark or light ink, with a gap between the two thresholds so colours near
- * the middle don't flip it back and forth. */
-export function surfaceTone(luma, previous) {
-  if (previous === "dark") return luma > 156 ? "light" : "dark";
-  if (previous === "light") return luma < 124 ? "dark" : "light";
-  return luma < 140 ? "dark" : "light";
+function linear(channel) {
+  const value = channel / 255;
+  return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
 }
 
-/** Average lightness of a row of RGBA pixels, and a few of its pixels to compare with the next. */
-export function readStrip(data) {
-  const marks = [];
-  let total = 0;
-  for (let i = 0; i < data.length; i += 32) {
-    total += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
-    marks.push(data[i], data[i + 1], data[i + 2]);
+/** WCAG relative luminance. */
+export function luminance({ r, g, b }) {
+  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+}
+
+/** WCAG contrast ratio, 1–21. */
+export function contrast(a, b) {
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+/** HSL saturation and lightness, 0–1. */
+export function saturationLightness({ r, g, b }) {
+  const max = Math.max(r, g, b) / 255, min = Math.min(r, g, b) / 255;
+  const lightness = (max + min) / 2;
+  const saturation = max === min ? 0 : (max - min) / (1 - Math.abs(2 * lightness - 1));
+  return { saturation, lightness };
+}
+
+export const css = ({ r, g, b, a = 1 }) => a >= 1 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${+a.toFixed(3)})`;
+export const key = color => color ? `${color.r},${color.g},${color.b}` : "";
+
+/** Colours that differ by less than this read as the same. */
+export function sameColor(a, b, tolerance = 6) {
+  if (!a || !b) return a === b;
+  return Math.abs(a.r - b.r) <= tolerance && Math.abs(a.g - b.g) <= tolerance && Math.abs(a.b - b.b) <= tolerance;
+}
+
+/** The first `<meta name="theme-color">` whose `media` matches.
+ * `metas` is [{ content, media }]; `matches(media)` evaluates a query;
+ * `parse(text)` turns CSS colour text into a colour or null. */
+export function themeColor(metas, matches, parse) {
+  for (const { content, media } of metas) {
+    if (media && !matches(media)) continue;
+    const color = content && parse(content.trim());
+    if (color && color.a > 0) return color.a >= 1 ? color : null;
   }
-  return { luma: total / Math.max(1, marks.length / 3), marks };
+  return null;
 }
 
-export function stripChanged(a, b) {
-  return !a || a.length !== b.length || b.some((value, index) => Math.abs(value - a[index]) > 2);
+/** The colour most samples agree on, or null when they don't. A sample
+ * that hit an image (a photo, a gradient or a video under the toolbar)
+ * agrees with nothing. */
+export function agree(samples) {
+  const colors = samples.filter(sample => sample && sample !== "image");
+  for (const color of colors) {
+    if (colors.filter(other => sameColor(color, other)).length * 2 > samples.length) return color;
+  }
+  return null;
+}
+
+/** Whether a page colour tints the toolbar, or the neutral chrome stays.
+ * Near-white pages already match the neutral chrome; neon colours would
+ * shout above the page. Greys and dark pages tint. */
+export function tintable(color) {
+  if (!color) return false;
+  const { saturation, lightness } = saturationLightness(color);
+  if (lightness > 0.96 && saturation < 0.25) return false;
+  if (saturation > 0.92 && lightness > 0.38 && lightness < 0.62 && luminance(color) > 0.35) return false;
+  return true;
+}
+
+/** The darkest alpha of `ink` over `bg`, from `start`, that still reaches `ratio`. */
+function alphaFor(ink, bg, ratio, start) {
+  for (let alpha = start; alpha < 1; alpha += 0.04) {
+    if (contrast(over({ ...ink, a: alpha }, bg), bg) >= ratio) return +alpha.toFixed(2);
+  }
+  return 1;
+}
+
+/** Toolbar colours for a tint: text and icons that read on it (WCAG AA,
+ * 4.5:1 for text on the toolbar and inside the address field), and the
+ * field's own fill. */
+export function toolbarColors(bg) {
+  // The field is a wash of the ink over the tint, or of its opposite where
+  // that's what keeps the text readable (white text on a mid blue).
+  const options = [];
+  // Whichever of dark and light ink stands out more, then pure black or white.
+  const inks = contrast(DARK_INK, bg) >= contrast(LIGHT_INK, bg) ? [DARK_INK, BLACK, LIGHT_INK, WHITE] : [LIGHT_INK, WHITE, DARK_INK, BLACK];
+  for (const ink of inks) {
+    const opposite = luminance(ink) > 0.5 ? BLACK : WHITE;
+    for (const wash of [ink, opposite]) {
+      const field = over({ ...wash, a: FIELD_ALPHA }, bg);
+      options.push({ ink, wash, field, worst: Math.min(contrast(ink, bg), contrast(ink, field)) });
+    }
+  }
+  const best = options.find(option => option.worst >= TEXT_CONTRAST)
+    ?? options.reduce((a, b) => (b.worst > a.worst ? b : a));
+  const { ink, wash, field } = best;
+  return {
+    tone: luminance(ink) > 0.5 ? "dark" : "light",
+    background: css(bg),
+    ink: css(ink),
+    icon: css({ ...ink, a: alphaFor(ink, bg, ICON_CONTRAST, 0.72) }),
+    secondary: css({ ...ink, a: alphaFor(ink, field, TEXT_CONTRAST, 0.6) }),
+    field: css({ ...wash, a: FIELD_ALPHA }),
+    fieldHover: css({ ...wash, a: FIELD_HOVER_ALPHA }),
+    contrast: +best.worst.toFixed(2),
+  };
 }

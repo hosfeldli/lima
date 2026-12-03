@@ -20,6 +20,8 @@ export const SETTINGS = [
     choices: [["hover", "On hover or keyboard focus"], ["always", "Always"], ["never", "Never"]], aliases: ["close button", "x button"] },
   { id: "tab-density", title: "Tab Density", description: "How tall tab rows are", section: "appearance", pref: "lima.tabs.height", type: "choice",
     default: 28, choices: [[22, "Compact"], [28, "Balanced"], [34, "Comfortable"]], aliases: ["row height", "compact tabs", "tab size"] },
+  { id: "tint-toolbar", title: "Tint the Toolbar to Match the Page", description: "The toolbar takes on the colour at the top of the page",
+    section: "appearance", pref: "lima.toolbar.tint", type: "bool", default: true, aliases: ["toolbar color", "tinted toolbar", "theme color", "page color"] },
   { id: "lazy-rows", title: "Render Large Tab Lists on Demand", description: "Draw rows outside the sidebar only when needed at 80+ tabs",
     section: "appearance", pref: "lima.sidebar.lazyRows", type: "bool", default: true, aliases: ["lazy rows", "performance"] },
 
@@ -32,6 +34,8 @@ export const SETTINGS = [
     pref: "lima.search.hideAds", type: "bool", default: true, aliases: ["sponsored", "search ads"] },
   { id: "hide-shorts", title: "Hide YouTube Shorts", description: "Remove Shorts from YouTube pages", section: "browsing",
     pref: "lima.youtube.hideShorts", type: "bool", default: true, aliases: ["shorts", "youtube"] },
+  { id: "glance-links", title: "Preview Links with ⌥-Click", description: "⌥-click links from search results and link lists to preview them",
+    section: "browsing", pref: "lima.glance.linkLists", type: "bool", default: false, aliases: ["glance", "option click", "alt click", "link preview", "peek"] },
   { id: "search-address-bar", title: "Use Search as the Address Bar", description: "⌘L and the address field open Lima Search", section: "browsing",
     pref: "lima.search.replaceAddressBar", type: "bool", default: false, aliases: ["address bar", "url bar", "location bar"] },
   { id: "search-new-tab", title: "Open Search for New Tabs", description: "⌘T opens Lima Search instead of a blank tab", section: "browsing",

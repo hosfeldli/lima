@@ -4,10 +4,24 @@ Baseline is the published Lima 5.0.24 tag. The December 2 Lima 6 brief sets the 
 
 ## 1. Call reliability hotfix
 
+### Five-minute hardware check (run on your Mac)
+
+Use a build signed as `dev.lima.browser`. Have a camera, a microphone and, if you can, AirPods to hand.
+
+1. Open `https://webrtc.github.io/samples/src/content/devices/input-output/`. Gecko's prompt names the site and shows camera and microphone pickers. Choose Allow and tick Remember. The preview shows your camera and the tab shows the camera indicator.
+2. Change the camera or microphone in the page's pickers. The preview switches without a reload or a new prompt.
+3. Reload. No prompt appears. Click the site controls at the end of the address field. Camera and microphone are listed as allowed, each with a switch.
+4. Open `https://meet.google.com`, start a meeting and allow access. Mute and unmute from Meet, then from Gecko's sharing indicator. Present a window: the macOS picker appears; cancel it.
+5. In System Settings → Privacy & Security → Camera, turn Lima off. Back in Lima, try the camera in Meet again. The tab says "macOS is blocking Lima's camera." Click Open System Settings: the Camera pane opens. Turn Lima on and switch back. The bar offers to try again, or asks you to turn the camera on in the call. The camera works without restarting Lima.
+
+Note the macOS version, Lima version and anything that differs. `browser/tests/site_permissions.py` covers the same path with Gecko's fake devices and a simulated macOS answer.
+
 - [x] Inspect the installed 5.0.24 bundle and confirm that macOS attributes the microphone request to the launcher. The TCC log on macOS 26.6.2 records a denied request for `dev.lima.browser` because the hardened launcher lacks `com.apple.security.device.audio-input`. The engine had that entitlement but was signed as `zen`. The launcher also lacked the camera entitlement and the browser inherited a microphone explanation about dictation.
 - [x] Verify matching launcher and engine identities, explicit media entitlements, and browser-specific usage strings in the packaged app.
 - [x] Verify Help reports the media signing configuration and offers explicit recovery for macOS permission decisions.
 - [x] Verify regular website prompts and camera or microphone tracks with simulated devices. Verify that tab actions protect calls and recently stopped capture.
+- [x] Verify the whole site permission path with simulated devices (`site_permissions.py`): Gecko's prompt with device pickers, Allow, Don't Allow and Remember, a camera switch during a connected call, the tab and global sharing indicators, the indicator's mute, the screen-sharing picker (fed a made-up window), and the site panel's camera and microphone rows. Lima's style sheets hide none of Gecko's prompt, indicator or site panel. Lima had hidden Zen's site controls, the only way to the site panel; they are back.
+- [x] When a site is allowed but macOS blocks Lima, the tab says "macOS is blocking Lima's camera." with Open System Settings (the exact pane). Coming back with access granted offers Try Again, or asks you to turn the device on again in a running call. Verified with a simulated macOS answer.
 - [ ] Complete real-hardware acceptance for the signed hotfix. Simulated devices only verify the browser's permission and stream behavior.
 
 ### Hardware acceptance

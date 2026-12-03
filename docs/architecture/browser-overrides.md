@@ -57,6 +57,10 @@ Zen is the baseline. Lima runs on Zen, so Zen's behaviour applies unless a Lima 
 
 | Area | Zen | Lima | Decision |
 |---|---|---|---|
+| Site controls (`#zen-site-data-icon-button`) | Zen's site panel: security, permissions, add-ons | Hidden at zero width | **Restored.** It is the only way to the site panel (camera, microphone and the other permissions). Lima adds one line to it when search-page cleanup hid something (`LimaSiteInfo`). |
+| Toolbar colour (`LimaWebSurface`) | Zen's toolbar colour | The page's top pixels stretched behind the toolbar | **Replaced** by a solid tint from the page's theme-color or top edge, with WCAG AA ink. Appearance → Advanced turns it off. |
+| ⌥-click on links (`LimaGlanceLinks`) | Opens the link in a split view | Unchanged | **Opt-in** (Browsing → Advanced, off): on search results and pages of links, ⌥-click previews in Glance instead. Zen's ⇧-click Glance and every other ⌥-click are unchanged. |
+| macOS media refusal (`WebRTCParent.denyRequestNoPermission` wrapper in `LimaCallProtection`) | Refuses the page without a word | Same | **Added** a bar on the tab: "macOS is blocking Lima's camera." with Open System Settings, then Try Again once access is granted. Gecko's refusal itself is unchanged. |
 | Downloads (`LimaDownloads`, `lima.cfg`) | Zen's download animation and Firefox's panel | Sidebar rail panel, auto-open panel off | Kept. The panel has progress, open, reveal, retry and clear. The `about:downloads` page and ⌘J (Library) still work. |
 | Search suggestions (`lima.cfg`) | Off | On (Firefox's default) | Kept. It's a default, not a behaviour change, and it can be turned off in Settings → Search. |
 | Mini Lima window keys | n/a | ⌘L edits its address, ⌘T opens a tab in it, ⌘O and ⇧⌘O hand it to a main window, ⇧⌘P pinned it | Mini Lima is opt-in. The keys keep their usual meaning inside its own window. **⇧⌘P was removed** because it belongs to Private Window; the pin button remains. |

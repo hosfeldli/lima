@@ -338,7 +338,9 @@ export class LimaParent extends JSWindowActorParent {
           searchNotes: ["lima.search.sources.notes", true], searchFiles: ["lima.search.sources.files", false],
           searchTools: ["lima.search.tools", true],
           searchRecent: ["lima.search.recent", true], searchSuggest: ["browser.search.suggest.enabled", true],
-          rewindThumbnails: ["lima.rewind.thumbnails", true] };
+          rewindThumbnails: ["lima.rewind.thumbnails", true],
+          // Appearance → Advanced and Browsing → Advanced.
+          tintToolbar: ["lima.toolbar.tint", true], glanceLinks: ["lima.glance.linkLists", false] };
         const { key, value } = payload ?? {};
         if (key === "searchDefaults") {
           for (const name of ["searchWebSuggestions", "searchDimming"]) Services.prefs.clearUserPref(ints[name][0]);
