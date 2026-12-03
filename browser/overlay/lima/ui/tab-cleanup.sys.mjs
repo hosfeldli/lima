@@ -16,24 +16,37 @@
 const DAY = 86_400_000;
 export const INACTIVE_DAYS = 14;
 
+// Parameters that only say where a link was shared from or clicked.
 const TRACKING_PARAMETERS = new Set([
-  "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "utm_id",
-  "fbclid", "gclid", "msclkid", "dclid", "mc_cid", "mc_eid",
+  "fbclid", "gclid", "gclsrc", "msclkid", "dclid", "wbraid", "gbraid", "yclid", "twclid", "ttclid", "li_fat_id", "igshid", "igsh",
+  "mc_cid", "mc_eid", "_ga", "_gl", "_hsenc", "_hsmi", "mkt_tok", "oly_anon_id", "oly_enc_id", "vero_id", "rb_clickid", "s_cid",
+  "smid", "smtyp", "cmpid", "ref_src", "ref_url", "trk", "spm", "scm",
 ]);
+// Share and click parameters that mean nothing on these sites only.
+const SITE_PARAMETERS = [
+  [/(^|\.)(youtube\.com|youtu\.be)$/, /^(si|feature|pp|ab_channel)$/],
+  [/(^|\.)spotify\.com$/, /^(si|context|nd)$/],
+  [/(^|\.)amazon\.[a-z.]+$/, /^(ref|ref_|pd_rd_\w+|pf_rd_\w+|qid|sr|crid|sprefix|dib|dib_tag|content-id|_encoding|psc|th)$/],
+  [/(^|\.)(x|twitter)\.com$/, /^(s|t)$/],
+];
 
 /** Keep the full address and remove only recognized tracking parameters. */
 export function pageKey(url) {
   try {
     const parsed = new URL(url);
     if (!/^https?:$/.test(parsed.protocol)) return url;
+    const host = parsed.hostname.toLowerCase();
+    const local = SITE_PARAMETERS.find(([site]) => site.test(host))?.[1];
     if (parsed.search) {
       // Retain the original encoding and order of parameters the site may use.
       const query = parsed.search.slice(1).split("&").filter(parameter => {
-        const name = new URLSearchParams(parameter).keys().next().value;
-        return !TRACKING_PARAMETERS.has(name);
+        const name = new URLSearchParams(parameter).keys().next().value ?? "";
+        return name && !TRACKING_PARAMETERS.has(name) && !name.startsWith("utm_") && !local?.test(name);
       });
       parsed.search = query.join("&");
     }
+    // Amazon puts its click trail in the path too: /dp/B0…/ref=sr_1_1.
+    if (/(^|\.)amazon\./.test(host)) parsed.pathname = parsed.pathname.replace(/\/ref=[^/]*$/, "");
     return parsed.href;
   } catch { return url; }
 }
@@ -56,7 +69,6 @@ export function protection(tab, now = Date.now()) {
   if (tab.split) return "In a split view";
   if (tab.live) return "In a live folder, which updates itself";
   if (tab.unsavedInput) return "Has unsaved input";
-  if (tab.busy) return "Loading";
   if (TEMPORARY.test(tab.url ?? "") && now - (tab.lastAccessed || 0) < 60 * 60_000) return "Signing in or confirming right now";
   // A new tab you never typed into is the one browser page Cleanup may close.
   if (tab.blank) return null;
@@ -75,12 +87,22 @@ export function isBlankTab({ url, historyLength = 1 }) {
 export const HEAVY_MINUTES = 60;
 
 /** Folder names from a site: "github.com" → "GitHub", "docs.python.org" → "Python Docs". */
+const KNOWN = { "github.com": "GitHub", "gitlab.com": "GitLab", "youtube.com": "YouTube", "youtu.be": "YouTube", "google.com": "Google", "docs.google.com": "Google Docs",
+  "amazon.com": "Amazon", "reddit.com": "Reddit", "wikipedia.org": "Wikipedia", "en.wikipedia.org": "Wikipedia", "stackoverflow.com": "Stack Overflow",
+  "nytimes.com": "New York Times", "developer.mozilla.org": "MDN", "mozilla.org": "Mozilla", "linkedin.com": "LinkedIn", "x.com": "X", "bbc.com": "BBC",
+  "bbc.co.uk": "BBC", "cnn.com": "CNN", "npr.org": "NPR", "theverge.com": "The Verge", "arstechnica.com": "Ars Technica", "ebay.com": "eBay",
+  "bestbuy.com": "Best Buy", "airbnb.com": "Airbnb", "figma.com": "Figma", "notion.so": "Notion", "notion.com": "Notion", "npmjs.com": "npm",
+  "pypi.org": "PyPI", "hackernews.com": "Hacker News", "news.ycombinator.com": "Hacker News", "apple.com": "Apple", "chatgpt.com": "ChatGPT", "claude.ai": "Claude" };
+/** A well-known site's own name, or null. */
+export const knownName = site => KNOWN[String(site ?? "").replace(/^www\./, "")] ?? null;
+
 export function folderName(site) {
-  const known = { "github.com": "GitHub", "youtube.com": "YouTube", "google.com": "Google", "docs.google.com": "Google Docs", "amazon.com": "Amazon",
-    "reddit.com": "Reddit", "wikipedia.org": "Wikipedia", "en.wikipedia.org": "Wikipedia", "stackoverflow.com": "Stack Overflow", "nytimes.com": "New York Times" };
-  if (known[site]) return known[site];
+  if (knownName(site)) return knownName(site);
   if (/^[\d.]+$|^\[|^localhost$/.test(site)) return site;
-  const parts = site.split(".").filter(part => !["com", "org", "net", "io", "co", "app", "dev", "uk", "www"].includes(part));
+  // The top-level domain (and a country's "co.", "com." …) says nothing.
+  const labels = site.split(".");
+  const cut = labels.length > 2 && labels.at(-1).length === 2 && ["co", "com", "org", "net", "ac", "gov"].includes(labels.at(-2)) ? 2 : labels.length > 1 ? 1 : 0;
+  const parts = labels.slice(0, labels.length - cut).filter(part => part && !["www", "m", "app"].includes(part));
   return parts.reverse().map(part => part[0].toUpperCase() + part.slice(1)).join(" ") || site;
 }
 
@@ -165,20 +187,34 @@ export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, 
   suggest("blank", "Empty new tabs", `${plural(blank.length, "new tab")} you never used.`, blank);
   for (const tab of open) if (tab.blank) taken.add(tab.id);
 
-  // Keep the most recently used copy within the same browsing identity.
-  // Tabs in user-arranged groups and folders stay where the user put them.
+  // The same page (minus tracking parameters) in the same browsing identity.
+  // A copy you kept (pinned, an Essential or in a folder) stays and loose
+  // copies of it close; otherwise the copy you used last stays. Tabs in
+  // groups you made and tabs you renamed stay where they are.
+  const identity = tab => JSON.stringify([tab.containerId ?? 0, tab.privateBrowsingId ?? 0, pageKey(tab.url)]);
+  const keptCopies = new Map();
+  for (const tab of tabs) {
+    if (!/^https?:/.test(tab.url ?? "") || !(tab.pinned || tab.essential || tab.folderId || tab.folder || tab.selected)) continue;
+    // The one you're on wins over any other copy.
+    if (!keptCopies.has(identity(tab)) || tab.selected) keptCopies.set(identity(tab), tab);
+  }
   const byPage = new Map();
   for (const tab of open) {
-    if (tab.grouped || tab.folderId || tab.folder || tab.renamed) continue;
-    const key = JSON.stringify([tab.containerId ?? 0, tab.privateBrowsingId ?? 0,
-      pageKey(tab.url), tab.title && tab.title !== tab.url ? tab.title : "", tab.applicationState ?? null]);
+    if (tab.blank || (tab.grouped && !tab.automatic) || tab.folderId || tab.folder || tab.renamed || !/^https?:/.test(tab.url ?? "")) continue;
+    const key = identity(tab);
     if (!byPage.has(key)) byPage.set(key, []);
     byPage.get(key).push(tab);
   }
-  const duplicates = [...byPage.values()].filter(group => group.length > 1).flatMap(group => {
-    const [keep, ...rest] = [...group].sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
+  const duplicates = [...byPage].flatMap(([key, group]) => {
+    const kept = keptCopies.get(key);
+    if (kept) {
+      return group.map(tab => take(tab, { action: "close", keepTabId: kept.id,
+        reason: kept.selected ? "The copy you're on stays open" : kept.folder ? `Already open in ${kept.folder}` : kept.essential ? "Already open in Essentials" : "Already open as a pinned tab" }));
+    }
+    if (group.length < 2) return [];
+    const [keep, ...rest] = [...group].sort((a, b) => (b.selected - a.selected) || (b.lastAccessed || 0) - (a.lastAccessed || 0));
     taken.add(keep.id);
-    return rest.map(tab => take(tab, { action: "close", keepTabId: keep.id, reason: `The copy you used last stays open${keep.folder ? ` in ${keep.folder}` : ""}` }));
+    return rest.map(tab => take(tab, { action: "close", keepTabId: keep.id, reason: "The copy you used last stays open" }));
   });
   suggest("duplicates", "Duplicate tabs", `${plural(duplicates.length, "tab")} ${duplicates.length === 1 ? "repeats" : "repeat"} a page that's already open.`, duplicates);
 
@@ -260,11 +296,15 @@ export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, 
  * groups related tabs, files tabs by your folder rules and removes empty
  * temporary groups; those need the sidebar, so LimaTabCleanup.tidy does them.) */
 export const ONE_CLICK = ["duplicates", "blank"];
+/** A temporary tab Cleanup may tidy: loose, or in a group the broom made. */
+export const isLoose = tab => !!tab.temporary && (!tab.grouped || !!tab.automatic) && !tab.renamed && !tab.arranged;
 export function automaticChanges(tabs, options) {
-  const loose = tabs.filter(tab => tab.temporary && !tab.grouped && !tab.renamed && !tab.arranged);
-  return analyze(loose, { ...options, archive: false }).suggestions
+  const loose = new Set(tabs.filter(isLoose).map(tab => tab.id));
+  // Every tab is looked at, so a loose copy of a page you kept can close.
+  return analyze(tabs, { ...options, archive: false }).suggestions
     .filter(suggestion => ONE_CLICK.includes(suggestion.id))
-    .flatMap(suggestion => suggestion.changes);
+    .flatMap(suggestion => suggestion.changes.map(change => ({ ...change, kind: suggestion.id })))
+    .filter(change => loose.has(change.tabId));
 }
 
 /** Temporary groups left with nothing in them. `groups` are { id, label, size }. */

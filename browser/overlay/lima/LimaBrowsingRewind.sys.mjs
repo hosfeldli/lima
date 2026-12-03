@@ -10,7 +10,7 @@ import { matchesFolderRule } from "resource://lima-ui/folder-rules.sys.mjs";
  * can be undone. */
 
 import { analyze, automaticChanges, changeKey, isBlankTab, protection } from "resource://lima/ui/tab-cleanup.sys.mjs";
-import { categorize } from "resource://lima/ui/tab-categories.sys.mjs";
+import { categorize, movable } from "resource://lima/ui/tab-categories.sys.mjs";
 import { captureSidebar } from "resource://lima/LimaSidebarMotion.sys.mjs";
 import { callProtection } from "resource://lima/LimaCallProtection.sys.mjs";
 import { keepInPlace } from "resource://lima/LimaSidebarLayout.sys.mjs";
@@ -117,7 +117,7 @@ function excluded(url) {
   return Services.prefs.getStringPref("lima.rewind.thumbnailExclusions", "").split(",").map(item => item.trim().replace(/^www\./, "")).filter(Boolean)
     .some(item => host === item || host.endsWith(`.${item}`));
 }
-const thumbnailAllowed = url => thumbnailsOn() && /^https?:/.test(url) && !excluded(url);
+export const thumbnailAllowed = url => thumbnailsOn() && /^https?:/.test(url) && !excluded(url);
 
 /** Draws the page as it is on screen into a small WebP (about 15–25 KB). */
 async function snapshot(win, tab) {
@@ -653,7 +653,10 @@ function plainTab(win, tab, includeState = false) {
     recentCall: calls.includes("recent"), busy: has("busy"),
     split: !!tab.group?.hasAttribute("split-view-group"), live: !!folder?.isLiveFolder || tab.hasAttribute("zen-live-folder-item-id"),
     downloading: isDownloading(url), applicationState: historyState || state?.storage ? [historyState ?? null, state?.storage ?? null] : null,
-    unsavedInput: tabHasInput(state) || copies.some(({ linkedBrowser: browser }) => !!browser?.browsingContext && browser.hasBeforeUnload === true),
+    // Text you typed, as Firefox saves it. (Many sites listen for
+    // beforeunload without anything to lose, so that alone isn't input; a
+    // page that does have something asks as it closes.)
+    unsavedInput: tabHasInput(state),
     folder: folder?.label ?? null, folderId: folder?.id ?? null, renamed: typeof tab.zenStaticLabel === "string" && !!tab.zenStaticLabel,
     keptFolder: !!folder && isKept(folder),
     containerId: Number(tab.getAttribute("usercontextid")) || 0,
@@ -665,6 +668,8 @@ function plainTab(win, tab, includeState = false) {
     temporary: !tab.pinned && !tab.hasAttribute("zen-essential") && !tab.splitView &&
       (!tab.group || (!tab.group.isZenFolder && !tab.group.hasAttribute("split-view-group"))),
     grouped: !!tab.group,
+    // A group the broom made (and you haven't renamed) is the broom's to tidy.
+    automatic: !!tab.group && !tab.group.isZenFolder && tab.group.getAttribute("lima-automatic-group") === tab.group.label,
     arranged: isArranged(tab),
     blank: !tab.selected && isBlankTab({ url, historyLength: url && !/^about:(blank|newtab|home|privatebrowsing)$/.test(url) ? 2 : historyLength(tab) }),
   };
@@ -766,8 +771,10 @@ async function savePages(win, tabs) {
   const flush = win.gBrowser.TabStateFlusher?.flush;
   const open = tabs.flatMap(copiesOf).filter(isLoaded);
   if (!flush || !open.length) return;
+  // Short, so the broom answers at once; Firefox's saved state is at most
+  // a moment older without it.
   await Promise.race([Promise.allSettled(open.map(tab => tab.documentGlobal.gBrowser.TabStateFlusher.flush(tab.linkedBrowser))),
-    new Promise(resolve => win.setTimeout(resolve, 1000))]);
+    new Promise(resolve => win.setTimeout(resolve, 250))]);
 }
 
 const SUMMARY = { close: "closed", archive: "archived", unload: "unloaded", group: "grouped", file: "filed", rename: "renamed",
@@ -819,13 +826,15 @@ function pageState(tab) {
 }
 
 /** Closes tabs, keeping what Undo needs to bring each one back as it was. */
-function closeTabs(win, run, tabs, reason) {
+function closeTabs(win, run, tabs, reason, { force = false } = {}) {
   if (!tabs.length) return 0;
   run.closures = { id: run.id, reason, entries: new Map() };
   const saved = new Map();
   for (const tab of tabs) {
     const copies = copiesOf(tab);
-    if (copies.some(copy => callProtection(copy))) continue;
+    // A call is never closed. Clear All (`force`) still clears a page whose
+    // call has just ended; Cleanup waits out the grace period.
+    if (copies.some(copy => force ? callProtection(copy) === "active" : callProtection(copy))) continue;
     const key = rowKey(tab);
     const mark = `${run.id}:${key}`;
     const page = copies.find(isLoaded) ?? tab;
@@ -838,7 +847,8 @@ function closeTabs(win, run, tabs, reason) {
   }
   tabs = [...saved.keys()];
   if (!tabs.length) return 0;
-  try { win.gBrowser.removeTabs(tabs, { animate: false, skipPermitUnload: false }); }
+  // Clear All closes without asking: Undo brings back what you typed.
+  try { win.gBrowser.removeTabs(tabs, { animate: false, skipPermitUnload: force }); }
   finally { for (const tab of tabs) cleanupClosures.delete(tab); }
   let closed = 0;
   for (const tab of tabs) {
@@ -898,6 +908,14 @@ function reopenTab(win, item) {
   return tab;
 }
 
+/** Not kept: below the Tabs header, outside Essentials, pinned tabs and
+ * folders (a split view there counts too). Clear All closes these. */
+function isTemporary(tab) {
+  if (tab.pinned || tab.hasAttribute("zen-essential")) return false;
+  for (let group = tab.group; group; group = group.group) if (group.isZenFolder) return false;
+  return true;
+}
+
 export const LimaTabCleanup = {
   /** Review cleanup for the selected folder or the current window. */
   analyze(win, scope, { layout = false } = {}) {
@@ -915,65 +933,74 @@ export const LimaTabCleanup = {
    * more related temporary tabs into named groups, and removes temporary
    * groups left empty. Tabs you arranged by hand, saved tabs and protected
    * tabs stay. Every change is checked again just before it's made, and the
-   * whole run is one Undo. */
+   * whole run, in one motion, is one Undo. */
   async tidy(win, { groupOnly = false } = {}) {
     notPrivate(win);
     await refreshDownloads();
-    const all = () => spaceTabs(win).map(tab => plainTab(win, tab, true));
+    const all = (state = false) => spaceTabs(win).map(tab => plainTab(win, tab, state));
     let planned = [];
-    const done = await this.apply(win, () => (planned = groupOnly ? [] : automaticChanges(all())), {
-      rows: [...spaceTabs(win).filter(tab => plainTab(win, tab).temporary),
-        ...LimaZen.temporaryGroups(win)] });
+    const counts = { filed: 0, sorted: 0, groups: 0, emptyGroups: 0, hits: new Set() };
+    const done = await this.apply(win, () => (planned = groupOnly ? [] : automaticChanges(all(true))), {
+      rows: [...spaceTabs(win).filter(tab => plainTab(win, tab).temporary), ...LimaZen.temporaryGroups(win)],
+      then: () => this.gather(win, { groupOnly, counts, all }),
+    });
     const run = cleanups.get(win).get(done.id);
     const closedKeys = new Set(run.closed.map(item => item.key));
-    const closedAs = reason => planned.filter(change => change.reason && closedKeys.has(`tab:${change.tabId}`) &&
-      (reason === "blank" ? change.reason.startsWith("A new tab") : !change.reason.startsWith("A new tab"))).length;
-    const play = captureSidebar(win, { motion: "gather" });
+    const closedAs = kind => planned.filter(change => change.kind === kind && closedKeys.has(`tab:${change.tabId}`)).length;
+    // A folder that took a tab by its rule lights up as the tab lands.
+    for (const folder of counts.hits) lazy.flashRuleFolder(win, folder);
+    finishRun(win, run);
+    run.done = { ...done, filed: done.filed + counts.filed, sorted: counts.sorted, duplicates: closedAs("duplicates"), blank: closedAs("blank"),
+      emptyGroups: counts.emptyGroups };
+    run.changed ||= counts.emptyGroups > 0;
+    return { ...run.done, categories: counts.groups };
+  },
+
+  /** The broom's moves, made inside its run: tabs into folders by your
+   * rules, related tabs into named groups, and empty groups removed. */
+  gather(win, { groupOnly, counts, all }) {
     const byId = new Map(spaceTabs(win).map(tab => [tabId(tab), tab]));
-    const existing = new Map(LimaZen.temporaryGroups(win, "[lima-automatic-group]")
-      .filter(group => group.getAttribute("lima-automatic-group") === group.label && contents(group).length)
-      .map(group => [group.label, group]));
-    let filed = 0;
-    const hits = new Set();
+    const automatic = () => LimaZen.temporaryGroups(win, "[lima-automatic-group]")
+      .filter(group => group.isConnected && group.getAttribute("lima-automatic-group") === group.label);
     const rules = groupOnly ? [] : lazy.matchingRules(win);
     if (rules.length) {
       for (const candidate of all()) {
-        if (!candidate.temporary || candidate.grouped || candidate.renamed || candidate.arranged || protection(candidate)) continue;
+        if (!movable(candidate)) continue;
         const targets = rules.filter(({ rule }) => matchesFolderRule(candidate, rule));
         if (targets.length !== 1) continue;
         const tab = byId.get(candidate.id);
         const folder = targets[0].folder;
         putAt(win, tab, { ...placeOf(tab), parent: folder.id, pinned: true, before: [], after: [] });
-        hits.add(folder);
-        filed++;
+        counts.hits.add(folder);
+        counts.filed++;
       }
     }
-    const sorted = categorize(all(), new Set(existing.keys())).map(([label, list]) => [label, list.map(tab => byId.get(tab.id))]);
-    const moved = new Map();
-    for (const [label, list] of sorted) {
+    const existing = new Map(automatic().filter(group => contents(group).length).map(group => [group.label, group]));
+    for (const [label, plain] of categorize(all(), new Set(existing.keys()))) {
+      const list = plain.map(tab => byId.get(tab.id)).filter(tab => tab?.isConnected && !tab.closing);
       let group = existing.get(label);
-      if (group) group.addTabs(list);
+      const joining = list.filter(tab => !group || tab.group !== group);
+      if (!joining.length) continue;
+      if (group) group.addTabs(joining);
       else {
-        group = win.gBrowser.addTabGroup(list, { label, color: "gray", insertBefore: list[0] });
+        // In place of its first tab (or of the broom's group that tab is in).
+        const first = list[0].group?.hasAttribute("lima-automatic-group") ? list[0].group : list[0];
+        group = win.gBrowser.addTabGroup(list, { label, color: "gray", insertBefore: first });
         group?.setAttribute("lima-automatic-group", label);
+        // Folded, so the sidebar reads as a few named groups. The one
+        // holding the tab you're on stays open.
+        if (group && !list.includes(win.gBrowser.selectedTab)) group.collapsed = true;
       }
-      for (const tab of list) if (group && tab.group === group) moved.set(tab, group);
+      counts.sorted += joining.filter(tab => tab.group === group).length;
+      if (group) counts.groups++;
     }
     // Temporary groups with nothing left in them (split views excepted).
-    let emptyGroups = 0;
     for (const group of groupOnly ? [] : LimaZen.temporaryGroups(win)) {
       if (!group.isConnected || contents(group).length) continue;
       group.remove();
-      emptyGroups++;
+      counts.emptyGroups++;
     }
-    if (emptyGroups) win.gBrowser.tabContainer._invalidateCachedTabs?.();
-    play();
-    // A folder that took a tab by its rule lights up as the tab lands.
-    for (const folder of hits) lazy.flashRuleFolder(win, folder);
-    finishRun(win, run);
-    run.done = { ...done, filed: done.filed + filed, sorted: moved.size, duplicates: closedAs("duplicate"), blank: closedAs("blank"), emptyGroups };
-    run.changed ||= emptyGroups > 0;
-    return { ...run.done, categories: new Set(moved.values()).size };
+    if (counts.emptyGroups) win.gBrowser.tabContainer._invalidateCachedTabs?.();
   },
 
   /** Archives the idle temporary tabs offered by the review. */
@@ -983,19 +1010,23 @@ export const LimaTabCleanup = {
     return this.applySuggestions(win, null, keys);
   },
 
-  /** Closes this window's temporary tabs, except protected ones. Saved tabs,
-   * folders, Essentials and Lima's own pages stay. Undo reopens them. */
-  async clear(win, { includeSynced = false } = {}) {
-    await refreshDownloads();
-    const temporary = spaceTabs(win).map(tab => plainTab(win, tab)).filter(tab => tab.temporary);
-    const candidates = new Set(temporary.map(tab => tab.id));
-    const currentChanges = () => spaceTabs(win).map(tab => plainTab(win, tab, true)).filter(tab =>
-      candidates.has(tab.id) && tab.temporary && (includeSynced || !tab.synced) && !protection(tab))
-      .map(tab => ({ tabId: tab.id, url: tab.url, action: "close" }));
-    const done = await this.apply(win, currentChanges, { closeReason: "clear" });
-    // What stayed, so the sidebar can show each one's lock for a moment.
-    const keptTabs = spaceTabs(win).filter(tab => candidates.has(tabId(tab)));
-    return { ...done, kept: temporary.length - done.closed, keptTabs };
+  /** Clear All: closes every temporary tab and group in this window, loaded,
+   * playing, downloading or not. Only the tab you're looking at (with the
+   * rest of its split view) and tabs in a live camera, microphone or
+   * screen-sharing call stay. Essentials, pinned tabs and folders aren't
+   * temporary. Undo reopens everything, in its groups. */
+  async clear(win) {
+    const current = win.gBrowser.selectedTab;
+    const visible = new Set([current]);
+    if (current?.group?.hasAttribute("split-view-group")) for (const tab of contents(current.group)) visible.add(tab);
+    const inCall = tab => copiesOf(tab).some(copy => callProtection(copy) === "active");
+    const candidates = () => spaceTabs(win).filter(isTemporary);
+    const calls = candidates().filter(tab => !visible.has(tab) && inCall(tab));
+    const done = await this.apply(win, () => candidates().map(tab => ({ tabId: tabId(tab), url: lazy.tabURL(tab) ?? "", action: "close" })),
+      { closeReason: "clear", keep: tab => visible.has(tab) || inCall(tab) });
+    // The calls that stayed, so the sidebar can mark each for a moment.
+    const keptTabs = calls.filter(tab => tab.isConnected && !tab.closing);
+    return { ...done, calls: keptTabs.length, kept: keptTabs.length, keptTabs };
   },
 
   /** Preview clearable web pages in a folder or throughout the window. */
@@ -1033,7 +1064,7 @@ export const LimaTabCleanup = {
   /** Applies changes and returns an ID that undoes them. `changes` can be a
    * function, so it's worked out after any waiting, right before they're
    * made. `rows` are other rows the caller moves in the same run. */
-  async apply(win, changes, { rows = [], pinned = false, closeReason = "cleanup" } = {}) {
+  async apply(win, changes, { rows = [], pinned = false, closeReason = "cleanup", then = null, keep = null } = {}) {
     if (closeReason !== "clear") notPrivate(win);
     await refreshDownloads();
     const list = () => typeof changes === "function" ? changes() : changes;
@@ -1054,8 +1085,10 @@ export const LimaTabCleanup = {
       const into = change.into ? doc.getElementById(change.into) : null;
       if (acted.has(tab ?? folder) || change.into && (!into?.isZenFolder || isKept(into))) continue;
       if (tab) {
-        const plain = plainTab(win, tab, change.action === "close" || change.action === "archive");
-        if (protection(pinned ? { ...plain, pinned: false } : plain)) continue;
+        if (keep) { if (keep(tab)) continue; } else {
+          const plain = plainTab(win, tab, change.action === "close" || change.action === "archive");
+          if (protection(pinned ? { ...plain, pinned: false } : plain)) continue;
+        }
       } else if (!folder?.isZenFolder || isKept(folder)) continue;
       acted.add(tab ?? folder);
       ready.push({ ...change, tab, folder, target: into });
@@ -1103,8 +1136,12 @@ export const LimaTabCleanup = {
       } catch (error) { Services.console.logStringMessage(`[lima] cleanup folder: ${error}`); }
     }
     const tabsFor = action => ready.filter(change => change.action === action).map(change => change.tab);
-    did("close", closeTabs(win, run, tabsFor("close"), closeReason));
+    did("close", closeTabs(win, run, tabsFor("close"), closeReason, { force: closeReason === "clear" }));
     did("archive", closeTabs(win, run, tabsFor("archive"), "archive"));
+    // The caller's own moves (the broom's groups), in the same motion and Undo.
+    if (then) {
+      try { then(run, done); } catch (error) { Services.console.logStringMessage(`[lima] cleanup: ${error}\n${error.stack}`); }
+    }
     // Before waiting for the runtime, so rows never jump first.
     play();
     // Recorded before waiting, so Undo is there even if what's left fails.

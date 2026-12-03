@@ -3,7 +3,7 @@
  * last 6 seconds (longer while pointed at or focused), and never stack more
  * than two: a third pushes the oldest out.
  *
- *   showToast(win, { title: "18 tabs cleared", detail: "2 kept", undo })
+ *   showToast(win, { title: "18 tabs cleared", detail: "1 call kept", undo })
  *
  * A failure stays until dismissed, and so does a question (`tone: "ask"`).
  * `openSheet` makes the same card hold a small form (Folder Rules, Append to
@@ -98,22 +98,38 @@ function expire(win, toast, ms) {
 /** Shows a toast and returns it. `actions` are [label, run] pairs; `undo`
  * adds the one accent button. Running an action closes the toast; if it
  * throws, `onError(label, error, run)` reports it. */
-export function showToast(win, { title, detail = "", tone = "ok", actions = [], undo = null, duration = TOAST_MS, onError = null } = {}) {
+export function showToast(win, { title, detail = "", tone = "ok", actions = [], undo = null, duration = TOAST_MS, onError = null, preview = null } = {}) {
   const doc = win.document;
   const buttons = [...actions];
   if (undo) buttons.unshift(["Undo", undo]);
   // More than one button, or a sentence, moves the buttons onto their own line.
   const stacked = buttons.length > 1 || (buttons.length && `${title} · ${detail}`.length > 30);
-  const toast = el(doc, "div", { class: "lima-toast", "data-tone": tone, "data-stacked": stacked || null, role: tone === "bad" ? "alert" : "status" });
+  const toast = el(doc, "div", { class: "lima-toast", "data-tone": tone, "data-stacked": stacked || null, "data-preview": preview ? "" : null,
+    role: tone === "bad" ? "alert" : "status" });
+  // `preview` ({ image, icon }): a small picture of the page the toast is
+  // about, or its icon when there's no picture. `toast.limaPreview(image)`
+  // swaps in a picture that arrives later.
+  if (preview) {
+    const picture = el(doc, "span", { class: "lima-toast-preview", "aria-hidden": "true" });
+    const show = (image, icon) => {
+      picture.toggleAttribute("data-icon", !image && !!icon);
+      picture.style.backgroundImage = image || icon ? `url("${String(image || icon).replace(/["\\\n]/g, encodeURIComponent)}")` : "";
+    };
+    show(preview.image, preview.icon);
+    toast.limaPreview = image => { if (image) show(image); };
+    toast.append(picture);
+  }
   const run = (label, action) => () => {
     dismiss(toast);
     Promise.resolve().then(action).catch(error => onError?.(label, error, action));
   };
-  toast.append(
+  // (append() would write a skipped part out as the text "null".)
+  toast.append(...[
     el(doc, "p", { class: "lima-toast-copy" }, el(doc, "strong", { text: title }), detail ? el(doc, "span", { text: detail }) : null),
     buttons.length ? el(doc, "div", { class: "lima-toast-actions" }, buttons.map(([label, action]) =>
-      el(doc, "button", { type: "button", class: label === "Undo" ? "lima-toast-undo" : "", onclick: run(label, action) }, label))) : "",
-    el(doc, "button", { type: "button", class: "lima-toast-close", title: "Dismiss", "aria-label": "Dismiss", onclick: () => dismiss(toast) }, closeGlyph(doc)));
+      el(doc, "button", { type: "button", class: label === "Undo" ? "lima-toast-undo" : "", onclick: run(label, action) }, label))) : null,
+    el(doc, "button", { type: "button", class: "lima-toast-close", title: "Dismiss", "aria-label": "Dismiss", onclick: () => dismiss(toast) }, closeGlyph(doc)),
+  ].filter(Boolean));
   toast.limaWaiting = tone === "bad" || tone === "ask";
   if (!add(win, toast)) return null;
   if (!toast.limaWaiting) expire(win, toast, duration);

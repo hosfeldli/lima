@@ -80,7 +80,7 @@ test("related tabs gather into named groups, never a catch-all, and lone tabs st
     item("new", "about:newtab", { blank: true })]);
   assert.deepEqual(sorted.map(([name, list]) => [name, list.map(entry => entry.id)]), [["Development", ["g1", "g2", "s1", "s2"]]]);
   const named = categorize([item("x1", "https://www.tripnotes.example/a"), item("x2", "https://tripnotes.example/b")]);
-  assert.deepEqual(named.map(([name]) => name), ["Example Tripnotes"]);
+  assert.deepEqual(named.map(([name]) => name), ["Tripnotes"]);
   for (const [name] of [...sorted, ...named]) assert.ok(!/^(misc|miscellaneous|other|tabs|group)\b/i.test(name), name);
 });
 

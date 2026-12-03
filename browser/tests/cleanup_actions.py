@@ -63,12 +63,34 @@ const done = arguments[arguments.length - 1];
   await wait(800);
   result.tidyUndo = live("https://news.example.com/story?utm_source=x").length === 1 && hub.every(tab => !tab.group) && live("about:blank").length >= 1;
 
-  // Clear All: kept tabs are named so their lock can show.
-  const playing = add("https://music.example/", "Music");
-  const clear = await LimaTabCleanup.clear(window);
-  result.clear = clear.closed > 0 && Array.isArray(clear.keptTabs) && clear.keptTabs.every(open);
-  await LimaTabCleanup.undo(window, clear.id);
+  // Clear All: every temporary tab and group goes, loading, playing or in a
+  // group, except the tab you're looking at. No new tab takes its place, and
+  // the toast's Undo brings everything back in order.
+  const inSpace = () => [...gBrowser.tabs].filter(tab => open(tab) && tab.getAttribute("zen-workspace-id") === space && !tab.hasAttribute("zen-empty-tab"));
+  const temporaryNow = () => inSpace().filter(tab => !tab.pinned && !tab.hasAttribute("zen-essential") && !tab.group?.isZenFolder);
+  const busy = add("https://loading.example/", "Loading");
+  busy.setAttribute("busy", "true");
+  busy.setAttribute("soundplaying", "true");
+  const clearGroup = [add("https://g.example/1", "G1"), add("https://g.example/2", "G2")];
+  gBrowser.addTabGroup(clearGroup, { label: "Mine", color: "blue", insertBefore: clearGroup[0] });
+  const here = add("https://here.example/", "Here");
+  gBrowser.selectedTab = here;
+  await wait(300);
+  const listBefore = inSpace().map(tab => `${tabURL(tab)}|${tab.group?.label ?? ""}`);
+  const temporaryBefore = temporaryNow().length;
+  document.querySelector(".lima-tabs-bar-clear").click();
+  let clearToast;
+  for (let i = 0; i < 100 && !(clearToast = document.querySelector("#lima-action-notice .lima-toast-undo")?.closest(".lima-toast")); i++) await wait(30);
+  await wait(400);
+  const left = temporaryNow();
+  result.clear = (left.length === 1 && left[0] === here && gBrowser.selectedTab === here &&
+    clearToast?.querySelector(".lima-toast-copy")?.textContent === `${temporaryBefore - 1} tabs cleared`) ||
+    { left: left.map(tabURL), toast: clearToast?.textContent, temporaryBefore };
+  clearToast?.querySelector(".lima-toast-undo")?.click();
+  for (let i = 0; i < 60 && inSpace().length < listBefore.length; i++) await wait(50);
   await wait(800);
+  const listAfter = inSpace().map(tab => `${tabURL(tab)}|${tab.group?.label ?? ""}`);
+  result.clearUndo = JSON.stringify(listAfter) === JSON.stringify(listBefore) || { listBefore, listAfter };
 
   // The folder menu: Make Temporary, Close Folder, Archive, Merge, Flatten, Move, all undoable.
   const folder = (label, urls) => gZenFolders.createFolder(urls.map(url => add(url, url)), { label, workspaceId: space });

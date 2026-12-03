@@ -21,7 +21,7 @@ The brief gives tab rows 6 px corners in one table and rows 8 px in another, and
 
 Icons are one 16 px line set in [icons.json](browser/overlay/lima/ui/icons.json), drawn with `context-stroke` so the chrome passes its ink in; there are no separate light and dark files. Lima's own family adds broom, sweep, gather, rule and lock.
 
-Every Lima action reports in one toast ([LimaToast](browser/overlay/lima/LimaToast.sys.mjs)): a few words, a count, and Undo in the accent, at the foot of the sidebar, for 6 seconds, at most two at once. Clear All says "18 tabs cleared · 2 kept", and each kept tab shows a small lock for a moment. Motion has three named moves: gather (Cleanup and grouping), sweep (Clear All, the rows rise away as one block) and return (Undo). Under Reduce Motion nothing travels; rows that come and go crossfade.
+Every Lima action reports in one toast ([LimaToast](browser/overlay/lima/LimaToast.sys.mjs)): a few words, a count, and Undo in the accent, at the foot of the sidebar, for 6 seconds, at most two at once. Clear All says "18 tabs cleared", adding "1 call kept" only when a tab in a live call stayed, and that tab shows a small lock for a moment. Motion has three named moves: gather (Cleanup and grouping), sweep (Clear All, the rows rise away as one block) and return (Undo). Under Reduce Motion nothing travels; rows that come and go crossfade.
 
 The sidebar reads, top to bottom: window controls, search, Essentials, pinned tabs and folders, the Tabs header (Tabs, the broom with its arrow, Clear All), temporary tabs and groups, Zen's New Tab row, and the utility bar. An empty section takes no space and shows no heading. The sections below describe Lima 5 and are kept for history until Lima 6 replaces them.
 

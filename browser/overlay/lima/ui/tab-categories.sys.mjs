@@ -1,4 +1,4 @@
-import { folderName, protection } from "./tab-cleanup.sys.mjs";
+import { folderName, isLoose, knownName } from "./tab-cleanup.sys.mjs";
 
 /* What kind of page a tab is, from its address alone: nothing is looked up or
  * sent anywhere. Pure (no Gecko APIs), so `browser/tests` runs it in Node.
@@ -60,24 +60,78 @@ export function categoryOf(url) {
   return BY_NAME.get(siteName(host)) ?? null;
 }
 
-/** Return named groups for loose, related tabs that can safely move. A
- * group is named for what its tabs are (a category, or their site's own
- * name), never a catch-all; a tab that fits nothing stays where it is. Tabs
- * you arranged by hand stay put. */
+/** The part of a host that names the site: "docs.python.org" → "python.org". */
+export function domainOf(host) {
+  const parts = String(host ?? "").toLowerCase().replace(/^www\./, "").split(".");
+  if (/^[\d.]+$/.test(host) || parts.length < 2) return parts.join(".");
+  const cut = parts.length > 2 && parts.at(-1).length === 2 && SECOND_LEVEL.has(parts.at(-2)) ? 3 : 2;
+  return parts.slice(-cut).join(".");
+}
+const hostOf = url => { try { return new URL(url).hostname.toLowerCase().replace(/^www\./, ""); } catch { return ""; } };
+
+const SEPARATOR = /\s+[|·•–—-]\s+/;
+const GENERIC = /^(home|dashboard|settings|search|results|log ?in|sign ?in|untitled|new tab|inbox|loading|page|index|docs|documentation|blog|news)$/i;
+const fold = text => String(text ?? "").normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase();
+
+/** What tabs from one site call it at the end of their titles
+ * ("Soup | smitten kitchen" → "Smitten Kitchen"), or null. */
+function titleName(tabs, domain) {
+  const ends = tabs.map(tab => String(tab.title ?? "").split(SEPARATOR)).filter(parts => parts.length > 1).map(parts => parts.at(-1).trim());
+  if (ends.length < 2 || ends.length < tabs.length - 1) return null;
+  const name = ends[0];
+  if (!ends.every(end => end.toLowerCase() === name.toLowerCase()) || name.length < 2 || name.length > 24 || GENERIC.test(name) || !/\p{L}/u.test(name)) return null;
+  // Every tab says it, or it spells the site's own name.
+  const own = fold(domain.split(".")[0]);
+  if (ends.length < tabs.length && !(fold(name).includes(own) || own.includes(fold(name)))) return null;
+  // All lowercase is the site's styling; a heading reads better capitalized.
+  return name === name.toLowerCase() ? name.replace(/(^|\s)(\p{L})/gu, (_, space, letter) => space + letter.toUpperCase()) : name;
+}
+
+/** A name for tabs that all come from one site: its well-known name, the
+ * name its pages give it, or one made from its address. */
+function siteLabel(tabs, domain) {
+  const hosts = new Set(tabs.map(tab => hostOf(tab.url)));
+  const host = hosts.size === 1 ? [...hosts][0] : domain;
+  return knownName(host) ?? knownName(domain) ?? titleName(tabs, domain) ?? folderName(host);
+}
+
+/** Can the broom move this tab into a group? Loose temporary web pages
+ * only. Moving loses nothing, so the tab you're on, one playing or one in a
+ * call can move; tabs you arranged, renamed, saved or split stay. */
+export function movable(tab) {
+  return isLoose(tab) && !tab.blank && !tab.pinned && !tab.essential && !tab.split && !tab.live && /^https?:/.test(tab.url ?? "");
+}
+
+/** Named groups for loose, related tabs. Tabs of one kind (a category)
+ * gather; when they all come from one site the group takes the site's name
+ * ("Wikipedia", not "Reference"). Tabs in no category gather by site. A
+ * group needs two tabs, or an existing group of that name to join
+ * (`reusable`); a tab that fits nothing stays where it is, never in a
+ * catch-all. Returns [label, tabs] pairs. */
 export function categorize(tabs, reusable = new Set()) {
-  const found = new Map();
+  const byCategory = new Map();
+  const bySite = new Map();
   for (const tab of tabs) {
-    if (!tab.temporary || tab.grouped || tab.renamed || tab.arranged || tab.blank || protection(tab)) continue;
-    let host;
-    try { host = new URL(tab.url).hostname.replace(/^www\./, ""); } catch { continue; }
+    if (!movable(tab)) continue;
+    const host = hostOf(tab.url);
     if (!host) continue;
-    const label = categoryOf(tab.url) ?? folderName(host);
-    if (!found.has(label)) found.set(label, []);
-    found.get(label).push(tab);
+    const category = categoryOf(tab.url);
+    const [bucket, key] = category ? [byCategory, category] : [bySite, domainOf(host)];
+    if (!bucket.has(key)) bucket.set(key, []);
+    bucket.get(key).push(tab);
   }
-  const names = [...new Set([...CATEGORIES, ...found.keys()])];
-  return names.flatMap(label => {
-    const tabs = found.get(label);
-    return tabs && (tabs.length >= 2 || reusable.has(label)) ? [[label, tabs]] : [];
-  });
+  const found = [];
+  for (const [category, list] of byCategory) {
+    const domains = new Set(list.map(tab => domainOf(hostOf(tab.url))));
+    const label = domains.size === 1 && !reusable.has(category) ? siteLabel(list, [...domains][0]) : category;
+    found.push({ label, list, rank: CATEGORIES.indexOf(category) });
+  }
+  for (const [domain, list] of bySite) found.push({ label: siteLabel(list, domain), list, rank: CATEGORIES.length });
+  // Two buckets can arrive at one name ("Google Docs" …): they share a group.
+  const named = new Map();
+  for (const item of found.sort((a, b) => a.rank - b.rank)) {
+    const same = named.get(item.label);
+    if (same) same.list.push(...item.list); else named.set(item.label, item);
+  }
+  return [...named.values()].filter(({ label, list }) => list.length >= 2 || reusable.has(label)).map(({ label, list }) => [label, list]);
 }

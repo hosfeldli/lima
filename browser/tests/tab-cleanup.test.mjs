@@ -39,11 +39,11 @@ test("review suggests inactive tabs, related tabs, and temporary pages", () => {
   assert.equal(folderName("127.0.0.1"), "127.0.0.1");
 });
 
-test("automatic closing only affects obvious duplicates in ungrouped temporary tabs", () => {
+test("automatic closing only affects obvious duplicates in ungrouped temporary tabs, and loose copies of pages you kept", () => {
   const loose = (id, url, extra = {}) => tab(id, url, { temporary: true, ...extra });
   const changes = automaticChanges([
-    // A saved copy neither goes nor counts as the copy to keep.
-    tab("saved", "https://shop.com/sofa", { lastAccessed: NOW }),
+    // A saved copy stays, and the loose copy of it goes.
+    tab("saved", "https://shop.com/sofa", { lastAccessed: NOW, pinned: true }),
     tab("filed", "https://shop.com/sofa", { folder: "Shopping" }),
     loose("copy", "https://shop.com/sofa"),
     tab("saved-stale", "https://old.com", { lastAccessed: NOW - 30 * DAY }),
@@ -53,7 +53,23 @@ test("automatic closing only affects obvious duplicates in ungrouped temporary t
     loose("g1", "https://github.com/a"), loose("g2", "https://github.com/b"), loose("g3", "https://github.com/c"),
     loose("here", "https://here.com", { selected: true }), loose("here2", "https://here.com", { playing: true }),
   ], { now: NOW });
-  assert.deepEqual(changes.map(change => [change.tabId, change.action]), [["old", "close"]]);
+  assert.deepEqual(changes.map(change => [change.tabId, change.action, change.kind]), [["copy", "close", "duplicates"], ["old", "close", "duplicates"]]);
+});
+
+test("the copy you're on stays, and shared links match the page", () => {
+  const loose = (id, url, extra = {}) => tab(id, url, { temporary: true, ...extra });
+  for (const [shared, page] of [["https://www.youtube.com/watch?v=abc&si=Xy1", "https://www.youtube.com/watch?v=abc"],
+    ["https://www.nytimes.com/2026/a.html?smid=nytcore-ios-share", "https://www.nytimes.com/2026/a.html"],
+    ["https://www.amazon.com/dp/B0CHX/ref=sr_1_1?crid=2&qid=1", "https://www.amazon.com/dp/B0CHX"],
+    ["https://shop.com/a?utm_campaign=x&utm_whatever=y", "https://shop.com/a"]]) {
+    assert.equal(pageKey(shared), pageKey(page), shared);
+  }
+  // A video's own parameters still count.
+  assert.notEqual(pageKey("https://www.youtube.com/watch?v=abc"), pageKey("https://www.youtube.com/watch?v=def"));
+  const changes = automaticChanges([loose("here", "https://a.com/x", { selected: true, lastAccessed: NOW - DAY }),
+    loose("newer", "https://a.com/x?utm_source=mail", { lastAccessed: NOW - 1000 }),
+    loose("n1", "about:newtab", { blank: true }), loose("n2", "about:newtab", { blank: true })], { now: NOW });
+  assert.deepEqual(changes.map(change => [change.tabId, change.kind]), [["n1", "blank"], ["n2", "blank"], ["newer", "duplicates"]]);
 });
 
 const folder = (id, label, extra = {}) => ({ id, label, parent: null, parentLabel: null, tabs: [], folders: [], kept: false, ...extra });
@@ -67,11 +83,10 @@ test("unused loose tabs are archived, and unused saved tabs are only unloaded", 
   assert.deepEqual(found.inactive.map(change => change.tabId), ["filed"]);
 });
 
-test("duplicate detection respects containers, private browsing, and detectable application state", () => {
+test("duplicate detection respects containers, private browsing, groups you made and typed input", () => {
   const url = "https://shop.com/sofa";
   const original = tab("a", url);
-  for (const extra of [{ containerId: 2 }, { privateBrowsingId: 1 }, { applicationState: "draft" }, { title: "Another document" },
-    { grouped: true }, { unsavedInput: true }, { folderId: "permanent" }]) {
+  for (const extra of [{ containerId: 2 }, { privateBrowsingId: 1 }, { grouped: true }, { unsavedInput: true }]) {
     assert.equal(groups([original, tab("b", url, extra)]).duplicates, undefined);
   }
 });

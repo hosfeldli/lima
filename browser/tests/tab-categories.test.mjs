@@ -18,7 +18,7 @@ test("a page's category comes from its site, and its part of the site", () => {
   }
 });
 
-test("only eligible loose tabs are sorted when at least two are related", () => {
+test("only loose tabs are sorted when at least two are related; moving one loses nothing, so busy tabs move too", () => {
   const tab = (id, url, extra = {}) => ({ id, url, temporary: true, ...extra });
   const sorted = categorize([
     tab("note", "about:lima?note=1"), tab("hub", "https://github.com/a"), tab("shop1", "https://etsy.com/a"), tab("shop2", "https://ebay.com/b"),
@@ -28,7 +28,23 @@ test("only eligible loose tabs are sorted when at least two are related", () => 
     tab("form", "https://ebay.com/new", { unsavedInput: true }),
   ]);
   assert.deepEqual(sorted.map(([name, tabs]) => [name, tabs.map(item => item.id)]),
-    [["Shopping", ["shop1", "shop2"]], ["Example Unlisted", ["d1", "d2"]]]);
+    [["Shopping", ["shop1", "shop2", "download", "form"]], ["Unlisted", ["d1", "d2"]]]);
+});
+
+test("a group from one site takes the site's own name", () => {
+  const tab = (id, url, title = url) => ({ id, url, title, temporary: true });
+  const names = list => categorize(list).map(([name, tabs]) => [name, tabs.map(item => item.id)]);
+  assert.deepEqual(names([tab("w1", "https://en.wikipedia.org/wiki/A"), tab("w2", "https://en.wikipedia.org/wiki/B")]), [["Wikipedia", ["w1", "w2"]]]);
+  assert.deepEqual(names([tab("s1", "https://smittenkitchen.com/a", "Soup | smitten kitchen"), tab("s2", "https://smittenkitchen.com/b", "Bread | smitten kitchen")]),
+    [["Smitten Kitchen", ["s1", "s2"]]]);
+  // Mixed sites of one kind keep the kind's name.
+  assert.deepEqual(names([tab("g", "https://github.com/a"), tab("o", "https://stackoverflow.com/q/1"), tab("w", "https://en.wikipedia.org/wiki/A")]),
+    [["Development", ["g", "o"]]]);
+  // A generic title ending never names a group.
+  assert.deepEqual(names([tab("h1", "https://acme.example/a", "One - Home"), tab("h2", "https://acme.example/b", "Two - Home")]), [["Acme", ["h1", "h2"]]]);
+  // The tab you're on, or one playing, can join a group; one you arranged can't.
+  assert.deepEqual(names([tab("n1", "https://www.nytimes.com/a"), { ...tab("n2", "https://www.bbc.com/b"), selected: true, playing: true },
+    { ...tab("n3", "https://www.cnn.com/c"), arranged: true }]), [["News", ["n1", "n2"]]]);
 });
 
 test("every Lima page is listed once and belongs to one place", () => {

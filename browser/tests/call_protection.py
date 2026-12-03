@@ -82,6 +82,11 @@ run(async () => {
     assert(!cleanup.unloaded && cleanup.closed === 1, "Cleanup did not keep only the call and unrelated tab");
     const swept = await LimaTabCleanup.clear(window);
     assert(swept.closed > 0 && (!unrelated.isConnected || unrelated.closing), "Clear All did not close the unrelated tab");
+    // The fixture's call runs in Zen's start tab, which isn't a temporary
+    // tab; anywhere else the toast says "1 call kept".
+    if (!tab.hasAttribute("zen-empty-tab")) {
+      assert(swept.calls === 1 && swept.keptTabs[0] === tab, "Clear All did not report the call it kept");
+    }
     assert(tab.isConnected && !tab.closing && tab.linkedBrowser.browsingContext === browsingContext,
       "Cleanup or Clear All disturbed the muted call");
   } finally {
