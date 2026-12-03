@@ -1740,6 +1740,9 @@ a.note-link:hover { border-bottom-style: solid; }
 .mcp-client:hover { color: var(--ink); background: var(--panel); }
 .mcp-client[aria-selected="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 .mcp-client-panel { display: grid; gap: 10px; margin-bottom: 12px; }
+.list li.mcp-client-panel { display: grid; align-items: stretch; padding-block: 8px; }
+.list li.mcp-client-panel[hidden] { display: none; }
+.mcp-other { margin-top: var(--s2); }
 .mcp-step { display: grid; gap: 4px; }
 .mcp-step .row { align-items: center; font-size: 12.5px; }
 .mcp-code { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); font-family: var(--mono); font-size: 12px; white-space: pre-wrap; word-break: break-all; overflow-x: auto; }

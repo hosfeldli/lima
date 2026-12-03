@@ -24,8 +24,8 @@ func openRuntime() async throws -> (Runtime, URL) {
     // Apps reach commands only as the light utilities in the MCP catalog.
     let mcp = await runtime.handle(BridgeRequest(id: "1", method: "capabilities.list"), context: CallContext(client: nil, origin: .mcp))
     #expect(mcp.error?.code == .notAuthorized)
-    let utilities = MCPTools.catalog.map(\.name).filter { $0.hasPrefix("lima_") }
-    #expect(Set(utilities) == ["lima_calc", "lima_json_format", "lima_uuid_generate", "lima_time_zones"])
+    let utilities = MCPTools.catalog.map(\.name).filter { $0.hasPrefix("utils_") }
+    #expect(Set(utilities) == ["utils_calculate", "utils_format_json", "utils_generate_uuid", "utils_world_time"])
     let capture = await call(runtime, "capabilities.run", ["id": .string("screenshot.region")], origin: .mcp)
     #expect(capture.error?.code == .notAuthorized)
     // The sidebar replaced the rail: nothing points at a dashboard any more.
@@ -49,7 +49,7 @@ func openRuntime() async throws -> (Runtime, URL) {
         #expect(run.error?.code == .notAuthorized, "\(origin)")
     }
     let app = try await TestApp.connect(runtime)
-    let (calculated, sheet) = try await app.quiet("lima_calc", ["input": .string("6*7")])
+    let (calculated, sheet) = try await app.quiet("utils_calculate", ["input": .string("6*7")])
     #expect(sheet == nil, "utilities are allowed by default")
     #expect(TestApp.text(calculated).contains("42"))
     #expect(runtime.capabilities.recentRuns().first?.origin == "mcp")

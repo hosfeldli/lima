@@ -37,12 +37,80 @@ export function appAccessSettings() {
     const connections = await call("mcp.access.connections");
     if (!connections.length) apps.append(el("li", { class: "muted", text: "No app has connected yet." }));
     for (const app of connections) apps.append(appRow(app));
+    await drawSetup();
+  }
+
+  /** "Add to Claude Desktop", "Add to Claude Code", "Add to Cursor" for
+   * the apps on this Mac, and the configuration for any other app. */
+  async function drawSetup() {
     const host = await bridge.browser("hostPath", {}).catch(() => "lima-host");
+    const clients = await bridge.browser("mcpSetupDetect", {}).catch(() => []);
     const config = JSON.stringify({ mcpServers: { lima: { command: host, args: ["mcp"] } } }, null, 2);
-    setup.append(el("details", {}, el("summary", { text: "Connect an app" }),
-      el("p", { class: "muted", text: "Add Lima to the app's MCP settings with this configuration." }),
-      el("pre", { class: "mcp-code", text: config }),
-      el("button", { class: "ghost", onclick: () => bridge.copy(config) }, "Copy Configuration")));
+    const list = el("ul", { class: "list mcp-setup" }, clients.flatMap(client => setupRow(client)));
+    setup.replaceChildren(el("p", { class: "row-label", text: "Connect an app" }),
+      clients.length ? list : el("p", { class: "muted", text: "Add Lima to your AI app's MCP settings with the configuration below." }),
+      el("details", { class: "mcp-other" }, el("summary", { text: "Other apps" }),
+        el("p", { class: "muted mcp-note", text: "Add this to the app's MCP settings." }),
+        el("pre", { class: "mcp-code", text: config }),
+        el("button", { class: "ghost", onclick: () => bridge.copy(config) }, "Copy Configuration")));
+  }
+
+  function setupRow(client) {
+    const panel = el("li", { class: "mcp-client-panel", hidden: true });
+    const done = el("span", { class: "muted", role: "status" });
+    const add = el("button", { class: "ghost", "data-client": client.id }, `Add to ${client.name}`);
+    const row = el("li", { class: "mcp-setup-client", "data-client": client.id },
+      el("span", { class: "grow" }, el("strong", { text: client.name }), " ", done), add);
+    const close = () => { panel.hidden = true; panel.replaceChildren(); add.hidden = false; };
+    const undoButton = () => el("button", { class: "ghost", onclick: async event => {
+      event.target.disabled = true;
+      try {
+        await bridge.browser("mcpSetupUndo", { id: client.id });
+        done.textContent = "Change undone";
+        event.target.remove();
+        add.hidden = false;
+      } catch (error) { event.target.disabled = false; done.textContent = errorText(error); }
+    } }, "Undo");
+    if (client.kind === "file" && client.added) {
+      done.textContent = "Added";
+      add.hidden = true;
+      if (client.canUndo) row.append(undoButton());
+    }
+    add.addEventListener("click", async () => {
+      add.hidden = true;
+      panel.hidden = false;
+      if (client.kind === "command") {
+        panel.replaceChildren(el("p", { class: "muted mcp-note", text: "Run this in Terminal, then start a new Claude Code session." }),
+          el("pre", { class: "mcp-code", text: client.command }),
+          el("div", { class: "row" }, el("button", { class: "primary", onclick: () => { bridge.copy(client.command); done.textContent = "Command copied"; } }, "Copy Command"),
+            el("button", { class: "ghost", onclick: close }, "Close")));
+        return;
+      }
+      panel.replaceChildren(el("p", { class: "muted", text: "Checking…" }));
+      try {
+        const plan = await bridge.browser("mcpSetupPreview", { id: client.id });
+        const where = plan.path.replace(/^\/Users\/[^/]+/, "~");
+        const keeps = plan.others ? ` Your other ${plan.others === 1 ? "server stays" : `${plan.others} servers stay`} as they are.` : "";
+        const action = plan.exists ? `Lima will ${plan.replacing ? "update its entry in" : "add this to"} ${where} and save a backup next to it first.` : `Lima will create ${where} with this.`;
+        const confirm = el("button", { class: "primary" }, plan.replacing ? "Update" : "Add");
+        confirm.addEventListener("click", async () => {
+          confirm.disabled = true;
+          try {
+            const result = await bridge.browser("mcpSetupInstall", { id: client.id, expect: plan.after });
+            close();
+            add.hidden = true;
+            done.textContent = result.unchanged ? "Already added" : `Added. Restart ${client.name} to connect.`;
+            if (!result.unchanged) row.append(undoButton());
+          } catch (error) { confirm.disabled = false; done.textContent = errorText(error); }
+        });
+        panel.replaceChildren(el("p", { class: "muted mcp-note", text: action + keeps }),
+          el("pre", { class: "mcp-code", text: plan.added }),
+          el("div", { class: "row" }, confirm, el("button", { class: "ghost", onclick: close }, "Cancel")));
+      } catch (error) {
+        panel.replaceChildren(el("p", { class: "error", text: errorText(error) }), el("button", { class: "ghost", onclick: close }, "Close"));
+      }
+    });
+    return [row, panel];
   }
 
   function appRow(app) {

@@ -2,20 +2,77 @@ import Foundation
 import LimaNotes
 import LimaProtocol
 
+/// What a tool promises a client about its effects (MCP tool annotations).
+struct MCPToolHints: Sendable, Equatable {
+    var readOnly = false
+    var destructive = false
+    var idempotent = false
+    /// Talks to the open web (opens or reads web pages), not just Lima's own data.
+    var openWorld = false
+
+    static let read = MCPToolHints(readOnly: true, idempotent: true)
+    static let readWeb = MCPToolHints(readOnly: true, idempotent: true, openWorld: true)
+    static let change = MCPToolHints()
+    static let changeAgain = MCPToolHints(idempotent: true)
+    static let remove = MCPToolHints(destructive: true, idempotent: true)
+}
+
 /// One tool Lima offers to apps that connect to it. Every call goes through
 /// `mcp.tool`: hard denials, grants, bulk previews and the activity log are
 /// all decided here, in the runtime, never in the MCP process or the browser.
 struct MCPToolDefinition: Sendable {
     var name: String
+    var title: String
     var description: String
     var properties: [String: JSONValue]
     var required: [String]
-    var run: @Sendable (MCPCall) async throws -> JSONValue
+    var hints: MCPToolHints
+    /// JSON Schema of `structuredContent`. Tools with one always return it.
+    var output: JSONValue?
+    var run: @Sendable (MCPCall) async throws -> MCPResult
+
+    init(name: String, title: String, description: String, properties: [String: JSONValue] = [:], required: [String] = [],
+         hints: MCPToolHints, output: JSONValue? = nil, run: @escaping @Sendable (MCPCall) async throws -> MCPResult) {
+        self.name = name
+        self.title = title
+        self.description = description
+        self.properties = properties
+        self.required = required
+        self.hints = hints
+        self.output = output
+        self.run = run
+    }
+
+    var inputSchema: JSONValue {
+        .object(["type": .string("object"), "properties": .object(properties),
+                 "required": .array(required.map(JSONValue.string)), "additionalProperties": .bool(false)])
+    }
 
     var schema: JSONValue {
-        .object(["name": .string(name), "description": .string(description), "inputSchema": .object([
-            "type": .string("object"), "properties": .object(properties), "required": .array(required.map(JSONValue.string)),
-        ])])
+        var tool: [String: JSONValue] = [
+            "name": .string(name), "title": .string(title), "description": .string(description), "inputSchema": inputSchema,
+            "annotations": .object(["title": .string(title), "readOnlyHint": .bool(hints.readOnly), "destructiveHint": .bool(hints.destructive),
+                                    "idempotentHint": .bool(hints.idempotent), "openWorldHint": .bool(hints.openWorld)]),
+        ]
+        if let output { tool["outputSchema"] = output }
+        return .object(tool)
+    }
+}
+
+/// What a tool returns: a short summary for the model, the data as
+/// `structuredContent`, and optionally a plain-text body (page or note text)
+/// shown instead of the JSON in the text block.
+struct MCPResult: Sendable {
+    var summary: String
+    var structured: [String: JSONValue]?
+    var body: String?
+    var png: String?
+
+    init(_ summary: String, _ structured: [String: JSONValue]? = nil, body: String? = nil, png: String? = nil) {
+        self.summary = summary
+        self.structured = structured
+        self.body = body
+        self.png = png
     }
 }
 
@@ -25,28 +82,40 @@ final class MCPCall: @unchecked Sendable {
     let runtime: Runtime
     let connection: MCPAppConnection
     let context: CallContext
+    let tool: String
     let arguments: [String: JSONValue]
     var target = ""
     var undo: JSONValue?
 
-    init(runtime: Runtime, connection: MCPAppConnection, context: CallContext, arguments: [String: JSONValue]) {
+    init(runtime: Runtime, connection: MCPAppConnection, context: CallContext, tool: String = "", arguments: [String: JSONValue]) {
         self.runtime = runtime
         self.connection = connection
         self.context = context
+        self.tool = tool
         self.arguments = arguments
     }
 
     var name: String { connection.name }
     func string(_ key: String) -> String? { arguments[key]?.stringValue.flatMap { $0.isEmpty ? nil : $0 } }
     func strings(_ key: String) -> [String] { (arguments[key]?.arrayValue ?? []).compactMap(\.stringValue) }
+    func int(_ key: String, _ fallback: Int) -> Int { arguments[key]?.doubleValue.map { Int($0) } ?? fallback }
+    func bool(_ key: String, _ fallback: Bool) -> Bool { arguments[key]?.boolValue ?? fallback }
+    /// An ISO 8601 date or date-time argument, in milliseconds.
+    func time(_ key: String) -> Double? { string(key).flatMap(MCPTools.time) }
 
     /// Goes ahead if the app holds a grant covering `scope`; otherwise asks.
-    /// "Allow Once" covers this call only.
+    /// "Allow Once" covers this call only. A refusal tells the app what was
+    /// refused and that the user can still allow it.
     func require(_ capability: MCPCapability, scope: String = MCPScope.all, _ question: String,
                  detail: String? = nil, scopeButton: String? = "Always Allow") async throws {
         if await runtime.mcpAccess.allows(connection.id, session: context.session, capability, scope: scope) { return }
-        let duration = try await runtime.askMCP(MCPPrompt(kind: .grant, connection: connection.id, client: name,
-            question: "\(name) wants to \(question)", detail: detail, scopeButton: scopeButton), context: context)
+        let duration: MCPGrant.Duration
+        do {
+            duration = try await runtime.askMCP(MCPPrompt(kind: .grant, connection: connection.id, client: name,
+                question: "\(name) wants to \(question)", detail: detail, scopeButton: scopeButton), context: context)
+        } catch let refused as BridgeError where refused.code == .notAuthorized || refused.code == .deadlineExceeded {
+            throw MCPTools.refusal(refused, asked: "to \(question)", capability: capability)
+        }
         try await runtime.mcpAccess.grant(connection.id, session: context.session, capability, scope: scope, duration: duration)
     }
 
@@ -55,16 +124,20 @@ final class MCPCall: @unchecked Sendable {
     func previewIfBulk(_ kind: String, limit: Int, items: [(id: String, label: String)], question: String, confirm: String) async throws {
         guard let window = await runtime.mcpAccess.bulk(connection.id, kind: kind, targets: items.map { $0.id + "\u{1F}" + $0.label }, limit: limit)
         else { return }
-        _ = try await runtime.askMCP(MCPPrompt(kind: .preview, connection: connection.id, client: name,
-            question: "\(name) wants to \(question)", items: window.map { String($0.split(separator: "\u{1F}", maxSplits: 1).last ?? "") },
-            confirmButton: confirm), context: context)
+        do {
+            _ = try await runtime.askMCP(MCPPrompt(kind: .preview, connection: connection.id, client: name,
+                question: "\(name) wants to \(question)", items: window.map { String($0.split(separator: "\u{1F}", maxSplits: 1).last ?? "") },
+                confirmButton: confirm), context: context)
+        } catch let refused as BridgeError where refused.code == .notAuthorized || refused.code == .deadlineExceeded {
+            throw MCPTools.refusal(refused, asked: "to \(question)", capability: nil)
+        }
         await runtime.mcpAccess.resetBulk(connection.id, kind: kind)
     }
 
     /// Asks the browser to do something in a regular (never private) window.
     func browser(_ kind: String, _ payload: [String: JSONValue] = [:]) async throws -> JSONValue {
         guard runtime.hasBrowserClients || runtime.browserCalls.responder != nil else {
-            throw BridgeError(.badRequest, "Open a Lima window first.")
+            throw BridgeError(.badRequest, "Lima has no window open. Ask the user to open a Lima window, then try again.")
         }
         return try await runtime.browserCalls.call(runtime, kind: kind, payload: payload)
     }
@@ -82,7 +155,7 @@ extension Runtime {
     func askMCP(_ prompt: MCPPrompt, context: CallContext) async throws -> MCPGrant.Duration {
         if context.client != nil {
             try await requireExternalMCP()
-            guard hasBrowserClients else { throw BridgeError(.notAuthorized, "Open a Lima window to answer.") }
+            guard hasBrowserClients else { throw BridgeError(.notAuthorized, "Lima needs a window open to ask the user. Ask them to open Lima, then try again.") }
         }
         let answer = try await mcpApprovals.request(self, prompt)
         // Revoked while the sheet was open: nothing goes ahead.
@@ -111,14 +184,14 @@ extension Runtime {
                 throw BridgeError(.notAuthorized, "This app's access to Lima is turned off.")
             }
             let name = try params.string("name")
-            guard let tool = MCPTools.catalog.first(where: { $0.name == name }) else {
-                throw BridgeError(.badRequest, "unknown tool \(name)")
+            guard let tool = MCPTools.tool(name) else {
+                throw BridgeError(.badRequest, "unknown tool \(name). Call tools/list for the tools Lima offers.")
             }
             let arguments = params?["arguments"]
             if let problem = MCPTools.validate(arguments, properties: tool.properties, required: tool.required) {
-                throw BridgeError(.badRequest, "invalid arguments for \(name): \(problem)")
+                throw BridgeError(.badRequest, "invalid arguments for \(name): \(problem). See the tool's inputSchema.")
             }
-            let call = MCPCall(runtime: self, connection: connection, context: context, arguments: arguments?.objectValue ?? [:])
+            let call = MCPCall(runtime: self, connection: connection, context: context, tool: name, arguments: arguments?.objectValue ?? [:])
             var entry = MCPActivityEntry(id: UUID().uuidString, connection: connection.id, at: MCPAccess.now(), tool: name,
                                          target: "", result: "done")
             do {
@@ -142,6 +215,8 @@ extension Runtime {
 }
 
 enum MCPTools {
+    static func tool(_ name: String) -> MCPToolDefinition? { catalog.first { $0.name == name } }
+
     /// Checks arguments against a tool's schema before anything runs.
     static func validate(_ arguments: JSONValue?, properties: [String: JSONValue], required: [String]) -> String? {
         if let arguments, arguments != .null, arguments.objectValue == nil { return "arguments must be an object" }
@@ -152,12 +227,18 @@ enum MCPTools {
             if value.arrayValue?.isEmpty == true { return "argument '\(name)' is empty" }
         }
         for (name, value) in values where value != .null {
-            guard let schema = properties[name] else { return "unknown argument '\(name)'" }
+            guard let schema = properties[name] else {
+                return "unknown argument '\(name)' (expected \(properties.keys.sorted().joined(separator: ", ")))"
+            }
             switch schema["type"]?.stringValue {
             case "string":
                 guard let text = value.stringValue else { return "argument '\(name)' must be a string" }
                 if let choices = schema["enum"]?.arrayValue?.compactMap(\.stringValue), !choices.contains(text) {
                     return "argument '\(name)' must be one of \(choices.joined(separator: ", "))"
+                }
+                if let maximum = schema["maxLength"]?.doubleValue, text.count > Int(maximum) { return "argument '\(name)' is longer than \(Int(maximum)) characters" }
+                if schema["format"]?.stringValue == "date-time", time(text) == nil {
+                    return "argument '\(name)' must be an ISO 8601 date or date-time, such as 2026-12-01 or 2026-12-01T09:00:00Z"
                 }
             case "integer":
                 guard let number = value.doubleValue, number.isFinite, number == number.rounded() else { return "argument '\(name)' must be a whole number" }
@@ -166,44 +247,198 @@ enum MCPTools {
             case "boolean": if value.boolValue == nil { return "argument '\(name)' must be true or false" }
             case "array":
                 guard let items = value.arrayValue, items.allSatisfy({ $0.stringValue != nil }) else { return "argument '\(name)' must be a list of strings" }
-                if items.count > 200 { return "argument '\(name)' has more than 200 items" }
+                let maximum = schema["maxItems"]?.doubleValue.map { Int($0) } ?? 200
+                if items.count > maximum { return "argument '\(name)' has more than \(maximum) items" }
             default: break
             }
         }
         return nil
     }
 
-    /// MCP tool result content: an image, or text.
-    static func content(_ output: JSONValue) -> JSONValue {
-        if output["type"]?.stringValue == "image", let png = output["png"]?.stringValue {
-            return .object(["content": .array([.object(["type": .string("image"), "data": .string(png), "mimeType": .string("image/png")])])])
+    /// MCP tool result: a text block (summary, then the body or the data as
+    /// JSON for clients that don't read `structuredContent`), or an image.
+    static func content(_ result: MCPResult) -> JSONValue {
+        var blocks: [JSONValue] = []
+        if let png = result.png {
+            blocks.append(.object(["type": .string("image"), "data": .string(png), "mimeType": .string("image/png")]))
+            if !result.summary.isEmpty { blocks.append(.object(["type": .string("text"), "text": .string(result.summary)])) }
+        } else {
+            var text = result.summary
+            if let body = result.body {
+                if !body.isEmpty { text += text.isEmpty ? body : "\n\n" + body }
+            } else if let structured = result.structured {
+                text += "\n\n" + json(.object(structured))
+            }
+            blocks.append(.object(["type": .string("text"), "text": .string(text)]))
         }
-        // A command's text result is just its text.
-        let text = output.stringValue ?? (output["type"]?.stringValue == "text" ? output["text"]?.stringValue : nil) ?? String(decoding: (try? JSONEncoder().encode(output)) ?? Data(), as: UTF8.self)
-        return .object(["content": .array([.object(["type": .string("text"), "text": .string(text)])])])
+        var output: [String: JSONValue] = ["content": .array(blocks)]
+        if let structured = result.structured { output["structuredContent"] = .object(structured) }
+        return .object(output)
     }
 
-    // MARK: Helpers
+    static func json(_ value: JSONValue) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return String(decoding: (try? encoder.encode(value)) ?? Data(), as: UTF8.self)
+    }
 
-    static func string(_ description: String, _ choices: [String]? = nil) -> JSONValue {
+    /// What an app is told when the user said no (or didn't answer): what
+    /// was refused, and that the user can still allow it.
+    static func refusal(_ error: BridgeError, asked: String, capability: MCPCapability?) -> BridgeError {
+        guard !error.message.contains("turned off"), !error.message.contains("open Lima") else { return error }
+        let what = (" " + asked + " ").replacingOccurrences(of: " your ", with: " their ").trimmingCharacters(in: .whitespaces)
+        let reason = error.code == .deadlineExceeded ? "Nobody answered in Lima in time, so you weren't allowed" : "The user didn't allow you"
+        return BridgeError(error.code, "\(reason) \(what). If they want you to, they can allow it when Lima asks again: tell them what you need and try again.")
+    }
+
+    // MARK: Schema builders
+
+    static func string(_ description: String, _ choices: [String]? = nil, default fallback: String? = nil,
+                       examples: [String] = [], format: String? = nil, maxLength: Int? = nil) -> JSONValue {
         var schema: [String: JSONValue] = ["type": .string("string"), "description": .string(description)]
         if let choices { schema["enum"] = .array(choices.map(JSONValue.string)) }
+        if let fallback { schema["default"] = .string(fallback) }
+        if !examples.isEmpty { schema["examples"] = .array(examples.map(JSONValue.string)) }
+        if let format { schema["format"] = .string(format) }
+        if let maxLength { schema["maxLength"] = .number(Double(maxLength)) }
         return .object(schema)
     }
-    static func list(_ description: String) -> JSONValue {
-        .object(["type": .string("array"), "items": .object(["type": .string("string")]), "description": .string(description)])
+    static func integer(_ description: String, minimum: Int, maximum: Int, default fallback: Int) -> JSONValue {
+        .object(["type": .string("integer"), "description": .string(description), "minimum": .number(Double(minimum)),
+                 "maximum": .number(Double(maximum)), "default": .number(Double(fallback))])
     }
-    static let tabArgument = string("A tab id from tabs_list. Leave it out for the tab you're looking at.")
+    static func boolean(_ description: String, default fallback: Bool) -> JSONValue {
+        .object(["type": .string("boolean"), "description": .string(description), "default": .bool(fallback)])
+    }
+    static func list(_ description: String, maxItems: Int = 200, examples: [[String]] = []) -> JSONValue {
+        var schema: [String: JSONValue] = ["type": .string("array"), "items": .object(["type": .string("string")]), "description": .string(description),
+                                           "minItems": .number(1), "maxItems": .number(Double(maxItems))]
+        if !examples.isEmpty { schema["examples"] = .array(examples.map { .array($0.map(JSONValue.string)) }) }
+        return .object(schema)
+    }
+    static let tabArgument = string("A tab id from tabs_list, tabs_search or browser_context. Leave it out for the tab the user is looking at.")
+    static func since(_ what: String) -> JSONValue {
+        string("Only \(what) at or after this time: an ISO 8601 date or date-time.", examples: ["2026-12-01", "2026-12-01T09:00:00Z"], format: "date-time")
+    }
+    static func until(_ what: String) -> JSONValue {
+        string("Only \(what) before this time: an ISO 8601 date or date-time.", examples: ["2026-12-02T17:00:00-05:00"], format: "date-time")
+    }
+
+    // Output schemas
+    static func out(_ properties: [String: JSONValue], required: [String]) -> JSONValue {
+        .object(["type": .string("object"), "properties": .object(properties), "required": .array(required.map(JSONValue.string))])
+    }
+    static func array(_ items: JSONValue) -> JSONValue { .object(["type": .string("array"), "items": items]) }
+    static func type(_ name: String, nullable: Bool = false) -> JSONValue {
+        .object(["type": nullable ? .array([.string(name), .string("null")]) : .string(name)])
+    }
+
+    // MARK: Pagination
+
+    static func paging(limit fallback: Int = 50, maximum: Int = 200) -> [String: JSONValue] {
+        ["cursor": string("nextCursor from the previous call, to get the next page. Leave it out for the first page."),
+         "limit": integer("How many to return at most.", minimum: 1, maximum: maximum, default: fallback)]
+    }
+    static let pageOutput: [String: JSONValue] = [
+        "total": type("integer"), "nextCursor": .object(["type": .array([.string("string"), .string("null")]),
+                                                         "description": .string("Pass as cursor for the next page; null on the last page.")]),
+    ]
+
+    /// One page of `items`, by the call's cursor and limit.
+    static func page(_ items: [JSONValue], _ call: MCPCall, limit fallback: Int = 50) throws -> (items: [JSONValue], fields: [String: JSONValue], range: String) {
+        var start = 0
+        if let cursor = call.string("cursor") {
+            guard let offset = Int(cursor), offset >= 0, offset <= items.count else {
+                throw BridgeError(.badRequest, "The cursor “\(cursor.prefix(40))” isn't valid any more. Call \(call.tool) again without a cursor.")
+            }
+            start = offset
+        }
+        let end = min(items.count, start + max(1, call.int("limit", fallback)))
+        let next: JSONValue = end < items.count ? .string(String(end)) : .null
+        let range = items.isEmpty ? "" : end - start == items.count ? "" : " (showing \(start + 1)–\(end))"
+        return (Array(items[start..<end]), ["total": .number(Double(items.count)), "nextCursor": next], range)
+    }
+
+    static func plural(_ count: Int, _ word: String, _ words: String? = nil) -> String {
+        "\(count) \(count == 1 ? word : words ?? word + "s")"
+    }
+
+    // MARK: Text
+
+    /// A slice of long text by character offset, so a client can read a
+    /// page or note in chunks.
+    static func chunk(_ text: String, _ call: MCPCall, size fallback: Int) -> (text: String, fields: [String: JSONValue]) {
+        let total = text.count
+        let offset = min(max(0, call.int("offset", 0)), total)
+        let size = max(1, call.int("max_chars", fallback))
+        let start = text.index(text.startIndex, offsetBy: offset)
+        let end = text.index(start, offsetBy: min(size, total - offset))
+        let next: JSONValue = text.distance(from: text.startIndex, to: end) < total ? .number(Double(offset + text.distance(from: start, to: end))) : .null
+        return (String(text[start..<end]), ["offset": .number(Double(offset)), "length": .number(Double(total)), "nextOffset": next])
+    }
+    static let chunkOutput: [String: JSONValue] = [
+        "offset": type("integer"), "length": .object(["type": .string("integer"), "description": .string("Total length of the text in characters.")]),
+        "nextOffset": .object(["type": .array([.string("integer"), .string("null")]), "description": .string("Pass as offset to read on; null at the end.")]),
+    ]
+
+    /// Up to `limit` places where `query` appears (case-insensitive), each
+    /// with its character offset and the words around it.
+    static func find(_ query: String, in text: String, limit: Int, context: Int = 80) -> (total: Int, matches: [JSONValue]) {
+        var total = 0
+        var matches: [JSONValue] = []
+        var searchStart = text.startIndex
+        while let range = text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive], range: searchStart..<text.endIndex) {
+            total += 1
+            if matches.count < limit {
+                let before = text.index(range.lowerBound, offsetBy: -context, limitedBy: text.startIndex) ?? text.startIndex
+                let after = text.index(range.upperBound, offsetBy: context, limitedBy: text.endIndex) ?? text.endIndex
+                let snippet = (before > text.startIndex ? "…" : "") + text[before..<after].replacingOccurrences(of: "\n", with: " ") + (after < text.endIndex ? "…" : "")
+                matches.append(.object(["offset": .number(Double(text.distance(from: text.startIndex, to: range.lowerBound))), "snippet": .string(snippet)]))
+            }
+            searchStart = range.upperBound
+            if total >= 10_000 { break }
+        }
+        return (total, matches)
+    }
+
+    /// The words around the first query word found in `text`, or its start.
+    static func snippet(_ text: String, query: String, length: Int = 200) -> String {
+        let words = query.split(whereSeparator: \.isWhitespace).map(String.init).filter { $0.count > 1 }
+        let flat = text.replacingOccurrences(of: "\n", with: " ")
+        for word in words {
+            if let found = find(word, in: flat, limit: 1, context: length / 2).matches.first?["snippet"]?.stringValue { return found }
+        }
+        return flat.count > length ? String(flat.prefix(length)) + "…" : flat
+    }
+
+    // MARK: Time
+
+    static func time(_ text: String) -> Double? {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        for options: ISO8601DateFormatter.Options in [[.withInternetDateTime, .withFractionalSeconds], [.withInternetDateTime], [.withFullDate]] {
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = options
+            if options == [.withFullDate] { formatter.timeZone = .current }
+            if let date = formatter.date(from: trimmed) { return date.timeIntervalSince1970 * 1000 }
+        }
+        return nil
+    }
+    static func iso(_ milliseconds: Double) -> JSONValue {
+        let formatter = ISO8601DateFormatter()
+        return .string(formatter.string(from: Date(timeIntervalSince1970: milliseconds / 1000)))
+    }
+
+    // MARK: Addresses
 
     /// A web address an app may open: http or https, never Lima's own
     /// pages, browser internals or the password manager.
     static func webURL(_ text: String) throws -> URL {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let candidate = trimmed.contains("://") || trimmed.contains(":") && !trimmed.contains(".") ? trimmed : "https://" + trimmed
-        guard let url = URL(string: candidate) else { throw BridgeError(.badRequest, "That isn't a web address.") }
+        guard let url = URL(string: candidate) else { throw BridgeError(.badRequest, "“\(trimmed.prefix(80))” isn't a web address. Use an http or https address.") }
         if let denial = MCPHardDenial.forURL(url) { throw denial.error }
         guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host?.isEmpty == false, url.user == nil, url.password == nil else {
-            throw BridgeError(.notAuthorized, "Apps can open only web addresses.")
+            throw BridgeError(.notAuthorized, "Apps can open only http and https web addresses.")
         }
         return url
     }
@@ -218,14 +453,21 @@ enum MCPTools {
 
     static func quoted(_ text: String) -> String { "“\(text.count > 60 ? String(text.prefix(59)) + "…" : text)”" }
 
+    // MARK: Tabs
+
     /// Tabs the browser describes, never one in a private window.
     static func tabs(_ value: JSONValue) -> [JSONValue] {
-        (value["tabs"]?.arrayValue ?? []).filter { $0["private"]?.boolValue != true }
+        (value["tabs"]?.arrayValue ?? []).filter { $0["private"]?.boolValue != true }.map { tab in
+            .object(tab.objectValue?.filter { $0.key != "private" } ?? [:])
+        }
     }
 
     static func describeTab(_ call: MCPCall, _ id: String?) async throws -> JSONValue {
         let found = tabs(try await call.browser("mcp.tabs.describe", id.map { ["ids": .array([.string($0)])] } ?? [:]))
-        guard let tab = found.first else { throw BridgeError(.badRequest, "There's no such tab in your regular windows.") }
+        guard let tab = found.first else {
+            throw BridgeError(.badRequest, id.map { "No tab with id \($0) in the user's regular Lima windows. Call tabs_list to get current ids." }
+                              ?? "The user isn't looking at a tab. Call tabs_list and pass a tab id.")
+        }
         return tab
     }
 
@@ -255,7 +497,9 @@ enum MCPTools {
 
     /// Asks for one note, scoped to its folder.
     static func requireNote(_ call: MCPCall, _ capability: MCPCapability, id: String, folders: [String: String]? = nil) async throws -> (Note, String) {
-        guard let note = try? await call.runtime.notes.get(id), note.trashedAt == nil else { throw BridgeError(.badRequest, "There's no note with that id.") }
+        guard let note = try? await call.runtime.notes.get(id), note.trashedAt == nil else {
+            throw BridgeError(.badRequest, "No note with id \(id.prefix(80)). Call notes_search or notes_list to get note ids.")
+        }
         var known = folders
         if known == nil { known = await noteFolders(call) }
         let folder = known?[id] ?? "Notes"
@@ -266,16 +510,23 @@ enum MCPTools {
         return (note, folder)
     }
 
-    /// Notes the app may see in lists and search. With nothing granted it
-    /// asks once to see them all.
-    static func readableNotes(_ call: MCPCall) async throws -> (folders: [String: String], visible: (String) -> Bool) {
-        let folders = await noteFolders(call)
+    /// The note folders the app may already read, without asking: nil
+    /// means every folder.
+    static func grantedNoteFolders(_ call: MCPCall, folders: [String: String]) async -> Set<String>? {
         let access = call.runtime.mcpAccess, id = call.connection.id, session = call.context.session
-        if await access.allows(id, session: session, .notesRead, scope: MCPScope.all) { return (folders, { _ in true }) }
+        if await access.allows(id, session: session, .notesRead, scope: MCPScope.all) { return nil }
         var allowed: Set<String> = []
         for path in Set(folders.values).union(["Notes"]) where await access.allows(id, session: session, .notesRead, scope: MCPScope.folder(path)) {
             allowed.insert(path)
         }
+        return allowed
+    }
+
+    /// Notes the app may see in lists and search. With nothing granted it
+    /// asks once to see them all.
+    static func readableNotes(_ call: MCPCall) async throws -> (folders: [String: String], visible: @Sendable (String) -> Bool) {
+        let folders = await noteFolders(call)
+        guard let allowed = await grantedNoteFolders(call, folders: folders) else { return (folders, { _ in true }) }
         if allowed.isEmpty {
             try await call.require(.notesRead, "see the list of your notes", scopeButton: "Allow for All Notes")
             return (folders, { _ in true })
@@ -283,318 +534,23 @@ enum MCPTools {
         return (folders, { allowed.contains(folders[$0] ?? "Notes") })
     }
 
-    static func writeNote(_ call: MCPCall, id: String, markdown: (Note) -> String, verb: String) async throws -> JSONValue {
-        let (note, _) = try await requireNote(call, .notesWrite, id: id)
+    static func writeNote(_ call: MCPCall, id: String, revision: Int? = nil, markdown: (Note) -> String, verb: String) async throws -> MCPResult {
+        let (note, folder) = try await requireNote(call, .notesWrite, id: id)
+        if let revision, revision != note.revision {
+            throw BridgeError(.badRequest, "The note \(quoted(note.title)) changed since revision \(revision) (it's at \(note.revision) now). Call notes_get to read it again.")
+        }
         try await call.previewIfBulk("notes", limit: MCPAccess.bulkNotes, items: [(note.id, note.title)],
                                      question: "change several notes", confirm: "Allow Changes")
         let changed = try await call.runtime.notes.apply([.setMarkdown(markdown(note))], to: id, author: .agent("mcp:\(call.connection.id)"),
                                                           baseRevision: note.revision)
         call.undo = .object(["kind": .string("note"), "id": .string(id), "revision": .number(Double(changed.revision)),
                              "markdown": .string(note.markdown)])
-        return .object(["id": .string(id), "title": .string(changed.title), "revision": .number(Double(changed.revision)), "verb": .string(verb)])
+        return MCPResult("\(verb.capitalized) the note \(quoted(changed.title)). The user can undo it in Settings → Integrations.",
+                         ["id": .string(id), "title": .string(changed.title), "folder": .string(folder), "revision": .number(Double(changed.revision))])
     }
 
     /// "Recipes" for "Notes/Recipes"; organize takes paths inside Notes.
     static func insideNotes(_ path: String) -> String {
         path == "Notes" ? "" : path.hasPrefix("Notes/") ? String(path.dropFirst(6)) : path
-    }
-
-    // MARK: Catalog
-
-    static let catalog: [MCPToolDefinition] = tabTools + pageTools + organizeTools + noteTools + placesTools + utilityTools
-
-    static let tabTools: [MCPToolDefinition] = [
-        MCPToolDefinition(name: "tabs_list", description: "List the tabs in the user's current Lima window (id, title, address, folder). Private windows are never included.",
-                          properties: [:], required: []) { call in
-            call.target = "open tabs"
-            try await call.require(.tabsRead, "see your open tabs")
-            let list = tabs(try await call.browser("mcp.tabs.list"))
-            return .array(list.map { tab in .object(tab.objectValue?.filter { $0.key != "private" } ?? [:]) })
-        },
-        MCPToolDefinition(name: "tabs_open", description: "Open a web address in a new tab (in the background unless background is false).",
-                          properties: ["url": string("http or https address"), "background": .object(["type": .string("boolean")])], required: ["url"]) { call in
-            let url = try webURL(call.string("url") ?? "")
-            call.target = short(url.absoluteString)
-            try await call.require(.tabsManage, "open \(short(url.absoluteString)) in a new tab")
-            return try await call.browser("mcp.tabs.open", ["url": .string(url.absoluteString),
-                                                           "background": .bool(call.arguments["background"]?.boolValue ?? true)])
-        },
-        MCPToolDefinition(name: "tabs_close", description: "Close tabs by id. Pinned tabs, the tab the user is on and tabs in a call stay open. Closing more than 5 tabs shows the user a preview first. The user can undo it.",
-                          properties: ["ids": list("Tab ids from tabs_list")], required: ["ids"]) { call in
-            let found = tabs(try await call.browser("mcp.tabs.describe", ["ids": .array(call.strings("ids").map(JSONValue.string))]))
-            guard !found.isEmpty else { throw BridgeError(.badRequest, "None of those tabs are open in your regular windows.") }
-            let items = found.map { (id: $0["id"]?.stringValue ?? "", label: ($0["title"]?.stringValue ?? "") + " — " + short($0["url"]?.stringValue ?? "")) }
-            let first = found[0]["title"]?.stringValue ?? "a tab"
-            call.target = found.count == 1 ? "tab " + quoted(first) : "\(found.count) tabs"
-            try await call.require(.tabsManage, found.count == 1 ? "close the tab \(quoted(first))" : "close \(found.count) tabs")
-            try await call.previewIfBulk("tabs.close", limit: MCPAccess.bulkTabs, items: items,
-                                         question: "close these tabs", confirm: "Close Tabs")
-            let result = try await call.browser("mcp.tabs.close", ["ids": .array(items.map { .string($0.id) })])
-            if let run = result["run"]?.stringValue, (result["closed"]?.intValue ?? 0) > 0 {
-                call.undo = .object(["kind": .string("cleanup"), "run": .string(run)])
-            }
-            return result
-        },
-        MCPToolDefinition(name: "tabs_switch", description: "Show a tab.", properties: ["tab": tabArgument], required: ["tab"]) { call in
-            let tab = try await describeTab(call, call.string("tab"))
-            call.target = "tab " + quoted(tab["title"]?.stringValue ?? "")
-            try await call.require(.tabsManage, "switch to the tab \(quoted(tab["title"]?.stringValue ?? ""))")
-            return try await call.browser("mcp.tabs.switch", ["id": tab["id"] ?? .null])
-        },
-        MCPToolDefinition(name: "tabs_move", description: "Move a tab into a folder (a folder id from folders_list). The user can undo it.",
-                          properties: ["tab": tabArgument, "folder": string("Folder id from folders_list")], required: ["tab", "folder"]) { call in
-            let tab = try await describeTab(call, call.string("tab"))
-            let title = tab["title"]?.stringValue ?? ""
-            call.target = "tab " + quoted(title)
-            try await call.require(.tabsManage, "move the tab \(quoted(title)) into a folder")
-            let result = try await call.browser("mcp.tabs.move", ["id": tab["id"] ?? .null, "folder": .string(call.string("folder") ?? "")])
-            if let run = result["run"]?.stringValue { call.undo = .object(["kind": .string("cleanup"), "run": .string(run)]) }
-            return result
-        },
-        MCPToolDefinition(name: "tabs_navigate", description: "Go to a web address in a tab, or go back, forward or reload.",
-                          properties: ["tab": tabArgument, "action": string("go (default), back, forward or reload", ["go", "back", "forward", "reload"]),
-                                       "url": string("For go: http or https address")], required: []) { call in
-            let action = call.string("action") ?? "go"
-            let tab = try await describeTab(call, call.string("tab"))
-            let title = tab["title"]?.stringValue ?? ""
-            var payload: [String: JSONValue] = ["id": tab["id"] ?? .null, "action": .string(action)]
-            if action == "go" {
-                guard let address = call.string("url") else { throw BridgeError(.badRequest, "go needs a url") }
-                let url = try webURL(address)
-                payload["url"] = .string(url.absoluteString)
-                call.target = short(url.absoluteString)
-                try await call.require(.navigation, "go to \(short(url.absoluteString))")
-            } else {
-                call.target = "tab " + quoted(title)
-                try await call.require(.navigation, "\(action == "reload" ? "reload" : "go \(action) in") the tab \(quoted(title))")
-            }
-            return try await call.browser("mcp.tabs.navigate", payload)
-        },
-    ]
-
-    static let pageTools: [MCPToolDefinition] = [
-        MCPToolDefinition(name: "page_read", description: "Read a page's text: the whole text (default), the reader-view article, or the user's selection.",
-                          properties: ["tab": tabArgument, "part": string("text, article or selection", ["text", "article", "selection"])], required: []) { call in
-            let (tab, url) = try await readablePage(call, "read the page")
-            return try await call.browser("mcp.page.read", ["id": tab["id"] ?? .null, "url": .string(url),
-                                                           "part": .string(call.string("part") ?? "text")])
-        },
-        MCPToolDefinition(name: "page_screenshot", description: "A picture of the visible part of a page.", properties: ["tab": tabArgument], required: []) { call in
-            let (tab, url) = try await readablePage(call, "take a picture of the page")
-            let shot = try await call.browser("mcp.page.screenshot", ["id": tab["id"] ?? .null, "url": .string(url)])
-            return .object(["type": .string("image"), "png": shot["png"] ?? .null])
-        },
-    ]
-
-    static let organizeTools: [MCPToolDefinition] = [
-        MCPToolDefinition(name: "folders_list", description: "The folders in the user's current Lima window.", properties: [:], required: []) { call in
-            call.target = "folders"
-            try await call.require(.organize, "see your tab folders")
-            return try await call.browser("mcp.folders.list")
-        },
-        MCPToolDefinition(name: "folders_create", description: "Make a folder, optionally with tabs in it. The user can undo it.",
-                          properties: ["name": string("Folder name"), "tabs": list("Tab ids to put in it")], required: ["name"]) { call in
-            let name = String((call.string("name") ?? "").prefix(80))
-            call.target = "folder " + quoted(name)
-            try await call.require(.organize, "make the folder \(quoted(name))")
-            let result = try await call.browser("mcp.folders.create", ["name": .string(name), "ids": .array(call.strings("tabs").map(JSONValue.string))])
-            if let run = result["run"]?.stringValue { call.undo = .object(["kind": .string("cleanup"), "run": .string(run)]) }
-            else if let id = result["id"]?.stringValue { call.undo = .object(["kind": .string("folderCreate"), "id": .string(id)]) }
-            return result
-        },
-        MCPToolDefinition(name: "folders_rename", description: "Rename a folder. The user can undo it.",
-                          properties: ["folder": string("Folder id from folders_list"), "name": string("New name")], required: ["folder", "name"]) { call in
-            let name = String((call.string("name") ?? "").prefix(80))
-            call.target = "folder " + quoted(name)
-            try await call.require(.organize, "rename a folder to \(quoted(name))")
-            let result = try await call.browser("mcp.folders.rename", ["id": .string(call.string("folder") ?? ""), "name": .string(name)])
-            call.undo = .object(["kind": .string("folderRename"), "id": .string(call.string("folder") ?? ""), "name": result["from"] ?? .null, "now": .string(name)])
-            return result
-        },
-        MCPToolDefinition(name: "cleanup_preview", description: "What Lima's Cleanup would do in the current window (duplicates, idle tabs, related tabs to group), with a key for each change. Changes nothing.",
-                          properties: [:], required: []) { call in
-            call.target = "Cleanup"
-            try await call.require(.organize, "review Cleanup for your current window")
-            return try await call.browser("mcp.cleanup.preview")
-        },
-        MCPToolDefinition(name: "cleanup_apply", description: "Apply Cleanup changes by key from cleanup_preview. Closing more than 5 tabs shows the user a preview first. The user can undo it.",
-                          properties: ["keys": list("Change keys from cleanup_preview")], required: ["keys"]) { call in
-            let keys = call.strings("keys").map(JSONValue.string)
-            let plan = try await call.browser("mcp.cleanup.plan", ["keys": .array(keys)])
-            let changes = plan["changes"]?.arrayValue ?? []
-            guard !changes.isEmpty else { throw BridgeError(.badRequest, "Cleanup wouldn't make any of those changes now.") }
-            call.target = "Cleanup, \(changes.count) change\(changes.count == 1 ? "" : "s")"
-            try await call.require(.organize, "apply \(changes.count) Cleanup change\(changes.count == 1 ? "" : "s")")
-            let closing = changes.filter { ["close", "archive"].contains($0["action"]?.stringValue ?? "") }
-            try await call.previewIfBulk("tabs.close", limit: MCPAccess.bulkTabs,
-                items: closing.map { (id: $0["key"]?.stringValue ?? "", label: $0["title"]?.stringValue ?? "") },
-                question: "close these tabs with Cleanup", confirm: "Close Tabs")
-            let result = try await call.browser("mcp.cleanup.apply", ["keys": .array(keys)])
-            if let run = result["run"]?.stringValue { call.undo = .object(["kind": .string("cleanup"), "run": .string(run)]) }
-            return result
-        },
-    ]
-
-    static let noteTools: [MCPToolDefinition] = [
-        MCPToolDefinition(name: "notes_search", description: "Search the user's notes.", properties: ["query": string("Words to find")], required: ["query"]) { call in
-            call.target = "notes matching " + quoted(call.string("query") ?? "")
-            let (_, visible) = try await readableNotes(call)
-            let response = await call.runtime.search.search(call.string("query") ?? "", mode: .everything, limit: 30, source: "note",
-                                                            notes: await call.runtime.notes.searchableIDs())
-            let results = response.results.filter { $0.source == "note" && visible(String($0.key.dropFirst(5))) }
-            return .array(results.map { .object(["id": .string(String($0.key.dropFirst(5))), "title": .string($0.title), "subtitle": .string($0.subtitle)]) })
-        },
-        MCPToolDefinition(name: "notes_list", description: "List the user's notes (id, title, excerpt, folder).", properties: [:], required: []) { call in
-            call.target = "notes"
-            let (folders, visible) = try await readableNotes(call)
-            return .array(await call.runtime.notes.list().filter { !$0.trashed && visible($0.id) }.map { note in
-                .object(["id": .string(note.id), "title": .string(note.title), "excerpt": .string(note.excerpt),
-                         "folder": .string(folders[note.id] ?? "Notes"), "archived": .bool(note.archived)])
-            })
-        },
-        MCPToolDefinition(name: "notes_folders", description: "Every note grouped by folder path (Notes, Notes/Recipes…).", properties: [:], required: []) { call in
-            call.target = "note folders"
-            let (_, visible) = try await readableNotes(call)
-            let outline = try await call.browser("notesOutline")
-            return .array((outline.arrayValue ?? []).map { folder in
-                var object = folder.objectValue ?? [:]
-                object["notes"] = .array((folder["notes"]?.arrayValue ?? []).filter { visible($0["id"]?.stringValue ?? "") })
-                return .object(object)
-            })
-        },
-        MCPToolDefinition(name: "notes_get", description: "A note's Markdown and details.", properties: ["id": string("Note id")], required: ["id"]) { call in
-            let (note, folder) = try await requireNote(call, .notesRead, id: call.string("id") ?? "")
-            return .object(["id": .string(note.id), "title": .string(note.title), "folder": .string(folder), "kind": .string(note.kind.rawValue),
-                            "markdown": .string(note.markdown), "revision": .number(Double(note.revision)), "tags": .array(note.tags.map(JSONValue.string))])
-        },
-        MCPToolDefinition(name: "notes_related", description: "Notes related to a note: links, backlinks and suggestions.", properties: ["id": string("Note id")], required: ["id"]) { call in
-            let (note, _) = try await requireNote(call, .notesRead, id: call.string("id") ?? "")
-            return try await call.method("notes.related", ["id": .string(note.id)])
-        },
-        MCPToolDefinition(name: "notes_create", description: "Create a note, optionally in a folder path such as Recipes or Work/Clients.",
-                          properties: ["title": string("Title"), "markdown": string("Markdown body"), "folder": string("Folder path inside Notes")], required: ["title"]) { call in
-            let title = String((call.string("title") ?? "").prefix(200))
-            let folder = call.string("folder").map { "Notes/" + insideNotes($0.trimmingCharacters(in: .whitespacesAndNewlines)) } ?? "Notes"
-            call.target = "note " + quoted(title)
-            try await call.require(.notesWrite, scope: MCPScope.folder(folder), "add the note \(quoted(title))",
-                                   detail: "In \(folder)", scopeButton: "Allow for This Folder")
-            let note = try await call.runtime.notes.create(title: title, kind: .classic, markdown: call.string("markdown") ?? "")
-            if folder != "Notes" { _ = try? await call.browser("notesOrganize", ["noteId": .string(note.id), "folder": .string(insideNotes(folder))]) }
-            call.undo = .object(["kind": .string("noteCreate"), "id": .string(note.id), "revision": .number(Double(note.revision))])
-            return .object(["id": .string(note.id), "title": .string(note.title), "folder": .string(folder)])
-        },
-        MCPToolDefinition(name: "notes_append", description: "Add Markdown to the end of a note. The user can undo it.",
-                          properties: ["id": string("Note id"), "markdown": string("Markdown to add")], required: ["id", "markdown"]) { call in
-            let addition = call.string("markdown") ?? ""
-            return try await writeNote(call, id: call.string("id") ?? "", markdown: { $0.markdown.isEmpty ? addition : $0.markdown + "\n\n" + addition }, verb: "appended")
-        },
-        MCPToolDefinition(name: "notes_update", description: "Replace a note's whole Markdown. Read it with notes_get first and keep what you aren't changing. The user can undo it.",
-                          properties: ["id": string("Note id"), "markdown": string("The note's new Markdown")], required: ["id", "markdown"]) { call in
-            let markdown = call.arguments["markdown"]?.stringValue ?? ""
-            return try await writeNote(call, id: call.string("id") ?? "", markdown: { _ in markdown }, verb: "updated")
-        },
-        MCPToolDefinition(name: "notes_organize", description: "Move a note into a folder path inside Notes (Recipes, Work/Clients), creating folders as needed. The user can undo it.",
-                          properties: ["id": string("Note id"), "folder": string("Folder path")], required: ["id", "folder"]) { call in
-            let folders = await noteFolders(call)
-            let (note, from) = try await requireNote(call, .notesWrite, id: call.string("id") ?? "", folders: folders)
-            let to = "Notes/" + insideNotes((call.string("folder") ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
-            try await call.require(.notesWrite, scope: MCPScope.folder(to), "move the note \(quoted(note.title)) to \(to)",
-                                   scopeButton: "Allow for This Folder")
-            try await call.previewIfBulk("notes", limit: MCPAccess.bulkNotes, items: [(note.id, note.title)], question: "change several notes", confirm: "Allow Changes")
-            let result = try await call.browser("notesOrganize", ["noteId": .string(note.id), "folder": .string(insideNotes(to))])
-            if from != "Elsewhere" { call.undo = .object(["kind": .string("noteMove"), "id": .string(note.id), "folder": .string(insideNotes(from))]) }
-            return result
-        },
-        MCPToolDefinition(name: "notes_archive", description: "Move a note to Notes/Archive. The user can undo it.", properties: ["id": string("Note id")], required: ["id"]) { call in
-            let (note, _) = try await requireNote(call, .notesWrite, id: call.string("id") ?? "")
-            try await call.previewIfBulk("notes", limit: MCPAccess.bulkNotes, items: [(note.id, note.title)], question: "change several notes", confirm: "Allow Changes")
-            let result = try await call.browser("notesArchive", ["noteId": .string(note.id)])
-            call.undo = .object(["kind": .string("noteUnarchive"), "id": .string(note.id)])
-            return result
-        },
-        MCPToolDefinition(name: "notes_unarchive", description: "Bring an archived note back to its folder.", properties: ["id": string("Note id")], required: ["id"]) { call in
-            let (note, _) = try await requireNote(call, .notesWrite, id: call.string("id") ?? "")
-            let result = try await call.browser("notesUnarchive", ["noteId": .string(note.id)])
-            call.undo = .object(["kind": .string("noteArchive"), "id": .string(note.id)])
-            return result
-        },
-        MCPToolDefinition(name: "notes_link", description: "Record how two notes relate: references, relatedTopic, sameProject, derivedFrom, supersedes or contradicts.",
-                          properties: ["from": string("Note id"), "to": string("Note id"),
-                                       "kind": string("Relationship", ["references", "relatedTopic", "sameProject", "derivedFrom", "supersedes", "contradicts"])],
-                          required: ["from", "to", "kind"]) { call in
-            let folders = await noteFolders(call)
-            let (from, _) = try await requireNote(call, .notesWrite, id: call.string("from") ?? "", folders: folders)
-            let (to, _) = try await requireNote(call, .notesRead, id: call.string("to") ?? "", folders: folders)
-            call.target = "notes " + quoted(from.title) + " and " + quoted(to.title)
-            let relation = try await call.method("notes.link", ["from": .string(from.id), "to": .string(to.id), "kind": .string(call.string("kind") ?? "")])
-            if let id = relation["id"]?.stringValue { call.undo = .object(["kind": .string("noteLink"), "id": .string(id)]) }
-            return relation
-        },
-    ]
-
-    static let placesTools: [MCPToolDefinition] = [
-        MCPToolDefinition(name: "bookmarks_search", description: "Search the user's bookmarks (web addresses only).", properties: ["query": string("Words to find")], required: ["query"]) { call in
-            call.target = "bookmarks matching " + quoted(call.string("query") ?? "")
-            try await call.require(.bookmarks, "search your bookmarks")
-            return try await call.browser("mcp.bookmarks.search", ["query": .string(call.string("query") ?? "")])
-        },
-        MCPToolDefinition(name: "bookmarks_add", description: "Bookmark a web address. The user can undo it.",
-                          properties: ["url": string("http or https address"), "title": string("Title")], required: ["url"]) { call in
-            let url = try webURL(call.string("url") ?? "")
-            call.target = short(url.absoluteString)
-            try await call.require(.bookmarks, "bookmark \(short(url.absoluteString))")
-            let result = try await call.browser("mcp.bookmarks.add", ["url": .string(url.absoluteString), "title": .string(call.string("title") ?? "")])
-            if let guid = result["guid"]?.stringValue { call.undo = .object(["kind": .string("bookmark"), "guid": .string(guid)]) }
-            return result
-        },
-        MCPToolDefinition(name: "history_search", description: "Search pages the user visited (never private windows).", properties: ["query": string("Words to find")], required: ["query"]) { call in
-            call.target = "history matching " + quoted(call.string("query") ?? "")
-            try await call.require(.history, "search your history")
-            return try await call.browser("mcp.history.search", ["query": .string(call.string("query") ?? "")])
-        },
-        MCPToolDefinition(name: "history_recently_closed", description: "Pages the user closed recently, newest first, with ids for history_reopen.", properties: [:], required: []) { call in
-            call.target = "recently closed pages"
-            try await call.require(.history, "see the pages you closed recently")
-            let entries = try await call.runtime.store.all(BrowsingEntry.self, collection: Runtime.browsingCollection)
-                .filter { $0.restoredAt == nil }.sorted { $0.at > $1.at }.prefix(50)
-            return .array(entries.map { .object(["id": .string($0.id), "title": .string($0.title), "url": .string($0.url),
-                                                 "closedAt": .number($0.at), "folder": $0.folder.map(JSONValue.string) ?? .null]) })
-        },
-        MCPToolDefinition(name: "history_reopen", description: "Reopen a recently closed page by id from history_recently_closed.", properties: ["id": string("Entry id")], required: ["id"]) { call in
-            guard let entry = try await call.runtime.store.get(BrowsingEntry.self, collection: Runtime.browsingCollection, id: call.string("id") ?? "") else {
-                throw BridgeError(.badRequest, "There's no recently closed page with that id.")
-            }
-            call.target = short(entry.url)
-            try await call.require(.history, "reopen \(short(entry.url))")
-            return try await call.browser("mcp.history.reopen", ["id": .string(entry.id)])
-        },
-        MCPToolDefinition(name: "clipboard_search", description: "Search text, links, code and colors the user copied (never images or files). Works only if they turned clipboard history on.",
-                          properties: ["query": string("Words to find"), "kind": string("text, link, code or color", ["text", "link", "code", "color"])], required: []) { call in
-            call.target = "clipboard history"
-            try await call.require(.clipboard, "search your clipboard history")
-            let entries = try await call.method("clipboard.list", ["query": .string(call.string("query") ?? ""), "kind": call.arguments["kind"] ?? .null, "limit": .number(30)])
-            return .array((entries.arrayValue ?? []).filter { ["text", "link", "code", "color"].contains($0["kind"]?.stringValue ?? "") }.map { entry in
-                var object = entry.objectValue ?? [:]
-                object["image"] = nil
-                if let text = object["text"]?.stringValue, text.count > 4000 { object["text"] = .string(String(text.prefix(4000)) + "…") }
-                return .object(object)
-            })
-        },
-    ]
-
-    /// Light utilities from the command manifest, allowed by default.
-    static let utilityTools: [MCPToolDefinition] = [
-        ("calc", "lima_calc", "Calculator: arithmetic with + − × ÷ % ^ and parentheses.", ("Expression", true)),
-        ("json.format", "lima_json_format", "Pretty-print JSON with sorted keys.", ("JSON", true)),
-        ("uuid.generate", "lima_uuid_generate", "A random UUID.", nil),
-        ("time.zones", "lima_time_zones", "The current time around the world, or in one city or zone.", ("City or zone", false)),
-    ].map { (id: String, name: String, summary: String, input: (String, Bool)?) in
-        MCPToolDefinition(name: name, description: summary,
-                          properties: input.map { ["input": string($0.0)] } ?? [:], required: input?.1 == true ? ["input"] : []) { call in
-            call.target = String((call.string("input") ?? "").prefix(80))
-            try await call.require(.utilities, "use a utility")
-            return try await call.runtime.capabilities.run(id, input: call.string("input") ?? "", runtime: call.runtime,
-                                                          context: call.context, preauthorized: true)
-        }
     }
 }

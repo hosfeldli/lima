@@ -19,6 +19,8 @@ final class FakeBrowser: @unchecked Sendable {
         .object(["id": .string("p1"), "title": .string("Private page"), "url": .string("https://bank.example/"), "private": .bool(true)]),
     ]
     var noteFolders: [String: String] = [:]
+    /// What `mcp.page.read` returns as the page's text.
+    var pageText = "Page text"
 
     var requests: [String] { lock.withLock { _requests } }
 
@@ -40,7 +42,11 @@ final class FakeBrowser: @unchecked Sendable {
         case "mcp.tabs.close":
             return .object(["closed": .number(Double(payload["ids"]?.arrayValue?.count ?? 0)), "run": .string("run-1")])
         case "mcp.page.read":
-            return .object(["url": payload["url"] ?? .null, "text": .string("Page text")])
+            return .object(["url": payload["url"] ?? .null, "title": .string("A page"), "part": payload["part"] ?? .string("text"),
+                            "headings": .array([.object(["level": .number(1), "text": .string("A page")])]), "text": .string(pageText)])
+        case "mcp.context":
+            return .object(["tab": tabs[0], "tabCount": .number(Double(tabs.count - 1)),
+                            "folders": .array([.object(["id": .string("f1"), "name": .string("Work"), "parent": .null, "live": .bool(false), "tabs": .number(2)])])])
         case "notesOutline":
             let grouped = Dictionary(grouping: noteFolders.keys, by: { noteFolders[$0]! })
             return .array(grouped.map { folder, ids in
