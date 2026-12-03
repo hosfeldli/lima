@@ -75,7 +75,10 @@ public enum Daemon {
         let server = SocketServer(path: paths.socket,
             onConnect: { _ in usage.opened() },
             onDisconnect: { client in
-                runtime.disconnect(client)
+                if runtime.disconnect(client), !runtime.hasBrowserClients {
+                    // The last window closed: lock again if a PIN is set.
+                    Task { await runtime.relockIfPINSet() }
+                }
                 origins.remove(client)
                 Task { await runtime.mcpAccess.detach(client) }
                 if usage.closed() { stopWhenUnused(after: grace) }

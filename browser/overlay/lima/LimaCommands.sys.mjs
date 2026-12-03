@@ -19,6 +19,7 @@ import { nativeTool, password } from "resource://lima/ui/search-tools.sys.mjs";
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  LimaAppLock: "resource://lima/LimaAppLock.sys.mjs",
   LimaCreate: "resource://lima/LimaSidebar.sys.mjs",
   LimaMini: "resource://lima/LimaMini.sys.mjs",
   LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
@@ -191,6 +192,9 @@ const BUILTINS = [
     aliases: ["mini window", "quick view", "floating window"], run: () => { lazy.LimaMini.open(); } },
   { id: "settings", title: "Open Settings", description: "All of Lima's settings", icon: "sliders", shortcut: "⌘,", group: "Settings", private: true,
     aliases: ["preferences", "options"], run: open("about:lima?view=integrations") },
+  { id: "lock-lima", title: "Lock Lima", description: "Show the lock screen until you enter your PIN", icon: "lock", group: "Window", private: true,
+    aliases: ["lock", "pin", "lock browser"], available: () => Services.prefs.getBoolPref("lima.lock.enabled", false),
+    run: () => { lazy.LimaAppLock.lockAll(); } },
 
   // Notes
   { id: "note", title: "New Note", description: "A blank page in your Notebook", icon: "note", shortcut: "⌥⌘N", group: "Notes", order: 1,

@@ -70,6 +70,8 @@ public final class Runtime: @unchecked Sendable {
     /// Apps connected to Lima: connections, grants and their activity.
     let mcpAccess: MCPAccess
     let updates = UpdateService()
+    /// "Require a PIN to open Lima": whether Lima is locked right now.
+    let appLock = AppLock()
     /// Browsing Rewind's records and thumbnails.
     let browsingTimeline: BrowsingTimeline
     public let startedAt = Date()
@@ -131,6 +133,8 @@ public final class Runtime: @unchecked Sendable {
         registerSystemSettings()
         registerFrontApps()
         registerUpdates()
+        registerAppLock()
+        await relockIfPINSet()
         await buildSearchIndex()
         await notes.onChange { [weak self] note, id in self?.noteChanged(note, id: id) }
     }

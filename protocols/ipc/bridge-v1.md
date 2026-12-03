@@ -43,6 +43,23 @@ The MCP server (`lima-host mcp`) only translates JSON-RPC: `tools/list` reads `m
 - The socket directory must be owned by the user with mode 0700, or neither side uses it.
 - The runtime starts when a browser relay or MCP client connects and stops 10 seconds after its last socket connection closes (`LIMA_IDLE_EXIT_SECONDS` changes the pause, `LIMA_KEEP_DAEMON` keeps it running). A runtime nobody connects to stops after a minute. It starts no repeating timers: the daily backup is checked when a browser connects and when the Mac wakes. At start it removes the Lima 5 background launch agent (`dev.lima.runtime`).
 
+## Locking Lima with a PIN
+
+All `security.lock.*` methods are browser-origin only. The browser (`LimaAppLock`) draws the lock screen; about:lima pages reach these methods only through Settings → Privacy & Security (`browser` request `appLock`). The PIN is stored only as `PINRecord` (PBKDF2-SHA256, 16-byte salt, 310,000 rounds) in `settings/security.pin`, with wrong tries in `settings/security.pinLockout` (four free, then waits of 30 s, 1, 5 and 15 min, then 1 h).
+
+| Method | Params | Result |
+|---|---|---|
+| `security.lock.status` | — | `{ enabled, locked, biometrics, wait, failures, attemptsBeforeWait }` |
+| `security.lock.lock` | — | status. Locks when a PIN is set |
+| `security.lock.verify` | `{ pin }` | `{ ok, wait, attemptsBeforeWait }`; unlocks on a match. `not_authorized` while a wait runs |
+| `security.lock.release` | — | status. The browser confirmed Touch ID or the Mac password (macOS's prompt): unlocks and clears wrong tries |
+| `security.lock.setPIN` | `{ pin, current? }` | status. 4–12 digits; `current` is required to change an existing PIN |
+| `security.lock.disable` | `{ pin }` or `{ deviceOwner: true }` | status |
+
+The runtime starts locked when a PIN is set and locks again when its last browser connection closes. While it's locked, `mcp.tool` fails with `not_authorized` ("Lima is locked…"), so connected apps wait.
+
+`storage.exportRecoveryKey { passphrase }` is browser-origin only and always writes to `~/Documents/Lima Recovery Key.limakey` (numbered if one exists); callers can't choose the path. `storage.exportRecoveryKey`, `storage.snapshotNow` and `storage.restoreSnapshot` are refused to Lima pages other than Settings.
+
 ## Updates
 
 All `update.*` methods are browser-origin only. Development builds report phase `disabled`.

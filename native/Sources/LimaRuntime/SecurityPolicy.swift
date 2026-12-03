@@ -12,6 +12,10 @@ enum SecurityPolicy {
             if let denial = MCPHardDenial.forMethod(method) { throw denial.error }
             throw BridgeError(.notAuthorized, "Apps connected to Lima can use only Lima's MCP tools.")
         }
+        // Require a PIN to open Lima: connected apps wait while Lima is locked.
+        if method == "mcp.tool", runtime.appLock.isLocked {
+            throw BridgeError(.notAuthorized, "Lima is locked. Unlock Lima on your Mac to continue.")
+        }
     }
 }
 

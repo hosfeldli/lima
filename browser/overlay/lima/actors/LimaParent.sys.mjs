@@ -230,6 +230,15 @@ export class LimaParent extends JSWindowActorParent {
         if (tab) win.gBrowser.removeTab(tab);
         return null;
       }
+      // Require a PIN to open Lima: from Settings → Privacy & Security only.
+      case "appLock": {
+        if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win) || win.gBrowser.selectedBrowser !== browser) {
+          throw new Error("Change Lima's PIN in Settings → Privacy & Security.");
+        }
+        const { LimaAppLock } = ChromeUtils.importESModule("resource://lima/LimaAppLock.sys.mjs");
+        const data = payload && typeof payload === "object" ? payload : {};
+        return LimaAppLock.manage(win, String(data.action ?? "status"), data);
+      }
       case "updateStatus":
       case "checkForUpdate":
       case "installUpdate": {

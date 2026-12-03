@@ -18,6 +18,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaMCPApprovals: "resource://lima/LimaMCPApprovals.sys.mjs",
   LimaUpdates: "resource://lima/LimaUpdates.sys.mjs",
   LimaRetiredFeatures: "resource://lima/LimaRetiredFeatures.sys.mjs",
+  LimaAppLock: "resource://lima/LimaAppLock.sys.mjs",
 });
 
 let initialized = false;
@@ -110,6 +111,8 @@ export const LimaStartup = {
         ["override", "chrome://branding/locale/brand.properties", "resource://lima/branding/brand.properties"],
       ]);
     });
+    // Before any window shows, so a locked Lima never shows what's behind the lock.
+    step("app lock", () => lazy.LimaAppLock.start());
     step("styles", () => {
       const sss = Cc["@mozilla.org/content/style-sheet-service;1"].getService(Ci.nsIStyleSheetService);
       // lima.css first; each sidebar feature keeps its rules in its own sheet.
@@ -163,6 +166,7 @@ export const LimaStartup = {
       try {
         const hello = await lazy.LimaBridge.request("host.hello");
         log(`runtime ${hello.hostVersion} pid ${hello.pid}`);
+        await lazy.LimaAppLock.sync().catch(error => log(`app lock: ${error.message ?? error}`));
         await lazy.LimaNotesBookmarks.start();
         lazy.startBrowserRequests();
         lazy.LimaMCPApprovals.start();
