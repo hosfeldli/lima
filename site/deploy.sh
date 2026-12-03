@@ -5,6 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 cp ../browser/branding/lima-app-icon.svg public/lima.svg
+cp ../browser/overlay/lima/ui/marks/lima-mark-animated.svg public/lima-animated.svg
 # Shared notes render calculators and value blocks with the app's own code.
 cp ../browser/overlay/lima/ui/rich-content.js public/rich-content.js
 gcloud run deploy stem-portfolio-host \

@@ -48,6 +48,8 @@ When you ask Lima to import from Safari, Chrome, Arc, Brave, Edge, Firefox or Ze
 ## Camera, microphone and screen
 Lima uses your camera, microphone and screen only for websites you allow, and macOS asks you first as well. Lima doesn't record or keep audio or video. A tab using them shows an indicator, and you can change a site's access at any time.
 
+While the sidebar's music player is on screen, Lima reads how loud the tab that's playing is, a few times a second, so the player's notes keep time with the song. Only loudness numbers are read, on your Mac. Nothing is recorded, kept or sent anywhere.
+
 ## Features removed in Lima 6
 Earlier versions of Lima included AI chats and agents and could record activity for weekly reports. Lima 6 removes them:
 - **Stored AI conversations** stay on your Mac, unchanged, until you delete Lima's data. Settings → Data & Backup can export them as Markdown.
@@ -68,6 +70,7 @@ Local data is encrypted at rest, and updates are signature-checked before they i
 
 ## Changes to this policy
 We announce material changes in the release notes and on this website before they take effect.
+- **December 3, 2026 (Lima 6.1).** Explained that the music player reads how loud a playing tab is, on your Mac, so its notes keep time, and keeps nothing.
 - **December 3, 2026 (Lima 6.0.1).** The key that encrypts your notes and timeline is now sealed to your Mac's Secure Enclave instead of kept in the Keychain. It still never leaves your Mac.
 - **December 2, 2026 (Lima 6).** Removed AI providers, Companion memory, Google, Messages, dictation and location from the list of recipients, because Lima no longer has those features. Added apps and servers you connect over MCP, exchange rates from the European Central Bank, bookmark import, camera and microphone, and what happens to stored AI conversations and activity.
 - **November 26, 2026 (Lima 5.0.10).** Removed anonymous usage statistics entirely.

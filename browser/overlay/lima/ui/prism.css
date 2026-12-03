@@ -981,7 +981,11 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, [contentedita
   background: radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--ink) 6%, var(--paper)) 0%, var(--paper) 60%); }
 .whats-new-hero .companion { flex: none; width: 96px; height: 88px; position: relative; z-index: 1; }
 .whats-new-hero > div { position: relative; z-index: 1; }
-.whats-new-kicker { margin: 0 0 2px; color: var(--ink-3); font: 650 var(--t-sm)/1.2 var(--font); letter-spacing: .02em; }
+.whats-new-kicker { display: flex; align-items: center; gap: 7px; margin: 0 0 4px; color: var(--ink-3); font: 650 var(--t-sm)/1.2 var(--font); letter-spacing: .02em; }
+/* Lima's animated mark (lib.js limaMark): the L draws, the lime drops in. */
+.lima-mark { display: block; flex: none; }
+.about-lima { display: flex; align-items: center; gap: 14px; }
+.about-lima p { margin: 0; }
 .whats-new-hero h1 { margin: 0; font-size: clamp(30px, 4vw, 42px); letter-spacing: -.03em; }
 .whats-new-lede { margin: 6px 0 0; color: var(--ink-2); font-size: 15px; max-width: 48ch; }
 .whats-new-confetti { position: absolute; inset: 0; pointer-events: none; }
@@ -1753,6 +1757,7 @@ img.ProseMirror-separator { display: inline !important; border: none !important;
 @keyframes welcome-in { from { opacity: 0; transform: translateY(6px); } }
 .welcome-hello { justify-items: center; text-align: center; }
 .welcome-pip { margin-bottom: 18px; }
+.welcome-mark { margin: -4px 0 14px; }
 .welcome-pip .companion.home { width: 112px; height: 101px; }
 .welcome-title { margin: 0 0 10px; font: 680 30px/1.15 var(--font-display); letter-spacing: -.022em; text-wrap: balance; outline: none; }
 .welcome-lede { max-width: 44ch; margin: 0; color: var(--ink-2); font-size: var(--t-lg); line-height: 1.5; text-wrap: balance; }

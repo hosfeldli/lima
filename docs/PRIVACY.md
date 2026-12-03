@@ -24,6 +24,8 @@ Lima is a Mac browser that keeps your browsing, notes and bookmarks on your Mac.
 ## Camera and microphone
 Only sites you allow can use them, after macOS asks too. Lima doesn't record or store audio or video.
 
+While the music player is on screen, it reads how loud the playing tab is, a few times a second, so its notes keep time. Only loudness numbers are read, on your Mac; nothing is recorded, kept or sent. For Spotify and Music it uses the track's tempo when the app shares one.
+
 ## Removed in Lima 6
 Built-in AI chats and agents, Companion memory, activity recording and weekly reports, Gmail and Calendar, Messages, dictation and location requests are gone. Stored AI conversations stay on the Mac and can be exported as Markdown in Data & Backup. Recorded activity is offered once as a Markdown export on upgrade, then deleted.
 

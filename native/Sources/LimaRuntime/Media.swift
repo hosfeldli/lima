@@ -121,6 +121,21 @@ struct NowPlaying: Codable, Sendable {
     var artworkURL: String?
     /// Playback position when the notification fired (or when queried).
     var positionMs: Double?
+    /// The track's tempo when the player knows it (Music's BPM field; Spotify
+    /// shares none). The sidebar's notes keep time with it.
+    var bpm: Double? = nil
+
+    /// A tempo worth using: Music reports 0 for tracks without one.
+    static func tempo(_ value: Any?) -> Double? {
+        let number: Double?
+        switch value {
+        case let value as NSNumber: number = value.doubleValue
+        case let value as String: number = Double(value.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "."))
+        default: number = nil
+        }
+        guard let number, (40...260).contains(number) else { return nil }
+        return number
+    }
 }
 
 /// Spotify and Music post track metadata as distributed notifications; no
@@ -144,7 +159,7 @@ final class NowPlayingMonitor: @unchecked Sendable {
     }
 
     private func update(player: String, info: [AnyHashable: Any], durationScale: Double) {
-        let item = NowPlaying(
+        var item = NowPlaying(
             player: player,
             title: info["Name"] as? String ?? "",
             artist: info["Artist"] as? String ?? "",
@@ -155,6 +170,9 @@ final class NowPlayingMonitor: @unchecked Sendable {
             artworkURL: current?.player == player && current?.title == (info["Name"] as? String ?? "") ? current?.artworkURL : nil,
             positionMs: (info["Playback Position"] as? NSNumber).map { $0.doubleValue * 1000 }
         )
+        let title = item.title, artist = item.artist
+        item.bpm = NowPlaying.tempo(info["BPM"])
+            ?? lock.withLock { tracks[player].flatMap { $0.title == title && $0.artist == artist ? $0.bpm : nil } }
         lock.withLock { tracks[player] = item }
         if player == "Spotify", item.artworkURL == nil, !item.title.isEmpty { fetchArtwork(for: item) }
         let key = "\(player)|\(item.title)|\(item.artist)"
@@ -259,16 +277,21 @@ enum MediaControl {
             if player state is stopped then return ""
             set t to current track
             set fields to {name of t, artist of t, album of t, player state as text, duration of t as text, player position as text}
+            set tempo to 0
+            try
+                set tempo to bpm of t
+            end try
+            set end of fields to tempo as text
         end tell
         set AppleScript's text item delimiters to character id 30
         return fields as text
         """) else { return nil }
         let fields = response.components(separatedBy: "\u{1e}")
-        guard fields.count == 6 else { return nil }
+        guard fields.count == 7 else { return nil }
         let number = { (text: String) in Double(text.replacingOccurrences(of: ",", with: ".")) }
         return NowPlaying(player: "Music", title: fields[0], artist: fields[1], album: fields[2], state: fields[3].capitalized,
                           durationMs: number(fields[4]).map { $0 * 1000 }, updatedAt: Date().timeIntervalSince1970 * 1000,
-                          artworkURL: nil, positionMs: number(fields[5]).map { $0 * 1000 })
+                          artworkURL: nil, positionMs: number(fields[5]).map { $0 * 1000 }, bpm: NowPlaying.tempo(fields[6]))
     }
 
     static func send(_ command: String, player: String? = nil) throws {

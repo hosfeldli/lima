@@ -1,4 +1,4 @@
-import { bridge, el, errorText, icon, setPage } from "./lib.js";
+import { bridge, el, errorText, icon, limaMark, setPage } from "./lib.js";
 import { companion } from "./companion.js";
 import { importChooser } from "./import.js";
 
@@ -41,6 +41,7 @@ export function renderWelcome(app) {
   const screens = {
     welcome: () => el("section", { class: "welcome-screen welcome-hello" },
       el("div", { class: "welcome-pip" }, companion("home")),
+      limaMark("welcome-mark", 48),
       heading("Welcome to Lima"),
       lede("A calm Mac browser, built on Zen, that keeps your tabs in order."),
       actions(next("Get Started"))),

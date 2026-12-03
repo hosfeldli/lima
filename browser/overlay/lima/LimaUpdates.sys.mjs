@@ -15,6 +15,7 @@ import { sinkAway } from "resource://lima/LimaMotion.sys.mjs";
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  LimaDockMotion: "resource://lima/LimaDockMotion.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   isMiniWindow: "resource://lima/LimaTabs.sys.mjs",
 });
@@ -68,6 +69,8 @@ function showInstalledChanges(status) {
   const token = `${update.build}:${update.at}`;
   if (Services.prefs.getStringPref("lima.updates.shownInstall", "") === token) return;
   Services.prefs.setStringPref("lima.updates.shownInstall", token);
+  // The Dock icon's lime spins once to say the update arrived.
+  lazy.LimaDockMotion.play(win);
   // The What's New tab opens by itself, once, after the restart.
   if (status.releaseNotes) { lazy.LimaTabs.openOrFocus(win, WHATS_NEW); return; }
   showSidebarNotice(win, { title: `Updated to Lima ${status.currentVersion}`, tone: "ask",

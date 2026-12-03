@@ -5,7 +5,7 @@ import { SETTINGS_SECTIONS } from "./settings-sections.sys.mjs";
 import { UTILITY_SHORTCUTS, utilityLayout } from "./sidebar-appearance.sys.mjs";
 /* Smaller Lima surfaces, each its own tab. */
 import { deviceFailure } from "./device-check.sys.mjs";
-import { bar, bridge, call, el, errorText, icon, markdown, onEvent, prefs, relativeTime, setPage, keepDraft } from "./lib.js";
+import { bar, bridge, call, el, errorText, icon, limaMark, markdown, onEvent, prefs, relativeTime, setPage, keepDraft } from "./lib.js";
 import { notesSettings } from "./notes.js";
 import { resultView } from "./components.js";
 import { sidebarFeatureCards } from "./sidebar-settings.js";
@@ -128,7 +128,7 @@ export async function renderIntegrations(app, section) {
         policyLinks([["Data Retention", "retention"], ["Security Policy", "security"], ["Incident Response", "incident-response"]]))];
     },
     about: () => [
-      card("About Lima", el("p", { text: "Your browser, organized." }), legalNotices()),
+      card("About Lima", el("div", { class: "about-lima" }, limaMark("about-mark", 64), el("p", { text: "Your browser, organized." })), legalNotices()),
       advanced("Diagnostics and support", card("Diagnostics", diagnosticsSettings()),
         card("Camera & microphone", deviceSettings()), card("Report a problem", supportSettings())),
     ],

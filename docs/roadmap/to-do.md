@@ -24,7 +24,7 @@ condensed to its items.
 - [ ] Don't block pop-ups: pop-ups always open in Glance and never create Essentials
 - [ ] Sidebar pop-ups appear smoothly on top of what's there and never shift the sidebar
 - [ ] The audio button in the sidebar opens audio and output
-- [ ] Music player: notes sync to the song (faster, slower, wilder), the icon jumps when the song is intense
+- [x] Music player: notes sync to the song (faster, slower, wilder), the icon jumps when the song is intense (a tab's loudness and beats; Music's BPM; a gentle default for Spotify)
 - [ ] Improve the toolbar's page-colour sync so it tracks the page more closely
 
 ### Focus, search and keyboard
@@ -59,7 +59,7 @@ condensed to its items.
 
 ### Identity and the day
 - [x] Updates change the app's icon too (6.0.1 re-registers the app after an update)
-- [ ] A better icon: more interesting, not busy, with a cool animation
+- [x] A better icon: more interesting, not busy, with a cool animation (an L holding a lime; it draws itself on Welcome, About, What's New and the website, and spins once in the Dock)
 - [ ] First open of the day: a focused page with weather, location, calendar events, email and the quick notes you've been working on
 
 ### Release reliability (from the roadmap review)
