@@ -14,7 +14,7 @@
 ## What Lima does
 
 - **Sidebar.** Essentials, pinned tabs, folders (with optional Folder Rules that file matching tabs), and temporary tabs and groups.
-- **Clear All.** One click closes every temporary tab in the window, keeping the current tab and tabs in a call, playing sound, downloading, loading or holding unsent input. Undo restores them; cleared tabs stay in Recently Cleared for 30 days.
+- **Clear All.** One click closes every temporary tab in the window, keeping only the current tab and any tab in a live call. Undo restores them; cleared tabs stay in Recently Cleared for 30 days.
 - **Cleanup (the broom).** Closes duplicates and blank tabs, groups related tabs and files tabs by Folder Rules. Review Cleanup previews every change and offers more (archive idle tabs, merge duplicate folders, unload heavy tabs). One Undo.
 - **⌘K.** Every command and setting in one palette. Search (⌘T) has instant answers: calculations, units, currencies (European Central Bank rates), time zones, dates and colours.
 - **Notebook.** Local, encrypted notes in ordinary tabs. Quick Note (⌥⌘N), Save to Notebook (⌥⌘S) for pages, selections, images and PDFs. A structured editor with Markdown shortcuts.

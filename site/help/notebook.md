@@ -19,7 +19,12 @@ Press **⌘T** and type any word from the note. Type `@notes` first to search on
 ## The new editor
 Lima 6 brings a new note editor with Markdown shortcuts as you type (`#` for a heading, `-` for a list, `[]` for a checklist, `>` for a quote, three backticks for code), a **/** menu for blocks, **⌘F** to find within a note and **⌘/** to see and edit the note as Markdown.
 
-To use it, open Settings → Notes → **Advanced** and turn on **Use the new editor**. Your notes keep the same format, so you can switch back at any time.
+It's on for everyone, and your notes keep exactly the same format. For one release you can still switch back under Settings → Notes → **Advanced** → **Use the classic editor**.
+
+Type `[[` to link another note; notes that link here are listed under **Linked from** at the bottom. **⌥⌘F** finds and replaces within a note, and the outline button lists its headings. **Open Today's Note** in ⌘K opens a daily note from a template you can edit in Notes settings.
+
+## Notes beside the page
+**⌥⌘N** opens a Quick Note in split view next to the page you're reading. **⌘W** closes just the note. You can turn this off in Settings → Notes.
 
 ## Export and back up
 Open a note's menu to export it as Markdown, HTML or plain text. Settings → Data & Backup exports every note as Markdown files with their images, and lists the daily encrypted backups Lima keeps for a week.

@@ -9,7 +9,7 @@ Two things have to agree before a site can use your camera or microphone: **Lima
 2. Lima shows its prompt under the address field. Pick the device and choose **Allow**.
 3. The first time, macOS asks too: "Lima would like to access the camera". Choose **Allow**.
 
-While a site uses a device, an indicator shows in the address field. Click it to see or change what the site may use. Lima never unloads, clears or tidies away a tab that's in a call, or for a while after it ends.
+While a site uses a device, an indicator shows in the address field. Click it to see or change what the site may use. When you switch away from a call, a small pill at the bottom of the sidebar shows it, with buttons to mute your microphone or camera and to jump back. Lima never unloads, clears or tidies away a tab that's in a call.
 
 ## If the site still can't hear or see you
 ### 1. Check the site's permission

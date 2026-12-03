@@ -18,7 +18,7 @@ PUBLIC = Path(__file__).resolve().parent / "public"
 # Served by nginx.conf locations rather than files.
 ROUTES = {"/download": "download.html", "/download/mac": None, "/n": "n.html", "/health": None}
 # Assets another Lima 6 change adds to site/public (the new app icon).
-PENDING = {"/app-icon.png"}
+PENDING = set()
 
 
 class Page(HTMLParser):
