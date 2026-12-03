@@ -478,23 +478,25 @@ export class LimaParent extends JSWindowActorParent {
         if (kind === "cleanupClearable") return LimaTabCleanup.clearable(win, folder, { pinned });
         return LimaTabCleanup.clearFolder(win, folder, { pinned, only: strings(payload.tabIds) });
       }
-      // Teach Lima, from its page: record in the tab you were on, or run.
-      case "teachStart":
-      case "teachRun": {
-        if (!/^about:lima\?view=automations(&|$)/.test(browser?.currentURI?.spec ?? "")) throw new Error("Use the automations page.");
-        const { LimaTeach } = ChromeUtils.importESModule("resource://lima/LimaTeach.sys.mjs");
-        if (kind === "teachStart") {
-          // The web tab you came from, not this page.
-          const previous = [...win.gBrowser.tabs].filter(tab => tab !== win.gBrowser.selectedTab && /^https?:/.test(tab.linkedBrowser?.currentURI?.spec ?? ""))
-            .sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0))[0];
-          if (!previous) throw new Error("Open the website you want to teach first.");
-          win.gBrowser.selectedTab = previous;
-          LimaTeach.start(win);
-          return null;
+      // Automations, from their editor in Settings: run once to preview
+      // (each step really runs), the folders a step can open, and whether
+      // a shortcut is taken.
+      case "automationRun":
+      case "automationFolders":
+      case "automationShortcut": {
+        if (!/^about:lima\?view=integrations(&|$)/.test(browser?.currentURI?.spec ?? "")) throw new Error("Use Settings → Integrations → Automations.");
+        const { LimaAutomations } = ChromeUtils.importESModule("resource://lima/LimaAutomations.sys.mjs");
+        if (kind === "automationFolders") {
+          return [...new Set([...(win.gBrowser.tabGroups ?? [])].filter(group => group.isZenFolder && group.label).map(group => String(group.label)))].sort();
         }
-        LimaTeach.run(win, String(payload?.id ?? ""), { supervised: payload?.supervised === true, parameters: payload?.parameters ?? {} })
-          .catch(error => Services.console.logStringMessage(`[lima] automation: ${error}`));
-        return null;
+        if (kind === "automationShortcut") return LimaAutomations.shortcutOwner(win, String(payload?.shortcut ?? ""), String(payload?.id ?? "")) ?? null;
+        const automation = payload?.automation;
+        if (!automation || typeof automation !== "object" || !Array.isArray(automation.steps)) throw new Error("There's nothing to run yet.");
+        const editor = win.gBrowser.getTabForBrowser(browser);
+        const outcome = await LimaAutomations.run(win, automation, { trigger: "preview" });
+        // Back to the editor, to read what each step did and save.
+        if (editor && !editor.closing) win.gBrowser.selectedTab = editor;
+        return outcome;
       }
       case "openInMini": {
         let url;

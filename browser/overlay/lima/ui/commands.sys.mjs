@@ -39,7 +39,7 @@ const registry = new Map();
 const listeners = new Set();
 
 export const CONTEXT_KINDS = ["text", "image", "group", "tabs", "page"];
-export const GROUP_ORDER = ["Tabs", "Notes", "Window", "Settings", "Tools", "Audio", "Appearance", "Connections"];
+export const GROUP_ORDER = ["Tabs", "Notes", "Window", "Settings", "Tools", "Automations", "Audio", "Appearance", "Connections"];
 
 function check(spec) {
   if (!spec || typeof spec.id !== "string" || !spec.id) throw new Error("A command needs an id.");
