@@ -84,7 +84,7 @@ function excluded(url) {
   return Services.prefs.getStringPref("lima.rewind.thumbnailExclusions", "").split(",").map(item => item.trim().replace(/^www\./, "")).filter(Boolean)
     .some(item => host === item || host.endsWith(`.${item}`));
 }
-const thumbnailAllowed = url => thumbnailsOn() && !excluded(url);
+export const thumbnailAllowed = url => thumbnailsOn() && !excluded(url);
 async function captureThumbnail(win, tab) {
   try {
     if (!thumbnailsOn() || tab.closing || !tab.linkedPanel) return;

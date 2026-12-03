@@ -1487,6 +1487,12 @@ export const LimaSidebar = {
         } catch (error) { log(`${name}: ${error}\n${error.stack}`); }
       }
     }
+    // The call shelf, and a look at what you just closed.
+    for (const name of ["Calls", "Peek"]) {
+      try {
+        ChromeUtils.importESModule(`resource://lima/LimaSidebar${name}.sys.mjs`)[`LimaSidebar${name}`].install(win);
+      } catch (error) { log(`${name}: ${error}\n${error.stack}`); }
+    }
     try { attachMultiSelect(win); } catch (error) { log(`multiselect: ${error}`); }
     try { lazy.LimaSearchPanel.install(win); } catch (error) { log(`search: ${error}`); }
   },

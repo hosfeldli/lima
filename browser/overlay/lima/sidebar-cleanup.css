@@ -165,3 +165,87 @@
 }
 .lima-folder-rule-matches > li > img { flex: none; inline-size: 14px; block-size: 14px; }
 .lima-folder-rule-matches > li > span { overflow: hidden; text-overflow: ellipsis; }
+
+/* Peek before you leave: the Undo toast for a tab you had open a while (or
+   typed into) shows a small picture of the page beside its title. */
+#lima-toasts > .lima-toast[data-preview] { padding-inline-start: 5px; gap: 8px; }
+#lima-toasts .lima-toast-preview {
+  flex: none;
+  inline-size: 48px;
+  block-size: 30px;
+  align-self: center;
+  border-radius: 5px;
+  background: var(--lima-surface) center top / cover no-repeat;
+  box-shadow: inset 0 0 0 1px var(--lima-hairline);
+}
+/* No picture of this page: its icon, small, on the same tile. */
+#lima-toasts .lima-toast-preview[data-icon] { background-size: 16px 16px; background-position: center; }
+#lima-toasts > .lima-toast[data-preview] .lima-toast-copy > strong {
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#lima-toasts > .lima-toast[data-preview] p.lima-toast-copy > span::before { content: none; }
+#lima-toasts > .lima-toast[data-preview][data-stacked] .lima-toast-copy { flex-basis: calc(100% - 86px); }
+#lima-toasts > .lima-toast[data-preview][data-stacked] .lima-toast-actions { margin-inline-start: 48px; }
+
+/* The call shelf: a live call in another tab, one quiet pill above the
+   utility bar. Icon, site, what's on; mute and camera at its end. */
+#lima-call-shelf { display: grid; gap: 4px; }
+#lima-call-shelf:empty { display: none; }
+.lima-call-pill {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-block-size: var(--lima-row);
+  box-sizing: border-box;
+  padding: 2px 3px 2px 2px;
+  border: 1px solid var(--lima-hairline);
+  border-radius: 999px;
+  background: var(--lima-toast-bg, var(--lima-bg));
+  box-shadow: var(--lima-sheet-shadow);
+  color: var(--lima-ink);
+  font: var(--lima-text-meta)/1.25 var(--lima-font);
+  transform-origin: 50% 100%;
+}
+.lima-call-pill[hidden] { display: none; }
+#lima-dock .lima-call-pill button {
+  appearance: none;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  transition: background-color 120ms var(--lima-ease), color 120ms var(--lima-ease), scale 120ms var(--lima-ease);
+}
+#lima-dock .lima-call-pill button:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
+#lima-dock .lima-call-open {
+  display: flex; flex: 1; align-items: center; gap: 8px; min-inline-size: 0; block-size: 28px; padding: 0 6px; border-radius: 999px; text-align: start;
+}
+#lima-dock .lima-call-open:hover { background: var(--lima-state-hover); }
+#lima-dock .lima-call-open:active { background: var(--lima-state-pressed); }
+.lima-call-icon {
+  position: relative; flex: none; inline-size: 16px; block-size: 16px; border-radius: 4px; background: center / contain no-repeat;
+}
+/* A small dot: the call is live. It stays still; its colour says so. */
+.lima-call-icon::after {
+  content: ""; position: absolute; inset: auto -2px -2px auto; inline-size: 7px; block-size: 7px; border-radius: 50%;
+  background: var(--lima-success); box-shadow: 0 0 0 1.5px var(--lima-toast-bg, var(--lima-bg));
+}
+.lima-call-pill[data-muted] .lima-call-icon::after { background: var(--lima-ink-3); }
+#lima-dock .lima-call-icon > .lima-glyph { display: none; inline-size: 16px; block-size: 16px; color: var(--lima-ink-2); }
+#lima-dock .lima-call-icon[data-generic] > .lima-glyph { display: block; }
+.lima-call-text { display: flex; flex-direction: column; min-inline-size: 0; }
+.lima-call-name { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.lima-call-state { overflow: hidden; color: var(--lima-ink-2); font-size: var(--lima-text-section); text-overflow: ellipsis; white-space: nowrap; }
+.lima-call-state:empty { display: none; }
+#lima-dock .lima-call-toggle {
+  display: grid; flex: none; place-items: center; inline-size: 26px; block-size: 26px; padding: 0; border-radius: 50%; color: var(--lima-ink-2);
+}
+#lima-dock .lima-call-toggle[hidden] { display: none; }
+#lima-dock .lima-call-toggle:hover { background: var(--lima-state-hover); color: var(--lima-ink); }
+#lima-dock .lima-call-toggle:active { background: var(--lima-state-pressed); scale: .96; }
+/* Muted reads at a glance: the button fills, in the destructive tone. */
+#lima-dock .lima-call-toggle[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--lima-state-destructive) 14%, transparent); color: var(--lima-state-destructive);
+}
+#lima-dock .lima-call-pill .lima-glyph { inline-size: 14px; block-size: 14px; background: currentColor; mask: center / contain no-repeat; }
+@media (prefers-reduced-motion: reduce) { #lima-dock .lima-call-pill button { transition: none; } }
