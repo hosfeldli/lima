@@ -331,7 +331,14 @@ def main(app):
                 if opened is not True:
                     raise RuntimeError(f"Could not open the tab menu: {opened}")
                 tab_ids = run_script(send, "chrome", MENU_STATE, ["tabContextMenu"])
-                counts["tab"] = check_menu(tab_ids, "tab menu")
+                # The tab menu is grouped, Lima's items beside Zen's; nothing for features Lima lacks.
+                gone = [item for item in ("context_reopenInContainer", "context_sendTabToDevice", "context_selectAllTabs",
+                        "context_moveTabOptions", "context_zenMoveToFolder", "context_askChat", "context_closeDuplicateTabs") if item in tab_ids]
+                if gone or "lima-tabctx-move" not in tab_ids:
+                    raise RuntimeError(f"tab menu shows {gone} or lacks Move to Folder ({tab_ids})")
+                if not tab_ids.index("lima-tabctx-move") < tab_ids.index("lima-tabctx-save-tabs") < tab_ids.index("context_closeTab"):
+                    raise RuntimeError(f"tab menu groups are out of order ({tab_ids})")
+                counts["tab"] = len(tab_ids)
                 if "lima-tabctx-save-tabs" not in tab_ids:
                     raise RuntimeError(f"tab menu on a web page lacks Save to Notebook ({tab_ids})")
                 if "context_closeTab" not in tab_ids:

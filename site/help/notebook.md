@@ -9,7 +9,7 @@ The Notebook keeps your notes on your Mac, encrypted, with no account. Notes ope
 - Or open the Notebook from **Notes** in the sidebar's utility bar, or run **Open Notebook** or **New Note** from ⌘K.
 
 ## Save a page or selection
-Press **⌥⌘S** on any web page. Lima saves the page's title and address to the Notebook, or, if you've selected text, the text with a link back to where it came from. You can also right-click a page, a selection, an image or a PDF and choose **Save to Notebook**. The same menu offers **Save Readable Article** on article pages and **Append to Note…** to add to a note you already have. To save a whole folder of links, use the folder's **More → Save to Notebook**.
+Press **⌥⌘S** on any web page. Lima saves the page's title and address to the Notebook, or, if you've selected text, the text with a link back to where it came from. You can also right-click a page, a selection, an image or a PDF and choose **Save to Notebook**. The same menu offers **Save Readable Article** on article pages and **Append to Note…** to add to a note you already have. To save a whole folder of links, right-click the folder and choose **Save to Notebook**.
 
 Private windows never save to the Notebook.
 

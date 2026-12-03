@@ -25,6 +25,9 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   LimaZen: "resource://lima/LimaZenAdapter.sys.mjs",
   LimaFolderMenu: "resource://lima/LimaFolderMenu.sys.mjs",
+  folderTree: "resource://lima/LimaFolderMenu.sys.mjs",
+  act: "resource://lima/LimaFolderMenu.sys.mjs",
+  tidySeparators: "resource://lima/LimaFolderMenu.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   SessionStore: "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
   tabURL: "resource://lima/LimaTabs.sys.mjs",
@@ -121,6 +124,28 @@ export const LimaCreate = {
 
 // MARK: Menus
 
+/** The tab menu's groups, top to bottom. Firefox shows one of each
+ * single/selected pair; ids that aren't there are skipped. */
+const TAB_MENU = [
+  ["context_openANewTab"],
+  ["context_reloadTab", "context_reloadSelectedTabs", "context_duplicateTab", "context_duplicateTabs",
+    "context_playTab", "context_playSelectedTabs", "context_toggleMuteTab", "context_toggleMuteSelectedTabs", "context_unloadTab"],
+  ["context_pinTab", "context_unpinTab", "context_pinSelectedTabs", "context_unpinSelectedTabs",
+    "context_zen-add-essential", "context_zen-remove-essential", "lima-tabctx-move", "lima-tabctx-group",
+    "context_zenSplitTabs", "context_moveTabToSplitView", "context_separateSplitView", "context_reverseSplitView", "context_openTabInWindow"],
+  ["context_zen-edit-pinned-page", "context_zen-reset-pinned-tab", "context_zen-edit-tab-title", "context_zen-edit-tab-icon"],
+  ["lima-tabctx-copy", "lima-tabctx-save-tabs", "context_bookmarkTab", "context_bookmarkSelectedTabs"],
+  ["context_closeTab", "context_closeTabOptions", "context_undoCloseTab", "lima-delete-selected-tab"],
+  ["context_fullscreenAutohide", "context_fullscreenExit"],
+];
+/** Items for things Lima doesn't have: containers, devices, Spaces,
+ * Firefox's tab groups and AI chat. Cleanup closes duplicates; ⌘-click selects. */
+const TAB_MENU_HIDDEN = ["context_moveTabToNewGroup", "context_moveSplitViewToNewGroup", "context_zenMoveToFolder",
+  "context_moveTabToGroup", "context_addTabToGroup", "context_ungroupTab", "context_ungroupSplitView", "context_zenShareSplitView",
+  "context_askChat", "context_askChatSummarize", "context_createAITab", "context_addNote", "context_editNote",
+  "context_moveTabOptions", "context_reopenInContainer", "context_selectAllTabs", "context_shareSelectedTabs",
+  "context_sendTabToDevice", "context_closeDuplicateTabs", "context_zen-add-domain-to-routing"];
+
 /** The folder a context menu was opened on (or the folder of the tab). */
 function contextFolder(win, popup) {
   const node = popup.triggerNode ?? popup.anchorNode;
@@ -211,46 +236,108 @@ function installMenus(win) {
   // Right-click on a folder: LimaFolderMenu, built on Zen's own menu.
   try { lazy.LimaFolderMenu.install(win); } catch (error) { log(`folder menu: ${error}\n${error.stack}`); }
 
-  // Right-click on a tab: Firefox's and Zen's items in their usual order,
-  // then Lima's, together at the bottom (at most three).
+  // Right-click on a tab: Firefox's and Zen's items you'd use in Lima, in
+  // short groups (TAB_MENU), with Lima's beside them. Items about
+  // containers, devices, Spaces, Firefox's tab groups and the AI chat stay
+  // hidden, as Lima has none of them.
   const tabMenu = doc.getElementById("tabContextMenu");
   if (tabMenu && !doc.getElementById("lima-tabctx-save-tabs")) {
     const contextTab = () => win.TabContextMenu?.contextTab;
-    const own = [
-      separator("lima-tabctx-sep"),
-      item("lima-tabctx-group", "Group Tabs", "folder", () => win.limaGroupSelection?.()),
-      item("lima-tabctx-copy", "Copy Link", "copy", () => {
+    const contextTabs = () => {
+      const target = contextTab();
+      return target?.multiselected ? win.gBrowser.selectedTabs : [target].filter(Boolean);
+    };
+    const [move, moveList] = (() => {
+      const menu = doc.createXULElement("menu");
+      menu.id = "lima-tabctx-move";
+      menu.setAttribute("label", "Move to Folder");
+      menu.setAttribute("image", MENU_ICON("folder"));
+      menu.classList.add("menu-iconic", "lima-menuitem");
+      const list = doc.createXULElement("menupopup");
+      list.id = "lima-tabctx-move-list";
+      menu.append(list);
+      return [menu, list];
+    })();
+    // Zen's New Folder makes a folder from the tabs you right-clicked.
+    const newFolder = doc.getElementById("zen-context-menu-new-folder");
+    newFolder?.setAttribute("label", "New Folder…");
+    newFolder?.removeAttribute("data-l10n-id");
+    newFolder?.classList.add("menuitem-iconic", "lima-menuitem");
+    newFolder?.setAttribute("image", MENU_ICON("plus"));
+    if (newFolder) moveList.append(newFolder);
+    moveList.addEventListener("popupshowing", event => {
+      if (event.target !== moveList) return;
+      const tabs = contextTabs();
+      const folder = tabs[0]?.group?.isZenFolder ? tabs[0].group : null;
+      const sameFolder = !!folder && tabs.every(tab => tab.group === folder);
+      lazy.folderTree(win, moveList, {
+        current: other => sameFolder && other === folder,
+        top: tabs.some(tab => tab.group?.isZenFolder) ? "Top Level" : null,
+        extra: newFolder ? [newFolder] : [],
+        choose: into => lazy.act(win, "Move to Folder", () => cleanupModule().moveRows(win, tabs,
+          { parent: into?.id ?? null, space: lazy.LimaZen.activeSpaceId(win), pinned: into ? true : tabs[0].pinned }),
+        () => ({ title: tabs.length === 1 ? "Tab moved" : `${tabs.length} tabs moved`, detail: into ? `into ${into.label}` : "to the top level" })),
+      });
+    });
+    const own = {
+      "lima-tabctx-move": move,
+      "lima-tabctx-group": item("lima-tabctx-group", "Group Tabs", "folder", () => win.limaGroupSelection?.()),
+      "lima-tabctx-copy": item("lima-tabctx-copy", "Copy Link", "copy", () => {
         const clipboard = Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper);
-        const target = contextTab();
-        const tabs = target?.multiselected ? win.gBrowser.selectedTabs : [target];
-        const links = tabs.filter(Boolean).map(lazy.tabURL).filter(url => /^https?:/.test(url));
+        const links = contextTabs().map(lazy.tabURL).filter(url => /^https?:/.test(url));
         if (links.length) clipboard.copyString(links.join("\n"));
       }),
-      item("lima-tabctx-save-tabs", "Save Tabs to Notebook", "note", () => {
+      "lima-tabctx-save-tabs": item("lima-tabctx-save-tabs", "Save Tabs to Notebook", "note", () => {
         const target = contextTab();
         if (!target) return;
         const tabs = target.multiselected ? win.gBrowser.selectedTabs : target.group?.tabs ?? [target];
         return saveTabsToNotebook(win, tabs, target.multiselected ? "Selected tabs" : target.group?.label ?? target.label);
       }),
-    ];
-    tabMenu.append(...own);
+    };
+    // Move Tab ▸ is gone; its one useful item joins the tab's place group.
+    const toWindow = doc.getElementById("context_openTabInWindow");
+    if (toWindow) tabMenu.append(toWindow);
+    const groups = TAB_MENU.map((ids, index) => [separator(`lima-tabctx-sep-${index}`), ids]);
+    const holder = doc.createXULElement("menupopup");
+    holder.id = "lima-tabctx-hidden";
+    holder.hidden = true;
+    (doc.getElementById("mainPopupSet") ?? doc.documentElement).append(holder);
+    const known = new Set(TAB_MENU.flat());
+    const layOut = () => {
+      doc.getElementById("lima-tabctx-sep-others")?.remove();
+      // Firefox and Zen look their items up by id, so the hidden ones are kept, unseen.
+      for (const id of TAB_MENU_HIDDEN) { const node = doc.getElementById(id); if (node && node.parentElement !== holder) holder.append(node); }
+      for (const node of [...tabMenu.children]) {
+        if (node.localName === "menuseparator" && !node.id.startsWith("lima-tabctx-sep") && !node.hasAttribute("lima-sidebar-action")) holder.append(node);
+      }
+      // Items an add-on or Lima feature added go just before the Close group.
+      const others = [...tabMenu.children].filter(node => !known.has(node.id) && node.localName !== "menuseparator" && !node.id.startsWith("lima-tabctx-sep"));
+      const lastSeparator = groups.at(-2)?.[0];
+      for (const [divider, ids] of groups) {
+        if (divider === lastSeparator && others.length) tabMenu.append(separator("lima-tabctx-sep-others"), ...others);
+        tabMenu.append(divider);
+        for (const id of ids) { const node = own[id] ?? doc.getElementById(id); if (node && node.parentElement !== holder) tabMenu.append(node); }
+      }
+    };
+    // Present from the start (Firefox arranges its own items on first show).
+    tabMenu.append(...Object.values(own));
     tabMenu.addEventListener("popupshowing", event => {
       if (event.target !== tabMenu) return;
       const target = contextTab();
-      // Zen and add-ons may add items after Lima did; Lima's stay last.
-      tabMenu.append(...own);
       featureItems(tabMenu, target && lazy.tabURL(target).startsWith("about:lima?note=") ? ["tab", "note"] : ["tab"], target);
+      layOut();
       const web = /^https?:/.test(target?.linkedBrowser?.currentURI?.spec ?? "") && !lazy.PrivateBrowsingUtils.isWindowPrivate(win);
       const foldersSelected = !!doc.querySelector("zen-folder[lima-selected]");
-      doc.getElementById("lima-tabctx-group").hidden = !target?.multiselected || foldersSelected || !win.limaCanGroupSelection?.();
-      doc.getElementById("lima-tabctx-copy").hidden = !web;
-      doc.getElementById("lima-tabctx-copy").setAttribute("label", target?.multiselected ? "Copy Links" : "Copy Link");
-      doc.getElementById("lima-tabctx-save-tabs").hidden = !web;
-      doc.getElementById("lima-tabctx-save-tabs").setAttribute("label",
-        target?.multiselected || target?.group ? "Save Tabs to Notebook" : "Save to Notebook");
-      const deleteSelected = doc.getElementById("lima-delete-selected-tab");
-      if (deleteSelected) tabMenu.append(deleteSelected);
-      doc.getElementById("lima-tabctx-sep").hidden = !own.slice(1).some(node => !node.hidden) && !(deleteSelected && foldersSelected);
+      own["lima-tabctx-group"].hidden = !target?.multiselected || foldersSelected || !win.limaCanGroupSelection?.();
+      own["lima-tabctx-copy"].hidden = !web;
+      own["lima-tabctx-copy"].setAttribute("label", target?.multiselected ? "Copy Links" : "Copy Link");
+      own["lima-tabctx-save-tabs"].hidden = !web;
+      own["lima-tabctx-save-tabs"].setAttribute("label",
+        target?.multiselected || target?.group?.isZenFolder ? "Save Tabs to Notebook" : "Save to Notebook");
+      // Essentials and split views have their own places.
+      move.hidden = !target || contextTabs().some(tab => tab.hasAttribute("zen-essential") || tab.hasAttribute("zen-live-folder-item-id"));
+      // After every handler has shown or hidden its items.
+      Promise.resolve().then(() => lazy.tidySeparators(tabMenu));
     });
   }
 
@@ -285,18 +372,6 @@ function installMenus(win) {
       doc.getElementById("lima-page-save-article").hidden = !allowed || !!image() || !!selection() || !browser()?.isArticle;
     });
   }
-}
-
-/** No leading, trailing or doubled separators once items are hidden. */
-function tidySeparators(popup) {
-  let previous = null;
-  for (const node of popup.children) {
-    const shown = !node.hidden && !node.collapsed;
-    if (node.localName !== "menuseparator") { if (shown) previous = node; continue; }
-    node.hidden = !previous || previous.localName === "menuseparator";
-    if (!node.hidden) previous = node;
-  }
-  if (previous?.localName === "menuseparator") previous.hidden = true;
 }
 
 /** The page a browser shows: title and URL only. */

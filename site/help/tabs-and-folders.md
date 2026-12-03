@@ -23,17 +23,25 @@ Temporary tabs are what [Clear All](/help/clear-all-and-cleanup) closes. Essenti
 2. Open ⌘K and run **Move Selected Tabs to New Folder**.
 3. Type a name. That's all a folder needs.
 
-To add tabs to a folder you already have, drag them onto it. **New Folder** in ⌘K makes an empty one.
+To add tabs to a folder you already have, drag them onto it, or right-click and choose **Move to Folder**. Its list shows your folders nested the way they are in the sidebar, with **New Folder…** at the bottom. **New Folder** in ⌘K makes an empty one.
 
 To keep a few tabs together without keeping them for good, select them, right-click and choose **Group Tabs**. That makes a temporary group, which Clear All closes with the other tabs.
 
 ## The folder menu
-Right-click a folder for **New Tab in Folder**, **Rename**, **Make Temporary**, **Move to Folder**, **Close Folder** and **More**. More holds the colour and icon, Merge Into, Flatten, Archive, Folder Rules, Save to Notebook and Clean Up This Folder. Every change shows a short message with **Undo**.
+Right-click a folder for a short menu in groups:
+
+- **New Tab in Folder** and **New Folder Inside**
+- **Rename**, **Change Icon…** and **Folder Color**
+- **Move to Folder** (your folders, nested as in the sidebar) and **Make Temporary**
+- **Save to Notebook**, **Clean Up This Folder…** and **Folder Rules…**
+- **Close Folder**, and **More** for Merge Into, Flatten, Unload Tabs and Archive
+
+Every change shows a short message with **Undo**.
 
 ## Folder Rules (optional)
 A rule files matching tabs into a folder when you run Cleanup.
 
-1. Right-click the folder and choose **More → Folder Rules…**.
+1. Right-click the folder and choose **Folder Rules…**.
 2. Add what to match: a site (such as github.com), part of an address, or words in the title.
 3. Check the preview of open tabs that match, then turn the rule on.
 

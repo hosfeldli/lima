@@ -146,18 +146,47 @@ const done = arguments[arguments.length - 1];
   await wait(600);
   result.move = inside && tripsBack.group !== b;
 
-  // The folder menu shows exactly the brief's items, More last.
+  // The folder menu: short groups, More last; Move to Folder mirrors the sidebar's nesting.
   const menu = document.getElementById("zenFolderActions");
-  const label = b.querySelector(":scope > .tab-group-label-container");
+  const inner = gZenFolders.createFolder([], { label: "Inner", workspaceId: space });
+  await wait(300);
+  LimaTabCleanup.moveRows(window, [inner], { parent: b.id, space, pinned: true });
+  await wait(600);
+  // Undo remakes folders, so find Recipes as it is now.
+  const recipes = [...document.querySelectorAll("zen-folder")].find(node => node.label === a.label && node.isConnected);
+  const label = recipes.querySelector(":scope > .tab-group-label-container");
   menu.openPopup(label, "after_start", 0, 0, true, false);
   await wait(500);
-  const shown = [...menu.children].filter(node => !node.hidden && node.localName !== "menuseparator" && node.getBoundingClientRect().height > 0)
-    .map(node => node.getAttribute("label"));
+  const visibleIn = popup => [...popup.children].filter(node => !node.hidden && node.getBoundingClientRect().height > 0);
+  const shown = visibleIn(menu).map(node => node.localName === "menuseparator" ? "|" : node.getAttribute("label"));
+  const moveList = document.getElementById("lima-folder-move").menupopup;
+  moveList.dispatchEvent(new Event("popupshowing"));
+  const tree = node => node.localName === "menu" ? { [node.getAttribute("label")]: [...node.menupopup.children].filter(child => child.localName !== "menuseparator").map(tree) }
+    : node.getAttribute("label");
+  const moveTree = [...moveList.children].filter(node => node.localName !== "menuseparator").map(tree);
   const more = [...document.getElementById("lima-folder-more").menupopup.children].filter(node => !node.hidden && node.localName !== "menuseparator")
     .map(node => node.getAttribute("label"));
   menu.hidePopup();
-  result.menu = JSON.stringify(shown) === JSON.stringify(["New Tab in Folder", "Rename", "Make Temporary", "Move to Folder", "Close Folder", "More"]) &&
-    ["Folder Color", "Change Icon…", "Merge Into", "Flatten", "Archive", "Folder Rules…"].every(item => more.includes(item)) || { shown, more };
+  const nested = moveTree.find(entry => typeof entry === "object" && entry[b.label]);
+  result.menu = JSON.stringify(shown) === JSON.stringify(["New Tab in Folder", "New Folder Inside", "|", "Rename", "Change Icon…", "Folder Color", "|",
+    "Move to Folder", "Make Temporary", "|", "Save to Notebook", "Clean Up This Folder…", "Folder Rules…", "|", "Close Folder", "More"]) &&
+    ["Merge Into", "Flatten", "Unload Tabs", "Archive"].every(item => more.includes(item)) &&
+    !moveTree.includes(recipes.label) && JSON.stringify(nested?.[b.label]) === JSON.stringify([b.label, "Inner"]) || { shown, more, moveTree };
+  // The tab menu's Move to Folder files a tab into a nested folder, with Undo.
+  const loose = gBrowser.addTab("https://loose.example/", { createLazyBrowser: true, inBackground: true, lazyTabTitle: "Loose",
+    triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+  loose.setAttribute("zen-workspace-id", space);
+  await wait(300);
+  TabContextMenu.contextTab = loose;
+  const tabMove = document.getElementById("lima-tabctx-move-list");
+  tabMove.dispatchEvent(new Event("popupshowing"));
+  const cooking = [...tabMove.children].find(node => node.localName === "menu" && node.getAttribute("label") === b.label);
+  const innerItem = [...cooking?.menupopup.children ?? []].find(node => node.getAttribute("label") === "Inner");
+  innerItem?.dispatchEvent(new Event("command"));
+  await wait(700);
+  result.tabMove = loose.group === inner && loose.pinned || { group: loose.group?.label, pinned: loose.pinned };
+  inner.delete?.();
+  await wait(300);
 
   // The Tabs header shows only while there are temporary tabs.
   const header = () => document.querySelector(".pinned-tabs-container-separator[lima-tabs-bar]");

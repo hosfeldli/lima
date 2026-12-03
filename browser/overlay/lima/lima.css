@@ -1015,6 +1015,8 @@
 
 :root[lima-window] :is(#context_zenFolderChangeWorkspace, #context_zenFolderToSpace, #context_zen-add-domain-to-routing,
   #context_askChat, [command="cmd_zenOpenSpaceRoutingSettings"]) { display: none !important; }
+/* Copy Link covers sharing a tab's address. */
+#tabContextMenu > .share-tab-url-item { display: none !important; }
 
 /* The update card: bottom left, above the sidebar dock, in Lima's theme. */
 .lima-update-card {
