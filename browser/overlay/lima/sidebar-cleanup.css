@@ -166,6 +166,67 @@
 .lima-folder-rule-matches > li > img { flex: none; inline-size: 14px; block-size: 14px; }
 .lima-folder-rule-matches > li > span { overflow: hidden; text-overflow: ellipsis; }
 
+/* Loading: the favicon stays where it is (Firefox swaps it for a throbber,
+   which flickers on fast loads). A thin ring draws around it only once a load
+   has taken 400 ms, and a new favicon fades in when it arrives. Nothing
+   changes size, so rows never shift. */
+:root[lima-window] .tabbrowser-tab .tab-icon-image[busy] { display: revert-layer; }
+:root[lima-window] .tabbrowser-tab .tab-icon-image[busy]:not([src]) { visibility: hidden; }
+:root[lima-window] .tabbrowser-tab .tab-icon-image[src]:not([busy]) { animation: lima-icon-in 180ms var(--lima-ease) both; }
+/* Zen hides Firefox's throbber; Lima's ring lies over the icon, out of flow. */
+:root[lima-window] .tabbrowser-tab .tab-icon-stack:has(> .tab-throbber[busy]) { position: relative; }
+:root[lima-window] .tabbrowser-tab .tab-throbber[busy] {
+  display: block !important;
+  position: absolute !important;
+  inset: 0;
+  margin: 0 !important;
+  overflow: visible !important;
+  pointer-events: none;
+}
+:root[lima-window] .tabbrowser-tab .tab-throbber[busy]::before {
+  content: "" !important;
+  position: absolute;
+  inset: -2px !important;
+  inline-size: auto !important;
+  block-size: auto !important;
+  box-sizing: border-box;
+  border: 1.5px solid color-mix(in srgb, currentColor 14%, transparent);
+  border-block-start-color: color-mix(in srgb, currentColor 70%, transparent);
+  border-radius: 50%;
+  background: none !important;
+  opacity: 0;
+  animation: lima-ring-spin 900ms linear infinite, lima-ring-in 160ms var(--lima-ease) 400ms forwards !important;
+}
+/* Once the page reports progress, the ring takes the ink at full strength. */
+:root[lima-window] .tabbrowser-tab .tab-throbber[busy][progress]::before { border-block-start-color: currentColor; }
+@keyframes lima-ring-spin { to { rotate: 1turn; } }
+@keyframes lima-ring-in { to { opacity: 1; } }
+@keyframes lima-icon-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  /* Still there, still delayed, but it doesn't turn. */
+  :root[lima-window] .tabbrowser-tab .tab-throbber[busy]::before { animation: lima-ring-in 1ms linear 400ms forwards !important; }
+  :root[lima-window] .tabbrowser-tab .tab-icon-image[src]:not([busy]) { animation: none; }
+}
+
+/* Sections at a glance: Essentials, then pinned tabs and folders, then the
+   temporary tabs below a hairline and their quiet "Tabs" label. */
+:root[lima-window] .pinned-tabs-container-separator[lima-tabs-bar] {
+  border-block-start: 1px solid var(--lima-hairline);
+  margin-inline: 6px !important;
+  padding-inline-start: 8px !important;
+  padding-block-start: 4px;
+}
+/* The row you're on, unmistakable in light too: white on the light-grey
+   sidebar is faint, so it also lifts a hair. (Dark reads by its tint.) */
+:root[lima-window]:not([lima-theme="dark"]) #navigator-toolbox .tabbrowser-tab:not([zen-essential]):is([visuallyselected], [multiselected="true"]) > .tab-stack > .tab-background {
+  box-shadow: 0 1px 2px rgb(20 24 30 / .10), 0 0 0 .5px rgb(20 24 30 / .10) !important;
+}
+/* With nothing kept above, there's nothing to separate. */
+:root[lima-window] zen-workspace:not(:has(.zen-workspace-pinned-tabs-section :is(.tabbrowser-tab:not([zen-empty-tab]), zen-folder)))
+    .pinned-tabs-container-separator[lima-tabs-bar] {
+  border-block-start-color: transparent;
+}
+
 /* Peek before you leave: the Undo toast for a tab you had open a while (or
    typed into) shows a small picture of the page beside its title. */
 #lima-toasts > .lima-toast[data-preview] { padding-inline-start: 5px; gap: 8px; }
