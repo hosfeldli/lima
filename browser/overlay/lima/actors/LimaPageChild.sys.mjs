@@ -208,16 +208,27 @@ export class LimaPageChild extends JSWindowActorChild {
   }
 
   /** A page's text for an app the user allowed to read this site. Only
-   * the page that was allowed: a different address is refused. */
+   * the page that was allowed: a different address is refused. The article
+   * is Reader view's, as light Markdown, with its headings. */
   async #read({ url, part }) {
     const doc = this.document;
-    if (!/^https?:/.test(url) || doc.location.href !== url) throw new Error("The page changed before it could be read.");
-    if (part === "article") {
-      const article = await this.#article(url);
-      if (article) return { url, ...article };
+    const changed = () => new Error("The page changed before it could be read. Call page_read again.");
+    if (!/^https?:/.test(url) || doc.location.href !== url) throw changed();
+    if (part === "selection") {
+      return { url, title: doc.title, part, headings: [], text: String(this.contentWindow?.getSelection?.() ?? "").trim().slice(0, MAX_READ) };
     }
-    const text = part === "selection" ? String(this.contentWindow?.getSelection?.() ?? "") : doc.body?.innerText ?? "";
-    return { url, title: doc.title, text: text.trim().slice(0, 100000) };
+    if (part === "article") {
+      const { ReaderMode } = ChromeUtils.importESModule("moz-src:///toolkit/components/reader/ReaderMode.sys.mjs");
+      const article = await ReaderMode.parseDocument(doc).catch(() => null);
+      if (this.document !== doc || doc.location.href !== url) throw changed();
+      if (article?.content && article.textContent?.trim()) {
+        const parsed = new this.contentWindow.DOMParser().parseFromString(article.content, "text/html");
+        const text = readableText(parsed.body) || article.textContent.trim();
+        return { url, title: article.title || doc.title, byline: article.byline || null, siteName: article.siteName || null,
+          part: "article", headings: headingsOf(parsed), text: text.slice(0, MAX_READ) };
+      }
+    }
+    return { url, title: doc.title, part: "text", headings: headingsOf(doc), text: (doc.body?.innerText ?? "").trim().slice(0, MAX_READ) };
   }
 
   async #article(url) {
@@ -229,6 +240,36 @@ export class LimaPageChild extends JSWindowActorChild {
     if (!article?.textContent?.trim()) return null;
     return { title: article.title || doc.title, text: article.textContent.trim().slice(0, 40000) };
   }
+}
+
+const MAX_READ = 2000000;
+const BLOCKS = "h1,h2,h3,h4,h5,h6,p,li,pre,blockquote,figcaption,dt,dd,td,th";
+
+/** The page's headings in order: the outline page_read returns. */
+function headingsOf(doc) {
+  return [...doc.querySelectorAll("h1,h2,h3,h4,h5,h6")].slice(0, 200)
+    .map(heading => ({ level: Number(heading.localName[1]), text: heading.textContent.replace(/\s+/g, " ").trim().slice(0, 300) }))
+    .filter(heading => heading.text);
+}
+
+/** An article's blocks as light Markdown: headings, list items, quotes,
+ * code and paragraphs. */
+function readableText(root) {
+  if (!root) return "";
+  const blocks = [];
+  for (const node of root.querySelectorAll(BLOCKS)) {
+    if (node.parentElement?.closest(BLOCKS)) continue;
+    const name = node.localName;
+    const text = name === "pre" ? node.textContent.replace(/\s+$/, "") : node.textContent.replace(/\s+/g, " ").trim();
+    if (!text) continue;
+    if (/^h[1-6]$/.test(name)) blocks.push(`${"#".repeat(Number(name[1]))} ${text}`);
+    else if (name === "li") blocks.push(`- ${text}`);
+    else if (name === "blockquote") blocks.push(`> ${text}`);
+    else if (name === "pre") blocks.push("```\n" + text + "\n```");
+    else blocks.push(text);
+  }
+  // Consecutive list items stay together.
+  return blocks.join("\n\n").replace(/^(- .*)\n\n(?=- )/gm, "$1\n");
 }
 
 /** What ⌘K ranks commands by: the selected text and the image under the

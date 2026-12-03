@@ -113,6 +113,12 @@ def text(reply):
     return reply["result"]["content"][0]["text"]
 
 
+def data(reply):
+    """A tool's structuredContent."""
+    assert reply.get("ok"), reply
+    return reply["result"]["structuredContent"]
+
+
 def code(reply):
     return (reply.get("error") or {}).get("code")
 
@@ -243,7 +249,7 @@ def main(app):
                 assert code(reply) == "not_authorized" and words in reply["error"]["message"], (name, reply)
 
             # Utilities are allowed by default.
-            assert text(sock.tool("lima_calc", input="6*7")) == "42"
+            assert text(sock.tool("utils_calculate", input="6*7")) == "42"
 
             # Prompts say exactly what; Allow Once grants nothing further.
             answer_next_sheet(lima, "deny")
@@ -252,14 +258,14 @@ def main(app):
             assert sheet["text"].startswith(f"{APP} wants to see your open tabs"), sheet
             assert sheet["buttons"] == ["Allow Once", "Don’t Allow", "Always Allow"], sheet
             answer_next_sheet(lima, "once")
-            tabs = json.loads(text(sock.tool("tabs_list")))
+            tabs = data(sock.tool("tabs_list"))["tabs"]
             # Private windows are invisible: no tabs, no pages.
             assert not any("secret" in tab["url"] for tab in tabs), tabs
             assert sum(tab["url"].startswith(base) for tab in tabs) == 10, tabs
             answer_next_sheet(lima, "remember")
-            tabs = json.loads(text(sock.tool("tabs_list")))
+            tabs = data(sock.tool("tabs_list"))["tabs"]
             assert last_sheet(lima) is not None
-            assert json.loads(text(sock.tool("tabs_list"))) == tabs, "a remembered grant asks no more"
+            assert data(sock.tool("tabs_list"))["tabs"] == tabs, "a remembered grant asks no more"
             by_url = {tab["url"]: tab["id"] for tab in tabs}
 
             # A page can't be read in Lima's settings, without a sheet.
@@ -268,12 +274,12 @@ def main(app):
             # Reading asks per site. The private window is frontmost, but
             # "the current tab" is the regular window's.
             answer_next_sheet(lima, "scope")
-            page = json.loads(text(sock.tool("page_read")))
+            page = data(sock.tool("page_read", part="text"))
             sheet = last_sheet(lima)
             assert sheet["text"].startswith(f"{APP} wants to read the page 127.0.0.1/page0"), sheet
             assert "Allow for This Site" in sheet["buttons"], sheet
             assert "Text of page page0" in page["text"] and "secret" not in page["text"], page
-            assert "page1" in json.loads(text(sock.tool("page_read", tab=by_url[base + "page1"])))["text"]
+            assert "page1" in data(sock.tool("page_read", tab=by_url[base + "page1"]))["text"]
 
             # Settings lists the grants; Privacy can revoke one.
             grants = bridge(lima, "mcp.access.grants")
@@ -284,7 +290,7 @@ def main(app):
             answer_next_sheet(lima, "remember")
             closing = [by_url[base + f"page{i}"] for i in range(1, 7)]
             before = open_tab_count(lima, base)
-            assert json.loads(text(sock.tool("tabs_close", ids=closing[:1])))["closed"] == 1
+            assert data(sock.tool("tabs_close", ids=closing[:1]))["closed"] == 1
             answer_next_sheet(lima, "deny")
             assert code(sock.tool("tabs_close", ids=closing[1:])) == "not_authorized"
             sheet = last_sheet(lima)
@@ -292,7 +298,7 @@ def main(app):
             assert sheet["buttons"] == ["Close Tabs", "Don’t Allow"], sheet
             assert open_tab_count(lima, base) == before - 1
             answer_next_sheet(lima, "confirm")
-            assert json.loads(text(sock.tool("tabs_close", ids=closing[1:])))["closed"] == 5
+            assert data(sock.tool("tabs_close", ids=closing[1:]))["closed"] == 5
             assert open_tab_count(lima, base) == before - 6
 
             # Every call is logged per app, with Undo for the closes.
@@ -300,7 +306,7 @@ def main(app):
             log = bridge(lima, "mcp.access.activity", {"connection": connection["id"]})
             assert [entry["tool"] for entry in log[:3]] == ["tabs_close", "tabs_close", "tabs_close"], log
             assert [entry["result"] for entry in log[:3]] == ["done", "denied", "done"], log
-            assert {"lima_calc", "tabs_list", "page_read", "tabs_open"} <= {entry["tool"] for entry in log}
+            assert {"utils_calculate", "tabs_list", "page_read", "tabs_open"} <= {entry["tool"] for entry in log}
             assert log[0]["canUndo"] and log[0]["target"] == "5 tabs", log[0]
             bridge(lima, "mcp.access.undo", {"id": log[0]["id"]})
             for _ in range(50):
@@ -313,7 +319,7 @@ def main(app):
 
             # The stdio server names the app; its catalog stays on browsing.
             process, tools = mcp_process(lima)
-            assert {"tabs_list", "page_read", "cleanup_apply", "notes_get", "bookmarks_search", "lima_calc"} <= tools
+            assert {"tabs_list", "page_read", "cleanup_apply", "notes_get", "bookmarks_search", "utils_calculate", "browser_context"} <= tools
             assert not tools & {"lima_screenshot_region", "automation_run", "briefing_get", "context_recent", "tabs_analyze"}
 
             # One switch revokes the app and ends its live sessions now.

@@ -163,10 +163,23 @@ export class LimaParent extends JSWindowActorParent {
     switch (kind) {
       // Where lima-host lives, for the MCP setup instructions in Settings.
       case "hostPath": {
-        const exe = Services.dirsvc.get("XREExeF", Ci.nsIFile);
-        const host = exe.parent.clone();
-        host.append("lima-host");
-        return host.exists() ? host.path : "/Applications/Lima.app/Contents/MacOS/lima-host";
+        const { LimaMCPSetup } = ChromeUtils.importESModule("resource://lima/LimaMCPSetup.sys.mjs");
+        return LimaMCPSetup.hostPath();
+      }
+      // Adding Lima to an AI app's MCP settings, from Settings → Integrations
+      // only: what's installed, what would change, the change, and Undo.
+      case "mcpSetupDetect":
+      case "mcpSetupPreview":
+      case "mcpSetupInstall":
+      case "mcpSetupUndo": {
+        if (lazy.PrivateBrowsingUtils.isWindowPrivate(win) || !browser?.currentURI?.spec.startsWith("about:lima?view=integrations")) {
+          throw new Error("Open Settings → Integrations to set up apps.");
+        }
+        const { LimaMCPSetup } = ChromeUtils.importESModule("resource://lima/LimaMCPSetup.sys.mjs");
+        if (kind === "mcpSetupDetect") return LimaMCPSetup.detect();
+        if (kind === "mcpSetupPreview") return LimaMCPSetup.preview(String(payload?.id ?? ""));
+        if (kind === "mcpSetupInstall") return LimaMCPSetup.install(String(payload?.id ?? ""), { expect: String(payload?.expect ?? "") });
+        return LimaMCPSetup.undo(String(payload?.id ?? ""));
       }
       case "finishWelcome": {
         if (lazy.PrivateBrowsingUtils.isWindowPrivate(win) || browser?.currentURI?.spec !== "about:lima?view=welcome") return null;

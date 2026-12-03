@@ -40,7 +40,7 @@ function describe(tab) {
 
 function findTab(win, id) {
   const tab = id ? visibleTabs(win).find(item => tabId(item) === id) : win.gBrowser.selectedTab;
-  if (!tab || tab.closing) throw new Error("That tab isn't open any more.");
+  if (!tab || tab.closing) throw new Error(`No tab with id ${id} in the user's regular Lima windows. Call tabs_list to get current ids.`);
   return tab;
 }
 
@@ -53,7 +53,7 @@ function folders(win) {
 
 function folderById(win, id) {
   const folder = id && win.document.getElementById(id);
-  if (!folder?.isZenFolder || !LimaZen.activeSpace(win)?.contains(folder)) throw new Error("There's no folder with that id.");
+  if (!folder?.isZenFolder || !LimaZen.activeSpace(win)?.contains(folder)) throw new Error(`No folder with id ${id}. Call folders_list to get current ids.`);
   return folder;
 }
 
@@ -61,7 +61,7 @@ function folderById(win, id) {
 function pageActor(tab, url) {
   if (tabURL(tab) !== url) throw new Error("The page changed before it could be read.");
   const actor = tab.linkedBrowser?.browsingContext?.currentWindowGlobal?.getActor("LimaPage");
-  if (!actor || tab.hasAttribute("pending")) throw new Error("That tab isn't loaded. Switch to it first.");
+  if (!actor || tab.hasAttribute("pending")) throw new Error("That tab hasn't loaded yet. Call tabs_switch to load it, then try again.");
   return actor;
 }
 
@@ -81,15 +81,23 @@ async function screenshot(win, tab, url) {
   } finally { bitmap.close(); }
 }
 
-async function searchHistory(query) {
+/** Visited web pages, newest first: every word in the title or address,
+ * between `since` and `until` (milliseconds), at most 500. */
+async function searchHistory(query, since, until) {
   const db = await lazy.PlacesUtils.promiseDBConnection();
-  const pattern = `%${String(query).replace(/[\\%_]/g, "\\$&")}%`;
-  const rows = await db.executeCached(`SELECT url, title, last_visit_date FROM moz_places
-    WHERE hidden = 0 AND last_visit_date NOT NULL AND (url LIKE :pattern ESCAPE '\\' OR title LIKE :pattern ESCAPE '\\')
-    ORDER BY last_visit_date DESC LIMIT 200`, { pattern });
+  const words = String(query ?? "").split(/\s+/).filter(Boolean).slice(0, 8);
+  const params = { since: Math.round((Number(since) || 0) * 1000), until: Math.round((Number(until) || 8.64e15) * 1000) };
+  const matches = words.map((word, index) => {
+    params[`w${index}`] = `%${word.replace(/[\\%_]/g, "\\$&")}%`;
+    return `(url LIKE :w${index} ESCAPE '\\' OR title LIKE :w${index} ESCAPE '\\')`;
+  });
+  const rows = await db.execute(`SELECT url, title, last_visit_date FROM moz_places
+    WHERE hidden = 0 AND last_visit_date NOT NULL AND last_visit_date >= :since AND last_visit_date < :until
+    AND (url LIKE 'http://%' OR url LIKE 'https://%') ${matches.map(match => `AND ${match}`).join(" ")}
+    ORDER BY last_visit_date DESC LIMIT 500`, params);
   return rows.map(row => ({ url: row.getResultByName("url"), title: row.getResultByName("title") ?? "",
     visitedAt: Math.round((row.getResultByName("last_visit_date") ?? 0) / 1000) }))
-    .filter(row => web(row.url)).slice(0, 50);
+    .filter(row => web(row.url));
 }
 
 /** Cleanup's current suggestions, each change with its key. */
@@ -104,6 +112,12 @@ function cleanupReview(win) {
 
 const requests = {
   "mcp.tabs.list": win => ({ tabs: visibleTabs(win).map(describe) }),
+  // browser_context: the active tab, how many are open, and the folders.
+  "mcp.context": win => {
+    const tabs = visibleTabs(win);
+    const selected = win.gBrowser.selectedTab;
+    return { tab: tabs.includes(selected) ? describe(selected) : null, tabCount: tabs.length, folders: folders(win) };
+  },
   "mcp.tabs.describe": (win, { ids }) => ({
     tabs: ids?.length ? visibleTabs(win).filter(tab => ids.includes(tabId(tab))).map(describe) : [describe(win.gBrowser.selectedTab)],
   }),
@@ -178,7 +192,7 @@ const requests = {
   "mcp.undo.cleanup": (win, { run }) => lazy.LimaTabCleanup.undo(win, run),
   "mcp.bookmarks.search": async (win, { query }) => {
     const found = await lazy.PlacesUtils.bookmarks.search(String(query ?? ""));
-    return found.filter(item => web(item.url?.href ?? item.url)).slice(0, 50)
+    return found.filter(item => web(item.url?.href ?? item.url)).slice(0, 200)
       .map(item => ({ guid: item.guid, title: item.title ?? "", url: String(item.url?.href ?? item.url) }));
   },
   "mcp.bookmarks.add": async (win, { url, title }) => {
@@ -193,8 +207,8 @@ const requests = {
     await lazy.PlacesUtils.bookmarks.remove(guid);
     return { removed: true };
   },
-  "mcp.history.search": (win, { query }) => searchHistory(query ?? ""),
-  "mcp.history.reopen": (win, { id }) => lazy.LimaBrowsingRewind.restore(win, [id]),
+  "mcp.history.search": (win, { query, since, until }) => searchHistory(query ?? "", since, until),
+  "mcp.history.reopen": (win, { ids }) => lazy.LimaBrowsingRewind.restore(win, ids ?? []),
   "mcp.notes.trash": (win, { noteId }) => lazy.LimaNotesBookmarks.trashNote(noteId).then(() => ({ trashed: true })),
 };
 
