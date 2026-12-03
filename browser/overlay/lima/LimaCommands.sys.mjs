@@ -14,7 +14,7 @@ import {
   getCommand, listCommands, onCommandsChanged, registerCommand, registerCommands, remember, sentenceTitle, oneLine,
   unregisterCommand, unregisterPrefix,
 } from "resource://lima/ui/commands.sys.mjs";
-import { calculate, nativeTool, password } from "resource://lima/ui/search-tools.sys.mjs";
+import { nativeTool, password } from "resource://lima/ui/search-tools.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -25,7 +25,6 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
   LimaRecipes: "resource://lima/LimaRecipes.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
-  LimaTeach: "resource://lima/LimaTeach.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   showSidebarNotice: "resource://lima/LimaSidebar.sys.mjs",
 });
@@ -243,20 +242,15 @@ const BUILTINS = [
     run: async ctx => { const result = await lazy.LimaRecipes.importFrom(ctx.win); return result?.error ? { notice: result.error } : undefined; } },
 
   // Tools
-  { id: "calculator", title: "Calculator", description: "Arithmetic, units, currencies, dates and percentages", icon: "calc", group: "Tools", order: 1,
-    aliases: ["calculate", "math", "convert units", "unit conversion"],
-    form: { type: "object", required: ["expression"], properties: { expression: { type: "string", title: "Calculation", examples: ["12% of 1,850 or 5 km to mi"] } } },
-    defaults: ctx => ({ expression: /[\d]/.test(ctx?.context?.text ?? "") ? ctx.context.text.trim().slice(0, 200) : undefined }),
-    run: (ctx, values) => {
-      const tool = nativeTool(values.expression, { rates: ctx.rates ?? null });
-      if (!tool) {
-        const value = calculate(values.expression);
-        if (value === null) throw new Error("Lima can't work that out. Try something like 12 * (3 + 4) or 5 km to mi.");
-        return { text: String(value), title: values.expression };
-      }
-      return { text: tool.title, title: tool.detail, copyText: tool.copy };
-    },
-    openFull: (ctx, values) => ctx.openSearch(null, values.expression ?? "") },
+  // The calculator answers in Search as you type; "=" shows your recent
+  // calculations under the answer.
+  { id: "calculator", title: "Calculator", description: "Sums, units, currencies, time zones, dates and colours, with recent answers",
+    icon: "calc", group: "Tools", order: 1, aliases: ["calculate", "math", "convert units", "unit conversion", "recent calculations", "percent"],
+    run: ctx => {
+      const selected = String(ctx?.context?.text ?? "").trim();
+      ctx.openSearch(null, `= ${/\d/.test(selected) && selected.length <= 200 && nativeTool(selected) ? selected : ""}`);
+      return { keepOpen: true };
+    } },
   { id: "format-json", title: "Format JSON", description: "Pretty-print JSON and sort its keys", icon: "braces", group: "Tools", order: 2,
     contexts: ["text"], aliases: ["formatter", "pretty print", "beautify json", "minify json", "json"],
     form: { type: "object", required: ["text"], properties: {
@@ -320,13 +314,14 @@ const BUILTINS = [
   { id: "system", title: "Match macOS Appearance", description: "Follow the system's light or dark setting", icon: "moon", group: "Appearance",
     aliases: ["auto theme", "system theme"], run: THEME("system") },
 
-  // Automation and connections
-  { id: "automations", title: "Your Automations", description: "Saved steps you can run again", icon: "bolt", group: "Connections",
-    aliases: ["automations", "recorded tasks", "macros"], run: open("about:lima?view=automations") },
-  { id: "teach", title: "Teach Lima a Task", description: "Record steps on a page to repeat later", icon: "spark", group: "Connections",
-    aliases: ["record", "automate", "macro"], run: ctx => { lazy.LimaTeach.start(ctx.win); } },
-  { id: "mcp", title: "Manage Connections", description: "Apps and services connected to Lima", icon: "integrations", group: "Connections",
-    aliases: ["integrations", "mcp", "connect app", "add connection"], run: open("about:lima?view=integrations&section=integrations") },
+  // Automations and connections
+  { id: "new-automation", title: "New Automation", description: "Steps Lima runs for you from ⌘K, a shortcut or a time", icon: "bolt",
+    group: "Automations", order: 1, aliases: ["automate", "macro", "routine", "workflow", "record"],
+    run: open("about:lima?view=integrations&section=automations&automation=new") },
+  { id: "automations", title: "Edit Automations", description: "Your automations, in Settings", icon: "bolt", group: "Automations", order: 2,
+    aliases: ["automations", "macros", "routines", "recipes"], run: open("about:lima?view=integrations&section=automations") },
+  { id: "mcp", title: "Manage Connected Apps", description: "Apps whose tools you can run from ⌘K", icon: "integrations", group: "Connections",
+    aliases: ["integrations", "mcp", "connect app", "add connection", "connections"], run: open("about:lima?view=integrations&section=integrations") },
 ];
 
 let installed = false;
@@ -437,6 +432,7 @@ export const LimaCommands = {
   register(spec) { installBuiltins(); return registerCommand(spec); },
   registerAll(specs) { installBuiltins(); return registerCommands(specs); },
   unregister: unregisterCommand,
+  unregisterPrefix,
   get(id) { installBuiltins(); return getCommand(id); },
   /** Commands that can run in `ctx.win` with `ctx.context`. */
   list(ctx) {

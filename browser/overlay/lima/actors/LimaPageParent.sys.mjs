@@ -1,18 +1,15 @@
-/* The browser side of LimaPage: Teach Lima's recorder asks whether its tab
- * is being recorded and reports steps. Messages come from web content, so
- * they're only taken from the tab you're recording, and only as data. */
+/* The browser side of LimaPage. Requests start in the browser (recipe data,
+ * the palette's context, a saved article or selection); the page only reports
+ * your first copy, for the one-time ⌥⌘S tip. */
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
-  LimaTeach: "resource://lima/LimaTeach.sys.mjs",
   LimaTips: "resource://lima/LimaTips.sys.mjs",
 });
 
 export class LimaPageParent extends JSWindowActorParent {
-  receiveMessage({ name, data }) {
+  receiveMessage({ name }) {
     const browser = this.browsingContext.top?.embedderElement;
-    if (!browser || this.browsingContext.parent) return false;
-    if (name === "teach:status") return lazy.LimaTeach.pageLoaded(browser, String(data?.url ?? ""));
-    if (name === "teach:step") lazy.LimaTeach.addStep(browser, data);
+    if (!browser || this.browsingContext.parent) return null;
     if (name === "tips:copied") lazy.LimaTips.copied(browser);
     return null;
   }

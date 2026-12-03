@@ -1,11 +1,21 @@
 /* Lima results in Zen's own address bar (Universal Search, spec v2 §3):
  * notes, reports and Lima tools appear next to
  * history and bookmarks, and every result opens as a normal tab.
- * Gecko handles web navigation. */
+ * Gecko handles web navigation.
+ *
+ * Switch to Tab: when what you type means a tab that's already open (its
+ * address, its site, or its title; ui/search-ranking.sys.mjs openTabMatch),
+ * that tab is the first result, so Return switches to it instead of opening
+ * a duplicate. ⌥Return (Firefox's action override) still opens a new tab. */
+
+import { openTabMatch } from "resource://lima/ui/search-ranking.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
+  BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  UrlbarPrefs: "moz-src:///browser/components/urlbar/UrlbarPrefs.sys.mjs",
+  tabURL: "resource://lima/LimaTabs.sys.mjs",
   UrlbarResult: "chrome://browser/content/urlbar/UrlbarResult.mjs",
   UrlbarShared: "chrome://browser/content/urlbar/UrlbarShared.mjs",
 });
@@ -36,6 +46,57 @@ function toolInput(query) {
 
 let UrlbarProviderBase = null;
 let providerInstance = null;
+let switchProvider = null;
+
+/** Open tabs in windows of the same kind (private or not), without the
+ * tab you're on. */
+export function openTabs({ isPrivate = false } = {}) {
+  const tabs = [];
+  const front = lazy.BrowserWindowTracker.getTopWindow({ private: isPrivate });
+  for (const win of lazy.BrowserWindowTracker.getOrderedWindows({ private: isPrivate })) {
+    if (win.closed || !win.gBrowser || win.document.documentElement.hasAttribute("lima-mini")) continue;
+    for (const tab of win.gBrowser.tabs) {
+      if (tab.closing || tab.hasAttribute("zen-empty-tab") || tab.hasAttribute("zen-glance-tab") || (win === front && tab.selected)) continue;
+      let url = tab.linkedBrowser?.currentURI?.spec ?? "";
+      if (!url || url === "about:blank") url = lazy.tabURL(tab) ?? "";
+      if (!/^(https?|about):/.test(url)) continue;
+      tabs.push({ url, title: tab.label, lastUsed: tab.lastAccessed, userContextId: tab.userContextId || 0 });
+    }
+  }
+  return tabs;
+}
+
+function makeSwitchProvider() {
+  const { UrlbarProvider, UrlbarUtils } = ChromeUtils.importESModule("moz-src:///browser/components/urlbar/UrlbarUtils.sys.mjs");
+  const Shared = lazy.UrlbarShared;
+  return new (class LimaSwitchToTabProvider extends UrlbarProvider {
+    get name() { return "LimaSwitchToTab"; }
+
+    // A heuristic provider: the address bar waits for it, so it only reads
+    // the open tabs it already has in memory.
+    get type() { return Shared.PROVIDER_TYPE.HEURISTIC; }
+
+    async isActive(queryContext) {
+      return !queryContext.searchMode && (queryContext.trimmedSearchString?.length ?? 0) >= 3 && !queryContext.restrictSource
+        && lazy.UrlbarPrefs.get("suggest.openpage") && Services.prefs.getBoolPref("lima.search.switchToTab", true);
+    }
+
+    async startQuery(queryContext, addCallback) {
+      const match = openTabMatch(queryContext.trimmedSearchString, openTabs({ isPrivate: queryContext.isPrivate }));
+      if (!match || match.tab.url === queryContext.currentPage) return;
+      const { url, title, userContextId } = match.tab;
+      addCallback(this, new lazy.UrlbarResult({
+        type: Shared.RESULT_TYPE.TAB_SWITCH,
+        source: Shared.RESULT_SOURCE.TABS,
+        heuristic: true,
+        // The first heuristic group, ahead of autofill and "Search with".
+        group: Shared.RESULT_GROUP.HEURISTIC_TEST,
+        payload: { url, title, icon: Shared.getIconForUrl?.(url) ?? `page-icon:${url}`, userContext: UrlbarUtils.getUserContextData(userContextId) },
+        highlights: { url: Shared.HIGHLIGHT.TYPED, title: Shared.HIGHLIGHT.TYPED },
+      }));
+    }
+  })();
+}
 
 function makeProvider() {
   const { UrlbarProvider } = ChromeUtils.importESModule("moz-src:///browser/components/urlbar/UrlbarUtils.sys.mjs");
@@ -92,6 +153,10 @@ export const LimaUrlbar = {
       const { ProvidersManager } = ChromeUtils.importESModule("moz-src:///browser/components/urlbar/UrlbarProvidersManager.sys.mjs");
       providerInstance = makeProvider();
       ProvidersManager.getInstanceForSap("urlbar").registerProvider(providerInstance);
+      try {
+        switchProvider = makeSwitchProvider();
+        ProvidersManager.getInstanceForSap("urlbar").registerProvider(switchProvider);
+      } catch (error) { dump(`[lima] switch-to-tab provider unavailable: ${error}\n`); }
       lazy.LimaBridge.request("capabilities.list")
         .then(manifest => { capabilityIcons = new Map(manifest.map(c => [c.id, c.icon])); })
         .catch(() => {});

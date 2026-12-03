@@ -97,6 +97,41 @@ export function navigationURL(text) {
   return /^(localhost|127\.0\.0\.1)(?=[:/]|$)/i.test(text) ? `http://${text}` : `https://${text}`;
 }
 
+/** The open tab a query means, so Return switches to it instead of opening
+ * a duplicate: the address itself, a site whose domain starts with what you
+ * typed ("git" → github.com, "meet" → meet.google.com, at least three
+ * letters), or a tab whose title starts with it (at least four letters).
+ * `tabs`: [{ url, title, lastUsed }], without the selected tab. Returns
+ * { tab, by: "url" | "domain" | "title" } or null; the most recently used
+ * tab wins a tie. */
+export function openTabMatch(query, tabs) {
+  const typed = String(query ?? "").trim();
+  const q = typed.toLowerCase();
+  if (q.length < 3 || q.length > 300 || !tabs?.length) return null;
+  const address = navigationURL(typed);
+  const hostOnly = address && /^(?:https?:\/\/)?(?:www\.)?[^/?#]+\/?$/i.test(typed) ? hostOf(address.toLowerCase()) : null;
+  const domainLike = !address && /^[a-z0-9][a-z0-9.-]*$/.test(q);
+  const title = q.length >= 4 && !address;
+  let best = null;
+  const rank = { url: 3, domain: 2, title: 1 };
+  for (const tab of tabs) {
+    const url = String(tab.url ?? "");
+    const web = /^https?:\/\//i.test(url);
+    let by = null;
+    if (address) {
+      if (web && sameNavigationURL(url, address)) by = "url";
+      else if (web && hostOnly && hostOf(url.toLowerCase()) === hostOnly) by = "domain";
+    } else {
+      const host = web ? hostOf(url.toLowerCase()) : "";
+      if (domainLike && host && (host.startsWith(q) || host.split(".").slice(0, -1).includes(q))) by = "domain";
+      else if (title && String(tab.title ?? "").toLowerCase().startsWith(q)) by = "title";
+    }
+    if (!by) continue;
+    if (!best || rank[by] > rank[best.by] || (rank[by] === rank[best.by] && (tab.lastUsed ?? 0) > (best.tab.lastUsed ?? 0))) best = { tab, by };
+  }
+  return best;
+}
+
 /** Text relevance from 0 to 100: exact, prefix, word prefix, substring. */
 export function matchScore(query, title, url) {
   return prepareMatcher(query)(title, url);

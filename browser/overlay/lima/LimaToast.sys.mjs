@@ -112,7 +112,7 @@ export function showToast(win, { title, detail = "", tone = "ok", actions = [], 
   toast.append(
     el(doc, "p", { class: "lima-toast-copy" }, el(doc, "strong", { text: title }), detail ? el(doc, "span", { text: detail }) : null),
     buttons.length ? el(doc, "div", { class: "lima-toast-actions" }, buttons.map(([label, action]) =>
-      el(doc, "button", { type: "button", class: label === "Undo" ? "lima-toast-undo" : "", onclick: run(label, action) }, label))) : null,
+      el(doc, "button", { type: "button", class: label === "Undo" ? "lima-toast-undo" : "", onclick: run(label, action) }, label))) : "",
     el(doc, "button", { type: "button", class: "lima-toast-close", title: "Dismiss", "aria-label": "Dismiss", onclick: () => dismiss(toast) }, closeGlyph(doc)));
   toast.limaWaiting = tone === "bad" || tone === "ask";
   if (!add(win, toast)) return null;

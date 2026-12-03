@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   EXPANDED_LIMIT, INITIAL_LIMIT, ResultSet, dedupe, matchScore,
-  WEB_LIMIT, nearly, navigationURL, normalizeURL, sameNavigationURL, parseQuery, partialScopes, rankLocal, recentDestinations, suggestionParts,
+  WEB_LIMIT, nearly, navigationURL, normalizeURL, openTabMatch, sameNavigationURL, parseQuery, partialScopes, rankLocal, recentDestinations, suggestionParts,
 } from "../overlay/lima/ui/search-ranking.sys.mjs";
 import { calculate, convert, nativeTool, password, uuid } from "../overlay/lima/ui/search-tools.sys.mjs";
 
@@ -268,4 +268,28 @@ test("native tools answer calculations, conversions and generators offline", () 
   assert.equal(nativeTool("password", { random }).secret, true);
   assert.equal(nativeTool("password"), null, "no generator without a random source");
   for (const text of ["what is a heat pump?", "furniture deals", "lima", "github.com"]) assert.equal(nativeTool(text), null, text);
+});
+
+test("an open tab you mean becomes Switch to Tab: by address, by site, or by title", () => {
+  const tabs = [
+    { key: "gh", url: "https://github.com/lima/lima/pulls", title: "Pull requests · lima", lastUsed: 5 },
+    { key: "gh2", url: "https://github.com/notifications", title: "Notifications", lastUsed: 9 },
+    { key: "meet", url: "https://meet.google.com/abc-defg-hij", title: "Meet - Weekly sync", lastUsed: 3 },
+    { key: "docs", url: "https://developer.mozilla.org/en-US/docs/Web", title: "Web technology for developers", lastUsed: 2 },
+    { key: "note", url: "about:lima?note=1", title: "Trip ideas", lastUsed: 1 },
+  ];
+  const match = text => { const found = openTabMatch(text, tabs); return found && [found.tab.key, found.by]; };
+  assert.deepEqual(match("https://github.com/notifications"), ["gh2", "url"]);
+  assert.deepEqual(match("github.com"), ["gh2", "domain"], "a bare site switches to its most recent tab");
+  assert.deepEqual(match("git"), ["gh2", "domain"]);
+  assert.deepEqual(match("meet"), ["meet", "domain"]);
+  assert.deepEqual(match("google"), ["meet", "domain"], "a whole label of the site counts");
+  assert.deepEqual(match("developer.mozilla.org"), ["docs", "domain"]);
+  assert.deepEqual(match("Web tech"), ["docs", "title"]);
+  assert.deepEqual(match("trip"), ["note", "title"]);
+  assert.equal(match("gi"), null, "too short");
+  assert.equal(match("github.com/other/repo"), null, "another page on the site opens it");
+  assert.equal(match("weekly sync"), null, "the title has to start with it");
+  assert.equal(match("ogle"), null);
+  assert.equal(openTabMatch("git", []), null);
 });

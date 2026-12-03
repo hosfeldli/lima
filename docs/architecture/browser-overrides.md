@@ -30,6 +30,7 @@ Zen is the baseline. Lima runs on Zen, so Zen's behaviour applies unless a Lima 
 | ⌘L (`openLocation` wrapper) | Zen's address field | Lima Search when `lima.search.replaceAddressBar` is on | **Kept as opt-in.** The setting is off by default. The Settings checkbox now shows the real default (it showed On). |
 | ⌘T (`gZenUIManager.handleNewTab` wrapper) | Zen's new-tab address flow | Lima Search when `lima.search.replaceNewTab` is on | **Kept as opt-in.** The setting is off by default. The parity test checks Zen's flow: the address field is focused and a typed address opens a new tab. |
 | Address-field results (`LimaUrlbar` provider) | Firefox results | Adds notes and tools | Kept. The provider adds results and never changes navigation or typed text. |
+| Switch to Tab first (`LimaSwitchToTab` heuristic provider in `LimaUrlbar`) | Zen lists open tabs as "Switch to Tab" rows below the address or search, so Return opens a duplicate | — | **Added.** When what you type is an open tab's address, its site ("git" → github.com, at least three letters) or the start of its title (at least four), that tab is the first result and Return switches to it. ⌥Return (Firefox's action override) still opens a new tab. Off with `browser.urlbar.suggest.openpage` or `lima.search.switchToTab`. Lima Search does the same. `search_automations.py` checks both. |
 | Zen's ⇧⌘C copy (`copyCurrentURLToClipboard`) | Copies with a toast | Copies with a card | Kept. The copy is the same. The card adds Markdown and Share. |
 
 ## Tabs and memory

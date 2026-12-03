@@ -11,6 +11,7 @@
  * time in the running browser. */
 
 import { ResultSet, navigationURL, parseQuery } from "../overlay/lima/ui/search-ranking.sys.mjs";
+import { nativeTool } from "../overlay/lima/ui/search-tools.sys.mjs";
 
 const arg = (name, fallback) => {
   const index = process.argv.indexOf(`--${name}`);
@@ -60,6 +61,8 @@ const lima = Array.from({ length: 18 }, (_, index) => ({ key: `lima:${index}`, k
   title: `${pick(WORDS)} ${pick(WORDS)}`, score: random() * 900 }));
 const QUERIES = ["github", "lima docs", "what is gecko?", "plan tokyo flights and then book", "mozilla.org", "@tabs mail", "budget report",
   "release notes", "zen", "agent terminal"];
+// Inline answers run on every keystroke too (search-tools / calculator).
+const ANSWERS = ["15% of 1,850 + 3^2", "5 km to mi", "3pm PST in Tokyo", "days until dec 25", "sqrt(2) * 2pi", "1 GiB in MB", "#ff8800"];
 
 // Concurrent AI work: many streams posting small deltas as fast as timers allow.
 let delivered = 0;
@@ -97,13 +100,31 @@ for (let round = 0; round < 3; round++) {
 }
 streaming = false;
 
+const answerTimings = [];
+for (let round = 0; round < 5; round++) {
+  for (const full of [...ANSWERS, ...QUERIES]) {
+    for (let length = 1; length <= full.length; length++) {
+      const started = performance.now();
+      nativeTool(full.slice(0, length), { now: new Date(NOW) });
+      answerTimings.push(performance.now() - started);
+    }
+  }
+}
+answerTimings.sort((a, b) => a - b);
+const ANSWER_BUDGET_MS = 2 * Math.max(1, calibration / REFERENCE_CALIBRATION_MS);
+
 timings.sort((a, b) => a - b);
 const percentile = p => timings[Math.min(timings.length - 1, Math.floor((p / 100) * timings.length))];
 const report = {
   candidates: TABS + HISTORY + lima.length, keystrokes: timings.length, concurrentStreams: STREAMS, streamedBytes: delivered,
+  answerP95Ms: +answerTimings[Math.floor(0.95 * answerTimings.length)].toFixed(3),
   p50Ms: +percentile(50).toFixed(2), p95Ms: +percentile(95).toFixed(2), maxMs: +timings.at(-1).toFixed(2), budgetMs: BUDGET_MS, calibrationMs: +calibration.toFixed(2),
 };
 console.log(JSON.stringify(report, null, 2));
+if (report.answerP95Ms > ANSWER_BUDGET_MS) {
+  console.error(`inline answers p95 ${report.answerP95Ms} ms exceeds ${ANSWER_BUDGET_MS.toFixed(1)} ms`);
+  process.exit(1);
+}
 if (report.p95Ms > BUDGET_MS) {
   console.error(`p95 ${report.p95Ms} ms exceeds the ${BUDGET_MS} ms local-update budget`);
   process.exit(1);
