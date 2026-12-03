@@ -644,8 +644,9 @@ function attachDock(win) {
     // collapsed and nothing in the sidebar moves.
     const open = volumePop.hidden || volumePop.limaLeaving;
     if (!open) { closeSound(); return; }
-    mute.setAttribute("aria-expanded", "true");
-    spotify.setAttribute("aria-expanded", "true");
+    // The bar's volume button passes its click; the rail's Sound button doesn't.
+    soundOpener = event?.currentTarget === mute ? mute : spotify;
+    soundOpener.setAttribute("aria-expanded", "true");
     soundTitle.textContent = track?.title ? [track.title, track.artist].filter(Boolean).join(" · ") : "Nothing playing";
     // The popover stays in the float above the dock (cards there come and go).
     const float = doc.getElementById("lima-dock-float");
@@ -686,6 +687,7 @@ function attachDock(win) {
     try { await lazy.LimaBridge.request("audio.volume", { value: next / 100 }); } catch (error) { flash(error.message); }
   }
   let volumeTimer;
+  let soundOpener = mute;
   function closeSound() {
     win.clearTimeout(volumeTimer);
     mute.setAttribute("aria-expanded", "false");
@@ -703,7 +705,8 @@ function attachDock(win) {
     if (event.key !== "Escape") return;
     event.stopPropagation();
     closeSound();
-    mute.focus();
+    // Back to the button that opened it.
+    (soundOpener.isConnected ? soundOpener : mute).focus();
   });
   // A click anywhere else closes it.
   doc.addEventListener("mousedown", event => {
@@ -720,9 +723,10 @@ function attachDock(win) {
       node.replaceChildren(...devices.map(device => el(doc, "button", {
         class: "lima-sound-output", "aria-pressed": String(!!device.isDefault), title: device.name, onclick: async event => {
           event.stopPropagation();
+          const picked = event.currentTarget;
           try {
             await lazy.LimaBridge.request("audio.setOutput", { id: device.id });
-            for (const button of node.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button === event.currentTarget));
+            for (const button of node.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button === picked));
             output.title = device.name;
           } catch (error) { flash(error.message); }
           chosen(device);

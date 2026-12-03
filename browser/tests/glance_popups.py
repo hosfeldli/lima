@@ -90,11 +90,13 @@ def handles(send):
     return set(value if isinstance(value, list) else value.get("value", []))
 
 
-def open_page(lima, kind, url):
+def open_page(lima, kind, url, switch=True):
     send = lima.send
     send("Marionette:SetContext", {"value": "content"})
     known = handles(send)
     browser_id = run_script(send, "chrome", SETUP, [kind, url])
+    if not switch:
+        return
     send("Marionette:SetContext", {"value": "content"})
     current = handles(send)
     handle = browser_id if browser_id in current else (current - known).pop()
@@ -170,7 +172,8 @@ def main(app):
             if len(background) != 1 or background[0]["glance"] or background[0]["selected"]:
                 problems.append(f"⌘-click didn't open a background tab: {state}")
             # A pop-up with no click isn't blocked: it opens in Glance.
-            open_page(lima, "normal", f"{base}/opener?auto")
+            # (Nothing to click, so the test stays in the browser's chrome.)
+            open_page(lima, "normal", f"{base}/opener?auto", switch=False)
             state = results["auto"] = describe(lima)
             if not any(tab["glance"] and "via=auto" in tab["url"] for tab in state["tabs"]):
                 problems.append(f"a pop-up without a click was blocked or opened elsewhere: {state}")
