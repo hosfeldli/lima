@@ -1959,6 +1959,7 @@ button.import-undo:hover { background: color-mix(in srgb, var(--lima-signal) 26%
 .settings-pane .card > h2 + * { border-top: 0 !important; }
 .settings-pane .card > .row, .settings-pane .card > label.row, .settings-pane .card > div:not(.notice) { padding-block: 9px; margin: 0; }
 .settings-pane .card > p { margin: 0; padding-block: 8px; font-size: 13px; }
+.settings-pane .card > h2 + p.muted { margin-top: 0 !important; padding-top: 10px !important; }
 .settings-pane .card > p.muted { margin-top: -6px; padding-block: 0 10px; font-size: 12px; line-height: 1.45; color: var(--ink-3); }
 .settings-pane label.row { min-height: 26px; font-size: 13px; color: var(--ink); }
 .settings-pane label.row > :is(select, input[type="range"], input[type="text"], input[type="number"]):first-of-type { margin-inline-start: auto; }
