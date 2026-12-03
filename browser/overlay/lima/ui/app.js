@@ -10,6 +10,7 @@ import { renderCleanup } from "./cleanup.js";
 import { renderIndex, renderNote, renderNoteGraph, renderNotesHelp } from "./notes.js";
 import { renderExtract } from "./extract.js";
 import { renderWelcome } from "./welcome.js";
+import { renderImport } from "./import.js";
 import { renderWhatsNew } from "./whatsnew.js";
 import { renderMini } from "./mini.js";
 import { renderAudio, renderIntegrations } from "./views.js";
@@ -48,6 +49,7 @@ function renderStart(root) {
 
 const routes = [
   [() => params.get("view") === "welcome", () => renderWelcome(app)],
+  [() => params.get("view") === "import", () => renderImport(app)],
   [() => params.get("view") === "whats-new", () => renderWhatsNew(app)],
   [() => params.get("view") === "mini", () => renderMini(app)],
   [() => params.get("view") === "notes-help", () => renderNotesHelp(app)],

@@ -1,0 +1,21 @@
+{
+  "checksum": "0",
+  "roots": {
+    "bookmark_bar": {
+      "type": "folder", "name": "Bookmarks bar", "children": [
+        { "type": "url", "name": "Example", "url": "https://example.com/" },
+        { "type": "url", "name": "Example again", "url": "https://example.com/" },
+        { "type": "folder", "name": "Reading", "children": [
+          { "type": "url", "name": "MDN", "url": "https://developer.mozilla.org/" },
+          { "type": "url", "name": "Settings", "url": "chrome://settings/" },
+          { "type": "folder", "name": "Empty", "children": [] }
+        ] }
+      ]
+    },
+    "other": { "type": "folder", "name": "Other bookmarks", "children": [
+      { "type": "url", "name": "Wikipedia", "url": "https://www.wikipedia.org/" }
+    ] },
+    "synced": { "type": "folder", "name": "Mobile bookmarks", "children": [] }
+  },
+  "version": 1
+}

@@ -7,6 +7,8 @@ const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaBrowsingRewind: "resource://lima/LimaBrowsingRewind.sys.mjs",
   LimaTeach: "resource://lima/LimaTeach.sys.mjs",
+  LimaBookmarkImport: "resource://lima/LimaBookmarkImport.sys.mjs",
+  LimaTips: "resource://lima/LimaTips.sys.mjs",
   LimaWebSurface: "resource://lima/LimaWebSurface.sys.mjs",
   LimaAppearance: "resource://lima/LimaAppearance.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
@@ -55,6 +57,8 @@ export const LimaWindow = {
     try { lazy.LimaBrowsingRewind.install(win); } catch (error) { Services.console.logStringMessage(`[lima] rewind: ${error}`); }
     try { lazy.LimaWebSurface.install(win); } catch (error) { Services.console.logStringMessage(`[lima] web surface: ${error}`); }
     try { lazy.LimaTeach.install(win); } catch (error) { Services.console.logStringMessage(`[lima] teach: ${error}`); }
+    try { lazy.LimaBookmarkImport.installMenu(win); } catch (error) { Services.console.logStringMessage(`[lima] import menu: ${error}`); }
+    try { lazy.LimaTips.install(win); } catch (error) { Services.console.logStringMessage(`[lima] tips: ${error}`); }
     lazy.installSidebarRows(win, { privateWindow: lazy.PrivateBrowsingUtils.isWindowPrivate(win) });
     // Tab size (Settings → General → Tabs): row height, with the label scaled to match.
     const applyTabSize = () => {

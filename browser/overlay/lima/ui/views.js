@@ -114,7 +114,9 @@ export async function renderIntegrations(app, section) {
     ],
     data: () => {
       drawStorage().catch(error => fail(storage, error));
-      return [card("Backups & export", backupSettings()), card("Encrypted storage", storage,
+      return [card("Import", el("p", { class: "muted", text: "Bring your bookmarks from Safari, Chrome, Arc, Firefox and other browsers." }),
+        link("Import Bookmarks…", "about:lima?view=import")),
+      card("Backups & export", backupSettings()), card("Encrypted storage", storage,
         policyLinks([["Data Retention", "retention"], ["Security Policy", "security"], ["Incident Response", "incident-response"]]))];
     },
     about: () => [
