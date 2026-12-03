@@ -1,5 +1,7 @@
 # Lima visual activity
 
+> Archived for history: agent activity and the Companion were removed in Lima 6.
+
 Lima uses white work surfaces, a soft-gray sidebar, graphite text, and compact controls. The folded-cap companion and its accessories provide the visual identity. Keep the Companion at the left edge and use existing Chat and Terminal tabs for details. A status change must leave the webpage and the user's selection in place.
 
 | Surface | Default treatment |

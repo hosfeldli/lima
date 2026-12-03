@@ -1,5 +1,7 @@
 # Lima 5.0 — Complete Technical Specification & Implementation Plan
 
+> Archived for history: the Lima 5.0 specification, superseded by `docs/architecture/lima-6-brief.md`.
+
 Architecture specification v1.0 · November 13, 2026
 
 12 architectural decisions confirmed

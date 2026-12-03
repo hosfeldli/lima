@@ -1,5 +1,7 @@
 # Lima — Expanded feature specification
 
+> Archived for history: the Lima 5 expanded-features plan, shipped in 5.0.17 and superseded by the Lima 6 brief.
+
 Adopted 2026-11-28. Fifteen features that share one set of resources, one AI and one permission system.
 The status table is the working tracker: update it as each item lands. Nothing here is committed until
 the whole list is done (the user's instruction).

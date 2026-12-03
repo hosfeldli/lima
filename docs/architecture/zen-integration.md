@@ -37,9 +37,10 @@ unless that row is chosen.
   because module scripts cannot load cross-origin into an `about:` document.
 
 ## Sidebar (no rail, no dashboards)
-See `sidebar-workspaces.md`. Workspaces, helper agents and the Notebook are Zen folders; creation is in
-Zen's bottom ＋ and the sidebar's right-click menus; ⌘T opens Lima Search; the dock above Zen's footer holds
-the now-playing pill, the dictation pill and the mic. `about:lima` with no parameters only points at these.
+Lima 6 keeps Zen's sidebar: Essentials, pinned tabs and folders, then the Tabs header (the Cleanup broom and
+Clear All) over temporary tabs and groups, Zen's New Tab row and the utility bar (see `DESIGN.md` and
+`LimaSidebar.sys.mjs`). ⌘T opens Lima Search and ⌘K the command palette. `about:lima` with no parameters only
+points at these. The Lima 5 workspace design is in `docs/archive/sidebar-workspaces.md`.
 
 ## Testing
 `LIMA_DEV_OPEN_URL=about:lima?… build/Lima.app/Contents/MacOS/lima -profile <dir> -no-remote` opens a Lima

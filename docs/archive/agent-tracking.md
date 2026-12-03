@@ -1,5 +1,7 @@
 # Agent tracking
 
+> Archived for history: built-in agents and Agent Center were removed in Lima 6.
+
 Open **Agent Center** from the Companion header to see Lima chats and observable provider subagents. Filter by provider, origin, status, workspace, chat, execution mode, or tracking level. A workspace chat has a **Subagents** disclosure. Finished branches fold into history and new children leave the current tab selected. Detail pages show the messages, tools, files, and controls available for each agent.
 
 Task Progress and the collaboration map show observed provider agents alongside Lima agents. Activity shows source-attributed operations and **Unattributed provider activity** grouped by originating chat and session. In the sidebar, each chat tab carries its subagents (see [Sidebar](sidebar-workspaces.md#where-the-ai-is-working)).

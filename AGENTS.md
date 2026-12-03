@@ -2,7 +2,9 @@
 
 ## Project Structure
 
-Lima is a macOS browser built on Zen. Keep standard browsing and call reliability ahead of productivity features. See `PRODUCT.md` and `docs/architecture/lima-6-validation.md` for the current direction and release checks. Make browser changes in `browser/overlay/lima/`. Gecko modules and actors live there, while the `about:lima` UI and its assets live in `ui/`. The launcher and repack tooling live in `browser/launcher/` and `browser/scripts/`. The pinned Zen source is in `browser/zen-upstream/`.
+Lima is a macOS browser built on Zen, and Zen's behaviour is the baseline: build on its sidebar, Essentials, pinned tabs, folders, Glance, split view and compact mode instead of replacing them. Keep standard browsing and call reliability ahead of everything else, then tabs, folders, Cleanup, Clear All, the Notebook and Browsing Rewind. Never make ordinary browsing more complex. See `PRODUCT.md` and `docs/architecture/lima-6-validation.md` for the current direction and release checks. Make browser changes in `browser/overlay/lima/`. Gecko modules and actors live there, while the `about:lima` UI and its assets live in `ui/`. The launcher and repack tooling live in `browser/launcher/` and `browser/scripts/`. The pinned Zen source is in `browser/zen-upstream/`. The website, help pages (`site/help/*.md`, built by `site/help/build.py`) and legal policies (`site/legal/*.md`, built by `site/legal/build.py`) live in `site/`.
+
+Reuse the shared overlay modules rather than duplicating them: `LimaToast` (toasts with Undo), `LimaSidebarMotion` (named motions), `LimaZenAdapter` (every Zen workspace call goes through it), `LimaCommands` (the ⌘K registry), `ui/schema-form.sys.mjs` (forms from JSON Schema) and `LimaCallProtection` (live-call protection).
 
 Native SwiftPM targets live in `native/Sources/`, with matching test targets in `native/Tests/`. `LimaHost` builds the `lima-host` executable, and `LimaRuntime` composes the native services: notes and search, encrypted storage, clipboard, capture and text extraction, Browsing Rewind, the MCP server and connections, updates and backups. The runtime starts when a window or MCP session needs it and stops when none does, so it never polls or records anything in the background. Lima has no built-in AI agents, activity recording or image editor; `LegacyData.swift` and `LimaContext` only read, export and retire data that earlier versions saved. See `protocols/ipc/bridge-v1.md` for the browser–native contract and `docs/architecture/` for implementation notes.
 
@@ -27,6 +29,11 @@ Use four spaces in Swift and two in overlay JavaScript. Follow the existing Uppe
 ## Testing
 
 Use Swift Testing (`@Test`, `#expect`) in the matching `*Tests.swift` file. Name tests for the behavior they verify. Run a focused check with `swift test --package-path native --filter <test-name>`. For browser changes, run the relevant fixture against a packaged browser or use `make ui-test`. Use `make run` for interactive development.
+
+- `node --test browser/tests/*.test.mjs` runs the pure module tests (commands, schema forms, search ranking, tab cleanup, folder rules, note format, the device check and more).
+- `make ui-test` runs those and the packaged-browser checks: `source_smoke.py`, `site_media.py`, `call_protection.py`, `browser_parity.py`, `browse_migration.py`, `clear_restart.py`, `folder_rules.py`, `zen_adapter.py`, `cleanup_actions.py`, `mcp_access.py`, `mcp_client.py`, `command_palette.py` and `notebook_capture.py`. Run `notes_editor.py` for Notebook editor changes. Always run `call_protection.py`, `site_media.py` and `zen_adapter.py`.
+- `make visual` compares screenshots in light and dark against `browser/tests/visual/golden/`; refresh them with `make visual-update` only for intended changes.
+- For the website, run `python3 site/legal/build.py`, `python3 site/help/build.py` and `python3 site/check_links.py`. After changing a policy, print its PDF with `python3 site/legal/print_pdfs.py` (needs `build/Lima.app`).
 
 ## Commits and Pull Requests
 

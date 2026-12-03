@@ -1,30 +1,35 @@
 # Lima product direction
 
-Lima is a macOS browser for people who want familiar browsing and a better way to keep tabs, notes, and everyday tools within reach. It uses Gecko through Zen and supports the same basic web and macOS habits as other browsers.
+Lima 6 is a calm Mac browser built on Zen. It is for people who want a browser that behaves the way they expect, keeps their tabs in order and keeps a notebook close by. Zen's behaviour is the baseline: Lima builds on its sidebar, Essentials, pinned tabs, folders, Glance, split view and compact mode instead of replacing them. The [Lima 6 brief](docs/architecture/lima-6-brief.md), with its Amendments, is the full specification.
+
+One rule governs every change: nothing may make ordinary browsing more complicated. Someone who opens Lima, types an address and switches tabs never meets a concept, setting or prompt they didn't ask for.
 
 ## Priorities
 
-1. Camera, microphone and screen sharing are release-critical. Use the browser's media permissions and verify signed builds on real Macs.
-2. Keep standard browser behavior for windows, tabs, the address field, Find, downloads, and shortcuts. Keep overrides small and document their reason.
-3. Organize one sidebar with Essentials, pinned tabs, folders, temporary tabs, and groups. Clear All and Cleanup protect work and offer batch Undo.
-4. Keep the Notebook local. Improve editing while preserving documents, revisions, attachments, canvas data, and formulas.
-5. Let users opt into MCP connections and deterministic automation. Put tools and commands in search and the command palette.
+1. **Calls work.** Camera, microphone and screen sharing work on the first try, under one app identity, and tabs in a call are never unloaded or cleared. These are release-critical and verified on signed builds on real Macs.
+2. **A real browser.** Standard behaviour for windows, tabs, the address field, Find, downloads, menus and shortcuts. Lima overrides only with a written reason ([browser overrides](docs/architecture/browser-overrides.md)).
+3. **Tabs, folders, Clear All and Cleanup.** One sidebar: Essentials, pinned tabs, folders (with optional Folder Rules), and temporary tabs and groups. Clear All closes temporary tabs and Cleanup tidies them; both protect work in progress, preview where it matters and offer one Undo.
+4. **The Notebook and the timeline.** A local Notebook with a structured editor, Save to Notebook (⌥⌘S) and Quick Note (⌥⌘N). Browsing Rewind keeps closed and cleared pages, with thumbnails, for 30 days.
+5. **One front door.** Search (⌘T) goes somewhere; ⌘K does something. Every command, setting, utility and connected tool is in ⌘K.
+6. **Lightweight extras.** Search-page cleanup, Apple Passwords and passkeys, bookmark import, small utilities (calculator, formatter, password generator, emoji, audio), deterministic Automations, and MCP connections that stay out of sight until someone turns them on.
 
 ## Not in Lima
 
-- Lima does not run AI models or agents. AI apps connect to Lima over MCP (Settings → Integrations), with the access you grant. Conversations from earlier versions can be exported as Markdown in Data & Backup.
-- Lima does not record activity. Activity history and weekly reports from earlier versions are offered once as a Markdown export and then deleted.
-- Lima has no image editor, dictation, Messages or Google Workspace integration. Use the apps or MCP servers made for them. Files earlier versions saved stay on disk.
-- Nothing runs in the background. The native runtime runs only while a Lima window or an MCP session uses it.
+- **No built-in AI.** Lima doesn't run models, agents or chat. AI apps the user chooses connect over MCP (Settings → Integrations), with per-app, per-scope grants, hard denials, a 30-day activity log and Undo. Conversations from earlier versions can be exported as Markdown in Data & Backup.
+- **No activity recording.** Activity history and weekly reports from earlier versions are offered once as a Markdown export and then deleted.
+- **No Image or Vector Studio, dictation, Messages or Google Workspace integration.** Use the apps or MCP servers made for them. Files earlier versions saved stay on disk; plain screenshot capture stays.
+- **No telemetry.** Lima collects no usage statistics or analytics.
+- **No background surprises.** The native runtime runs only while a Lima window or an MCP session uses it.
 
 ## Interaction
 
-- See what changes before applying a bulk or external action. Make every reversible change easy to undo.
-- Use a familiar control first. Make the common case available with sensible defaults and put advanced options behind one disclosure.
-- Keep browser chrome neutral with system text, consistent line icons, and restrained motion. Use the accent for action feedback. Respect Reduce Motion and keep the page area unobstructed.
-- Use ordinary browser tabs for Notebook and Settings. Pip belongs in Welcome, About, and What's New.
-- Keep core features usable offline and preserve private windows. A connection sees only the data granted to it.
+- Everything is reachable in two steps: ⌘K, a right-click, or one visible control.
+- Show what will change before a bulk or external action, and make every reversible change undoable in one step.
+- Use a familiar control first. The common case works with no setup; advanced options sit behind one "Advanced" disclosure.
+- Keep chrome neutral, with system text, one line-icon set, and light and dark themes from the shared tokens in `ui/theme.css`. The muted-lime accent appears only while a Lima feature acts. Respect Reduce Motion and keep the right side of the page clear.
+- Use ordinary browser tabs for the Notebook and Settings. Pip belongs only in Welcome, About and What's New.
+- Core features work offline. Private windows stay private: no timeline, no search index, no MCP visibility.
 
-Gecko chrome and `about:lima` use the repacked overlay. Scope global CSS to Lima chrome. Keep the page content security policy and avoid exposing privileged bridge operations to ordinary sites.
+Gecko chrome and `about:lima` use the repacked overlay. Scope global CSS to Lima chrome. Keep the page content security policy and never expose privileged bridge operations to ordinary sites.
 
-The [Lima 6 validation checklist](docs/architecture/lima-6-validation.md) tracks implementation and distinguishes current behavior from release targets.
+The [Lima 6 validation checklist](docs/architecture/lima-6-validation.md) tracks implementation and distinguishes current behaviour from release targets. User help lives in [`site/help/`](site/help/) and is published at lima.liamhosfeld.com/help.

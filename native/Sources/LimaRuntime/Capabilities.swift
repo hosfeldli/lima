@@ -6,7 +6,7 @@ import LimaNotes
 import LimaProtocol
 import LimaSearch
 
-/// The single manifest of everything Lima can do (docs/architecture/unified-architecture.md).
+/// The single manifest of everything Lima can do (docs/archive/unified-architecture.md).
 /// Rail, address bar, palette, home, MCP and the activity timeline are all
 /// projections of this list; no surface defines its own functions.
 public struct CapabilityDefinition: Codable, Sendable, Equatable {
