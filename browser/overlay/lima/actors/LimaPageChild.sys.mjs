@@ -29,6 +29,16 @@ function recipeData(doc) {
  * context, a saved article or selection, and pages an app may read. */
 export class LimaPageChild extends JSWindowActorChild {
   handleEvent(event) {
+    // A site with separate light and dark icons: the tab shows the one for Lima's theme.
+    if (event.type === "pageshow") {
+      if (!this.browsingContext.parent) {
+        const icons = pageIcons(this.document);
+        if (icons.some(icon => /prefers-color-scheme/i.test(icon.media))) {
+          try { this.sendAsyncMessage("icons:themed", icons); } catch {}
+        }
+      }
+      return;
+    }
     // The one-time ⌥⌘S tip (LimaTips) waits for your first copy from a page.
     if (event.type !== "copy") return;
     if (!this.browsingContext.parent && Services.cpmm.sharedData.get("lima.tips.copyPending")) {
@@ -39,6 +49,7 @@ export class LimaPageChild extends JSWindowActorChild {
   receiveMessage({ name, data }) {
     if (name === "essentialStatus") return essentialStatus(this.document, data);
     if (name === "recipe") return recipeData(this.document);
+    if (name === "icons") return pageIcons(this.document);
     if (name === "notebook:article") return this.#article(data.url);
     if (name === "notebook:selection") return String(this.contentWindow?.getSelection?.() ?? "").slice(0, 40000);
     if (name === "notebook:capture") return this.#capture(data);
@@ -110,6 +121,13 @@ export class LimaPageChild extends JSWindowActorChild {
     if (!article?.textContent?.trim()) return null;
     return { title: article.title || doc.title, text: article.textContent.trim().slice(0, 40000) };
   }
+}
+
+/** The page's icon links: address, media query and type (for Lima's theme). */
+function pageIcons(doc) {
+  return [...doc.querySelectorAll('link[rel~="icon" i]')].slice(0, 12).map(link => ({
+    href: link.href, media: link.getAttribute("media") ?? "", type: link.getAttribute("type") ?? "",
+  })).filter(icon => /^(https?|data):/.test(icon.href));
 }
 
 const MAX_READ = 2000000;

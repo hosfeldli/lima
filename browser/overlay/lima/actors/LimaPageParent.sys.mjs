@@ -4,13 +4,15 @@
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaTips: "resource://lima/LimaTips.sys.mjs",
+  LimaTabIcons: "resource://lima/LimaTabIcons.sys.mjs",
 });
 
 export class LimaPageParent extends JSWindowActorParent {
-  receiveMessage({ name }) {
+  receiveMessage({ name, data }) {
     const browser = this.browsingContext.top?.embedderElement;
     if (!browser || this.browsingContext.parent) return null;
     if (name === "tips:copied") lazy.LimaTips.copied(browser);
+    if (name === "icons:themed") lazy.LimaTabIcons.apply(browser, data).catch(error => Cu.reportError(error));
     return null;
   }
 }
