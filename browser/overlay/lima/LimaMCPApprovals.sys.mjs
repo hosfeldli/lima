@@ -10,6 +10,7 @@ const pending = new Map();
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
+  LimaFocusGuard: "resource://lima/LimaFocusGuard.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
 });
 
@@ -44,6 +45,10 @@ async function present() {
   presenting = true;
   try {
     while (pending.size) {
+      // Asked while you're in another app: the sheet waits until you come
+      // back to Lima instead of pulling you away.
+      await lazy.LimaFocusGuard.whenActive();
+      if (!pending.size) break;
       const win = lazy.BrowserWindowTracker.getOrderedWindows({ private: false })
         .find(item => !item.closed && !item.limaMini && !lazy.PrivateBrowsingUtils.isWindowPrivate(item));
       const [id, prompt] = pending.entries().next().value;

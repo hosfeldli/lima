@@ -11,6 +11,7 @@
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
+  LimaFocusGuard: "resource://lima/LimaFocusGuard.sys.mjs",
   mainWindow: "resource://lima/LimaTabs.sys.mjs",
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
 });
@@ -68,6 +69,9 @@ const handler = {
   QueryInterface: ChromeUtils.generateQI(["nsICommandLineHandler"]),
   helpInfo: "",
   handle(cmdLine) {
+    // A link or command sent to Lima from another app is you asking for
+    // Lima, so its window may come forward (LimaFocusGuard).
+    if (cmdLine.state !== Ci.nsICommandLine.STATE_INITIAL_LAUNCH) lazy.LimaFocusGuard.permit();
     if (["private", "private-window"].some(flag => cmdLine.findFlag(flag, false) >= 0)) return;
     const launching = cmdLine.state === Ci.nsICommandLine.STATE_INITIAL_LAUNCH;
     for (const [flag, minimum, newWindow] of [["new-tab", 1, false], ["new-window", 2, true]]) {
