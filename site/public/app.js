@@ -1,7 +1,8 @@
 // lima.liamhosfeld.com: the live release details from the signed update
-// feed, a "send to my Mac" fallback off the Mac, and the sidebar demo, where
-// the broom gathers related tabs and Clear All sweeps the temporary ones,
-// each with Undo. Under Reduce Motion rows crossfade instead of travelling.
+// feed, a "send to my Mac" fallback off the Mac, and the hero window, where
+// the broom closes duplicates and blank tabs and gathers related ones into
+// named groups, Clear All sweeps temporary tabs, and Undo puts them back.
+// Rows move with Lima's own timings; under Reduce Motion they crossfade.
 (() => {
   "use strict";
   const FEED = "https://storage.googleapis.com/lima-updates-940267100054/stable/latest.json";
@@ -48,90 +49,162 @@
     }
   }
 
-  /* The sidebar demo. */
-  const demo = $('[data-demo="sidebar"]');
+  /* The top bar gains its hairline once the page scrolls. */
+  const bar = $(".topbar");
+  if (bar) {
+    const mark = () => bar.toggleAttribute("data-scrolled", scrollY > 8);
+    addEventListener("scroll", mark, { passive: true });
+    mark();
+  }
+
+  /* The hero window. */
+  const demo = $("[data-demo]");
   if (!demo) return;
   const list = $("[data-temp]", demo);
   const toast = $(".toast", demo);
   const toastText = $(".toast-text", demo);
   const broom = $('[data-action="cleanup"]', demo);
   const clear = $('[data-action="clear"]', demo);
-  const original = [...list.children];
-  let undo = null;
-  let hideTimer = 0;
+  const MOVE = 220;
+  let saved = null;
   let busy = false;
 
-  function say(text, onUndo) {
-    clearTimeout(hideTimer);
-    undo = onUndo;
-    toastText.textContent = text;
+  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const rows = () => $$(".row", list);
+  const say = (strong, rest = "") => {
+    toastText.replaceChildren();
+    const lead = document.createElement("strong");
+    lead.textContent = strong;
+    toastText.append(lead);
+    if (rest) {
+      const tail = document.createElement("span");
+      tail.textContent = rest;
+      toastText.append(tail);
+    }
     toast.hidden = false;
-    // Re-run the entrance for a new message.
+    // Restart the arrival when one toast replaces another.
     toast.style.animation = "none";
     void toast.offsetWidth;
     toast.style.animation = "";
-    hideTimer = setTimeout(() => { toast.hidden = true; undo = null; }, 6000);
-  }
+  };
 
-  function restore() {
-    for (const node of $$(".group-label", list)) node.remove();
-    list.replaceChildren(...original);
-    for (const row of original) {
-      row.classList.remove("sweeping", "in-group", "is-kept");
-      row.classList.add("returning");
-      row.addEventListener("animationend", () => row.classList.remove("returning"), { once: true });
+  /* Moves rows from where they were to where they are now (FLIP). */
+  const flip = (before) => {
+    if (reduced) return;
+    for (const row of rows()) {
+      const was = before.get(row);
+      if (!was) continue;
+      const now = row.getBoundingClientRect();
+      const dy = was.top - now.top, dx = was.left - now.left;
+      if (Math.abs(dy) < 1 && Math.abs(dx) < 1) continue;
+      row.animate([{ translate: `${dx}px ${dy}px` }, { translate: "0 0" }], { duration: MOVE, easing: "cubic-bezier(.2, .8, .25, 1)" });
     }
-    clear.disabled = false;
-    broom.disabled = false;
-  }
+  };
+  const positions = () => new Map(rows().map(row => [row, row.getBoundingClientRect()]));
+  const leave = async nodes => {
+    for (const node of nodes) node.classList.add("leaving");
+    if (nodes.length) await wait(MOVE);
+    for (const node of nodes) node.remove();
+  };
+  const remember = () => { saved = list.innerHTML; };
 
-  async function act(run) {
+  const folderIcon = () => {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "icon");
+    svg.setAttribute("aria-hidden", "true");
+    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    use.setAttribute("href", "#i-folder");
+    svg.append(use);
+    return svg;
+  };
+
+  /* Bring the whole window into view first, so the toast is seen. */
+  const reveal = () => {
+    const frame = $(".window-frame", demo).getBoundingClientRect();
+    if (frame.bottom > innerHeight - 8) scrollBy({ top: frame.bottom - innerHeight + 24, behavior: reduced ? "auto" : "smooth" });
+  };
+
+  async function cleanUp() {
     if (busy) return;
+    reveal();
+    broom.setAttribute("data-used", "");
+    const closing = rows().filter(row => row.dataset.close);
+    const byGroup = new Map();
+    for (const row of rows()) {
+      const name = row.dataset.group;
+      if (!name || row.closest(".group")) continue;
+      byGroup.set(name, [...(byGroup.get(name) ?? []), row]);
+    }
+    const groups = [...byGroup].filter(([, members]) => members.length > 1);
+    if (!closing.length && !groups.length) { say("Already tidy"); return; }
     busy = true;
-    try { await run(); } finally { busy = false; }
+    remember();
+    broom.setAttribute("data-working", "");
+    await leave(closing);
+    const start = positions();
+    const made = [];
+    for (const [name, members] of groups) {
+      const group = document.createElement("li");
+      group.className = "group";
+      const label = document.createElement("div");
+      label.className = "group-label";
+      label.setAttribute("data-fresh", "");
+      const title = document.createElement("span");
+      title.textContent = name;
+      const count = document.createElement("span");
+      count.className = "count";
+      count.textContent = String(members.length);
+      label.append(folderIcon(), title, count);
+      group.append(label, ...members);
+      list.append(group);
+      made.push(group);
+    }
+    flip(start);
+    for (const group of made) {
+      group.classList.add("arriving");
+      $(".group-label", group).animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: reduced ? 0 : 200, delay: reduced ? 0 : 120, fill: "backwards" });
+    }
+    await wait(MOVE + 140);
+    broom.removeAttribute("data-working");
+    // Lima's own wording: the tabs sorted into groups, then what closed.
+    const sorted = groups.reduce((sum, [, members]) => sum + members.length, 0);
+    // One kind closed is named; a mix is a count (LimaSidebar cleanupWords).
+    const dupes = closing.filter(row => row.dataset.close === "duplicate").length;
+    const closed = !closing.length ? "" : dupes === closing.length ? `${plural(dupes, "duplicate")} closed`
+      : dupes === 0 ? `${plural(closing.length, "empty tab")} closed` : `${plural(closing.length, "tab")} closed`;
+    say(`${plural(sorted, "tab")} in ${plural(groups.length, "group")}`, closed);
+    busy = false;
   }
 
-  broom.addEventListener("click", () => act(async () => {
-    broom.classList.add("working");
-    const closing = original.filter(row => row.hasAttribute("data-dupe") || row.hasAttribute("data-blank"));
-    for (const row of closing) row.classList.add("sweeping");
-    await wait(220);
-    for (const row of closing) row.remove();
-    const recipes = original.filter(row => row.dataset.kind === "recipe" && row.isConnected);
-    const current = $(".current", list);
-    const label = document.createElement("li");
-    label.className = "group-label";
-    label.textContent = "Pasta recipes";
-    current.after(label);
-    label.after(...recipes);
-    for (const row of [current, ...recipes]) row.classList.add("in-group");
-    label.after(current);
-    await wait(220);
-    broom.classList.remove("working");
-    broom.disabled = true;
-    say(`3 tabs grouped · ${closing.length} closed`, restore);
-  }));
+  async function clearAll() {
+    if (busy) return;
+    reveal();
+    const current = $(".row.current", list);
+    const going = [...list.children].filter(node => node !== current);
+    const count = rows().filter(row => row !== current).length;
+    if (!count) { say("No temporary tabs"); return; }
+    busy = true;
+    remember();
+    await leave(going);
+    current?.setAttribute("data-kept", "");
+    say(`${plural(count, "tab")} cleared`, "the one you're on stays");
+    setTimeout(() => current?.removeAttribute("data-kept"), 1600);
+    busy = false;
+  }
 
-  clear.addEventListener("click", () => act(async () => {
-    const rows = $$(".row", list);
-    const kept = rows.filter(row => row.classList.contains("current"));
-    const closing = rows.filter(row => !kept.includes(row));
-    for (const row of closing) row.classList.add("sweeping");
-    for (const node of $$(".group-label", list)) node.classList.add("row", "sweeping");
-    await wait(220);
-    for (const row of closing) row.remove();
-    for (const node of $$(".group-label", list)) node.remove();
-    for (const row of kept) { row.classList.remove("in-group"); row.classList.add("is-kept"); }
-    clear.disabled = true;
-    broom.disabled = true;
-    say(`${closing.length} tabs cleared · ${kept.length} kept`, restore);
-  }));
-
-  $(".toast-undo", demo).addEventListener("click", () => {
-    if (!undo) return;
-    const run = undo;
-    undo = null;
+  async function undo() {
+    if (busy || saved === null) return;
+    busy = true;
+    list.innerHTML = saved;
+    saved = null;
+    for (const node of list.children) node.classList.add("arriving");
     toast.hidden = true;
-    run();
-  });
+    await wait(220);
+    for (const node of list.children) node.classList.remove("arriving");
+    busy = false;
+  }
+
+  broom.addEventListener("click", cleanUp);
+  clear.addEventListener("click", clearAll);
+  $('[data-action="undo"]', demo).addEventListener("click", undo);
 })();

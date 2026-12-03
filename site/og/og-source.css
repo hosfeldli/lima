@@ -1,0 +1,12 @@
+body.og { margin: 0; width: 1200px; background: #ffffff; color-scheme: light; }
+.og-card { display: grid; grid-template-columns: 1fr 400px; gap: 56px; align-items: center; align-content: center; box-sizing: border-box; width: 1200px; height: 630px; padding: 0 72px; background: #fff; }
+.og-brand { display: flex; align-items: center; gap: 12px; margin: 0 0 30px; font: 700 28px/1 var(--display); color: #222428; }
+.og h1 { margin: 0; font-size: 112px; line-height: .9; font-weight: 800; letter-spacing: -.045em; color: #222428; }
+.og-sub { margin: 28px 0 0; font-size: 28px; color: #4f545c; }
+.og-sb { padding: 18px 14px; border-radius: 16px; border: 1px solid #e2e4e8; box-shadow: 0 24px 60px -24px rgb(20 24 30 / .3); font-size: 15px; }
+.og-sb .row, .og-sb .group-label { height: 36px; }
+.og-sb .row { padding-left: 30px; }
+.og-sb .group-label { display: flex; gap: 9px; font-weight: 650; padding: 0 9px; align-items: center; }
+.og-sb .toast { margin-top: 14px; font-size: 14px; }
+.og-undo { display: inline-flex; align-items: center; }
+.og-sb .sb-head { border-top: 0; margin-top: 0; }

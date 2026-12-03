@@ -23,6 +23,6 @@ STORY: Forty tabs → one broom (the demo) → Clear All keeps what you're on �
 
 FIRST VIEWPORT: "Forty tabs. One broom." left at display scale; right of it one line ("Press Clean Up in the window below. That's Lima.") and Download for Mac. Below, a full-width Lima window (sidebar with ~17 messy temporary tabs including duplicates, blank New Tabs and related sites; the Tabs header with the broom highlighted and Clear All) with a page on the right whose toolbar takes the page colour.
 
-FORM: structure 3 of 7 (interactive chaos to calm), seed:bffddcc30ee7807a. Signature interaction: the broom gathers related tabs into named folders (YouTube, Lisbon trip, Docs, News), closes duplicates and blanks with Lima's sweep/gather motion (220 ms), reports "17 tabs → 6 · 5 closed · Undo" in Lima's toast; Clear All sweeps temporary tabs; Undo returns them. Reduce Motion crossfades.
+FORM: structure 3 of 7 (interactive chaos to calm), seed:bffddcc30ee7807a. Signature interaction: the broom gathers related tabs into named groups (Lisbon trip, YouTube, GitHub, Cooking: the sample tabs the hero draws), closes duplicates and blanks with Lima's sweep/gather motion (220 ms), reports in the app's own toast wording ("17 tabs in 4 groups · 6 tabs closed", Undo); Clear All sweeps temporary tabs; Undo returns them. Reduce Motion crossfades.
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
