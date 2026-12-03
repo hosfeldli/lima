@@ -12,6 +12,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaWebSurface: "resource://lima/LimaWebSurface.sys.mjs",
   LimaSiteInfo: "resource://lima/LimaSiteInfo.sys.mjs",
   LimaGlanceLinks: "resource://lima/LimaGlanceLinks.sys.mjs",
+  LimaReloadSpin: "resource://lima/LimaReloadSpin.sys.mjs",
+  LimaTabIcons: "resource://lima/LimaTabIcons.sys.mjs",
   LimaAppearance: "resource://lima/LimaAppearance.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaSidebar: "resource://lima/LimaSidebar.sys.mjs",
@@ -49,6 +51,8 @@ export const LimaWindow = {
     win.limaAttached = true;
     installCallProtection(win);
     try { lazy.LimaShortcuts.install(win); } catch (error) { Services.console.logStringMessage(`[lima] shortcuts: ${error}`); }
+    try { lazy.LimaTabIcons.install(); } catch (error) { Services.console.logStringMessage(`[lima] tab icons: ${error}`); }
+    try { lazy.LimaReloadSpin.install(win); } catch (error) { Services.console.logStringMessage(`[lima] reload spin: ${error}`); }
     lazy.LimaMini.installInMainWindow(win);
     win.document.documentElement.setAttribute("lima-window", "true");
     win.document.documentElement.style.setProperty("--lima-motion-settle", SETTLE);
