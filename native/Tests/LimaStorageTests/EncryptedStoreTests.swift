@@ -84,3 +84,16 @@ func tempDir() -> URL {
     #expect(sealed.enclave == nil && sealed.plain?.count == 32)
     #expect(try DeviceKeyProvider.open(sealed).withUnsafeBytes { Data($0) } == key.withUnsafeBytes { Data($0) })
 }
+
+@Test func anUnreadableDeviceKeyIsNeverReplaced() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: dir.appendingPathComponent("device-key").path)
+        try? FileManager.default.removeItem(at: dir) }
+    let url = dir.appendingPathComponent("device-key")
+    _ = try DeviceKeyProvider(url: url, legacy: nil).loadOrCreateKey()
+    let original = try Data(contentsOf: url)
+    try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: url.path)
+    #expect(throws: (any Error).self) { try DeviceKeyProvider(url: url, legacy: nil).loadOrCreateKey() }
+    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    #expect(try Data(contentsOf: url) == original)
+}
