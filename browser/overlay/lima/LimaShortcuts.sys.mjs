@@ -6,7 +6,9 @@
  *   ⌘K      commands (Lima Search)
  *   ⌥⌘N     Quick Note
  *   ⌥⌘S     Save to Notebook
- *   ⌘Space  the same as ⌘T (macOS gives it to Spotlight unless you change that)
+ *   ⇧⌘V     paste as plain text (LimaPastePlain), on any page
+ *   ⌘Space  the same as ⌘T when it reaches the window (Lima's global
+ *           shortcut, Settings → Shortcuts, opens Lima Search instead)
  *
  * The first three are taken from Zen or Firefox; nothing else is. Shortcuts
  * you changed in about:keyboard are left alone.
@@ -16,6 +18,7 @@ const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   CustomKeys: "moz-src:///browser/components/customkeys/CustomKeys.sys.mjs",
   LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
+  LimaPastePlain: "resource://lima/LimaPastePlain.sys.mjs",
   LimaSearchPanel: "resource://lima/LimaSearchPanel.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   failed: "resource://lima/LimaSidebar.sys.mjs",
@@ -36,6 +39,7 @@ export const LIMA_KEYS = [
   { id: "lima-key-commands", command: "cmd_limaCommands", key: "K", modifiers: "accel" },
   { id: "lima-key-quick-note", command: "cmd_limaQuickNote", key: "N", modifiers: "accel,alt" },
   { id: "lima-key-save-notebook", command: "cmd_limaSaveToNotebook", key: "S", modifiers: "accel,alt" },
+  { id: "lima-key-paste-plain", command: "cmd_limaPastePlain", key: "V", modifiers: "accel,shift" },
   { id: "lima-key-new-tab", command: null, key: " ", modifiers: "accel" },
 ];
 
@@ -65,6 +69,9 @@ function addLimaKeys(win) {
     cmd_limaQuickNote: () => {
       if (!isPrivate) lazy.LimaNotebook.quickNote(win).catch(error => lazy.failed(win, "Quick Note", error));
     },
+    // The key itself is handled where you type (LimaPastePlain); this is
+    // what about:keyboard and the menus show.
+    cmd_limaPastePlain: () => {},
     cmd_limaSaveToNotebook: () => {
       if (!isPrivate) lazy.LimaNotebook.capturePage(win).catch(error => lazy.failed(win, "Save to Notebook", error));
     },
@@ -79,7 +86,7 @@ function addLimaKeys(win) {
     if (command) {
       const node = doc.createXULElement("command");
       node.id = command;
-      if (isPrivate && command !== "cmd_limaCommands") node.setAttribute("disabled", "true");
+      if (isPrivate && !["cmd_limaCommands", "cmd_limaPastePlain"].includes(command)) node.setAttribute("disabled", "true");
       node.addEventListener("command", run[command]);
       commands.append(node);
     }
@@ -100,6 +107,8 @@ export const LimaShortcuts = {
   /** Every browser window, Mini Lima included: Lima's keys stay free. */
   restore(win) {
     yieldKeys(win.document);
+    // ⇧⌘V in Lima's own fields (pages have the LimaPastePlain actor).
+    lazy.LimaPastePlain.install(win);
     // Fluent fills key letters in asynchronously; apply again once it has.
     win.document.l10n?.ready?.then(() => { if (!win.closed) yieldKeys(win.document); }).catch(() => {});
   },
