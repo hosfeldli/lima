@@ -6,23 +6,34 @@
  * Triggers:
  *   command   each saved automation is a ⌘K command under its own name
  *   shortcut  a <key> in every regular window, unless another key has it
- *   time      a timer while Lima is open (nothing runs in the background,
+ *   time, interval, date
+ *             one timer while Lima is open (nothing runs in the background,
  *             and a time missed while Lima was closed is skipped)
  *   launch    once, a few seconds after the first window opens
+ *   wake      when you come back to your Mac (LimaComeBack)
+ *   site      a page on one of its sites: its bolt shows in the address
+ *             field, and runs it; with `auto`, it also runs by itself once
+ *             per tab when the site opens
  *
- * Automations don't run in private windows. */
+ * Nothing here brings Lima to the front: steps work in Lima's own window,
+ * and a notice waits in the sidebar (and in Notification Center when Lima
+ * is in the background). Automations don't run in private windows. */
 
 import {
-  DAILY_NOTE_FOLDER, DAILY_NOTE_TEMPLATE, DAILY_NOTE_TITLE, STEP, automationSummary, fillTemplate, nextDue, parseShortcut, problem,
+  DAILY_NOTE_FOLDER, DAILY_NOTE_TEMPLATE, DAILY_NOTE_TITLE, SCHEDULED, STEP, automationSummary, fillTemplate, nextDue, parseShortcut, problem,
+  siteMatches, triggerSummary,
 } from "resource://lima/ui/automations.sys.mjs";
 import { oneLine } from "resource://lima/ui/commands.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  LimaComeBack: "resource://lima/LimaComeBack.sys.mjs",
   LimaCommands: "resource://lima/LimaCommands.sys.mjs",
+  LimaTabCleanup: "resource://lima/LimaBrowsingRewind.sys.mjs",
   LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
+  tabURL: "resource://lima/LimaTabs.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   clearTimeout: "resource://gre/modules/Timer.sys.mjs",
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
@@ -41,6 +52,10 @@ let launched = false;
 const running = new Set();
 const fired = new Map();
 const windows = new Set();
+// Site automations that already ran by themselves in a tab: tab → Set(ids).
+const ranInTab = new WeakMap();
+// Triggers that report only failures, so a frequent run stays quiet.
+const QUIET_TRIGGERS = new Set(["interval", "site"]);
 
 const isRegular = win => !!win && !win.closed && !!win.gBrowser && !lazy.PrivateBrowsingUtils.isWindowPrivate(win)
   && !win.document.documentElement.hasAttribute("lima-mini");
@@ -85,6 +100,53 @@ const RUN = {
     if (folder.collapsed) folder.collapsed = false;
     win.gBrowser.selectedTab = tabs[0];
     return { result: tabs.map(tab => lazy.LimaTabs.tabURL?.(tab) ?? tab.label).join("\n"), detail: `Opened “${folder.label}” (${tabs.length === 1 ? "1 tab" : `${tabs.length} tabs`})` };
+  },
+
+  async archiveFolder(win, step) {
+    const name = String(step.folder ?? "").trim().toLowerCase();
+    const folder = [...(win.gBrowser.tabGroups ?? [])].find(group => group.isZenFolder && String(group.label ?? "").trim().toLowerCase() === name);
+    if (!folder) throw new Error(`There's no folder named “${step.folder}”.`);
+    const label = folder.label;
+    const done = await lazy.LimaTabCleanup.closeFolder(win, folder, { archive: true });
+    return { result: label, detail: `Archived “${label}”${done.closed ? ` (${done.closed === 1 ? "1 tab" : `${done.closed} tabs`} in History)` : ""}` };
+  },
+
+  async saveTabs(win, step, { now }) {
+    const tabs = [...win.gBrowser.visibleTabs].filter(tab => !tab.closing && !tab.hasAttribute("zen-essential") && !tab.hasAttribute("zen-empty-tab"))
+      .map(tab => ({ url: lazy.tabURL(tab), title: String(tab.label ?? "").trim() }))
+      .filter(tab => /^https?:\/\//.test(tab.url));
+    if (!tabs.length) throw new Error("There are no web pages open to save.");
+    const title = fillTemplate(step.title || "Tabs, {date}", { now }).trim().slice(0, 120);
+    const escape = text => text.replace(/([\[\]\\])/g, "\\$1");
+    const markdown = tabs.map(tab => `- [${escape(tab.title || tab.url)}](${tab.url.replace(/\)/g, "%29")})`).join("\n");
+    const note = await lazy.LimaNotesBookmarks.createNote({ title, kind: "classic", markdown });
+    return { result: tabs.map(tab => tab.url).join("\n"), detail: `Saved ${tabs.length === 1 ? "1 tab" : `${tabs.length} tabs`} to “${note.title || title}”` };
+  },
+
+  async notify(win, step, { now, result, automation }) {
+    const title = fillTemplate(step.title, { now, result }).trim().slice(0, 200);
+    const detail = fillTemplate(step.template ?? "", { now, result }).trim().slice(0, 400);
+    lazy.showSidebarNotice(win, { title, detail, duration: 12000 });
+    // In the background, Notification Center too; neither takes focus.
+    if (!Services.focus.activeWindow) {
+      try {
+        const alert = Cc["@mozilla.org/alert-notification;1"].createInstance(Ci.nsIAlertNotification);
+        alert.init(`lima-automation-${automation?.id ?? "preview"}`, null, title, detail || automation?.title || "Lima");
+        Cc["@mozilla.org/alerts-service;1"].getService(Ci.nsIAlertsService).showAlert(alert);
+      } catch {}
+    }
+    return { result: result || title, detail: `Showed “${oneLine(title, 60)}”` };
+  },
+
+  async wait(win, step) {
+    const seconds = Math.max(1, Math.min(600, Number(step.seconds) || 1));
+    await new Promise(resolve => lazy.setTimeout(resolve, seconds * 1000));
+    return { detail: `Waited ${seconds === 1 ? "1 second" : seconds < 120 ? `${seconds} seconds` : `${Math.round(seconds / 60)} minutes`}` };
+  },
+
+  async openToday(win) {
+    lazy.LimaTabs.openOrFocus(win, "about:lima?view=today");
+    return { result: "", detail: "Opened Today" };
   },
 
   async dailyNote(win, step, { now }) {
@@ -150,7 +212,7 @@ async function run(win, automationOrId, { trigger = "command" } = {}) {
     for (const [index, step] of automation.steps.entries()) {
       const title = STEP[step.type]?.title ?? step.type;
       try {
-        const done = await RUN[step.type](win, step, { result, now });
+        const done = await RUN[step.type](win, step, { result, now, automation });
         result = done.result ?? result;
         steps.push({ index: index + 1, title, ok: true, detail: done.detail });
       } catch (stepError) {
@@ -175,15 +237,21 @@ export function failureText(outcome) {
   return step ? `Step ${step.index} (${step.title}) stopped: ${step.detail}` : outcome.error ?? "It didn't finish.";
 }
 
-/** Runs from a shortcut, a time or launch: the result is a toast. */
+/** Runs from a shortcut, a schedule, a site or launch: the result is a
+ * toast (only a failure, for a frequent schedule or a site). */
 async function runAndReport(win, automation, trigger) {
+  const button = win.document.getElementById(BUTTON);
+  button?.setAttribute("lima-acting", "true");
   try {
     const outcome = await run(win, automation, { trigger });
-    if (outcome.ok) lazy.showSidebarNotice(win, { title: `“${automation.title}” finished`, detail: outcome.steps.length === 1 ? outcome.steps[0].detail : `${outcome.steps.length} steps` });
+    const quiet = QUIET_TRIGGERS.has(trigger);
+    if (outcome.ok) { if (!quiet) lazy.showSidebarNotice(win, { title: `“${automation.title}” finished`, detail: outcome.steps.length === 1 ? outcome.steps[0].detail : `${outcome.steps.length} steps` }); }
     else lazy.showSidebarNotice(win, { title: `“${automation.title}” stopped`, detail: failureText(outcome), tone: "bad",
       actions: [["Edit", () => lazy.LimaTabs.openOrFocus(win, editorURL(automation.id))]] });
   } catch (error) {
     lazy.showSidebarNotice(win, { title: `“${automation.title}” didn't run`, detail: String(error?.message ?? error), tone: "bad" });
+  } finally {
+    button?.removeAttribute("lima-acting");
   }
 }
 
@@ -261,7 +329,7 @@ function scheduleTimes() {
   if (timer) lazy.clearTimeout(timer);
   timer = null;
   const now = new Date();
-  const timed = automations.filter(automation => runnable(automation) && automation.trigger?.kind === "time");
+  const timed = automations.filter(automation => runnable(automation) && SCHEDULED.has(automation.trigger?.kind));
   const next = timed.map(automation => nextDue(automation.trigger, now)).filter(Boolean).sort((a, b) => a - b)[0];
   if (!next) return;
   // Wake at the next one (at most every six hours, so a clock change or
@@ -276,17 +344,137 @@ function scheduleTimes() {
       if (!due || due > at || fired.get(automation.id) === +due) continue;
       fired.set(automation.id, +due);
       const win = frontWindow();
-      if (win) runAndReport(win, automation, "time");
+      if (win) runAndReport(win, automation, automation.trigger.kind === "interval" ? "interval" : "time");
     }
     scheduleTimes();
   }, wait);
+}
+
+// MARK: Sites
+
+const BUTTON = "lima-automation-button";
+const MENU = "lima-automation-menu";
+
+const siteAutomations = url => automations.filter(automation => runnable(automation) && siteMatches(automation.trigger, url));
+
+/** The bolt in the address field: shown while the page has a site
+ * automation. One runs on click; several open a short list. */
+function paintButton(win) {
+  const button = win.document.getElementById(BUTTON);
+  if (!button) return;
+  const matches = siteAutomations(win.gBrowser.selectedBrowser?.currentURI?.spec ?? "");
+  button.hidden = !matches.length;
+  const label = matches.length === 1 ? `Run “${matches[0].title}”` : `${matches.length} automations for this site`;
+  button.setAttribute("tooltiptext", label);
+  button.setAttribute("aria-label", label);
+}
+
+function openButtonMenu(win, matches) {
+  const doc = win.document;
+  const popup = doc.getElementById(MENU);
+  popup.replaceChildren();
+  for (const automation of matches) {
+    const item = doc.createXULElement("menuitem");
+    item.setAttribute("label", automation.title);
+    item.setAttribute("description", automationSummary(automation));
+    item.addEventListener("command", () => runAndReport(win, automation, "toolbar"));
+    popup.append(item);
+  }
+  popup.append(doc.createXULElement("menuseparator"));
+  const edit = doc.createXULElement("menuitem");
+  edit.setAttribute("label", "Edit Automations…");
+  edit.addEventListener("command", () => lazy.LimaTabs.openOrFocus(win, editorURL()));
+  popup.append(edit);
+  popup.openPopup(doc.getElementById(BUTTON), "bottomright topright", 0, 4, false, false);
+}
+
+function installButton(win) {
+  const doc = win.document;
+  if (doc.getElementById(BUTTON)) return;
+  const host = doc.getElementById("page-action-buttons");
+  if (!host) return;
+  const button = doc.createXULElement("hbox");
+  button.id = BUTTON;
+  button.className = "urlbar-page-action";
+  button.setAttribute("role", "button");
+  button.setAttribute("tabindex", "0");
+  button.hidden = true;
+  const image = doc.createXULElement("image");
+  image.className = "urlbar-icon";
+  button.append(image);
+  const activate = event => {
+    const matches = siteAutomations(win.gBrowser.selectedBrowser?.currentURI?.spec ?? "");
+    if (!matches.length) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (matches.length === 1 && !event.altKey) runAndReport(win, matches[0], "toolbar");
+    else openButtonMenu(win, matches);
+  };
+  button.addEventListener("click", event => { if (event.button === 0) activate(event); });
+  button.addEventListener("contextmenu", event => {
+    const matches = siteAutomations(win.gBrowser.selectedBrowser?.currentURI?.spec ?? "");
+    if (!matches.length) return;
+    event.preventDefault();
+    openButtonMenu(win, matches);
+  });
+  button.addEventListener("keydown", event => { if (event.key === "Enter" || event.key === " ") activate(event); });
+  host.prepend(button);
+  const popup = doc.createXULElement("menupopup");
+  popup.id = MENU;
+  (doc.getElementById("mainPopupSet") ?? doc.documentElement).append(popup);
+
+  // The bolt follows the selected page; `auto` automations run once per tab.
+  const listener = {
+    onLocationChange(browser, webProgress, _request, location, flags) {
+      if (!webProgress?.isTopLevel || (flags & Ci.nsIWebProgressListener.LOCATION_CHANGE_SAME_DOCUMENT)) {
+        if (browser === win.gBrowser.selectedBrowser) paintButton(win);
+        return;
+      }
+      if (browser === win.gBrowser.selectedBrowser) paintButton(win);
+      const tab = win.gBrowser.getTabForBrowser(browser);
+      if (!tab || running.size) return;
+      for (const automation of siteAutomations(location?.spec ?? "")) {
+        if (!automation.trigger.auto) continue;
+        const done = ranInTab.get(tab) ?? new Set();
+        if (done.has(automation.id)) continue;
+        done.add(automation.id);
+        ranInTab.set(tab, done);
+        runAndReport(win, automation, "site");
+      }
+    },
+  };
+  win.gBrowser.addTabsProgressListener(listener);
+  const select = () => paintButton(win);
+  win.gBrowser.tabContainer.addEventListener("TabSelect", select);
+  win.addEventListener("unload", () => {
+    win.gBrowser.removeTabsProgressListener(listener);
+    win.gBrowser.tabContainer.removeEventListener("TabSelect", select);
+  }, { once: true });
+  paintButton(win);
+}
+
+// MARK: Coming back
+
+let comeBackListening = false;
+function listenForComeBack() {
+  if (comeBackListening) return;
+  comeBackListening = true;
+  lazy.LimaComeBack.listen(() => {
+    const due = automations.filter(automation => runnable(automation) && automation.trigger?.kind === "wake");
+    const win = frontWindow();
+    if (win) for (const automation of due) runAndReport(win, automation, "wake");
+  });
 }
 
 async function sync() {
   synced = (async () => {
     automations = await lazy.LimaBridge.request("automation.list").catch(() => automations);
     registerCommands();
-    for (const win of windows) if (!win.closed) installShortcuts(win);
+    for (const win of windows) {
+      if (win.closed) continue;
+      installShortcuts(win);
+      paintButton(win);
+    }
     scheduleTimes();
   })();
   return synced;
@@ -302,6 +490,14 @@ export const LimaAutomations = {
   /** The automations as last loaded. */
   list: () => automations,
   shortcutOwner,
+  /** Site automations for `url`, for the address-field bolt. */
+  forSite: url => siteAutomations(url),
+  /** Scheduled automations by next run, with the trigger in words. */
+  schedule(now = new Date()) {
+    return automations.filter(automation => runnable(automation) && SCHEDULED.has(automation.trigger?.kind))
+      .map(automation => ({ id: automation.id, title: automation.title, when: triggerSummary(automation.trigger), at: +nextDue(automation.trigger, now) || null }))
+      .filter(item => item.at).sort((a, b) => a.at - b.at);
+  },
 
   /** A regular window: shortcuts, and (once) the launch trigger. */
   install(win) {
@@ -312,8 +508,11 @@ export const LimaAutomations = {
       this.listening = true;
       lazy.LimaBridge.onEvent(message => { if (message.event === "automation.changed") sync(); });
     }
+    try { installButton(win); } catch (error) { Services.console.logStringMessage(`[lima] automation button: ${error}`); }
+    listenForComeBack();
     (synced ?? sync()).then(() => {
       installShortcuts(win);
+      paintButton(win);
       if (launched) return;
       launched = true;
       const atLaunch = automations.filter(automation => runnable(automation) && automation.trigger?.kind === "launch");

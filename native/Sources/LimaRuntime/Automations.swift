@@ -2,10 +2,12 @@ import Foundation
 import LimaProtocol
 
 /// Automations: a short, deterministic list of steps you picked from a menu
-/// (open addresses, open a folder's tabs, create a daily note, run Cleanup,
-/// run Clear All, run a connected tool with saved inputs, copy a result),
-/// started by a ⌘K command, a shortcut, a time of day or opening Lima. Never
-/// a model, never a script.
+/// (open addresses, open a folder's tabs, archive a folder, save your tabs
+/// to the Notebook, create a daily note, run Cleanup or Clear All, run a
+/// connected tool with saved inputs, show a notice, wait, copy a result,
+/// open Today), started by ⌘K, a shortcut, a schedule (a time of day, every
+/// few minutes or one date), a site you open, Lima opening or coming back to
+/// your Mac. Never a model, never a script.
 ///
 /// The runtime only keeps them. The browser runs them, so a time trigger
 /// fires only while Lima is open, and nothing runs in the background.
@@ -14,19 +16,30 @@ import LimaProtocol
 /// view and export, marked as one that can't run.
 struct Automation: Codable, Equatable, Sendable {
     struct Trigger: Codable, Equatable, Sendable {
-        /// command (⌘K only), shortcut, time, launch
+        /// command (⌘K only), shortcut, time, interval, date, launch, wake, site
         var kind: String
         /// As macOS menus show it ("⌃⌥1"), for a shortcut.
         var shortcut: String?
         /// Minutes after midnight, for a time.
         var time: Int?
-        /// 1 = Sunday … 7 = Saturday; empty or missing = every day.
+        /// 1 = Sunday … 7 = Saturday; empty or missing = every day. For
+        /// time and interval.
         var days: [Int]?
+        /// Minutes between runs, for an interval (5 to 720).
+        var every: Int?
+        /// The moment a date trigger runs once, in ms since 1970.
+        var at: Double?
+        /// Sites ("example.com", "example.com/team"), for a site trigger.
+        var sites: [String]?
+        /// A site trigger runs by itself when true; otherwise its icon in
+        /// the address bar runs it.
+        var auto: Bool?
     }
 
     struct Step: Codable, Equatable, Sendable {
         var id: String
-        /// openURLs, openFolder, dailyNote, cleanup, clearAll, mcpTool, copy
+        /// openURLs, openFolder, archiveFolder, saveTabs, dailyNote, cleanup,
+        /// clearAll, mcpTool, notify, wait, copy, openToday
         var type: String
         var urls: [String]?
         /// The folder's name, for openFolder.
@@ -39,6 +52,8 @@ struct Automation: Codable, Equatable, Sendable {
         var connection: String?
         var tool: String?
         var arguments: JSONValue?
+        /// How long a wait step waits (1 to 600).
+        var seconds: Int?
     }
 
     struct Run: Codable, Equatable, Sendable {
@@ -94,8 +109,19 @@ extension Runtime {
     /// Where Lima 5 kept Teach Lima recordings.
     static let recordingsCollection = "automations"
 
-    static let automationStepTypes: Set<String> = ["openURLs", "openFolder", "dailyNote", "cleanup", "clearAll", "mcpTool", "copy"]
-    static let automationTriggers: Set<String> = ["command", "shortcut", "time", "launch"]
+    static let automationStepTypes: Set<String> = ["openURLs", "openFolder", "archiveFolder", "saveTabs", "dailyNote", "cleanup", "clearAll",
+                                                   "mcpTool", "notify", "wait", "copy", "openToday"]
+    static let automationTriggers: Set<String> = ["command", "shortcut", "time", "interval", "date", "launch", "wake", "site"]
+
+    /// "https://www.Example.com/team/" → "example.com/team"; nil when it isn't a site.
+    static func automationSite(_ text: String) -> String? {
+        var value = text.trimmingCharacters(in: .whitespaces).lowercased()
+        for prefix in ["https://", "http://"] where value.hasPrefix(prefix) { value.removeFirst(prefix.count) }
+        if value.hasPrefix("www.") { value.removeFirst(4) }
+        while value.hasSuffix("/") { value.removeLast() }
+        guard value.count <= 200, value.range(of: #"^[a-z0-9-]+(\.[a-z0-9-]+)+(/[^\s?#]*)?$"#, options: .regularExpression) != nil else { return nil }
+        return value
+    }
 
     func automations() async -> [Automation] {
         await migrateRecordings()
@@ -151,8 +177,26 @@ extension Runtime {
         switch automation.trigger.kind {
         case "time":
             guard let time = automation.trigger.time, (0..<1440).contains(time) else { throw BridgeError(.badRequest, "Choose a time of day.") }
-            automation.trigger.days = (automation.trigger.days ?? []).filter { (1...7).contains($0) }
-            automation.trigger.shortcut = nil
+            automation.trigger = Automation.Trigger(kind: "time", time: time, days: (automation.trigger.days ?? []).filter { (1...7).contains($0) })
+        case "interval":
+            guard let every = automation.trigger.every, (5...720).contains(every) else {
+                throw BridgeError(.badRequest, "Choose how often, from every 5 minutes to every 12 hours.")
+            }
+            automation.trigger = Automation.Trigger(kind: "interval", days: (automation.trigger.days ?? []).filter { (1...7).contains($0) }, every: every)
+        case "date":
+            guard let at = automation.trigger.at, at.isFinite, at > 0 else { throw BridgeError(.badRequest, "Choose a date and time.") }
+            automation.trigger = Automation.Trigger(kind: "date", at: at)
+        case "site":
+            let sites = (automation.trigger.sites ?? []).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+            guard !sites.isEmpty else { throw BridgeError(.badRequest, "Add a site, like example.com.") }
+            guard sites.count <= 20 else { throw BridgeError(.badRequest, "An automation watches at most 20 sites.") }
+            let clean = try sites.map { site in
+                guard let value = automationSite(site) else { throw BridgeError(.badRequest, "\(site.prefix(80)) isn't a site.") }
+                return value
+            }
+            var unique: [String] = []
+            for site in clean where !unique.contains(site) { unique.append(site) }
+            automation.trigger = Automation.Trigger(kind: "site", sites: unique, auto: automation.trigger.auto == true)
         case "shortcut":
             guard let shortcut = automation.trigger.shortcut?.trimmingCharacters(in: .whitespaces), !shortcut.isEmpty, shortcut.count <= 16 else {
                 throw BridgeError(.badRequest, "Press the shortcut you want.")
@@ -176,9 +220,15 @@ extension Runtime {
                 guard urls.count <= 20 else { throw BridgeError(.badRequest, "A step opens at most 20 addresses.") }
                 for url in urls where !isWebAddress(url) { throw BridgeError(.badRequest, "\(url.prefix(80)) isn't a web address.") }
                 step.urls = urls
-            case "openFolder":
+            case "openFolder", "archiveFolder":
                 guard let folder = step.folder?.trimmingCharacters(in: .whitespaces), !folder.isEmpty else { throw BridgeError(.badRequest, "Choose a folder.") }
                 step.folder = String(folder.prefix(120))
+            case "wait":
+                guard let seconds = step.seconds, (1...600).contains(seconds) else { throw BridgeError(.badRequest, "Wait from 1 second to 10 minutes.") }
+            case "notify":
+                guard let title = step.title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty else {
+                    throw BridgeError(.badRequest, "Write what the notice says.")
+                }
             case "mcpTool":
                 guard let connection = step.connection, !connection.isEmpty, let tool = step.tool, !tool.isEmpty else {
                     throw BridgeError(.badRequest, "Choose a connected tool.")

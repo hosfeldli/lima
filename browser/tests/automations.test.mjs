@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  automationSummary, exportAutomation, fillTemplate, nextDue, parseShortcut, problem, recordedSteps, shortcutFrom, stepSummary,
-  triggerSummary, webAddress,
+  automationSummary, duration, exportAutomation, fillTemplate, nextDue, parseShortcut, problem, recordedSteps, shortcutFrom, siteKey, siteMatches, stepSummary,
+  triggerSummary, upcoming, webAddress,
 } from "../overlay/lima/ui/automations.sys.mjs";
 import { listCommands, registerCommand, unregisterPrefix } from "../overlay/lima/ui/commands.sys.mjs";
 
@@ -91,4 +91,58 @@ test("each saved automation is a ⌘K command that can be replaced as a set", ()
   assert.equal(listCommands().filter(command => command.id.startsWith("automation:")).length, 2);
   unregisterPrefix("automation:");
   assert.equal(listCommands().filter(command => command.id.startsWith("automation:")).length, 0);
+});
+
+test("schedules: every few minutes, once on a date, and the order they come up in", () => {
+  const monday = new Date(2026, 10, 30, 8, 10); // Monday 8:10
+  assert.equal(+nextDue({ kind: "interval", every: 30 }, monday), +new Date(2026, 10, 30, 8, 30), "counted from midnight");
+  assert.equal(+nextDue({ kind: "interval", every: 30 }, new Date(2026, 10, 30, 8, 30)), +new Date(2026, 10, 30, 9, 0));
+  assert.equal(+nextDue({ kind: "interval", every: 90, days: [3] }, monday), +new Date(2026, 11, 1, 0, 0), "Tuesday, from midnight");
+  assert.equal(+nextDue({ kind: "interval", every: 600 }, new Date(2026, 10, 30, 23, 0)), +new Date(2026, 11, 1, 0, 0), "rolls to the next day");
+  const at = +new Date(2026, 11, 24, 18, 0);
+  assert.equal(+nextDue({ kind: "date", at }, monday), at);
+  assert.equal(nextDue({ kind: "date", at }, new Date(at + 1)), null, "a date runs once");
+  const list = upcoming([
+    { id: "a", title: "Later", trigger: { kind: "time", time: 600 }, steps: [] },
+    { id: "b", title: "Soon", trigger: { kind: "interval", every: 15 }, steps: [] },
+    { id: "c", title: "Off", enabled: false, trigger: { kind: "interval", every: 5 }, steps: [] },
+    { id: "d", title: "⌘K", trigger: { kind: "command" }, steps: [] },
+  ], monday);
+  assert.deepEqual(list.map(item => item.automation.id), ["b", "a"]);
+  assert.equal(triggerSummary({ kind: "interval", every: 30 }), "Every 30 minutes");
+  assert.equal(triggerSummary({ kind: "interval", every: 60, days: [2, 3, 4, 5, 6] }), "Every hour on weekdays");
+  assert.equal(triggerSummary({ kind: "interval", every: 90 }), "Every 1 hour 30 minutes");
+  assert.equal(triggerSummary({ kind: "date", at }), "Once, Thu, Dec 24 at 6:00 PM");
+  assert.equal(triggerSummary({ kind: "wake" }), "When you come back to your Mac");
+  assert.equal(triggerSummary({ kind: "site", sites: ["github.com"] }), "On github.com");
+  assert.equal(triggerSummary({ kind: "site", sites: ["github.com", "gitlab.com"], auto: true }), "When you open github.com or gitlab.com");
+});
+
+test("site triggers match the host, its subdomains and a path", () => {
+  const trigger = { kind: "site", sites: ["example.com", "docs.example.org/guide"] };
+  assert.ok(siteMatches(trigger, "https://example.com/"));
+  assert.ok(siteMatches(trigger, "https://www.example.com/a?b"));
+  assert.ok(siteMatches(trigger, "https://app.example.com/x"));
+  assert.ok(siteMatches(trigger, "https://docs.example.org/guide/intro"));
+  assert.ok(!siteMatches(trigger, "https://docs.example.org/guides"), "a path matches whole segments");
+  assert.ok(!siteMatches(trigger, "https://notexample.com/"));
+  assert.ok(!siteMatches(trigger, "https://example.com.evil.test/"));
+  assert.ok(!siteMatches(trigger, "about:lima"));
+  assert.equal(siteKey("https://www.Example.com/Team/"), "example.com/team");
+  assert.equal(siteKey("javascript:alert(1)"), "");
+});
+
+test("new steps say what they need", () => {
+  const base = { title: "Wrap up", trigger: { kind: "command" } };
+  assert.equal(problem({ ...base, steps: [{ type: "archiveFolder" }] }), "Step 1: choose a folder.");
+  assert.equal(problem({ ...base, steps: [{ type: "notify", title: " " }] }), "Step 1: write what the notice says.");
+  assert.equal(problem({ ...base, steps: [{ type: "wait", seconds: 0 }] }), "Step 1: wait from 1 second to 10 minutes.");
+  assert.equal(problem({ ...base, steps: [{ type: "saveTabs" }, { type: "openToday" }, { type: "wait", seconds: 30 }] }), null);
+  assert.equal(problem({ ...base, trigger: { kind: "interval", every: 2 }, steps: [{ type: "saveTabs" }] }), "Choose how often, from every 5 minutes to every 12 hours.");
+  assert.equal(problem({ ...base, trigger: { kind: "site", sites: [] }, steps: [{ type: "saveTabs" }] }), "Add a site, like example.com.");
+  assert.equal(problem({ ...base, trigger: { kind: "site", sites: ["not a site"] }, steps: [{ type: "saveTabs" }] }), "“not a site” isn't a site.");
+  assert.equal(problem({ ...base, trigger: { kind: "date" }, steps: [{ type: "saveTabs" }] }), "Choose a date and time.");
+  assert.equal(stepSummary({ type: "wait", seconds: 90 }), "Wait 2 minutes");
+  assert.equal(stepSummary({ type: "archiveFolder", folder: "Research" }), "Archive the “Research” folder");
+  assert.equal(duration(5400), "1 hour 30 minutes");
 });

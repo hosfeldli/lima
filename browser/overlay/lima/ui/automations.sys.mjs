@@ -4,17 +4,26 @@
  * it in Node. The runtime stores automations (native Automations.swift).
  *
  * An automation: { id, title, trigger, steps, enabled, cantRun?, recording? }
- *   trigger: { kind: "command" | "shortcut" | "time" | "launch", shortcut?, time?, days? }
- *   step:    { id, type, urls?, folder?, title?, template?, connection?, tool?, arguments? } */
+ *   trigger: { kind, shortcut?, time?, days?, every?, at?, sites?, auto? }
+ *     command  ⌘K only          shortcut  ⌃⌥1-style key     launch  when Lima opens
+ *     time     a time of day, on some days                   wake    when you come back to the Mac
+ *     interval every N minutes (5–720), on some days         date    once, at a moment
+ *     site     when a page on one of `sites` opens (by itself if `auto`, else from its address-bar icon)
+ *   step:    { id, type, urls?, folder?, title?, template?, connection?, tool?, arguments?, seconds? } */
 
 export const STEP_TYPES = [
   { type: "openURLs", title: "Open Web Pages", icon: "web", description: "Opens each address in a new tab" },
   { type: "openFolder", title: "Open a Folder", icon: "folder", description: "Opens a sidebar folder and its first tab" },
+  { type: "archiveFolder", title: "Archive a Folder", icon: "archive", description: "Closes a folder's tabs; they stay in History" },
+  { type: "saveTabs", title: "Save Tabs to Notebook", icon: "notebook", description: "A note listing this window's open tabs" },
   { type: "dailyNote", title: "Create Today's Note", icon: "note", description: "A note from your template, once a day" },
   { type: "cleanup", title: "Clean Up Tabs", icon: "broom", description: "Closes duplicates and groups related tabs" },
   { type: "clearAll", title: "Clear All Tabs", icon: "broom", description: "Closes temporary tabs; Undo brings them back" },
   { type: "mcpTool", title: "Run a Connected Tool", icon: "integrations", description: "A tool from a connected app, with saved inputs" },
+  { type: "notify", title: "Show a Notice", icon: "bell", description: "A note at the foot of the sidebar; it never takes focus" },
+  { type: "wait", title: "Wait", icon: "clock", description: "Pauses before the next step" },
   { type: "copy", title: "Copy the Result", icon: "copy", description: "Copies what the step before it returned" },
+  { type: "openToday", title: "Open Today", icon: "sun", description: "Your day: weather, events, mail and notes" },
 ];
 export const STEP = Object.fromEntries(STEP_TYPES.map(step => [step.type, step]));
 
@@ -22,8 +31,15 @@ export const TRIGGERS = [
   { kind: "command", title: "From ⌘K" },
   { kind: "shortcut", title: "With a shortcut" },
   { kind: "time", title: "At a time of day" },
+  { kind: "interval", title: "Every few minutes" },
+  { kind: "date", title: "Once, on a date" },
+  { kind: "site", title: "When a site opens" },
   { kind: "launch", title: "When Lima opens" },
+  { kind: "wake", title: "When you come back to your Mac" },
 ];
+
+/** Triggers that run on a clock while Lima is open. */
+export const SCHEDULED = new Set(["time", "interval", "date"]);
 
 export const DAILY_NOTE_TITLE = "{date}";
 export const DAILY_NOTE_TEMPLATE = "## {weekday}\n\n- [ ] ";
@@ -48,6 +64,11 @@ export function stepSummary(step, { toolName = null } = {}) {
       return hosts.length ? `Open ${hosts.length > 3 ? `${hosts.slice(0, 2).join(", ")} and ${hosts.length - 2} more` : list(hosts)}` : "Open web pages";
     }
     case "openFolder": return step.folder ? `Open the “${step.folder}” folder` : "Open a folder";
+    case "archiveFolder": return step.folder ? `Archive the “${step.folder}” folder` : "Archive a folder";
+    case "saveTabs": return "Save tabs to the Notebook";
+    case "notify": return step.title ? `Show “${String(step.title).slice(0, 40)}”` : "Show a notice";
+    case "wait": return `Wait ${duration(step.seconds ?? 0)}`;
+    case "openToday": return "Open Today";
     case "dailyNote": return "Create today's note";
     case "cleanup": return "Clean up tabs";
     case "clearAll": return "Clear all tabs";
@@ -57,18 +78,50 @@ export function stepSummary(step, { toolName = null } = {}) {
   }
 }
 
-/** "From ⌘K", "⌃⌥1", "Weekdays at 9:00 AM", "When Lima opens". */
+/** "30 seconds", "2 minutes", "1 hour 30 minutes". */
+export function duration(seconds) {
+  const value = Math.max(0, Math.round(Number(seconds) || 0));
+  if (value < 60) return `${value} ${value === 1 ? "second" : "seconds"}`;
+  const minutes = Math.round(value / 60);
+  if (minutes < 60) return `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+  const hours = Math.floor(minutes / 60), rest = minutes % 60;
+  return `${hours} ${hours === 1 ? "hour" : "hours"}${rest ? ` ${rest} ${rest === 1 ? "minute" : "minutes"}` : ""}`;
+}
+
+function daysText(days) {
+  const sorted = [...new Set(days ?? [])].sort();
+  return !sorted.length || sorted.length === 7 ? "" : sorted.join() === "2,3,4,5,6" ? "weekdays"
+    : sorted.join() === "1,7" ? "weekends" : list(sorted.map(day => DAY_NAMES[day - 1]));
+}
+
+/** "Thu, Dec 3 at 9:00 AM". */
+export function dateText(ms) {
+  const date = new Date(ms);
+  return `${date.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })} at ${clockTime(date.getHours() * 60 + date.getMinutes())}`;
+}
+
+/** "From ⌘K", "⌃⌥1", "Weekdays at 9:00 AM", "Every 30 minutes", "When Lima opens". */
 export function triggerSummary(trigger) {
   switch (trigger?.kind) {
     case "shortcut": return trigger.shortcut ? `With ${trigger.shortcut}` : "With a shortcut";
     case "time": {
       if (!Number.isInteger(trigger.time)) return "At a time of day";
-      const days = [...new Set(trigger.days ?? [])].sort();
-      const when = !days.length || days.length === 7 ? "Every day"
-        : days.join() === "2,3,4,5,6" ? "Weekdays" : days.join() === "1,7" ? "Weekends" : list(days.map(day => DAY_NAMES[day - 1]));
-      return `${when} at ${clockTime(trigger.time)}`;
+      const days = daysText(trigger.days);
+      return `${days ? days[0].toUpperCase() + days.slice(1) : "Every day"} at ${clockTime(trigger.time)}`;
+    }
+    case "interval": {
+      if (!Number.isInteger(trigger.every)) return "Every few minutes";
+      const days = daysText(trigger.days);
+      return `Every ${duration(trigger.every * 60).replace(/^1 (hour|minute)$/, "$1")}${days ? ` on ${days}` : ""}`;
+    }
+    case "date": return Number.isFinite(trigger.at) ? `Once, ${dateText(trigger.at)}` : "Once, on a date";
+    case "site": {
+      const sites = trigger.sites ?? [];
+      const where = sites.length ? (sites.length > 2 ? `${sites.slice(0, 2).join(", ")} and ${sites.length - 2} more` : sites.join(" or ")) : "a site";
+      return trigger.auto ? `When you open ${where}` : `On ${where}`;
     }
     case "launch": return "When Lima opens";
+    case "wake": return "When you come back to your Mac";
     default: return "From ⌘K";
   }
 }
@@ -123,16 +176,65 @@ export function parseShortcut(label) {
 
 // MARK: Times
 
-/** The next time a time trigger is due after `after`, or null. */
+/** The next time a scheduled trigger is due after `after`, or null. An
+ * interval counts from midnight (every 30 minutes: 9:00, 9:30, …), so its
+ * next run is the same however long Lima has been open. */
 export function nextDue(trigger, after = new Date()) {
+  const days = trigger?.days?.length ? new Set(trigger.days) : null;
+  if (trigger?.kind === "date") return Number.isFinite(trigger.at) && trigger.at > +after ? new Date(trigger.at) : null;
+  if (trigger?.kind === "interval") {
+    if (!Number.isInteger(trigger.every) || trigger.every < 1) return null;
+    for (let offset = 0; offset <= 7; offset++) {
+      const midnight = new Date(after.getFullYear(), after.getMonth(), after.getDate() + offset);
+      if (days && !days.has(midnight.getDay() + 1)) continue;
+      const since = Math.max(0, (after - midnight) / 60_000);
+      const slot = offset === 0 ? Math.floor(since / trigger.every) + 1 : 0;
+      const next = new Date(midnight.getFullYear(), midnight.getMonth(), midnight.getDate(), 0, slot * trigger.every);
+      if (next.getDate() === midnight.getDate() && next > after) return next;
+    }
+    return null;
+  }
   if (trigger?.kind !== "time" || !Number.isInteger(trigger.time)) return null;
-  const days = trigger.days?.length ? new Set(trigger.days) : null;
   for (let offset = 0; offset <= 7; offset++) {
     const day = new Date(after.getFullYear(), after.getMonth(), after.getDate() + offset, Math.floor(trigger.time / 60), trigger.time % 60);
     if (day <= after) continue;
     if (!days || days.has(day.getDay() + 1)) return day;
   }
   return null;
+}
+
+/** Scheduled automations by their next run: [{ automation, at }]. */
+export function upcoming(automations, now = new Date()) {
+  return (automations ?? []).filter(item => item.enabled !== false && !item.cantRun && SCHEDULED.has(item.trigger?.kind))
+    .map(automation => ({ automation, at: nextDue(automation.trigger, now) }))
+    .filter(item => item.at).sort((a, b) => a.at - b.at);
+}
+
+// MARK: Sites
+
+/** "https://www.Example.com/team/" → "example.com/team", or "" when it isn't a site. */
+export function siteKey(text) {
+  const value = String(text ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/+$/, "");
+  return /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/[^\s?#]*)?$/.test(value) && value.length <= 200 ? value : "";
+}
+
+/** Whether `url` is on one of a site trigger's sites: the host or any
+ * subdomain, and the path when the site names one. */
+export function siteMatches(trigger, url) {
+  if (trigger?.kind !== "site") return false;
+  let parsed;
+  try { parsed = new URL(url); } catch { return false; }
+  if (!["http:", "https:"].includes(parsed.protocol)) return false;
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+  const path = parsed.pathname.toLowerCase();
+  return (trigger.sites ?? []).some(site => {
+    const key = siteKey(site);
+    if (!key) return false;
+    const [siteHost, ...rest] = key.split("/");
+    const sitePath = rest.length ? `/${rest.join("/")}` : "";
+    if (host !== siteHost && !host.endsWith(`.${siteHost}`)) return false;
+    return !sitePath || path === sitePath || path.startsWith(`${sitePath}/`);
+  });
 }
 
 // MARK: Checks
@@ -143,6 +245,17 @@ export function problem(automation) {
   const trigger = automation.trigger ?? {};
   if (trigger.kind === "shortcut" && !parseShortcut(trigger.shortcut)) return "Press the shortcut you want.";
   if (trigger.kind === "time" && !(Number.isInteger(trigger.time) && trigger.time >= 0 && trigger.time < 1440)) return "Choose a time of day.";
+  if (trigger.kind === "interval" && !(Number.isInteger(trigger.every) && trigger.every >= 5 && trigger.every <= 720)) {
+    return "Choose how often, from every 5 minutes to every 12 hours.";
+  }
+  if (trigger.kind === "date" && !(Number.isFinite(trigger.at) && trigger.at > 0)) return "Choose a date and time.";
+  if (trigger.kind === "site") {
+    const sites = (trigger.sites ?? []).filter(site => String(site).trim());
+    if (!sites.length) return "Add a site, like example.com.";
+    const bad = sites.find(site => !siteKey(site));
+    if (bad) return `“${bad}” isn't a site.`;
+  }
+  if (!TRIGGERS.some(item => item.kind === (trigger.kind ?? "command"))) return "Choose when it runs.";
   if (automation.cantRun) return null;
   const steps = automation.steps ?? [];
   if (!steps.length) return "Add at least one step.";
@@ -154,7 +267,9 @@ export function problem(automation) {
       const bad = step.urls.find(url => { try { return !["http:", "https:"].includes(new URL(url).protocol); } catch { return true; } });
       if (bad) return `${which}: “${bad}” isn't a web address.`;
     }
-    if (step.type === "openFolder" && !String(step.folder ?? "").trim()) return `${which}: choose a folder.`;
+    if (["openFolder", "archiveFolder"].includes(step.type) && !String(step.folder ?? "").trim()) return `${which}: choose a folder.`;
+    if (step.type === "notify" && !String(step.title ?? "").trim()) return `${which}: write what the notice says.`;
+    if (step.type === "wait" && !(Number.isInteger(step.seconds) && step.seconds >= 1 && step.seconds <= 600)) return `${which}: wait from 1 second to 10 minutes.`;
     if (step.type === "mcpTool" && !(step.connection && step.tool)) return `${which}: choose a connected tool.`;
   }
   return null;
