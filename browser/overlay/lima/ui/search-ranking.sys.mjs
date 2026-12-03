@@ -137,37 +137,57 @@ export function matchScore(query, title, url) {
   return prepareMatcher(query)(title, url);
 }
 
+/* What matching needs from a candidate, worked out once and reused for every
+ * keystroke: the same tabs, history and notes are scored again as you type. */
+const SPLIT = /[\s\-_/.:|·]+/;
+const derived = new Map();
+const DERIVED_LIMIT = 200_000;
+function derive(title, url) {
+  // Keyed by address (no new string per candidate); a changed title rebuilds it.
+  const key = url ?? "";
+  let item = derived.get(key);
+  if (item && item.title === title) return item;
+  const name = String(title ?? "");
+  const t = name.toLowerCase();
+  const address = String(url ?? "").toLowerCase();
+  item = { title, t, address, host: hostOf(address), name, parts: null, lowerParts: null, initials: null, capitals: null };
+  if (derived.size >= DERIVED_LIMIT) derived.clear();
+  derived.set(key, item);
+  return item;
+}
+const partsOf = item => (item.parts ??= item.name.split(SPLIT));
+const lowerPartsOf = item => (item.lowerParts ??= item.t.split(SPLIT));
+
 function prepareMatcher(query) {
   const q = String(query ?? "").trim().toLowerCase();
   if (!q) return () => 0;
   const terms = q.split(/\s+/);
   return (title = "", url = "") => {
-    const t = String(title ?? "").toLowerCase();
-    const address = String(url ?? "").toLowerCase();
-    const host = hostOf(address);
+    const item = derive(title, url);
+    const { t, address, host } = item;
     if (t === q || host === q || host === `${q}.com`) return 100;
     if (t.startsWith(q) || host.startsWith(q)) return 80;
     // A word can only start with it if the title has it at all.
-    if (t.includes(q)) return t.split(/[\s\-_/.:|·]+/).some(word => word.startsWith(q)) ? 62 : 45;
+    if (t.includes(q)) return lowerPartsOf(item).some(word => word.startsWith(q)) ? 62 : 45;
     if (address.includes(q)) return 30;
     if (terms.length > 1 && terms.every(term => t.includes(term) || address.includes(term))) return 38;
     // Abbreviations: "ln" for "Lima Notes", "gh" for "GitHub" (word or
     // capital initials).
-    let parts;
     if (q.length >= 2 && terms.length === 1) {
-      const name = String(title ?? "");
-      parts = name.split(/[\s\-_/.:|·]+/);
-      let initials = "";
-      for (const word of parts) if (word) initials += word[0];
-      if (initials.toLowerCase().startsWith(q)) return 34;
-      const capitals = name.replace(/[^A-Z]/g, "").toLowerCase();
-      if (capitals.length >= 2 && capitals.startsWith(q)) return 34;
+      if (item.initials === null) {
+        let initials = "";
+        for (const word of partsOf(item)) if (word) initials += word[0];
+        item.initials = initials.toLowerCase();
+        item.capitals = item.name.replace(/[^A-Z]/g, "").toLowerCase();
+      }
+      if (item.initials.startsWith(q)) return 34;
+      if (item.capitals.length >= 2 && item.capitals.startsWith(q)) return 34;
     }
     // One slip per word: "gooogle", "lmia", "recipie".
     if (q.length >= 4) {
       let words;
       if (terms.every(term => term.length < 4 ? t.includes(term)
-        : (words ??= [...(parts ? parts.map(word => word.toLowerCase()) : t.split(/[\s\-_/.:|·]+/)), host.split(".")[0]]).some(word => nearly(term, word)))) return 32;
+        : (words ??= [...lowerPartsOf(item), host.split(".")[0]]).some(word => nearly(term, word)))) return 32;
     }
     return 0;
   };
