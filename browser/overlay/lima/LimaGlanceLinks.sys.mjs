@@ -6,9 +6,19 @@
  * own Glance key (⇧ by default) keeps working everywhere. Zen gives ⌥-click
  * to "open in split view"; with the setting on, and only on those pages,
  * that click previews instead. Everywhere else, and for a plain click,
- * nothing changes. While the setting is off nothing listens to pages. */
+ * nothing changes. While the setting is off nothing listens to pages.
+ *
+ * Pop-ups: a page's own new windows and new-tab links (window.open,
+ * target=_blank) open in Glance over the page, sized pop-ups included, and
+ * never as a new window or an Essential (`lima.glance.popups`, on). The
+ * Glance is a real tab, so window.opener, postMessage and window.close()
+ * keep working for sign-in pop-ups. ⌘-click and middle-click still open a
+ * background tab, and a page's pop-up is no longer blocked. */
 
 const PREF = "lima.glance.linkLists";
+const POPUPS = "lima.glance.popups";
+/** A tab a page opened can't turn into an Essential in this long. */
+const ESSENTIAL_GUARD_MS = 3000;
 const ACTOR = "LimaGlanceLinks";
 const PENDING_MS = 1500;
 let observing = false;
@@ -36,6 +46,58 @@ function sync() {
 
 const windowOf = browser => browser?.ownerDocument?.defaultView;
 
+/** Whether Glance takes a tab a page just opened in the foreground. `owner`
+ * is the page's tab (Firefox sets it only for foreground opens, so ⌘-click
+ * and middle-click, which open in the background, keep their tab). */
+export function popupGoesToGlance({ enabled, owner, tab, url, ownerInGlance = false, glanceOpen = false }) {
+  if (!enabled || !owner || owner === tab || ownerInGlance || glanceOpen) return false;
+  // A pop-up often starts blank and then goes to its sign-in page.
+  return !url || url === "about:blank" || /^(https?|file):/i.test(url);
+}
+
+function installPopups(win) {
+  const glance = win?.gZenGlanceManager;
+  if (!glance?.shouldOpenTabInGlance || win.limaGlancePopups) return;
+  win.limaGlancePopups = true;
+  const original = glance.shouldOpenTabInGlance;
+  // Override: Zen previews only an Essential's links to other sites. Every
+  // tab a page opens for itself (Zen calls this only for those) opens in
+  // Glance, so pop-ups never become new windows or Essentials.
+  glance.shouldOpenTabInGlance = function (tab, uri) {
+    guardEssential(win, tab);
+    const owner = tab?.owner;
+    // A page that already has a Glance open keeps it; Zen opens one at a time.
+    const glanceOpen = !!owner?.hasAttribute("glance-id");
+    if (popupGoesToGlance({ enabled: Services.prefs.getBoolPref(POPUPS, true), owner, tab, url: uri?.spec ?? "",
+      ownerInGlance: !!owner?.hasAttribute("zen-glance-tab"), glanceOpen })) return true;
+    return original.call(this, tab, uri);
+  };
+}
+
+/** A tab a page opened never stays an Essential, however it got there. */
+function guardEssential(win, tab) {
+  if (!tab) return;
+  const opened = Date.now();
+  const check = () => {
+    if (!tab.isConnected || tab.closing || !tab.hasAttribute("zen-essential") || Date.now() - opened > ESSENTIAL_GUARD_MS) return;
+    try { win.gZenPinnedTabManager?.removeEssentials(tab); } catch (error) { Services.console.logStringMessage(`[lima] pop-up essential: ${error}`); }
+  };
+  check();
+  win.setTimeout(check, 0);
+  win.setTimeout(check, 600);
+  win.setTimeout(check, 2000);
+}
+
+/** Firefox's defaults follow the setting: with it on, sized pop-ups open as
+ * tabs (so in Glance) and a page's pop-ups aren't blocked. A value you set
+ * yourself in Firefox's settings still wins. */
+function syncPopups() {
+  const on = Services.prefs.getBoolPref(POPUPS, true);
+  const defaults = Services.prefs.getDefaultBranch("");
+  defaults.setIntPref("browser.link.open_newwindow.restriction", on ? 0 : 2);
+  defaults.setBoolPref("dom.disable_open_during_load", !on);
+}
+
 export const LimaGlanceLinks = {
   PREF,
   install(win) {
@@ -43,7 +105,10 @@ export const LimaGlanceLinks = {
       observing = true;
       Services.prefs.addObserver(PREF, sync);
       sync();
+      Services.prefs.addObserver(POPUPS, syncPopups);
+      syncPopups();
     }
+    installPopups(win);
     const splitter = win?.gZenViewSplitter;
     if (!splitter?.splitLink || win.limaGlanceLinks) return;
     win.limaGlanceLinks = true;
