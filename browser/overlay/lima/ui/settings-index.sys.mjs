@@ -36,6 +36,8 @@ export const SETTINGS = [
     pref: "lima.youtube.hideShorts", type: "bool", default: true, aliases: ["shorts", "youtube"] },
   { id: "glance-links", title: "Preview Links with ⌥-Click", description: "⌥-click links from search results and link lists to preview them",
     section: "browsing", pref: "lima.glance.linkLists", type: "bool", default: false, aliases: ["glance", "option click", "alt click", "link preview", "peek"] },
+  { id: "cleanup-similar", title: "Group Tabs by Meaning", description: "Cleanup uses your Mac's on-device language model to group related tabs",
+    section: "organization", pref: "lima.cleanup.similar", type: "bool", default: true, aliases: ["cleanup", "broom", "group tabs", "machine learning", "on-device"] },
   { id: "search-address-bar", title: "Use Search as the Address Bar", description: "⌘L and the address field open Lima Search", section: "browsing",
     pref: "lima.search.replaceAddressBar", type: "bool", default: false, aliases: ["address bar", "url bar", "location bar"] },
   { id: "search-new-tab", title: "Open Search for New Tabs", description: "⌘T opens Lima Search instead of a blank tab", section: "browsing",

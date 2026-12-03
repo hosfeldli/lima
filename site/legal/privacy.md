@@ -2,7 +2,7 @@
 title: Privacy Policy
 summary: What Lima keeps on your Mac, what reaches which service and when, and your choices.
 ---
-Liam Hosfeld publishes Lima, a Mac browser. We never see your browsing, notes or bookmarks: Lima keeps them on your Mac and has no accounts. We collect no usage statistics, analytics or telemetry. Lima has no built-in AI and doesn't record your activity.
+Liam Hosfeld publishes Lima, a Mac browser. We never see your browsing, notes or bookmarks: Lima keeps them on your Mac and has no accounts. We collect no usage statistics, analytics or telemetry. Lima has no generative AI and doesn't record your activity.
 
 ## What stays on your Mac
 Your notes are kept in an encrypted store whose key is sealed to your Mac's Secure Enclave, so it can't be used on another computer. There is no cloud copy. Lima backs up that store once a day and keeps a week of backups on your Mac, still encrypted. An export you make goes only where you save it.
@@ -15,13 +15,13 @@ The same encrypted store keeps, all on your Mac:
 
 Bookmarks, history, open tabs, saved site permissions and settings live in your browser profile on your Mac, as in Firefox. Each note also has a bookmark there, holding its title and folder, so your notes can be organized like bookmarks; the note itself stays in the encrypted store.
 
-Search, Cleanup, page cleanup (hiding AI answers, ads and Shorts on search pages), text extraction and note relationships are computed on your Mac; nothing is uploaded for them.
+Search, Cleanup, page cleanup (hiding AI answers, ads and Shorts on search pages), text extraction and note relationships are computed on your Mac; nothing is uploaded for them. When you run Cleanup in a normal window, it can compare the titles and addresses of the tabs it tidies with your Mac's on-device language model (Apple's NaturalLanguage framework) to group them by meaning; the result stays in memory and nothing is stored or sent. You can turn this off under Settings → Organization → Advanced.
 
 Problem reports stay on your Mac too. When you create one in Settings, Lima writes it to a file (recent logs with email addresses, tokens, URL queries and your home folder removed) and opens an email draft. Nothing is sent unless you send that email yourself.
 
 ## What Lima doesn't do
 - **No activity recording.** Lima doesn't record which apps you use or build reports about your day.
-- **No built-in AI.** Lima doesn't run AI models or agents, and doesn't send your content to any AI provider. AI apps reach Lima only if you connect them (see below).
+- **No generative AI.** Lima doesn't run generative AI models, chat or agents, and doesn't send your content to any AI provider. Cleanup can use your Mac's on-device language model to group tabs. AI apps reach Lima only if you connect them (see below).
 - **No telemetry.** No usage statistics, analytics, crash uploads or identifiers. Firefox's telemetry is turned off.
 
 ## Where data goes, and when
@@ -68,6 +68,7 @@ Local data is encrypted at rest, and updates are signature-checked before they i
 
 ## Changes to this policy
 We announce material changes in the release notes and on this website before they take effect.
+- **December 3, 2026 (Lima 6.1).** Cleanup can group tabs by meaning with your Mac's on-device language model, which reads only the titles and addresses of the tabs it tidies, on your Mac.
 - **December 3, 2026 (Lima 6.0.1).** The key that encrypts your notes and timeline is now sealed to your Mac's Secure Enclave instead of kept in the Keychain. It still never leaves your Mac.
 - **December 2, 2026 (Lima 6).** Removed AI providers, Companion memory, Google, Messages, dictation and location from the list of recipients, because Lima no longer has those features. Added apps and servers you connect over MCP, exchange rates from the European Central Bank, bookmark import, camera and microphone, and what happens to stored AI conversations and activity.
 - **November 26, 2026 (Lima 5.0.10).** Removed anonymous usage statistics entirely.

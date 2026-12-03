@@ -2,7 +2,7 @@
 title: Privacy
 summary: What Lima keeps, where it goes, and the switches that control it.
 ---
-Lima keeps your browsing, notes and bookmarks on your Mac. It has no accounts, no built-in AI and no telemetry, and it doesn't record your activity. The full details are in the [Privacy Policy](/legal/privacy).
+Lima keeps your browsing, notes and bookmarks on your Mac. It has no accounts, no generative AI and no telemetry, and it doesn't record your activity. The full details are in the [Privacy Policy](/legal/privacy).
 
 ## What Lima keeps on your Mac
 | What | For how long | Where to change it |

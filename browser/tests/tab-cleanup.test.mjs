@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { analyze, automaticChanges, changeKey, cleanupSummary, clearerTitle, folderName, pageKey, protection } from "../overlay/lima/ui/tab-cleanup.sys.mjs";
+import { analyze, automaticChanges, changeKey, cleanupSummary, clearerTitle, folderName, pageKey, previewLayout, protection } from "../overlay/lima/ui/tab-cleanup.sys.mjs";
 
 const NOW = Date.UTC(2026, 10, 28);
 const DAY = 86_400_000;
@@ -140,4 +140,34 @@ test("a suggestion's key changes when what it would do changes", () => {
   assert.notEqual(changeKey({ action: "file", tabId: "t", into: "a" }), changeKey({ action: "file", tabId: "t", into: "b" }));
   assert.equal(cleanupSummary({ closed: 2, removed: 1, unloaded: 0 }), "Closed 2 tabs, removed 1 folder");
   assert.equal(cleanupSummary({ closed: 0 }), "");
+});
+
+test("reviewing one folder finds its duplicates and its sites, and the preview shows them inside it", () => {
+  const inWork = (id, url, extra = {}) => tab(id, url, { folder: "Work", folderId: "work", pinned: false, temporary: false, arranged: true, ...extra });
+  const tabs = [
+    inWork("a", "https://github.com/a/b/issues/1", { lastAccessed: NOW - 2 * DAY }),
+    inWork("b", "https://github.com/a/b/issues/1", { lastAccessed: NOW - 1000 }),
+    inWork("c", "https://github.com/a/b/pull/2"),
+    inWork("d", "https://figma.com/file/1"),
+    inWork("e", "https://figma.com/file/2"),
+    inWork("f", "https://docs.example/y"),
+  ];
+  // Without a scope, every tab in a folder is saved and left alone.
+  assert.equal(analyze(tabs, { now: NOW }).suggestions.length, 0);
+  const result = analyze(tabs, { now: NOW, scope: "work", scopeLabel: "Work" });
+  const duplicates = result.suggestions.find(entry => entry.id === "duplicates");
+  assert.deepEqual(duplicates.changes.map(change => [change.tabId, change.action, change.keepTabId]), [["a", "close", "b"]]);
+  const related = result.suggestions.find(entry => entry.id === "related").changes;
+  assert.deepEqual(related.map(change => [change.tabId, change.destination, change.parent]),
+    [["b", "GitHub", "work"], ["c", "GitHub", "work"], ["d", "Figma", "work"], ["e", "Figma", "work"]]);
+  assert.match(related[0].reason, /in Work are from github\.com/);
+  assert.notEqual(changeKey(related[0]), changeKey({ ...related[0], parent: null }));
+  // The preview shows the new folders inside the folder, and the closed copy gone.
+  const layout = [{ id: "folder", label: "Work", rows: tabs.map(entry => ({ id: entry.id, title: entry.title })) }];
+  const after = previewLayout(layout, [...duplicates.changes, ...related]);
+  assert.deepEqual(after[0].rows.map(row => row.tabs ? [row.label, row.kind, row.tabs.map(item => item.id)] : row.id),
+    [["Figma", "folder", ["d", "e"]], ["GitHub", "folder", ["b", "c"]], "f"]);
+  // A folder holding a single site isn't split up.
+  const one = analyze([inWork("x", "https://a.com/1"), inWork("y", "https://a.com/2")], { now: NOW, scope: "work" });
+  assert.equal(one.suggestions.find(entry => entry.id === "related"), undefined);
 });

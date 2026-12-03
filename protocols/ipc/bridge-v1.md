@@ -14,6 +14,7 @@ Event    `{ "v": 1, "event": "notes.changed", "data": ... }`
 | `support.diagnostics` | — | `{ id, name, state, detail }[]`, `state` being `ok`, `warn`, `bad` or `unknown` (it couldn't be checked). Browser only |
 | `support.report` | `description?`, `includeLogs?`, `diagnostics?` (`{ name, state, detail }[]`), `preview?`, `text?`, `open?` | `{ path, bytes }`, or `{ text }` with `preview`, which saves nothing. `text` is a reviewed preview, saved unchanged. Browser only |
 | `pages.prefs` / `pages.pref` / `pages.setPref` / `pages.takePref` | — / `key` / `key`, `value` / `key` | What Lima's pages remember, encrypted. Browser only, and never from private windows. `takePref` reads and removes in one step. `setPref` broadcasts `pages.pref { key }`, without the value |
+| `tabs.similarity` | `texts` (at most 200, 300 characters each; `[]` only loads the model) | `{ available, scores }`: how alike each pair is, -1–1, for i < j in row order, from macOS's on-device NaturalLanguage word and sentence embeddings. Cleanup sends tab titles, site names and address words from normal windows only; vectors stay in memory until the runtime quits and nothing is written to disk. Browser only |
 | `auth.evaluate` | `{ operation: ActionOperation, projectRoots: [path] }` | `AuthorizationResult` |
 
 Error codes: `bad_request`, `unsupported_protocol_version`, `unknown_method`, `not_authorized`,

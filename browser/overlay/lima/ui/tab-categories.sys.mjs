@@ -1,4 +1,5 @@
 import { folderName, isLoose, knownName } from "./tab-cleanup.sys.mjs";
+import { gatherLoose } from "./tab-semantic.sys.mjs";
 
 /* What kind of page a tab is, from its address alone: nothing is looked up or
  * sent anywhere. Pure (no Gecko APIs), so `browser/tests` runs it in Node.
@@ -107,8 +108,11 @@ export function movable(tab) {
  * ("Wikipedia", not "Reference"). Tabs in no category gather by site. A
  * group needs two tabs, or an existing group of that name to join
  * (`reusable`); a tab that fits nothing stays where it is, never in a
- * catch-all. Returns [label, tabs] pairs. */
-export function categorize(tabs, reusable = new Set()) {
+ * catch-all. With `similar(a, b)` (how alike two tab ids are, from shared
+ * words and the Mac's language model), tabs left loose join the group
+ * they're most like or gather by meaning (tab-semantic.sys.mjs). Returns
+ * [label, tabs] pairs. */
+export function categorize(tabs, reusable = new Set(), { similar = null } = {}) {
   const byCategory = new Map();
   const bySite = new Map();
   for (const tab of tabs) {
@@ -133,5 +137,10 @@ export function categorize(tabs, reusable = new Set()) {
     const same = named.get(item.label);
     if (same) same.list.push(...item.list); else named.set(item.label, item);
   }
-  return [...named.values()].filter(({ label, list }) => list.length >= 2 || reusable.has(label)).map(({ label, list }) => [label, list]);
+  const kept = [...named.values()].filter(({ label, list }) => list.length >= 2 || reusable.has(label));
+  if (similar) {
+    const loose = [...named.values()].filter(item => !kept.includes(item)).flatMap(({ list }) => list);
+    kept.push(...gatherLoose(kept, loose, similar));
+  }
+  return kept.map(({ label, list }) => [label, list]);
 }

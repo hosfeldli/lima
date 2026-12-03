@@ -110,6 +110,7 @@ public final class Runtime: @unchecked Sendable {
         registerLiveValues()
         registerSystemSettings()
         registerFrontApps()
+        registerTabSimilarity()
         registerUpdates()
         await buildSearchIndex()
         await notes.onChange { [weak self] note, id in self?.noteChanged(note, id: id) }

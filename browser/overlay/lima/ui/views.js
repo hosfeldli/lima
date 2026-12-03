@@ -99,6 +99,7 @@ export async function renderIntegrations(app, section) {
     organization: () => [
       card("Tab organization", link("Review Cleanup", "about:lima?view=cleanup"),
         link("Recently Cleared", "about:lima?view=rewind")),
+      advanced("Advanced", card("Cleanup", browsingToggle("cleanupSimilar", "Group tabs by meaning with your Mac's on-device language model", true))),
     ],
     notes: () => notesSettings(),
     shortcuts: () => [
