@@ -59,6 +59,8 @@ ui-test: browser
 	python3 browser/tests/mcp_server.py build/Lima.app
 	python3 browser/tests/command_palette.py build/Lima.app
 	python3 browser/tests/notebook_capture.py build/Lima.app
+	python3 browser/tests/glance_popups.py build/Lima.app
+	python3 browser/tests/sidebar_popups.py build/Lima.app
 
 visual: browser
 	python3 browser/tests/visual/visual.py build/Lima.app
