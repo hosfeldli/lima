@@ -475,16 +475,22 @@
 .lima-music-source img { inline-size: 19px; block-size: 19px; border-radius: 5px; object-fit: contain; }
 #lima-dock .lima-music-source .lima-glyph { inline-size: 15px; block-size: 15px; }
 .lima-music-source .lima-music-mark { mask-image: url("resource://lima-ui/marks/music.svg"); }
-/* The source that's making sound lets out notes that drift up and fade. */
-.lima-music-source[data-playing]::before, .lima-music-source[data-playing]::after {
+/* The source that's making sound lets out notes in time with the song
+   (LimaMusicNotes); when the song goes wild they fly further and faster and
+   the icon hops. Reduce Motion keeps one still note. */
+#lima-dock .lima-music-source > :not(.lima-music-note) { transform-origin: 50% 80%; }
+.lima-music-note {
   position: absolute; left: 50%; top: 2px; font: 600 9px/1 system-ui; color: var(--lima-ink-2); pointer-events: none; opacity: 0;
-  animation: lima-note-drift 2.4s ease-out infinite;
+  will-change: transform, opacity;
 }
-.lima-music-source[data-playing]::before { content: "♪"; }
-.lima-music-source[data-playing]::after { content: "♫"; animation-name: lima-note-drift-left; animation-delay: 1.2s; }
-:root[data-lima-personality]:not([data-lima-personality="full"]) .lima-music-source::before,
-:root[data-lima-personality]:not([data-lima-personality="full"]) .lima-music-source::after { display: none; }
-@media (prefers-reduced-motion: reduce) { .lima-music-source[data-playing]::before { opacity: 1; animation: none; transform: translate(4px, -4px); } .lima-music-source[data-playing]::after { display: none; } }
+#lima-music[data-wild] .lima-music-note { font-size: 10px; color: var(--lima-ink); }
+@media (prefers-reduced-motion: reduce) {
+  #lima-music[data-personality="full"] .lima-music-source[data-playing]::before {
+    content: "♪"; position: absolute; left: 50%; top: 2px; font: 600 9px/1 system-ui; color: var(--lima-ink-2); pointer-events: none;
+    transform: translate(4px, -4px);
+  }
+  .lima-music-note { display: none; }
+}
 #lima-dock .lima-music-row {
   display: flex; align-items: center; gap: 7px; padding: 2px 0 4px; width: 100%; text-align: start;
 }
@@ -1176,17 +1182,6 @@
 /* Spotify's logo (in its green) marks a Spotify source in the music bar. */
 #lima-dock .lima-music-source .lima-spotify-mark, #lima-dock .lima-music-alt-icon .lima-spotify-mark {
   inline-size: 17px; block-size: 17px; background: #1ed760; mask-image: url("resource://lima-ui/marks/spotify.svg");
-}
-/* Notes drifting up from a playing source (see .lima-music-source). */
-@keyframes lima-note-drift {
-  0% { opacity: 0; transform: translate(-2px, 6px) scale(.7); }
-  20% { opacity: .9; }
-  100% { opacity: 0; transform: translate(9px, -14px) rotate(14deg) scale(1); }
-}
-@keyframes lima-note-drift-left {
-  0% { opacity: 0; transform: translate(-6px, 6px) scale(.7); }
-  20% { opacity: .9; }
-  100% { opacity: 0; transform: translate(-16px, -13px) rotate(-12deg) scale(1); }
 }
 
 /* Zen's site controls at the end of the address field stay: they are the

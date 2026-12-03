@@ -9,6 +9,7 @@ import { UTILITY_SHORTCUTS, utilityLayout } from "resource://lima-ui/sidebar-app
 import { folderIconURL, paintFolderColor, paintFolderIcon, setFolderIcon } from "resource://lima/LimaFolderIcons.sys.mjs";
 import { googleEssentialTabs, refreshGoogleEssentials } from "resource://lima/LimaGoogleEssentials.sys.mjs";
 import { isLeaving, popIn, sinkAway } from "resource://lima/LimaMotion.sys.mjs";
+import { attachMusicNotes } from "resource://lima/LimaMusicNotes.sys.mjs";
 import { ask, openSheet, showToast } from "resource://lima/LimaToast.sys.mjs";
 import { sidebarActions, sidebarWidth } from "resource://lima/LimaSidebarActions.sys.mjs";
 import { hideSpaceControls, keepInPlace } from "resource://lima/LimaSidebarLayout.sys.mjs";
@@ -682,7 +683,13 @@ function attachDock(win) {
   let lastActive = 0;
   let idleTimer = null;
   let scrubbing = false;
-  const personality = () => music.dataset.personality = Services.prefs.getStringPref("lima.personality", "full");
+  // The notes that leave the playing source's icon keep time with the song.
+  const updateNotes = attachMusicNotes(win, { music, sources, state: () => ({
+    source, bpm: track?.bpm ?? null, browser: browserTab?.isConnected ? browserTab.linkedBrowser : null,
+    // The player's own state: a paused tab keeps "soundplaying" a moment longer.
+    playing: track?.state === "Playing" && !!sources.firstElementChild?.hasAttribute("data-playing"),
+  }) });
+  const personality = () => { music.dataset.personality = Services.prefs.getStringPref("lima.personality", "full"); updateNotes(); };
   personality();
   Services.prefs.addObserver("lima.personality", personality);
   win.addEventListener("unload", () => Services.prefs.removeObserver("lima.personality", personality), { once: true });
@@ -732,6 +739,7 @@ function attachDock(win) {
         if (animation.currentTime == null || Math.abs(animation.currentTime - position) > 160) animation.currentTime = position;
       }
     }
+    updateNotes();
     tick();
   }
   function tick() {

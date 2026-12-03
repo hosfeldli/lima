@@ -92,6 +92,16 @@ export const LimaStartup = {
         messageManagerGroups: ["browsers"],
         safeForUntrustedWebProcess: true,
       });
+      // The sidebar's music notes keep time with a tab's sound; idle unless
+      // the sidebar asks (LimaSidebar, ui/music-pulse.sys.mjs).
+      ChromeUtils.registerWindowActor("LimaAudioPulse", {
+        parent: { esModuleURI: "resource://lima/actors/LimaAudioPulseParent.sys.mjs" },
+        child: { esModuleURI: "resource://lima/actors/LimaAudioPulseChild.sys.mjs" },
+        matches: ["http://*/*", "https://*/*", "file:///*"],
+        allFrames: true,
+        messageManagerGroups: ["browsers"],
+        safeForUntrustedWebProcess: true,
+      });
       ChromeUtils.registerWindowActor("Lima", {
         parent: { esModuleURI: "resource://lima/actors/LimaParent.sys.mjs" },
         child: {
