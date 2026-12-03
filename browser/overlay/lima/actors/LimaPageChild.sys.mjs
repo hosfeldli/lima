@@ -1,28 +1,10 @@
-/* Recipe data the page publishes for search engines (schema.org JSON-LD,
- * or microdata), read only when you ask to import a recipe. */
+const recipes = () => ChromeUtils.importESModule("resource://lima/ui/recipe-detect.sys.mjs");
+
+/* The recipe on the page (its structured data, or its own Ingredients and
+ * Method sections), read only when you ask to save it. */
 function recipeData(doc) {
   if (!/^https?:$/.test(doc.location.protocol)) return null;
-  const jsonld = [];
-  for (const script of doc.querySelectorAll('script[type="application/ld+json"]')) {
-    const text = script.textContent ?? "";
-    if (text.length > 400_000 || !/recipe/i.test(text)) continue;
-    try { jsonld.push(JSON.parse(text)); } catch {}
-    if (jsonld.length >= 8) break;
-  }
-  let microdata = null;
-  const scope = doc.querySelector('[itemtype*="schema.org/Recipe" i]');
-  if (scope) {
-    const props = name => [...scope.querySelectorAll(`[itemprop="${name}"]`)];
-    const value = node => node?.getAttribute("content") ?? node?.getAttribute("datetime") ?? node?.textContent?.trim() ?? "";
-    microdata = {
-      "@type": "Recipe", name: value(props("name")[0]), author: value(props("author")[0]),
-      recipeYield: value(props("recipeYield")[0]), totalTime: value(props("totalTime")[0]), prepTime: value(props("prepTime")[0]), cookTime: value(props("cookTime")[0]),
-      recipeIngredient: [...props("recipeIngredient"), ...props("ingredients")].map(value).slice(0, 80),
-      recipeInstructions: props("recipeInstructions").map(value).slice(0, 60),
-      image: props("image")[0]?.getAttribute("src") ?? value(props("image")[0]),
-    };
-  }
-  return { url: doc.location.href, title: doc.title, jsonld, microdata };
+  return recipes().detectRecipe(doc, { url: doc.location.href });
 }
 
 /* Parent-initiated requests about the visible page: recipe data, the palette's
@@ -32,6 +14,8 @@ export class LimaPageChild extends JSWindowActorChild {
     // A site with separate light and dark icons: the tab shows the one for Lima's theme.
     if (event.type === "pageshow") {
       if (!this.browsingContext.parent) {
+        // A recipe page offers Save Recipe in its menu (a quick look, no parsing).
+        try { if (recipes().recipeHint(this.document)) this.sendAsyncMessage("recipe:found", { url: this.document.location.href }); } catch {}
         const icons = pageIcons(this.document);
         if (icons.some(icon => /prefers-color-scheme/i.test(icon.media))) {
           try { this.sendAsyncMessage("icons:themed", icons); } catch {}

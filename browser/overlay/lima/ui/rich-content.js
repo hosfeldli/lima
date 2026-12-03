@@ -1,5 +1,4 @@
 import { pageStorage } from "./page-prefs.sys.mjs";
-import { convertIngredient, ingredientLine, scaleIngredient, shoppingList, substitution } from "./recipe.sys.mjs";
 export function markdownCells(line) {
   const row = line.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "");
   const cells = [];
@@ -47,7 +46,7 @@ export function artifactFromBlock(kind, source, el) {
     if (!node) return null;
     article.append(node);
   } else if (kind === "recipe") {
-    const node = recipeBlock(article, spec, el);
+    const node = renderers.recipe?.(article, spec, el);
     if (!node) return null;
     article.classList.add("recipe-block");
     article.append(node);
@@ -170,132 +169,6 @@ function addArtifactMenu(article, kind, el) {
   bar.append(toggle, list);
 }
 
-/* An imported recipe: servings that rescale the ingredients (seasoning and
- * leavening gently), Metric or US measures, a checklist, step timers,
- * cooking mode and a shopping list. Your servings, measures, ticks, rating
- * and favorite are saved with the note (or, in a reply, on this Mac). */
-function recipeBlock(article, spec, el) {
-  if (!Array.isArray(spec.ingredients) || !Array.isArray(spec.steps)) return null;
-  const memory = `lima.recipe.${sourceKey(JSON.stringify({ ingredients: spec.ingredients, steps: spec.steps }))}`;
-  let state = { servings: spec.servings || 4, system: "metric", checked: [], rating: 0, favorite: false, ...(spec.state ?? {}) };
-  if (!spec.state) { try { state = { ...state, ...JSON.parse(pageStorage.getItem(memory) ?? "{}") }; } catch {} }
-  const written = Math.max(1, spec.servings || 4);
-  const save = () => {
-    const inNote = article.closest("[contenteditable='true']");
-    if (inNote) {
-      article.dataset.artifactSource = JSON.stringify({ ...spec, state });
-      article.dispatchEvent(new Event("input", { bubbles: true }));
-    } else { try { pageStorage.setItem(memory, JSON.stringify(state)); } catch {} }
-  };
-  const shown = () => spec.ingredients.map(item => convertIngredient(scaleIngredient(item, state.servings / written), state.system));
-  const servings = el("output", { class: "recipe-servings-value" });
-  const step = delta => () => { state.servings = Math.max(1, Math.min(99, state.servings + delta)); paint(); save(); };
-  const system = el("div", { class: "segmented recipe-system", role: "group", "aria-label": "Measures" },
-    [["metric", "Metric"], ["us", "US"]].map(([id, label]) => el("button", { type: "button", "data-system": id, onclick: () => { state.system = id; paint(); save(); } }, label)));
-  const stars = el("div", { class: "recipe-rating", role: "radiogroup", "aria-label": "Your rating" },
-    [1, 2, 3, 4, 5].map(value => el("button", { type: "button", role: "radio", "aria-label": `${value} star${value > 1 ? "s" : ""}`, "data-value": String(value),
-      onclick: () => { state.rating = state.rating === value ? 0 : value; paint(); save(); } }, "★")));
-  const favorite = el("button", { type: "button", class: "ghost recipe-favorite", "aria-pressed": "false", onclick: () => { state.favorite = !state.favorite; paint(); save(); } }, "♡ Favorite");
-  const list = el("ul", { class: "recipe-ingredients" });
-  const steps = el("ol", { class: "recipe-steps" });
-  const scaledNote = el("p", { class: "recipe-hint", hidden: true });
-  const times = [["Prep", spec.prepMinutes], ["Cook", spec.cookMinutes], ["Total", spec.totalMinutes]].filter(([, value]) => value);
-  const duration = value => value >= 60 ? `${Math.floor(value / 60)} h${value % 60 ? ` ${value % 60} min` : ""}` : `${value} min`;
-  const lines = () => shown().map(ingredientLine);
-  const copyList = el("button", { type: "button", class: "ghost", onclick: async event => {
-    try { await navigator.clipboard.writeText(lines().map(line => `- [ ] ${line}`).join("\n")); event.currentTarget.textContent = "Copied"; } catch {}
-  } }, "Copy shopping list");
-  const addList = el("button", { type: "button", class: "ghost", onclick: () => article.dispatchEvent(new CustomEvent("lima-shopping-list", { bubbles: true,
-    detail: { title: spec.source?.site ? `${spec.source.site}` : "Recipe", lines: shoppingList([{ ingredients: spec.ingredients, factor: state.servings / written, system: state.system }]) } })) }, "Add to shopping list");
-  const cook = el("button", { type: "button", class: "primary", onclick: () => cookingMode(spec, el) }, "Cooking mode");
-  function paint() {
-    servings.textContent = String(state.servings);
-    for (const button of system.children) button.setAttribute("aria-pressed", String(button.dataset.system === state.system));
-    for (const button of stars.children) button.setAttribute("aria-checked", String(Number(button.dataset.value) <= state.rating));
-    favorite.setAttribute("aria-pressed", String(state.favorite));
-    favorite.textContent = state.favorite ? "♥ Favorite" : "♡ Favorite";
-    const items = shown();
-    list.replaceChildren(...items.map((item, index) => {
-      const swap = substitution(item.name);
-      const box = el("input", { type: "checkbox", checked: state.checked.includes(index), "aria-label": ingredientLine(item),
-        onchange: () => { state.checked = box.checked ? [...new Set([...state.checked, index])] : state.checked.filter(entry => entry !== index); save(); } });
-      return el("li", {}, el("label", {}, box, " ", ingredientLine(item)),
-        item.gentle ? el("span", { class: "recipe-tag", title: "Seasoning and leavening scale more gently. Taste and adjust." }, "to taste") : null,
-        swap ? el("details", { class: "recipe-swap" }, el("summary", {}, "Swap"), el("p", { text: swap })) : null);
-    }));
-    scaledNote.hidden = state.servings === written;
-    scaledNote.textContent = `Scaled from ${written} to ${state.servings} servings. Cooking times and temperatures aren't changed; check doneness as you go.`;
-  }
-  steps.replaceChildren(...spec.steps.map(entry => el("li", {}, el("span", { text: entry.text }), entry.minutes ? timerButton(entry.minutes, el) : null)));
-  paint();
-  return el("div", { class: "recipe" },
-    el("div", { class: "recipe-meta" },
-      times.map(([label, value]) => el("span", {}, el("strong", { text: label }), " ", duration(value))),
-      spec.nutrition?.calories ? el("span", { title: "From the recipe's site; an estimate, not measured" }, el("strong", { text: "≈" }), ` ${spec.nutrition.calories}`) : null),
-    el("div", { class: "recipe-controls" },
-      el("div", { class: "recipe-servings" }, el("span", { text: "Servings" }),
-        el("button", { type: "button", class: "ghost", "aria-label": "Fewer servings", onclick: step(-1) }, "−"), servings,
-        el("button", { type: "button", class: "ghost", "aria-label": "More servings", onclick: step(1) }, "+")),
-      system, cook),
-    scaledNote,
-    el("h3", { text: "Ingredients" }), list,
-    el("div", { class: "recipe-actions" }, copyList, addList),
-    el("h3", { text: "Preparation" }), steps,
-    el("div", { class: "recipe-foot" }, stars, favorite,
-      spec.source?.url ? el("a", { href: spec.source.url, target: "_blank", rel: "noreferrer", class: "recipe-source" }, `Original on ${spec.source.site || "the web"}`) : null));
-}
-
-/** A countdown for a step: press to start, again to stop. */
-function timerButton(minutes, el) {
-  let timer = 0, end = 0;
-  const label = () => `${minutes} min timer`;
-  const button = el("button", { type: "button", class: "ghost recipe-timer", onclick: () => {
-    if (timer) { clearInterval(timer); timer = 0; button.textContent = label(); button.removeAttribute("data-running"); return; }
-    end = Date.now() + minutes * 60_000;
-    button.dataset.running = "";
-    const tick = () => {
-      const left = Math.max(0, end - Date.now());
-      button.textContent = `${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, "0")}`;
-      if (!left) { clearInterval(timer); timer = 0; button.removeAttribute("data-running"); button.dataset.done = ""; button.textContent = "Done"; }
-    };
-    tick();
-    timer = setInterval(tick, 1000);
-  } }, label());
-  return button;
-}
-
-/** Large text, one step at a time, with its timer. Esc or Done closes. */
-function cookingMode(spec, el) {
-  let index = 0;
-  const text = el("p", { class: "cooking-step" });
-  const count = el("p", { class: "cooking-count" });
-  const timer = el("div", { class: "cooking-timer" });
-  const back = el("button", { type: "button", onclick: () => go(-1) }, "Previous");
-  const next = el("button", { type: "button", class: "primary", onclick: () => go(1) }, "Next");
-  const close = () => { overlay.remove(); document.removeEventListener("keydown", keys, true); };
-  const overlay = el("div", { class: "cooking-mode", role: "dialog", "aria-modal": "true", "aria-label": "Cooking mode" },
-    el("button", { type: "button", class: "ghost cooking-close", onclick: close }, "Done"), count, text, timer, el("div", { class: "cooking-nav" }, back, next));
-  function go(delta) {
-    index = Math.max(0, Math.min(spec.steps.length - 1, index + delta));
-    const entry = spec.steps[index];
-    count.textContent = `Step ${index + 1} of ${spec.steps.length}`;
-    text.textContent = entry.text;
-    timer.replaceChildren(entry.minutes ? timerButton(entry.minutes, el) : "");
-    back.disabled = index === 0;
-    next.textContent = index === spec.steps.length - 1 ? "Finish" : "Next";
-    next.onclick = index === spec.steps.length - 1 ? close : () => go(1);
-  }
-  const keys = event => {
-    if (event.key === "Escape") { event.preventDefault(); close(); }
-    else if (event.key === "ArrowRight" || event.key === " ") { event.preventDefault(); if (index < spec.steps.length - 1) go(1); }
-    else if (event.key === "ArrowLeft") { event.preventDefault(); go(-1); }
-  };
-  document.addEventListener("keydown", keys, true);
-  document.body.append(overlay);
-  go(0);
-  next.focus();
-}
-
 /* Interactive blocks for notes: a form that gathers
  * your choices, a color picker, a timeline, a diagram, a document preview
  * and an image comparison. Each is drawn by Lima from plain data; they use declarative data. */
@@ -403,7 +276,7 @@ function interactiveComponent(kind, spec, el, article) {
 }
 
 /** Renderers set by lib.js (which imports this module). */
-export const renderers = { markdown: null, attachment: null, live: null };
+export const renderers = { markdown: null, attachment: null, live: null, recipe: null };
 
 function editWhen(article, spec, el) {
   const original = [...article.childNodes];

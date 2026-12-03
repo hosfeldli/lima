@@ -19,6 +19,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaDownloads: "resource://lima/LimaDownloads.sys.mjs",
   LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
+  LimaRecipes: "resource://lima/LimaRecipes.sys.mjs",
   LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
   LimaSearchPanel: "resource://lima/LimaSearchPanel.sys.mjs",
   LimaSidebarOrganize: "resource://lima/LimaSidebarOrganize.sys.mjs",
@@ -357,6 +358,11 @@ function installMenus(win) {
       item("lima-page-save", "Save to Notebook", "note", event => lazy.LimaNotebook.captureFromMenu(win,
         { browser: browser(), selection: selection(), image: image(), pdf: pdf(), append: !!event?.shiftKey })),
       item("lima-page-save-article", "Save Readable Article", "note", () => lazy.LimaNotebook.captureFromMenu(win, { browser: browser(), article: true })),
+      // On a recipe page it takes Save Readable Article's place.
+      item("lima-page-save-recipe", "Save Recipe to Notebook", "note", async () => {
+        const result = await lazy.LimaRecipes.importFrom(win, browser());
+        if (result?.error) showSidebarNotice(win, { title: "No recipe saved", detail: result.error, tone: "bad" });
+      }),
       item("lima-page-append-note", "Append to Note…", "note", () => lazy.LimaNotebook.captureFromMenu(win,
         { browser: browser(), selection: selection(), image: image(), pdf: pdf(), append: true })),
     ];
@@ -369,7 +375,9 @@ function installMenus(win) {
       const save = doc.getElementById("lima-page-save");
       save.setAttribute("label", image() ? "Save Image to Notebook" : pdf() && !selection() ? "Save PDF to Notebook"
         : selection() ? "Save Selection to Notebook" : "Save to Notebook");
-      doc.getElementById("lima-page-save-article").hidden = !allowed || !!image() || !!selection() || !browser()?.isArticle;
+      const recipe = allowed && !image() && !selection() && lazy.LimaRecipes.isRecipePage(browser());
+      doc.getElementById("lima-page-save-recipe").hidden = !recipe;
+      doc.getElementById("lima-page-save-article").hidden = !allowed || recipe || !!image() || !!selection() || !browser()?.isArticle;
     });
   }
 }

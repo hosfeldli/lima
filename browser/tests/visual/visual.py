@@ -42,7 +42,7 @@ PIXEL_DELTA = 48       # summed RGB difference that counts as a change
 STEADY = """
 *, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }
 .companion, .lima-sidebar-pip, time, .page-date, .note-date, .activity-time, .whats-new-confetti, .relative-time,
-[data-relative-time], .update-checked, .workspace-meta code { visibility: hidden !important; }
+[data-relative-time], .update-checked, .workspace-meta code, .recipe-ready { visibility: hidden !important; }
 """
 
 FIXTURE = r"""
@@ -78,7 +78,14 @@ const dev = [page(at("browser", "lima/browser: A Mac browser"), "lima/browser: A
 win.gBrowser.addTabGroup(dev, { label: "Development", color: "gray", insertBefore: dev[0] }).setAttribute("lima-automatic-group", "Development");
 page(`${at("story", "A long read about browsers")}&utm_source=feed`, "A long read about browsers");
 page(at("story", "A long read about browsers"), "A long read about browsers");
-win.__visual = { note: note.id };
+// A saved recipe, read from a fixture page by Lima's own recipe reader.
+const { detectRecipe } = ChromeUtils.importESModule("resource://lima/ui/recipe-detect.sys.mjs");
+const { recipeMarkdown } = ChromeUtils.importESModule("resource://lima/ui/recipe.sys.mjs");
+const recipePage = new win.DOMParser().parseFromString(await IOUtils.readUTF8("{{RECIPES}}/wprm-yoast-graph.html"), "text/html");
+const recipe = detectRecipe(recipePage, { url: "https://weeknightskillet.example/tuscan-chicken-pasta/" });
+recipe.image = `lima-attachment:${(await LimaBridge.request("notes.image.add", { source: "{{RECIPES}}/hero.jpg", alt: recipe.title })).id}`;
+const recipeNote = await LimaBridge.request("notes.create", { title: recipe.title, markdown: recipeMarkdown(recipe) });
+win.__visual = { note: note.id, recipe: recipeNote.id };
 await wait(1500);
 return JSON.stringify(win.__visual);
 """
@@ -92,6 +99,8 @@ SCENES = {
     "cleanup": "about:lima?view=cleanup",
     "welcome": "about:lima?view=welcome",
     "import": "about:lima?view=import",
+    # Last, so its tab doesn't change the sidebar in the screens above.
+    "recipe": "about:lima?note={recipe}",
 }
 
 
@@ -189,7 +198,8 @@ def capture(app: Path, theme: str, out: Path):
             time.sleep(6)
             pages = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
             threading.Thread(target=pages.serve_forever, daemon=True).start()
-            ids = json.loads(chrome(FIXTURE.replace("{{PAGES}}", f"http://127.0.0.1:{pages.server_address[1]}")))
+            ids = json.loads(chrome(FIXTURE.replace("{{PAGES}}", f"http://127.0.0.1:{pages.server_address[1]}")
+                                    .replace("{{RECIPES}}", str(ROOT / "browser/tests/fixtures/recipes"))))
             steady = json.dumps(STEADY)
             for name, template in SCENES.items():
                 url = template.format(**ids)

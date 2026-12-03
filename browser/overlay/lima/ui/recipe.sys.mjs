@@ -1,7 +1,8 @@
-/* Recipes: structured from a page's schema.org data (JSON-LD or microdata),
- * scaled and converted on this Mac. No Gecko or DOM APIs, so `browser/tests`
- * runs it in Node; the page actor collects the raw data, Notes renders the
- * ```recipe block (rich-content.js).
+/* Recipes: a clean recipe from a page's schema.org data (found by
+ * recipe-detect.sys.mjs), scaled and converted on this Mac, with timers and
+ * a timeline worked out from its steps. No Gecko or DOM APIs, so
+ * `browser/tests` runs it in Node; Notes renders the ```recipe block
+ * (recipe-view.js).
  *
  * Quantities keep what they measure: weight, volume or count. Scaling is
  * linear except for seasoning and leavening (which scale more gently and say
@@ -83,74 +84,325 @@ export function parseIngredient(raw) {
   return out;
 }
 
-/** ISO 8601 durations ("PT1H30M") or plain text, in minutes. */
+/* ---------- Times ---------- */
+
+const WORD_NUMBER = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
+  fifteen: 15, twenty: 20, thirty: 30, forty: 40, "forty-five": 45, "forty five": 45, sixty: 60, "a couple": 2, "a couple of": 2, "a few": 3, "half a": 0.5, "half an": 0.5 };
+const DURATION_NUMBER = String.raw`(?:\d+\s+\d\/\d|\d\/\d|\d+(?:[.,]\d+)?\s*[½⅓⅔¼¾]?|[½⅓⅔¼¾]|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty(?:[- ]five)?|sixty|a couple(?: of)?|a few|half an?)`;
+const DURATION_UNIT = String.raw`(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|hr|days?|h(?=\s|$|[.,;)]))`;
+const DURATION = new RegExp(String.raw`(?<![\p{L}\d/])(${DURATION_NUMBER})(?:\s*(?:-|–|—|to|or)\s*(${DURATION_NUMBER}))?[\s-]*(${DURATION_UNIT})(?:\s*(?:and\s*)?(?:(a half|½)|(\d+)\s*(?:minutes?|mins?)\b))?|\bovernight\b`, "giu");
+// Time you can walk away from: the oven, the fridge, the dough rising.
+const PASSIVE = /\b(rest(s|ing|ed)?|rise|rises|rising|risen|prove|proof(ing)?|chill(s|ed|ing)?|refrigerat\w*|fridge|freez\w*|marinat\w*|soak\w*|steep\w*|cool(s|ed|ing)?|stand|sit|sits|set aside|bake[sd]?|baking|roast(s|ed|ing)?|braise[sd]?|braising|slow[- ]cook\w*|cook on (low|high)|ferment\w*|infuse|cure|in the oven|pressure cook\w*|thaw\w*|defrost\w*|dry|drying|leave|left)\b/i;
+// Steps that happen during the step before ("Meanwhile, make the sauce").
+const OVERLAP = /^(meanwhile|in the meantime|while (the|it|that|this|they)|whilst|at the same time|during (this|that) time|as the \w+ (bakes?|roasts?|rests?|cooks?|rises?|chills?|simmers?))\b/i;
+const LEAD = /^(about|around|roughly|at least)?\s*(\d+)\s*(minutes?|mins?|hours?|hrs?)\s+(before|ahead of)\b/i;
+
+function durationNumber(text) {
+  const clean = String(text ?? "").trim().toLowerCase();
+  if (clean in WORD_NUMBER) return WORD_NUMBER[clean];
+  return number(clean.replace(/\s+(?=[½⅓⅔¼¾])/, ""));
+}
+
+const unitMinutes = unit => {
+  const name = unit.toLowerCase();
+  return name.startsWith("s") ? 1 / 60 : name.startsWith("d") ? 1440 : name.startsWith("h") ? 60 : 1;
+};
+
+/** Every duration a step mentions, as timers: "simmer for 20 minutes",
+ * "1 to 2 hours", "5 to 6 minutes per side", "overnight". `minutes` is the
+ * least time (check then), `max` the most, `passive` when you can walk
+ * away. */
+export function stepTimers(text) {
+  const source = String(text ?? "").slice(0, 2000);
+  // "About 30 minutes before baking…" says when to start, not how long.
+  const lead = source.match(LEAD);
+  const timers = [];
+  let previousEnd = 0;
+  for (const match of source.matchAll(DURATION)) {
+    if (lead && match.index === source.indexOf(lead[2])) continue;
+    const between = source.slice(previousEnd, match.index);
+    previousEnd = match.index + match[0].length;
+    let low, high;
+    if (/^overnight$/i.test(match[0])) { low = 480; high = 720; }
+    else {
+      const unit = unitMinutes(match[3]);
+      const extra = match[4] ? 0.5 * unit : match[5] ? Number(match[5]) : 0;
+      low = durationNumber(match[1]) * unit + (match[2] ? 0 : extra);
+      high = match[2] ? durationNumber(match[2]) * unit + extra : null;
+      if (!Number.isFinite(low) || low <= 0) continue;
+    }
+    // "at least 8 hours and up to 24", "2 hours, or overnight": one range.
+    const last = timers.at(-1);
+    if (last && /^[\s,]*(and |or )?(up to|or|to)\s*$/i.test(between)) {
+      last.max = Math.max(last.max ?? last.minutes, high ?? low);
+      last.label = `${last.label}${between}${match[0]}`.replace(/\s+/g, " ");
+      continue;
+    }
+    // "overnight, 12 to 14 hours": the same wait, said twice.
+    if (last && /^[\s,(–-]*(about|around)?\s*$/i.test(between) && (last.label === "overnight" || /^overnight$/i.test(match[0]))) {
+      if (last.label === "overnight") Object.assign(last, { minutes: Math.round(low * 100) / 100, max: high && high > low ? Math.round(high * 100) / 100 : null, label: `overnight, ${match[0]}` });
+      continue;
+    }
+    const after = source.slice(previousEnd, previousEnd + 24);
+    const sentenceEnd = source.slice(previousEnd).search(/[.;,!?](\s|$)|\sthen\s/);
+    const clause = source.slice(Math.max(0, source.lastIndexOf(".", match.index - 1) + 1), sentenceEnd < 0 ? source.length : previousEnd + sentenceEnd);
+    timers.push({
+      minutes: Math.round(low * 100) / 100,
+      max: high && high > low ? Math.round(high * 100) / 100 : null,
+      label: match[0].replace(/\s+/g, " ").trim(),
+      perSide: /^\s*(per|on each|each|a) side/i.test(after),
+      passive: /^overnight$/i.test(match[0]) || PASSIVE.test(clause),
+    });
+    if (timers.length >= 6) break;
+  }
+  return timers;
+}
+
+/** ISO 8601 durations ("PT1H30M", "P0DT8H0M") or text ("1 hr 15 mins"), in minutes. */
 export function minutes(value) {
-  if (typeof value === "number") return value;
-  const text = String(value ?? "");
-  const iso = text.match(/^P(?:(\d+)D)?(?:T(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+)S)?)?$/i);
-  if (iso && text !== "P" && text !== "PT") return Math.round((Number(iso[1] ?? 0) * 1440) + Number(iso[2] ?? 0) * 60 + Number(iso[3] ?? 0) + Number(iso[4] ?? 0) / 60) || null;
-  return stepMinutes(text);
+  if (typeof value === "number") return Number.isFinite(value) && value > 0 ? value : null;
+  const text = String(Array.isArray(value) ? value[0] ?? "" : value ?? "").trim();
+  const iso = text.match(/^P(?:(\d+(?:\.\d+)?)D)?(?:T(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?)?$/i);
+  if (iso && text.length > 2 && text.toUpperCase() !== "PT") return Math.round((Number(iso[1] ?? 0) * 1440) + Number(iso[2] ?? 0) * 60 + Number(iso[3] ?? 0) + Number(iso[4] ?? 0) / 60) || null;
+  const timers = stepTimers(text);
+  if (!timers.length) return null;
+  // "1 hr 15 mins" reads as two durations; together they're one.
+  return Math.round(timers.reduce((sum, timer) => sum + (timer.max ?? timer.minutes), 0)) || null;
 }
 
 /** The time a step mentions ("simmer for 20 minutes", "1 hour"), in minutes. */
 export function stepMinutes(text) {
-  const match = String(text ?? "").match(/(\d+(?:\.\d+)?)(?:\s*(?:-|–|to)\s*(\d+(?:\.\d+)?))?\s*(hours?|hrs?|h\b|minutes?|mins?|m\b|seconds?|secs?)/i);
-  if (!match) return null;
-  const amount = Number(match[2] ?? match[1]);
-  const unit = match[3].toLowerCase();
-  return unit.startsWith("h") ? amount * 60 : unit.startsWith("s") ? Math.max(1, Math.round(amount / 60)) : amount;
+  const [timer] = stepTimers(text);
+  return timer ? Math.round(timer.max ?? timer.minutes) || 1 : null;
+}
+
+/** "1 h 15 min", "45 min", "30 sec". */
+export function durationText(value) {
+  if (!value || value < 0) return "";
+  if (value < 1) return `${Math.round(value * 60)} sec`;
+  const rounded = Math.round(value);
+  if (rounded >= 1440 && rounded % 1440 === 0) return `${rounded / 1440} day${rounded > 1440 ? "s" : ""}`;
+  return rounded >= 60 ? `${Math.floor(rounded / 60)} h${rounded % 60 ? ` ${rounded % 60} min` : ""}` : `${rounded} min`;
+}
+
+/** The whole recipe in time: when each step starts and ends, which run
+ * hands-off, and which overlap ("Meanwhile…", "30 minutes before baking…").
+ * Steps without a time get a short estimate; when the recipe gives a total,
+ * estimates share what's left of it. */
+export function recipeTimeline(recipe) {
+  const steps = Array.isArray(recipe?.steps) ? recipe.steps : [];
+  const words = text => String(text ?? "").split(/\s+/).length;
+  const base = steps.map((step, index) => {
+    const text = String(step.text ?? "");
+    const timers = Array.isArray(step.timers) ? step.timers : stepTimers(text);
+    const lead = text.match(LEAD);
+    const span = timers.reduce((sum, timer) => sum + ((timer.minutes + (timer.max ?? timer.minutes)) / 2) * (timer.perSide ? 2 : 1), 0);
+    const passiveSpan = timers.filter(timer => timer.passive).reduce((sum, timer) => sum + ((timer.minutes + (timer.max ?? timer.minutes)) / 2), 0);
+    return {
+      index, timers, overlap: index > 0 && OVERLAP.test(text.trim()),
+      lead: lead ? Number(lead[2]) * unitMinutes(lead[3]) : 0,
+      timed: span > 0, duration: span, estimated: !span && !lead,
+      passive: span > 0 && passiveSpan >= span / 2,
+      guess: Math.max(2, Math.min(10, Math.round(words(text) / 10))),
+    };
+  });
+  const schedule = estimate => {
+    let cursor = 0, previous = null;
+    const out = base.map(entry => {
+      const duration = entry.lead || (entry.timed ? entry.duration : estimate(entry));
+      let start = cursor;
+      if (entry.lead) start = Math.max(0, cursor - entry.lead);
+      else if (entry.overlap && previous) start = previous.start + (previous.passive ? Math.min(2, previous.duration) : 0);
+      const item = { ...entry, start, duration, end: start + duration, passive: entry.passive || !!entry.lead };
+      if (!entry.lead) cursor = Math.max(cursor, item.end);
+      if (!entry.lead) previous = item;
+      return item;
+    });
+    return { entries: out, total: cursor };
+  };
+  let plan = schedule(entry => entry.guess);
+  const given = Number(recipe?.totalMinutes) || 0;
+  const unknown = base.filter(entry => entry.estimated);
+  if (given && unknown.length) {
+    const fixed = schedule(() => 0).total;
+    const share = (given - fixed) / unknown.length;
+    if (share >= 1) plan = schedule(() => Math.min(30, Math.round(share)));
+  }
+  const active = plan.entries.reduce((sum, entry) => sum + (entry.passive ? Math.min(2, entry.duration) : entry.duration), 0);
+  return { entries: plan.entries, total: Math.round(plan.total), active: Math.round(active), handsOff: Math.max(0, Math.round(plan.total - active)) };
+}
+
+/* ---------- Text ---------- */
+
+const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: " ", ndash: "–", mdash: "—", hellip: "…", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“",
+  deg: "°", frac12: "½", frac14: "¼", frac34: "¾", frac13: "⅓", frac23: "⅔", times: "×", eacute: "é", egrave: "è", ntilde: "ñ", uuml: "ü", ouml: "ö", auml: "ä",
+  ccedil: "ç", reg: "®", copy: "©", trade: "™", middot: "·", bull: "•", prime: "′", Prime: "″", agrave: "à", ecirc: "ê", iuml: "ï", ocirc: "ô" };
+
+/** "Jess O&#8217;Neill" → "Jess O’Neill". */
+export function decodeEntities(text) {
+  return String(text ?? "").replace(/&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]{1,8});/gi, (whole, code) => {
+    if (code[0] === "#") {
+      const value = code[1] === "x" || code[1] === "X" ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
+      return Number.isFinite(value) && value > 0 && value < 0x110000 ? String.fromCodePoint(value) : whole;
+    }
+    return ENTITIES[code] ?? ENTITIES[code.toLowerCase()] ?? whole;
+  });
 }
 
 const first = value => Array.isArray(value) ? value[0] : value;
-const textOf = value => {
+/** Plain text from a schema.org value: tags out, entities decoded. Block
+ * tags become line breaks when `lines` is set. */
+const textOf = (value, lines = false) => {
   if (value == null) return "";
-  if (typeof value === "string") return value.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, "\"").replace(/\s+/g, " ").trim();
-  if (Array.isArray(value)) return value.map(textOf).filter(Boolean).join(", ");
-  return textOf(value.name ?? value.text ?? "");
+  if (typeof value === "number") return String(value);
+  if (typeof value === "string") {
+    let text = value;
+    text = lines ? text.replace(/<\s*(br|\/p|\/li|\/div|\/h\d|li|p)\b[^>]*>/gi, "\n") : text.replace(/<\s*br\b[^>]*>/gi, " ");
+    text = decodeEntities(text.replace(/<[^>]+>/g, " "));
+    return lines ? text.split("\n").map(line => line.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n")
+      : text.replace(/\s+/g, " ").replace(/ ([,.;:!?)])/g, "$1").trim();
+  }
+  if (Array.isArray(value)) return value.map(item => textOf(item, lines)).filter(Boolean).join(lines ? "\n" : ", ");
+  return textOf(value.name ?? value.text ?? value["@value"] ?? "", lines);
 };
+const list = value => [].concat(value ?? []).flatMap(item => typeof item === "string" ? item.split(/\s*,\s*/) : [textOf(item)]).map(item => textOf(item)).filter(Boolean);
+const unique = values => [...new Map(values.filter(Boolean).map(value => [value.toLowerCase(), value])).values()];
+const capital = text => text ? text[0].toUpperCase() + text.slice(1) : text;
 
-/** Every schema.org Recipe in parsed JSON-LD objects (or @graph lists). */
-export function findRecipes(objects) {
-  const out = [];
-  const visit = (node, depth = 0) => {
-    if (!node || typeof node !== "object" || depth > 6 || out.length > 5) return;
-    if (Array.isArray(node)) { for (const item of node) visit(item, depth + 1); return; }
-    const type = [].concat(node["@type"] ?? []).map(String);
-    if (type.some(entry => /(^|\/)Recipe$/i.test(entry))) out.push(node);
-    for (const key of ["@graph", "mainEntity", "itemListElement", "item"]) if (node[key]) visit(node[key], depth + 1);
+/* ---------- From schema.org ---------- */
+
+function stepsFrom(instructions) {
+  const steps = [], tips = [];
+  const addText = (value, section) => {
+    for (let line of textOf(value, true).split(/\n+|(?<=[.!?])\s+(?=(?:step\s*)?\d{1,2}[.)]\s)/i)) {
+      line = line.replace(/^(step\s*)?\d{1,2}\s*[.):]\s*|^step\s*\d{1,2}\s*[:.–-]?\s*/i, "").trim();
+      if (line.length > 1) steps.push({ text: line, section });
+    }
   };
-  visit(objects);
-  return out;
+  const visit = (value, section = "", depth = 0) => {
+    if (!value || depth > 6 || steps.length > 80) return;
+    if (typeof value === "string") { addText(value, section); return; }
+    if (Array.isArray(value)) { for (const item of value) visit(item, section, depth + 1); return; }
+    const types = [].concat(value["@type"] ?? []).map(String).join(" ");
+    if (/HowToTip/i.test(types)) { const tip = textOf(value.text ?? value.name); if (tip) tips.push(tip); return; }
+    if (/HowToSection|ItemList/i.test(types) || (value.itemListElement && !value.text)) {
+      visit(value.itemListElement, textOf(value.name) || section, depth + 1);
+      return;
+    }
+    const text = value.text ?? value.description ?? value.name ?? value.itemListElement;
+    if (typeof text === "string") addText(text, value.section ? textOf(value.section) : section);
+    else visit(text, section, depth + 1);
+  };
+  visit(instructions);
+  return { steps, tips };
 }
 
-/** A clean recipe from schema.org data found on `url`. */
-export function recipeFrom(data, url) {
-  const steps = [];
-  const addSteps = value => {
-    if (!value) return;
-    if (typeof value === "string") { for (const line of value.split(/\n+|(?<=\.)\s+(?=\d+\.\s)/)) if (textOf(line)) steps.push(textOf(line).replace(/^\d+[.)]\s*/, "")); return; }
-    if (Array.isArray(value)) { for (const item of value) addSteps(item); return; }
-    if (value["@type"] === "HowToSection" || value.itemListElement) { addSteps(value.itemListElement); return; }
-    addSteps(value.text ?? value.name);
-  };
-  addSteps(data.recipeInstructions);
-  const yieldText = textOf(first(data.recipeYield) ?? "");
-  const servings = Math.max(1, Math.min(100, Math.round(Number(yieldText.match(/\d+/)?.[0] ?? 4))));
-  let site = "";
-  try { site = new URL(url).host.replace(/^www\./, ""); } catch {}
-  const image = first(data.image);
-  return {
+function yieldOf(value) {
+  const entries = [].concat(value ?? []).map(entry => textOf(entry)).filter(Boolean);
+  const worded = entries.find(entry => /\d/.test(entry) && /\p{L}/u.test(entry.replace(/^(serves|servings?|makes|yields?)\s*:?\s*/i, ""))) ?? "";
+  const count = [worded, ...entries].map(entry => entry.match(/\d+(?:[.,]\d+)?/)?.[0]).find(Boolean);
+  const text = worded.replace(/^(serves|yields?)\s*:?\s*/i, "").replace(/^makes\s*:?\s*/i, "").trim();
+  const servings = Math.max(1, Math.min(100, Math.round(Number(String(count ?? "4").replace(",", ".")) || 4)));
+  // "4 servings" says nothing a scaler doesn't; "24 cookies" does.
+  const unit = text.replace(/^[\d.,\s–-]+(to\s+\d+\s*)?/, "").trim();
+  return { servings, yieldText: unit && !/^(servings?|people|persons?|portions?)$/i.test(unit) ? text : "" };
+}
+
+const NUTRITION = [["calories", "Calories"], ["fatContent", "Fat"], ["saturatedFatContent", "Saturated fat"], ["unsaturatedFatContent", "Unsaturated fat"],
+  ["transFatContent", "Trans fat"], ["carbohydrateContent", "Carbohydrates"], ["sugarContent", "Sugar"], ["fiberContent", "Fiber"], ["proteinContent", "Protein"],
+  ["cholesterolContent", "Cholesterol"], ["sodiumContent", "Sodium"]];
+
+function nutritionOf(value) {
+  if (!value || typeof value !== "object") return null;
+  const rows = [];
+  for (const [key, label] of NUTRITION) {
+    let text = textOf(first(value[key]));
+    if (!text) continue;
+    text = text.replace(/\b(milligrams?|mg)\b(\s+of)?/i, "mg").replace(/\bgrams?\b/i, "g").replace(/\s*(saturated fat|unsaturated fat|trans fat|fat|carbohydrates?|sugars?|fib(er|re)|protein|sodium|cholesterol)$/i, "").trim();
+    if (key === "calories") text = text.replace(/\s*(kcal|calories|cal)\.?$/i, "").trim() + " kcal";
+    rows.push([label, text]);
+  }
+  const serving = textOf(value.servingSize);
+  return rows.length ? { rows, serving } : null;
+}
+
+function ratingOf(value) {
+  const rating = first(value);
+  if (!rating || typeof rating !== "object") return null;
+  const score = Number(String(rating.ratingValue ?? "").replace(",", "."));
+  const count = Number(String(rating.ratingCount ?? rating.reviewCount ?? "").replace(/[,\s]/g, ""));
+  if (!Number.isFinite(score) || score <= 0) return null;
+  const best = Number(rating.bestRating) || 5;
+  return { value: Math.round(score / best * 50) / 10, count: Number.isFinite(count) && count > 0 ? count : null };
+}
+
+const authorOf = value => unique([].concat(value ?? []).map(entry => textOf(typeof entry === "object" ? entry.name ?? "" : entry))).join(" and ");
+
+function imageOf(value) {
+  for (const entry of [].concat(value ?? [])) {
+    const url = typeof entry === "string" ? entry : entry?.url ?? entry?.contentUrl ?? (typeof entry?.["@id"] === "string" && /^https?:/.test(entry["@id"]) ? entry["@id"] : "");
+    if (typeof url === "string" && /^(https?:|lima-attachment:)/.test(url)) return url;
+  }
+  return "";
+}
+
+/** How much a recipe asks of you, when the page doesn't say. */
+export function difficultyOf(recipe, timeline = recipeTimeline(recipe)) {
+  const work = recipe.steps.length + recipe.ingredients.length / 3 + timeline.active / 15;
+  return work <= 9 ? "Easy" : work <= 16 ? "Medium" : "Involved";
+}
+
+/** A clean recipe from schema.org data found on `url`. `details` adds what
+ * the page says around it (notes, equipment, storage, swaps, difficulty). */
+export function recipeFrom(data, url, details = {}) {
+  const { steps, tips } = stepsFrom(data.recipeInstructions ?? data.instructions);
+  const { servings, yieldText } = yieldOf(data.recipeYield ?? data.yield ?? data.servings);
+  let site = details.site ?? "";
+  try { site ||= new URL(url).host.replace(/^www\./, ""); } catch {}
+  const groups = Array.isArray(data.ingredientGroups) ? data.ingredientGroups : [];
+  const ingredientTexts = [].concat(data.recipeIngredient ?? data.ingredients ?? [])
+    .flatMap(item => typeof item === "string" && item.includes("\n") ? item.split(/\n+/) : [item]).map(item => textOf(item)).filter(Boolean);
+  const ingredients = ingredientTexts.slice(0, 80).map((text, index) => {
+    const parsed = parseIngredient(text);
+    // "For the sauce:" between ingredients is a heading.
+    if (parsed.quantity == null && /:$/.test(text) && text.length <= 40) return { ...parsed, kind: "group", name: text.replace(/:$/, "") };
+    return groups[index] ? { ...parsed, group: groups[index] } : parsed;
+  });
+  const recipe = {
     title: textOf(data.name) || "Recipe",
-    author: textOf(first(data.author)),
+    author: authorOf(data.author) || textOf(details.author ?? ""),
     source: { url: /^https?:/.test(url ?? "") ? url : "", site },
-    image: typeof image === "string" ? image : image?.url ?? "",
+    image: imageOf(data.image),
     description: textOf(data.description).slice(0, 600),
-    servings,
+    servings, yieldText,
     prepMinutes: minutes(data.prepTime), cookMinutes: minutes(data.cookTime), totalMinutes: minutes(data.totalTime),
-    ingredients: [].concat(data.recipeIngredient ?? data.ingredients ?? []).map(textOf).filter(Boolean).slice(0, 80).map(parseIngredient),
-    steps: steps.slice(0, 60).map(text => ({ text, minutes: stepMinutes(text) })),
-    nutrition: data.nutrition?.calories ? { calories: textOf(data.nutrition.calories), estimate: true } : null,
+    ingredients,
+    steps: steps.slice(0, 60).map(step => {
+      const timers = stepTimers(step.text);
+      return { text: step.text, ...(step.section ? { section: step.section } : {}), minutes: timers[0] ? Math.round(timers[0].minutes) || 1 : null, timers };
+    }),
   };
+  const timeline = recipeTimeline(recipe);
+  recipe.difficulty = details.difficulty ? { label: details.difficulty } : { label: difficultyOf(recipe, timeline), estimate: true };
+  const diet = list(data.suitableForDiet).map(entry => capital(entry.replace(/^.*[/:]/, "").replace(/Diet$/, "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()));
+  const cuisine = unique(list(data.recipeCuisine).map(capital));
+  const course = unique(list(data.recipeCategory).map(capital));
+  const keywords = unique(list(data.keywords).map(entry => entry.toLowerCase()))
+    .filter(entry => entry.length <= 40 && !cuisine.concat(course).some(other => other.toLowerCase() === entry)).slice(0, 12);
+  const published = textOf(data.datePublished).match(/^\d{4}-\d{2}-\d{2}/)?.[0] ?? "";
+  recipe.appendix = {
+    nutrition: nutritionOf(data.nutrition),
+    equipment: unique([...list([].concat(data.tool ?? []).map(textOf)), ...(details.equipment ?? [])]).slice(0, 16),
+    notes: unique([...tips, ...(details.notes ?? [])]).slice(0, 12),
+    substitutions: unique(details.substitutions ?? []).slice(0, 12),
+    storage: unique(details.storage ?? []).slice(0, 12),
+    cuisine, course, diet, keywords,
+    cookingMethod: textOf(first(data.cookingMethod)),
+    rating: ratingOf(data.aggregateRating),
+    published,
+  };
+  if (details.method) recipe.detectedFrom = details.method;
+  return recipe;
 }
 
 /** One ingredient scaled by `factor` (servings wanted / servings written). */
@@ -241,10 +493,17 @@ export function shoppingList(recipes) {
 
 /** The note a recipe becomes: attribution, then the live recipe block. */
 export function recipeMarkdown(recipe) {
-  const by = [recipe.author && `by ${recipe.author}`, recipe.source.url && `from [${recipe.source.site || "the original"}](${recipe.source.url})`].filter(Boolean).join(" ");
-  const lines = [];
-  if (recipe.description) lines.push(recipe.description, "");
-  if (by) lines.push(`Imported recipe ${by}.`, "");
-  lines.push("```recipe", JSON.stringify({ ...recipe, title: undefined, description: undefined }), "```", "", "## My notes", "", "");
+  const from = recipe.source.url ? `Saved from [${recipe.source.site || "the original"}](${recipe.source.url})` : "Saved recipe";
+  const lines = [`${from}${recipe.author ? `, by ${recipe.author}` : ""}.`, ""];
+  // The title is the note's own; the rest of the recipe lives in the block.
+  const { title, detectedFrom, ...block } = recipe;
+  let source = JSON.stringify(block);
+  // Blocks are kept under 60,000 characters: long appendices give way first.
+  for (const key of ["keywords", "notes", "storage", "substitutions", "equipment"]) {
+    if (source.length < 56000) break;
+    block.appendix = { ...block.appendix, [key]: (block.appendix?.[key] ?? []).slice(0, 2) };
+    source = JSON.stringify(block);
+  }
+  lines.push("```recipe", source, "```", "", "## My notes", "", "");
   return lines.join("\n");
 }

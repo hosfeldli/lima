@@ -13,6 +13,11 @@ Press **⌥⌘S** on any web page. Lima saves the page's title and address to th
 
 Private windows never save to the Notebook.
 
+## Save a recipe
+On a recipe page, right-click and choose **Save Recipe to Notebook**, or run **Save Recipe to Notebook** from ⌘K. Lima reads the recipe on your Mac, from the data the site publishes for search engines or from the page's own Ingredients and Method, and files it under **Recipes** with its photo.
+
+A saved recipe shows the key facts, ingredients you can tick off and rescale (Metric or US), and the method with a timer on every time a step mentions: click one to start it, again to pause, and the arrow to reset. Timers keep running when you switch tabs or reload, and when one finishes Lima plays a soft chime and shows a notice without taking focus (run **Recipe Timer Sound** from ⌘K to turn the chime off or on). **Cook along** takes you through the steps one at a time and moves on when a step's timer ends. The **Timeline** shows the whole recipe in time, with hands-off waits hatched, and the **Appendix** keeps notes, storage and make-ahead tips, swaps, equipment, nutrition and the recipe's details.
+
 ## Find a note
 Press **⌘T** and type any word from the note. Type `@notes` first to search only notes.
 

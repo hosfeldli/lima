@@ -475,6 +475,14 @@ export class LimaParent extends JSWindowActorParent {
         else LimaSearchPanel.open(win, `>${String(payload?.command ?? "").slice(0, 60)}`);
         return null;
       }
+      // Recipe notes' step timers and whole-recipe runs, kept in the browser
+      // so they survive switching tabs and reloading the note.
+      case "recipeTimers": {
+        const { LimaRecipeTimers } = ChromeUtils.importESModule("resource://lima/LimaRecipeTimers.sys.mjs");
+        const op = String(payload?.op ?? "list");
+        if (!["list", "start", "pause", "reset", "run"].includes(op)) throw new Error("Unknown timer request.");
+        return LimaRecipeTimers[op](payload ?? {});
+      }
       // Lima Search with some text already typed (from extracted text).
       case "searchText": {
         const { LimaSearchPanel } = ChromeUtils.importESModule("resource://lima/LimaSearchPanel.sys.mjs");
