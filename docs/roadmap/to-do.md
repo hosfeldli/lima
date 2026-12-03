@@ -68,3 +68,23 @@ condensed to its items.
 - [ ] Camera, microphone, screen sharing and call recovery verified on physical Macs with signed builds
 - [x] Validation checklist says the Notes editor is the default
 
+
+## Decisions (2026-12-03)
+
+- ⌘Space: both, as built — inside Lima it's ⌘T; from any app it opens Lima Search (you move Spotlight off ⌘Space).
+- Clear All keeps the tab you're on, its split view and live calls; everything else temporary closes.
+- Today appears the first time you open Lima each day; Lima never launches itself.
+- Scheduled Automations run only while Lima is open.
+- Public wording: "No generative AI; Cleanup can use your Mac's on-device language model."
+- The whole roadmap review (`roadmap-review-2026-12-03.md`) is in scope, worked in rounds.
+- 6.1 ships only after all development is complete.
+
+## Next (from the decisions)
+
+- [ ] Icon: show the four candidates (and "l.") side by side and let Liam choose before 6.1
+- [ ] MCP: tie each app's sign-off to the calling program's code signature (genuine Claude, Codex, OpenCode, Cursor); unsigned callers ask once per session
+- [ ] Google sign-in (OAuth) with a client Liam registers, so badges and Today work without Gmail/Calendar tabs open; keep tab reading as the fallback
+- [ ] Clipboard history on ⌃⌘V everywhere (Lima and other apps); help, ⌘K and Settings updated
+- [ ] Work through every area of the roadmap review, in rounds
+- [ ] Remove or rewrite the stale `browser/tests/sidebar-bench.py` (calls the retired workspace.create)
+- [ ] Physical-Mac checks: calls, ⌘Space bringing Lima forward, Screen Recording and Touch ID prompts, Dock animation, real Spotify/Apple Music tempo
