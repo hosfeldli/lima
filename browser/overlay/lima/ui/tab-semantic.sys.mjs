@@ -15,7 +15,7 @@ export const GATHER = 0.25;
 /** …and no two of them less than this, so one tab can't chain two topics. */
 export const GATHER_FLOOR = 0.1;
 /** What's still loose afterwards joins its closest group from here. */
-export const LATE_JOIN = 0.17;
+export const LATE_JOIN = 0.22;
 /** How much shared title words count, beside the model's score. */
 export const WORDS_WEIGHT = 0.7;
 

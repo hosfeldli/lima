@@ -56,7 +56,7 @@ const done = arguments[arguments.length - 1];
     blank: tidy.blank === 1 && !open(blank),
     grouped: hub.every(tab => tab.group?.label === "Development") && hub[0].group === hub[1].group && !hub[0].group.isZenFolder,
     arranged: !mine.group && open(mine),
-    lone: !lone.group,
+    lone: !lone.group || `joined ${lone.group.label}: ${lone.group.tabs.map(tab => tab.label).join(", ")}`,
     emptyGroup: !hadEmpty || (tidy.emptyGroups >= 1 && !emptyGroup.isConnected),
   };
   await LimaTabCleanup.undo(window, tidy.id);
