@@ -13,7 +13,7 @@ Lima keeps your browsing, notes and bookmarks on your Mac. It has no accounts, n
 | What connected apps did | 30 days | Settings → Integrations → the app → Activity |
 | Daily backups of your notes | One week | Settings → Data & Backup |
 
-Notes, the timeline and clipboard history are encrypted with a key in your Keychain.
+Notes, the timeline and clipboard history are encrypted with a key that only your Mac's Secure Enclave can unlock. Lima never asks for your Keychain to open them.
 
 ## What leaves your Mac
 - **Websites** you visit, like any browser.

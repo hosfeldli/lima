@@ -32,7 +32,7 @@
 
 ## Privacy
 
-Notes, the timeline and clipboard history (opt-in) stay on the Mac in an encrypted store keyed in the macOS Keychain. Data leaves the Mac only to websites the user visits, the chosen search engine (searches, and suggestions while enabled, never from private windows), the European Central Bank (public exchange rates, only for money-like searches), Lima's update storage (no identifiers) and MCP apps or servers the user connects, under the user's grants.
+Notes, the timeline and clipboard history (opt-in) stay on the Mac in an encrypted store whose key is sealed to the Mac's Secure Enclave. Data leaves the Mac only to websites the user visits, the chosen search engine (searches, and suggestions while enabled, never from private windows), the European Central Bank (public exchange rates, only for money-like searches), Lima's update storage (no identifiers) and MCP apps or servers the user connects, under the user's grants.
 
 ## Install
 

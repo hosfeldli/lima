@@ -3,7 +3,7 @@
 Lima is a Mac browser that keeps your browsing, notes and bookmarks on your Mac. It has no accounts, no built-in AI and no telemetry. The full policy is at [lima.liamhosfeld.com/legal/privacy](https://lima.liamhosfeld.com/legal/privacy) (source: [`site/legal/privacy.md`](../site/legal/privacy.md)). Update both together when a feature changes what leaves the Mac.
 
 ## What stays on your Mac
-- **Notebook.** Notes, canvases, revisions and attachments are kept in an encrypted store whose key lives in your macOS Keychain. Lima backs the store up once a day and keeps a week of encrypted backups (`snapshots/`). Settings → Data & Backup restores one at the next start, or exports notes as Markdown.
+- **Notebook.** Notes, canvases, revisions and attachments are kept in an encrypted store whose key is sealed to your Mac's Secure Enclave. Lima backs the store up once a day and keeps a week of encrypted backups (`snapshots/`). Settings → Data & Backup restores one at the next start, or exports notes as Markdown.
 - **Browsing Rewind.** Pages you close or clear, with their folder and a small thumbnail, for 30 days (3,000 pages). No thumbnails of sign-in, payment, bank, mail or health pages, or of sites you exclude; thumbnails can be turned off. Private windows are never recorded.
 - **Clipboard history**, only when turned on: 7 days and 500 items by default. Password managers, excluded apps, concealed items and text that looks like a secret are skipped.
 - **Bookmarks, history, tabs and site permissions** live in the browser profile, as in Firefox. Each note has a bookmark there with its title and folder; the note body stays in the encrypted store. Bookmark import reads another browser's files on your Mac only when you ask.
