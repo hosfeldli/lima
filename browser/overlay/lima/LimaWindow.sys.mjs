@@ -12,6 +12,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaWebSurface: "resource://lima/LimaWebSurface.sys.mjs",
   LimaSiteInfo: "resource://lima/LimaSiteInfo.sys.mjs",
   LimaGlanceLinks: "resource://lima/LimaGlanceLinks.sys.mjs",
+  LimaPasteTab: "resource://lima/LimaPasteTab.sys.mjs",
   LimaReloadSpin: "resource://lima/LimaReloadSpin.sys.mjs",
   LimaTabIcons: "resource://lima/LimaTabIcons.sys.mjs",
   LimaAppearance: "resource://lima/LimaAppearance.sys.mjs",
@@ -66,6 +67,7 @@ export const LimaWindow = {
     try { lazy.LimaBookmarkImport.installMenu(win); } catch (error) { Services.console.logStringMessage(`[lima] import menu: ${error}`); }
     try { lazy.LimaTips.install(win); } catch (error) { Services.console.logStringMessage(`[lima] tips: ${error}`); }
     try { lazy.LimaSiteInfo.install(win); lazy.LimaGlanceLinks.install(win); } catch (error) { Services.console.logStringMessage(`[lima] site info: ${error}`); }
+    try { lazy.LimaPasteTab.install(win); } catch (error) { Services.console.logStringMessage(`[lima] paste to tab: ${error}`); }
     lazy.installSidebarRows(win, { privateWindow: lazy.PrivateBrowsingUtils.isWindowPrivate(win) });
     // Tab size (Settings → General → Tabs): row height, with the label scaled to match.
     const applyTabSize = () => {

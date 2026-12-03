@@ -160,6 +160,10 @@ const BUILTINS = [
       if (broom) return void broom.click();
       lazy.LimaTabs.openOrFocus(ctx.win, "about:lima?view=cleanup");
     } },
+  { id: "paste-tab", title: "Paste and Go in New Tab", description: "Open the link you copied, or search for the text", icon: "link", group: "Tabs", private: true, order: 4,
+    aliases: ["paste", "paste and go", "paste link", "open copied link", "paste to tab", "search clipboard"],
+    run: ctx => ctx.win.limaPasteToTab ? ctx.win.limaPasteToTab().then(done => done ? undefined : { notice: "Copy a link or some text first." })
+      : { notice: "Open a Lima window first." } },
   { id: "review-cleanup", title: "Review Cleanup", description: "See every Cleanup change before it happens", icon: "check", group: "Tabs", order: 4,
     aliases: ["preview cleanup", "archive old tabs", "unload tabs"], run: open("about:lima?view=cleanup") },
   { id: "group-selection", title: "Group Selected Tabs", description: "Put the selected tabs in a new group", icon: "folder", shortcut: "", group: "Tabs", private: true, order: 5,
