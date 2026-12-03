@@ -113,6 +113,13 @@ export class LimaPageChild extends JSWindowActorChild {
    * you take, as what they mean (which link, button or field), never raw
    * coordinates or passwords. Asked of the browser on each new page. */
   async handleEvent(event) {
+    // The one-time ⌥⌘S tip (LimaTips) waits for your first copy from a page.
+    if (event.type === "copy") {
+      if (!this.browsingContext.parent && Services.cpmm.sharedData.get("lima.tips.copyPending")) {
+        try { this.sendAsyncMessage("tips:copied"); } catch {}
+      }
+      return;
+    }
     if (event.type !== "DOMContentLoaded" || event.target !== this.document) return;
     if (this.browsingContext.parent) return;
     // Only while a recording runs somewhere (set by the browser).

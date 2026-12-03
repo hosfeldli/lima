@@ -1,0 +1,31 @@
+{
+  "sidebar": {
+    "containers": [
+      { "global": {} },
+      {
+        "topAppsContainerIDs": [{ "default": true }, "fav-root"],
+        "spaces": [
+          "space-home",
+          { "id": "space-home", "title": "Home", "newContainerIDs": [{ "pinned": {} }, "home-pinned", { "unpinned": { "_0": { "shared": {} } } }, "home-unpinned"] },
+          "space-work",
+          { "id": "space-work", "title": "Work", "containerIDs": ["pinned", "work-pinned", "unpinned", "work-unpinned"] },
+          "space-empty",
+          { "id": "space-empty", "title": "Empty", "containerIDs": ["pinned", "empty-pinned", "unpinned", "empty-unpinned"] }
+        ],
+        "items": [
+          "fav-root", { "id": "fav-root", "childrenIds": ["fav-1"], "data": { "itemContainer": {} } },
+          "fav-1", { "id": "fav-1", "parentID": "fav-root", "childrenIds": [], "title": null, "data": { "tab": { "savedURL": "https://mail.example/", "savedTitle": "Mail" } } },
+          "home-pinned", { "id": "home-pinned", "childrenIds": ["home-tab", "home-folder"], "data": { "itemContainer": {} } },
+          "home-tab", { "id": "home-tab", "parentID": "home-pinned", "childrenIds": [], "title": "News, renamed", "data": { "tab": { "savedURL": "https://news.example/", "savedTitle": "News" } } },
+          "home-folder", { "id": "home-folder", "parentID": "home-pinned", "childrenIds": ["home-nested"], "title": "Recipes", "data": { "list": {} } },
+          "home-nested", { "id": "home-nested", "parentID": "home-folder", "childrenIds": [], "title": null, "data": { "tab": { "savedURL": "https://recipes.example/soup", "savedTitle": "Soup" } } },
+          "home-unpinned", { "id": "home-unpinned", "childrenIds": ["home-open"], "data": { "itemContainer": {} } },
+          "home-open", { "id": "home-open", "parentID": "home-unpinned", "childrenIds": [], "data": { "tab": { "savedURL": "https://open.example/", "savedTitle": "Open tab" } } },
+          "work-pinned", { "id": "work-pinned", "childrenIds": ["work-tab"], "data": { "itemContainer": {} } },
+          "work-tab", { "id": "work-tab", "parentID": "work-pinned", "childrenIds": [], "data": { "tab": { "savedURL": "https://work.example/board", "savedTitle": "Board" } } },
+          "empty-pinned", { "id": "empty-pinned", "childrenIds": [], "data": { "itemContainer": {} } }
+        ]
+      }
+    ]
+  }
+}

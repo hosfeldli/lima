@@ -173,13 +173,33 @@ ICON_STAGE="$(mktemp -d)"
 ICON_SET="$ICON_STAGE/Lima.iconset"
 mkdir "$ICON_SET"
 trap 'rm -rf "$ICON_STAGE"' EXIT
-sips -s format png "$BROWSER/branding/lima-app-icon.svg" --out "$ICON_STAGE/master.png" >/dev/null
+# Each size is drawn from the SVG itself (sharper than scaling one bitmap).
+ICON_SVG="$BROWSER/branding/lima-app-icon.svg"
 for size in 16 32 128 256 512; do
-  sips -z "$size" "$size" "$ICON_STAGE/master.png" --out "$ICON_SET/icon_${size}x${size}.png" >/dev/null
   double=$((size * 2))
-  sips -z "$double" "$double" "$ICON_STAGE/master.png" --out "$ICON_SET/icon_${size}x${size}@2x.png" >/dev/null
+  sips -s format png -z "$size" "$size" "$ICON_SVG" --out "$ICON_SET/icon_${size}x${size}.png" >/dev/null
+  sips -s format png -z "$double" "$double" "$ICON_SVG" --out "$ICON_SET/icon_${size}x${size}@2x.png" >/dev/null
 done
 iconutil -c icns "$ICON_SET" -o "$R/lima.icns"
+# macOS 26 draws an .icns-only app inside a grey frame, so the same drawing
+# also ships as an Icon Composer icon (Lima.icon) compiled into Assets.car,
+# replacing Zen's. Older macOS keeps using lima.icns.
+ICON_NAME=""
+if ACTOOL="$(xcrun --find actool 2>/dev/null)"; then
+  CAR_STAGE="$(mktemp -d)"
+  if "$ACTOOL" "$BROWSER/branding/Lima.icon" --compile "$CAR_STAGE" --platform macosx --minimum-deployment-target 14.0 \
+      --app-icon Lima --output-partial-info-plist "$CAR_STAGE/partial.plist" >/dev/null 2>&1 && [[ -f "$CAR_STAGE/Assets.car" ]]; then
+    cp "$CAR_STAGE/Assets.car" "$R/Assets.car"
+    ICON_NAME=Lima
+  else
+    echo "warning: actool couldn't compile Lima.icon; macOS 26 will frame the icon" >&2
+  fi
+  rm -rf "$CAR_STAGE"
+fi
+# Zen's own app and document icons ship beside it; nothing should show Zen's mark.
+for leftover in firefox.icns document.icns; do
+  if [[ -e "$R/$leftover" ]]; then cp "$R/lima.icns" "$R/$leftover"; fi
+done
 rm -rf "$ICON_STAGE"
 trap - EXIT
 
@@ -222,6 +242,7 @@ done < <(find "$R" -maxdepth 2 -path '*.lproj/InfoPlist.strings' -print0)
 
 plutil -replace CFBundleIconFile -string lima.icns "$PLIST"
 plutil -remove CFBundleIconName "$PLIST" 2>/dev/null || true
+if [[ -n "$ICON_NAME" ]]; then plutil -insert CFBundleIconName -string "$ICON_NAME" "$PLIST"; fi
 plutil -replace CFBundleShortVersionString -string "$VERSION" "$PLIST"
 plutil -replace CFBundleVersion -string "$BUILD_NUMBER" "$PLIST"
 if [[ -n "$SOURCE_APP" ]]; then

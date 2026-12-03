@@ -9,7 +9,6 @@ const FINISHED = "lima.welcome.finished";
 const TUCKED = "lima.welcome.sidebarTucked";
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
-  MigrationUtils: "moz-src:///browser/components/migration/MigrationUtils.sys.mjs",
   ShellService: "moz-src:///browser/components/shell/ShellService.sys.mjs",
 });
 
@@ -55,28 +54,6 @@ function revealSidebar(win) {
 }
 
 export const LimaWelcome = {
-  /** Opens Firefox's import wizard over the walkthrough and resolves when
-   * it closes: `imported` is true if any import finished meanwhile. */
-  async importBrowserData(win, browser) {
-    let imported = false;
-    const ended = () => { imported = true; };
-    Services.obs.addObserver(ended, "Migration:Ended");
-    try {
-      const box = win.gBrowser.getTabDialogBox?.(browser);
-      if (!box) {
-        await lazy.MigrationUtils.showMigrationWizard(win, { entrypoint: lazy.MigrationUtils.MIGRATION_ENTRYPOINTS.FIRSTRUN, tabModal: true });
-        return { imported: false, waited: false };
-      }
-      const { closedPromise } = box.open("chrome://browser/content/migration/migration-dialog-window.html",
-        { features: "resizable=no", modalType: Ci.nsIPrompt.MODAL_TYPE_CONTENT },
-        { options: { entrypoint: lazy.MigrationUtils.MIGRATION_ENTRYPOINTS.FIRSTRUN, tabModal: true } });
-      await closedPromise;
-      return { imported, waited: true };
-    } finally {
-      Services.obs.removeObserver(ended, "Migration:Ended");
-    }
-  },
-
   isDefaultBrowser() {
     return lazy.ShellService.isDefaultBrowser(false, false);
   },
@@ -86,7 +63,9 @@ export const LimaWelcome = {
     return this.isDefaultBrowser();
   },
 
-  async finish(win, browser) {
+  /** Ends the walkthrough. `makeDefault` is the quiet checkbox on its last screen. */
+  async finish(win, browser, { makeDefault = false } = {}) {
+    if (makeDefault) await this.makeDefaultBrowser().catch(error => console.error(error));
     revealSidebar(win);
     Services.prefs.setBoolPref(FINISHED, true);
     const target = win.gBrowser.addTab("about:newtab", {

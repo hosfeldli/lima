@@ -74,7 +74,7 @@ export const LimaStartup = {
       ChromeUtils.registerWindowActor("LimaPage", {
         // The parent only hears from pages during a Teach Lima recording.
         parent: { esModuleURI: "resource://lima/actors/LimaPageParent.sys.mjs" },
-        child: { esModuleURI: "resource://lima/actors/LimaPageChild.sys.mjs", events: { DOMContentLoaded: {} } },
+        child: { esModuleURI: "resource://lima/actors/LimaPageChild.sys.mjs", events: { DOMContentLoaded: {}, copy: {} } },
         matches: ["http://*/*", "https://*/*"],
         messageManagerGroups: ["browsers"],
         safeForUntrustedWebProcess: true,

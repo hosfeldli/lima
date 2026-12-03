@@ -43,7 +43,7 @@ export async function renderWhatsNew(app) {
           : "This update brings small improvements and fixes." }))),
     el("section", { class: "whats-new-grid", "aria-label": "Changes in this update" }, cards),
     el("footer", { class: "whats-new-foot" },
-      el("p", { class: "muted", text: "These notes are written from the changes that went into this release. Lima checks for updates on its own; you can see them in Settings → Updates." }),
+      el("p", { class: "muted", text: "These notes are written from the changes that went into this release. Lima checks for updates on its own; you can see them in Settings → General." }),
       el("div", { class: "row" },
         el("button", { class: "ghost", onclick: () => bridge.openTab("about:lima?view=integrations&section=updates") }, "Update settings"),
         el("button", { class: "primary", onclick: () => bridge.browser("closeWhatsNew", {}).catch(() => window.close()) }, "Got it"))));
