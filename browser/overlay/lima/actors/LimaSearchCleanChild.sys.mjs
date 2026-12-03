@@ -88,7 +88,11 @@ export function engineFor(url) {
 
 export const ENGINES = ["google", "bing", "duckduckgo", "yahoo", "brave"];
 
-/** The switches in Settings → Search. `engines`: where result filters apply. */
+/** Sites where you turned cleanup off from the site panel (LimaSiteInfo). */
+export const OFF_SITES = "lima.search.cleanOffSites";
+
+/** The switches in Settings → Search. `engines`: where result filters apply.
+ * `offSites`: hosts you turned cleanup off for. */
 export function settings() {
   const listed = Services.prefs.getStringPref("lima.search.cleanEngines", ENGINES.join(","));
   return {
@@ -96,7 +100,23 @@ export function settings() {
     ads: Services.prefs.getBoolPref("lima.search.hideAds", true),
     shorts: Services.prefs.getBoolPref("lima.youtube.hideShorts", true),
     engines: new Set(listed.split(",").map(name => name.trim()).filter(Boolean)),
+    offSites: new Set(Services.prefs.getStringPref(OFF_SITES, "").split(",").map(name => name.trim()).filter(Boolean)),
   };
+}
+
+/** What cleanup hid on a page. An AI answer counts once however it's
+ * built; ads and Shorts count one by one (an ad block of three is three). */
+export function countHidden(doc, engine, { ai, ads, shorts }) {
+  const outermost = nodes => nodes.filter(node => !nodes.some(other => other !== node && other.contains(node)));
+  const innermost = nodes => nodes.filter(node => !nodes.some(other => other !== node && node.contains(other)));
+  const all = selectors => selectors.length ? [...doc.querySelectorAll(selectors.join(","))] : [];
+  if (engine === "youtube") return { ai: 0, ads: 0, shorts: shorts ? innermost(all(SHORTS)).length : 0 };
+  const rules = RULES[engine];
+  if (!rules) return { ai: 0, ads: 0, shorts: 0 };
+  const hiddenAI = ai ? outermost([...all(rules.ai).filter(node => safeToHide(node)), ...doc.querySelectorAll("[data-lima-hidden='ai']")]) : [];
+  // An ad inside a hidden AI answer isn't counted again.
+  const hiddenAds = ads ? innermost(all(rules.ads).filter(node => safeToHide(node) && !hiddenAI.some(block => block.contains(node)))) : [];
+  return { ai: hiddenAI.length, ads: hiddenAds.length, shorts: 0 };
 }
 
 // The results themselves. A rule never hides an element that holds these, so
@@ -137,16 +157,45 @@ export class LimaSearchCleanChild extends JSWindowActorChild {
     const engine = engineFor(doc?.location?.href);
     if (!engine) return;
     const choice = settings();
+    if (choice.offSites.has(doc.location.hostname)) return;
     if (engine === "youtube") { this.youtube(event, choice); return; }
     if ((!choice.ai && !choice.ads) || !choice.engines.has(engine)) return;
-    if (event.type === "DOMDocElementInserted") {
-      // Before first paint, so hidden blocks never flash in.
-      const style = doc.createElement("style");
-      style.textContent = stylesheet(engine, choice);
-      (doc.head ?? doc.documentElement).append(style);
-      return;
-    }
+    // Before first paint, so hidden blocks never flash in.
+    if (event.type === "DOMDocElementInserted") this.addStyle(stylesheet(engine, choice));
     if (event.type === "DOMContentLoaded" && choice.ai) this.watchHeadings(engine);
+  }
+
+  /** From the site panel (LimaSiteInfo): what was hidden here, and turning
+   * cleanup off or back on for this page without reloading it. */
+  receiveMessage({ name }) {
+    const doc = this.document;
+    const engine = engineFor(doc?.location?.href);
+    if (!engine) return null;
+    const choice = settings();
+    const off = choice.offSites.has(doc.location.hostname);
+    const applies = engine === "youtube" ? choice.shorts : (choice.ai || choice.ads) && choice.engines.has(engine);
+    if (name === "counts") {
+      return { engine, applies, off, ...(off || !applies ? { ai: 0, ads: 0, shorts: 0 } : countHidden(doc, engine, choice)) };
+    }
+    if (name === "off") {
+      this.style?.remove();
+      this.style = null;
+      this.observer?.disconnect();
+      for (const node of doc.querySelectorAll("[data-lima-hidden]")) node.removeAttribute("data-lima-hidden");
+    }
+    if (name === "on" && applies && !this.style) {
+      this.addStyle(stylesheet(engine, choice));
+      if (engine !== "youtube" && choice.ai) this.watchHeadings(engine);
+    }
+    return null;
+  }
+
+  addStyle(text) {
+    const doc = this.document;
+    const style = doc.createElement("style");
+    style.textContent = text;
+    (doc.head ?? doc.documentElement).append(style);
+    this.style = style;
   }
 
   youtube(event, { shorts }) {
@@ -161,9 +210,7 @@ export class LimaSearchCleanChild extends JSWindowActorChild {
     };
     if (event.type === "DOMDocElementInserted") {
       redirect();
-      const style = doc.createElement("style");
-      style.textContent = stylesheet("youtube", { shorts });
-      (doc.head ?? doc.documentElement).append(style);
+      this.addStyle(stylesheet("youtube", { shorts }));
       return;
     }
     if (event.type === "DOMContentLoaded" && !this.watching) {
@@ -207,7 +254,8 @@ export class LimaSearchCleanChild extends JSWindowActorChild {
     };
     sweep();
     let pending = false;
-    const observer = new this.contentWindow.MutationObserver(() => {
+    this.observer?.disconnect();
+    const observer = this.observer = new this.contentWindow.MutationObserver(() => {
       if (pending) return;
       pending = true;
       this.contentWindow.requestAnimationFrame(() => { pending = false; sweep(); });

@@ -8,6 +8,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaBrowsingRewind: "resource://lima/LimaBrowsingRewind.sys.mjs",
   LimaTeach: "resource://lima/LimaTeach.sys.mjs",
   LimaWebSurface: "resource://lima/LimaWebSurface.sys.mjs",
+  LimaSiteInfo: "resource://lima/LimaSiteInfo.sys.mjs",
+  LimaGlanceLinks: "resource://lima/LimaGlanceLinks.sys.mjs",
   LimaAppearance: "resource://lima/LimaAppearance.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaSidebar: "resource://lima/LimaSidebar.sys.mjs",
@@ -54,6 +56,7 @@ export const LimaWindow = {
     try { lazy.LimaMemory.install(win); } catch (error) { Services.console.logStringMessage(`[lima] memory: ${error}`); }
     try { lazy.LimaBrowsingRewind.install(win); } catch (error) { Services.console.logStringMessage(`[lima] rewind: ${error}`); }
     try { lazy.LimaWebSurface.install(win); } catch (error) { Services.console.logStringMessage(`[lima] web surface: ${error}`); }
+    try { lazy.LimaSiteInfo.install(win); lazy.LimaGlanceLinks.install(); } catch (error) { Services.console.logStringMessage(`[lima] site info: ${error}`); }
     try { lazy.LimaTeach.install(win); } catch (error) { Services.console.logStringMessage(`[lima] teach: ${error}`); }
     lazy.installSidebarRows(win, { privateWindow: lazy.PrivateBrowsingUtils.isWindowPrivate(win) });
     // Tab size (Settings → General → Tabs): row height, with the label scaled to match.

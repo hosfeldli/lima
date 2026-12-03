@@ -3,6 +3,7 @@
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   webrtcUI: "resource:///modules/webrtcUI.sys.mjs",
+  LimaBridge: "resource://lima/LimaBridge.sys.mjs",
 });
 
 const GRACE_MS = 10 * 60_000;
@@ -39,6 +40,7 @@ export function installCallProtection(win) {
   const gBrowser = win.gBrowser;
   if (installed.has(gBrowser)) return;
   installed.add(gBrowser);
+  try { installMacAccessWatch(); } catch (error) { Cu.reportError(error); }
 
   gBrowser.tabContainer.addEventListener("TabAttrModified", ({ target, detail }) => {
     if (detail.changed.includes("sharing")) callProtection(target);
@@ -60,4 +62,144 @@ export function installCallProtection(win) {
       return safe.length ? explicitUnload.call(this, safe) : false;
     };
   }
+}
+
+/* MARK: macOS blocks it. A site you allowed in Lima still gets nothing when
+ * macOS denies Lima the camera, microphone or screen recording; Gecko then
+ * refuses the request without a word (WebRTCParent.denyRequestNoPermission).
+ * Lima says so on that tab, opens the exact System Settings pane, notices
+ * when you come back with access granted, and offers to try again: a reload
+ * when no call is running, or turning the device on again in a running call,
+ * which keeps the call. */
+
+export const BLOCKED_BAR = "lima-macos-media-blocked";
+const PANES = { camera: "Privacy_Camera", microphone: "Privacy_Microphone", screen: "Privacy_ScreenCapture" };
+const NAMES = { camera: "camera", microphone: "microphone", screen: "screen recording" };
+const STATES = { 0: "notAsked", 1: "restricted", 2: "denied", 3: "allowed" };
+let watching = false;
+
+/** "camera", "camera and microphone", "camera, microphone and screen recording". */
+export function deviceNames(kinds) {
+  const names = kinds.map(kind => NAMES[kind]);
+  return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+/** What macOS currently allows Lima. Reading never asks macOS for access. */
+export const MacAccess = {
+  read(kinds = ["camera", "microphone"]) {
+    const result = {};
+    try {
+      const service = Cc["@mozilla.org/ospermissionrequest;1"].getService(Ci.nsIOSPermissionRequest);
+      if (kinds.includes("camera") || kinds.includes("microphone")) {
+        const camera = {}, microphone = {};
+        service.getMediaCapturePermissionState(camera, microphone);
+        result.camera = STATES[camera.value] ?? "unknown";
+        result.microphone = STATES[microphone.value] ?? "unknown";
+      }
+      if (kinds.includes("screen")) {
+        const screen = {};
+        service.getScreenCapturePermissionState(screen);
+        result.screen = STATES[screen.value] ?? "unknown";
+      }
+    } catch {}
+    return result;
+  },
+};
+
+const isBlocked = state => state === "denied" || state === "restricted";
+
+/** The devices a Gecko media request asked for. */
+function requested(request) {
+  const types = request?.requestTypes ?? [];
+  return [["Camera", "camera"], ["Microphone", "microphone"], ["Screen", "screen"]]
+    .filter(([type]) => types.includes(type)).map(([, kind]) => kind);
+}
+
+/** Opens one System Settings privacy pane, through the runtime when it's running. */
+export async function openPrivacyPane(kind) {
+  try {
+    await lazy.LimaBridge.request("system.openSettings", { pane: kind });
+  } catch {
+    const page = Services.io.newURI(`x-apple.systempreferences:com.apple.preference.security?${PANES[kind]}`);
+    Cc["@mozilla.org/uriloader/external-protocol-service;1"].getService(Ci.nsIExternalProtocolService)
+      .loadURI(page, Services.scriptSecurityManager.getSystemPrincipal());
+  }
+}
+
+/** Shows (or refreshes) the bar on `browser`'s tab for the `kinds` macOS blocks. */
+export async function showMacBlocked(browser, kinds) {
+  const win = browser?.ownerDocument?.defaultView;
+  if (!win?.gBrowser || !kinds.length) return null;
+  const box = win.gBrowser.getNotificationBox(browser);
+  box.getNotificationWithValue(BLOCKED_BAR)?.close();
+  const notification = await box.appendNotification(BLOCKED_BAR, {
+    label: `macOS is blocking Lima's ${deviceNames(kinds)}.`,
+    priority: box.PRIORITY_WARNING_HIGH,
+  }, [{
+    label: "Open System Settings",
+    // The first device still blocked, so a second click goes to the next pane.
+    callback: () => {
+      const access = MacAccess.read(kinds);
+      openPrivacyPane(kinds.find(kind => isBlocked(access[kind])) ?? kinds[0]);
+      return true;
+    },
+  }]);
+  notification.limaKinds = kinds;
+  watchForAccess(win);
+  return notification;
+}
+
+/** Back in Lima with access granted: offer to try again. */
+export async function checkMacAccess(win) {
+  for (const tab of win.gBrowser?.tabs ?? []) {
+    if (!tab.linkedPanel) continue;
+    const browser = tab.linkedBrowser;
+    const box = win.gBrowser.getNotificationBox(browser);
+    const bar = box.getNotificationWithValue(BLOCKED_BAR);
+    if (!bar?.limaKinds || bar.limaGranted) continue;
+    const kinds = bar.limaKinds;
+    const access = MacAccess.read(kinds);
+    const still = kinds.filter(kind => isBlocked(access[kind]));
+    if (still.length === kinds.length) continue;
+    if (still.length) { await showMacBlocked(browser, still); continue; }
+    bar.close();
+    // A running call keeps going: the site asks again when you turn the device on.
+    const live = callProtection(tab) === "active";
+    const granted = await box.appendNotification(BLOCKED_BAR, {
+      label: live ? `macOS now allows Lima's ${deviceNames(kinds)}. Turn it on again in the call.`
+        : `macOS now allows Lima's ${deviceNames(kinds)}.`,
+      priority: box.PRIORITY_INFO_HIGH,
+    }, live ? [] : [{ label: "Try Again", callback: () => { browser.reload(); return false; } }]);
+    granted.limaKinds = kinds;
+    granted.limaGranted = true;
+  }
+}
+
+function watchForAccess(win) {
+  if (win.limaWatchingMacAccess) return;
+  win.limaWatchingMacAccess = true;
+  // You grant access in System Settings, then come back to Lima: no polling.
+  win.addEventListener("activate", () => checkMacAccess(win).catch(error => Cu.reportError(error)));
+}
+
+/** Gecko's quiet refusal, made visible. Installed once for every window. */
+export function installMacAccessWatch() {
+  if (watching) return;
+  watching = true;
+  const { WebRTCParent } = ChromeUtils.importESModule("resource:///actors/WebRTCParent.sys.mjs");
+  const deny = WebRTCParent.prototype.denyRequestNoPermission;
+  // Override: Gecko refuses without a word when macOS blocks Lima; the brief asks Lima to say so (priority 1).
+  WebRTCParent.prototype.denyRequestNoPermission = function (request, ...rest) {
+    const result = deny.call(this, request, ...rest);
+    try {
+      const browser = this.browsingContext?.top?.embedderElement;
+      const kinds = requested(request);
+      const access = MacAccess.read(kinds);
+      const shown = kinds.filter(kind => isBlocked(access[kind]));
+      showMacBlocked(browser, shown.length ? shown : kinds).catch(error => Cu.reportError(error));
+    } catch (error) {
+      Cu.reportError(error);
+    }
+    return result;
+  };
 }

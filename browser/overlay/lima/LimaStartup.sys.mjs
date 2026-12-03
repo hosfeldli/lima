@@ -81,6 +81,7 @@ export const LimaStartup = {
       });
       // Search results without AI answers or ads, YouTube without Shorts (Settings → Browsing).
       ChromeUtils.registerWindowActor("LimaSearchClean", {
+        parent: { esModuleURI: "resource://lima/actors/LimaSearchCleanParent.sys.mjs" },
         child: {
           esModuleURI: "resource://lima/actors/LimaSearchCleanChild.sys.mjs",
           events: { DOMDocElementInserted: { capture: true }, DOMContentLoaded: {} },

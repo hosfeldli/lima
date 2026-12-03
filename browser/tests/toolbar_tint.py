@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+"""The toolbar takes on the colour at the top of the page (LimaWebSurface).
+
+Serves a page with a theme-color (and a dark-mode one), a page whose sticky
+header changes colour as it scrolls, a plain white page and a gradient page,
+then checks the toolbar's colour, its text contrast, the fade, the cached
+colour on a tab switch and the setting. Pass a folder as the second argument
+to keep screenshots in light and dark mode.
+"""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import base64
+import json
+from pathlib import Path
+import sys
+import tempfile
+import threading
+
+from lima_fixture import Lima, run_script
+
+PAGES = {
+    "/theme": """<!doctype html><meta charset="utf-8"><title>Theme colour</title>
+<meta name="theme-color" content="#0b3d91" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#1a73e8">
+<body style="margin:0;font:16px system-ui"><header style="background:#1a73e8;color:white;padding:18px 24px">Theme colour</header>
+<p style="padding:24px">A page that names its colour.</p>""",
+    "/sticky": """<!doctype html><meta charset="utf-8"><title>Sticky header</title>
+<style>body{margin:0;font:16px system-ui} header{position:sticky;top:0;height:56px;background:#2e7d32;color:white;
+display:flex;align-items:center;padding:0 24px} header.scrolled{background:#0b2545} main{height:4000px;padding:24px}</style>
+<header>Sticky header</header><main>Scroll me.</main>
+<script>addEventListener("scroll", () => document.querySelector("header").classList.toggle("scrolled", scrollY > 200));</script>""",
+    "/plain": """<!doctype html><meta charset="utf-8"><title>Plain</title><body style="font:16px system-ui">A plain white page.""",
+    "/gradient": """<!doctype html><meta charset="utf-8"><title>Gradient</title><body style="margin:0">
+<div style="height:200px;background:linear-gradient(90deg,#ff512f,#dd2476)"></div>""",
+}
+
+
+class Pages(BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = PAGES.get(self.path.split("?")[0], "").encode()
+        self.send_response(200 if body else 404)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_):
+        pass
+
+
+COMMON = """
+const done = arguments[arguments.length - 1];
+const { LimaWebSurface } = ChromeUtils.importESModule("resource://lima/LimaWebSurface.sys.mjs");
+const { contrast } = ChromeUtils.importESModule("resource://lima-ui/web-surface.sys.mjs");
+const root = document.documentElement;
+const wrapper = document.getElementById("zen-appcontent-navbar-wrapper");
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const parse = text => { const c = InspectorUtils.colorToRGBA(text); return { r: c.r, g: c.g, b: c.b, a: c.a }; };
+const over = (top, bottom) => ({ r: Math.round(top.r * top.a + bottom.r * (1 - top.a)), g: Math.round(top.g * top.a + bottom.g * (1 - top.a)),
+  b: Math.round(top.b * top.a + bottom.b * (1 - top.a)), a: 1 });
+async function waitFor(check, message) {
+  for (let i = 0; i < 100; i++) { const value = check(); if (value) return value; await sleep(50); }
+  throw new Error(message + " " + JSON.stringify(state()));
+}
+function state() {
+  const style = getComputedStyle(wrapper);
+  const bg = parse(style.backgroundColor);
+  const ink = root.style.getPropertyValue("--lima-tint-ink");
+  const field = root.style.getPropertyValue("--lima-tint-field");
+  const fieldColor = field ? over(parse(field), bg) : null;
+  return { tint: root.getAttribute("lima-tint"), background: style.backgroundColor, ink, field,
+    textContrast: ink ? +contrast(parse(ink), bg).toFixed(2) : null,
+    fieldContrast: ink ? +contrast(parse(ink), fieldColor).toFixed(2) : null,
+    transition: style.transitionDuration, current: LimaWebSurface.current(window) };
+}
+const run = task => task().then(done, error => done({ error: String(error), stack: error.stack }));
+"""
+
+TINTED = COMMON + """
+const [expected] = arguments;
+run(async () => {
+  await waitFor(() => { const now = state(); return now.background === expected && now.tint; }, "Expected the toolbar to turn " + expected);
+  const now = state();
+  if (now.textContrast < 4.5 || now.fieldContrast < 4.5) throw new Error("Toolbar text below 4.5:1 " + JSON.stringify(now));
+  if (!now.transition.split(",").some(part => part.trim() === "0.18s")) throw new Error("No 180 ms fade " + now.transition);
+  return now;
+});
+"""
+
+NEUTRAL = COMMON + """
+run(async () => {
+  await sleep(400);
+  await waitFor(() => !root.hasAttribute("lima-tint") && LimaWebSurface.current(window), "Expected the neutral toolbar");
+  return state();
+});
+"""
+
+TAB_SWITCH = COMMON + """
+const [first, second, firstColor] = arguments;
+run(async () => {
+  const original = gBrowser.selectedTab;
+  const opened = [];
+  for (const url of [first, second]) {
+    const tab = gBrowser.addTrustedTab(url);
+    gBrowser.selectedTab = tab;
+    opened.push(tab);
+    await waitFor(() => LimaWebSurface.current(window)?.colors, "Tab did not report a colour: " + url);
+  }
+  // Back to the first tab: its cached colour shows at once, with no neutral flash.
+  const seen = [];
+  const observer = new MutationObserver(() => seen.push(root.getAttribute("lima-tint")));
+  observer.observe(root, { attributes: true, attributeFilter: ["lima-tint"] });
+  gBrowser.selectedTab = opened[0];
+  const immediate = root.style.getPropertyValue("--lima-tint-background");
+  const instant = root.hasAttribute("lima-tint-instant");
+  await sleep(300);
+  observer.disconnect();
+  gBrowser.selectedTab = original;
+  for (const tab of opened) gBrowser.removeTab(tab);
+  if (immediate !== firstColor || !instant || seen.includes(null)) {
+    throw new Error("Tab switch flickered " + JSON.stringify({ immediate, instant, seen }));
+  }
+  return { immediate, seen };
+});
+"""
+
+SETTING = COMMON + """
+run(async () => {
+  Services.prefs.setBoolPref("lima.toolbar.tint", false);
+  await waitFor(() => !root.hasAttribute("lima-tint"), "The setting didn't turn the tint off");
+  Services.prefs.clearUserPref("lima.toolbar.tint");
+  await waitFor(() => root.hasAttribute("lima-tint"), "The setting didn't turn the tint back on");
+  return state();
+});
+"""
+
+
+def navigate(lima, url):
+    lima.send("Marionette:SetContext", {"value": "content"})
+    lima.send("WebDriver:Navigate", {"url": url})
+
+
+def content(lima, script):
+    lima.send("Marionette:SetContext", {"value": "content"})
+    return lima.send("WebDriver:ExecuteScript", {"script": script, "args": []})["value"]
+
+
+def screenshot(lima, folder, name):
+    if not folder:
+        return
+    lima.send("Marionette:SetContext", {"value": "chrome"})
+    data = lima.send("WebDriver:TakeScreenshot", {"full": False})["value"]
+    path = Path(folder) / f"{name}.png"
+    path.write_bytes(base64.b64decode(data))
+    print("screenshot", path)
+
+
+def check(result, label):
+    if isinstance(result, dict) and result.get("error"):
+        raise RuntimeError(f"{label}: {result['error']}")
+    return result
+
+
+def main(app, shots=None):
+    if shots:
+        Path(shots).mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="lima-tint-", dir="/tmp") as folder:
+        lima = Lima(app, Path(folder))
+        with ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            base = f"http://127.0.0.1:{server.server_address[1]}"
+            results = {}
+            try:
+                lima.start()
+                # Light first, whatever this Mac's appearance is.
+                lima.run('const done = arguments[arguments.length - 1]; Services.prefs.setStringPref("lima.theme", "light");'
+                         'Services.prefs.setIntPref("layout.css.prefers-color-scheme.content-override", 1); done(true);')
+                navigate(lima, f"{base}/plain")
+                results["plain"] = check(run_script(lima.send, "chrome", NEUTRAL), "plain page")
+                screenshot(lima, shots, "tint-plain-light")
+                navigate(lima, f"{base}/gradient")
+                results["gradient"] = check(run_script(lima.send, "chrome", NEUTRAL), "gradient page")
+                navigate(lima, f"{base}/theme")
+                results["theme"] = check(run_script(lima.send, "chrome", TINTED, ["rgb(26, 115, 232)"]), "theme-color")
+                screenshot(lima, shots, "tint-theme-color-light")
+                navigate(lima, f"{base}/sticky")
+                results["sticky"] = check(run_script(lima.send, "chrome", TINTED, ["rgb(46, 125, 50)"]), "sticky header")
+                screenshot(lima, shots, "tint-sticky-top")
+                content(lima, "window.scrollTo(0, 800);")
+                results["scrolled"] = check(run_script(lima.send, "chrome", TINTED, ["rgb(11, 37, 69)"]), "sticky header after scrolling")
+                screenshot(lima, shots, "tint-sticky-scrolled")
+                content(lima, "window.scrollTo(0, 0);")
+                results["scrolledBack"] = check(run_script(lima.send, "chrome", TINTED, ["rgb(46, 125, 50)"]), "back at the top")
+                results["setting"] = check(run_script(lima.send, "chrome", SETTING), "setting")
+                results["tabSwitch"] = check(run_script(lima.send, "chrome", TAB_SWITCH, [f"{base}/theme", f"{base}/sticky", "rgb(26, 115, 232)"]), "tab switch")
+                # Dark mode: Lima's dark chrome, and the page's dark theme-color.
+                lima.run('const done = arguments[arguments.length - 1]; Services.prefs.setStringPref("lima.theme", "dark");'
+                         'Services.prefs.setIntPref("layout.css.prefers-color-scheme.content-override", 0); done(true);')
+                navigate(lima, f"{base}/theme?dark")
+                results["themeDark"] = check(run_script(lima.send, "chrome", TINTED, ["rgb(11, 61, 145)"]), "dark theme-color")
+                screenshot(lima, shots, "tint-theme-color-dark")
+                navigate(lima, f"{base}/sticky?dark")
+                results["stickyDark"] = check(run_script(lima.send, "chrome", TINTED, ["rgb(46, 125, 50)"]), "sticky header, dark")
+                screenshot(lima, shots, "tint-sticky-dark")
+                navigate(lima, f"{base}/plain?dark")
+                screenshot(lima, shots, "tint-plain-dark")
+                print(json.dumps(results, indent=2))
+            except Exception:
+                log = Path(folder) / "browser.log"
+                if log.exists():
+                    print(log.read_text(errors="replace")[-6000:], file=sys.stderr)
+                raise
+            finally:
+                server.shutdown()
+                if getattr(lima, "process", None) is not None:
+                    lima.shut_down()
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]).resolve(), sys.argv[2] if len(sys.argv) > 2 else None)
