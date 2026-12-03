@@ -10,6 +10,9 @@ struct MCPPrompt: Sendable {
         case grant
         /// Shows a bulk action first: one confirm button and Don't Allow.
         case preview
+        /// The one sign-off for an app: what it can and can never do, Allow
+        /// and Don't Allow.
+        case signoff
     }
 
     var kind: Kind
@@ -70,8 +73,9 @@ actor MCPApprovals {
     func reply(_ runtime: Runtime, id: String, choice: String, remember: Bool) {
         guard let pending = requests[id] else { return }
         let scoped = pending.prompt["kind"]?.stringValue == "grant" && pending.prompt["scopeButton"]?.stringValue != nil
+        let signoff = pending.prompt["kind"]?.stringValue == "signoff"
         let result: Result<MCPGrant.Duration, Error> = switch choice {
-        case "once": .success(.once)
+        case "once": .success(signoff ? .always : .once)
         case "scope" where scoped: .success(remember ? .always : .session)
         default: .failure(BridgeError(.notAuthorized, "The request wasn't allowed in Lima."))
         }

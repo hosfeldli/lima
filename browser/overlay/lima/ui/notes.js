@@ -1377,6 +1377,80 @@ async function renderClassic(app, note) {
 
 // MARK: Canvas
 
+// MARK: Canvas items
+
+/* Shared by canvases and research boards: how a block looks (colour from
+ * Lima's palette, shape, text style), what's inside it, and connectors with
+ * their colour, dashes and arrowheads (LimaNotes CanvasStyle). */
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function styleBlock(node, block) {
+  const style = block.style ?? {};
+  if (style.color) node.dataset.color = style.color;
+  if (style.shape || block.type === "shape") node.dataset.shape = style.shape ?? "rounded";
+  if (style.fontSize) node.style.fontSize = `${style.fontSize}px`;
+  if (style.align) node.style.textAlign = style.align;
+  if (style.bold) node.style.fontWeight = "650";
+  if (block.groupID) node.dataset.frame = block.groupID;
+}
+
+function blockContent(block) {
+  switch (block.type) {
+    case "image": {
+      const img = el("img", { alt: block.style?.alt ?? "" });
+      attachmentURL(block.content).then(url => { img.src = url; }).catch(() => {});
+      return [img];
+    }
+    case "text":
+    case "sticky":
+      return [markdown(block.content, { embeds: block.type === "text" })];
+    case "shape":
+      return [el("span", { class: "shape-label", text: block.content })];
+    case "frame":
+      return [el("div", { class: "frame-title", text: block.content || "Frame" })];
+    case "card": {
+      let card = null;
+      try { card = JSON.parse(block.content); } catch {}
+      return card ? [el("strong", { text: card.title }), card.body ? markdown(card.body) : ""] : [];
+    }
+    default:
+      return [el("span", { class: "block-text", text: block.content })];
+  }
+}
+
+/** Arrowhead markers that take each connector's own colour. */
+function connectorMarkers(svg) {
+  const defs = document.createElementNS(SVG_NS, "defs");
+  for (const [id, path] of [["lima-arrow-end", "M0,0 L8,4 L0,8 z"], ["lima-arrow-start", "M8,0 L0,4 L8,8 z"]]) {
+    const marker = document.createElementNS(SVG_NS, "marker");
+    for (const [name, value] of [["id", id], ["viewBox", "0 0 8 8"], ["refX", id.endsWith("end") ? "7" : "1"], ["refY", "4"],
+      ["markerWidth", "8"], ["markerHeight", "8"], ["orient", "auto"], ["markerUnits", "userSpaceOnUse"]]) marker.setAttribute(name, value);
+    const head = document.createElementNS(SVG_NS, "path");
+    head.setAttribute("d", path);
+    head.setAttribute("fill", "context-stroke");
+    marker.append(head);
+    defs.append(marker);
+  }
+  svg.append(defs);
+}
+
+/** Where a line from the centre of `a` towards `b` leaves `a`'s box. */
+function edgePoint(a, b) {
+  const [cx, cy] = [a.x + a.width / 2, a.y + a.height / 2];
+  const [dx, dy] = [b.x + b.width / 2 - cx, b.y + b.height / 2 - cy];
+  if (!dx && !dy) return [cx, cy];
+  const scale = Math.min(Math.abs(a.width / 2 / (dx || 1e-9)), Math.abs(a.height / 2 / (dy || 1e-9)));
+  return [cx + dx * Math.min(1, scale), cy + dy * Math.min(1, scale)];
+}
+
+function styleConnector(line, connection) {
+  if (connection.color) line.style.stroke = `var(--canvas-${connection.color}-ink)`;
+  if (connection.dashed) line.setAttribute("stroke-dasharray", "6 4");
+  const arrow = connection.arrow ?? "end";
+  if (arrow !== "none") line.setAttribute("marker-end", "url(#lima-arrow-end)");
+  if (arrow === "both") line.setAttribute("marker-start", "url(#lima-arrow-start)");
+}
+
 async function renderCanvas(app, note) {
   let selected = null;
   let connectFrom = null;
@@ -1474,14 +1548,17 @@ async function renderCanvas(app, note) {
   function draw() {
     surface.replaceChildren(svg);
     svg.replaceChildren();
+    connectorMarkers(svg);
     const byId = new Map(note.blocks.map(b => [b.id, b]));
     for (const c of note.connections) {
       const a = byId.get(c.from), b = byId.get(c.to);
       if (!a || !b) continue;
       const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
-      line.setAttribute("x1", a.x + a.width / 2); line.setAttribute("y1", a.y + a.height / 2);
-      line.setAttribute("x2", b.x + b.width / 2); line.setAttribute("y2", b.y + b.height / 2);
-      line.setAttribute("stroke", "currentColor"); line.setAttribute("stroke-opacity", "0.45"); line.setAttribute("stroke-width", "2");
+      const [[x1, y1], [x2, y2]] = [edgePoint(a, b), edgePoint(b, a)];
+      line.setAttribute("x1", x1); line.setAttribute("y1", y1);
+      line.setAttribute("x2", x2); line.setAttribute("y2", y2);
+      line.setAttribute("class", "canvas-link");
+      styleConnector(line, c);
       svg.append(line);
       if (c.label) {
         const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
@@ -1499,17 +1576,10 @@ async function renderCanvas(app, note) {
     const node = el("div", {
       class: `block ${block.type}${selected === block.id ? " selected" : ""}`,
       style: { left: `${block.x}px`, top: `${block.y}px`, width: `${block.width}px`, height: `${block.height}px` },
-      tabindex: "0",
+      tabindex: "0", "data-id": block.id,
     });
-    if (block.type === "image") {
-      const img = el("img", { alt: "" });
-      attachmentURL(block.content).then(url => { img.src = url; });
-      node.append(img);
-    } else if (block.type === "text") {
-      node.append(markdown(block.content, { embeds: true }));
-    } else {
-      node.textContent = block.content;
-    }
+    styleBlock(node, block);
+    node.append(...blockContent(block));
     const handle = el("div", { class: "resize" });
     node.append(handle);
     node.addEventListener("lima-embed-remove", () => {
@@ -1555,7 +1625,7 @@ async function renderCanvas(app, note) {
       node.addEventListener("pointercancel", cancel);
     });
     node.addEventListener("dblclick", event => {
-      if (block.type === "image" || event.target.closest(".note-embed")) return;
+      if (block.type === "image" || block.type === "card" || event.target.closest(".note-embed")) return;
       node.contentEditable = "true";
       node.textContent = block.content;
       node.focus();
@@ -1710,6 +1780,7 @@ async function renderResearch(app, note) {
   function draw() {
     surface.replaceChildren(svg);
     svg.replaceChildren();
+    connectorMarkers(svg);
     const byId = new Map(note.blocks.map(block => [block.id, block]));
     for (const connection of note.connections) {
       const a = byId.get(connection.from), b = byId.get(connection.to);
@@ -1721,6 +1792,7 @@ async function renderResearch(app, note) {
       const [sy, ey] = forward ? [y1, y2] : [a.y + a.height, b.y];
       line.setAttribute("d", forward ? `M${sx},${sy} C${sx + 40},${sy} ${ex - 40},${ey} ${ex},${ey}` : `M${sx},${sy} L${ex},${ey}`);
       line.setAttribute("class", "research-link");
+      styleConnector(line, connection);
       svg.append(line);
       if (connection.label) {
         const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
@@ -1812,7 +1884,11 @@ async function renderResearch(app, note) {
       node.append(el("header", { class: "research-card-head" }, icon(cardIcon(card.kind)), el("span", { class: "research-kind", text: cardLabel(card.kind) }),
         card.author === "agent" && !card.edited ? el("span", { class: "research-badge", title: "Added by an agent", text: "AI" }) : null),
         el("div", { class: "research-title" }, done, el("strong", { text: card.title })), ...cardBody(card, block.id));
-    } else node.append(markdown(block.content));
+    } else {
+      node.classList.add(block.type);
+      styleBlock(node, block);
+      node.append(...blockContent(block));
+    }
     const handle = el("div", { class: "resize" });
     node.append(handle);
     node.addEventListener("pointerdown", event => {

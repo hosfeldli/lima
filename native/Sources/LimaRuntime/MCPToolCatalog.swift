@@ -5,7 +5,7 @@ import LimaProtocol
 /// Every tool Lima offers to apps that connect to it, grouped by prefix.
 /// docs/architecture/mcp-server.md lists them for people and AI developers.
 extension MCPTools {
-    static let catalog: [MCPToolDefinition] = contextTools + tabTools + pageTools + organizeTools + noteTools + placesTools + utilityTools
+    static let catalog: [MCPToolDefinition] = contextTools + tabTools + pageTools + organizeTools + noteTools + canvasTools + placesTools + utilityTools
 
     // MARK: Shared output shapes
 
@@ -527,7 +527,6 @@ extension MCPTools {
             let to = "Notes/" + insideNotes((call.string("folder") ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "/ ")))
             try await call.require(.notesWrite, scope: MCPScope.folder(to), "move the note \(quoted(note.title)) to \(to)",
                                    scopeButton: "Allow for This Folder")
-            try await call.previewIfBulk("notes", limit: MCPAccess.bulkNotes, items: [(note.id, note.title)], question: "change several notes", confirm: "Allow Changes")
             _ = try await call.browser("notesOrganize", ["noteId": .string(note.id), "folder": .string(insideNotes(to))])
             if from != "Elsewhere" { call.undo = .object(["kind": .string("noteMove"), "id": .string(note.id), "folder": .string(insideNotes(from))]) }
             return MCPResult("Moved \(quoted(note.title)) to \(to).", ["id": .string(note.id), "title": .string(note.title), "folder": .string(to)])
@@ -538,7 +537,6 @@ extension MCPTools {
             properties: ["id": string("A note id.")], required: ["id"], hints: .changeAgain, output: noteRef
         ) { call in
             let (note, _) = try await requireNote(call, .notesWrite, id: call.string("id") ?? "")
-            try await call.previewIfBulk("notes", limit: MCPAccess.bulkNotes, items: [(note.id, note.title)], question: "change several notes", confirm: "Allow Changes")
             _ = try await call.browser("notesArchive", ["noteId": .string(note.id)])
             call.undo = .object(["kind": .string("noteUnarchive"), "id": .string(note.id)])
             return MCPResult("Archived \(quoted(note.title)).", ["id": .string(note.id), "title": .string(note.title), "folder": .string("Notes/Archive")])

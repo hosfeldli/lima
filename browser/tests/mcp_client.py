@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Exercise the optional MCP HTTP and stdio clients using synthetic servers."""
+"""Exercise connections Lima made to other MCP servers (HTTP and stdio) using
+synthetic servers: they keep working from ⌘K after Lima 6.1 removed the
+Settings form, and Integrations names them."""
 import http.server
 import json
 from pathlib import Path
@@ -86,66 +88,50 @@ class FixtureServer(http.server.BaseHTTPRequestHandler):
         self.end_headers()
 
 
-UI = r"""
+# Lima 6.1 dropped the Settings form for adding connections to other MCP
+# servers. Connections made before keep working: this drives them through
+# the same runtime methods ⌘K and Automations use.
+CONNECT = r"""
 const done = arguments[arguments.length - 1];
 const config = arguments[0];
 (async () => {
+  const { LimaBridge } = ChromeUtils.importESModule("resource://lima/LimaBridge.sys.mjs");
+  const request = (method, params) => LimaBridge.request(method, params);
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-  const until = async query => {
-    for (let i = 0; i < 80; i++) {
-      const value = query();
-      if (value) return value;
-      await wait(100);
-    }
-    throw new Error("Timed out at " + (document.querySelector(".mcp-connections [role=status]")?.textContent || document.title));
-  };
-  const root = await until(() => document.querySelector(".mcp-connections"));
-  const byText = value => [...root.querySelectorAll("button")].find(button => button.textContent === value);
-  const label = (root, value) => [...root.querySelectorAll("label")].find(item => item.firstChild?.textContent === value);
-  const enter = (root, key, value) => { label(root, key).querySelector("input,textarea").value = value; };
-  // Tool forms come from schema-form: labels point at their controls.
-  const fill = (root, key, value) => {
-    const found = [...root.querySelectorAll("label.lima-form-label")].find(item => item.textContent.trim().toLowerCase() === key.toLowerCase());
-    document.getElementById(found.htmlFor).value = value;
-  };
-  const form = root.querySelector("form");
-  form.parentElement.open = true;
-  enter(form, "Name", config.name);
-  const transport = form.querySelector("select");
-  transport.value = config.transport;
-  transport.dispatchEvent(new Event("change", { bubbles: true }));
-  if (config.transport === "stdio") {
-    enter(form, "Executable", config.executable);
-    enter(form, "Arguments", config.arguments.join("\n"));
-  } else enter(form, "Endpoint", config.endpoint);
-  byText("Add Connection").click();
-  const row = await until(() => [...root.querySelectorAll(".mcp-connection-list .row")].find(item => item.firstChild?.textContent === config.name));
-  row.querySelector("button").click();
-  const tools = await until(() => root.querySelector("select[aria-label='MCP tool']"));
-  tools.value = "double";
-  tools.dispatchEvent(new Event("change", { bubbles: true }));
-  const run = await until(() => byText("Run Tool"));
-  byText("Pin Tool").click();
-  await until(() => byText("Unpin Tool"));
-  fill(run.form, "value", "21");
-  run.click();
-  await until(() => root.querySelector("pre:not([hidden])")?.textContent.includes("42"));
-  const resource = await until(() => byText("Example"));
-  resource.click();
-  await until(() => root.querySelector("pre:not([hidden])")?.textContent.includes("Example resource"));
+  const id = Services.uuid.generateUUID().toString().slice(1, -1);
+  const params = config.transport === "stdio" ? { executable: config.executable, arguments: config.arguments } : { endpoint: config.endpoint };
+  const connection = await request("mcp.connection.add", { name: config.name, transport: config.transport, ...params });
+  const inspected = await request("mcp.connection.inspect", { id: connection.id, requestId: id });
+  if (!inspected.tools.some(tool => tool.name === "double")) return "no tool";
+  const pinned = await request("mcp.connection.pin", { id: connection.id, name: "double", pinned: true });
+  if (!pinned.includes("double")) return "not pinned";
+  const doubled = await request("mcp.connection.tool", { id: connection.id, name: "double", arguments: { value: 21 }, requestId: Services.uuid.generateUUID().toString().slice(1, -1) });
+  if (!JSON.stringify(doubled).includes("42")) return "tool: " + JSON.stringify(doubled);
+  const resource = await request("mcp.connection.resource", { id: connection.id, uri: "fixture://note", requestId: Services.uuid.generateUUID().toString().slice(1, -1) });
+  if (!JSON.stringify(resource).includes("Example resource")) return "resource: " + JSON.stringify(resource);
   if (config.transport === "http") {
-    fill(run.form, "value", "99");
-    run.click();
-    const cancel = await until(() => {
-      const button = byText("Cancel Request");
-      return button && !button.hidden && button;
-    });
-    await wait(250);
-    cancel.click();
-    await until(() => cancel.hidden && /cancel/i.test(root.querySelector("[role=status]")?.textContent ?? ""));
+    const slow = Services.uuid.generateUUID().toString().slice(1, -1);
+    const running = request("mcp.connection.tool", { id: connection.id, name: "double", arguments: { value: 99 }, requestId: slow }).then(() => "finished", error => String(error));
+    await wait(500);
+    await request("mcp.connection.cancel", { requestId: slow });
+    const outcome = await running;
+    if (!/cancel/i.test(outcome)) return "not cancelled: " + outcome;
   }
   return true;
 })().then(done, error => done({ error: String(error), stack: error.stack }));
+"""
+
+OLDER = r"""
+const done = arguments[arguments.length - 1];
+(async () => {
+  for (let i = 0; i < 80; i++) {
+    const older = document.querySelector(".mcp-older");
+    if (older) return arguments[0].every(name => older.textContent.includes(name)) && older.textContent.includes("keep working")
+      && !document.querySelector(".mcp-connections, select[aria-label='Transport']");
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  return "no note about older connections";
+})().then(done, error => done(String(error)));
 """
 
 SEARCH = r"""
@@ -188,23 +174,34 @@ def main(app):
                 lima = Lima(app, Path(directory))
                 try:
                     lima.start()
-                    lima.send("Marionette:SetContext", {"value": "content"})
-                    settings = "about:lima?view=integrations&section=integrations"
+                    names = []
                     for config in (
                         {"transport": "http", "name": "HTTP fixture", "endpoint": f"http://127.0.0.1:{server.server_port}/mcp"},
                         {"transport": "stdio", "name": "Local fixture", "executable": sys.executable,
                          "arguments": [str(Path(__file__).resolve()), "--stdio"]},
                     ):
-                        lima.send("WebDriver:Navigate", {"url": settings})
-                        reply = run_script(lima.send, "content", UI, [config])
+                        reply = run_script(lima.send, "chrome", CONNECT, [config])
                         if reply is not True:
                             raise RuntimeError(f"{config['transport']} client: {reply}")
+                        names.append(config["name"])
+                    # Integrations has no form for new ones; it names the older ones.
+                    bridge_on = run_script(lima.send, "chrome", """
+                      const done = arguments[arguments.length - 1];
+                      const { LimaBridge } = ChromeUtils.importESModule("resource://lima/LimaBridge.sys.mjs");
+                      LimaBridge.request("mcp.external", { enabled: true }).then(() => done(true), error => done(String(error)));
+                    """)
+                    assert bridge_on is True, bridge_on
+                    lima.send("Marionette:SetContext", {"value": "content"})
+                    lima.send("WebDriver:Navigate", {"url": "about:lima?view=integrations&section=integrations"})
+                    reply = run_script(lima.send, "content", OLDER, [names])
+                    if reply is not True:
+                        raise RuntimeError(f"Integrations: {reply}")
                     reply = lima.run(SEARCH)
                     if reply is not True:
                         raise RuntimeError(f"Connected MCP tools did not run from the command palette: {reply}")
                     if not FixtureServer.cancelled.is_set():
                         raise RuntimeError("The HTTP server did not receive a cancellation message.")
-                    print("MCP discovery, forms, tools, resources, cancellation, and command palette tools passed.")
+                    print("Older MCP connections: discovery, tools, resources, cancellation, the Integrations note and command palette tools passed.")
                 finally:
                     if getattr(lima, "process", None) is not None:
                         lima.shut_down()

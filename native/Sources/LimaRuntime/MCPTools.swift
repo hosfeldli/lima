@@ -103,24 +103,35 @@ final class MCPCall: @unchecked Sendable {
     /// An ISO 8601 date or date-time argument, in milliseconds.
     func time(_ key: String) -> Double? { string(key).flatMap(MCPTools.time) }
 
-    /// Goes ahead if the app holds a grant covering `scope`; otherwise asks.
-    /// "Allow Once" covers this call only. A refusal tells the app what was
-    /// refused and that the user can still allow it.
+    /// Goes ahead if the app holds a grant covering `scope`. An app you
+    /// haven't signed off on asks once, for everything (the sign-off); after
+    /// that nothing asks. A capability you revoked later is refused quietly.
     func require(_ capability: MCPCapability, scope: String = MCPScope.all, _ question: String,
-                 detail: String? = nil, scopeButton: String? = "Always Allow") async throws {
+                 detail: String? = nil, scopeButton: String? = nil) async throws {
         if await runtime.mcpAccess.allows(connection.id, session: context.session, capability, scope: scope) { return }
-        let duration: MCPGrant.Duration
-        do {
-            duration = try await runtime.askMCP(MCPPrompt(kind: .grant, connection: connection.id, client: name,
-                question: "\(name) wants to \(question)", detail: detail, scopeButton: scopeButton), context: context)
-        } catch let refused as BridgeError where refused.code == .notAuthorized || refused.code == .deadlineExceeded {
-            throw MCPTools.refusal(refused, asked: "to \(question)", capability: capability)
+        if await runtime.mcpAccess.signedOff(connection.id) {
+            throw BridgeError(.notAuthorized, "The user turned off “\(capability.label)” for \(name) in Lima, so you can't \(question). "
+                + "Tell them what you need; they can allow it again in Lima's Settings → Integrations.")
         }
-        try await runtime.mcpAccess.grant(connection.id, session: context.session, capability, scope: scope, duration: duration)
+        let summary = MCPAccess.signOffSummary
+        let can = (summary["can"]?.arrayValue ?? []).compactMap(\.stringValue)
+        let never = (summary["never"]?.arrayValue ?? []).compactMap(\.stringValue)
+        do {
+            _ = try await runtime.askMCP(MCPPrompt(kind: .signoff, connection: connection.id, client: name,
+                question: "\(name) wants to use Lima",
+                detail: "It will work without asking again, and every action is listed in Settings → Integrations with Undo. It can never: "
+                    + never.map { $0.prefix(1).lowercased() + $0.dropFirst() }.joined(separator: "; ") + ".",
+                items: can, confirmButton: "Allow"), context: context)
+        } catch let refused as BridgeError where refused.code == .notAuthorized || refused.code == .deadlineExceeded {
+            throw MCPTools.refusal(refused, asked: "to use Lima", capability: capability)
+        }
+        await runtime.mcpAccess.signOff(connection.id, name: name)
+        runtime.broadcast("mcp.access.changed", .object(["connection": .string(connection.id)]))
     }
 
-    /// Bulk actions (closing more than 5 tabs, editing more than 3 notes in
-    /// a short time) always show what will change first, even when granted.
+    /// Closing more than 5 tabs in a short time always shows what will
+    /// change first, even after sign-off. Note edits never preview: each is
+    /// undoable in the activity log.
     func previewIfBulk(_ kind: String, limit: Int, items: [(id: String, label: String)], question: String, confirm: String) async throws {
         guard let window = await runtime.mcpAccess.bulk(connection.id, kind: kind, targets: items.map { $0.id + "\u{1F}" + $0.label }, limit: limit)
         else { return }
@@ -245,10 +256,30 @@ enum MCPTools {
                 if let minimum = schema["minimum"]?.doubleValue, number < minimum { return "argument '\(name)' must be at least \(Int(minimum))" }
                 if let maximum = schema["maximum"]?.doubleValue, number > maximum { return "argument '\(name)' must be at most \(Int(maximum))" }
             case "boolean": if value.boolValue == nil { return "argument '\(name)' must be true or false" }
+            case "number":
+                guard let number = value.doubleValue, number.isFinite else { return "argument '\(name)' must be a number" }
+                if let minimum = schema["minimum"]?.doubleValue, number < minimum { return "argument '\(name)' must be at least \(minimum)" }
+                if let maximum = schema["maximum"]?.doubleValue, number > maximum { return "argument '\(name)' must be at most \(maximum)" }
             case "array":
-                guard let items = value.arrayValue, items.allSatisfy({ $0.stringValue != nil }) else { return "argument '\(name)' must be a list of strings" }
+                let objects = schema["items"]?["type"]?.stringValue == "object"
+                guard let items = value.arrayValue else { return "argument '\(name)' must be a list" }
                 let maximum = schema["maxItems"]?.doubleValue.map { Int($0) } ?? 200
                 if items.count > maximum { return "argument '\(name)' has more than \(maximum) items" }
+                if !objects {
+                    guard items.allSatisfy({ $0.stringValue != nil }) else { return "argument '\(name)' must be a list of strings" }
+                } else if let itemSchema = schema["items"] {
+                    // Each item is checked like a tool's arguments, one level down.
+                    let fields = itemSchema["properties"]?.objectValue ?? [:]
+                    let needed = (itemSchema["required"]?.arrayValue ?? []).compactMap(\.stringValue)
+                    for (index, item) in items.enumerated() {
+                        guard item.objectValue != nil else { return "\(name)[\(index)] must be an object" }
+                        if let problem = validate(item, properties: fields, required: needed) {
+                            return "\(name)[\(index)]: " + problem.replacingOccurrences(of: "argument '", with: "'")
+                        }
+                    }
+                }
+            case "object":
+                if value.objectValue == nil { return "argument '\(name)' must be an object" }
             default: break
             }
         }
@@ -288,7 +319,7 @@ enum MCPTools {
         guard !error.message.contains("turned off"), !error.message.contains("open Lima") else { return error }
         let what = (" " + asked + " ").replacingOccurrences(of: " your ", with: " their ").trimmingCharacters(in: .whitespaces)
         let reason = error.code == .deadlineExceeded ? "Nobody answered in Lima in time, so you weren't allowed" : "The user didn't allow you"
-        return BridgeError(error.code, "\(reason) \(what). If they want you to, they can allow it when Lima asks again: tell them what you need and try again.")
+        return BridgeError(error.code, "\(reason) \(what). If they want you to, they can connect you in Lima's Settings → Integrations, or allow it when Lima asks again: tell them what you need and try again.")
     }
 
     // MARK: Schema builders
@@ -539,8 +570,6 @@ enum MCPTools {
         if let revision, revision != note.revision {
             throw BridgeError(.badRequest, "The note \(quoted(note.title)) changed since revision \(revision) (it's at \(note.revision) now). Call notes_get to read it again.")
         }
-        try await call.previewIfBulk("notes", limit: MCPAccess.bulkNotes, items: [(note.id, note.title)],
-                                     question: "change several notes", confirm: "Allow Changes")
         let changed = try await call.runtime.notes.apply([.setMarkdown(markdown(note))], to: id, author: .agent("mcp:\(call.connection.id)"),
                                                           baseRevision: note.revision)
         call.undo = .object(["kind": .string("note"), "id": .string(id), "revision": .number(Double(changed.revision)),

@@ -68,6 +68,9 @@ public struct Note: Codable, Equatable, Sendable {
 public struct CanvasBlock: Codable, Equatable, Sendable {
     public enum BlockType: String, Codable, Sendable, CaseIterable {
         case text, image, table, drawing, flow, code, webpage, liveData, automation, linkedNote, card
+        /// A filled shape with a label (`style.shape`), a sticky note, and a
+        /// frame: a titled area other blocks sit in.
+        case shape, sticky, frame
     }
 
     public var id: String
@@ -80,8 +83,10 @@ public struct CanvasBlock: Codable, Equatable, Sendable {
     /// Text, Markdown, code, URL, attachment ID or linked note ID by type.
     public var content: String
     public var groupID: String?
+    /// Colour, shape and text style. Absent on blocks from before Lima 6.1.
+    public var style: CanvasStyle?
 
-    public init(id: String = UUID().uuidString, type: BlockType, x: Double, y: Double, width: Double = 240, height: Double = 120, z: Int = 0, content: String, groupID: String? = nil) {
+    public init(id: String = UUID().uuidString, type: BlockType, x: Double, y: Double, width: Double = 240, height: Double = 120, z: Int = 0, content: String, groupID: String? = nil, style: CanvasStyle? = nil) {
         self.id = id
         self.type = type
         self.x = x
@@ -91,6 +96,7 @@ public struct CanvasBlock: Codable, Equatable, Sendable {
         self.z = z
         self.content = content
         self.groupID = groupID
+        self.style = style
     }
 
     var frame: (minX: Double, minY: Double, maxX: Double, maxY: Double) { (x, y, x + width, y + height) }
@@ -102,16 +108,62 @@ public struct CanvasBlock: Codable, Equatable, Sendable {
 }
 
 public struct CanvasConnection: Codable, Equatable, Sendable {
+    public enum Arrow: String, Codable, Sendable, CaseIterable { case end, both, none }
+
     public var id: String
     public var from: String
     public var to: String
     public var label: String?
+    /// A palette colour name (CanvasStyle.colors); nil is the ink colour.
+    public var color: String?
+    public var dashed: Bool?
+    /// Where arrowheads go; nil is `end`.
+    public var arrow: Arrow?
 
-    public init(id: String = UUID().uuidString, from: String, to: String, label: String? = nil) {
+    public init(id: String = UUID().uuidString, from: String, to: String, label: String? = nil, color: String? = nil,
+                dashed: Bool? = nil, arrow: Arrow? = nil) {
         self.id = id
         self.from = from
         self.to = to
         self.label = label
+        self.color = color
+        self.dashed = dashed
+        self.arrow = arrow
+    }
+}
+
+/// How a canvas block looks. Colours are names from Lima's palette, so the
+/// Notebook draws them in light and dark from its own tokens.
+public struct CanvasStyle: Codable, Equatable, Sendable {
+    public static let colors = ["grey", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "lime"]
+    public enum Shape: String, Codable, Sendable, CaseIterable { case rectangle, rounded, ellipse, diamond, pill }
+    public enum Align: String, Codable, Sendable, CaseIterable { case left, center, right }
+
+    public var color: String?
+    public var shape: Shape?
+    /// Text size in points, 10–96.
+    public var fontSize: Double?
+    public var align: Align?
+    public var bold: Bool?
+    /// An image's description.
+    public var alt: String?
+
+    public init(color: String? = nil, shape: Shape? = nil, fontSize: Double? = nil, align: Align? = nil, bold: Bool? = nil, alt: String? = nil) {
+        self.color = color
+        self.shape = shape
+        self.fontSize = fontSize
+        self.align = align
+        self.bold = bold
+        self.alt = alt
+    }
+
+    /// Known colours only, sizes in range, a short description; nil when empty.
+    public var sanitized: CanvasStyle? {
+        var style = self
+        if let color, !Self.colors.contains(color) { style.color = nil }
+        style.fontSize = fontSize.map { min(96, max(10, $0.isFinite ? $0 : 14)) }
+        style.alt = alt.map { String($0.prefix(300)) }.flatMap { $0.isEmpty ? nil : $0 }
+        return style == CanvasStyle() ? nil : style
     }
 }
 
@@ -130,6 +182,13 @@ public enum NoteEdit: Codable, Equatable, Sendable {
     case moveBlock(id: String, x: Double, y: Double, width: Double, height: Double)
     case connect(CanvasConnection)
     case disconnect(id: String)
+    case setBlockStyle(id: String, style: CanvasStyle?)
+    /// Stacking order: higher draws on top.
+    case setBlockZ(id: String, z: Int)
+    /// Puts a block in a frame (a frame block's id) or takes it out (nil).
+    case setBlockGroup(id: String, group: String?)
+    /// Changes a connection's label, colour or arrows (not its ends).
+    case updateConnection(CanvasConnection)
 }
 
 public enum NoteEditError: Error, Equatable, CustomStringConvertible {
@@ -213,15 +272,54 @@ extension Note {
         case .disconnect(let id):
             guard let index = connections.firstIndex(where: { $0.id == id }) else { throw NoteEditError.connectionNotFound(id) }
             return .connect(connections.remove(at: index))
+        case .setBlockStyle(let id, let style):
+            guard let index = blocks.firstIndex(where: { $0.id == id }) else { throw NoteEditError.blockNotFound(id) }
+            defer { blocks[index].style = style }
+            return .setBlockStyle(id: id, style: blocks[index].style)
+        case .setBlockZ(let id, let z):
+            guard let index = blocks.firstIndex(where: { $0.id == id }) else { throw NoteEditError.blockNotFound(id) }
+            defer { blocks[index].z = z }
+            return .setBlockZ(id: id, z: blocks[index].z)
+        case .setBlockGroup(let id, let group):
+            guard let index = blocks.firstIndex(where: { $0.id == id }) else { throw NoteEditError.blockNotFound(id) }
+            defer { blocks[index].groupID = group }
+            return .setBlockGroup(id: id, group: blocks[index].groupID)
+        case .updateConnection(let connection):
+            guard let index = connections.firstIndex(where: { $0.id == connection.id }) else { throw NoteEditError.connectionNotFound(connection.id) }
+            let old = connections[index]
+            connections[index] = CanvasConnection(id: old.id, from: old.from, to: old.to, label: connection.label,
+                                                  color: connection.color, dashed: connection.dashed, arrow: connection.arrow)
+            return .updateConnection(old)
         }
+    }
+
+    /// This note with `edits` applied, as NotesService would apply them.
+    public func applying(_ edits: [NoteEdit]) throws -> Note {
+        var copy = self
+        for edit in copy.expandRemovals(edits) { _ = try copy.apply(edit) }
+        return copy
+    }
+
+    /// The edits that would undo `edits`, without changing this note.
+    /// Throws if any edit doesn't apply.
+    public func inverse(of edits: [NoteEdit]) throws -> [NoteEdit] {
+        var copy = self
+        var inverse: [NoteEdit] = []
+        for edit in copy.expandRemovals(edits) { inverse.insert(try copy.apply(edit), at: 0) }
+        return inverse
     }
 
     /// Expands a block removal into connection removals + block removal.
     func expandRemovals(_ edits: [NoteEdit]) -> [NoteEdit] {
-        edits.flatMap { edit -> [NoteEdit] in
+        // A connection already removed earlier in the list isn't removed twice.
+        var gone: Set<String> = []
+        return edits.flatMap { edit -> [NoteEdit] in
+            if case .disconnect(let id) = edit { gone.insert(id) }
+            if case .connect(let connection) = edit { gone.remove(connection.id) }
             guard case .removeBlock(let id) = edit else { return [edit] }
-            let attached = connections.filter { $0.from == id || $0.to == id }.map { NoteEdit.disconnect(id: $0.id) }
-            return attached + [edit]
+            let attached = connections.filter { ($0.from == id || $0.to == id) && !gone.contains($0.id) }
+            gone.formUnion(attached.map(\.id))
+            return attached.map { NoteEdit.disconnect(id: $0.id) } + [edit]
         }
     }
 }

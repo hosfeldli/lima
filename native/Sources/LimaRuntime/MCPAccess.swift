@@ -1,4 +1,5 @@
 import Foundation
+import LimaNotes
 import LimaProtocol
 import LimaStorage
 
@@ -24,10 +25,10 @@ enum MCPCapability: String, Codable, CaseIterable, Sendable {
         case .tabsRead: "See your open tabs"
         case .tabsManage: "Open, close and move tabs"
         case .navigation: "Go to pages in your tabs"
-        case .pageRead: "Read pages"
+        case .pageRead: "Read the pages in your tabs"
         case .organize: "Organize tabs and folders"
         case .notesRead: "Read notes"
-        case .notesWrite: "Change notes"
+        case .notesWrite: "Create and change notes, canvases and research boards"
         case .bookmarks: "Use bookmarks"
         case .history: "Use history"
         case .clipboard: "Read clipboard text"
@@ -35,8 +36,12 @@ enum MCPCapability: String, Codable, CaseIterable, Sendable {
         }
     }
 
-    /// The brief's default grants: tools are allowed, everything else asks.
+    /// Utilities need no sign-off; everything else comes with it.
     var allowedByDefault: Bool { self == .utilities }
+
+    /// What the sign-off sheet lists, in the order people read it.
+    static let signOffOrder: [MCPCapability] = [.tabsRead, .pageRead, .notesRead, .notesWrite, .organize, .tabsManage, .navigation,
+                                                .bookmarks, .history, .clipboard]
 
     /// What "Allow for This …" covers: a site for pages, a folder for notes,
     /// and the whole capability otherwise.
@@ -144,6 +149,8 @@ struct MCPAppConnection: Codable, Sendable, Equatable {
     var enabled: Bool
     var firstSeen: Double
     var lastSeen: Double
+    /// When you signed off on this app: it then works without asking.
+    var signedOffAt: Double? = nil
 }
 
 struct MCPGrant: Codable, Sendable, Equatable {
@@ -180,9 +187,9 @@ actor MCPAccess {
     static let activityCollection = "mcpActivity"
     static let keptActivity: Double = 30 * 86_400_000
     static let maximumActivity = 5000
-    /// Bulk actions always preview first, even when granted.
+    /// Closing many tabs at once previews first, even after sign-off. Note
+    /// edits are undoable one by one and never preview.
     static let bulkTabs = 5
-    static let bulkNotes = 3
     static let bulkWindow: Double = 120_000
 
     private let store: EncryptedStore
@@ -292,6 +299,7 @@ actor MCPAccess {
         await load()
         guard var connection = connections[id] else { throw BridgeError(.badRequest, "That app isn't connected to Lima.") }
         connection.enabled = enabled
+        if !enabled { connection.signedOffAt = nil }
         connections[id] = connection
         await saveConnections()
         guard !enabled else { return [] }
@@ -312,6 +320,34 @@ actor MCPAccess {
         let closing = clients.values.flatMap { $0 }
         for session in Array(sessions.keys) { endSession(session) }
         return closing
+    }
+
+    // MARK: Sign-off
+
+    /// One sign-off per app: every capability, everywhere, until you turn
+    /// the app off. Creates the app if it hasn't connected yet (Connect in
+    /// Settings signs off before the app's first call).
+    @discardableResult
+    func signOff(_ id: String, name: String? = nil) async -> MCPAppConnection {
+        await load()
+        let now = Self.now()
+        var connection = connections[id] ?? MCPAppConnection(id: id, name: name ?? id, enabled: true, firstSeen: now, lastSeen: now)
+        connection.enabled = true
+        connection.signedOffAt = now
+        connections[id] = connection
+        await saveConnections()
+        for capability in MCPCapability.signOffOrder {
+            alwaysGrants.removeAll { $0.connection == id && $0.capability == capability && $0.scope == MCPScope.all }
+            alwaysGrants.append(MCPGrant(id: UUID().uuidString, connection: id, capability: capability, scope: MCPScope.all,
+                                         duration: .always, session: nil, at: now))
+        }
+        await saveGrants()
+        return connection
+    }
+
+    func signedOff(_ id: String) async -> Bool {
+        await load()
+        return connections[id]?.signedOffAt != nil && connections[id]?.enabled == true
     }
 
     // MARK: Grants
@@ -399,6 +435,15 @@ actor MCPAccess {
     }
 }
 
+extension MCPAccess {
+    /// "Can" and "never" lists for the sign-off.
+    static var signOffSummary: JSONValue {
+        .object(["can": .array(MCPCapability.signOffOrder.map { .string($0.label) } + [.string(MCPCapability.utilities.label)]),
+                 "never": .array([.string("See passwords, passkeys or cookies"), .string("See private windows"),
+                                  .string("Run shell commands or open files"), .string("Change Lima's settings or install updates")])])
+    }
+}
+
 // MARK: Settings
 
 extension Runtime {
@@ -411,8 +456,25 @@ extension Runtime {
             return .array(await self.mcpAccess.list().map { item in
                 .object(["id": .string(item.connection.id), "name": .string(item.connection.name), "enabled": .bool(item.connection.enabled),
                          "live": .bool(item.live), "lastSeen": .number(item.connection.lastSeen),
+                         "signedOff": item.connection.signedOffAt.map(JSONValue.number) ?? .null,
                          "grants": .number(Double(grants.filter { $0.grant.connection == item.connection.id }.count))])
             })
+        }
+        // What an app can and can never do once you sign off: the same list
+        // the sheet and Settings → Integrations show.
+        register("mcp.access.signOffText") { _, context in
+            try Self.requireLocalSettings(context)
+            return MCPAccess.signOffSummary
+        }
+        // Connect in Settings: you sign off for an app before it first calls.
+        register("mcp.access.signOff") { [unowned self] params, context in
+            try Self.requireLocalSettings(context)
+            let name = String(try params.string("name").prefix(60))
+            let id = params.optionalString("id") ?? MCPAccess.connectionID(name)
+            guard id == MCPAccess.connectionID(id) else { throw BridgeError(.badRequest, "That isn't an app id.") }
+            await self.mcpAccess.signOff(id, name: name)
+            self.broadcast("mcp.access.changed", .object(["connection": .string(id)]))
+            return .object(["id": .string(id)])
         }
         register("mcp.access.setEnabled") { [unowned self] params, context in
             try Self.requireLocalSettings(context)
@@ -474,6 +536,15 @@ extension Runtime {
                 throw BridgeError(.badRequest, "This note changed since. Open it and use Undo in the note.")
             }
             _ = try await notes.apply([.setMarkdown(undo["markdown"]?.stringValue ?? "")], to: id, author: .user, baseRevision: note.revision)
+            return .object(["restored": .bool(true)])
+        case "canvas":
+            let note = try await notes.get(id)
+            guard note.revision == undo["revision"]?.intValue else {
+                throw BridgeError(.badRequest, "This canvas changed since. Open it and use Undo in the canvas.")
+            }
+            let inverse = try (undo["inverse"] ?? .array([])).decode(as: [NoteEdit].self)
+            do { _ = try await notes.apply(inverse, to: id, author: .user, baseRevision: note.revision) }
+            catch let error as NoteEditError { throw BridgeError(.badRequest, error.description) }
             return .object(["restored": .bool(true)])
         case "noteCreate":
             let note = try await notes.get(id)

@@ -35,10 +35,10 @@ condensed to its items.
 - [ ] Universal Search settings: several don't work. Review every setting for function
 
 ### Connections and MCP
-- [ ] Remove the MCP connections section in Settings; expand app connections instead
-- [ ] One-click connect to detected OpenCode, Codex and Claude
-- [ ] One sign-off when enabling MCP for an app, not a prompt for every action
-- [ ] MCP works while nobody is watching; an AI can build full canvas designs and research boards
+- [x] Remove the MCP connections section in Settings; expand app connections instead (6.1: one list of apps; older connections keep working and are listed with Remove)
+- [x] One-click connect to detected OpenCode, Codex and Claude (6.1: Claude Desktop, Claude Code, Codex, OpenCode, Cursor; backup, shows what it added, Disconnect)
+- [x] One sign-off when enabling MCP for an app, not a prompt for every action (6.1)
+- [x] MCP works while nobody is watching; an AI can build full canvas designs and research boards (6.1: canvas_* tools; tested minimized with a 16-item board)
 - [ ] Restore Google Mail and Calendar connections, and improve them
 
 ### Automations

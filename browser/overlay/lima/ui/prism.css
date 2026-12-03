@@ -303,6 +303,48 @@ pre.code .ln { width: 44px; flex: none; text-align: right; padding-right: 10px; 
 .block[contenteditable=true] { user-select: text; cursor: text; border-color: var(--action); }
 .block .resize { position: absolute; right: 1px; bottom: 1px; width: 9px; height: 9px; cursor: nwse-resize; border-right: 1px solid var(--ink-3); border-bottom: 1px solid var(--ink-3); }
 .block img { max-width: 100%; display: block; pointer-events: none; }
+/* Canvas palette (LimaNotes CanvasStyle.colors): a soft fill and a stronger
+   ink per colour, in light and dark. Apps and you pick by name. */
+:root {
+  --canvas-grey: light-dark(#f1f2f4, #2b2d31); --canvas-grey-ink: light-dark(#6b7078, #a2a6ae);
+  --canvas-red: light-dark(#fbe4e7, #43262b); --canvas-red-ink: light-dark(#ae3b50, #f08095);
+  --canvas-orange: light-dark(#fdebdc, #45301f); --canvas-orange-ink: light-dark(#9e4e15, #f7a66d);
+  --canvas-yellow: light-dark(#fdf3c4, #443c1d); --canvas-yellow-ink: light-dark(#8a6a0c, #e8c65a);
+  --canvas-green: light-dark(#e0f1e7, #213a2c); --canvas-green-ink: light-dark(#2f7651, #7bd4a2);
+  --canvas-teal: light-dark(#dcf1f0, #1f3a39); --canvas-teal-ink: light-dark(#23716d, #74cfc8);
+  --canvas-blue: light-dark(#e2eafb, #232f47); --canvas-blue-ink: light-dark(#315eb2, #90b8ff);
+  --canvas-purple: light-dark(#ece4f6, #34284a); --canvas-purple-ink: light-dark(#7850a4, #c9a3ef);
+  --canvas-pink: light-dark(#fbe6f1, #452638); --canvas-pink-ink: light-dark(#a3407a, #f09ac8);
+  --canvas-lime: var(--lima-signal-fill); --canvas-lime-ink: var(--lima-signal-ink);
+}
+.block[data-color] { --fill: var(--canvas-grey); --ink-c: var(--canvas-grey-ink); background: var(--fill); border-color: var(--ink-c); }
+.block[data-color="red"] { --fill: var(--canvas-red); --ink-c: var(--canvas-red-ink); }
+.block[data-color="orange"] { --fill: var(--canvas-orange); --ink-c: var(--canvas-orange-ink); }
+.block[data-color="yellow"] { --fill: var(--canvas-yellow); --ink-c: var(--canvas-yellow-ink); }
+.block[data-color="green"] { --fill: var(--canvas-green); --ink-c: var(--canvas-green-ink); }
+.block[data-color="teal"] { --fill: var(--canvas-teal); --ink-c: var(--canvas-teal-ink); }
+.block[data-color="blue"] { --fill: var(--canvas-blue); --ink-c: var(--canvas-blue-ink); }
+.block[data-color="purple"] { --fill: var(--canvas-purple); --ink-c: var(--canvas-purple-ink); }
+.block[data-color="pink"] { --fill: var(--canvas-pink); --ink-c: var(--canvas-pink-ink); }
+.block[data-color="lime"] { --fill: var(--canvas-lime); --ink-c: var(--canvas-lime-ink); }
+.block.text[data-color] { background: transparent; border-color: transparent; color: var(--ink-c); }
+.block.text.selected { border-color: var(--action); }
+.block.sticky { padding: 12px 14px; border-radius: 4px; border-width: 0; box-shadow: 0 6px 14px -8px rgb(20 24 30 / .35), 0 1px 2px rgb(20 24 30 / .08); font-size: 14px; line-height: 1.4; }
+.block.sticky :is(p, ul, ol) { margin: 0 0 4px; }
+.block.shape { display: grid; place-items: center; text-align: center; font-weight: 600; border-width: 1.5px; }
+.block.shape[data-shape="rectangle"] { border-radius: 2px; }
+.block.shape[data-shape="rounded"] { border-radius: 14px; }
+.block.shape[data-shape="pill"] { border-radius: 999px; }
+.block.shape[data-shape="ellipse"] { border-radius: 50%; }
+.block.shape[data-shape="diamond"] { border: 0; background: transparent; }
+.block.shape[data-shape="diamond"]::before { content: ""; position: absolute; inset: 0; background: var(--ink-c, var(--line-2)); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.block.shape[data-shape="diamond"]::after { content: ""; position: absolute; inset: 2px; background: var(--fill, var(--paper)); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.block.shape .shape-label { position: relative; z-index: 1; padding: 0 12px; }
+.block.frame { overflow: visible; background: color-mix(in srgb, var(--fill, var(--panel)) 55%, transparent); border-style: solid; border-radius: 12px; }
+.block.frame .frame-title { font-size: 13px; font-weight: 650; color: var(--ink-c, var(--ink-2)); }
+.canvas-link { stroke: currentColor; stroke-opacity: .55; stroke-width: 1.8; fill: none; }
+.block.research-card:is(.sticky, .shape, .frame, .text) { box-shadow: none; }
+.block.research-card.sticky { box-shadow: 0 6px 14px -8px rgb(20 24 30 / .35); }
 
 /* ── Activity ───────────────────────────────────────────────────────── */
 .timeline { border: 0; }
@@ -1575,6 +1617,15 @@ a.note-link:hover { border-bottom-style: solid; }
 .mcp-client-panel { display: grid; gap: 10px; margin-bottom: 12px; }
 .list li.mcp-client-panel { display: grid; align-items: stretch; padding-block: 8px; }
 .list li.mcp-client-panel[hidden] { display: none; }
+.list li.mcp-app { flex-wrap: wrap; }
+.mcp-app > details { flex-basis: 100%; }
+.mcp-app-actions { flex: none; gap: 6px; }
+.mcp-signoff { display: grid; gap: 4px; }
+.mcp-signoff p { margin: 0; }
+.mcp-signoff ul { margin: 0 0 6px; padding-inline-start: 18px; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); column-gap: 24px; row-gap: 2px; font-size: 12.5px; }
+.list .mcp-signoff li { display: list-item; min-height: 0; padding: 0; border: 0; list-style: disc; }
+.mcp-signoff .mcp-never li::marker { color: var(--lima-error); }
+.mcp-older { margin-top: var(--s2); }
 .mcp-other { margin-top: var(--s2); }
 .mcp-step { display: grid; gap: 4px; }
 .mcp-step .row { align-items: center; font-size: 12.5px; }
@@ -1703,7 +1754,6 @@ a.note-link:hover { border-bottom-style: solid; }
 .lima-form-more[open] > summary { margin-block-end: 10px; }
 .lima-form-more > .lima-form-field + .lima-form-field { margin-block-start: 10px; }
 [aria-invalid="true"] { border-color: var(--lima-error) !important; }
-.mcp-connections pre { max-block-size: 22rem; overflow: auto; }
 
 /* The structured Notes editor (note-editor.js): ProseMirror's required
  * styles, then Lima's. */

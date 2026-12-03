@@ -16,8 +16,8 @@ Lima is a Mac browser that keeps your browsing, notes and bookmarks on your Mac.
 - **Your search engine** receives your searches and, while suggestions are on, what you type into Lima's search field, outside private windows. Google is the default for new installs; Lima never changes your choice.
 - **The European Central Bank** serves its public daily exchange-rate file when a search looks like money, at most twice a day, without cookies, while suggestions are on and never in private windows.
 - **Update checks** fetch a signed feed and the update from Lima's update storage. They send no identifiers.
-- **Apps you connect over MCP** get only what you grant: one app, one capability, one scope, for once, a session or always. Passwords, cookies, private windows, shell commands, Lima settings and updates are hard denials. Every call is logged for 30 days with Undo where possible. Connecting apps is off until Settings → Integrations → "Let apps connect to Lima".
-- **MCP servers you add** receive what you fill in when you run their tools. Their tokens are kept in the Keychain.
+- **Apps you connect over MCP** get what you allowed when you signed off for them, once per app: tabs and pages, notes and canvases, bookmarks, history, clipboard text and utilities, until you turn the app off or revoke one capability. Passwords, cookies, private windows, shell commands, Lima settings and updates are hard denials. Closing more than five tabs previews first. Every call is logged for 30 days with Undo where possible. Connecting apps is off until Settings → Integrations → "Let apps connect to Lima". Connect writes one `lima` entry to the app's own MCP settings file, after a backup next to it.
+- **MCP servers added in earlier versions** receive what you fill in when you run their tools. Their tokens are kept in the Keychain. Lima no longer adds new ones.
 - **Mozilla's add-ons site** serves Apple's iCloud Passwords add-on once, on builds that can use Apple's Passwords helper.
 - **Firefox's safety services** (such as Safe Browsing) work as in Firefox. Firefox telemetry is turned off.
 

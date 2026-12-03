@@ -1,18 +1,22 @@
 import { bridge, call, el, errorText, onEvent, relativeTime } from "./lib.js";
-/* Apps that connect to Lima (Lima as an MCP server): the switch that lets
- * them, each app with its own on/off switch and activity, and the list of
- * everything they were allowed (Privacy & Security). */
+/* Apps that connect to Lima (Lima as an MCP server): the one place for
+ * connected apps. The switch that lets apps in; every AI app found on this
+ * Mac with Connect (one sign-off, then Lima adds itself to the app's MCP
+ * settings) and Disconnect; each app's on/off switch and 30-day activity with
+ * Undo; and, in Privacy & Security, everything apps were allowed. */
 
 const RESULTS = { done: "Done", denied: "Not allowed", failed: "Failed" };
-const DURATIONS = { session: "Until it disconnects", always: "Always" };
+const DURATIONS = { session: "Until it disconnects", always: "Until you turn it off" };
+const home = path => String(path ?? "").replace(/^\/Users\/[^/]+/, "~");
 
-/** Settings → Integrations: "Let apps connect to Lima" and the apps. */
+/** Settings → Integrations: "Apps that connect to Lima". */
 export function appAccessSettings() {
   const root = el("div", { class: "mcp-access" });
   const status = el("p", { class: "muted", role: "status" });
   const apps = el("ul", { class: "list mcp-apps" });
-  const setup = el("div");
+  const extra = el("div");
   const access = el("input", { type: "checkbox", "aria-label": "Let apps connect to Lima" });
+  let summary = null;
   access.addEventListener("change", async () => {
     access.disabled = true;
     const desired = access.checked;
@@ -25,109 +29,149 @@ export function appAccessSettings() {
     } finally { access.disabled = false; }
   });
   root.append(el("label", { class: "toggle" }, access, "Let apps connect to Lima"),
-    el("p", { class: "muted", text: "Apps such as Claude or Cursor can use your tabs, pages and notes over MCP. Lima asks before each new kind of access, and never shares passwords, cookies or private windows." }),
-    status, apps, setup);
+    el("p", { class: "muted", text: "AI apps such as Claude, Codex and OpenCode can use your tabs, pages and notes and build canvases over MCP. You sign off once per app; after that it works without asking, even while Lima is in the background. Apps never see passwords, cookies or private windows." }),
+    status, apps, extra);
 
   async function draw() {
     const enabled = await call("mcp.external");
     access.checked = enabled;
     apps.replaceChildren();
-    setup.replaceChildren();
+    extra.replaceChildren();
     if (!enabled) return;
-    const connections = await call("mcp.access.connections");
-    if (!connections.length) apps.append(el("li", { class: "muted", text: "No app has connected yet." }));
-    for (const app of connections) apps.append(appRow(app));
-    await drawSetup();
-  }
-
-  /** "Add to Claude Desktop", "Add to Claude Code", "Add to Cursor" for
-   * the apps on this Mac, and the configuration for any other app. */
-  async function drawSetup() {
-    const host = await bridge.browser("hostPath", {}).catch(() => "lima-host");
-    const clients = await bridge.browser("mcpSetupDetect", {}).catch(() => []);
+    summary ??= await call("mcp.access.signOffText").catch(() => ({ can: [], never: [] }));
+    const [connections, detected, host] = await Promise.all([call("mcp.access.connections"),
+      bridge.browser("mcpSetupDetect", {}).catch(() => []), bridge.browser("hostPath", {}).catch(() => "lima-host")]);
+    const known = new Set(detected.map(app => app.id));
+    for (const app of detected) apps.append(...appRow(app, connections.find(item => item.id === app.id)));
+    for (const connection of connections.filter(item => !known.has(item.id))) apps.append(...appRow(null, connection));
+    if (!apps.children.length) apps.append(el("li", { class: "muted", text: "No AI app found on this Mac yet. Use the configuration below in any app that supports MCP." }));
     const config = JSON.stringify({ mcpServers: { lima: { command: host, args: ["mcp"] } } }, null, 2);
-    const list = el("ul", { class: "list mcp-setup" }, clients.flatMap(client => setupRow(client)));
-    setup.replaceChildren(el("p", { class: "row-label", text: "Connect an app" }),
-      clients.length ? list : el("p", { class: "muted", text: "Add Lima to your AI app's MCP settings with the configuration below." }),
-      el("details", { class: "mcp-other" }, el("summary", { text: "Other apps" }),
-        el("p", { class: "muted mcp-note", text: "Add this to the app's MCP settings." }),
-        el("pre", { class: "mcp-code", text: config }),
-        el("button", { class: "ghost", onclick: () => bridge.copy(config) }, "Copy Configuration")));
+    extra.append(el("details", { class: "mcp-other" }, el("summary", { text: "Other apps" }),
+      el("p", { class: "muted mcp-note", text: "Add this to the app's MCP settings. Lima asks you to sign off the first time it connects." }),
+      el("pre", { class: "mcp-code", text: config }),
+      el("button", { class: "ghost", onclick: () => bridge.copy(config) }, "Copy Configuration")));
+    const outbound = await call("mcp.connection.list").catch(() => []);
+    if (outbound.length) extra.append(olderConnections(outbound));
   }
 
-  function setupRow(client) {
+  /** What the app can and can never do: the sign-off, in words. */
+  function signOffText(name) {
+    return el("div", { class: "mcp-signoff" },
+      el("p", {}, el("strong", { text: `${name} will be able to:` })),
+      el("ul", { class: "mcp-can" }, (summary?.can ?? []).map(text => el("li", { text }))),
+      el("p", {}, el("strong", { text: "It can never:" })),
+      el("ul", { class: "mcp-never" }, (summary?.never ?? []).map(text => el("li", { text }))),
+      el("p", { class: "muted mcp-note", text: "It won't ask again. Closing many tabs at once still shows you a preview, every action is listed under Activity with Undo, and you can turn it off here at any time." }));
+  }
+
+  /** One app: found on this Mac (`found`), connected to Lima (`connection`), or both. */
+  function appRow(found, connection) {
+    const id = found?.id ?? connection.id;
+    const name = found?.name ?? connection.name;
+    const note = el("span", { class: "muted", role: "status" });
     const panel = el("li", { class: "mcp-client-panel", hidden: true });
-    const done = el("span", { class: "muted", role: "status" });
-    const add = el("button", { class: "ghost", "data-client": client.id }, `Add to ${client.name}`);
-    const row = el("li", { class: "mcp-setup-client", "data-client": client.id },
-      el("span", { class: "grow" }, el("strong", { text: client.name }), " ", done), add);
-    const close = () => { panel.hidden = true; panel.replaceChildren(); add.hidden = false; };
-    const undoButton = () => el("button", { class: "ghost", onclick: async event => {
-      event.target.disabled = true;
-      try {
-        await bridge.browser("mcpSetupUndo", { id: client.id });
-        done.textContent = "Change undone";
-        event.target.remove();
-        add.hidden = false;
-      } catch (error) { event.target.disabled = false; done.textContent = errorText(error); }
-    } }, "Undo");
-    if (client.kind === "file" && client.added) {
-      done.textContent = "Added";
-      add.hidden = true;
-      if (client.canUndo) row.append(undoButton());
+    const actions = el("span", { class: "row mcp-app-actions" });
+    const row = el("li", { class: "mcp-app", "data-app": id });
+    const close = () => { panel.hidden = true; panel.replaceChildren(); };
+    const signedOff = !!connection?.signedOff && connection.enabled;
+    let state;
+    if (connection && !connection.enabled) state = "Turned off";
+    else if (found?.connected && signedOff) state = connection.live ? "Connected now" : connection.lastSeen > connection.signedOff ? `Connected · last used ${relativeTime(connection.lastSeen)}` : "Connected";
+    else if (found?.connected) state = "Added, waiting for your OK";
+    else if (connection && signedOff) state = connection.live ? "Connected now" : `Last used ${relativeTime(connection.lastSeen)}`;
+    else if (connection) state = "Asked to connect";
+    else state = "Not connected";
+
+    if (connection) {
+      const allowed = el("input", { type: "checkbox", checked: connection.enabled, "aria-label": `Allow ${name}` });
+      allowed.addEventListener("change", async () => {
+        allowed.disabled = true;
+        try { await call("mcp.access.setEnabled", { id, enabled: allowed.checked }); await draw(); }
+        catch (error) { allowed.checked = !allowed.checked; status.textContent = errorText(error); }
+        finally { allowed.disabled = false; }
+      });
+      row.append(el("label", { class: "toggle grow" }, allowed, el("span", {}, el("strong", { text: name }), " ", el("span", { class: "muted", text: state }), " ", note)));
+    } else {
+      row.append(el("span", { class: "grow" }, el("strong", { text: name }), " ", el("span", { class: "muted", text: state }), " ", note));
     }
-    add.addEventListener("click", async () => {
-      add.hidden = true;
+    row.append(actions);
+
+    if (found && !found.connected) actions.append(el("button", { class: "primary", "data-client": id, onclick: () => connect() }, "Connect…"));
+    if (found?.connected) actions.append(el("button", { class: "ghost", "data-client": id, onclick: event => disconnect(event.target) }, "Disconnect"));
+    if (connection && connection.enabled && !signedOff && (!found || found.connected)) {
+      actions.append(el("button", { class: "primary", onclick: () => allow() }, "Allow…"));
+    }
+    if (connection) {
+      const log = el("div", { class: "mcp-activity" });
+      const activity = el("details", {}, el("summary", { text: "Activity" }), log);
+      activity.addEventListener("toggle", () => { if (activity.open) drawActivity(log, id).catch(error => fail(log, error)); });
+      row.append(activity);
+    }
+
+    /** Sign-off for an app that asked to connect on its own. */
+    function allow() {
       panel.hidden = false;
-      if (client.kind === "command") {
-        panel.replaceChildren(el("p", { class: "muted mcp-note", text: "Run this in Terminal, then start a new Claude Code session." }),
-          el("pre", { class: "mcp-code", text: client.command }),
-          el("div", { class: "row" }, el("button", { class: "primary", onclick: () => { bridge.copy(client.command); done.textContent = "Command copied"; } }, "Copy Command"),
-            el("button", { class: "ghost", onclick: close }, "Close")));
-        return;
-      }
+      const confirm = el("button", { class: "primary" }, `Allow ${name}`);
+      confirm.addEventListener("click", async () => {
+        confirm.disabled = true;
+        try { await call("mcp.access.signOff", { id, name }); await draw(); }
+        catch (error) { confirm.disabled = false; note.textContent = errorText(error); }
+      });
+      panel.replaceChildren(signOffText(name), el("div", { class: "row" }, confirm, el("button", { class: "ghost", onclick: close }, "Cancel")));
+    }
+
+    /** The sign-off and exactly what Lima will add, then one Connect. */
+    async function connect() {
+      panel.hidden = false;
       panel.replaceChildren(el("p", { class: "muted", text: "Checking…" }));
       try {
-        const plan = await bridge.browser("mcpSetupPreview", { id: client.id });
-        const where = plan.path.replace(/^\/Users\/[^/]+/, "~");
+        const plan = await bridge.browser("mcpSetupPreview", { id });
+        const where = home(plan.path);
+        if (plan.manual) {
+          const copy = el("button", { class: "primary" }, "Allow and Copy");
+          copy.addEventListener("click", async () => {
+            copy.disabled = true;
+            try { await call("mcp.access.signOff", { id, name }); bridge.copy(plan.added); note.textContent = `Copied. Add it to ${where}, then: ${plan.restart.toLowerCase()}.`; close(); }
+            catch (error) { copy.disabled = false; note.textContent = errorText(error); }
+          });
+          panel.replaceChildren(signOffText(name), el("p", { class: "muted mcp-note", text: plan.reason }),
+            el("pre", { class: "mcp-code", text: plan.added }), el("div", { class: "row" }, copy, el("button", { class: "ghost", onclick: close }, "Cancel")));
+          return;
+        }
         const keeps = plan.others ? ` Your other ${plan.others === 1 ? "server stays" : `${plan.others} servers stay`} as they are.` : "";
-        const action = plan.exists ? `Lima will ${plan.replacing ? "update its entry in" : "add this to"} ${where} and save a backup next to it first.` : `Lima will create ${where} with this.`;
-        const confirm = el("button", { class: "primary" }, plan.replacing ? "Update" : "Add");
+        const action = plan.exists ? `Lima will ${plan.replacing ? "update its entry in" : "add this to"} ${where} and save a backup next to it first.${keeps}`
+          : `Lima will create ${where} with this.`;
+        const confirm = el("button", { class: "primary" }, "Connect");
         confirm.addEventListener("click", async () => {
           confirm.disabled = true;
           try {
-            const result = await bridge.browser("mcpSetupInstall", { id: client.id, expect: plan.after });
-            close();
-            add.hidden = true;
-            done.textContent = result.unchanged ? "Already added" : `Added. Restart ${client.name} to connect.`;
-            if (!result.unchanged) row.append(undoButton());
-          } catch (error) { confirm.disabled = false; done.textContent = errorText(error); }
+            await call("mcp.access.signOff", { id, name });
+            const result = await bridge.browser("mcpSetupInstall", { id, expect: plan.after });
+            await draw();
+            const after = apps.querySelector(`.mcp-app[data-app="${CSS.escape(id)}"]`);
+            after?.after(el("li", { class: "mcp-client-panel mcp-added" },
+              el("p", { class: "muted mcp-note", text: `Added to ${where}${result.backup ? ` (backup: ${fileName(result.backup)})` : ""}. ${plan.restart} to start using Lima.` }),
+              el("pre", { class: "mcp-code", text: plan.added })));
+          } catch (error) { confirm.disabled = false; note.textContent = errorText(error); }
         });
-        panel.replaceChildren(el("p", { class: "muted mcp-note", text: action + keeps }),
+        panel.replaceChildren(signOffText(name), el("p", { class: "muted mcp-note", text: action }),
           el("pre", { class: "mcp-code", text: plan.added }),
           el("div", { class: "row" }, confirm, el("button", { class: "ghost", onclick: close }, "Cancel")));
       } catch (error) {
         panel.replaceChildren(el("p", { class: "error", text: errorText(error) }), el("button", { class: "ghost", onclick: close }, "Close"));
       }
-    });
-    return [row, panel];
-  }
+    }
 
-  function appRow(app) {
-    const allowed = el("input", { type: "checkbox", checked: app.enabled, "aria-label": `Allow ${app.name}` });
-    const log = el("div", { class: "mcp-activity" });
-    const activity = el("details", {}, el("summary", { text: "Activity" }), log);
-    activity.addEventListener("toggle", () => { if (activity.open) drawActivity(log, app.id).catch(error => fail(log, error)); });
-    allowed.addEventListener("change", async () => {
-      allowed.disabled = true;
-      try { await call("mcp.access.setEnabled", { id: app.id, enabled: allowed.checked }); await draw(); }
-      catch (error) { allowed.checked = !allowed.checked; status.textContent = errorText(error); }
-      finally { allowed.disabled = false; }
-    });
-    const state = !app.enabled ? "Turned off" : app.live ? "Connected now" : `Last used ${relativeTime(app.lastSeen)}`;
-    return el("li", { class: "mcp-app", "data-app": app.id },
-      el("label", { class: "toggle grow" }, allowed, el("span", {}, el("strong", { text: app.name }), " ", el("span", { class: "muted", text: state }))),
-      activity);
+    async function disconnect(button) {
+      button.disabled = true;
+      try {
+        const result = await bridge.browser("mcpSetupRemove", { id });
+        if (connection?.enabled) await call("mcp.access.setEnabled", { id, enabled: false });
+        await draw();
+        status.textContent = result.removed ? `${name} disconnected. Lima took its entry out of ${home(result.path)} and kept a backup next to it.` : `${name} disconnected.`;
+      } catch (error) { button.disabled = false; note.textContent = errorText(error); }
+    }
+    return [row, panel];
   }
 
   draw().catch(error => fail(status, error));
@@ -140,6 +184,29 @@ export function appAccessSettings() {
     }
   });
   return root;
+}
+
+const fileName = path => String(path).split("/").pop();
+
+/** Connections Lima 5 and 6.0 made to other MCP servers. Lima no longer adds
+ * them; existing ones keep working in ⌘K and Automations until removed. */
+function olderConnections(connections) {
+  const list = el("ul", { class: "list" });
+  const node = el("details", { class: "mcp-older" }, el("summary", { text: "Older connections to other MCP servers" }),
+    el("p", { class: "muted mcp-note", text: "Lima no longer adds connections to other MCP servers. These keep working in ⌘K and Automations until you remove them." }),
+    list);
+  for (const connection of connections) {
+    list.append(el("li", {}, el("span", { class: "grow", text: connection.name }),
+      el("button", { class: "ghost", onclick: async event => {
+        event.target.disabled = true;
+        try {
+          await call("mcp.connection.remove", { id: connection.id });
+          event.target.closest("li").remove();
+          if (!list.children.length) node.remove();
+        } catch (error) { event.target.disabled = false; event.target.title = errorText(error); }
+      } }, "Remove")));
+  }
+  return node;
 }
 
 /** The last 30 days of one app's calls: time, tool, target and result. */

@@ -1,0 +1,11 @@
+model = "gpt-5-codex"
+
+[mcp_servers.lima]
+command = "/Applications/Lima.app/Contents/MacOS/lima-host"
+args = ["mcp"]
+
+[mcp_servers.lima.env]
+LIMA_DEBUG = "1"
+
+[mcp_servers.docs]
+command = "docs-mcp"

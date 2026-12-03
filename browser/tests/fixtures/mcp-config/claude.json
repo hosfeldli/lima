@@ -1,0 +1,9 @@
+{
+  "numStartups": 42,
+  "projects": {
+    "/Users/me/code/app": { "mcpServers": { "local-db": { "type": "stdio", "command": "db-mcp", "args": [] } }, "allowedTools": [] }
+  },
+  "mcpServers": {
+    "github": { "type": "http", "url": "https://api.githubcopilot.com/mcp/" }
+  }
+}

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Check how apps connect to Lima over MCP, against the packaged browser.
 
-Covers the opt-in switch, hard denials, sheets and scoped grants, bulk
-previews, private-window invisibility, the activity log with Undo, and
-turning an app off ending its live sessions."""
+Covers the opt-in switch, hard denials, the one sign-off per app (and that
+nothing asks after it), bulk previews, private-window invisibility, the
+activity log with Undo, and turning an app off ending its live sessions."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -46,7 +46,7 @@ def bridge(lima, method, params=None):
 
 
 def answer_next_sheet(lima, action):
-    """Arms an answer for the next sheet: once, scope, remember, confirm or deny.
+    """Arms an answer for the next sheet: once (Allow), scope, remember, confirm or deny.
     The sheet's text is kept in the pref lima.test.lastSheet."""
     armed = run_script(lima.send, "chrome", """
       const done = arguments[arguments.length - 1];
@@ -251,43 +251,39 @@ def main(app):
             # Utilities are allowed by default.
             assert text(sock.tool("utils_calculate", input="6*7")) == "42"
 
-            # Prompts say exactly what; Allow Once grants nothing further.
+            # One sign-off per app says what it can and can never do.
             answer_next_sheet(lima, "deny")
-            assert code(sock.tool("tabs_list")) == "not_authorized"
+            reply = sock.tool("tabs_list")
+            assert code(reply) == "not_authorized" and "Settings → Integrations" in reply["error"]["message"], reply
             sheet = last_sheet(lima)
-            assert sheet["text"].startswith(f"{APP} wants to see your open tabs"), sheet
-            assert sheet["buttons"] == ["Allow Once", "Don’t Allow", "Always Allow"], sheet
-            answer_next_sheet(lima, "once")
+            assert sheet["text"].startswith(f"{APP} wants to use Lima."), sheet
+            assert "See your open tabs" in sheet["text"] and "Read the pages in your tabs" in sheet["text"], sheet
+            assert "passwords" in sheet["text"] and "private windows" in sheet["text"] and "shell commands" in sheet["text"], sheet
+            assert sheet["buttons"] == ["Allow", "Don’t Allow"], sheet
+            answer_next_sheet(lima, "confirm")
             tabs = data(sock.tool("tabs_list"))["tabs"]
             # Private windows are invisible: no tabs, no pages.
             assert not any("secret" in tab["url"] for tab in tabs), tabs
             assert sum(tab["url"].startswith(base) for tab in tabs) == 10, tabs
-            answer_next_sheet(lima, "remember")
-            tabs = data(sock.tool("tabs_list"))["tabs"]
-            assert last_sheet(lima) is not None
-            assert data(sock.tool("tabs_list"))["tabs"] == tabs, "a remembered grant asks no more"
+            # After that nothing asks (a sheet would hold these calls up).
+            assert data(sock.tool("tabs_list"))["tabs"] == tabs
             by_url = {tab["url"]: tab["id"] for tab in tabs}
 
-            # A page can't be read in Lima's settings, without a sheet.
+            # A page can't be read in Lima's settings.
             reply = sock.tool("page_read", tab=by_url["about:preferences"])
             assert code(reply) == "not_authorized" and "Lima settings" in reply["error"]["message"], reply
-            # Reading asks per site. The private window is frontmost, but
-            # "the current tab" is the regular window's.
-            answer_next_sheet(lima, "scope")
+            # Pages on any site read without asking. The private window is
+            # frontmost, but "the current tab" is the regular window's.
             page = data(sock.tool("page_read", part="text"))
-            sheet = last_sheet(lima)
-            assert sheet["text"].startswith(f"{APP} wants to read the page 127.0.0.1/page0"), sheet
-            assert "Allow for This Site" in sheet["buttons"], sheet
             assert "Text of page page0" in page["text"] and "secret" not in page["text"], page
             assert "page1" in data(sock.tool("page_read", tab=by_url[base + "page1"]))["text"]
 
-            # Settings lists the grants; Privacy can revoke one.
+            # Privacy lists what the sign-off allowed, everywhere, until turned off.
             grants = bridge(lima, "mcp.access.grants")
             assert {(grant["label"], grant["scope"], grant["duration"]) for grant in grants} >= {
-                ("See your open tabs", "Everywhere", "always"), ("Read pages", "127.0.0.1", "session")}, grants
+                ("See your open tabs", "Everywhere", "always"), ("Read the pages in your tabs", "Everywhere", "always")}, grants
 
-            # Closing more than five tabs previews first, even when granted.
-            answer_next_sheet(lima, "remember")
+            # Closing more than five tabs previews first, even after sign-off.
             closing = [by_url[base + f"page{i}"] for i in range(1, 7)]
             before = open_tab_count(lima, base)
             assert data(sock.tool("tabs_close", ids=closing[:1]))["closed"] == 1
@@ -337,7 +333,7 @@ def main(app):
             assert bridge(lima, "mcp.external", {"enabled": False}) is False
             reply = sock.send("host.ping")
             assert reply is None or code(reply) == "not_authorized", reply
-            print("MCP opt-in, hard denials, scoped grants and sheets, bulk preview, private windows, "
+            print("MCP opt-in, hard denials, one sign-off per app, bulk preview, private windows, "
                   "activity and Undo, and revocation passed.")
         finally:
             if sock:
