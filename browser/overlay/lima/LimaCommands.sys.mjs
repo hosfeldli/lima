@@ -315,9 +315,22 @@ const BUILTINS = [
     aliases: ["auto theme", "system theme"], run: THEME("system") },
 
   // Automations and connections
-  { id: "new-automation", title: "New Automation", description: "Steps Lima runs for you from ⌘K, a shortcut or a time", icon: "bolt",
-    group: "Automations", order: 1, aliases: ["automate", "macro", "routine", "workflow", "record"],
+  { id: "new-automation", title: "New Automation", description: "Steps Lima runs for you from ⌘K, a shortcut, a schedule or a site", icon: "bolt",
+    group: "Automations", order: 1, aliases: ["automate", "macro", "routine", "workflow", "record", "schedule"],
     run: open("about:lima?view=integrations&section=automations&automation=new") },
+  { id: "site-automation", title: "New Automation for This Site", description: "Runs from a bolt in the address field on this site", icon: "bolt",
+    group: "Automations", order: 3, contexts: ["page"], aliases: ["automate this site", "site automation"],
+    available: ctx => !ctx || /^https?:/.test(ctx.context?.url ?? "https:"),
+    run: ctx => {
+      let host = "";
+      try { host = new URL(ctx.context?.url ?? ctx.win.gBrowser.currentURI.spec).host.replace(/^www\./, ""); } catch {}
+      return open(`about:lima?view=integrations&section=automations&automation=new${host ? `&site=${encodeURIComponent(host)}` : ""}`)(ctx);
+    } },
+  { id: "today", title: "Open Today", description: "Your day: weather, meetings, mail, notes and the tabs you left open", icon: "sun",
+    group: "Window", aliases: ["today", "my day", "briefing", "daily briefing", "weather", "agenda", "morning"], run: open("about:lima?view=today") },
+  { id: "google", title: "Google Mail & Calendar", description: "Unread mail and next meetings from your open Gmail and Calendar tabs", icon: "inbox",
+    group: "Connections", aliases: ["gmail", "google calendar", "mail", "calendar", "meetings", "unread"],
+    run: open("about:lima?view=integrations&section=google") },
   { id: "automations", title: "Edit Automations", description: "Your automations, in Settings", icon: "bolt", group: "Automations", order: 2,
     aliases: ["automations", "macros", "routines", "recipes"], run: open("about:lima?view=integrations&section=automations") },
   { id: "mcp", title: "Manage Connected Apps", description: "Apps whose tools you can run from ⌘K", icon: "integrations", group: "Connections",

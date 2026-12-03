@@ -15,6 +15,7 @@ import { renderImport } from "./import.js";
 import { renderWhatsNew } from "./whatsnew.js";
 import { renderMini } from "./mini.js";
 import { renderAudio, renderIntegrations } from "./views.js";
+import { renderToday } from "./today.js";
 
 document.documentElement.style.setProperty("--lima-motion-settle", SETTLE);
 const params = new URLSearchParams(location.search);
@@ -56,6 +57,7 @@ const routes = [
   [() => params.get("view") === "notes-help", () => renderNotesHelp(app)],
   [() => params.get("view") === "rewind", () => renderBrowsingRewind(app)],
   [() => params.get("view") === "tools", () => renderTools(app)],
+  [() => params.get("view") === "today", () => renderToday(app)],
   // Automations moved to Settings → Integrations.
   [() => params.get("view") === "automations", () => renderIntegrations(app, "automations")],
   [() => params.get("view") === "cleanup", () => renderCleanup(app, params.get("scope"))],

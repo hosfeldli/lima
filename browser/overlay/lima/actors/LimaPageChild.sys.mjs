@@ -171,66 +171,11 @@ function paletteContext(win) {
   return { text, image: /^https?:/.test(source) ? source : null };
 }
 
+/** The inbox or the next meetings, read by ui/google-readers.sys.mjs. The
+ * browser asks only while the Google connection is on (Settings → Integrations). */
 function essentialStatus(doc, { origin, service }) {
   if (doc.location.origin !== origin) return null;
-  if (service === "mail" && origin === "https://mail.google.com") {
-    const previews = /#inbox(?:$|\/)/.test(doc.location.hash) ? [...doc.querySelectorAll("tr.zA.zE")].slice(0, 12).flatMap(row => {
-      const subject = row.querySelector(".bog");
-      const sender = row.querySelector(".yP");
-      const id = subject?.getAttribute("data-thread-id") || row.querySelector("[data-thread-id]")?.getAttribute("data-thread-id") || row.id;
-      if (!id || !sender || !subject) return [];
-      return [{ id, subject: subject.textContent.trim().slice(0, 200) || "(No subject)",
-        sender: (sender.getAttribute("name") || sender.textContent).trim().slice(0, 160) }];
-    }) : [];
-    const readCount = value => {
-      const digits = value?.match(/\((\d[\d,.\u00a0\u202f ]*)\)|\b(\d[\d,.\u00a0\u202f ]*)\s+unread\b/i);
-      if (!digits) return null;
-      const count = Number((digits[1] ?? digits[2]).replace(/\D/g, ""));
-      return Number.isSafeInteger(count) ? count : null;
-    };
-    const inboxes = doc.querySelectorAll('a[href$="#inbox"]');
-    for (const link of inboxes) {
-      for (const text of [link.getAttribute("aria-label"), link.getAttribute("title"), link.textContent]) {
-        const count = readCount(text) ?? (text?.trim().match(/^inbox[ \u00a0]+(\d[\d,.]*)$/i) ? Number(text.replace(/\D/g, "")) : null);
-        if (count !== null) return { unread: count, previews };
-      }
-      if (/^inbox$/i.test(link.textContent.trim())) return { unread: 0, previews };
-    }
-    if (/^inbox\s+\(/i.test(doc.title)) {
-      const count = readCount(doc.title);
-      if (count !== null) return { unread: count, previews };
-    }
-    return null;
-  }
-  if (service !== "calendar" || origin !== "https://calendar.google.com") return null;
-  const now = Date.now();
-  const tomorrow = now + 48 * 60 * 60 * 1000;
-  const meetings = new Map();
-  let sawEvent = false;
-  for (const node of doc.querySelectorAll("[data-eventid], [data-event-id], [data-event-start], time[datetime]")) {
-    const label = node.getAttribute("aria-label") ?? "";
-    const timestamp = node.getAttribute("data-event-start") ?? node.getAttribute("data-start-time") ??
-      node.getAttribute("datetime") ?? node.querySelector("time[datetime]")?.getAttribute("datetime");
-    const startsAt = appointmentTime(timestamp, label);
-    if (!Number.isFinite(startsAt)) continue;
-    sawEvent = true;
-    const endsAt = appointmentTime(node.getAttribute("data-event-end") ?? node.getAttribute("data-end-time"), "");
-    if ((Number.isFinite(endsAt) ? endsAt : startsAt + 30 * 60000) <= now || startsAt > tomorrow) continue;
-    const title = node.getAttribute("data-event-title") || node.querySelector("[data-event-title]")?.getAttribute("data-event-title") ||
-      label.split(",").filter(part => part.trim() && !/\d|\b(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(part)).at(0)?.trim() ||
-      "Upcoming meeting";
-    const id = node.getAttribute("data-eventid") ?? node.getAttribute("data-event-id") ?? `${startsAt}:${title}`;
-    meetings.set(id, { id, title: title.slice(0, 140), startsAt, endsAt: Number.isFinite(endsAt) ? endsAt : null });
-  }
-  return sawEvent ? { meetings: [...meetings.values()].sort((a, b) => a.startsAt - b.startsAt) } : null;
-}
-
-function appointmentTime(timestamp, label) {
-  if (timestamp && /^\d{10,13}$/.test(timestamp)) return Number(timestamp) * (timestamp.length === 10 ? 1000 : 1);
-  if (timestamp && /^\d{4}-\d\d-\d\dT/.test(timestamp)) return Date.parse(timestamp);
-  const date = label.match(/\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}(?:,?\s+\d{4})?\b/i)?.[0];
-  const time = label.match(/\b\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?\b/i)?.[0];
-  if (!date || !time) return NaN;
-  const withYear = /\d{4}$/.test(date) ? date : `${date} ${new Date().getFullYear()}`;
-  return Date.parse(`${withYear} ${time.replaceAll(".", "")}`);
+  const { GOOGLE_ORIGINS, readCalendar, readMail } = ChromeUtils.importESModule("resource://lima/ui/google-readers.sys.mjs");
+  if (origin !== GOOGLE_ORIGINS[service]) return null;
+  return service === "mail" ? readMail(doc) : readCalendar(doc);
 }

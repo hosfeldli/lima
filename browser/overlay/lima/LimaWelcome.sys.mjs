@@ -68,6 +68,12 @@ export const LimaWelcome = {
     if (makeDefault) await this.makeDefaultBrowser().catch(error => console.error(error));
     revealSidebar(win);
     Services.prefs.setBoolPref(FINISHED, true);
+    // New installs start with Today on, from tomorrow (it never takes focus).
+    if (!Services.prefs.prefHasUserValue("lima.today.enabled")) {
+      Services.prefs.setBoolPref("lima.today.enabled", true);
+      const { dayKey } = ChromeUtils.importESModule("resource://lima/ui/today.sys.mjs");
+      Services.prefs.setStringPref("lima.today.lastShown", dayKey());
+    }
     const target = win.gBrowser.addTab("about:newtab", {
       triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
     });

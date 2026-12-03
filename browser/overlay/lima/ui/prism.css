@@ -1928,6 +1928,29 @@ button.import-undo:hover { background: color-mix(in srgb, var(--lima-signal) 26%
 .automation-sheet-foot { display: flex; gap: var(--s2); align-items: center; padding-top: var(--s3); border-top: 1px solid var(--line); }
 .automation-sheet-foot .grow { flex: 1; }
 .automation-tool { display: grid; gap: var(--s2); }
+.automation-list li[data-off="true"] > :is(.icon, .grow) { opacity: .55; }
+.automation-switch { display: inline-flex; flex: none; margin-left: var(--s2); }
+.automation-subhead { margin: 0; font-size: var(--lima-text-section, 11px); font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--ink-3); }
+.automation-new { flex-wrap: wrap; gap: var(--s1) var(--s2); }
+.automation-new .icon { width: 13px; height: 13px; }
+.automation-coming { display: grid; gap: var(--s1); margin: var(--s2) 0 var(--s3); }
+.automation-coming-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.automation-coming-list li { display: flex; gap: var(--s3); align-items: baseline; padding: 5px 0; border-top: 1px solid var(--line); font-size: var(--t-sm); }
+.automation-coming-list li:last-child { border-bottom: 1px solid var(--line); }
+.automation-coming-list time { min-width: 9.5em; font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 550; }
+.automation-coming-list .grow { flex: 1; min-width: 0; }
+.automation-when { margin: 0; font-size: var(--t-sm); }
+.automation-when:empty { display: none; }
+.automation-seconds { width: 80px; }
+.automation-history summary { cursor: default; font-size: var(--t-sm); color: var(--ink-2); }
+.automation-history ol { list-style: none; margin: var(--s1) 0 0; padding: 0; display: grid; gap: 2px; }
+.automation-history li { display: flex; gap: var(--s2); align-items: baseline; font-size: var(--t-sm); }
+.automation-history li .icon { width: 12px; height: 12px; flex: none; color: var(--ok); }
+.automation-history li[data-ok="false"] .icon, .automation-history li[data-ok="false"] .grow { color: var(--danger); }
+.automation-history time { min-width: 5.5em; font-variant-numeric: tabular-nums; }
+.automation-history .grow { flex: 1; min-width: 0; }
+.automation-sheet :is(input, select, textarea, button):focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
+.automation-step:focus-within { background: color-mix(in srgb, var(--ink) 3%, transparent); border-radius: var(--lima-radius); }
 
 /* ── Settings: one centred column of grouped rows ─────────────────────
    Each card is a group with its title above it; inside, a setting's name
@@ -2011,3 +2034,54 @@ button.import-undo:hover { background: color-mix(in srgb, var(--lima-signal) 26%
   .settings-layout { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
   .settings-nav { flex-direction: row; overflow-x: auto; }
 }
+
+/* ── Today (about:lima?view=today) ──────────────────────────────────
+   One calm column: the date and a greeting, the weather, then sections
+   divided by hairlines. No cards and no accent; Join is an ordinary button. */
+.today { width: min(640px, 100%); margin: 0 auto; padding: 56px var(--s5) 96px; display: grid; gap: 30px; overflow: auto; }
+.today-head { display: grid; gap: var(--s2); }
+.today-date { margin: 0; color: var(--ink-3); font-size: var(--t-sm); font-weight: 550; letter-spacing: .01em; }
+.today-head h1 { margin: 0; font: 650 28px/1.15 var(--font-display); letter-spacing: -.01em; color: var(--ink); }
+.today-weather { display: flex; align-items: center; gap: var(--s3); margin-top: var(--s2); }
+.today-weather-empty { display: grid; gap: var(--s2); justify-items: start; }
+.today-weather-empty p { margin: 0; color: var(--ink-2); }
+.today-weather-icon .icon { width: 28px; height: 28px; color: var(--ink-2); }
+.today-weather-temp { font: 300 34px/1 var(--font-display); font-variant-numeric: tabular-nums; color: var(--ink); }
+.today-weather-words { display: grid; gap: 1px; min-width: 0; }
+.today-weather-words strong { font-weight: 550; }
+.today-weather-words .muted, .today-stale { font-size: var(--t-sm); }
+.today-stale { margin-left: auto; }
+.today-section { display: grid; gap: var(--s2); }
+.today-section > h2 { margin: 0; padding-bottom: var(--s1); border-bottom: 1px solid var(--lima-hairline, var(--line));
+  font-size: var(--lima-text-section, 11px); font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--ink-3); }
+.today-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.today-row { display: flex; align-items: center; gap: var(--s2); border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+.today-row:last-child { border-bottom: 0; }
+.today-row-main { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: var(--s3); padding: 9px 6px; margin-inline: -6px;
+  border: 0; border-radius: var(--lima-radius); background: transparent; text-align: start; font-weight: normal; white-space: normal; height: auto; }
+.today-row-main:hover { background: var(--lima-state-hover); }
+.today-row-main:active { transform: none; background: var(--lima-state-pressed); }
+.today-row-main > .icon { width: 15px; height: 15px; margin-top: 2px; flex: none; color: var(--ink-3); }
+.today-row-text { display: grid; gap: 1px; min-width: 0; }
+.today-row-text strong { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.today-row-text .muted { font-size: var(--t-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.today-row.now .today-row-main > .icon { color: var(--info); }
+.today-join { flex: none; }
+.today-count { margin: 0; }
+.today-empty, .today-source { margin: 0; font-size: var(--t-sm); }
+.today-section > div > button.ghost { justify-self: start; margin-top: var(--s1); padding-inline: 6px; margin-inline-start: -6px; }
+.today-foot { font-size: var(--t-sm); padding-top: var(--s3); border-top: 1px solid var(--lima-hairline, var(--line)); }
+.today-places { margin: 0; }
+/* The Google and Today cards hold their rows in one element; they read as the card's own rows. */
+:is(.google-settings, .today-settings) > * { margin: 0; padding-block: 9px; }
+:is(.google-settings, .today-settings) > * + * { border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent); }
+:is(.google-settings, .today-settings) > p[role="status"]:empty { display: none; }
+:is(.google-settings, .today-settings) > .today-places { padding-block: 0; border-top: 0; }
+.settings-pane .card > :is(.google-settings, .today-settings) { padding-block: 0; }
+.today-settings .row > input[type=search] { flex: 1; min-width: 180px; }
+@media (prefers-reduced-motion: no-preference) {
+  .today.enter > * { animation: today-in 260ms var(--lima-ease, ease) both; }
+  .today.enter > :nth-child(2) { animation-delay: 30ms; } .today.enter > :nth-child(3) { animation-delay: 60ms; }
+  .today.enter > :nth-child(4) { animation-delay: 90ms; } .today.enter > :nth-child(5) { animation-delay: 120ms; }
+}
+@keyframes today-in { from { opacity: 0; transform: translateY(4px); } }

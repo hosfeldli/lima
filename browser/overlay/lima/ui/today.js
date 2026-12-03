@@ -1,0 +1,258 @@
+/* Today (about:lima?view=today): one calm column for the start of your day.
+ * The date and a greeting, the weather where you are, today's meetings with
+ * Join buttons, unread mail, the notes you've been working on and the tabs
+ * you left open. Every part works offline or empty and says how to fill it.
+ * LimaToday gathers the data in the browser; nothing here reaches the web.
+ *
+ * Also the two Settings → Integrations cards it shares a bridge with:
+ * Google Mail & Calendar, and Today. */
+import { bridge, el, errorText, icon, onEvent, relativeTime, setPage } from "./lib.js";
+import { agenda, greeting, meetingTime } from "./today.sys.mjs";
+
+const ask = (kind, payload = {}) => bridge.browser(kind, payload);
+const open = url => bridge.openTab(url);
+const SETTINGS = "about:lima?view=integrations&section=google";
+const degrees = value => (value === null || value === undefined ? "–" : `${value}°`);
+
+function section(title, ...children) {
+  return el("section", { class: "today-section", "aria-label": title }, el("h2", { text: title }), ...children);
+}
+
+/** A row that opens something: icon, two lines, and a trailing control. */
+function row({ glyph, title, detail, onclick, trailing = null, className = "" }) {
+  const main = el("button", { type: "button", class: "today-row-main", onclick },
+    glyph ? icon(glyph) : null,
+    el("span", { class: "today-row-text" }, el("strong", { text: title }), detail ? el("span", { class: "muted", text: detail }) : null));
+  return el("li", { class: `today-row ${className}`.trim() }, main, trailing);
+}
+
+function weatherView(state, { onChanged }) {
+  const place = state?.place;
+  if (!place) {
+    const status = el("p", { class: "muted", role: "status" });
+    return el("div", { class: "today-weather today-weather-empty" },
+      el("p", { text: "See the weather here." }),
+      el("div", { class: "row" },
+        el("button", { type: "button", onclick: async () => {
+          status.textContent = "Asking macOS…";
+          try { await ask("todayLocate"); onChanged(); } catch (error) { status.textContent = errorText(error); }
+        } }, icon("location"), "Use My Location"),
+        el("button", { type: "button", class: "ghost", onclick: () => open(`${SETTINGS.replace("google", "today")}`) }, "Choose a City…")),
+      status);
+  }
+  const forecast = state.forecast;
+  if (!forecast) {
+    return el("div", { class: "today-weather today-weather-empty" },
+      el("p", { class: "muted", text: `${state.error ?? "The weather is on its way."} ${place.name}` }));
+  }
+  const extra = [forecast.high !== null && forecast.low !== null ? `H ${degrees(forecast.high)} L ${degrees(forecast.low)}` : null,
+    Number.isFinite(forecast.rain) && forecast.rain >= 10 ? `${forecast.rain}% chance of rain` : null,
+    forecast.feelsLike !== null && Math.abs(forecast.feelsLike - forecast.temperature) >= 3 ? `feels like ${degrees(forecast.feelsLike)}` : null].filter(Boolean);
+  return el("div", { class: "today-weather" },
+    el("span", { class: "today-weather-icon" }, icon(forecast.icon)),
+    el("span", { class: "today-weather-temp", text: degrees(forecast.temperature) }),
+    el("span", { class: "today-weather-words" },
+      el("strong", { text: forecast.label }),
+      el("span", { class: "muted", text: [extra.join(" · "), place.name].filter(Boolean).join(" · ") })),
+    state.stale ? el("span", { class: "muted today-stale", title: state.error ?? "", text: state.at ? `As of ${relativeTime(state.at)}` : "Offline" }) : null);
+}
+
+function meetingsView(data) {
+  const { today, tomorrow } = agenda(data.meetings ?? []);
+  const connected = data.google.enabled || data.calendarApp.on;
+  if (!connected) {
+    return el("p", { class: "muted today-empty" }, "Show your meetings here: turn on Google Calendar or the Calendar app in ",
+      el("a", { href: "#", onclick: event => { event.preventDefault(); open(SETTINGS); } }, "Settings"), ".");
+  }
+  const list = (meetings, label) => meetings.map(meeting => row({
+    glyph: meeting.joinURL ? "video" : "calendar",
+    title: meeting.title,
+    detail: label ? `${label} · ${meetingTime(meeting)}` : meetingTime(meeting),
+    onclick: () => (meeting.link || meeting.joinURL) && open(meeting.link || meeting.joinURL),
+    trailing: meeting.joinURL ? el("button", { type: "button", class: "today-join", onclick: () => open(meeting.joinURL) }, "Join") : null,
+    className: meeting.startsAt <= Date.now() && !meeting.allDay ? "now" : "",
+  }));
+  const rows = [...list(today), ...list(tomorrow, "Tomorrow")];
+  const source = data.google.enabled && !data.google.calendar && !data.calendarApp.on
+    ? el("p", { class: "muted today-source" }, "Open Google Calendar in a tab (an Essential works best) and its meetings appear here. ",
+      el("a", { href: "#", onclick: event => { event.preventDefault(); open("https://calendar.google.com/calendar/u/0/r"); } }, "Open Calendar"))
+    : data.calendarApp.error ? el("p", { class: "muted today-source", text: data.calendarApp.error }) : null;
+  return el("div", {},
+    rows.length ? el("ul", { class: "today-list" }, rows) : el("p", { class: "muted today-empty", text: "Nothing on your calendar today." }),
+    source);
+}
+
+function mailView(data) {
+  const google = data.google;
+  if (!google.enabled) {
+    return el("p", { class: "muted today-empty" }, "See unread Gmail here: turn on Google Mail in ",
+      el("a", { href: "#", onclick: event => { event.preventDefault(); open(SETTINGS); } }, "Settings"), ".");
+  }
+  const mail = google.mail;
+  const inbox = `https://mail.google.com/mail/u/${mail?.account ?? 0}/#inbox`;
+  if (!mail) {
+    return el("p", { class: "muted today-empty" }, "Open Gmail in a tab (an Essential works best) and your unread mail appears here. ",
+      el("a", { href: "#", onclick: event => { event.preventDefault(); open(inbox); } }, "Open Gmail"));
+  }
+  const previews = (mail.previews ?? []).slice(0, 4);
+  return el("div", {},
+    el("p", { class: "today-count" }, el("strong", { text: mail.unread ? `${mail.unread} unread` : "Inbox zero" }),
+      el("span", { class: "muted", text: ` · read from your Gmail tab ${relativeTime(mail.at)}` })),
+    previews.length ? el("ul", { class: "today-list" }, previews.map(message => row({
+      glyph: "inbox", title: message.subject, detail: [message.sender, message.snippet].filter(Boolean).join(" — "),
+      onclick: () => open(message.link || inbox),
+    }))) : null,
+    el("button", { type: "button", class: "ghost", onclick: () => open(inbox) }, "Open Inbox"));
+}
+
+function notesView(data) {
+  if (!data.notes.length) {
+    return el("p", { class: "muted today-empty" }, "No notes yet. ",
+      el("a", { href: "#", onclick: event => { event.preventDefault(); open("about:lima?view=notes"); } }, "Open the Notebook"));
+  }
+  return el("ul", { class: "today-list" }, data.notes.map(note => row({
+    glyph: "note", title: note.title, detail: [relativeTime(note.modifiedAt), note.excerpt].filter(Boolean).join(" · "),
+    onclick: () => open(`about:lima?note=${encodeURIComponent(note.id)}`),
+  })));
+}
+
+function tabsView(data) {
+  if (!data.tabs.length) return el("p", { class: "muted today-empty", text: "No pages left open." });
+  return el("ul", { class: "today-list" }, data.tabs.map(tab => row({
+    glyph: "web", title: tab.title, detail: tab.host,
+    onclick: () => ask("todayOpenTab", { id: tab.id }).catch(() => {}),
+  })));
+}
+
+export async function renderToday(app) {
+  setPage("Today", "sun");
+  document.documentElement.dataset.view = "today";
+  const status = el("p", { class: "muted", role: "status" });
+  let drawing = false;
+  let first = true;
+  async function draw({ refresh = false } = {}) {
+    if (drawing) return;
+    drawing = true;
+    try {
+      const data = await ask("todayData", { refresh });
+      const now = new Date();
+      app.replaceChildren(el("main", { class: first ? "today enter" : "today" },
+        el("header", { class: "today-head" },
+          el("p", { class: "today-date", text: now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }) }),
+          el("h1", { text: greeting(now) }),
+          weatherView(data.weather, { onChanged: () => draw({ refresh: true }) })),
+        section("Today's calendar", meetingsView(data)),
+        section("Mail", mailView(data)),
+        section("Notes you've been working on", notesView(data)),
+        section("Pick up where you left off", tabsView(data)),
+        el("footer", { class: "today-foot muted" },
+          data.enabled ? "Today opens with your first Lima window each day. " : "Show this page on your first Lima window each day in ",
+          el("a", { href: "#", onclick: event => { event.preventDefault(); open("about:lima?view=integrations&section=today"); } },
+            data.enabled ? "Change" : "Settings"), data.enabled ? "" : "."),
+        status));
+    } catch (error) {
+      app.replaceChildren(el("main", { class: "today" }, el("h1", { text: greeting() }), el("p", { class: "error", text: errorText(error) })));
+    } finally { drawing = false; first = false; }
+  }
+  await draw();
+  const off = onEvent(message => { if (["today.changed", "notes.changed"].includes(message.event)) draw(); });
+  // Fresh when you look at it, and every few minutes while it's open.
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) draw(); });
+  const timer = setInterval(() => { if (!document.hidden) draw(); }, 5 * 60_000);
+  window.addEventListener("pagehide", () => { off(); clearInterval(timer); }, { once: true });
+}
+
+// MARK: Settings → Integrations
+
+/** Settings opened at this card (section=google or section=today) scrolls to it. */
+function reveal(root, section) {
+  if (new URLSearchParams(location.search).get("section") === section) root.closest(".card")?.scrollIntoView({ block: "start" });
+}
+
+function switchRow(label, note, checked, onChange) {
+  const box = el("input", { type: "checkbox", checked });
+  box.addEventListener("change", () => onChange(box.checked, box));
+  return el("label", { class: "row appearance-checkbox setting-check" }, box, el("span", {}, el("strong", { text: label }), note ? el("small", { class: "muted", text: note }) : null));
+}
+
+/** Google Mail & Calendar: one switch, what it reads, and from which tab. */
+export function googleSettings() {
+  const root = el("div", { class: "google-settings" });
+  const status = el("p", { class: "muted", role: "status" });
+  async function paint() {
+    const state = await ask("todayStatus");
+    const line = (service, name, url) => {
+      const latest = state.googleLatest?.[service];
+      const tab = state.googleTabs?.[service];
+      const words = !state.google ? "Off" : latest ? `${service === "mail" ? `${latest.unread ?? 0} unread` : `${latest.meetings ?? 0} upcoming`} · read ${relativeTime(latest.at)}`
+        : tab ? "Reading from your open tab…" : `Open ${name} in a tab, or keep it as an Essential`;
+      return el("div", { class: "settings-link-row" }, el("span", {}, el("strong", { text: name }), el("small", { class: "muted", text: words })),
+        state.google ? el("button", { type: "button", class: "ghost", onclick: () => open(url) }, "Open…") : null);
+    };
+    root.replaceChildren(
+      switchRow("Read Gmail and Google Calendar from your tabs", "Unread count and newest messages; meetings with Join buttons. Read on this Mac from the tabs you have open; Lima doesn't sign in to Google.",
+        state.google, async value => { try { await ask("todayPrefs", { key: "google", value }); paint(); } catch (error) { status.textContent = errorText(error); } }),
+      state.google ? line("mail", "Gmail", "https://mail.google.com/mail/u/0/#inbox") : null,
+      state.google ? line("calendar", "Google Calendar", "https://calendar.google.com/calendar/u/0/r") : null,
+      switchRow("Also use the Calendar app", "Today's events from the calendars on this Mac. macOS asks first; Lima only reads them.",
+        state.calendarApp, async (value, box) => {
+          status.textContent = value ? "Asking macOS…" : "";
+          try { await ask("todayPrefs", { key: "calendarApp", value }); status.textContent = ""; } catch (error) { box.checked = false; status.textContent = errorText(error); }
+        }),
+      status);
+  }
+  paint().then(() => reveal(root, "google")).catch(error => { status.textContent = errorText(error); root.append(status); });
+  const off = onEvent(message => { if (message.event === "today.changed") paint().catch(() => {}); });
+  window.addEventListener("pagehide", off, { once: true });
+  return root;
+}
+
+/** Today: show it each day, and where the weather is for. */
+export function todaySettings() {
+  const root = el("div", { class: "today-settings" });
+  const status = el("p", { class: "muted", role: "status" });
+  const results = el("ul", { class: "list today-places", hidden: true, "aria-label": "Places" });
+  const query = el("input", { type: "search", placeholder: "Search for a city", "aria-label": "City" });
+  let searchTimer;
+  query.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(async () => {
+      if (query.value.trim().length < 2) { results.hidden = true; return; }
+      try {
+        const places = await ask("todayPlaces", { query: query.value });
+        results.replaceChildren(...places.map(place => el("li", { class: "clickable", tabindex: "0", role: "button",
+          onclick: () => choose(place), onkeydown: event => { if (event.key === "Enter") choose(place); } },
+          el("strong", { text: place.name }), el("span", { class: "muted", text: place.detail ? ` · ${place.detail}` : "" }))));
+        if (!places.length) results.append(el("li", { class: "muted", text: "No places found." }));
+        results.hidden = false;
+        status.textContent = "";
+      } catch (error) { status.textContent = errorText(error); }
+    }, 350);
+  });
+  async function choose(place) {
+    await ask("todayPrefs", { key: "place", value: place });
+    query.value = "";
+    results.hidden = true;
+    paint();
+  }
+  async function paint() {
+    const state = await ask("todayStatus");
+    const place = state.place;
+    root.replaceChildren(
+      switchRow("Show Today on your first Lima window each day", "Weather, meetings, unread mail, recent notes and the tabs you left. It waits in a tab and never brings Lima forward.",
+        state.enabled, async value => { await ask("todayPrefs", { key: "enabled", value }).catch(error => { status.textContent = errorText(error); }); }),
+      el("div", { class: "settings-link-row" }, el("span", {}, el("strong", { text: "Weather" }),
+        el("small", { class: "muted", text: place ? `For ${place.name}${place.detail ? `, ${place.detail}` : ""}. Lima asks Open-Meteo for the forecast with this place, rounded to about a kilometre.` : "Choose a city or use your location. The forecast comes from Open-Meteo." })),
+        place ? el("button", { type: "button", class: "ghost", onclick: () => ask("todayPrefs", { key: "place", value: null }).then(paint) }, "Remove") : null),
+      el("div", { class: "row" }, query,
+        el("button", { type: "button", class: "ghost", onclick: async () => {
+          status.textContent = "Asking macOS…";
+          try { await ask("todayLocate"); status.textContent = ""; paint(); } catch (error) { status.textContent = errorText(error); }
+        } }, icon("location"), "Use My Location")),
+      results,
+      el("div", { class: "row" }, el("button", { type: "button", onclick: () => ask("todayShow").catch(() => open("about:lima?view=today")) }, icon("sun"), "Open Today")),
+      status);
+  }
+  paint().then(() => reveal(root, "today")).catch(error => { status.textContent = errorText(error); root.append(status); });
+  return root;
+}

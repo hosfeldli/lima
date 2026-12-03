@@ -11,6 +11,8 @@ Lima keeps your browsing, notes and bookmarks on your Mac. It has no accounts, n
 | Browsing Rewind, with thumbnails | 30 days | **Thumbnails** and **Clear** in Browsing Rewind |
 | Clipboard history (off until you turn it on) | 7 days by default | Settings → Privacy & Security → Clipboard history |
 | What connected apps did | 30 days | Settings → Integrations → the app → Activity |
+| Automations and their last 20 runs | Until you delete them | Settings → Integrations → Automations |
+| What your Gmail and Calendar tabs showed (off until you turn it on) | In memory, until you turn it off or quit | Settings → Integrations → Google Mail & Calendar |
 | Daily backups of your notes | One week | Settings → Data & Backup |
 
 Notes, the timeline and clipboard history are encrypted with a key that only your Mac's Secure Enclave can unlock. Lima never asks for your Keychain to open them.
@@ -18,6 +20,8 @@ Notes, the timeline and clipboard history are encrypted with a key that only you
 ## What leaves your Mac
 - **Websites** you visit, like any browser.
 - **Your search engine** gets your searches, and what you type while **search suggestions** are on (Settings → Browsing). Never from private windows.
+- **Open-Meteo** gets the place you chose for Today's weather, rounded to about a kilometre, when Today shows it (see [Today, Gmail and Calendar](/help/today-and-google)). No place, no request.
+- **Google** gets nothing from Lima. With the Google connection on, Lima only reads what your open Gmail and Calendar tabs already show.
 - **The European Central Bank** is asked for its public exchange rates only when you type something that looks like money.
 - **Update checks** download Lima's signed updates without sending anything that identifies you.
 - **Apps you connect** get only what you grant (see [Connect an AI app](/help/connect-an-ai-app)).

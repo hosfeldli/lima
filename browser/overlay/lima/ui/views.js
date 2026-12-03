@@ -1,6 +1,7 @@
 import { appAccessSettings, appGrantSettings } from "./mcp-access.js";
 import { mcpConnectionSettings } from "./mcp-connections.js";
 import { automationSettings } from "./automations.js";
+import { googleSettings, todaySettings } from "./today.js";
 import { SETTINGS_SECTIONS } from "./settings-sections.sys.mjs";
 import { UTILITY_SHORTCUTS, utilityLayout } from "./sidebar-appearance.sys.mjs";
 /* Smaller Lima surfaces, each its own tab. */
@@ -112,7 +113,7 @@ export async function renderIntegrations(app, section) {
       extractionSettings(),
     ],
     integrations: () => [card("Apps that connect to Lima", appAccessSettings()), card("MCP Connections", mcpConnectionSettings()),
-      card("Automations", automationSettings())],
+      card("Google Mail & Calendar", googleSettings()), card("Today", todaySettings()), card("Automations", automationSettings())],
     privacy: () => [
       card("Your privacy in Lima", privacySummary(), el("div", { class: "row" }, browserPreferences("Cookies, site data and permissions…", "privacy"),
         policyLinks([["Privacy Policy", "privacy"]]))),
@@ -133,7 +134,7 @@ export async function renderIntegrations(app, section) {
         card("Camera & microphone", deviceSettings()), card("Report a problem", supportSettings())),
     ],
   };
-  const aliases = { sidebar: "appearance", search: "browsing", connections: "integrations", google: "integrations",
+  const aliases = { sidebar: "appearance", search: "browsing", connections: "integrations", google: "integrations", today: "integrations",
     agents: "integrations", automations: "integrations", grammar: "notes", writing: "notes", help: "about", updates: "general" };
   let active = aliases[section] ?? (Object.hasOwn(sections, section) ? section : "general");
   const search = el("input", { type: "search", placeholder: "Search settings", "aria-label": "Search settings" });
