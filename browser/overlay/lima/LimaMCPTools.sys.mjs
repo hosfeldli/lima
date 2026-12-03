@@ -93,7 +93,7 @@ async function searchHistory(query, since, until) {
   });
   const rows = await db.execute(`SELECT url, title, last_visit_date FROM moz_places
     WHERE hidden = 0 AND last_visit_date NOT NULL AND last_visit_date >= :since AND last_visit_date < :until
-    AND (url LIKE 'http://%' OR url LIKE 'https://%') ${matches.map(match => `AND ${match}`).join(" ")}
+    AND (substr(url, 1, 7) = 'http://' OR substr(url, 1, 8) = 'https://') ${matches.map(match => `AND ${match}`).join(" ")}
     ORDER BY last_visit_date DESC LIMIT 500`, params);
   return rows.map(row => ({ url: row.getResultByName("url"), title: row.getResultByName("title") ?? "",
     visitedAt: Math.round((row.getResultByName("last_visit_date") ?? 0) / 1000) }))

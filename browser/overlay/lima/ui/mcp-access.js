@@ -46,7 +46,7 @@ export function appAccessSettings() {
     const host = await bridge.browser("hostPath", {}).catch(() => "lima-host");
     const clients = await bridge.browser("mcpSetupDetect", {}).catch(() => []);
     const config = JSON.stringify({ mcpServers: { lima: { command: host, args: ["mcp"] } } }, null, 2);
-    const list = el("ul", { class: "list mcp-setup" }, clients.map(client => setupRow(client)));
+    const list = el("ul", { class: "list mcp-setup" }, clients.flatMap(client => setupRow(client)));
     setup.replaceChildren(el("p", { class: "row-label", text: "Connect an app" }),
       clients.length ? list : el("p", { class: "muted", text: "Add Lima to your AI app's MCP settings with the configuration below." }),
       el("details", { class: "mcp-other" }, el("summary", { text: "Other apps" }),
