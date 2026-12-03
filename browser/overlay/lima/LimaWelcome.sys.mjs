@@ -9,6 +9,7 @@ const FINISHED = "lima.welcome.finished";
 const TUCKED = "lima.welcome.sidebarTucked";
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
+  LimaDockMotion: "resource://lima/LimaDockMotion.sys.mjs",
   ShellService: "moz-src:///browser/components/shell/ShellService.sys.mjs",
 });
 
@@ -89,6 +90,8 @@ export const LimaWelcome = {
         !["", "about:blank", "about:newtab", "about:home", "about:lima"].includes(tabURL(tab)) &&
         !isZenOnboarding(tabURL(tab)));
     Services.prefs.setBoolPref(CREATED, true);
+    // Hello from the Dock: the icon's lime spins once on the very first launch.
+    if (firstLaunch) lazy.LimaDockMotion.play(win);
     const walkthrough = finished ? null : existing ?? (firstLaunch ? introTab(win) : null);
     revealSidebar(win);
     await retireBasics(win, walkthrough);

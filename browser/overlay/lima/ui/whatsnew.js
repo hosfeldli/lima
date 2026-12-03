@@ -1,4 +1,4 @@
-import { bridge, el, errorText, markdown, setPage } from "./lib.js";
+import { bridge, el, errorText, limaMark, markdown, setPage } from "./lib.js";
 import { companion } from "./companion.js";
 import { react } from "./mascot.js";
 import { releaseSections, sectionArt, TOPICS } from "./whatsnew-art.sys.mjs";
@@ -36,7 +36,7 @@ export async function renderWhatsNew(app) {
   const main = el("main", { class: "whats-new" },
     el("header", { class: "whats-new-hero" }, confetti, pip,
       el("div", {},
-        el("p", { class: "whats-new-kicker", text: version ? `Lima ${version}` : "Lima" }),
+        el("p", { class: "whats-new-kicker" }, limaMark("whats-new-mark", 22), version ? `Lima ${version}` : "Lima"),
         el("h1", { text: "What’s new" }),
         el("p", { class: "whats-new-lede", text: sections.length
           ? `${sections.length} change${sections.length === 1 ? "" : "s"} in this update. Here’s what they mean for you.`

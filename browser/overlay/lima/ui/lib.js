@@ -67,6 +67,14 @@ export function el(tag, props = {}, ...children) {
   return node;
 }
 
+/** Lima's mark, animating once as it appears (the L draws itself and the
+ * lime drops in). The SVG honours Reduce Motion on its own. Each use gets a
+ * fresh copy so it plays again instead of showing an animation that ended. */
+export function limaMark(className = "", size = 56) {
+  return el("img", { class: `lima-mark ${className}`.trim(), alt: "", width: size, height: size, "aria-hidden": "true",
+    src: `resource://lima-ui/marks/lima-mark-animated.svg?${Date.now().toString(36)}` });
+}
+
 let currentIcon = "lima";
 let currentHue = 225;
 
