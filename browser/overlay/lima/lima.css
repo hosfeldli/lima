@@ -349,6 +349,9 @@
 #lima-toasts .lima-action-buttons button.primary { background: var(--lima-accent); color: var(--lima-accent-contrast); }
 /* Undo is the one button that carries the signature accent. */
 #lima-toasts .lima-toast-actions button.lima-toast-undo { background: var(--lima-signal-fill); color: var(--lima-signal-ink); font-weight: 600; }
+#lima-toasts .lima-toast-actions button.lima-toast-primary { background: var(--lima-accent); color: var(--lima-accent-contrast); font-weight: 600; }
+#lima-toasts .lima-toast-actions button.lima-toast-primary:hover { background: var(--lima-accent-hover); }
+#lima-toasts > .lima-toast[data-tone="ask"] { border-color: color-mix(in srgb, var(--lima-fg) 18%, var(--lima-hairline)); }
 #lima-toasts .lima-toast-actions button.lima-toast-undo:hover { background: color-mix(in srgb, var(--lima-signal) 28%, transparent); }
 #lima-toasts button:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
 #lima-toasts .lima-toast-close { display: grid; place-items: center; flex: none; inline-size: 22px; block-size: 22px; border-radius: 6px; color: var(--lima-ink-3); }
@@ -1568,3 +1571,94 @@
 
 /* ⌘K → Show Site Settings: the permission it was opened for. */
 .permission-popup-permission-item[lima-focus] { outline: 2px solid var(--lima-focus-ring, var(--lima-signal)); outline-offset: -2px; border-radius: var(--lima-radius-row, 8px); }
+
+/* Reload turns once; a hard reload (⌘⇧R) shows two arrows and turns twice as fast (LimaReloadSpin). */
+#stop-reload-button[lima-spin] > #reload-button { display: flex !important; }
+#stop-reload-button[lima-spin] > #stop-button { display: none !important; }
+#stop-reload-button[lima-spin="hard"] > #reload-button { list-style-image: url("resource://lima-ui/marks/reload-double.svg") !important; }
+@media (prefers-reduced-motion: no-preference) {
+  #stop-reload-button[lima-spin="soft"] > #reload-button > .toolbarbutton-icon { animation: lima-reload-turn 560ms cubic-bezier(.2, .7, .2, 1); }
+  #stop-reload-button[lima-spin="hard"] > #reload-button > .toolbarbutton-icon { animation: lima-reload-turn 280ms linear 2; }
+}
+@keyframes lima-reload-turn { from { rotate: 0deg; } to { rotate: 360deg; } }
+
+/* Notifications and pop-ups in Lima's look: the floating notification cards
+   (macOS is blocking the camera, the retired-activity notice), permission
+   prompts and site pop-ups use Lima's sheet: its surface, hairline, 12 px
+   corners, shadow and ink buttons, in light and dark. */
+:root[lima-window] .notificationbox-stack notification-message {
+  --message-bar-background-color: var(--lima-toast-bg, var(--lima-bg));
+  --message-bar-background-color-warning: var(--lima-toast-bg, var(--lima-bg));
+  --message-bar-background-color-success: var(--lima-toast-bg, var(--lima-bg));
+  --message-bar-background-color-critical: var(--lima-toast-bg, var(--lima-bg));
+  --message-bar-text-color: var(--lima-fg);
+  --message-bar-text-color-warning: var(--lima-fg);
+  --message-bar-text-color-success: var(--lima-fg);
+  --message-bar-text-color-critical: var(--lima-fg);
+  --message-bar-icon-background-color-warning: transparent;
+  --icon-color-warning: var(--lima-warning);
+  --icon-color-success: var(--lima-success);
+  --icon-color-critical: var(--lima-error);
+  --icon-color-information: var(--lima-info);
+  --message-bar-border-color: var(--lima-hairline);
+  --message-bar-border-radius: var(--lima-radius-sheet);
+  --button-border-radius: var(--lima-radius);
+  --button-background-color: var(--lima-elevated);
+  --button-background-color-hover: color-mix(in srgb, var(--lima-fg) 10%, var(--lima-elevated));
+  --button-background-color-active: color-mix(in srgb, var(--lima-fg) 14%, var(--lima-elevated));
+  --button-text-color: var(--lima-fg);
+  --button-background-color-primary: var(--lima-accent);
+  --button-text-color-primary: var(--lima-accent-contrast);
+  background: var(--lima-toast-bg, var(--lima-bg)) !important;
+  backdrop-filter: none !important;
+  border: 1px solid var(--lima-hairline) !important;
+  border-radius: var(--lima-radius-sheet) !important;
+  box-shadow: var(--lima-sheet-shadow);
+  color: var(--lima-fg);
+  font: 13px/1.4 var(--lima-font);
+}
+:root[lima-window] :is(#notification-popup, #permission-popup, #identity-popup, #protections-popup, #zen-unified-site-data-panel, #downloadsPanel, #appMenu-popup) {
+  --arrowpanel-background: var(--lima-toast-bg, var(--lima-bg));
+  --arrowpanel-color: var(--lima-fg);
+  --arrowpanel-border-color: var(--lima-hairline);
+  --panel-border-radius: var(--lima-panel-radius);
+  --arrowpanel-border-radius: var(--lima-panel-radius);
+  --button-border-radius: var(--lima-radius);
+  --button-background-color: var(--lima-elevated);
+  --button-text-color: var(--lima-fg);
+  --button-bgcolor: var(--lima-elevated);
+  --button-color: var(--lima-fg);
+  --button-background-color-primary: var(--lima-accent);
+  --button-text-color-primary: var(--lima-accent-contrast);
+  --button-primary-bgcolor: var(--lima-accent);
+  --button-primary-color: var(--lima-accent-contrast);
+  --panel-separator-color: var(--lima-hairline);
+  --zen-colors-border: var(--lima-hairline);
+}
+:root[lima-window] #notification-popup popupnotification { font: 13px/1.4 var(--lima-font); }
+:root[lima-window] #notification-popup .popup-notification-description { font-weight: 600; color: var(--lima-fg); }
+:root[lima-window] #notification-popup :is(.popup-notification-primary-button, .popup-notification-secondary-button) {
+  border-radius: var(--lima-radius) !important; min-height: 28px; font-weight: 600;
+}
+
+/* Dialogs Lima still asks in a window (an app connected over MCP asking for
+   access, resetting camera permissions): Lima's type, ink buttons and
+   corners instead of Firefox's. */
+#commonDialogWindow {
+  font: 13px/1.45 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  background: light-dark(#ffffff, #26282b);
+  color: light-dark(#222428, #ecedef);
+}
+#commonDialogWindow #infoTitle { font-size: 14px; font-weight: 600; }
+#commonDialogWindow #infoBody { color: light-dark(#4f545c, #b4b8bf); }
+#commonDialogWindow dialog::part(dialog-button), #commonDialogWindow dialog button {
+  appearance: none; min-height: 28px; padding: 0 14px; border: 0; border-radius: 8px;
+  background: light-dark(#eceef1, #313338); color: light-dark(#222428, #ecedef); font-weight: 600;
+}
+#commonDialogWindow dialog::part(dialog-button):hover { background: light-dark(#e1e4e8, #3a3d42); }
+#commonDialogWindow dialog::part(dialog-button)[default] { background: light-dark(#2c2f34, #ecedef); color: light-dark(#ffffff, #1c1d1f); }
+:root[lima-window] .dialogBox {
+  border-radius: var(--lima-panel-radius) !important;
+  border: 1px solid var(--lima-hairline) !important;
+  box-shadow: var(--lima-overlay-shadow) !important;
+}

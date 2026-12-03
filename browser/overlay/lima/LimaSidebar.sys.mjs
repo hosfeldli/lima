@@ -9,7 +9,7 @@ import { UTILITY_SHORTCUTS, utilityLayout } from "resource://lima-ui/sidebar-app
 import { folderIconURL, paintFolderColor, paintFolderIcon, setFolderIcon } from "resource://lima/LimaFolderIcons.sys.mjs";
 import { googleEssentialTabs, refreshGoogleEssentials } from "resource://lima/LimaGoogleEssentials.sys.mjs";
 import { isLeaving, popIn, sinkAway } from "resource://lima/LimaMotion.sys.mjs";
-import { openSheet, showToast } from "resource://lima/LimaToast.sys.mjs";
+import { ask, openSheet, showToast } from "resource://lima/LimaToast.sys.mjs";
 import { sidebarActions, sidebarWidth } from "resource://lima/LimaSidebarActions.sys.mjs";
 import { hideSpaceControls, keepInPlace } from "resource://lima/LimaSidebarLayout.sys.mjs";
 
@@ -1229,7 +1229,7 @@ function attachMultiSelect(win) {
     const parts = [chosenFolders.length && `${chosenFolders.length} folder${chosenFolders.length === 1 ? "" : "s"}${inside ? ` (with ${inside} tab${inside === 1 ? "" : "s"} inside)` : ""}`,
       chosenTabs.length && `${chosenTabs.length} tab${chosenTabs.length === 1 ? "" : "s"}`].filter(Boolean);
     if (!parts.length) return;
-    if (!Services.prompt.confirm(win, "Delete selected", `Delete ${parts.join(" and ")}? Closed tabs can be reopened from History.`)) return;
+    if (!await ask(win, { title: `Delete ${parts.join(" and ")}?`, detail: "You can reopen closed tabs from History.", confirm: "Delete" })) return;
     clear();
     if (chosenTabs.length) win.gBrowser.removeTabs(chosenTabs);
     for (const folder of chosenFolders) { try { await folder.delete(); } catch (error) { log(`delete folder: ${error}`); } }
@@ -1330,10 +1330,8 @@ export async function closeTemporaryTabsInAllWindows(win) {
   const LimaTabCleanup = cleanupModule();
   const windows = [...Services.wm.getEnumerator("navigator:browser")].filter(other => !other.closed && other.gBrowser &&
     !other.document.documentElement.hasAttribute("lima-mini"));
-  const confirmed = Services.prompt.confirmEx(win, "Close Temporary Tabs in All Windows?",
-    `Temporary tabs in ${plural(windows.length, "window")} will close. Essentials, pinned tabs, folders, the tab you're on and calls stay. You can undo this.`,
-    Services.prompt.BUTTON_POS_0 * Services.prompt.BUTTON_TITLE_IS_STRING + Services.prompt.BUTTON_POS_1 * Services.prompt.BUTTON_TITLE_CANCEL,
-    "Close Tabs", null, null, null, {}) === 0;
+  const confirmed = await ask(win, { title: `Close temporary tabs in ${plural(windows.length, "window")}?`,
+    detail: "The tab you're on and calls stay. You can undo this.", confirm: "Close Tabs" });
   if (!confirmed) return { closed: 0, kept: 0, runs: [] };
   const runs = [];
   let closed = 0, calls = 0;

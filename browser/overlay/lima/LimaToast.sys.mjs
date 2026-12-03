@@ -136,6 +136,19 @@ export function showToast(win, { title, detail = "", tone = "ok", actions = [], 
   return toast;
 }
 
+/** Asks in the sidebar, in Lima's card instead of a system dialog. Resolves
+ * true for `confirm`, false for Cancel or dismissing the card. */
+export function ask(win, { title, detail = "", confirm = "OK" } = {}) {
+  return new Promise(resolve => {
+    let answered = false;
+    const answer = value => () => { if (!answered) { answered = true; resolve(value); } };
+    const toast = showToast(win, { title, detail, tone: "ask", actions: [[confirm, answer(true)], ["Cancel", answer(false)]] });
+    if (!toast) return resolve(false);
+    toast.querySelector(".lima-toast-actions button")?.classList.add("lima-toast-primary");
+    toast.querySelector(".lima-toast-close")?.addEventListener("click", answer(false));
+  });
+}
+
 /** A card holding a small form. `paint(...children)` fills it, `close()`
  * removes it, and `closed` resolves once it's gone however that happens.
  * `notice.limaCloseRequest`, if set, runs instead of closing on Dismiss. */
