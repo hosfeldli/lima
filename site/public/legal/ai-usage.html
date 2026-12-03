@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AI Usage Policy · Lima</title>
-  <meta name="description" content="What agents may do in Lima, what always waits for your approval, and what you&#x27;re responsible for.">
+  <title>Connected Apps Policy · Lima</title>
+  <meta name="description" content="How AI apps and MCP servers connect to Lima, what they can and can never reach, and what you&#x27;re responsible for.">
   <link rel="canonical" href="https://lima.liamhosfeld.com/legal/ai-usage">
   <link rel="icon" href="/lima.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
@@ -13,41 +13,39 @@
 <body class="legal">
   <header class="legal-head">
     <a class="brand" href="/" aria-label="Lima home"><img src="/lima.svg" alt="" width="26" height="26"><span>Lima</span></a>
-    <nav class="legal-crumbs" aria-label="Breadcrumb"><a href="/legal">Legal</a><span aria-hidden="true">/</span><span>AI Usage Policy</span></nav>
+    <nav class="legal-crumbs" aria-label="Breadcrumb"><a href="/legal">Legal</a><span aria-hidden="true">/</span><span>Connected Apps Policy</span></nav>
     <a class="button primary legal-download" href="/download">Download for macOS</a>
   </header>
   <main class="legal-doc">
     <div class="legal-doc-head">
-      <h1>AI Usage Policy</h1>
-      <p class="legal-meta">Effective November 26, 2026 · Liam Hosfeld</p>
-      <p class="legal-summary">What agents may do in Lima, what always waits for your approval, and what you&#x27;re responsible for.</p>
+      <h1>Connected Apps Policy</h1>
+      <p class="legal-meta">Effective December 2, 2026 · Liam Hosfeld</p>
+      <p class="legal-summary">How AI apps and MCP servers connect to Lima, what they can and can never reach, and what you&#x27;re responsible for.</p>
       <a class="button ghost legal-pdf" href="/legal/ai-usage.pdf" download>Download PDF</a>
     </div>
     <div class="legal-layout">
-      <nav class="legal-toc" aria-label="On this page"><p>On this page</p><ol><li><a href="#how-agents-run">How agents run</a></li><li><a href="#what-always-needs-your-approval">What always needs your approval</a></li><li><a href="#agents-may-not">Agents may not</a></li><li><a href="#your-responsibilities">Your responsibilities</a></li><li><a href="#untrusted-content">Untrusted content</a></li><li><a href="#automation-limits">Automation limits</a></li><li><a href="#reporting-misuse">Reporting misuse</a></li></ol></nav>
+      <nav class="legal-toc" aria-label="On this page"><p>On this page</p><ol><li><a href="#apps-that-connect-to-lima">Apps that connect to Lima</a></li><li><a href="#mcp-servers-you-add">MCP servers you add</a></li><li><a href="#your-responsibilities">Your responsibilities</a></li><li><a href="#untrusted-content">Untrusted content</a></li><li><a href="#reporting-misuse">Reporting misuse</a></li><li><a href="#change-history">Change history</a></li></ol></nav>
       <article class="legal-body">
-<p>Lima lets AI agents work in your browser tabs and on your Mac, and you stay in charge of anything consequential.</p>
-<h2 id="how-agents-run">How agents run</h2>
-<p>Agents are the Claude Code, Codex or OpenCode command-line tools you install and sign in to. They run on your Mac under your provider account and plan. Lima gives them tools to open and read tabs, write and organize notes, and work in their workspace folder.</p>
-<h2 id="what-always-needs-your-approval">What always needs your approval</h2>
-<p>Lima shows an approval card, and waits, before an agent or an outside AI tool:</p>
-<ul><li>spends money or acts on an account (purchases, bets, transfers, orders, sending messages, publishing, deleting an account, changing a password);</li><li>submits forms, enters passwords or payment details, uploads or downloads files, or visits pages outside an approved plan;</li><li>reads your chats, takes screenshots, opens apps, uses your location, exports keys or changes settings;</li><li>creates scheduled tasks, or does anything else Lima's policy flags.</li></ul>
-<p>Agents may ask at the start of a task for the approvals they expect to need, and those last up to 4 hours for that task. Payments and other irreversible steps still ask at the moment they happen. A chat message saying "approved" never counts as approval.</p>
-<h2 id="agents-may-not">Agents may not</h2>
-<p>be used to get around a site's security, rate limits or terms, impersonate people, or act outside the workspace and plan you approved.</p>
+<p>Lima has no built-in AI. It doesn't run models or agents, and nothing in Lima sends your content to an AI provider. If you want an AI app to work with your browser, you can connect it to Lima over the Model Context Protocol (MCP), and you decide what it may do.</p>
+<h2 id="apps-that-connect-to-lima">Apps that connect to Lima</h2>
+<p>Connecting apps is off until you turn on "Let apps connect to Lima" in Settings → Integrations. An app such as Claude or Cursor then connects on your Mac and can ask to use your tabs, pages, notes and tools.</p>
+<ul><li><strong>You grant each kind of access.</strong> A grant covers one app, one kind of access (for example "Read pages" or "Change notes") and one scope (a site, a note folder, or everything), for once, until the app disconnects, or always. Built-in utilities such as the calculator are allowed by default; everything else asks first.</li><li><strong>Some things are never available.</strong> No prompt, setting or automation can give an app your passwords, cookies, private windows, shell commands, Lima's settings or updates.</li><li><strong>Bulk changes are shown first.</strong> Closing many tabs or editing several notes at once shows you what will change before it happens.</li><li><strong>You can see and undo what happened.</strong> Lima logs every call for 30 days (time, tool, target and result), with Undo for changes that can be reversed.</li><li><strong>You can stop an app at once.</strong> Turning an app off ends its live sessions immediately. Settings → Privacy &amp; Security lists every grant with Revoke.</li></ul>
+<p>What an app does with the data you let it read is governed by that app's own terms and privacy policy.</p>
+<h2 id="mcp-servers-you-add">MCP servers you add</h2>
+<p>You can also connect Lima to MCP servers, such as a service's official server. Their tools appear in ⌘K as plain forms. A server receives what you fill in when you run one of its tools, and nothing else from Lima. Sign-in tokens are kept in your Keychain. Add only servers you trust.</p>
 <h2 id="your-responsibilities">Your responsibilities</h2>
-<ul><li>Review what an agent proposes before you approve it. Approval is your decision, and its result is your responsibility.</li><li>Check AI output before you rely on it. AI can make mistakes, and Lima shows that reminder under every chat.</li><li>Follow your AI provider's usage policies and the terms of the sites agents use for you.</li><li>Don't give agents tasks the Acceptable Use Policy prohibits.</li><li>Keep secrets out of prompts unless the task needs them.</li></ul>
+<ul><li>Grant only the access a task needs, and review what an app proposes before you allow it.</li><li>Check AI output before you rely on it. AI can be wrong.</li><li>Follow the usage policies of the apps and servers you connect and the terms of the sites they use.</li><li>Don't use connected apps for anything the Acceptable Use Policy prohibits.</li></ul>
 <h2 id="untrusted-content">Untrusted content</h2>
-<p>Web pages and files can contain instructions written to manipulate AI. Lima treats page content as data, but no defense is perfect. Approval cards are your safeguard, so read them.</p>
-<h2 id="automation-limits">Automation limits</h2>
-<p>Agents work in a workspace folder of your choosing and can run commands there. Lima doesn't sandbox commands beyond your Mac's own protections, so run agents only in folders and on tasks you're comfortable with.</p>
+<p>Web pages and notes can contain text written to manipulate AI. An app that reads a page may be influenced by it. Lima's grants, hard denials and previews are your safeguard, so read what you're allowing.</p>
 <h2 id="reporting-misuse">Reporting misuse</h2>
-<p>Report agent behavior that bypassed an approval to <a href="mailto:lima.issues@gmail.com">lima.issues@gmail.com</a>.</p>
+<p>Report a way an app got access you didn't grant to <a href="mailto:lima.issues@gmail.com">lima.issues@gmail.com</a>, under the Vulnerability Disclosure Policy.</p>
+<h2 id="change-history">Change history</h2>
+<ul><li><strong>December 2, 2026 (Lima 6).</strong> Replaces the AI Usage Policy. Lima no longer runs AI agents; this policy now covers apps and MCP servers you choose to connect.</li><li><strong>November 26, 2026.</strong> The AI Usage Policy for Lima 5's built-in agents.</li></ul>
       </article>
     </div>
   </main>
   <footer class="legal-foot">
-    <p>Published by Liam Hosfeld · <a href="mailto:lima.issues@gmail.com">lima.issues@gmail.com</a> · Effective November 26, 2026</p>
+    <p>Published by Liam Hosfeld · <a href="mailto:lima.issues@gmail.com">lima.issues@gmail.com</a> · Effective December 2, 2026</p>
     <p><a href="/">Lima</a> · <a href="/legal">Legal</a> · <a href="https://github.com/hosfeldli/lima">Source on GitHub</a></p>
   </footer>
 </body>

@@ -1,37 +1,35 @@
 ---
-title: AI Usage Policy
-summary: What agents may do in Lima, what always waits for your approval, and what you're responsible for.
+title: Connected Apps Policy
+summary: How AI apps and MCP servers connect to Lima, what they can and can never reach, and what you're responsible for.
 ---
-Lima lets AI agents work in your browser tabs and on your Mac, and you stay in charge of anything consequential.
+Lima has no built-in AI. It doesn't run models or agents, and nothing in Lima sends your content to an AI provider. If you want an AI app to work with your browser, you can connect it to Lima over the Model Context Protocol (MCP), and you decide what it may do.
 
-## How agents run
-Agents are the Claude Code, Codex or OpenCode command-line tools you install and sign in to. They run on your Mac under your provider account and plan. Lima gives them tools to open and read tabs, write and organize notes, and work in their workspace folder.
+## Apps that connect to Lima
+Connecting apps is off until you turn on "Let apps connect to Lima" in Settings → Integrations. An app such as Claude or Cursor then connects on your Mac and can ask to use your tabs, pages, notes and tools.
 
-## What always needs your approval
-Lima shows an approval card, and waits, before an agent or an outside AI tool:
+- **You grant each kind of access.** A grant covers one app, one kind of access (for example "Read pages" or "Change notes") and one scope (a site, a note folder, or everything), for once, until the app disconnects, or always. Built-in utilities such as the calculator are allowed by default; everything else asks first.
+- **Some things are never available.** No prompt, setting or automation can give an app your passwords, cookies, private windows, shell commands, Lima's settings or updates.
+- **Bulk changes are shown first.** Closing many tabs or editing several notes at once shows you what will change before it happens.
+- **You can see and undo what happened.** Lima logs every call for 30 days (time, tool, target and result), with Undo for changes that can be reversed.
+- **You can stop an app at once.** Turning an app off ends its live sessions immediately. Settings → Privacy & Security lists every grant with Revoke.
 
-- spends money or acts on an account (purchases, bets, transfers, orders, sending messages, publishing, deleting an account, changing a password);
-- submits forms, enters passwords or payment details, uploads or downloads files, or visits pages outside an approved plan;
-- reads your chats, takes screenshots, opens apps, uses your location, exports keys or changes settings;
-- creates scheduled tasks, or does anything else Lima's policy flags.
+What an app does with the data you let it read is governed by that app's own terms and privacy policy.
 
-Agents may ask at the start of a task for the approvals they expect to need, and those last up to 4 hours for that task. Payments and other irreversible steps still ask at the moment they happen. A chat message saying "approved" never counts as approval.
-
-## Agents may not
-be used to get around a site's security, rate limits or terms, impersonate people, or act outside the workspace and plan you approved.
+## MCP servers you add
+You can also connect Lima to MCP servers, such as a service's official server. Their tools appear in ⌘K as plain forms. A server receives what you fill in when you run one of its tools, and nothing else from Lima. Sign-in tokens are kept in your Keychain. Add only servers you trust.
 
 ## Your responsibilities
-- Review what an agent proposes before you approve it. Approval is your decision, and its result is your responsibility.
-- Check AI output before you rely on it. AI can make mistakes, and Lima shows that reminder under every chat.
-- Follow your AI provider's usage policies and the terms of the sites agents use for you.
-- Don't give agents tasks the Acceptable Use Policy prohibits.
-- Keep secrets out of prompts unless the task needs them.
+- Grant only the access a task needs, and review what an app proposes before you allow it.
+- Check AI output before you rely on it. AI can be wrong.
+- Follow the usage policies of the apps and servers you connect and the terms of the sites they use.
+- Don't use connected apps for anything the Acceptable Use Policy prohibits.
 
 ## Untrusted content
-Web pages and files can contain instructions written to manipulate AI. Lima treats page content as data, but no defense is perfect. Approval cards are your safeguard, so read them.
-
-## Automation limits
-Agents work in a workspace folder of your choosing and can run commands there. Lima doesn't sandbox commands beyond your Mac's own protections, so run agents only in folders and on tasks you're comfortable with.
+Web pages and notes can contain text written to manipulate AI. An app that reads a page may be influenced by it. Lima's grants, hard denials and previews are your safeguard, so read what you're allowing.
 
 ## Reporting misuse
-Report agent behavior that bypassed an approval to lima.issues@gmail.com.
+Report a way an app got access you didn't grant to lima.issues@gmail.com, under the Vulnerability Disclosure Policy.
+
+## Change history
+- **December 2, 2026 (Lima 6).** Replaces the AI Usage Policy. Lima no longer runs AI agents; this policy now covers apps and MCP servers you choose to connect.
+- **November 26, 2026.** The AI Usage Policy for Lima 5's built-in agents.

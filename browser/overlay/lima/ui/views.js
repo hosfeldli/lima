@@ -691,10 +691,11 @@ function legalNotices() {
   const notices = [
     ["Website terms.", "Websites and services you use through Lima have their own terms and privacy policies."],
     ["No tracking.", "Lima collects no usage statistics, analytics or telemetry."],
-    ["Google is the default search engine.", "For new installs. Change it in Settings → Search; Lima never changes your choice."],
+    ["No built-in AI.", "Apps reach Lima only if you connect them, and only with the access you grant."],
+    ["Google is the default search engine.", "For new installs. Change it in Settings → Browsing; Lima never changes your choice."],
     ["Provided as is.", "Lima is free software provided without warranties of any kind, to the extent the law allows."],
-    ["Not affiliated.", "Lima isn't affiliated with or endorsed by Mozilla, Zen, Anthropic, OpenAI, Spotify, Apple or Google. Their names and logos are trademarks of their owners."],
-    ["Open source.", "Lima is open source under the Mozilla Public License 2.0, built on Zen and Firefox under the same license. Bundled components keep their own licenses."],
+    ["Not affiliated.", "Lima isn't affiliated with or endorsed by Mozilla, Zen, Apple or Google. Their names and logos are trademarks of their owners."],
+    ["Open source.", "Lima is open source under the Mozilla Public License 2.0, built on Zen and Firefox under the same license. The Notebook's editor uses ProseMirror (MIT). Bundled components keep their own licenses."],
   ];
   const link = (label, url) => el("button", { class: "ghost", onclick: () => bridge.openTab(url) }, label);
   return el("div", { class: "legal-notices" },
@@ -703,14 +704,15 @@ function legalNotices() {
       link("Licenses", "about:license"),
       link("Legal Center and PDFs", "https://lima.liamhosfeld.com/legal")),
     policyLinks([["Terms of Service", "terms"], ["End User License Agreement", "eula"], ["Open-source licenses", "licenses"],
-      ["Partner Terms", "partner"]]));
+      ["Connected Apps Policy", "ai-usage"], ["Partner Terms", "partner"]]));
 }
 
 /** What Lima keeps and where: plain facts, first. */
 function privacySummary() {
   const facts = [
-    "Lima encrypts Notebook data on this Mac with a key in your Keychain.",
-    "Other apps can’t use Lima unless you let them in Integrations, and never see private windows.",
+    "Lima encrypts Notebook data, Browsing Rewind and clipboard history on this Mac with a key in your Keychain.",
+    "Lima collects no usage statistics or telemetry and doesn’t record your activity.",
+    "Other apps can’t use Lima unless you let them in Integrations, and never see passwords, cookies or private windows.",
     "Private browsing history stays out of Browsing Rewind and Recently Cleared.",
     "Page cleanup (hiding AI answers, ads and Shorts) runs on your Mac and sends nothing anywhere.",
   ];
