@@ -15,7 +15,7 @@
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   CustomKeys: "moz-src:///browser/components/customkeys/CustomKeys.sys.mjs",
-  LimaCreate: "resource://lima/LimaSidebar.sys.mjs",
+  LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
   LimaSearchPanel: "resource://lima/LimaSearchPanel.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   failed: "resource://lima/LimaSidebar.sys.mjs",
@@ -63,10 +63,10 @@ function addLimaKeys(win) {
   const run = {
     cmd_limaCommands: () => lazy.LimaSearchPanel.toggleCommands(win),
     cmd_limaQuickNote: () => {
-      if (!isPrivate) lazy.LimaCreate.note(win).catch(error => lazy.failed(win, "Quick Note", error));
+      if (!isPrivate) lazy.LimaNotebook.quickNote(win).catch(error => lazy.failed(win, "Quick Note", error));
     },
     cmd_limaSaveToNotebook: () => {
-      if (!isPrivate) lazy.LimaCreate.savePage(win).catch(error => lazy.failed(win, "Save to Notebook", error));
+      if (!isPrivate) lazy.LimaNotebook.capturePage(win).catch(error => lazy.failed(win, "Save to Notebook", error));
     },
   };
   const commands = doc.createXULElement("commandset");

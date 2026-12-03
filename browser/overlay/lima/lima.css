@@ -363,6 +363,15 @@
   border-radius: var(--lima-radius); background: var(--lima-bg); color: var(--lima-ink); font: var(--lima-text-meta) var(--lima-font);
 }
 #lima-toasts .lima-sheet-body .lima-action-buttons { margin-block-start: 2px; }
+/* Append to Note: a short list of notes under the search field (LimaNotebook). */
+#lima-toasts .lima-note-choices { display: grid; gap: 1px; max-block-size: 232px; overflow-y: auto; }
+#lima-toasts .lima-note-choice { display: block; inline-size: 100%; min-block-size: 26px; padding: 0 7px; border-radius: var(--lima-radius); text-align: start;
+  color: var(--lima-ink); font: var(--lima-text-meta) var(--lima-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#lima-toasts .lima-note-choice:hover { background: var(--lima-state-hover); }
+#lima-toasts .lima-note-choice[aria-selected="true"] { background: var(--lima-state-selected); }
+#lima-toasts .lima-note-choices-empty { margin: 4px 7px; color: var(--lima-ink-3); font: var(--lima-text-meta) var(--lima-font); }
+/* Save to Notebook: the page's picture on its way to the Notes button. */
+.lima-capture-thumb { position: fixed; z-index: 11; pointer-events: none; border-radius: var(--lima-radius); box-shadow: var(--lima-sheet-shadow); transform-origin: center; }
 @media (prefers-reduced-motion: reduce) { #lima-toasts button { transition: none; } }
 
 /* Clear All kept these: a small lock shows for a moment. */

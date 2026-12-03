@@ -311,6 +311,16 @@ def latency(session, failures, results):
         count += 25
     big = "\n\n".join(paragraphs) + "\n"
     results["latency"] = {"words": len(big.split())}
+    # Opening an everyday note (a few hundred words), warm: under 150 ms.
+    session.editor("structured")
+    everyday = session.create("Everyday", "\n\n".join(paragraphs[:16]) + "\n")
+    times = []
+    for _ in range(5):
+        session.open(everyday["id"], structured=True)
+        times.append(session.content("return page.limaNoteEditor.openedMs;"))
+    times.sort()
+    results["latency"]["openEverydayMs"] = {"median": round(times[2], 1), "max": round(times[-1], 1), "words": len(" ".join(paragraphs[:16]).split())}
+    check(times[2] < 150, f"opening an everyday note took {times[2]:.0f} ms (median), over 150 ms", failures)
     # Whole milliseconds hide too much; Lima's own pages aren't fingerprinted.
     session.chrome('Services.prefs.setBoolPref("privacy.reduceTimerPrecision", false); return true;')
 
@@ -352,6 +362,9 @@ def latency(session, failures, results):
           return true;
         """, structured=structured)
         entry = {"openSeconds": round(opened, 2)}
+        if structured:
+            # The page's own clock: from the start of its load to the laid-out editor.
+            entry["openMs"] = round(session.content("return page.limaNoteEditor.openedMs;"), 1)
         # A fast burst, then single keys 400 ms apart so each one autosaves.
         for phase, keys, pause in (("burst", "lima " * 30, 0), ("withAutosave", "autosaving", 0.4)):
             session.content("window.limaSamples = []; if (args.structured) page.limaNoteEditor.timing.start(); return true;", structured=structured)
@@ -391,23 +404,30 @@ def latency(session, failures, results):
 
 def setting(session, corpus, failures, results):
     print("The setting")
+    # With no setting saved, a note opens in the new editor (the default).
+    session.chrome('await LimaBridge.request("pages.takePref", { key: "notesEditor" }); return true;')
+    note = session.create("Default", corpus["canonical-text.md"])
+    session.open(note["id"], structured=True)
+    default = session.content('return !!document.querySelector(".ProseMirror") && !document.querySelector(".page-body[contenteditable=true]:not(.ProseMirror)");')
+    check(default, "with no setting, a note didn't open in the new editor", failures)
     session.editor("classic")
     note = session.create("Setting", corpus["canonical-text.md"])
     session.open(note["id"], structured=False)
     classic = session.content('return { classic: !!document.querySelector(".page-body[contenteditable=true]"), pm: !!document.querySelector(".ProseMirror"), handle: !!page.limaNoteEditor, script: !!document.querySelector("script[src$=\'vendor/prosemirror.js\']") };')
-    check(classic == {"classic": True, "pm": False, "handle": False, "script": False}, f"setting off: {classic}", failures)
+    check(classic == {"classic": True, "pm": False, "handle": False, "script": False}, f"classic editor chosen: {classic}", failures)
+    session.chrome('await LimaBridge.request("pages.takePref", { key: "notesEditor" }); return true;')
     session.send("Marionette:SetContext", {"value": "content"})
     session.send("WebDriver:Navigate", {"url": "about:lima?view=integrations&section=notes"})
     toggle = session.content("""
       for (let i = 0; i < 50; i++) {
-        const label = [...document.querySelectorAll("label.toggle")].find(node => node.textContent.includes("Use the new editor"));
+        const label = [...document.querySelectorAll("label.toggle")].find(node => node.textContent.includes("Use the classic editor"));
         if (label) return { found: true, checked: label.querySelector("input").checked, inAdvanced: !!label.closest("details") };
         await wait(100);
       }
       return { found: false };
     """)
     check(toggle == {"found": True, "checked": False, "inAdvanced": True}, f"Settings → Notes → Advanced: {toggle}", failures)
-    results["setting"] = {"offOpensClassic": classic["classic"] and not classic["pm"], "defaultOff": toggle.get("checked") is False, "toggle": toggle}
+    results["setting"] = {"newEditorByDefault": bool(default), "classicStillOpens": classic["classic"] and not classic["pm"], "toggle": toggle}
 
 
 def main(app, report=None):

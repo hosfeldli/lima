@@ -7,6 +7,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   tabURL: "resource://lima/LimaTabs.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
   LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
   LimaAppearance: "resource://lima/LimaAppearance.sys.mjs",
 });
@@ -617,6 +618,9 @@ export class LimaParent extends JSWindowActorParent {
         return lazy.LimaNotesBookmarks.unarchiveNote(payload.noteId);
       case "noteArchived":
         return lazy.LimaNotesBookmarks.isArchived(payload.noteId);
+      // A note page's own tab: pin it, or export it as a PDF (LimaNotebook).
+      case "notebook":
+        return lazy.LimaNotebook.fromPage(this.browsingContext.topChromeWindow, this.browsingContext.top.embedderElement, payload ?? {});
       // Embeds: the live page opens in a Zen split beside the note, where no
       // site can refuse to be framed.
       case "openBeside": {

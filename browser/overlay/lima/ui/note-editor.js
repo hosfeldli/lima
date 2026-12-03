@@ -1,15 +1,17 @@
-/* The structured Notes editor: ProseMirror over the stored Markdown
- * (note-format.sys.mjs). Behind Settings → Notes → Advanced → "Use the new
- * editor" for this release; notes.js keeps the classic editor otherwise.
- * ProseMirror (vendor/prosemirror.js) loads the first time a note opens with
- * it, so nothing changes for anyone who leaves the setting off. */
+/* The Notes editor: ProseMirror over the stored Markdown
+ * (note-format.sys.mjs). It's the default; Settings → Notes → Advanced →
+ * "Use the classic editor" keeps the old one for this release (notes.js).
+ * ProseMirror (vendor/prosemirror.js) loads as a note starts to open, in
+ * parallel with reading the note. */
 import { bridge, call, debounce, el, errorText, hydrateEmbeds, icon, noteEmbed, onEvent, prefs, setPage } from "./lib.js";
 import { confetti } from "./mascot.js";
 import { artifactFromBlock, CALCULATOR_TEMPLATE, noteFacts, noteScope, parseValueSource, valueChip, wireValues } from "./rich-content.js";
-import { embedURL, openableHref, parseNote, SCHEMA_SPEC, serializeBlock, serializeNote } from "./note-format.sys.mjs";
+import { countWords, embedURL, noteOutline, openableHref, parseNote, pastedMarkdown, SCHEMA_SPEC, serializeBlock, serializeNote } from "./note-format.sys.mjs";
 
 export const EDITOR_PREF = "notesEditor";
-export const structuredEditorOn = () => prefs.get(EDITOR_PREF, "classic") === "structured";
+/** "classic" is the only value that keeps the old editor; anything else,
+ * including no value, is the new one. */
+export const structuredEditorOn = () => prefs.get(EDITOR_PREF, "structured") !== "classic";
 
 let loading = null;
 /** The vendored ProseMirror, loaded once per page. */
@@ -74,7 +76,8 @@ function nodeViews(PM, schema, { attachments, recalc, onBlockError }) {
     artifact(node, view, getPos) {
       let current = node;
       let shown = null;
-      const dom = el("div", { class: "artifact-host", contenteditable: "false" });
+      const dom = el("div", { class: "artifact-host", contenteditable: "false", role: "group", "aria-roledescription": "block",
+        "aria-label": `${node.attrs.kind[0].toUpperCase()}${node.attrs.kind.slice(1)}` });
       const build = item => {
         const figure = artifactFromBlock(item.attrs.kind, item.attrs.source, el);
         shown = item.attrs.source;
@@ -115,7 +118,7 @@ function nodeViews(PM, schema, { attachments, recalc, onBlockError }) {
     },
 
     embed(node, view, getPos) {
-      const dom = el("div", { class: "embed-host", contenteditable: "false" });
+      const dom = el("div", { class: "embed-host", contenteditable: "false", role: "group", "aria-label": "Embedded page" });
       const card = noteEmbed(node.attrs.url);
       dom.append(card ?? el("p", { class: "artifact-broken", text: `This address can't be shown as a preview: ${node.attrs.url}` }));
       hydrateEmbeds(dom);
@@ -127,17 +130,56 @@ function nodeViews(PM, schema, { attachments, recalc, onBlockError }) {
       return { dom, update: next => next.type === node.type && next.attrs.url === node.attrs.url, stopEvent: interactive, ignoreMutation: () => true };
     },
 
-    image(node) {
+    image(node, view, getPos) {
       const { src, alt, width } = node.attrs;
-      let dom;
+      let image;
       if (src.startsWith("lima-attachment:")) {
-        dom = el("img", { alt, "data-src": src });
-        attachments(src.slice("lima-attachment:".length)).then(url => { dom.src = url; }).catch(() => { dom.title = "This image is unavailable"; });
-      } else if (src.startsWith("data:image/")) dom = el("img", { alt, src });
+        image = el("img", { alt, "data-src": src });
+        attachments(src.slice("lima-attachment:".length)).then(url => { image.src = url; }).catch(() => { image.title = "This image is unavailable"; });
+      } else if (src.startsWith("data:image/")) image = el("img", { alt, src });
       // Addresses on the web aren't loaded into notes; the address stays.
-      else dom = el("span", { class: "note-image-remote", title: src, text: `[image: ${alt}]` });
-      if (width && dom.localName === "img") { dom.dataset.width = width; dom.style.width = width.endsWith("%") ? width : `${width}px`; }
-      return { dom, update: next => next.type === node.type && next.attrs.src === src && next.attrs.alt === alt && next.attrs.width === width };
+      else {
+        const dom = el("span", { class: "note-image-remote", title: src, text: `[image: ${alt}]` });
+        return { dom, update: next => next.type === node.type && next.attrs.src === src && next.attrs.alt === alt };
+      }
+      if (!alt) image.setAttribute("alt", "Image");
+      // Drag the corner handle to size it; the width is saved as a share of
+      // the page (the format's ![alt|50%](…)), so it fits any window.
+      const handle = el("span", { class: "note-image-handle", "aria-hidden": "true", title: "Drag to resize" });
+      const dom = el("span", { class: "note-image", draggable: "false" }, image, handle);
+      if (width) { image.dataset.width = width; dom.style.width = width.endsWith("%") ? width : `${width}px`; }
+      handle.addEventListener("pointerdown", event => {
+        event.preventDefault();
+        event.stopPropagation();
+        const page = view.dom.getBoundingClientRect().width || 1;
+        const start = { x: event.clientX, width: dom.getBoundingClientRect().width };
+        let percent = null;
+        handle.setPointerCapture(event.pointerId);
+        dom.classList.add("resizing");
+        const move = moved => {
+          percent = Math.round(Math.max(10, Math.min(100, ((start.width + moved.clientX - start.x) / page) * 100)));
+          dom.style.width = `${percent}%`;
+        };
+        const end = () => {
+          handle.removeEventListener("pointermove", move);
+          dom.classList.remove("resizing");
+          const pos = at(getPos);
+          if (percent === null || pos === null) return;
+          const next = percent >= 100 ? null : `${percent}%`;
+          if (next !== node.attrs.width) view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, width: next }));
+        };
+        handle.addEventListener("pointermove", move);
+        handle.addEventListener("pointerup", end, { once: true });
+        handle.addEventListener("pointercancel", end, { once: true });
+      });
+      return {
+        dom,
+        update: next => next.type === node.type && next.attrs.src === src && next.attrs.alt === alt && next.attrs.width === width,
+        selectNode: () => dom.classList.add("selected-image"),
+        deselectNode: () => dom.classList.remove("selected-image"),
+        stopEvent: event => event.target === handle,
+        ignoreMutation: () => true,
+      };
     },
 
     list_item(node, view, getPos) {
@@ -326,6 +368,11 @@ function inputRules(PM, schema, run) {
     markRule(/(?<![*\w])\*([^*\s](?:[^*]*[^*\s])?)\*$/, marks.em),
     markRule(/~~([^~\s](?:[^~]*[^~\s])?)~~$/, marks.strike),
     markRule(/`([^`]+)`$/, marks.code),
+    // [[Title]] typed out in full becomes a link to that note.
+    new PM.InputRule(/\[\[([^[\]\n]{1,200})\]\]$/, (state, match, start, end) => {
+      if (state.doc.resolve(start).parent.type.spec.code || !match[1].trim()) return null;
+      return state.tr.replaceWith(start, end, nodes.note_link.create({ title: match[1].trim() }));
+    }),
   ] });
 }
 
@@ -342,7 +389,8 @@ function startsWord(PM, state, tr) {
 // MARK: The page
 
 export async function renderStructured(app, note, shared) {
-  const { placement, trashedNotice, relatedSection, attachments, dateLine, KINDS, valueProblem, encodeImage, downloadExport, shareNote, renderNote } = shared;
+  const { placement, trashedNotice, relatedSection, backlinksSection, attachments, dateLine, KINDS, valueProblem, encodeImage, downloadExport, shareNote, renderNote } = shared;
+  let wordCounter = null;
   const PM = await loadProseMirror();
   const schema = schemaFor(PM);
   const run = commands(PM, schema);
@@ -390,7 +438,8 @@ export async function renderStructured(app, note, shared) {
   const view = new PM.EditorView(null, {
     state: stateFor(opened.doc),
     nodeViews: nodeViews(PM, schema, { attachments, recalc: () => recalc(), onBlockError: null }),
-    attributes: { spellcheck: "true", role: "textbox", "aria-multiline": "true", "aria-label": "Page", "data-placeholder": "Start writing…" },
+    attributes: { spellcheck: "true", lang: document.documentElement.lang || navigator.language || "en", role: "textbox", "aria-multiline": "true",
+      "aria-label": "Note", "aria-describedby": "note-word-count", "data-placeholder": "Start writing…" },
     dispatchTransaction(tr) {
       const before = view.state;
       if (startsWord(PM, before, tr)) PM.closeHistory(tr);
@@ -421,6 +470,16 @@ export async function renderStructured(app, note, shared) {
       return true;
     },
     transformPastedHTML: cleanPastedHTML,
+    // Plain text that reads as Markdown (headings, lists, a table…) becomes
+    // those blocks; anything else stays as typed. ⇧⌘V (plain) always pastes
+    // text, and so does a paste into code.
+    clipboardTextParser(text, $context, plain) {
+      if (plain || $context.parent.type.spec.code) return null;
+      const parsed = pastedMarkdown(text, { artifact: (kind, source) => !!artifactFromBlock(kind, source, el) });
+      if (!parsed) return null;
+      const content = PM.Fragment.fromArray(parsed.blocks.map(block => schema.nodeFromJSON(block.json)));
+      return PM.Slice.maxOpen(content);
+    },
     clipboardTextSerializer: slice => {
       const blocks = [];
       slice.content.forEach(child => blocks.push(serializeBlock(child)));
@@ -756,6 +815,7 @@ export async function renderStructured(app, note, shared) {
     };
     const fill = () => list.replaceChildren(...items().map(item => item === "-" ? el("i", { class: "fmt-menu-sep", role: "separator" })
       : el("button", { class: "fmt-menu-item", role: "menuitem", disabled: item.disabled ? "" : null,
+        style: item.indent ? { paddingInlineStart: `${8 + item.indent * 12}px` } : null,
         onmousedown: event => event.preventDefault(),
         onclick: () => { toggle(false); if (!item.keepFocus) view.focus(); item.run(); } },
       item.icon ? icon(item.icon) : el("span", { class: "fmt-menu-blank" }), el("span", { text: item.label }), item.hint ? el("kbd", { text: item.hint }) : null)));
@@ -806,24 +866,51 @@ export async function renderStructured(app, note, shared) {
     { label: "Undo", hint: "⌘Z", run: exec(PM.undo) },
     { label: "Redo", hint: "⇧⌘Z", run: exec(PM.redo) },
     { label: "Find in note", hint: "⌘F", run: openFind, keepFocus: true },
+    { label: "Find and replace", hint: "⌥⌘F", run: openReplace, keepFocus: true },
     { label: sourceMode ? "Back to the page" : "Markdown source", hint: "⌘/", run: toggleSource, keepFocus: true },
     "-",
+    { label: "Pin to Sidebar", icon: "pin", run: () => notebook("pin") },
     { label: "Copy share link", icon: "link", run: () => shareNote(draft(), status) },
-    { label: "Export as Plain Text", icon: "download", run: () => exportNote("txt") },
+    "-",
     { label: "Export as Markdown", icon: "download", run: () => exportNote("md") },
-    { label: "Export as HTML (values as they are now)", icon: "download", run: () => exportNote("html") },
-    { label: "Print or save as PDF…", icon: "download", run: () => print() },
+    { label: "Export as PDF", icon: "download", run: () => notebook("pdf", { title: title.value.trim() || "Untitled" }) },
+    { label: "Export as HTML", icon: "download", run: () => exportNote("html") },
+    { label: "Export as Plain Text", icon: "download", run: () => exportNote("txt") },
+    { label: "Print…", hint: "⌘P", icon: "download", run: () => print() },
+    "-",
     { label: archived ? "Restore from archive" : "Archive note", icon: "archive", run: () => setArchived(!archived) },
   ]);
-  const toolbar = el("div", { class: "page-tools", role: "toolbar" },
+  /** Asks the browser to do something with this note's tab (pin it, export it as a PDF). */
+  async function notebook(action, details = {}) {
+    try {
+      if (action === "pdf") status.textContent = "Exporting…";
+      const result = await bridge.browser("notebook", { action, ...details });
+      status.textContent = action === "pdf" ? `Exported ${result?.name ?? "PDF"} to Downloads` : action === "pin" ? "Pinned to the sidebar" : "";
+    } catch (error) { status.textContent = errorText(error); }
+  }
+  // The note's headings; choosing one moves there.
+  const outlineMenu = menu(icon("outline"), "Outline", () => {
+    const entries = noteOutline(view.state.doc);
+    if (!entries.length) return [{ label: "Headings you add appear here", disabled: true, run: () => {} }];
+    const top = Math.min(...entries.map(entry => entry.level));
+    return entries.slice(0, 80).map(entry => ({ label: entry.text, indent: entry.level - top, run: () => goToBlock(entry.index) }));
+  });
+  function goToBlock(index) {
+    let pos = 0;
+    for (let i = 0; i < index; i++) pos += view.state.doc.child(i).nodeSize;
+    const tr = view.state.tr.setSelection(PM.TextSelection.create(view.state.doc, pos + 1 + view.state.doc.child(index).content.size));
+    view.dispatch(tr);
+    view.nodeDOM(pos)?.scrollIntoView?.({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    view.focus();
+  }
+  const toolbar = el("div", { class: "page-tools", role: "toolbar", "aria-label": "Formatting" },
     styleSelect, el("i", { class: "sep" }),
     tool("B", "Bold (⌘B)", exec(run.mark("strong"))), tool("I", "Italic (⌘I)", exec(run.mark("em"))), tool(icon("link"), "Link (⌘K)", insertLink),
     el("i", { class: "sep" }),
     tool(icon("list"), "Bulleted list", exec(run.list(schema.nodes.bullet_list))), tool(icon("checkbox"), "To-do", exec(run.task())),
     ...tableTools,
     el("i", { class: "sep" }),
-    insertMenu, moreMenu, imageFile,
-    tool(icon("mic"), "Dictate (⌃⌥D)", () => bridge.browser("dictate", { noteId: note.id })),
+    insertMenu, outlineMenu, moreMenu, imageFile,
     el("span", { class: "spacer" }), status, recover);
 
   let toolbarFrame = 0;
@@ -839,7 +926,7 @@ export async function renderStructured(app, note, shared) {
 
   // MARK: Slash menu, @ values and forms
 
-  const picker = el("div", { class: "value-picker", role: "listbox", "aria-label": "Insert", hidden: true });
+  const picker = el("div", { class: "value-picker", id: "note-picker", role: "listbox", "aria-label": "Insert", hidden: true });
   let menuState = null; // { kind: "slash" | "values", from, items, index }
   const SLASH_FIRST = () => [
     { label: "Heading", detail: "large title", run: exec(PM.setBlockType(schema.nodes.heading, { level: 1 })) },
@@ -867,19 +954,55 @@ export async function renderStructured(app, note, shared) {
     { label: "Image from an address…", run: imageFromAddress },
     { label: "Embed a page…", run: insertEmbed },
   ];
-  function closePicker() { picker.hidden = true; menuState = null; delete picker.dataset.mode; }
+  // Other words each item answers to when you type after the /.
+  const SLASH_ALIASES = { Heading: "h1 title", Subheading: "h2", "Small heading": "h3", Checklist: "todo task checkbox",
+    "Bulleted list": "ul bullet", "Numbered list": "ol ordered", Divider: "hr rule line separator", Code: "pre snippet fence",
+    Quote: "blockquote", "Link to Note": "[[ wiki note", Image: "picture photo img", Calculator: "calc math", Chart: "graph bar" };
+  function closePicker() {
+    picker.hidden = true;
+    menuState = null;
+    delete picker.dataset.mode;
+    view.dom.removeAttribute("aria-activedescendant");
+    view.dom.setAttribute("aria-expanded", "false");
+  }
   function placePicker(pos) {
     const rect = view.coordsAtPos(Math.min(pos, view.state.doc.content.size));
     picker.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - 280))}px`;
     picker.style.top = `${Math.min(rect.bottom + 6, innerHeight - 320)}px`;
     picker.hidden = false;
+    view.dom.setAttribute("aria-expanded", "true");
   }
   function paintPicker() {
     picker.replaceChildren(...menuState.items.map((item, index) => item === "-" ? el("i", { class: "fmt-menu-sep", role: "separator" })
-      : el("button", { type: "button", role: "option", class: "value-picker-item", "aria-selected": String(index === menuState.index),
-        onmousedown: event => event.preventDefault(), onclick: () => choose(index) },
+      : el("button", { type: "button", role: "option", id: `note-picker-${index}`, tabindex: "-1", class: "value-picker-item",
+        "aria-selected": String(index === menuState.index),
+        onmousedown: event => event.preventDefault(), onclick: () => choose(index),
+        onmousemove: () => { if (menuState && menuState.index !== index) select(index); } },
       el("span", { class: "value-picker-label", text: item.label }), item.detail ? el("span", { class: "value-picker-detail", text: item.detail }) : null)));
-    picker.querySelector("[aria-selected='true']")?.scrollIntoView({ block: "nearest" });
+    select(menuState.index);
+  }
+  /** Moves the highlight without rebuilding the list. */
+  function select(index) {
+    menuState.index = index;
+    for (const option of picker.querySelectorAll("[role='option']")) option.setAttribute("aria-selected", String(option.id === `note-picker-${index}`));
+    const current = picker.querySelector(`#note-picker-${index}`);
+    if (current) {
+      view.dom.setAttribute("aria-activedescendant", current.id);
+      current.scrollIntoView({ block: "nearest" });
+    }
+  }
+  /** Items whose name starts with the query first, then a word in the name
+   * or an alias, then anywhere in the name or detail. */
+  function rank(items, query) {
+    const scored = [];
+    for (const item of items) {
+      const label = item.label.toLowerCase();
+      const words = `${label} ${SLASH_ALIASES[item.label] ?? ""}`;
+      const score = label.startsWith(query) ? 0 : new RegExp(`(?:^|\\s)${query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(words) ? 1
+        : label.includes(query) || (item.detail ?? "").toLowerCase().includes(query) ? 2 : -1;
+      if (score >= 0) scored.push([score, item]);
+    }
+    return scored.sort((a, b) => a[0] - b[0]).map(([, item]) => item);
   }
   function filterSlash() {
     const { state } = view;
@@ -888,15 +1011,40 @@ export async function renderStructured(app, note, shared) {
     const typed = state.doc.textBetween(menuState.from, to, "\n", "￼");
     const query = typed.slice(1).toLowerCase();
     if (!typed.startsWith("/") || query.length > 24 || /\n|\s\s/.test(query)) return closePicker();
-    const items = query
-      ? [...SLASH_FIRST(), ...SLASH_MORE()].filter(item => item.label.toLowerCase().includes(query) || (item.detail ?? "").includes(query))
-      : [...SLASH_FIRST(), "-", ...SLASH_MORE()];
+    const items = query ? rank([...SLASH_FIRST(), ...SLASH_MORE()], query.trim()) : [...SLASH_FIRST(), "-", ...SLASH_MORE()];
     if (!items.length) return closePicker();
     menuState.items = items;
     menuState.index = 0;
     picker.dataset.mode = "slash";
     paintPicker();
     placePicker(menuState.from);
+  }
+  // [[ suggests notes by title as you type; Return links the one chosen.
+  let noteTitles = null;
+  async function titles() {
+    noteTitles ??= call("notes.list").then(list => [...new Set(list.filter(entry => !entry.trashed && entry.id !== note.id && entry.kind !== "canvas")
+      .sort((a, b) => (b.modifiedAt ?? 0) - (a.modifiedAt ?? 0)).map(entry => entry.title || "Untitled"))]).catch(() => []);
+    return noteTitles;
+  }
+  async function filterLinks() {
+    const state = menuState;
+    const { selection, doc } = view.state;
+    if (!state || selection.from < state.from + 2 || !selection.empty) return closePicker();
+    const typed = doc.textBetween(state.from, selection.from, "\n", "￼");
+    if (!typed.startsWith("[[") || typed.includes("]") || typed.length > 120 || typed.includes("\n")) return closePicker();
+    const query = typed.slice(2).trim().toLowerCase();
+    const all = await titles();
+    if (menuState !== state) return;
+    const found = all.filter(title => !query || title.toLowerCase().includes(query))
+      .sort((a, b) => Number(!a.toLowerCase().startsWith(query)) - Number(!b.toLowerCase().startsWith(query))).slice(0, 8);
+    const items = found.map(title => ({ label: title, link: title }));
+    if (query && !all.some(title => title.toLowerCase() === query)) items.push({ label: `Link to “${typed.slice(2).trim()}”`, detail: "a note by this name", link: typed.slice(2).trim() });
+    if (!items.length) return closePicker();
+    state.items = items;
+    state.index = Math.min(state.index, items.length - 1);
+    picker.dataset.mode = "links";
+    paintPicker();
+    placePicker(state.from);
   }
   function openValues(from) {
     // The note's own values first, then facts (checklist, table columns).
@@ -922,32 +1070,46 @@ export async function renderStructured(app, note, shared) {
       if (item.form) return valueForm(item.form, null);
       return item.run();
     }
+    if (kind === "links") { closePicker(); return insertNoteLink(item.link, from); }
     if (item.use) { closePicker(); return insertValue(item.use, from); }
     valueForm(item.form, from);
   }
   function menuKey(event) {
+    // Keys that finish an IME composition (Japanese, Chinese) belong to it.
+    if (event.isComposing || view.composing || event.keyCode === 229) return false;
     if (picker.hidden || !menuState || picker.dataset.mode === "form") return false;
     const selectable = menuState.items.map((item, index) => item === "-" ? -1 : index).filter(index => index >= 0);
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      const at = selectable.indexOf(menuState.index);
-      menuState.index = selectable[(at + (event.key === "ArrowDown" ? 1 : selectable.length - 1)) % selectable.length];
-      paintPicker();
+    if (!selectable.length) return false;
+    const at = selectable.indexOf(menuState.index);
+    const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 5, PageUp: -5 }[event.key];
+    if (step && !event.metaKey && !event.altKey) {
+      const next = Math.abs(step) === 1 ? (at + step + selectable.length) % selectable.length : Math.max(0, Math.min(selectable.length - 1, at + step));
+      select(selectable[next]);
       return true;
     }
-    if (event.key === "Enter" || event.key === "Tab") { choose(menuState.index); return true; }
+    if (event.key === "Home" || event.key === "End") { select(selectable[event.key === "Home" ? 0 : selectable.length - 1]); return true; }
+    if ((event.key === "Enter" && !event.shiftKey) || (event.key === "Tab" && !event.shiftKey)) { choose(menuState.index); return true; }
     if (event.key === "Escape") { closePicker(); return true; }
     return false;
   }
   function afterTransaction(tr, trigger) {
-    if (tr.docChanged || tr.selectionSet) toolbarFrame ||= requestAnimationFrame(paintToolbar);
+    if (tr.docChanged || tr.selectionSet) { toolbarFrame ||= requestAnimationFrame(paintToolbar); wordCounter?.(); }
     const { $from } = view.state.selection;
+    const code = $from.parent.type.spec.code;
     if (trigger?.text === "/" && !menuState && $from.parent.type === schema.nodes.paragraph && $from.parent.textContent === "/") {
       menuState = { kind: "slash", from: trigger.from, items: [], index: 0 };
       filterSlash();
-    } else if (trigger?.text === "@" && !$from.parent.type.spec.code) openValues(trigger.from);
-    else if (menuState?.kind === "slash" && picker.dataset.mode !== "form") filterSlash();
+    } else if (trigger?.text === "@" && !code) openValues(trigger.from);
+    else if (trigger?.text === "[" && !code && !menuState && trigger.from > 0 &&
+        view.state.doc.textBetween(trigger.from - 1, trigger.from, "\n", "￼") === "[") {
+      menuState = { kind: "links", from: trigger.from - 1, items: [], index: 0 };
+      filterLinks();
+    } else if (menuState?.kind === "slash" && picker.dataset.mode !== "form") filterSlash();
+    else if (menuState?.kind === "links" && picker.dataset.mode !== "form") filterLinks();
     else if (menuState && picker.dataset.mode !== "form" && (tr.docChanged || $from.pos <= menuState.from)) closePicker();
   }
+  view.dom.setAttribute("aria-controls", "note-picker");
+  view.dom.setAttribute("aria-expanded", "false");
   view.dom.addEventListener("blur", () => setTimeout(() => { if (!picker.contains(document.activeElement)) closePicker(); }, 150));
 
   /* A kind's small form; Insert turns it into the block's Markdown ({{…}})
@@ -1017,10 +1179,16 @@ export async function renderStructured(app, note, shared) {
 
   const findInput = el("input", { type: "search", placeholder: "Find in note", "aria-label": "Find in note", autocomplete: "off" });
   const findCount = el("span", { class: "muted note-find-count", role: "status" });
-  const findBar = el("div", { class: "note-find", role: "search", hidden: true }, findInput, findCount,
-    el("button", { type: "button", class: "ghost", title: "Previous (⇧⌘G)", "aria-label": "Previous match", onclick: () => stepFind(-1) }, "↑"),
-    el("button", { type: "button", class: "ghost", title: "Next (⌘G)", "aria-label": "Next match", onclick: () => stepFind(1) }, "↓"),
-    el("button", { type: "button", class: "ghost", "aria-label": "Close find", onclick: () => closeFind() }, "Done"));
+  const replaceInput = el("input", { type: "text", placeholder: "Replace with", "aria-label": "Replace with", autocomplete: "off", spellcheck: "false" });
+  const replaceRow = el("div", { class: "note-replace", hidden: true }, replaceInput,
+    el("button", { type: "button", class: "ghost", onclick: () => replaceOne() }, "Replace"),
+    el("button", { type: "button", class: "ghost", onclick: () => replaceAll() }, "Replace All"));
+  const findBar = el("div", { class: "note-find", role: "search", hidden: true },
+    el("div", { class: "note-find-row" }, findInput, findCount,
+      el("button", { type: "button", class: "ghost", title: "Previous (⇧⌘G)", "aria-label": "Previous match", onclick: () => stepFind(-1) }, "↑"),
+      el("button", { type: "button", class: "ghost", title: "Next (⌘G)", "aria-label": "Next match", onclick: () => stepFind(1) }, "↓"),
+      el("button", { type: "button", class: "ghost", "aria-label": "Close find", onclick: () => closeFind() }, "Done")),
+    replaceRow);
   function showMatch(select) {
     const found = find.key.getState(view.state);
     findCount.textContent = !found.query ? "" : found.matches.length ? `${found.index + 1} of ${found.matches.length}${found.matches.length >= 2000 ? "+" : ""}` : "No matches";
@@ -1042,6 +1210,37 @@ export async function renderStructured(app, note, shared) {
     if (!found.matches.length) return;
     searchFor(found.query, (found.index + delta + found.matches.length) % found.matches.length);
   }
+  /* Replace keeps the formatting of the text it replaces, and each replace
+   * (or Replace All) is one undoable change. */
+  function replaceOne() {
+    let found = find.key.getState(view.state);
+    if (found.stale || found.query !== findInput.value) { searchFor(findInput.value, 0); found = find.key.getState(view.state); }
+    const match = found.matches[found.index];
+    if (!match) return;
+    const tr = view.state.tr;
+    if (replaceInput.value) tr.insertText(replaceInput.value, match.from, match.to); else tr.delete(match.from, match.to);
+    view.dispatch(tr);
+    searchFor(findInput.value, found.index);
+  }
+  function replaceAll() {
+    const query = findInput.value;
+    if (!query) return;
+    searchFor(query, 0, false);
+    const { matches } = find.key.getState(view.state);
+    if (!matches.length) return;
+    const tr = view.state.tr;
+    for (const match of [...matches].reverse()) {
+      if (replaceInput.value) tr.insertText(replaceInput.value, match.from, match.to); else tr.delete(match.from, match.to);
+    }
+    view.dispatch(tr);
+    searchFor(query, 0, false);
+    findCount.textContent = `Replaced ${matches.length}`;
+  }
+  function openReplace() {
+    replaceRow.hidden = false;
+    openFind();
+    if (findInput.value) { replaceInput.focus(); replaceInput.select(); }
+  }
   function openFind() {
     findBar.hidden = false;
     const { state } = view;
@@ -1053,13 +1252,20 @@ export async function renderStructured(app, note, shared) {
   }
   function closeFind() {
     findBar.hidden = true;
+    replaceRow.hidden = true;
     view.dispatch(view.state.tr.setMeta(find.key, { query: "", index: -1 }));
     findCount.textContent = "";
     view.focus();
   }
   findInput.addEventListener("input", debounce(() => searchFor(findInput.value, 0), 120));
   findInput.addEventListener("keydown", event => {
+    if (event.isComposing || event.keyCode === 229) return;
     if (event.key === "Enter") { event.preventDefault(); stepFind(event.shiftKey ? -1 : 1); }
+    else if (event.key === "Escape") { event.preventDefault(); closeFind(); }
+  });
+  replaceInput.addEventListener("keydown", event => {
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.key === "Enter") { event.preventDefault(); if (event.metaKey) replaceAll(); else replaceOne(); }
     else if (event.key === "Escape") { event.preventDefault(); closeFind(); }
   });
 
@@ -1092,14 +1298,32 @@ export async function renderStructured(app, note, shared) {
 
   // MARK: Page
 
+  // A link to a note counts its title's words; other leaves are a space.
+  const leafWords = leaf => leaf.type === schema.nodes.note_link ? ` ${leaf.attrs.title} ` : " ";
+  // A quiet footer: the word count (of the selection, while there is one).
+  const words = el("p", { class: "note-footer", id: "note-word-count", "aria-live": "off" });
+  let countedDoc = null;
+  let countedTotal = 0;
+  const paintWords = () => {
+    const { doc, selection } = view.state;
+    if (doc !== countedDoc) { countedDoc = doc; countedTotal = countWords(doc.textBetween(0, doc.content.size, "\n", leafWords)); }
+    const total = `${countedTotal.toLocaleString()} ${countedTotal === 1 ? "word" : "words"}`;
+    const picked = selection.empty ? 0 : countWords(doc.textBetween(selection.from, selection.to, "\n", leafWords));
+    words.textContent = picked ? `${picked.toLocaleString()} of ${total}` : total;
+  };
+  // Counting a long note waits for a quiet moment, so it never slows typing.
+  const countWordsSoon = debounce(() => (globalThis.requestIdleCallback ?? setTimeout)(paintWords, { timeout: 1000 }), 400);
+  wordCounter = countWordsSoon;
+
   setPage(note.title || "Untitled", "note");
   app.replaceChildren(el("div", { class: "page-wrap" },
     trashedNotice(note, () => renderNote(app, note.id)) ?? "", archivedNotice,
     toolbar, findBar, sizeBar, picker,
     el("article", { class: "page-sheet" }, title, el("div", { class: "page-date", text: dateLine(note.createdAt) }), organization.node,
-      view.dom, source, relatedSection(note))));
+      view.dom, source, words, backlinksSection?.(note) ?? "", relatedSection(note))));
   paintToolbar();
   recalc();
+  countWordsSoon();
 
   // Remote edits (an agent, another window) show while you're not editing.
   const unsubscribe = onEvent(message => {
@@ -1115,7 +1339,9 @@ export async function renderStructured(app, note, shared) {
   });
 
   title.addEventListener("input", () => { editedTitle = true; markDirty(); });
-  title.addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); view.focus(); } });
+  title.addEventListener("keydown", event => {
+    if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); view.focus(); }
+  });
   const flush = () => { if (dirty) save.flush(true); };
   view.dom.addEventListener("keydown", event => { if (timing) keyStamp = event.timeStamp; }, true);
   // ⌘K in the page is Link, not the command palette.
@@ -1127,7 +1353,12 @@ export async function renderStructured(app, note, shared) {
     }
   });
   const onKey = event => {
-    if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+    if (!(event.metaKey || event.ctrlKey) || event.isComposing) return;
+    // ⌥⌘F: Find and Replace (event.code: ⌥ changes the character typed).
+    if (event.altKey) {
+      if (event.code === "KeyF" && !event.shiftKey) { event.preventDefault(); openReplace(); }
+      return;
+    }
     const key = event.key.toLowerCase();
     if (key === "f" && !event.shiftKey) { event.preventDefault(); openFind(); }
     else if (key === "g" && !findBar.hidden) { event.preventDefault(); stepFind(event.shiftKey ? -1 : 1); }
@@ -1169,6 +1400,10 @@ export async function renderStructured(app, note, shared) {
       stop() { const samples = timing ?? []; timing = null; return JSON.stringify(samples); },
     },
   };
+  // How long the note took to open: from the start of the page's load to
+  // the laid-out editor (milliseconds on the page's clock).
+  void view.dom.offsetHeight;
+  handle.openedMs = performance.now();
   window.limaNoteEditor = handle;
   window.addEventListener("pagehide", () => {
     flush();
@@ -1179,6 +1414,11 @@ export async function renderStructured(app, note, shared) {
     view.destroy();
   }, { once: true });
 
-  if (!document.hidden && !note.markdown.trim() && !title.value) view.focus();
+  // A new, empty note has the cursor ready, including one opened in the
+  // background and shown a moment later (Quick Note beside a page).
+  const ready = () => { if (!note.markdown.trim() && !title.value && !view.state.doc.textContent && document.activeElement !== title) view.focus(); };
+  if (!document.hidden) ready();
+  else document.addEventListener("visibilitychange", ready, { once: true });
+  addEventListener("focus", () => { if (!document.activeElement || document.activeElement === document.body) ready(); });
   return handle;
 }

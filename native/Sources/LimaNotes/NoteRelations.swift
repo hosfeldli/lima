@@ -33,6 +33,23 @@ public enum NoteRelations {
         /// Outgoing (this note → that one) or incoming.
         public var outgoing: Bool
         public var relationId: String?
+        /// That note links here with `[[this note's title]]`, whatever else
+        /// relates them (the note's "Linked from" list).
+        public var linksHere: Bool = false
+        /// For a note that links here: the line that holds the link.
+        public var context: String? = nil
+    }
+
+    /// The line of `markdown` that links to `title` (`[[title]]`, any case),
+    /// without list or heading markers, at most 160 characters.
+    public static func linkContext(in markdown: String, to title: String) -> String? {
+        let needle = "[[\(title.lowercased())]]"
+        for line in stripCode(markdown).split(separator: "\n") where line.lowercased().replacingOccurrences(of: "[[ ", with: "[[").replacingOccurrences(of: " ]]", with: "]]").contains(needle) {
+            var text = line.trimmingCharacters(in: .whitespaces)
+            if let marker = text.range(of: #"^(?:#{1,6}\s+|>\s*|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+\.\s+)"#, options: .regularExpression) { text.removeSubrange(marker) }
+            return text.count > 160 ? String(text.prefix(159)) + "…" : text
+        }
+        return nil
     }
 
     /// `[[Title]]` links in Markdown (outside code), in order, without repeats.
@@ -122,6 +139,12 @@ public enum NoteRelations {
         for title in links(in: text) { if let other = byTitle[title.lowercased()] { add(other, .references, "linked from this note", suggested: false, outgoing: true) } }
         for other in others where links(in: other.searchableText).contains(where: { $0.caseInsensitiveCompare(note.title) == .orderedSame }) {
             add(other, .references, "links here", suggested: false, outgoing: false)
+            // Already listed for another reason (it's linked from here too):
+            // it still links here.
+            if let index = out.firstIndex(where: { $0.noteId == other.id }) {
+                out[index].linksHere = true
+                out[index].context = linkContext(in: other.markdown, to: note.title)
+            }
         }
         // Suggestions, strongest first.
         let mine = addresses(in: text)

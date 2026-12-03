@@ -78,14 +78,21 @@ export function artifactFromBlock(kind, source, el) {
     let chart = spec.type === "line" ? lineChart(values, title) : barChart(values, el);
     article.append(chart);
     if (rows.some(row => typeof row.formula === "string")) {
+      // A value that can't be computed says why, in words, under the chart.
+      const problems = el("p", { class: "artifact-error chart-problems", role: "status", hidden: true });
+      article.append(problems);
       article.limaCompute = scope => {
+        const reasons = [];
         const next = rows.map(row => {
           if (typeof row.formula !== "string") return { label: row.label, value: row.value };
-          try { return { label: row.label, value: evaluateFormula(row.formula, scope) }; } catch { return { label: row.label, value: 0 }; }
+          try { return { label: row.label, value: evaluateFormula(row.formula, scope) }; }
+          catch (error) { reasons.push(`${row.label}: ${error.message} in “${row.formula}”`); return { label: row.label, value: 0, error: error.message }; }
         });
         const fresh = spec.type === "line" ? lineChart(next, title) : barChart(next, el);
         chart.replaceWith(fresh);
         chart = fresh;
+        problems.textContent = reasons.join(". ");
+        problems.hidden = !reasons.length;
       };
     }
     const entries = el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Label"), el("th", {}, "Value"))),
@@ -529,7 +536,7 @@ function barChart(values, el) {
     el("span", { text: row.label, title: row.label }),
     el("span", { class: "chart-bars", "aria-hidden": "true", "data-negative": row.value < 0 ? "true" : "false" },
       el("i", { style: { width: (Math.abs(row.value) / scale * 50) + "%" } })),
-    el("strong", { text: String(row.value) }))));
+    el("strong", { text: row.error ? "?" : String(row.value), title: row.error ?? null }))));
 }
 
 function lineChart(values, title) {
@@ -877,10 +884,13 @@ function calculator(spec, el) {
         if (row.when) { try { shown = !!evaluateFormula(row.when, scope); } catch { shown = true; } }
         outputs[index].closest("tr")?.toggleAttribute("hidden", !shown);
         outputs[index].removeAttribute("data-error");
+        outputs[index].removeAttribute("data-reason");
+        outputs[index].removeAttribute("title");
       } catch (error) {
+        // The reason shows beside the row (prism.css), and is its title.
         outputs[index].textContent = "—";
         outputs[index].dataset.error = "true";
-        outputs[index].title = `${error.message} in “${row.formula}”`;
+        outputs[index].dataset.reason = outputs[index].title = `${error.message} in “${row.formula}”`;
       }
     });
     const figure = node.closest("figure[data-artifact]");
