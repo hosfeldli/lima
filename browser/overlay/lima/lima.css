@@ -243,9 +243,6 @@
   -moz-context-properties: stroke;
   stroke: var(--lima-ink-2, currentColor);
 }
-:root[lima-window][lima-theme="dark"]:not([zen-private-window="true"]) .tabbrowser-tab[image$="lima-ui/marks/lima-mark.svg"] .tab-icon-image {
-  filter: invert(1) brightness(1.08);
-}
 :root[lima-window]:not([zen-private-window="true"]) zen-folder:is([lima-notebook], [lima-section]) > .tab-group-label-container > .tab-group-folder-icon {
   filter: grayscale(1);
 }

@@ -224,7 +224,8 @@ const compiled = COMPILED;
       const ink = tab => { const stroke = win.getComputedStyle(tab.querySelector(".tab-icon-image")).stroke; return stroke === "rgb(195, 198, 204)" && stroke; };
       const light = win.getComputedStyle(win.document.documentElement).getPropertyValue("--lima-secondary").trim();
       const result = { sleeping: ink(sleeping), loaded: ink(loaded), image: loaded.getAttribute("image"), light };
-      // Lima's mark, shown before a page sets its icon, turns light as well.
+      // Lima's mark, shown before a page sets its icon, is the app icon in
+      // miniature (graphite, white and lime), so it stays as drawn in both themes.
       win.gBrowser.setIcon(loaded, "resource://lima-ui/marks/lima-mark.svg");
       result.mark = filter(loaded);
       win.gBrowser.removeTab(sleeping);
@@ -232,7 +233,7 @@ const compiled = COMPILED;
       Services.prefs.setStringPref("lima.theme", before);
       const svg = await (await fetch("resource://lima-ui/icons/note.svg")).text();
       result.contextStroke = svg.includes('stroke="context-stroke');
-      return (!!result.sleeping && result.sleeping === result.loaded && result.contextStroke && /invert/.test(result.mark)) || result;
+      return (!!result.sleeping && result.sleeping === result.loaded && result.contextStroke && !/invert/.test(result.mark)) || result;
     })(),
     // Downloads live in the sidebar rail; Zen's animation and Firefox's panel are off.
     downloadsRail: (() => {

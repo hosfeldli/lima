@@ -173,13 +173,18 @@ ICON_STAGE="$(mktemp -d)"
 ICON_SET="$ICON_STAGE/Lima.iconset"
 mkdir "$ICON_SET"
 trap 'rm -rf "$ICON_STAGE"' EXIT
-sips -s format png "$BROWSER/branding/lima-app-icon.svg" --out "$ICON_STAGE/master.png" >/dev/null
+# Each size is drawn from the SVG itself (sharper than scaling one bitmap).
+ICON_SVG="$BROWSER/branding/lima-app-icon.svg"
 for size in 16 32 128 256 512; do
-  sips -z "$size" "$size" "$ICON_STAGE/master.png" --out "$ICON_SET/icon_${size}x${size}.png" >/dev/null
   double=$((size * 2))
-  sips -z "$double" "$double" "$ICON_STAGE/master.png" --out "$ICON_SET/icon_${size}x${size}@2x.png" >/dev/null
+  sips -s format png -z "$size" "$size" "$ICON_SVG" --out "$ICON_SET/icon_${size}x${size}.png" >/dev/null
+  sips -s format png -z "$double" "$double" "$ICON_SVG" --out "$ICON_SET/icon_${size}x${size}@2x.png" >/dev/null
 done
 iconutil -c icns "$ICON_SET" -o "$R/lima.icns"
+# Zen's own app and document icons ship beside it; nothing should show Zen's mark.
+for leftover in firefox.icns document.icns; do
+  if [[ -e "$R/$leftover" ]]; then cp "$R/lima.icns" "$R/$leftover"; fi
+done
 rm -rf "$ICON_STAGE"
 trap - EXIT
 
