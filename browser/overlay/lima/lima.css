@@ -1711,3 +1711,32 @@
 :root[lima-locked] #lima-lock .lima-lock-message { min-block-size: 1.45em; margin: 0; color: var(--lima-error); font-size: var(--lima-text-meta, 12px); }
 :root[lima-locked] #lima-lock .lima-lock-message:empty { min-block-size: 0; }
 @media (prefers-reduced-motion: reduce) { :root[lima-locked] #lima-lock * { transition: none !important; } }
+
+/* MARK: Censor Mode (LimaCensor). Sidebar names show a scrambled copy over
+   the real text, which stays in place for layout and for Zen. The address
+   field blurs, since its text is a value. */
+:root[lima-censor] :is(.tab-label, .tab-group-label, .zen-current-workspace-indicator-name)[lima-censor-text] {
+  position: relative;
+  -webkit-text-fill-color: transparent !important;
+}
+:root[lima-censor] :is(.tab-label, .tab-group-label, .zen-current-workspace-indicator-name)[lima-censor-text]::after {
+  content: attr(lima-censor-text);
+  position: absolute; inset-block-start: 0; inset-inline-start: 0; inline-size: 100%;
+  overflow: hidden; white-space: nowrap;
+  -webkit-text-fill-color: currentcolor;
+  pointer-events: none;
+}
+:root[lima-censor] :is(#urlbar .urlbar-input-box, #identity-icon-label, .urlbarView-row, #lima-search input, #lima-search-results) {
+  filter: blur(4px) !important;
+}
+:root[lima-window] #lima-censor-indicator {
+  appearance: none; display: flex; align-items: center; justify-content: center; gap: 6px;
+  block-size: 26px; padding: 0 10px; border: 0; border-radius: var(--lima-radius);
+  background: var(--lima-signal-fill); color: var(--lima-signal-ink);
+  font: 600 var(--lima-text-meta)/1 var(--lima-font);
+}
+:root[lima-window] #lima-censor-indicator:hover { background: color-mix(in srgb, var(--lima-signal) 28%, transparent); }
+:root[lima-window] #lima-censor-indicator:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
+:root[lima-window] #lima-censor-indicator[hidden] { display: none; }
+:root[lima-window] #lima-censor-indicator .lima-glyph { inline-size: 13px; block-size: 13px; background: currentColor; mask: center / contain no-repeat; }
+#browser > #lima-censor-indicator, :root > #lima-censor-indicator { position: fixed; inset-block-end: 12px; inset-inline-start: 12px; z-index: 10; }

@@ -22,6 +22,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaEmoji: "resource://lima/LimaEmoji.sys.mjs",
   LimaMemory: "resource://lima/LimaMemory.sys.mjs",
   LimaShortcuts: "resource://lima/LimaShortcuts.sys.mjs",
+  LimaCensor: "resource://lima/LimaCensor.sys.mjs",
   installSidebarRows: "resource://lima/LimaSidebarRows.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
@@ -42,6 +43,7 @@ export const LimaWindow = {
     const unwatch = lazy.LimaAppearance.subscribe(theme => root.setAttribute("lima-theme", theme));
     win.addEventListener("unload", unwatch, { once: true });
     lazy.LimaMini.setup(win);
+    try { lazy.LimaCensor.install(win); } catch (error) { Services.console.logStringMessage(`[lima] censor: ${error}`); }
     try { lazy.installCopyLink(win); lazy.LimaEmoji.install(win); } catch (error) { Services.console.logStringMessage(`[lima] mini extras: ${error}`); }
   },
 
@@ -57,6 +59,7 @@ export const LimaWindow = {
     win.document.documentElement.setAttribute("lima-window", "true");
     win.document.documentElement.style.setProperty("--lima-motion-settle", SETTLE);
     lazy.LimaSidebar.attach(win);
+    try { lazy.LimaCensor.install(win); } catch (error) { Services.console.logStringMessage(`[lima] censor: ${error}`); }
     try { lazy.installCopyLink(win); } catch (error) { Services.console.logStringMessage(`[lima] copy link: ${error}`); }
     try { lazy.LimaEmoji.install(win); } catch (error) { Services.console.logStringMessage(`[lima] emoji: ${error}`); }
     try { lazy.LimaMemory.install(win); } catch (error) { Services.console.logStringMessage(`[lima] memory: ${error}`); }

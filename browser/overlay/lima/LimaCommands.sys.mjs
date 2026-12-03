@@ -20,6 +20,7 @@ const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaAppLock: "resource://lima/LimaAppLock.sys.mjs",
+  LimaCensor: "resource://lima/LimaCensor.sys.mjs",
   LimaCreate: "resource://lima/LimaSidebar.sys.mjs",
   LimaMini: "resource://lima/LimaMini.sys.mjs",
   LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
@@ -192,6 +193,9 @@ const BUILTINS = [
     aliases: ["mini window", "quick view", "floating window"], run: () => { lazy.LimaMini.open(); } },
   { id: "settings", title: "Open Settings", description: "All of Lima's settings", icon: "sliders", shortcut: "⌘,", group: "Settings", private: true,
     aliases: ["preferences", "options"], run: open("about:lima?view=integrations") },
+  { id: "censor-mode", title: "Censor Mode", description: "Turn every character on screen into random ones, or back", icon: "eye-off", shortcut: "⌃⌘H",
+    group: "Window", private: true, aliases: ["hide text", "scramble text", "screen share", "privacy screen", "presentation mode"],
+    run: () => { lazy.LimaCensor.toggle(); } },
   { id: "lock-lima", title: "Lock Lima", description: "Show the lock screen until you enter your PIN", icon: "lock", group: "Window", private: true,
     aliases: ["lock", "pin", "lock browser"], available: () => Services.prefs.getBoolPref("lima.lock.enabled", false),
     run: () => { lazy.LimaAppLock.lockAll(); } },

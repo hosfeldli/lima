@@ -6,6 +6,7 @@
  *   ⌘K      commands (Lima Search)
  *   ⌥⌘N     Quick Note
  *   ⌥⌘S     Save to Notebook
+ *   ⌃⌘H     Censor Mode (on and off)
  *   ⌘Space  the same as ⌘T (macOS gives it to Spotlight unless you change that)
  *
  * The first three are taken from Zen or Firefox; nothing else is. Shortcuts
@@ -16,6 +17,7 @@ const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   CustomKeys: "moz-src:///browser/components/customkeys/CustomKeys.sys.mjs",
   LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
+  LimaCensor: "resource://lima/LimaCensor.sys.mjs",
   LimaSearchPanel: "resource://lima/LimaSearchPanel.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   failed: "resource://lima/LimaSidebar.sys.mjs",
@@ -36,6 +38,7 @@ export const LIMA_KEYS = [
   { id: "lima-key-commands", command: "cmd_limaCommands", key: "K", modifiers: "accel" },
   { id: "lima-key-quick-note", command: "cmd_limaQuickNote", key: "N", modifiers: "accel,alt" },
   { id: "lima-key-save-notebook", command: "cmd_limaSaveToNotebook", key: "S", modifiers: "accel,alt" },
+  { id: "lima-key-censor", command: "cmd_limaCensor", key: "H", modifiers: "accel,control" },
   { id: "lima-key-new-tab", command: null, key: " ", modifiers: "accel" },
 ];
 
@@ -68,6 +71,7 @@ function addLimaKeys(win) {
     cmd_limaSaveToNotebook: () => {
       if (!isPrivate) lazy.LimaNotebook.capturePage(win).catch(error => lazy.failed(win, "Save to Notebook", error));
     },
+    cmd_limaCensor: () => lazy.LimaCensor.toggle(),
   };
   const commands = doc.createXULElement("commandset");
   commands.id = "limaCommands";
@@ -79,7 +83,7 @@ function addLimaKeys(win) {
     if (command) {
       const node = doc.createXULElement("command");
       node.id = command;
-      if (isPrivate && command !== "cmd_limaCommands") node.setAttribute("disabled", "true");
+      if (isPrivate && !["cmd_limaCommands", "cmd_limaCensor"].includes(command)) node.setAttribute("disabled", "true");
       node.addEventListener("command", run[command]);
       commands.append(node);
     }

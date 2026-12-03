@@ -18,6 +18,7 @@ Zen is the baseline. Lima runs on Zen, so Zen's behaviour applies unless a Lima 
 | ⌥⌘N | Zen little window | Mini Lima shortcut | **Changed** to Quick Note (`lima-key-quick-note`), as the brief requires. Zen's little-window key and Mini Lima's default shortcut are cleared. Mini Lima has no shortcut until you record one in Settings. |
 | ⌥⌘S | Zen compact-mode sidebar peek | Not assigned | **Added** Save to Notebook (`lima-key-save-notebook`), as the brief requires. Zen's key is cleared, and its command remains available. |
 | ⌘Space | Not assigned (macOS Spotlight) | Not assigned | **Added** as the same command as ⌘T (`lima-key-new-tab` reads `key_newNavigatorTab`'s command). macOS reserves ⌘Space for Spotlight. The key reaches Lima only after you change or turn off the Spotlight shortcut. Settings → Shortcuts says so. |
+| ⌃⌘H | Not assigned | Censor Mode | **Added** (`lima-key-censor`): turns Censor Mode on and off. No Zen or Firefox binding uses it; macOS's Hide stays on ⌘H. Censor Mode is also in ⌘K and the sidebar's ⋯ menu. |
 | ⌃⌥D | Not assigned | Dictation | Kept; no Zen binding uses it. Dictation is scheduled for removal in the brief. |
 | Shortcuts changed in about:keyboard | — | — | Lima never overrides a shortcut you changed. LimaShortcuts skips any key that CustomKeys reports as customized. |
 

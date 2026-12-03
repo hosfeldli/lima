@@ -1,0 +1,14 @@
+/* Censor Mode in a page (LimaCensorChild loads this as an agent sheet while
+ * it's on). Text that is data — form fields, editable text, a select's
+ * choice — is blurred here instead of being changed, so values, drafts and
+ * editors never see a scrambled character. */
+
+input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="hidden"]),
+textarea, select, :read-write:not(input, textarea) {
+  filter: blur(0.5em) !important;
+}
+
+/* An editable region inside one already blurred isn't blurred twice. */
+:read-write :read-write:not(input, textarea) {
+  filter: none !important;
+}

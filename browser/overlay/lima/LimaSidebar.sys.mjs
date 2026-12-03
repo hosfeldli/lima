@@ -17,6 +17,7 @@ const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  LimaCensor: "resource://lima/LimaCensor.sys.mjs",
   LimaDownloads: "resource://lima/LimaDownloads.sys.mjs",
   LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
   LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
@@ -965,8 +966,11 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
     ...(!privateMode ? [["Browsing Rewind", "history", () => launch("about:lima?view=rewind")]] : []),
     ["Show All History", "history", () => win.PlacesCommandHook.showPlacesOrganizer("History")],
   ]));
-  const more = control("More", "more", () => openUtilities(more, Object.keys(extra).filter(id => !privateMode || id === "bookmarks")
-    .map(id => [UTILITY_SHORTCUTS[id], extra[id][0], extra[id][1]])));
+  const more = control("More", "more", () => openUtilities(more, [...Object.keys(extra).filter(id => !privateMode || id === "bookmarks")
+    .map(id => [UTILITY_SHORTCUTS[id], extra[id][0], extra[id][1]]),
+  // Censor Mode (LimaCensor); also ⌘K and ⌃⌘H.
+  lazy.LimaCensor.on ? ["Turn Off Censor Mode", "eye", () => lazy.LimaCensor.set(false)]
+    : ["Censor Mode", "eye-off", () => lazy.LimaCensor.set(true)]]));
   history.setAttribute("aria-haspopup", "menu");
   more.setAttribute("aria-haspopup", "menu");
   const extra = {

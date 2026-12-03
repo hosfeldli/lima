@@ -12,6 +12,7 @@ The same encrypted store keeps, all on your Mac:
 - **Browsing Rewind (the timeline)**: pages you closed, cleared or archived, with the folder they were in, for 30 days (up to 10,000 entries), and a small encrypted picture of pages you looked at or closed, within the space you choose (200 MB to start, oldest first). Pictures are never taken of pages that look like sign-in, payment, bank, mail or health pages, or of sites you exclude. You can turn them off under Privacy & Security → Advanced, and clearing History deletes them. Private windows are never recorded.
 - **Clipboard history**, only if you turn it on: what you copy, for 7 days by default. Password managers, apps you exclude, items apps mark as passwords or one-time codes, and text that looks like a key or token are never kept.
 - **Automations** you create, with their run history, and the grants and 30-day activity log of apps you connect over MCP.
+- **Your PIN**, only if you turn on Require a PIN to open Lima: a salted, slow hash of it (never the PIN itself) and a count of wrong tries. Touch ID and your Mac's password are checked by macOS; Lima never sees them.
 
 Bookmarks, history, open tabs, saved site permissions and settings live in your browser profile on your Mac, as in Firefox. Each note also has a bookmark there, holding its title and folder, so your notes can be organized like bookmarks; the note itself stays in the encrypted store.
 
@@ -68,6 +69,7 @@ Local data is encrypted at rest, and updates are signature-checked before they i
 
 ## Changes to this policy
 We announce material changes in the release notes and on this website before they take effect.
+- **December 3, 2026 (Lima 6.1).** Added the optional PIN that opens Lima, which is kept only as a salted hash in the encrypted store, and Censor Mode, which changes only what's drawn on your screen and keeps and sends nothing.
 - **December 3, 2026 (Lima 6.0.1).** The key that encrypts your notes and timeline is now sealed to your Mac's Secure Enclave instead of kept in the Keychain. It still never leaves your Mac.
 - **December 2, 2026 (Lima 6).** Removed AI providers, Companion memory, Google, Messages, dictation and location from the list of recipients, because Lima no longer has those features. Added apps and servers you connect over MCP, exchange rates from the European Central Bank, bookmark import, camera and microphone, and what happens to stored AI conversations and activity.
 - **November 26, 2026 (Lima 5.0.10).** Removed anonymous usage statistics entirely.

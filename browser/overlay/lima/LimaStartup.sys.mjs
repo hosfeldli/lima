@@ -93,6 +93,17 @@ export const LimaStartup = {
         messageManagerGroups: ["browsers"],
         safeForUntrustedWebProcess: true,
       });
+      // Censor Mode: every frame of every page, Lima's own included (LimaCensor).
+      ChromeUtils.registerWindowActor("LimaCensor", {
+        parent: { esModuleURI: "resource://lima/actors/LimaCensorParent.sys.mjs" },
+        child: {
+          esModuleURI: "resource://lima/actors/LimaCensorChild.sys.mjs",
+          events: { DOMDocElementInserted: { capture: true }, DOMContentLoaded: {}, pageshow: {}, copy: { capture: true } },
+        },
+        allFrames: true,
+        messageManagerGroups: ["browsers"],
+        safeForUntrustedWebProcess: true,
+      });
       ChromeUtils.registerWindowActor("Lima", {
         parent: { esModuleURI: "resource://lima/actors/LimaParent.sys.mjs" },
         child: {

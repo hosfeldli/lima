@@ -105,7 +105,7 @@ export async function renderIntegrations(app, section) {
       card("Keyboard commands", el("dl", { class: "shortcut-list" }, [
         ["New Tab", "⌘T or ⌘Space"], ["Address bar", "⌘L"], ["Commands", "⌘K"], ["Find", "⌘F"],
         ["Find next", "⌘G"], ["Find previous", "⇧⌘G"], ["Close tab", "⌘W"], ["Restore closed tab", "⇧⌘T"],
-        ["Back", "⌘["], ["Forward", "⌘]"], ["Reload", "⌘R"], ["Quick Note", "⌥⌘N"], ["Save to Notebook", "⌥⌘S"],
+        ["Back", "⌘["], ["Forward", "⌘]"], ["Reload", "⌘R"], ["Quick Note", "⌥⌘N"], ["Save to Notebook", "⌥⌘S"], ["Censor Mode", "⌃⌘H"],
       ].flatMap(([label, key]) => [el("dt", { text: label }), el("dd", {}, el("kbd", { text: key }))])),
         el("p", { class: "muted", text: "macOS uses ⌘Space for Spotlight. To use it in Lima, change the Spotlight shortcut in System Settings → Keyboard → Keyboard Shortcuts." }),
         el("button", { class: "ghost", onclick: () => bridge.openTab("about:keyboard") }, "Change shortcuts…")),

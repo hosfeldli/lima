@@ -10,6 +10,8 @@ Lima is a Mac browser that keeps your browsing, notes and bookmarks on your Mac.
 - **Problem reports** (Settings → About → Diagnostics and support) are written to `~/Library/Logs/Lima/Reports/` with email addresses, tokens, URL queries and the home path removed, then opened as an email draft. Nothing is sent unless you send it.
 - **Update rollout.** Each install keeps a random number in `Updates/rollout-slot` to take staged releases at its own time. It never leaves the Mac.
 - **Page cleanup** (hiding search engines' AI answers and sponsored results, and YouTube Shorts) runs entirely in the browser.
+- **PIN to open Lima**, only when turned on: a salted PBKDF2-SHA256 hash of the PIN and a count of wrong tries, in the encrypted store. Touch ID and the Mac password are checked by macOS (LocalAuthentication); Lima never sees them. Apps connected over MCP are refused while Lima is locked.
+- **Censor Mode** changes only what's drawn: pages' text nodes get scrambled copies (restored exactly when it ends), and form fields and editable text are blurred. Values, the clipboard and page data are untouched, and nothing is stored or sent.
 
 ## What leaves your Mac
 - **Websites** you visit, as in any browser. Link previews and note images are fetched once, without cookies. A live value in a note is fetched only when you press refresh, after Lima asks.
