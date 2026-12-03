@@ -549,8 +549,10 @@ const done = arguments[arguments.length - 1];
       Downloads.getList = async () => ({ getAll: async () => [{ stopped: false, source: { url: "https://cdn.example.net/file.zip",
         referrerInfo: { originalReferrer: Services.io.newURI("https://example.com/clear-loading") } } }] });
       result = await LimaTabCleanup.clear(window);
-      kept = [loading, saved, filed, selected].every(tab => tab.isConnected && !tab.closing) && filed.group === folder &&
-        [one, two].every(tab => !tab.isConnected || tab.closing);
+      // A download in progress no longer keeps its page; the tab you're on,
+      // pinned tabs and folders stay.
+      kept = [saved, filed, selected].every(tab => tab.isConnected && !tab.closing) && filed.group === folder &&
+        [one, two, loading].every(tab => !tab.isConnected || tab.closing);
     } finally { Downloads.getList = getList; monitor.disconnect(); }
     const urls = () => [...gBrowser.tabs].filter(tab => !tab.closing).map(tabURL);
     // Exercise the persisted recovery path independently of the in-window undo stack.
