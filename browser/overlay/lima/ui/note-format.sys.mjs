@@ -66,7 +66,7 @@ export const SCHEMA_SPEC = {
       parseDOM: [{ tag: "pre", preserveWhitespace: "full", getAttrs: dom => ({
         language: (/(?:^|\s)language-([\w+-]{1,40})/.exec(dom.querySelector?.("code")?.className ?? "")?.[1] ?? dom.dataset?.language ?? "").toLowerCase(),
       }) }],
-      toDOM: node => ["pre", node.attrs.language ? { "data-language": node.attrs.language } : {}, ["code", 0]],
+      toDOM: node => ["pre", { spellcheck: "false", ...(node.attrs.language ? { "data-language": node.attrs.language } : {}) }, ["code", 0]],
     },
     horizontal_rule: { group: "block", parseDOM: [{ tag: "hr" }], toDOM: () => ["hr"] },
     bullet_list: { group: "block", content: "list_item+", parseDOM: [{ tag: "ul" }], toDOM: () => ["ul", 0] },
@@ -129,7 +129,9 @@ export const SCHEMA_SPEC = {
     link: exclusive({
       attrs: { href: {} }, inclusive: false,
       parseDOM: [{ tag: "a[href]", getAttrs: dom => dom.classList.contains("note-link") ? false : { href: dom.getAttribute("href") } }],
-      toDOM: mark => openableHref(mark.attrs.href) ? ["a", { href: mark.attrs.href, title: mark.attrs.href }, 0] : ["span", { class: "note-link-unsupported", title: mark.attrs.href }, 0],
+      toDOM: mark => mark.attrs.href.startsWith("lima-attachment:") && openableHref(mark.attrs.href)
+        ? ["a", { href: mark.attrs.href, class: "note-attachment", title: "Download PDF" }, 0]
+        : openableHref(mark.attrs.href) ? ["a", { href: mark.attrs.href, title: mark.attrs.href }, 0] : ["span", { class: "note-link-unsupported", title: mark.attrs.href }, 0],
     }),
     strong: exclusive({
       parseDOM: [{ tag: "strong" }, { tag: "b", getAttrs: dom => dom.style.fontWeight !== "normal" && null },
@@ -459,4 +461,53 @@ export function titleFromMarkdown(markdown) {
     if (words) return words.slice(0, 120);
   }
   return "Untitled";
+}
+
+const STRUCTURED = new Set(["heading", "bullet_list", "ordered_list", "blockquote", "code_block", "table", "horizontal_rule", "columns", "artifact"]);
+const CODE_LINE = /[;{]\s*$|(?<![}])[}]\s*$|^\s*(?:\$ |>>> |#include\b|#!|import |def |function |const |let |var |class \w+[:({])/;
+
+/** Pasted plain text as a parsed note when it should become formatted
+ * blocks, or null to keep it as typed text. It converts only when the whole
+ * paste reads as Markdown with block structure (a heading, list, quote,
+ * fence, table or rule) and no line outside a fence looks like source code.
+ * A single heading-like line stays text (it's more often a comment). */
+export function pastedMarkdown(text, options = {}) {
+  text = String(text ?? "");
+  if (!text.trim() || text.length > 200_000) return null;
+  let fenced = false;
+  const lines = [];
+  for (const line of text.split(/\r?\n/)) {
+    if (/^\s*```/.test(line)) { fenced = !fenced; continue; }
+    if (!fenced && line.trim()) lines.push(line);
+  }
+  if (lines.some(line => CODE_LINE.test(line) && !/^\s*(?:[-*+]|\d+\.|>|#{1,6})\s/.test(line))) return null;
+  const parsed = parseNote(text, options);
+  const kinds = parsed.blocks.map(block => block.json.type);
+  if (!kinds.some(kind => STRUCTURED.has(kind))) return null;
+  if (kinds.length === 1 && kinds[0] === "heading" && !/\n\s*\S/.test(text.trim())) return null;
+  return parsed;
+}
+
+const SPACELESS = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+/** Words in a note's text, as its footer counts them. Scripts written
+ * without spaces (Chinese, Japanese) count a character as a word. */
+export function countWords(text) {
+  let count = 0;
+  for (const word of String(text ?? "").match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}'’_-]*/gu) ?? []) {
+    const spaceless = [...word].filter(char => SPACELESS.test(char)).length;
+    count += spaceless + (spaceless < [...word].length ? 1 : 0);
+  }
+  return count;
+}
+
+/** A note's headings for its outline: { level, text, index }, where index
+ * is the heading's place among the document's top-level blocks. */
+export function noteOutline(doc) {
+  const out = [];
+  childrenOf(doc).forEach((child, index) => {
+    if (typeOf(child) !== "heading") return;
+    const text = serializeInline(child).replace(/\*\*|~~|[*`]/g, "").replace(/\s+/g, " ").trim();
+    if (text) out.push({ level: child.attrs?.level ?? 1, text, index });
+  });
+  return out;
 }

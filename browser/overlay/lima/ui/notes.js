@@ -1,8 +1,8 @@
 /* Notes: index (organized by the bookmark tree), classic editor and canvas. */
-import { bar, bridge, call, debounce, el, errorText, hydrateEmbeds, imageCache, icon, installEmbedActions, markdown, noteEmbed, onEvent, relativeTime, setPage } from "./lib.js";
-import { COLLECTIONS, showsNote, sortNotes } from "./notebook.sys.mjs";
+import { bar, bridge, call, debounce, el, errorText, hydrateEmbeds, imageCache, icon, installEmbedActions, markdown, noteEmbed, onEvent, prefs, relativeTime, setPage } from "./lib.js";
+import { COLLECTIONS, DAILY_TEMPLATE, showsNote, sortNotes } from "./notebook.sys.mjs";
 import { confetti } from "./mascot.js";
-import { renderStructured, structuredEditorOn } from "./note-editor.js";
+import { EDITOR_PREF, loadProseMirror, renderStructured, structuredEditorOn } from "./note-editor.js";
 import { artifactFromBlock, CALCULATOR_TEMPLATE, evaluateFormula, linkedValues, renderers, noteFacts, noteScope, parseValueSource, valueChip, valuesInMarkdown, wireValues } from "./rich-content.js";
 
 installEmbedActions();
@@ -216,6 +216,9 @@ linkedValues.resolve = async (title, name) => {
 
 export async function renderNote(app, id) {
   let note;
+  // The editor's library loads while the note is read.
+  const structured = structuredEditorOn();
+  if (structured) loadProseMirror().catch(() => {});
   try {
     note = await call("notes.get", { id });
   } catch (error) {
@@ -224,9 +227,9 @@ export async function renderNote(app, id) {
     return;
   }
   if (note.kind === "canvas") return (note.tags ?? []).includes("research") ? renderResearch(app, note) : renderCanvas(app, note);
-  if (structuredEditorOn()) {
+  if (structured) {
     try {
-      return await renderStructured(app, note, { placement, trashedNotice, relatedSection, attachments: attachmentURL, dateLine, KINDS,
+      return await renderStructured(app, note, { placement, trashedNotice, relatedSection, backlinksSection, attachments: attachmentURL, dateLine, KINDS,
         valueProblem, encodeImage, downloadExport, shareNote, renderNote });
     } catch (error) {
       // The classic editor still opens the note; say why.
@@ -1017,7 +1020,7 @@ async function renderClassic(app, note) {
     trashedNotice(note, () => renderNote(app, note.id)) ?? "", archivedNotice,
     toolbar, sizeBar, resizeHandle, picker,
     el("article", { class: "page-sheet" }, title, el("div", { class: "page-date", text: dateLine(note.createdAt) }), organization.node, body,
-      relatedSection(note))));
+      backlinksSection(note), relatedSection(note))));
   document.execCommand("defaultParagraphSeparator", false, "p");
 
   function paint() {
@@ -1929,9 +1932,65 @@ async function renderResearch(app, note) {
 }
 
 
+// MARK: Settings → Notes
+
+export const QUICK_NOTE_BESIDE_PREF = "notesQuickNoteBeside";
+export const DAILY_TEMPLATE_PREF = "notesDailyTemplate";
+
+/** The Notes pane of Settings: one everyday setting, the rest under Advanced. */
+export function notesSettings({ advancedOpen = false } = {}) {
+  const card = (heading, ...children) => el("section", { class: "card" }, heading ? el("h2", { text: heading }) : null, ...children);
+  const toggle = (label, value, onChange) => {
+    const box = el("input", { type: "checkbox", checked: value });
+    box.addEventListener("change", () => onChange(box.checked));
+    return el("label", { class: "toggle" }, box, label);
+  };
+  const link = (label, url) => el("button", { class: "ghost", onclick: () => bridge.openTab(url) }, label);
+  const template = el("textarea", { class: "notes-template", rows: "6", spellcheck: "false", "aria-label": "Today's note template",
+    placeholder: DAILY_TEMPLATE });
+  template.value = prefs.get(DAILY_TEMPLATE_PREF, "") || DAILY_TEMPLATE;
+  template.addEventListener("input", debounce(() => prefs.set(DAILY_TEMPLATE_PREF, template.value === DAILY_TEMPLATE ? "" : template.value), 300));
+  return [
+    card("Notebook", link("Open Notebook", "about:lima?view=notes"), link("Note editing help", "about:lima?view=notes-help"),
+      toggle("Open Quick Notes beside the page", prefs.get(QUICK_NOTE_BESIDE_PREF, "on") !== "off",
+        value => prefs.set(QUICK_NOTE_BESIDE_PREF, value ? "on" : "off")),
+      el("p", { class: "muted", text: "⌥⌘N opens a new note in a split next to the web page you're reading. ⌘W closes just the note." })),
+    el("details", { open: advancedOpen }, el("summary", { text: "Advanced" }),
+      card("Today's note",
+        el("p", { class: "muted", text: "“Open Today's Note” in ⌘K starts each day's note from this. {date}, {weekday} and {time} are filled in." }),
+        template),
+      card("Editor",
+        toggle("Use the classic editor", !structuredEditorOn(), value => prefs.set(EDITOR_PREF, value ? "classic" : "structured")),
+        el("p", { class: "muted", text: "The classic editor stays available for this release. Notes keep the same format in either editor. Applies to notes you open next." }))),
+  ];
+}
+
 // MARK: Connected notes
 
-const RELATION_LABELS = { references: "References", relatedTopic: "Related topic", sameProject: "Same project",
+/* "Linked from": the notes that link here with [[this note's title]], each
+ * with the line that links. Nothing shows until a note does. */
+function backlinksSection(note) {
+  const list = el("ul", { class: "note-backlinks-list" });
+  const section = el("section", { class: "note-backlinks", "aria-label": "Linked from", hidden: true },
+    el("h2", { class: "note-backlinks-title", text: "Linked from" }), list);
+  async function load() {
+    let related = [];
+    try { related = await call("notes.related", { id: note.id }); } catch { return; }
+    const links = related.filter(item => item.linksHere ?? (!item.outgoing && !item.suggested && item.reason === "links here"));
+    section.hidden = !links.length;
+    list.replaceChildren(...links.map(item => el("li", {},
+      el("a", { href: `about:lima?note=${encodeURIComponent(item.noteId)}`, class: "note-backlink",
+        onclick: event => { if (!event.metaKey) { event.preventDefault(); bridge.openTab(`about:lima?note=${encodeURIComponent(item.noteId)}`); } } },
+      el("span", { class: "note-backlink-title", text: item.title || "Untitled" }),
+      item.context ? el("span", { class: "note-backlink-context", text: item.context }) : null))));
+  }
+  load();
+  const off = onEvent(message => { if (message.event === "notes.changed" && message.data?.id !== note.id) load(); });
+  window.addEventListener("pagehide", off, { once: true });
+  return section;
+}
+
+const RELATION_LABELS ={ references: "References", relatedTopic: "Related topic", sameProject: "Same project",
   derivedFrom: "Derived from", supersedes: "Supersedes", contradicts: "Contradicts" };
 
 /* The foot of a note: what links here, what it links to, relationships you

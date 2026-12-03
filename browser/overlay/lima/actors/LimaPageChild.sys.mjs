@@ -202,6 +202,7 @@ export class LimaPageChild extends JSWindowActorChild {
     if (name === "teach:play") return this.#play(data);
     if (name === "notebook:article") return this.#article(data.url);
     if (name === "notebook:selection") return String(this.contentWindow?.getSelection?.() ?? "").slice(0, 40000);
+    if (name === "notebook:capture") return this.#capture(data);
     if (name === "palette:context") return paletteContext(this.contentWindow);
     if (name === "mcp:read") return this.#read(data);
     throw new Error("Unknown page request.");
@@ -218,6 +219,36 @@ export class LimaPageChild extends JSWindowActorChild {
     }
     const text = part === "selection" ? String(this.contentWindow?.getSelection?.() ?? "") : doc.body?.innerText ?? "";
     return { url, title: doc.title, text: text.trim().slice(0, 100000) };
+  }
+
+  /** Save to Notebook: the selection as text and as HTML (links made
+   * absolute), the page's description, and its article as HTML when the
+   * page reads as one and nothing is selected. */
+  async #capture({ url, article = false }) {
+    const doc = this.document;
+    const win = this.contentWindow;
+    if (!/^https?:/.test(url) || doc.location.href !== url) throw new Error("The page changed before it could be saved.");
+    const selection = win?.getSelection?.();
+    let selectionHTML = "";
+    if (selection && !selection.isCollapsed) {
+      const holder = doc.createElement("div");
+      for (let i = 0; i < selection.rangeCount; i++) holder.append(selection.getRangeAt(i).cloneContents());
+      for (const link of holder.querySelectorAll("a[href]")) link.setAttribute("href", new URL(link.getAttribute("href"), doc.baseURI).href);
+      selectionHTML = holder.innerHTML.slice(0, 400000);
+    }
+    const meta = name => doc.querySelector(`meta[name="${name}"], meta[property="${name}"]`)?.getAttribute("content")?.trim() ?? "";
+    const result = { title: doc.title, selectionText: String(selection ?? "").slice(0, 40000), selectionHTML,
+      description: (meta("description") || meta("og:description")).replace(/\s+/g, " ").slice(0, 600) };
+    if (article && !selectionHTML && doc.contentType === "text/html") {
+      try {
+        const { ReaderMode } = ChromeUtils.importESModule("moz-src:///toolkit/components/reader/ReaderMode.sys.mjs");
+        const parsed = await ReaderMode.parseDocument(doc);
+        if (this.document === doc && parsed?.textContent?.trim()) {
+          result.article = { title: parsed.title || doc.title, html: String(parsed.content ?? "").slice(0, 400000), text: parsed.textContent.trim().slice(0, 40000) };
+        }
+      } catch {}
+    }
+    return result;
   }
 
   async #article(url) {

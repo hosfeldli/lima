@@ -1895,7 +1895,10 @@ img.ProseMirror-separator { display: inline !important; border: none !important;
 .pm-note .note-value.result[data-error]::after { content: attr(title); margin-left: 6px; color: var(--ink-2); font-weight: 400; font-size: var(--t-xs); }
 .note-find-match { background: color-mix(in srgb, var(--action) 18%, transparent); border-radius: 2px; }
 .note-find-match.current { background: color-mix(in srgb, var(--action) 45%, transparent); }
-.note-find { position: sticky; top: 36px; z-index: 2; display: flex; align-items: center; gap: 6px; padding: 4px var(--s2); background: var(--paper); border-bottom: 1px solid var(--line); }
+.note-find { position: sticky; top: 36px; z-index: 2; display: grid; gap: 4px; padding: 4px var(--s2); background: var(--paper); border-bottom: 1px solid var(--line); }
+.note-find-row, .note-replace { display: flex; align-items: center; gap: 6px; }
+.note-replace[hidden] { display: none; }
+.note-replace input { flex: 0 1 280px; }
 .note-find[hidden] { display: none; }
 .note-find input { flex: 0 1 280px; }
 .note-find-count { min-width: 72px; font-size: var(--t-xs); font-variant-numeric: tabular-nums; }
@@ -1903,3 +1906,68 @@ img.ProseMirror-separator { display: inline !important; border: none !important;
 .page-source[hidden] { display: none; }
 .value-picker .fmt-menu-sep { height: 1px; margin: 4px 6px; background: var(--line); }
 .note-link-choices { display: grid; gap: 2px; margin-top: 6px; max-height: 180px; overflow-y: auto; }
+
+/* Notes: a reading page. About 70 characters to a line at 16 px, leading
+ * a little looser in dark, and a heading scale with more room above each
+ * heading than below it. Applies to both editors (the .page-sheet). */
+.page-sheet { --note-measure: 68ch; max-width: calc(var(--note-measure) + 2 * var(--s5)); font-size: 16px; }
+.page-sheet .page-title { font: 700 30px/1.2 var(--font-display); letter-spacing: -0.012em; text-wrap: balance; }
+.page-sheet .page-body { font-size: 1rem; line-height: 1.6; text-wrap: pretty; }
+:root[lima-theme="dark"] .page-sheet .page-body { line-height: 1.66; letter-spacing: .006em; }
+.page-sheet .page-body p { margin: .55em 0; }
+.page-sheet .page-body :is(ul, ol) { margin: .45em 0; }
+.page-sheet .page-body li + li { margin-top: .15em; }
+.page-sheet .page-body :is(h1, h2, h3, h4, h5, h6) { font-family: var(--font-display); text-wrap: balance; color: var(--ink); }
+.page-sheet .page-body h1 { font-size: 1.6em; font-weight: 700; line-height: 1.22; letter-spacing: -0.01em; margin: 1.35em 0 .35em; }
+.page-sheet .page-body h2 { font-size: 1.3em; font-weight: 650; line-height: 1.28; margin: 1.3em 0 .3em; }
+.page-sheet .page-body h3 { font-size: 1.1em; font-weight: 650; line-height: 1.35; margin: 1.2em 0 .25em; }
+.page-sheet .page-body :is(h4, h5, h6) { font-size: 1em; font-weight: 650; line-height: 1.4; margin: 1.1em 0 .2em; }
+.page-sheet .page-body h6 { color: var(--ink-2); }
+.page-sheet .page-body > :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
+.page-sheet .page-body code { font-size: .875em; border-radius: 4px; }
+.page-sheet .page-body pre { font-size: .8125rem; line-height: 1.55; border-radius: 8px; }
+.page-sheet .page-body blockquote { padding-left: 14px; }
+.page-sheet .page-body a { text-underline-offset: .18em; text-decoration-thickness: 1px; }
+.page-sheet .page-body ::selection { background: color-mix(in srgb, var(--action) 24%, transparent); }
+.page-sheet .page-body table { font-size: .9375em; font-variant-numeric: tabular-nums; }
+
+/* An image in the new editor: drag the corner to size it. */
+.pm-note .note-image { position: relative; display: inline-block; max-width: 100%; line-height: 0; vertical-align: bottom; }
+.pm-note .note-image > img { width: 100%; }
+.pm-note .note-image.selected-image > img { outline: 2px solid var(--action); outline-offset: 2px; }
+.pm-note .note-image-handle { position: absolute; right: -5px; bottom: -5px; width: 12px; height: 12px; border: 2px solid var(--paper); border-radius: 4px;
+  background: var(--action); cursor: nwse-resize; touch-action: none; opacity: 0; transition: opacity 120ms var(--lima-ease, ease-out); }
+.pm-note .note-image:is(:hover, .selected-image, .resizing) .note-image-handle { opacity: 1; }
+.pm-note .note-image.resizing { user-select: none; }
+
+/* The quiet foot of a note: word count, then the notes that link here. */
+.note-footer { margin: var(--s6) 0 0; color: var(--ink-3); font: var(--t-xs)/1.4 var(--font); font-variant-numeric: tabular-nums; }
+.note-backlinks { margin-top: var(--s5); padding-top: var(--s3); border-top: 1px solid var(--line); }
+.note-backlinks[hidden] { display: none; }
+.note-backlinks-title { margin: 0 0 6px; color: var(--ink-2); font: 650 var(--t-sm)/1.3 var(--font); }
+.note-backlinks-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.note-backlink { display: grid; gap: 1px; padding: 5px 8px; margin-inline: -8px; border-radius: 8px; color: var(--ink); text-decoration: none; }
+.note-backlink:hover { background: var(--panel); }
+.note-backlink:focus-visible { outline: 2px solid var(--action); outline-offset: -2px; }
+.note-backlink-title { font: 600 var(--t-md)/1.35 var(--font); }
+.note-backlink-context { color: var(--ink-3); font: var(--t-sm)/1.4 var(--font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A calculator row or chart value that can't be computed says why, beside it. */
+.calc-value[data-error]::after { content: attr(data-reason); margin-left: 8px; color: var(--ink-2); font: 400 var(--t-xs)/1.3 var(--font); white-space: normal; }
+.chart-problems { margin: 6px 0 0; color: var(--ink-2); font-size: var(--t-xs); }
+.chart-problems[hidden] { display: none; }
+
+/* Settings → Notes → Advanced: today's note template. */
+.notes-template { display: block; width: 100%; min-height: 120px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r);
+  background: var(--paper); color: var(--ink); font: 12.5px/1.55 var(--mono); resize: vertical; }
+
+@media print {
+  .note-footer, .note-backlinks, .note-image-handle, .note-find { display: none !important; }
+  .page-sheet { max-width: none; }
+  .page-sheet .page-title { font-size: 24pt; }
+}
+/* A PDF saved with the note: ⌘-click (or click when not editing) downloads it. */
+.pm-note a.note-attachment { padding: 1px 6px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); text-decoration: none; }
+.pm-note a.note-attachment:hover { background: var(--panel); }
+/* The note is the page: no focus ring around the whole of it (the caret shows focus). */
+.pm-note:focus-visible { outline: none; }

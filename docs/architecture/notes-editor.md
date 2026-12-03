@@ -2,7 +2,7 @@
 
 Lima 6 replaces the Notes editor's contenteditable area and `document.execCommand` with a structured editor. This document records open decision 1 of the [Lima 6 brief](lima-6-brief.md), the decision between ProseMirror and Lexical. It also describes how the new editor maps onto the stored note format and the evidence for the [validation checklist](lima-6-validation.md) §4.
 
-The new editor ships behind **Settings → Notes → Advanced → "Use the new editor"** (page pref `notesEditor` = `structured`). The setting is off by default for this release. When it is off, notes open in the classic editor and the page never loads ProseMirror.
+The new editor is the default. **Settings → Notes → Advanced → "Use the classic editor"** (page pref `notesEditor` = `classic`) keeps the old one for one release; only that value selects it, so people who never touched the earlier opt-in get the new editor. ProseMirror starts loading while the note is read, so the two happen in parallel.
 
 ## Decision: ProseMirror
 
@@ -138,10 +138,35 @@ python3 browser/tests/notebook_capture.py build/Lima.app
 make test
 ```
 
-## Before the new editor becomes the default
+## Lima 6, round 2
 
-- Measure typing latency and opening time on the reference M1 MacBook Air, with painting.
-- Check IME composition (Japanese, Chinese), dictation, VoiceOver and spell-check suggestions by hand.
-- Decide whether pasted plain text that looks like Markdown should be parsed.
-- Add an image resize handle. The new editor has S/M/L/Full but no drag handle.
-- Wire ⌥⌘N and ⌥⌘S to `window.limaNoteEditor` once those streams land.
+Writing:
+
+- **IME.** Composition (Japanese, Chinese) is left to ProseMirror. Lima's own key handling (the slash, `@` and `[[` lists, the title, Find and Replace) ignores keys while `isComposing`, so Return commits the composition instead of choosing an item. Tested with `nsITextInputProcessor`.
+- **Spell-check and VoiceOver.** The body is `role=textbox`, `aria-multiline`, labelled "Note" and described by the word count. Spell-check is on, except in code blocks. The slash list sets `aria-expanded` and `aria-activedescendant` on the editor. Blocks and embeds are labelled groups, and a PDF is a "Download PDF" link.
+- **Paste.** Plain text becomes blocks only when the whole paste reads as Markdown with block structure, and no line outside a fence looks like code (`pastedMarkdown` in `note-format.sys.mjs`). ⇧⌘V and pastes into code stay text.
+- **Images.** Drag the corner handle; the width is saved as a percentage (`![alt|40%](…)`).
+- **Slash menu.** Ranked by prefix, then word or alias ("todo", "hr", "h2"), then substring. ↑↓, PageUp/PageDown, Home/End, Return/Tab and Escape. Moving the highlight doesn't rebuild the list.
+- **`[[`** suggests notes by title; Return links the one chosen, and `[[Title]]` typed in full becomes a link.
+- **Outline** (toolbar), **Find and Replace** (⌥⌘F; Replace keeps the text's formatting and Replace All is one undo), a **word count** counted in idle time, and **Linked from**: the notes that link here with the line that links (`NoteRelations.Related.linksHere` and `context`).
+- **Export** as Markdown, PDF (printed silently to Downloads by `LimaNotebook`), HTML or plain text, and Print. **Pin to Sidebar** pins the note's tab.
+- **Typography.** Notes read at about 68ch, 16 px, line height 1.6 (1.66 in dark), with headings 1.6/1.3/1.1 em and more space above than below.
+
+In the browser window (`LimaNotebook.sys.mjs`):
+
+- **Quick Note (⌥⌘N)** opens the new note in a Zen split beside the web page you're reading (`splitBeside`, using `gZenViewSplitter.splitTabs`; it isn't a Spaces call, so it doesn't go through `LimaZenAdapter`). ⌘W closes just the note, and Zen dissolves the split. From a note, a pinned tab, an Essential or an existing split, or with **Settings → Notes → "Open Quick Notes beside the page"** off, the note opens in its own tab.
+- **Save to Notebook (⌥⌘S)**: a selection keeps headings, lists, links, code and styles (the page sends its HTML; marks never nest, so the outer one wins), followed by its source. A page Reader mode accepts saves its article; others save title, description and link. Images and PDFs become attachments. ⇧ on the menu item, "Append to Note…" or "Append Page to Note…" (⌘K) pick a note from a small searchable list. ⌥⇧⌘S stays Zen's Save Page As. A thumbnail of the page travels to the Notes button, which pulses once (a fade under Reduce Motion), and the toast offers Open Note.
+- **Open Today's Note** (⌘K) opens the note tagged `daily` with today's title, or makes one from the template in Settings → Notes → Advanced (`{date}`, `{weekday}`, `{time}`).
+
+Interactive blocks keep the note engine (`evaluateFormula` in `rich-content.js`). They share no code with search's calculator (`search-tools.sys.mjs`), so its changes don't reach them. A calculator row or chart value that can't be computed now says why in words beside it.
+
+| Measure (headless, Apple silicon dev Mac) | Result | Budget |
+|---|---|---|
+| Open an everyday note (378 words), page start to laid-out editor, median of 5 | 39 ms | 150 ms |
+| Open a 50,156-word note | 108 ms | 150 ms |
+| Keystroke at 50,156 words, burst p95 / max | 1.98 / 4.78 ms | 16 ms |
+| Keystroke while autosaving, p95 / max | 3.16 / 3.66 ms | 16 ms |
+
+Painting and the reference M1 MacBook Air are still not measured.
+
+Checks: `node --test browser/tests/notebook-writing.test.mjs`, `python3 browser/tests/notes_writing.py build/Lima.app`, `notes_editor.py` and `notebook_capture.py`.

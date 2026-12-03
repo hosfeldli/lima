@@ -33,6 +33,19 @@ struct NoteRelationsTests {
         #expect(first.noteId == unrelated.id && first.kind == .supersedes && first.reason == "replaces this note" && !first.suggested)
     }
 
+    @Test func notesThatLinkHereAreMarkedWithTheLineThatLinks() {
+        let trip = note("Trip plan", "Packing is in [[Packing]].")
+        let packing = note("Packing", "# Lists\n\n- Bring a hat. See [[trip plan]] for dates.")
+        let budget = note("Budget", "Money for the trip.")
+        let related = NoteRelations.related(to: trip, among: [trip, packing, budget], explicit: [])
+        // Packing is linked from this note and also links here: one row, marked both ways.
+        let row = related.first { $0.noteId == packing.id }
+        #expect(row?.outgoing == true && row?.linksHere == true)
+        #expect(row?.context == "Bring a hat. See [[trip plan]] for dates.")
+        #expect(related.filter(\.linksHere).count == 1)
+        #expect(NoteRelations.linkContext(in: "no link", to: "Trip plan") == nil)
+    }
+
     @Test func sharedTopicsNeedMoreThanOneWord() {
         let a = note("Sofa research", "Comparing linen sofas: linen wears well, velvet sofas stain.")
         let b = note("Living room", "Linen curtains to match the sofa and a velvet chair.")

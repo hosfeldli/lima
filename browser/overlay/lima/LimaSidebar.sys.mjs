@@ -18,6 +18,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaDownloads: "resource://lima/LimaDownloads.sys.mjs",
+  LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
   LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
   LimaSearchPanel: "resource://lima/LimaSearchPanel.sys.mjs",
   LimaSidebarOrganize: "resource://lima/LimaSidebarOrganize.sys.mjs",
@@ -112,17 +113,9 @@ export const LimaCreate = {
     return note;
   },
 
-  /** ⌥⌘S: the current page, or its selected text, saved to the Notebook. */
-  async savePage(win) {
-    const browser = win.gBrowser.selectedBrowser;
-    const page = pageOf(browser);
-    if (!/^https?:/.test(page.url) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) {
-      showSidebarNotice(win, { title: "Only web pages can be saved to the Notebook", tone: "ask" });
-      return null;
-    }
-    const actor = browser.browsingContext?.currentWindowGlobal?.getActor("LimaPage");
-    const text = await actor?.sendQuery("notebook:selection").catch(() => "");
-    return savePageToNotebook(win, page, String(text ?? "").trim());
+  /** ⌥⌘S: the current page, or its selected text, saved to the Notebook (LimaNotebook). */
+  savePage(win) {
+    return lazy.LimaNotebook.capturePage(win);
   },
 };
 
@@ -145,7 +138,7 @@ function installMenus(win) {
     node.setAttribute("label", label);
       if (iconName) node.setAttribute("image", MENU_ICON(iconName));
     node.classList.add("menuitem-iconic", "lima-menuitem");
-    node.addEventListener("command", () => Promise.resolve().then(command).catch(error => failed(win, label, error, command)));
+    node.addEventListener("command", event => Promise.resolve().then(() => command(event)).catch(error => failed(win, label, error, command)));
     return node;
   };
   const separator = id => Object.assign(doc.createElementNS(XUL, "menuseparator"), { id });
@@ -273,13 +266,12 @@ function installMenus(win) {
     const pdf = () => browser()?.documentContentType === "application/pdf" || /\.pdf(?:[?#]|$)/i.test(page().url);
     const items = [
       separator("lima-page-sep"),
-      item("lima-page-save", "Save to Notebook", "note", () => {
-        if (image()) return saveImageToNotebook(win, page(), image());
-        if (pdf() && !selection()) return savePDFToNotebook(win, page());
-        return savePageToNotebook(win, page(), selection());
-      }),
-      item("lima-page-save-article", "Save Readable Article", "note", () => saveArticleToNotebook(win, browser())),
-      item("lima-page-append-note", "Append to Note…", "note", () => savePageToNotebook(win, page(), selection(), { append: true })),
+      // ⇧ while choosing it picks a note to add to (LimaNotebook).
+      item("lima-page-save", "Save to Notebook", "note", event => lazy.LimaNotebook.captureFromMenu(win,
+        { browser: browser(), selection: selection(), image: image(), pdf: pdf(), append: !!event?.shiftKey })),
+      item("lima-page-save-article", "Save Readable Article", "note", () => lazy.LimaNotebook.captureFromMenu(win, { browser: browser(), article: true })),
+      item("lima-page-append-note", "Append to Note…", "note", () => lazy.LimaNotebook.captureFromMenu(win,
+        { browser: browser(), selection: selection(), image: image(), pdf: pdf(), append: true })),
     ];
     content.append(...items);
     content.addEventListener("popupshowing", event => {
@@ -329,74 +321,7 @@ async function saveTabsToNotebook(win, tabs, title) {
     const label = tab.label.replace(/[\r\n]+/g, " ").replace(/[\[\]\\]/g, "\\$&");
     links.push(`- [${label}](${markdownURL(url)})`);
   }
-  if (links.length) await saveNotebookCapture(win, title || "Saved tabs", links.join("\n"));
-}
-
-async function savePageToNotebook(win, page, text, { append = false } = {}) {
-  if (!/^https?:/.test(page.url) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return;
-  const selected = text.slice(0, 40000);
-  const excerpt = selected.split("\n").map(line => `> ${line}`).join("\n");
-  const markdown = [selected ? excerpt : page.title, markdownURL(page.url)].filter(Boolean).join("\n\n");
-  return saveNotebookCapture(win, page.title || new URL(page.url).hostname, markdown, append);
-}
-
-async function saveArticleToNotebook(win, browser) {
-  const page = pageOf(browser);
-  if (!/^https?:/.test(page.url) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return;
-  const actor = browser.browsingContext?.currentWindowGlobal?.getActor("LimaPage");
-  const article = await actor?.sendQuery("notebook:article", { url: page.url });
-  if (!article) throw new Error("This page has no readable article.");
-  return savePageToNotebook(win, { ...page, title: article.title }, article.text);
-}
-
-async function saveImageToNotebook(win, page, source) {
-  if (!/^https?:/.test(page.url) || !/^https?:/.test(source ?? "") || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return;
-  const image = await lazy.LimaBridge.request("notes.image.add", { source, alt: page.title });
-  const markdown = [image.markdown, markdownURL(source), source !== page.url && markdownURL(page.url)].filter(Boolean).join("\n\n");
-  return saveNotebookCapture(win, page.title || "Saved image", markdown);
-}
-
-async function savePDFToNotebook(win, page) {
-  if (!/^https?:/.test(page.url) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return;
-  const file = await lazy.LimaBridge.request("notes.attachment.capturePDF", { url: page.url });
-  const label = (page.title || "Document").replace(/[\[\]\r\n]+/g, " ").slice(0, 100).trim() || "Document";
-  return saveNotebookCapture(win, label, `[${label}](lima-attachment:${file.id}.pdf)\n\n${markdownURL(page.url)}`);
-}
-
-function chooseNotebookNote(win, notes) {
-  const card = sidebarCard(win, { label: "Append to Note" });
-  if (!card) return null;
-  const doc = win.document;
-  const select = el(doc, "select", { "aria-label": "Choose a note" }, notes.map(note =>
-    el(doc, "option", { value: note.id, title: note.excerpt, text: note.title })));
-  return new Promise(resolve => {
-    const append = () => { resolve(select.value); card.close(); };
-    card.paint(el(doc, "strong", { text: "Append to Note" }), select,
-      el(doc, "div", { class: "lima-action-buttons" },
-        el(doc, "button", { text: "Append", onclick: append }),
-        el(doc, "button", { text: "Cancel", onclick: card.close })));
-    card.closed.then(() => resolve(null));
-    card.popIn();
-    select.focus();
-  });
-}
-
-async function saveNotebookCapture(win, title, markdown, append = false) {
-  if (append) {
-    const notes = (await lazy.LimaBridge.request("notes.list")).filter(note => note.kind === "classic" && !note.trashed && !note.archived);
-    if (!notes.length) { showSidebarNotice(win, { title: "No notes to append to" }); return; }
-    const id = await chooseNotebookNote(win, notes);
-    if (!id) return;
-    const note = await lazy.LimaBridge.request("notes.get", { id });
-    const updated = [note.markdown, markdown].filter(Boolean).join("\n\n");
-    await lazy.LimaBridge.request("notes.apply", { id: note.id, baseRevision: note.revision, author: "user",
-      edits: [{ setMarkdown: { _0: updated } }] });
-    showSidebarNotice(win, { title: "Added to Notebook", detail: note.title });
-    return;
-  }
-  const note = await lazy.LimaNotesBookmarks.createNote({ title: title.slice(0, 120), kind: "classic", markdown });
-  showSidebarNotice(win, { title: "Saved to Notebook", detail: note.title,
-    actions: [["Open Note", () => lazy.LimaTabs.openOrFocus(win, `about:lima?note=${encodeURIComponent(note.id)}`)]] });
+  if (links.length) await lazy.LimaNotebook.saveCapture(win, null, title || "Saved tabs", links.join("\n"));
 }
 
 // MARK: Dock: music

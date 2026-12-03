@@ -21,6 +21,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaCreate: "resource://lima/LimaSidebar.sys.mjs",
   LimaMini: "resource://lima/LimaMini.sys.mjs",
+  LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
   LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
   LimaRecipes: "resource://lima/LimaRecipes.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
@@ -191,18 +192,26 @@ const BUILTINS = [
 
   // Notes
   { id: "note", title: "New Note", description: "A blank page in your Notebook", icon: "note", shortcut: "⌥⌘N", group: "Notes", order: 1,
-    aliases: ["write a note", "quick note", "create note"], run: ctx => lazy.LimaCreate.note(ctx.win).then(() => undefined) },
+    aliases: ["write a note", "quick note", "create note"], run: ctx => lazy.LimaNotebook.quickNote(ctx.win).then(() => undefined) },
+  { id: "today-note", title: "Open Today's Note", description: "Today's page in your Notebook, from your template", icon: "note", group: "Notes", order: 2,
+    aliases: ["daily note", "today", "journal", "diary"], run: ctx => lazy.LimaNotebook.openToday(ctx.win).then(() => undefined) },
   { id: "canvas", title: "New Canvas", description: "A freeform board for notes, images and links", icon: "canvas", group: "Notes", order: 2,
     aliases: ["whiteboard", "diagram", "board"], run: ctx => capability(ctx, "canvas.new", "") },
   { id: "notebook", title: "Open Notebook", description: "All your notes", icon: "note", group: "Notes", order: 3, aliases: ["notes", "all notes"],
     run: open("about:lima?view=notes") },
-  { id: "save-page", title: "Save Page to Notebook", description: "Keep this page's title and link in a new note", icon: "note", shortcut: "⌥⌘S", group: "Notes", order: 4,
+  { id: "save-page", title: "Save Page to Notebook", description: "The selection, the article or the page's link, in a new note", icon: "note", shortcut: "⌥⌘S", group: "Notes", order: 4,
     contexts: ["page"], aliases: ["save to notebook", "clip page", "keep page"],
     available: ctx => !ctx || /^https?:/.test(ctx.context?.url ?? "https:"),
     run: async ctx => {
-      const page = pageOf(ctx.win);
-      if (!/^https?:/.test(page.url)) return { notice: "Open a web page to save it." };
-      await saveToNotebook(ctx.win, page.title || new URL(page.url).hostname, [page.title, markdownURL(page.url)].filter(Boolean).join("\n\n"));
+      if (!/^https?:/.test(pageOf(ctx.win).url)) return { notice: "Open a web page to save it." };
+      await lazy.LimaNotebook.capturePage(ctx.win);
+    } },
+  { id: "append-page", title: "Append Page to Note…", description: "Add the selection or this page to a note you pick", icon: "note", group: "Notes", order: 4.5,
+    contexts: ["page"], aliases: ["append to note", "add to note"],
+    available: ctx => !ctx || /^https?:/.test(ctx.context?.url ?? "https:"),
+    run: async ctx => {
+      if (!/^https?:/.test(pageOf(ctx.win).url)) return { notice: "Open a web page to save it." };
+      await lazy.LimaNotebook.capturePage(ctx.win, { append: true });
     } },
   { id: "save-selection", title: "Save Selection to Notebook", description: "Quote the selected text, with its source, in a new note", icon: "paragraph",
     group: "Notes", order: 5, contexts: ["text"], aliases: ["save selection", "quote", "clip text"],
