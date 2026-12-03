@@ -18,14 +18,14 @@ condensed to its items.
 ## From Liam
 
 ### Tabs, pop-ups and the sidebar
-- [ ] Paste to tab: paste a link or text straight into a new tab
-- [ ] Folder cleanup preview doesn't work (Clean Up This Folder…)
-- [ ] Temporary-tab cleanup isn't aggressive enough; consider an on-device model to group tabs
-- [ ] Don't block pop-ups: pop-ups always open in Glance and never create Essentials
-- [ ] Sidebar pop-ups appear smoothly on top of what's there and never shift the sidebar
-- [ ] The audio button in the sidebar opens audio and output
+- [x] Paste to tab: paste a link or text straight into a new tab (Paste and Go in New Tab: ⌘V with nothing to type into, ⌘K, the sidebar menu)
+- [x] Folder cleanup preview doesn't work (Clean Up This Folder…) (a folder's own copies and sites are suggested, previewed inside it)
+- [x] Temporary-tab cleanup isn't aggressive enough; consider an on-device model to group tabs (loose tabs join or gather by meaning: Apple's on-device NaturalLanguage model plus shared words; realistic fixture 5 loose → 1)
+- [x] Don't block pop-ups: pop-ups always open in Glance and never create Essentials (window.opener kept; ⌘-click still a background tab)
+- [x] Sidebar pop-ups appear smoothly on top of what's there and never shift the sidebar (toasts, calls, reminders, downloads float above the dock)
+- [x] The audio button in the sidebar opens audio and output (one popover: what's playing, volume, outputs)
 - [x] Music player: notes sync to the song (faster, slower, wilder), the icon jumps when the song is intense (a tab's loudness and beats; Music's BPM; a gentle default for Spotify)
-- [ ] Improve the toolbar's page-colour sync so it tracks the page more closely
+- [x] Improve the toolbar's page-colour sync so it tracks the page more closely (gradients, pictures, header class changes, no flicker)
 
 ### Focus, search and keyboard
 - [ ] Lima never takes focus away from another app, ever

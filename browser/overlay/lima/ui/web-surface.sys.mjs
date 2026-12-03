@@ -82,6 +82,44 @@ export function agree(samples) {
   return null;
 }
 
+/** The colour at the top of a CSS gradient (a computed background-image,
+ * colours as rgb()), or "image" when the top isn't one colour: a
+ * top-to-bottom gradient starts with its first stop, bottom-to-top with its
+ * last, and any other gradient counts only when its colours are alike. */
+export function gradientTop(text, parse) {
+  const value = String(text ?? "").trim();
+  const match = /^(?:-moz-)?linear-gradient\((.*)\)$/s.exec(value);
+  if (!match || /\)\s*,\s*(?:-moz-)?(?:linear|radial|conic|repeating)-gradient|url\(/.test(value)) return "image";
+  const body = match[1];
+  const colors = (body.match(/rgba?\([^)]*\)/g) ?? []).map(parse).filter(Boolean);
+  if (colors.length < 1) return "image";
+  const head = body.split(/,(?![^(]*\))/)[0].trim();
+  const direction = /rgba?\(|#|^[a-z]+$/i.test(head) && !/^to\b|deg|turn|rad/.test(head) ? "to bottom" : head;
+  const opaque = color => color.a >= 0.99 ? color : null;
+  if (direction === "to bottom" || /^180deg$/.test(direction)) return opaque(colors[0]) ?? "image";
+  if (direction === "to top" || /^0deg$/.test(direction)) return opaque(colors.at(-1)) ?? "image";
+  if (colors.every(color => sameColor(color, colors[0], 18))) {
+    const mix = channel => Math.round(colors.reduce((sum, color) => sum + color[channel], 0) / colors.length);
+    return opaque({ r: mix("r"), g: mix("g"), b: mix("b"), a: Math.min(...colors.map(color => color.a)) }) ?? "image";
+  }
+  return "image";
+}
+
+/** The colour most of a strip of pixels shares, or null when it's a
+ * picture. `pixels` are { r, g, b } read along the top of the page. */
+export function dominant(pixels, share = 0.7, tolerance = 10) {
+  if (!pixels.length) return null;
+  let best = null, most = 0;
+  const step = Math.max(1, Math.floor(pixels.length / 24));
+  for (let index = 0; index < pixels.length; index += step) {
+    const near = pixels.filter(pixel => sameColor(pixel, pixels[index], tolerance));
+    if (near.length > most) { most = near.length; best = near; }
+  }
+  if (most < pixels.length * share) return null;
+  const mix = channel => Math.round(best.reduce((sum, pixel) => sum + pixel[channel], 0) / best.length);
+  return { r: mix("r"), g: mix("g"), b: mix("b"), a: 1 };
+}
+
 /** Whether a page colour tints the toolbar, or the neutral chrome stays.
  * Near-white pages already match the neutral chrome; neon colours would
  * shout above the page. Greys and dark pages tint. */

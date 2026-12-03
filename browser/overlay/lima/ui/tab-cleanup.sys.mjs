@@ -124,8 +124,11 @@ export function clearerTitle(title, url) {
 
 /** Identifies one suggestion, with everything it would do. Before applying,
  * Lima looks again and skips any suggestion it would no longer make. */
-export function changeKey({ action, tabId = null, folderId = null, into = null, destination = null, url = null, keepTabId = null }) {
-  return JSON.stringify([action, tabId, folderId, into, url, keepTabId, ["group", "rename"].includes(action) ? destination : null]);
+export function changeKey({ action, tabId = null, folderId = null, into = null, destination = null, url = null, keepTabId = null, parent = null }) {
+  const key = [action, tabId, folderId, into, url, keepTabId, ["group", "rename"].includes(action) ? destination : null];
+  // A new folder inside the folder you're reviewing.
+  if (parent) key.push(parent);
+  return JSON.stringify(key);
 }
 
 const plural = (count, noun) => `${count} ${noun}${count === 1 ? "" : "s"}`;
@@ -167,12 +170,16 @@ function folderChanges(folders) {
 /** Suggested changes, by category, and the tabs left alone (with why).
  * Every change has a `reason`, and none is made of anything but the tabs'
  * own titles, addresses, times and folders. */
-export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, folders = [], archive = true } = {}) {
+export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, folders = [], archive = true, scope = null, scopeLabel = "this folder" } = {}) {
   const protectedTabs = [];
   const open = [];
+  // Reviewing one folder (Clean Up This Folder…): what's in it is what you
+  // asked to tidy, so its duplicates and its sites count even though every
+  // tab there is saved, and moving a tab in by hand doesn't protect it.
+  const scoped = tab => !!scope && tab.folderId === scope;
   for (const tab of tabs) {
     // Tabs you arranged by hand stay exactly where you put them.
-    const reason = protection(tab, now) ?? (tab.arranged ? "You arranged it by hand" : null);
+    const reason = protection(tab, now) ?? (tab.arranged && !scope ? "You arranged it by hand" : null);
     if (reason) protectedTabs.push({ id: tab.id, title: tab.title, url: tab.url, reason });
     else open.push(tab);
   }
@@ -194,13 +201,15 @@ export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, 
   const identity = tab => JSON.stringify([tab.containerId ?? 0, tab.privateBrowsingId ?? 0, pageKey(tab.url)]);
   const keptCopies = new Map();
   for (const tab of tabs) {
-    if (!/^https?:/.test(tab.url ?? "") || !(tab.pinned || tab.essential || tab.folderId || tab.folder || tab.selected)) continue;
+    if (!/^https?:/.test(tab.url ?? "") || !(tab.pinned || tab.essential || (tab.folderId || tab.folder) && !scoped(tab) || tab.selected)) continue;
     // The one you're on wins over any other copy.
     if (!keptCopies.has(identity(tab)) || tab.selected) keptCopies.set(identity(tab), tab);
   }
   const byPage = new Map();
+  // The copy that stays has no change of its own, but can still be grouped.
+  const keepers = new Set();
   for (const tab of open) {
-    if (tab.blank || (tab.grouped && !tab.automatic) || tab.folderId || tab.folder || tab.renamed || !/^https?:/.test(tab.url ?? "")) continue;
+    if (tab.blank || (tab.grouped && !tab.automatic && !scoped(tab)) || (tab.folderId || tab.folder) && !scoped(tab) || tab.renamed || !/^https?:/.test(tab.url ?? "")) continue;
     const key = identity(tab);
     if (!byPage.has(key)) byPage.set(key, []);
     byPage.get(key).push(tab);
@@ -214,6 +223,7 @@ export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, 
     if (group.length < 2) return [];
     const [keep, ...rest] = [...group].sort((a, b) => (b.selected - a.selected) || (b.lastAccessed || 0) - (a.lastAccessed || 0));
     taken.add(keep.id);
+    keepers.add(keep.id);
     return rest.map(tab => take(tab, { action: "close", keepTabId: keep.id, reason: "The copy you used last stays open" }));
   });
   suggest("duplicates", "Duplicate tabs", `${plural(duplicates.length, "tab")} ${duplicates.length === 1 ? "repeats" : "repeat"} a page that's already open.`, duplicates);
@@ -259,6 +269,19 @@ export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, 
     const home = homes.get(site);
     if (home) filed.push(...group.map(tab => take(tab, { action: "file", into: home.id, destination: home.label, reason: `Everything in ${home.label} is from ${site}` })));
     else if (group.length >= 2) related.push(...group.map(tab => take(tab, { action: "group", destination: folderName(site), reason: `${group.length} open tabs are from ${site}` })));
+  }
+  // In a folder you're reviewing, two or more tabs from one site can have a
+  // folder of their own inside it, when the folder holds other sites too.
+  if (scope) {
+    const direct = open.filter(tab => (!taken.has(tab.id) || keepers.has(tab.id)) && scoped(tab) && !tab.renamed && siteOf(tab.url));
+    const sites = new Map();
+    for (const tab of direct) sites.set(siteOf(tab.url), [...sites.get(siteOf(tab.url)) ?? [], tab]);
+    const everything = tabs.filter(tab => tab.folderId === scope).length;
+    for (const [site, group] of sites) {
+      if (group.length < 2 || group.length >= everything) continue;
+      related.push(...group.map(tab => take(tab, { action: "group", parent: scope, destination: folderName(site),
+        reason: `${group.length} tabs in ${scopeLabel} are from ${site}` })));
+    }
   }
   suggest("related", "Related tabs", `${plural(related.length, "tab")} could form ${plural(new Set(related.map(change => change.destination)).size, "folder")}.`, related);
   suggest("file", "Tabs that fit a folder", `${plural(filed.length, "tab")} could join the rest of ${filed.length === 1 ? "its" : "their"} site.`, filed);
@@ -352,11 +375,14 @@ export function previewLayout(layout, changes) {
     if (!tabs.length && row.kind !== "folder") return [];
     return [{ ...row, tabs, changed: extra.length > 0 || tabs.some(tab => tab.changed) }];
   }) }));
-  const temporary = sections.find(section => section.id === "tabs");
+  // New groups lead the temporary tabs, or, when you're reviewing one
+  // folder, they're new folders at the top of it.
+  const temporary = sections.find(section => section.id === "tabs") ?? sections.find(section => section.id === "folder");
   if (temporary) {
+    const kind = temporary.id === "folder" ? "folder" : "group";
     for (const [label, ids] of newGroups) {
       const tabs = ids.map(id => allTabs.get(id)).filter(Boolean).map(tab => ({ ...tab, changed: true }));
-      if (tabs.length) temporary.rows.unshift({ id: `new:${label}`, label, kind: "group", tabs, changed: true, made: true });
+      if (tabs.length) temporary.rows.unshift({ id: `new:${label}`, label, kind, tabs, changed: true, made: true });
     }
   }
   return sections;

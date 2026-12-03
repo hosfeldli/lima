@@ -2,9 +2,12 @@
 """The toolbar takes on the colour at the top of the page (LimaWebSurface).
 
 Serves a page with a theme-color (and a dark-mode one), a page whose sticky
-header changes colour as it scrolls, a plain white page and a gradient page,
-then checks the toolbar's colour, its text contrast, the fade, the cached
-colour on a tab switch and the setting. Pass a folder as the second argument
+header changes colour as it scrolls, a plain white page, a busy gradient, a
+top-to-bottom gradient, a picture whose top is one colour, a header that
+changes colour by class without scrolling and one with a thin accent line
+above it, then checks the toolbar's colour, its text contrast, the fade, the
+cached colour on a tab switch, that a passing picture doesn't flicker it,
+and the setting. Pass a folder as the second argument
 to keep screenshots in light and dark mode.
 """
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -31,6 +34,22 @@ display:flex;align-items:center;padding:0 24px} header.scrolled{background:#0b25
     "/plain": """<!doctype html><meta charset="utf-8"><title>Plain</title><body style="font:16px system-ui">A plain white page.""",
     "/gradient": """<!doctype html><meta charset="utf-8"><title>Gradient</title><body style="margin:0">
 <div style="height:200px;background:linear-gradient(90deg,#ff512f,#dd2476)"></div>""",
+    "/vgradient": """<!doctype html><meta charset="utf-8"><title>Vertical gradient</title><body style="margin:0">
+<header style="height:220px;background:linear-gradient(#1b5e20,#a5d6a7)"></header><main style="height:3000px"></main>""",
+    "/picture": """<!doctype html><meta charset="utf-8"><title>Picture</title><body style="margin:0">
+<img style="display:block;width:100%;height:240px" alt=""
+ src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='240'%3E%3Crect width='400' height='60' fill='%236a1b9a'/%3E%3Ccircle cx='200' cy='160' r='70' fill='%23ffb300'/%3E%3C/svg%3E">
+<main style="height:3000px"></main>""",
+    "/switch": """<!doctype html><meta charset="utf-8"><title>Theme switch</title>
+<style>body{margin:0;font:16px system-ui} header{height:56px;background:#00695c;color:white} .night header{background:#263238}</style>
+<header>App</header><p>Switches its theme by itself.</p>
+<script>setTimeout(() => document.documentElement.classList.add("night"), 1200);</script>""",
+    "/accent": """<!doctype html><meta charset="utf-8"><title>Accent line</title><body style="margin:0">
+<div style="height:3px;background:#ff1744"></div><header style="height:56px;background:#283593"></header>""",
+    "/passing": """<!doctype html><meta charset="utf-8"><title>Passing picture</title>
+<style>body{margin:0} header{position:sticky;top:0;height:56px;background:#4e342e} .photo{height:300px;
+background:linear-gradient(90deg,#ff512f,#dd2476,#1e88e5)}</style>
+<div class="photo"></div><header>Header</header><main style="height:4000px"></main>""",
 }
 
 
@@ -123,6 +142,21 @@ run(async () => {
 });
 """
 
+NO_FLICKER = COMMON + """
+// Scrolling a picture past the top for a moment keeps the toolbar's colour:
+// it never turns neutral in between.
+const [settle] = arguments;
+run(async () => {
+  const seen = [];
+  const observer = new MutationObserver(() => seen.push(root.getAttribute("lima-tint")));
+  observer.observe(root, { attributes: true, attributeFilter: ["lima-tint"] });
+  await sleep(settle);
+  observer.disconnect();
+  if (seen.includes(null)) throw new Error("The toolbar flickered to neutral " + JSON.stringify(seen));
+  return { seen, now: state().background };
+});
+"""
+
 SETTING = COMMON + """
 run(async () => {
   Services.prefs.setBoolPref("lima.toolbar.tint", false);
@@ -179,6 +213,22 @@ def main(app, shots=None):
                 screenshot(lima, shots, "tint-plain-light")
                 navigate(lima, f"{base}/gradient")
                 results["gradient"] = check(run_script(lima.send, "chrome", NEUTRAL), "gradient page")
+                navigate(lima, f"{base}/vgradient")
+                results["vgradient"] = check(run_script(lima.send, "chrome", TINTED, ["rgb(27, 94, 32)"]), "top-to-bottom gradient")
+                screenshot(lima, shots, "tint-gradient-light")
+                navigate(lima, f"{base}/picture")
+                results["picture"] = check(run_script(lima.send, "chrome", TINTED, ["rgb(106, 27, 154)"]), "picture with a one-colour top")
+                screenshot(lima, shots, "tint-picture-light")
+                navigate(lima, f"{base}/switch")
+                results["switchBefore"] = check(run_script(lima.send, "chrome", TINTED, ["rgb(0, 105, 92)"]), "header before its theme switch")
+                results["switchAfter"] = check(run_script(lima.send, "chrome", TINTED, ["rgb(38, 50, 56)"]), "header after its theme switch")
+                navigate(lima, f"{base}/accent")
+                results["accent"] = check(run_script(lima.send, "chrome", TINTED, ["rgb(40, 53, 147)"]), "header under a thin accent line")
+                navigate(lima, f"{base}/passing")
+                content(lima, "window.scrollTo(0, 400);")
+                results["passingStart"] = check(run_script(lima.send, "chrome", TINTED, ["rgb(78, 52, 46)"]), "sticky header over a page")
+                content(lima, "window.scrollTo(0, 100); setTimeout(() => window.scrollTo(0, 400), 120);")
+                results["passing"] = check(run_script(lima.send, "chrome", NO_FLICKER, [700]), "a picture scrolling past")
                 navigate(lima, f"{base}/theme")
                 results["theme"] = check(run_script(lima.send, "chrome", TINTED, ["rgb(26, 115, 232)"]), "theme-color")
                 screenshot(lima, shots, "tint-theme-color-light")

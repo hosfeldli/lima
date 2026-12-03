@@ -107,8 +107,11 @@ function place(win, card) {
   const dock = win.document.getElementById("lima-dock");
   const rect = dock?.getBoundingClientRect();
   const visible = rect && rect.width > 0 && rect.height > 0;
+  // Above any cards floating over the dock (toasts, calls), too.
+  const float = win.document.getElementById("lima-dock-float")?.getBoundingClientRect();
+  const top = visible && float?.height > 0 ? Math.min(rect.top, float.top) : rect?.top;
   card.style.left = `${visible ? Math.max(8, rect.left + 8) : 12}px`;
-  card.style.bottom = `${visible ? Math.max(12, win.innerHeight - rect.top + 8) : 12}px`;
+  card.style.bottom = `${visible ? Math.max(12, win.innerHeight - top + 8) : 12}px`;
   if (visible) card.style.maxWidth = `${Math.max(260, rect.width - 16)}px`;
 }
 

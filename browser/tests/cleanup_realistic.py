@@ -117,7 +117,10 @@ const LOCAL = arguments[0];
   const before = snap();
   const count = before.length;
 
-  // One click.
+  // One click, after the pointer reaches the broom (which gets the Mac's
+  // language model ready).
+  document.querySelector(".lima-tabs-bar-clean").dispatchEvent(new PointerEvent("pointerenter"));
+  await wait(600);
   const started = performance.now();
   document.querySelector(".lima-tabs-bar-clean").click();
   let toast;
@@ -177,8 +180,23 @@ def check(result):
         "Trip": {"https://www.airbnb.com/rooms/123", "https://www.booking.com/hotel/x.html"},
     }
     actual = {label: set(urls) for label, urls in groups.items()}
-    if actual != expected:
-        problems.append(f"groups: {json.dumps({k: sorted(v) for k, v in actual.items()}, indent=1)}")
+    # Every group the site and category rules make is there. Tabs those rules
+    # leave loose join the group they're most like or gather by meaning
+    # (shared words, and the Mac's language model when it answers in time).
+    loose_before = {"https://www.reddit.com/r/MacOS/comments/1/", "https://blog.someone.dev/posts/why", "https://www.apple.com/macbook-pro/",
+                    "https://accounts.google.com/v3/signin/identifier"}
+    joined = set()
+    for label, urls in expected.items():
+        extra = actual.get(label, set()) - urls
+        if not urls <= actual.get(label, set()) or not extra <= loose_before:
+            problems.append(f"group {label}: {sorted(actual.get(label, set()))}")
+        joined |= extra
+    for label, urls in actual.items():
+        if label not in expected:
+            if not urls <= loose_before or len(urls) < 2:
+                problems.append(f"new group {label}: {sorted(urls)}")
+            joined |= urls
+    result["joined"] = sorted(joined)
     # Each copy closes, and the one you used last (or the one you kept) stays.
     for url, where in result["copies"].items():
         if len(where) != 1:
@@ -189,17 +207,23 @@ def check(result):
         problems.append(f"{result['blank']} blank tabs stayed")
     if result["closed"] != 9:
         problems.append(f"closed {result['closed']} tabs, expected 9 (6 copies, 3 blank)")
-    # What stays loose: a lone page, a tab you arranged, a sign-in in progress.
-    if set(result["loose"]) != {"https://www.cnn.com/2026/12/01/tech", "https://www.reddit.com/r/MacOS/comments/1/",
-                                "https://accounts.google.com/v3/signin/identifier", "https://blog.someone.dev/posts/why", "https://www.apple.com/macbook-pro/"}:
+    # What stays loose: the tab you arranged by hand, and at most the sign-in
+    # page. Before Lima grouped by meaning, five stayed loose.
+    loose = set(result["loose"])
+    arranged = "https://www.cnn.com/2026/12/01/tech"
+    if arranged not in loose or not loose <= {arranged, "https://accounts.google.com/v3/signin/identifier"}:
         problems.append(f"loose: {result['loose']}")
+    if loose | joined != {arranged} | loose_before:
+        problems.append(f"a formerly loose tab went missing: loose {sorted(loose)}, joined {sorted(joined)}")
     collapsed = result["collapsed"]
     if collapsed.get("Wikipedia") is not False or collapsed.get("Trip") is not False or not all(
             value for label, value in collapsed.items() if label not in ("Wikipedia", "Trip")):
         problems.append(f"only the group with the tab you're on stays open: {collapsed}")
     if result["here"] != "https://en.wikipedia.org/wiki/Browser_wars":
         problems.append(f"the selected tab changed: {result['here']}")
-    if result["toast"] != "21 tabs in 7 groups9 tabs closed":
+    grouped = sum(len(urls) for label, urls in actual.items() if label != "Trip")
+    made = len(actual) - 1
+    if result["toast"] != f"{grouped} tabs in {made} groups9 tabs closed":
         problems.append(f"toast: {result['toast']!r}")
     if result["elapsed"] > 1500:
         problems.append(f"the toast took {result['elapsed']} ms")
@@ -223,6 +247,7 @@ def main(app):
             if problems:
                 raise RuntimeError("\n".join(problems))
             print(f"The broom tidied {result['count']} tabs in {result['elapsed']} ms: {result['toast']!r}; Undo put every tab back.")
+            print(f"Loose afterwards: {len(result['loose'])} (5 before grouping by meaning): {result['loose']}; joined by meaning: {result['joined']}")
         finally:
             server.shutdown()
             if getattr(lima, "process", None) is not None:

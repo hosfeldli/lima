@@ -3,18 +3,29 @@
  * (respecting its `media`); otherwise the element painted under the top
  * edge decides, found by hit testing so fixed and sticky headers count,
  * looking through transparent elements to the page's own background.
- * Photos, gradients and video there leave the neutral toolbar.
+ * A gradient there gives its top colour; a picture or video is read from
+ * its pixels along the edge, and only a strip that's one colour tints.
+ * Busy photos and gradients leave the neutral toolbar.
  *
  * It looks again when the page scrolls or resizes (once per frame at
- * most), when its theme-color changes, and when the parent asks, and only
- * reports a colour that changed. It reads styles only; nothing is sent
- * anywhere but Lima's own toolbar. */
+ * most), when its theme-color, colour scheme or header changes (classes and
+ * styles, after transitions end), and when the parent asks, and only
+ * reports a colour that changed. A colour that gives way to "none" waits a
+ * moment first, so a passing picture or a page still loading never makes
+ * the toolbar flicker. It reads styles and the top few pixels only; nothing
+ * is sent anywhere but Lima's own toolbar. */
 
-import { agree, flatten, key, themeColor } from "resource://lima-ui/web-surface.sys.mjs";
+import { agree, dominant, flatten, gradientTop, key, themeColor } from "resource://lima-ui/web-surface.sys.mjs";
 
 const REPLACED = new Set(["IMG", "VIDEO", "CANVAS", "IFRAME", "EMBED", "OBJECT", "PICTURE", "svg"]);
 // Where along the top edge to look, as a share of the page's width.
 const POINTS = [0.15, 0.5, 0.85];
+// How far down: just under the edge (past a hairline), then the edge itself.
+const ROWS = [6, 1];
+/** Changes in the page itself are looked at no more often than this. */
+const MUTATION_MS = 150;
+/** A colour gives way to the neutral toolbar only after this long. */
+const NONE_MS = 300;
 
 const enabled = () => Services.prefs.getBoolPref("lima.toolbar.tint", true);
 
@@ -52,6 +63,24 @@ export class LimaWebSurfaceChild extends JSWindowActorChild {
     if (this.document.head) {
       this.observer.observe(this.document.head, { subtree: true, childList: true, attributeFilter: ["content", "media"] });
     }
+    // A header that changes colour by class or style (a web app's theme
+    // switch, a header that turns solid), or once its transition ends.
+    this.pageObserver = new win.MutationObserver(() => this.later());
+    const { documentElement: root, body } = this.document;
+    if (root) this.pageObserver.observe(root, { attributes: true, attributeFilter: ["class", "style", "data-theme", "data-color-mode"] });
+    if (body) this.pageObserver.observe(body, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "style", "hidden"] });
+    this.onSettled = event => { if (event.target === this.document.documentElement || event.target?.getBoundingClientRect?.().top < 80) this.soon(); };
+    win.addEventListener("transitionend", this.onSettled, { capture: true, passive: true });
+    win.addEventListener("animationend", this.onSettled, { capture: true, passive: true });
+  }
+
+  /** For changes inside the page, which can come many times a second. */
+  later() {
+    if (this.waiting) return;
+    this.waiting = true;
+    try {
+      this.contentWindow.setTimeout(() => { this.waiting = false; this.soon(); }, MUTATION_MS);
+    } catch { this.waiting = false; }
   }
 
   stop() {
@@ -59,6 +88,13 @@ export class LimaWebSurfaceChild extends JSWindowActorChild {
     if (!this.watching) return;
     this.watching = false;
     this.observer?.disconnect();
+    this.pageObserver?.disconnect();
+    try {
+      win?.removeEventListener("transitionend", this.onSettled, { capture: true });
+      win?.removeEventListener("animationend", this.onSettled, { capture: true });
+      if (this.noneTimer) win?.clearTimeout(this.noneTimer);
+    } catch {}
+    this.noneTimer = 0;
     this.scheme?.removeEventListener("change", this.onScroll);
     try {
       win?.removeEventListener("scroll", this.onScroll, { capture: true });
@@ -91,6 +127,29 @@ export class LimaWebSurfaceChild extends JSWindowActorChild {
       color = null;
     }
     const next = `${source}:${key(color)}`;
+    if (next === this.last) { this.cancelNone(); return; }
+    // From a colour to none: wait, in case it's a picture scrolling past or
+    // a page still painting, and tint on if the colour comes back.
+    if (!color && this.last && !this.last.startsWith("none:")) {
+      if (!this.noneTimer) {
+        try {
+          this.noneTimer = this.contentWindow.setTimeout(() => { this.noneTimer = 0; this.report(this.pendingNone); }, NONE_MS);
+        } catch { this.report({ color, source, next }); }
+      }
+      this.pendingNone = { color, source, next };
+      return;
+    }
+    this.cancelNone();
+    this.report({ color, source, next });
+  }
+
+  cancelNone() {
+    if (!this.noneTimer) return;
+    try { this.contentWindow?.clearTimeout(this.noneTimer); } catch {}
+    this.noneTimer = 0;
+  }
+
+  report({ color, source, next }) {
     if (next === this.last) return;
     this.last = next;
     this.sendAsyncMessage("tint", { color: color && { r: color.r, g: color.g, b: color.b }, source });
@@ -104,14 +163,43 @@ export class LimaWebSurfaceChild extends JSWindowActorChild {
     return themeColor(metas, media => { try { return win.matchMedia(media).matches; } catch { return false; } }, parse);
   }
 
-  /** The colour under the top edge, where most of the edge agrees. */
+  /** The colour under the top edge, where most of the edge agrees: just
+   * under it first, then the edge itself. A picture there (or a page whose
+   * background is one) is read from its pixels. */
   sample() {
     const win = this.contentWindow;
     const width = win.innerWidth;
     if (!width) return null;
     const canvas = this.canvasColor();
-    if (canvas === "image") return null;
-    return agree(POINTS.map(share => this.colorAt(Math.round(width * share), 1, width, canvas)));
+    let pictured = canvas === "image";
+    for (const y of pictured ? [] : ROWS) {
+      const samples = POINTS.map(share => this.colorAt(Math.round(width * share), y, width, canvas));
+      const color = agree(samples);
+      if (color) return color;
+      pictured ||= samples.includes("image");
+    }
+    return pictured ? this.pixels(width) : null;
+  }
+
+  /** The colour of the strip of pixels along the top, if it's one colour. */
+  pixels(width) {
+    const win = this.contentWindow;
+    try {
+      const scale = Math.min(1, 160 / width);
+      const canvas = this.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+      canvas.width = Math.max(1, Math.round(width * scale));
+      canvas.height = 6;
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      // Narrower, never shorter: a scaled-down row would blend with the canvas.
+      context.scale(scale, 1);
+      context.drawWindow(win, win.scrollX, win.scrollY + 2, width, 6, "rgb(255,255,255)");
+      const data = context.getImageData(0, 3, canvas.width, 1).data;
+      const strip = [];
+      for (let index = 0; index < data.length; index += 4) strip.push({ r: data[index], g: data[index + 1], b: data[index + 2] });
+      return dominant(strip);
+    } catch {
+      return null;
+    }
   }
 
   /** What shows at one point: each element there from the top down, until
@@ -132,7 +220,13 @@ export class LimaWebSurfaceChild extends JSWindowActorChild {
         if (wide) return "image";
         continue;
       }
-      if (style.backgroundImage !== "none" && wide) return "image";
+      if (style.backgroundImage !== "none" && wide) {
+        // A gradient that starts at the top has its first colour there.
+        const top = element.getBoundingClientRect().top >= y - 8 ? gradientTop(style.backgroundImage, parse) : "image";
+        if (top === "image") return "image";
+        layers.push(top);
+        break;
+      }
       const color = parse(style.backgroundColor);
       if (!color || color.a === 0) continue;
       layers.push(color);
@@ -150,7 +244,9 @@ export class LimaWebSurfaceChild extends JSWindowActorChild {
     for (const element of [doc.documentElement, doc.body]) {
       if (!element) continue;
       const style = win.getComputedStyle(element);
-      if (style.backgroundImage !== "none") return "image";
+      // A gradient across the whole page shows its top colour at the top
+      // until you scroll.
+      if (style.backgroundImage !== "none") return win.scrollY < 8 ? gradientTop(style.backgroundImage, parse) : "image";
       const color = parse(style.backgroundColor);
       if (color && color.a > 0) return color.a >= 0.99 ? color : flatten([color], this.defaultCanvas());
     }
@@ -159,7 +255,10 @@ export class LimaWebSurfaceChild extends JSWindowActorChild {
 
   defaultCanvas() {
     const win = this.contentWindow;
-    const scheme = win.getComputedStyle(this.document.documentElement).colorScheme;
+    // The page's colour-scheme property, or its <meta name="color-scheme">.
+    const meta = this.document.querySelector("meta[name='color-scheme' i]")?.getAttribute("content") ?? "";
+    const property = win.getComputedStyle(this.document.documentElement).colorScheme;
+    const scheme = property && property !== "normal" ? property : meta;
     const dark = /\bdark\b/.test(scheme) && (!/\blight\b/.test(scheme) || win.matchMedia("(prefers-color-scheme: dark)").matches);
     // Gecko's Canvas colour in each scheme.
     return dark ? { r: 28, g: 27, b: 34, a: 1 } : { r: 255, g: 255, b: 255, a: 1 };

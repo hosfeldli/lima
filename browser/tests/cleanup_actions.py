@@ -63,6 +63,29 @@ const done = arguments[arguments.length - 1];
   await wait(800);
   result.tidyUndo = live("https://news.example.com/story?utm_source=x").length === 1 && hub.every(tab => !tab.group) && live("about:blank").length >= 1;
 
+  // Clean Up This Folder…: the folder's copies and sites are suggested (every
+  // tab in it is saved, and was offered nothing before), the preview shows
+  // them, applying makes a folder inside it, and Undo puts it all back.
+  const work = gZenFolders.createFolder([add("https://dup.example/a", "Dup"), add("https://dup.example/a", "Dup"),
+    add("https://gh.example/1", "One"), add("https://gh.example/2", "Two"), add("https://other.example/", "Other")], { label: "Work", workspaceId: space });
+  await wait(600);
+  const inWork = () => [...work.querySelectorAll(".tabbrowser-tab:not([zen-empty-tab])")].filter(open);
+  const review = LimaTabCleanup.analyze(window, work.id, { layout: true });
+  const keys = review.suggestions.flatMap(suggestion => suggestion.changes.map(change => change.key));
+  result.folderReview = (review.scope === work.id && review.suggestions.map(suggestion => suggestion.id).sort().join() === "duplicates,related" &&
+    review.layout?.[0]?.rows.length === 5) || { scope: review.scope, suggestions: review.suggestions, layout: review.layout };
+  const applied = await LimaTabCleanup.applySuggestions(window, work.id, keys);
+  await wait(600);
+  const nestedFolders = [...work.querySelectorAll("zen-folder")].map(folder => [folder.label, folder.querySelectorAll(".tabbrowser-tab:not([zen-empty-tab])").length]);
+  result.folderApply = (applied.closed === 1 && JSON.stringify(nestedFolders) === JSON.stringify([["Gh", 2]]) && inWork().length === 4) || { applied, nestedFolders, count: inWork().length };
+  await LimaTabCleanup.undo(window, applied.id);
+  await wait(800);
+  result.folderUndo = (!work.querySelector("zen-folder") && inWork().length === 5) || { nested: work.querySelectorAll("zen-folder").length, count: inWork().length };
+  gBrowser.removeTabs(inWork(), { animate: false });
+  await wait(400);
+  if (work.isConnected) await work.delete();
+  await wait(400);
+
   // Clear All: every temporary tab and group goes, loading, playing or in a
   // group, except the tab you're looking at. No new tab takes its place, and
   // the toast's Undo brings everything back in order.

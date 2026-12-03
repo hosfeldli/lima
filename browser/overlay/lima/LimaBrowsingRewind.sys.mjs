@@ -11,6 +11,7 @@ import { matchesFolderRule } from "resource://lima-ui/folder-rules.sys.mjs";
 
 import { analyze, automaticChanges, changeKey, isBlankTab, protection } from "resource://lima/ui/tab-cleanup.sys.mjs";
 import { categorize, movable } from "resource://lima/ui/tab-categories.sys.mjs";
+import { similarityFrom, similarityText } from "resource://lima/ui/tab-semantic.sys.mjs";
 import { captureSidebar } from "resource://lima/LimaSidebarMotion.sys.mjs";
 import { callProtection } from "resource://lima/LimaCallProtection.sys.mjs";
 import { keepInPlace } from "resource://lima/LimaSidebarLayout.sys.mjs";
@@ -759,7 +760,8 @@ function analyzeScope(win, id, includeState = false) {
   const tabs = folder ? folderTabs(win, folder) : spaceTabs(win);
   // A folder that is the scope itself stays; only what's in it is tidied.
   const folders = [...(folder ?? space)?.querySelectorAll("zen-folder") ?? []];
-  return { tabs, result: analyze(tabs.map(tab => plainTab(win, tab, includeState)), { folders: folders.map(plainFolder) }) };
+  return { tabs, result: analyze(tabs.map(tab => plainTab(win, tab, includeState)),
+    { folders: folders.map(plainFolder), ...folder ? { scope: folder.id, scopeLabel: String(folder.label ?? "") } : {} }) };
 }
 
 function notPrivate(win) {
@@ -908,6 +910,38 @@ function reopenTab(win, item) {
   return tab;
 }
 
+/** Cleanup groups loose tabs by meaning too (Settings → Organization). */
+export const SEMANTIC_PREF = "lima.cleanup.similar";
+/** The longest Cleanup waits for the Mac's language model. */
+const SIMILARITY_MS = 800;
+
+/** How alike `tabs` are, from the Mac's own language model in the runtime
+ * (titles and addresses only, never from a private window), as { ids,
+ * scores }. Null when it's off, unavailable or slow: Cleanup then goes by
+ * shared words alone. */
+async function tabSimilarity(tabs) {
+  if (tabs.length < 2 || !Services.prefs.getBoolPref(SEMANTIC_PREF, true)) return null;
+  const chosen = tabs.slice(0, 200);
+  try {
+    const result = await Promise.race([
+      lazy.LimaBridge.request("tabs.similarity", { texts: chosen.map(similarityText) }),
+      new Promise(resolve => lazy.setTimeout(() => resolve(null), SIMILARITY_MS)),
+    ]);
+    if (!result?.available || !Array.isArray(result.scores)) return null;
+    return { ids: chosen.map(tab => tab.id), scores: result.scores };
+  } catch (error) {
+    Services.console.logStringMessage(`[lima] cleanup similarity: ${error}`);
+    return null;
+  }
+}
+
+/** Gets the Mac's language model ready, before the broom is clicked (its
+ * pointer is on it). Nothing about your tabs is sent. */
+export function prepareTabSimilarity() {
+  if (!Services.prefs.getBoolPref(SEMANTIC_PREF, true)) return;
+  lazy.LimaBridge.request("tabs.similarity", { texts: [] }).catch(() => {});
+}
+
 /** Not kept: below the Tabs header, outside Essentials, pinned tabs and
  * folders (a split view there counts too). Clear All closes these. */
 function isTemporary(tab) {
@@ -936,13 +970,14 @@ export const LimaTabCleanup = {
    * whole run, in one motion, is one Undo. */
   async tidy(win, { groupOnly = false } = {}) {
     notPrivate(win);
-    await refreshDownloads();
     const all = (state = false) => spaceTabs(win).map(tab => plainTab(win, tab, state));
+    // How alike the loose tabs are, asked once, before anything moves.
+    const [scores] = await Promise.all([tabSimilarity(all().filter(movable)), refreshDownloads()]);
     let planned = [];
     const counts = { filed: 0, sorted: 0, groups: 0, emptyGroups: 0, hits: new Set() };
     const done = await this.apply(win, () => (planned = groupOnly ? [] : automaticChanges(all(true))), {
       rows: [...spaceTabs(win).filter(tab => plainTab(win, tab).temporary), ...LimaZen.temporaryGroups(win)],
-      then: () => this.gather(win, { groupOnly, counts, all }),
+      then: () => this.gather(win, { groupOnly, counts, all, scores }),
     });
     const run = cleanups.get(win).get(done.id);
     const closedKeys = new Set(run.closed.map(item => item.key));
@@ -958,7 +993,7 @@ export const LimaTabCleanup = {
 
   /** The broom's moves, made inside its run: tabs into folders by your
    * rules, related tabs into named groups, and empty groups removed. */
-  gather(win, { groupOnly, counts, all }) {
+  gather(win, { groupOnly, counts, all, scores = null }) {
     const byId = new Map(spaceTabs(win).map(tab => [tabId(tab), tab]));
     const automatic = () => LimaZen.temporaryGroups(win, "[lima-automatic-group]")
       .filter(group => group.isConnected && group.getAttribute("lima-automatic-group") === group.label);
@@ -976,7 +1011,9 @@ export const LimaTabCleanup = {
       }
     }
     const existing = new Map(automatic().filter(group => contents(group).length).map(group => [group.label, group]));
-    for (const [label, plain] of categorize(all(), new Set(existing.keys()))) {
+    const tabs = all();
+    const similar = Services.prefs.getBoolPref(SEMANTIC_PREF, true) ? similarityFrom(tabs, scores ?? {}) : null;
+    for (const [label, plain] of categorize(tabs, new Set(existing.keys()), { similar })) {
       const list = plain.map(tab => byId.get(tab.id)).filter(tab => tab?.isConnected && !tab.closing);
       let group = existing.get(label);
       const joining = list.filter(tab => !group || tab.group !== group);
@@ -1111,7 +1148,11 @@ export const LimaTabCleanup = {
           win.gBrowser._setTabLabel(tab, destination, { _zenChangeLabelFlag: true });
         });
       } else if (action === "file") attempt(action, () => putAt(win, tab, { ...placeOf(tab), parent: target.id, pinned: true, before: [], after: [] }));
-      else if (action === "group" && destination) grouped.set(destination, [...grouped.get(destination) ?? [], tab]);
+      else if (action === "group" && destination) {
+        // A new folder inside the folder you reviewed, or a group of temporary tabs.
+        const at = JSON.stringify([ready.find(change => change.tab === tab)?.parent ?? null, destination]);
+        grouped.set(at, [...grouped.get(at) ?? [], tab]);
+      }
       else if (["removeFolder", "mergeFolder", "unwrapFolder", "flattenFolder"].includes(action)) {
         attempt(action, () => {
           if (action === "removeFolder" && contents(folder).length) return false;
@@ -1127,10 +1168,15 @@ export const LimaTabCleanup = {
         });
       }
     }
-    for (const [label, tabs] of grouped) {
+    for (const [at, tabs] of grouped) {
+      const [parent, label] = JSON.parse(at);
       try {
+        const home = parent && doc.getElementById(parent);
+        if (parent && (!home?.isZenFolder || isKept(home))) continue;
+        const place = parent ? { ...placeOf(tabs[0]), key: null } : null;
         const folder = win.gZenFolders.createFolder(tabs, { label, collapsed: true });
         if (!folder) continue;
+        if (place) putAt(win, folder, { ...place, parent, pinned: true });
         run.created.push({ id: folder.id, label });
         did("group", tabs.filter(tab => tab.group === folder).length);
       } catch (error) { Services.console.logStringMessage(`[lima] cleanup folder: ${error}`); }

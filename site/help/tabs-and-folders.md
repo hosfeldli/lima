@@ -47,5 +47,11 @@ A rule files matching tabs into a folder when you run Cleanup.
 
 A folder with a rule shows a small dot. You can also run **Edit Folder Rules** from ⌘K.
 
+## Pop-ups
+When a page opens a pop-up or a link in a new window, such as a sign-in window, it opens in Glance over the page instead of being blocked or opening a new window. The page and the pop-up can still talk to each other, so signing in works, and the Glance closes when the pop-up is done. Click the expand button to keep it as a tab. ⌘-click or middle-click a link to open it in a background tab as usual. To go back to Firefox's pop-up windows, turn off **Open pop-ups and new-window links in Glance** in Settings → Browsing → Advanced.
+
+## Paste and go
+Copied a link? Press ⌘V when nothing you can type in is selected (for example after clicking the sidebar, or on an empty new tab) and it opens in a new tab. Copied text is searched with your search engine. **Paste and Go in New Tab** is also in ⌘K and in the menu when you right-click the sidebar's empty space or its New Tab row.
+
 ## Switch tabs
 Use ⌘1 to ⌘8 for the first tabs, ⌘9 for the last, and ⌃Tab or ⌃⇧Tab to cycle. To jump to any open tab, press ⌘T and type part of its title or address.

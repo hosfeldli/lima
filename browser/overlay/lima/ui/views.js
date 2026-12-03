@@ -94,11 +94,13 @@ export async function renderIntegrations(app, section) {
       card("Search", ...searchSettings()),
       card("Links from other apps", miniSettings()),
       card("Passwords", passwordSettings(), browserPreferences("Browser passwords and autofill", "privacy")),
-      advanced("Advanced", card("Links", browsingToggle("glanceLinks", "⌥-click links from search results and link lists to preview them", false))),
+      advanced("Advanced", card("Links", browsingToggle("glanceLinks", "⌥-click links from search results and link lists to preview them", false),
+        browsingToggle("glancePopups", "Open pop-ups and new-window links in Glance", true))),
     ],
     organization: () => [
       card("Tab organization", link("Review Cleanup", "about:lima?view=cleanup"),
         link("Recently Cleared", "about:lima?view=rewind")),
+      advanced("Advanced", card("Cleanup", browsingToggle("cleanupSimilar", "Group tabs by meaning with your Mac's on-device language model", true))),
     ],
     notes: () => notesSettings(),
     shortcuts: () => [

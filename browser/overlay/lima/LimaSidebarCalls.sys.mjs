@@ -108,7 +108,7 @@ export const LimaSidebarCalls = {
 
     const host = () => {
       if (shelf?.isConnected) return shelf;
-      const main = doc.getElementById("lima-dock-main");
+      const main = doc.getElementById("lima-dock-float") ?? doc.getElementById("lima-dock-main");
       if (!main) return null;
       shelf = el(doc, "div", { id: "lima-call-shelf", role: "group", "aria-label": "Calls in other tabs" });
       main.append(shelf);

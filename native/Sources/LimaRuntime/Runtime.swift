@@ -133,6 +133,7 @@ public final class Runtime: @unchecked Sendable {
         registerLiveValues()
         registerSystemSettings()
         registerFrontApps()
+        registerTabSimilarity()
         registerUpdates()
         registerAppLock()
         await relockIfPINSet()

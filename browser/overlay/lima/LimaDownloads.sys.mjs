@@ -86,7 +86,7 @@ export const LimaDownloads = {
         el(doc, "button", { class: "lima-downloads-folder", title: "Open the Downloads folder", onclick: openFolder }, glyph(doc, "folder"))),
       list, empty);
     const toast = el(doc, "div", { class: "lima-download-toast", hidden: true, role: "status" });
-    dock.querySelector("#lima-dock-main")?.prepend(panel, toast);
+    (dock.querySelector("#lima-dock-float") ?? dock.querySelector("#lima-dock-main"))?.prepend(panel, toast);
 
     const rows = new Map();
     let downloads = [];

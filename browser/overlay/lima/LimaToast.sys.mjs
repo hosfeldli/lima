@@ -1,5 +1,6 @@
 /* One toast for every Lima action: what happened in a few words, a count,
- * and Undo. Toasts sit at the bottom of the sidebar, above the utility bar,
+ * and Undo. Toasts float at the bottom of the sidebar, over the tabs and
+ * above the utility bar,
  * last 6 seconds (longer while pointed at or focused), and never stack more
  * than two: a third pushes the oldest out.
  *
@@ -35,12 +36,13 @@ function closeGlyph(doc) {
   return node;
 }
 
-/** The stack at the bottom of the sidebar, made on first use. */
+/** The stack at the bottom of the sidebar, made on first use. It floats
+ * above the dock, over the tabs, so a toast never moves a row. */
 function stack(win) {
   const doc = win.document;
   let node = doc.getElementById("lima-toasts");
   if (node?.isConnected) return node;
-  const dock = doc.getElementById("lima-dock");
+  const dock = doc.getElementById("lima-dock-float") ?? doc.getElementById("lima-dock");
   if (!dock) return null;
   node = el(doc, "div", { id: "lima-toasts", role: "region", "aria-label": "Lima notifications" });
   dock.append(node);

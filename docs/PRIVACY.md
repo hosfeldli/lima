@@ -1,6 +1,6 @@
 # Lima privacy
 
-Lima is a Mac browser that keeps your browsing, notes and bookmarks on your Mac. It has no accounts, no built-in AI and no telemetry. The full policy is at [lima.liamhosfeld.com/legal/privacy](https://lima.liamhosfeld.com/legal/privacy) (source: [`site/legal/privacy.md`](../site/legal/privacy.md)). Update both together when a feature changes what leaves the Mac.
+Lima is a Mac browser that keeps your browsing, notes and bookmarks on your Mac. It has no accounts, no generative AI and no telemetry. The full policy is at [lima.liamhosfeld.com/legal/privacy](https://lima.liamhosfeld.com/legal/privacy) (source: [`site/legal/privacy.md`](../site/legal/privacy.md)). Update both together when a feature changes what leaves the Mac.
 
 ## What stays on your Mac
 - **Notebook.** Notes, canvases, revisions and attachments are kept in an encrypted store whose key is sealed to your Mac's Secure Enclave. Lima backs the store up once a day and keeps a week of encrypted backups (`snapshots/`). Settings → Data & Backup restores one at the next start, or exports notes as Markdown.
@@ -15,6 +15,7 @@ Lima is a Mac browser that keeps your browsing, notes and bookmarks on your Mac.
 - **Today** settings (shown each day, the place for its weather, rounded to about a kilometre) are browser preferences in the profile.
 - **PIN to open Lima**, only when turned on: a salted PBKDF2-SHA256 hash of the PIN and a count of wrong tries, in the encrypted store. Touch ID and the Mac password are checked by macOS (LocalAuthentication); Lima never sees them. Apps connected over MCP are refused while Lima is locked.
 - **Censor Mode** changes only what's drawn: pages' text nodes get scrambled copies (restored exactly when it ends), and form fields and editable text are blurred. Values, the clipboard and page data are untouched, and nothing is stored or sent.
+- **Cleanup's grouping by meaning** passes the titles and addresses of the tabs being tidied to macOS's on-device language model (NaturalLanguage) in Lima's runtime, only when you run Cleanup in a normal window. Nothing is stored or sent; the runtime keeps the results in memory until it quits. Off under Settings → Organization → Advanced.
 
 ## What leaves your Mac
 - **Websites** you visit, as in any browser. Link previews and note images are fetched once, without cookies. A live value in a note is fetched only when you press refresh, after Lima asks.
