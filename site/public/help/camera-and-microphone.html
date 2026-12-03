@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Camera and microphone · Lima Help</title>
+  <meta name="description" content="Get a site&#x27;s camera, microphone or screen sharing working, and fix it when macOS says no.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="canonical" href="https://lima.liamhosfeld.com/help/camera-and-microphone">
+  <link rel="icon" href="/lima.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/help.css">
+</head>
+<body class="help">
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/" aria-label="Lima home"><img src="/lima.svg" alt="" width="26" height="26"><span>Lima</span></a>
+      <nav class="topnav" aria-label="Site"><a href="/#tabs">Tabs</a><a href="/#notebook">Notebook</a><a href="/#privacy">Privacy</a><a href="/help/" aria-current="page">Help</a></nav>
+      <a class="button primary small" href="/download">Download</a>
+    </div>
+  </header>
+  <main class="help-layout" id="content">
+    <nav class="help-nav" aria-label="Help topics"><p><a href="/help/">Help</a></p><ol><li><a href="/help/getting-started">Getting started</a></li><li><a href="/help/tabs-and-folders">Tabs and folders</a></li><li><a href="/help/clear-all-and-cleanup">Clear All and Cleanup</a></li><li><a href="/help/command-palette">Search and ⌘K</a></li><li><a href="/help/notebook">The Notebook</a></li><li><a href="/help/timeline">The timeline (Browsing Rewind)</a></li><li><a href="/help/import-bookmarks">Import bookmarks</a></li><li><a href="/help/connect-an-ai-app">Connect an AI app over MCP</a></li><li><a href="/help/camera-and-microphone" aria-current="page">Camera and microphone</a></li><li><a href="/help/privacy">Privacy</a></li></ol></nav>
+    <article class="help-body">
+      <h1>Camera and microphone</h1>
+      <p class="help-summary">Get a site&#x27;s camera, microphone or screen sharing working, and fix it when macOS says no.</p>
+<p>Two things have to agree before a site can use your camera or microphone: <strong>Lima</strong> (does this site have your permission?) and <strong>macOS</strong> (may Lima use the device at all?). Most problems are one of the two.</p>
+<h2 id="the-usual-way">The usual way</h2>
+<ol><li>Join the call. The site asks to use your camera or microphone.</li><li>Lima shows its prompt under the address field. Pick the device and choose <strong>Allow</strong>.</li><li>The first time, macOS asks too: "Lima would like to access the camera". Choose <strong>Allow</strong>.</li></ol>
+<p>While a site uses a device, an indicator shows in the address field. Click it to see or change what the site may use. Lima never unloads, clears or tidies away a tab that's in a call, or for a while after it ends.</p>
+<h2 id="if-the-site-still-can-t-hear-or-see-you">If the site still can't hear or see you</h2>
+<h3 id="check-the-site-s-permission">1. Check the site's permission</h3>
+<p>Click the icon at the left of the address field (the padlock or the permissions icon) and look at <strong>Camera</strong>, <strong>Microphone</strong> and <strong>Screen</strong>. If one says Blocked, clear it and reload the page.</p>
+<h3 id="check-macos">2. Check macOS</h3>
+<p>Open System Settings → <strong>Privacy &amp; Security</strong> and check that <strong>Lima</strong> is turned on in:</p>
+<ul><li><strong>Camera</strong></li><li><strong>Microphone</strong></li><li><strong>Screen &amp; System Audio Recording</strong> (only for screen sharing)</li></ul>
+<p>If you change Screen Recording, macOS may ask you to quit and reopen Lima.</p>
+<h3 id="test-your-devices-in-lima">3. Test your devices in Lima</h3>
+<p>Open Settings → <strong>About Lima</strong>, expand <strong>Diagnostics and support</strong> and find <strong>Camera &amp; microphone</strong>.</p>
+<ul><li><strong>Test microphone</strong> shows a level meter; <strong>Test camera</strong> shows a preview. Each turns itself off after 20 seconds.</li><li><strong>Play test sound</strong> checks your speakers.</li><li>If macOS blocks a device, the result says so and offers <strong>Open Camera Settings</strong> or <strong>Open Microphone Settings</strong>, which goes straight to the right pane.</li></ul>
+<h3 id="reset-lima-s-permissions">4. Reset Lima's permissions</h3>
+<p>If camera or microphone stopped working after an update, macOS may be holding an old decision.</p>
+<ol><li>In the same place, open <strong>Troubleshoot macOS permissions</strong> and choose <strong>Reset Media Permissions…</strong>, then confirm.</li><li>Quit Lima and open it again.</li><li>Join your call and choose <strong>Allow</strong> when Lima and macOS ask.</li></ol>
+<p><strong>Open Screen Recording Settings</strong> next to it goes straight to the screen sharing pane.</p>
+<h3 id="still-stuck">5. Still stuck?</h3>
+<ul><li>Close other apps that might be using the camera, such as another video call. The test says "Another app may be using it" when that's the case.</li><li>Unplug and replug a USB camera or headset, then choose it again in the site's own settings.</li><li>Run <strong>Run checks</strong> in Diagnostics and send a report from <strong>Report a problem</strong>. Nothing is sent until you send the email yourself.</li></ul>
+      <p class="help-next">Next: <a href="/help/privacy">Privacy</a></p>
+    </article>
+  </main>
+  <footer class="foot">
+    <p>Can't find it? Email <a href="mailto:lima.issues@gmail.com">lima.issues@gmail.com</a> or open an <a href="https://github.com/hosfeldli/lima/issues">issue on GitHub</a>.</p>
+    <p><a href="/">Lima</a> · <a href="/help/">Help</a> · <a href="/legal/privacy">Privacy</a> · <a href="/legal">Legal</a></p>
+  </footer>
+</body>
+</html>

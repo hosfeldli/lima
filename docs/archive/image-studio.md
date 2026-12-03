@@ -1,5 +1,7 @@
 # Image Studio
 
+> Archived for history: Image Studio and Vector Studio were removed in Lima 6; their files stay on disk.
+
 Open **More → Image Studio**, then choose a source on your Mac. Raster imports retain a working revision in the local runtime. Export opens a macOS save dialog. The source file remains in its existing location.
 
 Existing workspace Studio tabs still resolve their original document and workspace-relative paths. The local raster workflow uses its own document namespace, so opening a local image never creates a workspace.

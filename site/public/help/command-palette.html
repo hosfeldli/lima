@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Search and ⌘K · Lima Help</title>
+  <meta name="description" content="Search goes somewhere; ⌘K does something. Every command, setting and tool is one keystroke away.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="canonical" href="https://lima.liamhosfeld.com/help/command-palette">
+  <link rel="icon" href="/lima.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/help.css">
+</head>
+<body class="help">
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/" aria-label="Lima home"><img src="/lima.svg" alt="" width="26" height="26"><span>Lima</span></a>
+      <nav class="topnav" aria-label="Site"><a href="/#tabs">Tabs</a><a href="/#notebook">Notebook</a><a href="/#privacy">Privacy</a><a href="/help/" aria-current="page">Help</a></nav>
+      <a class="button primary small" href="/download">Download</a>
+    </div>
+  </header>
+  <main class="help-layout" id="content">
+    <nav class="help-nav" aria-label="Help topics"><p><a href="/help/">Help</a></p><ol><li><a href="/help/getting-started">Getting started</a></li><li><a href="/help/tabs-and-folders">Tabs and folders</a></li><li><a href="/help/clear-all-and-cleanup">Clear All and Cleanup</a></li><li><a href="/help/command-palette" aria-current="page">Search and ⌘K</a></li><li><a href="/help/notebook">The Notebook</a></li><li><a href="/help/timeline">The timeline (Browsing Rewind)</a></li><li><a href="/help/import-bookmarks">Import bookmarks</a></li><li><a href="/help/connect-an-ai-app">Connect an AI app over MCP</a></li><li><a href="/help/camera-and-microphone">Camera and microphone</a></li><li><a href="/help/privacy">Privacy</a></li></ol></nav>
+    <article class="help-body">
+      <h1>Search and ⌘K</h1>
+      <p class="help-summary">Search goes somewhere; ⌘K does something. Every command, setting and tool is one keystroke away.</p>
+<h2 id="search-t">Search (⌘T)</h2>
+<p>Press <strong>⌘T</strong> and start typing. Lima looks through:</p>
+<ul><li>addresses and the sites you visit most;</li><li>your open tabs (choose one to switch to it);</li><li>bookmarks, history and notes;</li><li>suggestions from your search engine, if suggestions are on.</li></ul>
+<p>The top row answers simple questions right away:</p>
+<ul><li><strong>Calculations:</strong> <code>12% of 340</code>, <code>(18 + 24) / 3</code>.</li><li><strong>Units:</strong> <code>5 km in miles</code>, <code>350 f in c</code>.</li><li><strong>Currency:</strong> <code>40 eur in usd</code>. Rates come from the European Central Bank's daily file, fetched only when you type something that looks like money.</li><li><strong>Time zones and dates:</strong> <code>time in tokyo</code>, <code>days until dec 25</code>.</li><li><strong>Colours:</strong> <code>#7c9a2e</code> shows the colour and its other notations.</li></ul>
+<p>To narrow a search, type <code>@</code> and pick a scope such as <code>@tabs</code>, <code>@notes</code>, <code>@history</code> or <code>@bookmarks</code>.</p>
+<h2 id="the-command-palette-k">The command palette (⌘K)</h2>
+<p>Press <strong>⌘K</strong> and type what you want to do in plain words. For example:</p>
+<ul><li><strong>Clear All Tabs</strong>, <strong>Clean Up Tabs</strong>, <strong>Review Cleanup</strong></li><li><strong>New Note</strong>, <strong>Save Page to Notebook</strong>, <strong>Browsing Rewind</strong></li><li><strong>Generate Password</strong>, <strong>Format JSON</strong>, <strong>Emoji &amp; Symbols</strong>, <strong>Calculator</strong></li><li><strong>Change Audio Output</strong>, <strong>Play or Pause Music</strong></li><li><strong>Use Dark Appearance</strong>, <strong>Open Settings</strong></li></ul>
+<p>Each command shows its shortcut and a one-line description. You don't need the exact name: "tidy" finds Cleanup and "incognito" finds New Private Window. Settings show up too, so typing "tab size" or "clipboard" takes you to the setting itself.</p>
+<p>Commands that need something from you, such as a password length, open a small form right in the palette. Press Return to run it with the defaults. Results offer <strong>Copy</strong> and <strong>Save to Notebook</strong>.</p>
+<p>When the palette is empty, it shows your recent and pinned commands first.</p>
+<h2 id="tools-from-connected-apps">Tools from connected apps</h2>
+<p>If you've added MCP servers (see <a href="/help/connect-an-ai-app">Connect an AI app</a>), their tools appear in ⌘K as plain forms, with the server's name after them.</p>
+      <p class="help-next">Next: <a href="/help/notebook">The Notebook</a></p>
+    </article>
+  </main>
+  <footer class="foot">
+    <p>Can't find it? Email <a href="mailto:lima.issues@gmail.com">lima.issues@gmail.com</a> or open an <a href="https://github.com/hosfeldli/lima/issues">issue on GitHub</a>.</p>
+    <p><a href="/">Lima</a> · <a href="/help/">Help</a> · <a href="/legal/privacy">Privacy</a> · <a href="/legal">Legal</a></p>
+  </footer>
+</body>
+</html>

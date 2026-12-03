@@ -1,5 +1,7 @@
 # Unified capability architecture & Prism design system
 
+> Archived for history: the capability registry it introduced lives on in `native/Sources/LimaRuntime/Capabilities.swift`; its AI workspace and Prism UI sections describe removed features.
+
 ## Problem (as of commit 2e20d04)
 Lima's functions are defined in five places that drift apart:
 - `ToolRegistry` (native, Search) — 20 tools

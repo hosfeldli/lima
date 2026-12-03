@@ -2,17 +2,26 @@
 title: Third-Party License Notices
 summary: The open-source components inside Lima and the licenses they come under.
 ---
-Lima includes the open-source components below. Each is used under its own license, and that license's text ships inside Lima.app (in Lima, open about:license) and in the source repository at github.com/hosfeldli/lima.
+Lima includes the open-source components below. Each is used under its own license. Firefox's and Zen's notices ship inside Lima.app (open about:license in Lima), ProseMirror's MIT notices head its bundled file, and every notice is in the source repository at github.com/hosfeldli/lima (THIRD_PARTY_NOTICES.md).
 
 | Component | Use in Lima | License |
 | --- | --- | --- |
 | Lima | The browser and its runtime | MPL-2.0 |
 | Zen Browser | The browser Lima is built on | MPL-2.0 |
-| Firefox / Gecko | The web engine inside Zen | MPL-2.0 |
-| Unicode emoji data | Emoji names in search | Unicode License v3 |
+| Firefox / Gecko | The web engine inside Zen, and the components Firefox bundles | MPL-2.0, with the licenses listed in about:license |
+| ProseMirror (prosemirror-model 1.25.13, prosemirror-state 1.4.4, prosemirror-view 1.42.9, prosemirror-transform 1.12.6, prosemirror-commands 1.7.2, prosemirror-keymap 1.2.3, prosemirror-history 1.5.1, prosemirror-inputrules 1.6.0, prosemirror-schema-list 1.6.0, prosemirror-tables 1.8.5, prosemirror-dropcursor 1.8.4, prosemirror-gapcursor 1.4.1) | The Notebook's editor | MIT, © Marijn Haverbeke and others |
+| orderedmap 2.1.1, rope-sequence 1.3.4, w3c-keyname 2.2.8 | Used by ProseMirror | MIT, © Marijn Haverbeke and others |
+| Unicode emoji data (emoji-test.txt, 2025) | Emoji names in search and Emoji & Symbols | Unicode License v3 |
 
 ## Mozilla Public License 2.0
 Lima itself is open source under the MPL-2.0, published at github.com/hosfeldli/lima with the pinned Zen version it builds on. Files Lima changes from Zen or Firefox stay under MPL-2.0. The license text is in the repository's LICENSE file and at mozilla.org/MPL/2.0.
 
+## MIT License (ProseMirror)
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 ## Trademarks
-Firefox, Mozilla, Zen, Spotify, Apple Music, Gmail, Google, Google Calendar, Claude, Codex and OpenCode are trademarks of their owners. Lima isn't affiliated with or endorsed by them.
+Firefox, Mozilla, Zen, Apple, iCloud, Google, Claude and Cursor are trademarks of their owners. Lima isn't affiliated with or endorsed by them.
+
+## Change history
+- **December 2, 2026 (Lima 6).** Added ProseMirror and its dependencies for the Notebook's new editor. Removed names of integrations Lima no longer has.
+- **November 26, 2026.** The previous version, for Lima 5.

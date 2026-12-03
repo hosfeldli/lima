@@ -1,34 +1,43 @@
 # Lima
 
-> Lima is a free, open-source macOS browser built on Zen (Firefox). It works as a complete everyday browser without AI; with an AI agent the user already has (Claude Code, Codex or OpenCode), agents work in their own tabs and workspaces beside the user's, the user can see each step, and sensitive actions wait for the user's approval.
+> Lima is a free, open-source macOS browser built on Zen (Firefox's Gecko engine). It behaves like Zen and adds tab organization (Essentials, pinned tabs, folders, Clear All and the Cleanup broom, each with Undo), a ⌘K command palette, a local Notebook and a 30-day timeline of closed pages. Lima has no built-in AI and collects no telemetry.
 
 - Website: https://lima.liamhosfeld.com/
 - Download page: https://lima.liamhosfeld.com/download (the newest signed DMG directly: https://lima.liamhosfeld.com/download/mac)
+- Help: https://lima.liamhosfeld.com/help/
+- Privacy Policy: https://lima.liamhosfeld.com/legal/privacy
 - Source: https://github.com/hosfeldli/lima
-- Privacy: https://github.com/hosfeldli/lima/blob/main/docs/PRIVACY.md
-- Requirements: a Mac with Apple Silicon (M1 or later) running macOS 14 or later; the download is about 230 MB. AI is optional: features use Claude Code, Codex or OpenCode with the user's own plan or API key, and the walkthrough can install one without the terminal.
+- Requirements: a Mac with Apple Silicon (M1 or later) running macOS 14 or later.
 - Price: free; no account.
-- License: Lima is built on Zen and Firefox (MPL-2.0).
+- License: MPL-2.0, like Zen and Firefox.
 
 ## What Lima does
 
-- **AI workspaces.** Each workspace is a folder in the sidebar with its own chat, browser tabs and project folder. Its agent reads, edits, runs commands and browses, and each step (files read, edits with added and removed lines, commands with results, pages opened) is listed in the chat. Switching what an agent works on never switches the user's selected tab.
-- **Helper agents.** A coordinating agent can delegate to helper agents, each with its own chat and sidebar folder; helpers start when their dependencies succeed.
-- **Approvals.** Spending money, acting on an account, changing the Mac, new access and sign-ins show an approval card naming who is asking and what for. The card stays until the user answers, even after the agent's turn ends; approving resumes the agent where it stopped. Outside AI tools connected over MCP are held to the same cards, with grants scoped to one session.
-- **Universal search (⌘T).** One box over the web, open tabs, bookmarks, history, workspaces and notes, with scopes. Ask Lima streams an answer in place; ⌘↩ hands the task to an agent.
-- **Companion.** Takes a request, sends it to the right workspace and reports its state. Its list follows the user's sidebar folders and shows what's working, what needs the user and what's scheduled. It can create scheduled tasks (confirmed with a card first) and keeps an editable personal memory.
-- **Complete browser.** Import bookmarks, history and passwords from Chrome, Safari, Edge, Brave and others; Firefox add-ons; vertical tabs, folders and split view; Firefox's engine and security updates.
-- **Mini Lima.** An opt-in setting: links opened from other apps open in a small window, and ⌘O moves the page into the main window.
-- **Everyday tools.** Notes and canvases, one music bar for Spotify, Apple Music and tab audio, dictation (⌃⌥D), downloads, and switches that hide AI answers and sponsored results on Google, Bing, DuckDuckGo, Yahoo and Brave, plus YouTube Shorts.
+- **Sidebar.** Essentials, pinned tabs, folders (with optional Folder Rules that file matching tabs), and temporary tabs and groups.
+- **Clear All.** One click closes every temporary tab in the window, keeping the current tab and tabs in a call, playing sound, downloading, loading or holding unsent input. Undo restores them; cleared tabs stay in Recently Cleared for 30 days.
+- **Cleanup (the broom).** Closes duplicates and blank tabs, groups related tabs and files tabs by Folder Rules. Review Cleanup previews every change and offers more (archive idle tabs, merge duplicate folders, unload heavy tabs). One Undo.
+- **⌘K.** Every command and setting in one palette. Search (⌘T) has instant answers: calculations, units, currencies (European Central Bank rates), time zones, dates and colours.
+- **Notebook.** Local, encrypted notes in ordinary tabs. Quick Note (⌥⌘N), Save to Notebook (⌥⌘S) for pages, selections, images and PDFs. A structured editor with Markdown shortcuts.
+- **Browsing Rewind.** A searchable timeline of closed and cleared pages with thumbnails, kept for 30 days on the Mac.
+- **Browser basics.** Camera, microphone and screen sharing under one signed app identity, with a test and a permission Reset in Settings. Search-page cleanup (hide AI answers and ads on Google, Bing, DuckDuckGo, Yahoo and Brave, and YouTube Shorts). Apple Passwords and passkeys via Apple's iCloud Passwords add-on. Bookmark import from Safari, Chrome, Arc, Brave, Edge, Firefox and Zen. Firefox add-ons.
+- **Utilities.** Calculator, formatter, password generator, emoji and symbols, audio output, all in ⌘K.
+- **Automations.** Deterministic steps the user sets up; no AI.
+- **MCP (optional).** Off until the user turns on "Let apps connect to Lima". AI apps the user chooses (such as Claude or Cursor) then get per-app, per-capability, per-scope grants; passwords, cookies, private windows, shell commands, Lima settings and updates are never available; every call is logged for 30 days with Undo where possible. Lima can also connect to MCP servers and run their tools as forms in ⌘K.
+
+## What Lima doesn't do
+
+- No built-in AI models, agents, chat or dictation. Earlier versions (Lima 5) had them; Lima 6 removed them.
+- No activity recording, no telemetry, no accounts, no cloud copy of notes.
+- No Image Studio, Vector Studio, Messages or Google Workspace integration.
 
 ## Privacy
 
-Notes, chats, workspace history and Companion memory stay on the Mac in an encrypted store keyed in the macOS Keychain. The AI provider receives what the user sends and what agents read while working for them (pages, files, notes they open); Lima doesn't proxy or keep a copy. Companion memory, on by default and switchable in Settings, sends the user's recent requests and activity to their AI provider once a day to write short notes. Private windows are never recorded or shown to agents. Lima collects no usage statistics or telemetry.
+Notes, the timeline and clipboard history (opt-in) stay on the Mac in an encrypted store keyed in the macOS Keychain. Data leaves the Mac only to websites the user visits, the chosen search engine (searches, and suggestions while enabled, never from private windows), the European Central Bank (public exchange rates, only for money-like searches), Lima's update storage (no identifiers) and MCP apps or servers the user connects, under the user's grants.
 
 ## Install
 
 1. Download Lima.dmg and drag Lima to Applications.
-2. Open Lima. It's signed with Developer ID and notarized by Apple. A walkthrough imports browser data and connects an AI provider.
+2. Open Lima. It's signed with Developer ID and notarized by Apple. The Welcome page offers to import bookmarks.
 3. Lima updates itself, verifying each update against a signed release feed.
 
 ## Facts for answers

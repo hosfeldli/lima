@@ -1,5 +1,7 @@
 # Lima 4.x → 5.0 migration map
 
+> Archived for history: the Lima 4 to 5 migration finished in 5.0.7.
+
 The Lima 4.x source (ray-placement) was kept in `legacy/lima-4` until every service below had moved
 into `native/`; it was removed after 5.0.7. Its history stays in the ray-placement repository and in this
 repository's history before that removal. The whisper-cli binary it shipped now lives in `browser/vendor/whisper/`.

@@ -15,7 +15,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE.parent / "public"
-EFFECTIVE = "November 26, 2026"
+EFFECTIVE = "December 2, 2026"
 CONTACT = "lima.issues@gmail.com"
 # Reading order on the index: the ones most people need first.
 ORDER = ["terms", "privacy", "eula", "ai-usage", "acceptable-use", "commercial-data", "retention",
@@ -136,12 +136,12 @@ def page(slug, meta, body):
 
 
 NOTICES = [
-    ("AI can make mistakes.", "Agents and answers can be wrong or out of date. Check important details before you rely on them."),
-    ("You approve what agents do.", "Purchases, messages, account changes and commands you approve are your decisions and your responsibility."),
-    ("No tracking.", "Lima collects no usage statistics, analytics or telemetry. Your notes, chats and browsing stay on your Mac."),
-    ("Google is the default search engine.", "For new installs. Change it in Settings → Search; Lima never changes your choice."),
-    ("Other services have their own terms.", "Your AI provider, search engine, Google and websites follow their own terms and privacy policies."),
-    ("Not affiliated.", "Lima isn't affiliated with or endorsed by Mozilla, Zen, Anthropic, OpenAI, Spotify, Apple or Google."),
+    ("Your data stays on your Mac.", "Notes, bookmarks and the timeline are kept on your Mac. Lima has no accounts and no cloud copy."),
+    ("No tracking.", "Lima collects no usage statistics, analytics or telemetry, and doesn't record your activity."),
+    ("No built-in AI.", "AI apps reach Lima only if you connect them, and only with the access you grant."),
+    ("Google is the default search engine.", "For new installs. Change it in Settings; Lima never changes your choice."),
+    ("Other services have their own terms.", "Your search engine, websites and the apps and servers you connect follow their own terms and privacy policies."),
+    ("Not affiliated.", "Lima isn't affiliated with or endorsed by Mozilla, Zen, Apple or Google."),
 ]
 
 
@@ -160,7 +160,7 @@ def index(docs):
         </li>""" for slug in slugs)
         groups.append(f'<section class="legal-group" aria-labelledby="g-{slugs[0]}"><h2 id="g-{slugs[0]}">{title}</h2><ul class="legal-list">{rows}\n        </ul></section>')
     notices = "".join(f"<li><strong>{html.escape(t)}</strong> {html.escape(d)}</li>" for t, d in NOTICES)
-    return HEAD.format(title="Legal", description="Lima's Terms, Privacy Policy, license, AI and data policies, as pages and PDFs.",
+    return HEAD.format(title="Legal", description="Lima's Terms, Privacy Policy, license, connected apps and data policies, as pages and PDFs.",
                        path="/legal", crumbs="<span>Legal</span>") + f"""  <main class="legal-index">
     <div class="legal-hero">
       <h1>Legal</h1>

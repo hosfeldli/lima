@@ -1,5 +1,7 @@
 # Sidebar-first Lima (Zen + Orca)
 
+> Archived for history: AI workspaces were removed in Lima 6; the sidebar is Zen's, with Lima's folders, Clear All and Cleanup (see `PRODUCT.md` and `DESIGN.md`).
+
 Supersedes the dashboard/card UI from `unified-architecture.md` (§ AI workspaces, UI simplification).
 Rule: **every Lima object is a tab or a folder in Zen's sidebar, and every tab does one job.** There are no
 dashboards, card grids or Home page.

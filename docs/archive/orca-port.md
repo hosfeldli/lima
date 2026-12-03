@@ -1,5 +1,7 @@
 # Porting Orca's design to Swift
 
+> Archived for history: the terminal and agent orchestration it planned were dropped; Lima 6 has no agents.
+
 Orca (stablyai/orca, MIT, © 2026 Lovecast Inc.) is an Electron/TypeScript agent orchestrator. Lima
 ports its *design* into the native runtime; no Orca code or Node runtime ships in Lima.
 

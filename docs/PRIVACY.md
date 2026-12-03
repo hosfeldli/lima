@@ -1,31 +1,31 @@
 # Lima privacy
 
-Lima is built so your browsing, notes and AI work stay on your Mac.
+Lima is a Mac browser that keeps your browsing, notes and bookmarks on your Mac. It has no accounts, no built-in AI and no telemetry. The full policy is at [lima.liamhosfeld.com/legal/privacy](https://lima.liamhosfeld.com/legal/privacy) (source: [`site/legal/privacy.md`](../site/legal/privacy.md)). Update both together when a feature changes what leaves the Mac.
 
 ## What stays on your Mac
-- **Notes, chats, workspace history, activity and Companion memory** are kept in an encrypted local store whose key lives in your macOS Keychain. Lima has no account and no cloud copy. You can export a recovery key in Settings → Data & permissions.
-- **Backups and export.** Lima keeps a week of daily backups of the encrypted store under its data folder (`snapshots/`, still encrypted). Settings → Data & permissions restores one at the next start, or exports notes as Markdown and workspaces as JSON to a folder you choose.
-- **Problem reports** (Settings → Help & support) are written to `~/Library/Logs/Lima/Reports/` with email addresses, tokens, URL queries and the home path removed, then opened as an email draft. Nothing is sent unless you send it.
+- **Notebook.** Notes, canvases, revisions and attachments are kept in an encrypted store whose key lives in your macOS Keychain. Lima backs the store up once a day and keeps a week of encrypted backups (`snapshots/`). Settings → Data & Backup restores one at the next start, or exports notes as Markdown.
+- **Browsing Rewind.** Pages you close or clear, with their folder and a small thumbnail, for 30 days (3,000 pages). No thumbnails of sign-in, payment, bank, mail or health pages, or of sites you exclude; thumbnails can be turned off. Private windows are never recorded.
+- **Clipboard history**, only when turned on: 7 days and 500 items by default. Password managers, excluded apps, concealed items and text that looks like a secret are skipped.
+- **Bookmarks, history, tabs and site permissions** live in the browser profile, as in Firefox. Each note has a bookmark there with its title and folder; the note body stays in the encrypted store. Bookmark import reads another browser's files on your Mac only when you ask.
+- **Problem reports** (Settings → About → Diagnostics and support) are written to `~/Library/Logs/Lima/Reports/` with email addresses, tokens, URL queries and the home path removed, then opened as an email draft. Nothing is sent unless you send it.
 - **Update rollout.** Each install keeps a random number in `Updates/rollout-slot` to take staged releases at its own time. It never leaves the Mac.
-- **Private windows** are never recorded in activity, never shown to agents, and never share media with the sidebar's music controls.
-- **Page cleanup** (hiding search engines' AI answers and sponsored results, and YouTube Shorts) runs entirely in the browser. It sends nothing anywhere.
+- **Page cleanup** (hiding search engines' AI answers and sponsored results, and YouTube Shorts) runs entirely in the browser.
 
 ## What leaves your Mac
-- **Your AI provider** (Claude Code, Codex or OpenCode) receives your messages and attachments, plus what agents read while working for you: pages and files they open, notes they read, and any screenshots or location you approve. This is under that provider's own terms. Lima doesn't proxy these requests or keep a copy on any server.
-- **Companion memory** (on by default): once a day it sends your requests and recorded activity since its last update to your default AI, which writes short notes. Turn it off in Settings → Personal Memory.
-- **Websites** you visit, as in any browser. Link previews and images you add to notes are fetched once from their site, without cookies.
-- **Your search engine** receives what you type into Lima Search, for suggestions, outside private windows (Settings turns suggestions off).
-- **Google**, only if you connect Gmail and Calendar: read-only access you grant. Counts, upcoming meetings and mail previews stay on your Mac.
-- **Apple**, only if you use them: audio for Apple Speech dictation (the default dictation runs on your Mac), and Location Services when an agent's location request is approved (it gets an estimate rounded to about 1.5 km).
-- **Shared note links** carry the note itself after the `#` of a lima.liamhosfeld.com/n link. Browsers don't send that part to the server, so nothing is uploaded; anyone with the link can read the note (images are left out).
+- **Websites** you visit, as in any browser. Link previews and note images are fetched once, without cookies. A live value in a note is fetched only when you press refresh, after Lima asks.
+- **Your search engine** receives your searches and, while suggestions are on, what you type into Lima's search field, outside private windows. Google is the default for new installs; Lima never changes your choice.
+- **The European Central Bank** serves its public daily exchange-rate file when a search looks like money, at most twice a day, without cookies, while suggestions are on and never in private windows.
 - **Update checks** fetch a signed feed and the update from Lima's update storage. They send no identifiers.
+- **Apps you connect over MCP** get only what you grant: one app, one capability, one scope, for once, a session or always. Passwords, cookies, private windows, shell commands, Lima settings and updates are hard denials. Every call is logged for 30 days with Undo where possible. Connecting apps is off until Settings → Integrations → "Let apps connect to Lima".
+- **MCP servers you add** receive what you fill in when you run their tools. Their tokens are kept in the Keychain.
+- **Mozilla's add-ons site** serves Apple's iCloud Passwords add-on once, on builds that can use Apple's Passwords helper.
 - **Firefox's safety services** (such as Safe Browsing) work as in Firefox. Firefox telemetry is turned off.
 
-## Agents and outside AI tools
-Agents and AI tools connected over MCP can't read your chats, take screenshots, open apps, export keys or change settings without your approval. The approval card says who is asking and what for. Reads of notes, search and activity by outside tools follow the grants in Settings → Data & permissions.
+## Camera and microphone
+Only sites you allow can use them, after macOS asks too. Lima doesn't record or store audio or video.
+
+## Removed in Lima 6
+Built-in AI chats and agents, Companion memory, activity recording and weekly reports, Gmail and Calendar, Messages, dictation and location requests are gone. Stored AI conversations stay on the Mac and can be exported as Markdown in Data & Backup. Recorded activity is offered once as a Markdown export on upgrade, then deleted.
 
 ## No usage statistics
-Lima doesn't collect usage statistics, analytics or telemetry. Earlier versions could send anonymous daily feature counts; Lima 5.0.10 removed that entirely and deletes any counts left on your Mac.
-
-## Search
-Google is the default search engine for new installs. You can choose another in Settings → Search at any time; Lima never changes your choice.
+Lima doesn't collect usage statistics, analytics or telemetry. Lima 5.0.10 removed the anonymous daily feature counts that earlier versions could send, and deletes any counts left on your Mac.

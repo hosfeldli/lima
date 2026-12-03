@@ -14,10 +14,11 @@ If Lima receives payments from a search provider, that arrangement will be discl
 | Data | Policy |
 | --- | --- |
 | Browser history | Never collected or commercialized |
-| AI conversations | Never collected or commercialized |
+| Notes and bookmarks | Never collected or commercialized |
+| Data you let connected apps read | Never collected or commercialized by us |
 | Local source code and files | Never collected or commercialized |
 | Screenshots and documents | Never collected or commercialized |
-| Activity and individual profiles | Never collected or commercialized |
+| Individual profiles | Never collected or commercialized |
 | Feature use and product analytics | Not collected |
 
 ## Partnerships
@@ -25,3 +26,7 @@ Sponsored placements, commissions and paid partnerships, including any search pa
 
 ## Changes
 Changes to this policy are announced 30 days ahead.
+
+## Change history
+- **December 2, 2026 (Lima 6).** Lists notes, bookmarks and data shared with connected apps instead of AI conversations and activity.
+- **November 26, 2026.** The previous version, for Lima 5.

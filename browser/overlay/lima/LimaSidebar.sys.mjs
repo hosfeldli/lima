@@ -1,5 +1,5 @@
 import { UTILITY_SHORTCUTS, utilityLayout } from "resource://lima-ui/sidebar-appearance.sys.mjs";
-/* Lima in Zen's sidebar (docs/architecture/sidebar-workspaces.md):
+/* Lima in Zen's sidebar (docs/archive/sidebar-workspaces.md):
  *
  *  - Creation, in Zen's bottom ＋ and on right-click (empty sidebar, a
  *    folder, a tab): New Tab and New Note.
@@ -1473,7 +1473,7 @@ export const LimaSidebar = {
     try { attachDock(win); } catch (error) { log(`dock: ${error}\n${error.stack}`); }
     try { attachFolderBehaviour(win); } catch (error) { log(`folders: ${error}\n${error.stack}`); }
     try { attachTabsBar(win); } catch (error) { log(`tabs bar: ${error}\n${error.stack}`); }
-    // Sidebar features, one module each (docs/architecture/sidebar-workspaces.md).
+    // Sidebar features, one module each (docs/archive/sidebar-workspaces.md).
     const privateWindow = lazy.PrivateBrowsingUtils.isWindowPrivate(win);
     try { lazy.LimaSidebarOrganize.install(win, { privateWindow }); } catch (error) { log(`Organize: ${error}\n${error.stack}`); }
     if (!privateWindow) {

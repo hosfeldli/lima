@@ -1,6 +1,6 @@
 import { SETTLE } from "./motion.sys.mjs";
 /* about:lima router. Each URL is one tab with one job; everything that
- * organizes them lives in Zen's sidebar (docs/architecture/sidebar-workspaces.md).
+ * organizes them lives in Zen's sidebar (docs/archive/sidebar-workspaces.md).
  * Sources are ES modules; the build bundles them into one classic script
  * because module scripts cannot load cross-origin into about:lima. */
 import { bridge, call, el, icon, loadPrefs, setPage } from "./lib.js";

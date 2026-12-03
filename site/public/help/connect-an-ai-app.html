@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Connect an AI app over MCP · Lima Help</title>
+  <meta name="description" content="Let an AI app you choose use your tabs, pages and notes, with the access you grant, or add MCP servers to Lima.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="canonical" href="https://lima.liamhosfeld.com/help/connect-an-ai-app">
+  <link rel="icon" href="/lima.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/help.css">
+</head>
+<body class="help">
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/" aria-label="Lima home"><img src="/lima.svg" alt="" width="26" height="26"><span>Lima</span></a>
+      <nav class="topnav" aria-label="Site"><a href="/#tabs">Tabs</a><a href="/#notebook">Notebook</a><a href="/#privacy">Privacy</a><a href="/help/" aria-current="page">Help</a></nav>
+      <a class="button primary small" href="/download">Download</a>
+    </div>
+  </header>
+  <main class="help-layout" id="content">
+    <nav class="help-nav" aria-label="Help topics"><p><a href="/help/">Help</a></p><ol><li><a href="/help/getting-started">Getting started</a></li><li><a href="/help/tabs-and-folders">Tabs and folders</a></li><li><a href="/help/clear-all-and-cleanup">Clear All and Cleanup</a></li><li><a href="/help/command-palette">Search and ⌘K</a></li><li><a href="/help/notebook">The Notebook</a></li><li><a href="/help/timeline">The timeline (Browsing Rewind)</a></li><li><a href="/help/import-bookmarks">Import bookmarks</a></li><li><a href="/help/connect-an-ai-app" aria-current="page">Connect an AI app over MCP</a></li><li><a href="/help/camera-and-microphone">Camera and microphone</a></li><li><a href="/help/privacy">Privacy</a></li></ol></nav>
+    <article class="help-body">
+      <h1>Connect an AI app over MCP</h1>
+      <p class="help-summary">Let an AI app you choose use your tabs, pages and notes, with the access you grant, or add MCP servers to Lima.</p>
+<p>Lima has no built-in AI. If you use an AI app such as Claude or Cursor, you can let it work with your browser over MCP (the Model Context Protocol). Nothing connects until you turn it on, and the app gets only what you allow.</p>
+<h2 id="let-an-app-connect-to-lima">Let an app connect to Lima</h2>
+<ol><li>Open Settings → <strong>Integrations</strong>.</li><li>Turn on <strong>Let apps connect to Lima</strong>.</li><li>Open <strong>Connect an app</strong> and choose <strong>Copy Configuration</strong>.</li><li>Paste that configuration into the AI app's MCP settings, then restart the app if it asks.</li></ol>
+<p>The app appears in the list once it connects, with <strong>Connected now</strong> or when it was last used.</p>
+<h2 id="allow-what-it-asks-for">Allow what it asks for</h2>
+<p>The first time an app wants a new kind of access, Lima asks you in a small sheet, for example to read the page you're on. Choose:</p>
+<ul><li><strong>Allow Once</strong> for just this request;</li><li><strong>Allow for This Site</strong> (or this note folder) to cover the same kind of request there;</li><li><strong>Don't Allow</strong> to refuse. Closing the sheet refuses too.</li></ul>
+<p>Built-in utilities, like the calculator, are allowed without asking. Closing more than a few tabs or editing several notes at once always shows a preview first.</p>
+<p>Some things no app can ever have, whatever it asks: your <strong>passwords</strong>, <strong>cookies</strong>, <strong>private windows</strong>, <strong>shell commands</strong>, Lima's <strong>settings</strong> and <strong>updates</strong>.</p>
+<h2 id="see-what-it-did-and-undo-it">See what it did, and undo it</h2>
+<p>Open the app in Settings → Integrations and expand <strong>Activity</strong> to see each call from the last 30 days: when, which tool, on what, and whether it worked. Choose <strong>Undo</strong> next to a change that can be reversed, such as tabs it moved or a note it edited.</p>
+<h2 id="take-access-away">Take access away</h2>
+<ul><li><strong>Revoke one grant:</strong> Settings → Privacy &amp; Security → <strong>App access</strong> lists every grant, each with <strong>Revoke</strong>.</li><li><strong>Turn an app off:</strong> switch it off in Settings → Integrations. Its live sessions end at once and its grants are removed.</li><li><strong>Turn it all off:</strong> switch off <strong>Let apps connect to Lima</strong>.</li></ul>
+<h2 id="add-an-mcp-server-to-lima">Add an MCP server to Lima</h2>
+<p>Lima can also use tools from MCP servers, such as a service's official server.</p>
+<ol><li>Open Settings → Integrations → <strong>MCP Connections</strong> → <strong>Add MCP Connection</strong>.</li><li>Paste the server's address (Remote HTTP), or choose <strong>Local program</strong> for a server that runs on your Mac.</li><li>Choose <strong>Add Connection</strong>, then <strong>Connect</strong>.</li></ol>
+<p>Each of the server's tools then appears in ⌘K as a plain form. Fill it in and press Return; the result offers Copy and Save to Notebook. The server receives only what you put in the form. Add only servers you trust.</p>
+      <p class="help-next">Next: <a href="/help/camera-and-microphone">Camera and microphone</a></p>
+    </article>
+  </main>
+  <footer class="foot">
+    <p>Can't find it? Email <a href="mailto:lima.issues@gmail.com">lima.issues@gmail.com</a> or open an <a href="https://github.com/hosfeldli/lima/issues">issue on GitHub</a>.</p>
+    <p><a href="/">Lima</a> · <a href="/help/">Help</a> · <a href="/legal/privacy">Privacy</a> · <a href="/legal">Legal</a></p>
+  </footer>
+</body>
+</html>

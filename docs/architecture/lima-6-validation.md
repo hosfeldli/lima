@@ -54,3 +54,7 @@ The packaging check follows Apple's requirement for usage descriptions and the c
 - [ ] Add trusted discovery, OAuth, schema-generated forms and command-palette shortcuts.
 - [ ] Replace recipes with deterministic Automations, and unify Image Studio, Screenshot Studio and the utilities.
 - [ ] Measure all release performance budgets on the reference M1 MacBook Air and verify the signed update and Zen security release path.
+
+## Notes
+
+- Dec 2, 2026: the website, help pages (`site/help/`), legal policies, `README.md`, `PRODUCT.md` and `AGENTS.md` describe Lima 6. Docs for removed features moved to `docs/archive/`. The item in section 2 stays open until the merged features (toolbar tint, call shelf, tab switching from search, the new icon, timeline thumbnails, bookmark import) are checked against the copy.

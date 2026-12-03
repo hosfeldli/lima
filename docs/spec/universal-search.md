@@ -1,5 +1,7 @@
 # Lima Universal Search — Final Design Specification
 
+> Lima 6: the ranking, scopes and layout rules still apply. Ask Lima, Quick Ask, agent handoff (⌘↩) and the `@workspace` scope were removed with built-in AI; ⌘K is the command palette (`LimaCommands.sys.mjs`).
+
 Adopted 2026-11-23. This document wins over earlier Search descriptions in `lima-5.0-v2.md`, the 5.0.1 UX
 specification and `DESIGN.md` where they conflict. Section 14 maps each requirement to the code that
 implements it and the check that covers it.
