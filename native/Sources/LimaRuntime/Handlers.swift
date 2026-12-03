@@ -12,6 +12,17 @@ extension Runtime {
         try await store.get(Bool.self, collection: "settings", id: "mcp.external.enabled") ?? false
     }
 
+    /// "Lima Recovery Key.limakey" in Documents, numbered if one is there.
+    static func recoveryKeyDestination(documents: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents")) -> URL {
+        var candidate = documents.appendingPathComponent("Lima Recovery Key.limakey")
+        var number = 2
+        while FileManager.default.fileExists(atPath: candidate.path) {
+            candidate = documents.appendingPathComponent("Lima Recovery Key \(number).limakey")
+            number += 1
+        }
+        return candidate
+    }
+
     func requireExternalMCP() async throws {
         guard try await externalMCPEnabled() else {
             throw BridgeError(.notAuthorized, "Turn on Let apps connect to Lima in Lima Settings → Integrations.")
@@ -59,15 +70,17 @@ extension Runtime {
                 "snapshots": .number(Double(Snapshots.list(self.paths.data).count))
             ])
         }
-        register("storage.exportRecoveryKey") { [unowned self] params, _ in
+        register("storage.exportRecoveryKey") { [unowned self] params, context in
+            // Only from Settings, and only into your Documents folder: a
+            // caller can't choose where a copy of the key goes.
+            try Runtime.requireLocalSettings(context)
             let passphrase = try params.string("passphrase")
-            let destination = params.optionalString("path")
-                ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents/Lima Recovery Key.limakey").path
+            let destination = Self.recoveryKeyDestination()
             let key = try (ProcessInfo.processInfo.environment["LIMA_KEY_FILE"].map { FileKeyProvider(url: URL(fileURLWithPath: $0)) as KeyProvider } ?? DeviceKeyProvider(url: self.paths.data.appendingPathComponent("device-key"))).loadOrCreateKey()
             let envelope = try RecoveryKey.wrap(key, passphrase: passphrase)
-            try JSONEncoder().encode(envelope).write(to: URL(fileURLWithPath: destination), options: [.atomic, .withoutOverwriting])
-            _ = self
-            return .object(["path": .string(destination)])
+            try JSONEncoder().encode(envelope).write(to: destination, options: [.atomic, .withoutOverwriting])
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destination.path)
+            return .object(["path": .string(destination.path)])
         }
     }
 

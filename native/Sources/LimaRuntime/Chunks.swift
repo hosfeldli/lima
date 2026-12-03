@@ -216,7 +216,8 @@ public enum ChunkUpdate {
             }
             try handle.close()
             guard written == file.size else { throw BridgeError(.internalError, "\(file.path) came out the wrong size.") }
-            try fm.setAttributes([.posixPermissions: file.mode], ofItemAtPath: path)
+            // Ordinary permission bits only: never setuid, setgid or sticky.
+            try fm.setAttributes([.posixPermissions: file.mode & 0o777], ofItemAtPath: path)
             if open.count > 8 { open.removeAll() }
         }
         for link in manifest.links {

@@ -37,7 +37,7 @@ enum Support {
         let text = "\(ISO8601DateFormatter().string(from: Date())) \(line)\n"
         if let handle = try? FileHandle(forWritingTo: file) {
             _ = try? handle.seekToEnd(); try? handle.write(contentsOf: Data(text.utf8)); try? handle.close()
-        } else { try? Data(text.utf8).write(to: file) }
+        } else { FileManager.default.createFile(atPath: file.path, contents: Data(text.utf8), attributes: [.posixPermissions: 0o600]) }
     }
 
     static func tail(_ url: URL, lines: Int) -> String? {
@@ -187,6 +187,9 @@ enum Snapshots {
     static let keep = 7
     static func folder(_ data: URL) -> URL { data.appendingPathComponent("snapshots", isDirectory: true) }
     static func pendingMarker(_ data: URL) -> URL { folder(data).appendingPathComponent("restore-on-launch") }
+    static func isSnapshotName(_ name: String) -> Bool {
+        name.range(of: #"^lima-[0-9T-]+(-before-restore)?$"#, options: .regularExpression) != nil
+    }
 
     static func list(_ data: URL) -> [URL] {
         ((try? FileManager.default.contentsOfDirectory(at: folder(data), includingPropertiesForKeys: nil)) ?? [])
@@ -215,7 +218,7 @@ enum Snapshots {
 
     /// Asks for `snapshot` to replace the store at the next start.
     static func scheduleRestore(_ name: String, data: URL) throws {
-        guard name.range(of: #"^lima-[0-9T-]+$"#, options: .regularExpression) != nil,
+        guard isSnapshotName(name),
               list(data).contains(where: { $0.lastPathComponent == name }) else { throw BridgeError(.badRequest, "That backup no longer exists.") }
         try Data(name.utf8).write(to: pendingMarker(data), options: .atomic)
     }
@@ -227,6 +230,8 @@ enum Snapshots {
         let marker = pendingMarker(data)
         guard let name = (try? String(contentsOf: marker, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
         try? fm.removeItem(at: marker)
+        // The marker names a folder beside it, nothing else.
+        guard isSnapshotName(name) else { return }
         let source = folder(data).appendingPathComponent(name)
         let store = data.appendingPathComponent("store")
         guard fm.fileExists(atPath: source.appendingPathComponent("lima.db").path) else { return }
