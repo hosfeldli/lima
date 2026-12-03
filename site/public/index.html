@@ -3,22 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Lima: your browser and your AI, working together</title>
-  <meta name="description" content="Lima is a free, open-source Mac browser. Browse, research and build alongside AI agents that work in their own tabs, while you stay in control of anything sensitive.">
+  <title>Lima: a calm Mac browser that keeps your tabs in order</title>
+  <meta name="description" content="Lima is a free, open-source Mac browser built on Zen and Firefox. Tabs that tidy themselves, a Notebook, a timeline of what you closed, and calls that just work. No built-in AI, no telemetry.">
   <link rel="canonical" href="https://lima.liamhosfeld.com/">
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#1c1c1d" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#1c1d1f" media="(prefers-color-scheme: dark)">
   <meta name="color-scheme" content="light dark">
   <meta name="robots" content="index, follow, max-image-preview:large">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Lima">
   <meta property="og:url" content="https://lima.liamhosfeld.com/">
-  <meta property="og:title" content="Lima: your browser and your AI, working together">
-  <meta property="og:description" content="A free, open-source Mac browser where AI agents work in their own tabs beside yours. You see what they do, and sensitive steps wait for your OK.">
+  <meta property="og:title" content="Lima: a calm Mac browser that keeps your tabs in order">
+  <meta property="og:description" content="Built on Zen and Firefox. Clear All with Undo, a Cleanup broom, ⌘K for everything, a Notebook and a timeline of what you closed. No built-in AI, no telemetry.">
   <meta property="og:image" content="https://lima.liamhosfeld.com/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Lima's sidebar with AI workspaces at work.">
+  <meta property="og:image:alt" content="Lima's sidebar with Essentials, folders and temporary tabs.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="/lima.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -33,9 +33,8 @@
         "@type": "SoftwareApplication",
         "@id": "https://lima.liamhosfeld.com/#app",
         "name": "Lima",
-        "description": "A free, open-source macOS browser built on Zen and Firefox. AI agents (Claude Code, Codex or OpenCode) work in their own tabs and workspaces beside the user's, their activity is visible, and sensitive actions wait for the user's approval.",
+        "description": "A free, open-source macOS browser built on Zen and Firefox, with tab organization (Essentials, pinned tabs, folders, Clear All and Cleanup with Undo), a command palette, a local Notebook and a timeline of closed pages. No built-in AI and no telemetry.",
         "applicationCategory": "BrowserApplication",
-        "applicationSubCategory": "AI workspace",
         "operatingSystem": "macOS 14 or later (Apple Silicon)",
         "url": "https://lima.liamhosfeld.com/",
         "downloadUrl": "https://lima.liamhosfeld.com/download",
@@ -44,15 +43,16 @@
         "isAccessibleForFree": true,
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
         "featureList": [
-          "A complete browser built on Zen and Firefox, with Firefox add-ons and import from other browsers",
-          "AI workspaces where agents work in their own browser tabs",
-          "Approval cards for sensitive actions",
-          "Mini Lima: links from other apps open in a small window",
-          "Universal search over the web, tabs, workspaces and notes (⌘T)",
-          "Notes with live values and calculators",
-          "Encrypted local storage; no account; no telemetry"
+          "Built on Zen and Firefox, with Firefox add-ons",
+          "Essentials, pinned tabs, folders with optional Folder Rules, temporary tabs and groups",
+          "Clear All and the Cleanup broom, each with Undo",
+          "⌘K command palette and search with instant answers",
+          "A local Notebook with Save to Notebook (⌥⌘S) and Quick Note (⌥⌘N)",
+          "Browsing Rewind: a 30-day timeline of closed pages with thumbnails",
+          "Search-page cleanup, Apple Passwords and passkeys, bookmark import",
+          "Optional MCP connections with per-app permissions",
+          "No built-in AI; no telemetry"
         ],
-        "softwareRequirements": "Optional for AI features: Claude Code, Codex or OpenCode",
         "license": "https://www.mozilla.org/en-US/MPL/2.0/",
         "codeRepository": "https://github.com/hosfeldli/lima",
         "author": { "@type": "Person", "name": "Liam Hosfeld" }
@@ -72,365 +72,234 @@
   <a class="skip" href="#top">Skip to content</a>
 
   <svg class="sprite" aria-hidden="true" focusable="false">
-    <symbol id="i-agent" viewBox="0 0 20 20"><rect x="2.5" y="4" width="15" height="12" rx="2.5"/><path d="M2.5 7.5h15M6 11l2 1.5L6 14m4 0h3"/></symbol>
-    <symbol id="i-shield" viewBox="0 0 20 20"><path d="M10 2.8 16 5v4.6c0 3.7-2.5 6.3-6 7.6-3.5-1.3-6-3.9-6-7.6V5Z"/><path d="m7.3 10 1.9 1.9 3.6-3.8"/></symbol>
-    <symbol id="i-search" viewBox="0 0 20 20"><circle cx="8.8" cy="8.8" r="5.3"/><path d="m12.8 12.8 4 4"/></symbol>
-    <symbol id="i-note" viewBox="0 0 20 20"><path d="M5 3h7l3.5 3.5V16a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M12 3v3.5h3.5M7 10h6M7 13h4"/></symbol>
-    <symbol id="i-lock" viewBox="0 0 20 20"><rect x="4" y="9" width="12" height="8" rx="2"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/></symbol>
     <symbol id="i-download" viewBox="0 0 20 20"><path d="M10 3.5v9m-3.8-3.7L10 12.6l3.8-3.8M4 16.5h12"/></symbol>
+    <symbol id="i-broom" viewBox="0 0 20 20"><path d="m14.5 3-5 7.2"/><path d="M8.2 9.2 11.8 11.7 10 16.5c-2.6.3-5.3-1.6-6.4-4Z"/><path d="m6.6 13.6 1.5-1.6m-.3 3.3 1.4-1.8"/></symbol>
+    <symbol id="i-search" viewBox="0 0 20 20"><circle cx="8.8" cy="8.8" r="5.3"/><path d="m12.8 12.8 4 4"/></symbol>
     <symbol id="i-folder" viewBox="0 0 20 20"><path d="M2.8 6.2a1.5 1.5 0 0 1 1.5-1.5h3.4l1.7 1.8h6.3a1.5 1.5 0 0 1 1.5 1.5v6.8a1.5 1.5 0 0 1-1.5 1.5H4.3a1.5 1.5 0 0 1-1.5-1.5Z"/></symbol>
-    <symbol id="i-github" viewBox="0 0 20 20"><path d="M10 2.5a7.5 7.5 0 0 0-2.4 14.6c.4.1.5-.2.5-.4v-1.4c-2.1.5-2.5-1-2.5-1-.4-.9-.9-1.1-.9-1.1-.7-.5 0-.5 0-.5.8.1 1.2.8 1.2.8.7 1.2 1.8.8 2.2.6.1-.5.3-.8.5-1-1.7-.2-3.4-.8-3.4-3.7 0-.8.3-1.5.8-2-.1-.2-.3-1 .1-2 0 0 .6-.2 2.1.8a7.2 7.2 0 0 1 3.8 0c1.4-1 2.1-.8 2.1-.8.4 1 .1 1.8.1 2 .5.5.8 1.2.8 2 0 2.9-1.8 3.5-3.4 3.7.3.2.5.7.5 1.4v2.1c0 .2.1.5.5.4A7.5 7.5 0 0 0 10 2.5Z"/></symbol>
+    <symbol id="i-note" viewBox="0 0 20 20"><path d="M5 3h7l3.5 3.5V16a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M12 3v3.5h3.5M7 10h6M7 13h4"/></symbol>
+    <symbol id="i-history" viewBox="0 0 20 20"><path d="M3.8 10a6.2 6.2 0 1 0 1.9-4.5M3.5 3.5v3h3"/><path d="M10 6.8V10l2.2 1.6"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 20 20"><rect x="4.5" y="9" width="11" height="8" rx="2"/><path d="M7 9V6.8a3 3 0 0 1 6 0V9"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 20 20"><rect x="2.5" y="5.5" width="11" height="9" rx="2"/><path d="m13.5 8.8 4-2.3v7l-4-2.3"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4.5v11M4.5 10h11"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 20 20"><path d="m7.5 5 5 5-5 5"/></symbol>
+    <symbol id="i-down" viewBox="0 0 20 20"><path d="m6 8 4 4 4-4"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 20 20"><path d="M4 6h12M8 6V4.5h4V6m-6.5 0 .7 9.6a1 1 0 0 0 1 .9h5.6a1 1 0 0 0 1-.9L14.5 6"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 20 20"><path d="M7 3v4m6-4v4M5 7h10v2.5a5 5 0 0 1-10 0Z"/><path d="M10 14.5V17"/></symbol>
     <symbol id="i-check" viewBox="0 0 20 20"><path d="m5 10.5 3 3 7-7"/></symbol>
-    <symbol id="i-file" viewBox="0 0 20 20"><path d="M5.5 3h6l3 3v10a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M11.5 3v3h3"/></symbol>
-    <symbol id="i-pencil" viewBox="0 0 20 20"><path d="m12.5 4.5 3 3L7.5 15.5H4.5v-3Z"/></symbol>
-    <symbol id="i-terminal" viewBox="0 0 20 20"><rect x="2.5" y="4" width="15" height="12" rx="2.5"/><path d="m6 8 2.5 2L6 12m4.5 0H14"/></symbol>
-    <symbol id="i-globe" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M3 10h14M10 3c2 2 2.8 4.4 2.8 7S12 15 10 17c-2-2-2.8-4.4-2.8-7S8 5 10 3Z"/></symbol>
-    <symbol id="i-calendar" viewBox="0 0 20 20"><rect x="3" y="4.5" width="14" height="12" rx="2"/><path d="M3 8.5h14M7 3v3m6-3v3"/></symbol>
-    <symbol id="i-mic" viewBox="0 0 20 20"><rect x="7.5" y="3" width="5" height="9" rx="2.5"/><path d="M5 9.5a5 5 0 0 0 10 0M10 14.5V17"/></symbol>
-    <symbol id="i-music" viewBox="0 0 20 20"><path d="M8 15V5l8-1.5v10"/><circle cx="6" cy="15" r="2"/><circle cx="14" cy="13.5" r="2"/></symbol>
-    <symbol id="i-sparkle" viewBox="0 0 20 20"><path d="M10 3c.6 3.6 2.4 5.4 6 6-3.6.6-5.4 2.4-6 6-.6-3.6-2.4-5.4-6-6 3.6-.6 5.4-2.4 6-6Z"/></symbol>
-    <symbol id="i-replay" viewBox="0 0 20 20"><path d="M4.5 10a5.5 5.5 0 1 0 1.8-4.1M4.5 3.5v3h3"/></symbol>
-    <symbol id="i-plane" viewBox="0 0 20 20"><path d="M17 3 3 9l5 2 2 5 7-13Z"/><path d="m8 11 4-4"/></symbol>
-    <symbol id="i-bag" viewBox="0 0 20 20"><path d="M4.5 7h11l-1 9.5h-9Z"/><path d="M7.5 7V6a2.5 2.5 0 0 1 5 0v1"/></symbol>
-    <symbol id="i-briefcase" viewBox="0 0 20 20"><rect x="3" y="6.5" width="14" height="10" rx="2"/><path d="M7.5 6.5V5a1.5 1.5 0 0 1 1.5-1.5h2A1.5 1.5 0 0 1 12.5 5v1.5M3 11h14"/></symbol>
-    <symbol id="i-window" viewBox="0 0 20 20"><rect x="3.5" y="5" width="13" height="10" rx="2"/><path d="M3.5 8h13"/></symbol>
-    <symbol id="i-puzzle" viewBox="0 0 20 20"><path d="M8 3.5a1.5 1.5 0 0 1 3 0V5h3.5v3.5h-1.5a1.5 1.5 0 0 0 0 3h1.5V15H11v-1.5a1.5 1.5 0 0 0-3 0V15H4.5v-3.5H6a1.5 1.5 0 0 0 0-3H4.5V5H8Z"/></symbol>
-    <symbol id="i-import" viewBox="0 0 20 20"><path d="M10 3v8.5m-3.5-3L10 12l3.5-3.5M4 14v1.5A1.5 1.5 0 0 0 5.5 17h9a1.5 1.5 0 0 0 1.5-1.5V14"/></symbol>
-    <symbol id="i-split" viewBox="0 0 20 20"><rect x="3" y="4.5" width="14" height="11" rx="2"/><path d="M10 4.5v11"/></symbol>
+    <symbol id="i-dot" viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.5"/></symbol>
   </svg>
 
-  <!-- Top bar: the site's navigation (Lima's own sidebar appears in the demos). -->
   <header class="topbar">
     <div class="topbar-inner">
-      <a class="brand" href="#top" aria-label="Lima, back to top"><img src="/lima.svg" alt="" width="26" height="26"><span>Lima</span></a>
-      <nav class="topnav" aria-label="Sections">
-        <a href="#tour">Tour</a><a href="#demo">How it works</a>
-        <a href="#browser">Browser</a>
-        <a href="#control">Privacy &amp; control</a>
-        <a href="#start">Get started</a>
-        <a href="#faq">FAQ</a>
+      <a class="brand" href="/" aria-label="Lima home"><img src="/lima.svg" alt="" width="26" height="26"><span>Lima</span></a>
+      <nav class="topnav" aria-label="Site">
+        <a href="#tabs">Tabs</a>
+        <a href="#notebook">Notebook</a>
+        <a href="#privacy">Privacy</a>
+        <a href="/help/">Help</a>
       </nav>
       <a class="button primary small" data-download href="/download"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Download</a>
     </div>
   </header>
 
   <main id="top">
-    <!-- 01 Hero -->
     <section class="hero" aria-labelledby="hero-title">
-      <p class="eyebrow">Open source · macOS</p>
-      <h1 id="hero-title">Your browser. Your AI. Working together.</h1>
-      <p class="lede">Browse, research, build and get things done alongside AI agents that work in their own tabs. You see what they're doing, and anything sensitive waits for your OK.</p>
-      <div class="cta-row">
-        <a class="button primary large" data-download href="/download"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Download for Mac</a>
-        <a class="button ghost large" href="#tour">Take the tour</a>
-      </div>
-      <p class="cta-meta" id="release" data-platform-note>Free and open source · No Lima account · Apple Silicon · macOS 14 or later</p>
-      <p class="works-with">Works with the AI you already use: <span>Claude Code</span><span>Codex</span><span>OpenCode</span>. Or skip AI and just browse.</p>
-    </section>
-
-
-    <!-- 02 The tour: the same steps as Lima's welcome walkthrough -->
-    <section class="section tour" id="tour" aria-labelledby="tour-title">
-      <header class="section-head">
-        <p class="eyebrow">Lima, step by step</p>
-        <h2 id="tour-title">The tour Lima gives you on day one.</h2>
-        <p>These are the steps of Lima's welcome walkthrough. Each takes a few seconds, and you can skip any of them.</p>
-      </header>
-      <div class="tour-body">
-        <div class="tour-stage" aria-hidden="true" data-scene="meet">
-          <div class="scene scene-meet"><div class="ring"></div><div class="ring small"></div>
-            <div class="orbit"><i style="--a:0deg"><svg class="icon"><use href="#i-globe"/></svg></i><i style="--a:60deg"><svg class="icon"><use href="#i-note"/></svg></i><i style="--a:120deg"><svg class="icon"><use href="#i-download"/></svg></i><i style="--a:180deg"><svg class="icon"><use href="#i-search"/></svg></i><i style="--a:240deg"><svg class="icon"><use href="#i-agent"/></svg></i><i style="--a:300deg"><svg class="icon"><use href="#i-folder"/></svg></i></div>
-            <img class="pip" src="/pip.svg" alt="" width="102" height="100"></div>
-          <div class="scene scene-move">
-            <div class="mock-window"><b>Your old browser</b><span></span><span></span><span></span></div>
-            <div class="flight"><em style="--i:0">Bookmarks</em><em style="--i:1">History</em><em style="--i:2">Passwords</em><em style="--i:3">Tabs</em></div>
-            <div class="mock-window lima"><b>Lima</b><span></span><span></span><span></span><span></span></div></div>
-          <div class="scene scene-passwords">
-            <div class="mock-window field"><b>Sign in · bank.example</b><label>Email<span class="typed">you@example.com</span></label><label>Password<span class="dots">••••••••••</span></label></div>
-            <div class="keychip"><svg class="icon"><use href="#i-lock"/></svg><span>From Passwords</span></div></div>
-          <div class="scene scene-links">
-            <div class="apps"><span style="--i:0"><svg class="icon"><use href="#i-note"/></svg>Mail</span><span style="--i:1"><svg class="icon"><use href="#i-agent"/></svg>Messages</span><span style="--i:2"><svg class="icon"><use href="#i-briefcase"/></svg>Slack</span></div>
-            <div class="mini-window"><div class="mini-bar"><i></i><b>example.com</b><em>Open in Lima</em></div><span></span><span></span><span></span></div></div>
-          <div class="scene scene-ai">
-            <div class="provider" style="--i:0"><svg class="icon"><use href="#i-sparkle"/></svg><b>Claude Code</b><i><svg class="icon"><use href="#i-check"/></svg></i></div>
-            <div class="provider" style="--i:1"><svg class="icon"><use href="#i-terminal"/></svg><b>Codex</b><i><svg class="icon"><use href="#i-check"/></svg></i></div>
-            <div class="provider" style="--i:2"><svg class="icon"><use href="#i-agent"/></svg><b>OpenCode</b><i><svg class="icon"><use href="#i-check"/></svg></i></div></div>
-          <div class="scene scene-search">
-            <div class="search-panel"><div class="search-field"><svg class="icon"><use href="#i-search"/></svg><span class="typing">launch notes</span></div>
-              <ul><li style="--i:0"><svg class="icon"><use href="#i-search"/></svg>launch notes<small>Search</small></li><li style="--i:1"><svg class="icon"><use href="#i-note"/></svg>Launch notes<small>Open note</small></li><li style="--i:2"><svg class="icon"><use href="#i-globe"/></svg>Launch plan — Docs<small>Switch to tab</small></li><li style="--i:3"><svg class="icon"><use href="#i-sparkle"/></svg>Ask Lima<small>⌘↩</small></li></ul></div></div>
-          <div class="scene scene-workspace">
-            <div class="ws-folder"><b><img src="/pip.svg" alt="" width="20" height="20">Japan Trip</b>
-              <span style="--i:0"><svg class="icon"><use href="#i-globe"/></svg>Hotels in Kyoto</span><span style="--i:1"><svg class="icon"><use href="#i-globe"/></svg>Gion · reviews</span><span style="--i:2"><svg class="icon"><use href="#i-note"/></svg>Kyoto shortlist</span>
-              <span class="approval" style="--i:3"><svg class="icon"><use href="#i-shield"/></svg>Reserve for $214? <em>Allow</em></span></div></div>
-          <div class="scene scene-ready"><img class="pip" src="/pip.svg" alt="" width="102" height="100"><div class="confetti"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+      <div class="hero-copy">
+        <h1 id="hero-title">A calm Mac browser that keeps your tabs in order.</h1>
+        <p class="lede">Lima is built on Zen and Firefox, and works the way a Mac browser should. It adds a sidebar that tidies itself, a Notebook, and a timeline of everything you closed. Calls just work.</p>
+        <div class="cta-row">
+          <a class="button primary large" data-download href="/download"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Download for Mac</a>
+          <a class="button ghost large" href="/help/getting-started">How it works</a>
         </div>
-        <ol class="tour-steps">
-          <li class="tour-step" data-scene="meet"><p class="step-eyebrow">Welcome to Lima · 1 of 8</p><h3>Hi, I'm Pip.</h3><p>Lima's companion. Lima is your browser, your notes and your AI helpers, all in one calm place, and every workspace gets a Pip of its own.</p></li>
-          <li class="tour-step" data-scene="move"><p class="step-eyebrow">Move in · 2 of 8</p><h3>Bring your browser with you.</h3><p>Bookmarks, history and passwords from Chrome, Safari, Arc or Firefox. You choose exactly what comes along.</p></li>
-          <li class="tour-step" data-scene="passwords"><p class="step-eyebrow">Passwords · 3 of 8</p><h3>Your passwords, already here.</h3><p>Passwords and passkeys you save with Apple, in Safari, the Passwords app or on your iPhone, fill in Lima too, through Apple's own iCloud Passwords add-on.</p></li>
-          <li class="tour-step" data-scene="links"><p class="step-eyebrow">Links · 4 of 8</p><h3>Open every link in Lima.</h3><p>Links from Mail, Messages and Slack open in Mini Lima, a small window you read and dismiss, or move into Lima with one click and nothing lost.</p></li>
-          <li class="tour-step" data-scene="ai"><p class="step-eyebrow">Your AI · 5 of 8</p><h3>Connect an AI.</h3><p>Lima works with Claude Code, Codex or OpenCode on the plan you already have. It finds what's on your Mac and can set one up for you. Or skip AI and just browse.</p></li>
-          <li class="tour-step" data-scene="search"><p class="step-eyebrow">⌘T · 6 of 8</p><h3>One search for everything.</h3><p>A website, an open tab, a note, a workspace or a command. Ask a question and get a quick answer right there.</p></li>
-          <li class="tour-step" data-scene="workspace"><p class="step-eyebrow">Workspaces · 7 of 8</p><h3>Hand off the big stuff.</h3><p>Give an agent a goal. It gets its own folder in your sidebar with a chat and the pages it opens, and anything sensitive waits for your OK.</p></li>
-          <li class="tour-step" data-scene="ready"><p class="step-eyebrow">All set · 8 of 8</p><h3>You're ready.</h3><p>Start browsing. Pip lives at the top of the sidebar whenever you want to hand something off.</p>
-            <p class="tour-cta"><a class="button primary" data-download href="/download"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Download for Mac</a></p></li>
-        </ol>
+        <p class="cta-meta" id="release" data-platform-note>Free and open source · No account · Apple Silicon · macOS 14 or later</p>
       </div>
-    </section>
 
-    <!-- 03 Live demonstration -->
-    <section class="section" id="demo" aria-labelledby="demo-title">
-      <header class="section-head">
-        <h2 id="demo-title">Watch an agent work in real tabs.</h2>
-        <p>Tell Lima what you want. An agent opens the pages it needs in its own workspace, so your tabs stay yours, and you can follow every step. Pick a task.</p>
-      </header>
-      <figure class="session" data-demo="session" aria-label="Simulated Lima session">
-        <div class="session-tasks" role="tablist" aria-label="Tasks">
-          <button type="button" role="tab" data-task="trip" aria-selected="true"><svg class="icon" aria-hidden="true"><use href="#i-plane"/></svg>Plan a trip</button>
-          <button type="button" role="tab" data-task="site" aria-selected="false"><svg class="icon" aria-hidden="true"><use href="#i-terminal"/></svg>Build a website</button>
-          <button type="button" role="tab" data-task="research" aria-selected="false"><svg class="icon" aria-hidden="true"><use href="#i-briefcase"/></svg>Research a topic</button>
-        </div>
-        <div class="lw" aria-live="polite">
-          <div class="lw-side">
-            <p class="lw-ws"><span class="dot" data-state="working"></span><span class="lw-ws-name"></span><span class="lw-ws-state"></span></p>
-            <ol class="lw-tabs"></ol>
+      <figure class="window" data-demo="sidebar" aria-labelledby="window-caption">
+        <div class="window-frame">
+          <div class="mock-sidebar">
+            <div class="traffic" aria-hidden="true"><i></i><i></i><i></i></div>
+            <div class="mock-search" aria-hidden="true"><svg class="icon"><use href="#i-search"/></svg><span>Search or enter address</span></div>
+            <ul class="essentials" aria-label="Essentials">
+              <li><span class="fav fav-mail" aria-hidden="true">M</span><span class="sr">Mail</span></li>
+              <li><span class="fav fav-cal" aria-hidden="true">C</span><span class="sr">Calendar</span></li>
+              <li><span class="fav fav-docs" aria-hidden="true">D</span><span class="sr">Docs</span></li>
+              <li><span class="fav fav-music" aria-hidden="true">♪</span><span class="sr">Music</span></li>
+            </ul>
+            <ul class="rows" aria-label="Pinned tabs and folders">
+              <li class="row"><span class="fav fav-team" aria-hidden="true">T</span>Team standup</li>
+              <li class="row folder"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg>Kitchen remodel<span class="rule-dot" title="Has a Folder Rule"></span></li>
+              <li class="row nested"><span class="fav fav-tile" aria-hidden="true">T</span>Tile samples · Fireclay</li>
+              <li class="row nested"><span class="fav fav-quote" aria-hidden="true">Q</span>Quote — Hart Electric</li>
+            </ul>
+            <div class="tabs-head">
+              <span>Tabs</span>
+              <button type="button" class="mini-button broom" data-action="cleanup" aria-label="Clean up tabs"><svg class="icon" aria-hidden="true"><use href="#i-broom"/></svg></button>
+              <button type="button" class="mini-button clear" data-action="clear"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>Clear All</button>
+            </div>
+            <ul class="rows temp" aria-label="Temporary tabs" data-temp>
+              <li class="row current"><span class="fav fav-page" aria-hidden="true">W</span>Weeknight pasta, ranked<span class="kept" aria-hidden="true"><svg class="icon"><use href="#i-lock"/></svg></span></li>
+              <li class="row" data-kind="recipe"><span class="fav fav-r1" aria-hidden="true">S</span>Cacio e pepe · Serious Eats</li>
+              <li class="row"><span class="fav fav-flight" aria-hidden="true">F</span>Flights to Lisbon</li>
+              <li class="row" data-kind="recipe"><span class="fav fav-r2" aria-hidden="true">B</span>Pasta alla gricia · Bon Appétit</li>
+              <li class="row" data-dupe><span class="fav fav-r1" aria-hidden="true">S</span>Cacio e pepe · Serious Eats</li>
+              <li class="row"><span class="fav fav-news" aria-hidden="true">N</span>The week in review</li>
+              <li class="row" data-blank><span class="fav fav-blank" aria-hidden="true"><svg class="icon"><use href="#i-plus"/></svg></span>New Tab</li>
+            </ul>
+            <div class="toast" role="status" aria-live="polite" hidden>
+              <span class="toast-text"></span>
+              <button type="button" class="toast-undo" data-action="undo">Undo</button>
+            </div>
+            <div class="utility" aria-hidden="true">
+              <svg class="icon"><use href="#i-note"/></svg><svg class="icon"><use href="#i-download"/></svg><svg class="icon"><use href="#i-history"/></svg>
+            </div>
           </div>
-          <div class="lw-main">
-            <p class="lw-url"><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg><span></span></p>
-            <div class="lw-page"><p class="lw-page-title"></p><div class="lw-lines"><i></i><i></i><i></i><i></i></div></div>
-            <div class="lw-agent">
-              <p class="lw-ask"></p>
-              <ol class="lw-steps"></ol>
-              <div class="lw-approval" hidden>
-                <p class="lw-approval-q"></p>
-                <div class="lw-approval-actions"><button type="button" class="button ghost small" data-answer="deny">Not now</button><button type="button" class="button primary small" data-answer="allow">Allow once</button></div>
-              </div>
-              <p class="lw-done" hidden><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span></span></p>
+          <div class="mock-page" aria-hidden="true">
+            <div class="page-bar"><span class="page-url"><svg class="icon"><use href="#i-lock"/></svg>pastaweekly.example</span></div>
+            <div class="page-body">
+              <p class="page-kicker">Recipes</p>
+              <p class="page-title">Weeknight pasta, ranked</p>
+              <div class="page-lines"><i></i><i></i><i></i><i></i><i></i></div>
+              <div class="page-image"></div>
+              <div class="page-lines"><i></i><i></i><i></i></div>
             </div>
           </div>
         </div>
-        <figcaption class="caption-row">Simulated session for illustration, not a live AI.<button class="replay" type="button" data-replay="session"><svg class="icon" aria-hidden="true"><use href="#i-replay"/></svg>Replay</button></figcaption>
+        <figcaption id="window-caption" class="caption">Try it: press the broom, or <strong>Clear All</strong>, then Undo. <span class="muted">A recreation of Lima's sidebar with sample tabs.</span></figcaption>
       </figure>
     </section>
 
-    <!-- 03 Everyday use -->
-    <section class="section" id="uses" aria-labelledby="uses-title">
-      <header class="section-head">
-        <h2 id="uses-title">For the things you already do.</h2>
-        <p>Not just code. If it happens in a browser, an agent can take the busywork while you keep going.</p>
-      </header>
-      <ul class="uses">
-        <li><svg class="icon" aria-hidden="true"><use href="#i-terminal"/></svg><strong>Build something</strong><span>Ask an agent to fix a website, run the tests and open the result, while you work in another tab.</span></li>
-        <li><svg class="icon" aria-hidden="true"><use href="#i-plane"/></svg><strong>Plan a trip</strong><span>Research hotels and flights and keep the findings in a travel workspace, sorted into folders.</span></li>
-        <li><svg class="icon" aria-hidden="true"><use href="#i-bag"/></svg><strong>Find the right product</strong><span>Compare products across sites and collect reviews. Nothing is bought without your OK.</span></li>
-        <li><svg class="icon" aria-hidden="true"><use href="#i-briefcase"/></svg><strong>Get work done</strong><span>Research a topic, keep the sources together and get a draft report in a note.</span></li>
-        <li><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg><strong>Repeat it</strong><span>“Every Friday at 5, write my weekly report.” Scheduled work runs and waits for you when it's done.</span></li>
-      </ul>
-    </section>
-
-    <!-- 04 A complete browser -->
-    <section class="section" id="browser" aria-labelledby="browser-title">
-      <header class="section-head">
-        <h2 id="browser-title">Everything you expect from a browser.</h2>
-        <p>Lima is a full browser first, built on <a href="https://zen-browser.app">Zen</a> and Firefox. AI is there when you want it and out of the way when you don't.</p>
-      </header>
-      <ul class="grid-facts">
-        <li><svg class="icon" aria-hidden="true"><use href="#i-import"/></svg><strong>Move in from your old browser</strong><span>Bring bookmarks, history and saved passwords from Chrome, Safari, Edge, Brave and others. You choose what comes along.</span></li>
-        <li><svg class="icon" aria-hidden="true"><use href="#i-puzzle"/></svg><strong>Firefox add-ons</strong><span>Your favourite Firefox extensions install and run as they do in Firefox.</span></li>
-        <li><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><strong>Tabs that stay organized</strong><span>Vertical tabs, folders and split view, with a sidebar that keeps work, reading and agents apart.</span></li>
-        <li><svg class="icon" aria-hidden="true"><use href="#i-window"/></svg><strong>Mini Lima</strong><span>Links you click in Mail, Messages or Slack open in a small window. Read and close it, or move it into Lima with ⌘O.</span></li>
-        <li><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg><strong>Firefox's protections</strong><span>The same engine and security updates as Firefox, with tracking protection on. Lima updates itself automatically.</span></li>
-        <li><svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg><strong>AI is optional</strong><span>Skip AI setup and Lima is a fast, private browser with notes and search. Use it beside your current browser for as long as you like.</span></li>
-      </ul>
-    </section>
-
-    <!-- 05 Workspaces and the Companion -->
-    <section class="section split" id="workspaces" aria-labelledby="workspaces-title">
-      <header class="section-head">
-        <h2 id="workspaces-title">One assistant to coordinate. Workspaces to do the work.</h2>
-        <p>Tell the Companion what you want. It hands the job to a workspace: a folder in your sidebar with its own agent, tabs and notes. You can watch, step in, or come back when it's done.</p>
-      </header>
-      <ol class="flow">
-        <li><strong>Ask</strong><span>Type a request, or press ⌘↩ in search to hand it off.</span></li>
-        <li><strong>Lima organizes it</strong><span>The request goes to the right workspace, and big jobs split into helpers.</span></li>
-        <li><strong>Watch it happen</strong><span>Each workspace tells its story: what it's doing now, each step, and what it made.</span></li>
-        <li><strong>Approve what matters</strong><span>Sensitive steps wait for you on a card that says who's asking and why.</span></li>
-      </ol>
-      <figure class="stage chat" data-demo="chat" aria-label="Demo: an agent's steps in a workspace chat">
-        <div class="chat-window">
-          <p class="chat-title"><svg class="icon" aria-hidden="true"><use href="#i-agent"/></svg>Client Website<span class="chat-provider">Claude Code</span></p>
-          <p class="bubble user">Fix the checkout bug on the client site and run the tests.</p>
-          <ol class="steps">
-            <li><svg class="icon" aria-hidden="true"><use href="#i-file"/></svg><span>Read</span><code>src/checkout/total.ts</code></li>
-            <li><svg class="icon" aria-hidden="true"><use href="#i-pencil"/></svg><span>Edited</span><code>src/checkout/total.ts</code><span class="diff"><ins>+12</ins> <del>−3</del></span></li>
-            <li><svg class="icon" aria-hidden="true"><use href="#i-terminal"/></svg><span>Ran</span><code>npm test</code><span class="result">48 passed</span></li>
-            <li><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg><span>Opened</span><code>localhost:3000/checkout</code></li>
-          </ol>
-          <p class="bubble agent">Fixed: the discount applied twice when the cart had a gift card. The tests pass and the checkout page totals correctly.</p>
-          <p class="report"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Done · 2 checks ran</p>
-        </div>
-        <figcaption class="caption-row">Demo data.<button class="replay" type="button" data-replay="chat"><svg class="icon" aria-hidden="true"><use href="#i-replay"/></svg>Replay</button></figcaption>
-      </figure>
-    </section>
-
-    <!-- 06 Built-in tools -->
-    <section class="section" id="tools" aria-labelledby="tools-title">
-      <header class="section-head">
-        <h2 id="tools-title">The tools between tasks are built in.</h2>
-        <p>No extra apps for notes, search or music. They live in the same sidebar, and your agents can use them too.</p>
-      </header>
-      <figure class="stage product-recording" id="product-recording">
-        <video controls playsinline preload="none" width="1120" height="402" poster="/lima-search-demo.webp" aria-label="Lima Search finds a word inside a note and opens the note">
-          <source src="/lima-search-demo.mp4" type="video/mp4">
-          <a href="/lima-search-demo.mp4">Download the Lima recording</a>
-        </video>
-        <figcaption>Recorded in Lima: ⌘T finds “thermos” inside a note and opens it.</figcaption>
-      </figure>
-      <ul class="ledger">
-        <li><span class="ledger-k">⌘T searches everything</span><span>The web, open tabs, bookmarks, history, files, workspaces and notes in one box. Ask a question for a quick answer, or ⌘↩ to hand it to an agent.</span></li>
-        <li><span class="ledger-k">Notes that calculate</span><span>Sliders, switches and live results: a recipe that scales with guests, a budget that splits itself, checklist progress that updates as you tick.</span></li>
-        <li><span class="ledger-k">One music bar</span><span>Spotify, Apple Music and any tab playing audio, in one control.</span></li>
-        <li><span class="ledger-k">Dictation and grammar</span><span>Press ⌃⌥D to dictate anywhere in Lima, and ⌘G to fix the grammar of selected text in any app once you allow it.</span></li>
-        <li><span class="ledger-k">Cleaner search results</span><span>Hide AI answers and sponsored results on Google, Bing, DuckDuckGo, Yahoo and Brave, and YouTube Shorts. Each is a switch.</span></li>
-      </ul>
-    </section>
-
-    <!-- 07 Privacy and control -->
-    <section class="section split reverse" id="control" aria-labelledby="control-title">
-      <header class="section-head">
-        <h2 id="control-title">You're in control of sensitive actions.</h2>
-        <p>When an agent reaches a step that matters, it stops and asks with a card that names who is asking and what for. The card stays until you answer.</p>
-      </header>
-      <figure class="stage approval" data-demo="approval" aria-label="Demo: an approval card you can answer">
-        <div class="approval-card" data-state="open">
-          <p class="approval-who"><span class="dot"></span>Client Website <span class="risk">Acts on your account</span></p>
-          <p class="approval-q">Publish release v2.4.1 to GitHub?</p>
-          <dl class="approval-facts">
-            <div><dt>Site</dt><dd>github.com</dd></div>
-            <div><dt>Repository</dt><dd>client/website</dd></div>
-          </dl>
-          <div class="approval-actions">
-            <button type="button" class="button ghost" data-answer="deny">Deny</button>
-            <button type="button" class="button primary" data-answer="allow">Allow once</button>
-          </div>
-          <p class="approval-result" aria-live="polite"></p>
-        </div>
-        <figcaption>Try it: the card waits for you. Demo data.</figcaption>
-      </figure>
-      <ul class="facts">
-        <li><strong>What asks first</strong>Spending money or placing a bet, entering a password, submitting a form, signing in, acting on one of your accounts, changing your Mac, or visiting a site outside the plan.</li>
-        <li><strong>Permissions you can see</strong>Access you grant up front is listed in the workspace's chat, with a Revoke button.</li>
-        <li><strong>Guardrails on every run</strong>A run stops after a set number of steps or minutes. Text an agent reads on the web is treated as information, not instructions, and any file it changes outside its workspace is listed.</li>
-      </ul>
-    </section>
-
-    <section class="section" id="data" aria-labelledby="data-title">
-      <header class="section-head">
-        <h2 id="data-title">Your data stays on your Mac, with clear exceptions.</h2>
-        <p>Lima has no account and no cloud copy, and it collects no usage statistics or telemetry. Notes, chats and workspace history are kept in an encrypted store whose key is in your Keychain, with a week of encrypted backups.</p>
-      </header>
-      <ul class="ledger">
-        <li><span class="ledger-k">Your AI provider</span><span>Receives your messages and files, plus what agents read while working for you, such as pages they open. That's under your provider's terms; Lima doesn't proxy or copy it.</span></li>
-        <li><span class="ledger-k">Companion memory</span><span>Once a day, the Companion sends your recent requests and activity to your AI provider to write short notes about what you're working on. It's on by default; turn it off in Settings → Personal Memory.</span></li>
-        <li><span class="ledger-k">Your search engine</span><span>Gets what you search for, like any browser. Google is the default for new installs; you can change it.</span></li>
-        <li><span class="ledger-k">Updates</span><span>Lima downloads its signed updates without sending anything that identifies you.</span></li>
-        <li><span class="ledger-k">Private windows</span><span>Never recorded and never shown to agents.</span></li>
-      </ul>
-      <p class="more"><a href="/legal/privacy">Read the privacy policy</a> · <a href="/legal">All policies</a></p>
-    </section>
-
-    <!-- 08 Getting started -->
-    <section class="section" id="start" aria-labelledby="start-title">
-      <header class="section-head">
-        <h2 id="start-title">Get started in a few minutes.</h2>
-        <p>A short walkthrough opens the first time you start Lima. Every step can be skipped.</p>
-      </header>
-      <ol class="steps-big">
-        <li><strong>Install Lima</strong><span>Download it, drag it to Applications and open it. It's signed and notarized by Apple.</span></li>
-        <li><strong>Bring over your browser</strong><span>Import bookmarks, history and passwords from the browser you use now.</span></li>
-        <li><strong>Connect your AI, or skip it</strong><span>Lima finds Claude Code, Codex or OpenCode on your Mac, can install one for you, and checks that you're signed in.</span></li>
-        <li><strong>Choose your permissions</strong><span>Decide on Companion memory and optional access like Files and Accessibility. Each can change later.</span></li>
-        <li><strong>Try a first task</strong><span>A safe example: an agent reads a page and sums it up while you watch.</span></li>
-      </ol>
-      <div class="requirements">
-        <div>
-          <h3>What AI costs</h3>
-          <p>Lima is free. AI features use an agent you sign in to, with that provider's plan and pricing:</p>
-          <ul>
-            <li><strong>Claude Code</strong> with a Claude subscription or an Anthropic API key.</li>
-            <li><strong>Codex</strong> with a ChatGPT plan or an OpenAI API key.</li>
-            <li><strong>OpenCode</strong> with the model provider and key you choose.</li>
-          </ul>
-          <p class="muted">You don't need a terminal: the walkthrough installs the agent and opens its sign-in.</p>
-        </div>
-        <div class="download-card">
-          <h3>Lima for Mac</h3>
-          <dl class="spec">
-            <div><dt>Version</dt><dd data-version-plain>Latest release</dd></div>
-            <div><dt>Requires</dt><dd>macOS 14 or later, Apple Silicon (M1 or later)</dd></div>
-            <div><dt>Download</dt><dd data-size>About 230 MB</dd></div>
-            <div><dt>Price</dt><dd>Free</dd></div>
-          </dl>
-          <a class="button primary large" data-download href="/download"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Download for Mac</a>
-        </div>
+    <section class="feature" id="tabs" aria-labelledby="tabs-title">
+      <div class="feature-copy">
+        <h2 id="tabs-title">Keep what matters. Let the rest go.</h2>
+        <p>Lima's sidebar has a place for everything. <strong>Essentials</strong> and <strong>pinned tabs</strong> for the sites you live in, <strong>folders</strong> for projects, and <strong>temporary tabs</strong> for everything else.</p>
+        <dl class="pairs">
+          <div><dt>Clear All</dt><dd>One click closes every temporary tab. Tabs in a call, playing sound, downloading or holding unsent text stay put. Undo brings the rest back in order.</dd></div>
+          <div><dt>The Cleanup broom</dt><dd>Closes duplicates and blank tabs and groups related ones under a sensible name. Review Cleanup shows every change first, side by side.</dd></div>
+          <div><dt>Folder Rules</dt><dd>Optional. Tell a folder which sites belong in it, and Cleanup files them there.</dd></div>
+          <div><dt>Nothing lost</dt><dd>Cleared tabs wait in Recently Cleared for 30 days, even after you quit.</dd></div>
+        </dl>
+        <p class="more"><a href="/help/clear-all-and-cleanup">Clear All and Cleanup</a> · <a href="/help/tabs-and-folders">Tabs and folders</a></p>
       </div>
     </section>
 
-    <!-- How Lima compares -->
-    <section class="section" id="compare" aria-labelledby="compare-title">
-      <header class="section-head">
-        <h2 id="compare-title">One app instead of several.</h2>
-        <p>Lima puts your browser, your AI agents, notes and search in one place, so you aren't switching between separate apps.</p>
-      </header>
-      <div class="table-wrap">
-        <table class="compare">
-          <thead><tr><th scope="col">Capability</th><th scope="col">A typical browser</th><th scope="col">A standalone AI assistant</th><th scope="col">Lima</th></tr></thead>
-          <tbody>
-            <tr><th scope="row">Everyday browsing</th><td>Primary</td><td>Secondary or limited</td><td>Primary</td></tr>
-            <tr><th scope="row">AI help</th><td>Varies</td><td>Primary</td><td>Built in</td></tr>
-            <tr><th scope="row">Agents in their own tabs and workspaces</th><td>Varies</td><td>Varies</td><td>Core</td></tr>
-            <tr><th scope="row">Approval for sensitive steps</th><td>Varies</td><td>Varies</td><td>Core</td></tr>
-            <tr><th scope="row">Uses the AI agent you already have</th><td>Usually separate</td><td>Varies</td><td>Core</td></tr>
-            <tr><th scope="row">Notes with live values</th><td>Varies</td><td>Varies</td><td>Built in</td></tr>
-            <tr><th scope="row">Local, encrypted history</th><td>Varies</td><td>Varies</td><td>Core</td></tr>
-          </tbody>
-        </table>
+    <section class="feature split" id="command" aria-labelledby="command-title">
+      <div class="feature-copy">
+        <h2 id="command-title">⌘K does the rest.</h2>
+        <p>Every command and every setting, in one list you can type into. Search (⌘T) goes somewhere; ⌘K does something.</p>
+        <p>Search answers as you type: sums, units, currencies, time zones and colours. Switch to an open tab by typing part of its name.</p>
+        <p class="more"><a href="/help/command-palette">Search and ⌘K</a></p>
+      </div>
+      <div class="palette" aria-label="Example: the command palette with “clean” typed" role="img">
+        <div class="palette-field"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span>clean</span><kbd>⌘K</kbd></div>
+        <ul>
+          <li class="selected"><svg class="icon" aria-hidden="true"><use href="#i-broom"/></svg><span>Clean Up Tabs<small>Close duplicates and group related tabs</small></span></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-broom"/></svg><span>Review Cleanup<small>See every change before it happens</small></span></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg><span>Clear All Tabs<small>Close temporary tabs in this window</small></span></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span>Edit Folder Rules<small>Choose what each folder collects</small></span></li>
+        </ul>
+        <p class="palette-answer"><span>40 eur in usd</span><strong>$43.12</strong></p>
       </div>
     </section>
 
-    <!-- 09 About and support -->
-    <section class="section" id="about" aria-labelledby="about-title">
-      <header class="section-head">
-        <h2 id="about-title">About Lima</h2>
-      </header>
-      <ul class="grid-facts about">
-        <li><strong>Who makes it</strong><span>Lima is an independent, open-source project published by Liam Hosfeld under the MPL-2.0 license. The code is on <a href="https://github.com/hosfeldli/lima">GitHub</a>.</span></li>
-        <li><strong>Why it exists</strong><span>AI agents are most useful where your work already happens. Lima puts them in the browser, where you can see and steer them.</span></li>
-        <li><strong>How it's paid for</strong><span>Lima is free, with no paid tier. It shows no ads, sells no data and collects no telemetry.</span></li>
-        <li><strong>Security updates</strong><span>New Zen and Firefox releases are rebuilt into Lima automatically. Every update is signed, checked before it installs, and rolls out gradually.</span></li>
-        <li><strong>Get help</strong><span>Use Settings → Help &amp; support → Report a problem, open an <a href="https://github.com/hosfeldli/lima/issues">issue on GitHub</a>, or email <a href="mailto:lima.issues@gmail.com">lima.issues@gmail.com</a>.</span></li>
-        <li><strong>What's new</strong><span>Each update opens a What's New page in Lima. <a href="https://github.com/hosfeldli/lima/releases">Release notes</a> are on GitHub.</span></li>
-      </ul>
+    <section class="feature split reverse" id="notebook" aria-labelledby="notebook-title">
+      <div class="feature-copy">
+        <h2 id="notebook-title">A Notebook that's always one key away.</h2>
+        <p>Press <kbd>⌥⌘N</kbd> for a Quick Note. Press <kbd>⌥⌘S</kbd> to save the page you're on, or the text you selected, with a link back to it. Notes open in ordinary tabs, so you can pin them, file them in folders or read them beside a page.</p>
+        <p>The new editor turns Markdown into formatting as you type, and every note stays encrypted on your Mac.</p>
+        <p class="more"><a href="/help/notebook">The Notebook</a></p>
+      </div>
+      <div class="note" role="img" aria-label="Example: a note saved from a recipe page">
+        <p class="note-title">Pasta for Friday</p>
+        <ul class="note-list">
+          <li class="done"><span class="box" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>Pecorino, 100 g</li>
+          <li><span class="box" aria-hidden="true"></span>Black pepper, coarse</li>
+          <li><span class="box" aria-hidden="true"></span>Rigatoni</li>
+        </ul>
+        <blockquote>Toast the pepper first. It makes the sauce.</blockquote>
+        <p class="note-source">Saved from <span>Cacio e pepe · Serious Eats</span></p>
+      </div>
     </section>
 
-    <section class="section" id="faq" aria-labelledby="faq-title">
-      <header class="section-head"><h2 id="faq-title">Questions</h2></header>
+    <section class="feature split" id="rewind" aria-labelledby="rewind-title">
+      <div class="feature-copy">
+        <h2 id="rewind-title">Closed it? Rewind.</h2>
+        <p>Browsing Rewind keeps a timeline of the pages you closed and cleared, with a small picture of each, for 30 days. Search it, then put a page, or a whole folder, back where it was.</p>
+        <p>Thumbnails are never taken of sign-in, banking, mail or health pages, and private windows are never recorded.</p>
+        <p class="more"><a href="/help/timeline">The timeline</a></p>
+      </div>
+      <ol class="timeline" aria-label="Example: Browsing Rewind">
+        <li class="day">Today</li>
+        <li><span class="thumb t1" aria-hidden="true"></span><span><strong>Flights to Lisbon</strong><small>Recently Cleared · 4:12 PM</small></span></li>
+        <li><span class="thumb t2" aria-hidden="true"></span><span><strong>Tile samples · Fireclay</strong><small>Closed folder · Kitchen remodel</small></span></li>
+        <li class="day">Yesterday</li>
+        <li><span class="thumb t3" aria-hidden="true"></span><span><strong>The week in review</strong><small>Closed tab · 9:40 PM</small></span></li>
+      </ol>
+    </section>
+
+    <section class="feature" id="browser" aria-labelledby="browser-title">
+      <div class="feature-copy">
+        <h2 id="browser-title">Everything you expect from a browser, done carefully.</h2>
+      </div>
+      <dl class="ledger">
+        <div><dt><svg class="icon" aria-hidden="true"><use href="#i-camera"/></svg>Calls that work</dt><dd>Camera, microphone and screen sharing work on the first try. A tab in a call is never unloaded or cleared, and a Reset button fixes macOS permissions that went stale.</dd></div>
+        <div><dt>Zen underneath</dt><dd>Essentials, split view, Glance and compact mode behave as they do in Zen. Firefox add-ons install as usual, and security updates arrive as Zen ships them.</dd></div>
+        <div><dt>Feels native</dt><dd>The toolbar takes on the colour of the page you're reading, and the standard Mac shortcuts, menus and gestures all work.</dd></div>
+        <div><dt>Cleaner search pages</dt><dd>Hide AI answers and sponsored results on Google, Bing, DuckDuckGo, Yahoo and Brave, and Shorts on YouTube. Each is a switch, and it all runs on your Mac.</dd></div>
+        <div><dt>Apple Passwords</dt><dd>Passwords and passkeys saved with Apple fill in Lima through Apple's own iCloud Passwords add-on.</dd></div>
+        <div><dt>Move in</dt><dd>Import bookmarks from Safari, Chrome, Arc, Brave, Edge, Firefox or Zen. Lima reads them on your Mac, only when you ask.</dd></div>
+        <div><dt>Small tools</dt><dd>Calculator, formatter, password generator, emoji and symbols, and audio output, all in ⌘K. No dashboards.</dd></div>
+        <div><dt>Automations</dt><dd>A few steps you set up once, like opening a folder of tabs or running Cleanup. Deterministic, never a model.</dd></div>
+      </dl>
+    </section>
+
+    <section class="feature split reverse" id="mcp" aria-labelledby="mcp-title">
+      <div class="feature-copy">
+        <h2 id="mcp-title">No built-in AI. Bring your own, on your terms.</h2>
+        <p>Lima doesn't run models or chat. If you use an AI app like Claude or Cursor, you can let it connect to Lima over MCP. It's off until you turn it on.</p>
+        <ul class="checks">
+          <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Each app gets only what you allow: one kind of access, for one site or note folder, once or for longer.</li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Passwords, cookies, private windows and shell commands are never available to any app.</li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Every call is logged for 30 days, with Undo where a change can be reversed.</li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Lima can also use tools from MCP servers you add, as plain forms in ⌘K.</li>
+        </ul>
+        <p class="more"><a href="/help/connect-an-ai-app">Connect an AI app</a></p>
+      </div>
+      <div class="sheet" role="img" aria-label="Example: Lima asking whether Claude may read a page">
+        <p class="sheet-who"><svg class="icon" aria-hidden="true"><use href="#i-plug"/></svg>Claude</p>
+        <p class="sheet-q">Claude wants to read the page github.com/lima/issues/412.</p>
+        <div class="sheet-actions"><span class="button ghost small">Don't Allow</span><span class="button ghost small">Allow for This Site</span><span class="button primary small">Allow Once</span></div>
+      </div>
+    </section>
+
+    <section class="feature" id="privacy" aria-labelledby="privacy-title">
+      <div class="feature-copy">
+        <h2 id="privacy-title">Your browsing stays on your Mac.</h2>
+        <p>No account, no telemetry, and nothing recorded about how you use Lima. Notes and the timeline are encrypted with a key in your Keychain.</p>
+      </div>
+      <dl class="ledger compact">
+        <div><dt>Your search engine</dt><dd>Gets your searches, and suggestions while you type if they're on. Google is the default for new installs; choose any other.</dd></div>
+        <div><dt>Exchange rates</dt><dd>Fetched from the European Central Bank only when a search looks like money.</dd></div>
+        <div><dt>Updates</dt><dd>Signed, checked before they install, and downloaded without anything that identifies you.</dd></div>
+        <div><dt>Connected apps</dt><dd>Get only what you grant, and nothing at all until you turn connections on.</dd></div>
+      </dl>
+      <p class="more"><a href="/legal/privacy">Privacy Policy</a> · <a href="/help/privacy">Privacy help</a></p>
+    </section>
+
+    <section class="feature" id="faq" aria-labelledby="faq-title">
+      <h2 id="faq-title">Questions</h2>
       <div class="faq">
-        <details><summary>Do I need AI to use Lima?</summary><p>No. Skip AI setup and Lima is a complete browser with notes and search. You can connect an agent any time in Settings.</p></details>
-        <details><summary>Do I need to use the terminal?</summary><p>No. If none of Claude Code, Codex or OpenCode is on your Mac, the walkthrough offers to install one and opens its sign-in.</p></details>
-        <details><summary>Can I use my ChatGPT or Claude subscription?</summary><p>Yes, through the agent that provider makes: Codex signs in with a ChatGPT plan, and Claude Code with a Claude subscription. Both also accept an API key. Lima doesn't charge for AI; your provider's plan does.</p></details>
-        <details><summary>Can I bring my bookmarks and passwords?</summary><p>Yes. The walkthrough, or File → Import From Another Browser, brings over bookmarks, history and saved passwords from Chrome, Safari, Edge, Brave and other browsers.</p></details>
-        <details><summary>Do Firefox extensions work?</summary><p>Yes. Lima is built on Firefox, so Firefox add-ons install and run normally.</p></details>
-        <details><summary>Can I keep using my current browser?</summary><p>Yes. Lima doesn't need to be your default browser. Many people try it beside Chrome or Safari first. If you make it your default, Mini Lima keeps links from other apps out of your way.</p></details>
-        <details><summary>Can I use Lima without giving AI my browsing?</summary><p>Yes. Agents only see the pages in their own workspace and what you share with them, never private windows. Companion memory, which sends a daily summary of your activity to your AI provider, can be turned off in Settings.</p></details>
-        <details><summary>What happens if I quit Lima during a task?</summary><p>Agents work while Lima is open. If you quit in the middle of a task, the agent stops; open Lima and tell it to continue. Scheduled reports can keep running with Lima closed if you turn on Run in background in Settings.</p></details>
-        <details><summary>Does it use more battery?</summary><p>Browsing works like the Firefox engine it's built on. Agents add work only while they're running, and the work itself happens in your AI provider's service.</p></details>
-        <details><summary>Is Lima ready for daily use?</summary><p>Lima is updated often and tested before every release, including an install over the previous version. Updates roll out over a day, and a release with a problem can be pulled. You can report anything from Settings → Help &amp; support.</p></details>
-        <details><summary>Which Macs does Lima run on?</summary><p>Macs with Apple Silicon (M1 or later) running macOS 14 Sonoma or later. The download is about 230 MB.</p></details>
+        <details><summary>How is Lima different from Zen?</summary><p>Lima is Zen with more care for tabs and calls. It keeps Zen's behaviour and adds Clear All, the Cleanup broom, Folder Rules, ⌘K, the Notebook and Browsing Rewind, and it signs the app so macOS remembers your camera and microphone choices.</p></details>
+        <details><summary>Does Lima have AI?</summary><p>No. Lima doesn't run models, agents or chat. If you want an AI app to use your browser, you can connect it over MCP and choose exactly what it may do.</p></details>
+        <details><summary>I used AI chats in an older Lima. Where did they go?</summary><p>They're still on your Mac. Export them as Markdown in Settings → Data &amp; Backup. Activity that older versions recorded is offered once as an export when you upgrade, then deleted.</p></details>
+        <details><summary>Do Firefox extensions work?</summary><p>Yes. Lima is built on Firefox through Zen, so Firefox add-ons install and update normally.</p></details>
+        <details><summary>My camera or microphone doesn't work in a call.</summary><p>See <a href="/help/camera-and-microphone">Camera and microphone</a>. Most problems are a site permission or a macOS setting, and Lima has a test and a Reset button for both.</p></details>
+        <details><summary>Can I keep using my current browser?</summary><p>Yes. Lima doesn't need to be your default. Import your bookmarks and try it side by side.</p></details>
+        <details><summary>Which Macs does Lima run on?</summary><p>Macs with Apple Silicon (M1 or later) running macOS 14 Sonoma or later.</p></details>
       </div>
     </section>
 
-    <section class="section closing" aria-labelledby="closing-title">
+    <section class="closing" aria-labelledby="closing-title">
+      <img class="app-icon" src="/app-icon.png" alt="" width="96" height="96">
       <h2 id="closing-title">Try Lima beside your current browser.</h2>
       <div class="cta-row">
         <a class="button primary large" data-download href="/download"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Download for Mac</a>
@@ -441,7 +310,7 @@
 
   <footer class="foot">
     <p>Lima is built on <a href="https://zen-browser.app">Zen</a> and Firefox (MPL-2.0). Published by Liam Hosfeld.</p>
-    <p><a href="https://github.com/hosfeldli/lima">Source on GitHub</a> · <a href="/legal/privacy">Privacy</a> · <a href="/legal">Legal</a> · <a href="mailto:lima.issues@gmail.com">Contact</a> · <a href="/llms.txt">For AI assistants</a></p>
+    <p><a href="/help/">Help</a> · <a href="https://github.com/hosfeldli/lima">Source on GitHub</a> · <a href="/legal/privacy">Privacy</a> · <a href="/legal">Legal</a> · <a href="mailto:lima.issues@gmail.com">Contact</a> · <a href="/llms.txt">For AI assistants</a></p>
   </footer>
 </body>
 </html>
