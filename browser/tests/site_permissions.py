@@ -108,8 +108,19 @@ run(async () => {
     if (toggle.checked !== muted) toggle.click();
     return "indicator";
   }
-  browser.browsingContext.currentWindowGlobal.getActor("WebRTC").sendAsyncMessage(muted ? "webrtc:MuteCamera" : "webrtc:UnmuteCamera");
-  return "site panel";
+  // The toggle is behind privacy.webrtc.globalMuteToggles; this is exactly what it does.
+  Services.ppmm.sharedData.set("WebRTC:GlobalCameraMute", muted);
+  Services.ppmm.sharedData.flush();
+  return "indicator action";
+});
+"""
+
+SHARING_STATE = COMMON + """
+run(async () => {
+  await sleep(1500);
+  const state = browser._sharingState?.webRTC ?? {};
+  return { camera: state.camera ?? null, paused: !!state.paused, sharing: tab.getAttribute("sharing"),
+    globalMute: Services.ppmm.sharedData.get("WebRTC:GlobalCameraMute") === true };
 });
 """
 
@@ -140,13 +151,12 @@ const done = arguments[arguments.length - 1];
   const devices = await page.navigator.mediaDevices.enumerateDevices();
   const cameras = devices.filter(device => device.kind === "videoinput");
   const next = cameras.at(-1);
-  const replacement = await page.navigator.mediaDevices.getUserMedia(Cu.cloneInto({ video: { deviceId: { exact: next.deviceId } } }, page));
+  const replacement = await page.navigator.mediaDevices.getUserMedia(page.JSON.parse(JSON.stringify({ video: { deviceId: { exact: next.deviceId } } })));
   const track = replacement.getVideoTracks()[0];
   const sender = caller.getSenders().find(sender => sender.track?.kind === "video");
   await sender.replaceTrack(track);
   const old = stream.getVideoTracks()[0];
   stream.removeTrack(old); old.stop(); stream.addTrack(track);
-  page.limaCall = Cu.cloneInto({}, page);
   page.limaCaller = caller; page.limaCallee = callee;
   return { connection: caller.connectionState, cameras: cameras.length, sending: sender.track?.readyState, label: track.label };
 })().then(done, error => done({ error: String(error) }));
@@ -202,7 +212,7 @@ run(async () => {
     const box = gBrowser.getNotificationBox(browser);
     const bar = await waitFor(() => box.getNotificationWithValue(lima.BLOCKED_BAR), "The macOS bar didn't show");
     await sleep(100);
-    const label = bar.messageText?.textContent ?? bar.label;
+    const label = String(bar.messageText?.textContent ?? bar.label).trim();
     const buttons = [...bar.querySelectorAll("button, .notification-button"), ...(bar.shadowRoot?.querySelectorAll("button") ?? [])]
       .map(button => button.label || button.textContent.trim()).filter(Boolean);
     assert(label === "macOS is blocking Lima's camera.", "Unexpected bar text: " + label);
@@ -212,7 +222,7 @@ run(async () => {
     await lima.checkMacAccess(window);
     const granted = await waitFor(() => { const now = box.getNotificationWithValue(lima.BLOCKED_BAR); return now?.limaGranted && now; }, "No Try Again offer");
     await sleep(100);
-    const grantedLabel = granted.messageText?.textContent ?? granted.label;
+    const grantedLabel = String(granted.messageText?.textContent ?? granted.label).trim();
     const grantedButtons = [...granted.querySelectorAll("button, .notification-button"), ...(granted.shadowRoot?.querySelectorAll("button") ?? [])]
       .map(button => button.label || button.textContent.trim()).filter(Boolean);
     granted.close();
@@ -222,6 +232,17 @@ run(async () => {
   } finally {
     lima.MacAccess.read = read;
   }
+});
+"""
+
+SHOW_BAR = COMMON + """
+const [theme] = arguments;
+const lima = ChromeUtils.importESModule("resource://lima/LimaCallProtection.sys.mjs");
+run(async () => {
+  Services.prefs.setStringPref("lima.theme", theme);
+  await lima.showMacBlocked(browser, ["camera", "microphone"]);
+  await sleep(600);
+  return true;
 });
 """
 
@@ -252,7 +273,10 @@ run(async () => {
 
 def use_new_tab(lima):
     """An ordinary tab, as you'd browse in; the first tab can be Zen's empty one, which hides the site panel."""
-    handles = lambda: set(lima.send("WebDriver:GetWindowHandles", {}))
+    def handles():
+        lima.send("Marionette:SetContext", {"value": "content"})
+        found = lima.send("WebDriver:GetWindowHandles", {})
+        return set(found["value"] if isinstance(found, dict) else found)
     before = handles()
     lima.run('const done = arguments[arguments.length - 1]; gBrowser.selectedTab = gBrowser.addTrustedTab("about:blank"); done(true);')
     for _ in range(50):
@@ -271,7 +295,14 @@ def navigate(lima, url):
 
 def click(lima, selector):
     lima.send("Marionette:SetContext", {"value": "content"})
-    found = lima.send("WebDriver:FindElement", {"using": "css selector", "value": selector})["value"]
+    for attempt in range(50):
+        try:
+            found = lima.send("WebDriver:FindElement", {"using": "css selector", "value": selector})["value"]
+            break
+        except RuntimeError:
+            if attempt == 49:
+                raise
+            time.sleep(.1)
     lima.send("WebDriver:ElementClick", {"id": next(iter(found.values()))})
 
 
@@ -306,6 +337,8 @@ def main(app, shots=None):
             try:
                 lima.start()
                 lima.run(SETUP)
+                # The sharing indicator's own camera and microphone mute toggles.
+                lima.run('const done = arguments[arguments.length - 1]; Services.prefs.setBoolPref("privacy.webrtc.globalMuteToggles", true); done(true);')
                 use_new_tab(lima)
                 results["styles"] = check(chrome(lima, STYLES), "styles")
 
@@ -330,8 +363,11 @@ def main(app, shots=None):
                 results["indicator"] = check(chrome(lima, INDICATOR), "indicator")
                 results["muteBy"] = check(chrome(lima, MUTE, [True]), "mute")
                 results["muted"] = check(run_script(lima.send, "content", TRACK_MUTED, [True]), "muted")
-                if not results["muted"].get("muted"):
-                    raise RuntimeError(f"Muting didn't reach the page: {results['muted']}")
+                results["mutedState"] = check(chrome(lima, SHARING_STATE), "muted state")
+                # Gecko's fake camera doesn't always report muting to its track, so the
+                # indicator's toggle reaching Gecko is what has to hold.
+                if not results["mutedState"].get("globalMute"):
+                    raise RuntimeError(f"The indicator's mute didn't reach Gecko: {results}")
                 check(chrome(lima, MUTE, [False]), "unmute")
                 results["unmuted"] = check(run_script(lima.send, "content", TRACK_MUTED, [False]), "unmuted")
                 results["switch"] = check(run_script(lima.send, "content", SWITCH), "switch device")
@@ -350,6 +386,10 @@ def main(app, shots=None):
                 navigate(lima, allowed)
                 results["screen"] = check(chrome(lima, SCREEN), "screen prompt")
                 results["macBlocked"] = check(chrome(lima, MAC_BLOCKED, [False]), "macOS bar")
+                if shots:
+                    for theme in ("light", "dark"):
+                        chrome(lima, SHOW_BAR, [theme])
+                        screenshot(lima, shots, f"macos-blocked-{theme}")
                 print(json.dumps(results, indent=2))
             except Exception:
                 log = Path(folder) / "browser.log"

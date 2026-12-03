@@ -26,11 +26,18 @@ export async function cleanupState(browser) {
   try { return await actor.sendQuery("counts"); } catch { return null; }
 }
 
+/** Pages read the list from shared data: web content can't read the preference. */
+function shareOffSites() {
+  Services.ppmm.sharedData.set(lazy.OFF_SITES, Services.prefs.getStringPref(lazy.OFF_SITES, ""));
+  Services.ppmm.sharedData.flush();
+}
+
 /** Turns cleanup off or back on for the site in `browser`, and on its page now. */
 export function setCleanup(browser, on) {
   const host = browser.currentURI?.host;
   if (!host) return;
   Services.prefs.setStringPref(lazy.OFF_SITES, withSite(Services.prefs.getStringPref(lazy.OFF_SITES, ""), host, !on));
+  shareOffSites();
   actorFor(browser)?.sendAsyncMessage(on ? "on" : "off");
 }
 
@@ -96,6 +103,7 @@ export const LimaSiteInfo = {
   install(win) {
     if (win.limaSiteInfo) return;
     win.limaSiteInfo = true;
+    shareOffSites();
     win.addEventListener("popupshowing", event => {
       if (event.target.id === PANEL) paint(win).catch(error => Cu.reportError(error));
     });

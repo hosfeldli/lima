@@ -91,6 +91,17 @@ export const ENGINES = ["google", "bing", "duckduckgo", "yahoo", "brave"];
 /** Sites where you turned cleanup off from the site panel (LimaSiteInfo). */
 export const OFF_SITES = "lima.search.cleanOffSites";
 
+/** The hosts you turned cleanup off for. Web content processes can't read
+ * string preferences Gecko doesn't know (they read as empty), so the browser
+ * shares the list with them (LimaSiteInfo). */
+function offSitesList() {
+  try {
+    const shared = Services.cpmm?.sharedData?.get(OFF_SITES);
+    if (typeof shared === "string") return shared;
+  } catch {}
+  return Services.prefs.getStringPref(OFF_SITES, "");
+}
+
 /** The switches in Settings → Search. `engines`: where result filters apply.
  * `offSites`: hosts you turned cleanup off for. */
 export function settings() {
@@ -100,7 +111,7 @@ export function settings() {
     ads: Services.prefs.getBoolPref("lima.search.hideAds", true),
     shorts: Services.prefs.getBoolPref("lima.youtube.hideShorts", true),
     engines: new Set(listed.split(",").map(name => name.trim()).filter(Boolean)),
-    offSites: new Set(Services.prefs.getStringPref(OFF_SITES, "").split(",").map(name => name.trim()).filter(Boolean)),
+    offSites: new Set(offSitesList().split(",").map(name => name.trim()).filter(Boolean)),
   };
 }
 

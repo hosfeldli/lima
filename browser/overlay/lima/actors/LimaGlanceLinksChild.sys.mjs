@@ -5,17 +5,24 @@
 import { linkHeavy, previewClick } from "resource://lima-ui/site-info.sys.mjs";
 import { engineFor } from "resource://lima/actors/LimaSearchCleanChild.sys.mjs";
 
-const ZEN_KEY = "zen.glance.activation-method";
+const isAlt = pref => Services.prefs.getStringPref(pref, "").trim().toLowerCase() === "alt";
 
 export class LimaGlanceLinksChild extends JSWindowActorChild {
   handleEvent(event) {
-    if (event.type !== "click" || event.defaultPrevented || !event.altKey) return;
+    if (!event.altKey || event.defaultPrevented) return;
     // Zen's own ⌥ setting already previews every link.
-    if (Services.prefs.getStringPref(ZEN_KEY, "").trim().toLowerCase() === "alt") return;
+    if (isAlt("zen.glance.activation-method")) return;
     const link = event.composedPath().find(node => node.localName === "a" && node.href);
     const href = link?.href;
     if (!previewClick(event, href) || !this.listOfLinks()) return;
-    if (link.hash && link.href.split("#")[0] === this.document.location.href.split("#")[0]) return;
+    if (link.hash && href.split("#")[0] === this.document.location.href.split("#")[0]) return;
+    if (event.type === "mousedown") {
+      // Before Zen's click handler asks for a split view: make it a preview.
+      this.sendAsyncMessage("prefer", { url: href });
+      return;
+    }
+    // Zen splits on ⌥-click; the browser turns that split into the preview.
+    if (isAlt("zen.splitView.link-activation-method")) return;
     event.preventDefault();
     event.stopPropagation();
     this.sendAsyncMessage("open", { url: href });
