@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { releaseSections, sectionArt, topicOf } from "../overlay/lima/ui/whatsnew-art.sys.mjs";
 
@@ -20,4 +21,12 @@ test("each change gets its own deterministic illustration", () => {
   assert.doesNotMatch(sectionArt("<script>alert(1)</script> notes").svg, /script/, "note text never goes into the drawing");
   assert.equal(topicOf("Backups, export and problem reports"), "safety");
   assert.equal(topicOf("Something else entirely"), "sparkle");
+});
+
+test("the Lima 6 notes read as plain sections, none about built-in agents", () => {
+  const sections = releaseSections(readFileSync(new URL("../../docs/releases/v6.0.0.md", import.meta.url), "utf8"));
+  assert.ok(sections.length >= 8);
+  assert.equal(sections.find(section => /tidy/.test(section.title)).topic, "sidebar");
+  assert.equal(topicOf("Apps connect on your terms"), "connections");
+  for (const section of sections) assert.ok(section.body.length, section.title);
 });

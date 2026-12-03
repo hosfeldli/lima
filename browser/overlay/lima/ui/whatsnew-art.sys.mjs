@@ -1,7 +1,7 @@
 /* What's New, drawn automatically. A release's notes come from its commit
  * messages (one "## Subject" section per commit, its body underneath). Each
  * section gets a small illustration chosen from its words: a topic scene
- * (notes, search, sidebar, agents, updates, safety, music, fixes) in colours
+ * (notes, search, tabs, connections, updates, safety, music, fixes) in colours
  * seeded by its title, so every release looks different and nothing is drawn
  * by hand. Pure functions: no DOM, so they're tested in Node. */
 
@@ -28,8 +28,8 @@ export function releaseSections(markdown) {
 export const TOPICS = {
   notes: { label: "Notes", words: /\bnote|calculat|formula|value block|markdown|script|checklist|table/i },
   search: { label: "Search", words: /search|find|result|rank|scope/i },
-  sidebar: { label: "Sidebar", words: /sidebar|folder|tab\b|tabs\b|workspace|arrange|row|icon/i },
-  agents: { label: "Agents", words: /agent|chat|companion|\bpip\b|mascot|permission|guardrail|run\b/i },
+  sidebar: { label: "Tabs", words: /sidebar|folder|tab\b|tabs\b|broom|clean ?up|clear all|arrange|row|icon/i },
+  connections: { label: "Connections", words: /\bmcp\b|connect|integration|\bapps?\b|grant|access|permission/i },
   updates: { label: "Updates", words: /update|release|install|download|rollout|what.?s new/i },
   safety: { label: "Safety", words: /privacy|security|legal|backup|export|restore|safe|crash|report|log/i },
   music: { label: "Music", words: /music|spotify|audio|\bdj\b|volume/i },
@@ -81,7 +81,7 @@ const SCENES = {
     <rect x="80" y="24" width="120" height="110" rx="14" fill="var(--art-paper)" stroke="var(--art-ink)" stroke-width="2"/>
     ${[0, 1, 2, 3].map(i => `<rect x="${92 + (i % 2) * 10}" y="${38 + i * 22}" width="${r1(70 + rand() * 24)}" height="14" rx="5" fill="${i === 1 ? p.strong : p.soft}" opacity="${i === 1 ? 0.9 : 0.8}"/>`).join("")}
     <path d="M178 61l6 5-6 5" stroke="var(--art-ink)" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`,
-  agents: (p, rand) => `
+  connections: (p, rand) => `
     <rect x="70" y="30" width="140" height="96" rx="14" fill="var(--art-paper)" stroke="var(--art-ink)" stroke-width="2"/>
     <circle cx="86" cy="44" r="3.5" fill="var(--art-ink)" opacity=".4"/><circle cx="98" cy="44" r="3.5" fill="var(--art-ink)" opacity=".4"/>
     <rect x="86" y="58" width="${r1(70 + rand() * 30)}" height="14" rx="7" fill="${p.soft}"/>
