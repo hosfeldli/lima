@@ -1556,3 +1556,6 @@
   &[collapsed] .tabbrowser-tab:not([visuallyselected]) { display: none !important; }
 }
 :root[lima-window]:not([zen-sidebar-expanded="true"]) .zen-workspace-normal-tabs-section tab-group:not([split-view-group]) > .tab-group-label-container { display: none; }
+
+/* ⌘K → Show Site Settings: the permission it was opened for. */
+.permission-popup-permission-item[lima-focus] { outline: 2px solid var(--lima-focus-ring, var(--lima-signal)); outline-offset: -2px; border-radius: var(--lima-radius-row, 8px); }

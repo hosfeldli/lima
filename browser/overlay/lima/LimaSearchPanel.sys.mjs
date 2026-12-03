@@ -3,10 +3,11 @@ import { emptySections, rankCommands } from "resource://lima/ui/commands.sys.mjs
 import { buildSchemaForm, defaultValues, pruneValues } from "resource://lima/ui/schema-form.sys.mjs";
 import { SETTINGS, settingLabel, settingSchema } from "resource://lima/ui/settings-index.sys.mjs";
 import {
-  INITIAL_LIMIT, ResultSet, SCOPES, TARGETS, WEB_LIMIT, matchScore, navigationURL, sameNavigationURL,
+  INITIAL_LIMIT, ResultSet, SCOPES, TARGETS, WEB_LIMIT, navigationURL, openTabMatch,
   parseQuery, partialScopes, recentDestinations, scopeLabel, suggestionParts,
 } from "resource://lima/ui/search-ranking.sys.mjs";
-import { looksLikeCurrency, nativeTool } from "resource://lima/ui/search-tools.sys.mjs";
+import { CALCULATING_TOOLS, looksLikeCurrency, nativeTool } from "resource://lima/ui/search-tools.sys.mjs";
+import { rememberCalculation } from "resource://lima/ui/calculator.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -14,6 +15,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaAppearance: "resource://lima/LimaAppearance.sys.mjs",
   LimaCommands: "resource://lima/LimaCommands.sys.mjs",
   LimaMini: "resource://lima/LimaMini.sys.mjs",
+  LimaSiteSettings: "resource://lima/LimaSiteSettings.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   tabURL: "resource://lima/LimaTabs.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
@@ -36,6 +38,28 @@ export const PREFS = {
   source: name => `lima.search.sources.${name}`,
   tools: "lima.search.tools", recent: "lima.search.recent", webSuggestions: "lima.search.webSuggestions",
   dimming: "lima.search.dimming", suggest: "browser.search.suggest.enabled", rates: "lima.search.currencyRates",
+  calculations: "lima.calculator.history",
+};
+
+/** Recent calculations (⌘K → Calculator), kept in the profile and never
+ * from private windows. Clearing history clears them too. */
+export const CalculatorHistory = {
+  list() {
+    try {
+      const saved = JSON.parse(Services.prefs.getStringPref(PREFS.calculations, "[]"));
+      return Array.isArray(saved) ? saved.filter(entry => entry && typeof entry.expression === "string" && typeof entry.answer === "string") : [];
+    } catch { return []; }
+  },
+  add(entry) { Services.prefs.setStringPref(PREFS.calculations, JSON.stringify(rememberCalculation(this.list(), entry))); },
+  clear() { Services.prefs.clearUserPref(PREFS.calculations); },
+  watchHistoryClears() {
+    if (this.watching) return;
+    this.watching = true;
+    // Clear Recent History, and anything else that empties Places, takes
+    // the calculations with it.
+    Services.obs.addObserver(() => this.clear(), "browser:purge-session-history");
+    try { lazy.PlacesUtils.observers.addListener(["history-cleared"], () => this.clear()); } catch {}
+  },
 };
 export const SOURCE_DEFAULTS = { tabs: true, history: true, notes: true, files: false };
 const sourceOn = name => Services.prefs.getBoolPref(PREFS.source(name), SOURCE_DEFAULTS[name]);
@@ -432,6 +456,7 @@ class Panel {
     }
     this.view = null;
     if (target === "clipboard") return this.clipboardQuery(text, generation);
+    if (!target && text.startsWith("=")) return this.calculatorQuery(text);
     if (!text) {
       this.set.titles = ["Suggested", "Recent"];
       if (!target) this.set.setBest(this.contextActions());
@@ -491,19 +516,15 @@ class Panel {
     if (target === "web") return [this.webRow(text)];
     const rows = [];
     // A deterministic answer (2100 / 2, 5 km to mi) is the best match.
-    if (Services.prefs.getBoolPref(PREFS.tools, true)) {
-      const random = n => { const bytes = new Uint8Array(n); this.win.crypto.getRandomValues(bytes); return bytes; };
-      const tool = nativeTool(text, { random, rates: this.cachedRates() });
-      if (tool) rows.push({ key: `tool:${tool.tool}`, kind: "tool", icon: "calc", tool, title: tool.title, subtitle: tool.detail,
-        action: "Copy", inline: true, copyText: tool.copy, run: () => this.copy(tool.copy, tool.secret ? "Copied" : `Copied ${tool.copy}`) });
-    }
+    const tool = this.toolRow(text);
+    if (tool) rows.push(tool);
     const url = navigationURL(text);
-    const tabs = this.tabRows(text, { includeSelected: true });
+    // An open tab you mean (its address, its site, or its title) comes
+    // first as Switch to Tab, so Return doesn't open a duplicate.
+    const match = (url || !tool) && sourceOn("tabs") ? openTabMatch(text, this.tabRows(text)) : null;
+    if (match) rows.unshift({ ...match.tab, switchTo: true, subtitle: `Switch to tab · ${match.tab.host || match.tab.url}` });
     if (url) {
-      // The address is already open: switch to it instead of a duplicate.
-      const open = tabs.find(tab => sameNavigationURL(tab.url, url));
-      if (open) rows.push({ ...open, subtitle: `Open tab · ${open.host || url}` });
-      else {
+      if (!match) {
         const row = { key: `nav:${url}`, icon: "globe", title: text, subtitle: url, url, action: "Open", browser: true, run: () => this.openURL(url) };
         rows.push(row);
         const generation = this.generation;
@@ -513,13 +534,46 @@ class Panel {
           this.paint();
         });
       }
-    } else if (!rows.length && sourceOn("tabs")) {
-      const strong = tabs.filter(tab => !tab.selected && matchScore(text, tab.title, tab.url) >= 80)
-        .sort((a, b) => matchScore(text, b.title, b.url) - matchScore(text, a.title, a.url) || (b.lastUsed ?? 0) - (a.lastUsed ?? 0))[0];
-      if (strong) rows.push(strong);
     }
     if (!url) rows.push(this.webRow(text));
     return rows;
+  }
+
+  /** The inline answer for `text` (a sum, a conversion, a time, a colour),
+   * shown large; Return copies it and keeps it in the calculator's history. */
+  toolRow(text) {
+    if (!Services.prefs.getBoolPref(PREFS.tools, true)) return null;
+    const random = n => { const bytes = new Uint8Array(n); this.win.crypto.getRandomValues(bytes); return bytes; };
+    const tool = nativeTool(text, { random, rates: this.cachedRates() });
+    if (!tool) return null;
+    return { key: `tool:${tool.tool}`, kind: "tool", icon: "calc", tool, title: tool.title, subtitle: tool.detail,
+      action: "Copy", inline: true, copyText: tool.copy, run: () => {
+        this.copy(tool.copy, tool.secret ? "Copied" : `Copied ${tool.copy}`);
+        if (!this.private && CALCULATING_TOOLS.has(tool.tool)) {
+          CalculatorHistory.add({ expression: text.replace(/^=\s*/, ""), answer: tool.title, copy: tool.copy });
+        }
+      } };
+  }
+
+  /** "=" (⌘K → Calculator): the answer as you type, and your recent
+   * calculations below it. */
+  calculatorQuery(text) {
+    const expression = text.replace(/^=\s*/, "");
+    const sections = [];
+    const tool = expression ? this.toolRow(expression) : null;
+    if (tool) sections.push({ id: "best", title: "Answer", items: [tool] });
+    const needle = expression.toLowerCase();
+    const history = this.private ? [] : CalculatorHistory.list()
+      .filter(entry => !needle || entry.expression.toLowerCase().includes(needle) || entry.answer.toLowerCase().includes(needle))
+      .filter(entry => entry.expression.toLowerCase() !== needle).slice(0, 8);
+    if (history.length) {
+      sections.push({ id: "recent", title: "Recent calculations", items: history.map(entry => ({
+        key: `calc:${entry.expression}`, kind: "calculation", icon: "calc", title: entry.answer, subtitle: `${entry.expression} =`,
+        action: "Copy", inline: true, copyText: entry.copy, run: () => this.copy(entry.copy, `Copied ${entry.copy}`) })) });
+    }
+    if (expression) this.loadRates(expression);
+    this.view = { sections, text, frozen: false, calculator: true };
+    this.paint();
   }
 
   contextActions() {
@@ -833,6 +887,13 @@ class Panel {
     } else {
       const rows = rankCommands(text, { commands, context: this.pctx, recent, pinned }).map(entry => this.commandRow(entry.command, entry));
       sections = rows.length ? [{ id: "commands", title: "Commands", items: rows }] : [];
+      // "meet camera", "site settings": that site's permissions, first.
+      if (!mcpOnly) {
+        const site = lazy.LimaSiteSettings.commands(this.win, text, { onLater: () => {
+          if (this.isOpen && this.view && !this.expanded && this.text() === text) this.paletteQuery(text, { mcpOnly });
+        } }).map(command => ({ ...this.commandRow(command), valueLabel: command.valueLabel ?? null }));
+        if (site.length) sections.unshift({ id: "site", title: "Site settings", items: site });
+      }
     }
     if (mcpOnly && !text && !commands.some(command => command.mcp)) {
       sections = [{ id: "commands", title: "Connections", items: commands.map(command => ({ ...this.commandRow(command),
@@ -1011,7 +1072,7 @@ class Panel {
     let result;
     try {
       result = await command.run(ctx, values ?? {});
-      if (!this.private && !command.mcp) lazy.LimaCommands.remember(command.id);
+      if (!this.private && !command.mcp && !command.transient) lazy.LimaCommands.remember(command.id);
     } catch (error) {
       dump(`[lima] command ${command.id} failed: ${error?.message ?? error}\n`);
       this.running = false;
@@ -1404,7 +1465,8 @@ class Panel {
       nodes.push(space);
     }
     if (!this.items.length && !(this.set?.loading && !this.view)) {
-      const hint = this.target === "commands" && text ? "No commands or settings match" : text ? "No matches"
+      const hint = this.view?.calculator ? "Type a calculation, like 15% of 80 or 5 km to mi"
+        : this.target === "commands" && text ? "No commands or settings match" : text ? "No matches"
         : this.target ? `Type to search ${scopeLabel(this.target).toLowerCase()}` : EMPTY_HINT;
       nodes.push(el(doc, "div", { class: "lima-s-empty", text: hint }));
     }
@@ -1441,6 +1503,7 @@ class Panel {
       if (this.items.length > 1) parts.push(hint("↑↓", "Navigate"));
       if (item) parts.push(hint("↩", item.action ?? "Open"));
       if (item?.cmd?.openFull) parts.push(hint("⌘↩", "Full tool"));
+      if (item?.kind === "tab" && /^https?:/.test(item.url ?? "")) parts.push(hint("⌥↩", "New tab"));
       if (item?.closeTab) parts.push(hint("⌘⌫", "Close tab"));
       if (!this.view) parts.push(hint("⇥", "Scope"));
       if (item && (item.browser || item.kind === "tab" || item.cmd || item.setting)) parts.push(hint("→", "More"));
@@ -1571,6 +1634,12 @@ class Panel {
       if (this.expanded) this.collapse();
       const previous = this.items[Math.max(0, index - 1)]?.key;
       if (previous) this.select(previous);
+    } else if (event.key === "Enter" && event.altKey && !event.metaKey && (item?.browser || (item?.kind === "tab" && /^https?:/.test(item.url ?? "")))) {
+      // ⌥↩ opens a new tab, even for a page that's already open.
+      event.preventDefault();
+      this.overrideWhere = "new";
+      if (item.kind === "tab") this.activate({ ...item, browser: true, run: () => this.openURL(item.url) });
+      else this.activate(item);
     } else if (event.key === "Enter") {
       event.preventDefault();
       if (this.confirming) { this.runCommand(this.confirming); return; }
@@ -1656,6 +1725,7 @@ export const LimaSearchPanel = {
    * is open keeps the query and focuses the input. */
   install(win) {
     this.installAddressBar(win);
+    CalculatorHistory.watchHistoryClears();
     // Build the panel and load the command list while the window is idle,
     // so the first ⌘T or ⌘K shows within the 50 ms budget.
     win.requestIdleCallback?.(() => {
