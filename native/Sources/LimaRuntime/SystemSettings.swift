@@ -22,8 +22,10 @@ extension Runtime {
         register("system.openSettings") { params, context in
             try Self.requireLocalSettings(context)
             let pane = try params.string("pane")
-            guard let anchor = Self.settingsPanes[pane],
-                  let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)") else {
+            // Keyboard → Keyboard Shortcuts, where Spotlight's ⌘Space is changed.
+            let address = pane == "keyboard" ? "x-apple.systempreferences:com.apple.Keyboard-Settings.extension"
+                : Self.settingsPanes[pane].map { "x-apple.systempreferences:com.apple.preference.security?\($0)" }
+            guard let address, let url = URL(string: address) else {
                 throw BridgeError(.badRequest, "Unknown settings pane.")
             }
             let opened = await MainActor.run { NSWorkspace.shared.open(url) }

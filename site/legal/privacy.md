@@ -26,6 +26,7 @@ Today shows your notes, tabs and meetings from your Mac. Its weather comes from 
 Bookmarks, history, open tabs, saved site permissions and settings live in your browser profile on your Mac, as in Firefox. Each note also has a bookmark there, holding its title and folder, so your notes can be organized like bookmarks; the note itself stays in the encrypted store.
 
 Search, Cleanup, page cleanup (hiding AI answers, ads and Shorts on search pages), text extraction and note relationships are computed on your Mac; nothing is uploaded for them. When you run Cleanup in a normal window, it can compare the titles and addresses of the tabs it tidies with your Mac's on-device language model (Apple's NaturalLanguage framework) to group them by meaning; the result stays in memory and nothing is stored or sent. You can turn this off under Settings → Organization → Advanced.
+Search, Cleanup, page cleanup (hiding AI answers, ads and Shorts on search pages), text extraction and note relationships are computed on your Mac; nothing is uploaded for them. Scan Text on Screen reads only the area you choose, and Paste as Plain Text reads the clipboard only when you press ⇧⌘V; neither keeps or sends what it reads.
 
 Problem reports stay on your Mac too. When you create one in Settings, Lima writes it to a file (recent logs with email addresses, tokens, URL queries and your home folder removed) and opens an email draft. Nothing is sent unless you send that email yourself.
 

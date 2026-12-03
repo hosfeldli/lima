@@ -16,6 +16,9 @@ Lima is a Mac browser that keeps your browsing, notes and bookmarks on your Mac.
 - **PIN to open Lima**, only when turned on: a salted PBKDF2-SHA256 hash of the PIN and a count of wrong tries, in the encrypted store. Touch ID and the Mac password are checked by macOS (LocalAuthentication); Lima never sees them. Apps connected over MCP are refused while Lima is locked.
 - **Censor Mode** changes only what's drawn: pages' text nodes get scrambled copies (restored exactly when it ends), and form fields and editable text are blurred. Values, the clipboard and page data are untouched, and nothing is stored or sent.
 - **Cleanup's grouping by meaning** passes the titles and addresses of the tabs being tidied to macOS's on-device language model (NaturalLanguage) in Lima's runtime, only when you run Cleanup in a normal window. Nothing is stored or sent; the runtime keeps the results in memory until it quits. Off under Settings → Organization → Advanced.
+- **Scan Text on Screen** reads only the area you drag over, with macOS's text recognition on your Mac. The picture stays in memory (the last 20 scans) until Lima quits; the text goes nowhere unless you copy or save it. It needs Screen Recording, which Lima asks for only when you scan.
+- **Paste as plain text (⇧⌘V)** reads the clipboard only when you press it, cleans it in the browser and pastes it into the field you're in. A page never reads the clipboard through Lima on its own.
+- **Global shortcuts** (⌘Space, ⌥⌘V, ⇧⌘2) are registered by Lima's background helper while Lima is open. To say whether Spotlight already uses ⌘Space, Lima reads macOS's keyboard shortcut settings on your Mac.
 
 ## What leaves your Mac
 - **Websites** you visit, as in any browser. Link previews and note images are fetched once, without cookies. A live value in a note is fetched only when you press refresh, after Lima asks.

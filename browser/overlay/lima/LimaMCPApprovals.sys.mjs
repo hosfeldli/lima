@@ -13,6 +13,7 @@ const pending = new Map();
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
+  LimaFocusGuard: "resource://lima/LimaFocusGuard.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
 });
@@ -46,23 +47,14 @@ function ask(win, prompt) {
 
 const regular = item => !item.closed && !item.limaMini && !lazy.PrivateBrowsingUtils.isWindowPrivate(item);
 
-/** Resolves once Lima is the active app again (at once if it is). */
-function untilActive() {
-  return new Promise(resolve => {
-    const check = () => {
-      if (Services.focus.activeWindow || !pending.size) resolve();
-      else lazy.setTimeout(check, 500);
-    };
-    check();
-  });
-}
-
 async function present() {
   if (presenting) return;
   presenting = true;
   try {
     while (pending.size) {
-      await untilActive();
+      // Asked while you're in another app: the sheet waits until you come
+      // back to Lima instead of pulling you away.
+      await lazy.LimaFocusGuard.whenActive();
       if (!pending.size) break;
       const active = Services.focus.activeWindow;
       const win = active && regular(active) && active.gBrowser ? active

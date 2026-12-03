@@ -240,7 +240,10 @@ extension Runtime {
         register("capabilities.runs") { [unowned self] params, _ in
             try JSONValue.from(self.capabilities.recentRuns(limit: params.limit("limit", default: 100, maximum: 500)))
         }
-        register("system.openApp") { params, _ in
+        // Only from Lima's own windows (you clicked an app in Search): an
+        // app that connects to Lima can't bring another app forward.
+        register("system.openApp") { params, context in
+            guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Apps open from Lima's own windows.") }
             let path = try params.string("path")
             guard path.hasSuffix(".app"), FileManager.default.fileExists(atPath: path) else { throw BridgeError(.badRequest, "not an application") }
             let configuration = NSWorkspace.OpenConfiguration()

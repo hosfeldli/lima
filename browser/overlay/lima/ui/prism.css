@@ -2237,3 +2237,6 @@ button.import-undo:hover { background: color-mix(in srgb, var(--lima-signal) 26%
   .today.enter > :nth-child(4) { animation-delay: 90ms; } .today.enter > :nth-child(5) { animation-delay: 120ms; }
 }
 @keyframes today-in { from { opacity: 0; transform: translateY(4px); } }
+/* Settings → Shortcuts: whether a global shortcut works, under its card. */
+.settings-pane .shortcut-status > p { margin-block: 2px 0; }
+.settings-pane .shortcut-status .row { margin-block-start: 6px; }

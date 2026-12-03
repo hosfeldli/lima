@@ -189,7 +189,7 @@ export async function renderTools(app) {
       { icon: "check", hue: 150, title: "Smart tab cleanup", text: "The broom tidies your temporary tabs and sorts them into groups like Shopping or Development, with Undo. Or review every tab and choose what changes.",
         how: "Click the broom on the line above your open tabs.", actions: [["Review tabs", open("about:lima?view=cleanup")]] },
       { icon: "copy", hue: 170, title: "Clipboard history", text: "Everything you copied, searchable — text, links, code and colors.",
-        how: "⌘⇧V anywhere on your Mac.", actions: [["Open", () => bridge.browser("toolsOpen", { tool: "clipboard" }).catch(fail)]] },
+        how: "⌥⌘V in any app.", actions: [["Open", () => bridge.browser("toolsOpen", { tool: "clipboard" }).catch(fail)]] },
       { icon: "paragraph", hue: 20, title: "Text from the screen", text: "Select any part of the screen to get its text, tables, links, numbers and QR codes. Nothing leaves your Mac.",
         how: "⇧⌘2 anywhere (change it in Settings → Search).", actions: [["Select an area", extract]] },
     ]],

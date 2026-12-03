@@ -14,6 +14,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaAppearance: "resource://lima/LimaAppearance.sys.mjs",
   LimaCommands: "resource://lima/LimaCommands.sys.mjs",
+  LimaFocusGuard: "resource://lima/LimaFocusGuard.sys.mjs",
   LimaMini: "resource://lima/LimaMini.sys.mjs",
   LimaSiteSettings: "resource://lima/LimaSiteSettings.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
@@ -396,7 +397,7 @@ class Panel {
     this.input.setAttribute("aria-expanded", "false");
     this.setContext(null);
     this.suggester?.stop();
-    // Opened with ⌘⇧V from another app: Escape goes back there.
+    // Opened with a global shortcut (⌘Space, ⌥⌘V) from another app: Escape goes back there.
     if (this.summoned && restoreFocus) { this.summoned = false; lazy.LimaBridge.request("system.activatePrevious").catch(() => {}); return; }
     this.summoned = false;
     // Back to where Search was opened from.
@@ -677,13 +678,15 @@ class Panel {
   async historyRows(text, { bookmarksOnly = false, limit = 12 } = {}) {
     if (this.private) return [];
     const db = await lazy.PlacesUtils.promiseDBConnection();
+    // Gecko refuses a LIKE followed by anything but a binding (even a binding
+    // named :like), so each pattern is one.
     const like = `%${text.replace(/[\\%_]/g, c => `\\${c}`)}%`;
     const rows = await db.executeCached(
       `SELECT h.url, h.title, h.frecency, h.last_visit_date, (SELECT 1 FROM moz_bookmarks b WHERE b.fk = h.id LIMIT 1) AS bookmarked
          FROM moz_places h
-        WHERE h.hidden = 0 AND h.url NOT LIKE 'about:lima%' AND (h.title LIKE :like ESCAPE '\\' OR h.url LIKE :like ESCAPE '\\')
+        WHERE h.hidden = 0 AND h.url NOT LIKE :lima AND (h.title LIKE :pattern ESCAPE '\\' OR h.url LIKE :pattern ESCAPE '\\')
           ${bookmarksOnly ? "AND EXISTS (SELECT 1 FROM moz_bookmarks b WHERE b.fk = h.id)" : ""}
-        ORDER BY bookmarked DESC, h.frecency DESC LIMIT ${Math.max(1, Math.min(50, limit))}`, { like });
+        ORDER BY bookmarked DESC, h.frecency DESC LIMIT ${Math.max(1, Math.min(50, limit))}`, { pattern: like, lima: "about:lima%" });
     return rows.map(row => {
       const url = row.getResultByName("url");
       const bookmarked = !!row.getResultByName("bookmarked");
@@ -703,7 +706,9 @@ class Panel {
     this.set.loading = !this.private && recent;
     this.paint();
     if (this.private || !recent) return;
-    const tabs = this.tabRows().filter(tab => /^(https?:|about:lima\?)/.test(tab.url)).map(tab => ({ ...tab, when: tab.lastUsed }));
+    // Recent destinations come only from the places Settings lets Search look.
+    const tabs = target === "tabs" || (!target && sourceOn("tabs"))
+      ? this.tabRows().filter(tab => /^(https?:|about:lima\?)/.test(tab.url)).map(tab => ({ ...tab, when: tab.lastUsed })) : [];
     let rows = [];
     try {
       if (target === "tabs") rows = tabs;
@@ -711,7 +716,7 @@ class Panel {
         .map(row => ({ ...row, when: row.lastUsed || Date.now() - 1000 }));
       else if (target === "files" || target === "page" || target === "web" || target === "apps" || target === "mcp") rows = [];
       else {
-        const notes = await lazy.LimaBridge.request("notes.list").catch(() => []);
+        const notes = target === "notes" || sourceOn("notes") ? await lazy.LimaBridge.request("notes.list").catch(() => []) : [];
         const open = url => () => lazy.LimaTabs.openOrFocus(this.win, url);
         const noteRows = notes.filter(n => !n.trashed && !n.archived).map(n => {
           const url = `about:lima?note=${encodeURIComponent(n.id)}`;
@@ -730,7 +735,7 @@ class Panel {
 
   // MARK: Clipboard
 
-  /** @clipboard (⌘⇧V): what you copied, newest first, pinned on top. */
+  /** @clipboard (⌥⌘V): what you copied, newest first, pinned on top. */
   async clipboardQuery(text, generation) {
     const kinds = [[null, "All"], ["text", "Text"], ["link", "Links"], ["image", "Images"], ["code", "Code"]];
     this.scopeHint.hidden = false;
@@ -770,7 +775,7 @@ class Panel {
     this.paint();
   }
 
-  /** ↩ on a clipboard item: pasted into the app you came from (⌘⇧V), or
+  /** ↩ on a clipboard item: pasted into the app you came from (⌥⌘V), or
    * copied (inside Lima). */
   async useClip(entry, { plain = false } = {}) {
     if (this.summoned) {
@@ -1650,6 +1655,114 @@ class Panel {
   }
 }
 
+const SUMMONS = new Set(["ui.clipboardOpen", "ui.extractOpen", "ui.searchOpen"]);
+
+/** The window a global shortcut lands in: the front main window, else any. */
+function summonWindow() {
+  const usable = other => other && !other.closed && !other.document.documentElement.hasAttribute("lima-mini") && !lazy.PrivateBrowsingUtils.isWindowPrivate(other);
+  const front = Services.wm.getMostRecentWindow("navigator:browser");
+  return usable(front) ? front : [...Services.wm.getEnumerator("navigator:browser")].find(usable);
+}
+
+/** Runs the browser's own <key> for these keys (Zen's, or yours from
+ * about:keyboard), as if the global shortcut hadn't taken them. */
+export function runZenKey(win, letter, modifiers) {
+  const wanted = modifiers.split(",").sort().join(",");
+  const key = [...win.document.querySelectorAll("key")].find(node => (node.getAttribute("key") ?? "").toUpperCase() === letter &&
+    (node.getAttribute("modifiers") ?? "").split(/[,\s]+/).filter(Boolean).sort().join(",") === wanted && !node.hasAttribute("disabled"));
+  const command = key?.getAttribute("command");
+  const target = command ? win.document.getElementById(command) : key;
+  if (!target) return false;
+  if (command) target.doCommand();
+  else key.dispatchEvent(new win.Event("command"));
+  return true;
+}
+
+/** ⌘K → Scan Text on Screen, the sidebar's More menu and ⇧⌘2 anywhere:
+ * you drag over part of the screen and Lima reads the text there, on this
+ * Mac. The first time, it explains Screen Recording before macOS asks. */
+export async function scanScreenText(win) {
+  const toast = ChromeUtils.importESModule("resource://lima/LimaToast.sys.mjs");
+  const permission = await lazy.LimaBridge.request("capture.permission").catch(() => ({ screen: true }));
+  if (!permission?.screen) {
+    const choice = await new Promise(resolve => {
+      const card = toast.showToast(win, { tone: "ask", title: "Let Lima see your screen",
+        detail: "To read text from other apps, macOS needs Screen Recording for Lima. Turn it on in System Settings, then quit and reopen Lima. What you scan stays on this Mac.",
+        duration: 30000,
+        actions: [["Open System Settings", () => resolve("settings")], ["Scan Anyway", () => resolve("scan")]] });
+      if (!card) resolve("scan");
+      card?.querySelector(".lima-toast-actions button")?.classList.add("lima-toast-primary");
+      card?.querySelector(".lima-toast-close")?.addEventListener("click", () => resolve(null));
+    });
+    if (choice === "settings") {
+      // macOS shows its own prompt the first time; after that, the pane.
+      const asked = await lazy.LimaBridge.request("capture.requestPermission").catch(() => null);
+      if (!asked?.screen) lazy.LimaBridge.request("system.openSettings", { pane: "screen" }).catch(() => {});
+      return null;
+    }
+    if (choice !== "scan") return null;
+  }
+  let record;
+  try { record = await lazy.LimaBridge.request("capture.take", { mode: "region" }); }
+  catch { return null; } // You pressed Esc instead of choosing an area.
+  return showScan(win, record.id);
+}
+
+/** What a scan read, in a small sheet at the foot of the sidebar: the text
+ * to edit, Copy and Save to Notebook, and More for tables, links and QR codes. */
+export async function showScan(win, id) {
+  const toast = ChromeUtils.importESModule("resource://lima/LimaToast.sys.mjs");
+  const sheet = toast.openSheet(win, { tone: "ok", label: "Scanned text" });
+  if (!sheet) { openExtraction(win, id); return null; }
+  const doc = win.document;
+  const node = (tag, props = {}, ...children) => {
+    const element = doc.createElementNS(HTML, tag);
+    for (const [key, value] of Object.entries(props)) {
+      if (key === "text") element.textContent = value;
+      else if (key.startsWith("on")) element.addEventListener(key.slice(2), value);
+      else element.setAttribute(key, value);
+    }
+    element.append(...children.filter(Boolean));
+    return element;
+  };
+  sheet.paint(node("strong", { text: "Reading…" }));
+  sheet.popIn();
+  let result;
+  try { result = await lazy.LimaBridge.request("capture.extract", { id }); }
+  catch (error) { sheet.paint(node("strong", { text: "Couldn't read that" }), node("span", { text: friendlyError(error) })); return null; }
+  const text = (result?.text ?? "").trim();
+  if (!text) {
+    const permission = await lazy.LimaBridge.request("capture.permission").catch(() => ({ screen: true }));
+    sheet.paint(node("strong", { text: "No text found" }),
+      node("span", { text: permission?.screen ? "Try a larger area, or one with clearer text." : "macOS showed Lima only the desktop. Turn on Screen Recording for Lima in System Settings, then quit and reopen Lima." }),
+      permission?.screen ? null : node("div", { class: "lima-action-buttons" }, node("button", { type: "button", class: "primary",
+        onclick: () => lazy.LimaBridge.request("system.openSettings", { pane: "screen" }).catch(() => {}) }, "Open System Settings")));
+    return result;
+  }
+  const area = node("textarea", { class: "lima-scan-text", rows: String(Math.min(8, Math.max(3, text.split("\n").length))), "aria-label": "Scanned text", spellcheck: "false" });
+  area.value = text;
+  const status = node("span", { class: "lima-scan-status", role: "status" });
+  const copy = node("button", { type: "button", class: "primary", onclick: () => {
+    clipboard().copyString(area.value);
+    status.textContent = "Copied";
+  } }, "Copy");
+  const save = node("button", { type: "button", onclick: async () => {
+    save.disabled = true;
+    try {
+      const { saveToNotebook } = ChromeUtils.importESModule("resource://lima/LimaCommands.sys.mjs");
+      await saveToNotebook(win, area.value.split("\n")[0].slice(0, 60) || "Scanned text", area.value);
+      sheet.close();
+    } catch (error) { status.textContent = friendlyError(error); save.disabled = false; }
+  } }, "Save to Notebook");
+  if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) save.hidden = true;
+  const more = node("button", { type: "button", title: "Tables, links, QR codes and numbers", onclick: () => { sheet.close(); openExtraction(win, id); } }, "More…");
+  sheet.paint(node("strong", { text: `Scanned ${result.lines.length} line${result.lines.length === 1 ? "" : "s"}` }), area,
+    node("div", { class: "lima-action-buttons" }, copy, save, more), status);
+  area.focus();
+  area.select();
+  return result;
+}
+
 /** What a capture says, in Glance over the current page. */
 function openExtraction(win, id) {
   const url = `about:lima?view=extract&capture=${encodeURIComponent(id)}`;
@@ -1687,6 +1800,9 @@ export const LimaSearchPanel = {
   /** Timings from the last open and query, for tests and benchmarks. */
   metrics(win) { return { ...(panels.get(win)?.metrics ?? {}) }; },
 
+  /** The window's panel, for tests (settings_controls.py). */
+  panelFor(win) { return panels.get(win) ?? null; },
+
   /** Lima Search as the address bar: ⌘L and clicks on Zen's URL bar open it
    * with the current address selected, opening pages in this tab. */
   openAddress(win) {
@@ -1721,6 +1837,23 @@ export const LimaSearchPanel = {
     });
   },
 
+  /** A global shortcut you pressed (the runtime's `ui.*Open` events). */
+  summon(win, { event, data } = {}) {
+    // ⌥⌘V pressed in Lima itself: the keys stay Zen's (split view).
+    if (event === "ui.clipboardOpen" && data?.limaFront && runZenKey(win, "V", "accel,alt")) return "zen";
+    lazy.LimaFocusGuard.permit();
+    win.focus();
+    if (event === "ui.extractOpen") {
+      if (typeof data?.id === "string") showScan(win, data.id);
+      return "scan";
+    }
+    // From another app, Escape goes back there.
+    const summoned = !data?.limaFront;
+    if (event === "ui.searchOpen") LimaSearchPanel.open(win, "", { summoned });
+    else LimaSearchPanel.open(win, "", { target: "clipboard", summoned });
+    return event === "ui.searchOpen" ? "search" : "clipboard";
+  },
+
   /** ⌘T and Zen's "New Tab" become Lima Search. Pressing ⌘T again while it
    * is open keeps the query and focuses the input. */
   install(win) {
@@ -1749,19 +1882,14 @@ export const LimaSearchPanel = {
         else history.append(item);
       }
     }
-    // ⌘⇧V anywhere (the runtime's shortcut helper): clipboard history in the
-    // front Lima window.
+    // Lima's global shortcuts (the runtime's shortcut helper), handled in
+    // the front Lima window: ⌘Space opens Lima Search, ⌥⌘V clipboard
+    // history and ⇧⌘2 reads text from the screen. You pressed a Lima
+    // shortcut, so its window may come forward (LimaFocusGuard).
     if (!win.limaClipboardListener && !lazy.PrivateBrowsingUtils.isWindowPrivate(win)) {
       win.limaClipboardListener = true;
       const off = lazy.LimaBridge.onEvent(message => {
-        if (message.event !== "ui.clipboardOpen" && message.event !== "ui.extractOpen") return;
-        const front = Services.wm.getMostRecentWindow("navigator:browser");
-        const main = front && !front.document.documentElement.hasAttribute("lima-mini") && !lazy.PrivateBrowsingUtils.isWindowPrivate(front) ? front
-          : [...Services.wm.getEnumerator("navigator:browser")].find(other => !other.document.documentElement.hasAttribute("lima-mini") && !lazy.PrivateBrowsingUtils.isWindowPrivate(other));
-        if (main !== win) return;
-        win.focus();
-        if (message.event === "ui.extractOpen") { if (typeof message.data?.id === "string") openExtraction(win, message.data.id); return; }
-        LimaSearchPanel.open(win, "", { target: "clipboard", summoned: true });
+        if (SUMMONS.has(message.event) && summonWindow() === win) LimaSearchPanel.summon(win, message);
       });
       win.addEventListener("unload", off, { once: true });
     }

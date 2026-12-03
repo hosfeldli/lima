@@ -2,7 +2,7 @@
 """Writing and organizing in the Notes editor, in packaged Lima.
 
 IME composition (Japanese and Chinese), spell-check and VoiceOver roles,
-pasting Markdown-looking text (and ⇧⌘V as plain text), dragging an image to
+pasting Markdown-looking text (and ⇧⌘V as plain text, Markdown removed), dragging an image to
 size it, a fast keyboard slash menu, [[ links, the outline, the word count,
 Find and Replace, "Linked from", Export as PDF, Pin to Sidebar, Open Today's
 Note, Quick Note beside the page (⌘W closes just the note), and blocks that
@@ -176,7 +176,18 @@ def paste(session, failures, results):
     session.keys((META, "v"))
     converted = session.content("await wait(100); return page.limaNoteEditor.markdown();")
     session.keys((META, "a"), "x", (META, "a"))
-    session.keys((META, SHIFT, "v"))
+    # ⇧⌘V as macOS delivers it, through the window: Lima's Paste as Plain
+    # Text (LimaPastePlain) pastes the words without the Markdown.
+    session.chrome("""
+      const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+      tip.beginInputTransactionForTests(window);
+      const meta = new KeyboardEvent("", { key: "Meta", code: "MetaLeft" });
+      const shift = new KeyboardEvent("", { key: "Shift", code: "ShiftLeft" });
+      const v = new KeyboardEvent("", { key: "V", code: "KeyV", keyCode: 86 });
+      tip.keydown(meta); tip.keydown(shift); tip.keydown(v); tip.keyup(v); tip.keyup(shift); tip.keyup(meta);
+      await new Promise(resolve => setTimeout(resolve, 500));
+      return true;
+    """)
     plain = session.content("await wait(100); return page.limaNoteEditor.markdown();")
     session.chrome("""
       Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(args.text);
@@ -185,8 +196,9 @@ def paste(session, failures, results):
     session.keys((META, "a"), (META, "v"))
     code = session.content("await wait(100); return page.limaNoteEditor.markdown();")
     check(converted == "# Trip\n\n- passport\n- tickets\n\n> pack light\n", f"⌘V of Markdown gave {converted!r}", failures)
-    check(plain.startswith("# Trip") and "<h1" not in plain and session.content('return !document.querySelector(".ProseMirror h1");'),
-          f"⇧⌘V should paste text, gave {plain!r}", failures)
+    check(plain.startswith("Trip") and "passport" in plain and "#" not in plain and "- " not in plain
+          and session.content('return !document.querySelector(".ProseMirror h1, .ProseMirror li");'),
+          f"⇧⌘V should paste plain text without Markdown, gave {plain!r}", failures)
     check(code.startswith("function go() {") and "```" not in code, f"code pasted as {code!r}", failures)
     results["paste"] = {"markdown": converted.startswith("# Trip"), "plainWithShift": not session.content('return !!document.querySelector(".ProseMirror h1");'), "codeKept": "```" not in code}
 

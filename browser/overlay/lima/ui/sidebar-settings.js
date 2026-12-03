@@ -15,23 +15,21 @@ export function sidebarFeatureCards() {
   const close = el("select", { disabled: true }, [
     ["hover", "On hover or keyboard focus"], ["always", "Always"], ["never", "Never"],
   ].map(([value, text]) => el("option", { value, text })));
-  const density = el("select", { disabled: true }, [["22", "Compact"], ["28", "Balanced"], ["34", "Comfortable"], ["custom", "Custom"]]
-    .map(([value, text]) => el("option", { value, text, disabled: value === "custom" })));
   const width = el("input", { type: "number", min: 200, max: 360, step: 1, disabled: true });
-  const controls = { density, width, tabPreviews: previews, showDomains: domains, showGuides: guides, lazyRows: lazy, closeButtons: close };
+  // Tab height is the Tab size card above, with its preview.
+  const controls = { width, tabPreviews: previews, showDomains: domains, showGuides: guides, lazyRows: lazy, closeButtons: close };
   const showStatus = message => {
     status.textContent = message;
     status.hidden = !message;
   };
   const writeValue = (control, value) => {
     if (control.type === "checkbox") control.checked = value === true;
-    else if (control === density) control.value = [22, 28, 34].includes(value) ? String(value) : "custom";
     else control.value = value;
   };
   for (const [key, control] of Object.entries(controls)) {
     control.addEventListener("change", async () => {
       control.disabled = true;
-      const value = control.type === "checkbox" ? control.checked : control === width || control === density ? Number(control.value) : control.value;
+      const value = control.type === "checkbox" ? control.checked : control === width ? Number(control.value) : control.value;
       try {
         const prefs = await bridge.browser("sidebarPrefs", { key, value });
         writeValue(control, prefs[key]);
@@ -59,7 +57,7 @@ export function sidebarFeatureCards() {
     catch { showStatus("Couldn’t restore sidebar appearance."); }
   } }, "Restore defaults");
   return [
-    ["Sidebar appearance", el("div", {}, el("label", { class: "row" }, "Tab density", density), el("label", { class: "row" }, "Sidebar width", width, "px"),
+    ["Sidebar appearance", el("div", {}, el("label", { class: "row" }, "Sidebar width", width, "px"),
       previewRow, domainRow, guideRow, el("label", { class: "row" }, "Tab close buttons", close), lazyRow, restore, status)],
   ];
 }

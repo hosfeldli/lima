@@ -63,7 +63,7 @@ export async function renderExtract(app, id) {
   app.replaceChildren(
     bar("Extracted text", tabs, status,
       el("button", { onclick: () => { bridge.copy(asText()); status.textContent = "Copied"; } }, "Copy"),
-      el("button", { onclick: saveNote }, "Save to note"),
+      el("button", { onclick: saveNote }, "Save to Notebook"),
       el("button", { onclick: exportCSV }, "Export table"),
       el("button", { onclick: () => bridge.browser("searchText", { text: asText().slice(0, 300) }).catch(() => {}) }, "Search")),
     el("main", { class: "page extract-page" }, uncertain, body));

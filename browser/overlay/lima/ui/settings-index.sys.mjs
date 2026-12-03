@@ -27,7 +27,7 @@ export const SETTINGS = [
 
   // Browsing
   { id: "unload-after", title: "Unload Background Tabs After", description: "Minutes before an unused tab sleeps (0 never)", section: "browsing",
-    pref: "lima.tabs.unloadAfterMinutes", type: "int", default: 30, min: 0, max: 1440, unit: "minutes", aliases: ["sleep tabs", "unload tabs", "discard tabs", "memory"] },
+    pref: "lima.tabs.unloadAfterMinutes", type: "int", default: 0, min: 0, max: 1440, unit: "minutes", aliases: ["sleep tabs", "unload tabs", "discard tabs", "memory"] },
   { id: "hide-search-ai", title: "Hide AI Answers in Search Results", description: "Remove AI overviews from search engine pages", section: "browsing",
     pref: "lima.search.hideAI", type: "bool", default: true, aliases: ["ai overview", "google ai"] },
   { id: "hide-search-ads", title: "Hide Ads in Search Results", description: "Remove sponsored results from search engine pages", section: "browsing",

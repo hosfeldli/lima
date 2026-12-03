@@ -44,6 +44,8 @@ export const LimaStartup = {
   init() {
     if (initialized) return;
     initialized = true;
+    // Lima never takes focus from another app on its own (LimaFocusGuard).
+    step("focus guard", () => ChromeUtils.importESModule("resource://lima/LimaFocusGuard.sys.mjs").LimaFocusGuard.start());
     step("command line", () => ChromeUtils.importESModule("resource://lima/LimaCommandLine.sys.mjs").LimaCommandLine.register());
     step("blocked sites", () => ChromeUtils.importESModule("resource://lima/LimaBlockedSites.sys.mjs").LimaBlockedSites.start());
     // Gecko builds its accessibility tree only once a client asks, so the
@@ -78,6 +80,17 @@ export const LimaStartup = {
         child: { esModuleURI: "resource://lima/actors/LimaPageChild.sys.mjs", events: { copy: {}, pageshow: {} } },
         matches: ["http://*/*", "https://*/*"],
         messageManagerGroups: ["browsers"],
+        safeForUntrustedWebProcess: true,
+      });
+      // ⇧⌘V: plain text into the focused field of any frame, Lima's pages
+      // included. It hears keys after the page's own listeners.
+      ChromeUtils.registerWindowActor("LimaPastePlain", {
+        parent: { esModuleURI: "resource://lima/actors/LimaPastePlainParent.sys.mjs" },
+        child: { esModuleURI: "resource://lima/actors/LimaPastePlainChild.sys.mjs", events: { keydown: { mozSystemGroup: true } } },
+        allFrames: true,
+        messageManagerGroups: ["browsers"],
+        // A page gets the clipboard only right after you press ⇧⌘V in it
+        // (LimaPastePlain.pressed), never on its own.
         safeForUntrustedWebProcess: true,
       });
       // Search results without AI answers or ads, YouTube without Shorts (Settings → Browsing).

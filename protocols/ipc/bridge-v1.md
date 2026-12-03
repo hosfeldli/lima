@@ -116,6 +116,12 @@ On the first launch with stored activity, browser chrome shows one notification 
 
 `notes.attachment.capturePDF { url }` is a browser-only capture method for public HTTPS documents and loopback previews. It validates a PDF signature, stores the file in the encrypted Notebook attachment store and returns `{ id }`. The size limit accounts for base64 expansion in subsequent attachment replies.
 
+### Global shortcuts and screen text
+
+The runtime starts `lima-host clipboard-shortcut` (the background-only helper) with the shortcuts that are on: `--clipboard` (⌥⌘V, while clipboard history records), `--extract <spec>` (default `cmd+shift+2`) and `--search <spec>` (default `cmd+space`). A spec is modifiers and one key joined by `+` (`cmd`, `shift`, `alt`, `ctrl`; a letter, a digit or `space`); it needs ⌘ or ⌃, except ⌥Space. The helper reports the shortcuts macOS refused with `shortcuts.report { failed: [name] }` and, when one is pressed, calls `clipboard.summon`, `extract.summon` or `search.summon`. Those bring Lima forward only when it isn't already in front, then broadcast `ui.clipboardOpen { limaFront }`, `ui.extractOpen { id }` or `ui.searchOpen { limaFront }`.
+
+`shortcuts.search { value? }` and `shortcuts.extract { value? }` read or set a shortcut (`""` turns it off). `shortcuts.status` returns `{ search, extract: { shortcut, registered, spotlight }, clipboard: { shortcut, registered } }`; `spotlight` is true while macOS's Spotlight shortcut uses the same keys. `capture.permission` returns `{ screen }` (Screen Recording, without asking) and `capture.requestPermission` asks macOS once. All of these are browser-origin only. `system.openSettings` also takes `pane: "keyboard"` (Keyboard Shortcuts). `system.openApp` and `media.control { action: "open" }` are browser-origin only, so a connected app can't bring another app forward.
+
 ### Apps that connect to Lima (inbound MCP)
 
 Off until Settings → Integrations → "Let apps connect to Lima" (browser-only `mcp.external { enabled? }`). While it's off, `host.identify` with origin `mcp` and every request on an identified connection fail with `not_authorized`; turning it off ends every live session and pending sheet. There is no network listener: apps connect through `lima-host mcp` over stdio.

@@ -18,6 +18,26 @@ The top row answers simple questions right away:
 
 To narrow a search, type `@` and pick a scope such as `@tabs`, `@notes`, `@history` or `@bookmarks`.
 
+Settings → Browsing → Universal Search chooses where Search looks (tabs, bookmarks and history, notes, files on this Mac), whether it shows calculations, recent places and search suggestions, and how much it dims the page behind it.
+
+## Search from any app (⌘Space)
+Press **⌘Space** in any app while Lima is open, and Lima Search comes up in your Lima window. What you pick opens in Lima; **Esc** takes you back to the app you were in.
+
+macOS uses ⌘Space for Spotlight. While it does, macOS keeps the shortcut for Spotlight, and Settings → Shortcuts says so. Either change Spotlight's shortcut (**Open Keyboard Shortcuts…** takes you to System Settings → Keyboard → Keyboard Shortcuts → Spotlight), or choose another shortcut for Lima, such as **⌥Space**. You can also turn it off there.
+
+## Paste as plain text (⇧⌘V)
+Press **⇧⌘V** to paste what you copied as plain text, on any page and in Lima's own fields. Lima removes formatting, Markdown (`**bold**`, `# headings`, `[links](…)`, list markers), invisible characters such as zero-width spaces, and odd spacing, and joins lines that were wrapped in the middle of a sentence. In a one-line field, everything goes on one line. Undo takes it back. A site with its own ⇧⌘V keeps it.
+
+Clipboard history, when it's on, opens with **⌥⌘V** in any app. In Lima itself, ⌥⌘V stays Zen's vertical split; open clipboard history with `@clipboard` in Search or **Clipboard History** in ⌘K.
+
+## Scan text on screen (⇧⌘2)
+Choose **Scan Text on Screen** in ⌘K or the sidebar's **More** menu, or press **⇧⌘2** in any app, then drag over any part of the screen. Lima reads the text there, on your Mac, and shows it in a small card with **Copy** and **Save to Notebook**. **More…** shows tables, links, QR codes and numbers it found.
+
+The first time, Lima explains that macOS needs **Screen Recording** for Lima to read other apps' windows. Turn it on in System Settings → Privacy & Security → Screen Recording, then quit and reopen Lima. You can change or turn off the shortcut in Settings → Shortcuts.
+
+## Lima stays in the background
+Lima never takes you away from the app you're using. Updates, tips, downloads, automations and requests from connected apps wait until you come back to Lima. Lima comes forward only when you ask: a Lima shortcut such as ⌘Space, or a link you open from another app.
+
 ## The command palette (⌘K)
 Press **⌘K** and type what you want to do in plain words. For example:
 - **Clear All Tabs**, **Clean Up Tabs**, **Review Cleanup**

@@ -26,6 +26,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaPasteTab: "resource://lima/LimaPasteTab.sys.mjs",
   LimaSearchPanel: "resource://lima/LimaSearchPanel.sys.mjs",
   prepareTabSimilarity: "resource://lima/LimaBrowsingRewind.sys.mjs",
+  scanScreenText: "resource://lima/LimaSearchPanel.sys.mjs",
   LimaSidebarOrganize: "resource://lima/LimaSidebarOrganize.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   LimaZen: "resource://lima/LimaZenAdapter.sys.mjs",
@@ -1040,6 +1041,7 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
     integrations: ["integrations", () => launch("about:lima?view=integrations&section=connections")],
     bookmarks: ["bookmark", () => win.PlacesCommandHook.showPlacesOrganizer("AllBookmarks")],
     screenshot: ["studio", () => launch("about:lima?tool=screenshot.region")],
+    scan: ["screen", () => { lazy.scanScreenText(win).catch(error => failed(win, "Scan Text", error)); }],
     clipboard: ["copy", () => lazy.LimaSearchPanel.open(win, "", { target: "clipboard" })],
     settings: ["sliders", () => launch("about:lima?view=integrations")],
   };

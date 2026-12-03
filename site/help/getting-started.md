@@ -28,7 +28,7 @@ See [Tabs and folders](/help/tabs-and-folders) for how they fit together.
 | ⌥⌘S | Save the page or selection to the Notebook |
 | ⇧⌘T | Reopen the tab you just closed |
 
-Every other shortcut is the one you know from Safari, Chrome or Firefox. You can change them in Settings → Shortcuts.
+Lima adds a few more: ⌘Space opens Lima Search from any app, ⇧⌘V pastes as plain text, and ⇧⌘2 scans text on screen (see [Search and ⌘K](/help/command-palette)). Every other shortcut is the one you know from Safari, Chrome or Firefox. You can change them in Settings → Shortcuts.
 
 ## Make Lima your default browser
 Open Settings (⌘,) → General → **Startup and default browser**, then choose **Make Default…**. Lima never asks on its own.
