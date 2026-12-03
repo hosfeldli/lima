@@ -5,7 +5,8 @@ import { SETTLE } from "./motion.sys.mjs";
  * because module scripts cannot load cross-origin into about:lima. */
 import { bridge, call, el, icon, loadPrefs, setPage } from "./lib.js";
 import { LIMA_PAGES, limaPage, pageURL } from "./lima-pages.sys.mjs";
-import { renderActivity, renderAutomations, renderBrowsingRewind, renderRun, renderTools } from "./home.js";
+import { renderActivity, renderAutomations, renderRun, renderTools } from "./home.js";
+import { renderBrowsingRewind } from "./rewind.js";
 import { renderCleanup } from "./cleanup.js";
 import { renderIndex, renderNote, renderNoteGraph, renderNotesHelp } from "./notes.js";
 import { renderExtract } from "./extract.js";

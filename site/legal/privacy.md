@@ -9,7 +9,7 @@ Your notes are kept in an encrypted store whose key is in your macOS Keychain. T
 
 The same encrypted store keeps, all on your Mac:
 - **Notebook**: your notes, canvases, their revisions and attachments, and pages and selections you save with Save to Notebook.
-- **Browsing Rewind (the timeline)**: pages you closed or cleared, with the folder they were in and a small thumbnail of the page, for 30 days (up to 3,000 pages). Thumbnails are never taken of pages that look like sign-in, payment, bank, mail or health pages, or of sites you exclude, and you can turn them off under Thumbnails in Browsing Rewind. Private windows are never recorded.
+- **Browsing Rewind (the timeline)**: pages you closed, cleared or archived, with the folder they were in, for 30 days (up to 10,000 entries), and a small encrypted picture of pages you looked at or closed, within the space you choose (200 MB to start, oldest first). Pictures are never taken of pages that look like sign-in, payment, bank, mail or health pages, or of sites you exclude. You can turn them off under Privacy & Security → Advanced, and clearing History deletes them. Private windows are never recorded.
 - **Clipboard history**, only if you turn it on: what you copy, for 7 days by default. Password managers, apps you exclude, items apps mark as passwords or one-time codes, and text that looks like a key or token are never kept.
 - **Automations** you create, with their run history, and the grants and 30-day activity log of apps you connect over MCP.
 

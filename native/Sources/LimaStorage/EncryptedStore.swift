@@ -183,6 +183,22 @@ public actor EncryptedStore {
         }
     }
 
+    // MARK: Sealed files kept outside the store
+
+    /// Seals bytes with the store's key for a file a service keeps itself
+    /// (for example Browsing Rewind's thumbnails, which stay out of backups).
+    public func seal(_ data: Data, label: String) throws -> Data {
+        try AES.GCM.seal(data, using: key, authenticating: Self.aad("sealed", label)).combined!
+    }
+
+    public func unseal(_ sealed: Data, label: String) throws -> Data {
+        do {
+            return try AES.GCM.open(AES.GCM.SealedBox(combined: sealed), using: key, authenticating: Self.aad("sealed", label))
+        } catch {
+            throw StoreError.integrity(collection: "sealed", id: label)
+        }
+    }
+
     // MARK: Plumbing
 
     private func open<T: Decodable>(_ type: T.Type, stmt: OpaquePointer?, column: Int32, collection: String, id: String) throws -> T {

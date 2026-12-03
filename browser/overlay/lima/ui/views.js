@@ -111,6 +111,7 @@ export async function renderIntegrations(app, section) {
         privacySummary(), policyLinks([["Privacy Policy", "privacy"]])),
       card("App access", appGrantSettings()),
       clipboardSettings(),
+      advanced("Advanced", card("Browsing Rewind pictures", rewindPictureSettings())),
     ],
     data: () => {
       drawStorage().catch(error => fail(storage, error));
@@ -707,6 +708,28 @@ function legalNotices() {
       link("Legal Center and PDFs", "https://lima.liamhosfeld.com/legal")),
     policyLinks([["Terms of Service", "terms"], ["End User License Agreement", "eula"], ["Open-source licenses", "licenses"],
       ["Connected Apps Policy", "ai-usage"], ["Partner Terms", "partner"]]));
+}
+
+/** How much room Browsing Rewind's page pictures may use, and sites they skip. */
+function rewindPictureSettings() {
+  const budget = el("select", { "aria-label": "Space for page pictures" },
+    [[0, "Off"], [100, "100 MB"], [200, "200 MB"], [500, "500 MB"], [1024, "1 GB"]].map(([value, text]) => el("option", { value: String(value), text })));
+  const used = el("span", { class: "muted" });
+  const skip = el("input", { type: "text", placeholder: "example.com, intranet.work", "aria-label": "Sites without pictures" });
+  const show = state => {
+    if (!state) return;
+    budget.value = [0, 100, 200, 500, 1024].includes(state.budgetMB) ? String(state.budgetMB) : "200";
+    skip.value = (state.exclusions ?? "").split(",").filter(Boolean).join(", ");
+    used.textContent = state.usedBytes == null ? "" : `Using ${(state.usedBytes / 1048576).toFixed(state.usedBytes < 10485760 ? 1 : 0)} MB`;
+  };
+  const save = payload => bridge.browser("rewindStorage", payload).then(show).catch(error => { used.textContent = errorText(error); });
+  budget.addEventListener("change", () => save({ budgetMB: Number(budget.value) }));
+  skip.addEventListener("change", () => save({ exclusions: skip.value }));
+  save({});
+  return el("div", {},
+    el("label", { class: "row" }, "Keep page pictures up to", budget, used),
+    el("label", { class: "row" }, "Never for", skip),
+    el("p", { class: "muted", text: "Small pictures help you recognise pages in Browsing Rewind. They stay on this Mac, encrypted, and the oldest go first when they reach this size. Never taken in private windows or on sign-in, checkout, banking, mail or health pages. Clearing History deletes them." }));
 }
 
 /** What Lima keeps and where: plain facts, first. */

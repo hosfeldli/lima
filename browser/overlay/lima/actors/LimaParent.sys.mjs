@@ -480,6 +480,37 @@ export class LimaParent extends JSWindowActorParent {
       }
       // Browsing Rewind and Smart Tab Cleanup act on this window's tabs, from
       // their own pages only.
+      // The timeline: History with Rewind's records, the pictures and icons
+      // for the cards on screen, and restoring pages or whole sessions.
+      case "rewindTimeline":
+      case "rewindMedia":
+      case "rewindRestore": {
+        if (!/^about:lima\?view=rewind(&|$)/.test(browser?.currentURI?.spec ?? "")) throw new Error("Open Browsing Rewind to see your timeline.");
+        const { LimaBrowsingRewind } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
+        const strings = (value, limit) => (Array.isArray(value) ? value : []).filter(item => typeof item === "string").slice(0, limit);
+        if (kind === "rewindTimeline") return LimaBrowsingRewind.timeline(win, { limit: payload?.limit, query: typeof payload?.query === "string" ? payload.query.slice(0, 200) : "" });
+        if (kind === "rewindMedia") return LimaBrowsingRewind.media(Array.isArray(payload?.items) ? payload.items : []);
+        return LimaBrowsingRewind.restoreTimeline(win, { ids: strings(payload?.ids, 500), batches: strings(payload?.batches, 20),
+          urls: strings(payload?.urls, 100).filter(url => /^https?:\/\//.test(url)) });
+      }
+      // Settings → Privacy & Security → Advanced: how much room page pictures may use.
+      case "rewindStorage": {
+        if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Change this in Settings.");
+        const { BUDGET_PREF } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
+        if (Number.isInteger(payload?.budgetMB)) {
+          const budgetMB = Math.max(0, Math.min(2048, payload.budgetMB));
+          Services.prefs.setIntPref(BUDGET_PREF, budgetMB);
+          Services.prefs.setBoolPref("lima.rewind.thumbnails", budgetMB > 0);
+        }
+        if (typeof payload?.exclusions === "string") {
+          Services.prefs.setStringPref("lima.rewind.thumbnailExclusions", payload.exclusions.split(/[\s,]+/).map(item => item.trim().toLowerCase())
+            .filter(item => /^[a-z0-9.-]{1,100}$/.test(item)).slice(0, 100).join(","));
+        }
+        const on = Services.prefs.getBoolPref("lima.rewind.thumbnails", true);
+        const budgetMB = on ? Services.prefs.getIntPref(BUDGET_PREF, 200) : 0;
+        const usage = await lazy.LimaBridge.request("browsing.thumbnails.configure", { budget: budgetMB * 1024 * 1024 }).catch(() => null);
+        return { budgetMB, usedBytes: usage?.bytes ?? null, exclusions: Services.prefs.getStringPref("lima.rewind.thumbnailExclusions", "") };
+      }
       case "browsingRestore": {
         if (!/^about:lima\?view=rewind(&|$)/.test(browser?.currentURI?.spec ?? "")) throw new Error("Restore pages from Browsing Rewind.");
         const { LimaBrowsingRewind, LimaTabCleanup } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
