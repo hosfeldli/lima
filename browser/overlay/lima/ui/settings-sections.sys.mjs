@@ -4,7 +4,7 @@ export const SETTINGS_SECTIONS = [
   ["browsing", "Browsing", "navigation tabs unload memory passwords passkeys apple keychain search suggestions history files results ranking youtube mini lima links other apps glance preview option click"],
   ["organization", "Organization", "cleanup grouping folders temporary tabs clear all recently cleared history archive recovery undo"],
   ["notes", "Notes", "notebook editor new editor advanced folders storage defaults formatting revisions markdown"],
-  ["shortcuts", "Shortcuts", "keyboard commands quick note save notebook capture screenshot text clipboard mini lima"],
+  ["shortcuts", "Shortcuts", "keyboard commands quick note save notebook capture screenshot scan text ocr screen recording clipboard paste plain spotlight space search anywhere global mini lima"],
   ["integrations", "Integrations", "mcp apps connect claude cursor permission local server connection activity automation automations shortcut"],
   ["privacy", "Privacy & Security", "privacy permissions security cookies tracking clipboard data history app access grants revoke"],
   ["data", "Data & Backup", "import export data backup recovery recovery key storage encrypted notes bookmarks"],

@@ -408,8 +408,10 @@ extension Runtime {
             (try? JSONValue.from(self.nowPlaying?.refreshed(player: params.optionalString("player"),
                 refresh: params?["refresh"]?.boolValue == true))) ?? .null
         }
-        register("media.control") { params, _ in
+        register("media.control") { params, context in
             let action = try params.string("action")
+            // Opening the player brings it forward, so only you can ask for that.
+            if action == "open", context.origin != .browser { throw BridgeError(.notAuthorized, "The player opens from Lima's own windows.") }
             let player = params.optionalString("player")
             switch action {
             case "playpause": try MediaControl.send("playpause", player: player)
@@ -438,6 +440,18 @@ extension Runtime {
             default: mode = .region
             }
             return try JSONValue.from(try await CaptureService.shared.capture(mode))
+        }
+        // Screen Recording: whether macOS lets Lima see other apps' windows.
+        // Without it a capture shows only the desktop, so Scan Text asks first.
+        register("capture.permission") { _, context in
+            guard context.origin == .browser else { throw BridgeError(.notAuthorized, "only you can check Lima's permissions") }
+            return .object(["screen": .bool(CGPreflightScreenCaptureAccess())])
+        }
+        // Asks macOS once (it shows its own prompt the first time); after
+        // that, System Settings is the only way to change it.
+        register("capture.requestPermission") { _, context in
+            guard context.origin == .browser else { throw BridgeError(.notAuthorized, "only you can change Lima's permissions") }
+            return .object(["screen": .bool(await MainActor.run { CGRequestScreenCaptureAccess() })])
         }
         register("capture.list") { _, _ in try JSONValue.from(await CaptureService.shared.list()) }
         register("capture.discard") { params, _ in await CaptureService.shared.discard(try params.string("id")); return .null }

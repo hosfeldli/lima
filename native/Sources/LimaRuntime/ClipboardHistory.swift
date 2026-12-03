@@ -260,14 +260,20 @@ actor ClipboardHistory {
     }
 }
 
-/// `lima-host clipboard-shortcut [--clipboard] [--extract cmd+shift+2]`: Lima's
-/// global shortcuts. ⌘⇧V opens clipboard history (while it's on); the
-/// extraction shortcut (Settings → Search) captures a region and reads it.
-/// Started by the runtime with whichever shortcuts are turned on.
+/// `lima-host clipboard-shortcut [--clipboard] [--extract cmd+shift+2] [--search cmd+space]`:
+/// Lima's global shortcuts. ⌥⌘V opens clipboard history (while it's on), the
+/// extraction shortcut (Settings → Shortcuts) captures a region and reads
+/// it, and the search shortcut (⌘Space unless you change it) opens Lima
+/// Search. Started by the runtime with whichever shortcuts are turned on.
+/// Each shortcut that macOS refuses is reported back with
+/// `shortcuts.report`, so Settings can say so.
 @MainActor
 public final class ClipboardShortcut: NSObject {
     private static var hotKeys: [EventHotKeyRef?] = []
     private static var handler: EventHandlerRef?
+
+    /// Hotkey IDs and the runtime method each one calls.
+    nonisolated static let methods: [UInt32: String] = [2: "clipboard.summon", 3: "extract.summon", 4: "search.summon"]
 
     /// "cmd+shift+2" → (key code, Carbon modifiers).
     nonisolated static func parse(_ spec: String) -> (UInt32, UInt32)? {
@@ -275,7 +281,7 @@ public final class ClipboardShortcut: NSObject {
             "h": kVK_ANSI_H, "i": kVK_ANSI_I, "j": kVK_ANSI_J, "k": kVK_ANSI_K, "l": kVK_ANSI_L, "m": kVK_ANSI_M, "n": kVK_ANSI_N, "o": kVK_ANSI_O,
             "p": kVK_ANSI_P, "q": kVK_ANSI_Q, "r": kVK_ANSI_R, "s": kVK_ANSI_S, "t": kVK_ANSI_T, "u": kVK_ANSI_U, "v": kVK_ANSI_V, "w": kVK_ANSI_W,
             "x": kVK_ANSI_X, "y": kVK_ANSI_Y, "z": kVK_ANSI_Z, "1": kVK_ANSI_1, "2": kVK_ANSI_2, "3": kVK_ANSI_3, "4": kVK_ANSI_4, "5": kVK_ANSI_5,
-            "6": kVK_ANSI_6, "7": kVK_ANSI_7, "8": kVK_ANSI_8, "9": kVK_ANSI_9, "0": kVK_ANSI_0]
+            "6": kVK_ANSI_6, "7": kVK_ANSI_7, "8": kVK_ANSI_8, "9": kVK_ANSI_9, "0": kVK_ANSI_0, "space": kVK_Space]
         var modifiers: UInt32 = 0
         var key: Int?
         for part in spec.lowercased().split(separator: "+").map(String.init) {
@@ -284,12 +290,44 @@ public final class ClipboardShortcut: NSObject {
             case "shift": modifiers |= UInt32(shiftKey)
             case "alt", "option": modifiers |= UInt32(optionKey)
             case "ctrl", "control": modifiers |= UInt32(controlKey)
-            default: key = keys[part]
+            default:
+                guard let code = keys[part], key == nil else { return nil }
+                key = code
             }
         }
-        // A global shortcut needs ⌘ or ⌃, so it never steals ordinary typing.
-        guard let key, modifiers & UInt32(cmdKey | controlKey) != 0 else { return nil }
+        // A global shortcut needs ⌘ or ⌃, so it never steals ordinary
+        // typing. ⌥Space is the one exception: launchers use it, and it only
+        // types a non-breaking space.
+        guard let key else { return nil }
+        let strong = modifiers & UInt32(cmdKey | controlKey) != 0
+        let optionSpace = key == kVK_Space && modifiers & UInt32(optionKey) != 0
+        guard strong || optionSpace else { return nil }
         return (UInt32(key), modifiers)
+    }
+
+    /// Whether macOS's own Spotlight shortcut (symbolic hotkey 64) is on
+    /// and set to the same keys. While it is, macOS keeps the keys for
+    /// Spotlight and Lima never sees them.
+    nonisolated static func spotlightOwns(_ spec: String, hotKeys: [String: Any]?) -> Bool {
+        guard let (key, modifiers) = parse(spec) else { return false }
+        // Spotlight's default when the user never changed it: ⌘Space, on.
+        guard let entry = hotKeys?["64"] as? [String: Any] else { return key == UInt32(kVK_Space) && modifiers == UInt32(cmdKey) }
+        guard (entry["enabled"] as? Bool ?? (entry["enabled"] as? Int).map { $0 != 0 } ?? false) else { return false }
+        guard let parameters = (entry["value"] as? [String: Any])?["parameters"] as? [Int], parameters.count == 3 else { return false }
+        // Cocoa modifier flags: ⇧ 1<<17, ⌃ 1<<18, ⌥ 1<<19, ⌘ 1<<20.
+        let flags = parameters[2]
+        var carbon: UInt32 = 0
+        if flags & (1 << 17) != 0 { carbon |= UInt32(shiftKey) }
+        if flags & (1 << 18) != 0 { carbon |= UInt32(controlKey) }
+        if flags & (1 << 19) != 0 { carbon |= UInt32(optionKey) }
+        if flags & (1 << 20) != 0 { carbon |= UInt32(cmdKey) }
+        return UInt32(parameters[1]) == key && carbon == modifiers
+    }
+
+    /// Spotlight's shortcut as macOS stores it.
+    nonisolated static func symbolicHotKeys() -> [String: Any]? {
+        CFPreferencesAppSynchronize("com.apple.symbolichotkeys" as CFString)
+        return CFPreferencesCopyAppValue("AppleSymbolicHotKeys" as CFString, "com.apple.symbolichotkeys" as CFString) as? [String: Any]
     }
 
     public static func run() -> Never {
@@ -307,7 +345,7 @@ public final class ClipboardShortcut: NSObject {
         guard InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
             var id = EventHotKeyID()
             GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
-            let method = id.id == 3 ? "extract.summon" : "clipboard.summon"
+            guard let method = ClipboardShortcut.methods[id.id] else { return noErr }
             DispatchQueue.global().async {
                 guard let client = try? RuntimeClient.connect(origin: .browser) else { return }
                 defer { Darwin.close(client.fd) }
@@ -315,12 +353,24 @@ public final class ClipboardShortcut: NSObject {
             }
             return noErr
         }, 1, &type, nil, &handler) == noErr else { exit(2) }
-        func add(_ key: UInt32, _ modifiers: UInt32, _ id: UInt32) {
+        var failed: [String] = []
+        func add(_ key: UInt32, _ modifiers: UInt32, _ id: UInt32, _ name: String) {
             var ref: EventHotKeyRef?
             if RegisterEventHotKey(key, modifiers, EventHotKeyID(signature: 0x4C494D43, id: id), GetApplicationEventTarget(), 0, &ref) == noErr { hotKeys.append(ref) }
+            else { failed.append(name) }
         }
-        if arguments.contains("--clipboard") { add(UInt32(kVK_ANSI_V), UInt32(cmdKey | shiftKey), 2) }
-        if let index = arguments.firstIndex(of: "--extract"), index + 1 < arguments.count, let (key, modifiers) = parse(arguments[index + 1]) { add(key, modifiers, 3) }
+        if arguments.contains("--clipboard") { add(UInt32(kVK_ANSI_V), UInt32(cmdKey | optionKey), 2, "clipboard") }
+        func value(_ flag: String) -> String? {
+            guard let index = arguments.firstIndex(of: flag), index + 1 < arguments.count else { return nil }
+            return arguments[index + 1]
+        }
+        if let spec = value("--extract"), let (key, modifiers) = parse(spec) { add(key, modifiers, 3, "extract") }
+        if let spec = value("--search"), let (key, modifiers) = parse(spec) { add(key, modifiers, 4, "search") }
+        DispatchQueue.global().async { [failed] in
+            guard let client = try? RuntimeClient.connect(origin: .browser) else { return }
+            defer { Darwin.close(client.fd) }
+            _ = try? client.call("shortcuts.report", params: .object(["failed": .array(failed.map { .string($0) })]))
+        }
         guard !hotKeys.isEmpty else { exit(0) }
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in if getppid() != parent { exit(0) } }
         app.run()
@@ -333,18 +383,31 @@ actor ClipboardShortcutProcess {
     private var task: Process?
     private var clipboard = false
     private var extract: String?
+    private var search: String?
     private var running: [String] = []
+    /// Shortcuts macOS refused in the running helper.
+    private(set) var failed: Set<String> = []
 
-    func configure(clipboard: Bool? = nil, extract: String?? = nil) {
+    func report(failed: [String]) { self.failed = Set(failed) }
+
+    static func arguments(clipboard: Bool, extract: String?, search: String?) -> [String] {
+        var arguments = ["clipboard-shortcut"]
+        if clipboard { arguments.append("--clipboard") }
+        if let spec = extract, ClipboardShortcut.parse(spec) != nil { arguments += ["--extract", spec] }
+        if let spec = search, ClipboardShortcut.parse(spec) != nil { arguments += ["--search", spec] }
+        return arguments
+    }
+
+    func configure(clipboard: Bool? = nil, extract: String?? = nil, search: String?? = nil) {
         if let clipboard { self.clipboard = clipboard }
         if let extract { self.extract = extract }
-        var arguments = ["clipboard-shortcut"]
-        if self.clipboard { arguments.append("--clipboard") }
-        if let spec = self.extract, ClipboardShortcut.parse(spec) != nil { arguments += ["--extract", spec] }
+        if let search { self.search = search }
+        let arguments = Self.arguments(clipboard: self.clipboard, extract: self.extract, search: self.search)
         if task?.isRunning == true, arguments == running { return }
         if task?.isRunning == true { task?.terminate(); task?.waitUntilExit() }
         task = nil
         running = arguments
+        failed = []
         guard arguments.count > 1 else { return }
         let process = Process()
         // From the background-only helper bundle: no Dock icon.
@@ -367,7 +430,9 @@ extension Runtime {
             await history.start()
             let settings = await history.current()
             let extract = (try? await self?.store.get(String.self, collection: "settings", id: "shortcuts.extract")) ?? Self.defaultExtractShortcut
-            await shortcut.configure(clipboard: settings.enabled && !settings.paused, extract: .some(extract.isEmpty ? nil : extract))
+            let search = (try? await self?.store.get(String.self, collection: "settings", id: "shortcuts.search")) ?? Self.defaultSearchShortcut
+            await shortcut.configure(clipboard: settings.enabled && !settings.paused, extract: .some(extract.isEmpty ? nil : extract),
+                                     search: .some(search.isEmpty ? nil : search))
         }
         let owner = Self.clipboardOwner
         register("clipboard.settings") { params, context in
@@ -447,28 +512,66 @@ extension Runtime {
             }
             return .string((try? await self.store.get(String.self, collection: "settings", id: "shortcuts.extract")) ?? Self.defaultExtractShortcut)
         }
+        // The Lima Search shortcut (⌘Space unless you change it; "" turns it off).
+        register("shortcuts.search") { [unowned self] params, context in
+            try owner(context)
+            if let value = params.optionalString("value") {
+                guard value.isEmpty || ClipboardShortcut.parse(value) != nil else { throw BridgeError(.badRequest, "A shortcut needs ⌘ or ⌃ and one letter, number or Space.") }
+                try await self.store.put(value, collection: "settings", id: "shortcuts.search")
+                await shortcut.configure(search: .some(value.isEmpty ? nil : value))
+            }
+            return .string((try? await self.store.get(String.self, collection: "settings", id: "shortcuts.search")) ?? Self.defaultSearchShortcut)
+        }
+        // Whether each global shortcut works: macOS refused it, or Spotlight
+        // keeps the same keys.
+        register("shortcuts.status") { [unowned self] _, context in
+            try owner(context)
+            // The helper reports back a moment after it starts.
+            try? await Task.sleep(for: .milliseconds(300))
+            let failed = await shortcut.failed
+            let search = (try? await self.store.get(String.self, collection: "settings", id: "shortcuts.search")) ?? Self.defaultSearchShortcut
+            let extract = (try? await self.store.get(String.self, collection: "settings", id: "shortcuts.extract")) ?? Self.defaultExtractShortcut
+            let hotKeys = ClipboardShortcut.symbolicHotKeys()
+            func entry(_ spec: String, _ name: String) -> JSONValue {
+                .object(["shortcut": .string(spec), "registered": .bool(!spec.isEmpty && !failed.contains(name)),
+                         "spotlight": .bool(!spec.isEmpty && ClipboardShortcut.spotlightOwns(spec, hotKeys: hotKeys))])
+            }
+            return .object(["search": entry(search, "search"), "extract": entry(extract, "extract"),
+                            "clipboard": .object(["shortcut": .string("alt+cmd+v"), "registered": .bool(!failed.contains("clipboard"))])])
+        }
+        register("shortcuts.report") { params, context in
+            try owner(context)
+            let failed = (params?["failed"]?.arrayValue ?? []).compactMap(\.stringValue)
+            await shortcut.report(failed: failed)
+            return .null
+        }
         // The shortcut pressed anywhere: pick a region (macOS's own selection),
-        // then Lima comes forward with what it read.
+        // then Lima comes forward with what it read. You pressed Lima's
+        // shortcut, so this is one of the few times Lima takes focus.
         register("extract.summon") { [unowned self] _, context in
             try owner(context)
             let record = try await CaptureService.shared.capture(.region)
-            await MainActor.run {
-                for bundle in FrontApps.limaBundles {
-                    if let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first { app.activate(); break }
-                }
-            }
+            await Self.bringLimaForward()
             self.broadcast("ui.extractOpen", .object(["id": .string(record.id)]))
             return .null
         }
-        // ⌘⇧V from the shortcut helper: bring Lima forward with the history open.
+        // ⌥⌘V from the shortcut helper: bring Lima forward with the history
+        // open. Pressed in Lima itself, the keys are Zen's (vertical split),
+        // so the browser runs that instead.
         register("clipboard.summon") { [unowned self] _, context in
             try owner(context)
-            await MainActor.run {
-                for bundle in FrontApps.limaBundles {
-                    if let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first { app.activate(); break }
-                }
-            }
-            self.broadcast("ui.clipboardOpen", .object([:]))
+            let front = await Self.limaIsFrontmost()
+            if !front { await Self.bringLimaForward() }
+            self.broadcast("ui.clipboardOpen", .object(["limaFront": .bool(front)]))
+            return .null
+        }
+        // ⌘Space (or your search shortcut) anywhere: Lima Search in the
+        // front Lima window.
+        register("search.summon") { [unowned self] _, context in
+            try owner(context)
+            let front = await Self.limaIsFrontmost()
+            if !front { await Self.bringLimaForward() }
+            self.broadcast("ui.searchOpen", .object(["limaFront": .bool(front)]))
             return .null
         }
     }
@@ -489,6 +592,21 @@ extension Runtime {
 extension Runtime {
     /// ⌘⇧2: free on macOS (⌘⇧3, 4 and 5 are screenshots).
     static let defaultExtractShortcut = "cmd+shift+2"
+    /// ⌘Space: Lima Search from anywhere. macOS gives it to Spotlight until
+    /// you change Spotlight's shortcut; Settings says so and offers ⌥Space.
+    static let defaultSearchShortcut = "cmd+space"
+
+    @MainActor static func limaIsFrontmost() -> Bool {
+        guard let bundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier else { return false }
+        return FrontApps.limaBundles.contains(bundle)
+    }
+
+    /// Only for a Lima shortcut you pressed: Lima never comes forward on its own.
+    @MainActor static func bringLimaForward() {
+        for bundle in FrontApps.limaBundles {
+            if let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first { app.activate(); break }
+        }
+    }
 }
 
 extension ClipboardHistory {

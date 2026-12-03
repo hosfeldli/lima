@@ -366,6 +366,15 @@
   border-radius: var(--lima-radius); background: var(--lima-bg); color: var(--lima-ink); font: var(--lima-text-meta) var(--lima-font);
 }
 #lima-toasts .lima-sheet-body .lima-action-buttons { margin-block-start: 2px; }
+/* Scan Text on Screen: what Lima read, editable, above Copy and Save. */
+#lima-toasts .lima-sheet-body .lima-scan-text {
+  inline-size: 100%; box-sizing: border-box; min-block-size: 54px; max-block-size: 180px; padding: 5px 7px; resize: vertical;
+  border: 1px solid var(--lima-line); border-radius: var(--lima-radius); background: var(--lima-bg); color: var(--lima-ink);
+  font: var(--lima-text-meta)/1.4 var(--lima-font);
+}
+#lima-toasts .lima-sheet-body .lima-scan-text:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
+#lima-toasts .lima-sheet-body .lima-scan-status { color: var(--lima-ink-3); font-size: var(--lima-text-section); }
+#lima-toasts .lima-sheet-body .lima-scan-status:empty { display: none; }
 /* Append to Note: a short list of notes under the search field (LimaNotebook). */
 #lima-toasts .lima-note-choices { display: grid; gap: 1px; max-block-size: 232px; overflow-y: auto; }
 #lima-toasts .lima-note-choice { display: block; inline-size: 100%; min-block-size: 26px; padding: 0 7px; border-radius: var(--lima-radius); text-align: start;

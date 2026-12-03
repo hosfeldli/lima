@@ -53,5 +53,34 @@ struct ClipboardTests {
         #expect(ClipboardShortcut.parse("ctrl+cmd+e") != nil)
         #expect(ClipboardShortcut.parse("shift+e") == nil, "plain typing is never a global shortcut")
         #expect(ClipboardShortcut.parse("cmd+shift") == nil)
+        #expect(ClipboardShortcut.parse("cmd+a+b") == nil, "one key per shortcut")
+    }
+
+    @Test func searchShortcutAcceptsSpace() {
+        #expect(ClipboardShortcut.parse("cmd+space") != nil)
+        #expect(ClipboardShortcut.parse("alt+space") != nil, "⌥Space is the fallback when Spotlight keeps ⌘Space")
+        #expect(ClipboardShortcut.parse("ctrl+space") != nil)
+        #expect(ClipboardShortcut.parse("alt+v") == nil, "⌥ alone types characters")
+        #expect(ClipboardShortcut.parse("shift+space") == nil)
+        #expect(Runtime.defaultSearchShortcut == "cmd+space")
+    }
+
+    @Test func helperArgumentsListEachShortcutOnce() {
+        #expect(ClipboardShortcutProcess.arguments(clipboard: true, extract: "cmd+shift+2", search: "cmd+space")
+                == ["clipboard-shortcut", "--clipboard", "--extract", "cmd+shift+2", "--search", "cmd+space"])
+        #expect(ClipboardShortcutProcess.arguments(clipboard: false, extract: nil, search: "bogus") == ["clipboard-shortcut"])
+    }
+
+    @Test func spotlightConflictFollowsSymbolicHotKeys() {
+        // Never customized: Spotlight has ⌘Space.
+        #expect(ClipboardShortcut.spotlightOwns("cmd+space", hotKeys: nil))
+        #expect(!ClipboardShortcut.spotlightOwns("alt+space", hotKeys: nil))
+        let on: [String: Any] = ["64": ["enabled": true, "value": ["parameters": [32, 49, 1_048_576], "type": "standard"]]]
+        let off: [String: Any] = ["64": ["enabled": false, "value": ["parameters": [32, 49, 1_048_576], "type": "standard"]]]
+        let moved: [String: Any] = ["64": ["enabled": true, "value": ["parameters": [32, 49, 1_048_576 | 524_288], "type": "standard"]]]
+        #expect(ClipboardShortcut.spotlightOwns("cmd+space", hotKeys: on))
+        #expect(!ClipboardShortcut.spotlightOwns("cmd+space", hotKeys: off), "Spotlight's shortcut turned off frees ⌘Space")
+        #expect(!ClipboardShortcut.spotlightOwns("cmd+space", hotKeys: moved))
+        #expect(ClipboardShortcut.spotlightOwns("alt+cmd+space", hotKeys: moved))
     }
 }

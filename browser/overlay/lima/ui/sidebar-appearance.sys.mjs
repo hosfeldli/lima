@@ -40,7 +40,7 @@ export function closeButtonMode(value) {
 export const UTILITY_SHORTCUTS = {
   notes: "Notes", downloads: "Downloads", history: "History", more: "More",
   integrations: "Integrations", bookmarks: "Bookmarks",
-  screenshot: "Screenshot", clipboard: "Clipboard", settings: "Settings",
+  screenshot: "Screenshot", scan: "Scan Text", clipboard: "Clipboard", settings: "Settings",
   tools: "All Tools", inbox: "Gmail", calendar: "Calendar", spotify: "Audio Controls",
   grammar: "Grammar Settings",
 };
