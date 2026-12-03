@@ -20,7 +20,9 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaDownloads: "resource://lima/LimaDownloads.sys.mjs",
   LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
   LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
+  LimaPasteTab: "resource://lima/LimaPasteTab.sys.mjs",
   LimaSearchPanel: "resource://lima/LimaSearchPanel.sys.mjs",
+  prepareTabSimilarity: "resource://lima/LimaBrowsingRewind.sys.mjs",
   LimaSidebarOrganize: "resource://lima/LimaSidebarOrganize.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   LimaZen: "resource://lima/LimaZenAdapter.sys.mjs",
@@ -200,8 +202,10 @@ function installMenus(win) {
     const menu = doc.createXULElement("menupopup");
     menu.id = "lima-sidebar-menu";
     const settingsURL = "about:lima?view=integrations&section=sidebar";
+    const pasteTab = lazy.LimaPasteTab.menuItem(win, item);
     menu.append(
       item("lima-sidebar-new-tab", "New Tab", "plus", () => LimaCreate.tab(win)),
+      pasteTab,
       item("lima-sidebar-new-folder", "New Folder", "folder", () => win.gZenFolders.createFolder([], { renameFolder: true })),
       item("lima-sidebar-new-note", "New Note", "note", () => LimaCreate.note(win)),
       separator("lima-sidebar-menu-sep"),
@@ -213,6 +217,7 @@ function installMenus(win) {
     menu.addEventListener("popupshowing", event => {
       if (event.target !== menu) return;
       doc.getElementById("lima-sidebar-reopen").disabled = !lazy.SessionStore.getClosedTabCountForWindow?.(win);
+      pasteTab.limaRefresh();
     });
     (doc.getElementById("mainPopupSet") ?? doc.documentElement).append(menu);
     let point = null;
@@ -220,7 +225,7 @@ function installMenus(win) {
     // On a tab or folder their own menus open; on empty sidebar space, this one.
     const inSidebar = node => !!node?.closest?.("#navigator-toolbox")
       && !!node.closest("#tabbrowser-tabs, zen-workspace, .zen-workspace-tabs-section, #tabbrowser-arrowscrollbox")
-      && !node.closest(".tabbrowser-tab, zen-folder, #lima-dock, #lima-music, toolbarbutton:not(.zen-workspaces-actions), #urlbar");
+      && !node.closest(".tabbrowser-tab, zen-folder, #lima-dock, #lima-music, toolbarbutton:not(.zen-workspaces-actions, #tabs-newtab-button), #urlbar");
     // Override: Zen's toolbar and space menus there are about Spaces, which Lima hides.
     for (const id of ["toolbar-context-menu", "zenWorkspaceMoreActions"]) {
       const original = doc.getElementById(id);
@@ -463,8 +468,15 @@ function attachDock(win) {
   const speaker = el(doc, "button", { class: "lima-music-btn lima-volume-speaker", title: "Mute", "aria-label": "Mute", "aria-pressed": "false",
     onclick: event => { event.stopPropagation(); toggleSilence(); } }, glyph(doc, "volume"));
   const volumeLabel = el(doc, "span", { class: "lima-volume-value", "aria-hidden": "true" });
-  const volumePop = el(doc, "div", { class: "lima-volume-pop", hidden: true, role: "group", "aria-label": "Volume" },
-    speaker, volume, volumeLabel);
+  // The sound popover (the rail's Sound button, or the bar's volume
+  // button): what's playing, the volume, and where the sound goes. It floats
+  // above the dock, over the tabs.
+  const soundTitle = el(doc, "span", { class: "lima-sound-title" });
+  const soundOutputs = el(doc, "div", { class: "lima-audio-outputs lima-sound-outputs", role: "group", "aria-label": "Output" });
+  const volumePop = el(doc, "div", { class: "lima-volume-pop", hidden: true, role: "group", "aria-label": "Sound" },
+    el(doc, "div", { class: "lima-sound-now" }, glyph(doc, "audio"), soundTitle),
+    el(doc, "div", { class: "lima-volume-row" }, speaker, volume, volumeLabel),
+    el(doc, "p", { class: "lima-sound-label", text: "Output" }), soundOutputs);
   const playerHeader = el(doc, "div", { class: "lima-music-row" },
     djScene, el(doc, "span", { class: "lima-music-text" }, title, artist),
     el(doc, "span", { class: "lima-music-notes", "aria-hidden": "true" }, el(doc, "i", {}, "♪"), el(doc, "i", {}, "♫")));
@@ -473,13 +485,16 @@ function attachDock(win) {
     el(doc, "div", { class: "lima-music-audio" }, showTab, output), outputs);
   expanded.inert = true;
   const music = el(doc, "div", { id: "lima-music", hidden: true, "aria-label": "Now playing" },
-    stack, volumePop, bar);
+    stack, bar);
   const spotify = el(doc, "button", { id: "lima-spotify", title: "Sound", "aria-label": "Sound", "aria-expanded": "false", onclick: () => toggleMute() },
     el(doc, "span", { class: "lima-spotify-icon" }));
 
   const rail = el(doc, "div", { class: "lima-dock-rail", role: "toolbar", "aria-label": "Sidebar shortcuts" });
 
-  const dock = el(doc, "div", { id: "lima-dock" }, el(doc, "div", { id: "lima-dock-main" }, music));
+  // Cards that come and go (toasts, calls in other tabs, reminders,
+  // downloads) float above the dock over the tabs, so nothing in the
+  // sidebar moves when one arrives. The music player stays in place.
+  const dock = el(doc, "div", { id: "lima-dock" }, el(doc, "div", { id: "lima-dock-float" }, volumePop), el(doc, "div", { id: "lima-dock-main" }, music));
 
   const foot = doc.getElementById("zen-sidebar-foot-buttons");
   if (foot?.parentNode) {
@@ -625,12 +640,18 @@ function attachDock(win) {
   /** The volume button: a slider springs up above the bar (and folds away). */
   function toggleMute(event) {
     event?.stopPropagation();
-    // The sound button brings a collapsed bar back with its volume slider.
-    if (music.hidden) { lastActive = Date.now(); paintTrack(); }
+    // The popover says what's playing itself, so a collapsed bar stays
+    // collapsed and nothing in the sidebar moves.
     const open = volumePop.hidden || volumePop.limaLeaving;
-    mute.setAttribute("aria-expanded", String(open));
-    if (!open) { sinkAway(volumePop, { flow: true, gap: 0 }); return; }
-    popIn(volumePop, { flow: true, gap: 0 });
+    if (!open) { closeSound(); return; }
+    mute.setAttribute("aria-expanded", "true");
+    spotify.setAttribute("aria-expanded", "true");
+    soundTitle.textContent = track?.title ? [track.title, track.artist].filter(Boolean).join(" · ") : "Nothing playing";
+    // The popover stays in the float above the dock (cards there come and go).
+    const float = doc.getElementById("lima-dock-float");
+    if (float && volumePop.parentNode !== float) float.append(volumePop);
+    popIn(volumePop);
+    fillOutputs(soundOutputs, () => keepVolumeOpen());
     lazy.LimaBridge.request("audio.volume").then(value => {
       volume.value = Math.round((value ?? 0) * 100);
       volumeLabel.textContent = `${volume.value}%`;
@@ -665,13 +686,50 @@ function attachDock(win) {
     try { await lazy.LimaBridge.request("audio.volume", { value: next / 100 }); } catch (error) { flash(error.message); }
   }
   let volumeTimer;
+  function closeSound() {
+    win.clearTimeout(volumeTimer);
+    mute.setAttribute("aria-expanded", "false");
+    spotify.setAttribute("aria-expanded", String(music.hasAttribute("data-open")));
+    sinkAway(volumePop);
+  }
   function keepVolumeOpen() {
     win.clearTimeout(volumeTimer);
     volumeTimer = win.setTimeout(() => {
       if (volumePop.matches(":hover, :focus-within")) { keepVolumeOpen(); return; }
-      mute.setAttribute("aria-expanded", "false");
-      sinkAway(volumePop, { flow: true, gap: 0 });
-    }, 4000);
+      closeSound();
+    }, 8000);
+  }
+  volumePop.addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+    event.stopPropagation();
+    closeSound();
+    mute.focus();
+  });
+  // A click anywhere else closes it.
+  doc.addEventListener("mousedown", event => {
+    if (volumePop.hidden || volumePop.limaLeaving) return;
+    const target = event.composedTarget ?? event.target;
+    if (volumePop.contains(target) || mute.contains(target) || spotify.contains(target)) return;
+    closeSound();
+  }, true);
+  /** Lists the Mac's audio outputs in `node`; choosing one switches to it. */
+  async function fillOutputs(node, chosen = () => {}) {
+    node.textContent = "Loading audio outputs…";
+    try {
+      const devices = await lazy.LimaBridge.request("audio.outputs");
+      node.replaceChildren(...devices.map(device => el(doc, "button", {
+        class: "lima-sound-output", "aria-pressed": String(!!device.isDefault), title: device.name, onclick: async event => {
+          event.stopPropagation();
+          try {
+            await lazy.LimaBridge.request("audio.setOutput", { id: device.id });
+            for (const button of node.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button === event.currentTarget));
+            output.title = device.name;
+          } catch (error) { flash(error.message); }
+          chosen(device);
+        },
+      }, glyph(doc, "volume"), el(doc, "span", { text: device.name }))));
+      if (!devices.length) node.textContent = "No audio outputs available.";
+    } catch (error) { node.textContent = error.message; }
   }
   let flashTimer = null;
   let controlBusy = false;
@@ -699,7 +757,7 @@ function attachDock(win) {
     // anything (or the sound button) brings it back.
     const active = track?.state === "Playing" || playingTabs().length > 0;
     if (active) lastActive = Date.now();
-    const idle = !active && Date.now() - lastActive > IDLE_MS && !music.hasAttribute("data-open") && volumePop.hidden;
+    const idle = !active && Date.now() - lastActive > IDLE_MS && !music.hasAttribute("data-open");
     music.hidden = (!musicVisible && source !== "browser") || idle;
     win.clearTimeout(idleTimer);
     if (!active && !idle) idleTimer = win.setTimeout(() => paintTrack(), IDLE_MS - (Date.now() - lastActive) + 200);
@@ -708,7 +766,7 @@ function attachDock(win) {
     dj.hidden = source !== "Spotify";
     showTab.hidden = source !== "browser";
     expanded.inert = !open;
-    spotify.setAttribute("aria-expanded", String(open));
+    spotify.setAttribute("aria-expanded", String(open || !volumePop.hidden));
     const muted = source === "browser" && browserTab?.hasAttribute("muted");
     mute.firstChild.style.maskImage = `url("${ICON(muted ? "mute" : "volume")}")`;
     const muteLabel = source === "browser" ? (muted ? "Unmute tab" : "Mute tab") : "Volume";
@@ -763,22 +821,7 @@ function attachDock(win) {
     if (!outputs.hidden) { closeOutputs(); keepMusicOpen(); return; }
     outputs.hidden = false;
     output.setAttribute("aria-expanded", "true");
-    outputs.textContent = "Loading audio outputs…";
-    try {
-      const devices = await lazy.LimaBridge.request("audio.outputs");
-      outputs.replaceChildren(...devices.map(device => el(doc, "button", {
-        text: device.name, "aria-pressed": String(device.isDefault), onclick: async () => {
-          try {
-            await lazy.LimaBridge.request("audio.setOutput", { id: device.id });
-            output.title = device.name;
-            closeOutputs();
-            output.focus();
-          } catch (error) { flash(error.message); }
-          keepMusicOpen();
-        },
-      })));
-      if (!devices.length) outputs.textContent = "No audio outputs available.";
-    } catch (error) { outputs.textContent = error.message; }
+    await fillOutputs(outputs, () => { closeOutputs(); output.focus(); keepMusicOpen(); });
   }
   music.addEventListener("keydown", event => {
     if (event.key === "Escape" && !outputs.hidden) { closeOutputs(); output.focus(); }
@@ -923,7 +966,7 @@ function attachDock(win) {
 
 function attachServices(win, dock, rail, spotify, hideSpotify) {
   const doc = win.document;
-  const main = dock.querySelector("#lima-dock-main");
+  const main = dock.querySelector("#lima-dock-float") ?? dock.querySelector("#lima-dock-main");
   const privateMode = lazy.PrivateBrowsingUtils.isWindowPrivate(win);
   const pref = "lima.sidebar.shortcuts";
   const settingsURL = section => `about:lima?view=integrations&section=${section}`;
@@ -1433,6 +1476,8 @@ function attachTabsBar(win) {
       const parts = [el(doc, "span", { class: "lima-tabs-head-label", text: "Tabs" })];
       if (!privateMode) {
         const broom = button("lima-tabs-bar-clean", "Clean Up", "broom", (_node, event) => { if (event.detail <= 1) cleanUp(); });
+        // The Mac's language model gets ready while your pointer is on the broom.
+        broom.addEventListener("pointerenter", () => lazy.prepareTabSimilarity(), { once: true });
         const more = button("lima-tabs-bar-more", "More Cleanup", "chevron", (anchor, event) => menu.openPopup(anchor, "after_end", 0, 0, false, false, event));
         more.setAttribute("aria-haspopup", "menu");
         parts.push(el(doc, "div", { class: "lima-tabs-bar-split", role: "group", "aria-label": "Cleanup" }, broom, more));

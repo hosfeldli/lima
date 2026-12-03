@@ -262,6 +262,17 @@
   font: 12px/1.3 -apple-system, sans-serif;
 }
 #lima-dock-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+/* Cards that come and go float over the tabs, above the dock, instead of
+   pushing the sidebar's rows up (LimaToast, calls, reminders, downloads). */
+#lima-dock { position: relative; }
+#lima-dock-float {
+  position: absolute; inset-inline: 0; bottom: 100%; z-index: 4;
+  display: flex; flex-direction: column; gap: 6px; padding-bottom: 6px;
+  max-block-size: 70vh; pointer-events: none;
+}
+#lima-dock-float:not(:has(> :not([hidden], :empty))) { padding-bottom: 0; }
+#lima-dock-float > * { pointer-events: auto; }
+#lima-dock-float > :empty { pointer-events: none; }
 .lima-dock-rail { display: flex; flex: 1 1 auto; min-width: 0; align-items: center; justify-content: center; flex-wrap: wrap; gap: 1px; }
 .lima-dock-rail button {
   appearance: none; color: inherit; padding: 0; border: none; background: transparent;
@@ -1159,14 +1170,31 @@
 #lima-dock .lima-music-bar > .lima-music-dj[hidden] { display: none; }
 #lima-dock .lima-music-bar > .lima-music-dj img { width: 18px; height: 18px; }
 #lima-dock #lima-music .lima-music-btn[aria-expanded="true"] { background: var(--lima-hover); }
+/* The sound popover: what's playing, the volume and the output, in one
+   card floating above the dock (#lima-dock-float). */
 .lima-volume-pop {
-  display: flex; align-items: center; gap: 7px; padding: 6px 9px 4px; overflow: clip; transform-origin: 50% 100%;
-  border-block-end: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+  display: grid; gap: 6px; padding: 9px 9px 7px; transform-origin: 50% 100%;
+  border: 1px solid var(--lima-hairline, var(--lima-line)); border-radius: var(--lima-radius-sheet, 12px);
+  background: var(--lima-toast-bg, var(--lima-bg)); color: var(--lima-ink); box-shadow: var(--lima-sheet-shadow);
 }
 .lima-volume-pop[hidden] { display: none; }
-#lima-dock .lima-volume-pop > .lima-volume-speaker { flex: none; }
-#lima-dock .lima-volume-pop > .lima-volume-speaker .lima-glyph { width: 13px; height: 13px; }
-#lima-dock .lima-volume-pop input[type="range"] { flex: 1; min-inline-size: 0; margin: 0; }
+.lima-sound-now { display: flex; align-items: center; gap: 7px; min-inline-size: 0; font-weight: 600; }
+.lima-sound-now > .lima-glyph { flex: none; width: 13px; height: 13px; background: var(--lima-ink-2); mask: center / contain no-repeat; }
+.lima-sound-title { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lima-volume-row { display: flex; align-items: center; gap: 7px; }
+.lima-sound-label { margin: 2px 0 0; font-size: 11px; color: var(--lima-ink-2); }
+.lima-sound-outputs { display: grid; gap: 1px; max-block-size: 30vh; overflow: auto; color: var(--lima-ink-2); font-size: 11px; }
+#lima-dock .lima-sound-outputs button { gap: 7px; padding: 4px 6px; }
+#lima-dock .lima-sound-outputs button > span { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#lima-dock .lima-sound-outputs button > .lima-glyph { flex: none; width: 12px; height: 12px; background: currentColor; mask: center / contain no-repeat; visibility: hidden; }
+#lima-dock .lima-sound-outputs button[aria-pressed="true"] { color: var(--lima-ink); font-weight: 600; }
+#lima-dock .lima-sound-outputs button[aria-pressed="true"] > .lima-glyph { visibility: visible; }
+#lima-dock .lima-sound-outputs button:hover { background: var(--lima-state-hover, var(--lima-hover)); }
+#lima-dock .lima-volume-pop .lima-volume-speaker { flex: none; }
+#lima-dock .lima-volume-pop .lima-volume-speaker .lima-glyph { width: 13px; height: 13px; }
+#lima-dock .lima-volume-pop input[type="range"] { flex: 1; min-inline-size: 0; margin: 0; appearance: none; height: 4px; background: var(--lima-line); border-radius: 4px; }
+#lima-dock .lima-volume-pop input[type="range"]::-moz-range-thumb { width: 9px; height: 9px; border: 1px solid var(--lima-bg); border-radius: 100%; background: var(--lima-fg); }
+#lima-dock .lima-volume-pop input[type="range"]::-moz-range-progress { height: 4px; background: var(--lima-ink-3); border-radius: 4px; }
 .lima-volume-value { min-inline-size: 30px; text-align: end; font-size: 10.5px; color: var(--lima-ink-2); font-variant-numeric: tabular-nums; }
 #lima-dock .lima-volume-pop .lima-music-btn { width: 22px; height: 22px; }
 
