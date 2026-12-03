@@ -109,11 +109,13 @@ export function showToast(win, { title, detail = "", tone = "ok", actions = [], 
     dismiss(toast);
     Promise.resolve().then(action).catch(error => onError?.(label, error, action));
   };
-  toast.append(
+  // (append() would write a skipped part out as the text "null".)
+  toast.append(...[
     el(doc, "p", { class: "lima-toast-copy" }, el(doc, "strong", { text: title }), detail ? el(doc, "span", { text: detail }) : null),
     buttons.length ? el(doc, "div", { class: "lima-toast-actions" }, buttons.map(([label, action]) =>
       el(doc, "button", { type: "button", class: label === "Undo" ? "lima-toast-undo" : "", onclick: run(label, action) }, label))) : null,
-    el(doc, "button", { type: "button", class: "lima-toast-close", title: "Dismiss", "aria-label": "Dismiss", onclick: () => dismiss(toast) }, closeGlyph(doc)));
+    el(doc, "button", { type: "button", class: "lima-toast-close", title: "Dismiss", "aria-label": "Dismiss", onclick: () => dismiss(toast) }, closeGlyph(doc)),
+  ].filter(Boolean));
   toast.limaWaiting = tone === "bad" || tone === "ask";
   if (!add(win, toast)) return null;
   if (!toast.limaWaiting) expire(win, toast, duration);

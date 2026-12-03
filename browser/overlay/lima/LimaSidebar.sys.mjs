@@ -1285,7 +1285,7 @@ async function undoCleanup(win, id) {
   showSidebarNotice(win, { title: restored ? `${plural(restored)} back` : "Undone", detail: kept ? `${kept} changed since, left as ${kept === 1 ? "it is" : "they are"}` : "" });
 }
 
-/** Clear All kept these: each shows a small lock for a moment. */
+/** Clear All kept these calls: each shows a small lock for a moment. */
 function showKept(win, tabs) {
   for (const tab of tabs) {
     if (!tab?.isConnected || tab.closing) continue;
@@ -1296,23 +1296,28 @@ function showKept(win, tabs) {
   }
 }
 
-/** "18 tabs cleared · 2 kept · Undo". */
-function clearedToast(win, { closed, kept, keptTabs = [] }, undo) {
+const callsKept = calls => calls ? `${calls} call${calls === 1 ? "" : "s"} kept` : "";
+
+/** "18 tabs cleared · Undo", and "1 call kept" only when a call stayed. */
+function clearedToast(win, { closed, calls = 0, keptTabs = [] }, undo) {
   if (keptTabs.length) showKept(win, keptTabs);
   if (!closed) {
-    showSidebarNotice(win, { title: "Nothing to clear", detail: kept ? `${kept} in use, kept` : "" });
+    showSidebarNotice(win, { title: "Nothing to clear", detail: callsKept(calls) });
     return;
   }
-  showSidebarNotice(win, { title: `${plural(closed)} cleared`, detail: kept ? `${kept} kept` : "", actions: [["Undo", undo]] });
+  showSidebarNotice(win, { title: `${plural(closed)} cleared`, detail: callsKept(calls), actions: [["Undo", undo]] });
 }
 
-/** What a Cleanup did, as a title with a count and a short detail. */
+/** What a Cleanup did, as a title with a count and a short detail:
+ * "20 tabs in 6 groups" · "2 duplicates and 3 empty tabs closed". */
 export function cleanupWords(done) {
+  // One kind of tab closed is named; a mix is just a count.
+  const total = done.closed || 0;
+  const closed = !total ? "" : done.duplicates === total ? `${plural(total, "duplicate")} closed`
+    : done.blank === total ? `${plural(total, "empty tab")} closed` : `${plural(total)} closed`;
   const parts = [
-    done.duplicates && `${plural(done.duplicates, "duplicate")} closed`,
-    done.blank && `${plural(done.blank, "empty tab")} closed`,
-    !done.duplicates && !done.blank && done.closed && `${plural(done.closed)} closed`,
-    done.sorted && `${plural(done.sorted)} grouped`,
+    done.sorted && (done.categories ? `${plural(done.sorted)} in ${plural(done.categories, "group")}` : `${plural(done.sorted)} grouped`),
+    closed,
     done.filed && `${done.filed} filed by rules`,
     done.emptyGroups && `${plural(done.emptyGroups, "empty group")} removed`,
   ].filter(Boolean);
@@ -1326,29 +1331,28 @@ export async function closeTemporaryTabsInAllWindows(win) {
   const windows = [...Services.wm.getEnumerator("navigator:browser")].filter(other => !other.closed && other.gBrowser &&
     !other.document.documentElement.hasAttribute("lima-mini"));
   const confirmed = Services.prompt.confirmEx(win, "Close Temporary Tabs in All Windows?",
-    `Temporary tabs in ${plural(windows.length, "window")} will close. Essentials, pinned tabs, folders and tabs in use stay. You can undo this.`,
+    `Temporary tabs in ${plural(windows.length, "window")} will close. Essentials, pinned tabs, folders, the tab you're on and calls stay. You can undo this.`,
     Services.prompt.BUTTON_POS_0 * Services.prompt.BUTTON_TITLE_IS_STRING + Services.prompt.BUTTON_POS_1 * Services.prompt.BUTTON_TITLE_CANCEL,
     "Close Tabs", null, null, null, {}) === 0;
   if (!confirmed) return { closed: 0, kept: 0, runs: [] };
   const runs = [];
-  let closed = 0, kept = 0;
+  let closed = 0, calls = 0;
   for (const other of windows) {
     try {
-      const done = await LimaTabCleanup.clear(other, { includeSynced: true });
+      const done = await LimaTabCleanup.clear(other);
       if (done.closed) runs.push([other, done.id]);
       closed += done.closed;
-      kept += done.kept;
-      if (other !== win) showKept(other, done.keptTabs ?? []);
-      else showKept(win, done.keptTabs ?? []);
+      calls += done.calls ?? 0;
+      showKept(other, done.keptTabs ?? []);
     } catch (error) { log(`clear window: ${error}`); }
   }
   const undo = async () => {
     for (const [other, id] of runs) if (!other.closed) await LimaTabCleanup.undo(other, id);
     showSidebarNotice(win, { title: "Tabs back" });
   };
-  if (closed) showSidebarNotice(win, { title: `${plural(closed)} cleared`, detail: [kept && `${kept} kept`, windows.length > 1 && `${windows.length} windows`].filter(Boolean).join(" · "), actions: [["Undo", undo]] });
-  else showSidebarNotice(win, { title: "Nothing to clear" });
-  return { closed, kept, runs: runs.map(([, id]) => id) };
+  if (closed) showSidebarNotice(win, { title: `${plural(closed)} cleared`, detail: [callsKept(calls), windows.length > 1 && `${windows.length} windows`].filter(Boolean).join(" · "), actions: [["Undo", undo]] });
+  else showSidebarNotice(win, { title: "Nothing to clear", detail: callsKept(calls) });
+  return { closed, kept: calls, runs: runs.map(([, id]) => id) };
 }
 
 function attachTabsBar(win) {
@@ -1394,8 +1398,8 @@ function attachTabsBar(win) {
     else showSidebarNotice(win, { title: "Already tidy" });
     return !!words;
   }).catch(error => failed(win, "Clean Up", error));
-  const clear = (includeSynced = false) => (async () => {
-    const done = await cleanupModule().clear(win, { includeSynced });
+  const clear = () => (async () => {
+    const done = await cleanupModule().clear(win);
     clearedToast(win, done, () => undoCleanup(win, done.id));
     return done.closed > 0;
   })().catch(error => failed(win, "Clear All", error));
@@ -1436,7 +1440,7 @@ function attachTabsBar(win) {
         parts.push(el(doc, "div", { class: "lima-tabs-bar-split", role: "group", "aria-label": "Cleanup" }, broom, more));
       }
       const clearAll = button("lima-tabs-bar-clear", "Clear All", "trash", () => clear());
-      clearAll.title = "Close the temporary tabs in this window";
+      clearAll.title = "Close every temporary tab in this window except the one you're on";
       clearAll.append(el(doc, "span", { class: "lima-tabs-bar-label", text: "Clear All" }));
       parts.push(clearAll);
       bar.prepend(...parts);
