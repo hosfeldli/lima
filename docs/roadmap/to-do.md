@@ -1,0 +1,70 @@
+# Lima to-do
+
+Added 2026-12-03. Items move to ✅ with the release that ships them. The
+roadmap review that came with this list is in `roadmap-review-2026-12-03.md`,
+condensed to its items.
+
+## In progress for 6.0.1
+
+- ✅ Right-click menus organized; Move to Folder shows the real folder tree (6.0.0)
+- ⏳ Rebuild the website for Lima 6 (layout: "Forty tabs, one broom")
+- ⏳ ⌘⇧R: the reload icon shows two arrows and spins twice as fast
+- ⏳ Notifications and pop-ups themed in Lima's look
+- ⏳ Tab icons switch between light and dark without a reload
+- ⏳ Settings layout
+- ⏳ "Lima runtime did not start" after updating (macOS Keychain prompt outlasted the 5 s wait)
+- ⏳ Replace Keychain storage of the data key (prompts after every update)
+
+## From Liam
+
+### Tabs, pop-ups and the sidebar
+- [ ] Paste to tab: paste a link or text straight into a new tab
+- [ ] Folder cleanup preview doesn't work (Clean Up This Folder…)
+- [ ] Temporary-tab cleanup isn't aggressive enough; consider an on-device model to group tabs
+- [ ] Don't block pop-ups: pop-ups always open in Glance and never create Essentials
+- [ ] Sidebar pop-ups appear smoothly on top of what's there and never shift the sidebar
+- [ ] The audio button in the sidebar opens audio and output
+- [ ] Music player: notes sync to the song (faster, slower, wilder), the icon jumps when the song is intense
+- [ ] Improve the toolbar's page-colour sync so it tracks the page more closely
+
+### Focus, search and keyboard
+- [ ] Lima never takes focus away from another app, ever
+- [ ] ⌘Space opens Lima's search bar from anywhere on the Mac
+- [ ] ⌘⇧V from Lima itself on every page: paste plain text, no Markdown or formatting
+- [ ] Bring back the screen text scanner as an easy function
+- [ ] Universal Search settings: several don't work. Review every setting for function
+
+### Connections and MCP
+- [ ] Remove the MCP connections section in Settings; expand app connections instead
+- [ ] One-click connect to detected OpenCode, Codex and Claude
+- [ ] One sign-off when enabling MCP for an app, not a prompt for every action
+- [ ] MCP works while nobody is watching; an AI can build full canvas designs and research boards
+- [ ] Restore Google Mail and Calendar connections, and improve them
+
+### Automations
+- [ ] Automations back, stronger, and scheduled
+- [ ] When an automation exists for the page you're on, show its icon in the toolbar
+
+### Security and privacy
+- [ ] Better security overall
+- [ ] Optional PIN when opening Lima
+- [ ] Censor mode: all text on screen becomes random characters
+- [ ] Replace Keychain storage of the encryption key (bad form, annoying prompts)
+
+### Recipes
+- [ ] Recipe recognition doesn't work; make it work very well
+- [ ] Pull in extra recipe details and put them in an appendix
+- [ ] Timings derived into a timeline for the whole recipe, with built-in timers
+- [ ] Recipe pages look distinctly like recipes
+
+### Identity and the day
+- [ ] Updates change the app's icon too (the installed icon still shows the old mark)
+- [ ] A better icon: more interesting, not busy, with a cool animation
+- [ ] First open of the day: a focused page with weather, location, calendar events, email and the quick notes you've been working on
+
+### Release reliability (from the roadmap review)
+- [ ] CI: remove references to deleted tests (visual-state.test.mjs, agent-story.test.mjs) and run the current suites; the 6.0.0 CI lint job failed
+- [ ] Block publishing when required regression tests fail
+- [ ] Camera, microphone, screen sharing and call recovery verified on physical Macs with signed builds
+- [ ] Validation checklist still calls the Notes editor opt-in; it's the default now
+

@@ -1,5 +1,5 @@
 ---
-version: 2
+version: 1
 slug: "site-public-index-html"
 primary_target: "site/public/index.html"
 related_targets: ["site/public","site/help","site/legal","site/nginx.conf"]
@@ -15,12 +15,14 @@ Constraints: strict CSP (self-only scripts, styles and images; no style attribut
 
 ## Direction contract
 
-THESIS: The page is quiet and the product is the picture. A left-aligned headline over a full-width recreation of Lima's window: the sidebar (Essentials, a pinned tab, a folder with a rule dot, the Tabs header with the broom and Clear All, temporary tabs) beside a page whose toolbar takes the page's colour.
+THESIS: The hero is a messy Lima window you clean up yourself. It refuses the headline-over-screenshot template: the window is the page's first working control, full width, and pressing Clean Up is the moment the visitor understands Lima.
 
-OWN-WORLD: Lima's own chrome tokens: white page, #f2f3f5 sidebar, graphite ink, hairlines instead of cards, 8 px rows, 12 px sheets, 14 px panels. The muted lime (--signal) appears only while a Lima feature acts: the broom working, the folder-rule dot, the kept-tab lock and Undo.
+OWN-WORLD: Lima's chrome tokens at page scale: white page, #f2f3f5 sidebar, graphite ink, hairlines instead of cards, 8 px rows, 12 px sheets, 14 px window. The muted lime appears only while Lima acts: the broom working, gathered folder names flashing, Undo, the rule dot. Display type is the system face set heavy and tight.
 
-STORY: Tabs (Clear All, Cleanup, Folder Rules), ⌘K, the Notebook, Browsing Rewind, the browser basics ledger, MCP on your terms, privacy, questions, download.
+STORY: Forty tabs → one broom (the demo) → Clear All keeps what you're on → folders and Folder Rules → ⌘K → the Notebook → Browsing Rewind with pictures → calls that work → no built-in AI, MCP on your terms → privacy → download.
 
-SIGNATURE INTERACTION: In the hero window, the broom gathers related tabs into a named group and Clear All sweeps temporary tabs, each reporting in Lima's one toast with Undo. Motion uses Lima's named moves (sweep 220 ms, return 200 ms); under Reduce Motion rows crossfade.
+FIRST VIEWPORT: "Forty tabs. One broom." left at display scale; right of it one line ("Press Clean Up in the window below. That's Lima.") and Download for Mac. Below, a full-width Lima window (sidebar with ~17 messy temporary tabs including duplicates, blank New Tabs and related sites; the Tabs header with the broom highlighted and Clear All) with a page on the right whose toolbar takes the page colour.
 
-FINISH: screenshots in light and dark at desktop and narrow widths; `python3 site/check_links.py` passes.
+FORM: structure 3 of 7 (interactive chaos to calm), seed:bffddcc30ee7807a. Signature interaction: the broom gathers related tabs into named folders (YouTube, Lisbon trip, Docs, News), closes duplicates and blanks with Lima's sweep/gather motion (220 ms), reports "17 tabs → 6 · 5 closed · Undo" in Lima's toast; Clear All sweeps temporary tabs; Undo returns them. Reduce Motion crossfades.
+
+FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
