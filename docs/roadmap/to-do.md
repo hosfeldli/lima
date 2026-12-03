@@ -4,16 +4,16 @@ Added 2026-12-03. Items move to ✅ with the release that ships them. The
 roadmap review that came with this list is in `roadmap-review-2026-12-03.md`,
 condensed to its items.
 
-## In progress for 6.0.1
+## Shipped in 6.0.1
 
 - ✅ Right-click menus organized; Move to Folder shows the real folder tree (6.0.0)
-- ⏳ Rebuild the website for Lima 6 (layout: "Forty tabs, one broom")
-- ⏳ ⌘⇧R: the reload icon shows two arrows and spins twice as fast
-- ⏳ Notifications and pop-ups themed in Lima's look
-- ⏳ Tab icons switch between light and dark without a reload
-- ⏳ Settings layout
-- ⏳ "Lima runtime did not start" after updating (macOS Keychain prompt outlasted the 5 s wait)
-- ⏳ Replace Keychain storage of the data key (prompts after every update)
+- ✅ Rebuild the website for Lima 6 (layout: "Forty tabs, one broom")
+- ✅ ⌘⇧R: the reload icon shows two arrows and spins twice as fast
+- ✅ Notifications and pop-ups themed in Lima's look
+- ✅ Tab icons switch between light and dark without a reload
+- ✅ Settings layout
+- ✅ "Lima runtime did not start" after updating (macOS Keychain prompt outlasted the 5 s wait)
+- ✅ Replace Keychain storage of the data key (prompts after every update)
 
 ## From Liam
 
@@ -49,7 +49,7 @@ condensed to its items.
 - [ ] Better security overall
 - [ ] Optional PIN when opening Lima
 - [ ] Censor mode: all text on screen becomes random characters
-- [ ] Replace Keychain storage of the encryption key (bad form, annoying prompts)
+- [x] Replace Keychain storage of the encryption key (6.0.1: sealed to the Secure Enclave)
 
 ### Recipes
 - [ ] Recipe recognition doesn't work; make it work very well
@@ -58,12 +58,12 @@ condensed to its items.
 - [ ] Recipe pages look distinctly like recipes
 
 ### Identity and the day
-- [ ] Updates change the app's icon too (the installed icon still shows the old mark)
+- [x] Updates change the app's icon too (6.0.1 re-registers the app after an update)
 - [ ] A better icon: more interesting, not busy, with a cool animation
 - [ ] First open of the day: a focused page with weather, location, calendar events, email and the quick notes you've been working on
 
 ### Release reliability (from the roadmap review)
-- [ ] CI: remove references to deleted tests (visual-state.test.mjs, agent-story.test.mjs) and run the current suites; the 6.0.0 CI lint job failed
+- [x] CI: run every unit test instead of a stale list (6.0.1)
 - [ ] Block publishing when required regression tests fail
 - [ ] Camera, microphone, screen sharing and call recovery verified on physical Macs with signed builds
 - [ ] Validation checklist still calls the Notes editor opt-in; it's the default now
