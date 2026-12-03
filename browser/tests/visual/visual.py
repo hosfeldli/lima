@@ -90,6 +90,8 @@ SCENES = {
     "settings-data": "about:lima?view=integrations&section=data",
     "settings-help": "about:lima?view=integrations&section=help",
     "cleanup": "about:lima?view=cleanup",
+    "welcome": "about:lima?view=welcome",
+    "import": "about:lima?view=import",
 }
 
 
@@ -150,7 +152,8 @@ def capture(app: Path, theme: str, out: Path):
             'user_pref("lima.welcome.finished", true);', 'user_pref("ui.prefersReducedMotion", 1);',
             f'user_pref("lima.theme", "{theme}");', 'user_pref("lima.personality", "off");']) + "\n")
         env = dict(os.environ, MOZ_HEADLESS="1", MOZ_REMOTE_ALLOW_SYSTEM_ACCESS="1", LIMA_DATA_DIR=str(root / "rt"),
-                   LIMA_KEY_FILE=str(key), LIMA_WORKSPACES_ROOT=str(root / "ws"), TZ="UTC")
+                   LIMA_KEY_FILE=str(key), LIMA_WORKSPACES_ROOT=str(root / "ws"), TZ="UTC",
+                   LIMA_IMPORT_HOME=str(ROOT / "browser/tests/fixtures/import/home"))
         log = open(root / "log", "w+b")
         proc = subprocess.Popen([app / "Contents/MacOS/lima", "-profile", profile, "-no-remote", "-headless", "--marionette"],
                                 env=env, stdout=log, stderr=log)
