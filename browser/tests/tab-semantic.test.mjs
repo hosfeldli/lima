@@ -8,7 +8,7 @@ const tab = (id, url, title) => ({ id, url, title, temporary: true, lastAccessed
 test("a tab's words leave out its site's name and filler", () => {
   assert.deepEqual([...titleWords(tab("a", "https://www.theverge.com/x", "The new browser war | The Verge")).values()], ["browser", "war"]);
   assert.equal(similarityText(tab("a", "https://www.nytimes.com/2026/12/01/technology/browsers.html", "The Browser Is Back - The New York Times")),
-    "The Browser Is Back. New York Times. technology browser");
+    "Browser Back. New York Times. technology browser");
   assert.ok(wordOverlap(tab("a", "https://a.com/", "Lisbon travel guide"), tab("b", "https://b.com/", "Cheap flights to Lisbon")) > 0.3);
   assert.equal(wordOverlap(tab("a", "https://a.com/", "Soup"), tab("b", "https://b.com/", "Bread")), 0);
 });
@@ -38,6 +38,8 @@ test("loose tabs join the group they're like, gather with each other, or stay lo
 test("a gathered group is named from its titles, else its sites", () => {
   assert.equal(clusterName([tab("a", "https://a.com/", "Lisbon travel guide"), tab("b", "https://b.com/", "Cheap flights to Lisbon")]), "Lisbon");
   assert.equal(clusterName([tab("a", "https://www.reddit.com/1", "Hmm"), tab("b", "https://blog.someone.dev/", "Okay")]), "Reddit & Someone Blog");
+  assert.equal(clusterName([tab("a", "https://a.com/", "Cheap flights from San Francisco to Lisbon"), tab("b", "https://b.com/", "San Francisco weather forecast")]), "San Francisco");
+  assert.equal(clusterName([tab("a", "https://www.imdb.com/x", "Dune: Part Two (2024) - IMDb"), tab("b", "https://letterboxd.com/y", "Dune: Part Two review")]), "Dune");
 });
 
 test("categorize keeps its groups and adds the meaning pass only when asked", () => {

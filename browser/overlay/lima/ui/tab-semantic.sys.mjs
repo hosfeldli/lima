@@ -10,8 +10,10 @@ import { folderName, knownName } from "./tab-cleanup.sys.mjs";
 
 /** A loose tab joins a group when it's at least this like the group. */
 export const JOIN = 0.3;
-/** Loose tabs gather into a new group when at least this alike. */
+/** Loose tabs gather into a new group when at least this alike on average… */
 export const GATHER = 0.25;
+/** …and no two of them less than this, so one tab can't chain two topics. */
+export const GATHER_FLOOR = 0.1;
 /** What's still loose afterwards joins its closest group from here. */
 export const LATE_JOIN = 0.17;
 /** How much shared title words count, beside the model's score. */
@@ -22,7 +24,8 @@ official site online free more all our its has have will can not but use using g
 here there out over under after before than then them they their his her him she not yes off per via vs any each most some such only
 also just like make made way ways day days week weeks year years today now time times guide review reviews video videos watch photo photos
 news blog post posts article articles story stories read login sign signin account dashboard settings search results untitled tab loading
-inbox open view item items list lists amp com org net www html htm php index http https`.split(/\s+/));
+inbox open view item items list lists amp com org net www html htm php index http https beginner beginners learn learning tutorial
+introduction intro help how what classic cheap study plan tips free right need want vs`.split(/\s+/));
 
 const SEPARATOR = /\s+[|·•–—:-]\s+|\s+[|·•–—]\s*|\s*[|·•–—]\s+/;
 const fold = text => String(text ?? "").normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase();
@@ -65,21 +68,44 @@ function pathWords(url) {
   return (path.toLowerCase().match(/[a-z]{3,20}/g) ?? []).filter(word => !STOP.has(word)).map(stem);
 }
 
-/** What the Mac's language model reads for a tab: its own title, its site's
- * name and the words in its address. */
+/** What the Mac's language model reads for a tab: the words its title is
+ * about (filler like "best" or "for beginners" left out), its site's name
+ * and the words in its address. */
 export function similarityText(tab) {
+  const title = [...titleWords(tab).values()].join(" ") || ownTitle(tab);
   const words = [...new Set(pathWords(tab.url))].slice(0, 8).join(" ");
-  return [ownTitle(tab), siteTitle(tab.url), words].filter(Boolean).join(". ").slice(0, 300);
+  return [title, siteTitle(tab.url), words].filter(Boolean).join(". ").slice(0, 300);
 }
 
-/** How many topic words two tabs share, 0–1. */
-export function wordOverlap(a, b) {
-  const left = new Set([...titleWords(a).keys(), ...pathWords(a.url)]);
-  const right = new Set([...titleWords(b).keys(), ...pathWords(b.url)]);
+/** A tab's topic words, weighted: its title's count fully, its address's
+ * by half. */
+function topicWords(tab) {
+  const words = new Map();
+  for (const word of pathWords(tab.url)) words.set(word, 0.5);
+  for (const word of titleWords(tab).keys()) words.set(word, 1);
+  return words;
+}
+
+/** How many topic words two tabs share, 0–1. `rarity(word)` weighs a word
+ * by how few of the tabs use it (1 when there's nothing to compare). */
+export function wordOverlap(a, b, rarity = () => 1) {
+  const left = topicWords(a), right = topicWords(b);
   if (!left.size || !right.size) return 0;
+  const norm = words => Math.sqrt([...words].reduce((sum, [word, weight]) => sum + (weight * rarity(word)) ** 2, 0));
   let shared = 0;
-  for (const word of left) if (right.has(word)) shared++;
-  return shared / Math.sqrt(left.size * right.size);
+  for (const [word, weight] of left) if (right.has(word)) shared += weight * right.get(word) * rarity(word) ** 2;
+  return shared / (norm(left) * norm(right) || 1);
+}
+
+/** How much each word says among `tabs`: 1 for a word only two of them
+ * share, less for words many use, and little for a word only one tab has,
+ * which can't tie it to another. */
+function rarities(tabs) {
+  const counts = new Map();
+  for (const tab of tabs) for (const word of topicWords(tab).keys()) counts.set(word, (counts.get(word) ?? 0) + 1);
+  const total = Math.max(tabs.length, 2);
+  const scale = Math.log(1 + total / 2);
+  return word => (counts.get(word) ?? 0) < 2 ? 0.6 : Math.log(1 + total / counts.get(word)) / scale;
 }
 
 /** A similarity function over tab ids: the model's `scores` (row order,
@@ -87,6 +113,7 @@ export function wordOverlap(a, b) {
 export function similarityFrom(tabs, { ids = [], scores = [] } = {}) {
   const index = new Map(ids.map((id, position) => [id, position]));
   const byId = new Map(tabs.map(tab => [tab.id, tab]));
+  const rarity = rarities(tabs);
   const count = ids.length;
   const cache = new Map();
   return (a, b) => {
@@ -97,7 +124,7 @@ export function similarityFrom(tabs, { ids = [], scores = [] } = {}) {
     if (i > j) [i, j] = [j, i];
     const model = i !== undefined && j !== undefined && scores.length ? scores[i * count - (i * (i + 1)) / 2 + (j - i - 1)] ?? 0 : 0;
     const left = byId.get(a), right = byId.get(b);
-    const value = Math.max(0, model) + (left && right ? WORDS_WEIGHT * wordOverlap(left, right) : 0);
+    const value = Math.max(0, model) + (left && right ? WORDS_WEIGHT * wordOverlap(left, right, rarity) : 0);
     cache.set(key, value);
     return value;
   };
@@ -132,6 +159,22 @@ export function clusterName(list) {
   if (shared.length) {
     const forms = [...shared[0][1].forms].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length);
     const word = forms[0][0];
+    // A name of two words ("San Francisco") stays whole when the titles share it.
+    // Only a word before it counts ("Dune: Part Two" stays "Dune").
+    const pairs = new Map();
+    for (const tab of list) {
+      const words = ownTitle(tab).match(/[\p{L}][\p{L}\p{N}]*/gu) ?? [];
+      const seen = new Set();
+      for (let index = 0; index + 1 < words.length; index++) {
+        const pair = `${words[index]} ${words[index + 1]}`;
+        if (words[index + 1].toLowerCase() !== word.toLowerCase() || seen.has(pair.toLowerCase())) continue;
+        if (words.slice(index, index + 2).some(part => STOP.has(part.toLowerCase()) || part.length < 3)) continue;
+        seen.add(pair.toLowerCase());
+        pairs.set(pair.toLowerCase(), { pair, count: (pairs.get(pair.toLowerCase())?.count ?? 0) + 1 });
+      }
+    }
+    const whole = [...pairs.values()].find(entry => entry.count >= needed && /^\p{Lu}/u.test(entry.pair));
+    if (whole) return whole.pair;
     return word === word.toLowerCase() ? word[0].toUpperCase() + word.slice(1) : word;
   }
   const sites = [];
@@ -153,9 +196,13 @@ export function gatherLoose(groups, loose, similar) {
   for (const [tab, group] of joins) if (group) group.list.push(tab);
   left = joins.filter(([, group]) => !group).map(([tab]) => tab);
   // The rest gather with each other: the two most alike clusters merge
-  // while they're alike enough (average linkage).
+  // while they're alike enough on average and every pair a little alike.
   let clusters = left.map(tab => [tab]);
-  const link = (a, b) => a.reduce((sum, x) => sum + b.reduce((inner, y) => inner + similar(x.id, y.id), 0), 0) / (a.length * b.length);
+  const link = (a, b) => {
+    let sum = 0, least = Infinity;
+    for (const x of a) for (const y of b) { const score = similar(x.id, y.id); sum += score; least = Math.min(least, score); }
+    return least >= GATHER_FLOOR ? sum / (a.length * b.length) : 0;
+  };
   for (;;) {
     let best = null;
     for (let i = 0; i < clusters.length; i++) {

@@ -913,7 +913,7 @@ function reopenTab(win, item) {
 /** Cleanup groups loose tabs by meaning too (Settings → Organization). */
 export const SEMANTIC_PREF = "lima.cleanup.similar";
 /** The longest Cleanup waits for the Mac's language model. */
-const SIMILARITY_MS = 450;
+const SIMILARITY_MS = 800;
 
 /** How alike `tabs` are, from the Mac's own language model in the runtime
  * (titles and addresses only, never from a private window), as { ids,
