@@ -1657,3 +1657,27 @@
   border: 1px solid var(--lima-hairline) !important;
   box-shadow: var(--lima-overlay-shadow) !important;
 }
+
+/* MARK: Google connection badges (LimaGoogleEssentials). The Mail Essential
+   shows its unread count and the Calendar Essential the minutes to the next
+   meeting within the hour, as a small neutral pill in the tile's corner. */
+:root[lima-window] .tabbrowser-tab[zen-essential="true"] .tab-content[lima-badge] { position: relative; }
+:root[lima-window] .tabbrowser-tab[zen-essential="true"] .tab-content[lima-badge]::after {
+  content: attr(lima-badge); position: absolute; top: 2px; inset-inline-end: 2px; min-width: 14px; height: 14px; padding: 0 3px;
+  box-sizing: border-box; border-radius: 7px; display: grid; place-items: center; pointer-events: none;
+  font: 650 9px/14px var(--lima-font, -apple-system, sans-serif); font-variant-numeric: tabular-nums; text-align: center;
+  color: var(--lima-accent-contrast, #fff); background: var(--lima-accent, #2c2f34);
+  box-shadow: 0 0 0 1.5px var(--lima-sidebar, #f2f3f5);
+}
+:root[lima-window] .tabbrowser-tab[zen-essential="true"] .tab-content[lima-badge-kind="meeting"]::after {
+  color: var(--lima-fg, #222428); background: var(--lima-elevated, #eceef1);
+}
+
+/* MARK: Site automations (LimaAutomations). A bolt among the address
+   field's page actions while the page has an automation; it takes the
+   accent only while that automation runs. */
+#lima-automation-button > .urlbar-icon {
+  list-style-image: url("resource://lima-ui/icons/bolt.svg");
+  -moz-context-properties: stroke; stroke: currentColor;
+}
+#lima-automation-button[lima-acting] > .urlbar-icon { stroke: var(--lima-signal, #7c9a2e); }

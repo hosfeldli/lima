@@ -11,7 +11,16 @@ The same encrypted store keeps, all on your Mac:
 - **Notebook**: your notes, canvases, their revisions and attachments, and pages and selections you save with Save to Notebook.
 - **Browsing Rewind (the timeline)**: pages you closed, cleared or archived, with the folder they were in, for 30 days (up to 10,000 entries), and a small encrypted picture of pages you looked at or closed, within the space you choose (200 MB to start, oldest first). Pictures are never taken of pages that look like sign-in, payment, bank, mail or health pages, or of sites you exclude. You can turn them off under Privacy & Security → Advanced, and clearing History deletes them. Private windows are never recorded.
 - **Clipboard history**, only if you turn it on: what you copy, for 7 days by default. Password managers, apps you exclude, items apps mark as passwords or one-time codes, and text that looks like a key or token are never kept.
-- **Automations** you create, with their run history, and the grants and 30-day activity log of apps you connect over MCP.
+- **Automations** you create, with their last 20 runs and why any stopped, and the grants and 30-day activity log of apps you connect over MCP.
+
+Your Today settings (whether it opens each day, and the city or rounded location its weather is for) live in your browser profile on your Mac.
+
+## Google Mail and Calendar, and Today
+The Google connection is off until you turn it on in Settings → Integrations. Lima doesn't sign in to Google or hold any Google account access. It reads your inbox's unread count, the newest unread messages (sender, subject and a line of preview) and your next two days of meetings from the Gmail and Google Calendar tabs you already have open, on your Mac, in the page's own process. Lima keeps the latest reading in memory only, to show the count on your Mail Essential, meeting reminders with a Join button and the Today page, and forgets it when you turn the connection off or quit Lima. Nothing Lima reads there is sent anywhere.
+
+If you also turn on "Use the Calendar app", macOS asks you first; Lima then reads today's and tomorrow's events from the calendars on your Mac each time it shows them, and never changes them or keeps a copy.
+
+Today shows your notes, tabs and meetings from your Mac. Its weather comes from Open-Meteo (see below). To use your location, Lima asks macOS once, through the browser's location service, and keeps only the place rounded to about a kilometre.
 
 Bookmarks, history, open tabs, saved site permissions and settings live in your browser profile on your Mac, as in Firefox. Each note also has a bookmark there, holding its title and folder, so your notes can be organized like bookmarks; the note itself stays in the encrypted store.
 
@@ -30,6 +39,8 @@ Problem reports stay on your Mac too. When you create one in Settings, Lima writ
 | --- | --- | --- |
 | Websites | What any browser sends | When you visit them. Link previews and note images are fetched once, without cookies, when you add them. A live value in a note asks the site you named for its data, without cookies, only when you press refresh (Lima asks you first for each site). Automations visit the pages you put in them when they run |
 | Your search engine (Google by default for new installs) | What you search for, and, if search suggestions are on, what you type into Lima's search field | When you search, and as you type while suggestions are on. Suggestions are never requested in private windows; turn them off in Settings |
+| Open-Meteo (api.open-meteo.com) | A request for the forecast at the place you chose, rounded to about a kilometre, with no cookies or anything else about you; and, when you search for a city in Settings, the name you type (geocoding-api.open-meteo.com) | Only if you set a place for Today's weather: when Today is shown, at most every 30 minutes, and while you search for a city. Remove the place in Settings → Integrations → Today and nothing is sent |
+| Google, through the Gmail and Calendar pages you open | Nothing from Lima. The pages talk to Google as they would in any browser | Lima only reads what those open pages show, on your Mac, while the Google connection is on |
 | European Central Bank (ecb.europa.eu) | A plain request for its public daily exchange-rate file, without cookies or anything about you | Only when what you type in search looks like money (for example "40 EUR in USD"), at most twice a day, while search suggestions are on, and never in private windows |
 | Lima's update storage (Google Cloud Storage) | Ordinary download requests with no identifiers: the signed update feed, and the parts of an update your copy of Lima doesn't already have | Regular update checks. When a release is staged over a day, your Mac's random place in that day never leaves it |
 | Apps you connect over MCP (for example Claude, Codex, OpenCode or Cursor) | What you allowed when you signed off for that app: your open tabs and the pages in them, notes and canvases, bookmarks, history, clipboard text and utilities, until you turn the app off or revoke one kind of access | Only after you turn on "Let apps connect to Lima" in Settings → Integrations and sign off for that app, then whenever the app asks, including while Lima is in the background. The app then handles that data under its own terms |
@@ -56,13 +67,13 @@ While the sidebar's music player is on screen, Lima reads how loud the tab that'
 Earlier versions of Lima included AI chats and agents and could record activity for weekly reports. Lima 6 removes them:
 - **Stored AI conversations** stay on your Mac, unchanged, until you delete Lima's data. Settings → Data & Backup can export them as Markdown.
 - **Recorded activity** and weekly reports are offered once as a Markdown export when you upgrade, then deleted from your Mac. Lima doesn't record activity again.
-- Gmail and Calendar access, Messages, dictation and location requests were removed along with agents, so Lima no longer contacts Google, Apple Speech or Location Services for them.
+- Messages and dictation were removed along with agents, so Lima no longer contacts Apple Speech for them. Gmail and Calendar returned in Lima 6.1 in a new form that reads your open tabs and never contacts Google itself (see above).
 
 ## What we never do
 We don't sell or share personal data, show ads, build profiles of individuals, or use your content to train models.
 
 ## Your choices and rights
-You can turn off search suggestions (Settings → Browsing), Rewind thumbnails (in Browsing Rewind), clipboard history and app connections in Settings, revoke any grant, and delete everything Lima keeps by deleting its data on your Mac (see the Data Retention and Deletion Policy). Depending on where you live (for example under the GDPR or the CCPA), you may have rights to access, correct or delete personal data or to object to processing. Because we hold no personal data about you, there is usually nothing on our side to act on; contact lima.issues@gmail.com with any request.
+You can turn off search suggestions (Settings → Browsing), the Google connection, the Calendar app, Today and its weather (Settings → Integrations), Rewind thumbnails (in Browsing Rewind), clipboard history and app connections in Settings, revoke any grant, and delete everything Lima keeps by deleting its data on your Mac (see the Data Retention and Deletion Policy). Depending on where you live (for example under the GDPR or the CCPA), you may have rights to access, correct or delete personal data or to object to processing. Because we hold no personal data about you, there is usually nothing on our side to act on; contact lima.issues@gmail.com with any request.
 
 ## Children
 Lima isn't directed to children under 13, or under 16 in the EEA and UK.
@@ -74,6 +85,7 @@ Local data is encrypted at rest, and updates are signature-checked before they i
 We announce material changes in the release notes and on this website before they take effect.
 - **December 3, 2026 (Lima 6.1).** Apps you connect over MCP are allowed once, when you sign off for them, instead of asking for each kind of access. Connect edits the app's own settings file on your Mac, with a backup. Lima no longer adds new connections to other MCP servers.
 - **December 3, 2026 (Lima 6.1).** Explained that the music player reads how loud a playing tab is, on your Mac, so its notes keep time, and keeps nothing.
+- **December 3, 2026 (Lima 6.1).** Added the Google Mail and Calendar connection (off until you turn it on; it reads your open Gmail and Calendar tabs on your Mac and contacts no one), the Calendar app (only after macOS asks you), and Today, whose weather comes from Open-Meteo for a place you choose, rounded to about a kilometre.
 - **December 3, 2026 (Lima 6.0.1).** The key that encrypts your notes and timeline is now sealed to your Mac's Secure Enclave instead of kept in the Keychain. It still never leaves your Mac.
 - **December 2, 2026 (Lima 6).** Removed AI providers, Companion memory, Google, Messages, dictation and location from the list of recipients, because Lima no longer has those features. Added apps and servers you connect over MCP, exchange rates from the European Central Bank, bookmark import, camera and microphone, and what happens to stored AI conversations and activity.
 - **November 26, 2026 (Lima 5.0.10).** Removed anonymous usage statistics entirely.

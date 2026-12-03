@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 OUT = HERE.parent / "public" / "help"
 # Reading order: what a new user needs first.
 ORDER = ["getting-started", "tabs-and-folders", "clear-all-and-cleanup", "command-palette", "notebook",
-         "timeline", "import-bookmarks", "connect-an-ai-app", "camera-and-microphone", "privacy"]
+         "timeline", "today-and-google", "automations", "import-bookmarks", "connect-an-ai-app", "camera-and-microphone", "privacy"]
 
 
 def inline(text):

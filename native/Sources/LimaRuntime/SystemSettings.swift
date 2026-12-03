@@ -10,6 +10,7 @@ extension Runtime {
         "accessibility": "Privacy_Accessibility",
         "files": "Privacy_FilesAndFolders",
         "location": "Privacy_LocationServices",
+        "calendars": "Privacy_Calendars",
         "automation": "Privacy_Automation",
         "camera": "Privacy_Camera",
         "microphone": "Privacy_Microphone",

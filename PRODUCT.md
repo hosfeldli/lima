@@ -11,13 +11,13 @@ One rule governs every change: nothing may make ordinary browsing more complicat
 3. **Tabs, folders, Clear All and Cleanup.** One sidebar: Essentials, pinned tabs, folders (with optional Folder Rules), and temporary tabs and groups. Clear All closes temporary tabs and Cleanup tidies them; both protect work in progress, preview where it matters and offer one Undo.
 4. **The Notebook and the timeline.** A local Notebook with a structured editor, Save to Notebook (⌥⌘S) and Quick Note (⌥⌘N). Browsing Rewind keeps closed and cleared pages, with thumbnails, for 30 days.
 5. **One front door.** Search (⌘T) goes somewhere; ⌘K does something. Every command, setting, utility and connected tool is in ⌘K.
-6. **Lightweight extras.** Search-page cleanup, Apple Passwords and passkeys, bookmark import, small utilities (calculator, formatter, password generator, emoji, audio), deterministic Automations, and MCP connections that stay out of sight until someone turns them on.
+6. **Lightweight extras.** Search-page cleanup, Apple Passwords and passkeys, bookmark import, small utilities (calculator, formatter, password generator, emoji, audio), deterministic Automations (from ⌘K, a shortcut, a schedule, a site or coming back to the Mac), Today (an opt-in page for the start of the day that never takes focus), and MCP connections that stay out of sight until someone turns them on.
 
 ## Not in Lima
 
 - **No built-in AI.** Lima doesn't run models, agents or chat. AI apps the user chooses connect over MCP (Settings → Integrations, one click for Claude, Codex, OpenCode and Cursor), with one sign-off per app, hard denials, a 30-day activity log and Undo, and work without anyone watching. Conversations from earlier versions can be exported as Markdown in Data & Backup.
 - **No activity recording.** Activity history and weekly reports from earlier versions are offered once as a Markdown export and then deleted.
-- **No Image or Vector Studio, dictation, Messages or Google Workspace integration.** Use the apps or MCP servers made for them. Files earlier versions saved stay on disk; plain screenshot capture stays.
+- **No Image or Vector Studio, dictation or Messages.** Use the apps or MCP servers made for them. Gmail and Google Calendar connect only by reading the tabs you keep open (opt-in, nothing signs in to Google). Files earlier versions saved stay on disk; plain screenshot capture stays.
 - **No telemetry.** Lima collects no usage statistics or analytics.
 - **No background surprises.** The native runtime runs only while a Lima window or an MCP session uses it.
 

@@ -7,7 +7,7 @@ import { UTILITY_SHORTCUTS, utilityLayout } from "resource://lima-ui/sidebar-app
  *  - The dock above Zen's footer: the now-playing pill (4.x music bar). */
 
 import { folderIconURL, paintFolderColor, paintFolderIcon, setFolderIcon } from "resource://lima/LimaFolderIcons.sys.mjs";
-import { googleEssentialTabs, refreshGoogleEssentials } from "resource://lima/LimaGoogleEssentials.sys.mjs";
+import { GOOGLE_PREF, googleEnabled, googleEssentialTabs, refreshGoogleEssentials } from "resource://lima/LimaGoogleEssentials.sys.mjs";
 import { isLeaving, popIn, sinkAway } from "resource://lima/LimaMotion.sys.mjs";
 import { attachMusicNotes } from "resource://lima/LimaMusicNotes.sys.mjs";
 import { ask, openSheet, showToast } from "resource://lima/LimaToast.sys.mjs";
@@ -952,7 +952,7 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
   let dismissTimer;
   function jump(name) {
     const service = name === "inbox" ? "mail" : "calendar";
-    const essential = googleEssentialTabs(win)[service];
+    const essential = googleEnabled() ? googleEssentialTabs(win)[service] : null;
     if (essential) {
       win.gBrowser.selectedTab = essential.tab;
       closeNotice();
@@ -1049,12 +1049,17 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
   }
 
   function meetingReminder(meeting, started) {
-    const open = el(doc, "button", { onclick: () => { launch(meeting.link || calendarURL); closeNotice(); } }, "Open Calendar");
+    // A video call joins in one click; anything else opens in Calendar.
+    const open = meeting.joinURL
+      ? el(doc, "button", { onclick: () => { launch(meeting.joinURL); closeNotice(); } }, "Join")
+      : el(doc, "button", { onclick: () => { launch(meeting.link || calendarURL); closeNotice(); } }, "Open Calendar");
     const minutes = Math.max(1, Math.ceil((meeting.startsAt - Date.now()) / 60000));
     const time = at => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     const span = meeting.endsAt ? `${time(meeting.startsAt)} – ${time(meeting.endsAt)}` : time(meeting.startsAt);
+    const details = meeting.joinURL && meeting.link
+      ? el(doc, "button", { class: "ghost", onclick: () => { launch(meeting.link); closeNotice(); } }, "Details") : null;
     remind(started ? "meeting-start" : "meeting-soon", meeting.title, started ? span : `In ${minutes} min · ${span}`,
-      open, started ? 45000 : 12000);
+      open, started ? 45000 : 12000, details);
   }
 
   function paint() {
@@ -1095,6 +1100,7 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
       for (const started of [true, false]) {
         if (!notice.hidden && noticeKind === "meeting-start") break;
         const meeting = meetings.find(item => {
+          if (item.allDay) return false;
           const offset = item.startsAt - now;
           const key = `${item.startsAt}:${item.title}:${started}`;
           return !meetingNotices.has(key) && (started
@@ -1137,10 +1143,12 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
   doc.addEventListener("visibilitychange", scheduleTabs);
   const tabTimer = win.setInterval(refreshTabs, 5000);
   Services.prefs.addObserver(pref, paintRail);
+  Services.prefs.addObserver(GOOGLE_PREF, scheduleTabs);
   const clock = win.setInterval(() => { if (!privateMode && !doc.hidden && snapshot?.enabled) paint(); }, 3000);
   win.addEventListener("focus", () => { paint(); scheduleTabs(); });
   win.addEventListener("unload", () => {
     Services.prefs.removeObserver(pref, paintRail);
+    Services.prefs.removeObserver(GOOGLE_PREF, scheduleTabs);
     win.clearInterval(tabTimer);
     win.clearInterval(clock);
     win.clearTimeout(refreshTimer);

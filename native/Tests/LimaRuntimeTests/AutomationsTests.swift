@@ -75,3 +75,56 @@ private func automation(_ id: String = "a1", steps: [[String: JSONValue]], trigg
     #expect(try await runtime.store.info(collection: Runtime.recordingsCollection).isEmpty)
     #expect(try (await call(runtime, "automation.list")).result!.decode(as: [Automation].self).count == 2)
 }
+
+@Test func schedulesSitesAndComingBackAreTriggersWithPlainLimits() async throws {
+    let (runtime, dir) = try await openRuntime()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let wait: [String: JSONValue] = ["id": .string("w"), "type": .string("wait"), "seconds": .number(5)]
+    let saved = try (await call(runtime, "automation.save", ["automation": automation("i1", steps: [wait],
+        trigger: ["kind": .string("interval"), "every": .number(30), "days": .array([.number(2), .number(9)]), "shortcut": .string("⌃⌥1")])]))
+        .result!.decode(as: Automation.self)
+    #expect(saved.trigger == .init(kind: "interval", days: [2], every: 30), "unknown days and stray fields are dropped")
+    let site = try (await call(runtime, "automation.save", ["automation": automation("s1", steps: [wait],
+        trigger: ["kind": .string("site"), "sites": .array([.string("https://www.Example.com/team/"), .string("example.com/team"), .string("docs.example.org")])])]))
+        .result!.decode(as: Automation.self)
+    #expect(site.trigger.sites == ["example.com/team", "docs.example.org"])
+    #expect(site.trigger.auto == false, "a site trigger waits for its icon unless you choose otherwise")
+    let once = await call(runtime, "automation.save", ["automation": automation("d1", steps: [wait],
+        trigger: ["kind": .string("date"), "at": .number(1_800_000_000_000)])])
+    #expect(once.error == nil)
+    let back = await call(runtime, "automation.save", ["automation": automation("b1", steps: [wait], trigger: ["kind": .string("wake")])])
+    #expect(back.error == nil)
+    for trigger: [String: JSONValue] in [
+        ["kind": .string("interval"), "every": .number(1)],
+        ["kind": .string("interval"), "every": .number(2000)],
+        ["kind": .string("date")],
+        ["kind": .string("site"), "sites": .array([])],
+        ["kind": .string("site"), "sites": .array([.string("javascript:alert(1)")])],
+        ["kind": .string("whenever")],
+    ] {
+        let response = await call(runtime, "automation.save", ["automation": automation("x", steps: [wait], trigger: trigger)])
+        #expect(response.error?.code == .badRequest, "\(trigger)")
+    }
+}
+
+@Test func newStepsCheckTheirInputs() async throws {
+    let (runtime, dir) = try await openRuntime()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let good = await call(runtime, "automation.save", ["automation": automation(steps: [
+        ["id": .string("1"), "type": .string("saveTabs")],
+        ["id": .string("2"), "type": .string("archiveFolder"), "folder": .string("Research")],
+        ["id": .string("3"), "type": .string("notify"), "title": .string("Stand up and stretch")],
+        ["id": .string("4"), "type": .string("wait"), "seconds": .number(10)],
+        ["id": .string("5"), "type": .string("openToday")],
+    ])])
+    #expect(good.error == nil)
+    for step: [String: JSONValue] in [
+        ["id": .string("1"), "type": .string("archiveFolder")],
+        ["id": .string("1"), "type": .string("notify"), "title": .string("  ")],
+        ["id": .string("1"), "type": .string("wait"), "seconds": .number(0)],
+        ["id": .string("1"), "type": .string("wait"), "seconds": .number(3600)],
+    ] {
+        let response = await call(runtime, "automation.save", ["automation": automation(steps: [step])])
+        #expect(response.error?.code == .badRequest, "\(step)")
+    }
+}

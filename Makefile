@@ -61,6 +61,7 @@ ui-test: browser
 	python3 browser/tests/notebook_capture.py build/Lima.app
 	python3 browser/tests/music_notes.py build/Lima.app
 	python3 browser/tests/brand_motion.py build/Lima.app
+	python3 browser/tests/google_today.py build/Lima.app
 
 visual: browser
 	python3 browser/tests/visual/visual.py build/Lima.app

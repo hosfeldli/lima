@@ -39,11 +39,11 @@ condensed to its items.
 - [x] One-click connect to detected OpenCode, Codex and Claude (6.1: Claude Desktop, Claude Code, Codex, OpenCode, Cursor; backup, shows what it added, Disconnect)
 - [x] One sign-off when enabling MCP for an app, not a prompt for every action (6.1)
 - [x] MCP works while nobody is watching; an AI can build full canvas designs and research boards (6.1: canvas_* tools; tested minimized with a 16-item board)
-- [ ] Restore Google Mail and Calendar connections, and improve them
+- [x] Restore Google Mail and Calendar connections, and improve them (6.1: opt-in, read from open tabs; unread badge, previews, Join buttons, Calendar app via EventKit; no OAuth because Google's desktop flow needs a shipped client secret)
 
 ### Automations
-- [ ] Automations back, stronger, and scheduled
-- [ ] When an automation exists for the page you're on, show its icon in the toolbar
+- [x] Automations back, stronger, and scheduled (6.1: every N minutes, a date, a site, coming back to the Mac; archive, save tabs, notice, wait, Today steps; Coming up, history, Try, templates)
+- [x] When an automation exists for the page you're on, show its icon in the toolbar (6.1: a bolt in the address field runs it)
 
 ### Security and privacy
 - [ ] Better security overall
@@ -60,7 +60,7 @@ condensed to its items.
 ### Identity and the day
 - [x] Updates change the app's icon too (6.0.1 re-registers the app after an update)
 - [x] A better icon: more interesting, not busy, with a cool animation (an L holding a lime; it draws itself on Welcome, About, What's New and the website, and spins once in the Dock)
-- [ ] First open of the day: a focused page with weather, location, calendar events, email and the quick notes you've been working on
+- [x] First open of the day: a focused page with weather, location, calendar events, email and the quick notes you've been working on (6.1: Today, about:lima?view=today; Open-Meteo weather)
 
 ### Release reliability (from the roadmap review)
 - [x] CI: run every unit test instead of a stale list (6.0.1)

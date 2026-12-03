@@ -592,6 +592,20 @@ export class LimaParent extends JSWindowActorParent {
         };
       case "googleEssentialStatus":
         return win.limaGoogleEssentialStatus ?? {};
+      // Today, and its settings and the Google connection's in Settings →
+      // Integrations (LimaToday). Mail previews and tabs reach only these two pages.
+      case "todayData":
+      case "todayOpenTab":
+      case "todayPrefs":
+      case "todayPlaces":
+      case "todayLocate":
+      case "todayShow":
+      case "todayStatus": {
+        const view = browser?.currentURI?.spec?.startsWith("about:lima?") ? new URL(browser.currentURI.spec).searchParams.get("view") : null;
+        if (!["today", "integrations"].includes(view) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open Today or Settings.");
+        const { LimaToday } = ChromeUtils.importESModule("resource://lima/LimaToday.sys.mjs");
+        return LimaToday.handle(kind, payload, { win, browser });
+      }
       case "sidebarShortcuts": {
         try { return JSON.parse(Services.prefs.getStringPref("lima.sidebar.shortcuts", "{}")); } catch { return {}; }
       }
