@@ -9,7 +9,12 @@ enum TestEnvironment {
     static let base: URL = {
         let base = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("lima-tests-\(ProcessInfo.processInfo.processIdentifier)")
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        setenv("LIMA_KEY_FILE", base.appendingPathComponent("key").path, 1)
+        let key = base.appendingPathComponent("key")
+        // Made here, once: tests opening runtimes in parallel would otherwise race to create it.
+        if !FileManager.default.fileExists(atPath: key.path) {
+            try? Data((0..<32).map { _ in UInt8.random(in: 0...255) }).write(to: key, options: [.atomic])
+        }
+        setenv("LIMA_KEY_FILE", key.path, 1)
         return base
     }()
 

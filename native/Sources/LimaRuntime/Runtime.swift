@@ -51,6 +51,8 @@ public final class Runtime: @unchecked Sendable {
     /// Apps connected to Lima: connections, grants and their activity.
     let mcpAccess: MCPAccess
     let updates = UpdateService()
+    /// Browsing Rewind's records and thumbnails.
+    let browsingTimeline: BrowsingTimeline
     public let startedAt = Date()
 
     private var handlers: [String: MethodHandler] = [:]
@@ -81,6 +83,7 @@ public final class Runtime: @unchecked Sendable {
         self.search = search
         self.capabilities = CapabilityRegistry()
         self.mcpAccess = MCPAccess(store: store)
+        self.browsingTimeline = BrowsingTimeline(store: store, directory: paths.data.appendingPathComponent("rewind-thumbnails"))
 
         registerCore()
         registerBrowserCalls()
