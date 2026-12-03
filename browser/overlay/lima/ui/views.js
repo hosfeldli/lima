@@ -85,12 +85,12 @@ export async function renderIntegrations(app, section) {
         bridge.browser("themeChanged", { value: event.target.value }).catch(() => {}) },
         [["system", "Match macOS"], ["light", "Light"], ["dark", "Dark"]].map(([value, text]) => el("option", { value, text })));
       bridge.browser("appearanceTheme", {}).then(value => { theme.value = value; }).catch(() => {});
-      return [card("Theme", el("label", { class: "row" }, "Color scheme", theme)), card("Sidebar shortcuts", sidebarSettings()),
+      return [card("Theme", el("label", { class: "row" }, "Color scheme", theme)), card("Tab size", tabSizeSettings()), card("Sidebar shortcuts", sidebarSettings()),
         ...sidebarFeatureCards().map(([title, node]) => card(title, node)),
         advanced("Advanced", card("Toolbar", browsingToggle("tintToolbar", "Tint the toolbar to match the page", true)))];
     },
     browsing: () => [
-      card("Tabs", tabSizeSettings()),
+      card("Tabs", unloadSettings()),
       card("Search", ...searchSettings()),
       card("Links from other apps", miniSettings()),
       card("Passwords", passwordSettings(), browserPreferences("Browser passwords and autofill", "privacy")),
@@ -102,12 +102,14 @@ export async function renderIntegrations(app, section) {
     ],
     notes: () => notesSettings(),
     shortcuts: () => [
+      searchShortcutSettings(),
       card("Keyboard commands", el("dl", { class: "shortcut-list" }, [
-        ["New Tab", "⌘T or ⌘Space"], ["Address bar", "⌘L"], ["Commands", "⌘K"], ["Find", "⌘F"],
+        ["New Tab", "⌘T"], ["Address bar", "⌘L"], ["Commands", "⌘K"], ["Find", "⌘F"],
         ["Find next", "⌘G"], ["Find previous", "⇧⌘G"], ["Close tab", "⌘W"], ["Restore closed tab", "⇧⌘T"],
         ["Back", "⌘["], ["Forward", "⌘]"], ["Reload", "⌘R"], ["Quick Note", "⌥⌘N"], ["Save to Notebook", "⌥⌘S"],
+        ["Paste as plain text", "⇧⌘V"], ["Clipboard history, from any app", "⌥⌘V"],
       ].flatMap(([label, key]) => [el("dt", { text: label }), el("dd", {}, el("kbd", { text: key }))])),
-        el("p", { class: "muted", text: "macOS uses ⌘Space for Spotlight. To use it in Lima, change the Spotlight shortcut in System Settings → Keyboard → Keyboard Shortcuts." }),
+        el("p", { class: "muted", text: "⇧⌘V pastes without formatting, Markdown or hidden characters, on any page. ⌥⌘V works while clipboard history is on (Settings → Privacy); in Lima itself it stays Zen's vertical split." }),
         el("button", { class: "ghost", onclick: () => bridge.openTab("about:keyboard") }, "Change shortcuts…")),
       extractionSettings(),
     ],
@@ -206,27 +208,82 @@ function tabSizeSettings() {
   }
   slider.addEventListener("input", () => apply(Number(slider.value), false));
   slider.addEventListener("change", () => apply(Number(slider.value), true));
-  // Firefox unloads tabs when macOS runs low on memory; a timer is optional.
+  bridge.browser("browsingPrefs", {}).then(prefs => paint(prefs?.tabHeight ?? 28)).catch(() => paint(28));
+  return el("div", { class: "tab-size-settings" },
+    el("label", { class: "row" }, "Tab size", slider, readout), presets, preview,
+    el("p", { class: "muted", text: "Changes every window's sidebar tabs as you drag." }));
+}
+
+/** Firefox unloads tabs when macOS runs low on memory; a timer is optional. */
+function unloadSettings() {
   const unload = el("select", { "aria-label": "Unload tabs you haven't used for",
     onchange: () => bridge.browser("browsingPrefs", { key: "unloadAfter", value: Number(unload.value) }).catch(() => {}) },
     [[0, "Only when memory is low"], [15, "15 minutes"], [30, "30 minutes"], [60, "1 hour"], [120, "2 hours"]].map(([value, text]) => el("option", { value: String(value), text })));
-  bridge.browser("browsingPrefs", {}).then(prefs => { paint(prefs?.tabHeight ?? 28); unload.value = String(prefs?.unloadAfter ?? 0); }).catch(() => paint(28));
-  return el("div", { class: "tab-size-settings" },
-    el("label", { class: "row" }, "Tab size", slider, readout), presets, preview,
-    el("p", { class: "muted", text: "Changes every window's sidebar tabs as you drag." }),
+  bridge.browser("browsingPrefs", {}).then(prefs => { unload.value = String(prefs?.unloadAfter ?? 0); }).catch(() => {});
+  return el("div", {},
     el("label", { class: "row" }, "Unload tabs you haven't used for", unload),
     el("p", { class: "muted", text: "Unloaded tabs stay in your sidebar and load again when you click them. Tabs in a call, playing sound or holding unsaved input stay loaded." }));
 }
 
-/** The global shortcut that reads text from any part of the screen. */
+const SHORTCUT_LABELS = { "cmd+space": "⌘Space", "alt+space": "⌥Space", "ctrl+space": "⌃Space", "alt+cmd+space": "⌥⌘Space",
+  "cmd+shift+2": "⇧⌘2", "ctrl+cmd+e": "⌃⌘E", "alt+cmd+t": "⌥⌘T", "ctrl+shift+cmd+x": "⌃⇧⌘X" };
+
+/** Says whether a global shortcut works, and what to do when it doesn't. */
+function shortcutStatus(node, state, { fallback = null, use = null } = {}) {
+  const label = SHORTCUT_LABELS[state?.shortcut] ?? state?.shortcut;
+  const keyboard = el("button", { class: "ghost", onclick: () => call("system.openSettings", { pane: "keyboard" }).catch(error => alert(errorText(error))) }, "Open Keyboard Shortcuts…");
+  const switchTo = fallback ? el("button", { class: "ghost", onclick: () => use(fallback) }, `Use ${SHORTCUT_LABELS[fallback]}`) : null;
+  if (!state?.shortcut) node.replaceChildren(el("p", { class: "muted", text: "Off." }));
+  else if (state.spotlight) {
+    node.replaceChildren(el("p", { class: "notice warn", text: `Spotlight uses ${label}, so macOS keeps it for Spotlight. Change Spotlight's shortcut in System Settings → Keyboard → Keyboard Shortcuts → Spotlight, or choose another shortcut here.` }),
+      el("div", { class: "row" }, keyboard, switchTo));
+  } else if (!state.registered) {
+    node.replaceChildren(el("p", { class: "notice warn", text: `macOS didn't let Lima use ${label}. Another app may use it. Choose another shortcut.` }),
+      el("div", { class: "row" }, switchTo));
+  } else node.replaceChildren(el("p", { class: "muted", text: `${label} works in every app while Lima is open.` }));
+}
+
+/** ⌘Space anywhere: Lima Search over whatever you're doing. */
+function searchShortcutSettings() {
+  const choices = [["cmd+space", "⌘Space"], ["alt+space", "⌥Space"], ["ctrl+space", "⌃Space"], ["alt+cmd+space", "⌥⌘Space"], ["", "Off"]];
+  const status = el("div", { class: "shortcut-status", role: "status" });
+  const select = el("select", { "aria-label": "Lima Search shortcut", onchange: () => use(select.value) },
+    choices.map(([value, text]) => el("option", { value, text })));
+  const refresh = () => call("shortcuts.status", {}).then(state => shortcutStatus(status, state.search, { fallback: state.search.shortcut === "alt+space" ? null : "alt+space", use }))
+    .catch(error => status.replaceChildren(el("p", { class: "muted", text: errorText(error) })));
+  async function use(value) {
+    try { select.value = await call("shortcuts.search", { value }); } catch (error) { alert(errorText(error)); }
+    refresh();
+  }
+  call("shortcuts.search", {}).then(value => { select.value = typeof value === "string" ? value : "cmd+space"; }).catch(() => {});
+  refresh();
+  return card("Lima Search from anywhere",
+    el("label", { class: "row" }, "Shortcut, in any app", select),
+    el("p", { class: "muted", text: "Press it in any app to search your tabs, notes, history and the web. What you pick opens in Lima." }),
+    status);
+}
+
+/** Scan Text on Screen: the global shortcut, and Screen Recording. */
 function extractionSettings() {
   const choices = [["cmd+shift+2", "⇧⌘2"], ["ctrl+cmd+e", "⌃⌘E"], ["alt+cmd+t", "⌥⌘T"], ["ctrl+shift+cmd+x", "⌃⇧⌘X"], ["", "Off"]];
-  const select = el("select", { "aria-label": "Text extraction shortcut", onchange: () => call("shortcuts.extract", { value: select.value }).catch(error => alert(errorText(error))) },
+  const status = el("div", { class: "shortcut-status", role: "status" });
+  const permission = el("div", { class: "shortcut-status" });
+  const refresh = () => {
+    call("shortcuts.status", {}).then(state => shortcutStatus(status, state.extract)).catch(() => {});
+    call("capture.permission", {}).then(state => permission.replaceChildren(state?.screen
+      ? el("p", { class: "muted", text: "Screen Recording is on for Lima." })
+      : el("p", { class: "muted" }, "To read other apps' windows, Lima needs Screen Recording. Turn it on in System Settings, then quit and reopen Lima. ",
+        el("button", { class: "ghost", onclick: () => call("system.openSettings", { pane: "screen" }).catch(error => alert(errorText(error))) }, "Open Screen Recording Settings…"))))
+      .catch(() => {});
+  };
+  const select = el("select", { "aria-label": "Scan Text shortcut", onchange: () => call("shortcuts.extract", { value: select.value }).then(refresh).catch(error => alert(errorText(error))) },
     choices.map(([value, text]) => el("option", { value, text })));
   call("shortcuts.extract", {}).then(value => { select.value = typeof value === "string" ? value : "cmd+shift+2"; }).catch(() => {});
-  return card("Text from the screen",
-    el("label", { class: "row" }, "Shortcut, anywhere on your Mac", select),
-    el("p", { class: "muted", text: "Press it, drag over any part of the screen, and Lima shows the text, tables, links, QR codes and numbers it reads there, on your Mac. The first time, macOS asks to allow Screen Recording for Lima." }));
+  refresh();
+  return card("Scan Text on Screen",
+    el("label", { class: "row" }, "Shortcut, in any app", select),
+    el("p", { class: "muted", text: "Press it, or choose Scan Text on Screen in ⌘K, and drag over any part of the screen. Lima reads the text there on your Mac, ready to copy or save to your Notebook." }),
+    status, permission);
 }
 
 /** Clipboard history: off until you turn it on; kept encrypted on this Mac. */
@@ -242,7 +299,7 @@ function clipboardSettings() {
     const settings = { ...(current ?? {}), enabled: enabled.checked, paused: paused.checked, retentionDays: Number(days.value), maxEntries: Number(entries.value),
       excludedApps: excluded.value.split("\n").map(line => line.trim()).filter(Boolean) };
     if (current?.enabled && !settings.enabled && !confirm("Turn off clipboard history? Everything it kept is erased.")) { enabled.checked = true; return; }
-    try { paint(await call("clipboard.settings", { settings })); status.textContent = settings.enabled ? (settings.paused ? "Paused." : "Recording. Press ⌘⇧V to open it anywhere.") : "Off. Nothing is kept."; }
+    try { paint(await call("clipboard.settings", { settings })); status.textContent = settings.enabled ? (settings.paused ? "Paused." : "Recording. Press ⌥⌘V in any app to open it.") : "Off. Nothing is kept."; }
     catch (error) { status.textContent = errorText(error); }
   };
   const paint = settings => {
@@ -259,7 +316,7 @@ function clipboardSettings() {
   call("clipboard.settings", {}).then(paint).catch(error => { status.textContent = errorText(error); });
   return card("Clipboard history",
     el("label", { class: "row appearance-checkbox setting-check" }, enabled, el("span", {}, el("strong", { text: "Keep what I copy" }),
-      el("small", { class: "muted", text: "Find and paste earlier copies with ⌘⇧V or @clipboard in Search. Stored encrypted on this Mac; outside apps read it only with your permission." }))),
+      el("small", { class: "muted", text: "Find and paste earlier copies with ⌥⌘V in any app, or @clipboard in Search. Stored encrypted on this Mac; outside apps read it only with your permission." }))),
     el("label", { class: "row appearance-checkbox setting-check" }, paused, el("span", {}, el("strong", { text: "Pause recording" }))),
     el("label", { class: "row" }, "Keep for", days), el("label", { class: "row" }, "Keep at most", entries),
     el("label", { class: "row column" }, el("span", { text: "Never record from" }), excluded),
@@ -301,7 +358,7 @@ function searchSettings() {
     ["searchTools", "Show native tool results", "Calculations, conversions, time zones, colors and generators, computed on your Mac."],
     ["searchRecent", "Show recent items when Search opens"],
   ].map(([key, label, detail]) => [key, ...box(key, label, detail)]);
-  const [suggest, suggestRow] = box("searchSuggest", "Show search suggestions",
+  const [suggest, suggestRow] = box("searchSuggest", "Show search suggestions from your search engine",
     "As you type, the letters you've typed so far are sent to your search engine to get suggestions. Turn this off to keep partial searches on your Mac.");
   const webCount = el("select", { "aria-label": "Search suggestions to show", onchange: () => save("searchWebSuggestions", Number(webCount.value)) },
     [0, 1, 2, 3, 4, 5, 6, 8].map(value => el("option", { value: String(value), text: value ? String(value) : "None" })));
@@ -310,11 +367,14 @@ function searchSettings() {
   const paintDim = () => { dimValue.textContent = `${dimming.value}%`; };
   dimming.addEventListener("input", paintDim);
   dimming.addEventListener("change", () => save("searchDimming", Number(dimming.value)));
+  // How many suggestions matters only while suggestions are on.
+  suggest.addEventListener("change", () => { webCount.disabled = !suggest.checked; });
   const paintSearch = prefs => {
     if (!prefs) return;
     for (const [key, input] of sources) input.checked = prefs[key] === true;
     suggest.checked = prefs.searchSuggest !== false;
     webCount.value = String(prefs?.searchWebSuggestions ?? 3);
+    webCount.disabled = !suggest.checked;
     dimming.value = String(prefs?.searchDimming ?? 0);
     paintDim();
   };

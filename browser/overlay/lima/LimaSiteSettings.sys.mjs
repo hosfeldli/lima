@@ -43,8 +43,8 @@ async function lookUp(site) {
   const db = await lazy.PlacesUtils.promiseDBConnection();
   const like = `%${site.replace(/[\\%_]/g, c => `\\${c}`)}%`;
   const rows = await db.executeCached(
-    `SELECT url FROM moz_places WHERE hidden = 0 AND (url LIKE 'https://%' OR url LIKE 'http://%') AND url LIKE :like ESCAPE '\\'
-      ORDER BY frecency DESC LIMIT 60`, { like });
+    `SELECT url FROM moz_places WHERE hidden = 0 AND (url LIKE :https OR url LIKE :http) AND url LIKE :pattern ESCAPE '\\'
+      ORDER BY frecency DESC LIMIT 60`, { pattern: like, https: "https://%", http: "http://%" });
   const origins = new Map();
   for (const row of rows) {
     const origin = originOf(row.getResultByName("url"));

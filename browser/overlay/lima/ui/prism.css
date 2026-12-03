@@ -2011,3 +2011,7 @@ button.import-undo:hover { background: color-mix(in srgb, var(--lima-signal) 26%
   .settings-layout { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
   .settings-nav { flex-direction: row; overflow-x: auto; }
 }
+
+/* Settings → Shortcuts: whether a global shortcut works, under its card. */
+.settings-pane .shortcut-status > p { margin-block: 2px 0; }
+.settings-pane .shortcut-status .row { margin-block-start: 6px; }

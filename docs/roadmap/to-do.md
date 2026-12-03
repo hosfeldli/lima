@@ -28,11 +28,11 @@ condensed to its items.
 - [ ] Improve the toolbar's page-colour sync so it tracks the page more closely
 
 ### Focus, search and keyboard
-- [ ] Lima never takes focus away from another app, ever
-- [ ] ⌘Space opens Lima's search bar from anywhere on the Mac
-- [ ] ⌘⇧V from Lima itself on every page: paste plain text, no Markdown or formatting
-- [ ] Bring back the screen text scanner as an easy function
-- [ ] Universal Search settings: several don't work. Review every setting for function
+- [x] Lima never takes focus away from another app, ever (LimaFocusGuard; docs/architecture/focus.md)
+- [x] ⌘Space opens Lima's search bar from anywhere on the Mac (Settings → Shortcuts; ⌥Space when Spotlight keeps it)
+- [x] ⌘⇧V from Lima itself on every page: paste plain text, no Markdown or formatting (clipboard history moved to ⌥⌘V)
+- [x] Bring back the screen text scanner as an easy function (⌘K and More → Scan Text on Screen, ⇧⌘2)
+- [x] Universal Search settings: several don't work. Review every setting for function (settings_controls.py flips each one)
 
 ### Connections and MCP
 - [ ] Remove the MCP connections section in Settings; expand app connections instead
