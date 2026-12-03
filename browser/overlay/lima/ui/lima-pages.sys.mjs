@@ -6,7 +6,7 @@
 export const LIMA_PAGES = [
   { id: "notes", label: "Notes", icon: "note", group: "Make", also: ["notes-help"] },
   { id: "tools", label: "All tools", icon: "app", group: "Make", also: ["audio"] },
-  { id: "rewind", label: "Recently Closed", icon: "redo", group: "Browsing" },
+  { id: "rewind", label: "Browsing Rewind", icon: "history", group: "Browsing" },
   { id: "cleanup", label: "Cleanup", icon: "broom", group: "Browsing" },
   { id: "whats-new", label: "What’s New", icon: "spark", group: "Lima" },
   { id: "integrations", label: "Settings", icon: "integrations", group: "Lima", also: ["help", "legal", "values"] },

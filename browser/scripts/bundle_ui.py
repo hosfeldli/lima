@@ -11,7 +11,7 @@ import re
 import sys
 from pathlib import Path
 
-ORDER = ["page-prefs.sys.mjs", "icons.js", "motion.sys.mjs", "lima-pages.sys.mjs", "recipe.sys.mjs", "rich-content.js", "note-format.sys.mjs", "lib.js", "mascot-look.sys.mjs", "mascot.js", "companion.js", "components.js", "notebook.sys.mjs", "note-editor.js", "notes.js", "extract.js", "sidebar-appearance.sys.mjs", "sidebar-settings.js", "settings-sections.sys.mjs", "device-check.sys.mjs", "schema-form.sys.mjs", "mcp-access.js", "mcp-connections.js", "views.js", "home.js", "tab-cleanup.sys.mjs", "cleanup.js", "welcome.js", "whatsnew-art.sys.mjs", "whatsnew.js", "mini.js", "app.js"]
+ORDER = ["page-prefs.sys.mjs", "icons.js", "motion.sys.mjs", "lima-pages.sys.mjs", "recipe.sys.mjs", "rich-content.js", "note-format.sys.mjs", "lib.js", "mascot-look.sys.mjs", "mascot.js", "companion.js", "components.js", "notebook.sys.mjs", "note-editor.js", "notes.js", "extract.js", "sidebar-appearance.sys.mjs", "sidebar-settings.js", "settings-sections.sys.mjs", "device-check.sys.mjs", "schema-form.sys.mjs", "mcp-access.js", "mcp-connections.js", "views.js", "home.js", "tab-cleanup.sys.mjs", "cleanup.js", "welcome.js", "whatsnew-art.sys.mjs", "whatsnew.js", "mini.js", "rewind-timeline.sys.mjs", "rewind.js", "app.js"]
 
 # One icon set in one colour token: chrome passes its text colour in with
 # -moz-context-properties, so light and dark need no separate files. Without

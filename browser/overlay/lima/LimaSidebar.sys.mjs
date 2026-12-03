@@ -962,8 +962,8 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
   const notes = control("Notes", "notebook", () => launch("about:lima?view=notes"));
   notes.id = "lima-notes-shortcut";
   const history = control("History", "history", () => openUtilities(history, [
-    ["Browsing History", "history", () => win.PlacesCommandHook.showPlacesOrganizer("History")],
-    ...(!privateMode ? [["Recently Closed and Cleared", "undo", () => launch("about:lima?view=rewind")]] : []),
+    ...(!privateMode ? [["Browsing Rewind", "history", () => launch("about:lima?view=rewind")]] : []),
+    ["Show All History", "history", () => win.PlacesCommandHook.showPlacesOrganizer("History")],
   ]));
   const more = control("More", "more", () => openUtilities(more, Object.keys(extra).filter(id => !privateMode || id === "bookmarks")
     .map(id => [UTILITY_SHORTCUTS[id], extra[id][0], extra[id][1]])));

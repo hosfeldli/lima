@@ -1,10 +1,13 @@
 import { LimaZen } from "resource://lima/LimaZenAdapter.sys.mjs";
 import { matchesFolderRule } from "resource://lima-ui/folder-rules.sys.mjs";
-/* Browsing Rewind: pages you close are remembered with the space and folder
- * they were in, so they come back where they were (with their back/forward
- * history when Firefox still has the closed tab). Built from the browser's
- * own tab events; private windows are never recorded. Smart Tab Cleanup
- * records what it closes here too, so a cleanup can be undone. */
+/* Browsing Rewind: one timeline of History, Recently Closed, Recently
+ * Cleared and Archived tabs, with a small picture of each page so you can
+ * recognise what you had open. Pages you close are remembered with the
+ * space and folder they were in, so they come back where they were (with
+ * their back/forward history when Firefox still has the closed tab). Built
+ * from the browser's own tab events and History; private windows are never
+ * recorded. Smart Tab Cleanup records what it closes here too, so a cleanup
+ * can be undone. */
 
 import { analyze, automaticChanges, changeKey, isBlankTab, protection } from "resource://lima/ui/tab-cleanup.sys.mjs";
 import { categorize } from "resource://lima/ui/tab-categories.sys.mjs";
@@ -19,7 +22,9 @@ ChromeUtils.defineESModuleGetters(lazy, {
   flashRuleFolder: "resource://lima/LimaFolderRules.sys.mjs",
   matchingRules: "resource://lima/LimaFolderRules.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
+  setTimeout: "resource://gre/modules/Timer.sys.mjs",
   SessionStore: "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
   preserveFolderDisclosure: "resource://lima/LimaFolderDisclosure.sys.mjs",
   tabURL: "resource://lima/LimaTabs.sys.mjs",
@@ -27,16 +32,27 @@ ChromeUtils.defineESModuleGetters(lazy, {
 
 const uuid = () => Services.uuid.generateUUID().toString().slice(1, -1);
 const pending = [];
+/** Pictures for entries waiting to be written, by entry ID: a data URL, or
+ * a capture still under way. Kept apart from the entry, which a cleanup
+ * may trim before it's written. */
+const pendingPictures = new Map();
 let flushTimer = null;
 let writing = Promise.resolve();
 function flush() {
   flushTimer = null;
   if (!pending.length) return writing;
-  const entries = pending.splice(0).map(entry => thumbnailAllowed(entry.url) ? entry : { ...entry, thumbnail: null });
+  const entries = pending.splice(0);
   async function write() {
+    // A capture that started as the tab closed gets a moment to finish.
+    const pictures = await Promise.all(entries.map(entry => Promise.race([pendingPictures.get(entry.id), new Promise(resolve => lazy.setTimeout(resolve, 300))])
+      .catch(() => null)));
+    const ready = entries.map((entry, index) => {
+      pendingPictures.delete(entry.id);
+      return { ...entry, thumbnail: thumbnailAllowed(entry.url) ? pictures[index] ?? null : null };
+    });
     // Bound the frame even if every page has a recovery snapshot.
-    for (let start = 0; start < entries.length; start += 12) {
-      await lazy.LimaBridge.request("browsing.record", { entries: entries.slice(start, start + 12) });
+    for (let start = 0; start < ready.length; start += 12) {
+      await lazy.LimaBridge.request("browsing.record", { entries: ready.slice(start, start + 12) });
     }
   }
   const result = writing.then(write);
@@ -57,7 +73,7 @@ function entryFor(win, tab, reason, groupId = null) {
   const space = spaceOf(win, tab);
   const folder = tab.group?.isZenFolder ? tab.group : null;
   const image = typeof tab.image === "string" && tab.image.startsWith("data:image/") && tab.image.length < 8000 ? tab.image : null;
-  return { id: uuid(), url, title: tab.label || url, icon: image, thumbnail: thumbnailAllowed(url) && tab.limaThumbnail?.url === url ? tab.limaThumbnail.data : null, at: Date.now(), space: space.id, spaceName: space.name,
+  return { id: uuid(), url, title: tab.label || url, icon: image, at: Date.now(), space: space.id, spaceName: space.name,
     folder: folder?.label ?? null, folderId: folder?.id ?? null,
     reason, groupId };
 }
@@ -66,17 +82,34 @@ export function record(win, tab, reason, groupId = null) {
   if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return;
   const entry = entryFor(win, tab, reason, groupId);
   if (!entry) return;
+  // The picture as you left the page; a fresh one if that's out of date.
+  // Never waited for here: closing the tab goes on at once.
+  if (thumbnailAllowed(entry.url)) {
+    const cached = tab.limaThumbnail?.url === entry.url ? tab.limaThumbnail : null;
+    pendingPictures.set(entry.id, cached && Date.now() - cached.at < STALE_MS ? Promise.resolve(cached.data)
+      : captureThumbnail(win, tab, { closing: true }).then(data => data ?? cached?.data ?? null, () => cached?.data ?? null));
+  }
   pending.push(entry);
   flushTimer ??= win.setTimeout(flush, 400);
   return entry;
 }
 
-/* Thumbnails: a small picture of a page as you leave it (or once it has
- * loaded), kept with its tab and saved only if you close it. Never for
- * private windows, sign-in, checkout, bank, mail or health pages, or sites
- * you exclude; Browsing Rewind's page turns them off. */
+/* Thumbnails: a 320×200 picture of a page once it has been on screen for a
+ * few seconds, as you leave it, and as it closes. Gecko draws it from what
+ * is already painted (no extra load). Never for private windows, about:
+ * pages, sign-in, checkout, bank, mail or health pages, or sites you
+ * exclude. Kept on this Mac, sealed, within the size you chose in Settings
+ * → Privacy & Security → Advanced, and deleted with History. */
 const SENSITIVE = /(log-?in|sign-?in|signin|auth|account|password|checkout|payment|billing|wallet|bank|banking|mail\.|webmail|inbox|health|patient|medical|tax)/i;
-export const thumbnailsOn = () => Services.prefs.getBoolPref("lima.rewind.thumbnails", true);
+const DWELL_MS = 3000;
+/** A picture older than this is taken again when you leave or close the page. */
+const STALE_MS = 60_000;
+/** A History page's picture is saved at most this often. */
+const SAVE_EVERY_MS = 10 * 60_000;
+const THUMB_WIDTH = 320, THUMB_HEIGHT = 200;
+export const BUDGET_PREF = "lima.rewind.thumbnailBudgetMB";
+export const thumbnailBudgetMB = () => Math.max(0, Services.prefs.getIntPref(BUDGET_PREF, 200));
+export const thumbnailsOn = () => Services.prefs.getBoolPref("lima.rewind.thumbnails", true) && thumbnailBudgetMB() > 0;
 function excluded(url) {
   if (SENSITIVE.test(url)) return true;
   let host = "";
@@ -84,34 +117,79 @@ function excluded(url) {
   return Services.prefs.getStringPref("lima.rewind.thumbnailExclusions", "").split(",").map(item => item.trim().replace(/^www\./, "")).filter(Boolean)
     .some(item => host === item || host.endsWith(`.${item}`));
 }
-const thumbnailAllowed = url => thumbnailsOn() && !excluded(url);
-async function captureThumbnail(win, tab) {
+const thumbnailAllowed = url => thumbnailsOn() && /^https?:/.test(url) && !excluded(url);
+
+/** Draws the page as it is on screen into a small WebP (about 15–25 KB). */
+async function snapshot(win, tab) {
+  const browser = tab.linkedBrowser;
+  const global = browser?.browsingContext?.currentWindowGlobal;
+  const width = browser?.clientWidth || 1200, height = browser?.clientHeight || 800;
+  if (!global || width < 50 || height < 50) return null;
+  const source = Math.min(height, width * THUMB_HEIGHT / THUMB_WIDTH);
+  const bitmap = await global.drawSnapshot(new win.DOMRect(0, 0, width, source), THUMB_WIDTH / width, "white");
+  const canvas = win.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+  canvas.width = THUMB_WIDTH;
+  canvas.height = THUMB_HEIGHT;
+  const context = canvas.getContext("2d");
+  context.fillStyle = "white";
+  context.fillRect(0, 0, THUMB_WIDTH, THUMB_HEIGHT);
+  context.drawImage(bitmap, 0, 0, THUMB_WIDTH, bitmap.height * THUMB_WIDTH / bitmap.width);
+  bitmap.close?.();
+  for (const quality of [0.72, 0.5]) {
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/webp", quality));
+    if (!blob) return null;
+    if (blob.size > 60_000) continue;
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return `data:${blob.type};base64,${win.btoa(binary)}`;
+  }
+  return null;
+}
+
+/** Takes a tab's picture and keeps it with the tab; `save` also keeps it
+ * for the page's History visits. Resolves to the data URL, or null. */
+async function captureThumbnail(win, tab, { save = false, closing = false } = {}) {
   try {
-    if (!thumbnailsOn() || tab.closing || !tab.linkedPanel) return;
+    if (!thumbnailsOn() || (!closing && tab.closing) || !tab.linkedPanel || tab.hasAttribute("pending")) return null;
+    if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return null;
     const url = lazy.tabURL(tab) ?? "";
-    if (!/^https?:/.test(url) || excluded(url)) { tab.limaThumbnail = null; return; }
-    const browser = tab.linkedBrowser;
-    const global = browser?.browsingContext?.currentWindowGlobal;
-    const width = browser.clientWidth || 1200, height = browser.clientHeight || 800;
-    if (!global || width < 50) return;
-    const scale = 240 / width;
-    const bitmap = await global.drawSnapshot(new win.DOMRect(0, 0, width, Math.min(height, width * 0.625)), scale, "white");
-    const canvas = win.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
-    canvas.width = bitmap.width;
-    canvas.height = bitmap.height;
-    canvas.getContext("2d").drawImage(bitmap, 0, 0);
-    bitmap.close?.();
-    const data = canvas.toDataURL("image/jpeg", 0.6);
-    if (data.length <= 60_000 && thumbnailAllowed(url) && lazy.tabURL(tab) === url) {
-      tab.limaThumbnail = { url, data };
-      // Also kept for this tab's Rewind timeline (its last 40 pages).
-      tab.limaPages ??= new Map();
-      const page = tab.limaPages.get(url) ?? { at: Date.now() };
-      tab.limaPages.delete(url);
-      tab.limaPages.set(url, { ...page, data });
-      while (tab.limaPages.size > 40) tab.limaPages.delete(tab.limaPages.keys().next().value);
+    if (!thumbnailAllowed(url)) { tab.limaThumbnail = null; return null; }
+    const data = await snapshot(win, tab);
+    if (!data || !thumbnailAllowed(url) || (!closing && lazy.tabURL(tab) !== url)) return null;
+    const at = Date.now();
+    tab.limaThumbnail = { url, data, at };
+    // Also kept for this tab's Rewind timeline (its last 40 pages).
+    tab.limaPages ??= new Map();
+    const page = tab.limaPages.get(url) ?? { at };
+    tab.limaPages.delete(url);
+    tab.limaPages.set(url, { ...page, data });
+    while (tab.limaPages.size > 40) tab.limaPages.delete(tab.limaPages.keys().next().value);
+    tab.limaSaved ??= new Map();
+    if (save && !(at - (tab.limaSaved.get(url) ?? 0) < SAVE_EVERY_MS)) {
+      tab.limaSaved.set(url, at);
+      lazy.LimaBridge.request("browsing.thumbnails.put", { url, data, at })
+        .catch(error => Services.console.logStringMessage(`[lima] rewind thumbnail: ${error}`));
     }
-  } catch {}
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+/** A picture once the page you're on has been on screen for a few seconds. */
+function scheduleDwell(win) {
+  win.clearTimeout(win.limaRewindDwell);
+  const tab = win.gBrowser.selectedTab;
+  const url = tab && lazy.tabURL(tab);
+  if (!url || !/^https?:/.test(url)) return;
+  win.limaRewindDwell = win.setTimeout(() => {
+    if (win.closed || win.gBrowser.selectedTab !== tab || lazy.tabURL(tab) !== url || tab.hasAttribute("busy")) return;
+    if (win.windowState === win.STATE_MINIMIZED || win.document.hidden) return;
+    const cached = tab.limaThumbnail;
+    if (cached?.url === url && Date.now() - cached.at < STALE_MS) return;
+    captureThumbnail(win, tab, { save: true });
+  }, DWELL_MS);
 }
 
 /** When you arrived on each page of a tab (for its timeline). */
@@ -122,6 +200,56 @@ function noteVisit(tab, url) {
   tab.limaPages.delete(url);
   tab.limaPages.set(url, { ...page, at: Date.now() });
   while (tab.limaPages.size > 40) tab.limaPages.delete(tab.limaPages.keys().next().value);
+}
+
+/* Clear History clears Rewind too: its records and pictures for the same
+ * time range or site, and the pictures each open tab keeps in memory. */
+let watchingHistory = false;
+function forgetInMemory(matches = () => true) {
+  for (const win of Services.wm.getEnumerator("navigator:browser")) {
+    for (const tab of win.gBrowser?.tabs ?? []) {
+      if (tab.limaThumbnail && matches(tab.limaThumbnail.url, tab.limaThumbnail.at)) tab.limaThumbnail = null;
+      for (const [url, page] of tab.limaPages ?? []) if (matches(url, page.at)) tab.limaPages.delete(url);
+      tab.limaSaved?.clear();
+    }
+  }
+}
+const sameSite = (url, host) => { try { const page = new URL(url).hostname; return page === host || page.endsWith(`.${host}`); } catch { return false; } };
+function watchHistory() {
+  if (watchingHistory) return;
+  watchingHistory = true;
+  const clear = params => lazy.LimaBridge.request("browsing.clearHistory", params)
+    .catch(error => Services.console.logStringMessage(`[lima] rewind clear history: ${error}`));
+  Services.obs.addObserver((subject, topic, data) => {
+    // Firefox passes the start of the range in microseconds, or nothing for all of it.
+    const since = data ? Number(data) / 1000 : null;
+    pending.length = 0;
+    pendingPictures.clear();
+    forgetInMemory((url, at) => since == null || !Number.isFinite(since) || (at ?? Date.now()) >= since);
+    clear(since != null && Number.isFinite(since) ? { since } : {});
+  }, "browser:purge-session-history");
+  Services.obs.addObserver((subject, topic, host) => {
+    if (!host) return;
+    forgetInMemory(url => sameSite(url, host));
+    clear({ host });
+  }, "browser:purge-session-history-for-domain");
+  // The runtime keeps the pictures within the size chosen in Settings (none when off).
+  const syncBudget = () => lazy.LimaBridge.request("browsing.thumbnails.configure",
+    { budget: (Services.prefs.getBoolPref("lima.rewind.thumbnails", true) ? thumbnailBudgetMB() : 0) * 1024 * 1024 }).catch(() => {});
+  for (const pref of ["lima.rewind.thumbnails", BUDGET_PREF]) Services.prefs.addObserver(pref, syncBudget);
+  syncBudget();
+  let removed = [];
+  PlacesObservers.addListener(["page-removed", "history-cleared"], events => {
+    for (const event of events) {
+      if (event.type === "history-cleared") { removed = []; forgetInMemory(); clear({}); return; }
+      if (event.isRemovedFromStore && /^https?:/.test(event.url)) removed.push(event.url);
+    }
+    if (!removed.length) return;
+    const urls = removed.splice(0);
+    const gone = new Set(urls);
+    forgetInMemory(url => gone.has(url));
+    lazy.LimaBridge.request("browsing.forgetPages", { urls }).catch(() => {});
+  });
 }
 
 const HTML_NS = "http://www.w3.org/1999/xhtml";
@@ -220,7 +348,7 @@ async function openRewindPanel(win, anchor) {
       h(doc, "button", { class: "rw-link", onclick: () => {
         close();
         import("resource://lima/LimaTabs.sys.mjs").then(({ LimaTabs }) => LimaTabs.openOrFocus(win, "about:lima?view=rewind"));
-      } }, "Closed pages →")),
+      } }, "Timeline →")),
     stops.length ? strip : null);
   panel.replaceChildren(body);
   panel.addEventListener("popupshown", () => {
@@ -253,6 +381,71 @@ function addToolbarButton(win) {
   });
 }
 
+/* The timeline page's data: History visits from Places with Rewind's own
+ * records, newest first, in one list. */
+const KINDS = { clear: "cleared", archive: "archived" };
+// One text column per visit: reading one value per row instead of five
+// halves the time to read 10,000 visits.
+const HISTORY_SQL = `SELECT v.id || char(31) || v.visit_date || char(31) || h.url || char(31) ||
+    replace(IFNULL(h.title, ''), char(31), ' ') || char(31) || replace(IFNULL(substr(h.description, 1, 240), ''), char(31), ' ')
+  FROM moz_historyvisits v JOIN moz_places h ON h.id = v.place_id
+  WHERE h.hidden = 0 AND v.visit_type NOT IN (4, 7, 8, 9)
+    AND (h.url_hash BETWEEN hash('https', 'prefix_lo') AND hash('https', 'prefix_hi')
+      OR h.url_hash BETWEEN hash('http', 'prefix_lo') AND hash('http', 'prefix_hi'))
+    __FILTER__
+  ORDER BY v.visit_date DESC LIMIT :limit`;
+
+async function historyVisits({ limit, query }) {
+  const db = await lazy.PlacesUtils.promiseDBConnection();
+  const terms = String(query ?? "").trim().toLowerCase().split(/\s+/).filter(Boolean).slice(0, 6);
+  const params = { limit };
+  const filter = terms.map((term, index) => {
+    params[`t${index}`] = `%${term.replace(/[\\%_]/g, "\\$&")}%`;
+    return `AND (h.title LIKE :t${index} ESCAPE '\\' OR h.url LIKE :t${index} ESCAPE '\\' OR h.description LIKE :t${index} ESCAPE '\\')`;
+  }).join(" ");
+  const visits = [];
+  await db.executeCached(HISTORY_SQL.replace("__FILTER__", filter), params, row => {
+    const [id, date, url, title, text] = row.getResultByIndex(0).split("\x1f");
+    const visit = { k: `h${id}`, kind: "history", url, title: title || url, at: Math.round(Number(date) / 1000) };
+    if (text) visit.text = text;
+    visits.push(visit);
+  });
+  return visits;
+}
+
+async function rewindRecords(limit) {
+  const all = [];
+  let before;
+  while (all.length < limit) {
+    const page = await lazy.LimaBridge.request("browsing.timeline", { limit: Math.min(4000, limit - all.length), ...before ? { before } : {} });
+    for (const [id, url, title, at, reason, group, folder, folderId, space, restored] of page?.rows ?? []) {
+      all.push({ k: `r${id}`, id, kind: KINDS[reason] ?? "closed", reason, url, title: title || url, at,
+        ...group ? { group } : {}, ...folder ? { folder } : {}, ...folderId ? { folderId } : {}, ...space ? { space } : {}, ...restored ? { restored } : {} });
+    }
+    if (!page?.more || !page.rows?.length) break;
+    before = page.rows.at(-1)[3];
+  }
+  return all;
+}
+
+/** Favicons Places saved, by site, for the cards on screen. */
+const icons = new Map();
+async function placesIcon(url) {
+  let origin;
+  try { origin = new URL(url).origin; } catch { return null; }
+  if (icons.has(origin)) return icons.get(origin);
+  let found = null;
+  for (const candidate of [url, `${origin}/`]) {
+    try {
+      const icon = await lazy.PlacesUtils.favicons.getFaviconForPage?.(Services.io.newURI(candidate), 32);
+      if (icon?.dataURI?.spec) { found = icon.dataURI.spec; break; }
+    } catch {}
+  }
+  icons.set(origin, found);
+  if (icons.size > 2000) icons.delete(icons.keys().next().value);
+  return found;
+}
+
 export const LimaBrowsingRewind = {
   install(win) {
     if (win.limaRewind) return;
@@ -260,6 +453,7 @@ export const LimaBrowsingRewind = {
     // Private windows get the tab timeline (no pictures or times); nothing is recorded.
     if (!win.document.documentElement.hasAttribute("lima-mini")) addToolbarButton(win);
     if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return;
+    watchHistory();
     const mini = win.document.documentElement.hasAttribute("lima-mini");
     win.gBrowser.tabContainer.addEventListener("TabClose", event => {
       const tab = event.target;
@@ -281,16 +475,19 @@ export const LimaBrowsingRewind = {
         if (!progress?.isTopLevel) return;
         const tab = win.gBrowser.getTabForBrowser(browser);
         if (tab && location?.spec) noteVisit(tab, location.spec);
+        if (tab?.selected) scheduleDwell(win);
       },
     });
-    // Thumbnails as you leave a tab, and once the tab you're on has loaded.
+    // Pictures as you leave a tab, and once the tab you're on has been on screen a few seconds.
     win.gBrowser.tabContainer.addEventListener("TabSelect", event => {
       const previous = event.detail?.previousTab;
-      if (previous) captureThumbnail(win, previous);
+      const cached = previous?.limaThumbnail;
+      if (previous && !(cached?.url === lazy.tabURL(previous) && Date.now() - cached.at < STALE_MS)) captureThumbnail(win, previous, { save: true });
+      scheduleDwell(win);
     });
     win.gBrowser.tabContainer.addEventListener("TabAttrModified", event => {
       const tab = event.target;
-      if (tab.selected && event.detail?.changed?.includes("busy") && !tab.hasAttribute("busy")) win.setTimeout(() => captureThumbnail(win, tab), 1200);
+      if (tab.selected && event.detail?.changed?.includes("busy") && !tab.hasAttribute("busy")) scheduleDwell(win);
     });
     // Dismissing Mini Lima closes its window, not its tabs one by one.
     if (mini) win.addEventListener("unload", () => {
@@ -299,16 +496,69 @@ export const LimaBrowsingRewind = {
     }, { once: true });
   },
 
+  /** The timeline: History visits and Rewind's records, newest first.
+   * `query` also searches History beyond the newest visits. */
+  async timeline(win, { limit = 10_000, query = "" } = {}) {
+    if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Browsing Rewind works in your normal windows.");
+    limit = Math.max(1, Math.min(10_000, Number(limit) || 10_000));
+    await flush();
+    const [history, records] = await Promise.all([
+      historyVisits({ limit, query }).catch(error => { Services.console.logStringMessage(`[lima] rewind history: ${error}`); return []; }),
+      query ? Promise.resolve([]) : rewindRecords(limit),
+    ]);
+    return { entries: [...records, ...history].sort((a, b) => b.at - a.at), complete: history.length < limit };
+  },
+
+  /** Pictures and icons for the cards on screen: [{key, id?, url}]. */
+  async media(items) {
+    const list = items.filter(item => typeof item?.key === "string" && typeof item.url === "string").slice(0, 120)
+      .map(({ key, id, url }) => ({ key, url, ...typeof id === "string" ? { id } : {} }));
+    const found = list.length ? await lazy.LimaBridge.request("browsing.media", { items: list }).catch(() => ({})) : {};
+    await Promise.all(list.map(async item => {
+      const media = found[item.key] ??= {};
+      if (!thumbnailAllowed(item.url)) delete media.thumbnail;
+      media.icon ??= await placesIcon(item.url);
+    }));
+    return found;
+  },
+
+  /** Restore from the timeline: closed pages by ID, cleared batches as they
+   * were (groups, order, containers), and History pages by address, as one
+   * return into the sidebar. Folders that are gone come back by name. */
+  async restoreTimeline(win, { ids = [], batches = [], urls = [] } = {}) {
+    if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Restore pages in a normal window.");
+    let restored = 0;
+    for (const batch of batches) restored += (await LimaTabCleanup.restoreCleared(win, batch)).restored ?? 0;
+    const entries = ids.length ? (await lazy.LimaBridge.request("browsing.list", { ids, limit: ids.length })) : [];
+    const play = captureSidebar(win, { motion: "return" });
+    try {
+      if (entries.length) restored += (await this.restoreEntries(win, entries, { remakeFolders: true })).restored;
+      let first = null;
+      for (const url of urls) {
+        if (!/^https?:/.test(url)) continue;
+        const tab = win.gBrowser.addTab(url, { triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({}), inBackground: true, skipAnimation: true });
+        LimaZen.moveTabToSpace(win, tab, LimaZen.activeSpaceId(win));
+        first ??= tab;
+        restored++;
+      }
+      if (first && !entries.length && !batches.length) win.gBrowser.selectedTab = first;
+    } finally {
+      play();
+    }
+    return { restored };
+  },
+
   /** Reopens entries in the current window, keeping the original folder and
    * the closed tab's history when Firefox still has it. */
   async restore(win, ids) {
-    const all = await lazy.LimaBridge.request("browsing.list", { limit: 3000 });
+    const all = await lazy.LimaBridge.request("browsing.list", { ids, limit: Math.max(1, ids.length) });
     return this.restoreEntries(win, all.filter(entry => ids.includes(entry.id)));
   },
 
-  async restoreEntries(win, entries) {
+  async restoreEntries(win, entries, { remakeFolders = false } = {}) {
     const closed = (() => { try { return lazy.SessionStore.getClosedTabDataForWindow(win); } catch { return []; } })();
     let opened = null;
+    const homeless = new Map();
     for (const entry of entries.toReversed()) {
       let tab = null;
       const index = closed.findIndex(item => item.state?.entries?.at?.(item.state.index - 1)?.url === entry.url || item.state?.entries?.some?.(step => step.url === entry.url));
@@ -319,7 +569,14 @@ export const LimaBrowsingRewind = {
       LimaZen.moveTabToSpace(win, tab, LimaZen.activeSpaceId(win));
       const folder = entry.folderId && win.document.getElementById(entry.folderId);
       if (folder?.isZenFolder) { try { lazy.preserveFolderDisclosure(folder, () => folder.addTabs([tab])); } catch {} }
+      else if (remakeFolders && entry.folder) homeless.set(entry.folder, [...homeless.get(entry.folder) ?? [], tab]);
       opened ??= tab;
+    }
+    // A whole session's folder that has since gone comes back with its name.
+    for (const [label, tabs] of homeless) {
+      try { win.gZenFolders?.createFolder(tabs.toReversed(), { label, workspaceId: LimaZen.activeSpaceId(win) }); } catch (error) {
+        Services.console.logStringMessage(`[lima] rewind folder: ${error}`);
+      }
     }
     if (opened) win.gBrowser.selectedTab = opened;
     if (entries.length) await lazy.LimaBridge.request("browsing.markRestored", { ids: entries.map(entry => entry.id) }).catch(() => {});

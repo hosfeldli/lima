@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { SESSION_GAP, buildSessions, countsLabel, focusOrder, layout, moveFocus, restorePlan, summary, visibleRows } from "../overlay/lima/ui/rewind-timeline.sys.mjs";
+
+const NOON = new Date(2026, 11, 2, 12).getTime();
+const MIN = 60_000;
+let next = 0;
+const visit = (url, at, extra = {}) => ({ k: `e${next++}`, kind: "history", url, title: url, at, ...extra });
+
+test("a 30-minute pause or midnight starts a new session, newest first", () => {
+  const entries = [
+    visit("https://a.test/1", NOON), visit("https://b.test/2", NOON - 10 * MIN), visit("https://c.test/3", NOON - 10 * MIN - SESSION_GAP - 1),
+    visit("https://d.test/4", new Date(2026, 11, 1, 23, 59).getTime()), visit("https://e.test/5", new Date(2026, 11, 2, 0, 5).getTime()),
+  ];
+  const sessions = buildSessions(entries);
+  assert.deepEqual(sessions.map(session => session.items.map(item => item.url.slice(8, 9))), [["a", "b"], ["c"], ["e"], ["d"]]);
+  assert.equal(sessions[0].end, NOON);
+  assert.equal(sessions[0].start, NOON - 10 * MIN);
+});
+
+test("a page shows once per session, its closed copy ahead of the History visit", () => {
+  const entries = [
+    visit("https://a.test/", NOON), visit("https://a.test/", NOON - MIN),
+    { ...visit("https://a.test/", NOON - 2 * MIN), kind: "cleared", id: "x", group: "batch" },
+    visit("https://b.test/", NOON - 3 * MIN),
+  ];
+  const [session] = buildSessions(entries);
+  assert.deepEqual(session.items.map(item => item.kind), ["cleared", "history"]);
+  assert.equal(countsLabel(session), "2 pages · 1 cleared");
+  assert.equal(summary(session), "a.test and b.test");
+});
+
+test("filters and search narrow by kind, title, address, folder and page text", () => {
+  const entries = [
+    visit("https://docs.swift.org/concurrency", NOON, { title: "Concurrency", text: "Actors isolate their state" }),
+    { ...visit("https://github.com/lima", NOON - MIN), kind: "archived", id: "a", folder: "Work" },
+    { ...visit("https://news.test/", NOON - 2 * MIN), kind: "closed", id: "c" },
+  ];
+  const urls = options => buildSessions(entries, options).flatMap(session => session.items.map(item => item.url));
+  assert.deepEqual(urls({ filter: "archived" }), ["https://github.com/lima"]);
+  assert.deepEqual(urls({ filter: "closed" }), ["https://news.test/"]);
+  assert.deepEqual(urls({ query: "actors" }), ["https://docs.swift.org/concurrency"]);
+  assert.deepEqual(urls({ query: "work lima" }), ["https://github.com/lima"]);
+  assert.deepEqual(urls({ query: "nothing here" }), []);
+});
+
+test("restoring a session brings cleared batches back whole, then closed pages, then History", () => {
+  const items = [
+    { kind: "cleared", id: "1", group: "g", url: "https://a.test/" },
+    { kind: "cleared", id: "2", group: "g", url: "https://b.test/" },
+    { kind: "archived", id: "3", url: "https://c.test/" },
+    { kind: "closed", id: "4", url: "https://d.test/", restored: 1 },
+    { kind: "history", url: "https://a.test/" },
+    { kind: "history", url: "https://e.test/" },
+  ];
+  assert.deepEqual(restorePlan(items), { batches: ["g"], ids: ["3", "4"], urls: ["https://e.test/"] });
+});
+
+test("the layout finds the rows on screen among 10,000 entries quickly", () => {
+  const entries = Array.from({ length: 10_000 }, (_, index) => visit(`https://site${index % 300}.test/${index}`, NOON - index * (index % 5 ? 4 : 45) * MIN));
+  const started = performance.now();
+  const sessions = buildSessions(entries);
+  const expanded = new Set([sessions[3].key]);
+  const view = layout(sessions, { expanded, width: 900 });
+  const top = Math.round(view.height / 2);
+  const shown = visibleRows(view.rows, top, 900, 0);
+  const elapsed = performance.now() - started;
+  assert.ok(elapsed < 150, `took ${elapsed} ms`);
+  assert.ok(shown.length > 0 && shown.every(row => row.top < top + 900 && row.top + row.height > top));
+  // Every row follows the one before it.
+  for (let index = 1; index < view.rows.length; index++) assert.equal(view.rows[index].top, view.rows[index - 1].top + view.rows[index - 1].height);
+  assert.equal(view.columns, 4);
+});
+
+test("arrow keys move through a session's grid and back to its header", () => {
+  const entries = Array.from({ length: 7 }, (_, index) => visit(`https://a.test/${index}`, NOON - index * MIN));
+  entries.push(visit("https://b.test/", NOON - 2 * SESSION_GAP));
+  const sessions = buildSessions(entries);
+  const expanded = new Set([sessions[0].key]);
+  const order = focusOrder(sessions, expanded);
+  assert.equal(order.length, 1 + 7 + 1);
+  assert.equal(moveFocus(order, 0, "ArrowDown", 3), 1);
+  assert.equal(moveFocus(order, 1, "ArrowDown", 3), 4);
+  assert.equal(moveFocus(order, 1, "ArrowRight", 3), 2);
+  assert.equal(moveFocus(order, 1, "ArrowLeft", 3), 1);
+  assert.equal(moveFocus(order, 2, "ArrowUp", 3), 0);
+  // From the last row of cards, down leaves the grid for the next session.
+  assert.equal(moveFocus(order, 7, "ArrowDown", 3), 8);
+  assert.equal(moveFocus(order, 3, "End", 3), 8);
+});

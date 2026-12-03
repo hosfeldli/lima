@@ -52,6 +52,9 @@ export const SETTINGS = [
     pref: "lima.search.sources.files", type: "bool", default: false, aliases: ["spotlight", "file results"] },
   { id: "rewind-thumbnails", title: "Browsing Rewind Thumbnails", description: "Keep small page pictures in Browsing Rewind", section: "privacy",
     pref: "lima.rewind.thumbnails", type: "bool", default: true, aliases: ["rewind previews", "history thumbnails"] },
+  { id: "rewind-thumbnail-space", title: "Browsing Rewind Picture Space", description: "How much room page pictures may use; the oldest go first",
+    section: "privacy", pref: "lima.rewind.thumbnailBudgetMB", type: "choice", default: 200,
+    choices: [[100, "100 MB"], [200, "200 MB"], [500, "500 MB"], [1024, "1 GB"]], aliases: ["thumbnail storage", "timeline pictures", "rewind storage"] },
 ];
 
 export const settingById = id => SETTINGS.find(setting => setting.id === id) ?? null;
