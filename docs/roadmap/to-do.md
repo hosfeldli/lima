@@ -64,7 +64,7 @@ condensed to its items.
 
 ### Release reliability (from the roadmap review)
 - [x] CI: run every unit test instead of a stale list (6.0.1)
-- [ ] Block publishing when required regression tests fail
+- [x] Block publishing when required regression tests fail (release.yml runs the unit tests and core packaged tests on the signed build before staging)
 - [ ] Camera, microphone, screen sharing and call recovery verified on physical Macs with signed builds
-- [ ] Validation checklist still calls the Notes editor opt-in; it's the default now
+- [x] Validation checklist says the Notes editor is the default
 
