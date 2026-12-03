@@ -26,10 +26,25 @@ export async function cleanupState(browser) {
   try { return await actor.sendQuery("counts"); } catch { return null; }
 }
 
-/** Pages read the list from shared data: web content can't read the preference. */
+const ENGINES_PREF = "lima.search.cleanEngines";
+let watching = false;
+
+/** Pages read these lists from shared data: Gecko withholds string
+ * preferences you've changed from web content, so they'd read as defaults. */
 function shareOffSites() {
   Services.ppmm.sharedData.set(lazy.OFF_SITES, Services.prefs.getStringPref(lazy.OFF_SITES, ""));
+  if (Services.prefs.prefHasUserValue(ENGINES_PREF)) {
+    Services.ppmm.sharedData.set(ENGINES_PREF, Services.prefs.getStringPref(ENGINES_PREF, ""));
+  } else {
+    Services.ppmm.sharedData.delete(ENGINES_PREF);
+  }
   Services.ppmm.sharedData.flush();
+  if (!watching) {
+    watching = true;
+    // Settings → Browsing changes either list; share the new value at once.
+    Services.prefs.addObserver(ENGINES_PREF, shareOffSites);
+    Services.prefs.addObserver(lazy.OFF_SITES, shareOffSites);
+  }
 }
 
 /** Turns cleanup off or back on for the site in `browser`, and on its page now. */

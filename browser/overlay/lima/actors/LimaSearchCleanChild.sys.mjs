@@ -105,7 +105,11 @@ function offSitesList() {
 /** The switches in Settings → Search. `engines`: where result filters apply.
  * `offSites`: hosts you turned cleanup off for. */
 export function settings() {
-  const listed = Services.prefs.getStringPref("lima.search.cleanEngines", ENGINES.join(","));
+  let listed = ENGINES.join(",");
+  try {
+    const shared = Services.cpmm?.sharedData?.get("lima.search.cleanEngines");
+    listed = typeof shared === "string" ? shared : Services.prefs.getStringPref("lima.search.cleanEngines", listed);
+  } catch {}
   return {
     ai: Services.prefs.getBoolPref("lima.search.hideAI", true),
     ads: Services.prefs.getBoolPref("lima.search.hideAds", true),

@@ -241,6 +241,19 @@ def main(app, shots=None):
                 if results["hiddenAgain"] != {"ads": False, "ai": False} or results["panelOff"]["offSites"]:
                     raise RuntimeError(f"Turning cleanup back on didn't hide them again: {results}")
 
+                # Settings → Browsing: taking Google out of the engine list reaches
+                # the page (web content can't read string prefs you've changed).
+                lima.run('const done = arguments[arguments.length - 1]; Services.prefs.setStringPref("lima.search.cleanEngines", "bing,duckduckgo"); done(true);')
+                navigate(lima, search)
+                results["engineOff"] = check(content(lima, HIDDEN), "engine off")
+                if results["engineOff"] != {"ads": True, "ai": True}:
+                    raise RuntimeError(f"Turning Google off in Settings didn't reach the page: {results}")
+                lima.run('const done = arguments[arguments.length - 1]; Services.prefs.clearUserPref("lima.search.cleanEngines"); done(true);')
+                navigate(lima, search)
+                results["engineOn"] = check(content(lima, HIDDEN), "engine back on")
+                if results["engineOn"] != {"ads": False, "ai": False}:
+                    raise RuntimeError(f"Restoring the engine list didn't bring cleanup back: {results}")
+
                 # The setting on: ⌥-click on a result previews in Glance instead of Zen's split.
                 lima.run('const done = arguments[arguments.length - 1]; Services.prefs.setBoolPref("lima.glance.linkLists", true); done(true);')
                 navigate(lima, search)
