@@ -1,0 +1,13 @@
+# Codex settings
+model = "gpt-5-codex"
+approval_policy = "on-request"
+
+[mcp_servers.context7]
+command = "npx"
+args = ["-y", "@upstash/context7-mcp"]
+
+[mcp_servers.context7.env]
+DEBUG = "1"
+
+[profiles.fast]
+model = "gpt-5-mini"

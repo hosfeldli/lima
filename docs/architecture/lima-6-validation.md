@@ -64,7 +64,7 @@ The packaging check follows Apple's requirement for usage descriptions and the c
 
 ## 5. MCP, Automation and built-in tools
 
-- [x] Complete per-connection, scoped and revocable MCP access, hard denials, activity history and Undo. Every inbound call passes one runtime gate (`mcp.tool`): hard denials first, then a grant for one app, one capability and one scope (once, session or always), a preview for bulk tab closes and note edits, and a 30-day per-app log with Undo. Turning an app off in Integrations ends its live sessions; Privacy & Security lists every grant. Swift tests and `browser/tests/mcp_access.py` cover hard denials, scoped grants, revocation, private-window invisibility and the bulk preview. File access to chosen folders is not offered yet.
+- [x] Complete per-connection, scoped and revocable MCP access, hard denials, activity history and Undo. Every inbound call passes one runtime gate (`mcp.tool`): hard denials first, then the app's one sign-off (Lima 6.1; Connect in Integrations or one sheet), a preview for bulk tab closes, and a 30-day per-app log with Undo. Turning an app off in Integrations ends its live sessions; Privacy & Security lists every grant. Swift tests and `browser/tests/mcp_access.py` cover hard denials, scoped grants, revocation, private-window invisibility and the bulk preview. File access to chosen folders is not offered yet.
 - [ ] Add trusted discovery, OAuth, schema-generated forms and command-palette shortcuts.
 - [ ] Replace recipes with deterministic Automations, and unify Image Studio, Screenshot Studio and the utilities.
 - [ ] Measure all release performance budgets on the reference M1 MacBook Air and verify the signed update and Zen security release path.

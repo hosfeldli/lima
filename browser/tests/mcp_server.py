@@ -21,11 +21,11 @@ import threading
 import time
 
 from lima_fixture import Lima, run_script
-from mcp_access import answer_next_sheet, bridge, open_pages
+from mcp_access import answer_next_sheet, bridge, last_sheet, open_pages
 
 APP = "Fixture Server App"
 NEEDLES = 9  # three paragraphs, each repeating the sentence three times
-PREFIXES = {"browser", "tabs", "page", "folders", "cleanup", "notes", "bookmarks", "history", "timeline", "clipboard", "utils"}
+PREFIXES = {"browser", "tabs", "page", "folders", "cleanup", "notes", "canvas", "bookmarks", "history", "timeline", "clipboard", "utils"}
 
 
 def article():
@@ -216,10 +216,13 @@ const home = arguments[0];
   const host = "/Applications/Lima.app/Contents/MacOS/lima-host";
   const desktop = PathUtils.join(home, "Library", "Application Support", "Claude", "claude_desktop_config.json");
   const cursor = PathUtils.join(home, ".cursor", "mcp.json");
+  const codex = PathUtils.join(home, ".codex", "config.toml");
+  const opencode = PathUtils.join(home, ".config", "opencode", "opencode.json");
   const read = async path => JSON.parse(await IOUtils.readUTF8(path));
   const found = await setup.detect({ home, host });
   const ids = found.map(client => client.id).sort().join(",");
-  if (ids !== "claude-desktop,cursor") return "detected " + ids;
+  if (ids !== "claude-desktop,codex,cursor,opencode") return "detected " + ids;
+  if (found.some(client => client.connected)) return "nothing is connected yet";
   const original = await IOUtils.readUTF8(desktop);
   const plan = await setup.preview("claude-desktop", { home, host });
   if (plan.others !== 1 || plan.replacing || !plan.added.includes('"lima"')) return "preview " + JSON.stringify(plan);
@@ -228,22 +231,34 @@ const home = arguments[0];
   if (!stale.includes("changed since")) return "stale " + stale;
   const done1 = await setup.install("claude-desktop", { home, host, expect: plan.after });
   const after = await read(desktop);
-  if (after.mcpServers.lima.command !== host || after.mcpServers.lima.args[0] !== "mcp" || !after.mcpServers.other || after.theme !== "dark") return "merge " + JSON.stringify(after);
+  if (after.mcpServers.lima.command !== host || after.mcpServers.lima.args.join(" ") !== "mcp --app claude-desktop" || !after.mcpServers.other || after.theme !== "dark") return "merge " + JSON.stringify(after);
   if (await IOUtils.readUTF8(done1.backup) !== original) return "backup";
-  if (!(await setup.detect({ home, host })).find(client => client.id === "claude-desktop").added) return "added";
-  await setup.undo("claude-desktop");
-  if (await IOUtils.readUTF8(desktop) !== original) return "undo desktop";
-  // Cursor's file doesn't exist yet: it's created, and Undo removes it.
+  if (!(await setup.detect({ home, host })).find(client => client.id === "claude-desktop").connected) return "connected";
+  const removed = await setup.remove("claude-desktop", { home });
+  if (!removed.removed || JSON.stringify(await read(desktop)) !== JSON.stringify(JSON.parse(original))) return "disconnect desktop";
+  // Codex: a TOML table added after the user's own settings.
+  const codexBefore = await IOUtils.readUTF8(codex);
+  const codexPlan = await setup.preview("codex", { home, host });
+  await setup.install("codex", { home, host, expect: codexPlan.after });
+  const toml = await IOUtils.readUTF8(codex);
+  if (!toml.startsWith(codexBefore.trimEnd()) || !toml.includes(`[mcp_servers.lima]\ncommand = "${host}"\nargs = ["mcp", "--app", "codex"]`)) return "codex " + toml;
+  await setup.remove("codex", { home });
+  if (await IOUtils.readUTF8(codex) !== codexBefore) return "disconnect codex";
+  // OpenCode: mcp.servers.lima runs a local command.
+  const openPlan = await setup.preview("opencode", { home, host });
+  await setup.install("opencode", { home, host, expect: openPlan.after });
+  const open = await read(opencode);
+  if (open.mcp.servers.lima.type !== "local" || open.mcp.servers.lima.command.join(" ") !== host + " mcp --app opencode") return "opencode " + JSON.stringify(open);
+  // Cursor's file doesn't exist yet: it's created.
   const cursorPlan = await setup.preview("cursor", { home, host });
   await setup.install("cursor", { home, host, expect: cursorPlan.after });
   if ((await read(cursor)).mcpServers.lima.command !== host) return "cursor";
-  await setup.undo("cursor");
-  if (await IOUtils.exists(cursor)) return "undo cursor";
-  // A settings file that isn't JSON is left alone.
+  // A settings file that isn't JSON is left alone: Lima shows what to add.
   await IOUtils.writeUTF8(desktop, "{ not json");
-  const broken = await setup.preview("claude-desktop", { home, host }).then(() => "previewed", error => String(error));
-  if (!broken.includes("isn't valid JSON")) return "broken " + broken;
-  if (setup.claudeCodeCommand("/Applications/My Lima.app/lima-host") !== "claude mcp add --scope user lima -- '/Applications/My Lima.app/lima-host' mcp") return "command";
+  const broken = await setup.preview("claude-desktop", { home, host });
+  if (!broken.manual || !broken.reason.includes("isn't valid JSON") || !broken.added.includes("lima")) return "broken " + JSON.stringify(broken);
+  const refused = await setup.install("claude-desktop", { home, host }).then(() => "wrote", error => String(error));
+  if (!refused.includes("isn't valid JSON") || await IOUtils.readUTF8(desktop) !== "{ not json") return "refused " + refused;
   return true;
 })().then(done, error => done(String(error)));
 """
@@ -255,11 +270,14 @@ const done = arguments[arguments.length - 1];
     const other = document.querySelector(".mcp-access details.mcp-other");
     if (other) {
       if (document.querySelector(".mcp-access").textContent.includes("[object")) return "a list rendered as text";
-      if ([...document.querySelectorAll(".mcp-setup > *")].some(node => node.localName !== "li")) return "the app list holds only rows";
-      const buttons = [...document.querySelectorAll(".mcp-setup button[data-client]")].map(button => button.textContent);
+      if ([...document.querySelectorAll(".mcp-apps > *")].some(node => node.localName !== "li")) return "the app list holds only rows";
+      if (document.querySelector(".mcp-connections, select[aria-label='Transport']")) return "the form for other MCP servers is gone";
+      const buttons = [...document.querySelectorAll(".mcp-apps button[data-client]")].map(button => button.textContent);
       const copy = [...other.querySelectorAll("button")].some(button => button.textContent === "Copy Configuration");
       const config = JSON.parse(other.querySelector("pre").textContent);
-      return copy && config.mcpServers.lima.args[0] === "mcp" && buttons.every(text => /^Add to (Claude Desktop|Claude Code|Cursor)$/.test(text)) ? { buttons } : "setup";
+      const app = [...document.querySelectorAll(".mcp-app")].find(row => row.textContent.includes(arguments[0]));
+      if (!app || !/Connected/.test(app.textContent)) return "the signed-off app shows as connected: " + app?.textContent;
+      return copy && config.mcpServers.lima.args[0] === "mcp" && buttons.every(text => /^(Connect…|Disconnect)$/.test(text)) ? { buttons } : "setup";
     }
     await new Promise(resolve => setTimeout(resolve, 100));
   }
@@ -267,8 +285,71 @@ const done = arguments[arguments.length - 1];
 })().then(done, error => done(String(error)));
 """
 
+# Builds a design with 16 items in one call, while the window is minimized.
+BOARD_ITEMS = [
+    {"type": "text", "ref": "title", "text": "# Lighthouse tour", "font_size": 32, "bold": True},
+    {"type": "frame", "ref": "plan", "text": "Plan", "color": "blue"},
+    {"type": "sticky", "ref": "s1", "text": "Book the ferry", "frame": "plan"},
+    {"type": "sticky", "ref": "s2", "text": "Pack the logs", "frame": "plan", "color": "pink"},
+    {"type": "sticky", "ref": "s3", "text": "Charge the camera", "frame": "plan", "color": "green"},
+    {"type": "sticky", "ref": "s4", "text": "Check the tides", "frame": "plan", "color": "orange"},
+    {"type": "shape", "ref": "start", "text": "Harbour", "shape": "pill", "color": "lime"},
+    {"type": "shape", "ref": "fork", "text": "Calm sea?", "shape": "diamond", "color": "yellow"},
+    {"type": "shape", "ref": "light", "text": "Lighthouse", "shape": "ellipse", "color": "teal"},
+    {"type": "shape", "ref": "back", "text": "Wait a day", "shape": "rectangle", "color": "red"},
+    {"type": "image", "ref": "pic", "image_data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "alt": "Map", "width": 160, "height": 96},
+    {"type": "code", "text": "tide --at 06:00"},
+    {"type": "card", "card": {"kind": "source", "title": "Keepers' logs", "url": "https://example.com/logs"}},
+    {"type": "connector", "from": "start", "to": "fork"},
+    {"type": "connector", "from": "fork", "to": "light", "label": "yes", "color": "green"},
+    {"type": "connector", "from": "fork", "to": "back", "label": "no", "dashed": True, "color": "red"},
+]
 
-def screenshots(lima, folder):
+RENDERED = r"""
+const done = arguments[arguments.length - 1];
+(async () => {
+  for (let i = 0; i < 100; i++) {
+    const blocks = document.querySelectorAll(".canvas-surface .block");
+    const links = document.querySelectorAll(".canvas-svg line[marker-end]");
+    const img = document.querySelector(".canvas-surface .block.image img");
+    if (blocks.length >= 13 && links.length === 3 && img?.naturalWidth > 0) {
+      return {
+        blocks: blocks.length, links: links.length,
+        stickies: document.querySelectorAll(".block.sticky[data-color]").length,
+        diamond: !!document.querySelector(".block.shape[data-shape='diamond']"),
+        frame: document.querySelector(".block.frame .frame-title")?.textContent,
+        inFrame: document.querySelectorAll(".block.sticky[data-frame]").length,
+        dashed: document.querySelectorAll(".canvas-svg line[stroke-dasharray]").length,
+        fill: getComputedStyle(document.querySelector(".block.sticky[data-color='pink']")).backgroundColor,
+      };
+    }
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  return "the canvas didn't render: " + document.querySelectorAll(".canvas-surface .block").length;
+})().then(done, error => done(String(error)));
+"""
+
+WINDOW = r"""
+const done = arguments[arguments.length - 1];
+const action = arguments[0];
+(async () => {
+  if (action === "minimize") {
+    const discard = gBrowser.tabs.find(tab => tab.linkedBrowser.currentURI?.spec.endsWith("/page5"));
+    gBrowser.discardBrowser(discard);
+    window.minimize();
+    for (let i = 0; i < 50 && window.windowState !== window.STATE_MINIMIZED; i++) await new Promise(r => setTimeout(r, 100));
+  }
+  if (action === "restore") {
+    window.restore();
+    for (let i = 0; i < 50 && window.windowState === window.STATE_MINIMIZED; i++) await new Promise(r => setTimeout(r, 100));
+  }
+  const { tabURL } = ChromeUtils.importESModule("resource://lima/LimaTabs.sys.mjs");
+  done({ minimized: window.windowState === window.STATE_MINIMIZED, selected: tabURL(gBrowser.selectedTab) });
+})().catch(error => done(String(error)));
+"""
+
+
+def screenshots(lima, folder, board=None):
     folder.mkdir(parents=True, exist_ok=True)
     lima.send("Marionette:SetContext", {"value": "chrome"})
     lima.send("WebDriver:SetWindowRect", {"width": 1280, "height": 900})
@@ -284,16 +365,22 @@ def screenshots(lima, folder):
           const done = arguments[arguments.length - 1];
           (async () => {
             for (let i = 0; i < 80 && !document.querySelector(".mcp-other"); i++) await new Promise(r => setTimeout(r, 100));
-            const first = document.querySelector(".mcp-setup button[data-client]");
+            const first = [...document.querySelectorAll(".mcp-apps button[data-client]")].find(button => button.textContent === "Connect…");
             first?.click();
             await new Promise(r => setTimeout(r, 600));
-            document.querySelector(".mcp-access")?.scrollIntoView();
+            (document.querySelector(".mcp-client-panel:not([hidden])") ?? document.querySelector(".mcp-access"))?.scrollIntoView({ block: "center" });
             done(true);
           })();
         """)
         shot = lima.send("WebDriver:TakeScreenshot", {"full": False})
         shot = shot.get("value", shot) if isinstance(shot, dict) else shot
         (folder / f"mcp-setup-{theme}.png").write_bytes(base64.b64decode(shot))
+        if board:
+            lima.send("WebDriver:Navigate", {"url": f"about:lima?note={board}"})
+            run_script(lima.send, "content", RENDERED)
+            shot = lima.send("WebDriver:TakeScreenshot", {"full": False})
+            shot = shot.get("value", shot) if isinstance(shot, dict) else shot
+            (folder / f"mcp-canvas-{theme}.png").write_bytes(base64.b64decode(shot))
     lima.send("Marionette:SetContext", {"value": "chrome"})
 
 
@@ -324,9 +411,14 @@ def main(app):
             # Utilities need no sheet.
             assert client.ok("utils_calculate", input="6*7")["content"][0]["text"] == "42"
 
-            # Lists page with a cursor; ids are stable and complete.
-            answer_next_sheet(lima, "remember")
+            # One sign-off for the app, listing what it can and can never do.
+            answer_next_sheet(lima, "confirm")
             listed = structured(client, catalog, "tabs_list", limit=4)
+            sheet = last_sheet(lima)
+            assert sheet["text"].startswith(f"{APP} wants to use Lima.") and "It will be able to:" in sheet["text"], sheet
+            assert "passwords" in sheet["text"] and "private windows" in sheet["text"], sheet
+            assert sheet["buttons"] == ["Allow", "Don’t Allow"], sheet
+            # Lists page with a cursor; ids are stable and complete.
             total, seen, cursor = listed["total"], [tab["id"] for tab in listed["tabs"]], listed["nextCursor"]
             assert total >= 11 and len(seen) == 4 and cursor, listed
             while cursor:
@@ -341,13 +433,11 @@ def main(app):
             assert [tab["id"] for tab in found] == [by_url[base + "page3"]], found
             assert "without a cursor" in error_text(client.call("tabs_list", cursor="9999"))
 
-            # browser_context asks to read the active page's site, once.
-            answer_next_sheet(lima, "scope")
+            # After the sign-off nothing asks: the active page, other sites, notes.
             context = structured(client, catalog, "browser_context")
             assert context["activeTab"]["url"] == base + "page0" and context["tabCount"] == total, context
 
             # Open a long article, then read it in chunks with its outline.
-            answer_next_sheet(lima, "scope")
             opened = structured(client, catalog, "tabs_open", url=base + "article", background=False)
             article_tab = opened["id"]
             first = until(lambda: (lambda result: not result.get("isError") and "Lighthouses" in result["structuredContent"]["text"] and result)(
@@ -369,10 +459,12 @@ def main(app):
             found = structured(client, catalog, "page_find", tab=article_tab, query="NEEDLE of the compass")
             assert found["total"] == NEEDLES and all("needle" in match["snippet"].lower() for match in found["matches"]), found
 
-            # A refusal is a readable tool error, not a protocol error.
+            # Another app hasn't been signed off. A refusal is a readable tool
+            # error, not a protocol error.
+            other = Client(lima, title="Other App")
             answer_next_sheet(lima, "deny")
-            refused = error_text(client.call("folders_list"))
-            assert refused.startswith("Not allowed: The user didn't allow you to see their tab folders."), refused
+            refused = error_text(other.call("folders_list"))
+            assert refused.startswith("Not allowed: The user didn't allow you to use Lima."), refused
 
             # Hard denials hold, whatever is granted.
             assert "Lima settings" in error_text(client.call("page_read", tab=by_url["about:preferences"]))
@@ -394,14 +486,13 @@ def main(app):
             page = client.request("resources/read", {"uri": "lima://page/current"})["result"]["contents"][0]
             assert page["mimeType"] == "text/markdown" and "## Chapter 2" in page["text"], page["text"][:200]
             answer_next_sheet(lima, "deny")
-            denied = client.request("resources/read", {"uri": "lima://folders"})
+            denied = other.request("resources/read", {"uri": "lima://folders"})
             assert "Not allowed" in denied["error"]["message"], denied
+            other.close()
             assert client.request("resources/read", {"uri": "lima://cookies"})["error"]["code"] == -32002
 
             # Notes take Markdown and read back as a resource.
-            answer_next_sheet(lima, "scope")
             note = structured(client, catalog, "notes_create", title="Keepers", markdown="## Summary\n\n- Lighthouse logs\n- A compass needle")
-            answer_next_sheet(lima, "scope")
             read = client.request("resources/read", {"uri": f"lima://notes/{note['id']}"})["result"]["contents"][0]
             assert read["text"] == "## Summary\n\n- Lighthouse logs\n- A compass needle", read
             hits = until(lambda: structured(client, catalog, "notes_search", query="compass")["notes"])
@@ -412,7 +503,6 @@ def main(app):
 
             # The timeline finds a closed tab, and reopens it.
             assert structured(client, catalog, "tabs_close", ids=[by_url[base + "page7"]])["closed"] == 1
-            answer_next_sheet(lima, "scope")
             closed = until(lambda: structured(client, catalog, "timeline_search", query="page7")["pages"])
             assert closed and closed[0]["url"] == base + "page7", closed
             assert structured(client, catalog, "timeline_reopen", ids=[closed[0]["id"]])["restored"] == 1
@@ -442,26 +532,59 @@ def main(app):
             assert future.init["protocolVersion"] == "2025-06-18"
             future.close()
 
+            # Nobody watching: with the window minimized, reading a page in a
+            # background tab (one Lima unloaded), picturing it and building a
+            # whole canvas work, and nothing is focused, raised or selected.
+            state = run_script(lima.send, "chrome", WINDOW, ["minimize"])
+            assert state["minimized"], state
+            selected = state["selected"]
+            unloaded = structured(client, catalog, "page_read", tab=by_url[base + "page5"])
+            assert "Text of page page5" in unloaded["text"], unloaded
+            picture = client.call("page_screenshot", tab=by_url[base + "page6"])
+            assert picture["content"][0]["type"] == "image" and len(picture["content"][0]["data"]) > 200, picture["content"][0].get("type")
+            board = structured(client, catalog, "canvas_create", title="Lighthouse tour")
+            added = structured(client, catalog, "canvas_add", id=board["id"], items=BOARD_ITEMS)
+            assert len(added["created"]) == 16, added
+            shape = structured(client, catalog, "canvas_read", id=board["id"])
+            assert len(shape["items"]) == 13 and len(shape["connectors"]) == 3, shape
+            structured(client, catalog, "canvas_arrange", id=board["id"], layout="grid", frame=next(item["id"] for item in added["created"] if item["ref"] == "plan"), columns=2)
+            state = run_script(lima.send, "chrome", WINDOW, ["check"])
+            assert state["minimized"] and state["selected"] == selected, state
+            run_script(lima.send, "chrome", WINDOW, ["restore"])
+            # The board renders in the Notebook.
+            lima.send("Marionette:SetContext", {"value": "content"})
+            lima.send("WebDriver:Navigate", {"url": f"about:lima?note={board['id']}"})
+            rendered = run_script(lima.send, "content", RENDERED)
+            assert isinstance(rendered, dict), rendered
+            assert rendered["stickies"] == 4 and rendered["inFrame"] == 4 and rendered["diamond"] and rendered["frame"] == "Plan", rendered
+            assert rendered["dashed"] == 1 and rendered["fill"] not in ("", "rgba(0, 0, 0, 0)"), rendered
+            lima.send("Marionette:SetContext", {"value": "chrome"})
+
             # One-click setup for AI apps, in a scratch home folder.
             home = root / "home"
             (home / "Library/Application Support/Claude").mkdir(parents=True)
             (home / ".cursor").mkdir()
+            (home / ".codex").mkdir()
+            (home / ".codex/config.toml").write_text('model = "gpt-5-codex"\n\n[mcp_servers.docs]\ncommand = "docs-mcp"\n')
+            (home / ".config/opencode").mkdir(parents=True)
+            (home / ".config/opencode/opencode.json").write_text(json.dumps({"theme": "system"}))
             (home / "Library/Application Support/Claude/claude_desktop_config.json").write_text(
                 json.dumps({"mcpServers": {"other": {"command": "/bin/echo"}}, "theme": "dark"}, indent=4))
             reply = run_script(lima.send, "chrome", SETUP, [str(home)])
             assert reply is True, reply
             lima.send("Marionette:SetContext", {"value": "content"})
             lima.send("WebDriver:Navigate", {"url": "about:lima?view=integrations&section=integrations"})
-            shown = run_script(lima.send, "content", SETTINGS)
+            shown = run_script(lima.send, "content", SETTINGS, [APP])
             assert isinstance(shown, dict), shown
             lima.send("Marionette:SetContext", {"value": "chrome"})
             if os.environ.get("LIMA_SCREENSHOTS"):
-                screenshots(lima, Path(os.environ["LIMA_SCREENSHOTS"]))
+                screenshots(lima, Path(os.environ["LIMA_SCREENSHOTS"]), board["id"])
 
             client.close()
             client = None
             print("MCP server: initialize and versions, tool schemas and annotations, structured results, pagination, "
-                  "chunked page reading, find, refusals and hard denials, resources, prompts, timeline and setup passed.")
+                  "chunked page reading, find, one sign-off, refusals and hard denials, resources, prompts, timeline, "
+                  "working minimized, a 16-item canvas rendered in the Notebook, and one-click Connect passed.")
         finally:
             if client:
                 client.process.kill()

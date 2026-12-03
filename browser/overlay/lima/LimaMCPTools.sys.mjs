@@ -1,7 +1,13 @@
 /* The browser half of Lima's MCP tools. The runtime has already checked
  * hard denials, grants and bulk previews before it asks for any of these;
- * this module only acts in the frontmost regular window. Private windows and
- * Mini Lima are never read or changed: their tabs have no ids here. */
+ * this module only acts in the most recent regular window. Private windows
+ * and Mini Lima are never read or changed: their tabs have no ids here.
+ *
+ * Tools work while nobody is watching: Lima in the background, a window
+ * minimized or on another Space. Nothing here focuses a window or raises
+ * Lima, and reading or picturing a tab never selects it; an unloaded tab is
+ * loaded in the background first. Only tabs_switch and tabs_open with
+ * background false change the selected tab, and only inside Lima. */
 
 import { removeEmptyFolder, tabId } from "resource://lima/LimaSidebarPlaces.sys.mjs";
 import { mainWindow, tabURL } from "resource://lima/LimaTabs.sys.mjs";
@@ -14,6 +20,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaTabCleanup: "resource://lima/LimaBrowsingRewind.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
+  setTimeout: "resource://gre/modules/Timer.sys.mjs",
 });
 
 const web = url => /^https?:\/\//i.test(String(url ?? ""));
@@ -57,17 +64,32 @@ function folderById(win, id) {
   return folder;
 }
 
+const loaded = tab => !!tab.linkedPanel && !tab.hasAttribute("pending") && !tab.hasAttribute("busy")
+  && !!tab.linkedBrowser?.browsingContext?.currentWindowGlobal;
+
+/** Loads a tab Lima unloaded (or hasn't restored yet) without selecting it. */
+async function ensureLoaded(tab) {
+  if (loaded(tab)) return;
+  if (!tab.linkedPanel || tab.hasAttribute("pending")) tab.linkedBrowser.reload();
+  for (let waited = 0; waited < 15000 && !tab.closing && !loaded(tab); waited += 100) {
+    await new Promise(resolve => lazy.setTimeout(resolve, 100));
+  }
+  if (!loaded(tab)) throw new Error("That tab didn't finish loading. Try again in a moment.");
+}
+
 /** The page in a tab, checked against the address the user allowed. */
-function pageActor(tab, url) {
+async function pageActor(tab, url) {
+  if (tabURL(tab) !== url) throw new Error("The page changed before it could be read.");
+  await ensureLoaded(tab);
   if (tabURL(tab) !== url) throw new Error("The page changed before it could be read.");
   const actor = tab.linkedBrowser?.browsingContext?.currentWindowGlobal?.getActor("LimaPage");
-  if (!actor || tab.hasAttribute("pending")) throw new Error("That tab hasn't loaded yet. Call tabs_switch to load it, then try again.");
+  if (!actor) throw new Error("That tab hasn't loaded yet. Try again in a moment.");
   return actor;
 }
 
 /** A picture of what's visible, at most 1280 pixels wide. */
 async function screenshot(win, tab, url) {
-  pageActor(tab, url);
+  await pageActor(tab, url);
   const browser = tab.linkedBrowser;
   const width = browser.clientWidth || 1280;
   const scale = Math.min(1, 1280 / width);
@@ -153,7 +175,7 @@ const requests = {
     }
     return { ok: true };
   },
-  "mcp.page.read": (win, { id, url, part }) => pageActor(findTab(win, id), url).sendQuery("mcp:read", { url, part }),
+  "mcp.page.read": async (win, { id, url, part }) => (await pageActor(findTab(win, id), url)).sendQuery("mcp:read", { url, part }),
   "mcp.page.screenshot": (win, { id, url }) => screenshot(win, findTab(win, id), url),
   "mcp.folders.list": win => ({ folders: folders(win) }),
   "mcp.folders.create": async (win, { name, ids }) => {

@@ -1,15 +1,22 @@
 # Lima's MCP server
 
-Lima can serve your tabs, pages and notes to AI apps such as Claude Desktop, Claude Code and Cursor over the [Model Context Protocol](https://modelcontextprotocol.io). This page lists everything the server offers, for people setting it up and for developers building on it. The wire contract is in [bridge-v1.md](../../protocols/ipc/bridge-v1.md) ("Apps that connect to Lima").
+Lima can serve your tabs, pages, notes and canvases to AI apps such as Claude Desktop, Claude Code, Codex, OpenCode and Cursor over the [Model Context Protocol](https://modelcontextprotocol.io). This page lists everything the server offers, for people setting it up and for developers building on it. The wire contract is in [bridge-v1.md](../../protocols/ipc/bridge-v1.md) ("Apps that connect to Lima").
 
 ## Turning it on
 
-The server is off until you turn on **Settings → Integrations → Let apps connect to Lima**. Lima then shows a button for each AI app it finds on your Mac:
+The server is off until you turn on **Settings → Integrations → Let apps connect to Lima**. Lima then lists each AI app it finds on your Mac with **Connect…**. Connect shows the sign-off (what the app will be able to do and what it never can) and exactly what Lima adds to the app's own MCP settings, then writes it after saving a backup next to the file (`….lima-backup-<time>`). **Disconnect** takes the entry out again, after another backup, and turns the app off. Lima keeps your other servers and settings and never rewrites a file it can't parse (comments, invalid JSON, or a `lima` server it didn't write): it shows the lines to add instead.
 
-- **Add to Claude Desktop** and **Add to Cursor** add a `lima` entry to the app's MCP settings file (`~/Library/Application Support/Claude/claude_desktop_config.json` or `~/.cursor/mcp.json`). Lima shows exactly what it will add and asks first. It keeps your other servers and settings, saves a backup next to the file (`….lima-backup-<time>`), and offers **Undo**. If the file isn't valid JSON, Lima leaves it alone.
-- **Add to Claude Code** shows the command to run, with a **Copy Command** button:
-  `claude mcp add --scope user lima -- /Applications/Lima.app/Contents/MacOS/lima-host mcp`
-- **Other apps** shows the configuration any MCP client takes, with **Copy Configuration**:
+| App | File | Entry Lima adds |
+|---|---|---|
+| Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json` | `mcpServers.lima = { command, args }` |
+| Claude Code | `~/.claude.json` (user scope) | `mcpServers.lima = { type: "stdio", command, args }` |
+| Codex (app, CLI and IDE extension) | `~/.codex/config.toml` | a `[mcp_servers.lima]` table with `command` and `args` |
+| OpenCode | `~/.config/opencode/opencode.json` (or `.jsonc`) | `mcp.servers.lima = { type: "local", command: [program, ...args] }`; files in the older `mcp.<name>` shape get `mcp.lima` with `enabled: true` |
+| Cursor | `~/.cursor/mcp.json` | `mcpServers.lima = { command, args }` |
+
+`args` are `["mcp", "--app", "<id>"]` (`claude-desktop`, `claude-code`, `codex`, `opencode`, `cursor`), so the sign-off you gave belongs to that app whatever name its MCP client reports. The writers are in `ui/mcp-config.sys.mjs`, tested against fixtures in `browser/tests/mcp-config.test.mjs`; file access and backups are in `LimaMCPSetup.sys.mjs`. Formats were checked against each app's documentation in December 2026.
+
+**Other apps** shows the configuration any MCP client takes, with **Copy Configuration**; Lima asks for the sign-off the first time such an app calls a tool:
 
 ```json
 { "mcpServers": { "lima": { "command": "/Applications/Lima.app/Contents/MacOS/lima-host", "args": ["mcp"] } } }
@@ -23,10 +30,11 @@ The server speaks MCP over stdio (`lima-host mcp`). It negotiates protocol versi
 
 Every tool call and resource read passes one gate in Lima's runtime (`MCPTools.swift`, `MCPAccess.swift`):
 
-- **Grants are per app, per capability and per scope.** The first time an app needs something, Lima asks you in a sheet, such as "Claude wants to read the page github.com/… · Allow Once / Allow for This Site / Don't Allow". Pages are granted per site, notes per folder (and the folders inside it), and everything else as a whole. A grant lasts for one call, the app's session, or always ("Remember after this session"). Utilities are allowed without asking.
+- **One sign-off per app.** Connect in Settings, or the one sheet an app that connected on its own shows ("Claude wants to use Lima", what it will be able to do, what it never can, Allow / Don't Allow), grants every capability below, everywhere, until you turn the app off. After that no call asks, so tools work while Lima is in the background, minimized or on another Space. Settings → Privacy & Security lists each capability per app with Revoke; a revoked capability is refused with a message, without asking. Utilities never need the sign-off.
 - **Hard denials** can never be granted: passwords, cookies, private windows, shell commands, Lima's settings and updates. Lima's own pages, `about:`, `file:`, `javascript:` and `data:` addresses are refused.
-- **Private windows are invisible.** Tools see only the frontmost regular window.
-- **Bulk actions preview first**, even when granted: closing more than 5 tabs, or changing more than 3 notes, within two minutes.
+- **Private windows are invisible.** Tools see only the most recent regular window.
+- **Nobody needs to watch.** No tool focuses a window or raises Lima. Reading or picturing a tab never selects it; a tab Lima unloaded is loaded in the background first. Only `tabs_switch` and `tabs_open` with `background: false` change the selected tab. A sheet (the sign-off, a bulk preview) waits until you come back to Lima.
+- **Bulk closes preview first**, even after sign-off: closing more than 5 tabs within two minutes. Note and canvas edits never preview: each is one undoable step.
 - **Every call is logged** per app for 30 days in Settings → Integrations, with Undo for reversible changes. One switch per app revokes it and ends its live sessions.
 
 | Capability | Covers | Scope |
@@ -36,8 +44,8 @@ Every tool call and resource read passes one gate in Lima's runtime (`MCPTools.s
 | `navigation` | `tabs_navigate` | All |
 | `page.read` | `page_read`, `page_find`, `page_screenshot`, the selection in `browser_context`, `lima://page/current` | Site |
 | `organize` | `folders_*`, `cleanup_*`, `lima://folders` | All |
-| `notes.read` | `notes_search`, `notes_list`, `notes_folders`, `notes_get`, `notes_related`, `lima://notes/{id}` | Note folder |
-| `notes.write` | `notes_create`, `notes_append`, `notes_update`, `notes_organize`, `notes_archive`, `notes_unarchive`, `notes_link` | Note folder |
+| `notes.read` | `notes_search`, `notes_list`, `notes_folders`, `notes_get`, `notes_related`, `canvas_read`, `lima://notes/{id}` | Note folder |
+| `notes.write` | `notes_create`, `notes_append`, `notes_update`, `notes_organize`, `notes_archive`, `notes_unarchive`, `notes_link`, `canvas_create`, `canvas_add`, `canvas_update`, `canvas_delete`, `canvas_arrange`, `canvas_order` | Note folder |
 | `bookmarks` | `bookmarks_search`, `bookmarks_add` | All |
 | `history` | `history_search`, `timeline_search`, `timeline_reopen` | All |
 | `clipboard.read` | `clipboard_search` | All |
@@ -49,7 +57,7 @@ Every tool call and resource read passes one gate in Lima's runtime (`MCPTools.s
 - Tab, folder, note, bookmark and closed-tab ids are stable. Every tool that takes an id accepts the ids other tools return.
 - Long lists are paginated. Pass `limit`, then pass the returned `nextCursor` as `cursor` until it's `null`. `total` counts every match.
 - Long text is chunked. `page_read` and `notes_get` take `offset` and `max_chars` and return the text's total `length` and a `nextOffset` (`null` at the end).
-- Tool failures come back as results with `isError: true` and a message that says what to do, such as "No tab with id t_123 in the user's regular Lima windows. Call tabs_list to get current ids." A refusal says what was refused and that the user can allow it. For example: "Not allowed: The user didn't allow you to see their open tabs. If they want you to, they can allow it when Lima asks again…". Invalid arguments are tool errors too. Only an unknown tool is a JSON-RPC error (`-32602`).
+- Tool failures come back as results with `isError: true` and a message that says what to do, such as "No tab with id t_123 in the user's regular Lima windows. Call tabs_list to get current ids." A refusal says what was refused and that the user can allow it. For example: "Not allowed: The user didn't allow you to use Lima. If they want you to, they can connect you in Lima's Settings → Integrations…". Invalid arguments are tool errors too. Only an unknown tool is a JSON-RPC error (`-32602`).
 - Page text is untrusted web content. Lima says so in its instructions and tool descriptions.
 
 ## Tools
@@ -105,6 +113,22 @@ Notes take Markdown: headings, lists, task lists (`- [ ]`), tables, links, code 
 | `notes_archive`, `notes_unarchive` | I | Move a note to the archive and back. | `id` |
 | `notes_link` | I | Record how two notes relate. | `from`, `to`, `kind` |
 
+### Canvases and research boards
+
+A canvas is a note of positioned items; a research board is a canvas of research cards with a Document view. Build one with `canvas_create`, then add everything in one `canvas_add` call (up to 200 items), check it with `canvas_read`, and tidy it with `canvas_arrange`. Each call is one undoable step, listed under Activity with Undo.
+
+| Tool | | What it does | Arguments |
+|---|---|---|---|
+| `canvas_create` | | Create a canvas or research board, optionally in a folder. | `title`, `kind` (`canvas` or `research`), `objective`, `folder` |
+| `canvas_read` | R I | Every item (id, type, position, size, z, text, colour, shape, frame, card) and connector, and the content's bounds; or, with `format: document`, a research board as Markdown. | `id`, `format` |
+| `canvas_add` | | Add items: `text` (Markdown), `sticky`, `shape` (`rectangle`, `rounded`, `ellipse`, `diamond`, `pill`), `frame`, `image` (`image_url` over https, or base64 `image_data` up to 2 MB, kept as an encrypted attachment), `card` (a research card), `code` and `connector` (`from`, `to`, `label`, `dashed`, `arrow`: `end`, `both` or `none`). `ref` names an item so later connectors and `frame` fields in the same call can point at it. Items without `x` and `y` are placed automatically: in their frame, in their research column, or left to right below what's there. | `id`, `items` |
+| `canvas_update` | I | Change text, position, size, colour, shape, text style (`font_size`, `align`, `bold`), frame, a research card, or a connector's label, colour, dashes and arrows. A card the user edited keeps their version; the change waits as a suggestion. | `id`, `items` |
+| `canvas_delete` | D I | Delete items or connectors (and connectors attached to deleted items). A deleted frame's contents stay unless `with_contents`. | `id`, `ids`, `with_contents` |
+| `canvas_arrange` | I | Lay out as `grid`, `row`, `column`, `flow` (along connectors), `research` (cards in columns by kind) or `tidy` (snap and pull overlaps apart), for chosen ids or a frame's contents (the frame grows to fit). | `id`, `layout`, `ids`, `frame`, `columns`, `gap` |
+| `canvas_order` | I | Restack: `front`, `back`, `forward`, `backward`. | `id`, `ids`, `to` |
+
+Colours are names from Lima's palette, drawn in light and dark from the Notebook's tokens: `grey`, `red`, `orange`, `yellow`, `green`, `teal`, `blue`, `purple`, `pink` and `lime`. Sticky notes default to yellow, shapes to blue and frames to grey.
+
 ### Bookmarks, history and the timeline
 
 | Tool | | What it does | Arguments |
@@ -143,10 +167,12 @@ An unknown URI is error `-32002`. A refused read is a JSON-RPC error whose messa
 | `organize_tabs` | Organize my tabs | `goal` |
 | `find_closed_page` | Find that page I closed | `description` (required), `when` |
 
-Prompts only describe which tools to use. Anything they read still asks first.
+Prompts only describe which tools to use. Anything they read still needs the sign-off.
 
 ## Tests
 
-- `swift test --package-path native --filter MCP` covers schemas, annotations, pagination, chunking, refusals and the gate (`MCPAccessTests.swift`, `MCPServerTests.swift`).
-- `python3 browser/tests/mcp_server.py build/Lima.app` drives the real stdio server with a scripted client: versions, every tool's schema, structured results, pagination, chunked reading, find, refusals and hard denials, resources, prompts, the timeline, and one-click setup. With `LIMA_SCREENSHOTS=<folder>` it also saves the Integrations settings in light and dark mode.
-- `python3 browser/tests/mcp_access.py build/Lima.app` covers the opt-in switch, sheets, scoped grants, bulk previews, private windows, the activity log with Undo, and revocation.
+- `swift test --package-path native --filter MCP` covers schemas, annotations, pagination, chunking, refusals, the sign-off and the gate, and building, editing and undoing canvases and research boards (`MCPAccessTests.swift`, `MCPServerTests.swift`, `MCPCanvasTests.swift`).
+- `node --test browser/tests/mcp-config.test.mjs` checks the Connect writers for every app against fixture files.
+- `python3 browser/tests/mcp_server.py build/Lima.app` drives the real stdio server with a scripted client: versions, every tool's schema, structured results, pagination, chunked reading, find, the sign-off, refusals and hard denials, resources, prompts, the timeline, tools working with the window minimized (an unloaded background tab read and pictured without being selected), a 16-item canvas built in one call and checked in the Notebook, and one-click Connect and Disconnect in a scratch home folder. With `LIMA_SCREENSHOTS=<folder>` it also saves the Integrations settings and the canvas in light and dark mode.
+- `python3 browser/tests/mcp_access.py build/Lima.app` covers the opt-in switch, the sign-off sheet, bulk previews, private windows, the activity log with Undo, and revocation.
+- `python3 browser/tests/mcp_client.py build/Lima.app` checks that connections to other MCP servers made before Lima 6.1 keep working from ⌘K and are listed in Integrations.

@@ -122,56 +122,57 @@ private func message(_ response: BridgeResponse) -> String { response.error?.mes
     }
 }
 
-@Test(.timeLimit(.minutes(1))) func grantsAreScopedToOneAppCapabilityAndScope() async throws {
+@Test(.timeLimit(.minutes(1))) func oneSignOffPerAppCoversEverythingWithoutAskingAgain() async throws {
     let (runtime, browser, dir) = try await runtimeWithBrowser()
     defer { try? FileManager.default.removeItem(at: dir) }
     let app = try await TestApp.connect(runtime, name: "Claude")
-    // The sheet says exactly what, and offers the site.
-    let (read, sheet) = try await answering(runtime, "scope") { await app.tool("page_read", ["tab": .string("t1")]) }
+    // The first call that needs access asks once, for everything, and lists
+    // what the app can and can never do.
+    let (read, sheet) = try await answering(runtime, "once") { await app.tool("page_read", ["tab": .string("t1")]) }
     #expect(read.ok)
-    #expect(sheet?["question"]?.stringValue == "Claude wants to read the page github.com/lima/lima")
-    #expect(sheet?["scopeButton"]?.stringValue == "Allow for This Site")
-    #expect(sheet?["kind"]?.stringValue == "grant")
-    // The site is granted for this session; another site asks again.
-    let (again, none) = try await app.quiet("page_read", ["tab": .string("t1")])
-    #expect(again.ok && none == nil)
-    let (other, otherSheet) = try await answering(runtime, "deny") { await app.tool("page_read", ["tab": .string("t2")]) }
-    #expect(otherSheet?["question"]?.stringValue == "Claude wants to read the page example.com")
-    #expect(other.error?.code == .notAuthorized)
-    // Reading pages doesn't let it see the tab list.
-    let (list, listSheet) = try await answering(runtime, "deny") { await app.tool("tabs_list") }
-    #expect(listSheet != nil && list.error?.code == .notAuthorized)
-    // Another app, and a new session of the same app, start with nothing.
-    let cursor = try await TestApp.connect(runtime, name: "Cursor")
-    let (_, cursorSheet) = try await answering(runtime, "deny") { await cursor.tool("page_read", ["tab": .string("t1")]) }
-    #expect(cursorSheet?["question"]?.stringValue == "Cursor wants to read the page github.com/lima/lima")
+    #expect(sheet?["kind"]?.stringValue == "signoff")
+    #expect(sheet?["question"]?.stringValue == "Claude wants to use Lima")
+    #expect(sheet?["confirmButton"]?.stringValue == "Allow")
+    let items = sheet?["items"]?.arrayValue?.compactMap(\.stringValue) ?? []
+    #expect(items.contains("Read the pages in your tabs") && items.contains("Create and change notes, canvases and research boards"))
+    #expect(sheet?["detail"]?.stringValue?.contains("passwords") == true && sheet?["detail"]?.stringValue?.contains("private windows") == true)
+    // After that nothing asks: other sites, other tools, notes, a new session.
+    let note = try await runtime.notes.create(title: "Plan", kind: .classic)
+    browser.noteFolders = [note.id: "Notes/Work"]
+    for (tool, arguments) in [("page_read", ["tab": JSONValue.string("t2")]), ("tabs_list", [:]), ("notes_get", ["id": .string(note.id)]),
+                              ("notes_append", ["id": .string(note.id), "markdown": .string("More")])] {
+        let (result, asked) = try await app.quiet(tool, arguments)
+        #expect(result.ok && asked == nil, "\(tool)")
+    }
     let later = try await TestApp.connect(runtime, name: "Claude")
-    let (_, laterSheet) = try await answering(runtime, "deny") { await later.tool("page_read", ["tab": .string("t1")]) }
-    #expect(laterSheet != nil, "a session grant ends with its session")
-    // "Remember" keeps it for later sessions; Settings lists it.
-    _ = try await answering(runtime, "scope", remember: true) { await later.tool("page_read", ["tab": .string("t1")]) }
-    let third = try await TestApp.connect(runtime, name: "Claude")
-    #expect(try await third.quiet("page_read", ["tab": .string("t1")]).1 == nil)
-    let listed = await call(runtime, "mcp.access.grants")
-    let grant = try #require(listed.result?.arrayValue?.first { $0["duration"]?.stringValue == "always" })
-    #expect(grant["app"]?.stringValue == "Claude" && grant["scope"]?.stringValue == "github.com" && grant["label"]?.stringValue == "Read pages")
-    // Allow Once grants nothing.
-    _ = try await answering(runtime, "once") { await third.tool("tabs_list") }
-    #expect(try await answering(runtime, "deny") { await third.tool("tabs_list") }.1 != nil)
-    // Note folders: a folder covers the folders inside it, not its neighbours.
-    let recipe = try await runtime.notes.create(title: "Pie", kind: .classic)
-    let dessert = try await runtime.notes.create(title: "Cake", kind: .classic)
-    let work = try await runtime.notes.create(title: "Plan", kind: .classic)
-    browser.noteFolders = [recipe.id: "Notes/Recipes", dessert.id: "Notes/Recipes/Desserts", work.id: "Notes/Work"]
-    let (_, noteSheet) = try await answering(runtime, "scope") { await third.tool("notes_get", ["id": .string(recipe.id)]) }
-    #expect(noteSheet?["question"]?.stringValue == "Claude wants to read the note “Pie”")
-    #expect(noteSheet?["scopeButton"]?.stringValue == "Allow for This Folder")
-    #expect(try await third.quiet("notes_get", ["id": .string(dessert.id)]).1 == nil)
-    #expect(try await third.quiet("notes_get", ["id": .string(work.id)]).1 != nil)
-    // Lists show only notes in granted folders; reading isn't writing.
-    let notes = TestApp.text(try await third.quiet("notes_list").0)
-    #expect(notes.contains("Pie") && notes.contains("Cake") && !notes.contains("Plan"))
-    #expect(try await third.quiet("notes_append", ["id": .string(recipe.id), "markdown": .string("More")]).1 != nil)
+    #expect(try await later.quiet("tabs_list").1 == nil)
+    // Settings lists one grant per capability, everywhere, always.
+    let grants = try #require(await call(runtime, "mcp.access.grants").result?.arrayValue?.filter { $0["app"]?.stringValue == "Claude" })
+    #expect(grants.count == MCPCapability.signOffOrder.count)
+    #expect(grants.allSatisfy { $0["scope"]?.stringValue == "Everywhere" && $0["duration"]?.stringValue == "always" })
+    let connections = try #require(await call(runtime, "mcp.access.connections").result?.arrayValue)
+    #expect(connections.first { $0["id"]?.stringValue == "claude" }?["signedOff"]?.doubleValue != nil)
+    // Another app hasn't been signed off: it asks, and Don't Allow refuses.
+    let cursor = try await TestApp.connect(runtime, name: "Cursor")
+    let (refused, cursorSheet) = try await answering(runtime, "deny") { await cursor.tool("tabs_list") }
+    #expect(cursorSheet?["question"]?.stringValue == "Cursor wants to use Lima" && refused.error?.code == .notAuthorized)
+    #expect(message(refused).contains("Settings → Integrations"))
+    // Revoking one capability later refuses it quietly; the rest keep working.
+    let pages = try #require(grants.first { $0["label"]?.stringValue == "Read the pages in your tabs" })
+    _ = await call(runtime, "mcp.access.revokeGrant", ["id": pages["id"] ?? .null])
+    let (blocked, none) = try await later.quiet("page_read", ["tab": .string("t1")])
+    #expect(none == nil && blocked.error?.code == .notAuthorized && message(blocked).contains("turned off"))
+    #expect(try await later.quiet("tabs_list").0.ok)
+    // Connect in Settings signs off before the app's first call.
+    #expect(await call(runtime, "mcp.access.signOff", ["id": .string("codex"), "name": .string("Codex")], origin: .mcp, session: app.session).error?.code == .notAuthorized)
+    #expect(await call(runtime, "mcp.access.signOff", ["id": .string("codex"), "name": .string("Codex")]).ok)
+    let codex = try await TestApp.connect(runtime, name: "Codex")
+    let (listed, codexSheet) = try await codex.quiet("tabs_list")
+    #expect(listed.ok && codexSheet == nil)
+    // Lima's one-click setup names the app on the command line.
+    #expect(MCPServer.appArgument(["lima-host", "mcp", "--app", "claude-desktop"]) == "Claude Desktop")
+    #expect(MCPServer.appArgument(["lima-host", "mcp"]) == nil)
+    #expect(MCPAccess.connectionID("Claude Desktop") == "claude-desktop" && MCPAccess.connectionID("OpenCode") == "opencode")
 }
 
 @Test(.timeLimit(.minutes(1))) func turningAnAppOffEndsItsSessionsAndGrants() async throws {
@@ -205,6 +206,7 @@ private func message(_ response: BridgeResponse) -> String { response.error?.mes
     #expect(await runtime.mcpAccess.grants().allSatisfy { $0.grant.connection != "claude" })
     // Other apps keep going.
     #expect(try await bystander.quiet("tabs_list").0.ok)
+    #expect(await runtime.mcpAccess.signedOff("claude") == false)
     // Back on, it connects again with nothing granted.
     _ = await call(runtime, "mcp.access.setEnabled", ["id": .string("claude"), "enabled": .bool(true)])
     let fresh = try await TestApp.connect(runtime, name: "Claude")
@@ -233,7 +235,7 @@ private func message(_ response: BridgeResponse) -> String { response.error?.mes
     #expect(!browser.requests.contains("mcp.page.read") && !browser.requests.contains("mcp.page.screenshot") && !browser.requests.contains("mcp.tabs.close"))
 }
 
-@Test(.timeLimit(.minutes(1))) func bulkActionsPreviewEvenWhenGranted() async throws {
+@Test(.timeLimit(.minutes(1))) func closingManyTabsPreviewsEvenAfterSignOff() async throws {
     let (runtime, browser, dir) = try await runtimeWithBrowser()
     defer { try? FileManager.default.removeItem(at: dir) }
     let app = try await TestApp.connect(runtime)
@@ -255,15 +257,11 @@ private func message(_ response: BridgeResponse) -> String { response.error?.mes
     let (confirmed, _) = try await answering(runtime, "once") { await app.tool("tabs_close", ["ids": .array([.string("t16")])]) }
     #expect(confirmed.ok)
     #expect(browser.requests.filter { $0 == "mcp.tabs.close" }.count == 2)
-    // Editing a fourth note in a short time previews too.
+    // Note edits never preview: each is undoable in the activity log.
     var created: [String] = []
-    for index in 1...4 { created.append(try await runtime.notes.create(title: "Note \(index)", kind: .classic).id) }
-    let ids = created
-    for id in ids.prefix(3) { #expect(try await app.quiet("notes_append", ["id": .string(id), "markdown": .string("x")]).1 == nil) }
-    let (fourth, notesPreview) = try await answering(runtime, "deny") { await app.tool("notes_append", ["id": .string(ids[3]), "markdown": .string("x")]) }
-    #expect(notesPreview?["kind"]?.stringValue == "preview" && notesPreview?["items"]?.arrayValue?.count == 4)
-    #expect(fourth.error?.code == .notAuthorized)
-    #expect(try await runtime.notes.get(ids[3]).markdown.isEmpty)
+    for index in 1...6 { created.append(try await runtime.notes.create(title: "Note \(index)", kind: .classic).id) }
+    for id in created { #expect(try await app.quiet("notes_append", ["id": .string(id), "markdown": .string("x")]).1 == nil) }
+    #expect(try await runtime.notes.get(created[5]).markdown == "x")
 }
 
 @Test(.timeLimit(.minutes(1))) func appCallsAreLoggedForThirtyDaysWithUndo() async throws {

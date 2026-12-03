@@ -13,7 +13,7 @@ private func runtimeWithBrowser() async throws -> (Runtime, FakeBrowser, URL) {
 private func structured(_ response: BridgeResponse) -> JSONValue { response.result?["structuredContent"] ?? .null }
 
 @Test func everyToolIsDescribedForModels() throws {
-    let prefixes = ["browser", "tabs", "page", "folders", "cleanup", "notes", "bookmarks", "history", "timeline", "clipboard", "utils"]
+    let prefixes = ["browser", "tabs", "page", "folders", "cleanup", "notes", "canvas", "bookmarks", "history", "timeline", "clipboard", "utils"]
     let names = MCPTools.catalog.map(\.name)
     #expect(Set(names).count == names.count, "tool names are unique")
     for tool in MCPTools.catalog {
@@ -37,7 +37,7 @@ private func structured(_ response: BridgeResponse) -> JSONValue { response.resu
                 #expect(MCPTools.validate(.object([key: fallback]), properties: tool.properties, required: []) == nil, "\(tool.name).\(key) default")
                 #expect(!tool.required.contains(key), "\(tool.name).\(key) is required and has a default")
             }
-            if type == "array" { #expect(property["items"]?["type"] == .string("string")) }
+            if type == "array" { #expect(["string", "object"].contains(property["items"]?["type"]?.stringValue ?? ""), "\(tool.name).\(key) items") }
         }
         // Annotations say what the tool does.
         let annotations = try #require(schema["annotations"])
@@ -60,7 +60,7 @@ private func structured(_ response: BridgeResponse) -> JSONValue { response.resu
     #expect(readOnly.isSuperset(of: ["browser_context", "tabs_list", "tabs_search", "page_read", "page_find", "folders_list", "cleanup_preview",
                                      "notes_search", "notes_get", "history_search", "timeline_search", "bookmarks_search"]))
     #expect(readOnly.isDisjoint(with: ["tabs_open", "tabs_close", "cleanup_apply", "notes_create", "notes_update", "timeline_reopen"]))
-    #expect(Set(MCPTools.catalog.filter(\.hints.destructive).map(\.name)) == ["tabs_close", "cleanup_apply"])
+    #expect(Set(MCPTools.catalog.filter(\.hints.destructive).map(\.name)) == ["tabs_close", "cleanup_apply", "canvas_delete"])
     #expect(MCPTools.tool("page_read")?.hints.openWorld == true && MCPTools.tool("notes_get")?.hints.openWorld == false)
     #expect(Set(names).isSuperset(of: ["browser_context", "tabs_search", "page_find", "timeline_search", "timeline_reopen", "cleanup_preview", "cleanup_apply"]))
 }
@@ -129,20 +129,20 @@ private func structured(_ response: BridgeResponse) -> JSONValue { response.resu
     let (runtime, _, dir) = try await runtimeWithBrowser()
     defer { try? FileManager.default.removeItem(at: dir) }
     let app = try await TestApp.connect(runtime, name: "Claude")
-    // No tabs grant: refused, and the refusal says what and that the user can allow it.
+    // Not signed off: refused, and the refusal says what and that the user can allow it.
     let (refused, sheet) = try await answering(runtime, "deny") { await app.tool("browser_context") }
-    #expect(sheet?["question"]?.stringValue == "Claude wants to see your open tabs")
+    #expect(sheet?["question"]?.stringValue == "Claude wants to use Lima")
     let message = refused.error?.message ?? ""
     #expect(refused.error?.code == .notAuthorized)
-    #expect(message == "The user didn't allow you to see their open tabs. If they want you to, they can allow it when Lima asks again: tell them what you need and try again.", "\(message)")
+    #expect(message == "The user didn't allow you to use Lima. If they want you to, they can connect you in Lima's Settings → Integrations, or allow it when Lima asks again: tell them what you need and try again.", "\(message)")
     // Tabs allowed but the page refused: the context comes back without the selection.
     try await runtime.mcpAccess.grant("claude", session: app.session, .tabsRead, scope: MCPScope.all, duration: .session)
     let (partial, pageSheet) = try await answering(runtime, "deny") { await app.tool("browser_context") }
-    #expect(pageSheet?["question"]?.stringValue == "Claude wants to read the page github.com/lima/lima")
+    #expect(pageSheet?["question"]?.stringValue == "Claude wants to use Lima")
     #expect(partial.ok && structured(partial)["selection"] == .null && TestApp.text(partial).contains("didn't allow reading this page"))
     // The MCP server turns refusals into readable tool errors.
     let text = MCPServer.errorText(BridgeError(.notAuthorized, message))
-    #expect(text.hasPrefix("Not allowed: The user didn't allow you to see their open tabs."))
+    #expect(text.hasPrefix("Not allowed: The user didn't allow you to use Lima."))
 }
 
 @Test(.timeLimit(.minutes(1))) func notesSearchListAndTimelinePaginateAndFilter() async throws {

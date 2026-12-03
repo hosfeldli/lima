@@ -130,7 +130,7 @@ public enum ResearchBoard {
         return url.absoluteString
     }
 
-    static func size(for kind: Kind) -> (width: Double, height: Double) {
+    public static func size(for kind: Kind) -> (width: Double, height: Double) {
         switch kind {
         case .objective: (280, 150)
         case .comparison: (560, 240)

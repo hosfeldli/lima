@@ -20,13 +20,13 @@ Notes, the timeline and clipboard history are encrypted with a key that only you
 - **Your search engine** gets your searches, and what you type while **search suggestions** are on (Settings → Browsing). Never from private windows.
 - **The European Central Bank** is asked for its public exchange rates only when you type something that looks like money.
 - **Update checks** download Lima's signed updates without sending anything that identifies you.
-- **Apps you connect** get only what you grant (see [Connect an AI app](/help/connect-an-ai-app)).
+- **Apps you connect** get only what you allowed when you signed off for them (see [Connect an AI app](/help/connect-an-ai-app)).
 
 ## Private windows
 Private windows (⇧⌘P) aren't recorded in Browsing Rewind or Recently Cleared, don't save to the Notebook, don't ask for search suggestions, and are invisible to connected apps.
 
 ## See and revoke everything
-Settings → **Privacy & Security** lists every grant you gave a connected app, each with **Revoke**, and links to the browser's own privacy settings for cookies, history and site permissions.
+Settings → **Privacy & Security** lists what each connected app was allowed, each with **Revoke**, and links to the browser's own privacy settings for cookies, history and site permissions.
 
 ## Moving from an older Lima
 If you used AI chats in an earlier version, they stay on your Mac; export them as Markdown in Settings → Data & Backup. Activity that earlier versions recorded is offered once as a Markdown export when you upgrade, then deleted.

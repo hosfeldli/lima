@@ -1,5 +1,4 @@
 import { appAccessSettings, appGrantSettings } from "./mcp-access.js";
-import { mcpConnectionSettings } from "./mcp-connections.js";
 import { automationSettings } from "./automations.js";
 import { SETTINGS_SECTIONS } from "./settings-sections.sys.mjs";
 import { UTILITY_SHORTCUTS, utilityLayout } from "./sidebar-appearance.sys.mjs";
@@ -111,7 +110,7 @@ export async function renderIntegrations(app, section) {
         el("button", { class: "ghost", onclick: () => bridge.openTab("about:keyboard") }, "Change shortcuts…")),
       extractionSettings(),
     ],
-    integrations: () => [card("Apps that connect to Lima", appAccessSettings()), card("MCP Connections", mcpConnectionSettings()),
+    integrations: () => [card("Apps that connect to Lima", appAccessSettings()),
       card("Automations", automationSettings())],
     privacy: () => [
       card("Your privacy in Lima", privacySummary(), el("div", { class: "row" }, browserPreferences("Cookies, site data and permissions…", "privacy"),

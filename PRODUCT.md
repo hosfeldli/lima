@@ -15,7 +15,7 @@ One rule governs every change: nothing may make ordinary browsing more complicat
 
 ## Not in Lima
 
-- **No built-in AI.** Lima doesn't run models, agents or chat. AI apps the user chooses connect over MCP (Settings → Integrations), with per-app, per-scope grants, hard denials, a 30-day activity log and Undo. Conversations from earlier versions can be exported as Markdown in Data & Backup.
+- **No built-in AI.** Lima doesn't run models, agents or chat. AI apps the user chooses connect over MCP (Settings → Integrations, one click for Claude, Codex, OpenCode and Cursor), with one sign-off per app, hard denials, a 30-day activity log and Undo, and work without anyone watching. Conversations from earlier versions can be exported as Markdown in Data & Backup.
 - **No activity recording.** Activity history and weekly reports from earlier versions are offered once as a Markdown export and then deleted.
 - **No Image or Vector Studio, dictation, Messages or Google Workspace integration.** Use the apps or MCP servers made for them. Files earlier versions saved stay on disk; plain screenshot capture stays.
 - **No telemetry.** Lima collects no usage statistics or analytics.

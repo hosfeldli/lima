@@ -18,7 +18,7 @@ const ALLOWED_PREFIXES = [
 ];
 const ALLOWED_METHODS = new Set(["auth.approve", "auth.evaluate", "system.openApp", "host.hello", "legacy.revealStudio"]);
 const PERSONAL_METHODS = new Set(["mcp.external", "mcp.access.connections", "mcp.access.setEnabled", "mcp.access.grants",
-  "mcp.access.revokeGrant", "mcp.access.activity", "mcp.access.undo",
+  "mcp.access.revokeGrant", "mcp.access.activity", "mcp.access.undo", "mcp.access.signOff", "mcp.access.signOffText",
   "mcp.connection.list", "mcp.connection.add", "mcp.connection.remove", "mcp.connection.inspect", "mcp.connection.tool",
   "mcp.connection.resource", "mcp.connection.cancel", "mcp.connection.pin", "clipboard.settings", "clipboard.clear", "shortcuts.extract",
   "system.permissions", "system.openSettings", "system.previousApp", "support.report", "support.diagnostics", "data.export", "data.exportConversations", "storage.restoreSnapshot",
@@ -171,12 +171,12 @@ export class LimaParent extends JSWindowActorParent {
         const { LimaMCPSetup } = ChromeUtils.importESModule("resource://lima/LimaMCPSetup.sys.mjs");
         return LimaMCPSetup.hostPath();
       }
-      // Adding Lima to an AI app's MCP settings, from Settings → Integrations
-      // only: what's installed, what would change, the change, and Undo.
+      // Connecting an AI app to Lima, from Settings → Integrations only:
+      // what's installed, what would change, Connect and Disconnect.
       case "mcpSetupDetect":
       case "mcpSetupPreview":
       case "mcpSetupInstall":
-      case "mcpSetupUndo": {
+      case "mcpSetupRemove": {
         if (lazy.PrivateBrowsingUtils.isWindowPrivate(win) || !browser?.currentURI?.spec.startsWith("about:lima?view=integrations")) {
           throw new Error("Open Settings → Integrations to set up apps.");
         }
@@ -184,7 +184,7 @@ export class LimaParent extends JSWindowActorParent {
         if (kind === "mcpSetupDetect") return LimaMCPSetup.detect();
         if (kind === "mcpSetupPreview") return LimaMCPSetup.preview(String(payload?.id ?? ""));
         if (kind === "mcpSetupInstall") return LimaMCPSetup.install(String(payload?.id ?? ""), { expect: String(payload?.expect ?? "") });
-        return LimaMCPSetup.undo(String(payload?.id ?? ""));
+        return LimaMCPSetup.remove(String(payload?.id ?? ""));
       }
       case "finishWelcome": {
         if (lazy.PrivateBrowsingUtils.isWindowPrivate(win) || browser?.currentURI?.spec !== "about:lima?view=welcome") return null;

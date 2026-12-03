@@ -36,7 +36,7 @@ import Testing
     // Through the gate, an app is asked about first.
     let app = try await TestApp.connect(runtime)
     let (search, sheet) = try await answering(runtime, "once") { await app.tool("notes_search", ["query": .string("zebra")]) }
-    #expect(sheet?["question"]?.stringValue == "Test Client wants to see the list of your notes")
+    #expect(sheet?["question"]?.stringValue == "Test Client wants to use Lima")
     #expect(TestApp.text(search).contains("Quarterly zebra plan"))
     let unknown = await runtime.handle(BridgeRequest(id: "5", method: "nope"), context: browser)
     #expect(unknown.error?.code == .unknownMethod)

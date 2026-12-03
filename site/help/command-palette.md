@@ -33,4 +33,4 @@ Commands that need something from you, such as a password length, open a small f
 When the palette is empty, it shows your recent and pinned commands first.
 
 ## Tools from connected apps
-If you've added MCP servers (see [Connect an AI app](/help/connect-an-ai-app)), their tools appear in ⌘K as plain forms, with the server's name after them.
+If you added MCP servers in an earlier version of Lima (see [Connect an AI app](/help/connect-an-ai-app)), their tools still appear in ⌘K as plain forms, with the server's name after them.
