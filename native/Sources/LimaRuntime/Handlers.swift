@@ -63,7 +63,7 @@ extension Runtime {
             let passphrase = try params.string("passphrase")
             let destination = params.optionalString("path")
                 ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents/Lima Recovery Key.limakey").path
-            let key = try (ProcessInfo.processInfo.environment["LIMA_KEY_FILE"].map { FileKeyProvider(url: URL(fileURLWithPath: $0)) as KeyProvider } ?? KeychainKeyProvider()).loadOrCreateKey()
+            let key = try (ProcessInfo.processInfo.environment["LIMA_KEY_FILE"].map { FileKeyProvider(url: URL(fileURLWithPath: $0)) as KeyProvider } ?? DeviceKeyProvider(url: self.paths.data.appendingPathComponent("device-key"))).loadOrCreateKey()
             let envelope = try RecoveryKey.wrap(key, passphrase: passphrase)
             try JSONEncoder().encode(envelope).write(to: URL(fileURLWithPath: destination), options: [.atomic, .withoutOverwriting])
             _ = self

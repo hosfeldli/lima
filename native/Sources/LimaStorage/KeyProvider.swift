@@ -67,6 +67,105 @@ public struct KeychainKeyProvider: KeyProvider {
     }
 }
 
+/// The data key, sealed to this Mac's Secure Enclave and kept in a file
+/// beside Lima's data. Opening it never asks anything, so updates can't stall
+/// on a Keychain prompt. The file is useless on another Mac or to anyone who
+/// copies it: only this Mac's Secure Enclave can unseal it, as a Keychain
+/// item marked "this device only" was. Macs without a Secure Enclave keep
+/// the key in the file, readable only by you (0600).
+///
+/// The first time, a key earlier versions kept in the Keychain moves here
+/// (macOS may ask once), and the Keychain copy is removed.
+public struct DeviceKeyProvider: KeyProvider {
+    public let url: URL
+    public let legacy: KeychainKeyProvider?
+
+    public init(url: URL, legacy: KeychainKeyProvider? = KeychainKeyProvider()) {
+        self.url = url
+        self.legacy = legacy
+    }
+
+    struct Sealed: Codable {
+        var v = 1
+        /// The Secure Enclave key's opaque handle, the ephemeral public key
+        /// and the AES-GCM box holding the data key.
+        var enclave: Data?
+        var ephemeral: Data?
+        var box: Data?
+        /// Without a Secure Enclave: the key itself.
+        var plain: Data?
+    }
+
+    static let info = Data("lima-device-key-v1".utf8)
+
+    public func loadOrCreateKey() throws -> SymmetricKey {
+        if let data = try? Data(contentsOf: url) {
+            return try Self.open(try JSONDecoder().decode(Sealed.self, from: data))
+        }
+        let key = try legacy?.existingKey() ?? SymmetricKey(size: .bits256)
+        try write(Self.seal(key))
+        // The Keychain copy has moved; remove it so it can't prompt again.
+        legacy?.remove()
+        return key
+    }
+
+    func write(_ sealed: Sealed) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        try JSONEncoder().encode(sealed).write(to: url, options: [.atomic])
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+
+    static func seal(_ key: SymmetricKey, enclave available: Bool = SecureEnclave.isAvailable) throws -> Sealed {
+        let raw = key.withUnsafeBytes { Data($0) }
+        guard available else { return Sealed(plain: raw) }
+        let device = try SecureEnclave.P256.KeyAgreement.PrivateKey()
+        let ephemeral = P256.KeyAgreement.PrivateKey()
+        let wrapping = try ephemeral.sharedSecretFromKeyAgreement(with: device.publicKey)
+            .hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data(), sharedInfo: info, outputByteCount: 32)
+        let box = try AES.GCM.seal(raw, using: wrapping, authenticating: info)
+        return Sealed(enclave: device.dataRepresentation, ephemeral: ephemeral.publicKey.x963Representation, box: box.combined)
+    }
+
+    static func open(_ sealed: Sealed) throws -> SymmetricKey {
+        if let plain = sealed.plain {
+            guard plain.count == 32 else { throw KeyProviderError.corruptKey }
+            return SymmetricKey(data: plain)
+        }
+        guard let enclave = sealed.enclave, let ephemeral = sealed.ephemeral, let box = sealed.box else { throw KeyProviderError.corruptKey }
+        let device = try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: enclave)
+        let wrapping = try device.sharedSecretFromKeyAgreement(with: P256.KeyAgreement.PublicKey(x963Representation: ephemeral))
+            .hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data(), sharedInfo: info, outputByteCount: 32)
+        let raw = try AES.GCM.open(AES.GCM.SealedBox(combined: box), using: wrapping, authenticating: info)
+        guard raw.count == 32 else { throw KeyProviderError.corruptKey }
+        return SymmetricKey(data: raw)
+    }
+}
+
+extension KeychainKeyProvider {
+    /// The key earlier versions kept in the Keychain, if there is one.
+    func existingKey() throws -> SymmetricKey? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = item as? Data else { throw KeyProviderError.keychain(status) }
+        guard data.count == 32 else { throw KeyProviderError.corruptKey }
+        return SymmetricKey(data: data)
+    }
+
+    func remove() {
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                       kSecAttrAccount as String: account] as CFDictionary)
+    }
+}
+
 /// File-backed key for tests and for `LIMA_KEY_FILE` development overrides.
 public struct FileKeyProvider: KeyProvider {
     public let url: URL

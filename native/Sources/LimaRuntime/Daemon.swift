@@ -222,7 +222,10 @@ public final class RuntimeClient: @unchecked Sendable {
     private static func connectOrSpawn(paths: RuntimePaths, executable: String) throws -> RuntimeClient {
         if let fd = SocketServer.connect(path: paths.socket) { return RuntimeClient(fd: fd) }
         try spawnDaemon(executable: executable)
-        for _ in 0..<100 {
+        // Usually well under a second. The first start after an update can
+        // wait on macOS (moving an earlier Keychain key asks once), so allow
+        // a minute before saying it failed.
+        for _ in 0..<1200 {
             if let fd = SocketServer.connect(path: paths.socket) { return RuntimeClient(fd: fd) }
             usleep(50_000)
         }

@@ -62,3 +62,25 @@ func tempDir() -> URL {
     #expect(throws: KeyProviderError.self) { try RecoveryKey.unwrap(envelope, passphrase: "wrong horse battery!") }
     #expect(throws: KeyProviderError.self) { try RecoveryKey.wrap(key, passphrase: "short") }
 }
+
+@Test func deviceKeyIsSealedToTheSecureEnclaveAndReopens() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let url = dir.appendingPathComponent("device-key")
+    let provider = DeviceKeyProvider(url: url, legacy: nil)
+    let first = try provider.loadOrCreateKey()
+    let again = try DeviceKeyProvider(url: url, legacy: nil).loadOrCreateKey()
+    #expect(first.withUnsafeBytes { Data($0) } == again.withUnsafeBytes { Data($0) })
+    let stored = try Data(contentsOf: url)
+    // The raw key never appears in the file when a Secure Enclave seals it.
+    if SecureEnclave.isAvailable { #expect(stored.range(of: first.withUnsafeBytes { Data($0) }) == nil) }
+    let mode = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
+    #expect(mode == 0o600)
+}
+
+@Test func deviceKeyWithoutASecureEnclaveKeepsTheKeyInAPrivateFile() throws {
+    let key = SymmetricKey(size: .bits256)
+    let sealed = try DeviceKeyProvider.seal(key, enclave: false)
+    #expect(sealed.enclave == nil && sealed.plain?.count == 32)
+    #expect(try DeviceKeyProvider.open(sealed).withUnsafeBytes { Data($0) } == key.withUnsafeBytes { Data($0) })
+}

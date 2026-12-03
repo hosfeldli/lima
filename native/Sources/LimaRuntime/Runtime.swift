@@ -64,7 +64,7 @@ public final class Runtime: @unchecked Sendable {
 
     public static func open(paths: RuntimePaths = .resolve()) async throws -> Runtime {
         let keyProvider: KeyProvider = ProcessInfo.processInfo.environment["LIMA_KEY_FILE"].map { FileKeyProvider(url: URL(fileURLWithPath: $0)) }
-            ?? KeychainKeyProvider()
+            ?? DeviceKeyProvider(url: paths.data.appendingPathComponent("device-key"))
         Snapshots.applyPendingRestore(data: paths.data)
         let store = try EncryptedStore(directory: paths.data.appendingPathComponent("store"), keyProvider: keyProvider)
         try await StoreSchema.upgrade(store, data: paths.data)

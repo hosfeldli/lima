@@ -1,3 +1,4 @@
+import AppKit
 import CryptoKit
 import Darwin
 import Foundation
@@ -594,6 +595,7 @@ public enum UpdateApplier {
         guard kill(pid, 0) != 0, let requirement, (try? UpdateVerifier.verifyApp(target, requirement: requirement)) != nil else { exit(1) }
         if result == nil { retireOldProcesses(target: target, runtimePID: runtimePID) }
         forgetStaleCopies(source: source, state: state, target: target)
+        if result == nil { refreshIcon(target) }
         let relaunch = Process()
         relaunch.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         relaunch.arguments = relaunchArguments(target: target, profile: profile, environment: ProcessInfo.processInfo.environment)
@@ -766,6 +768,15 @@ extension Runtime {
             return self.updates.status
         }
     }
+}
+
+/// Finder and the Dock cache an app's icon by its path, so a bundle swapped
+/// in place keeps showing the old one. Touching the bundle and registering it
+/// again makes them read the new icon.
+func refreshIcon(_ app: URL) {
+    try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: app.path)
+    LaunchServices.register(app)
+    NSWorkspace.shared.noteFileSystemChanged(app.path)
 }
 
 /// macOS's app registry (Launch Services). Every copy of Lima it knows about
