@@ -102,12 +102,12 @@ enum ReportUpload {
     static func send(_ json: Data, to url: URL) async throws -> String {
         let body = try Gzip.compress(json)
         guard body.count <= maxBytes else { throw BridgeError(.badRequest, "That report is larger than 2 MB. Leave out the screenshot or some logs.") }
-        let proof = await Task.detached(priority: .userInitiated) { proof(for: body) }.value
+        let work: String = await Task.detached(priority: .userInitiated) { () -> String in Self.proof(for: body) }.value
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 30)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("gzip", forHTTPHeaderField: "Content-Encoding")
-        request.setValue(proof, forHTTPHeaderField: "X-Lima-Proof")
+        request.setValue(work, forHTTPHeaderField: "X-Lima-Proof")
         request.setValue("Lima", forHTTPHeaderField: "User-Agent")
         request.httpBody = body
         // No cookies, no cache, nothing remembered about the service.
