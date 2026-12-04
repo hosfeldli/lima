@@ -77,6 +77,11 @@ public final class Runtime: @unchecked Sendable {
     let updates = UpdateService()
     /// "Require a PIN to open Lima": whether Lima is locked right now.
     let appLock = AppLock()
+    /// Pings the browser while a window is connected and saves a report
+    /// when it stops answering (HangWatchdog.swift).
+    let hangWatch = HangWatchdog()
+    /// Google through `gws`, run by Lima (GoogleCLI.swift).
+    let googleCLI: GoogleCLI
     /// Locked notes' key and the addresses notes mention (NotebookHandlers).
     let notebookState = NotebookState()
     /// Notes you chose to show in Spotlight (Spotlight.swift).
@@ -124,6 +129,7 @@ public final class Runtime: @unchecked Sendable {
         self.capabilities = CapabilityRegistry()
         self.mcpAccess = MCPAccess(store: store)
         self.browsingTimeline = BrowsingTimeline(store: store, directory: paths.data.appendingPathComponent("rewind-thumbnails"))
+        self.googleCLI = GoogleCLI(data: paths.data)
 
         registerCore()
         registerBrowserCalls()
@@ -162,6 +168,8 @@ public final class Runtime: @unchecked Sendable {
         registerLearning()
         registerUpdates()
         registerAppLock()
+        registerHangWatchdog()
+        registerGoogleCLI()
         await relockIfPINSet()
         await buildSearchIndex()
         await notes.onChange { [weak self] note, id in self?.noteChanged(note, id: id) }

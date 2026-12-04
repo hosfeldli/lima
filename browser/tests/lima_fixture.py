@@ -18,7 +18,11 @@ class Lima:
         key.write_bytes(os.urandom(32))
         key.chmod(0o600)
         self.environment = dict(os.environ, MOZ_HEADLESS="1", MOZ_REMOTE_ALLOW_SYSTEM_ACCESS="1", LIMA_DATA_DIR=str(root / "runtime"),
-                                LIMA_KEY_FILE=str(key), LIMA_WORKSPACES_ROOT=str(root / "workspaces"))
+                                LIMA_KEY_FILE=str(key), LIMA_WORKSPACES_ROOT=str(root / "workspaces"),
+                                # Logs and freeze reports stay with the test, not in your ~/Library/Logs/Lima.
+                                LIMA_LOG_DIR=str(root / "logs"),
+                                # Google's gws reads and signs in only in the test's own folder, never your account.
+                                GOOGLE_WORKSPACE_CLI_CONFIG_DIR=str(root / "gws-config"), GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND="file")
 
     def start(self):
         with socket.socket() as listener:

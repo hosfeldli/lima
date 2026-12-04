@@ -1037,6 +1037,11 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, [contentedita
 .backup-list { display: grid; gap: 2px; margin: 8px 0; padding: 0; list-style: none; }
 .backup-list li { min-height: 32px; padding: 0 8px; border-radius: 7px; font-variant-numeric: tabular-nums; }
 .backup-list li:hover { background: var(--panel); }
+/* Freeze reports (Settings → Help). */
+.freeze-list { display: grid; gap: 2px; margin: 8px 0; padding: 0; list-style: none; }
+.freeze-list li { padding: 4px 8px; border-radius: 7px; }
+.freeze-list li.muted { padding-block: 6px; }
+.freeze-list .support-preview { margin: 4px 0 6px; max-height: 280px; overflow: auto; }
 
 /* A reply that changed files outside its workspace. */
 .msg-outside { margin: 6px 0; padding: 6px 10px; border: 1px solid color-mix(in srgb, var(--lima-warning, var(--danger)) 45%, var(--line)); border-radius: 8px; background: color-mix(in srgb, var(--lima-warning, var(--danger)) 7%, var(--paper)); font-size: var(--t-xs); }
@@ -2328,6 +2333,18 @@ button.import-undo:hover { background: color-mix(in srgb, var(--lima-signal) 26%
 .settings-pane .card > :is(.google-settings, .today-settings) { padding-block: 0; }
 .today-settings .row > input[type=search] { flex: 1; min-width: 180px; }
 /* Google sign-in: "Use your own Google client" folds under the account row. */
+/* Sign in with Google (gws): a small sheet under the account row. */
+.google-sheet { margin: 4px 0 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--lima-radius-sheet, 12px); background: var(--paper); }
+.google-sheet[hidden] { display: none; }
+.google-sheet-line { display: flex; align-items: center; gap: 10px; }
+.google-sheet-line > span { display: grid; gap: 2px; }
+.google-sheet-line small { font-size: var(--t-xs); }
+.google-sheet[data-state="done"] .google-sheet-line .lima-glyph, .google-sheet[data-state="done"] .google-sheet-line svg { color: var(--lima-signal-ink, var(--action)); }
+.google-sheet progress { width: 100%; height: 4px; margin-top: 8px; accent-color: var(--action); }
+.google-sheet .row { margin-top: 8px; justify-content: flex-end; }
+.google-sheet-spinner { flex: none; width: 14px; height: 14px; border: 2px solid color-mix(in srgb, var(--ink) 18%, transparent); border-top-color: var(--ink); border-radius: 50%; animation: google-sheet-spin 900ms linear infinite; }
+@keyframes google-sheet-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .google-sheet-spinner { animation: none; border-top-color: color-mix(in srgb, var(--ink) 45%, transparent); } }
 .google-client { margin-top: 8px; }
 .google-client > summary { cursor: pointer; font-weight: 600; font-size: var(--t-sm); }
 .google-client > p { margin: 6px 0 10px; font-size: var(--t-sm); }

@@ -16,6 +16,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaAppearance: "resource://lima/LimaAppearance.sys.mjs",
   LimaCommands: "resource://lima/LimaCommands.sys.mjs",
   LimaLearning: "resource://lima/LimaLearning.sys.mjs",
+  LimaHangWatch: "resource://lima/LimaHangWatch.sys.mjs",
   suggestedCommands: "resource://lima/LimaFormatter.sys.mjs",
   LimaReading: "resource://lima/LimaReading.sys.mjs",
   LimaFocusGuard: "resource://lima/LimaFocusGuard.sys.mjs",
@@ -1285,7 +1286,7 @@ class Panel {
     else this.spinner.hidden = false;
     let result;
     try {
-      result = await command.run(ctx, values ?? {});
+      result = await lazy.LimaHangWatch.track(command.id, () => command.run(ctx, values ?? {}));
       if (!this.private && !command.mcp && !command.transient) {
         lazy.LimaCommands.remember(command.id);
         // What you typed for it teaches ⌘K's ranking (on-device learning, when on).

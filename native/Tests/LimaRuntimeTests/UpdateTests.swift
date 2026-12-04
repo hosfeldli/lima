@@ -204,7 +204,7 @@ func signedUpgradeFromPreviousRelease() throws {
         browser.arguments = ["-profile", profile.path, "-headless", "-no-remote", "about:blank"]
         browser.environment = ProcessInfo.processInfo.environment.merging([
             "MOZ_HEADLESS": "1", "LIMA_DATA_DIR": root.appendingPathComponent("runtime").path,
-            "LIMA_KEY_FILE": root.appendingPathComponent("key").path,
+            "LIMA_KEY_FILE": root.appendingPathComponent("key").path, "LIMA_LOG_DIR": root.appendingPathComponent("logs").path,
         ]) { _, new in new }
         browser.standardOutput = handle
         browser.standardError = handle
@@ -246,8 +246,50 @@ func signedUpgradeFromPreviousRelease() throws {
     defer { if updated.isRunning { updated.terminate() } }
     let openedCandidate = waitForLaunch(updated, version: candidateVersion)
     #expect(openedCandidate, "\((try? String(contentsOf: updateLog, encoding: .utf8)) ?? "")")
+    // Nothing restarts in a loop (6.1 fixed the runtime and its helper
+    // restarting each other over a build mismatch): watch every process
+    // started from the updated app for a while and count how many times
+    // each one started.
+    let watch = Double(environment["LIMA_TEST_UPGRADE_WATCH_SECONDS"] ?? "") ?? 30
+    var seen: [String: Set<Int32>] = [:]
+    let end = Date().addingTimeInterval(watch)
+    while Date() < end, updated.isRunning {
+        for (kind, pid) in UpgradeProcesses.processes(under: target) { seen[kind, default: []].insert(pid) }
+        Thread.sleep(forTimeInterval: 0.25)
+    }
+    #expect(updated.isRunning, "the updated browser quit by itself")
+    for (kind, pids) in seen {
+        #expect(pids.count <= 2, "\(kind) started \(pids.count) times in \(Int(watch)) s: a restart loop")
+    }
+    #expect(seen.keys.contains("runtime"), "the updated browser never started its runtime: \(seen)")
     if updated.isRunning { updated.terminate() }
     updated.waitUntilExit()
+}
+
+private enum UpgradeProcesses {
+    /// Processes running from `app`: the browser, its runtime (lima-host)
+    /// and the helper (lima-helper.app), each with its pid.
+    static func processes(under app: URL) -> [(String, Int32)] {
+        let ps = Process()
+        ps.executableURL = URL(fileURLWithPath: "/bin/ps")
+        ps.arguments = ["-axo", "pid=,args="]
+        let pipe = Pipe()
+        ps.standardOutput = pipe
+        guard (try? ps.run()) != nil else { return [] }
+        let text = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        ps.waitUntilExit()
+        let root = app.resolvingSymlinksInPath().path
+        return text.split(separator: "\n").compactMap { line -> (String, Int32)? in
+            let parts = line.trimmingCharacters(in: .whitespaces).split(separator: " ", maxSplits: 1)
+            guard parts.count == 2, let pid = Int32(parts[0]) else { return nil }
+            let command = String(parts[1])
+            guard command.contains(root) || command.contains(app.path) else { return nil }
+            if command.contains("lima-helper.app/") { return ("helper", pid) }
+            if command.contains("/lima-host") { return (command.contains("--stdio") ? "relay" : "runtime", pid) }
+            if command.contains("/MacOS/lima") || command.contains("/MacOS/zen") { return ("browser", pid) }
+            return nil
+        }
+    }
 }
 
 /// Lima trusts its pinned certificate or, across the move to Developer ID,
