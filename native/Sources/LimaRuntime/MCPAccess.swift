@@ -151,6 +151,9 @@ struct MCPAppConnection: Codable, Sendable, Equatable {
     var lastSeen: Double
     /// When you signed off on this app: it then works without asking.
     var signedOffAt: Double? = nil
+    /// The signed program that connected for it after you signed off. Later
+    /// sessions must come from the same developer to use the sign-off.
+    var signer: MCPCallerIdentity? = nil
 }
 
 struct MCPGrant: Codable, Sendable, Equatable {
@@ -200,6 +203,12 @@ actor MCPAccess {
     /// Live MCP sessions and the socket connections each one uses.
     private var sessions: [String: String] = [:]
     private var clients: [String: [ClientConnection]] = [:]
+    /// The program that started each session's `lima-host mcp`, and that
+    /// process, so another process can't join the session.
+    private var callers: [String: MCPCallerIdentity] = [:]
+    private var peers: [String: Int32] = [:]
+    /// Sessions you allowed for themselves only (the caller wasn't verified).
+    private var sessionSignOffs: Set<String> = []
     /// Recent bulk-counted targets per connection and kind.
     private var recent: [String: [(target: String, at: Double)]] = [:]
 
@@ -238,12 +247,18 @@ actor MCPAccess {
     // MARK: Connections and sessions
 
     /// Binds an MCP session (and one of its socket connections) to the app
-    /// that opened it. A revoked app is refused.
+    /// that opened it. A revoked app is refused. `peer` is the connecting
+    /// process and `caller` the program that started it, read once per
+    /// session.
     @discardableResult
-    func attach(_ client: ClientConnection?, session: String, name: String?) async throws -> MCPAppConnection {
+    func attach(_ client: ClientConnection?, session: String, name: String?, peer: Int32? = nil,
+                caller: @Sendable () -> MCPCallerIdentity? = { nil }) async throws -> MCPAppConnection {
         await load()
         let id: String
         if let bound = sessions[session] {
+            if let peer, let first = peers[session], first != peer {
+                throw BridgeError(.notAuthorized, "This MCP session belongs to another program.")
+            }
             id = bound
         } else {
             let display = (name?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : String($0.prefix(60)) } ?? "Unknown app"
@@ -254,6 +269,19 @@ actor MCPAccess {
         }
         guard var connection = connections[id], connection.enabled else {
             throw BridgeError(.notAuthorized, "\(connections[id]?.name ?? "This app")'s access to Lima is turned off in Settings → Integrations.")
+        }
+        if sessions[session] == nil {
+            callers[session] = caller()
+            peers[session] = peer
+            // Connect in Settings signed off before the app first called:
+            // the first verified program to connect for it is the one later
+            // sessions must match.
+            if connection.signedOffAt != nil, connection.signer == nil,
+               case .verified(let identity) = MCPCaller.trust(app: id, name: connection.name, caller: callers[session], pinned: nil) {
+                connection.signer = identity
+                connections[id] = connection
+                await saveConnections()
+            }
         }
         // Each tool call opens a connection; "last used" needs only minutes.
         let stale = Self.now() - connection.lastSeen > 60_000 || sessions[session] == nil
@@ -277,7 +305,18 @@ actor MCPAccess {
     private func endSession(_ session: String) {
         clients[session] = nil
         sessions[session] = nil
+        callers[session] = nil
+        peers[session] = nil
+        sessionSignOffs.remove(session)
         sessionGrants.removeAll { $0.session == session }
+    }
+
+    /// Whether a session's program is verified as the app (and as the one
+    /// you allowed), so the app's lasting sign-off applies to it.
+    func trust(_ id: String, session: String?) async -> MCPCaller.Trust {
+        await load()
+        let connection = connections[id]
+        return MCPCaller.trust(app: id, name: connection?.name ?? id, caller: session.flatMap { callers[$0] }, pinned: connection?.signer)
     }
 
     func connection(session: String?) async -> MCPAppConnection? {
@@ -299,7 +338,10 @@ actor MCPAccess {
         await load()
         guard var connection = connections[id] else { throw BridgeError(.badRequest, "That app isn't connected to Lima.") }
         connection.enabled = enabled
-        if !enabled { connection.signedOffAt = nil }
+        if !enabled {
+            connection.signedOffAt = nil
+            connection.signer = nil
+        }
         connections[id] = connection
         await saveConnections()
         guard !enabled else { return [] }
@@ -328,12 +370,13 @@ actor MCPAccess {
     /// the app off. Creates the app if it hasn't connected yet (Connect in
     /// Settings signs off before the app's first call).
     @discardableResult
-    func signOff(_ id: String, name: String? = nil) async -> MCPAppConnection {
+    func signOff(_ id: String, name: String? = nil, signer: MCPCallerIdentity? = nil) async -> MCPAppConnection {
         await load()
         let now = Self.now()
         var connection = connections[id] ?? MCPAppConnection(id: id, name: name ?? id, enabled: true, firstSeen: now, lastSeen: now)
         connection.enabled = true
         connection.signedOffAt = now
+        if let signer { connection.signer = signer }
         connections[id] = connection
         await saveConnections()
         for capability in MCPCapability.signOffOrder {
@@ -350,6 +393,27 @@ actor MCPAccess {
         return connections[id]?.signedOffAt != nil && connections[id]?.enabled == true
     }
 
+    /// Signed off for this session: the lasting sign-off with a verified
+    /// caller, or a sign-off for this session alone.
+    func signedOff(_ id: String, session: String?) async -> Bool {
+        if let session, sessionSignOffs.contains(session), sessions[session] == id { return true }
+        guard await signedOff(id) else { return false }
+        return await trust(id, session: session).verified
+    }
+
+    /// A sign-off for one session of a caller Lima can't verify: every
+    /// capability, until the session ends. It asks again next time.
+    func signOffSession(_ id: String, session: String) async {
+        await load()
+        guard connections[id]?.enabled == true, sessions[session] == id else { return }
+        sessionSignOffs.insert(session)
+        let now = Self.now()
+        for capability in MCPCapability.signOffOrder {
+            sessionGrants.append(MCPGrant(id: UUID().uuidString, connection: id, capability: capability, scope: MCPScope.all,
+                                          duration: .session, session: session, at: now))
+        }
+    }
+
     // MARK: Grants
 
     func allows(_ connection: String, session: String?, _ capability: MCPCapability, scope: String) async -> Bool {
@@ -357,7 +421,11 @@ actor MCPAccess {
         guard connections[connection]?.enabled == true else { return false }
         if capability.allowedByDefault { return true }
         let matches: (MCPGrant) -> Bool = { $0.connection == connection && $0.capability == capability && MCPScope.covers($0.scope, scope) }
-        return alwaysGrants.contains(where: matches) || sessionGrants.contains { matches($0) && $0.session == session }
+        if sessionGrants.contains(where: { matches($0) && $0.session == session }) { return true }
+        // Lasting grants belong to the genuine app: a caller Lima can't
+        // verify gets only what you allowed for its session.
+        guard alwaysGrants.contains(where: matches) else { return false }
+        return await trust(connection, session: session).verified
     }
 
     /// Records an answer from a permission prompt. Once needs no record.
@@ -457,6 +525,7 @@ extension Runtime {
                 .object(["id": .string(item.connection.id), "name": .string(item.connection.name), "enabled": .bool(item.connection.enabled),
                          "live": .bool(item.live), "lastSeen": .number(item.connection.lastSeen),
                          "signedOff": item.connection.signedOffAt.map(JSONValue.number) ?? .null,
+                         "signer": item.connection.signer?.team.map { .string(MCPCaller.developer(team: $0)) } ?? .null,
                          "grants": .number(Double(grants.filter { $0.grant.connection == item.connection.id }.count))])
             })
         }

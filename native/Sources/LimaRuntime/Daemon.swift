@@ -63,7 +63,13 @@ public enum Daemon {
                 // Each MCP session belongs to one app, named by its client.
                 // A raw socket without a session gets one of its own.
                 session = session ?? UUID().uuidString
-                name = try await runtime.mcpAccess.attach(client, session: session!, name: params.optionalString("client")).name
+                // The program that started this lima-host decides whether
+                // the app's lasting sign-off applies (MCPCaller). Only a
+                // verified lima-host's parent counts; a raw socket is unknown.
+                let peer = client.peerPID
+                let viaHost = peer != nil && client.peerIsLimaHost
+                name = try await runtime.mcpAccess.attach(client, session: session!, name: params.optionalString("client"), peer: peer,
+                    caller: { viaHost ? peer.flatMap { MCPCaller.identify(peer: $0, inspector: SystemProcessInspector()) } : nil }).name
             }
             origins.set(client, requested, session: session)
             if requested == .browser {

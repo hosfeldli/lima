@@ -59,9 +59,16 @@ struct TestApp: Sendable {
     let runtime: Runtime
     let session: String
 
-    static func connect(_ runtime: Runtime, name: String = "Test Client") async throws -> TestApp {
+    /// A program signed with a Developer ID, as Lima verifies one.
+    static func signed(team: String = "TESTTEAM01", path: String = "/Applications/Test.app/Contents/MacOS/Test") -> MCPCallerIdentity {
+        MCPCallerIdentity(path: path, identifier: "com.example.test", team: team)
+    }
+
+    /// `caller` is the program that started `lima-host mcp`: by default one
+    /// Lima verifies, so the app's lasting sign-off applies.
+    static func connect(_ runtime: Runtime, name: String = "Test Client", caller: MCPCallerIdentity? = signed()) async throws -> TestApp {
         let session = UUID().uuidString
-        try await runtime.mcpAccess.attach(nil, session: session, name: name)
+        try await runtime.mcpAccess.attach(nil, session: session, name: name, caller: { caller })
         return TestApp(runtime: runtime, session: session)
     }
 

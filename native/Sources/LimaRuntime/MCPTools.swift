@@ -109,23 +109,37 @@ final class MCPCall: @unchecked Sendable {
     func require(_ capability: MCPCapability, scope: String = MCPScope.all, _ question: String,
                  detail: String? = nil, scopeButton: String? = nil) async throws {
         if await runtime.mcpAccess.allows(connection.id, session: context.session, capability, scope: scope) { return }
-        if await runtime.mcpAccess.signedOff(connection.id) {
+        if await runtime.mcpAccess.signedOff(connection.id, session: context.session) {
             throw BridgeError(.notAuthorized, "The user turned off “\(capability.label)” for \(name) in Lima, so you can't \(question). "
                 + "Tell them what you need; they can allow it again in Lima's Settings → Integrations.")
         }
+        // A sign-off lasts while the app connects as the program its
+        // developer signed. One Lima can't verify (a CLI run through node,
+        // another signer) is allowed for this session only.
+        let trust = await runtime.mcpAccess.trust(connection.id, session: context.session)
         let summary = MCPAccess.signOffSummary
         let can = (summary["can"]?.arrayValue ?? []).compactMap(\.stringValue)
         let never = (summary["never"]?.arrayValue ?? []).compactMap(\.stringValue)
+        var opening = "It will work without asking again, and every action is listed in Settings → Integrations with Undo."
+        if case .unverified(let reason) = trust {
+            opening = reason + ", so this lasts until it disconnects and Lima asks again next time. Until then it works without asking, "
+                + "and every action is listed in Settings → Integrations with Undo."
+        }
         do {
             _ = try await runtime.askMCP(MCPPrompt(kind: .signoff, connection: connection.id, client: name,
                 question: "\(name) wants to use Lima",
-                detail: "It will work without asking again, and every action is listed in Settings → Integrations with Undo. It can never: "
+                detail: opening + " It can never: "
                     + never.map { $0.prefix(1).lowercased() + $0.dropFirst() }.joined(separator: "; ") + ".",
-                items: can, confirmButton: "Allow"), context: context)
+                items: can, confirmButton: trust.verified ? "Allow" : "Allow This Session"), context: context)
         } catch let refused as BridgeError where refused.code == .notAuthorized || refused.code == .deadlineExceeded {
             throw MCPTools.refusal(refused, asked: "to use Lima", capability: capability)
         }
-        await runtime.mcpAccess.signOff(connection.id, name: name)
+        switch trust {
+        case .verified(let caller):
+            await runtime.mcpAccess.signOff(connection.id, name: name, signer: caller)
+        case .unverified:
+            if let session = context.session { await runtime.mcpAccess.signOffSession(connection.id, session: session) }
+        }
         runtime.broadcast("mcp.access.changed", .object(["connection": .string(connection.id)]))
     }
 
