@@ -755,13 +755,14 @@
       const sx = from.left + from.width / 2 - w.width / 2, sy = from.top + from.height / 2 - w.height / 2;
       const ex = to.left, ey = to.top + (to.height - w.height) / 2;
       // An arc: up and over, landing in the chip's place.
-      // Each word takes its own, higher arc, so none land on another.
-      const lift = Math.min(90, Math.abs(ey - sy) * .3 + 24 + i * 14);
+      // The lowest word lands first, so each later one comes down onto an
+      // empty slot above the ones already there, never across them.
+      const lift = Math.min(60, Math.abs(ey - sy) * .3 + 24);
       return word.animate([
         { transform: `translate(${sx}px, ${sy}px) scale(.8)`, opacity: 0 },
         { transform: `translate(${sx + (ex - sx) * .3}px, ${sy + (ey - sy) * .3 - lift}px) scale(1)`, opacity: 1, offset: .35 },
         { transform: `translate(${ex}px, ${ey}px) scale(1)`, opacity: 1 },
-      ], { duration: 620, delay: i * 240, easing: "cubic-bezier(.3, .7, .3, 1)", fill: "both" }).finished
+      ], { duration: 620, delay: (ctxs.length - 1 - i) * 220, easing: "cubic-bezier(.3, .7, .3, 1)", fill: "both" }).finished
         .then(() => { chips.get(ctx)?.classList.add("on"); word.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: "forwards" }).finished.then(() => word.remove()); },
           () => word.remove());
     });
