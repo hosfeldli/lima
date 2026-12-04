@@ -1,7 +1,7 @@
 /* Command history and the universal Run page — projections of the
  * capability manifest. */
 import { bar, bridge, call, el, errorText, icon, onEvent, relativeTime, setPage } from "./lib.js";
-import { capabilities, empty, hueFor, onCapabilityRun, openPalette, resultView, runCapability, skeleton, tile, toast } from "./components.js";
+import { capabilities, empty, hueFor, onCapabilityRun, resultView, runCapability, skeleton, tile, toast } from "./components.js";
 
 const page = (...children) => el("div", { class: "page narrow" }, ...children);
 const card = (title, ...children) => el("section", { class: "card" }, title ? el("h2", {}, ...[].concat(title)) : null, ...children);

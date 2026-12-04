@@ -238,6 +238,13 @@ export class LimaParent extends JSWindowActorParent {
         await LimaWelcome.finish(win, browser, { makeDefault: payload?.makeDefault === true });
         return null;
       }
+      // Settings → About → Help: the Welcome Tour, as coach marks in this window.
+      case "showTour": {
+        if (!browser?.currentURI?.spec.startsWith("about:lima?view=integrations")) throw new Error("Open Settings to take the tour.");
+        const { LimaTour } = ChromeUtils.importESModule("resource://lima/LimaTour.sys.mjs");
+        if (!LimaTour.start(win)) throw new Error("Open the sidebar to take the tour.");
+        return true;
+      }
       case "welcomeDefaultStatus":
       case "welcomeMakeDefault": {
         if (lazy.PrivateBrowsingUtils.isWindowPrivate(win) || browser?.currentURI?.spec !== "about:lima?view=welcome" ||
@@ -411,7 +418,7 @@ export class LimaParent extends JSWindowActorParent {
         const ints = { tabHeight: ["lima.tabs.height", 22, 40, 28], unloadAfter: ["lima.tabs.unloadAfterMinutes", 0, 1440, 0],
           searchWebSuggestions: ["lima.search.webSuggestions", 0, 8, 3], searchDimming: ["lima.search.dimming", 0, 30, 0] };
         const bools = { hideSearchAI: ["lima.search.hideAI", true], hideSearchAds: ["lima.search.hideAds", true],
-          searchAsAddressBar: ["lima.search.replaceAddressBar", false], hideShorts: ["lima.youtube.hideShorts", true],
+          zenAddressBar: ["lima.search.zenAddressBar", false], hideShorts: ["lima.youtube.hideShorts", true],
           // Universal Search: where it looks and what it shows.
           searchTabs: ["lima.search.sources.tabs", true], searchHistory: ["lima.search.sources.history", true],
           searchNotes: ["lima.search.sources.notes", true], searchFiles: ["lima.search.sources.files", false],
@@ -431,7 +438,7 @@ export class LimaParent extends JSWindowActorParent {
         const { key, value } = payload ?? {};
         if (key === "searchDefaults") {
           for (const name of ["searchWebSuggestions", "searchDimming"]) Services.prefs.clearUserPref(ints[name][0]);
-          for (const name of Object.keys(bools).filter(name => name.startsWith("search") && name !== "searchAsAddressBar")) Services.prefs.clearUserPref(bools[name][0]);
+          for (const name of Object.keys(bools).filter(name => name.startsWith("search"))) Services.prefs.clearUserPref(bools[name][0]);
         }
         const ENGINES = ["google", "bing", "duckduckgo", "yahoo", "brave"];
         if (key === "rewindExclusions" && typeof value === "string") {
@@ -868,7 +875,7 @@ export class LimaParent extends JSWindowActorParent {
       }
       case "search": {
         const { LimaSearchPanel } = ChromeUtils.importESModule("resource://lima/LimaSearchPanel.sys.mjs");
-        LimaSearchPanel.open(win, payload?.text ?? "", payload?.commands === true ? { target: "commands" } : {});
+        LimaSearchPanel.open(win, payload?.text ?? "");
         return null;
       }
       case "create": {

@@ -5,10 +5,10 @@ export const SETTINGS_SECTIONS = [
   ["organization", "Organization", "cleanup grouping folders temporary tabs clear all recently cleared history archive recovery undo"],
   ["notes", "Notes", "notebook editor new editor advanced folders storage defaults formatting revisions markdown"],
   ["shortcuts", "Shortcuts", "keyboard commands quick note save notebook capture screenshot text clipboard mini lima scan ocr screen recording paste plain spotlight space search anywhere global"],
-  ["integrations", "Integrations", "mcp ai apps let ai apps use lima switch install connect disconnect block claude codex opencode cursor permission local server connection activity automation automations shortcut schedule download rules move downloads folder google gmail calendar mail meetings today weather location briefing gws sign in with"],
+  ["integrations", "Integrations", "mcp ai apps let ai apps use lima switch install connect disconnect block claude codex opencode cursor permission local server connection activity automation automations shortcut schedule download rules move downloads folder google gmail calendar mail meetings today weather location briefing gws sign in with sign-off"],
   ["privacy", "Privacy & Security", "privacy permissions site permissions camera microphone notifications location autoplay pop-ups security cookies tracking protection forget site data blocked sites block clipboard data history app access grants revoke pin lock passcode touch id censor mode scramble hide text screen share on close"],
   ["data", "Data & Backup", "import export data backup verify restore delete data recovery recovery key storage encrypted notes bookmarks clipboard history automation history caches notebook sync icloud drive other mac"],
-  ["about", "About Lima", "version license release help support diagnostics camera microphone crash report freeze freezes hang hangs frozen not responding"],
+  ["about", "About Lima", "version license release help support diagnostics camera microphone crash report freeze freezes hang hangs frozen not responding tour tutorial onboarding welcome"],
 ];
 
 /* The left rail's icon for each group, from icons.json. */

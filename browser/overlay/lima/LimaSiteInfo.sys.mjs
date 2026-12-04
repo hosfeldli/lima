@@ -103,7 +103,17 @@ function overviewLinks(win, footer) {
       return button;
     };
     const { LimaTabs } = ChromeUtils.importESModule("resource://lima/LimaTabs.sys.mjs");
+    const { LimaTranslate } = ChromeUtils.importESModule("resource://lima/LimaTranslate.sys.mjs");
     node.append(
+      // Firefox's on-device translation, offered only for a page in another language.
+      link("lima-site-translate", "Translate This Page", async () => {
+        const { showToast } = ChromeUtils.importESModule("resource://lima/LimaToast.sys.mjs");
+        try {
+          if (LimaTranslate.translated(win.gBrowser.selectedBrowser)) return void LimaTranslate.restore(win);
+          const result = await LimaTranslate.translate(win);
+          if (result?.notice) showToast(win, { title: result.notice, undo: result.undo });
+        } catch (error) { showToast(win, { title: "Couldn't translate this page", detail: String(error?.message ?? error), tone: "bad" }); }
+      }),
       link("lima-site-all-permissions", "All Site Permissions…", () => LimaTabs.openOrFocus(win, "about:lima?view=integrations&section=permissions")),
       link("lima-site-forget", "Forget This Site…", async () => {
         const host = win.gBrowser.selectedBrowser.currentURI?.host;
@@ -121,6 +131,21 @@ function overviewLinks(win, footer) {
   const isPrivate = ChromeUtils.importESModule("resource://gre/modules/PrivateBrowsingUtils.sys.mjs").PrivateBrowsingUtils.isWindowPrivate(win);
   node.hidden = isPrivate;
   node.querySelector("#lima-site-forget").hidden = !web;
+  paintTranslate(win, node.querySelector("#lima-site-translate")).catch(error => Cu.reportError(error));
+}
+
+/** "Translate from French" for a page in another language, "Show Original"
+ * once it's translated, nothing otherwise. */
+async function paintTranslate(win, button) {
+  button.hidden = true;
+  const browser = win.gBrowser.selectedBrowser;
+  const { LimaTranslate } = ChromeUtils.importESModule("resource://lima/LimaTranslate.sys.mjs");
+  const state = await LimaTranslate.state(browser);
+  if (!state || win.gBrowser.selectedBrowser !== browser) return;
+  if (state.translated) button.setAttribute("label", "Show Original");
+  else if (state.foreign && state.supported) button.setAttribute("label", `Translate from ${state.fromName}`);
+  else return;
+  button.hidden = false;
 }
 
 /** "Forget when closed": clears this site's cookies and history when its

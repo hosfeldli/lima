@@ -72,7 +72,7 @@ public actor SearchService {
 
         if intent.mode == .everything || intent.mode == .tools {
             let sources: Set<String>? = intent.mode == .tools ? ["tool"] : source.map { [$0] }
-            for (document, relevance) in index.query(intent.query, sources: sources, notes: notes, limit: limit) where !excludedSources.contains(document.source) {
+            for (document, relevance, match) in index.queryMatches(intent.query, sources: sources, notes: notes, limit: limit) where !excludedSources.contains(document.source) {
                 let ageDays = document.timestamp > 0 ? max(0, (now - document.timestamp) / 86_400_000) : 30
                 let recency = 1 / (1 + ageDays / 14)
                 let learned = learnedBoost(words, document.key)
@@ -81,6 +81,7 @@ public actor SearchService {
                 var result = SearchResult(key: document.key, source: document.source, title: document.title,
                                           subtitle: subtitle, score: score, action: document.action)
                 if learned > 0 { result.learned = learned }
+                result.matched = match
                 results.append(result)
             }
             // Exact title prefix beats fuzzy body hits (e.g. typing an app name).

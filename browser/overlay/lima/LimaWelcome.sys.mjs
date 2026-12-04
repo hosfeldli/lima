@@ -9,8 +9,11 @@ const FINISHED = "lima.welcome.finished";
 const TUCKED = "lima.welcome.sidebarTucked";
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
+  LimaTour: "resource://lima/LimaTour.sys.mjs",
   ShellService: "moz-src:///browser/components/shell/ShellService.sys.mjs",
 });
+// Long enough for the sidebar to slide back in before the tour points at it.
+const TOUR_AFTER_MS = 600;
 
 // Any zen-browser.app page (LimaBlockedSites cancels their loads; restored
 // or leftover tabs are cleared here).
@@ -63,7 +66,8 @@ export const LimaWelcome = {
     return this.isDefaultBrowser();
   },
 
-  /** Ends the walkthrough. `makeDefault` is the quiet checkbox on its last screen. */
+  /** Ends the walkthrough and starts the Welcome Tour on the real window.
+   * `makeDefault` is the quiet checkbox on its last screen. */
   async finish(win, browser, { makeDefault = false } = {}) {
     if (makeDefault) await this.makeDefaultBrowser().catch(error => console.error(error));
     revealSidebar(win);
@@ -81,6 +85,7 @@ export const LimaWelcome = {
     const source = win.gBrowser.getTabForBrowser(browser);
     await retireBasics(win, source);
     if (source && !source.closing) win.gBrowser.removeTab(source, { animate: false });
+    win.setTimeout(() => { if (!win.closed) lazy.LimaTour.start(win); }, TOUR_AFTER_MS);
   },
 
   async install(win) {

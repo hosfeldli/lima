@@ -3,7 +3,7 @@ import { bridge, call, CATEGORY_HUES, el, errorText, icon, markdown, onEvent } f
 import { markupEditor } from "./markup.js";
 
 let manifest = null;
-/** The capability manifest — the single source for tiles, palette and tools. */
+/** The capability manifest — the single source for tiles and tools. */
 export function capabilities() {
   manifest ??= call("capabilities.list").catch(() => []);
   return manifest;
@@ -123,140 +123,6 @@ export function resultView(result) {
   }
   return root;
 }
-
-// ── Command palette ──────────────────────────────────────────────────────
-// ⌘K in any Lima tab: capabilities (the manifest), Lima content, and a
-// Quick Ask row. Capabilities that need input take it inline.
-
-let paletteOpen = false;
-
-export function installPalette() {
-  document.addEventListener("keydown", event => {
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-      event.preventDefault();
-      if (!paletteOpen) openPalette();
-    }
-  });
-}
-
-export async function openPalette(initial = "") {
-  paletteOpen = true;
-  const previousFocus = document.activeElement;
-  const input = el("input", { type: "text", placeholder: "Search Lima or run a command…", "aria-label": "Command", value: initial, autocomplete: "off" });
-  const results = el("div", { class: "palette-results", role: "listbox" });
-  const timing = el("span");
-  const palette = el("div", { class: "palette", role: "dialog", "aria-label": "Command palette" },
-    el("div", { class: "palette-input" }, icon("search"), input, el("kbd", { text: "esc" })),
-    results,
-    el("div", { class: "palette-foot" }, el("span", {}, el("kbd", { text: "↑↓" }), " navigate"), el("span", {}, el("kbd", { text: "↵" }), " run"),
-      el("span", {}, el("kbd", { text: "⇥" }), " add input"), el("span", { style: { flex: 1 } }), timing));
-  const scrim = el("div", { class: "palette-scrim", onclick: e => { if (e.target === scrim) close(); } }, palette);
-  document.body.append(scrim);
-  input.focus();
-
-  let items = [];
-  let selected = 0;
-  let pending = null; // capability awaiting input
-  const all = await capabilities();
-
-  function close() {
-    scrim.remove();
-    paletteOpen = false;
-    previousFocus?.focus?.();
-  }
-
-  function row(item, index) {
-    const node = el("div", {
-      class: "palette-item", role: "option", "aria-selected": String(index === selected), style: { "--hue": item.hue },
-      onmousemove: () => { if (selected !== index) { selected = index; paint(); } },
-      onclick: () => activate(item),
-    }, el("span", { class: "chip" }, icon(item.icon)), el("span", { class: "text" }, el("b", { text: item.title }), el("span", { text: item.subtitle })), el("kbd", { text: "↵" }));
-    return node;
-  }
-
-  function paint() {
-    results.replaceChildren();
-    let group = null;
-    items.forEach((item, index) => {
-      if (item.group !== group) { group = item.group; results.append(el("div", { class: "group", text: group })); }
-      results.append(row(item, index));
-    });
-    if (!items.length) results.append(empty("search", "Nothing found"));
-    results.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
-  }
-
-  async function refresh() {
-    const text = input.value.trim();
-    if (pending) {
-      items = [{ group: pending.title, title: text ? `Run with “${text}”` : `Run ${pending.title}`, subtitle: pending.input?.placeholder ?? "", icon: pending.icon, hue: hueFor(pending.category), capability: pending, input: text }];
-      selected = 0;
-      paint();
-      return;
-    }
-    const started = performance.now();
-    const lower = text.toLowerCase();
-    const matches = all
-      .filter(c => c.surfaces.palette && (!lower || c.title.toLowerCase().includes(lower) || c.keywords.some(k => k.includes(lower)) || c.id.includes(lower)))
-      .sort((a, b) => (a.title.toLowerCase().startsWith(lower) ? -1 : 0) - (b.title.toLowerCase().startsWith(lower) ? -1 : 0) || a.rank - b.rank)
-      .slice(0, text ? 8 : 12)
-      .map(c => ({ group: "Commands", title: c.title, subtitle: c.summary, icon: c.icon, hue: hueFor(c.category), capability: c }));
-    let content = [];
-    if (text.length >= 2) {
-      try {
-        const response = await call("search.query", { query: text, limit: 10 });
-        content = response.results
-          .filter(r => !["tool", "web", "tab", "app"].includes(r.source) && r.action.type !== "agentAsk")
-          .slice(0, 8)
-          .map(r => ({ group: r.source === "ai" ? "Ask" : "Lima", title: r.title, subtitle: r.subtitle, icon: SOURCE_ICONS[r.source] ?? "search", hue: 268, action: r.action, key: r.key }));
-      } catch {}
-    }
-    if (input.value.trim() !== text) return; // a newer keystroke won
-    items = [...matches, ...content];
-    selected = Math.min(selected, Math.max(0, items.length - 1));
-    timing.textContent = `${Math.round(performance.now() - started)} ms`;
-    paint();
-  }
-
-  async function activate(item, { withInput = false } = {}) {
-    if (item.capability) {
-      const capability = item.capability;
-      if (!pending && capability.input && (capability.input.required || withInput)) {
-        pending = capability;
-        input.value = "";
-        input.placeholder = capability.input.placeholder;
-        refresh();
-        return;
-      }
-      try {
-        const result = await runCapability(capability.id, item.input ?? "");
-        if (!result) { close(); return; }
-        results.replaceChildren(el("div", { class: "group", text: capability.title }), el("div", { class: "palette-result" }, resultView(result)));
-        pending = null;
-      } catch (error) {
-        results.replaceChildren(el("div", { class: "palette-result" }, el("div", { class: "notice bad" }, icon("warning"), errorText(error))));
-      }
-      return;
-    }
-    if (item.action) {
-      call("search.select", { key: item.key, query: input.value.trim() }).catch(() => {});
-      const url = urlForAction(item.action);
-      if (url) bridge.openTab(url);
-      close();
-    }
-  }
-
-  input.addEventListener("input", () => { selected = 0; refresh(); });
-  input.addEventListener("keydown", event => {
-    if (event.key === "Escape") { event.preventDefault(); if (pending) { pending = null; input.value = ""; input.placeholder = "Search Lima or run a command…"; refresh(); } else close(); }
-    else if (event.key === "ArrowDown") { event.preventDefault(); selected = Math.min(items.length - 1, selected + 1); paint(); }
-    else if (event.key === "ArrowUp") { event.preventDefault(); selected = Math.max(0, selected - 1); paint(); }
-    else if (event.key === "Enter" && items[selected]) { event.preventDefault(); activate(items[selected]); }
-    else if (event.key === "Tab" && items[selected]?.capability?.input) { event.preventDefault(); activate(items[selected], { withInput: true }); }
-  });
-  refresh();
-}
-
-const SOURCE_ICONS = { note: "note", conversation: "chat", report: "context", context: "activity", ai: "spark" };
 
 export function urlForAction(action) {
   const p = action.payload ?? {};

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  clearCommands, commandScore, contextKinds, emptySections, getCommand, listCommands, oneLine, onCommandsChanged, rankCommands,
+  clearCommands, commandScore, contextKinds, emptyRows, emptySections, getCommand, leadingCommand, listCommands, oneLine, onCommandsChanged, rankCommands,
   registerCommand, remember, sentenceTitle, shortcutLabel, unregisterPrefix,
 } from "../overlay/lima/ui/commands.sys.mjs";
+import { rankLocal } from "../overlay/lima/ui/search-ranking.sys.mjs";
 import { SETTINGS, settingLabel, settingSchema } from "../overlay/lima/ui/settings-index.sys.mjs";
 import { currency, looksLikeCurrency, nativeTool } from "../overlay/lima/ui/search-tools.sys.mjs";
 import { validateValues } from "../overlay/lima/ui/schema-form.sys.mjs";
@@ -141,4 +142,53 @@ test("global shortcuts read as macOS menus show them", () => {
   assert.equal(shortcutLabel("alt+cmd+t"), "⌥⌘T");
   assert.equal(shortcutLabel("cmd+space"), "⌘Space");
   assert.equal(shortcutLabel(""), "");
+});
+
+test("one search surface: a command you name leads, ahead of searching the web", () => {
+  fixtures();
+  registerCommand({ id: "tour", title: "Show the Welcome Tour", aliases: ["tutorial", "tour", "onboarding", "welcome", "help"], leadsFor: ["tutorial", "tour", "onboarding", "welcome", "help"], run });
+  registerCommand({ id: "today", title: "Open Today", aliases: ["weather", "close all tabs"], group: "Window", run });
+  registerCommand({ id: "translate", title: "Translate This Page", aliases: ["translate", "translation"], group: "Window", run });
+  const settings = SETTINGS.map(setting => ({ ...setting, id: `setting:${setting.id}`, group: "Settings", contexts: [], weight: -25, setting, run }));
+  const commands = [...listCommands(), ...settings];
+  const lead = text => leadingCommand(text, rankCommands(text, { commands }))?.command.id ?? null;
+  assert.equal(lead("clear all"), "clear-all", "the title starts with what you typed");
+  assert.equal(lead("Clear All Tabs"), "clear-all");
+  assert.equal(lead("new note"), "note");
+  assert.equal(lead("translate"), "translate", "the title leads even when an alias matched better");
+  assert.equal(lead("close all tabs"), "today", "an alias of two words or more, exactly");
+  assert.equal(lead("tidy"), null, "a one-word alias ranks in the list, not first");
+  assert.equal(lead("weather"), null, "so searching for weather still searches the web");
+  assert.equal(lead("cl"), null, "two letters are too few");
+  assert.equal(lead("tab previews"), "setting:tab-previews", "a setting named exactly");
+  assert.equal(lead("tab prev"), null, "a setting only when named exactly");
+  for (const word of ["tutorial", "tour", "onboarding", "welcome", "help", "Tutorial", "tut", "onboard"]) assert.equal(lead(word), "tour", word);
+});
+
+test("the empty panel: what fits the selection, then destinations and commands together, at most eight", () => {
+  fixtures();
+  const commands = listCommands();
+  const places = Array.from({ length: 10 }, (_, i) => ({ key: `tab:${i}`, title: `Page ${i}` }));
+  const plain = emptyRows({ commands, destinations: places, recent: ["note", "clear-all", "gone"], pinned: ["cleanup"] });
+  assert.equal(plain.suggested.length, 0);
+  assert.equal(plain.recent.length, 8);
+  assert.deepEqual(plain.recent.filter(row => row.command).map(row => row.command.id), ["cleanup", "note"], "pinned first, two commands kept");
+  assert.equal(plain.recent.filter(row => row.destination).length, 6);
+  const selected = emptyRows({ commands, destinations: places, context: { text: "{\"a\":1}" }, recent: ["note"] });
+  assert.deepEqual(selected.suggested.map(command => command.id), ["format-json"]);
+  assert.equal(selected.suggested.length + selected.recent.length, 8);
+  assert.ok(!selected.recent.some(row => row.command?.id === "format-json"), "each command appears once");
+  const few = emptyRows({ commands, destinations: places.slice(0, 2), recent: ["note", "clear-all", "cleanup"] });
+  assert.deepEqual(few.recent.map(row => row.destination?.key ?? row.command.id), ["tab:0", "tab:1", "note", "clear-all", "cleanup"]);
+  assert.deepEqual(emptyRows({ commands }).recent, [], "nothing recent: nothing listed");
+});
+
+test("commands rank with tabs, history and notes by how well their name matches", () => {
+  const now = Date.now();
+  const rows = rankLocal("tidy", [
+    { key: "hist:a", kind: "history", title: "Tidy kitchen ideas", url: "https://example.com/tidy", lastUsed: now - 86_400_000 },
+    { key: "cmd:cleanup", kind: "command", title: "Clean Up Tabs", relevance: 100 },
+    { key: "cmd:other", kind: "command", title: "Other", relevance: 0 },
+  ], now);
+  assert.deepEqual(rows.map(row => row.key), ["cmd:cleanup", "hist:a"], "an exact alias counts as a match; a command that doesn't match is left out");
 });

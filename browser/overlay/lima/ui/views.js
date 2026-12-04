@@ -105,7 +105,8 @@ export async function renderIntegrations(app, section) {
       card("Website shortcuts", siteShortcutSettings()),
       card("Links from other apps", miniSettings()),
       card("Passwords", passwordSettings(), browserPreferences("Browser passwords and autofill", "privacy")),
-      advanced("Advanced", card("Links", browsingToggle("glanceShiftClick", "Shift-click opens links in Glance", true),
+      advanced("Advanced", card("Address field", browsingToggle("zenAddressBar", "Use Zen's address field for ⌘T and ⌘L instead of Lima Search", false)),
+        card("Links", browsingToggle("glanceShiftClick", "Shift-click opens links in Glance", true),
         browsingToggle("glanceLinks", "⌥-click links from search results and link lists to preview them", false),
         browsingToggle("glancePopups", "Open pop-ups and new-window links in Glance", true)),
         card("Tabs", browsingToggle("recentTabs", "Hold ⌃Tab to see your recent tabs", true),
@@ -124,7 +125,7 @@ export async function renderIntegrations(app, section) {
     shortcuts: () => [
       searchShortcutSettings(),
       card("Keyboard commands", el("dl", { class: "shortcut-list" }, [
-        ["New Tab", "⌘T"], ["Address bar", "⌘L"], ["Commands", "⌘K"], ["Find", "⌘F"],
+        ["Lima Search, in a new tab", "⌘T"], ["Lima Search, in this tab", "⌘L"], ["Lima Search", "⌘K"], ["Find", "⌘F"],
         ["Find next", "⌘G"], ["Find previous", "⇧⌘G"], ["Close tab", "⌘W"], ["Restore closed tab", "⇧⌘T"],
         ["Back", "⌘["], ["Forward", "⌘]"], ["Reload", "⌘R"], ["Quick Note", "⌥⌘N"], ["Save to Notebook", "⌥⌘S"], ["Censor Mode", "⌃⌘H"],
         ["Paste as plain text", "⇧⌘V"], ["Clipboard history, in Lima or any app", "⌃⌘V"],
@@ -160,6 +161,10 @@ export async function renderIntegrations(app, section) {
     about: () => [
       card("About Lima", el("div", { class: "about-lima" }, limaMark("about-mark", 64), el("p", { text: "Your browser, organized." })), legalNotices()),
       card("Freezes", freezeSettings()),
+      card("Help", el("p", { class: "muted", text: "A short tour of Lima Search, the sidebar, the broom and the Notebook, on the real controls. It changes no settings. Search for “tutorial” to find it any time." }),
+        el("div", { class: "row" },
+          el("button", { class: "primary", onclick: () => bridge.browser("showTour", {}).catch(error => alert(errorText(error))) }, "Show the Welcome Tour"),
+          link("Help on the Website", "https://lima.liamhosfeld.com/help/"))),
       advanced("Diagnostics and support", card("Diagnostics", diagnosticsSettings()),
         card("Camera & microphone", deviceSettings()), card("Report a problem", supportSettings())),
     ],
@@ -349,7 +354,7 @@ function extractionSettings() {
   refresh();
   return card("Scan Text on Screen",
     el("label", { class: "row" }, "Shortcut, in any app", select),
-    el("p", { class: "muted", text: "Press it, or choose Scan Text on Screen in ⌘K, and drag over any part of the screen. Lima reads the text there on your Mac, ready to copy or save to your Notebook." }),
+    el("p", { class: "muted", text: "Press it, or choose Scan Text on Screen in Lima Search, and drag over any part of the screen. Lima reads the text there on your Mac, ready to copy or save to your Notebook." }),
     status, permission);
 }
 
@@ -470,7 +475,6 @@ function searchSettings() {
     return [input, el("label", { class: "row appearance-checkbox setting-check" }, input,
       el("span", {}, el("strong", { text: label }), detail ? el("small", { class: "muted", text: detail }) : null))];
   };
-  const [address, addressRow] = box("searchAsAddressBar", "Use Lima Search as the address bar", "⌘L opens it with the current address; pages open in this tab.");
   const [ai, aiRow] = box("hideSearchAI", "Hide AI answers", "Google AI Overviews, Bing Copilot answers, DuckDuckGo Assist, Brave and Yahoo AI answers.");
   const [ads, adsRow] = box("hideSearchAds", "Hide sponsored results", "Ads at the top and bottom of results, and shopping ads.");
   const [shorts, shortsRow] = box("hideShorts", "Hide YouTube Shorts", "Shelves and the Shorts tab disappear; Shorts links play as normal videos.");
@@ -517,7 +521,7 @@ function searchSettings() {
   const restore = el("button", { onclick: async () => paintSearch(await bridge.browser("browsingPrefs", { key: "searchDefaults", value: true }).catch(() => null)) }, "Restore defaults");
   bridge.browser("browsingPrefs", {}).then(prefs => {
     ai.checked = prefs?.hideSearchAI !== false; ads.checked = prefs?.hideSearchAds !== false;
-    address.checked = prefs?.searchAsAddressBar === true; shorts.checked = prefs?.hideShorts !== false;
+    shorts.checked = prefs?.hideShorts !== false;
     if (Array.isArray(prefs?.cleanEngines)) enabled = new Set(prefs.cleanEngines);
     paintEngines();
     paintSearch(prefs);
@@ -528,7 +532,8 @@ function searchSettings() {
       el("label", { class: "row" }, "Background dimming", dimming, dimValue),
       el("p", { class: "muted", text: "Type > for commands, or @tabs, @notes, @history, @bookmarks, @files, @clipboard, @web or @page to search one place. Add a time to search history and notes then: “github yesterday”, “recipes last week”." }),
       el("div", { class: "row" }, restore)),
-    card("Lima Search", addressRow, policyLinks([["Search and Commercial Data", "commercial-data"]]),
+    card("Lima Search", el("p", { class: "muted", text: "⌘T, ⌘K, ⌘L and ⌘Space open the same Lima Search. ⌘L opens it with this page's address, and a page you choose opens in this tab; the others open a new tab." }),
+      policyLinks([["Search and Commercial Data", "commercial-data"]]),
       el("div", { class: "row" },
         el("button", { onclick: async () => { await call("search.resetLearning"); alert("Learned ranking reset."); } }, "Reset learned ranking"),
         el("button", { onclick: async () => { const n = await call("search.rebuild", { source: "app" }); alert(`Index rebuilt (${n} items).`); } }, "Rebuild app index"))),

@@ -1,12 +1,12 @@
 ---
 title: Automations
-summary: Steps Lima runs for you, from ⌘K, a shortcut, a schedule, a site you open, or when you come back to your Mac.
+summary: Steps Lima runs for you, from Lima Search, a shortcut, a schedule, a site you open, or when you come back to your Mac.
 ---
 An automation is a short list of steps you pick from a menu, like "open these three pages, then tidy my tabs". Lima runs them the same way every time. There's no AI and no script.
 
 ## Make one
-1. Open Settings → Integrations → **Automations**, or type **New Automation** in ⌘K.
-2. Name it. The name is how you find it in ⌘K.
+1. Open Settings → Integrations → **Automations**, or type **New Automation** in Lima Search.
+2. Name it. The name is how you find it in Lima Search.
 3. Choose **when** it runs and add **steps**.
 4. Under the steps, **If it ran now** says what each step would do at this moment: which tabs would close, which folder would archive, which step would stop. Press **Try** to run it and see what each step did. Try really runs the steps, so it asks first when a step closes or changes something.
 5. Press **Save** (⌘Return).
@@ -18,7 +18,7 @@ In the editor, ⌥↑ and ⌥↓ move the step you're in, and Esc closes without
 ## When it runs
 | When | What happens |
 | --- | --- |
-| From ⌘K | Type its name in ⌘K |
+| From Lima Search | Type its name in Lima Search |
 | With a shortcut | Press the keys you chose, such as ⌃⌥1 |
 | At a time of day | Every day, on weekdays, or on the days you pick |
 | Every few minutes | From every 5 minutes to every 12 hours, counted from midnight, on the days you pick |
@@ -32,10 +32,10 @@ In the editor, ⌥↑ and ⌥↓ move the step you're in, and Esc closes without
 The list in Settings shows what's **Coming up** next, and each automation has an on/off switch.
 
 ## Only when…
-Open **Only when…** to limit an automation to some days (say, weekdays) or to times a folder has tabs open. When it comes due and these don't hold, it skips that run, and its History says why. Running it yourself from ⌘K or the ⚡ ignores them.
+Open **Only when…** to limit an automation to some days (say, weekdays) or to times a folder has tabs open. When it comes due and these don't hold, it skips that run, and its History says why. Running it yourself from Lima Search or the ⚡ ignores them.
 
 ## From Apple Shortcuts
-Shortcuts can run an automation by its name while Lima is open, as if you'd chosen it in ⌘K.
+Shortcuts can run an automation by its name while Lima is open, as if you'd chosen it in Lima Search.
 
 ## Steps
 - **Open Web Pages** and **Open a Folder**
@@ -46,7 +46,7 @@ Shortcuts can run an automation by its name while Lima is open, as if you'd chos
 - **Run a Connected Tool** from an app you connected, with saved inputs
 - **Show a Notice** at the foot of the sidebar (and in Notification Center when Lima is in the background). It never takes focus
 - **Wait** up to 10 minutes, and **Copy the Result** of the step before
-- **Run a Lima Command**: any ⌘K command that needs nothing typed, like New Note or Generate UUID
+- **Run a Lima Command**: any command in Lima Search that needs nothing typed, like New Note or Generate UUID
 
 Pages an automation opens on a schedule or on a site open behind the tab you're reading; run by hand, the first one shows.
 

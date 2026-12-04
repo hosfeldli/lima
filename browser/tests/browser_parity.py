@@ -6,8 +6,12 @@ event (nsITextInputProcessor) and must reach Zen's command, which proves both
 the binding and that no Lima keydown listener swallows it. Commands are caught
 in the capture phase, so nothing actually prints, saves or opens a window.
 Then ⌘L, Esc, Return, ⌥Return and ⌘T are exercised for real against a
-loopback page, the menu bar is checked, and both context menus must keep
-Lima's items together at the bottom, at most three.
+loopback page: in Lima Search, which ⌘T, ⌘K, ⌘L and ⌘Space all open
+(decided 2026-12-04; ⌘L opens it on this page's address and opens what you
+choose in this tab, the others open a new tab), and in Zen's own address
+field once Settings → Browsing → Advanced gives ⌘T and ⌘L back to Zen. The
+menu bar is checked, and both context menus must keep Lima's items together
+at the bottom, at most three.
 """
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -186,11 +190,84 @@ run(async () => {
 });
 """
 
+# Lima Search: ⌘L on this page's address, ⌘T for a new tab, Esc, Return and ⌥Return.
+SEARCH_FLOW = COMMON + r"""
+const origin = ORIGIN;
+run(async () => {
+  await ready();
+  const failures = [];
+  const principal = Services.scriptSecurityManager.getSystemPrincipal();
+  const spec = () => gBrowser.selectedBrowser.currentURI.spec;
+  const scrim = () => document.getElementById("lima-search-scrim");
+  const input = () => document.getElementById("lima-search-input");
+  const isOpen = () => scrim()?.hidden === false;
+  const tab = gBrowser.addTab(origin + "/a", { triggeringPrincipal: principal });
+  tab.setAttribute("zen-workspace-id", gZenWorkspaces.activeWorkspace);
+  gBrowser.selectedTab = tab;
+  if (!await until(() => spec() === origin + "/a" && gBrowser.selectedBrowser.contentTitle === "Page A", 15000)) throw new Error("Page A did not load");
+  Services.focus.clearFocus(window);
+  // ⌘L opens Lima Search with this page's address, selected; typing replaces it.
+  press("l", ["meta"]);
+  if (!await until(() => isOpen() && document.activeElement === input(), 2000)) failures.push("⌘L did not open Lima Search");
+  if (!input()?.value.endsWith("/a") || input().selectionStart !== 0 || input().selectionEnd !== input().value.length) failures.push(`⌘L: the address isn't selected (${input()?.value})`);
+  if (document.getElementById("lima-search-where")?.dataset.mode !== "here") failures.push("⌘L: pages don't open in this tab");
+  type("zzz");
+  if (input().value !== "zzz") failures.push(`typing replaced the selection with ${JSON.stringify(input().value)}`);
+  // Esc closes it and leaves the page as it was.
+  press("Escape");
+  if (!await until(() => !isOpen(), 1000)) failures.push("Esc did not close Lima Search");
+  if (spec() !== origin + "/a") failures.push(`Esc changed the page (${spec()})`);
+  // Return opens the address in this tab.
+  press("l", ["meta"]);
+  await until(() => isOpen(), 2000);
+  type(origin + "/b");
+  await wait(150);
+  press("Enter");
+  if (!await until(() => spec() === origin + "/b", 10000)) failures.push(`Return did not navigate (${spec()})`);
+  if (gBrowser.selectedTab !== tab) failures.push("Return opened another tab");
+  // ⌥Return opens a new tab and leaves this one.
+  press("l", ["meta"]);
+  await until(() => isOpen(), 2000);
+  type(origin + "/c");
+  await wait(150);
+  press("Enter", ["alt"]);
+  const opened = () => gBrowser.tabs.find(other => other !== tab && other.linkedBrowser?.currentURI?.spec === origin + "/c");
+  if (!await until(opened, 10000)) failures.push("⌥Return did not open a new tab");
+  if (tab.linkedBrowser.currentURI.spec !== origin + "/b") failures.push("⌥Return changed the current tab");
+  // ⌘T: an empty Lima Search; a typed address opens in one new tab.
+  gBrowser.selectedTab = tab;
+  await wait(500);
+  Services.focus.clearFocus(window);
+  const count = gBrowser.tabs.length;
+  const started = Date.now();
+  press("t", ["meta"]);
+  if (!await until(() => isOpen() && input().value === "" && document.activeElement === input(), 2000)) failures.push(`⌘T did not open an empty Lima Search (${input()?.value})`);
+  const focusMs = Date.now() - started;
+  if (gBrowser.tabs.length !== count) failures.push("⌘T opened a tab before you chose anything");
+  type(origin + "/d");
+  await wait(150);
+  press("Enter");
+  if (!await until(() => spec() === origin + "/d", 10000)) failures.push(`⌘T: the typed address did not load (${spec()})`);
+  if (gBrowser.selectedTab === tab || tab.linkedBrowser.currentURI.spec !== origin + "/b") failures.push("⌘T replaced the current tab");
+  if (gBrowser.tabs.length !== count + 1) failures.push(`⌘T: expected one new tab, ${gBrowser.tabs.length - count} opened`);
+  // ⌘K opens the same panel.
+  Services.focus.clearFocus(window);
+  press("k", ["meta"]);
+  if (!await until(() => isOpen() && document.getElementById("lima-search-scope").hidden, 2000)) failures.push("⌘K did not open the same Lima Search");
+  press("Escape");
+  await until(() => !isOpen(), 1000);
+  for (const other of [...gBrowser.tabs]) if (other.linkedBrowser?.currentURI?.spec?.startsWith(origin)) gBrowser.removeTab(other);
+  return failures.length ? { failures } : { focusMs };
+});
+"""
+
+# Zen's own address field, once Settings → Browsing → Advanced chooses it.
 URLBAR = COMMON + r"""
 const origin = ORIGIN;
 run(async () => {
   await ready();
   const failures = [];
+  Services.prefs.setBoolPref("lima.search.zenAddressBar", true);
   const principal = Services.scriptSecurityManager.getSystemPrincipal();
   const spec = () => gBrowser.selectedBrowser.currentURI.spec;
   const tab = gBrowser.addTab(origin + "/a", { triggeringPrincipal: principal });
@@ -241,6 +318,7 @@ run(async () => {
   if (gBrowser.selectedTab === tab || tab.linkedBrowser.currentURI.spec !== origin + "/b") failures.push("⌘T replaced the current tab");
   if (gBrowser.tabs.length !== count + 1) failures.push(`⌘T: expected one new tab, ${gBrowser.tabs.length - count} opened`);
   for (const other of [...gBrowser.tabs]) if (other.linkedBrowser?.currentURI?.spec?.startsWith(origin)) gBrowser.removeTab(other);
+  Services.prefs.clearUserPref("lima.search.zenAddressBar");
   return failures.length ? { failures } : { focusMs };
 });
 """
@@ -313,6 +391,9 @@ def main(app):
                 keys = lima.run(KEYS.replace("BINDINGS", json.dumps([list(row) for row in BINDINGS])))
                 if keys is not True:
                     raise RuntimeError(f"Shortcuts: {keys}")
+                search = lima.run(SEARCH_FLOW.replace("ORIGIN", json.dumps(origin)))
+                if not isinstance(search, dict) or "focusMs" not in search:
+                    raise RuntimeError(f"Lima Search: {search}")
                 urlbar = lima.run(URLBAR.replace("ORIGIN", json.dumps(origin)))
                 if not isinstance(urlbar, dict) or "focusMs" not in urlbar:
                     raise RuntimeError(f"Address field: {urlbar}")
@@ -344,7 +425,8 @@ def main(app):
                 if "context_closeTab" not in tab_ids:
                     raise RuntimeError(f"tab menu lost Close Tab ({tab_ids})")
                 print(f"{len(BINDINGS)} shortcuts reach Zen's commands and Lima's; ⌃Tab cycles; menu bar complete; "
-                      f"⌘L, Esc, Return, ⌥Return and ⌘T behave (⌘T focus {urlbar['focusMs']} ms); "
+                      f"⌘L, Esc, Return, ⌥Return, ⌘T and ⌘K behave in Lima Search (⌘T focus {search['focusMs']} ms) "
+                      f"and in Zen's address field (⌘T focus {urlbar['focusMs']} ms); "
                       f"Lima context-menu items last: {counts}.")
             except Exception:
                 if (root / "browser.log").exists():

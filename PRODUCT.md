@@ -10,7 +10,7 @@ One rule governs every change: nothing may make ordinary browsing more complicat
 2. **A real browser.** Standard behaviour for windows, tabs, the address field, Find, downloads, menus and shortcuts. Lima overrides only with a written reason ([browser overrides](docs/architecture/browser-overrides.md)).
 3. **Tabs, folders, Clear All and Cleanup.** One sidebar: Essentials, pinned tabs, folders (with optional Folder Rules), and temporary tabs and groups. Clear All closes temporary tabs and Cleanup tidies them; both protect work in progress, preview where it matters and offer one Undo.
 4. **The Notebook and the timeline.** A local Notebook with a structured editor, Save to Notebook (⌥⌘S) and Quick Note (⌥⌘N). Browsing Rewind keeps closed and cleared pages, with thumbnails, for 30 days.
-5. **One front door.** Search (⌘T) goes somewhere; ⌘K does something. Every command, setting, utility and connected tool is in ⌘K.
+5. **One front door.** Lima Search: ⌘T, ⌘K, ⌘L and ⌘Space open the same panel with one ranked list of places, tabs, notes, commands, settings, utilities and connected tools. ⌘L opens what you choose in this tab; the others open a new tab.
 6. **Lightweight extras.** Search-page cleanup, Apple Passwords and passkeys, bookmark import, small utilities (calculator, formatter, password generator, emoji, audio), deterministic Automations (from ⌘K, a shortcut, a schedule, a site or coming back to the Mac), Today (an opt-in page for the start of the day that never takes focus), and MCP connections that stay out of sight until someone turns them on.
 
 ## Not in Lima
@@ -23,7 +23,7 @@ One rule governs every change: nothing may make ordinary browsing more complicat
 
 ## Interaction
 
-- Everything is reachable in two steps: ⌘K, a right-click, or one visible control.
+- Everything is reachable in two steps: Lima Search, a right-click, or one visible control.
 - Show what will change before a bulk or external action, and make every reversible change undoable in one step.
 - Use a familiar control first. The common case works with no setup; advanced options sit behind one "Advanced" disclosure.
 - Keep chrome neutral, with system text, one line-icon set, and light and dark themes from the shared tokens in `ui/theme.css`. The muted-lime accent appears only while a Lima feature acts. Respect Reduce Motion and keep the right side of the page clear.

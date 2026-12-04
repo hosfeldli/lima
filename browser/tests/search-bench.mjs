@@ -3,13 +3,15 @@
  *   node browser/tests/search-bench.mjs [--tabs 1000] [--history 50000] [--streams 20]
  *
  * Ranks a large candidate pool (open tabs, a history page far larger than the
- * 12 rows Places returns, Lima index hits) for typed prefixes of real-looking
+ * 12 rows Places returns, Lima index hits, and 250 commands and settings, as
+ * Lima Search ranks them in one list) for typed prefixes of real-looking
  * queries, while simulated AI streams deliver deltas on the same event loop.
  * Reports p50/p95 per keystroke and fails if p95 exceeds the 75 ms local-update
  * budget. Gecko layout and Places I/O are outside this measurement; the
  * Marionette smoke test (browser/scripts/source_smoke.py) records panel open
  * time in the running browser. */
 
+import { leadingCommand, rankCommands } from "../overlay/lima/ui/commands.sys.mjs";
 import { ResultSet, navigationURL, parseQuery } from "../overlay/lima/ui/search-ranking.sys.mjs";
 import { nativeTool } from "../overlay/lima/ui/search-tools.sys.mjs";
 
@@ -59,7 +61,12 @@ const history = Array.from({ length: HISTORY }, (_, index) => ({ key: `hist:${in
   lastUsed: NOW - random() * 365 * 86_400_000 }));
 const lima = Array.from({ length: 18 }, (_, index) => ({ key: `lima:${index}`, kind: pick(["note", "chat", "command", "file"]),
   title: `${pick(WORDS)} ${pick(WORDS)}`, score: random() * 900 }));
-const QUERIES = ["github", "lima docs", "what is gecko?", "plan tokyo flights and then book", "mozilla.org", "@tabs mail", "budget report",
+// Lima Search's commands and settings (about 250 in a real profile).
+const VERBS = ["Open", "New", "Clear", "Clean Up", "Save", "Copy", "Show", "Format", "Convert", "Turn On", "Move", "Find", "Generate"];
+const commands = Array.from({ length: 250 }, (_, index) => ({ id: `cmd-${index}`, title: `${pick(VERBS)} ${pick(WORDS)} ${pick(WORDS)}`,
+  description: `${pick(WORDS)} and ${pick(WORDS)}`, aliases: [`${pick(WORDS)} ${pick(WORDS)}`, pick(WORDS)], contexts: [], group: pick(["Tabs", "Notes", "Tools", "Settings"]),
+  weight: index % 4 === 0 ? -25 : 0, run: () => {} }));
+const QUERIES = ["clear all", "github", "lima docs", "what is gecko?", "plan tokyo flights and then book", "mozilla.org", "@tabs mail", "budget report",
   "release notes", "zen", "agent terminal"];
 // Inline answers run on every keystroke too (search-tools / calculator).
 const ANSWERS = ["15% of 1,850 + 3^2", "5 km to mi", "3pm PST in Tokyo", "days until dec 25", "sqrt(2) * 2pi", "1 GiB in MB", "#ff8800"];
@@ -85,7 +92,12 @@ for (let round = 0; round < 3; round++) {
       const { text, target } = parseQuery(raw);
       navigationURL(text);
       const set = new ResultSet(text, { webExpected: !target });
-      set.setBest([{ key: "web", title: text }]);
+      // Commands rank first (a named one leads), then join the list.
+      const ranked = rankCommands(text, { commands, threshold: 45 });
+      const lead = leadingCommand(text, ranked);
+      set.setBest([...(lead ? [{ key: `cmd:${lead.command.id}`, title: lead.command.title }] : []), { key: "web", title: text }]);
+      set.addLocal(ranked.slice(0, 8).map(row => ({ key: `cmd:${row.command.id}`, kind: "command", title: row.command.title, relevance: row.score })), NOW);
+      set.layout();
       // Sources arrive separately, as in the panel; each arrival re-lays out.
       set.addLocal(tabs, NOW);
       set.layout();
@@ -116,7 +128,7 @@ const ANSWER_BUDGET_MS = 2 * Math.max(1, calibration / REFERENCE_CALIBRATION_MS)
 timings.sort((a, b) => a - b);
 const percentile = p => timings[Math.min(timings.length - 1, Math.floor((p / 100) * timings.length))];
 const report = {
-  candidates: TABS + HISTORY + lima.length, keystrokes: timings.length, concurrentStreams: STREAMS, streamedBytes: delivered,
+  candidates: TABS + HISTORY + lima.length + commands.length, keystrokes: timings.length, concurrentStreams: STREAMS, streamedBytes: delivered,
   answerP95Ms: +answerTimings[Math.floor(0.95 * answerTimings.length)].toFixed(3),
   p50Ms: +percentile(50).toFixed(2), p95Ms: +percentile(95).toFixed(2), maxMs: +timings.at(-1).toFixed(2), budgetMs: BUDGET_MS, calibrationMs: +calibration.toFixed(2),
 };

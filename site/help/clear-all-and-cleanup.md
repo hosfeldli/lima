@@ -13,7 +13,7 @@ Clear All keeps only:
 
 To keep pages you've typed into as well (a half-written message or form), turn on **Keep pages you've typed into** in Settings → Organization → Advanced. It's off to start, because Undo brings back what you typed anyway.
 
-Missed the Undo? Run **Undo Last Cleanup or Clear All** from ⌘K, or choose **Restore Last Clear All** from the arrow next to the broom, even after you quit Lima: your tabs come back in their order and groups, with their history, names and typing. Cleared tabs also stay in [Browsing Rewind](/help/timeline) under **Cleared**. To close temporary tabs in every window, run **Close Temporary Tabs in All Windows…** from ⌘K; it asks first.
+Missed the Undo? Run **Undo Last Cleanup or Clear All** from Lima Search, or choose **Restore Last Clear All** from the arrow next to the broom, even after you quit Lima: your tabs come back in their order and groups, with their history, names and typing. Cleared tabs also stay in [Browsing Rewind](/help/timeline) under **Cleared**. To close temporary tabs in every window, run **Close Temporary Tabs in All Windows…** from Lima Search; it asks first.
 
 ## Cleanup (the broom)
 Click the **broom** for a one-click tidy. It:
@@ -41,7 +41,7 @@ Choose **Review Cleanup** to see every change before it happens, side by side. R
 - merge duplicate folders;
 - unload heavy tabs in the background.
 
-Pick what you want and apply it. You can also run **Clean Up Tabs** or **Review Cleanup** from ⌘K (try typing "tidy").
+Pick what you want and apply it. You can also run **Clean Up Tabs** or **Review Cleanup** from Lima Search (try typing "tidy").
 
 ## Clean up one folder
 Right-click a folder and choose **Clean Up This Folder…**. Review then looks only inside that folder: copies of the same page, tabs from one site that could have a folder of their own inside it, long titles and heavy tabs. Nothing changes until you tick a change and apply it, and **Undo** puts the folder back.

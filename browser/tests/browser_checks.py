@@ -209,10 +209,10 @@ run(async () => {
   document.getElementById("cmd_zenCompactModeToggle")?.doCommand();
   await until(() => compact() === before, 3000);
   out.compactOff = compact() === before;
-  // A new tab is ready to type in at once.
+  // ⌘T is ready to type in at once (Lima Search; a page you choose opens in a new tab).
   const started = performance.now();
   press("t", ["meta"]);
-  await until(() => gURLBar.focused, 3000);
+  out.newTabReady = await until(() => document.activeElement?.id === "lima-search-input", 3000);
   out.newTabMs = Math.round(performance.now() - started);
   press("Escape");
   await wait(300);
@@ -338,7 +338,7 @@ def main(app):
                 problems.append(f"downloads: {results['downloads']}")
             results["misc"] = run_script(send, "chrome", MISC, args)
             misc = results["misc"]
-            if not (misc.get("pip") and misc.get("compactOn") and misc.get("compactOff") and misc.get("external")
+            if not (misc.get("pip") and misc.get("compactOn") and misc.get("compactOff") and misc.get("external") and misc.get("newTabReady")
                     and isinstance(misc.get("newTabMs"), int) and misc["newTabMs"] < 1000):
                 problems.append(f"pip, compact mode, new tab or external links: {misc}")
             results["addon"] = run_script(send, "chrome", ADDON, args)

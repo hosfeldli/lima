@@ -60,5 +60,5 @@ Lima no longer adds connections to other MCP servers. Connections you made in ea
 
 - **Diagnose** shows each step of reaching the server, with how long it took and what went wrong: connecting (and the MCP version it speaks), then its tools, resources and prompts.
 - What you enter in a tool's form is checked against the tool's description before Lima sends it, and results that don't match what the server promised arrive with a warning.
-- A server that fails three times in a row is paused for a minute (longer if it keeps failing), so it can't hold up ⌘K or an automation. Diagnose still works while it's paused.
+- A server that fails three times in a row is paused for a minute (longer if it keeps failing), so it can't hold up Lima Search or an automation. Diagnose still works while it's paused.
 - A request that takes longer than 75 seconds stops. Pressing Esc or closing the form cancels it.

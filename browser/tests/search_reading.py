@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Search, ⌘K, the text tools and Reading in a packaged browser.
+"""Lima Search, the text tools and Reading in a packaged browser.
 
 Checks the formatter's commands and worker (a runaway regular expression is
 stopped, a file hashes correctly), the answer apps get over MCP, website
-shortcuts in Best Match, history from "yesterday", Copy Link without
+shortcuts in Best Match, history from "yesterday", Lima Search as one list
+(the reading commands you name lead it, ⌘L opens it on this page's address,
+"translate" offers Firefox's on-device translation), Copy Link without
 tracking, the Reading List (Read Later closes the tab, @reading lists it,
 Mark as Read removes it), where you got to in a long page, Go to Heading and
 Copy Links in Selection.
@@ -100,8 +102,35 @@ run(async () => {
     "quokka yesterday didn't find yesterday's visit", 60).catch(error => ({ error: String(error), rows: panel.set?.pool?.map(row => row.key) }));
   ask("w lima");
   const filled = await waitFor(() => panel.set?.best?.[0]?.key, "no best row");
+  // ">" narrows the same panel to commands.
+  ask(">reading");
+  await wait(200);
+  const narrowed = { target: panel.scopeNow(), rows: [...document.querySelectorAll("#lima-search-results [role=option]")].map(row => row.dataset.key) };
   panel.close();
-  return { first, timed, filled };
+  // ⌘L: this page's address, selected, and a page you choose opens in this tab.
+  const page = gBrowser.addTrustedTab(`${root}/article`);
+  gBrowser.selectedTab = page;
+  await waitFor(() => !page.hasAttribute("busy") && page.linkedBrowser.currentURI.spec === `${root}/article`, "article didn't load");
+  window.openLocation();
+  await wait(200);
+  const input = document.getElementById("lima-search-input");
+  const address = { open: panel.isOpen, value: input.value, selected: input.selectionStart === 0 && input.selectionEnd === input.value.length,
+    where: document.getElementById("lima-search-where").dataset.mode };
+  // One list: a command you name is row one, ahead of searching the web.
+  ask("read later");
+  await wait(150);
+  const readLater = panel.set?.best?.[0]?.key;
+  ask("open reading list");
+  await wait(150);
+  const readingList = panel.set?.best?.[0]?.key;
+  // Translate This Page is offered here (an English page in an English
+  // Lima still lists it; it says the page is already in English).
+  ask("translate");
+  await wait(150);
+  const translate = panel.set?.best?.[0]?.key;
+  panel.close();
+  gBrowser.removeTab(page);
+  return { first, timed, filled, readLater, readingList, narrowed, address, translate };
 });
 """
 
@@ -210,6 +239,16 @@ def main():
                     failures.append("an old visit matched yesterday")
                 if search["filled"] != "shortcut:https://en.wikipedia.org/wiki/lima":
                     failures.append(f"%s shortcut: {search['filled']}")
+                if search["readLater"] != "cmd:read-later" or search["readingList"] != "cmd:reading-list":
+                    failures.append(f"a named command isn't first: {search['readLater']}, {search['readingList']}")
+                if search["narrowed"]["target"] != "commands" or not search["narrowed"]["rows"] or not all(
+                        key.startswith(("cmd:", "set:", "mcp:")) for key in search["narrowed"]["rows"]):
+                    failures.append(f"> didn't narrow to commands: {search['narrowed']}")
+                if not search["address"]["open"] or not search["address"]["value"].endswith("/article") or not search["address"]["selected"] \
+                        or search["address"]["where"] != "here":
+                    failures.append(f"⌘L didn't open Lima Search on this page's address: {search['address']}")
+                if search["translate"] != "cmd:translate-page":
+                    failures.append(f"translate doesn't offer Translate This Page first: {search['translate']}")
             reading = run_script(lima.send, "chrome", READING, [root])
             print("reading:", reading)
             if "error" in reading:
@@ -240,7 +279,7 @@ def main():
     if failures:
         print("FAIL\n" + "\n".join(failures))
         sys.exit(1)
-    print("PASS: text tools, Search shortcuts and times, Copy Link, Reading List, progress, outline and links")
+    print("PASS: text tools, Search shortcuts and times, one Lima Search list, ⌘L, Translate, Copy Link, Reading List, progress, outline and links")
 
 
 if __name__ == "__main__":

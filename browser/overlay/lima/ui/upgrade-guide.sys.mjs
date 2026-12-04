@@ -14,6 +14,7 @@ const GUIDES = {
       ["Lock and censor", "An optional PIN when Lima opens, and ⌃⌘H turns every character on screen into nonsense."],
     ],
     moved: [
+      ["One Lima Search", "⌘T, ⌘K, ⌘L and ⌘Space open the same panel: pages, commands and settings in one list. ⌘L opens what you choose in this tab."],
       ["Clipboard history is ⌥⌘V", "⇧⌘V now pastes plain text on every page."],
       ["Append to Note…", "Now under Send To ▸ in the page's right-click menu."],
       ["Connections", "Apps that connect to Lima are one list in Settings → Integrations; the separate MCP connections section is gone, and older connections keep working there."],

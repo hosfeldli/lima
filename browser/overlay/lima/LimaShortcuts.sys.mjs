@@ -3,7 +3,7 @@
  * own as ordinary <key> elements, so pages, about:keyboard and the menu bar
  * treat them like any other browser shortcut:
  *
- *   ⌘K      commands (Lima Search)
+ *   ⌘K      Lima Search, the same panel as ⌘T, ⌘L and ⌘Space
  *   ⌥⌘N     Quick Note
  *   ⌥⌘S     Save to Notebook
  *   ⌃⌘H     Censor Mode (on and off)
@@ -73,7 +73,7 @@ function addLimaKeys(win) {
   if (doc.getElementById("limaKeyset")) return;
   const isPrivate = lazy.PrivateBrowsingUtils.isWindowPrivate(win);
   const run = {
-    cmd_limaCommands: () => lazy.LimaSearchPanel.toggleCommands(win),
+    cmd_limaCommands: () => lazy.LimaSearchPanel.toggle(win),
     cmd_limaQuickNote: () => {
       if (!isPrivate) lazy.LimaNotebook.quickNote(win).catch(error => lazy.failed(win, "Quick Note", error));
     },

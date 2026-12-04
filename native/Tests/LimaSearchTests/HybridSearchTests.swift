@@ -28,6 +28,24 @@ private func note(_ id: String, _ title: String, _ body: String = "") -> SearchD
     encoder.release()
 }
 
+@Test(.timeLimit(.minutes(1))) func resultsSayWhetherTheyMatchedYourWordsOrOnlyTheirMeaning() async {
+    let service = SearchService()
+    let encoder = SentenceEncoder()
+    service.index.semantic = encoder
+    service.index.upsert(note("car", "Car maintenance checklist", "oil change, tyre pressure and engine repair"))
+    service.index.upsert(note("recipe", "Grandma's recipe", "a pie with apples"))
+    // Words, word starts and one slip are all "your words".
+    #expect(service.index.queryMatches("maint").first?.2 == .words)
+    #expect(service.index.queryMatches("recipie").first?.2 == .words)
+    #expect(await service.search("checklist").results.first { $0.key == "note:car" }?.matched == .words)
+    guard encoder.load() else { encoder.release(); return } // No English sentence model on this Mac.
+    service.index.warmSemantic(budget: 5)
+    let found = service.index.queryMatches("automobile repairs")
+    #expect(found.first?.0.id == "car" && found.first?.2 == .meaning, "found only by meaning: \(found.map { ($0.0.id, $0.2) })")
+    #expect(await service.search("automobile repairs").results.first { $0.key == "note:car" }?.matched == .meaning)
+    encoder.release()
+}
+
 @Test(.timeLimit(.minutes(1))) func hybridSearchStaysUnderFiftyMilliseconds() {
     let index = SearchIndex()
     let encoder = SentenceEncoder()

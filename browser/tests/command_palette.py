@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
-"""The command palette in a packaged Lima: ⌘K opens it within budget, an
-alias finds a command, a command runs from its inline form, settings change
-in place, the selection ranks matching commands, and Search shows its
-scopes. Screenshots of the palette (light and dark) go to build/palette/.
+"""Lima Search, the one panel for ⌘T, ⌘K, ⌘L and ⌘Space, in a packaged
+Lima: ⌘K and ⌘T open the same panel within budget and with at most eight
+rows; a command you name comes first ("clear all", "tutorial") with no mode;
+`>` narrows to every command; an alias finds a command; a command runs from
+its inline form; settings change in place; the selection ranks matching
+commands; pages show where else they open (Glance, split view, a new tab);
+the undo history lists Lima's last actions, each with Undo; and Search shows
+its scopes. Screenshots (light and dark) go to build/palette/.
 
   python3 browser/tests/command_palette.py build/Lima.app
 """
@@ -38,14 +42,28 @@ const p = {
     rows: () => [...document.querySelectorAll("#lima-search-results [role=option]")],
     selected: () => document.querySelector('#lima-search-results [aria-selected="true"]'),
     input: () => document.getElementById("lima-search-input"),
+    open: () => document.getElementById("lima-search-scrim")?.hidden === false,
+    scope: () => document.getElementById("lima-search-scope"),
     press(key, modifiers = {}, target = null) {
       (target ?? this.input()).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...modifiers }));
+    },
+    // A trusted shortcut, as a person would press it; Lima binds its keys with <key> elements.
+    shortcut(key, code, keyCode) {
+      const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+      tip.beginInputTransactionForTests(window);
+      const meta = new KeyboardEvent("", { key: "Meta", code: "MetaLeft" });
+      const k = new KeyboardEvent("", { key, code, keyCode });
+      tip.keydown(meta); tip.keydown(k); tip.keyup(k); tip.keyup(meta);
     },
     async type(text) {
       const field = this.input();
       field.value = text;
       field.dispatchEvent(new Event("input", { bubbles: true }));
       await this.wait(150);
+    },
+    async until(test, ms = 3000) {
+      for (let waited = 0; waited < ms; waited += 50) { const value = test(); if (value) return value; await this.wait(50); }
+      return test();
     },
     async choose(key) {
       for (let i = 0; i < 80 && this.selected()?.dataset.key !== key; i++) { this.press("ArrowDown"); await this.wait(10); }
@@ -59,27 +77,52 @@ const done = arguments[arguments.length - 1];
 (async () => {
   const { LimaSearchPanel } = ChromeUtils.importESModule("resource://lima/LimaSearchPanel.sys.mjs");
   const out = {};
-  // ⌘K opens the palette from anywhere in the window.
-  { // A trusted ⌘K, as a person would press it; Lima binds it with a <key> element.
-    const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
-    tip.beginInputTransactionForTests(window);
-    const meta = new KeyboardEvent("", { key: "Meta", code: "MetaLeft" });
-    const k = new KeyboardEvent("", { key: "k", code: "KeyK", keyCode: 75 });
-    tip.keydown(meta); tip.keydown(k); tip.keyup(k); tip.keyup(meta);
-  }
+  // ⌘K opens Lima Search: the same panel as ⌘T, with no mode. (A page with
+  // its own ⌘K, like the new-tab page, keeps it, as with any browser key.)
+  // Like Zen's address field, Lima Search opens on its own at startup on an
+  // empty tab (zen.urlbar.open-on-startup); close it first.
+  if (p.open()) { LimaSearchPanel.panelFor(window).close({ restoreFocus: false }); await p.wait(100); }
+  Services.focus.clearFocus(window);
+  p.shortcut("k", "KeyK", 75);
   await p.wait(250);
   const metrics = LimaSearchPanel.metrics(window);
-  const token = document.getElementById("lima-search-scope");
-  out.opened = document.getElementById("lima-search-scrim").hidden === false && token.dataset.target === "commands";
+  out.opened = p.open() && p.scope().hidden;
+  out.placeholder = p.input().placeholder;
   out.openMs = metrics.open;
   out.firstMs = metrics.local;
   out.width = Math.round(document.getElementById("lima-search").getBoundingClientRect().width);
   out.emptyRows = p.rows().length;
-  out.shortcut = !!document.querySelector('#lima-search-results [data-key="cmd:new-tab"] .lima-s-shortcut');
+  // ⌘K again closes it.
+  p.shortcut("k", "KeyK", 75);
+  await p.wait(150);
+  out.toggled = !p.open();
+  // ⌘T opens the same panel.
+  p.shortcut("t", "KeyT", 84);
+  await p.until(() => p.open());
+  out.tOpens = p.open() && p.scope().hidden && p.input().placeholder === out.placeholder;
 
-  // An alias: "tidy" finds Clean Up Tabs.
+  // A command you name comes first, ahead of searching the web.
+  await p.type("clear all");
+  out.clearAll = p.rows()[0]?.dataset.key;
+  await p.type("tutorial");
+  out.tutorial = p.rows()[0]?.dataset.key;
+  for (const word of ["tour", "onboarding", "welcome", "help"]) { await p.type(word); out[`lead-${word}`] = p.rows()[0]?.dataset.key; }
+  // One word that's only an alias ("tidy") ranks in the list, below the web.
+  await p.type("tidy");
+  out.aliasInList = p.rows().some(row => row.dataset.key === "cmd:cleanup");
+  // ">" narrows to commands, and the alias is first there.
+  await p.type(">");
+  out.narrowed = p.scope().dataset.target === "commands";
+  out.commandRows = p.rows().length;
+  out.keycaps = [...(document.querySelector('#lima-search-results [data-key="cmd:new-tab"] .lima-s-shortcut')?.querySelectorAll("kbd") ?? [])].map(node => node.textContent);
   await p.type("tidy");
   out.alias = p.rows()[0]?.dataset.key;
+  p.press("Backspace");
+  p.input().setSelectionRange(0, 0);
+  await p.type("");
+  p.press("Backspace");
+  await p.wait(100);
+  out.unscoped = p.scope().hidden;
 
   // A command with an inline form: Format JSON. Return opens the form,
   // Return runs it; the result offers Copy and Save to Notebook.
@@ -113,6 +156,7 @@ const done = arguments[arguments.length - 1];
 
   // Validation in words: Set Volume to 150 never runs.
   await p.type("set volume");
+  out.volumeFirst = p.rows()[0]?.dataset.key;
   p.press("Enter");
   await p.wait(200);
   const level = document.querySelector("#lima-search .lima-s-inline input");
@@ -147,7 +191,7 @@ const done = arguments[arguments.length - 1];
   p.press("Escape");
   await p.wait(100);
 
-  // Search (⌘T's panel): typing @ offers the scopes; a setting shows in All.
+  // ⌘Space's panel (LimaSearchPanel.open): typing @ offers the scopes; a setting shows in the list.
   LimaSearchPanel.open(window, "");
   await p.wait(100);
   out.searchOpenMs = LimaSearchPanel.metrics(window).open;
@@ -156,7 +200,37 @@ const done = arguments[arguments.length - 1];
   await p.type("tab previews");
   out.settingInSearch = p.rows().some(row => row.dataset.key === "set:tab-previews");
   out.searchFirstMs = LimaSearchPanel.metrics(window).local;
+
+  // A page shows where else it can open, in the footer.
+  await p.type("example.com");
+  out.pageFoot = document.getElementById("lima-search-foot").textContent;
   p.press("Escape");
+  await p.wait(50);
+
+  // The undo history: an action with Undo, undone from Lima Search.
+  const { showToast } = ChromeUtils.importESModule("resource://lima/LimaToast.sys.mjs");
+  let undone = 0;
+  showToast(window, { title: "Test action moved 3 tabs", undo: () => { undone++; } });
+  LimaSearchPanel.open(window, "");
+  await p.wait(100);
+  await p.type("undo");
+  out.undoFirst = p.rows()[0]?.dataset.key;
+  p.press("Enter");
+  await p.until(() => p.scope().dataset.target === "undo" && p.rows().length);
+  const row = p.rows().find(node => node.textContent.includes("Test action moved 3 tabs"));
+  out.undoListed = !!row;
+  if (row && await p.choose(row.dataset.key)) p.press("Enter");
+  await p.until(() => undone);
+  await p.wait(200);
+  out.undone = undone;
+  out.undoneShown = p.rows().find(node => node.textContent.includes("Test action moved 3 tabs"))?.textContent.includes("Undone") ?? false;
+  // A second Undo does nothing more.
+  const again = p.rows().find(node => node.textContent.includes("Test action moved 3 tabs"));
+  if (again) { await p.choose(again.dataset.key); p.press("Enter"); await p.wait(150); }
+  out.undoneOnce = undone === 1;
+  p.press("Escape");
+  await p.wait(50);
+  if (p.open()) p.press("Escape");
   done(out);
 })().catch(error => done(String(error) + error.stack));
 """
@@ -180,20 +254,15 @@ done(String(window.getSelection()));
 RANKED = r"""
 const done = arguments[arguments.length - 1];
 (async () => {
-  { // A trusted ⌘K, as a person would press it; Lima binds it with a <key> element.
-    const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
-    tip.beginInputTransactionForTests(window);
-    const meta = new KeyboardEvent("", { key: "Meta", code: "MetaLeft" });
-    const k = new KeyboardEvent("", { key: "k", code: "KeyK", keyCode: 75 });
-    tip.keydown(meta); tip.keydown(k); tip.keyup(k); tip.keyup(meta);
-  }
+  p.shortcut("k", "KeyK", 75);
   for (let i = 0; i < 30 && document.getElementById("lima-search-context").hidden; i++) await p.wait(50);
+  await p.wait(300);
   const groups = [...document.querySelectorAll("#lima-search-results .lima-s-section")].map(section => ({
     title: section.querySelector(".lima-s-group")?.textContent, keys: [...section.querySelectorAll("[role=option]")].map(row => row.dataset.key) }));
   const fitting = groups.find(group => group.title === "For the selection");
-  // Format JSON ran earlier, so it may sit in Recent above the selection's group.
-  const top = groups.filter(group => group.title !== "All commands").flatMap(group => group.keys);
-  done({ chip: document.getElementById("lima-search-context").textContent, fitting: fitting?.keys ?? null, top, groups: groups.map(group => group.title) });
+  // Format JSON ran earlier, so it may sit in Recent too.
+  const top = groups.flatMap(group => group.keys);
+  done({ chip: document.getElementById("lima-search-context").textContent, fitting: fitting?.keys ?? null, top, groups: groups.map(group => group.title), rows: p.rows().length });
 })().catch(error => done(String(error)));
 """
 
@@ -207,12 +276,14 @@ OPEN_FOR_SHOT = r"""
 const done = arguments[arguments.length - 1];
 (async () => {
   const { LimaSearchPanel } = ChromeUtils.importESModule("resource://lima/LimaSearchPanel.sys.mjs");
-  LimaSearchPanel.open(window, "", { target: "commands" });
+  LimaSearchPanel.panelFor(window)?.close({ restoreFocus: false });
+  LimaSearchPanel.open(window, "");
   await p.wait(300);
   if (arguments[0]) {
     await p.type(arguments[0]);
     if (arguments[1]) { p.press("Enter"); await p.wait(300); }
   }
+  await p.wait(300);
   done(true);
 })().catch(error => done(String(error)));
 """
@@ -262,13 +333,23 @@ def main(app):
                 out = chrome(PALETTE)
                 if isinstance(out, str):
                     raise RuntimeError(out)
-                expect("⌘K opens the palette", out["opened"], out["opened"])
+                expect("⌘K opens Lima Search, with no mode", out["opened"], out["opened"])
+                expect("⌘K again closes it", out["toggled"], out["toggled"])
+                expect("⌘T opens the same panel", out["tOpens"], out["placeholder"])
                 expect(f"panel visible under {visible:.0f} ms", (out["openMs"] or 999) < visible, f"{out['openMs']:.1f} ms")
                 expect(f"first results under {first:.0f} ms", (out["firstMs"] or 999) < first, f"{out['firstMs']:.1f} ms")
                 expect("560 px panel", out["width"] == 560, out["width"])
-                expect("empty palette lists every command", out["emptyRows"] >= 30, out["emptyRows"])
-                expect("shortcuts show", out["shortcut"], out["shortcut"])
+                expect("empty panel shows at most eight rows", out["emptyRows"] <= 8, out["emptyRows"])
+                expect("clear all puts Clear All first", out["clearAll"] == "cmd:clear-all", out["clearAll"])
+                for word in ("tutorial", "tour", "onboarding", "welcome", "help"):
+                    key = out["tutorial"] if word == "tutorial" else out[f"lead-{word}"]
+                    expect(f"{word} offers the Welcome Tour first", key == "cmd:welcome-tour", key)
+                expect("an alias ranks in the one list", out["aliasInList"], out["aliasInList"])
+                expect("> narrows to commands", out["narrowed"], out["narrowed"])
+                expect("> lists every command", out["commandRows"] >= 30, out["commandRows"])
+                expect("shortcuts show as keycaps", out["keycaps"] == ["⌘", "T"], out["keycaps"])
                 expect("alias tidy finds Clean Up Tabs", out["alias"] == "cmd:cleanup", out["alias"])
+                expect("⌫ leaves the > scope", out["unscoped"], out["unscoped"])
                 expect("Format JSON ranks first", out["formatFirst"] == "cmd:format-json", out["formatFirst"])
                 expect("inline form opens, focused", out["formOpen"], out["formOpen"])
                 expect("optional fields under More options", out["moreOptions"] == "More options", out["moreOptions"])
@@ -280,6 +361,7 @@ def main(app):
                 if isinstance(checks, str):
                     raise RuntimeError(checks)
                 expect("Escape folds the form", checks["collapsed"], checks["collapsed"])
+                expect("set volume puts Set Volume first", checks["volumeFirst"] == "cmd:volume", checks["volumeFirst"])
                 expect("validation in words", checks["volumeError"] == ["Use 100 or less."], checks["volumeError"])
                 expect("setting found by name", checks["setting"] == "set:tab-previews", checks["setting"])
                 expect("setting shows its switch", checks["switch"], checks["switch"])
@@ -289,6 +371,11 @@ def main(app):
                 expect(f"search first results under {first:.0f} ms", (checks["searchFirstMs"] or 999) < first, f"{checks['searchFirstMs']:.1f} ms")
                 expect("@ shows the scopes", checks["scopes"][:8] == ["@tabs", "@notes", "@history", "@bookmarks", "@files", "@apps", "@clipboard", "@mcp"], checks["scopes"])
                 expect("settings searchable from Search", checks["settingInSearch"], checks["settingInSearch"])
+                expect("a page shows Glance, Split and New tab", all(part in checks["pageFoot"] for part in ("⌘↩ Glance", "⇧↩ Split", "⌥↩ New tab")), checks["pageFoot"])
+                expect("undo puts Undo History first", checks["undoFirst"] == "cmd:undo-history", checks["undoFirst"])
+                expect("the undo history lists the action", checks["undoListed"], checks["undoListed"])
+                expect("its Undo runs once and says Undone", checks["undone"] == 1 and checks["undoneShown"] and checks["undoneOnce"],
+                       (checks["undone"], checks["undoneShown"], checks["undoneOnce"]))
 
                 title = chrome(CONTEXT, [f"http://127.0.0.1:{server.server_port}/"])
                 expect("fixture page loads", title == "Fixture page", title)
@@ -303,6 +390,7 @@ def main(app):
                 ranked = chrome(RANKED)
                 expect("selected text ranks matching commands", isinstance(ranked, dict) and ranked["fitting"] and "cmd:save-selection" in ranked["fitting"] and "cmd:format-json" in ranked["top"],
                        ranked if not isinstance(ranked, dict) else (selected, ranked["chip"], ranked["fitting"], ranked["groups"]))
+                expect("still at most eight rows", isinstance(ranked, dict) and ranked["rows"] <= 8, ranked if not isinstance(ranked, dict) else ranked["rows"])
                 shoot(lima, "palette-context-light")
 
                 for theme in ("light", "dark"):
@@ -311,16 +399,20 @@ def main(app):
                     shoot(lima, f"palette-empty-{theme}")
                     chrome(OPEN_FOR_SHOT, ["tab", False])
                     shoot(lima, f"palette-query-{theme}")
-                    chrome(OPEN_FOR_SHOT, ["uuid", True])
+                    chrome(OPEN_FOR_SHOT, [">", False])
+                    shoot(lima, f"palette-commands-{theme}")
+                    chrome(OPEN_FOR_SHOT, ["15% of 1850", False])
+                    shoot(lima, f"palette-answer-{theme}")
+                    chrome(OPEN_FOR_SHOT, [">uuid", True])
                     shoot(lima, f"palette-result-{theme}")
             finally:
                 if getattr(lima, "process", None) is not None:
                     lima.shut_down()
         server.shutdown()
     if failures:
-        print(f"\n{len(failures)} palette check(s) failed: {', '.join(failures)}")
+        print(f"\n{len(failures)} Lima Search check(s) failed: {', '.join(failures)}")
         sys.exit(1)
-    print(f"\nCommand palette passed. Screenshots in {SHOTS}")
+    print(f"\nLima Search passed. Screenshots in {SHOTS}")
 
 
 if __name__ == "__main__":

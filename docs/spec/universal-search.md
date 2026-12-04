@@ -1,6 +1,42 @@
 # Lima Universal Search — Final Design Specification
 
-> Lima 6: the ranking, scopes and layout rules still apply. Ask Lima, Quick Ask, agent handoff (⌘↩) and the `@workspace` scope were removed with built-in AI; ⌘K is the command palette (`LimaCommands.sys.mjs`).
+> Lima 6: the ranking, scopes and layout rules still apply. Ask Lima, Quick Ask, agent handoff (⌘↩) and the `@workspace` scope were removed with built-in AI. Since 2026-12-04 there is no separate command palette: see the revision below.
+
+## Revision of 2026-12-04 (one surface)
+
+This revision wins over every section below where they conflict.
+
+- **One panel, one list.** ⌘T, ⌘K, ⌘L and ⌘Space (from any app) open the same Lima Search. The only
+  difference is what Return does with an address: ⌘L starts with the page's address selected and opens
+  in this tab; the others open a new tab. ⌘K pressed again closes the panel. Settings → Browsing →
+  Advanced → "Use Zen's address field for ⌘T and ⌘L" (`lima.search.zenAddressBar`) gives those two back
+  to Zen.
+- **One ranked list** mixes open tabs, sites, bookmarks, history, notes, commands, settings, site
+  settings, utilities, connected tools and instant answers. Commands are ranked by `rankCommands`
+  (`ui/commands.sys.mjs`: title, aliases, the connection's name, the selection, pins, recent use and
+  on-device learning) and join the list with that score as their relevance (`rankLocal`). A command
+  you name takes row one ahead of the web search (`leadingCommand`): its title is what you typed or
+  starts with it, a phrase of two words or more it's known by is exactly that, or a setting is named
+  exactly. "clear all" puts Clear All Tabs first. A question never leads with a command.
+- **Tutorial on demand.** "tutorial", "tour", "onboarding", "welcome" and "help" (and their starts from
+  three letters) put Show the Welcome Tour first (`leadsFor`).
+- **Empty panel:** commands that fit the selection (at most four, "For the selection"), then recent
+  destinations and pinned and recent commands together, at most eight rows (`emptyRows`).
+- **Scopes:** `>` narrows to commands and settings (every command when nothing is typed: pinned,
+  recent, what fits, then all by group); `@` scopes stay, `@undo` added. Neither is ever required.
+  Commands with inputs open their form inside the panel, as before.
+- **Rows:** a type icon on every row (a small badge when a favicon stands in), keycaps for a command's
+  shortcut, answers as a small card, the picture of an open tab while its row is highlighted, the
+  typed words marked in a place's name, and "by meaning" on a result found only by meaning (the
+  runtime's `matched: "meaning"`, or history found through related words).
+- **Where a page opens:** ↩ as the shortcut says, ⌘↩ in Glance, ⇧↩ in split view, ⌥↩ in a new tab,
+  ⌘⇧↩ in the background; the footer names them for the highlighted row, and → lists them.
+- **Undo history:** `@undo` (or "undo" → Undo History) lists the last 20 Lima actions with their own
+  Undo: every toast with Undo (`LimaUndoHistory`) and connected apps' changes to notes and canvases
+  (`mcp.access.activity`, `mcp.access.undo`).
+- `browser/tests/command_palette.py`, `search_reading.py`, `browser_parity.py` and
+  `commands.test.mjs` check it; `search-bench.mjs` ranks 250 commands with every keystroke within the
+  75 ms budget.
 
 Adopted 2026-11-23. This document wins over earlier Search descriptions in `lima-5.0-v2.md`, the 5.0.1 UX
 specification and `DESIGN.md` where they conflict. Section 14 maps each requirement to the code that

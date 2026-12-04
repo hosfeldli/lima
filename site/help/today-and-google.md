@@ -2,7 +2,7 @@
 title: Today, Gmail and Calendar
 summary: A calm page for the start of your day, and your unread mail and next meetings, from your open tabs or by signing in to Google.
 ---
-**Today** is a page for the start of your day: the date, the weather where you are, today's meetings with **Join** buttons, your unread mail, the notes you've been working on and the tabs you left open. Open it any time from ⌘K: type **Today**.
+**Today** is a page for the start of your day: the date, the weather where you are, today's meetings with **Join** buttons, your unread mail, the notes you've been working on and the tabs you left open. Open it any time from Lima Search: type **Today**.
 
 ## Today, each morning
 Turn on **Show Today on your first Lima window each day** in Settings → Integrations → Today. New installs start with it on.

@@ -56,6 +56,8 @@ Lima is a Mac browser that keeps your browsing, notes and bookmarks on your Mac.
 - **iCloud Drive**, only with Notebook sync on (Settings → Data, off by default): your notes' edit history, sealed on your Mac with ChaChaPoly under a key derived from a 26-character sync code that only your Macs hold, written to `iCloud Drive/Lima Notebook Sync/` (one log per Mac and a sealed key check). Apple stores and syncs those files under your iCloud terms and sees only encrypted bytes, their sizes and when they change. Locked notes never sync. Lima reads the folder only when the Notebook or a note opens, and never while Lima is closed. Turning sync off stops it; "forget" deletes this Mac's log. Export Notebook writes the same sealed records to one file you choose.
 - **Your other Apple devices**, only with Handoff on: the front window's web address and title, through macOS's Handoff.
 - **Mozilla's add-ons site** serves Apple's iCloud Passwords add-on once, on builds that can use Apple's Passwords helper.
+- **Mozilla's Remote Settings** serves one language's translation model the first time you translate a page from that language (`LimaTranslate`: Translate This Page in Lima Search or the site panel, or Firefox's own offer). Translation runs on the Mac; the page's text never leaves it.
+- Lima Search's **undo history** (`LimaUndoHistory`) keeps the last 20 actions' titles and Undo functions in memory only, never written to disk, and gone when Lima quits; private windows keep their own. Connected apps' changes in it come from the 30-day activity log above.
 - **Firefox's safety services** (such as Safe Browsing) work as in Firefox. Firefox telemetry is turned off.
 
 ## Camera and microphone

@@ -10,7 +10,7 @@ The sidebar and Lima's chrome follow the Lima 6 brief ([lima-6-brief.md](docs/ar
 | Signature accent | `--lima-signal`, `--lima-signal-ink`, `--lima-signal-fill` | Muted lime, only while a Lima feature acts: the broom at work, a folder rule (its dot), the signal light (a new group's flash, a rule match, a snoozed tab's glow, a check), Undo, changes in Review Cleanup's After column |
 | Rows and controls | `--lima-radius`, `--lima-radius-row` | 8 px |
 | Sheets | `--lima-radius-sheet` | 12 px: toasts and the small forms in them, Review's comparison |
-| Panels and popovers | `--lima-panel-radius` | 14 px: Search, the command palette, Downloads |
+| Panels and popovers | `--lima-panel-radius` | 14 px: Lima Search, Downloads, the Welcome Tour's callouts |
 | Separators | `--lima-hairline` | 1 px, no cards |
 | Type | `--lima-font`, `--lima-text-label`, `--lima-text-section` | System font, 13 px labels, 11 px muted section labels |
 | Sidebar | `--lima-row`, `--lima-sidebar-width/min/max` | 32 px tab rows; 248 px to start, 200–360 px |
@@ -56,14 +56,14 @@ Lima is a browser first. Zen's layout is the baseline, and Lima adds only what t
 - **The right edge stays free of Lima.** No inspector, drawer, assistant or notes panel, activity strip or second rail. Web content keeps its full width and is never resized for Lima.
 - **The left sidebar is the navigation:** Zen's sidebar, Essentials, pinned tabs, folders, Glance, split view and compact mode, with Lima's Tabs header (the broom and Clear All) and the utility bar.
 - **The Notebook, Settings, Browsing Rewind and Today are ordinary tabs.** Each `about:lima` address is one page with one job; a strip above the page links the others.
-- **Overlays are temporary and centred.** Search (⌘T) and the command palette (⌘K) cover the page only while open and never change its layout. Toasts, call controls, reminders and downloads float above the sidebar's dock and never shift the rows.
+- **Overlays are temporary and centred.** Lima Search (⌘T, ⌘K, ⌘L, ⌘Space) covers the page only while open and never changes its layout. The Welcome Tour's callouts point at real controls and dim the rest of the window slightly. Toasts, call controls, reminders and downloads float above the sidebar's dock and never shift the rows.
 - **Lima never takes focus from another app.** Anything it shows while you're elsewhere waits until you come back, unless you pressed a Lima shortcut ([focus](docs/architecture/focus.md)).
 - **Every operation is visible and recoverable.** A bulk or external change shows what it will do first; every reversible change has one Undo; a failure says what happened where the action started, with the draft kept and Retry where it applies.
 
 ## Navigation
 
-- Search (⌘T, and ⌘Space from any app when you choose it) goes somewhere; ⌘K does something ([universal search](docs/spec/universal-search.md)). One input, at most eight results in up to three groups, headings only when more than one shows. Row one is the address to open or the search with your engine. Local results paint first; once you move the selection nothing new appears above it.
-- Every command, setting, utility and connected tool is in ⌘K, one right-click or one visible control away. A command runs once per invocation; its result page shows the stored result, so reopening the tab never runs it again.
+- Lima Search is one surface ([universal search](docs/spec/universal-search.md)): ⌘T, ⌘K, ⌘L and ⌘Space (from any app, when you choose it) open the same panel with one ranked list of places, tabs, notes, commands and settings. ⌘L starts with the page's address selected and opens what you choose in this tab; the others open a new tab. One input, at most eight results in up to three groups, headings only when more than one shows. Row one is a command you named, the address to open, or the search with your engine. `>` narrows to commands and `@` to one place; neither is needed. Local results paint first; once you move the selection nothing new appears above it. Each row has a type icon; commands show keycaps; a result found only by meaning says "by meaning"; the footer names ⌘↩ Glance, ⇧↩ Split and ⌥↩ New tab for pages.
+- Every command, setting, utility and connected tool is in Lima Search, one right-click or one visible control away. A command runs once per invocation; its result page shows the stored result, so reopening the tab never runs it again.
 - Tab and page menus keep Zen's order, with at most three Lima items at the bottom ([browser overrides](docs/architecture/browser-overrides.md)).
 
 ## Screens and states
@@ -71,14 +71,14 @@ Lima is a browser first. Zen's layout is the baseline, and Lima adds only what t
 | Screen | Normal and empty | Loading and failure |
 | --- | --- | --- |
 | Sidebar | Essentials, pinned tabs and folders, the Tabs header, temporary tabs and groups, Zen's New Tab row, the utility bar. An empty section takes no space | A Lima action reports in one toast with a count and Undo |
-| Search and ⌘K | A 560 px panel in the upper fifth with up to eight rows; an empty query shows recent destinations | A command shows its progress, then closes; a failure stays in the panel with Retry |
+| Lima Search | A 560 px panel in the upper fifth with up to eight rows; an empty query shows recent destinations and recent commands together | A command shows its progress, then closes; a failure stays in the panel with Retry |
 | Notebook | A structured editor in an ordinary tab, Quick Note (⌥⌘N) and Save to Notebook (⌥⌘S); canvases for boards | The layout holds while a note loads; "Couldn't save" stays beside the editor and Lima tries again on its own |
 | Browsing Rewind | Closed and cleared pages for 30 days, with thumbnails, grouped by when they left | An empty timeline says nothing has been closed yet |
 | Cleanup and Clear All | Review shows Before and After; Clear All closes temporary tabs, keeping the one you're on, its split view and live calls | One Undo brings everything back, in its groups, even after a restart |
 | Downloads | A sidebar button with a progress ring and badge; its panel lists files with progress, Show in Finder, Cancel, Retry and Remove | A failed download says so; Retry resumes, or starts again when the site can't resume |
 | Today | Opt-in: weather, calendar, mail from open tabs and recent quick notes, the first time you open Lima each day | Each part that can't load says so on its own |
 | Settings | Ten groups in a left rail with icons, and search; options behind one Advanced disclosure. Groups slide in, disclosures and rows open with a height transition, switches slide, a saved setting shows a small lime check, a setting reached from Search pulses once in lime (all under 220 ms, still under Reduce Motion). Appearance previews on a small sidebar | Disconnected when the runtime doesn't answer, with Check Again |
-| Onboarding | Welcome (Pip, Get Started), Import, Start Browsing, under a minute, in an ordinary tab | An import failure stays on its row |
+| Onboarding | Welcome (Pip, Get Started) and Import, with Start Browsing, under a minute, in an ordinary tab; then the Welcome Tour as coach marks on Lima Search, the sidebar, the broom and Save to Notebook (Next, Back, Skip; again from "tutorial" or Settings → About Lima → Help) | An import failure stays on its row |
 | Old addresses | Links to Lima 5's workspaces, agents, terminal and studios open a page that says where that work lives now | — |
 
 Lima 5's interface (agents, the Companion, workspaces, the terminal, Quick Ask, Image and Screenshot Studio, Scheduled Tasks) is archived in [docs/archive/design-lima5.md](docs/archive/design-lima5.md).

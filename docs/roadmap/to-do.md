@@ -139,7 +139,7 @@ Items:
 - [x] Location: the entitlement on both binaries (the build fails without it), Core Location, the site panel and the blocking bar, and `hardware_session.py`. (`location_access.py`; macOS's real prompt needs a person.)
 - [x] Google through `gws`, run entirely by Lima. (Bundled gws 0.22.5, Apache-2.0, or a checked download with progress; the sign-in sheet; fixed read-only commands; Sign Out; OAuth under Advanced. gws itself still needs a Google client on the Mac: see roadmap-status.md.)
 - [x] MCP: one switch, one disclaimer, one-click installs, the three-part Integrations page (no sheets; 6.1.0 sign-offs turn the switch on and presets become limits; Disconnect and Block on each row; activity by day with chips; Advanced holds limits, signers and older servers)
-- [ ] One Lima Search surface; the tutorial on demand; coach-mark Welcome Tour.
+- [x] One Lima Search surface; the tutorial on demand; coach-mark Welcome Tour. (⌘T, ⌘K, ⌘L and ⌘Space open one panel and one ranked list; a command you name leads; `>` narrows; ⌘L opens in this tab; the separate palette and its styles are gone; "tutorial", "tour", "onboarding", "welcome", "help" and Settings → About Lima → Help start the coach marks, also after Import; Zen's address field is one Advanced setting away)
 - [x] Censor Mode locked (unlock to turn off, remembers the method, survives restart). (PIN, Touch ID or Mac password on every way off; first-time PIN sheet; `censor_locked.py`.)
 - [x] Shift-click opens Glance (it grows from the link). Zen's own ⇧ key, kept by Lima as a setting (Browsing → Advanced); Glance grows from the link and shrinks back; ⌘-click and ⌥-click unchanged (`tabs_sidebar.py`).
 - [ ] Document viewers (Word, Excel, slides, Markdown, EPUB, HEIC, code, ZIP) with one viewer bar, and the file types registered.
@@ -164,5 +164,7 @@ Items:
   - [x] Sidebar stream: 2.4 tab hover previews (last visited, energy and snooze in the preview's one line).
 - [ ] Suggested additions (visual improvements and functions).
   - [x] Sidebar stream: one signal light, one set of tab-row states, folder colour strips, trackpad feedback (needs a person to feel it), find in the sidebar, the recent-tabs switcher (hold ⌃Tab), low-power awareness, learned folder suggestions on new tabs.
+  - [x] Lima Search: richer rows (type badges, keycaps, answer cards, open-tab pictures), result actions in the footer (⌘↩ Glance, ⇧↩ Split, ⌥↩ New tab), the undo history (last 20, each with Undo) and ⌘Z for browser actions (a closed tab comes back in its folder), coach marks instead of tour pages, Translate in Lima Search and the site panel (Firefox's on-device translation)
 - [ ] ⌘Z undoes the last browser action when you're not typing: reopens a closed tab where it was, and undoes Clear All, Cleanup and moves. It shares one stack with Undo history in Lima Search. (Liam, Dec 4)
   - [x] Settings with a left rail and live previews (an icon per group, animated transitions, a small Lima window previewing theme, width, tab size, domains, guides and close buttons)
+  - [x] 2.7 Search results by meaning: a quiet "by meaning" label on a result found only by meaning (the runtime says which); your words marked in a place's name

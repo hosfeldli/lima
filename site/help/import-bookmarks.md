@@ -5,7 +5,7 @@ summary: Bring your bookmarks from Safari, Chrome, Arc, Brave, Edge, Firefox or 
 Lima can import bookmarks from **Safari, Chrome, Arc, Brave, Edge, Firefox and Zen**. It reads the other browser's files on your Mac only when you ask, and nothing is uploaded.
 
 ## Import
-1. On the Welcome page, choose **Import browser data…**. Later, open ⌘K and type **Import**.
+1. On the Welcome page, choose **Get Started**; the next step lists your browsers. Later, open Lima Search and type **Import**.
 2. Pick the browser to import from.
 3. Confirm, and your bookmarks appear in Lima.
 

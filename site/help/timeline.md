@@ -5,7 +5,7 @@ summary: Find pages you visited, closed or cleared, bring back all or some of th
 Browsing Rewind is one timeline of the pages you visited, closed, cleared or let Cleanup archive, grouped into sessions, with a small picture of each page and the folder it was in. It keeps 30 days on your Mac, encrypted; you can choose a week, 90 days or a year instead.
 
 ## Open it
-Run **Browsing Rewind** from ⌘K, or choose it in the History menu. Settings → Organization → **Recently Cleared** opens it too.
+Run **Browsing Rewind** from Lima Search, or choose it in the History menu. Settings → Organization → **Recently Cleared** opens it too.
 
 ## Find a page
 - Type in the search field to match a title, an address, a site or a folder. Add a day to narrow it down: "swift yesterday", "recipes monday", "dec 2" or "2026-12-02". A word that names a day still finds pages with that word in them.
@@ -18,7 +18,7 @@ Run **Browsing Rewind** from ⌘K, or choose it in the History menu. Settings �
 - ⌘-click pages to choose several. A bar at the bottom offers **Restore**, **Restore Into Folder…** and **Save as Session…**; press Esc to let go of them.
 - A session's **⋯** menu has **Choose Pages…**, **Restore Into Folder…** (the pages come back in a new folder you name, and you stay on the tab you were on) and **Save Session…**.
 
-To reopen just the tab you closed a moment ago, press **⇧⌘T** as in any browser. After a restart, **Undo Last Cleanup or Clear All** in ⌘K (or **Restore Last Clear All** under the broom's arrow) brings back your last Clear All of the past day, in its order and groups, with each page's history and its name.
+To reopen just the tab you closed a moment ago, press **⇧⌘T** as in any browser. After a restart, **Undo Last Cleanup or Clear All** in Lima Search (or **Restore Last Clear All** under the broom's arrow) brings back your last Clear All of the past day, in its order and groups, with each page's history and its name.
 
 ## Coming back
 Above the timeline, **Coming back** keeps what's waiting for you in one place: the tabs you snoozed, in the order they wake, each with when it comes back (**Open Now** brings one back at once), and your saved sessions. A tab due within the hour has a small lime dot.
