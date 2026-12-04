@@ -6,7 +6,7 @@
  *
  * Also the two Settings → Integrations cards it shares a bridge with:
  * Google Mail & Calendar, and Today. */
-import { bridge, el, errorText, icon, onEvent, relativeTime, setPage } from "./lib.js";
+import { bridge, debounce, el, errorText, icon, onEvent, relativeTime, setPage } from "./lib.js";
 import { agenda, greeting, meetingTime } from "./today.sys.mjs";
 
 const ask = (kind, payload = {}) => bridge.browser(kind, payload);
@@ -156,7 +156,8 @@ export async function renderToday(app) {
     } finally { drawing = false; first = false; }
   }
   await draw();
-  const off = onEvent(message => { if (["today.changed", "notes.changed"].includes(message.event)) draw(); });
+  const drawSoon = debounce(draw, 300);
+  const off = onEvent(message => { if (["today.changed", "notes.changed"].includes(message.event)) drawSoon(); });
   // Fresh when you look at it, and every few minutes while it's open.
   document.addEventListener("visibilitychange", () => { if (!document.hidden) draw(); });
   const timer = setInterval(() => { if (!document.hidden) draw(); }, 5 * 60_000);

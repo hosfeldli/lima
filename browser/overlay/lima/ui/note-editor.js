@@ -509,6 +509,7 @@ export async function renderStructured(app, note, shared) {
     if (viewRef) extras.refreshLinks(viewRef);
   }).catch(() => {});
   loadTitles();
+  const loadTitlesSoon = debounce(loadTitles, 400);
   const find = findPlugin(PM);
   let typed = null;
   let timing = null;
@@ -1792,7 +1793,8 @@ export async function renderStructured(app, note, shared) {
   // Remote edits (an agent, another window) show while you're not editing.
   // A locked note's event carries no text, so it never replaces yours.
   const unsubscribe = onEvent(message => {
-    if (message.event === "notes.changed" && message.data.id !== note.id) loadTitles();
+    // Many notes changing at once (an app filling the Notebook) reloads titles once.
+    if (message.event === "notes.changed" && message.data.id !== note.id) loadTitlesSoon();
     if (message.event === "notes.changed" && message.data.id === note.id && message.data.revision > note.revision &&
         !dirty && !sourceMode && !view.hasFocus() && !message.data.secured) {
       note = message.data;

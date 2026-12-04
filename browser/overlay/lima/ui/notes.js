@@ -2142,7 +2142,8 @@ function backlinksSection(note) {
       item.context ? el("span", { class: "note-backlink-context", text: item.context }) : null))));
   }
   load();
-  const off = onEvent(message => { if (message.event === "notes.changed" && message.data?.id !== note.id) load(); });
+  const loadSoon = debounce(load, 400);
+  const off = onEvent(message => { if (message.event === "notes.changed" && message.data?.id !== note.id) loadSoon(); });
   window.addEventListener("pagehide", off, { once: true });
   return section;
 }
@@ -2189,7 +2190,8 @@ function relatedSection(note) {
   section.addEventListener("toggle", () => { if (section.open) load(); });
   // The count shows without opening; links found later update it.
   load();
-  const off = onEvent(message => { if (message.event === "notes.relationsChanged" || (message.event === "notes.changed" && message.data?.id !== note.id)) load(); });
+  const loadSoon = debounce(load, 400);
+  const off = onEvent(message => { if (message.event === "notes.relationsChanged" || (message.event === "notes.changed" && message.data?.id !== note.id)) loadSoon(); });
   window.addEventListener("pagehide", off, { once: true });
   return section;
 }
