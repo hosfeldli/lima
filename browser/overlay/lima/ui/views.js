@@ -9,7 +9,7 @@ import { appearancePreview } from "./settings-preview.js";
 import { UTILITY_SHORTCUTS, utilityLayout } from "./sidebar-appearance.sys.mjs";
 /* Smaller Lima surfaces, each its own tab. */
 import { deviceFailure } from "./device-check.sys.mjs";
-import { bar, bridge, call, el, errorText, icon, limaMark, markdown, onEvent, prefs, relativeTime, setPage, keepDraft } from "./lib.js";
+import { bar, bridge, call, el, errorText, icon, limaMark, markdown, onEvent, prefs, relativeTime, setPage, keepDraft, viewTransition } from "./lib.js";
 import { notesSettings } from "./notes.js";
 import { resultView } from "./components.js";
 import { sidebarFeatureCards } from "./sidebar-settings.js";

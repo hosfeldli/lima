@@ -12,7 +12,7 @@
  * timers. What it learned only ranks and places; Folder Rules win, and it
  * never closes, deletes or unloads anything you hadn't already set up. */
 
-import { LEARNING_PREF } from "resource://lima/ui/learning.sys.mjs";
+import { LEARNING_PREF, countFiled } from "resource://lima/ui/learning.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -43,6 +43,26 @@ function sync() {
   synced = enabled;
   if (!enabled) revisitCache.clear();
   lazy.LimaBridge.request("learning.setEnabled", { enabled }).catch(error => { synced = null; log(error); });
+}
+
+/** Tabs Cleanup filed by what Lima learned, today and yesterday only, for
+ * Today's "Filed 6 tabs the way you do". A count, nothing about the tabs. */
+const FILED_PREF = "lima.learning.filedByDay";
+const dayKey = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+function days() {
+  const now = new Date();
+  const before = new Date(now);
+  before.setDate(before.getDate() - 1);
+  return { day: dayKey(now), yesterday: dayKey(before) };
+}
+function readFiled() {
+  try { return JSON.parse(Services.prefs.getStringPref(FILED_PREF, "{}")) ?? {}; } catch { return {}; }
+}
+function countFiledToday(add) {
+  const { day, yesterday } = days();
+  const next = countFiled(readFiled(), day, yesterday, add);
+  next[day] = Math.max(0, next[day]);
+  Services.prefs.setStringPref(FILED_PREF, JSON.stringify(next));
 }
 
 function record(win, data) {
@@ -110,12 +130,23 @@ export const LimaLearning = {
     }
   },
 
-  /** Cleanup filed this tab by what Lima learned. */
-  placed(tab, folderId) { learnedPlace.set(tab, folderId); },
+  /** Cleanup filed this tab by what Lima learned (Today counts them). */
+  placed(tab, folderId) {
+    learnedPlace.set(tab, folderId);
+    countFiledToday(1);
+  },
+
+  /** How many tabs Cleanup filed by what Lima learned, today and yesterday. */
+  filedSinceYesterday() {
+    const { day, yesterday } = days();
+    const record = readFiled();
+    return (Number(record[day]) || 0) + (Number(record[yesterday]) || 0);
+  },
 
   /** You undid a Cleanup: each tab it filed by what Lima learned teaches
    * that the folder was wrong for it. */
   undone(win, learned = []) {
+    if (learned.length) countFiledToday(-learned.length);
     for (const { url, title, folder } of learned) record(win, { kind: "unfiled", tabs: [{ id: url, url, title }], folder });
   },
 

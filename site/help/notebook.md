@@ -34,9 +34,9 @@ Right-click a tab for **Remind Me ▸**. macOS asks once before Lima can add to 
 Private windows never save to the Notebook.
 
 ## Save a recipe
-On a recipe page, right-click and choose **Save Recipe to Notebook**, or run **Save Recipe to Notebook** from ⌘K. Lima reads the recipe on your Mac, from the data the site publishes for search engines or from the page's own Ingredients and Method, and files it under **Recipes** with its photo.
+When a page is a recipe, a small **Recipe** chip appears in the address field and pulses once in lime (once a day for each site; it never covers the page). Click it for **Save to Notebook**, **Cooking View** (saves it and starts Cook along) and **Print**. You can also right-click and choose **Save Recipe to Notebook**, or run it from ⌘K. Lima reads the recipe on your Mac, from the data the site publishes for search engines or from the page's own Ingredients and Method, and files it under **Recipes** with its photo.
 
-A saved recipe shows the key facts, ingredients you can tick off and rescale (Metric or US), and the method with a timer on every time a step mentions: click one to start it, again to pause, and the arrow to reset. Timers keep running when you switch tabs or reload, and when one finishes Lima plays a soft chime and shows a notice without taking focus (run **Recipe Timer Sound** from ⌘K to turn the chime off or on). **Cook along** takes you through the steps one at a time and moves on when a step's timer ends. The **Timeline** shows the whole recipe in time, with hands-off waits hatched, and the **Appendix** keeps notes, storage and make-ahead tips, swaps, equipment, nutrition and the recipe's details.
+A saved recipe shows the key facts, ingredients you can tick off and rescale (Metric or US), and the method with a timer on every time a step mentions: click one to start it, again to pause, and the arrow to reset. Timers keep running when you switch tabs or reload, and when one finishes Lima plays a soft chime and shows a notice without taking focus (run **Recipe Timer Sound** from ⌘K to turn the chime off or on). **Cook along** takes you through the steps one at a time and moves on when a step's timer ends. The **Timeline** shows the steps in order on one line, each as long as it takes, with hands-off waits hatched and the step you're cooking in lime, and the **Appendix** keeps notes, storage and make-ahead tips, swaps, equipment, nutrition and the recipe's details.
 
 ## Find a note
 Press **⌘T** and type any word from the note. Type `@notes` first to search only notes.
@@ -76,7 +76,7 @@ Type **@** to add a value, slider, switch, choice or date, or a result computed 
 - Drag notes onto a folder, and folders onto each other to nest them. Tick notes (or ⌘-click them) to move, pin, archive or delete several at once; one Undo puts them back.
 - **Pin** keeps a note at the top of its folder.
 - Add **tags** under a note's title. Filter the Notebook with words, `#tag`, `in:Folder`, `edited:7d`, `is:pinned` or `is:favorite`, and **Save Filter** keeps a filter as a collection.
-- **Check Links** lists `[[links]]` to notes that don't exist, with the closest match to link to or a button to create the note. **Graph** shows how your notes link.
+- **Check Links** lists `[[links]]` to notes that don't exist, with the closest match to link to or a button to create the note. **Graph** shows your notes as one map: choose a note to stand on it, and its links, backlinks and notes related by meaning (dashed) come forward, with the accent only on that note. Double-click a note, or **Open** on its card, to open it.
 - **Merge into Another Note…** moves a note's text into another under its title, points links at the note it joined, and moves it to the trash, with Undo.
 - **Empty Trash** deletes everything in the trash for good.
 
@@ -98,6 +98,15 @@ Select text on a page and choose **Highlight** from the right-click menu or ⌘K
 
 ## Quick Note
 **⌥⌘N** opens a Quick Note in split view next to the page you're reading; **⌘W** closes just the note. In Settings → Notes you can have it open in its own tab or in a small floating window that stays above other apps. **Quick Note from any app** there gives it a shortcut that works everywhere; it's off until you choose one, and Lima comes forward only when you press it.
+
+## Share a note
+Choose **Share…** from a note's **⋯** menu. Pick how it goes, and the sheet shows what the reader will see and says plainly what's left out:
+- **Link**: a read-only page anyone with the link can open. The note travels inside the link (after the #, which browsers never send to a server), so small copies of its images come along while the link stays under its size limit.
+- **PDF**, **Markdown** or **HTML**: a file in Downloads, with images included.
+- **macOS Share**: AirDrop, Messages, Mail and Notes, through the Mac's own Share menu. The note goes as a PDF.
+- **Copy**: rich text with formatting and images, for pasting into email or documents.
+
+A locked note can't be shared until you remove its lock.
 
 ## Export and back up
 Open a note's menu to export it as Markdown, PDF, HTML or plain text. Settings → Data & Backup exports every note as Markdown files with their images, and lists the daily encrypted backups Lima keeps for a week. **Check** confirms a backup opens with your Mac's key and has the pictures its notes use, without changing anything.

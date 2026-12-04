@@ -267,3 +267,47 @@ export function noteLinkChoices(targets, query, { exclude = null, limit = 8 } = 
     .slice(0, limit)
     .map(entry => ({ label: entry.title, detail: entry.duplicate ? (entry.folder ? entry.folder.replace(/\//g, " › ") : "Inbox") : "", link: entry.link, id: entry.id }));
 }
+
+/** How each note relates to `focus` in the Notebook graph: `links` (the
+ * focus links to them), `backlinks` (they link to it) and `meaning` (alike
+ * in meaning, from `meaning` edges). A note linked both ways is in both;
+ * one already linked isn't also listed by meaning. */
+export function graphNeighbors(edges, focus) {
+  const links = new Set(), backlinks = new Set(), meaning = new Set();
+  for (const edge of edges ?? []) {
+    if (edge.meaning) {
+      if (edge.from === focus) meaning.add(edge.to);
+      else if (edge.to === focus) meaning.add(edge.from);
+      continue;
+    }
+    if (edge.from === focus) links.add(edge.to);
+    if (edge.to === focus) backlinks.add(edge.from);
+  }
+  for (const id of [...links, ...backlinks]) meaning.delete(id);
+  return { links: [...links], backlinks: [...backlinks], meaning: [...meaning] };
+}
+
+/** Notes alike in meaning to `focus`, from its related list (the language
+ * models' suggestions), as graph edges. */
+export function meaningEdges(related, focus) {
+  return (related ?? []).filter(item => item?.suggested && /meaning/i.test(item.reason ?? "") && item.noteId && item.noteId !== focus)
+    .map(item => ({ from: focus, to: item.noteId, title: item.title ?? "", meaning: true }));
+}
+
+/** Research board templates (LimaNotes ResearchBoard.Template): the names
+ * of a board's four columns, left to right, so a board reads the same
+ * whichever app built it. Kept as a `board:<id>` tag; Explore by default. */
+export const BOARD_TEMPLATES = {
+  explore: ["Question", "Sources", "Evidence", "Answer"],
+  compare: ["Brief", "Sources", "Options", "Verdict"],
+  decide: ["Decision", "Inputs", "Options", "Recommendation"],
+  review: ["Question", "Papers", "Findings", "Synthesis"],
+  plan: ["Goal", "References", "Plan", "Next steps"],
+};
+export const BOARD_COLUMN = { left: 48, top: 48, width: 300, gap: 32 };
+
+/** A board's template and its columns: [{ name, x, y, width }]. */
+export function boardLanes(tags = []) {
+  const id = (tags ?? []).map(tag => /^board:(\w+)$/.exec(tag)?.[1]).find(name => name && BOARD_TEMPLATES[name]) ?? "explore";
+  return { template: id, lanes: BOARD_TEMPLATES[id].map((name, index) => ({ name, x: BOARD_COLUMN.left + index * (BOARD_COLUMN.width + BOARD_COLUMN.gap), y: BOARD_COLUMN.top - 32, width: BOARD_COLUMN.width })) };
+}

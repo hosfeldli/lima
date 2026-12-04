@@ -111,3 +111,22 @@ export function meetingTime(meeting, now = Date.now()) {
   if (meeting.startsAt <= now && meeting.endsAt && meeting.endsAt > now) return `Now · until ${format(meeting.endsAt)}`;
   return meeting.endsAt ? `${format(meeting.startsAt)} – ${format(meeting.endsAt)}` : format(meeting.startsAt);
 }
+
+/** The day at a glance, under the greeting: "3 meetings, the next at
+ * 10:00 AM · 12 unread". Only what Today actually has; "" when it has
+ * nothing to say (no calendar or mail connected). */
+export function glanceLine(data, now = Date.now()) {
+  const parts = [];
+  if (data?.google?.enabled || data?.calendarApp?.on) {
+    const { today } = agenda(data.meetings ?? [], now);
+    if (!today.length) parts.push("A clear calendar");
+    else {
+      const next = today.find(meeting => !meeting.allDay && meeting.startsAt > now);
+      const time = next && new Date(next.startsAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+      parts.push(`${today.length} ${today.length === 1 ? "meeting" : "meetings"}${time ? `, the next at ${time}` : ""}`);
+    }
+  }
+  const unread = data?.google?.mail?.unread;
+  if (Number.isFinite(unread)) parts.push(unread ? `${unread} unread` : "Inbox zero");
+  return parts.join(" · ");
+}

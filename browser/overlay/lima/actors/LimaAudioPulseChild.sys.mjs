@@ -1,13 +1,16 @@
-/* How loud a tab's music is, for the sidebar's notes (ui/music-pulse.sys.mjs).
+/* A tab's beats, for the sidebar's notes (ui/music-pulse.sys.mjs).
  *
  * Runs only while the sidebar asks (Start/Stop from LimaAudioPulseParent):
  * the music player is visible, this tab is the one it shows and it's playing.
  * It reads a copy of the playing element's sound (mozCaptureStream, which
  * leaves the page's own playback and Web Audio untouched) through an
- * AnalyserNode that isn't connected to any output, and sends only loudness
- * numbers, a few times a second. Nothing is recorded or kept. Media from
- * another site without CORS reads as silence; the notes then keep a gentle
- * default time. */
+ * AnalyserNode that isn't connected to any output. It listens for beats
+ * itself and sends each one the moment it hears it (so the note leaves within
+ * a frame), plus the song's pulse a few times a second. Nothing is recorded or
+ * kept. Media that can't be read (DRM, or another site's audio without CORS)
+ * reads as silence; the status then says so and the notes follow the tempo. */
+
+import { PulseTracker, loudness } from "resource://lima/ui/music-pulse.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -15,8 +18,10 @@ ChromeUtils.defineESModuleGetters(lazy, {
   setInterval: "resource://gre/modules/Timer.sys.mjs",
 });
 
-const SAMPLE_MS = 50;
-const SEND_EVERY = 5;
+const SAMPLE_MS = 25;
+const STATUS_MS = 250;
+// Playing but silent this long: the sound can't be read.
+const SILENT_MS = 1500;
 // Stops by itself if the sidebar goes quiet (a lost Stop, a closed window).
 const LEASE_MS = 8000;
 
@@ -31,7 +36,10 @@ export class LimaAudioPulseChild extends JSWindowActorChild {
   start() {
     this.leaseUntil = Date.now() + LEASE_MS;
     if (this.timer) return;
-    this.readings = [];
+    this.tracker = new PulseTracker();
+    this.lastStatus = 0;
+    this.heardAt = Date.now();
+    this.playingSince = null;
     this.timer = lazy.setInterval(() => this.sample(), SAMPLE_MS);
   }
 
@@ -80,20 +88,33 @@ export class LimaAudioPulseChild extends JSWindowActorChild {
   }
 
   sample() {
-    if (Date.now() > this.leaseUntil) { this.stop(); return; }
+    const now = Date.now();
+    if (now > this.leaseUntil) { this.stop(); return; }
     let media = this.element;
     if (!media || media.paused || media.ended) media = this.playing();
-    if (!media) { this.release(); return; }
+    if (!media) { this.release(); this.playingSince = null; this.status(now, null); return; }
     if (media !== this.element) this.connect(media);
-    if (!this.analyser) return;
-    this.analyser.getFloatTimeDomainData(this.buffer);
-    const data = Cu.waiveXrays(this.buffer);
-    let sum = 0;
-    for (let index = 0; index < data.length; index++) sum += data[index] * data[index];
-    this.readings.push(Math.round(Math.sqrt(sum / data.length) * 10000) / 10000);
-    if (this.readings.length >= SEND_EVERY) {
-      this.sendAsyncMessage("LimaAudioPulse:Levels", { rms: this.readings, interval: SAMPLE_MS });
-      this.readings = [];
+    this.playingSince ??= now;
+    let rms = 0;
+    if (this.analyser) {
+      this.analyser.getFloatTimeDomainData(this.buffer);
+      const data = Cu.waiveXrays(this.buffer);
+      let sum = 0;
+      for (let index = 0; index < data.length; index++) sum += data[index] * data[index];
+      rms = Math.sqrt(sum / data.length);
+      if (rms > 1e-4) this.heardAt = now;
+      if (this.tracker.feed(rms, now)) {
+        this.sendAsyncMessage("LimaAudioPulse:Beat", { strength: this.tracker.strength, level: loudness(rms), pulse: this.tracker.pulse });
+      }
     }
+    // Playing for a while with nothing to hear: DRM or another site's audio.
+    const readable = !!this.analyser && (now - this.heardAt < SILENT_MS || now - this.playingSince < SILENT_MS);
+    this.status(now, readable);
+  }
+
+  status(now, readable) {
+    if (now - this.lastStatus < STATUS_MS) return;
+    this.lastStatus = now;
+    this.sendAsyncMessage("LimaAudioPulse:Status", { readable, pulse: this.tracker.pulse, intensity: this.tracker.intensity });
   }
 }

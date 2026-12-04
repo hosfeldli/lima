@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  agenda, dayKey, dueToday, forecastURL, geocodeURL, greeting, meetingTime, readForecast, readPlaces, temperatureUnit, weatherFor,
+  agenda, dayKey, dueToday, forecastURL, geocodeURL, glanceLine, greeting, meetingTime, readForecast, readPlaces, temperatureUnit, weatherFor,
 } from "../overlay/lima/ui/today.sys.mjs";
 
 test("a Lima day starts at 4 AM, and Today shows once in it", () => {
@@ -70,4 +70,15 @@ test("the agenda: what's left today, or tomorrow's first", () => {
   assert.equal(meetingTime(meetings[1], at(10, 10)), "Now · until 10:30 AM");
   assert.equal(meetingTime(meetings[2], now), "12:00 PM – 1:00 PM");
   assert.equal(meetingTime(meetings[3], now), "All day");
+});
+
+test("the day at a glance says only what Today has", () => {
+  const now = new Date(2026, 11, 3, 10, 15).getTime();
+  const at = (h, m = 0) => new Date(2026, 11, 3, h, m).getTime();
+  const meetings = [{ title: "Standup", startsAt: at(10), endsAt: at(10, 30) }, { title: "Lunch", startsAt: at(12), endsAt: at(13) }];
+  assert.equal(glanceLine({ google: { enabled: true, mail: { unread: 12 } }, calendarApp: { on: false }, meetings }, now),
+    "2 meetings, the next at 12:00 PM · 12 unread");
+  assert.equal(glanceLine({ google: { enabled: false }, calendarApp: { on: true }, meetings: [] }, now), "A clear calendar");
+  assert.equal(glanceLine({ google: { enabled: true, mail: { unread: 0 } }, calendarApp: { on: false }, meetings: [] }, now), "A clear calendar · Inbox zero");
+  assert.equal(glanceLine({ google: { enabled: false }, calendarApp: { on: false }, meetings }, now), "", "nothing connected, nothing claimed");
 });

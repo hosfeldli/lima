@@ -1069,7 +1069,7 @@ export async function renderStructured(app, note, shared) {
     { label: "Merge into Another Note…", icon: "note", disabled: !!note.secured, run: mergeInto, keepFocus: true },
     note.secured ? { label: "Lock Now", icon: "lock", run: () => relockNote() } : { label: "Lock Note…", icon: "lock", run: () => lockNote() },
     ...(note.secured ? [{ label: "Remove Lock", icon: "lock", run: () => unlockForGood() }] : []),
-    { label: "Copy share link", icon: "link", run: () => shareNote(draft(), status) },
+    { label: "Share…", icon: "send", run: () => shareNote(draft(), status, { note, body: view.dom, notebook, removeLock: note.secured ? () => unlockForGood() : null }) },
     "-",
     { label: "Export as Markdown", icon: "download", run: () => exportNote("md") },
     { label: "Export as PDF", icon: "download", run: () => notebook("pdf", { title: title.value.trim() || "Untitled" }) },

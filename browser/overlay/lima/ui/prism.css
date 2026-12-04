@@ -1205,6 +1205,11 @@ button.note-value-button[data-error] { background: transparent; color: var(--ink
 
 /* Research boards: cards by kind, curved links, a selection toolbar. */
 .research-surface { transform-origin: 0 0; }
+/* A board's four columns, named by its layout (Explore, Compare, Decide,
+   Review, Plan), above where each kind of card goes. */
+.research-lane { position: absolute; height: 22px; display: flex; align-items: center; gap: 8px; pointer-events: none;
+  color: var(--ink-3); font-size: 11px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
+.research-lane::after { content: ""; flex: 1; height: 1px; background: var(--lima-hairline, var(--line)); }
 .research-wrap[hidden], .research-document[hidden] { display: none; }
 .research-zoom { min-width: 4ch; text-align: center; font-variant-numeric: tabular-nums; }
 .research-card {
@@ -1294,6 +1299,32 @@ a.note-link:hover { border-bottom-style: solid; }
   box-shadow: var(--shadow-1); cursor: pointer;
 }
 .note-graph-node.center { padding: 9px 16px; border-color: var(--ink); font-size: 14px; font-weight: 650; }
+/* The Notebook graph's one accent: the note you're on. Its links and
+   backlinks come forward with arrows; notes alike in meaning are dashed;
+   everything else steps back. */
+.note-graph-edge { transition: opacity 180ms ease, stroke-opacity 180ms ease; }
+.note-graph-edge.meaning { stroke-dasharray: 3 5; stroke-opacity: .35; }
+.note-graph-edge:is(.link, .backlink) { stroke-opacity: .8; stroke-width: 1.8; }
+.note-graph-edge.faded { opacity: .25; }
+.note-graph-node { transition: opacity 180ms ease, border-color 180ms ease, background-color 180ms ease; }
+.note-graph-node.faded { opacity: .4; }
+.note-graph-node.focus { padding: 8px 15px; border-color: var(--lima-signal); background: var(--lima-signal-fill); color: var(--ink);
+  font-size: 14px !important; font-weight: 650; box-shadow: 0 0 0 3px var(--lima-signal-fill), var(--shadow-1); z-index: 1; }
+.graph-focus-card { position: absolute; inset: auto auto 12px 12px; width: min(300px, 40%); max-height: 60%; overflow: auto; padding: 12px 14px;
+  border: 1px solid var(--line); border-radius: var(--lima-radius-sheet); background: var(--paper); box-shadow: var(--shadow-3); display: grid; gap: 10px;
+  view-transition-name: graph-card; }
+.graph-focus-card[hidden] { display: none; }
+.graph-focus-card header { display: flex; align-items: center; gap: 8px; }
+.graph-focus-card header strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.graph-focus-card p { margin: 0; font-size: var(--t-sm); }
+.graph-focus-group h3 { margin: 0 0 4px; font-size: var(--lima-text-section, 11px); font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--ink-3); }
+.graph-focus-group ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.graph-focus-group button.link { border: 0; background: none; padding: 2px 0; color: var(--ink); font: 500 13px var(--font); cursor: pointer; text-align: start; }
+.graph-focus-group button.link:hover { text-decoration: underline; }
+.graph-legend { display: inline-flex; gap: 12px; font-size: 12px; }
+.graph-key::before { content: ""; display: inline-block; width: 16px; height: 0; margin-inline-end: 5px; vertical-align: middle; border-top: 1.5px solid currentColor; }
+.graph-key.meaning::before { border-top-style: dashed; }
+.graph-key.backlink::before { width: 12px; border-top-width: 1.5px; box-shadow: none; }
 .note-graph-node:hover, .note-graph-node:focus-visible { border-color: var(--ink); outline: none; }
 
 /* Saved recipes (recipe-view.js): the photo, key facts, ingredients and
@@ -1370,17 +1401,17 @@ a.note-link:hover { border-bottom-style: solid; }
 :is(.rich-artifact.recipe-block, .cooking-mode) .recipe-timer-reset { display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ink-3); cursor: pointer; }
 :is(.rich-artifact.recipe-block, .cooking-mode) .recipe-timer-reset:hover { background: var(--panel); color: var(--ink); }
 :is(.rich-artifact.recipe-block, .cooking-mode) .recipe-timer-reset[hidden] { display: none; }
-:is(.rich-artifact.recipe-block, .cooking-mode) .recipe-timeline { display: grid; gap: 4px; }
-:is(.rich-artifact.recipe-block, .cooking-mode) .recipe-timeline-row { display: grid; grid-template-columns: 22px 1fr; align-items: center; gap: 8px; }
-:is(.rich-artifact.recipe-block, .cooking-mode) .recipe-timeline-step { color: var(--ink-3); font: 600 13px/1 var(--recipe-serif); text-align: end; }
-:is(.rich-artifact.recipe-block, .cooking-mode) .recipe-timeline-track { position: relative; height: 22px; border-radius: 6px; background: color-mix(in srgb, var(--ink) 4%, transparent); }
-:is(.rich-artifact.recipe-block, .cooking-mode) .recipe-timeline-bar { position: absolute; inset-block: 0; min-width: 4px; display: flex; align-items: center; overflow: hidden; border-radius: 6px; background: var(--ink); color: var(--paper); }
-:is(.rich-artifact.recipe-block, .cooking-mode) .recipe-timeline-bar[data-kind="passive"] { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ink) 42%, transparent) 0 4px, color-mix(in srgb, var(--ink) 16%, transparent) 4px 9px); color: var(--ink); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 35%, transparent); }
+/* The timeline: one line of steps in order, each sized to its time. It wraps only when the steps don't fit. */
+:is(.rich-artifact.recipe-block, .cooking-mode) .recipe-timeline { display: grid; gap: 8px; }
+:is(.rich-artifact.recipe-block, .cooking-mode) .recipe-timeline-line { display: flex; flex-wrap: wrap; gap: 3px; --gaps: calc((var(--steps, 1) - 1) * 3px); }
+:is(.rich-artifact.recipe-block, .cooking-mode) .recipe-timeline-bar { box-sizing: border-box; flex: 0 1 auto; inline-size: max(34px, calc((100% - var(--gaps)) * var(--share, 0.1))); block-size: 26px; display: flex; align-items: center; gap: 5px; padding: 0 7px; overflow: hidden; border-radius: 6px; background: color-mix(in srgb, var(--ink) 80%, transparent); color: var(--paper); transition: background-color 180ms ease, color 180ms ease; }
+:is(.rich-artifact.recipe-block, .cooking-mode) .recipe-timeline-bar[data-kind="passive"] { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ink) 34%, transparent) 0 4px, color-mix(in srgb, var(--ink) 12%, transparent) 4px 9px); color: var(--ink); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 30%, transparent); }
 :is(.rich-artifact.recipe-block, .cooking-mode) .recipe-timeline-bar[data-kind="estimated"] { background: transparent; border: 1.5px dashed color-mix(in srgb, var(--ink) 45%, transparent); color: var(--ink-2); }
-:is(.rich-artifact.recipe-block, .cooking-mode) .recipe-timeline-bar[data-current] { outline: 2px solid var(--lima-signal); outline-offset: 1px; }
-:is(.rich-artifact.recipe-block, .cooking-mode) .recipe-timeline-label { padding: 0 6px; font-size: 11px; font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; }
-:is(.rich-artifact.recipe-block, .cooking-mode) .recipe-timeline-axis { display: flex; justify-content: space-between; margin-inline-start: 30px; color: var(--ink-3); font-size: 11px; }
-:is(.rich-artifact.recipe-block, .cooking-mode) .recipe-timeline-legend { display: flex; flex-wrap: wrap; gap: 14px; margin-inline-start: 30px; color: var(--ink-2); font-size: 12px; }
+:is(.rich-artifact.recipe-block, .cooking-mode) .recipe-timeline-bar[data-current] { background: var(--lima-signal); color: var(--paper); box-shadow: none; border-color: transparent; }
+:is(.rich-artifact.recipe-block, .cooking-mode) .recipe-timeline-bar[data-current][data-kind="passive"] { background: repeating-linear-gradient(135deg, var(--lima-signal) 0 4px, color-mix(in srgb, var(--lima-signal) 55%, transparent) 4px 9px); }
+:is(.rich-artifact.recipe-block, .cooking-mode) .recipe-timeline-step { flex: none; font: 700 12px/1 var(--recipe-serif); }
+:is(.rich-artifact.recipe-block, .cooking-mode) .recipe-timeline-label { min-inline-size: 0; overflow: hidden; text-overflow: clip; font-size: 11px; font-weight: 600; opacity: .85; white-space: nowrap; font-variant-numeric: tabular-nums; }
+:is(.rich-artifact.recipe-block, .cooking-mode) .recipe-timeline-legend { display: flex; flex-wrap: wrap; gap: 14px; color: var(--ink-2); font-size: 12px; }
 :is(.rich-artifact.recipe-block, .cooking-mode) .recipe-timeline-legend span::before { content: ""; display: inline-block; width: 18px; height: 9px; margin-inline-end: 6px; border-radius: 3px; vertical-align: -1px; background: var(--ink); }
 :is(.rich-artifact.recipe-block, .cooking-mode) .recipe-timeline-legend [data-kind="passive"]::before { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ink) 42%, transparent) 0 3px, color-mix(in srgb, var(--ink) 16%, transparent) 3px 6px); }
 :is(.rich-artifact.recipe-block, .cooking-mode) .recipe-timeline-legend [data-kind="estimated"]::before { background: transparent; border: 1.5px dashed color-mix(in srgb, var(--ink) 45%, transparent); }
@@ -1460,6 +1491,32 @@ a.note-link:hover { border-bottom-style: solid; }
 .rw-search { flex: 1; min-inline-size: 0; border: 0; outline: 0; background: transparent; color: var(--lima-fg); font: var(--lima-text-label)/1 var(--lima-font); }
 .rw-search::placeholder { color: var(--lima-muted); }
 .rw-toolbar { display: flex; align-items: center; gap: 12px; padding: 10px 32px 6px; flex: none; }
+/* Coming back: snoozed tabs by when they wake, and saved sessions, in one
+   quiet strip above the timeline. A tab due within the hour has a lime dot. */
+.rw-coming { flex: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px 28px; margin: 4px 32px 8px;
+  padding: 12px 16px; border: 1px solid var(--lima-hairline); border-radius: var(--lima-radius-sheet); background: var(--lima-surface); }
+.rw-coming[hidden] { display: none; }
+.rw-coming-group { display: grid; align-content: start; gap: 6px; min-width: 0; }
+.rw-coming-group h2 { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--lima-muted); font-size: var(--lima-text-section, 11px);
+  font-weight: 600; letter-spacing: .03em; text-transform: uppercase; }
+.rw-coming-group h2 .icon { width: 13px; height: 13px; }
+.rw-coming-count { padding: 0 6px; border-radius: 999px; background: var(--lima-state-hover); letter-spacing: 0; }
+.rw-coming-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.rw-coming-tab { display: grid; grid-template-columns: 9.5em minmax(0, 1fr) auto auto; align-items: center; gap: 10px; min-height: 30px; font-size: 13px; }
+.rw-coming-tab + .rw-coming-tab { border-top: 1px solid var(--lima-hairline); }
+.rw-coming-when { display: inline-flex; align-items: center; gap: 6px; color: var(--lima-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rw-coming-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--lima-signal); box-shadow: 0 0 0 3px var(--lima-signal-fill); }
+.rw-coming-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--lima-fg); font-weight: 550; }
+.rw-coming-host { color: var(--lima-muted); font-size: 12px; white-space: nowrap; }
+.rw-coming-tab button { height: 24px; padding: 0 8px; font-size: 12px; }
+.rw-coming-more { margin: 0; font-size: 12px; }
+.rw-coming-saved { display: flex; flex-wrap: wrap; gap: 6px; }
+.rw-coming .rw-coming-session { display: grid; gap: 1px; height: auto; padding: 6px 10px; border: 1px solid var(--lima-hairline); border-radius: var(--lima-radius);
+  background: var(--lima-bg); color: var(--lima-fg); text-align: start; font-weight: normal; }
+.rw-coming .rw-coming-session:hover { background: var(--lima-state-hover); }
+.rw-coming-session strong { font-size: 13px; font-weight: 600; }
+.rw-coming-session .muted { font-size: 12px; }
+@media (max-width: 640px) { .rw-coming { margin-inline: 16px; } .rw-coming-tab { grid-template-columns: 8em minmax(0, 1fr) auto; } .rw-coming-host { display: none; } }
 .rw-filters { display: flex; gap: 2px; padding: 2px; border-radius: calc(var(--lima-radius) + 2px); background: var(--lima-surface); }
 .rw-filters button {
   appearance: none; border: 0; min-block-size: 26px; padding-inline: 11px; border-radius: var(--lima-radius); background: transparent;
@@ -2127,6 +2184,42 @@ button.import-undo:hover { background: color-mix(in srgb, var(--lima-signal) 26%
 .automation-sheet { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 64px); padding: var(--s4); border: 1px solid var(--line);
   border-radius: var(--lima-radius-sheet); background: var(--paper); color: var(--ink); box-shadow: var(--shadow-3); overflow: auto; }
 .automation-sheet::backdrop { background: rgb(0 0 0 / .18); }
+/* Share (ui/note-share.js): the ways to share on the left, a live preview of
+   what the reader sees on the right, and what's left out under it. */
+.share-sheet { width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 64px); padding: 0; border: 1px solid var(--line);
+  border-radius: var(--lima-radius-sheet); background: var(--paper); color: var(--ink); box-shadow: var(--shadow-3); overflow: hidden; }
+.share-sheet[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.share-sheet::backdrop { background: rgb(0 0 0 / .18); }
+@media (prefers-reduced-motion: no-preference) { .share-sheet[open] { animation: permission-in .2s var(--lima-motion-settle, ease); } }
+.share-head { display: flex; align-items: center; gap: var(--s2); padding: var(--s3) var(--s4) var(--s2); }
+.share-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.share-close { padding: 4px; }
+.share-body { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: var(--s3); padding: 0 var(--s4); min-height: 0; }
+@media (max-width: 620px) { .share-body { grid-template-columns: minmax(0, 1fr); } }
+.share-kinds { display: grid; align-content: start; gap: 2px; }
+.share-kind { display: flex; align-items: flex-start; gap: var(--s2); padding: 7px 8px; height: auto; border: 0; border-radius: var(--lima-radius);
+  background: transparent; color: var(--ink); text-align: start; font-weight: normal; white-space: normal; }
+.share-kind:hover { background: var(--lima-state-hover); }
+.share-kind[aria-checked="true"] { background: var(--lima-state-selected, var(--lima-state-hover)); }
+.share-kind > .icon { width: 15px; height: 15px; margin-top: 2px; flex: none; color: var(--ink-2); }
+.share-kind-text { display: grid; gap: 1px; min-width: 0; }
+.share-kind-text strong { font-weight: 600; }
+.share-kind-text small { font-size: var(--t-sm); }
+.share-preview { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: var(--s2); min-height: 0; }
+.share-preview-label { margin: 0; font-size: var(--lima-text-section, 11px); font-weight: 600; letter-spacing: .03em; text-transform: uppercase; }
+.share-preview-page { height: min(320px, 46vh); overflow: auto; padding: 18px 22px; border: 1px solid var(--line); border-radius: var(--lima-radius);
+  background: var(--lima-bg, var(--paper)); font-size: 13px; line-height: 1.5; }
+.share-preview-page img { max-width: 100%; height: auto; border-radius: 6px; }
+.share-preview-page table { border-collapse: collapse; }
+.share-preview-page :is(td, th) { border: 1px solid var(--line); padding: 3px 7px; }
+.share-preview-title { margin: 0 0 8px; font-size: 18px; font-weight: 650; }
+.share-left-out { display: inline-block; padding: 2px 8px; border-radius: 6px; background: var(--lima-state-hover); color: var(--ink-3); font-size: 12px; }
+.share-plain { margin: 0; white-space: pre-wrap; font: inherit; }
+.share-line { margin: 0; color: var(--ink-2); font-size: var(--t-sm); }
+.share-foot { display: flex; align-items: center; gap: var(--s2); padding: var(--s3) var(--s4); }
+.share-message { flex: 1; margin: 0; font-size: var(--t-sm); }
+.share-blocked { display: grid; justify-items: start; gap: var(--s2); padding: 0 var(--s4) var(--s4); }
+.share-blocked p { margin: 0; }
 .automation-sheet > * + * { margin-top: var(--s3); }
 .automation-name { width: 100%; font-size: var(--t-lg) !important; font-weight: 600; }
 .automation-trigger { display: grid; gap: var(--s2); }
@@ -2517,6 +2610,70 @@ button.import-undo:hover { background: color-mix(in srgb, var(--lima-signal) 26%
   .today.enter > :nth-child(4) { animation-delay: 90ms; } .today.enter > :nth-child(5) { animation-delay: 120ms; }
 }
 @keyframes today-in { from { opacity: 0; transform: translateY(4px); } }
+/* The day at a glance, and the first look of the day: a hairline horizon
+   draws out from the middle, the weather rises over it and the greeting
+   settles in. Once a day; later looks just appear. */
+.today-head { position: relative; }
+.today-head h1 { font-size: 34px; }
+.today-glance { margin: 0; color: var(--ink-2); font-size: 15px; }
+.today-horizon { display: block; block-size: 1px; margin-block: var(--s2) 0; background: var(--lima-hairline, var(--line)); transform-origin: 50% 50%; }
+.today-horizon + .today-weather { margin-top: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .today.sunrise .today-horizon { animation: today-horizon 900ms var(--lima-ease, ease) both; }
+  .today.sunrise .today-weather { animation: today-rise 1100ms 250ms cubic-bezier(.2, .7, .2, 1) both; }
+  .today.sunrise .today-weather-icon .icon { animation: today-sun 1400ms 250ms cubic-bezier(.2, .7, .2, 1) both; }
+  .today.sunrise .today-head h1 { animation: today-greet 900ms 120ms var(--lima-ease, ease) both; }
+  .today.sunrise .today-glance { animation: today-in 600ms 600ms var(--lima-ease, ease) both; }
+}
+@keyframes today-horizon { from { transform: scaleX(0); opacity: 0; } }
+@keyframes today-rise { from { opacity: 0; transform: translateY(14px); } }
+@keyframes today-sun { from { transform: translateY(10px) scale(.8); opacity: 0; } 60% { opacity: 1; } }
+@keyframes today-greet { from { opacity: 0; letter-spacing: .03em; filter: blur(2px); } }
+
+/* What Lima learned: the review beside the living network. Lime marks only
+   what Lima learned since yesterday. */
+.learned-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 250px); gap: var(--s4); align-items: center; }
+.today:has(.today-learned) { width: min(760px, 100%); }
+.learned-card:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 700px) { .learned-card { grid-template-columns: minmax(0, 1fr); } }
+.learned-review { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); align-content: start; min-width: 0; }
+.learned-review > p { margin: 0; }
+.learned-lead { font-weight: 600; color: var(--ink); }
+.learned-quiet { color: var(--ink-2); }
+.learned-more { font-size: var(--t-sm); }
+.learned-off .toggle { justify-self: start; }
+.learned-lines { list-style: none; margin: 0; padding: 0; display: grid; }
+.learned-line { display: flex; align-items: center; gap: var(--s2); min-height: 32px; border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+.learned-line:last-child { border-bottom: 0; }
+.learned-mark { flex: none; inline-size: 6px; block-size: 6px; border-radius: 50%; background: var(--ink-3); }
+.learned-line[data-kind="new"] .learned-mark { background: var(--lima-signal); box-shadow: 0 0 0 3px var(--lima-signal-fill); }
+.learned-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.learned-actions { display: flex; gap: 2px; flex: none; opacity: .7; transition: opacity 140ms ease; }
+.learned-line:is(:hover, :focus-within) .learned-actions { opacity: 1; }
+.learned-actions button { padding: 2px 8px; font-size: var(--t-sm); }
+.learned-status:empty { display: none; }
+.learned-figure { margin: 0; }
+.learned-network { display: block; inline-size: 100%; block-size: auto; overflow: visible; }
+.learned-link { fill: none; stroke: color-mix(in srgb, var(--ink) 30%, transparent); stroke-linecap: round; }
+.learned-link.is-new { stroke: var(--lima-signal); }
+.learned-dot { fill: var(--paper, var(--lima-bg)); stroke: var(--ink-2); stroke-width: 1.4; }
+.learned-node.layer-1 .learned-dot { fill: var(--ink-2); stroke: none; }
+.learned-node.is-new .learned-dot { stroke: var(--lima-signal); fill: var(--lima-signal-fill); }
+.learned-pulse { fill: none; stroke: var(--lima-signal); stroke-width: 1.2; opacity: 0; }
+.learned-label { font: 500 10px/1 var(--font, system-ui); fill: var(--ink-2); }
+.learned-node.is-new .learned-label { fill: var(--lima-signal-ink); }
+.learned-signal { fill: var(--ink-2); opacity: .8; }
+@media (prefers-reduced-motion: no-preference) {
+  .learned-network.animate .learned-link { stroke-dasharray: 1; stroke-dashoffset: 1; animation: learned-draw 900ms var(--delay, 0ms) cubic-bezier(.3, .6, .2, 1) forwards; }
+  .learned-network.animate .learned-node { transform-box: fill-box; transform-origin: center; opacity: 0; animation: learned-grow 520ms var(--delay, 0ms) cubic-bezier(.2, .9, .3, 1.2) forwards; }
+  .learned-network.animate .learned-node.is-new .learned-pulse { transform-box: fill-box; transform-origin: center; animation: learned-pulse 1100ms calc(var(--delay, 0ms) + 500ms) ease-out 2 both; }
+  .learned-network.animate .learned-node.layer-1 .learned-dot { transform-box: fill-box; transform-origin: center; animation: learned-breathe 1600ms 1100ms ease-in-out 1; }
+}
+@media (prefers-reduced-motion: reduce) { .learned-signal { display: none; } }
+@keyframes learned-draw { to { stroke-dashoffset: 0; } }
+@keyframes learned-grow { from { opacity: 0; transform: scale(.2); } to { opacity: 1; transform: scale(1); } }
+@keyframes learned-pulse { from { opacity: .9; transform: scale(.6); } to { opacity: 0; transform: scale(1.8); } }
+@keyframes learned-breathe { 50% { transform: scale(1.18); } }
 /* Settings → Shortcuts: whether a global shortcut works, under its card. */
 .settings-pane .shortcut-status > p { margin-block: 2px 0; }
 .settings-pane .shortcut-status .row { margin-block-start: 6px; }
@@ -2756,3 +2913,18 @@ body.note-focus .pm-note > .focus-current { opacity: 1; }
 /* Long Notebook lists: rows off screen skip layout and painting until
    they scroll near (the browser's own virtualization). */
 .notes-index .folder .list > li { content-visibility: auto; contain-intrinsic-size: auto 40px; }
+
+/* View transitions (lib.js viewTransition), where Gecko has them: switching
+   Notebook lists, Rewind filters and days, Settings groups, and moving
+   between notes in the graph. The content slides a few pixels and
+   crossfades in under 220 ms; Reduce Motion skips them entirely. */
+@media (prefers-reduced-motion: no-preference) {
+  .settings-content { view-transition-name: settings-content; }
+  .rw-scroller { view-transition-name: rewind-timeline; }
+  .notes-index { view-transition-name: notebook-list; }
+  ::view-transition-group(*) { animation-duration: 200ms; animation-timing-function: var(--lima-ease, ease); }
+  ::view-transition-old(settings-content), ::view-transition-old(rewind-timeline), ::view-transition-old(notebook-list) { animation: 140ms ease-in both lima-vt-out; }
+  ::view-transition-new(settings-content), ::view-transition-new(rewind-timeline), ::view-transition-new(notebook-list) { animation: 200ms var(--lima-ease, ease) both lima-vt-in; }
+}
+@keyframes lima-vt-out { to { opacity: 0; transform: translateY(-4px); } }
+@keyframes lima-vt-in { from { opacity: 0; transform: translateY(6px); } }

@@ -30,6 +30,50 @@ public enum ResearchBoard {
 
     public static func isBoard(_ note: Note) -> Bool { note.kind == .canvas && note.tags.contains(tag) }
 
+    // MARK: Templates
+
+    /// Lima's layouts for research boards, so a board looks the same and
+    /// reads left to right whichever app (or person) built it. A template
+    /// names the board's four columns; cards still go to the column for
+    /// their kind (`columns`). It's kept as a `board:<id>` tag.
+    public enum Template: String, Codable, Sendable, CaseIterable {
+        case explore, compare, decide, review, plan
+
+        /// The four column headings, left to right.
+        public var lanes: [String] {
+            switch self {
+            case .explore: ["Question", "Sources", "Evidence", "Answer"]
+            case .compare: ["Brief", "Sources", "Options", "Verdict"]
+            case .decide: ["Decision", "Inputs", "Options", "Recommendation"]
+            case .review: ["Question", "Papers", "Findings", "Synthesis"]
+            case .plan: ["Goal", "References", "Plan", "Next steps"]
+            }
+        }
+
+        /// What it's for, for apps choosing one.
+        public var purpose: String {
+            switch self {
+            case .explore: "Open research: a question, what you read, what it shows, the answer"
+            case .compare: "Comparing products or options side by side"
+            case .decide: "Making a decision: inputs, options and a recommendation"
+            case .review: "A literature review: papers, findings and a synthesis"
+            case .plan: "Planning a trip or project: references, the plan and next steps"
+            }
+        }
+
+        public var tag: String { "board:\(rawValue)" }
+    }
+
+    /// The board's template (`explore` when it has none).
+    public static func template(of note: Note) -> Template {
+        note.tags.lazy.compactMap { $0.hasPrefix("board:") ? Template(rawValue: String($0.dropFirst(6))) : nil }.first ?? .explore
+    }
+
+    /// Where a column's heading sits (its left edge, and the line above the cards).
+    public static func lane(_ index: Int) -> (x: Double, y: Double, width: Double) {
+        (left + Double(index) * (columnWidth + columnGap), top - 32, columnWidth)
+    }
+
     // MARK: Cards
 
     /// One card. Only `kind` and `title` are required.

@@ -57,6 +57,19 @@ export function registerCommand(spec) {
   return () => unregisterCommand(spec.id);
 }
 
+/** A shortcut as the runtime stores it ("cmd+shift+2") as macOS menus show
+ * it ("⇧⌘2"), modifiers in Apple's order; "" when it's off. */
+export function shortcutLabel(spec) {
+  const parts = String(spec ?? "").toLowerCase().split("+").map(part => part.trim()).filter(Boolean);
+  if (!parts.length) return "";
+  const symbols = { ctrl: "⌃", control: "⌃", alt: "⌥", option: "⌥", opt: "⌥", shift: "⇧", cmd: "⌘", command: "⌘" };
+  const order = ["⌃", "⌥", "⇧", "⌘"];
+  const mods = parts.filter(part => symbols[part]).map(part => symbols[part]).sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  const key = parts.find(part => !symbols[part]) ?? "";
+  const names = { space: "Space", return: "↩", enter: "↩", escape: "⎋", tab: "⇥" };
+  return `${[...new Set(mods)].join("")}${names[key] ?? key.toUpperCase()}`;
+}
+
 export function registerCommands(specs) {
   const removers = specs.map(registerCommand);
   return () => removers.forEach(remove => remove());

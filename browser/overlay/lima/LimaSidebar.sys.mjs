@@ -570,8 +570,11 @@ function attachDock(win) {
   // above the dock, over the tabs.
   const soundTitle = el(doc, "span", { class: "lima-sound-title" });
   const soundOutputs = el(doc, "div", { class: "lima-audio-outputs lima-sound-outputs", role: "group", "aria-label": "Output" });
+  // When the notes can't hear the song (DRM, another site's audio), they
+  // follow its tempo, and this line says so.
+  const soundMode = el(doc, "p", { class: "lima-sound-mode", hidden: true, text: "Following the tempo" });
   const volumePop = el(doc, "div", { class: "lima-volume-pop", hidden: true, role: "group", "aria-label": "Sound" },
-    el(doc, "div", { class: "lima-sound-now" }, glyph(doc, "audio"), soundTitle),
+    el(doc, "div", { class: "lima-sound-now" }, glyph(doc, "audio"), soundTitle), soundMode,
     el(doc, "div", { class: "lima-volume-row" }, speaker, volume, volumeLabel),
     el(doc, "p", { class: "lima-sound-label", text: "Output" }), soundOutputs);
   const playerHeader = el(doc, "div", { class: "lima-music-row" },
@@ -846,7 +849,7 @@ function attachDock(win) {
     source, bpm: track?.bpm ?? null, browser: browserTab?.isConnected ? browserTab.linkedBrowser : null,
     // The player's own state: a paused tab keeps "soundplaying" a moment longer.
     playing: track?.state === "Playing" && !!sources.firstElementChild?.hasAttribute("data-playing"),
-  }) });
+  }), onMode: mode => { soundMode.hidden = mode !== "tempo"; } });
   const personality = () => { music.dataset.personality = Services.prefs.getStringPref("lima.personality", "full"); updateNotes(); };
   personality();
   Services.prefs.addObserver("lima.personality", personality);
@@ -1004,7 +1007,10 @@ function attachDock(win) {
       // A user-picked tab keeps the controls while it plays; otherwise the
       // controls follow the tab that started last.
       const keep = pinned === "browser" && browserTab?.hasAttribute("soundplaying") && tab !== browserTab;
-      if (tab.hasAttribute("soundplaying")) { if (keep) paintTrack(); else if (tab !== browserTab) watchTab(tab); else onBrowserChange(); }
+      // A page that navigated can come with a new browsing context (and a new
+      // media controller): follow it, or the player stays on the old one's "Paused".
+      const moved = tab === browserTab && tab.linkedBrowser?.browsingContext?.mediaController !== browserController;
+      if (tab.hasAttribute("soundplaying")) { if (keep) paintTrack(); else if (tab !== browserTab || moved) watchTab(tab); else onBrowserChange(); }
       else if (tab === browserTab) {
         const other = playingTabs().find(candidate => candidate !== tab);
         if (other) watchTab(other); else onBrowserChange();

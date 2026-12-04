@@ -219,6 +219,27 @@ export function relativeTime(ms) {
   return new Date(ms).toLocaleDateString();
 }
 
+/** Runs `update` (which changes the page) as a same-document view
+ * transition where Gecko has them (`document.startViewTransition`): the old
+ * and new states crossfade, and parts named with `view-transition-name`
+ * move between their places. Without them, or under Reduce Motion, the
+ * change just happens. Used between Notebook lists, Rewind's filters and
+ * days, Settings groups and the Notebook graph's focus. With a transition,
+ * `update` runs a frame later, once the old state is captured; the
+ * returned promise settles when it has run. */
+export function viewTransition(update) {
+  const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (still || typeof document === "undefined" || typeof document.startViewTransition !== "function" || document.hidden) {
+    return Promise.resolve(update());
+  }
+  try {
+    const transition = document.startViewTransition(() => update());
+    transition.finished?.catch?.(() => {});
+    transition.ready?.catch?.(() => {});
+    return transition.updateCallbackDone?.catch?.(() => {}) ?? Promise.resolve();
+  } catch { return Promise.resolve(update()); }
+}
+
 export function debounce(fn, ms) {
   let timer;
   const wrapped = (...args) => { clearTimeout(timer); timer = setTimeout(() => fn(...args), ms); };

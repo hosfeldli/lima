@@ -131,3 +131,131 @@ export function sessionHosts(session) {
   }
   return [...hosts].slice(0, 50);
 }
+
+// MARK: Today → What Lima learned
+
+/** Local midnight at the start of yesterday: "new since yesterday" starts here. */
+export function sinceYesterday(now = Date.now()) {
+  const day = new Date(now);
+  day.setHours(0, 0, 0, 0);
+  day.setDate(day.getDate() - 1);
+  return day.getTime();
+}
+
+/** A learned habit in plain words: "github.com pages go to Development". */
+export function habitText({ model, context = "", from, to }) {
+  switch (model) {
+    case "placement":
+      if (context.startsWith("word:")) return `Pages about ${from} go to ${to}`;
+      if (context.startsWith("path:")) return `Pages with ${from.replace(/ in the address$/, "")} in the address go to ${to}`;
+      return `${from} pages go to ${to}`;
+    case "search": return `${from} finds ${to}`;
+    case "command": return `${from} runs ${to}`;
+    case "revisit": return `You come back to ${from}`;
+    case "session": return `You bring back ${from}`;
+    case "noteFolder": return `Notes about ${from} go in ${to}`;
+    case "noteTag": return `Notes about ${from} get #${to}`;
+    default: return `${from} → ${to}`;
+  }
+}
+
+const sameRef = (a, b) => a.model === b.model && a.context === b.context && a.label === b.label;
+
+/** Today's short review, from LimaLearning's real snapshot: how many tabs
+ * Lima filed your way since yesterday (`filed`, counted as Cleanup did it),
+ * then each habit learned or confirmed since yesterday, newest first, with
+ * what Forget (`ref`) and Undo (`eventId`, the action that taught it) need.
+ * Nothing is made up: an empty snapshot gives an empty review. */
+export function learnedReview(snapshot, { now = Date.now(), filed = 0, limit = 5 } = {}) {
+  const since = sinceYesterday(now);
+  const items = (snapshot?.models ?? []).flatMap(model => model.items ?? []);
+  const events = snapshot?.recent ?? [];
+  const lines = [];
+  for (const item of items) {
+    const fresh = item.learnedAt != null && item.learnedAt >= since;
+    const surer = !fresh && item.confirmedAt != null && item.confirmedAt >= since;
+    if (!fresh && !surer) continue;
+    const ref = { model: item.model, context: item.context, label: item.label };
+    const event = events.find(entry => entry.at >= since && (entry.associations ?? []).some(other => sameRef(other, ref)));
+    lines.push({ kind: fresh ? "new" : "surer", text: `${fresh ? "New" : "More sure"}: ${habitText(item)}`, habit: habitText(item),
+      ref, eventId: event?.id ?? null, at: fresh ? item.learnedAt : item.confirmedAt, strength: item.strength ?? 0 });
+  }
+  // New before surer; a whole site reads better than a word, so sites lead.
+  const site = line => (line.ref.context.startsWith("site:") ? 0 : 1);
+  lines.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "new" ? -1 : 1) || site(a) - site(b) || b.at - a.at || b.strength - a.strength);
+  const count = Math.max(0, Math.round(Number(filed) || 0));
+  return {
+    lead: count ? `Filed ${count} ${count === 1 ? "tab" : "tabs"} the way you do` : null,
+    lines: lines.slice(0, limit),
+    more: Math.max(0, lines.length - limit),
+    habits: snapshot?.totals?.associations ?? items.length,
+  };
+}
+
+/** The living network: what Lima learned as a small neural-network picture.
+ * Three layers, left to right: what it noticed (a site, a word, what you
+ * typed), the kind of habit, and where it leads (a folder, a command). One
+ * node per thing, one link per learned association, thicker as the habit is
+ * confirmed. Habits learned since yesterday are `isNew`. Positions are 0–1,
+ * and the same snapshot always draws the same picture. */
+export function habitNetwork(snapshot, { now = Date.now(), limit = 9 } = {}) {
+  const since = sinceYesterday(now);
+  const items = (snapshot?.models ?? []).flatMap(model => (model.items ?? []).map(item => ({ ...item, kind: model.id, kindTitle: model.title })))
+    .sort((a, b) => (b.strength ?? 0) - (a.strength ?? 0) || String(a.context).localeCompare(String(b.context)))
+    .slice(0, limit);
+  const nodes = new Map();
+  const links = new Map();
+  const node = (id, layer, label, item) => {
+    const fresh = item.learnedAt != null && item.learnedAt >= since;
+    const known = nodes.get(id);
+    if (known) {
+      known.strength = Math.max(known.strength, item.strength ?? 0);
+      known.isNew = known.isNew && fresh;
+      return known;
+    }
+    const made = { id, layer, label, strength: item.strength ?? 0, isNew: fresh, order: nodes.size };
+    nodes.set(id, made);
+    return made;
+  };
+  const link = (from, to, item) => {
+    const id = `${from.id}→${to.id}`;
+    const fresh = item.learnedAt != null && item.learnedAt >= since;
+    const known = links.get(id);
+    const strength = Math.min(1, (known?.strength ?? 0) + (item.strength ?? 0));
+    const actions = (known?.actions ?? 0) + (item.actions ?? 1);
+    links.set(id, { id, from: from.id, to: to.id, strength, actions, isNew: (known ? known.isNew : true) && fresh });
+  };
+  for (const item of items) {
+    const input = node(`in:${item.model}:${item.context}`, 0, item.from, item);
+    const kind = node(`kind:${item.kind}`, 1, item.kindTitle ?? item.kind, item);
+    const output = node(`out:${item.model}:${item.label}`, 2, item.to, item);
+    link(input, kind, item);
+    link(kind, output, item);
+  }
+  // Each layer in order of its links' targets, so lines cross as little as possible.
+  const layers = [[], [], []];
+  for (const entry of nodes.values()) layers[entry.layer].push(entry);
+  const rank = new Map(layers[1].map((entry, index) => [entry.id, index]));
+  const via = id => [...links.values()].find(entry => entry.from === id || entry.to === id);
+  const side = (entry, end) => { const other = via(entry.id); return rank.get(end === "from" ? other?.to : other?.from) ?? 0; };
+  layers[0].sort((a, b) => side(a, "from") - side(b, "from") || a.order - b.order);
+  layers[2].sort((a, b) => side(a, "to") - side(b, "to") || a.order - b.order);
+  for (const [index, layer] of layers.entries()) {
+    layer.forEach((entry, position) => {
+      entry.x = index / 2;
+      entry.y = layer.length === 1 ? 0.5 : 0.08 + (position / (layer.length - 1)) * 0.84;
+    });
+  }
+  return {
+    nodes: layers.flat().map(({ order, ...entry }) => entry),
+    links: [...links.values()].map(entry => ({ ...entry, width: Math.round((0.8 + entry.strength * 3.2 + Math.min(1.5, Math.log2(entry.actions) * 0.5)) * 10) / 10 })),
+  };
+}
+
+/** Tabs Cleanup filed by what Lima learned, per day (`{ "YYYY-MM-DD": n }`),
+ * with one more on `day`; only today and yesterday are kept. */
+export function countFiled(record, day, yesterday, add = 1) {
+  const kept = Object.fromEntries(Object.entries(record ?? {}).filter(([key]) => key === day || key === yesterday));
+  kept[day] = (Number(kept[day]) || 0) + add;
+  return kept;
+}

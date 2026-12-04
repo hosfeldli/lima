@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { itemText, learnedFilings, learnedSections, LEARNING_PREF, recentActions, relevantSessions, sessionHosts, unloadDelay, unloadOrder } from "../overlay/lima/ui/learning.sys.mjs";
+import { countFiled, habitNetwork, habitText, itemText, learnedFilings, learnedReview, sinceYesterday, learnedSections, LEARNING_PREF, recentActions, relevantSessions, sessionHosts, unloadDelay, unloadOrder } from "../overlay/lima/ui/learning.sys.mjs";
 import { rankCommands } from "../overlay/lima/ui/commands.sys.mjs";
 import { analyze } from "../overlay/lima/ui/tab-cleanup.sys.mjs";
 import { SETTINGS } from "../overlay/lima/ui/settings-index.sys.mjs";
@@ -75,4 +75,73 @@ test("the readable view says what Lima learned in words", () => {
 test("Rewind marks only the sessions you clearly bring back", () => {
   assert.deepEqual([...relevantSessions({ a: 0.9, b: 0.2, c: 0.6, d: 0.55, e: 0.7 })], ["a", "e", "c"]);
   assert.deepEqual(sessionHosts({ items: [{ url: "https://www.nytimes.com/a" }, { url: "https://nytimes.com/b" }, { url: "not a url" }] }), ["nytimes.com"]);
+});
+
+// A snapshot in the shape `learning.snapshot` returns (docs/architecture/learning.md).
+const NOW = new Date(2026, 11, 4, 9, 30).getTime();
+const HOUR = 3_600_000;
+const todaySnapshot = {
+  version: 1, enabled: true,
+  models: [
+    { id: "placement", title: "Where you file tabs", associations: 3, actions: 4, items: [
+      { model: "placement", context: "site:github.com", label: "dev", from: "github.com", to: "Development", strength: 0.39, actions: 1, learnedAt: NOW - 2 * HOUR, confirmedAt: NOW - 2 * HOUR },
+      { model: "placement", context: "site:allrecipes.com", label: "cook", from: "allrecipes.com", to: "Cooking", strength: 0.7, actions: 3, learnedAt: NOW - 10 * 24 * HOUR, confirmedAt: NOW - HOUR },
+      { model: "placement", context: "word:invoice", label: "money", from: "“invoice”", to: "Finance", strength: 0.5, actions: 2, learnedAt: null, confirmedAt: null },
+    ] },
+    { id: "command", title: "Commands you run", associations: 1, actions: 1, items: [
+      { model: "command", context: "nn", label: "new-note", from: "“nn”", to: "New Note", strength: 0.3, actions: 1, learnedAt: NOW - 40 * HOUR, confirmedAt: NOW - 40 * HOUR },
+    ] },
+    { id: "revisit", title: "Tabs you come back to", associations: 0, actions: 0, items: [] },
+  ],
+  totals: { associations: 4, taught: 6, corrected: 0, journal: 6 },
+  recent: [
+    { id: 6, at: NOW - 2 * HOUR, kind: "taught", model: "placement", summary: "Filed “PR #12” in Development", associations: [{ model: "placement", context: "site:github.com", label: "dev" }] },
+    { id: 5, at: NOW - HOUR * 1.5, kind: "taught", model: "placement", summary: "Filed “Pie” in Cooking", associations: [{ model: "placement", context: "site:allrecipes.com", label: "cook" }] },
+  ],
+  corrections: [],
+};
+
+test("Today's review says only what the snapshot shows, newest habits first", () => {
+  const review = learnedReview(todaySnapshot, { now: NOW, filed: 6 });
+  assert.equal(review.lead, "Filed 6 tabs the way you do");
+  assert.deepEqual(review.lines.map(line => line.text), [
+    "New: github.com pages go to Development",
+    "More sure: allrecipes.com pages go to Cooking",
+  ], "learned since yesterday, then confirmed; older habits and the day before yesterday stay out");
+  assert.deepEqual(review.lines[0].ref, { model: "placement", context: "site:github.com", label: "dev" });
+  assert.equal(review.lines[0].eventId, 6, "Undo takes back the action that taught it");
+  assert.equal(learnedReview(todaySnapshot, { now: NOW, filed: 1 }).lead, "Filed 1 tab the way you do");
+  assert.equal(learnedReview(todaySnapshot, { now: NOW }).lead, null);
+  const empty = learnedReview({ models: [], recent: [], totals: { associations: 0 } }, { now: NOW });
+  assert.deepEqual(empty.lines, []);
+  assert.equal(empty.habits, 0);
+  assert.equal(habitText({ model: "placement", context: "word:recipe", from: "“recipe”", to: "Cooking" }), "Pages about “recipe” go to Cooking");
+  assert.equal(habitText({ model: "command", context: "nn", from: "“nn”", to: "New Note" }), "“nn” runs New Note");
+});
+
+test("the living network draws each learned habit once, thicker as it's confirmed", () => {
+  const network = habitNetwork(todaySnapshot, { now: NOW });
+  const ids = network.nodes.map(node => node.id);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.deepEqual([...new Set(network.nodes.map(node => node.layer))].sort(), [0, 1, 2]);
+  assert.ok(network.nodes.every(node => node.x >= 0 && node.x <= 1 && node.y >= 0 && node.y <= 1));
+  // Four habits: four inputs, two kinds, four outputs; each habit two links.
+  assert.equal(network.nodes.filter(node => node.layer === 0).length, 4);
+  assert.equal(network.nodes.filter(node => node.layer === 1).length, 2);
+  const github = network.links.find(link => link.from === "in:placement:site:github.com");
+  const recipes = network.links.find(link => link.from === "in:placement:site:allrecipes.com");
+  assert.ok(recipes.width > github.width, "a habit confirmed three times draws thicker");
+  assert.equal(github.isNew, true);
+  assert.equal(recipes.isNew, false);
+  assert.equal(network.nodes.find(node => node.id === "out:placement:dev").isNew, true);
+  assert.equal(network.nodes.find(node => node.id === "kind:placement").isNew, false);
+  assert.deepEqual(habitNetwork(todaySnapshot, { now: NOW }), network, "the same snapshot draws the same picture");
+  assert.deepEqual(habitNetwork(null), { nodes: [], links: [] });
+});
+
+test("the tabs Lima filed your way are counted for today and yesterday only", () => {
+  let record = countFiled({ "2026-12-01": 9 }, "2026-12-03", "2026-12-02");
+  record = countFiled(record, "2026-12-04", "2026-12-03", 5);
+  assert.deepEqual(record, { "2026-12-03": 1, "2026-12-04": 5 });
+  assert.equal(sinceYesterday(NOW), new Date(2026, 11, 3).getTime());
 });

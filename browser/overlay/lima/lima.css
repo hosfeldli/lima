@@ -338,6 +338,13 @@
   font: var(--lima-text-meta)/1.35 var(--lima-font); transform-origin: 50% 100%;
 }
 #lima-toasts > .lima-toast[hidden] { display: none; }
+/* The time left before the toast closes: a thin lime line along its foot
+   that stops while you point at it (LimaToast). */
+#lima-toasts > .lima-toast { position: relative; }
+.lima-time-line {
+  position: absolute; inset: auto 0 0 0; block-size: 2px; background: var(--lima-signal);
+  transform-origin: 0 50%; pointer-events: none; opacity: .85;
+}
 #lima-toasts > .lima-toast[data-stacked] { flex-wrap: wrap; row-gap: 2px; }
 #lima-toasts > .lima-toast[data-stacked] .lima-toast-copy { flex-basis: calc(100% - 30px); }
 #lima-toasts > .lima-toast[data-stacked] .lima-toast-close { order: 1; align-self: flex-start; }
@@ -377,15 +384,40 @@
   border-radius: var(--lima-radius); background: var(--lima-bg); color: var(--lima-ink); font: var(--lima-text-meta) var(--lima-font);
 }
 #lima-toasts .lima-sheet-body .lima-action-buttons { margin-block-start: 2px; }
-/* Scan Text on Screen: what Lima read, editable, above Copy and Save. */
-#lima-toasts .lima-sheet-body .lima-scan-text {
-  inline-size: 100%; box-sizing: border-box; min-block-size: 54px; max-block-size: 180px; padding: 5px 7px; resize: vertical;
+/* Scan Text on Screen: a small floating card near where you dragged, with
+   what Lima read (editable) above Copy, Search, Save to Notebook and
+   Translate. It closes on any action or after 10 s; the lime line along its
+   foot is the time left (LimaToast.timeLine). */
+.lima-scan-card {
+  position: fixed; z-index: 2147482100; inline-size: 340px; box-sizing: border-box; padding: 12px 12px 14px;
+  border: 1px solid var(--lima-hairline); border-radius: var(--lima-panel-radius); overflow: clip;
+  background: var(--lima-toast-bg, var(--lima-bg)); color: var(--lima-ink); box-shadow: var(--lima-sheet-shadow);
+  font: var(--lima-text-meta)/1.35 var(--lima-font);
+}
+.lima-scan-body { display: grid; gap: 8px; padding-inline-end: 22px; }
+.lima-scan-body > strong { font-weight: 600; }
+.lima-scan-body > span { color: var(--lima-ink-2); }
+.lima-scan-card .lima-scan-text {
+  inline-size: calc(100% + 22px); box-sizing: border-box; min-block-size: 48px; max-block-size: 160px; padding: 5px 7px; resize: vertical;
   border: 1px solid var(--lima-line); border-radius: var(--lima-radius); background: var(--lima-bg); color: var(--lima-ink);
   font: var(--lima-text-meta)/1.4 var(--lima-font);
 }
-#lima-toasts .lima-sheet-body .lima-scan-text:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
-#lima-toasts .lima-sheet-body .lima-scan-status { color: var(--lima-ink-3); font-size: var(--lima-text-section); }
-#lima-toasts .lima-sheet-body .lima-scan-status:empty { display: none; }
+.lima-scan-card .lima-scan-text:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
+.lima-scan-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-inline-end: -22px; }
+.lima-scan-actions > button {
+  appearance: none; border: 1px solid var(--lima-hairline); border-radius: var(--lima-radius); padding: 3px 9px; min-block-size: 24px;
+  background: transparent; color: var(--lima-ink); font: inherit; font-weight: 500;
+}
+.lima-scan-actions > button:hover { background: var(--lima-state-hover); }
+.lima-scan-actions > button.primary { background: var(--lima-ink); border-color: transparent; color: var(--lima-bg); }
+.lima-scan-actions > button.lima-scan-more { border-color: transparent; color: var(--lima-ink-2); margin-inline-start: auto; }
+.lima-scan-actions > button:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
+.lima-scan-close {
+  position: absolute; inset: 8px 8px auto auto; inline-size: 22px; block-size: 22px; padding: 0; border: 0; border-radius: 6px;
+  appearance: none; background: var(--lima-ink-3); mask: url("resource://lima-ui/icons/close.svg") center / 13px no-repeat;
+}
+.lima-scan-close:hover { background: var(--lima-ink); }
+.lima-scan-card > .lima-time-line { position: absolute; inset: auto 0 0 0; }
 /* Append to Note: a short list of notes under the search field (LimaNotebook). */
 #lima-toasts .lima-note-choices { display: grid; gap: 1px; max-block-size: 232px; overflow-y: auto; }
 #lima-toasts .lima-note-choice { display: block; inline-size: 100%; min-block-size: 26px; padding: 0 7px; border-radius: var(--lima-radius); text-align: start;
@@ -498,18 +530,26 @@
 /* The source that's making sound lets out notes in time with the song
    (LimaMusicNotes); when the song goes wild they fly further and faster and
    the icon hops. Reduce Motion keeps one still note. */
-#lima-dock .lima-music-source > :not(.lima-music-note) { transform-origin: 50% 80%; }
+#lima-dock .lima-music-source > * { transform-origin: 50% 80%; }
+/* The notes fly in their own layer over the sidebar, clipped to it, so they
+   rise clear of the 26 px button but never cover the page. */
+.lima-music-notes-layer { position: fixed; z-index: 12; overflow: clip; pointer-events: none; contain: strict; }
 .lima-music-note {
-  position: absolute; left: 50%; top: 2px; font: 600 9px/1 system-ui; color: var(--lima-ink-2); pointer-events: none; opacity: 0;
-  will-change: transform, opacity;
+  position: absolute; font: 600 13px/1 system-ui; color: var(--lima-ink-2); opacity: 0; pointer-events: auto; cursor: default;
+  will-change: transform, opacity; user-select: none;
 }
-#lima-music[data-wild] .lima-music-note { font-size: 10px; color: var(--lima-ink); }
+.lima-music-notes-layer[data-wild] .lima-music-note, .lima-music-notes-layer .lima-music-note:hover { color: var(--lima-ink); }
+.lima-music-spark {
+  position: absolute; inline-size: 4px; block-size: 4px; border-radius: 50%; background: var(--lima-ink-2); pointer-events: none;
+}
+.lima-sound-mode { margin: 2px 0 0 20px; font-size: 11px; color: var(--lima-ink-2); }
+.lima-sound-mode[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) {
   #lima-music[data-personality="full"] .lima-music-source[data-playing]::before {
     content: "♪"; position: absolute; left: 50%; top: 2px; font: 600 9px/1 system-ui; color: var(--lima-ink-2); pointer-events: none;
     transform: translate(4px, -4px);
   }
-  .lima-music-note { display: none; }
+  .lima-music-notes-layer { display: none; }
 }
 #lima-dock .lima-music-row {
   display: flex; align-items: center; gap: 7px; padding: 2px 0 4px; width: 100%; text-align: start;
@@ -1754,6 +1794,27 @@
 #lima-page-notes-button > .urlbar-icon {
   list-style-image: url("resource://lima-ui/icons/note.svg");
   -moz-context-properties: stroke; stroke: currentColor;
+}
+/* MARK: Recipes announce themselves (LimaRecipes): a small "Recipe" chip
+   among the page actions that pulses once in lime when it appears. */
+#lima-recipe-chip {
+  gap: 4px; padding-inline: 6px 8px !important; border-radius: 999px; width: auto !important; min-width: max-content; margin-inline-end: 4px;
+  border: 1px solid var(--lima-hairline); color: var(--lima-ink-2);
+}
+#lima-recipe-chip:hover { color: var(--lima-ink); background: var(--lima-state-hover); }
+#lima-recipe-chip > .urlbar-icon {
+  list-style-image: url("resource://lima-ui/icons/recipe.svg");
+  -moz-context-properties: stroke; stroke: currentColor; width: 14px; height: 14px;
+}
+.lima-recipe-chip-label { margin: 0; font: 600 11px/1 var(--lima-font); }
+#lima-recipe-chip[lima-announce] { animation: lima-recipe-announce 900ms var(--lima-ease) 1; }
+@keyframes lima-recipe-announce {
+  0% { background-color: transparent; border-color: var(--lima-hairline); color: var(--lima-ink-2); }
+  35% { background-color: var(--lima-signal-fill); border-color: var(--lima-signal); color: var(--lima-signal-ink); }
+  100% { background-color: transparent; border-color: var(--lima-hairline); color: var(--lima-ink-2); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #lima-recipe-chip[lima-announce] { animation: none; background-color: var(--lima-signal-fill); }
 }
 /* A highlight's card: the passage, your note, colour swatches. */
 .lima-highlight-quote {

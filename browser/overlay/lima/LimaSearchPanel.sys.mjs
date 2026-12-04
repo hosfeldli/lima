@@ -1,4 +1,5 @@
 import { SETTLE } from "resource://lima/LimaMotion.sys.mjs";
+import { scanCardPlace } from "resource://lima/ui/window-geometry.sys.mjs";
 import { emptySections, rankCommands } from "resource://lima/ui/commands.sys.mjs";
 import { buildSchemaForm, defaultValues, pruneValues } from "resource://lima/ui/schema-form.sys.mjs";
 import { SETTINGS, settingLabel, settingSchema } from "resource://lima/ui/settings-index.sys.mjs";
@@ -1935,15 +1936,17 @@ export async function scanScreenText(win) {
   let record;
   try { record = await lazy.LimaBridge.request("capture.take", { mode: "region" }); }
   catch { return null; } // You pressed Esc instead of choosing an area.
-  return showScan(win, record.id);
+  const pointer = Number.isFinite(record.pointerX) ? { x: record.pointerX, y: record.pointerY } : null;
+  return showScan(win, record.id, { pointer });
 }
 
-/** What a scan read, in a small sheet at the foot of the sidebar: the text
- * to edit, Copy and Save to Notebook, and More for tables, links and QR codes. */
-export async function showScan(win, id) {
+/** What a scan read, in a small floating card near where you dragged: the
+ * text (editable), and Copy, Search, Save to Notebook and Translate. The
+ * card closes as soon as you choose any of them, or after 10 seconds; a thin
+ * lime line along its foot shows the time left and stops while the pointer
+ * (or focus) is on it. Esc closes it too. */
+export async function showScan(win, id, { pointer = null } = {}) {
   const toast = ChromeUtils.importESModule("resource://lima/LimaToast.sys.mjs");
-  const sheet = toast.openSheet(win, { tone: "ok", label: "Scanned text" });
-  if (!sheet) { openExtraction(win, id); return null; }
   const doc = win.document;
   const node = (tag, props = {}, ...children) => {
     const element = doc.createElementNS(HTML, tag);
@@ -1955,42 +1958,80 @@ export async function showScan(win, id) {
     element.append(...children.filter(Boolean));
     return element;
   };
-  sheet.paint(node("strong", { text: "Reading…" }));
-  sheet.popIn();
+  doc.getElementById("lima-scan-card")?.limaClose?.();
+  const body = node("div", { class: "lima-scan-body" });
+  const card = node("div", { id: "lima-scan-card", class: "lima-scan-card", role: "dialog", "aria-label": "Scanned text" },
+    body, node("button", { type: "button", class: "lima-scan-close", title: "Close", "aria-label": "Close", onclick: () => close() }));
+  let closed = false;
+  function close() {
+    if (closed) return;
+    closed = true;
+    card.limaClock?.cancel?.();
+    doc.removeEventListener("keydown", onKey, true);
+    const away = card.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(4px) scale(.98)" }],
+      { duration: win.matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 140, easing: "ease-in" });
+    away.finished.catch(() => {}).finally(() => card.remove());
+  }
+  card.limaClose = close;
+  const onKey = event => { if (event.key === "Escape" && !closed) { event.preventDefault(); event.stopPropagation(); close(); } };
+  doc.addEventListener("keydown", onKey, true);
+  const place = () => {
+    const where = scanCardPlace(pointer, { screenX: win.mozInnerScreenX, screenY: win.mozInnerScreenY, width: win.innerWidth, height: win.innerHeight },
+      { width: card.offsetWidth || 340, height: card.offsetHeight || 220 });
+    card.style.left = `${where.left}px`;
+    card.style.top = `${where.top}px`;
+  };
+  const show = (...children) => { body.replaceChildren(...children); place(); };
+  (doc.getElementById("browser") ?? doc.documentElement).append(card);
+  show(node("strong", { text: "Reading…" }));
+  card.animate([{ opacity: 0, transform: "translateY(4px) scale(.98)" }, { opacity: 1, transform: "none" }],
+    { duration: win.matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 160, easing: "cubic-bezier(.2, .7, .3, 1)" });
+  // Every action closes the card; the timer starts once there's something to read.
+  const start = () => toast.timeLine(win, card, toast.TOAST_MS, close);
+  const act = run => async () => { close(); try { await run(); } catch (error) { toast.showToast(win, { title: friendlyError(error), tone: "bad" }); } };
   let result;
   try { result = await lazy.LimaBridge.request("capture.extract", { id }); }
-  catch (error) { sheet.paint(node("strong", { text: "Couldn't read that" }), node("span", { text: friendlyError(error) })); return null; }
+  catch (error) { show(node("strong", { text: "Couldn't read that" }), node("span", { text: friendlyError(error) })); start(); return null; }
+  if (closed) return result;
   const text = (result?.text ?? "").trim();
   if (!text) {
     const permission = await lazy.LimaBridge.request("capture.permission").catch(() => ({ screen: true }));
-    sheet.paint(node("strong", { text: "No text found" }),
+    show(node("strong", { text: "No text found" }),
       node("span", { text: permission?.screen ? "Try a larger area, or one with clearer text." : "macOS showed Lima only the desktop. Turn on Screen Recording for Lima in System Settings, then quit and reopen Lima." }),
-      permission?.screen ? null : node("div", { class: "lima-action-buttons" }, node("button", { type: "button", class: "primary",
-        onclick: () => lazy.LimaBridge.request("system.openSettings", { pane: "screen" }).catch(() => {}) }, "Open System Settings")));
+      permission?.screen ? null : node("div", { class: "lima-scan-actions" }, node("button", { type: "button", class: "primary",
+        onclick: act(() => lazy.LimaBridge.request("system.openSettings", { pane: "screen" })) }, "Open System Settings")));
+    start();
     return result;
   }
-  const area = node("textarea", { class: "lima-scan-text", rows: String(Math.min(8, Math.max(3, text.split("\n").length))), "aria-label": "Scanned text", spellcheck: "false" });
+  const area = node("textarea", { class: "lima-scan-text", rows: String(Math.min(6, Math.max(2, text.split("\n").length))), "aria-label": "Scanned text", spellcheck: "false" });
   area.value = text;
-  const status = node("span", { class: "lima-scan-status", role: "status" });
-  const copy = node("button", { type: "button", class: "primary", onclick: () => {
-    clipboard().copyString(area.value);
-    status.textContent = "Copied";
-  } }, "Copy");
-  const save = node("button", { type: "button", onclick: async () => {
-    save.disabled = true;
-    try {
+  const words = () => area.value.trim();
+  const isPrivate = lazy.PrivateBrowsingUtils.isWindowPrivate(win);
+  const actions = node("div", { class: "lima-scan-actions" },
+    node("button", { type: "button", class: "primary", onclick: act(() => {
+      clipboard().copyString(area.value);
+      toast.showToast(win, { title: "Copied" });
+    }) }, "Copy"),
+    node("button", { type: "button", onclick: act(() => LimaSearchPanel.open(win, words().replace(/\s+/g, " ").slice(0, 300))) }, "Search"),
+    isPrivate ? null : node("button", { type: "button", onclick: act(async () => {
       const { saveToNotebook } = ChromeUtils.importESModule("resource://lima/LimaCommands.sys.mjs");
-      await saveToNotebook(win, area.value.split("\n")[0].slice(0, 60) || "Scanned text", area.value);
-      sheet.close();
-    } catch (error) { status.textContent = friendlyError(error); save.disabled = false; }
-  } }, "Save to Notebook");
-  if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) save.hidden = true;
-  const more = node("button", { type: "button", title: "Tables, links, QR codes and numbers", onclick: () => { sheet.close(); openExtraction(win, id); } }, "More…");
-  sheet.paint(node("strong", { text: `Scanned ${result.lines.length} line${result.lines.length === 1 ? "" : "s"}` }), area,
-    node("div", { class: "lima-action-buttons" }, copy, save, more), status);
-  area.focus();
-  area.select();
+      await saveToNotebook(win, words().split("\n")[0].slice(0, 60) || "Scanned text", area.value);
+    }) }, "Save to Notebook"),
+    node("button", { type: "button", onclick: act(() => translateText(win, words())) }, "Translate"),
+    node("button", { type: "button", class: "lima-scan-more", title: "Tables, links, QR codes and numbers", onclick: act(() => openExtraction(win, id)) }, "More…"));
+  const lines = result.lines?.length ?? text.split("\n").length;
+  show(node("strong", { text: `Scanned ${lines} line${lines === 1 ? "" : "s"}` }), area, actions);
+  start();
   return result;
+}
+
+/** Firefox's own translation, on this Mac (about:translations), for text
+ * Scan Text read. Nothing goes to a cloud service. */
+function translateText(win, text) {
+  const target = (Services.locale.appLocaleAsBCP47 || "en").split("-")[0];
+  const url = `about:translations#src=detect&trg=${encodeURIComponent(target)}&text=${encodeURIComponent(text.slice(0, 5000))}`;
+  const tab = win.gBrowser.addTab(url, { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+  win.gBrowser.selectedTab = tab;
 }
 
 /** What a capture says, in Glance over the current page. */
@@ -2072,7 +2113,7 @@ export const LimaSearchPanel = {
     lazy.LimaFocusGuard.permit();
     win.focus();
     if (event === "ui.extractOpen") {
-      if (typeof data?.id === "string") showScan(win, data.id);
+      if (typeof data?.id === "string") showScan(win, data.id, { pointer: data.pointer ?? null });
       return "scan";
     }
     // From another app, Escape goes back there.

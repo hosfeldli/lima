@@ -1,5 +1,5 @@
 import { ICONS } from "./icons.js";
-import { convertIngredient, durationText, formatQuantity, ingredientLine, parseIngredient, recipeTimeline, scaleIngredient, shoppingList, stepTimers, substitution } from "./recipe.sys.mjs";
+import { convertIngredient, durationText, formatQuantity, ingredientLine, parseIngredient, recipeTimeline, scaleIngredient, shoppingList, stepTimers, substitution, timelineSegments } from "./recipe.sys.mjs";
 import { renderers, sourceKey } from "./rich-content.js";
 import { pageStorage } from "./page-prefs.sys.mjs";
 
@@ -283,6 +283,17 @@ export function recipeBlock(article, spec, el) {
   paint();
   paintTimers();
   paintRun();
+  // Cooking View from the address field's Recipe chip: the saved recipe
+  // opens straight into Cook along. (about:lima pages may not rewrite their
+  // own address, so the parameter stays; Cook along remembers its step.)
+  const params = new URLSearchParams(location.search);
+  if (params.get("cook") === "1" && note) {
+    params.delete("cook");
+    try { history.replaceState(history.state, "", `about:lima?${params}`); } catch {}
+    let tries = 0;
+    const begin = () => { if (article.isConnected) startRun(0); else if (++tries < 40) setTimeout(begin, 50); };
+    setTimeout(begin, 0);
+  }
 
   return el("div", { class: "recipe" },
     hero,
@@ -308,33 +319,25 @@ export function recipeBlock(article, spec, el) {
       spec.source?.url ? el("a", { href: spec.source.url, target: "_blank", rel: "noreferrer", class: "recipe-source" }, `Original on ${spec.source.site || "the web"}`) : null));
 }
 
-/** Bars on a shared clock; long hands-off stretches are drawn shorter so
- * the active steps stay readable (their real length is on the bar). */
+/** One line of steps in order, each sized to its time: hands-off time
+ * hatched, the step you're on in lime. It wraps onto a second line only when
+ * the steps don't fit the width (each needs room for its number); it never
+ * stacks steps into lanes. */
 function timelineView(timeline, steps, el) {
-  const entries = timeline.entries;
-  const points = [...new Set(entries.flatMap(entry => [entry.start, entry.end]))].sort((a, b) => a - b);
-  const shrink = length => length > 90 ? 60 + Math.min(60, (length - 90) * 0.1) : length;
-  const positions = new Map([[points[0] ?? 0, 0]]);
-  let x = 0;
-  for (let i = 1; i < points.length; i++) { x += shrink(points[i] - points[i - 1]); positions.set(points[i], x); }
-  const width = Math.max(1, x);
-  const at = minute => (positions.get(minute) ?? 0) / width * 100;
-  const rows = entries.map(entry => {
-    const step = steps[entry.index];
-    const kind = entry.passive ? "passive" : entry.estimated ? "estimated" : "active";
-    const length = Math.max(0.6, at(entry.end) - at(entry.start));
-    return el("div", { class: "recipe-timeline-row" },
-      el("span", { class: "recipe-timeline-step", text: String(entry.index + 1) }),
-      el("div", { class: "recipe-timeline-track" },
-        el("span", { class: "recipe-timeline-bar", "data-kind": kind, "data-entry": String(entry.index), style: `inset-inline-start: ${at(entry.start)}%; width: ${length}%`,
-          title: `${step.text.slice(0, 120)}${step.text.length > 120 ? "…" : ""}\n${entry.estimated ? "About " : ""}${durationText(entry.duration)}${entry.passive ? ", hands-off" : ""}` },
-          length >= 7 ? el("span", { class: "recipe-timeline-label", text: `${entry.estimated ? "~" : ""}${durationText(entry.duration)}` }) : null)));
+  const segments = timelineSegments(timeline);
+  const items = segments.map(segment => {
+    const step = steps[segment.index];
+    const time = `${segment.estimated ? "~" : ""}${durationText(segment.duration)}`;
+    return el("span", { class: "recipe-timeline-bar", "data-kind": segment.kind, "data-entry": String(segment.index),
+      style: `--share: ${segment.share.toFixed(4)}`,
+      title: `Step ${segment.index + 1}: ${step.text.slice(0, 120)}${step.text.length > 120 ? "…" : ""}\n${segment.estimated ? "About " : ""}${durationText(segment.duration)}${segment.passive ? ", hands-off" : ""}` },
+      el("span", { class: "recipe-timeline-step", text: String(segment.index + 1) }),
+      el("span", { class: "recipe-timeline-label", text: time }));
   });
-  const axis = el("div", { class: "recipe-timeline-axis", "aria-hidden": "true" }, el("span", { text: "0" }), el("span", { text: durationText(timeline.total) }));
   const legend = el("div", { class: "recipe-timeline-legend" },
     el("span", { "data-kind": "active" }, "Hands-on"), el("span", { "data-kind": "passive" }, "Hands-off"), el("span", { "data-kind": "estimated" }, "Estimated"));
-  return el("div", { class: "recipe-timeline", role: "img", "aria-label": `Timeline: ${entries.map(entry => `step ${entry.index + 1}, ${durationText(entry.duration)}${entry.passive ? " hands-off" : ""}`).join("; ")}` },
-    ...rows, axis, legend);
+  return el("div", { class: "recipe-timeline", role: "img", "aria-label": `Timeline: ${segments.map(segment => `step ${segment.index + 1}, ${durationText(segment.duration)}${segment.passive ? " hands-off" : ""}`).join("; ")}` },
+    el("div", { class: "recipe-timeline-line", style: `--steps: ${segments.length}` }, ...items), legend);
 }
 
 function appendixView(spec, appendix, el) {

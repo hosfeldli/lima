@@ -6,11 +6,15 @@
  *
  * ⌘-click cards to choose pages, then restore just those, into a folder
  * you name, or save them as a session that stays until you forget it. A
- * session of more than 12 pages shows what will come back first. */
-import { bridge, call, el, errorText, icon, onEvent, setPage } from "./lib.js";
+ * session of more than 12 pages shows what will come back first.
+ *
+ * Above the timeline, "Coming back" keeps what's waiting for you in one
+ * place: snoozed tabs with when each wakes (Open Now brings one back), and
+ * your saved sessions, which stay until you forget them. */
+import { bridge, call, el, errorText, icon, onEvent, setPage, viewTransition } from "./lib.js";
 import { relevantSessions, sessionHosts } from "./learning.sys.mjs";
 import { toast } from "./components.js";
-import { FILTERS, SIZES, buildSessions, countsLabel, dayLabel, focusOrder, hostOf, layout, moveFocus, planSize, rangeLabel, restorePlan, sessionMarkdown, summary, timeOf, visibleRows } from "./rewind-timeline.sys.mjs";
+import { FILTERS, SIZES, buildSessions, comingBack, countsLabel, dayLabel, focusOrder, hostOf, layout, moveFocus, planSize, rangeLabel, restorePlan, sessionMarkdown, summary, timeOf, visibleRows } from "./rewind-timeline.sys.mjs";
 
 const KIND_LABEL = { closed: "Closed", cleared: "Cleared", archived: "Archived", saved: "Saved" };
 const STRIP = 5, STACK = 6;
@@ -35,9 +39,9 @@ export async function renderBrowsingRewind(app) {
   const search = el("input", { type: "search", class: "rw-search", placeholder: "Search titles, sites and pages", "aria-label": "Search your timeline",
     autocomplete: "off", spellcheck: "false" });
   const chips = el("div", { class: "rw-filters", role: "group", "aria-label": "Show" },
-    FILTERS.map(([id, label]) => el("button", { type: "button", "data-filter": id, "aria-pressed": String(id === filter), onclick: () => setFilter(id) }, label)));
+    FILTERS.map(([id, label]) => el("button", { type: "button", "data-filter": id, "aria-pressed": String(id === filter), onclick: () => viewTransition(() => setFilter(id)) }, label)));
   const status = el("p", { class: "rw-status", role: "status" });
-  const jump = el("select", { class: "rw-jump", "aria-label": "Go to a day", onchange: () => goToDay(jump.value) });
+  const jump = el("select", { class: "rw-jump", "aria-label": "Go to a day", onchange: () => { const day = jump.value; viewTransition(() => goToDay(day)); } });
   const selectionCount = el("strong", { class: "rw-selection-count" });
   const selectionBar = el("div", { class: "rw-selection", role: "toolbar", "aria-label": "Chosen pages", hidden: true },
     selectionCount,
@@ -45,6 +49,8 @@ export async function renderBrowsingRewind(app) {
     el("button", { type: "button", class: "ghost", onclick: () => openSheet("folder", [...selected.values()], { title: "Chosen pages" }) }, "Restore Into Folder…"),
     el("button", { type: "button", class: "ghost", onclick: () => openSheet("save", [...selected.values()], { title: "Chosen pages" }) }, "Save as Session…"),
     el("button", { type: "button", class: "ghost", onclick: () => clearSelection() }, "Clear"));
+  const coming = el("section", { class: "rw-coming", "aria-label": "Coming back", hidden: true });
+  let snoozed = [];
   const canvas = el("div", { class: "rw-canvas", role: "list", "aria-label": "Sessions" });
   const scroller = el("div", { class: "rw-scroller", tabindex: "-1" }, canvas);
   const emptyNote = el("div", { class: "rw-empty", hidden: true });
@@ -52,7 +58,7 @@ export async function renderBrowsingRewind(app) {
     el("header", { class: "bar rw-bar" }, el("h1", {}, el("span", { class: "title-icon" }, icon("history")), el("span", { text: "Browsing Rewind" })),
       el("div", { class: "spacer" }), el("label", { class: "rw-search-field" }, icon("search"), search)),
     el("div", { class: "rw-toolbar" }, chips, jump, status),
-    scroller, emptyNote, selectionBar);
+    coming, scroller, emptyNote, selectionBar);
   document.documentElement.dataset.rewind = "loading";
 
   // MARK: Data
@@ -130,7 +136,43 @@ export async function renderBrowsingRewind(app) {
     }).catch(() => {});
   }
 
+  /** The "Coming back" shelf: snoozed tabs by when they wake, then saved
+   * sessions. Hidden while searching, and when there's nothing waiting. */
+  function paintComing() {
+    const shelf = comingBack({ snoozed, entries });
+    coming.hidden = !!query || (!shelf.snoozed.length && !shelf.saved.length);
+    if (coming.hidden) { coming.replaceChildren(); return; }
+    const wake = async item => {
+      try {
+        const { woke } = await bridge.browser("rewindWake", { ids: [item.id] });
+        snoozed = snoozed.filter(entry => entry.id !== item.id);
+        paintComing();
+        if (woke) toast(`“${item.title}” is back in your tabs`, "ok", "undo");
+      } catch (error) { toast(errorText(error), "bad"); }
+    };
+    const shown = shelf.snoozed.slice(0, 6);
+    coming.replaceChildren(
+      shelf.snoozed.length ? el("div", { class: "rw-coming-group" },
+        el("h2", {}, icon("clock"), el("span", { text: "Snoozed" }), el("span", { class: "rw-coming-count", text: String(shelf.snoozed.length) })),
+        el("ul", { class: "rw-coming-list" }, shown.map(item => el("li", { class: "rw-coming-tab", "data-soon": item.soon ? "" : null, "data-id": item.id },
+          el("span", { class: "rw-coming-when" }, item.soon ? el("span", { class: "rw-coming-dot", "aria-hidden": "true" }) : null, item.label),
+          el("span", { class: "rw-coming-title", title: item.url, text: item.title }),
+          el("span", { class: "rw-coming-host", text: item.host }),
+          el("button", { type: "button", class: "ghost", "aria-label": `Open ${item.title} now`, onclick: () => wake(item) }, "Open Now")))),
+        shelf.snoozed.length > shown.length ? el("p", { class: "muted rw-coming-more", text: `and ${shelf.snoozed.length - shown.length} more, the last ${shelf.snoozed.at(-1).label}` }) : null) : null,
+      shelf.saved.length ? el("div", { class: "rw-coming-group" },
+        el("h2", {}, icon("bookmark"), el("span", { text: "Saved sessions" }), el("span", { class: "rw-coming-count", text: String(shelf.saved.length) })),
+        el("div", { class: "rw-coming-saved" }, shelf.saved.slice(0, 8).map(group => el("button", { type: "button", class: "rw-coming-session",
+          onclick: () => viewTransition(() => { setFilter("saved"); focusKey = group.key; reveal(group.key, true); }) },
+          el("strong", { text: group.name }), el("span", { class: "muted", text: `${group.count} ${group.count === 1 ? "page" : "pages"} · kept until you forget it` }))))) : null);
+  }
+  async function loadComing() {
+    snoozed = await bridge.browser("rewindSnoozed", {}).catch(() => []);
+    paintComing();
+  }
+
   function rebuild() {
+    paintComing();
     sessions = buildSessions(entries, { filter, query });
     markRelevant();
     for (const key of expanded) if (!sessions.some(session => session.key === key)) expanded.delete(key);
@@ -310,6 +352,7 @@ export async function renderBrowsingRewind(app) {
   // MARK: Actions
 
   function setFilter(id) {
+    if (id === filter) return;
     filter = id;
     for (const button of chips.children) button.setAttribute("aria-pressed", String(button.dataset.filter === id));
     scroller.scrollTop = 0;
@@ -595,9 +638,10 @@ export async function renderBrowsingRewind(app) {
   const off = onEvent(message => {
     if (message.event !== "browsing.changed") return;
     clearTimeout(changeTimer);
-    changeTimer = setTimeout(() => load({ keepScroll: true }), 600);
+    changeTimer = setTimeout(() => { load({ keepScroll: true }); loadComing(); }, 600);
   });
   window.addEventListener("unload", off, { once: true });
 
+  loadComing();
   await load();
 }

@@ -55,10 +55,17 @@ Lima is a Mac browser that keeps your browsing, notes and bookmarks on your Mac.
 ## Camera and microphone
 Only sites you allow can use them, after macOS asks too. Lima doesn't record or store audio or video.
 
-While the music player is on screen, it reads how loud the playing tab is, a few times a second, so its notes keep time. Only loudness numbers are read, on your Mac; nothing is recorded, kept or sent. For Spotify and Music it uses the track's tempo when the app shares one.
+While the music player is on screen, it listens for the playing tab's beats (LimaAudioPulseChild reads loudness about 40 times a second and sends only "a beat, this strong" and the tempo), so its notes keep time. Nothing is recorded, kept or sent. Sound it can't read (DRM, or another site's audio without CORS) reads as silence; the notes then follow the track's tempo. For Spotify and Music it uses the track's tempo when the app shares one.
 
 ## Removed in Lima 6
 Built-in AI chats and agents, Companion memory, activity recording and weekly reports, Messages and dictation are gone. Stored AI conversations stay on the Mac and can be exported as Markdown in Data & Backup. Recorded activity is offered once as a Markdown export on upgrade, then deleted.
 
 ## No usage statistics
 Lima doesn't collect usage statistics, analytics or telemetry. Lima 5.0.10 removed the anonymous daily feature counts that earlier versions could send, and deletes any counts left on your Mac.
+
+## Round 6 (December 4, 2026)
+
+- **Note sharing.** The share sheet's link carries the note (and small JPEG copies of its images, up to 480 px, while the link stays under 60,000 characters) after the `#` of a lima.liamhosfeld.com/n link, which browsers never send to a server; the viewer turns those images into `blob:` addresses (the site's CSP allows `img-src 'self' blob:`). macOS Share prints the note to a PDF in a `lima-share` folder in the Mac's temporary folder (emptied on the next share) and hands it to Gecko's `nsIMacSharingService` picker; the app you choose sends it. Locked notes can't be shared until their lock is removed.
+- **Today: What Lima learned.** The card reads `learning.snapshot` (now with when each habit was first and last taught, from the journal, and which associations each action taught) and can Forget or Undo from Today as well as Settings. A count of tabs Cleanup filed by what Lima learned, for today and yesterday only, is kept in the `lima.learning.filedByDay` pref; Reset clears it.
+- **Scan Text's card.** Region captures now note where the pointer was when you let go (screen points), only to place the card near it; nothing else is kept.
+- **Recipe chip.** `lima.recipes.announced` keeps, for today only, the sites that already showed the chip.

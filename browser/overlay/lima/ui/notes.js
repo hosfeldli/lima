@@ -1,6 +1,7 @@
 /* Notes: index (organized by the bookmark tree), classic editor and canvas. */
-import { bar, bridge, call, debounce, el, errorText, hydrateEmbeds, imageCache, icon, installEmbedActions, markdown, noteEmbed, onEvent, prefs, relativeTime, setPage } from "./lib.js";
-import { COLLECTIONS, DAILY_TEMPLATE, fillTemplate, lineDiff, matchesSmart, parseFilter, showsNote, sortNotes, TEMPLATES } from "./notebook.sys.mjs";
+import { bar, bridge, call, debounce, el, errorText, hydrateEmbeds, imageCache, icon, installEmbedActions, markdown, noteEmbed, onEvent, prefs, relativeTime, setPage, viewTransition } from "./lib.js";
+import { openShareSheet } from "./note-share.js";
+import { BOARD_TEMPLATES, COLLECTIONS, DAILY_TEMPLATE, boardLanes, fillTemplate, graphNeighbors, lineDiff, matchesSmart, meaningEdges, parseFilter, showsNote, sortNotes, TEMPLATES } from "./notebook.sys.mjs";
 import { confetti } from "./mascot.js";
 import { EDITOR_PREF, loadProseMirror, renderStructured, structuredEditorOn } from "./note-editor.js";
 import { renderCanvasBoard } from "./canvas.js";
@@ -76,12 +77,15 @@ export async function renderIndex(app) {
       }));
     for (const button of collections.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.collection === collection));
   }
+  // Switching lists crossfades (a view transition, where Gecko has them).
   function choose(id, rule) {
-    collection = id;
-    smart = rule;
-    selected.clear();
-    paintCollections();
-    load();
+    viewTransition(() => {
+      collection = id;
+      smart = rule;
+      selected.clear();
+      paintCollections();
+      return load();
+    });
   }
   const body = el("div", { class: "page narrow notes-index" });
   const filter = el("input", { type: "search", placeholder: "Filter notes (#tag, in:Folder, edited:7d)", "aria-label": "Filter notes", style: { minWidth: "260px" } });
@@ -699,29 +703,15 @@ function downloadExport(heading, format, { markdown, body }) {
   setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
 }
 
-/* A link that carries the note itself (compressed, after the #), opened
- * read-only on lima.liamhosfeld.com. Browsers never send the part after #
- * to a server, so nothing is uploaded. Images stay out (they'd make the link
- * too long); calculators and value blocks still work. */
-async function shareNote(current, status) {
-  try {
-    const images = /!\[([^\]]*)\]\(lima-attachment:[^)]+\)/g;
-    const embeds = /^::embed\s+(\S+).*$/gm;
-    const imageCount = [...current.markdown.matchAll(images)].length;
-    const embedCount = [...current.markdown.matchAll(embeds)].length;
-    const omitted = [imageCount ? `${imageCount} attached image(s)` : "", embedCount ? `${embedCount} embedded preview(s)` : ""].filter(Boolean);
-    if (omitted.length && !window.confirm(`The share link leaves out ${omitted.join(" and ")}. Anyone with the link can read the remaining content. Copy it?`)) return;
-    const markdown = current.markdown.replace(images, "![$1](omitted)").replace(embeds, "[Embedded preview omitted]");
-    const json = JSON.stringify({ v: 1, t: current.title || "Untitled", m: markdown });
-    const stream = new Blob([json]).stream().pipeThrough(new CompressionStream("deflate-raw"));
-    const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
-    let binary = "";
-    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    const link = `https://lima.liamhosfeld.com/n#${btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`;
-    if (link.length > 60000) { status.textContent = "This note is too long to share as a link."; return; }
-    await navigator.clipboard.writeText(link);
-    status.textContent = omitted.length ? `Share link copied. Left out ${omitted.join(" and ")}.` : "Share link copied. Anyone with it can read this note.";
-  } catch (error) { status.textContent = errorText(error); }
+/* Share…: the share sheet (ui/note-share.js): a link that carries the note
+ * itself (compressed, after the #, which browsers never send to a server),
+ * PDF, Markdown and HTML files, macOS Share and rich-text Copy. */
+async function shareNote(current, status, options = {}) {
+  const notebook = options.notebook ?? (async (action, details) => {
+    const result = await bridge.browser("notebook", { action, ...details });
+    if (action === "pdf") status.textContent = `Exported ${result?.name ?? "PDF"} to Downloads`;
+  });
+  openShareSheet({ current, status, downloadExport, notebook, note: options.note ?? null, body: options.body ?? null, removeLock: options.removeLock ?? null });
 }
 
 // MARK: Page (OneNote-style): title, date, and a WYSIWYG body that
@@ -999,14 +989,14 @@ async function renderClassic(app, note) {
     { label: "Undo", hint: "⌘Z", run: exec("undo") },
     { label: "Redo", hint: "⇧⌘Z", run: exec("redo") },
     "-",
-    { label: "Copy share link", icon: "link", run: () => copyShareLink(), dirty: false },
+    { label: "Share…", icon: "send", run: () => copyShareLink(), dirty: false },
     { label: "Export as Plain Text", icon: "download", run: () => exportNote("txt"), dirty: false },
     { label: "Export as Markdown", icon: "download", run: () => exportNote("md"), dirty: false },
     { label: "Export as HTML (values as they are now)", icon: "download", run: () => exportNote("html"), dirty: false },
     { label: "Print or save as PDF…", icon: "download", run: () => print(), dirty: false },
     { label: archived ? "Restore from archive" : "Archive note", icon: "archive", run: () => setArchived(!archived), dirty: false },
   ]);
-  const copyShareLink = () => shareNote(draft(), status);
+  const copyShareLink = () => shareNote(draft(), status, { body });
 
   function insertEmbed() {
     const value = window.prompt("Paste an HTTPS or local preview URL");
@@ -1779,6 +1769,17 @@ async function renderResearch(app, note) {
   const addMenu = el("select", { class: "fmt-select", "aria-label": "Add a card", onchange: () => { if (addMenu.value) addCard(addMenu.value); addMenu.value = ""; } },
     el("option", { value: "", text: "+ Card" }), CARD_KINDS.map(([id, label]) => el("option", { value: id, text: label })));
   const zoomLabel = el("span", { class: "muted research-zoom", text: "100%" });
+  // Lima's layouts for boards (Explore, Compare, Decide, Review, Plan): the
+  // same four columns whoever built the board, an app over MCP or you.
+  const LAYOUT_NAMES = { explore: "Explore", compare: "Compare", decide: "Decide", review: "Review", plan: "Plan" };
+  const layoutMenu = el("select", { class: "fmt-select", "aria-label": "Board layout", title: "Board layout: names the four columns",
+    onchange: () => setLayout(layoutMenu.value) },
+  Object.keys(BOARD_TEMPLATES).map(id => el("option", { value: id, text: `${LAYOUT_NAMES[id]} · ${BOARD_TEMPLATES[id].join(", ")}` })));
+  async function setLayout(id) {
+    const tags = [...(note.tags ?? []).filter(tag => !/^board:/.test(tag)), ...(id === "explore" ? [] : [`board:${id}`])];
+    try { await refresh(await call("notes.apply", { id: note.id, edits: [{ setTags: { _0: tags } }], baseRevision: note.revision, author: "user" })); status.textContent = ""; }
+    catch (error) { status.textContent = errorText(error); }
+  }
   const viewToggle = el("div", { class: "segmented", role: "group", "aria-label": "View" },
     ["canvas", "document"].map(id => el("button", { type: "button", "data-view": id, "aria-pressed": String(id === view), onclick: () => setView(id) }, id === "canvas" ? "Canvas" : "Document")));
   const actions = el("div", { class: "research-actions", role: "toolbar", "aria-label": "Selected cards", hidden: true });
@@ -1788,7 +1789,7 @@ async function renderResearch(app, note) {
     bar("", addMenu,
       el("button", { onclick: () => { connectFrom = [...selection][0] ?? null; status.textContent = connectFrom ? "Click another card to connect" : "Select a card first"; } }, "Connect"),
       el("button", { onclick: arrange, title: "Put cards in columns by kind" }, "Arrange"),
-      viewToggle,
+      layoutMenu, viewToggle,
       el("button", { class: "ghost", "aria-label": "Zoom out", onclick: () => setZoom(zoom / 1.2) }, "−"), zoomLabel,
       el("button", { class: "ghost", "aria-label": "Zoom in", onclick: () => setZoom(zoom * 1.2) }, "+"),
       el("button", { class: "ghost", onclick: fit }, "Fit"),
@@ -1862,7 +1863,10 @@ async function renderResearch(app, note) {
   }
 
   function draw() {
-    surface.replaceChildren(svg);
+    const { template, lanes } = boardLanes(note.tags);
+    layoutMenu.value = template;
+    surface.replaceChildren(svg, ...lanes.map((lane, index) => el("div", { class: "research-lane", "data-lane": String(index), "aria-hidden": "true",
+      style: { left: `${lane.x}px`, top: `${lane.y}px`, width: `${lane.width}px` } }, el("span", { text: lane.name }))));
     svg.replaceChildren();
     connectorMarkers(svg);
     const byId = new Map(note.blocks.map(block => [block.id, block]));
@@ -2214,52 +2218,168 @@ function relatedSection(note) {
   return section;
 }
 
-/** The whole Notebook's links: notes as dots sized by their links, laid
- * out the same way every time (a few hundred steps of a seeded force
- * layout), and a filter that dims the rest. */
-export async function renderNotebookGraph(app) {
+/** The Notebook graph: one navigable map of how your notes connect. Links,
+ * backlinks and notes related by meaning (dashed, from the Mac's language
+ * models while Search has them loaded), laid out the same way every time.
+ * Choose a note to stand on it: the accent marks only that note, its links
+ * and backlinks come forward, and a card lists them with Open. Moving
+ * between notes is a view transition where Gecko has them. */
+export async function renderNotebookGraph(app, focusId = null) {
   setPage("Notebook Graph", "note");
+  // Loads the language models (in the background) so "related by meaning" can show.
+  call("search.prepare", {}).catch(() => {});
   let graph;
   try { graph = await call("notes.graph", {}); } catch (error) { app.replaceChildren(el("p", { class: "error", text: errorText(error) })); return; }
   const width = Math.max(720, innerWidth - 48), height = Math.max(480, innerHeight - 160);
+  const titles = new Map(graph.nodes.map(node => [node.id, node.title || "Untitled"]));
+  const edges = graph.edges.map(edge => ({ ...edge }));
   const positions = graphLayout(graph.nodes, graph.edges, width, height);
   const NS = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
   svg.setAttribute("class", "note-graph notebook-graph");
   svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", `${graph.nodes.length} linked notes`);
-  const lines = graph.edges.map(edge => {
+  const defs = document.createElementNS(NS, "defs");
+  defs.innerHTML = '<marker id="graph-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" fill="context-stroke"/></marker>';
+  svg.append(defs);
+  const edgeLayer = document.createElementNS(NS, "g");
+  svg.append(edgeLayer);
+  const nodes = el("div", { class: "note-graph-nodes" });
+  const buttons = new Map();
+  const lines = [];
+  let focus = null;
+
+  /** A note with no links yet (the one you came from, or one related by
+   * meaning) sits near the note you're on. */
+  function place(id, near) {
+    if (positions.has(id)) return;
+    const from = positions.get(near) ?? { x: width / 2, y: height / 2 };
+    const count = [...positions.values()].filter(point => point.extra === near).length;
+    const angle = -Math.PI / 2 + count * 0.9;
+    positions.set(id, { x: Math.min(width - 60, Math.max(60, from.x + Math.cos(angle) * 120)), y: Math.min(height - 24, Math.max(24, from.y + Math.sin(angle) * 90)), extra: near });
+  }
+  function nodeButton(id) {
+    if (buttons.has(id)) return buttons.get(id);
+    const at = positions.get(id);
+    const title = titles.get(id) || "Untitled";
+    const button = el("button", { type: "button", class: "note-graph-node", "data-id": id,
+      style: { left: `${(at.x / width) * 100}%`, top: `${(at.y / height) * 100}%` },
+      title: `${title}: choose to see its connections, double-click to open`,
+      onclick: () => setFocus(id), ondblclick: () => bridge.openTab(`about:lima?note=${encodeURIComponent(id)}`) }, title);
+    const links = graph.nodes.find(node => node.id === id)?.links ?? 0;
+    button.style.fontSize = `${Math.min(15, 11 + links)}px`;
+    nodes.append(button);
+    buttons.set(id, button);
+    return button;
+  }
+  function edgeLine(edge) {
     const a = positions.get(edge.from), b = positions.get(edge.to);
+    if (!a || !b) return null;
     const line = document.createElementNS(NS, "line");
     for (const [key, value] of Object.entries({ x1: a.x, y1: a.y, x2: b.x, y2: b.y })) line.setAttribute(key, value);
-    line.setAttribute("class", "note-graph-edge");
+    line.setAttribute("class", `note-graph-edge${edge.meaning ? " meaning" : ""}`);
     line.dataset.from = edge.from;
     line.dataset.to = edge.to;
-    svg.append(line);
+    edgeLayer.append(line);
+    lines.push(line);
     return line;
-  });
-  const nodes = el("div", { class: "note-graph-nodes" });
-  const buttons = graph.nodes.map(node => {
-    const at = positions.get(node.id);
-    const button = el("button", { type: "button", class: "note-graph-node", "data-id": node.id,
-      style: { left: `${(at.x / width) * 100}%`, top: `${(at.y / height) * 100}%`, fontSize: `${Math.min(15, 11 + node.links)}px` },
-      title: `${node.title} · ${node.links} ${node.links === 1 ? "link" : "links"}`,
-      onclick: () => bridge.openTab(`about:lima?note=${encodeURIComponent(node.id)}`) }, node.title || "Untitled");
-    nodes.append(button);
-    return button;
-  });
+  }
+  for (const node of graph.nodes) nodeButton(node.id);
+  for (const edge of edges) edgeLine(edge);
+
+  const card = el("aside", { class: "graph-focus-card", "aria-live": "polite", hidden: true });
+  const listOf = (label, ids, kind) => ids.length ? el("section", { class: "graph-focus-group", "data-kind": kind },
+    el("h3", { text: `${label} · ${ids.length}` }),
+    el("ul", {}, ids.slice(0, 8).map(id => el("li", {}, el("button", { type: "button", class: "link", onclick: () => setFocus(id) }, titles.get(id) || "Untitled"))))) : null;
+
+  /** Meaning neighbours for a note, once its related list is in. */
+  const askedMeaning = new Set();
+  async function addMeaning(id) {
+    if (askedMeaning.has(id)) return;
+    askedMeaning.add(id);
+    const related = await call("notes.related", { id }).catch(() => []);
+    const found = meaningEdges(related, id).filter(edge => !edges.some(other => other.meaning && other.from === edge.from && other.to === edge.to));
+    if (!found.length) { if (!document.hidden) setTimeout(() => { askedMeaning.delete(id); }, 4000); return; }
+    for (const edge of found) {
+      if (!titles.has(edge.to)) titles.set(edge.to, edge.title || "Untitled");
+      place(edge.to, id);
+      nodeButton(edge.to);
+      edges.push(edge);
+      edgeLine(edge);
+    }
+    if (focus === id) paint();
+  }
+
+  function paint() {
+    const near = focus ? graphNeighbors(edges, focus) : null;
+    const lit = new Set(near ? [focus, ...near.links, ...near.backlinks, ...near.meaning] : []);
+    for (const [id, button] of buttons) {
+      button.classList.toggle("focus", id === focus);
+      button.classList.toggle("faded", !!focus && !lit.has(id));
+      button.setAttribute("aria-current", String(id === focus));
+      button.style.viewTransitionName = id === focus ? "graph-focus" : "";
+    }
+    for (const line of lines) {
+      const { from, to } = line.dataset;
+      const touches = !!focus && (from === focus || to === focus);
+      line.classList.toggle("faded", !!focus && !touches);
+      line.classList.toggle("link", touches && from === focus && !line.classList.contains("meaning"));
+      line.classList.toggle("backlink", touches && to === focus && !line.classList.contains("meaning"));
+      if (touches && !line.classList.contains("meaning")) line.setAttribute("marker-end", "url(#graph-arrow)");
+      else line.removeAttribute("marker-end");
+    }
+    card.hidden = !focus;
+    if (focus) {
+      card.replaceChildren(
+        el("header", {}, el("strong", { text: titles.get(focus) || "Untitled" }),
+          el("button", { type: "button", class: "primary", onclick: () => bridge.openTab(`about:lima?note=${encodeURIComponent(focus)}`) }, "Open")),
+        listOf("Links to", near.links, "link"), listOf("Linked from", near.backlinks, "backlink"), listOf("Related by meaning", near.meaning, "meaning"),
+        !near.links.length && !near.backlinks.length && !near.meaning.length
+          ? el("p", { class: "muted", text: "No connections yet. Link notes with [[their title]]." }) : null);
+    }
+    svg.setAttribute("aria-label", focus ? `${titles.get(focus) || "Untitled"} and ${lit.size - 1} connected notes` : `${graph.nodes.length} linked notes`);
+  }
+  function setFocus(id) {
+    if (!id || !titles.has(id)) return;
+    viewTransition(() => {
+      focus = id;
+      paint();
+    });
+    buttons.get(id)?.focus({ preventScroll: true });
+    addMeaning(id);
+  }
+
   const filter = el("input", { type: "search", placeholder: "Find a note", "aria-label": "Find a note in the graph" });
   filter.addEventListener("input", () => {
     const query = filter.value.trim().toLowerCase();
-    const hits = new Set(graph.nodes.filter(node => query && (node.title ?? "").toLowerCase().includes(query)).map(node => node.id));
-    for (const button of buttons) button.classList.toggle("dimmed", !!query && !hits.has(button.dataset.id));
+    const hits = new Set([...titles].filter(([, title]) => query && title.toLowerCase().includes(query)).map(([id]) => id));
+    for (const [id, button] of buttons) button.classList.toggle("dimmed", !!query && !hits.has(id));
     for (const line of lines) line.classList.toggle("dimmed", !!query && !hits.has(line.dataset.from) && !hits.has(line.dataset.to));
   });
-  app.replaceChildren(bar("Notebook Graph", filter,
+  filter.addEventListener("keydown", event => {
+    if (event.key !== "Enter") return;
+    const query = filter.value.trim().toLowerCase();
+    const hit = [...titles].find(([, title]) => query && title.toLowerCase().includes(query));
+    if (hit) setFocus(hit[0]);
+  });
+  // Esc steps off the note you're on.
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && focus && document.activeElement !== filter) viewTransition(() => { focus = null; paint(); });
+  });
+  const legend = el("span", { class: "graph-legend muted", "aria-hidden": "true" },
+    el("span", { class: "graph-key link" }, "Links"), el("span", { class: "graph-key backlink" }, "Backlinks"), el("span", { class: "graph-key meaning" }, "Related by meaning"));
+  app.replaceChildren(bar("Notebook Graph", filter, legend,
       el("span", { class: "muted", text: graph.nodes.length ? `${graph.nodes.length} linked notes · ${graph.edges.length} links` : "" })),
-    graph.nodes.length ? el("div", { class: "note-graph-wrap", style: { aspectRatio: `${width} / ${height}` } }, svg, nodes)
+    graph.nodes.length || focusId ? el("div", { class: "note-graph-wrap", style: { aspectRatio: `${width} / ${height}` } }, svg, nodes, card)
       : el("div", { class: "page narrow" }, el("p", { class: "muted", text: "Link notes with [[their title]] and they appear here, joined by their links." })));
+  if (focusId) {
+    if (!titles.has(focusId)) {
+      const note = await call("notes.get", { id: focusId }).catch(() => null);
+      if (note) { titles.set(focusId, note.title || "Untitled"); place(focusId, null); nodeButton(focusId); }
+    }
+    if (titles.has(focusId)) setFocus(focusId);
+  }
+  paint();
 }
 
 /** A deterministic force layout: same notes and links, same picture. */
@@ -2304,46 +2424,3 @@ export function graphLayout(nodes, edges, width, height) {
   return positions;
 }
 
-/** A full-width graph of a note and what it connects to. */
-export async function renderNoteGraph(app, id) {
-  setPage("Connections", "note");
-  let graph;
-  try { graph = await call("notes.graph", { id }); } catch (error) { app.replaceChildren(el("p", { class: "error", text: errorText(error) })); return; }
-  const width = Math.max(720, innerWidth - 48), height = Math.max(480, innerHeight - 140);
-  const center = { x: width / 2, y: height / 2 };
-  const first = new Set(graph.edges.filter(edge => edge.from === graph.center).map(edge => edge.to));
-  const ring1 = graph.nodes.filter(node => first.has(node.id));
-  const ring2 = graph.nodes.filter(node => node.id !== graph.center && !first.has(node.id));
-  const position = new Map([[graph.center, center]]);
-  const place = (nodes, radius, offset = 0) => nodes.forEach((node, index) => {
-    const angle = offset + (index / Math.max(1, nodes.length)) * Math.PI * 2 - Math.PI / 2;
-    position.set(node.id, { x: center.x + Math.cos(angle) * radius, y: center.y + Math.sin(angle) * radius * 0.72 });
-  });
-  place(ring1, Math.min(width, height) * 0.3);
-  place(ring2, Math.min(width, height) * 0.46, Math.PI / Math.max(2, ring2.length));
-  const NS = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(NS, "svg");
-  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
-  svg.setAttribute("class", "note-graph");
-  svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", "How this note connects to others");
-  for (const edge of graph.edges) {
-    const a = position.get(edge.from), b = position.get(edge.to);
-    if (!a || !b) continue;
-    const line = document.createElementNS(NS, "line");
-    for (const [key, value] of Object.entries({ x1: a.x, y1: a.y, x2: b.x, y2: b.y })) line.setAttribute(key, value);
-    line.setAttribute("class", `note-graph-edge${edge.suggested ? " suggested" : ""}`);
-    svg.append(line);
-  }
-  const nodes = el("div", { class: "note-graph-nodes" });
-  for (const node of graph.nodes) {
-    const at = position.get(node.id);
-    nodes.append(el("button", { type: "button", class: `note-graph-node${node.id === graph.center ? " center" : ""}`,
-      style: { left: `${(at.x / width) * 100}%`, top: `${(at.y / height) * 100}%` },
-      onclick: () => bridge.openTab(`about:lima?note=${encodeURIComponent(node.id)}`) }, node.title || "Untitled"));
-  }
-  const name = graph.nodes.find(node => node.id === graph.center)?.title || "Untitled";
-  app.replaceChildren(bar(`Connections · ${name}`,
-      el("span", { class: "muted", text: `${graph.nodes.length - 1} connected · dashed lines are suggestions` })),
-    el("div", { class: "note-graph-wrap", style: { aspectRatio: `${width} / ${height}` } }, svg, nodes));
-}

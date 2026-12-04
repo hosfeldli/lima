@@ -25,7 +25,7 @@ Every weight halves over its model's half-life unless you act on it again, and i
 - **Never destructive.** Learning only ranks and places. It never closes, deletes, archives or creates anything; it never files into a live folder or makes a new folder; adaptive unloading only ever makes a tab wait *longer* than your setting (up to twice), and only for loose tabs.
 - **Confidence fallback.** A placement needs at least 0.9 evidence (one filing of the same site, or two shared title words) and 60% of all evidence (`confidence = best / (total + 0.5)`). Below either, Cleanup uses its rules alone. Note folders need 1.2 and 55%; tags 1.2 and 30% each.
 - **Private windows never contribute.** `LimaLearning.sys.mjs` drops every record and query from a private window, and `LimaParent` refuses `learning.*` from Lima pages in private windows.
-- **Only Lima's own windows.** `SecurityPolicy` keeps every `learning.*` method away from apps connected over MCP and from Shortcuts. Forget, Undo and Reset come only from Settings.
+- **Only Lima's own windows.** `SecurityPolicy` keeps every `learning.*` method away from apps connected over MCP and from Shortcuts. Forget and Undo come from Settings and from Today's "What Lima learned" card (through the browser, never a page's own bridge call); Reset only from Settings.
 - **Event-driven.** No timers, no daemon. Each record is one of your actions; each prediction is asked for by Cleanup, the unload check you set, ⌘K, a note or Rewind opening. Inference is a table lookup (microseconds). Nothing runs while Lima is closed.
 - **Rollback.** The last 300 actions are journalled with the exact change each made; `learning.rollback` takes back the newest (or one by id), as far as decay hasn't already.
 
@@ -72,8 +72,8 @@ While the models are loaded, a note's **Related** list also suggests up to three
 ```
 
 - `models` always lists all seven, in the order above; `items` holds the 12 strongest associations of each.
-- `strength` is `1 − e^(−weight/2)`, 0–1. `actions` counts your actions behind an item.
-- `recent` and `corrections` list at most 10, newest first. `kind` is `taught` or `corrected`.
+- `strength` is `1 − e^(−weight/2)`, 0–1. `actions` counts your actions behind an item. `learnedAt` and `confirmedAt` (ms) say when your actions first and last taught it, from the journal (null once those actions are older than the journal keeps); Today marks what's new since yesterday by them.
+- `recent` and `corrections` list at most 10, newest first. `kind` is `taught` or `corrected`. Each event's `associations` lists (up to twelve) the `{ model, context, label }` it taught, so Today can offer Forget beside it.
 - Nothing in it is a page's content: titles appear only in `summary`, as you'd see them in Settings.
 
 ## Methods

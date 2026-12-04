@@ -15,6 +15,7 @@
  * with your place rounded to about a kilometre. */
 import { GOOGLE_PREF, googleEnabled, googleEssentialTabs, googleLatest } from "resource://lima/LimaGoogleEssentials.sys.mjs";
 import { mergeMeetings } from "resource://lima/ui/google-readers.sys.mjs";
+import { LEARNING_PREF } from "resource://lima/ui/learning.sys.mjs";
 import { dayKey, dueToday, forecastURL, geocodeURL, readForecast, readPlaces, temperatureUnit } from "resource://lima/ui/today.sys.mjs";
 
 const lazy = {};
@@ -22,6 +23,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaComeBack: "resource://lima/LimaComeBack.sys.mjs",
   LimaGoogleAccount: "resource://lima/LimaGoogleAccount.sys.mjs",
+  LimaLearning: "resource://lima/LimaLearning.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   LimaZen: "resource://lima/LimaZenAdapter.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
@@ -165,7 +167,17 @@ async function data(win, { refresh = false } = {}) {
     tabs: leftOpen(win),
     enabled: Services.prefs.getBoolPref(TODAY_PREFS.enabled, false),
     now: clock(),
+    // The first look of the day gets the sunrise; later redraws don't.
+    firstLook: firstLookToday(),
   };
+}
+
+/** True the first time Today draws on a new day (pref `lima.today.greeted`). */
+function firstLookToday() {
+  const key = dayKey(new Date(clock()));
+  if (Services.prefs.getStringPref("lima.today.greeted", "") === key) return false;
+  Services.prefs.setStringPref("lima.today.greeted", key);
+  return true;
 }
 
 /** Whether `tab` shows Today (or is about to). */
@@ -268,6 +280,27 @@ export const LimaToday = {
         return this.prefs();
       }
       case "todayShow": show(win, { select: true }); return null;
+      // What Lima learned: LimaLearning's real snapshot, with Forget and
+      // Undo for each line and the switch when learning is off.
+      case "todayLearning": {
+        const enabled = Services.prefs.getBoolPref(LEARNING_PREF, false);
+        const op = payload?.op ?? "read";
+        if (op === "enable") {
+          Services.prefs.setBoolPref(LEARNING_PREF, true);
+          return { enabled: true, snapshot: null, filed: 0 };
+        }
+        if (!enabled) return { enabled: false, snapshot: null, filed: 0 };
+        let snapshot;
+        if (op === "forget") {
+          const { model, context, label } = payload ?? {};
+          if (![model, context, label].every(value => typeof value === "string" && value)) throw new Error("Lima couldn't tell what to forget.");
+          snapshot = await lazy.LimaBridge.request("learning.forget", { model, context, label });
+        } else if (op === "undo") {
+          if (!Number.isInteger(payload?.id)) throw new Error("Lima couldn't tell what to undo.");
+          snapshot = await lazy.LimaBridge.request("learning.rollback", { id: payload.id });
+        } else snapshot = await lazy.LimaBridge.request("learning.snapshot");
+        return { enabled, snapshot, filed: lazy.LimaLearning.filedSinceYesterday() };
+      }
       case "todayStatus": return this.prefs(win);
       // Google sign-in (Settings → Integrations → Google).
       case "googleAccount": return lazy.LimaGoogleAccount.status();

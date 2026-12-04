@@ -134,6 +134,8 @@ export class LimaParent extends JSWindowActorParent {
           if (!LEARNING_METHODS.has(method) || (method === "learning.record" && !["noteFiled", "noteTagged", "restored"].includes(params?.kind))) {
             return { ok: false, code: "not_authorized", message: `${method} is not available to Lima pages` };
           }
+          // Reset forgets Today's count of tabs filed your way too.
+          if (method === "learning.reset") Services.prefs.clearUserPref("lima.learning.filedByDay");
           try { return { ok: true, result: await lazy.LimaBridge.request(method, params) }; }
           catch (error) { return { ok: false, code: error.code ?? "error", message: error.message }; }
         }
@@ -147,6 +149,8 @@ export class LimaParent extends JSWindowActorParent {
         }
         try {
           const result = await lazy.LimaBridge.request(method, params);
+          // Lima Search shows Scan Text's shortcut beside the command.
+          if (method === "shortcuts.extract" && typeof result === "string") Services.prefs.setStringPref("lima.shortcuts.extract", result);
           return { ok: true, result };
         } catch (error) {
           return { ok: false, code: error.code ?? "error", message: error.message };
@@ -626,6 +630,19 @@ export class LimaParent extends JSWindowActorParent {
       // their own pages only.
       // The timeline: History with Rewind's records, the pictures and icons
       // for the cards on screen, and restoring pages or whole sessions.
+      // Rewind's "Coming back" shelf: snoozed tabs and when each wakes, and
+      // bringing one back now.
+      case "rewindSnoozed":
+      case "rewindWake": {
+        if (!/^about:lima\?view=rewind(&|$)/.test(browser?.currentURI?.spec ?? "") || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open Browsing Rewind to see snoozed tabs.");
+        const { LimaSnooze } = ChromeUtils.importESModule("resource://lima/LimaSnooze.sys.mjs");
+        const { wakeLabel } = ChromeUtils.importESModule("resource://lima-ui/snooze.sys.mjs");
+        if (kind === "rewindWake") {
+          const ids = (Array.isArray(payload?.ids) ? payload.ids : []).filter(id => typeof id === "string").slice(0, 200);
+          return { woke: ids.length ? await LimaSnooze.wakeNow(ids) : 0 };
+        }
+        return (await LimaSnooze.list()).map(item => ({ id: item.id, url: item.url, title: item.title, until: item.until, label: wakeLabel(item.until) }));
+      }
       case "rewindTimeline":
       case "rewindMedia":
       case "rewindSave":
@@ -756,6 +773,7 @@ export class LimaParent extends JSWindowActorParent {
       case "todayPlaces":
       case "todayLocate":
       case "todayShow":
+      case "todayLearning":
       case "googleAccount":
       case "googleClient":
       case "googleSignIn":

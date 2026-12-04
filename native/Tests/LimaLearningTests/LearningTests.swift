@@ -180,6 +180,24 @@ private let folders = ["cooking": "Cooking", "work": "Work", "travel": "Travel"]
     #expect(Set(json?.keys.map { $0 } ?? []) == ["version", "enabled", "models", "totals", "recent", "corrections"])
 }
 
+@Test func theSnapshotSaysWhenEachHabitWasLearnedAndWhatEachActionTaught() throws {
+    let learner = engine()
+    learner.fileTab(url: "https://github.com/a/b", title: "Pull request", folder: "dev", folderName: "Development")
+    learner.fileTab(url: "https://github.com/c/d", title: "Issue", folder: "dev", folderName: "Development")
+    let snapshot = learner.snapshot()
+    let placement = try #require(snapshot.models.first { $0.id == "placement" })
+    let site = try #require(placement.items.first { $0.context == "site:github.com" })
+    let first = try #require(site.learnedAt)
+    let last = try #require(site.confirmedAt)
+    #expect(first <= last && first > 0)
+    let newest = try #require(snapshot.recent.first)
+    #expect(newest.associations.contains { $0.model == "placement" && $0.context == "site:github.com" && $0.label == "dev" })
+    #expect(newest.associations.count <= 12)
+    // Forgetting it drops it from the journal too, so nothing claims it.
+    learner.forget(.placement, context: "site:github.com", label: "dev")
+    #expect(!learner.snapshot().recent.flatMap(\.associations).contains { $0.context == "site:github.com" })
+}
+
 @Test func stateSurvivesSavingAndEarlierSelectionsMoveIn() throws {
     let learner = engine()
     learner.fileTab(url: "https://www.allrecipes.com/a", title: "Pasta", folder: "cooking", folderName: "Cooking")
