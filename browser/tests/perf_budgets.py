@@ -367,7 +367,7 @@ def main():
             server.shutdown()
             if getattr(lima, "process", None) is not None:
                 lima.shut_down()
-    scale = max(1.0, results["calibrationMs"] / REFERENCE_CALIBRATION_MS)
+    scale = max(1.0, results["calibrationMs"] / CHROME_REFERENCE_CALIBRATION_MS)  # CALIBRATE runs in the browser
     results["scale"] = round(scale, 2)
     failures = []
     for key, budget in BUDGETS.items():
