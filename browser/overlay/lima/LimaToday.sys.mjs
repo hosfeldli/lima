@@ -147,6 +147,12 @@ function googleState(win) {
   };
 }
 
+/** Now, or the time a test sets (`lima.today.clockForTests`, milliseconds). */
+function clock() {
+  const fixed = Number(Services.prefs.getStringPref("lima.today.clockForTests", ""));
+  return Number.isFinite(fixed) && fixed > 0 ? fixed : Date.now();
+}
+
 async function data(win, { refresh = false } = {}) {
   const [weatherState, mac, notes] = await Promise.all([forecast(refresh), calendarApp(), recentNotes()]);
   const google = googleState(win);
@@ -158,6 +164,7 @@ async function data(win, { refresh = false } = {}) {
     notes,
     tabs: leftOpen(win),
     enabled: Services.prefs.getBoolPref(TODAY_PREFS.enabled, false),
+    now: clock(),
   };
 }
 

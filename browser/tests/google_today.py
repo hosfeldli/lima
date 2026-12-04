@@ -150,7 +150,11 @@ const done = arguments[arguments.length - 1];
   const google = ChromeUtils.importESModule("resource://lima/LimaGoogleEssentials.sys.mjs");
   const { LimaBridge } = ChromeUtils.importESModule("resource://lima/LimaBridge.sys.mjs");
   Services.prefs.setBoolPref(google.GOOGLE_PREF, true);
-  const now = Date.now();
+  // Today is "today" from 4 AM to midnight: pin its clock to 10 AM so the
+  // meetings below are today whatever time the test runs.
+  const morning = new Date(); morning.setHours(10, 0, 0, 0);
+  const now = morning.getTime();
+  Services.prefs.setStringPref("lima.today.clockForTests", String(now));
   google.rememberForTests("mail", mail);
   google.rememberForTests("calendar", { account: 0, meetings: [
     { id: "a", title: "Standup", startsAt: now + 20 * 60000, endsAt: now + 50 * 60000, allDay: false,

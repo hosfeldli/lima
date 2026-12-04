@@ -58,7 +58,8 @@ function weatherView(state, { onChanged }) {
 }
 
 function meetingsView(data) {
-  const { today, tomorrow } = agenda(data.meetings ?? []);
+  const now = data.now ?? Date.now();
+  const { today, tomorrow } = agenda(data.meetings ?? [], now);
   const connected = data.google.enabled || data.calendarApp.on;
   if (!connected) {
     return el("p", { class: "muted today-empty" }, "Show your meetings here: turn on Google Calendar or the Calendar app in ",
@@ -67,10 +68,10 @@ function meetingsView(data) {
   const list = (meetings, label) => meetings.map(meeting => row({
     glyph: meeting.joinURL ? "video" : "calendar",
     title: meeting.title,
-    detail: label ? `${label} · ${meetingTime(meeting)}` : meetingTime(meeting),
+    detail: label ? `${label} · ${meetingTime(meeting, now)}` : meetingTime(meeting, now),
     onclick: () => (meeting.link || meeting.joinURL) && open(meeting.link || meeting.joinURL),
     trailing: meeting.joinURL ? el("button", { type: "button", class: "today-join", onclick: () => open(meeting.joinURL) }, "Join") : null,
-    className: meeting.startsAt <= Date.now() && !meeting.allDay ? "now" : "",
+    className: meeting.startsAt <= now && !meeting.allDay ? "now" : "",
   }));
   const rows = [...list(today), ...list(tomorrow, "Tomorrow")];
   const source = data.google.enabled && !data.google.calendar && !data.calendarApp.on
@@ -135,7 +136,7 @@ export async function renderToday(app) {
     drawing = true;
     try {
       const data = await ask("todayData", { refresh });
-      const now = new Date();
+      const now = new Date(data.now ?? Date.now());
       app.replaceChildren(el("main", { class: first ? "today enter" : "today" },
         el("header", { class: "today-head" },
           el("p", { class: "today-date", text: now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }) }),
