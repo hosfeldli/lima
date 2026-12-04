@@ -19,6 +19,7 @@ body.shared-note { display: grid; grid-template-rows: auto 1fr auto; min-height:
 .shared-sheet table { width: 100%; border-collapse: collapse; margin: 0 0 14px; font-size: 14.5px; }
 .shared-sheet th, .shared-sheet td { padding: 7px 8px; border-bottom: 1px solid var(--border); text-align: start; }
 .shared-sheet a { color: var(--fg); text-underline-offset: 3px; }
+.shared-picture { display: block; max-width: 100%; height: auto; margin: 8px 0; border-radius: 8px; }
 .shared-image { display: inline-block; padding: 3px 9px; border-radius: 6px; background: var(--surface); color: var(--muted); font-size: 13px; }
 .shared-empty { color: var(--muted); }
 .shared-foot { padding: 4px 20px 28px; text-align: center; font-size: 12.5px; color: var(--muted); }

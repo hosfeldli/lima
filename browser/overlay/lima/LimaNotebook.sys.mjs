@@ -531,6 +531,9 @@ export const LimaNotebook = {
       return { pinned: true };
     }
     if (action === "pdf") return exportPDF(browser, title);
+    // macOS Share (the share sheet): the note as a PDF, offered to AirDrop,
+    // Messages, Mail and Notes by the system's own picker, beside the button.
+    if (action === "share") return shareThroughMac(win, browser, title, details.rect);
     // A daily note steps a day back or forward (0 is today).
     if (action === "daily") {
       const offset = Math.max(-366, Math.min(366, Number(details.offset) || 0));
@@ -577,10 +580,35 @@ export const LimaNotebook = {
   },
 };
 
-/** The note as a PDF in Downloads, printed from its own page (the toolbar
- * and other controls are left out by the page's print style). */
-async function exportPDF(browser, title) {
-  const folder = await lazy.Downloads.getPreferredDownloadsDirectory();
+/** The note as a PDF in a folder of Lima's own in the Mac's temporary
+ * folder (emptied each time), handed to the macOS Share menu anchored where
+ * the sheet's Share button was. The system picker sends it on; Lima sends
+ * nothing anywhere itself. */
+async function shareThroughMac(win, browser, title, rect = {}) {
+  const service = Cc["@mozilla.org/widget/macsharingservice;1"]?.getService(Ci.nsIMacSharingService);
+  if (!service?.shareUrlWithPicker) throw new Error("The macOS Share menu isn't available here.");
+  const folder = PathUtils.join(PathUtils.tempDir, "lima-share");
+  await IOUtils.remove(folder, { recursive: true, ignoreAbsent: true }).catch(() => {});
+  await IOUtils.makeDirectory(folder, { ignoreExisting: true });
+  const { path, name } = await exportPDF(browser, title, folder);
+  const doc = win.document;
+  const box = browser.getBoundingClientRect();
+  const anchor = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
+  const number = (value, fallback) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
+  Object.assign(anchor.style, { position: "fixed", pointerEvents: "none", opacity: "0",
+    left: `${box.left + number(rect.left, box.width / 2)}px`, top: `${box.top + number(rect.top, box.height / 2)}px`,
+    width: `${Math.max(1, number(rect.width, 1))}px`, height: `${Math.max(1, number(rect.height, 1))}px` });
+  (doc.getElementById("browser") ?? doc.documentElement).append(anchor);
+  try {
+    service.shareUrlWithPicker(anchor, [PathUtils.toFileURI(path)], [name], String(title || "Untitled"), [], null);
+  } finally { win.setTimeout(() => anchor.remove(), 1500); }
+  return { name };
+}
+
+/** The note as a PDF in Downloads (or `into`), printed from its own page
+ * (the toolbar and other controls are left out by the page's print style). */
+async function exportPDF(browser, title, into = null) {
+  const folder = into ?? await lazy.Downloads.getPreferredDownloadsDirectory();
   const base = String(title || "Untitled").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "-").trim().slice(0, 100) || "Untitled";
   let name = `${base}.pdf`;
   for (let n = 2; await IOUtils.exists(PathUtils.join(folder, name)) && n < 100; n++) name = `${base} ${n}.pdf`;

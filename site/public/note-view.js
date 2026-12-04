@@ -1,5 +1,6 @@
 // Shared Lima notes: the note is in the link's fragment (never sent to a
-// server), deflate-compressed JSON {v, t, m}: version, title, Markdown. This
+// server), deflate-compressed JSON {v, t, m, i}: version, title, Markdown and
+// the small images the link carries ({ id: JPEG or PNG data URL }). This
 // page renders it read only. Calculators and value blocks stay live; nothing
 // else runs. Everything is built with textContent, never as HTML.
 import { artifactFromBlock, markdownTableAt, markdownCells, valueChip, wireValues } from "./rich-content.js";
@@ -24,21 +25,42 @@ async function decode(fragment) {
   const text = await new Response(stream).text();
   const note = JSON.parse(text);
   if (note?.v !== 1 || typeof note.m !== "string") throw new Error("unknown format");
-  return { title: String(note.t ?? "").slice(0, 200) || "Untitled", markdown: note.m.slice(0, 400000) };
+  return { title: String(note.t ?? "").slice(0, 200) || "Untitled", markdown: note.m.slice(0, 400000), images: pictures(note.i) };
 }
 
+// The link's images, as blob: addresses (only JPEG, PNG and WebP; nothing else is read).
+function pictures(map) {
+  const out = new Map();
+  if (!map || typeof map !== "object") return out;
+  for (const [id, value] of Object.entries(map).slice(0, 40)) {
+    const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(value));
+    if (!match) continue;
+    try {
+      const bytes = Uint8Array.from(atob(match[2]), c => c.charCodeAt(0));
+      out.set(id, URL.createObjectURL(new Blob([bytes], { type: match[1] })));
+    } catch {}
+  }
+  return out;
+}
+let images = new Map();
+
 function inline(node, text) {
-  const pattern = /(`[^`]+`)|\{\{([^{}\n]{1,300})\}\}|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|\*\*([^*]+)\*\*|\*([^*]+)\*|~~([^~]+)~~|!\[([^\]]*)\]\([^)]*\)/g;
+  const pattern = /(`[^`]+`)|\{\{([^{}\n]{1,300})\}\}|!\[([^\]]*)\]\(([^)]*)\)|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|\*\*([^*]+)\*\*|\*([^*]+)\*|~~([^~]+)~~/g;
   let last = 0;
   for (const match of text.matchAll(pattern)) {
     if (match.index > last) node.append(text.slice(last, match.index));
     if (match[1]) node.append(el("code", { text: match[1].slice(1, -1) }));
     else if (match[2] !== undefined) node.append(valueChip(match[2], el));
-    else if (match[3]) node.append(el("a", { href: match[4], rel: "noopener noreferrer nofollow", target: "_blank", text: match[3] }));
-    else if (match[5]) node.append(el("strong", { text: match[5] }));
-    else if (match[6]) node.append(el("em", { text: match[6] }));
-    else if (match[7]) node.append(el("s", { text: match[7] }));
-    else node.append(el("span", { class: "shared-image", text: `Image${match[8] ? `: ${match[8].split("|")[0]}` : ""} (not included in shared links)` }));
+    else if (match[4] !== undefined) {
+      const alt = match[3].split("|")[0];
+      const picture = match[4].startsWith("lima-shared:") ? images.get(match[4].slice("lima-shared:".length)) : null;
+      node.append(picture ? el("img", { class: "shared-picture", src: picture, alt: alt || "Image" })
+        : el("span", { class: "shared-image", text: `Image${alt ? `: ${alt}` : ""} (not included in shared links)` }));
+    }
+    else if (match[5]) node.append(el("a", { href: match[6], rel: "noopener noreferrer nofollow", target: "_blank", text: match[5] }));
+    else if (match[7]) node.append(el("strong", { text: match[7] }));
+    else if (match[8]) node.append(el("em", { text: match[8] }));
+    else if (match[9]) node.append(el("s", { text: match[9] }));
     last = match.index + match[0].length;
   }
   if (last < text.length) node.append(text.slice(last));
@@ -90,7 +112,8 @@ const target = document.getElementById("note");
 const fragment = location.hash.slice(1);
 if (!fragment) target.replaceChildren(el("p", { class: "shared-empty", text: "This link has no note in it. Ask for the whole link." }));
 else {
-  decode(fragment).then(({ title, markdown }) => {
+  decode(fragment).then(({ title, markdown, images: carried }) => {
+    images = carried;
     document.title = `${title} · Lima`;
     const body = render(markdown);
     target.replaceChildren(el("h1", { class: "shared-title", text: title }), body);
