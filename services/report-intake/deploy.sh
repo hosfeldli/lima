@@ -66,4 +66,4 @@ if [ "${MAP_DOMAIN:-0}" = "1" ]; then
   gcloud beta run domain-mappings describe --domain="$DOMAIN" --region="$REGION" --format='value(status.resourceRecords)'
 fi
 
-curl -fsS "$URL/healthz" && echo
+curl -fsS "$URL/health" && echo

@@ -12,7 +12,7 @@ import LimaProtocol
 /// ("LIMA-7K3QFM") you can quote.
 enum ReportUpload {
     /// Lima's report service (services/report-intake).
-    static let endpoint = "https://reports.lima.liamhosfeld.com/v1/reports"
+    static let endpoint = "https://lima-report-intake-1073810098343.us-east1.run.app/v1/reports"
     /// The proof of work a report carries, so bots can't flood the service.
     static let proofBits = 18
     static let maxBytes = 2_000_000

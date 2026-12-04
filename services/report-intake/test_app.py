@@ -174,7 +174,7 @@ class ServerTests(unittest.TestCase):
 
     def test_health(self):
         connection = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=10)
-        connection.request("GET", "/healthz")
+        connection.request("GET", "/health")
         self.assertEqual(connection.getresponse().status, 200)
 
 

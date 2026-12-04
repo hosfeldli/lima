@@ -273,7 +273,7 @@ def handler_for(intake):
             self.wfile.write(data)
 
         def do_GET(self):
-            if self.path == "/healthz":
+            if self.path == "/health":
                 return self.answer(200, {"ok": True})
             self.answer(404, {"error": "not found"})
 
