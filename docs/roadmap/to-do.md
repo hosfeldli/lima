@@ -112,7 +112,7 @@ condensed to its items.
 - [x] MCP: tie each app's sign-off to the calling program's code signature (genuine Claude, Codex, OpenCode, Cursor); unsigned callers ask once per session: `MCPCaller` reads the parent's Developer ID team; Settings shows who signed it
 - [x] Google sign-in (OAuth) with a client Liam registers, so badges and Today work without Gmail/Calendar tabs open; keep tab reading as the fallback: PKCE + loopback, Keychain tokens, read-only gmail.metadata and calendar.events.readonly; client ID from Settings or LIMA_GOOGLE_CLIENT_ID; `google_signin.py`
 - [x] Clipboard history on ⌃⌘V everywhere (Lima and other apps); help, ⌘K and Settings updated: helper hotkey and `lima-key-clipboard`; ⌥⌘V is Zen's again
-- [ ] Work through every area of the roadmap review, in rounds
+- [x] Work through every area of the roadmap review, in rounds (rounds 3–5; every item done, verified or needing a person in `roadmap-status.md`)
   - [x] Sections 2 and 5, browser and sidebar (round 4: website shortcuts, Scroll Together, cached tab previews, Glance keys, Reset Site Settings, Reduce Motion everywhere, tokens and contrast; see roadmap-status.md)
   - [x] Round 4: privacy and site controls, Automations, connecting features, onboarding (sections 17, 18, 19, 21; see roadmap-status.md)
   - [x] Round 4: Search and commands, Reading, Formatter, Calculator (sections 8, 9, 14, 15; status in `roadmap-status.md`)

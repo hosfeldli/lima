@@ -446,8 +446,6 @@ Tests: `notebook_round4.py` (packaged, all checks below marked with it),
 - **Capture deduplication (Add)** — done: the same capture from the same page asks "Already in your Notebook" with Save Again (`notebook_capture.py`).
 - **Page snapshots (Expand)** — done: Save Page Snapshot to Notebook keeps the page as a PDF attachment that opens offline (`notebook_round4.py`).
 
-Remaining: visual formula builder, `[[` disambiguation by folder, inline PDF previews.
-Remaining: visual formula builder, `[[` disambiguation by folder, inline PDF previews, sharing note formulas with MCP's native calculator.
 
 ## Stream: on-device learning (round 5; "On-device learning proposal" and hybrid search from "Architecture proposals")
 
@@ -478,7 +476,7 @@ Design, methods and the snapshot shape: `docs/architecture/learning.md`.
 - **First results under 50 ms** — verified: `hybridSearchStaysUnderFiftyMilliseconds` (1,000 notes, median under 50 ms in a debug build); perf_budgets on the packaged build: `searchFirstResultsMs` 0.34 (budget 50), `searchOpenMs` 11.35.
 - **Idle memory under 25 MB extra** — verified: loading both NaturalLanguage models adds ≈ 4 MB footprint (mapped model files); they're released with every vector 45 s after the last search. perf_budgets: `idleRuntimeFootprintMB` 16.2 (budget 25) after the search bench, idle runtime CPU 0.0%.
 - **Needs a person** — nothing for learning itself; how good "by meaning" feels on a real Notebook is worth a look (Apple's sentence model is coarse, so meaning only adds results below word matches).
-Remaining: sharing note formulas with MCP's native calculator. (Visual formula builder, `[[` disambiguation by folder and inline PDF previews were done in round 5.)
+Nothing remaining: the visual formula builder, `[[` disambiguation by folder and inline PDF previews were done in round 5, and notes, Search, ⌘K and MCP now share one calculator (`calculator.sys.mjs`, run by the runtime in JavaScriptCore).
 
 
 ## Stream: Notebook and reading leftovers, architecture proposals (round 5)
