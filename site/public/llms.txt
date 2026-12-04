@@ -1,6 +1,6 @@
 # Lima
 
-> Lima is a free, open-source macOS browser built on Zen (Firefox's Gecko engine). It behaves like Zen and adds tab organization (Essentials, pinned tabs, folders, Clear All and the Cleanup broom, each with Undo), a ⌘K command palette, a local Notebook and a 30-day timeline of closed pages. Lima has no built-in AI and collects no telemetry.
+> Lima is a free, open-source macOS browser built on Zen (Firefox's Gecko engine). It behaves like Zen and adds tab organization (Essentials, pinned tabs, folders, Clear All and the Cleanup broom, each with Undo), a ⌘K command palette, a local Notebook and a 30-day timeline of closed pages. Lima has no generative AI, cloud models or agents, only optional on-device learning (off until turned on), and collects no telemetry.
 
 - Website: https://lima.liamhosfeld.com/
 - Download page: https://lima.liamhosfeld.com/download (the newest signed DMG directly: https://lima.liamhosfeld.com/download/mac)
@@ -15,6 +15,7 @@
 
 - **Sidebar.** Essentials, pinned tabs, folders (with optional Folder Rules that file matching tabs), and temporary tabs and groups.
 - **Clear All.** One click closes every temporary tab in the window, keeping only the current tab and any tab in a live call. Undo restores them; cleared tabs stay in Recently Cleared for 30 days.
+- **On-device learning (optional).** Off until the user turns on "Learn from how I organize" (Settings → Privacy & Security). Small tables on the Mac learn from explicit actions (filing tabs and notes, choosing results and commands) so the broom files similar tabs into the user's folders and Search and ⌘K rank their picks first. Folder Rules always win; it never closes or deletes anything; private windows never teach it; every association can be seen, forgotten or reset in Settings.
 - **Cleanup (the broom).** Closes duplicates and blank tabs, groups related tabs and files tabs by Folder Rules. Review Cleanup previews every change and offers more (archive idle tabs, merge duplicate folders, unload heavy tabs). One Undo.
 - **⌘K.** Every command and setting in one palette. Search (⌘T) has instant answers: calculations, units, currencies (European Central Bank rates), time zones, dates and colours.
 - **Notebook.** Local, encrypted notes in ordinary tabs. Quick Note (⌥⌘N), Save to Notebook (⌥⌘S) for pages, selections, images and PDFs. A structured editor with Markdown shortcuts.
