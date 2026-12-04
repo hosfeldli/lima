@@ -113,6 +113,9 @@ export class LimaPageChild extends JSWindowActorChild {
       return { width: Math.max(root?.scrollWidth ?? 0, body?.scrollWidth ?? 0, this.contentWindow.innerWidth),
                height: Math.max(root?.scrollHeight ?? 0, body?.scrollHeight ?? 0, this.contentWindow.innerHeight) };
     }
+    // Cleanup's duplicates: the address the page names for itself and a
+    // fingerprint of its article's words, worked out only when asked.
+    if (name === "page:identity") return this.#identity();
     if (name === "reading:position") return this.#position();
     if (name === "reading:outline") return headingsOf(this.document).map((heading, index) => ({ ...heading, index }));
     if (name === "reading:heading") return this.#scrollToHeading(data);
@@ -122,6 +125,17 @@ export class LimaPageChild extends JSWindowActorChild {
     if (name === "reading:stop") { this.contentWindow?.speechSynthesis?.cancel(); return true; }
     if (name === "reading:speaking") return !!this.contentWindow?.speechSynthesis?.speaking;
     throw new Error("Unknown page request.");
+  }
+
+  #identity() {
+    const doc = this.document;
+    if (!doc?.body || !/^https?:$/.test(doc.location.protocol)) return null;
+    const attr = (selector, name) => doc.querySelector(selector)?.getAttribute(name)?.trim().slice(0, 2000) ?? "";
+    const main = doc.querySelector("article") ?? doc.querySelector("main, [role=main]") ?? doc.body;
+    const text = String(main.innerText ?? main.textContent ?? "").slice(0, 60_000);
+    const { simhash } = ChromeUtils.importESModule("resource://lima/ui/page-identity.sys.mjs");
+    return { url: doc.location.href, canonical: attr("link[rel~='canonical' i][href]", "href"),
+      ogURL: attr("meta[property='og:url' i][content]", "content"), fingerprint: simhash(text), textLength: text.length };
   }
 
   #position() {

@@ -12,7 +12,12 @@
  * hand, which Cleanup never touches; `blank` a new tab never used.
  * A folder is { id, label, parent, parentLabel, tabs, folders, kept },
  * where `tabs` and `folders` list what is directly inside it, and `kept` is
- * true for permanent and live browser folders. */
+ * true for permanent and live browser folders. A loaded tab may also carry
+ * `canonical` (the address it names for itself, on its own site),
+ * `fingerprint` (a SimHash of its article's words) and `textLength`, from
+ * page-identity, so the same article at two addresses is one page. */
+
+import { sameArticle } from "./page-identity.sys.mjs";
 
 const DAY = 86_400_000;
 export const INACTIVE_DAYS = 14;
@@ -240,7 +245,9 @@ export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, 
   // A copy you kept (pinned, an Essential or in a folder) stays and loose
   // copies of it close; otherwise the copy you used last stays. Tabs in
   // groups you made and tabs you renamed stay where they are.
-  const identity = tab => JSON.stringify([tab.containerId ?? 0, tab.privateBrowsingId ?? 0, pageKey(tab.url)]);
+  // A page that names its own address (rel=canonical or og:url, on its own
+  // site) counts as that address.
+  const identity = tab => JSON.stringify([tab.containerId ?? 0, tab.privateBrowsingId ?? 0, pageKey(tab.canonical || tab.url)]);
   const keptCopies = new Map();
   for (const tab of tabs) {
     if (!/^https?:/.test(tab.url ?? "") || !(tab.pinned || tab.essential || (tab.folderId || tab.folder) && !scoped(tab) || tab.selected)) continue;
@@ -256,6 +263,23 @@ export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, 
     if (!byPage.has(key)) byPage.set(key, []);
     byPage.get(key).push(tab);
   }
+  // The same article at two addresses (nearly the same words, the same site
+  // and title): the two groups are one page.
+  const article = tab => ({ url: tab.url, title: tab.title, fingerprint: tab.fingerprint, length: tab.textLength });
+  const withText = [...byPage.keys()].filter(key => byPage.get(key).some(tab => tab.fingerprint));
+  const merged = new Set();
+  for (let i = 0; i < withText.length; i++) {
+    const into = withText[i];
+    if (merged.has(into)) continue;
+    for (const other of withText.slice(i + 1)) {
+      if (merged.has(other) || JSON.parse(into)[0] !== JSON.parse(other)[0]) continue;
+      if (!byPage.get(into).some(a => byPage.get(other).some(b => sameArticle(article(a), article(b))))) continue;
+      for (const tab of byPage.get(other)) tab.sameArticle = true;
+      byPage.get(into).push(...byPage.get(other));
+      byPage.delete(other);
+      merged.add(other);
+    }
+  }
   const duplicates = [...byPage].flatMap(([key, group]) => {
     const kept = keptCopies.get(key);
     if (kept) {
@@ -266,7 +290,8 @@ export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, 
     const [keep, ...rest] = [...group].sort((a, b) => (b.selected - a.selected) || (b.lastAccessed || 0) - (a.lastAccessed || 0));
     taken.add(keep.id);
     keepers.add(keep.id);
-    return rest.map(tab => take(tab, { action: "close", keepTabId: keep.id, reason: "The copy you used last stays open" }));
+    return rest.map(tab => take(tab, { action: "close", keepTabId: keep.id,
+      reason: tab.sameArticle || keep.sameArticle ? "The same article is open at another address" : "The copy you used last stays open" }));
   }).map(change => {
     // A web app that kept its own state in this copy (where you were in
     // it) says so in Review.
