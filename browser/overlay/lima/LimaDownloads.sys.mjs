@@ -162,7 +162,7 @@ export const LimaDownloads = {
       row.actions.replaceChildren(...[
         download.succeeded ? action("Show in Finder", "folder-open", () => download.showContainingDirectory()) : null,
         running ? action("Cancel", "close", () => download.cancel()) : null,
-        !running && !download.succeeded ? action("Retry", "redo", () => download.start()) : null,
+        !running && !download.succeeded ? action("Retry", "redo", () => retry(download)) : null,
         !running ? action("Remove from list", "trash", () => downloadList.remove(download)) : null,
       ].filter(Boolean));
       return row.node;
@@ -174,6 +174,16 @@ export const LimaDownloads = {
       list.replaceChildren(...shown.map(paintRow));
       empty.hidden = shown.length > 0;
       clear.hidden = !downloads.some(item => item.stopped);
+    }
+
+    /** Retry resumes where the file stopped; a server that can't resume
+     * starts it again from the beginning instead of failing a second time. */
+    async function retry(download) {
+      try { await download.start(); } catch (error) {
+        if (download.succeeded || download.canceled || !download.error) throw error;
+        await download.removePartialData().catch(() => {});
+        await download.start();
+      }
     }
 
     async function open(download) {
