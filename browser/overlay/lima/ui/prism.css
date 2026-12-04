@@ -1728,6 +1728,9 @@ a.note-link:hover { border-bottom-style: solid; }
 .mcp-step .row { align-items: center; font-size: 12.5px; }
 .mcp-code { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); font-family: var(--mono); font-size: 12px; white-space: pre-wrap; word-break: break-all; overflow-x: auto; }
 .mcp-note { margin: 0; font-size: 12px; }
+.mcp-older-row { flex-wrap: wrap; }
+.mcp-diagnosis { flex-basis: 100%; margin: 4px 0 0; padding-left: 18px; font-size: 12px; }
+.mcp-diagnosis .bad { color: var(--danger); }
 /* Tools: the map of what Lima can do. */
 .tools-page { max-width: 1080px; margin: 0 auto; padding: 8px 24px 48px; }
 .tools-intro { margin: 4px 0 18px; }
@@ -1847,6 +1850,7 @@ a.note-link:hover { border-bottom-style: solid; }
 .lima-form-rows { display: grid; gap: 6px; margin-block: 6px; }
 .lima-form-group { margin: 0; padding: 6px 0 0; border: 0; border-block-start: 1px solid var(--lima-border); }
 .lima-form-group > legend { padding-inline-end: 6px; font-size: 12px; font-weight: 600; }
+.lima-form-choice { display: inline-flex; align-items: center; gap: 6px; margin: 4px 14px 4px 0; font-size: 13px; }
 .lima-form-more > summary { inline-size: max-content; color: var(--lima-secondary); font-size: 12px; }
 .lima-form-more[open] > summary { margin-block-end: 10px; }
 .lima-form-more > .lima-form-field + .lima-form-field { margin-block-start: 10px; }
