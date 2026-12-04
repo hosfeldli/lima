@@ -15,6 +15,7 @@ import tempfile
 import threading
 
 from lima_fixture import Lima, run_script
+from perf_budgets import CALIBRATE, CHROME_REFERENCE_CALIBRATION_MS
 
 
 class Page(BaseHTTPRequestHandler):
@@ -36,6 +37,7 @@ class Page(BaseHTTPRequestHandler):
 SCENARIO = r"""
 const done = arguments[arguments.length - 1];
 const LOCAL = arguments[0];
+const SCALE = arguments[1];
 (async () => {
   await gZenWorkspaces.promiseInitialized;
   for (let i = 0; i < 80 && !document.querySelector(".lima-tabs-bar-clean"); i++) await new Promise(r => setTimeout(r, 100));
@@ -51,10 +53,12 @@ const LOCAL = arguments[0];
     tab.updateLastAccessed(Date.now() - minutes * 60_000);
     return tab;
   };
+  const loading = [];
   const loaded = (url, minutes) => {
     const tab = gBrowser.addTab(url, { triggeringPrincipal: principal, inBackground: true, skipAnimation: true });
     tab.setAttribute("zen-workspace-id", space);
     tab.updateLastAccessed(Date.now() - minutes * 60_000);
+    loading.push(tab);
     return tab;
   };
   const blank = () => {
@@ -107,7 +111,9 @@ const LOCAL = arguments[0];
   const here = lazy("https://en.wikipedia.org/wiki/Browser_wars", "Browser wars - Wikipedia", 0);
   gBrowser.selectedTab = here;
   // Loaded pages settle, so what they keep is real.
-  for (let i = 0; i < 100 && [...gBrowser.tabs].some(tab => tab.hasAttribute("busy")); i++) await wait(100);
+  // On a busy Mac a load may not have started yet, so wait for each page's address too.
+  for (let i = 0; i < 300 && ([...gBrowser.tabs].some(tab => tab.hasAttribute("busy")) ||
+    loading.some(tab => tabURL(tab) === "about:blank" || tab.label !== "Pull request #412 \u00b7 lima/browser")); i++) await wait(100);
   await wait(800);
 
   const rows = () => [...gBrowser.tabs].filter(tab => !tab.closing && tab.getAttribute("zen-workspace-id") === space &&
@@ -124,7 +130,8 @@ const LOCAL = arguments[0];
   const started = performance.now();
   document.querySelector(".lima-tabs-bar-clean").click();
   let toast;
-  for (let i = 0; i < 200 && !(toast = document.querySelector("#lima-action-notice .lima-toast-undo")?.closest(".lima-toast")); i++) await wait(10);
+  while (performance.now() - started < 1500 * SCALE + 2000 &&
+    !(toast = document.querySelector("#lima-action-notice .lima-toast-undo")?.closest(".lima-toast"))) await wait(10);
   const elapsed = Math.round(performance.now() - started);
   await wait(500);
   const after = snap();
@@ -161,7 +168,7 @@ const LOCAL = arguments[0];
 })().then(done, error => done({ error: `${error}\n${error.stack}` }));
 """
 
-def check(result):
+def check(result, scale=1.0):
     problems = []
     if result.get("error"):
         return [result["error"]]
@@ -225,8 +232,9 @@ def check(result):
     made = len(actual) - 1
     if result["toast"] != f"{grouped} tabs in {made} groups9 tabs closed":
         problems.append(f"toast: {result['toast']!r}")
-    if result["elapsed"] > 1500:
-        problems.append(f"the toast took {result['elapsed']} ms")
+    # 1.5 s on the reference Mac, scaled like perf_budgets.py on a slower or busier one.
+    if result["elapsed"] > 1500 * scale:
+        problems.append(f"the toast took {result['elapsed']} ms (budget {round(1500 * scale)} ms)")
     if result["undo"] is not True:
         problems.append(f"undo: {json.dumps(result['undo'], indent=1)}")
     if result["undoToast"] != "9 tabs back":
@@ -242,8 +250,10 @@ def main(app):
         try:
             lima.start()
             lima.send("WebDriver:SetWindowRect", {"width": 1280, "height": 900})
-            result = run_script(lima.send, "chrome", SCENARIO, [f"http://127.0.0.1:{server.server_port}"])
-            problems = check(result)
+            scale = max(1.0, run_script(lima.send, "chrome", "const done = arguments[arguments.length - 1]; done((() => {" + CALIBRATE + "})());", [])
+                        / CHROME_REFERENCE_CALIBRATION_MS)
+            result = run_script(lima.send, "chrome", SCENARIO, [f"http://127.0.0.1:{server.server_port}", scale])
+            problems = check(result, scale)
             if problems:
                 raise RuntimeError("\n".join(problems))
             print(f"The broom tidied {result['count']} tabs in {result['elapsed']} ms: {result['toast']!r}; Undo put every tab back.")

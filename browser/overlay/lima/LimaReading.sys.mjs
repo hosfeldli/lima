@@ -92,8 +92,14 @@ export async function hasOfflineCopy(url) {
   return IOUtils.exists(PathUtils.join(offlineDir(), offlineName(url))).catch(() => false);
 }
 
+/** The page's LimaPage actor, or null while the tab still shows a blank
+ * document (getActor throws there). */
+function pageActorOf(browser) {
+  try { return browser?.browsingContext?.currentWindowGlobal?.getActor("LimaPage") ?? null; } catch { return null; }
+}
+
 async function saveOffline(browser, url) {
-  const copy = await browser.browsingContext?.currentWindowGlobal?.getActor("LimaPage")?.sendQuery("reading:offline", { url }).catch(() => null);
+  const copy = await pageActorOf(browser)?.sendQuery("reading:offline", { url }).catch(() => null);
   if (!copy?.html) return false;
   await IOUtils.makeDirectory(offlineDir(), { permissions: 0o700 });
   const path = PathUtils.join(offlineDir(), offlineName(url));
@@ -159,7 +165,7 @@ export async function readLater(win, tab = win.gBrowser.selectedTab) {
   const url = browser?.currentURI?.spec ?? "";
   if (!/^https?:/.test(url)) throw new Error("Only web pages can go in the Reading List.");
   // Where you are in it comes along, for Continue Reading.
-  const position = await browser.browsingContext?.currentWindowGlobal?.getActor("LimaPage")?.sendQuery("reading:position").catch(() => null);
+  const position = await pageActorOf(browser)?.sendQuery("reading:position").catch(() => null);
   if (position?.y > 0) await LimaReading.progress(browser, position);
   // A readable copy for reading offline, before the tab closes.
   const kept = await saveOffline(browser, url).catch(() => false);
@@ -256,7 +262,7 @@ export const LimaReading = {
 
 // MARK: Commands
 
-const pageActor = win => win.gBrowser.selectedBrowser?.browsingContext?.currentWindowGlobal?.getActor("LimaPage");
+const pageActor = win => pageActorOf(win.gBrowser.selectedBrowser);
 const webPage = ctx => /^https?:/.test(ctx?.win?.gBrowser?.selectedBrowser?.currentURI?.spec ?? "");
 
 export function readingCommands() {

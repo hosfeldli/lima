@@ -42,6 +42,8 @@ test("uBO's admin settings: no updates of its own, no dashboard, Lima's lists an
   const policy = managedPolicy({ lists: ["ads"], allow: ["shop.com"] });
   assert.deepEqual(policy.userSettings.find(([name]) => name === "autoUpdate"), ["autoUpdate", "false"]);
   assert.deepEqual(policy.userSettings.find(([name]) => name === "contextMenuEnabled"), ["contextMenuEnabled", "false"]);
+  // Pre-connecting (hover and Lima Search) stays on.
+  assert.deepEqual(policy.userSettings.find(([name]) => name === "prefetchingDisabled"), ["prefetchingDisabled", "false"]);
   assert.equal(policy.disableDashboard, true);
   assert.deepEqual(policy.toAdd.trustedSiteDirectives, ["shop.com"]);
   assert.equal(JSON.parse(policy.adminSettings).netWhitelist, "chrome-extension-scheme\nmoz-extension-scheme");

@@ -277,13 +277,17 @@ def use_new_tab(lima):
         lima.send("Marionette:SetContext", {"value": "content"})
         found = lima.send("WebDriver:GetWindowHandles", {})
         return set(found["value"] if isinstance(found, dict) else found)
+    # The tab gets an address of its own, so another tab Lima opens
+    # meanwhile (on a busy Mac) isn't taken for it.
     before = handles()
-    lima.run('const done = arguments[arguments.length - 1]; gBrowser.selectedTab = gBrowser.addTrustedTab("about:blank"); done(true);')
+    mark = f"about:blank#lima-{time.time_ns()}"
+    lima.run('const done = arguments[arguments.length - 1]; gBrowser.selectedTab = gBrowser.addTrustedTab("%s"); done(true);' % mark)
     for _ in range(50):
-        new = handles() - before
-        if new:
-            lima.send("WebDriver:SwitchToWindow", {"handle": new.pop()})
-            return
+        for handle in handles() - before:
+            lima.send("WebDriver:SwitchToWindow", {"handle": handle})
+            url = lima.send("WebDriver:GetCurrentURL", {})
+            if (url["value"] if isinstance(url, dict) else url) == mark:
+                return
         time.sleep(.1)
     raise RuntimeError("The new tab never appeared to Marionette")
 

@@ -99,11 +99,14 @@ const done = arguments[arguments.length - 1];
 COPY = r"""
 const done = arguments[arguments.length - 1];
 (async () => {
-  const button = [...document.querySelectorAll(".result .row button")].find(node => node.textContent.trim() === "Copy");
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  let button;
+  for (let i = 0; i < 50 && !(button = [...document.querySelectorAll(".result .row button")].find(node => node.textContent.trim() === "Copy")); i++) await wait(100);
+  if (!button) return { error: `no Copy button: ${document.querySelector(".result")?.textContent.slice(0, 200) ?? document.body.textContent.slice(0, 200)}` };
   button.click();
-  await new Promise(resolve => setTimeout(resolve, 1000));
-  done(true);
-})();
+  await wait(1000);
+  return true;
+})().then(done, error => done({ error: `${error}\n${error.stack}` }));
 """
 
 CLIPBOARD = r"""
@@ -137,7 +140,12 @@ def main(app, shots=None):
             if captured.get("error"):
                 raise RuntimeError(captured["error"])
             send("Marionette:SetContext", {"value": "content"})
-            send("WebDriver:SwitchToWindow", {"handle": sorted(handles() - known)[-1]})
+            # The capture view's tab; the page's tab is new too.
+            for handle in handles() - known:
+                send("WebDriver:SwitchToWindow", {"handle": handle})
+                url = send("WebDriver:GetCurrentURL", {})
+                if (url["value"] if isinstance(url, dict) else url).startswith("about:lima?view=capture"):
+                    break
             if shots:
                 for theme in ("light", "dark"):
                     run_script(send, "chrome", THEME, [theme])
@@ -146,7 +154,9 @@ def main(app, shots=None):
                 run_script(send, "chrome", THEME, ["system"])
                 send("Marionette:SetContext", {"value": "content"})
             marked = run_script(send, "content", MARK)
-            run_script(send, "content", COPY)
+            copy = run_script(send, "content", COPY)
+            if isinstance(copy, dict) and copy.get("error"):
+                raise RuntimeError(f"Copy: {copy['error']}")
             copied = run_script(send, "chrome", CLIPBOARD)
             print(json.dumps({"captured": captured, "marked": marked, "copied": copied}, indent=1))
             if marked.get("error"):

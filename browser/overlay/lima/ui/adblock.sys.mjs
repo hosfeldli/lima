@@ -76,6 +76,7 @@ export function filterAssets(ids) {
 /** uBO's managed storage (its admin settings, read when it starts):
  * - no updates of its own: filter lists arrive inside the add-on with Lima's
  *   signed updates, and LimaAdBlock refuses any request uBO makes itself;
+ * - Firefox's own pre-connecting stays on (uBO would turn it off);
  * - no dashboard, cloud storage or "Block element" menu item: Lima's
  *   Settings and site panel are the controls;
  * - the chosen lists and the allow list, overwritten at every start.
@@ -91,6 +92,9 @@ export function managedPolicy({ lists = DEFAULT_LISTS, allow = [] } = {}) {
       ["contextMenuEnabled", "false"],
       ["showIconBadge", "true"],
       ["advancedUserEnabled", "false"],
+      // uBO turns off Firefox's pre-connecting by default; Lima keeps it, so
+      // the link under the pointer and Lima Search's result connect early.
+      ["prefetchingDisabled", "false"],
     ],
     // uBO's stored list goes back to its built-ins, and Lima's allow list is
     // added in memory at every start (toAdd), so it's never saved twice.

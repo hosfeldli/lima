@@ -13,6 +13,7 @@ from pathlib import Path
 import sys
 import tempfile
 import threading
+import time
 from urllib.parse import parse_qs, urlsplit
 
 from lima_fixture import Lima, run_script
@@ -145,8 +146,24 @@ def main(app, shots=None):
             known = handles()
             run_script(send, "chrome", TYPED_OPEN, [origin])
             send("Marionette:SetContext", {"value": "content"})
-            send("WebDriver:SwitchToWindow", {"handle": (handles() - known).pop()})
-            field = send("WebDriver:FindElement", {"using": "css selector", "value": "#note"})["value"]
+            # The typed page's own tab, once its field is there (on a busy Mac
+            # the tab shows up before its page has loaded).
+            field = None
+            for _ in range(100):
+                for handle in handles() - known:
+                    send("WebDriver:SwitchToWindow", {"handle": handle})
+                    url = send("WebDriver:GetCurrentURL", {})
+                    if "/typed?" not in (url["value"] if isinstance(url, dict) else url):
+                        continue
+                    try:
+                        field = send("WebDriver:FindElement", {"using": "css selector", "value": "#note"})["value"]
+                    except RuntimeError:
+                        pass
+                if field:
+                    break
+                time.sleep(.1)
+            if not field:
+                raise RuntimeError("the typed page never loaded")
             send("WebDriver:ElementSendKeys", {"id": next(iter(field.values())), "text": "Half a thought"})
             typed = run_script(send, "chrome", TYPED_CLOSE, [origin])
             result = {"long": long, "rest": rest, "typed": typed}

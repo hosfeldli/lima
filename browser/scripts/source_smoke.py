@@ -1276,8 +1276,17 @@ def verify_menu_look(send):
     return run_script(send, "chrome", MENUS)
 
 
-def verify_settings(send):
+def front(send):
+    """Brings Marionette's tab to the front. Earlier checks select other tabs
+    (Welcome, What's New), and a page in a background tab has its timers
+    slowed to once a second, which can run a check past its time limit."""
     send("Marionette:SetContext", {"value": "content"})
+    found = send("WebDriver:GetWindowHandle", {})
+    send("WebDriver:SwitchToWindow", {"handle": found["value"] if isinstance(found, dict) else found, "focus": True})
+
+
+def verify_settings(send):
+    front(send)
     send("WebDriver:Navigate", {"url": "about:lima?view=integrations&section=appearance"})
     return run_script(send, "content", r"""
       const done = arguments[arguments.length - 1];
@@ -1311,7 +1320,7 @@ def verify_help(send):
     run_script(send, "chrome", "const done = arguments[arguments.length - 1];"
                "for (const pref of arguments[0]) Services.prefs.setBoolPref(pref, true); done(true);", [prefs])
     try:
-        send("Marionette:SetContext", {"value": "content"})
+        front(send)
         send("WebDriver:Navigate", {"url": "about:lima?view=integrations&section=help"})
         result = {**run_script(send, "content", HELP), **verify_devices(send)}
     finally:
