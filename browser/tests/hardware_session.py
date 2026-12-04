@@ -35,6 +35,11 @@ CHECKS = {
         "Sleep: keep a background call for 30 minutes including a sleep and wake. It reconnects and the tab is never unloaded.",
         "Protection: during a live call press Clear All, run Cleanup and unload tabs. The call's tab stays and shows a lock for a moment.",
     ],
+    "location": [
+        "Location: Test Location on the page. macOS asks once, naming Lima; after Allow the page shows your position's accuracy. The site panel lists Location.",
+        "Denied, then allowed: turn Lima off in System Settings → Privacy & Security → Location Services, Test Location again and Allow. Lima's bar says macOS is blocking Lima's location; follow Open System Settings, turn Lima on, come back and choose Try Again. The position arrives.",
+        "Today: Use My Location shows the weather for where you are; with Location Services off, Choose a City… keeps the weather working.",
+    ],
     "upgrade": [
         "Upgrade from 5.0.24 and from the previous 6.x: camera and microphone keep working; the Dock icon is the new one.",
     ],

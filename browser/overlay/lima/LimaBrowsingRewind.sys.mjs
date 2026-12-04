@@ -22,6 +22,7 @@ import { contents, describeGroup, parentOf, placeOf, putAt, remakeFolder, remove
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   Downloads: "resource://gre/modules/Downloads.sys.mjs",
+  LimaForgetOnClose: "resource://lima/LimaForgetOnClose.sys.mjs",
   flashRuleFolder: "resource://lima/LimaFolderRules.sys.mjs",
   matchingRules: "resource://lima/LimaFolderRules.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
@@ -93,6 +94,8 @@ export function record(win, tab, reason, groupId = null) {
   if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return;
   const entry = entryFor(win, tab, reason, groupId);
   if (!entry) return;
+  // A site you chose to forget on close leaves nothing behind (LimaForgetOnClose).
+  if (lazy.LimaForgetOnClose.forgets(entry.url)) return;
   // The picture as you left the page; a fresh one if that's out of date.
   // Never waited for here: closing the tab goes on at once.
   if (thumbnailAllowed(entry.url)) {

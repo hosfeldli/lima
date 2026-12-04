@@ -74,3 +74,13 @@ export const hasLetters = text => LETTER.test(text);
 
 /** Elements whose text isn't shown, or is the value of a form control. */
 export const SKIPPED_ELEMENTS = new Set(["script", "style", "noscript", "template", "textarea", "title", "option", "iframe", "object"]);
+
+/** Which check comes first when you turn Censor Mode off, from what's set
+ * up and the method you used last (only its name is kept): "mac" for
+ * macOS's Touch ID or password prompt, "pin" for the PIN field. */
+export function firstCheck({ pinSet = false, biometrics = false, method = "" } = {}) {
+  if (!pinSet) return "mac";
+  if (method === "touchid") return biometrics ? "mac" : "pin";
+  if (method === "password") return "mac";
+  return "pin";
+}

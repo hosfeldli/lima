@@ -18,6 +18,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaUpdates: "resource://lima/LimaUpdates.sys.mjs",
   LimaRetiredFeatures: "resource://lima/LimaRetiredFeatures.sys.mjs",
   LimaAppLock: "resource://lima/LimaAppLock.sys.mjs",
+  LimaCensor: "resource://lima/LimaCensor.sys.mjs",
+  LimaHangWatch: "resource://lima/LimaHangWatch.sys.mjs",
 });
 
 let initialized = false;
@@ -152,6 +154,10 @@ export const LimaStartup = {
     });
     // Before any window shows, so a locked Lima never shows what's behind the lock.
     step("app lock", () => lazy.LimaAppLock.start());
+    // Censor Mode is saved: tell pages before the restored session loads.
+    step("censor", () => lazy.LimaCensor.on);
+    // Answers the runtime's pings, so a stuck main thread leaves a report (Settings → Help).
+    step("hang watch", () => lazy.LimaHangWatch.start());
     step("styles", () => {
       const sss = Cc["@mozilla.org/content/style-sheet-service;1"].getService(Ci.nsIStyleSheetService);
       // lima.css first; each sidebar feature keeps its rules in its own sheet.

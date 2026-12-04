@@ -1,7 +1,7 @@
 // Censor Mode's scrambler: same length and shape, different characters.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { hasLetters, scrambleChar, scrambleText, SKIPPED_ELEMENTS } from "../overlay/lima/ui/censor.sys.mjs";
+import { firstCheck, hasLetters, scrambleChar, scrambleText, SKIPPED_ELEMENTS } from "../overlay/lima/ui/censor.sys.mjs";
 
 const seeded = seed => () => {
   seed = (seed * 1103515245 + 12345) % 2 ** 31;
@@ -59,4 +59,17 @@ test("whitespace-only text has nothing to scramble", () => {
 
 test("form values and unseen text are never scrambled in place", () => {
   for (const name of ["textarea", "option", "script", "style", "title", "template"]) assert.ok(SKIPPED_ELEMENTS.has(name), name);
+});
+
+test("turning Censor Mode off offers the method used last first", () => {
+  // No PIN: macOS's prompt (Touch ID or the Mac's password) is the only way.
+  assert.equal(firstCheck({ pinSet: false, biometrics: true, method: "pin" }), "mac");
+  assert.equal(firstCheck({ pinSet: false }), "mac");
+  // A PIN, used last or never: the PIN field first, with "Use Touch ID" under it.
+  assert.equal(firstCheck({ pinSet: true, biometrics: true, method: "pin" }), "pin");
+  assert.equal(firstCheck({ pinSet: true, biometrics: true }), "pin");
+  // Touch ID last time: its prompt first, unless this Mac can't use it now.
+  assert.equal(firstCheck({ pinSet: true, biometrics: true, method: "touchid" }), "mac");
+  assert.equal(firstCheck({ pinSet: true, biometrics: false, method: "touchid" }), "pin");
+  assert.equal(firstCheck({ pinSet: true, method: "password" }), "mac");
 });

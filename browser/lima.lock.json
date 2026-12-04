@@ -11,6 +11,14 @@
       "sha256": "635c48d5ce63dbb144183464421100a380e6c84767e5ac37f3705b6f1f107a84"
     }
   },
+  "gws": {
+    "comment": "Google's Workspace CLI (Apache-2.0), bundled by browser/scripts/bundle_gws.sh. The same version and checksums are in native/Sources/LimaRuntime/GoogleCLI.swift.",
+    "version": "0.22.5",
+    "sha256": {
+      "aarch64": "1d2a9ffd5bc9b2c2c4b48630daf082fad13d9e57d741988a2c248eed562f7dac",
+      "x86_64": "51f9bd731404d4bba26c36e2e30dd68c56dccd1f834c01252cb0b14d6a6544b2"
+    }
+  },
   "lima": {
     "bundleIdentifier": "dev.lima.browser",
     "displayName": "Lima",

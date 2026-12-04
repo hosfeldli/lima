@@ -10,6 +10,12 @@ public struct PINRecord: Codable, Sendable, Equatable {
     public var salt: Data
     public var rounds: UInt32
     public var hash: Data
+    /// Whether Lima asks for the PIN when it opens. A PIN set only for
+    /// Censor Mode has `false`; records from before 6.1 have none, which
+    /// means yes.
+    public var lockOnOpen: Bool?
+
+    public var locksOnOpen: Bool { lockOnOpen ?? true }
 }
 
 public enum AppLockPIN {
@@ -21,12 +27,13 @@ public enum AppLockPIN {
         (4...12).contains(pin.count) && pin.allSatisfy { $0.isASCII && $0.isNumber }
     }
 
-    public static func make(_ pin: String, rounds: UInt32 = defaultRounds) throws -> PINRecord {
+    public static func make(_ pin: String, rounds: UInt32 = defaultRounds, lockOnOpen: Bool = true) throws -> PINRecord {
         guard isAcceptable(pin) else { throw KeyProviderError.recovery("a PIN is 4 to 12 digits") }
         var salt = Data(count: 16)
         let status = salt.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 16, $0.baseAddress!) }
         guard status == errSecSuccess else { throw KeyProviderError.keychain(status) }
-        return PINRecord(v: 1, salt: salt, rounds: rounds, hash: try derive(pin, salt: salt, rounds: rounds))
+        return PINRecord(v: 1, salt: salt, rounds: rounds, hash: try derive(pin, salt: salt, rounds: rounds),
+                         lockOnOpen: lockOnOpen ? nil : false)
     }
 
     /// Compares in constant time.

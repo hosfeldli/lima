@@ -92,6 +92,7 @@ public enum Daemon {
             origins.set(client, requested, session: session)
             if requested == .browser {
                 runtime.connect(client)
+                runtime.hangWatch.watch(client)
                 backUpIfDue()
             } else { runtime.disconnect(client) }
             return .object(["origin": .string(requested.rawValue), "connection": name.map(JSONValue.string) ?? .null])
@@ -104,6 +105,7 @@ public enum Daemon {
                     Task { await runtime.relockIfPINSet() }
                 }
                 origins.remove(client)
+                runtime.hangWatch.unwatch(client)
                 Task { await runtime.mcpAccess.detach(client) }
                 if usage.closed() { stopWhenUnused(after: grace) }
             },
@@ -114,6 +116,8 @@ public enum Daemon {
                 }
                 Task {
                     let (origin, session) = origins.binding(client)
+                    // The last things the browser asked for, for hang reports (names only).
+                    if origin == .browser, !request.method.hasPrefix("diagnostics.") { runtime.hangWatch.note("call", request.method) }
                     let response: BridgeResponse
                     do {
                         if origin == .mcp, request.method != "host.hello", request.method != "host.identify" {

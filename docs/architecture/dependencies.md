@@ -15,6 +15,7 @@ Shipped files that are copied into Lima.app are also pinned by digest in
 | --- | --- | --- | --- | --- |
 | Zen Browser (macOS universal DMG) | 1.25b (commit `046d15f`) | MPL 2.0 | The whole browser Lima repacks: sidebar, Essentials, folders, Glance, split view | `browser/lima.lock.json` (tag, commit, DMG SHA-256, signing team) |
 | Firefox / Gecko (inside Zen) | 161.0 | MPL 2.0 (with components under their own licences, listed in `about:license`) | Engine, pdf.js (inline PDF previews in notes), SessionStore, Places | Zen's release; Firefox source SHA-512 in `browser/lima.lock.json` |
+| Google Workspace CLI (`gws`, universal binary) | 0.22.5 | Apache-2.0 | Sign in with Google: `gws auth login/status/logout` and four read-only Gmail and Calendar commands (`GoogleCLI.swift`) | `browser/lima.lock.json` (version, per-arch SHA-256; `bundle_gws.sh`), the same pins in `GoogleCLI.swift` for the on-demand download |
 | orderedmap | 2.1.1 | MIT | Notes editor (ProseMirror) | `browser/vendor/prosemirror/package-lock.json`, bundle digest in `browser/vendor-assets.json` |
 | prosemirror-commands | 1.7.2 | MIT | Notes editor | same |
 | prosemirror-dropcursor | 1.8.4 | MIT | Notes editor | same |

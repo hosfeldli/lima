@@ -47,9 +47,13 @@ Turn on **Require a PIN to open Lima** in Settings → Privacy & Security → Lo
 - Lima keeps only a salted hash of your PIN, never the PIN itself. To change it or turn it off, go back to Lock Lima; you'll need the PIN or your Mac's password.
 
 ## Censor Mode
-Censor Mode turns every letter and number on screen into random ones, so you can share your screen or work in public without anyone reading it. Pages, Lima's own pages and the names of your tabs and folders are scrambled; form fields, the address bar and text you're editing are blurred instead. Turn it on and off with ⌃⌘H, **Censor Mode** in ⌘K, or **⋯** at the bottom of the sidebar. The green **Censor Mode** button at the foot of the sidebar shows it's on; click it to turn it off.
+Censor Mode turns every letter and number on screen into random ones, so you can share your screen or work in public without anyone reading it. Pages, Lima's own pages and the names of your tabs and folders are scrambled; form fields, the address bar and text you're editing are blurred instead. Turn it on with ⌃⌘H, **Censor Mode** in ⌘K, **⋯** at the bottom of the sidebar, or Settings → Privacy & Security → Censor Mode. The green **Censor Mode** button at the foot of the sidebar shows it's on.
 
-Censor Mode only changes what's drawn. What you type, what websites save and what you copy stay real: ⌘C copies the original text. It lasts until you turn it off or quit Lima, and new tabs open censored while it's on. Text inside pictures, videos and canvases isn't changed.
+**Turning it off asks you to unlock**, every way: the shortcut, ⌘K, the sidebar, the green button and Settings. Unlock with your PIN, Touch ID or your Mac's password; Lima offers first whichever you used last (it remembers only which one, never the PIN). With a PIN, the PIN field comes first with **Use Touch ID** under it. Wrong PINs make you wait, as on the lock screen. Turning it on never asks. The first time you turn it on without a PIN, Lima offers to set one (Lima still opens without asking for it) or to use Touch ID; choose neither and your Mac's password unlocks it. Apps connected to Lima can't turn it off.
+
+**It survives a restart**: quit and reopen Lima and it opens censored, still locked.
+
+Censor Mode only changes what's drawn. What you type, what websites save and what you copy stay real: ⌘C copies the original text. New tabs open censored while it's on. Text inside pictures, videos and canvases isn't changed.
 
 ## Private windows
 Private windows (⇧⌘P) leave nothing behind: no History, no Browsing Rewind entry or picture, no recent ⌘K commands, nothing in the Notebook, and nothing in clipboard history (macOS is told what you copy there is private). They don't ask for search suggestions, are invisible to connected apps, and their site permissions end when they close.
@@ -59,7 +63,7 @@ Settings → **Privacy & Security** → **Site permissions** lists every site yo
 
 **New sites** sets what every site gets until you choose: camera, microphone, notifications and location (Ask or Block), autoplay, and tracking protection (Standard or Strict). Standard blocks known trackers and keeps each site's cookies to that site; Strict blocks more and can break some sites.
 
-The site panel, at the end of the address field, has **All Site Permissions…** and **Forget This Site…**. Forget clears that site's cookies, storage and caches, so you're signed out there; History and permissions stay. Under **Advanced**, **Sites storing data** lists them all, largest first, each with **Forget…**.
+The site panel, at the end of the address field, has **Forget when closed**, **All Site Permissions…** and **Forget This Site…**. Turn on **Forget when closed** for shopping sites and one-off sign-ins: when the last tab on that site closes (in any window), Lima clears its cookies, site data, caches and history, and Browsing Rewind keeps none of its pages. A small notice says so. Its permissions and saved passwords stay. Also in ⌘K: **Forget This Site When Closed**. Forget clears that site's cookies, storage and caches, so you're signed out there; History and permissions stay. Under **Advanced**, **Sites storing data** lists them all, largest first, each with **Forget…**.
 
 ## Blocked sites
 Add sites to **Blocked sites** (Privacy & Security → Advanced), one per line. Lima shows a Blocked page instead of them and their subdomains, with **Allow for 15 Minutes** and **Allow for Today**. Those exceptions end when you quit Lima. The list is empty until you add a site.

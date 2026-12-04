@@ -21,6 +21,21 @@ export function withSite(listed, host, off) {
   return [...hosts].join(",");
 }
 
+/** Forget on close: the sites you chose, from the saved list (a JSON array of
+ * sites such as "shop.example.co.uk"), cleaned up. */
+export function forgetSites(saved) {
+  let parsed = [];
+  try { parsed = JSON.parse(saved || "[]"); } catch {}
+  return [...new Set((Array.isArray(parsed) ? parsed : []).map(site => String(site).trim().toLowerCase())
+    .filter(site => /^[a-z0-9.-]+$/.test(site) && site.includes(".")))].sort();
+}
+
+/** Whether `site` should be forgotten now: no tab still open is on it.
+ * `openSites` are the sites of every tab left, unloaded ones included. */
+export function lastTabClosed(site, openSites) {
+  return !!site && !openSites.includes(site);
+}
+
 /** A page that is mostly a list of links to other pages: link aggregators,
  * directories, forums' front pages. `links`: links to other pages; `linkText`
  * and `text`: characters inside links and on the whole page. */

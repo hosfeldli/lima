@@ -23,6 +23,9 @@ Open System Settings → **Privacy & Security** and check that **Lima** is turne
 
 If you change Screen Recording, macOS may ask you to quit and reopen Lima.
 
+### Location
+Sites ask for your location the same way: Lima asks first, then macOS asks once ("Lima would like to use your current location"). Lima uses your Mac's own Location Services. If macOS has location off for Lima, allowing the site shows a bar on the tab: **macOS is blocking Lima's location**, with **Open System Settings**. Turn on Lima in Privacy & Security → **Location Services**, come back, and choose **Try Again**. The site panel lists Location once you've allowed or blocked it. For Today's weather you can always choose a city instead.
+
 ### 3. Test your devices in Lima
 Open Settings → **About Lima**, expand **Diagnostics and support** and find **Camera & microphone**.
 - **Test microphone** shows a level meter; **Test camera** shows a preview. Each turns itself off after 20 seconds.

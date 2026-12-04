@@ -241,6 +241,11 @@ cp "$R/lima.icns" "$HELPER/Contents/Resources/lima.icns"
   || fail "the Share extension didn't build"
 mkdir -p "$R/lima-runtime"
 cp "$ROOT/native/Sources/LimaRuntime/Resources/emoji-test.txt" "$R/lima-runtime/"
+# Google's gws, which Sign in with Google runs (signed with the app below).
+GWS_REQUIRED=""
+if [[ "$RELEASE" == 1 ]]; then GWS_REQUIRED="--required"; fi
+"$BROWSER/scripts/bundle_gws.sh" "$LOCK" "$CACHE" "$R/gws" ${GWS_REQUIRED:+"$GWS_REQUIRED"} \
+  || fail "gws didn't bundle"
 
 PLIST="$C/Info.plist"
 HOST_PLIST="$ROOT/native/Sources/LimaHost/Support/Info.plist"
@@ -254,6 +259,9 @@ while IFS= read -r -d '' localized; do
   # Use the browser's purpose strings rather than inherited Gecko overrides.
   plutil -remove NSCameraUsageDescription "$localized" 2>/dev/null || true
   plutil -remove NSMicrophoneUsageDescription "$localized" 2>/dev/null || true
+  for key in NSLocationUsageDescription NSLocationWhenInUseUsageDescription NSLocationAlwaysAndWhenInUseUsageDescription; do
+    plutil -remove "$key" "$localized" 2>/dev/null || true
+  done
 done < <(find "$R" -maxdepth 2 -path '*.lproj/InfoPlist.strings' -print0)
 
 plutil -replace CFBundleIconFile -string lima.icns "$PLIST"

@@ -176,6 +176,13 @@ enum Support {
             }
             let crashes = crashNotes()
             sections += ["", "— Crash notes (last 7 days) —", crashes.isEmpty ? "None" : crashes.joined(separator: "\n\n")]
+            // The latest freeze reports (HangWatchdog), as saved on this Mac.
+            let hangs = HangWatchdog().list().prefix(2).compactMap { report -> String? in
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+                return (try? encoder.encode(JSONValue.object(report))).map { redact(String(decoding: $0, as: UTF8.self)) }
+            }
+            sections += ["", "— Freezes —", hangs.isEmpty ? "None" : hangs.joined(separator: "\n\n")]
         }
         return sections.joined(separator: "\n")
     }

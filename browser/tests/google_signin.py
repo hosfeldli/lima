@@ -209,8 +209,9 @@ def main(app):
             lima.start()
             run_script(lima.send, "chrome", 'Services.prefs.setBoolPref("lima.google.enabled", true); arguments[0](true);')
             empty = settings(lima)
-            check(failures, "Use your own Google client" in empty.get("text", "") and "How to create one" in empty.get("buttons", []),
-                  f"no client: Settings explains how to create one ({empty})")
+            check(failures, "Sign in with your own Google client" in empty.get("text", "") and "How to create one" in empty.get("buttons", [])
+                  and "Sign in with Google" in empty.get("buttons", []),
+                  f"no client: Sign in with Google, and how to create your own client under Advanced ({empty})")
             out = run_script(lima.send, "chrome", FLOW, [base])
             if "error" in out:
                 raise RuntimeError(out)
@@ -240,7 +241,8 @@ def main(app):
             check(failures, not out["signedOut"]["signedIn"] and out["storedAfter"] is None and out["readingAfter"] is None, "Sign Out forgets the tokens")
             check(failures, "account" not in out["latestAfter"] and out["mailLoadingAfter"], f"after Sign Out, back to reading the Essential tabs ({out['latestAfter']})")
             configured = settings(lima)
-            check(failures, "Sign In with Google…" in configured.get("buttons", []), f"Settings offers Sign In ({configured})")
+            check(failures, "Sign in with Google" in configured.get("buttons", []) and "Sign In with This Client…" in configured.get("buttons", []),
+                  f"Settings offers Sign in with Google, and your own client under Advanced ({configured})")
         except Exception:
             if (Path(folder) / "browser.log").exists():
                 print((Path(folder) / "browser.log").read_text(errors="replace")[-4000:], file=sys.stderr)

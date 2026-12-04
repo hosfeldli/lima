@@ -277,6 +277,9 @@ export const LimaAppLock = {
       case "setPIN":
         return withPrefs(await lazy.LimaBridge.request("security.lock.setPIN",
           { pin: String(payload.pin ?? ""), current: payload.current == null ? undefined : String(payload.current) }));
+      // A PIN already set for Censor Mode: ask for it when Lima opens too.
+      case "requireOnOpen":
+        return withPrefs(await lazy.LimaBridge.request("security.lock.requireOnOpen", { pin: String(payload.pin ?? ""), on: true }));
       case "disable":
         return withPrefs(await lazy.LimaBridge.request("security.lock.disable", { pin: String(payload.pin ?? "") }));
       case "disableWithMac": {

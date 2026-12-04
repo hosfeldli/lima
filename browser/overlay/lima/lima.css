@@ -1260,6 +1260,11 @@
 #lima-site-cleanup[off] .lima-site-cleanup-tick { background-color: var(--lima-muted, GrayText); }
 #lima-site-cleanup .lima-site-cleanup-label { margin: 0; font-size: 12px; }
 #lima-site-cleanup .lima-site-cleanup-detail { margin: 0; font-size: 11px; opacity: .65; }
+/* Forget on close (LimaForgetOnClose): a plain switch row, no accent until it acts. */
+#lima-site-forget-close[hidden] { display: none; }
+#lima-site-forget-close .lima-site-forget-row { gap: 10px; padding: 6px 8px; }
+#lima-site-forget-close .lima-site-forget-label { margin: 0; font-size: 12px; }
+#lima-site-forget-close .lima-site-forget-detail { margin: 0; font-size: 11px; opacity: .65; }
 /* Copy link stays visible in the address bar, not only on hover. */
 :root[lima-window] #urlbar #zen-copy-url-button:not([disabled]) {
   opacity: 1 !important;
@@ -1846,6 +1851,17 @@
 :root[lima-window] #lima-censor-indicator:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
 :root[lima-window] #lima-censor-indicator[hidden] { display: none; }
 :root[lima-window] #lima-censor-indicator .lima-glyph { inline-size: 13px; block-size: 13px; background: currentColor; mask: center / contain no-repeat; }
+/* Unlocking to turn it off, and the first-time choice (sheets in the toast stack). */
+#lima-toasts .lima-sheet-body .lima-censor-row { display: flex; gap: 4px; align-items: center; }
+#lima-toasts .lima-sheet-body .lima-censor-row .lima-action-buttons { margin: 0; }
+#lima-toasts .lima-sheet-body .lima-censor-pin { letter-spacing: .2em; }
+#lima-toasts .lima-sheet-body .lima-censor-message { color: var(--lima-error); }
+#lima-toasts .lima-sheet-body .lima-censor-message:empty { display: none; }
+#lima-toasts .lima-sheet-body .lima-censor-other {
+  justify-self: start; block-size: 22px; padding: 0 6px; margin-inline-start: -6px; border-radius: var(--lima-radius);
+  color: var(--lima-ink-3); font: var(--lima-text-meta)/1 var(--lima-font);
+}
+#lima-toasts .lima-sheet-body .lima-censor-other:hover { background: var(--lima-state-hover); color: var(--lima-ink); }
 #browser > #lima-censor-indicator, :root > #lima-censor-indicator { position: fixed; inset-block-end: 12px; inset-inline-start: 12px; z-index: 10; }
 
 /* Reduce Motion, across Lima's chrome: nothing travels, spins, scales or

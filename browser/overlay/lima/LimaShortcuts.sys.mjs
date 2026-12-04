@@ -23,6 +23,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   CustomKeys: "moz-src:///browser/components/customkeys/CustomKeys.sys.mjs",
   LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
   LimaCensor: "resource://lima/LimaCensor.sys.mjs",
+  LimaHangWatch: "resource://lima/LimaHangWatch.sys.mjs",
   LimaPastePlain: "resource://lima/LimaPastePlain.sys.mjs",
   LimaSearchPanel: "resource://lima/LimaSearchPanel.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
@@ -82,7 +83,7 @@ function addLimaKeys(win) {
     cmd_limaSaveToNotebook: () => {
       if (!isPrivate) lazy.LimaNotebook.capturePage(win).catch(error => lazy.failed(win, "Save to Notebook", error));
     },
-    cmd_limaCensor: () => lazy.LimaCensor.toggle(),
+    cmd_limaCensor: () => { lazy.LimaCensor.toggle({ win }); },
     cmd_limaClipboard: () => {
       if (!isPrivate) lazy.LimaSearchPanel.open(win, "", { target: "clipboard" });
     },
@@ -98,7 +99,8 @@ function addLimaKeys(win) {
       const node = doc.createXULElement("command");
       node.id = command;
       if (isPrivate && !["cmd_limaCommands", "cmd_limaCensor", "cmd_limaPastePlain"].includes(command)) node.setAttribute("disabled", "true");
-      node.addEventListener("command", run[command]);
+      // Named in hang reports (LimaHangWatch), never what it acted on.
+      node.addEventListener("command", event => { lazy.LimaHangWatch.note("shortcut", command); return run[command](event); });
       commands.append(node);
     }
     const element = doc.createXULElement("key");
