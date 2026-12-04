@@ -77,7 +77,8 @@ export async function renderIntegrations(app, section) {
     general: () => [
       card("Browser defaults", el("div", { class: "settings-link-row" }, el("span", {}, el("strong", { text: "Startup and default browser" }),
         el("small", { class: "muted", text: "What opens when Lima starts, and whether Lima opens your links." })),
-        browserPreferences("Open…", "general"))),
+        browserPreferences("Open…", "general")),
+        browsingToggle("continueWhereLeftOff", "Open on the tab you were on, instead of a new tab", false)),
       card("Updates", updateSettings()),
     ],
     appearance: () => {

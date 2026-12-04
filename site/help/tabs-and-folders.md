@@ -56,6 +56,9 @@ Copied a link? Press ⌘V when nothing you can type in is selected (for example 
 ## Switch tabs
 Use ⌘1 to ⌘8 for the first tabs, ⌘9 for the last, and ⌃Tab or ⌃⇧Tab to cycle. To jump to any open tab, press ⌘T and type part of its title or address.
 
+## When you restart
+Your Essentials, pinned tabs, folders, temporary tabs and split views come back when you quit and open Lima again. Lima opens on a new tab, as Zen does; to open on the tab you were on, turn on **Open on the tab you were on, instead of a new tab** in Settings → General.
+
 ## Glance
 Glance shows a link over the page you're on. Press Esc to close it, or ⌘O to keep it as an ordinary tab; both work while the page or the sidebar has focus, and both are in ⌘K (**Close Glance**, **Open Glance as Tab**). The buttons beside a Glance close it, keep it as a tab, or open it in a split view.
 

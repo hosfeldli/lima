@@ -356,7 +356,9 @@ export class LimaParent extends JSWindowActorParent {
           rewindThumbnails: ["lima.rewind.thumbnails", true],
           // Appearance → Advanced and Browsing → Advanced.
           tintToolbar: ["lima.toolbar.tint", true], glanceLinks: ["lima.glance.linkLists", false],
-          glancePopups: ["lima.glance.popups", true], cleanupSimilar: ["lima.cleanup.similar", true] };
+          glancePopups: ["lima.glance.popups", true], cleanupSimilar: ["lima.cleanup.similar", true],
+          // General: Zen's own "continue where you left off" (off in Zen, so Lima opens on a new tab).
+          continueWhereLeftOff: ["zen.workspaces.continue-where-left-off", false] };
         const { key, value } = payload ?? {};
         if (key === "searchDefaults") {
           for (const name of ["searchWebSuggestions", "searchDimming"]) Services.prefs.clearUserPref(ints[name][0]);

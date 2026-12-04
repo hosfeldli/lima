@@ -317,7 +317,7 @@ export const LimaMini = {
       win.document.title = tab?.label && spec !== START ? `${tab.label} — Mini Lima` : "Mini Lima";
     }
     identity.addEventListener("click", () => {
-      try { win.BrowserPageInfo(gBrowser.selectedBrowser.currentURI.spec, "securityTab", null, gBrowser.selectedBrowser.browsingContext); } catch (error) { log(error); }
+      try { (win.BrowserCommands?.pageInfo?.bind(win.BrowserCommands) ?? win.BrowserPageInfo)(gBrowser.selectedBrowser.currentURI.spec, "securityTab", null, gBrowser.selectedBrowser.browsingContext); } catch (error) { log(error); }
     });
 
     // The address: the domain, emphasized; click (or ⌘L) to see and edit the whole URL.
