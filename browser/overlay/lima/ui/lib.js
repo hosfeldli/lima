@@ -549,7 +549,14 @@ function inline(node, text, attachments) {
 }
 
 function inlineText(node, text, attachments) {
-  const pattern = /(!\[([^\]]*)\]\(([^)\s]+)\))|(\[([^\]]+)\]\(([^)\s]+)\))|(`([^`]+)`)|(\*\*([^*]+)\*\*)|(\*([^*]+)\*)|(~~([^~]+)~~)|(\[\[([^\[\]\n]{1,120})\]\])/g;
+  const pattern = /(!\[([^\]]*)\]\(([^)\s]+)\))|(\[([^\]]+)\]\(([^)\s]+)\))|(`([^`]+)`)|(\*{2,3}([^*]+)\*{2,3})|(\*([^*]+)\*)|(~~([^~]+)~~)|(\[\[([^\[\]\n]{1,120})\]\])/g;
+  // [**words**](…) and ***words***: the words in bold, italic or both.
+  const styled = label => {
+    const match = /^(\*{1,3})([^*]+)\1$/.exec(label);
+    if (!match) return label;
+    const stars = match[1].length;
+    return stars === 3 ? el("strong", {}, el("em", { text: match[2] })) : el(stars === 2 ? "strong" : "em", { text: match[2] });
+  };
   let last = 0;
   for (const match of text.matchAll(pattern)) {
     if (match.index > last) node.append(text.slice(last, match.index));
@@ -575,7 +582,7 @@ function inlineText(node, text, attachments) {
     } else if (match[4]) {
       const href = match[6];
       if (/^(https?:|about:lima)/.test(href)) {
-        const a = el("a", { href }, match[5]);
+        const a = el("a", { href }, styled(match[5]));
         if (href.startsWith("about:lima")) a.addEventListener("click", e => { e.preventDefault(); bridge.openTab(href); });
         else a.target = "_blank";
         node.append(a);
@@ -600,7 +607,7 @@ function inlineText(node, text, attachments) {
         node.append(link);
       } else node.append(match[5]);
     } else if (match[7]) node.append(el("code", { text: match[8] }));
-    else if (match[9]) node.append(el("strong", { text: match[10] }));
+    else if (match[9]) node.append(match[9].startsWith("***") && match[9].endsWith("***") ? el("strong", {}, el("em", { text: match[10] })) : el("strong", { text: match[10] }));
     else if (match[11]) node.append(el("em", { text: match[12] }));
     else if (match[13]) node.append(el("s", { text: match[14] }));
     last = match.index + match[0].length;

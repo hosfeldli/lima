@@ -134,13 +134,43 @@ test("inline Markdown reads as the old renderer read it", () => {
     { type: "text", text: "{{d}}", marks: [{ type: "code" }] }, { type: "text", text: " " },
     { type: "value", attrs: { source: "e := 1" } },
   ]);
-  // Marks hold plain text: a link's label is never bold.
-  assert.deepEqual(parseInline("[**x**](https://a.example)"), [{ type: "text", text: "**x**", marks: [{ type: "link", attrs: { href: "https://a.example" } }] }]);
+  // A link's words can be bold (the renderer shows them so too).
+  assert.deepEqual(parseInline("[**x**](https://a.example)"), [{ type: "text", text: "x", marks: [{ type: "link", attrs: { href: "https://a.example" } }, { type: "strong" }] }]);
 });
 
-test("marks never nest, because the format can't store nesting", () => {
+test("formatting nests as far as the format can store it", () => {
   const { doc } = open("**bold**");
   const state = PM.EditorState.create({ doc });
+  // Bold and italic together: ***.
   const both = state.apply(state.tr.addMark(1, 5, schema.marks.em.create())).doc;
-  assert.equal(serializeNote(both), "*bold*\n");
+  assert.equal(serializeNote(both), "***bold***\n");
+  // Code stands alone: adding it takes the others away.
+  const code = state.apply(state.tr.addMark(1, 5, schema.marks.code.create())).doc;
+  assert.equal(serializeNote(code), "`bold`\n");
+  // A link's words can be bold or italic.
+  const linked = state.apply(state.tr.addMark(1, 5, schema.marks.link.create({ href: "https://example.com" }))).doc;
+  assert.equal(serializeNote(linked), "[**bold**](https://example.com)\n");
+  for (const source of ["***both***", "[**bold link**](https://example.com)", "[*it*](https://example.com)", "[***all***](https://example.com) and **b** *i*"]) {
+    const opened = open(source);
+    assert.equal(serializeNote(opened.doc), `${source}\n`, source);
+    assert.deepEqual(JSON.parse(JSON.stringify(opened.doc.toJSON().content)), json(source), source);
+  }
+});
+
+test("column widths you drag are kept in the rule row, adding up to 100", async () => {
+  const { tableWidths, widthDashes, TABLE_WIDTH } = await import("../overlay/lima/ui/rich-content.js");
+  assert.equal(tableWidths(["---", "---"]), null, "typed tables stay automatic");
+  assert.equal(tableWidths(["------", "--------"]), null, "padding by hand isn't a width");
+  const rules = widthDashes([140, 560]);
+  assert.deepEqual(rules, [20, 80]);
+  assert.deepEqual(tableWidths(rules.map(n => "-".repeat(n))), [20 * TABLE_WIDTH, 80 * TABLE_WIDTH]);
+  assert.equal(widthDashes([null, null]), null);
+  assert.equal(widthDashes([100, null, 300]).reduce((a, b) => a + b, 0), 100);
+  const { doc } = open("| A | B |\n| --- | ---: |\n| 1 | 2 |");
+  const state = PM.EditorState.create({ doc });
+  const tr = state.tr;
+  doc.descendants((node, pos) => { if (node.type.name === "table_header" || node.type.name === "table_cell") tr.setNodeMarkup(pos, null, { ...node.attrs, colwidth: [node.attrs.align === "right" ? 420 : 280] }); });
+  const sized = serializeNote(state.apply(tr).doc);
+  assert.equal(sized, `| A | B |\n| ${"-".repeat(40)} | ${"-".repeat(60)}: |\n| 1 | 2 |\n`);
+  assert.equal(serializeNote(open(sized).doc), sized, "reads back with the same widths");
 });
