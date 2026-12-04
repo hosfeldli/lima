@@ -2,8 +2,10 @@
 """Check how apps connect to Lima over MCP, against the packaged browser.
 
 Covers the opt-in switch, hard denials, the one sign-off per app (and that
-nothing asks after it), bulk previews, private-window invisibility, the
-activity log with Undo, and turning an app off ending its live sessions."""
+nothing asks after it), read-and-create only (tools that controlled the
+browser are refused and change nothing), private-window invisibility, the
+activity log with filters and Undo, and turning an app off ending its live
+sessions."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -173,10 +175,25 @@ const done = arguments[arguments.length - 1];
   };
   const app = await until(() => [...document.querySelectorAll(".mcp-app")].find(row => row.textContent.includes(arguments[0])));
   if (!app) return "no app row";
-  app.querySelector("details").open = true;
-  app.querySelector("details").dispatchEvent(new Event("toggle"));
+  const activity = [...app.querySelectorAll("details")].find(node => node.querySelector(".mcp-activity"));
+  activity.open = true;
+  activity.dispatchEvent(new Event("toggle"));
   const undone = await until(() => [...app.querySelectorAll(".mcp-activity li")].find(row => row.textContent.includes("Undone")));
   if (!undone) return "no activity";
+  // Removed tools show as refused and "No longer offered"; reads and creates say which.
+  const rows = [...app.querySelectorAll(".mcp-activity-list li")];
+  if (!rows.some(row => row.dataset.kind === "removed" && row.textContent.includes("Not allowed"))) return "no refused removed tool";
+  if (!rows.some(row => row.dataset.kind === "create")) return "no create row";
+  // Filter to creates and edits only.
+  const kind = app.querySelector(".mcp-activity-filters select[aria-label='Kind']");
+  kind.value = "create";
+  kind.dispatchEvent(new Event("change"));
+  const filtered = await until(() => {
+    const now = [...app.querySelectorAll(".mcp-activity-list li")];
+    return now.length && now.every(row => row.dataset.kind === "create") ? now : null;
+  });
+  if (!filtered) return "kind filter didn't apply";
+  if (!document.body.textContent.includes("can't open, close or move tabs")) return "no read-and-create promise";
   return app.querySelector("input[type=checkbox]").checked === true;
 })().then(done, error => done(String(error)));
 """
@@ -242,11 +259,12 @@ def main(app):
                                   ("notes.list", "MCP tools"), ("browsing.list", "MCP tools")]:
                 reply = sock.send(method)
                 assert code(reply) == "not_authorized" and words in reply["error"]["message"], (method, reply)
-            for name, arguments, words in [("tabs_open", {"url": "about:logins"}, "passwords"),
-                                           ("tabs_navigate", {"url": "javascript:alert(1)"}, "shell commands"),
-                                           ("bookmarks_add", {"url": "file:///etc/hosts"}, "shell commands")]:
+            # Tools that controlled the browser are gone: refused with why, and nothing asks.
+            for name, arguments in [("tabs_open", {"url": "https://example.com"}), ("tabs_navigate", {"action": "reload"}),
+                                    ("bookmarks_add", {"url": "https://example.com"}), ("cleanup_apply", {"keys": ["k"]})]:
                 reply = sock.tool(name, **arguments)
-                assert code(reply) == "not_authorized" and words in reply["error"]["message"], (name, reply)
+                message = (reply.get("error") or {}).get("message", "")
+                assert message.startswith(f"removed tool {name}") and "can't control the browser" in message, (name, reply)
 
             # Utilities are allowed by default.
             assert text(sock.tool("utils_calculate", input="6*7")) == "42"
@@ -284,7 +302,7 @@ def main(app):
             # Privacy lists what the sign-off allowed, everywhere, for this session.
             grants = bridge(lima, "mcp.access.grants")
             assert {(grant["label"], grant["scope"], grant["duration"]) for grant in grants} >= {
-                ("See your open tabs", "Everywhere", "session"), ("Read the pages in your tabs", "Everywhere", "session")}, grants
+                ("See your open tabs and tab folders", "Everywhere", "session"), ("Read the pages in your tabs", "Everywhere", "session")}, grants
             # Another unverified connection for the same app asks again.
             other = Socket(path)
             assert other.send("host.identify", origin="mcp", client=APP)["ok"]
@@ -293,40 +311,35 @@ def main(app):
             assert last_sheet(lima)["buttons"] == ["Allow This Session", "Don’t Allow"]
             other.close()
 
-            # Closing more than five tabs previews first, even after sign-off.
-            closing = [by_url[base + f"page{i}"] for i in range(1, 7)]
+            # After sign-off the removed tools still change nothing: every tab stays open.
             before = open_tab_count(lima, base)
-            assert data(sock.tool("tabs_close", ids=closing[:1]))["closed"] == 1
-            answer_next_sheet(lima, "deny")
-            assert code(sock.tool("tabs_close", ids=closing[1:])) == "not_authorized"
-            sheet = last_sheet(lima)
-            assert sheet["text"].startswith(f"{APP} wants to close these tabs") and sheet["text"].count("•") == 6, sheet
-            assert sheet["buttons"] == ["Close Tabs", "Don’t Allow"], sheet
-            assert open_tab_count(lima, base) == before - 1
-            answer_next_sheet(lima, "confirm")
-            assert data(sock.tool("tabs_close", ids=closing[1:]))["closed"] == 5
-            assert open_tab_count(lima, base) == before - 6
+            for name in ("tabs_close", "tabs_switch", "tabs_move", "timeline_reopen", "folders_create"):
+                reply = sock.tool(name, ids=[by_url[base + "page1"]])
+                assert (reply.get("error") or {}).get("message", "").startswith(f"removed tool {name}"), reply
+            assert open_tab_count(lima, base) == before, "a removed tool changed the browser"
+            # Read-only Cleanup describes without applying.
+            assert "suggestions" in data(sock.tool("cleanup_preview"))
+            assert open_tab_count(lima, base) == before
 
-            # Every call is logged per app, with Undo for the closes.
+            # Creating a note works, and is logged with Undo.
+            created = data(sock.tool("notes_create", title="From the fixture app", markdown="Hello"))
+            assert created["id"], created
             connection = next(item for item in bridge(lima, "mcp.access.connections") if item["name"] == APP)
             log = bridge(lima, "mcp.access.activity", {"connection": connection["id"]})
-            assert [entry["tool"] for entry in log[:3]] == ["tabs_close", "tabs_close", "tabs_close"], log
-            assert [entry["result"] for entry in log[:3]] == ["done", "denied", "done"], log
+            assert log[0]["tool"] == "notes_create" and log[0]["kind"] == "create" and log[0]["canUndo"], log[0]
             assert {"utils_calculate", "tabs_list", "page_read", "tabs_open"} <= {entry["tool"] for entry in log}
-            assert log[0]["canUndo"] and log[0]["target"] == "5 tabs", log[0]
+            assert all(entry["result"] == "denied" for entry in log if entry["kind"] == "removed"), log
+            assert [entry["tool"] for entry in bridge(lima, "mcp.access.activity", {"connection": connection["id"], "kind": "create"})] == ["notes_create"]
             bridge(lima, "mcp.access.undo", {"id": log[0]["id"]})
-            for _ in range(50):
-                if open_tab_count(lima, base) == before - 1:
-                    break
-                time.sleep(0.1)
-            assert open_tab_count(lima, base) == before - 1, "Undo reopened the closed tabs"
 
             settings_pages(lima)
 
             # The stdio server names the app; its catalog stays on browsing.
             process, tools = mcp_process(lima)
-            assert {"tabs_list", "page_read", "cleanup_apply", "notes_get", "bookmarks_search", "utils_calculate", "browser_context"} <= tools
-            assert not tools & {"lima_screenshot_region", "automation_run", "briefing_get", "context_recent", "tabs_analyze"}
+            assert {"tabs_list", "page_read", "cleanup_preview", "notes_get", "bookmarks_search", "utils_calculate", "browser_context"} <= tools
+            assert not tools & {"lima_screenshot_region", "automation_run", "briefing_get", "context_recent", "tabs_analyze",
+                                "tabs_open", "tabs_close", "tabs_switch", "tabs_move", "tabs_navigate", "folders_create",
+                                "folders_rename", "cleanup_apply", "bookmarks_add", "timeline_reopen"}
 
             # One switch revokes the app and ends its live sessions now.
             bridge(lima, "mcp.access.setEnabled", {"id": connection["id"], "enabled": False})
@@ -343,7 +356,7 @@ def main(app):
             assert bridge(lima, "mcp.external", {"enabled": False}) is False
             reply = sock.send("host.ping")
             assert reply is None or code(reply) == "not_authorized", reply
-            print("MCP opt-in, hard denials, one sign-off per app, bulk preview, private windows, "
+            print("MCP opt-in, hard denials, one sign-off per app, read-and-create only, private windows, "
                   "activity and Undo, and revocation passed.")
         finally:
             if sock:

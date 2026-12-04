@@ -3,10 +3,11 @@
  *
  *   node --test browser/tests/calculator.test.mjs */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import {
-  calculate, calculation, colorValue, convertUnits, dateMath, evaluate, formatNumber, parseDate, plainNumber,
+  answer, calculate, calculation, colorValue, convertUnits, dateMath, evaluate, formatNumber, parseDate, plainNumber,
   chainExpression, rememberCalculation, zoneTime,
 } from "../overlay/lima/ui/calculator.sys.mjs";
 import { CALCULATING_TOOLS, nativeTool } from "../overlay/lima/ui/search-tools.sys.mjs";
@@ -262,4 +263,19 @@ test("every answer stays well inside the per-keystroke budget", () => {
   for (let round = 0; round < 20; round++) for (const text of queries) nativeTool(text);
   const each = (performance.now() - started) / (20 * queries.length);
   assert.ok(each < 1, `${each.toFixed(3)} ms per query`);
+});
+
+test("answer() is the one line the runtime gives apps and ⌘K (it runs this file in JavaScriptCore)", () => {
+  const now = new Date("2026-12-03T12:00:00Z");
+  assert.deepEqual(answer("15% of 80"), { text: "12", value: 12 });
+  assert.deepEqual(answer("255 in hex"), { text: "0xFF", value: 255 });
+  assert.equal(answer("5 km to mi").text, "3.106856 mi (5 km)");
+  assert.equal(answer("today + 45 days", now).text.startsWith("Sunday, January 17, 2027"), true);
+  assert.equal(answer("#ff8800").text, "#FF8800 (rgb(255, 136, 0) · hsl(32, 100%, 50%))");
+  assert.equal(answer("hello"), null);
+  assert.equal(answer(""), null);
+  // The module stays loadable as a plain script: no imports, exports only as declarations.
+  const source = readFileSync(new URL("../overlay/lima/ui/calculator.sys.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /^import /m);
+  assert.doesNotMatch(source, /^export (?!function |const |let |class )/m);
 });
