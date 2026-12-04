@@ -14,6 +14,10 @@ Lima includes the open-source components below. Each is used under its own licen
 | Yjs 13.6.33, y-prosemirror 1.3.7, y-protocols 1.0.7, lib0 0.2.120, isomorphic.js 0.2.5 | The Notebook's edit history, merging and sync | MIT, © Kevin Jahns and others |
 | Unicode emoji data (emoji-test.txt, 2025) | Emoji names in search and Emoji & Symbols | Unicode License v3 |
 | Google Workspace CLI, `gws` 0.22.5 (github.com/googleworkspace/cli) | Sign in with Google: reading Gmail and Calendar | Apache-2.0, © Google LLC; its LICENSE ships beside it in Lima.app (Contents/Resources/gws) |
+| uBlock Origin 1.77.4, © Raymond Hill and contributors ([source](https://github.com/gorhill/uBlock/tree/1.77.4)) | Built-in ad blocking, shipped unmodified as the Mozilla-signed add-on, with the filter lists it bundles (EasyList and EasyPrivacy, uBlock filters, Peter Lowe's list, the Online Malicious URL Blocklist) under their own licenses | GPL-3.0 |
+
+## GNU General Public License v3 (uBlock Origin)
+Lima ships uBlock Origin exactly as its authors release it, as a separate add-on inside Lima.app, and doesn't change it. It is free software under the GNU General Public License, version 3; you can get its complete source for the version Lima ships at github.com/gorhill/uBlock (tag 1.77.4), and the license text at gnu.org/licenses/gpl-3.0. Its filter lists keep their own licenses, listed in each list's header: EasyList and EasyPrivacy under GPL-3.0 or CC BY-SA 3.0, uBlock filters under GPL-3.0, the Online Malicious URL Blocklist under CC0 and MIT, and Peter Lowe's list under its own terms. Lima's own code stays under MPL-2.0.
 
 ## Mozilla Public License 2.0
 Lima itself is open source under the MPL-2.0, published at github.com/hosfeldli/lima with the pinned Zen version it builds on. Files Lima changes from Zen or Firefox stay under MPL-2.0. The license text is in the repository's LICENSE file and at mozilla.org/MPL/2.0.

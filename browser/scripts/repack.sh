@@ -72,6 +72,21 @@ ACTUAL_SHA="$(shasum -a 256 "$DMG" | cut -d' ' -f1)"
 [[ "$ACTUAL_SHA" == "$DMG_SHA" ]] || fail "$DMG_NAME checksum mismatch (expected $DMG_SHA, got $ACTUAL_SHA)"
 fi
 
+# uBlock Origin, Lima's built-in ad blocker: the Mozilla-signed release,
+# unmodified, pinned by version and SHA-256 (browser/lima.lock.json).
+UBO_VERSION="$(json "$LOCK" "['ublockOrigin']['version']")"
+UBO_ASSET="$(json "$LOCK" "['ublockOrigin']['asset']")"
+UBO_SHA="$(json "$LOCK" "['ublockOrigin']['sha256']")"
+UBO_REPO="$(json "$LOCK" "['ublockOrigin']['repository']")"
+UBO_XPI="$CACHE/$UBO_ASSET"
+if [[ ! -f "$UBO_XPI" ]] || [[ "$(shasum -a 256 "$UBO_XPI" | cut -d' ' -f1)" != "$UBO_SHA" ]]; then
+  step "Downloading uBlock Origin $UBO_VERSION"
+  rm -f "$UBO_XPI"
+  gh release download "$UBO_VERSION" -R "$UBO_REPO" -p "$UBO_ASSET" -O "$UBO_XPI"
+fi
+UBO_ACTUAL="$(shasum -a 256 "$UBO_XPI" | cut -d' ' -f1)"
+[[ "$UBO_ACTUAL" == "$UBO_SHA" ]] || fail "$UBO_ASSET checksum mismatch (expected $UBO_SHA, got $UBO_ACTUAL)"
+
 # 2. Verify third-party files Lima copies into the bundle.
 step "Verifying vendored assets"
 python3 - "$ROOT" "$BROWSER/vendor-assets.json" <<'PY'
@@ -168,6 +183,9 @@ if [[ "$RELEASE" == 1 && -n "${LIMA_RELEASE_NOTES_FILE:-}" ]]; then
 fi
 
 ditto "$BROWSER/overlay/lima" "$R/lima"
+# LimaAdBlock installs this copy into the profile (and updates to it).
+mkdir -p "$R/lima-addons"
+cp "$UBO_XPI" "$R/lima-addons/ublock-origin.xpi"
 python3 "$BROWSER/scripts/bundle_ui.py" "$BROWSER/overlay/lima/ui" "$R/lima/ui/bundle.js"
 ICON_STAGE="$(mktemp -d)"
 ICON_SET="$ICON_STAGE/Lima.iconset"
@@ -314,6 +332,10 @@ else
   plutil -remove LimaUpdateFeedURL "$PLIST" 2>/dev/null || true
   plutil -remove LimaUpdatePublicKey "$PLIST" 2>/dev/null || true
 fi
+# Finder's Open With → Lima for the files its viewers show (as a Viewer and
+# an Alternate handler: never the default app). Development builds get them
+# too; they don't make a build a candidate default browser.
+python3 "$BROWSER/scripts/document_types.py" "$PLIST"
 
 # Zen's provisioning profile and signature belong to Zen's team.
 rm -f "$C/embedded.provisionprofile"

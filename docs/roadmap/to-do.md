@@ -142,8 +142,8 @@ Items:
 - [x] One Lima Search surface; the tutorial on demand; coach-mark Welcome Tour. (⌘T, ⌘K, ⌘L and ⌘Space open one panel and one ranked list; a command you name leads; `>` narrows; ⌘L opens in this tab; the separate palette and its styles are gone; "tutorial", "tour", "onboarding", "welcome", "help" and Settings → About Lima → Help start the coach marks, also after Import; Zen's address field is one Advanced setting away)
 - [x] Censor Mode locked (unlock to turn off, remembers the method, survives restart). (PIN, Touch ID or Mac password on every way off; first-time PIN sheet; `censor_locked.py`.)
 - [x] Shift-click opens Glance (it grows from the link). Zen's own ⇧ key, kept by Lima as a setting (Browsing → Advanced); Glance grows from the link and shrinks back; ⌘-click and ⌥-click unchanged (`tabs_sidebar.py`).
-- [ ] Document viewers (Word, Excel, slides, Markdown, EPUB, HEIC, code, ZIP) with one viewer bar, and the file types registered.
-- [ ] Built-in ad blocking (uBlock Origin), with "Ads blocked" in the site panel and parity checks.
+- [x] Document viewers (Word, Excel, slides, Markdown, EPUB, HEIC, code, ZIP) with one viewer bar, and the file types registered: textutil, Quick Look and sips on the Mac, PDFs under the same bar, Finder/drop/Downloads routed, Info.plist entries; real Office/iWork files need a person (`documents.py`).
+- [x] Built-in ad blocking (uBlock Origin), with "Ads blocked" in the site panel and parity checks: pinned signed uBO, Settings and ⌘K controls, its own fetches refused so lists update only with Lima (`ad_blocking.py`, `browser_parity.py`, `call_protection.py`).
 - [x] New group flash, Settings animations, and one signal light component. (Flash and signal light: sidebar stream; Settings animations: Settings stream.)
   - [x] Settings animations (groups slide in, Advanced and rows open with height, switches slide, saved check, new and removed rows, jump-and-pulse from Lima Search; all ≤ 220 ms, still under Reduce Motion; `settings_motion.py`)
   - [x] Sidebar stream: the signal light (`ui/signal.sys.mjs`, `LimaSignal`; flash, glow, check; API in DESIGN.md), the new group flash from Cleanup and Group Tabs, the rule match and a snoozed tab's glow on it.
@@ -168,3 +168,4 @@ Items:
 - [ ] ⌘Z undoes the last browser action when you're not typing: reopens a closed tab where it was, and undoes Clear All, Cleanup and moves. It shares one stack with Undo history in Lima Search. (Liam, Dec 4)
   - [x] Settings with a left rail and live previews (an icon per group, animated transitions, a small Lima window previewing theme, width, tab size, domains, guides and close buttons)
   - [x] 2.7 Search results by meaning: a quiet "by meaning" label on a result found only by meaning (the runtime says which); your words marked in a place's name
+  - [x] One document-viewer bar, Save for offline (Read Later keeps a readable copy) and Focus sessions (⌘K, lime ring): done in the documents stream (`reading_focus.py`).

@@ -1374,20 +1374,20 @@
 /* Zen's site controls at the end of the address field stay: they are the
    site panel (connection security, camera, microphone and the other
    permissions), and the only way to it. Lima's line in it says what
-   search-page cleanup hid (LimaSiteInfo). */
-#lima-site-cleanup[hidden] { display: none; }
-#lima-site-cleanup .lima-site-cleanup-row { gap: 10px; padding: 6px 8px; }
+   search-page cleanup hid, and how many ads it blocked (LimaSiteInfo). */
+:is(#lima-site-cleanup, #lima-site-adblock)[hidden] { display: none; }
+:is(#lima-site-cleanup, #lima-site-adblock) .lima-site-cleanup-row { gap: 10px; padding: 6px 8px; }
 /* The site panel's links to every site's permissions and to Forget This Site. */
 #lima-site-overview { gap: 4px; padding: 2px 4px; }
 #lima-site-overview .lima-site-overview-link { appearance: none; font-size: 12px; color: var(--lima-muted); padding: 4px 6px; border-radius: var(--lima-radius-row, 8px); }
 #lima-site-overview .lima-site-overview-link:hover { background: var(--lima-state-hover); color: inherit; }
-#lima-site-cleanup .lima-site-cleanup-tick {
+:is(#lima-site-cleanup, #lima-site-adblock) .lima-site-cleanup-tick {
   width: 16px; height: 16px; flex: none; background-color: var(--lima-signal);
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 16px no-repeat;
 }
-#lima-site-cleanup[off] .lima-site-cleanup-tick { background-color: var(--lima-muted, GrayText); }
-#lima-site-cleanup .lima-site-cleanup-label { margin: 0; font-size: 12px; }
-#lima-site-cleanup .lima-site-cleanup-detail { margin: 0; font-size: 11px; opacity: .65; }
+:is(#lima-site-cleanup, #lima-site-adblock):is([off], [idle]) .lima-site-cleanup-tick { background-color: var(--lima-muted, GrayText); }
+:is(#lima-site-cleanup, #lima-site-adblock) .lima-site-cleanup-label { margin: 0; font-size: 12px; }
+:is(#lima-site-cleanup, #lima-site-adblock) .lima-site-cleanup-detail { margin: 0; font-size: 11px; opacity: .65; }
 /* Forget on close (LimaForgetOnClose): a plain switch row, no accent until it acts. */
 #lima-site-forget-close[hidden] { display: none; }
 #lima-site-forget-close .lima-site-forget-row { gap: 10px; padding: 6px 8px; }
@@ -2026,3 +2026,19 @@
     transition-property: opacity, color, background-color, border-color, box-shadow, outline-color !important;
   }
 }
+
+/* Focus session (LimaFocus): a quiet lime ring at the start of the
+   sidebar's foot row, emptying as the session runs, minutes inside. */
+#lima-focus-ring {
+  appearance: none; position: relative; display: inline-grid; place-items: center; flex: none;
+  width: 28px; height: 28px; margin: 0 2px; padding: 0; border: 0; border-radius: var(--lima-radius-row, 8px);
+  background: transparent; color: var(--lima-signal-ink, currentColor); font: 600 9px/1 var(--lima-font, system-ui);
+  font-variant-numeric: tabular-nums;
+}
+#lima-focus-ring:hover { background: var(--lima-state-hover); }
+#lima-focus-ring:focus-visible { outline: var(--lima-focus-ring); }
+#lima-focus-ring svg { position: absolute; inset: 4px; width: 20px; height: 20px; rotate: -90deg; }
+#lima-focus-ring circle { fill: none; stroke-width: 2; }
+#lima-focus-ring .lima-focus-track { stroke: var(--lima-hairline, rgba(0, 0, 0, .12)); }
+#lima-focus-ring .lima-focus-arc { stroke: var(--lima-signal); stroke-linecap: round; transition: stroke-dasharray 600ms var(--lima-ease, ease); }
+@media (prefers-reduced-motion: reduce) { #lima-focus-ring .lima-focus-arc { transition: none; } }

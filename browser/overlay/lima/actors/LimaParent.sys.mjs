@@ -476,6 +476,42 @@ export class LimaParent extends JSWindowActorParent {
         const { LimaPrivacy } = ChromeUtils.importESModule("resource://lima/LimaPrivacy.sys.mjs");
         return LimaPrivacy.handle(payload);
       }
+      // A document viewer (about:lima?view=document&path=…) acts only on its
+      // own file: the path in its address, never one the page names.
+      case "document": {
+        const spec = browser?.currentURI?.spec ?? "";
+        if (!spec.startsWith("about:lima?view=document&")) throw new Error("Open the file in Lima first.");
+        const path = new URL(spec).searchParams.get("path") ?? "";
+        if (!path.startsWith("/") || String(payload?.path ?? "") !== path) throw new Error("This page can only open its own file.");
+        const { LimaDocuments } = ChromeUtils.importESModule("resource://lima/LimaDocuments.sys.mjs");
+        return LimaDocuments.handle(win, browser, path, payload ?? {});
+      }
+      // A Reading List page saved for offline (about:lima?view=offline&url=…):
+      // its own copy only, never from a private window.
+      case "offline": {
+        const spec = browser?.currentURI?.spec ?? "";
+        if (!spec.startsWith("about:lima?view=offline&") || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open it from your Reading List.");
+        const url = new URL(spec).searchParams.get("url") ?? "";
+        if (String(payload?.url ?? "") !== url) throw new Error("This page can only show its own copy.");
+        const { LimaReading } = ChromeUtils.importESModule("resource://lima/LimaReading.sys.mjs");
+        const copy = await LimaReading.offlineCopy(url);
+        if (!copy) throw new Error("There's no saved copy of this page. It's kept when you choose Read Later.");
+        if (payload?.action === "notebook") {
+          const { htmlToMarkdown, saveCapture } = ChromeUtils.importESModule("resource://lima/LimaNotebook.sys.mjs");
+          const doc = new win.DOMParser().parseFromString(copy.html, "text/html");
+          for (const img of doc.querySelectorAll("img")) img.remove();
+          const note = await saveCapture(win, browser, copy.title || url, `${htmlToMarkdown(doc.body).slice(0, 190000)}\n\n<${url}>`);
+          return note ? { id: note.id } : null;
+        }
+        return copy;
+      }
+      // Settings → Privacy & Security → Ad blocking (LimaAdBlock).
+      case "adBlock": {
+        if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open Lima Settings → Privacy & Security.");
+        const { LimaAdBlock } = ChromeUtils.importESModule("resource://lima/LimaAdBlock.sys.mjs");
+        const change = payload && typeof payload === "object" ? payload : {};
+        return Object.keys(change).length ? LimaAdBlock.update(change) : LimaAdBlock.status();
+      }
       // Settings → Data & Backup: what each kind of data holds, and deleting
       // one kind (the browser's own caches here; the runtime's in data.*).
       case "browserData": {
@@ -491,9 +527,20 @@ export class LimaParent extends JSWindowActorParent {
       }
       // The Blocked page: let the site through for a while, or go back.
       case "blockedAllow":
-      case "blockedLeave": {
+      case "blockedLeave":
+      case "blockedEndFocus": {
         const spec = browser?.currentURI?.spec ?? "";
         if (!spec.startsWith("about:lima?view=blocked")) throw new Error("Not the Blocked page.");
+        if (kind === "blockedEndFocus") {
+          ChromeUtils.importESModule("resource://lima/LimaFocus.sys.mjs").LimaFocus.end(win);
+          let target;
+          try { target = new URL(new URL(spec).searchParams.get("url") ?? ""); } catch { target = null; }
+          if (target && /^https?:$/.test(target.protocol)) {
+            browser.loadURI(Services.io.newURI(target.href), { triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({}),
+              loadFlags: Ci.nsIWebNavigation.LOAD_FLAGS_REPLACE_HISTORY });
+          }
+          return null;
+        }
         const { LimaBlockedSites } = ChromeUtils.importESModule("resource://lima/LimaBlockedSites.sys.mjs");
         const params = new URL(spec).searchParams;
         if (kind === "blockedLeave") {

@@ -19,6 +19,16 @@
       "x86_64": "51f9bd731404d4bba26c36e2e30dd68c56dccd1f834c01252cb0b14d6a6544b2"
     }
   },
+  "ublockOrigin": {
+    "comment": "Lima's built-in ad blocker, shipped unmodified (GPL-3.0). Bump version, asset and sha256 together; its filter lists ship inside it.",
+    "id": "uBlock0@raymondhill.net",
+    "version": "1.77.4",
+    "repository": "gorhill/uBlock",
+    "asset": "uBlock0_1.77.4.firefox.signed.xpi",
+    "sha256": "5ffd52b863d5a02a639423e90252f7a7f8866c5599e360970f4d1f69dfc4b74a",
+    "source": "https://github.com/gorhill/uBlock/tree/1.77.4",
+    "license": "GPL-3.0"
+  },
   "lima": {
     "bundleIdentifier": "dev.lima.browser",
     "displayName": "Lima",

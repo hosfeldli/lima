@@ -103,6 +103,7 @@ export class LimaPageChild extends JSWindowActorChild {
     if (name === "notebook:article") return this.#article(data.url);
     if (name === "notebook:selection") return String(this.contentWindow?.getSelection?.() ?? "").slice(0, 40000);
     if (name === "notebook:capture") return this.#capture(data);
+    if (name === "reading:offline") return this.#offlineCopy(data.url);
     if (name === "highlights:create") return this.#createHighlight();
     if (name === "highlights:apply") return this.#paintHighlights(data?.highlights ?? []);
     if (name === "palette:context") return paletteContext(this.contentWindow);
@@ -347,6 +348,53 @@ export class LimaPageChild extends JSWindowActorChild {
       } catch {}
     }
     return result;
+  }
+
+  /** Read Later's copy for reading offline: the article as Reader view
+   * sees it (or the page's main text), with its pictures taken from what
+   * the page already loaded (the cache), as data: URIs. */
+  async #offlineCopy(url) {
+    const doc = this.document;
+    const win = this.contentWindow;
+    if (!/^https?:/.test(url) || doc.location.href !== url || doc.contentType !== "text/html") return null;
+    let html = "", title = doc.title, byline = null, siteName = null;
+    try {
+      const { ReaderMode } = ChromeUtils.importESModule("moz-src:///toolkit/components/reader/ReaderMode.sys.mjs");
+      const article = await ReaderMode.parseDocument(doc);
+      if (article?.content && article.textContent?.trim()) {
+        html = String(article.content); title = article.title || title; byline = article.byline || null; siteName = article.siteName || null;
+      }
+    } catch {}
+    if (this.document !== doc) return null;
+    const holder = new win.DOMParser().parseFromString(html || (doc.querySelector("main, article, [role=main]") ?? doc.body)?.innerHTML || "", "text/html");
+    for (const node of holder.querySelectorAll("script, style, iframe, object, embed, form, link, noscript, video, audio")) node.remove();
+    for (const node of holder.querySelectorAll("*")) {
+      for (const attr of [...node.attributes]) if (/^on/i.test(attr.name) || attr.name === "srcset" || attr.name === "style") node.removeAttribute(attr.name);
+    }
+    for (const link of holder.querySelectorAll("a[href]")) {
+      try { link.setAttribute("href", new URL(link.getAttribute("href"), doc.baseURI).href); } catch { link.removeAttribute("href"); }
+    }
+    let budget = 12_000_000;
+    for (const img of [...holder.querySelectorAll("img")].slice(0, 40)) {
+      let source;
+      try { source = new URL(img.getAttribute("src") ?? "", doc.baseURI); } catch { img.remove(); continue; }
+      if (!/^https?:$/.test(source.protocol)) { if (source.protocol !== "data:") img.remove(); continue; }
+      try {
+        const response = await win.fetch(source.href, { cache: "force-cache", credentials: "same-origin" });
+        const blob = await response.blob();
+        if (!response.ok || !/^image\//.test(blob.type) || blob.size > Math.min(3_000_000, budget)) throw new Error("skip");
+        budget -= blob.size;
+        img.setAttribute("src", await new Promise((resolve, reject) => {
+          const reader = new win.FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = reject;
+          reader.readAsDataURL(blob);
+        }));
+      } catch { img.remove(); }
+    }
+    const text = holder.body.textContent.replace(/\s+/g, " ").trim();
+    if (!text) return null;
+    return { url, title, byline, siteName, lang: doc.documentElement.lang || null, html: holder.body.innerHTML.slice(0, 20_000_000), words: text.split(" ").length };
   }
 
   async #article(url) {

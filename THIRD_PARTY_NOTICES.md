@@ -27,12 +27,15 @@ Lima is open source under the [Mozilla Public License 2.0](LICENSE). It includes
 | lib0 | 0.2.120 | same | MIT |
 | isomorphic.js | 0.2.5 | same | MIT |
 | Unicode emoji data (`emoji-test.txt`) | 2025-08-04 | `native/Sources/LimaRuntime/Resources/` | [Unicode License v3](https://www.unicode.org/license.txt) |
+| uBlock Origin ([source](https://github.com/gorhill/uBlock/tree/1.77.4)) | 1.77.4, pinned with its SHA-256 in `browser/lima.lock.json` | `Contents/Resources/lima-addons/ublock-origin.xpi`, the unmodified Mozilla-signed release | [GPL-3.0](https://www.gnu.org/licenses/gpl-3.0.html); its bundled filter lists under their own licenses |
 
 ProseMirror and its dependencies are © Marijn Haverbeke and others; Yjs, y-prosemirror, y-protocols, lib0 and isomorphic.js are © Kevin Jahns and others (the Notebook's CRDT). Their full MIT notices head the vendored bundle, which `browser/scripts/vendor_prosemirror.sh` builds from the lockfile in `browser/vendor/prosemirror/` (see [Notes editor](docs/architecture/notes-editor.md)). `browser/vendor-assets.json` pins its digest.
 
 ## Apache License 2.0
 
 Google Workspace CLI (`gws`) 0.22.5, https://github.com/googleworkspace/cli, © Google LLC, is shipped unmodified in Lima.app (Contents/Resources/gws, with its LICENSE) under the Apache License, Version 2.0: https://www.apache.org/licenses/LICENSE-2.0
+
+uBlock Origin is © Raymond Hill and contributors and ships unmodified as a separate add-on; Lima drives it only through its documented admin settings (`LimaAdBlock`). Its complete source for the shipped version is at the link above. Its filter lists (EasyList, EasyPrivacy, uBlock filters, Peter Lowe's list, the Online Malicious URL Blocklist) keep the licenses named in each list's header.
 
 ## MIT License
 

@@ -937,7 +937,9 @@ class Panel {
     const read = fraction => Number.isFinite(fraction) && fraction >= 0.05 ? ` · ${Math.round(fraction * 100)}% read` : "";
     this.set.loading = false;
     this.set.best = list.slice(0, 30).map(item => ({ key: `read:${item.guid}`, kind: "bookmark", icon: "bookmark", title: item.title, url: item.url, browser: true,
-      subtitle: `${host(item.url)}${read(item.fraction)}`, action: "Open", reading: item, run: () => this.openURL(item.url) }));
+      subtitle: `${host(item.url)}${read(item.fraction)}${item.offline ? " · saved for offline" : ""}`, action: "Open", reading: item,
+      // No connection: the copy Read Later kept.
+      run: () => { if (item.offline && !lazy.LimaReading.online()) { this.close(); lazy.LimaReading.open(this.win, item.url); } else this.openURL(item.url); } }));
     this.set.local = started.map(item => ({ key: `started:${item.url}`, kind: "history", icon: "history", title: item.title, url: item.url, browser: true,
       subtitle: `${host(item.url)}${read(item.fraction)}`, action: "Open", run: () => this.openURL(item.url) }));
     if (!list.length && !started.length) {
@@ -1673,6 +1675,8 @@ class Panel {
       this.overrideWhere = value; this.background = background; return item.run();
     } });
     if (item.clip) actions.push(...this.clipActions(item));
+    if (item.reading?.offline) actions.push({ key: "act:offline", icon: "paragraph", title: "Read Saved Copy", action: "Open", inline: true,
+      run: () => { this.close(); lazy.LimaTabs.openOrFocus(this.win, lazy.LimaReading.offlineURL(item.reading.url)); } });
     if (item.reading) actions.push({ key: "act:read", icon: "check", title: "Mark as Read", action: "Remove", inline: true,
       run: async () => { await lazy.LimaReading.markRead(item.reading.guid); this.actionsFor = null; this.flash("Marked as read"); this.query(); } });
     else if (item.browser) {

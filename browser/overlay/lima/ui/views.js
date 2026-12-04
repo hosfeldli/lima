@@ -1,7 +1,7 @@
 import { appAccessSettings, appGrantSettings } from "./mcp-access.js";
 import { automationSettings, downloadRuleSettings } from "./automations.js";
 import { googleSettings, todaySettings } from "./today.js";
-import { blockedSiteSettings, dataDeletionSettings, learningSettings, siteDataSettings, siteDefaultSettings, sitePermissionSettings } from "./privacy.js";
+import { adBlockSettings, blockedSiteSettings, dataDeletionSettings, learningSettings, siteDataSettings, siteDefaultSettings, sitePermissionSettings } from "./privacy.js";
 import { SETTINGS_SECTIONS, SETTINGS_ICONS } from "./settings-sections.sys.mjs";
 import { settingById } from "./settings-index.sys.mjs";
 import { animateDisclosures, pulse, slideIn, watchSaves } from "./settings-motion.js";
@@ -138,6 +138,7 @@ export async function renderIntegrations(app, section) {
       card("Google Mail & Calendar", googleSettings()), card("Today", todaySettings()), card("Automations", automationSettings()), card("Download rules", downloadRuleSettings())],
     privacy: () => [
       card("Your privacy in Lima", privacySummary(), el("div", { class: "row" }, policyLinks([["Privacy Policy", "privacy"]]))),
+      card("Ad blocking", adBlockSettings()),
       card("Site permissions", sitePermissionSettings()),
       card("New sites", siteDefaultSettings()),
       appLockSettings(),
@@ -1130,6 +1131,7 @@ function privacySummary() {
     "Other apps can’t use Lima unless you let them in Integrations, and never see passwords, cookies or private windows.",
     "Private browsing history stays out of Browsing Rewind and Recently Cleared.",
     "Page cleanup (hiding AI answers, ads and Shorts) runs on your Mac and sends nothing anywhere.",
+    "Ad blocking runs on your Mac with uBlock Origin, built in. Its lists arrive only with Lima's own updates.",
     "No generative AI, cloud models or agents. On-device learning is off until you turn it on below, and stays on this Mac, encrypted.",
   ];
   return el("ul", { class: "privacy-facts" }, facts.map(text => el("li", {}, icon("check"), el("span", { text }))));

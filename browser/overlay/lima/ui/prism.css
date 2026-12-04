@@ -2982,3 +2982,52 @@ body.note-focus .pm-note > .focus-current { opacity: 1; }
 /* Settings → Data → Notebook sync. */
 .notebook-sync-code { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block: 4px 8px; }
 .notebook-sync-code code { font: 600 var(--t-md)/1.4 var(--mono); letter-spacing: .04em; user-select: all; }
+/* Document viewers (viewer.js): one slim bar for every kind of file, the
+   document under it filling the tab. */
+:root.doc-page, :root.doc-page body { height: 100%; }
+:root.doc-page body { margin: 0; overflow: hidden; }
+:root.doc-page #app { height: 100%; }
+.doc-viewer { display: flex; flex-direction: column; height: 100%; background: var(--lima-surface, var(--lima-bg)); }
+.doc-bar {
+  display: flex; align-items: center; gap: 8px; flex: none; height: 40px; padding: 0 12px;
+  border-bottom: 1px solid var(--lima-hairline); background: var(--lima-bg); font: var(--lima-text-label, 13px) var(--lima-font);
+}
+.doc-bar .doc-icon { display: inline-flex; color: var(--lima-muted); }
+.doc-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.doc-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+.doc-actions button { height: 28px; padding: 0 10px; border-radius: var(--lima-radius-row); }
+.doc-actions button[aria-pressed="true"] { background: var(--lima-state-selected); }
+.doc-actions select { height: 28px; max-width: 220px; }
+.doc-body { flex: 1; min-height: 0; overflow: auto; position: relative; }
+.doc-status { position: absolute; bottom: 8px; left: 50%; translate: -50% 0; margin: 0; padding: 4px 10px; border-radius: var(--lima-radius-row); background: var(--lima-elevated, var(--lima-bg)); }
+.doc-status:empty { display: none; }
+.doc-loading, .doc-empty { padding: 32px; text-align: center; }
+.doc-frame { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
+.doc-picture { display: grid; place-items: center; min-height: 100%; padding: 24px; box-sizing: border-box; }
+.doc-picture img { max-width: 100%; max-height: calc(100vh - 88px); object-fit: contain; box-shadow: var(--lima-sheet-shadow); }
+.doc-reading { max-width: 46rem; margin: 0 auto; padding: 32px 28px 64px; }
+.doc-source { white-space: pre-wrap; font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; margin: 0; }
+.doc-code { display: flex; min-height: 100%; font: 12.5px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.doc-code pre { margin: 0; padding: 16px 12px; }
+.doc-gutter { flex: none; text-align: right; color: var(--lima-muted); user-select: none; border-right: 1px solid var(--lima-hairline); background: var(--lima-bg); position: sticky; left: 0; }
+.doc-code-text { flex: 1; white-space: pre; tab-size: 4; }
+.doc-sheet { display: flex; flex-direction: column; height: 100%; }
+.doc-sheet-tabs { display: flex; gap: 2px; padding: 6px 12px 0; border-bottom: 1px solid var(--lima-hairline); flex: none; overflow-x: auto; }
+.doc-sheet-tabs[hidden] { display: none; }
+.doc-sheet-tabs button { border: 0; background: none; padding: 6px 12px; border-radius: var(--lima-radius-row) var(--lima-radius-row) 0 0; color: var(--lima-muted); }
+.doc-sheet-tabs button[aria-selected="true"] { background: var(--lima-state-selected); color: var(--lima-fg); }
+.doc-table-wrap { flex: 1; min-height: 0; overflow: auto; }
+.doc-table { border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.doc-table th, .doc-table td { border: 1px solid var(--lima-hairline); padding: 4px 8px; text-align: left; white-space: nowrap; max-width: 28rem; overflow: hidden; text-overflow: ellipsis; }
+.doc-table thead th { position: sticky; top: 0; background: var(--lima-bg); z-index: 1; padding: 0; }
+.doc-sort { all: unset; display: block; width: 100%; box-sizing: border-box; padding: 4px 8px; font-weight: 600; cursor: default; }
+.doc-sort:hover { background: var(--lima-state-hover); }
+.doc-sort:focus-visible { outline: var(--lima-focus-ring); }
+.doc-book { display: flex; flex-direction: column; height: 100%; }
+.doc-epub { flex: 1; min-height: 0; }
+.doc-book-nav { flex: none; justify-content: space-between; padding: 6px 12px; border-top: 1px solid var(--lima-hairline); background: var(--lima-bg); }
+.doc-zip { max-width: 52rem; margin: 16px auto; padding: 0 16px; }
+.doc-zip li { gap: 8px; }
+.doc-cannot { display: grid; justify-items: center; gap: 8px; padding: 12vh 24px; text-align: center; }
+.doc-cannot .icon { width: 32px; height: 32px; color: var(--lima-muted); }
+.doc-cannot h1 { font-size: 17px; margin: 4px 0 0; }

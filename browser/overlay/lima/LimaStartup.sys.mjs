@@ -50,6 +50,9 @@ export const LimaStartup = {
     step("focus guard", () => ChromeUtils.importESModule("resource://lima/LimaFocusGuard.sys.mjs").LimaFocusGuard.start());
     step("command line", () => ChromeUtils.importESModule("resource://lima/LimaCommandLine.sys.mjs").LimaCommandLine.register());
     step("blocked sites", () => ChromeUtils.importESModule("resource://lima/LimaBlockedSites.sys.mjs").LimaBlockedSites.start());
+    // Ad blocking (uBlock Origin, built in): its settings and network guard
+    // before add-ons start; the install itself waits for the first window.
+    step("ad blocking", () => ChromeUtils.importESModule("resource://lima/LimaAdBlock.sys.mjs").LimaAdBlock.start());
     // Gecko builds its accessibility tree only once a client asks, so the
     // first ⌘G (or VoiceOver read) in a note or Lima page could find nothing.
     // Keeping the service on exposes Lima's pages and notes from the start.
@@ -179,7 +182,16 @@ export const LimaStartup = {
       }, "browser-window-before-show");
     });
 
+    // Document viewers: file: addresses Gecko would download (a .docx, .md,
+    // .zip…) open in Lima's viewer. Before the window shows, so a file opened
+    // from Finder at launch is caught too.
     Services.obs.addObserver(win => {
+      step("document viewers", () => ChromeUtils.importESModule("resource://lima/LimaDocuments.sys.mjs").install(win));
+    }, "browser-window-before-show");
+
+    Services.obs.addObserver(win => {
+      // A focus session still running (or one that ended while Lima was closed).
+      step("focus session", () => ChromeUtils.importESModule("resource://lima/LimaFocus.sys.mjs").LimaFocus.resume());
       try {
         lazy.LimaWindow.attach(win);
         if (win.limaMini) return; // Mini Lima has no sidebar to set up
@@ -199,6 +211,13 @@ export const LimaStartup = {
     Services.obs.addObserver(async function onFirstWindow(win) {
       Services.obs.removeObserver(onFirstWindow, "browser-delayed-startup-finished");
       step("urlbar", () => log(`urlbar provider ${lazy.LimaUrlbar.register() ? "registered" : "not registered"}`));
+      // Ad blocking is on by default: the add-on Lima ships, installed from
+      // inside Lima.app (no download), or kept off if you turned it off.
+      // Once the window has painted and the main thread is idle: on a new
+      // profile uBlock Origin builds its lists, which takes a second or two.
+      ChromeUtils.idleDispatch(() => {
+        ChromeUtils.importESModule("resource://lima/LimaAdBlock.sys.mjs").LimaAdBlock.sync().catch(() => {});
+      }, { timeout: 3000 });
       // Apple Passwords, on by default (once; if you turn it off it stays
       // off). Not in headless test runs, which shouldn't download add-ons.
       if (!Services.env.get("MOZ_HEADLESS")) {
