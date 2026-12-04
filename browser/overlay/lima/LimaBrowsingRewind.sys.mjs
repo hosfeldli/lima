@@ -27,6 +27,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
   SessionStore: "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
+  SessionSaver: "moz-src:///browser/components/sessionstore/SessionSaver.sys.mjs",
   preserveFolderDisclosure: "resource://lima/LimaFolderDisclosure.sys.mjs",
   tabURL: "resource://lima/LimaTabs.sys.mjs",
 });
@@ -59,6 +60,11 @@ function flush() {
   const result = writing.then(write);
   writing = result.catch(error => Services.console.logStringMessage(`[lima] browsing record: ${error}`));
   return writing;
+}
+
+/** Writes the session file now instead of within 15 seconds. */
+function persistSession() {
+  Promise.resolve().then(() => lazy.SessionSaver.run()).catch(error => Services.console.logStringMessage(`[lima] session save: ${error}`));
 }
 
 function spaceOf(win, tab) {
@@ -1195,6 +1201,9 @@ export const LimaTabCleanup = {
     for (const folder of emptied) await removeEmptyFolder(win, folder).catch(error => Services.console.logStringMessage(`[lima] cleanup folder: ${error}`));
     if (emptied.length) win.limaRelayoutFolders?.();
     if (run.closed.length) await flush();
+    // The session file follows at once, so a crash right after a bulk change
+    // never brings back tabs it closed or moved (they're in Rewind).
+    persistSession();
     run.done = done;
     return { id: run.id, ...done };
   },
@@ -1224,6 +1233,7 @@ export const LimaTabCleanup = {
     finishRun(win, run);
     run.done = { ...nothingDone(), [archive ? "archived" : "closed"]: closed, removed: run.removed.length };
     if (run.closed.length) await flush();
+    persistSession();
     return { id: run.id, closed, kept: tabs.length - closed, removed: run.removed.length };
   },
 

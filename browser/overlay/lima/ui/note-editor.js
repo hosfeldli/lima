@@ -550,6 +550,9 @@ export async function renderStructured(app, note, shared) {
         status.textContent = conflicted
           ? "This note changed elsewhere. Your edits are here. Save a copy to keep them."
           : `Couldn’t save. ${errorText(error)}`;
+        // The runtime restarting or a full disk: try again shortly, so the
+        // words reach disk without waiting for your next keystroke.
+        if (!conflicted) setTimeout(() => { if (dirty && !conflicted) save(true); }, 2000);
       }
     });
     return saving;
