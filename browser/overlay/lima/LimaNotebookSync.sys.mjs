@@ -122,14 +122,18 @@ async function mergeRecords(records) {
     await queued(id, async () => {
       let note = await call("notes.get", { id }).catch(() => null);
       if (note?.secured) return;
-      if (!note) {
-        // A note another Mac made: start it here empty, under its id.
-        note = await call("notes.sync.adopt", { id, title: list.at(-1).t ?? "", markdown: "" });
-      }
-      const adopted = await adoptNow(id, note);
-      if (!adopted) return;
-      const { crdt } = adopted;
       const updates = list.map(record => record.u);
+      let crdt;
+      if (!note) {
+        // A note another Mac made: here under its id, its history exactly
+        // as that Mac sent it (no starting state of this Mac's own).
+        note = await call("notes.sync.adopt", { id, title: list.at(-1).t ?? "", markdown: "" });
+        crdt = new NoteCRDT(PM, schema);
+      } else {
+        const adopted = await adoptNow(id, note);
+        if (!adopted) return;
+        crdt = adopted.crdt;
+      }
       crdt.apply(updates);
       for (const update of updates) await call("notes.crdt.append", { id, update });
       const merged = crdt.toDoc();

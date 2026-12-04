@@ -157,6 +157,7 @@ def main(app):
             recovered = chrome(lima, """return until(async () => (await call("notes.get", { id: args.id })).markdown.includes("before the crash"), 6000);""", {"id": note_id})
             check(bool(recovered), "Keep Them didn't save the recovered edits")
 
+            sent_markdown = chrome(lima, 'return (await call("notes.get", { id: args.id })).markdown;', {"id": note_id})
             # Sync on: a code for the other Mac.
             enabled = chrome(lima, "return LimaNotebookSync.enable();")
             results["enableA"] = {key: enabled.get(key) for key in ("changed", "records")} if isinstance(enabled, dict) else enabled
@@ -186,8 +187,8 @@ def main(app):
             joined = chrome(lima, "return LimaNotebookSync.enable(args.code);", {"code": code})
             results["joinB"] = joined
             received = chrome(lima, 'return call("notes.get", { id: args.id }).catch(() => null);', {"id": note_id})
-            check(bool(received) and "the river" in received.get("markdown", "") and "before the crash" in received.get("markdown", ""),
-                  f"the second Mac didn't receive the note: {received and received.get('markdown')}")
+            check(bool(received) and received.get("markdown") == sent_markdown,
+                  f"the second Mac didn't receive the note as written: {received and received.get('markdown')!r} vs {sent_markdown!r}")
             chrome(lima, """const n = await call("notes.get", { id: args.id });
               await call("notes.apply", { id: args.id, baseRevision: n.revision, author: "user", edits: [{ setMarkdown: { _0: n.markdown + "\\nAdded on the second Mac.\\n" } }] });
               await wait(2500); return true;""", {"id": note_id})
