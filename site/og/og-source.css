@@ -1,18 +1,27 @@
-/* The 1200 × 630 share image (site/public/og.png): the home page's promise
-   beside the end of Try Lima's step 3, the Cooking folder and the lines
-   that filed it. Rendered with Lima's engine (light). */
-body.og { margin: 0; width: 1200px; background: #ffffff; color-scheme: light; }
-.og-card { display: grid; grid-template-columns: 1fr 560px; gap: 40px; align-items: center; box-sizing: border-box; width: 1200px; height: 630px; padding: 0 56px 0 72px; background: #fff; }
-.og-brand { display: flex; align-items: center; gap: 12px; margin: 0 0 30px; font: 700 28px/1 var(--display); color: #222428; }
-.og h1 { margin: 0; font-size: 70px; line-height: 1; font-weight: 800; letter-spacing: -.04em; color: #222428; }
-.og-sub { margin: 28px 0 0; font-size: 25px; line-height: 1.35; color: #4f545c; max-width: 26ch; }
-.og-demo { display: grid; grid-template-columns: 236px 1fr; align-items: center; height: 420px; border: 1px solid #e2e4e8; border-radius: 16px; overflow: hidden; box-shadow: 0 12px 32px rgb(20 24 30 / .1), 0 1px 3px rgb(20 24 30 / .06); }
-.og .og-sb { height: 420px; padding: 14px 8px 60px; }
-.og .og-sb .sb-head { margin-top: 8px; }
-.og .og-net { width: 100%; height: auto; max-height: none; padding: 0 10px 0 6px; }
-.og .og-toast { bottom: 12px; }
-.og .og-toast .toast-undo { display: inline-grid; place-items: center; }
-.og .net-svg .edge { stroke-dashoffset: 0; transition: none; }
-.og .net-svg .node.in { opacity: 1; transform: none; }
-.og .net-svg .node text { font-size: 12.5px; }
-.og .net-svg .node.out text { font-size: 14px; }
+/* The 1200 × 630 share image (site/public/og.png): the home page as it
+   looks after step three, a Lima window with the Cooking folder and the
+   threads that filed it. Rendered with Lima's engine (light). */
+body.og { margin: 0; width: 1200px; height: 630px; overflow: hidden; background: #fff; color-scheme: light; --row: 32px; }
+.og-win { display: grid; grid-template-columns: 300px 900px; width: 1200px; height: 630px; }
+.og-sb { position: relative; padding: 14px 10px; background: #f2f3f5; border-right: 1px solid #e2e4e8; font-size: 14px; line-height: 1; }
+.og-traffic { display: flex; gap: 8px; margin: 0 0 14px 8px; }
+.og-traffic i { width: 12px; height: 12px; border-radius: 50%; background: #d8dadf; }
+.og-sb .rows { margin-bottom: 6px; }
+.og-sb .row.pin.current { background: #fff; box-shadow: 0 1px 2px rgb(20 24 30 / .08); }
+.og-kept { padding-top: 6px; border-top: 1px solid #e2e4e8; }
+.og-sb .row.folder .icon, .og-sb .row.group .icon { width: 16px; height: 16px; fill: none; stroke: #4f545c; stroke-width: 1.5; }
+.og-head { display: flex; justify-content: space-between; align-items: center; margin: 8px 0 4px; padding: 10px 8px 4px; border-top: 1px solid #e2e4e8; font-size: 12px; font-weight: 600; color: #6b7078; }
+.og-tool { padding: 5px 9px; border-radius: 7px; background: color-mix(in srgb, #8fae3a 18%, transparent); color: #4a601a; font-size: 13px; }
+.og-toast { position: absolute; left: 10px; right: 10px; bottom: 14px; display: flex; justify-content: space-between; align-items: center; margin: 0; padding: 8px 8px 8px 14px; border-radius: 12px; background: #fff; box-shadow: 0 12px 32px rgb(20 24 30 / .12), 0 1px 3px rgb(20 24 30 / .06); font-size: 13.5px; font-weight: 600; color: #222428; }
+.og-toast b { padding: 7px 11px; border-radius: 7px; background: color-mix(in srgb, #8fae3a 18%, transparent); color: #4a601a; font-size: 13px; }
+.og-page { position: relative; }
+.og-bar { margin: 0; height: 54px; display: flex; align-items: center; padding: 0 22px; border-bottom: 1px solid #eceef1; }
+.og-bar span { padding: 7px 14px; border-radius: 8px; background: #f7f8fa; color: #4f545c; font-size: 14px; width: 360px; }
+.og-threads { position: absolute; left: 0; top: 0; width: 900px; height: 630px; fill: none; stroke: #7c9a2e; stroke-width: 3; stroke-linecap: round; }
+.og-threads .dim { opacity: .45; stroke-width: 2; }
+.og-chips { position: absolute; left: 128px; top: 284px; list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; justify-items: start; }
+.og-chips li { padding: 5px 9px; border-radius: 6px; border: 1px solid #e2e4e8; background: #fff; font-size: 14px; color: #222428; line-height: 1.2; }
+.og-chips li.lit { border-color: #4a601a; background: color-mix(in srgb, #8fae3a 18%, #fff); }
+.og-copy { position: absolute; left: 340px; right: 50px; top: 170px; }
+.og h1 { margin: 0; font-size: 66px; line-height: 1.04; font-weight: 700; letter-spacing: -.025em; color: #222428; }
+.og-copy p { margin: 26px 0 0; font-size: 24px; line-height: 1.4; color: #4f545c; }

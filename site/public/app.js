@@ -1,9 +1,9 @@
 // lima.liamhosfeld.com: the live release details from the signed update
-// feed, a "send to my Mac" fallback off the Mac, and Try Lima: a small Lima
-// sidebar with sample tabs and a drawing of what Lima learned, driven one
-// prompt at a time. The drawing follows Lima's learning.snapshot: a tab you
-// file by hand joins its site and title words to the folder; Cleanup filing
-// for you uses those connections and adds none.
+// feed, a "send to my Mac" fallback off the Mac, and the home page, which is
+// a Lima window: a sidebar of sample tabs beside the page, driven by what
+// the visitor does (or by scrolling past). The threads follow Lima's
+// learning.snapshot: a tab you file by hand joins its site and title words
+// to the folder; Cleanup filing for you uses those threads and adds none.
 (() => {
   "use strict";
   const FEED = "https://storage.googleapis.com/lima-updates-940267100054/stable/latest.json";
@@ -56,17 +56,22 @@
     mark();
   }
 
-  /* ── Try Lima: five prompts, one action each ───────────────────────── */
-  const demo = $("[data-demo]");
-  if (!demo) return;
+  /* ── The page is Lima ───────────────────────────────────────────────── */
+  // The sidebar beside the page holds sample tabs. Each chapter of the page
+  // asks for one thing; doing it (or scrolling past, which does it for you)
+  // opens the next. What Lima learns is drawn as threads from the words it
+  // noted to the folder, across the page's margin.
+  const story = $("[data-story]");
+  if (!story) return;
 
   const reducedQuery = matchMedia("(prefers-reduced-motion: reduce)");
   let reduced = reducedQuery.matches;
   reducedQuery.addEventListener?.("change", () => { reduced = reducedQuery.matches; });
+  const wideQuery = matchMedia("(min-width: 960px)");
   const EASE = "cubic-bezier(.2, .8, .25, 1)";
   const wait = ms => new Promise(resolve => setTimeout(resolve, reduced ? Math.min(ms, 60) : ms));
 
-  // Sample tabs. Every site is invented and ends in .example.
+  // Sample tabs. Every site is invented.
   const TABS = {
     guide: ["Four days in Lisbon", "c-guide", "L"],
     pasta: ["Chicken pasta bake", "c-baker", "W"],
@@ -83,65 +88,41 @@
   const LISBON = ["g:lisbon", "Lisbon", ["guide", "flat"]];
   const FORGE = ["g:forge", "Sidebar scroll", ["pr", "issue"]];
   const TAUGHT = ["wb", "chicken", "pasta", "bake"];
+  // Sheet-pan chicken thighs uses the site and "chicken"; Creamy chicken
+  // pasta uses "chicken" and "pasta". Each line runs once.
+  const USED = [["wb", 0], ["chicken", 120], ["pasta", 380]];
 
-  // Each state is what the sidebar and the drawing show.
   const S0 = { cooking: [], temp: ["guide", "pasta", "flat", "blank1", "pr", "flat2", "issue", "blank2"], taught: false };
   const S1 = { cooking: [], temp: [LISBON, FORGE, "pasta"], taught: false };
   const S2 = { cooking: ["pasta"], temp: [LISBON, FORGE], taught: true };
   const S3pre = { cooking: ["pasta"], temp: [LISBON, FORGE, "sheet", "news", "creamy"], taught: true };
   const S3 = { cooking: ["pasta", "sheet", "creamy"], temp: [LISBON, FORGE, "news"], taught: true };
-  const S4 = { cooking: ["pasta", "sheet", "creamy"], temp: ["guide"], taught: true };
-  const S5 = { cooking: ["pasta", "sheet", "creamy"], temp: ["guide"], taught: false };
-
-  // Sheet-pan chicken thighs uses the site and "chicken"; Creamy chicken
-  // pasta uses "chicken" and "pasta". Each line runs once.
-  const USED = [["wb", 0], ["chicken", 120], ["pasta", 380]];
-  const STEPS = [
-    { act: "cleanup", from: S0, to: S1, motion: "gather",
-      text: "Press Clean Up to tidy these tabs.",
-      sub: "It's the broom at the top of your tabs.",
-      toast: ["3 tabs closed", "2 groups"],
-      payoff: "Duplicates and blank tabs closed, related tabs grouped. Tidying up teaches Lima nothing." },
-    { act: "file", from: S1, to: S2, motion: "gather", alt: "Move it for me",
-      text: "Drag “Chicken pasta bake” into Cooking.",
-      sub: "Filing a tab by hand is how Lima learns.",
-      toast: ["Moved to Cooking"],
-      payoff: "Lima joined the tab's site and title words to Cooking, on the right. That's all it learned." },
-    { act: "cleanup", from: S3pre, to: S3, motion: "gather",
-      text: "Two more recipes opened. Press Clean Up again.",
-      sub: "One is from the same site. One shares its words.",
-      toast: ["2 filed the way you do"],
-      payoff: "Both went into Cooking along the lit lines, the way you filed the first. The news tab stayed: Lima files only what it's sure of." },
-    { act: "clear", from: S3, to: S4, motion: "sweep",
-      text: "Done for the day? Press Clear All.",
-      sub: "It closes loose tabs and keeps the one you're on.",
-      toast: ["4 tabs cleared"],
-      payoff: "Your folder stays. Undo brings the tabs back, and Browsing Rewind keeps them for 30 days." },
-    { act: "reset", from: S4, to: S5, motion: "none",
-      text: "It's yours to forget. Press Reset.",
-      sub: "What Lima learns stays on your Mac.",
-      toast: null,
-      payoff: "All forgotten. It never left this Mac, and it never closed or deleted a thing." },
-  ];
+  const S4 = { cooking: ["pasta", "sheet", "creamy"], temp: [], taught: true };
+  const S5 = { cooking: ["pasta", "sheet", "creamy"], temp: [], taught: false };
 
   const el = {
-    count: $("[data-count]", demo), dots: $$("[data-dots] i", demo),
-    prompt: $("[data-prompt]", demo), text: $("[data-prompt-text]", demo), sub: $("[data-prompt-sub]", demo),
-    payoff: $("[data-payoff]", demo), payoffText: $("[data-payoff-text]", demo), alt: $("[data-alt]", demo),
-    stage: $("[data-stage]", demo), finale: $("[data-finale]", demo),
-    kept: $('[data-zone="kept"]', demo), temp: $('[data-zone="temp"]', demo), head: $(".sb-head", demo), sb: $(".sb", demo),
-    toast: $("[data-toast]", demo), toastText: $("[data-toast-text]", demo),
-    svg: $("[data-net-svg]", demo), empty: $("[data-net-empty]", demo),
-    next: $("[data-next]", demo), nextLabel: $("[data-next-label]", demo), back: $("[data-back]", demo),
-    skip: $("[data-skip]", demo), restartFoot: $(".demo-foot [data-restart]", demo), foot: $("[data-foot]", demo),
-    live: $("[data-live]", demo),
+    sb: $("[data-sb]"), kept: $('[data-zone="kept"]'), temp: $('[data-zone="temp"]'), head: $(".sb-head"),
+    toast: $("[data-toast]"), toastText: $("[data-toast-text]"), hint: $("[data-hint]"),
+    learned: $("[data-learned]"), empty: $("[data-l-empty]"), threads: $("[data-threads]"), ghost: $("[data-ghost]"),
+    live: $("[data-live]"),
   };
-  const tools = { cleanup: $('[data-act="cleanup"]', demo), clear: $('[data-act="clear"]', demo), reset: $('[data-act="reset"]', demo) };
+  const tools = { cleanup: $('[data-act="cleanup"]'), clear: $('[data-act="clear"]'), reset: $('[data-act="reset"]') };
+  const chips = Object.fromEntries($$("[data-chip]").map(node => [node.dataset.chip, node]));
+  const chapters = $$("[data-ch]", story);
+  const rowEl = key => $(`.rows > .row[data-key="${key}"]`, el.sb);
 
-  let step = 0;
+  const CH = [
+    { act: "cleanup", from: S0, to: S1, motion: "gather", target: () => tools.cleanup, hint: "Tidy up", toast: ["3 tabs closed", "2 groups"] },
+    { act: "file", from: S1, to: S2, motion: "gather", target: () => rowEl("f:cooking"), hint: "Drag Chicken pasta bake here", toast: ["Moved to Cooking"] },
+    { act: "cleanup", from: S3pre, to: S3, motion: "gather", target: () => tools.cleanup, hint: "Once more", toast: ["2 filed the way you do"] },
+    { act: "clear", from: S3, to: S4, motion: "sweep", target: () => tools.clear, hint: "Clear the rest", toast: ["5 tabs cleared"] },
+    { act: "reset", from: S4, to: S5, motion: "none", target: () => tools.reset, hint: "Forget it", toast: null },
+  ];
+  const END = CH.length;
+
+  let stage = 0;
   let done = false;
   let busy = false;
-  let shown = null;
 
   /* ── The sidebar ──────────────────────────────────────────────────── */
   const NS = "http://www.w3.org/2000/svg";
@@ -161,7 +142,6 @@
     return node;
   };
 
-  // A flat list of rows per zone: a folder or group header, then its tabs.
   const rowsFor = state => {
     const kept = [{ key: "f:cooking", kind: "folder", label: "Cooking", n: state.cooking.length }];
     for (const id of state.cooking) kept.push({ key: id, kind: "tab", child: true });
@@ -177,10 +157,11 @@
   };
 
   const paint = (node, row) => {
-    node.className = `row ${row.kind}${row.child ? " child" : ""}${row.key === "guide" ? " current" : ""}`;
+    node.className = `row ${row.kind}${row.child ? " child" : ""}`;
     node.dataset.key = row.key;
-    if (node.dataset.painted === `${row.kind}:${row.label || ""}:${row.n ?? ""}`) return;
-    node.dataset.painted = `${row.kind}:${row.label || ""}:${row.n ?? ""}`;
+    const sig = `${row.kind}:${row.label || ""}:${row.n ?? ""}`;
+    if (node.dataset.painted === sig) return;
+    node.dataset.painted = sig;
     node.replaceChildren();
     if (row.kind === "tab") {
       const [title, color, letter] = TABS[row.key];
@@ -192,17 +173,20 @@
     }
   };
 
-  const allRows = () => $$(".row", el.sb).filter(node => !node.classList.contains("leaving"));
+  const allRows = () => $$(".rows > .row", el.sb);
 
   // Gather, sweep and return: every row that stays travels from where it
   // was to where it belongs (FLIP), so nothing jumps.
+  let held = null;
   const renderSidebar = (state, motion = "gather") => {
-    const first = new Map(allRows().map(node => [node.dataset.key, node.getBoundingClientRect()]));
+    const before = allRows();
+    const first = new Map(before.map(node => [node.dataset.key, node.getBoundingClientRect()]));
+    const firstOrder = before.map(node => node.dataset.key);
     const headFirst = el.head.getBoundingClientRect();
     const sbRect = el.sb.getBoundingClientRect();
-    const existing = new Map(allRows().map(node => [node.dataset.key, node]));
+    const existing = new Map(before.map(node => [node.dataset.key, node]));
     for (const node of [...existing.values(), el.head]) node.getAnimations().forEach(a => a.cancel());
-    for (const node of existing.values()) { node.style.transform = ""; node.classList.remove("lifted"); }
+    for (const node of existing.values()) { node.style.transform = ""; node.classList.remove("lifted", "over"); }
     $$(".row.leaving", el.sb).forEach(node => node.remove());
 
     const { kept, temp } = rowsFor(state);
@@ -234,27 +218,32 @@
     }
 
     if (!animate) return;
+    // Only a row that passes another staying row (or the dropped tab)
+    // travels on a raised layer; rows that shift together stay flat.
+    const after = allRows().map(node => node.dataset.key);
+    const staying = after.filter(key => first.has(key));
+    const oldRank = new Map(firstOrder.filter(key => wanted.has(key)).map((key, i) => [key, i]));
+    const crosses = key => staying.indexOf(key) !== oldRank.get(key);
     const moves = [...allRows().filter(node => first.has(node.dataset.key)).map(node => [node, first.get(node.dataset.key)]), [el.head, headFirst]]
       .map(([node, from]) => { const to = node.getBoundingClientRect(); return [node, from.left - to.left, from.top - to.top]; })
       .filter(([, dx, dy]) => Math.abs(dx) >= .5 || Math.abs(dy) >= .5);
-    const css = getComputedStyle(demo);
+    const css = getComputedStyle(document.documentElement);
     const raised = { bg: css.getPropertyValue("--bg").trim(), soft: css.getPropertyValue("--shadow-soft").trim(), lifted: css.getPropertyValue("--shadow").trim() };
     for (const [node, dx, dy] of moves) {
       if (reduced) { node.animate([{ opacity: .4 }, { opacity: 1 }], { duration: 180, easing: EASE }); continue; }
       const lift = node === held?.node;
-      // A tab that crosses other rows travels above them on a raised layer
-      // that fades in and out with the move; a dropped tab stays lifted
-      // until it lands.
-      const crossing = node !== el.head && (lift || Math.abs(dy) > 40);
-      const from = { transform: `translate(${dx}px, ${dy}px)${lift ? " scale(1.02)" : ""}` };
-      const frames = crossing && !node.classList.contains("current")
+      const crossing = node !== el.head && (lift || crosses(node.dataset.key));
+      const from = { transform: `translate(${dx}px, ${dy}px)${lift ? " scale(1.02)" : ""}`, easing: EASE };
+      // The transform eases across the whole move; the raised layer runs on
+      // linear time so it holds until the row has nearly landed.
+      const frames = crossing
         ? [{ ...from, backgroundColor: lift ? raised.bg : "transparent", boxShadow: lift ? raised.lifted : "none" },
-          { backgroundColor: raised.bg, boxShadow: raised.soft, offset: .18 },
-          { backgroundColor: raised.bg, boxShadow: raised.soft, offset: .78 },
+          { backgroundColor: raised.bg, boxShadow: raised.soft, offset: .1 },
+          { backgroundColor: raised.bg, boxShadow: raised.soft, offset: .88 },
           { transform: "none", backgroundColor: "transparent", boxShadow: "none" }]
         : [from, { transform: "none" }];
       if (crossing) node.classList.add("moving");
-      node.animate(frames, { duration: motion === "return" ? 200 : crossing ? 340 : 240, easing: EASE })
+      node.animate(frames, { duration: motion === "return" ? 200 : crossing ? 340 : 240, easing: "linear" })
         .finished.then(() => node.classList.remove("moving"), () => node.classList.remove("moving"));
     }
     entering.forEach((node, i) => {
@@ -263,82 +252,142 @@
     });
   };
 
-  /* ── The drawing of what Lima learned ─────────────────────────────── */
-  // Left: the site and the words of the tab you filed. Right: the folder.
-  // A line's width is its strength: one filing gives 1 − e^(−1/2) ≈ 0.39.
-  const NODES = [["wb", "weekdaybaker.example", 44], ["chicken", "chicken", 92], ["pasta", "pasta", 140], ["bake", "bake", 188]];
-  const DOT = 150, FOLDER_X = 248;
-  const FOLDER_Y = 116;
+  /* ── Threads: what Lima learned, drawn across the margin ──────────── */
   const svgEl = (tag, attrs, parent) => {
     const node = document.createElementNS(NS, tag);
     for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
     parent?.append(node);
     return node;
   };
-  const net = { edges: {}, comets: {}, dots: {}, labels: {} };
-  {
-    const g = svgEl("g", { class: "edges" }, el.svg);
-    const c = svgEl("g", { class: "comets" }, el.svg);
-    const n = svgEl("g", { class: "nodes" }, el.svg);
-    NODES.forEach(([id, label, y], i) => {
-      const d = `M${DOT + 6} ${y} C ${DOT + 56} ${y}, ${FOLDER_X - 46} ${FOLDER_Y}, ${FOLDER_X} ${FOLDER_Y}`;
-      net.edges[id] = svgEl("path", { d, class: "edge", pathLength: "1" }, g);
-      net.edges[id].style.transitionDelay = `${140 + i * 90}ms`;
-      net.comets[id] = svgEl("path", { d, class: "comet", pathLength: "1" }, c);
-      const dot = svgEl("g", { class: "node in" }, n);
-      dot.style.transitionDelay = `${140 + i * 90}ms`;
-      svgEl("circle", { cx: DOT, cy: y, r: 5.5 }, dot);
-      svgEl("text", { x: DOT - 13, y: y + 4.5, "text-anchor": "end" }, dot).textContent = label;
-      net.dots[id] = dot;
-    });
-    const folder = svgEl("g", { class: "node out" }, n);
-    svgEl("rect", { x: FOLDER_X, y: FOLDER_Y - 13, width: 26, height: 26, rx: 7 }, folder);
-    svgEl("path", { d: `M${FOLDER_X + 7} ${FOLDER_Y - 3.5}h4l1.6 1.8h6.4v7.2h-12z`, class: "glyph" }, folder);
-    svgEl("text", { x: FOLDER_X + 34, y: FOLDER_Y + 5 }, folder).textContent = "Cooking";
-    net.folder = folder;
+  const edges = {}, comets = {};
+  for (const [i, id] of TAUGHT.entries()) {
+    edges[id] = svgEl("path", { class: "edge", pathLength: "1" }, el.threads);
+    edges[id].style.transitionDelay = `${140 + i * 90}ms`;
+    chips[id].style.transitionDelay = `${i * 90}ms`;
   }
+  for (const id of TAUGHT) comets[id] = svgEl("path", { class: "comet", pathLength: "1" }, el.threads);
 
-  const renderNet = taught => {
+  const drawThreads = () => {
+    const folder = rowEl("f:cooking");
+    if (!folder || !wideQuery.matches) return;
+    const f = folder.getBoundingClientRect();
+    const fx = el.sb.getBoundingClientRect().right + 1, fy = f.top + f.height / 2;
     for (const id of TAUGHT) {
-      net.edges[id].classList.toggle("on", taught);
-      net.dots[id].classList.toggle("on", taught);
+      const c = chips[id].getBoundingClientRect();
+      const cx = c.left - 4, cy = c.top + c.height / 2;
+      const mid = fx + (cx - fx) * .55;
+      const d = `M${cx.toFixed(1)} ${cy.toFixed(1)} C ${mid.toFixed(1)} ${cy.toFixed(1)}, ${mid.toFixed(1)} ${fy.toFixed(1)}, ${fx.toFixed(1)} ${fy.toFixed(1)}`;
+      edges[id].setAttribute("d", d);
+      comets[id].setAttribute("d", d);
     }
-    net.folder.classList.toggle("on", taught);
-    el.svg.setAttribute("aria-label", taught
-      ? "What Lima learned: weekdaybaker.example, chicken, pasta and bake each connected to Cooking."
-      : "Nothing learned yet.");
+  };
+
+  const renderLearned = taught => {
+    for (const id of TAUGHT) {
+      chips[id].classList.toggle("on", taught);
+      edges[id].classList.toggle("on", taught);
+    }
     el.empty.classList.toggle("on", !taught);
+    el.learned.classList.toggle("taught", taught);
+    drawThreads();
   };
 
   const clearLit = () => {
-    $$(".lit", el.svg).forEach(node => node.classList.remove("lit"));
-    Object.values(net.comets).forEach(comet => comet.getAnimations().forEach(a => a.cancel()));
+    $$(".lit").forEach(node => node.classList.remove("lit"));
+    Object.values(comets).forEach(comet => comet.getAnimations().forEach(a => a.cancel()));
   };
-  // A line in use: a lime spark runs from the word to the folder.
+  // A thread in use: the word lights, and a spark runs to the folder.
   const light = runs => {
     for (const [id, delay] of runs) {
-      net.edges[id].classList.add("lit");
-      net.dots[id].classList.add("lit");
-      net.folder.classList.add("lit");
+      edges[id].classList.add("lit");
+      chips[id].classList.add("lit");
       if (reduced) continue;
-      net.comets[id].animate(
+      comets[id].animate(
         [{ strokeDashoffset: .22, opacity: 0 }, { opacity: 1, offset: .15 }, { opacity: 1, offset: .8 }, { strokeDashoffset: -1, opacity: 0 }],
         { duration: 720, delay, easing: "cubic-bezier(.45, 0, .25, 1)" });
     }
+    rowEl("f:cooking")?.classList.add("lit");
   };
 
-  /* ── Steps ────────────────────────────────────────────────────────── */
-  // On a phone the drawing sits below the sidebar: bring it into view when
-  // the step's payoff happens there.
-  const narrowQuery = matchMedia("(max-width: 760px)");
-  const netPanel = $("[data-net]", demo);
-  const reveal = async () => {
-    if (!narrowQuery.matches) return;
-    const r = netPanel.getBoundingClientRect();
-    if (r.top >= 120 && r.bottom <= innerHeight - 60) return;
-    netPanel.scrollIntoView({ block: "end", behavior: reduced ? "auto" : "smooth" });
-    await wait(420);
+  /* ── The hint beside what to press, and the ghost cursor ──────────── */
+  const placeHint = () => {
+    const c = CH[stage];
+    const show = c && !done && !busy;
+    el.hint.classList.toggle("on", Boolean(show));
+    if (!show) return;
+    const t = c.target()?.getBoundingClientRect();
+    if (!t) return;
+    const s = el.sb.getBoundingClientRect();
+    if (el.hint.textContent !== c.hint) el.hint.textContent = c.hint;
+    // Beside the sidebar on a wide window; on a phone, in the sidebar's own
+    // free space next to the target.
+    const w = el.hint.offsetWidth;
+    let x, y = t.top + t.height / 2, point = "left";
+    if (wideQuery.matches) x = (c.act === "reset" ? t.right : s.right) + 12;
+    else if (c.act === "file") { x = t.right - w - 10; point = "none"; }
+    else if (c.act === "cleanup") { x = t.left - w - 10; point = "right"; }
+    else if (c.act === "clear") { x = t.right - w; y = t.bottom + 20; point = "up"; }
+    else x = t.right + 12;
+    x = Math.max(8, Math.min(x, innerWidth - w - 8));
+    el.hint.dataset.point = point;
+    el.hint.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   };
+
+  let settling = 0;
+  const settle = (ms = 700) => {
+    const until = performance.now() + ms;
+    const already = settling > performance.now();
+    settling = Math.max(settling, until);
+    if (already) return;
+    const tick = () => { drawThreads(); placeHint(); if (performance.now() < settling) requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  };
+
+  const centre = node => { const r = node.getBoundingClientRect(); return [r.left + Math.min(r.width / 2, 60), r.top + r.height / 2]; };
+  let ghostAt = null;
+  const ghostMove = (to, ms, extra = "") => {
+    const from = ghostAt || [to[0] + 80, to[1] + 60];
+    ghostAt = to;
+    return el.ghost.animate([{ transform: `translate(${from[0]}px, ${from[1]}px)`, opacity: 1 }, { transform: `translate(${to[0]}px, ${to[1]}px)${extra}`, opacity: 1 }],
+      { duration: ms, easing: EASE, fill: "forwards" }).finished.catch(() => {});
+  };
+  const ghostHide = () => {
+    ghostAt = null;
+    const a = el.ghost.getAnimations()[0];
+    el.ghost.getAnimations().forEach(x => x.commitStyles?.());
+    el.ghost.getAnimations().forEach(x => x.cancel());
+    el.ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: a ? 200 : 0, fill: "forwards" });
+  };
+  // The ghost presses the button (or carries the tab) when you scroll past.
+  const ghostDo = async c => {
+    if (reduced || !wideQuery.matches) return;
+    if (c.act === "file") {
+      const row = rowEl("pasta");
+      if (row) { await ghostMove(centre(row), 420); }
+      return;
+    }
+    const target = c.target();
+    if (!target) return;
+    await ghostMove(centre(target), 460);
+    await ghostMove(centre(target), 120, " scale(.85)");
+  };
+
+  // While step two waits, the ghost shows the drag, then gets out of the way.
+  let demoTimer = 0;
+  const demoDrag = async () => {
+    clearTimeout(demoTimer);
+    if (stage !== 1 || done || busy || held || reduced || !wideQuery.matches) return;
+    const row = rowEl("pasta"), folder = rowEl("f:cooking");
+    if (!row || !folder) return;
+    ghostAt = null;
+    await ghostMove(centre(row), 360);
+    if (stage !== 1 || done || held) return ghostHide();
+    await ghostMove(centre(folder), 900);
+    ghostHide();
+    demoTimer = setTimeout(demoDrag, 2600);
+  };
+
+  /* ── Chapters ─────────────────────────────────────────────────────── */
   const say = text => { el.live.textContent = ""; requestAnimationFrame(() => { el.live.textContent = text; }); };
 
   const showToast = parts => {
@@ -349,176 +398,212 @@
   };
 
   const setTargets = () => {
-    $$(".is-target", demo).forEach(node => node.classList.remove("is-target"));
-    $$(".drop-hint", demo).forEach(node => node.classList.remove("drop-hint"));
-    $$(".row.draggable", demo).forEach(node => node.classList.remove("draggable"));
-    if (shown === "end" || done) return;
-    const s = STEPS[step];
-    if (s.act === "file") {
-      $('.row[data-key="pasta"]', demo)?.classList.add("is-target", "draggable");
-      $('.row[data-key="f:cooking"]', demo)?.classList.add("drop-hint");
-    } else tools[s.act]?.classList.add("is-target");
+    $$(".is-target").forEach(node => node.classList.remove("is-target"));
+    $$(".drop-hint").forEach(node => node.classList.remove("drop-hint"));
+    $$(".row.draggable").forEach(node => node.classList.remove("draggable"));
+    const c = CH[stage];
+    for (const [name, tool] of Object.entries(tools)) tool.setAttribute("aria-disabled", String(!c || done || c.act !== name));
+    if (!c || done) return;
+    if (c.act === "file") {
+      rowEl("pasta")?.classList.add("is-target", "draggable");
+      rowEl("f:cooking")?.classList.add("drop-hint");
+    } else c.target()?.classList.add("is-target");
   };
 
-  const updateChrome = () => {
-    const s = STEPS[step];
-    el.count.textContent = `Step ${step + 1} of ${STEPS.length}`;
-    el.dots.forEach((dot, i) => { dot.classList.toggle("done", i < step || (i === step && done)); dot.classList.toggle("now", i === step); });
-    el.back.hidden = step === 0;
-    el.restartFoot.hidden = step === 0 && !done;
-    el.nextLabel.textContent = step === STEPS.length - 1 ? "Finish" : "Next";
-    el.next.classList.toggle("primary", done);
-    el.next.classList.toggle("ghost", !done);
-    el.next.classList.toggle("waiting", !done);
-    el.next.setAttribute("aria-disabled", String(!done));
-    el.alt.hidden = done;
-    el.alt.textContent = s.alt || "Do it for me";
-    el.sub.hidden = done;
-    el.payoff.hidden = !done;
-    if (done) el.payoffText.textContent = s.payoff;
-    for (const [name, tool] of Object.entries(tools)) tool.setAttribute("aria-disabled", String(done || s.act !== name));
+  const updatePage = () => {
+    chapters.forEach((ch, i) => {
+      ch.classList.toggle("later", i > stage + (done ? 1 : 0));
+      ch.classList.toggle("now", i === stage);
+    });
+    $$("[data-payoff]").forEach(p => p.classList.toggle("shown", Number(p.dataset.payoff) < stage || (Number(p.dataset.payoff) === stage && done)));
+    $$("[data-do]").forEach(b => b.setAttribute("aria-disabled", String(Number(b.dataset.do) < stage || (Number(b.dataset.do) === stage && done))));
+    el.learned.classList.toggle("on", stage >= 1);
     setTargets();
+    settle(500);
   };
 
-  const enter = (index, { motion = "gather", announce = true } = {}) => {
-    step = index;
+  const enter = (index, motion = "gather") => {
+    stage = index;
     done = false;
-    const s = STEPS[step];
-    shown = step;
-    el.text.textContent = s.text;
-    el.sub.textContent = s.sub;
     clearLit();
     showToast(null);
-    renderSidebar(s.from, motion);
-    renderNet(s.from.taught);
-    updateChrome();
-    if (!reduced && announce) el.prompt.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: EASE });
-    if (announce) say(`Step ${step + 1} of ${STEPS.length}. ${s.text} ${s.sub}${s.alt ? ` Or press ${s.alt}.` : ""}`);
-    if (announce && s.act === "reset") reveal();
+    const c = CH[stage];
+    if (c) {
+      renderSidebar(c.from, motion);
+      renderLearned(c.from.taught);
+    }
+    updatePage();
+    if (stage === 1) { clearTimeout(demoTimer); demoTimer = setTimeout(demoDrag, 900); }
   };
 
-  const perform = async () => {
-    if (busy || done || shown === "end") return;
+  let lastAction = 0;
+  // Restart bumps the epoch, so anything still playing from before stops.
+  let epoch = 0;
+  let viaKeyboard = false;
+  const perform = async (auto = false) => {
+    if (busy || done || stage >= END) return false;
     busy = true;
-    const s = STEPS[step];
-    const keepFocus = document.activeElement === el.alt;
-    if (s.act === "cleanup") {
+    const mine = epoch;
+    const c = CH[stage];
+    clearTimeout(demoTimer);
+    placeHint();
+    if (auto === "ghost") await ghostDo(c);
+    if (mine !== epoch) { busy = false; return false; }
+    if (c.act === "cleanup") {
       tools.cleanup.classList.add("working");
-      if (s.to.taught && narrowQuery.matches) {
-        // A phone shows the filing first, then the lines that did it.
-        renderSidebar(s.to, s.motion);
-        await wait(520);
-        await reveal();
-        light(USED);
-      } else if (s.to.taught) {
+      if (c.to.taught) {
         light(USED);
         await wait(520);
-        renderSidebar(s.to, s.motion);
-      } else {
-        await wait(160);
-        renderSidebar(s.to, s.motion);
-      }
+      } else await wait(140);
+      renderSidebar(c.to, c.motion);
       setTimeout(() => tools.cleanup.classList.remove("working"), reduced ? 200 : 700);
-    } else if (s.act === "file") {
-      renderSidebar(s.to, "gather");
+    } else if (c.act === "file") {
+      if (auto && !reduced && wideQuery.matches) ghostMove(centre(rowEl("f:cooking")), 340);
+      renderSidebar(c.to, "gather");
       await wait(260);
-      await reveal();
-      renderNet(true);
-    } else if (s.act === "clear") {
-      renderSidebar(s.to, "sweep");
-    } else if (s.act === "reset") {
-      renderNet(false);
+      renderLearned(true);
+    } else if (c.act === "clear") {
+      renderSidebar(c.to, "sweep");
+    } else if (c.act === "reset") {
+      renderLearned(false);
     }
+    if (auto) ghostHide();
+    if (mine !== epoch) { busy = false; return false; }
     done = true;
-    showToast(s.toast);
-    renderNet(s.to.taught);
-    updateChrome();
-    if (!reduced) el.payoff.animate([{ opacity: .35, transform: "translateY(3px)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: EASE });
-    say(s.payoff);
-    if (keepFocus || !document.activeElement || document.activeElement === document.body || document.activeElement.getAttribute("aria-disabled") === "true") el.next.focus();
     busy = false;
+    showToast(c.toast);
+    renderLearned(c.to.taught);
+    updatePage();
+    settle(900);
+    const payoff = $(`[data-payoff="${stage}"]`);
+    if (!reduced) payoff.animate([{ opacity: .35, transform: "translateY(3px)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: EASE });
+    say(payoff.textContent.trim());
+    if (!auto) {
+      lastAction = performance.now();
+      const at = lastAction;
+      // From the keyboard, focus moves on to the next step's button.
+      if (viaKeyboard) $(`[data-ch="${stage + 1}"] [data-do], [data-ch="${stage + 1}"] .button`)?.focus({ preventScroll: true });
+      // Bring the next part of the page up, unless you've moved on yourself.
+      setTimeout(() => {
+        if (at !== lastAction || scrolledSince > at || mine !== epoch) return;
+        const next = chapters[stage + 1];
+        if (!next) return;
+        const top = next.getBoundingClientRect().top;
+        if (top > innerHeight * .62) scrollBy({ top: top - innerHeight * .3, behavior: reduced ? "auto" : "smooth" });
+      }, reduced ? 300 : 1300);
+    }
+    return true;
   };
 
   const undo = () => {
-    if (!done || busy) return;
-    const s = STEPS[step];
+    if (!done || busy || stage >= END) return;
+    const c = CH[stage];
     done = false;
     clearLit();
     showToast(null);
-    renderSidebar(s.from, "return");
-    renderNet(s.from.taught);
-    updateChrome();
-    say(`Undone. ${s.text}`);
-    (s.alt ? el.alt : tools[s.act])?.focus();
+    renderSidebar(c.from, "return");
+    renderLearned(c.from.taught);
+    updatePage();
+    say("Undone.");
+    if (stage === 1) { demoTimer = setTimeout(demoDrag, 900); }
   };
 
-  const finish = () => {
-    shown = "end";
-    done = true;
-    demo.classList.add("ended");
-    el.finale.hidden = false;
-    el.count.textContent = "All done";
-    el.dots.forEach(dot => { dot.classList.add("done"); dot.classList.remove("now"); });
-    el.foot.hidden = true;
-    setTargets();
-    if (!reduced) el.finale.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: EASE });
-    el.finale.focus({ preventScroll: true });
-    if (demo.getBoundingClientRect().top < 0) demo.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
-    say("That's Lima. Download it for your Mac, or try the demo again.");
+  // Scrolling on does what you skipped: each chapter you pass is played
+  // for you, so the sidebar always matches the page.
+  let catching = false;
+  let goal = 0;
+  const catchUp = async to => {
+    goal = Math.max(goal, to);
+    if (catching) return;
+    catching = true;
+    const mine = epoch;
+    while (stage < goal && stage < END && mine === epoch) {
+      if (!done) {
+        if (busy) { await wait(120); continue; }
+        if (!await perform(goal - stage === 1 ? "ghost" : "skip")) break;
+      }
+      if (mine !== epoch) break;
+      enter(stage + 1);
+      if (stage < goal) await wait(reduced ? 0 : 260);
+    }
+    catching = false;
   };
 
-  const restart = () => {
-    demo.classList.remove("ended");
-    el.finale.hidden = true;
-    el.foot.hidden = false;
-    renderSidebar(S0, "instant");
-    enter(0, { motion: "instant" });
-    el.prompt.focus({ preventScroll: true });
+  let scrolledSince = 0;
+  // While Put the tabs back scrolls to the top, passing chapters plays nothing.
+  let restarting = 0;
+  let ticking = false;
+  const onScroll = () => {
+    scrolledSince = performance.now();
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(() => {
+      ticking = false;
+      drawThreads();
+      placeHint();
+      // On a phone the sidebar sticks above the text, so a chapter counts as
+      // passed once it slides up under the sidebar.
+      const sbBox = el.sb.getBoundingClientRect();
+      const stuck = sbBox.top <= parseFloat(getComputedStyle(el.sb).top) + 1;
+      const line = wideQuery.matches ? innerHeight * .5 : stuck ? sbBox.bottom + 24 : -Infinity;
+      let reached = 0;
+      chapters.forEach((ch, i) => { if (ch.getBoundingClientRect().top < line) reached = i; });
+      if (restarting && (scrollY < 8 || performance.now() > restarting)) restarting = 0;
+      if (reached > stage && !restarting) catchUp(reached);
+    });
   };
+  addEventListener("scroll", onScroll, { passive: true });
+  addEventListener("resize", () => { drawThreads(); placeHint(); }, { passive: true });
 
-  const next = () => {
-    if (busy) return;
-    // Before the step's action, Next points back at the prompt: the step's
-    // control or Do it for me. Nothing grows from an action nobody saw.
-    if (!done) { nudge(); return; }
-    if (step === STEPS.length - 1) { finish(); return; }
-    enter(step + 1);
+  const nudge = () => {
+    const c = CH[stage];
+    if (!c || done) return;
+    el.hint.animate(reduced ? [{ opacity: 1 }, { opacity: .4 }, { opacity: 1 }]
+      : [{ transform: el.hint.style.transform }, { transform: `${el.hint.style.transform} scale(1.08)` }, { transform: el.hint.style.transform }], { duration: 320, easing: EASE });
+    say(`First: ${c.hint}.`);
   };
-  const back = () => { if (!busy && step > 0) enter(step - 1, { motion: "return" }); };
 
   /* ── Input ────────────────────────────────────────────────────────── */
-  // Pressing a sidebar control that isn't this step's nudges the prompt.
-  const nudge = () => {
-    if (shown === "end") return;
-    el.text.animate(reduced ? [{ opacity: 1 }, { opacity: .45 }, { opacity: 1 }]
-      : [{ transform: "none" }, { transform: "translateX(-3px)" }, { transform: "translateX(3px)" }, { transform: "none" }], { duration: 260, easing: "ease-in-out" });
-    say(done ? "Done. Press Next." : `First, ${STEPS[step].text.charAt(0).toLowerCase()}${STEPS[step].text.slice(1)} Or press ${STEPS[step].alt || "Do it for me"}.`);
-    if (!done) el.alt.animate(reduced ? [{ opacity: 1 }, { opacity: .5 }, { opacity: 1 }] : [{ transform: "none" }, { transform: "scale(1.06)" }, { transform: "none" }], { duration: 320, easing: EASE });
-  };
-  demo.addEventListener("click", event => {
-    const target = event.target.closest("[data-act], [data-next], [data-back], [data-skip], [data-restart], [data-alt]");
+  document.addEventListener("click", event => {
+    const target = event.target.closest("[data-act], [data-do], [data-restart]");
     if (!target) return;
-    if (target.matches("[data-next]")) next();
-    else if (target.matches("[data-back]")) back();
-    else if (target.matches("[data-skip]")) finish();
-    else if (target.matches("[data-restart]")) restart();
-    else if (target.matches("[data-alt]")) perform();
-    else if (target.dataset.act === "undo") undo();
-    else if (shown !== "end" && !done && STEPS[step].act === target.dataset.act) perform();
+    viaKeyboard = event.detail === 0;
+    if (target.matches("[data-restart]")) {
+      epoch += 1;
+      goal = 0;
+      busy = false;
+      held = null;
+      ghostHide();
+      renderSidebar(S0, "return");
+      enter(0, "none");
+      restarting = performance.now() + 2500;
+      scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+      return;
+    }
+    if (target.matches("[data-do]")) {
+      const i = Number(target.dataset.do);
+      if (i === stage && !done) perform();
+      else if (i > stage) catchUp(i).then(() => { if (stage === i && !done) perform(); });
+      return;
+    }
+    const act = target.dataset.act;
+    if (act === "undo") return undo();
+    if (CH[stage] && !done && CH[stage].act === act) perform();
     else nudge();
   });
 
   // Drag "Chicken pasta bake" onto Cooking. A tap does the same on touch.
-  let held = null;
   el.sb.addEventListener("pointerdown", event => {
     const node = event.target.closest(".row.draggable");
     if (!node || busy || done || event.button > 0) return;
+    clearTimeout(demoTimer);
+    ghostHide();
     held = { node, x: event.clientX, y: event.clientY, moved: false, id: event.pointerId };
     try { node.setPointerCapture(event.pointerId); } catch {}
     event.preventDefault();
   });
   const overCooking = (x, y) => {
-    const r = $('.row[data-key="f:cooking"]', demo).getBoundingClientRect();
+    const r = rowEl("f:cooking").getBoundingClientRect();
     return x >= r.left - 8 && x <= r.right + 8 && y >= r.top - 10 && y <= r.bottom + 10;
   };
   el.sb.addEventListener("pointermove", event => {
@@ -526,17 +611,17 @@
     const dx = event.clientX - held.x;
     const dy = event.clientY - held.y;
     if (!held.moved && Math.hypot(dx, dy) < 4) return;
-    if (!held.moved) { held.moved = true; held.node.classList.add("lifted"); }
+    if (!held.moved) { held.moved = true; held.node.classList.add("lifted"); el.hint.classList.remove("on"); }
     const over = overCooking(event.clientX, event.clientY);
     held.node.style.transform = `translate(${dx}px, ${dy}px) scale(${over ? .94 : 1.02})`;
     held.node.classList.toggle("over", over);
-    $('.row[data-key="f:cooking"]', demo).classList.toggle("drop-over", over);
+    rowEl("f:cooking").classList.toggle("drop-over", over);
   });
   const drop = event => {
     if (!held || event.pointerId !== held.id) return;
     const { node, moved } = held;
     const hit = !moved || (event.type === "pointerup" && overCooking(event.clientX, event.clientY));
-    $('.row[data-key="f:cooking"]', demo).classList.remove("drop-over");
+    rowEl("f:cooking").classList.remove("drop-over");
     if (hit) {
       // The sidebar reads the lifted position before it lets go, so the tab
       // glides from under the pointer into Cooking.
@@ -545,18 +630,22 @@
     }
     const from = node.style.transform;
     node.style.transform = "";
-    node.classList.remove("lifted");
+    node.classList.remove("lifted", "over");
     if (!reduced) node.animate([{ transform: from }, { transform: "none" }], { duration: 220, easing: EASE });
     held = null;
+    placeHint();
+    demoTimer = setTimeout(demoDrag, 2400);
   };
   el.sb.addEventListener("pointerup", drop);
   el.sb.addEventListener("pointercancel", drop);
 
-  // Undo with ⌘Z / Ctrl+Z while the demo has focus, like Lima's toast.
-  demo.addEventListener("keydown", event => {
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z" && done && shown !== "end") { event.preventDefault(); undo(); }
+  // ⌘Z undoes the last thing, like Lima's toast.
+  addEventListener("keydown", event => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z" && done && !/input|textarea/i.test(event.target.tagName)) { event.preventDefault(); undo(); }
   });
 
   renderSidebar(S0, "instant");
-  enter(0, { motion: "instant", announce: false });
+  enter(0, "instant");
+  if (document.fonts?.ready) document.fonts.ready.then(() => { drawThreads(); placeHint(); });
+  onScroll();
 })();
