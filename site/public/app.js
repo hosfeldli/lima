@@ -93,43 +93,35 @@
   const S4 = { cooking: ["pasta", "sheet", "creamy"], temp: ["guide"], taught: true };
   const S5 = { cooking: ["pasta", "sheet", "creamy"], temp: ["guide"], taught: false };
 
-  const LEARNED = "Four connections, from the one tab you filed by hand.";
+  // Sheet-pan chicken thighs uses the site and "chicken"; Creamy chicken
+  // pasta uses "chicken" and "pasta". Each line runs once.
+  const USED = [["wb", 0], ["chicken", 120], ["pasta", 380]];
   const STEPS = [
     { act: "cleanup", from: S0, to: S1, motion: "gather",
-      text: "Press the broom to tidy these tabs.",
+      text: "Press Clean Up to tidy these tabs.",
       sub: "It's the broom at the top of your tabs.",
       toast: ["3 tabs closed", "2 groups"],
-      payoff: "Duplicates and blank tabs closed, and related tabs gathered into named groups. Undo puts it all back.",
-      capBefore: "Nothing learned yet.",
-      capAfter: "Still nothing. Tidying up doesn't teach Lima anything." },
+      payoff: "Duplicates and blank tabs closed, related tabs grouped. Tidying up teaches Lima nothing." },
     { act: "file", from: S1, to: S2, motion: "gather", alt: "Move it for me",
       text: "Drag “Chicken pasta bake” into Cooking.",
       sub: "Filing a tab by hand is how Lima learns.",
       toast: ["Moved to Cooking"],
-      payoff: "Lima joined the tab's site and title words to Cooking. That's all it learned.",
-      capBefore: "Nothing learned yet.",
-      capAfter: LEARNED },
+      payoff: "Lima joined the tab's site and title words to Cooking, on the right. That's all it learned." },
     { act: "cleanup", from: S3pre, to: S3, motion: "gather",
-      text: "Two more recipes opened. Press the broom again.",
-      sub: "One is from the same site. One shares the words.",
+      text: "Two more recipes opened. Press Clean Up again.",
+      sub: "One is from the same site. One shares its words.",
       toast: ["2 filed the way you do"],
-      payoff: "Both went into Cooking, the way you filed the first. The news tab stayed put: Lima files only what it's sure of.",
-      capBefore: LEARNED,
-      capAfter: "The lit lines filed your new tabs. Filing for you adds nothing new." },
+      payoff: "Both went into Cooking along the lit lines, the way you filed the first. The news tab stayed: Lima files only what it's sure of." },
     { act: "clear", from: S3, to: S4, motion: "sweep",
       text: "Done for the day? Press Clear All.",
       sub: "It closes loose tabs and keeps the one you're on.",
       toast: ["4 tabs cleared"],
-      payoff: "Your folder stays. Undo brings the tabs back, and Browsing Rewind keeps them for 30 days.",
-      capBefore: LEARNED,
-      capAfter: "Clearing teaches nothing, and learning never closes a tab." },
+      payoff: "Your folder stays. Undo brings the tabs back, and Browsing Rewind keeps them for 30 days." },
     { act: "reset", from: S4, to: S5, motion: "none",
       text: "It's yours to forget. Press Reset.",
       sub: "What Lima learns stays on your Mac.",
       toast: null,
-      payoff: "All forgotten, in one press. It never left this Mac, and it never closed or deleted a thing.",
-      capBefore: LEARNED,
-      capAfter: "Nothing learned. Turn learning off and it stops; Reset deletes it." },
+      payoff: "All forgotten. It never left this Mac, and it never closed or deleted a thing." },
   ];
 
   const el = {
@@ -139,7 +131,7 @@
     stage: $("[data-stage]", demo), finale: $("[data-finale]", demo),
     kept: $('[data-zone="kept"]', demo), temp: $('[data-zone="temp"]', demo), head: $(".sb-head", demo), sb: $(".sb", demo),
     toast: $("[data-toast]", demo), toastText: $("[data-toast-text]", demo),
-    svg: $("[data-net-svg]", demo), cap: $("[data-net-cap]", demo),
+    svg: $("[data-net-svg]", demo), empty: $("[data-net-empty]", demo),
     next: $("[data-next]", demo), nextLabel: $("[data-next-label]", demo), back: $("[data-back]", demo),
     skip: $("[data-skip]", demo), restartFoot: $(".demo-foot [data-restart]", demo), foot: $("[data-foot]", demo),
     live: $("[data-live]", demo),
@@ -226,7 +218,6 @@
     }
 
     const animate = motion !== "none" && motion !== "instant";
-    let leaving = 0;
     for (const [key, node] of existing) {
       if (wanted.has(key)) continue;
       const rect = first.get(key);
@@ -235,34 +226,40 @@
       node.style.left = `${rect.left - sbRect.left}px`;
       node.style.width = `${rect.width}px`;
       el.sb.append(node);
-      if (!animate) { node.remove(); continue; }
-      const out = reduced ? [{ opacity: 1 }, { opacity: 0 }]
-        : motion === "sweep" ? [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-18px)" }]
+      if (!animate || reduced) { node.remove(); continue; }
+      const out = motion === "sweep" ? [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-18px)" }]
         : [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(.94)" }];
-      node.animate(out, { duration: reduced ? 160 : motion === "sweep" ? 260 : 200, delay: motion === "sweep" && !reduced ? leaving * 30 : 0, easing: EASE, fill: "both" })
+      node.animate(out, { duration: motion === "sweep" ? 240 : 160, easing: EASE, fill: "both" })
         .finished.then(() => node.remove(), () => node.remove());
-      leaving += 1;
     }
 
     if (!animate) return;
-    const moves = [...allRows().filter(node => first.has(node.dataset.key)).map(node => [node, first.get(node.dataset.key)]), [el.head, headFirst]];
-    for (const [node, from] of moves) {
-      const to = node.getBoundingClientRect();
-      const dx = from.left - to.left;
-      const dy = from.top - to.top;
-      if (Math.abs(dx) < .5 && Math.abs(dy) < .5) continue;
-      if (reduced) { node.animate([{ opacity: .35 }, { opacity: 1 }], { duration: 180, easing: EASE }); continue; }
+    const moves = [...allRows().filter(node => first.has(node.dataset.key)).map(node => [node, first.get(node.dataset.key)]), [el.head, headFirst]]
+      .map(([node, from]) => { const to = node.getBoundingClientRect(); return [node, from.left - to.left, from.top - to.top]; })
+      .filter(([, dx, dy]) => Math.abs(dx) >= .5 || Math.abs(dy) >= .5);
+    const css = getComputedStyle(demo);
+    const raised = { bg: css.getPropertyValue("--bg").trim(), soft: css.getPropertyValue("--shadow-soft").trim(), lifted: css.getPropertyValue("--shadow").trim() };
+    for (const [node, dx, dy] of moves) {
+      if (reduced) { node.animate([{ opacity: .4 }, { opacity: 1 }], { duration: 180, easing: EASE }); continue; }
       const lift = node === held?.node;
-      // A tab that crosses other rows travels above them, like a dragged tab.
-      const crossing = node !== el.head && Math.abs(dy) > 40;
+      // A tab that crosses other rows travels above them on a raised layer
+      // that fades in and out with the move; a dropped tab stays lifted
+      // until it lands.
+      const crossing = node !== el.head && (lift || Math.abs(dy) > 40);
+      const from = { transform: `translate(${dx}px, ${dy}px)${lift ? " scale(1.02)" : ""}` };
+      const frames = crossing && !node.classList.contains("current")
+        ? [{ ...from, backgroundColor: lift ? raised.bg : "transparent", boxShadow: lift ? raised.lifted : "none" },
+          { backgroundColor: raised.bg, boxShadow: raised.soft, offset: .18 },
+          { backgroundColor: raised.bg, boxShadow: raised.soft, offset: .78 },
+          { transform: "none", backgroundColor: "transparent", boxShadow: "none" }]
+        : [from, { transform: "none" }];
       if (crossing) node.classList.add("moving");
-      node.animate([{ transform: `translate(${dx}px, ${dy}px)${lift ? " scale(1.02)" : ""}` }, { transform: "none" }],
-        { duration: motion === "return" ? 220 : crossing ? 340 : 280, easing: EASE })
+      node.animate(frames, { duration: motion === "return" ? 200 : crossing ? 340 : 240, easing: EASE })
         .finished.then(() => node.classList.remove("moving"), () => node.classList.remove("moving"));
     }
     entering.forEach((node, i) => {
       node.animate(reduced ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }],
-        { duration: reduced ? 160 : 260, delay: reduced ? 0 : 60 + i * 70, easing: EASE, fill: "backwards" });
+        { duration: reduced ? 160 : 240, delay: reduced || motion === "return" ? 0 : 60 + i * 70, easing: EASE, fill: "backwards" });
     });
   };
 
@@ -280,18 +277,16 @@
   };
   const net = { edges: {}, comets: {}, dots: {}, labels: {} };
   {
-    const ghosts = svgEl("g", { class: "ghosts" }, el.svg);
     const g = svgEl("g", { class: "edges" }, el.svg);
     const c = svgEl("g", { class: "comets" }, el.svg);
     const n = svgEl("g", { class: "nodes" }, el.svg);
     NODES.forEach(([id, label, y], i) => {
       const d = `M${DOT + 6} ${y} C ${DOT + 56} ${y}, ${FOLDER_X - 46} ${FOLDER_Y}, ${FOLDER_X} ${FOLDER_Y}`;
-      svgEl("circle", { cx: DOT, cy: y, r: 5.5, class: "ghost" }, ghosts);
       net.edges[id] = svgEl("path", { d, class: "edge", pathLength: "1" }, g);
-      net.edges[id].style.transitionDelay = `${i * 90}ms`;
+      net.edges[id].style.transitionDelay = `${140 + i * 90}ms`;
       net.comets[id] = svgEl("path", { d, class: "comet", pathLength: "1" }, c);
       const dot = svgEl("g", { class: "node in" }, n);
-      dot.style.transitionDelay = `${i * 90}ms`;
+      dot.style.transitionDelay = `${140 + i * 90}ms`;
       svgEl("circle", { cx: DOT, cy: y, r: 5.5 }, dot);
       svgEl("text", { x: DOT - 13, y: y + 4.5, "text-anchor": "end" }, dot).textContent = label;
       net.dots[id] = dot;
@@ -303,7 +298,7 @@
     net.folder = folder;
   }
 
-  const renderNet = (taught, caption) => {
+  const renderNet = taught => {
     for (const id of TAUGHT) {
       net.edges[id].classList.toggle("on", taught);
       net.dots[id].classList.toggle("on", taught);
@@ -311,17 +306,17 @@
     net.folder.classList.toggle("on", taught);
     el.svg.setAttribute("aria-label", taught
       ? "What Lima learned: weekdaybaker.example, chicken, pasta and bake each connected to Cooking."
-      : "Nothing learned. Only the Cooking folder is shown.");
-    if (caption && el.cap.textContent !== caption) {
-      el.cap.textContent = caption;
-      if (!reduced) el.cap.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: 240, easing: EASE });
-    }
+      : "Nothing learned yet.");
+    el.empty.classList.toggle("on", !taught);
   };
 
-  const clearLit = () => $$(".lit", el.svg).forEach(node => node.classList.remove("lit"));
+  const clearLit = () => {
+    $$(".lit", el.svg).forEach(node => node.classList.remove("lit"));
+    Object.values(net.comets).forEach(comet => comet.getAnimations().forEach(a => a.cancel()));
+  };
   // A line in use: a lime spark runs from the word to the folder.
-  const light = (ids, delay = 0) => {
-    for (const id of ids) {
+  const light = runs => {
+    for (const [id, delay] of runs) {
       net.edges[id].classList.add("lit");
       net.dots[id].classList.add("lit");
       net.folder.classList.add("lit");
@@ -374,8 +369,8 @@
     el.nextLabel.textContent = step === STEPS.length - 1 ? "Finish" : "Next";
     el.next.classList.toggle("primary", done);
     el.next.classList.toggle("ghost", !done);
-    el.alt.hidden = done || !s.alt;
-    if (s.alt) el.alt.textContent = s.alt;
+    el.alt.hidden = done;
+    el.alt.textContent = s.alt || "Do it for me";
     el.sub.hidden = done;
     el.payoff.hidden = !done;
     if (done) el.payoffText.textContent = s.payoff;
@@ -393,7 +388,7 @@
     clearLit();
     showToast(null);
     renderSidebar(s.from, motion);
-    renderNet(s.from.taught, s.capBefore);
+    renderNet(s.from.taught);
     updateChrome();
     if (!reduced && announce) el.prompt.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: EASE });
     if (announce) say(`Step ${step + 1} of ${STEPS.length}. ${s.text} ${s.sub}${s.alt ? ` Or press ${s.alt}.` : ""}`);
@@ -412,11 +407,9 @@
         renderSidebar(s.to, s.motion);
         await wait(520);
         await reveal();
-        light(["wb", "chicken"], 0);
-        light(["chicken", "pasta"], 380);
+        light(USED);
       } else if (s.to.taught) {
-        light(["wb", "chicken"], 0);
-        light(["chicken", "pasta"], 380);
+        light(USED);
         await wait(520);
         renderSidebar(s.to, s.motion);
       } else {
@@ -436,9 +429,9 @@
     }
     done = true;
     showToast(s.toast);
-    renderNet(s.to.taught, s.capAfter);
+    renderNet(s.to.taught);
     updateChrome();
-    if (!reduced) el.payoff.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: EASE });
+    if (!reduced) el.payoff.animate([{ opacity: .35, transform: "translateY(3px)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: EASE });
     say(s.payoff);
     if (keepFocus || !document.activeElement || document.activeElement === document.body || document.activeElement.getAttribute("aria-disabled") === "true") el.next.focus();
     busy = false;
@@ -451,7 +444,7 @@
     clearLit();
     showToast(null);
     renderSidebar(s.from, "return");
-    renderNet(s.from.taught, s.capBefore);
+    renderNet(s.from.taught);
     updateChrome();
     say(`Undone. ${s.text}`);
     (s.alt ? el.alt : tools[s.act])?.focus();
@@ -483,6 +476,9 @@
 
   const next = () => {
     if (busy) return;
+    // Before the step's action, Next does it in front of you: nothing on
+    // the drawing grows from an action nobody saw.
+    if (!done) { perform(); return; }
     if (step === STEPS.length - 1) { finish(); return; }
     enter(step + 1);
   };
@@ -491,8 +487,10 @@
   /* ── Input ────────────────────────────────────────────────────────── */
   // Pressing a sidebar control that isn't this step's nudges the prompt.
   const nudge = () => {
-    if (reduced) return;
-    el.text.animate([{ transform: "none" }, { transform: "translateX(-3px)" }, { transform: "translateX(3px)" }, { transform: "none" }], { duration: 260, easing: "ease-in-out" });
+    if (shown === "end") return;
+    el.text.animate(reduced ? [{ opacity: 1 }, { opacity: .45 }, { opacity: 1 }]
+      : [{ transform: "none" }, { transform: "translateX(-3px)" }, { transform: "translateX(3px)" }, { transform: "none" }], { duration: 260, easing: "ease-in-out" });
+    say(done ? "Done. Press Next." : `Not yet. ${STEPS[step].text}`);
   };
   demo.addEventListener("click", event => {
     const target = event.target.closest("[data-act], [data-next], [data-back], [data-skip], [data-restart], [data-alt]");
@@ -526,8 +524,10 @@
     const dy = event.clientY - held.y;
     if (!held.moved && Math.hypot(dx, dy) < 4) return;
     if (!held.moved) { held.moved = true; held.node.classList.add("lifted"); }
-    held.node.style.transform = `translate(${dx}px, ${dy}px) scale(1.02)`;
-    $('.row[data-key="f:cooking"]', demo).classList.toggle("drop-over", overCooking(event.clientX, event.clientY));
+    const over = overCooking(event.clientX, event.clientY);
+    held.node.style.transform = `translate(${dx}px, ${dy}px) scale(${over ? .94 : 1.02})`;
+    held.node.classList.toggle("over", over);
+    $('.row[data-key="f:cooking"]', demo).classList.toggle("drop-over", over);
   });
   const drop = event => {
     if (!held || event.pointerId !== held.id) return;

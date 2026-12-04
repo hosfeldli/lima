@@ -116,7 +116,7 @@
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-copy">
         <h1 id="hero-title">A calm browser that keeps your tabs in order.</h1>
-        <p class="lede">Lima is a free Mac browser built on Zen. One broom tidies your tabs. Show it once where things go and, if you let it, it files the rest your way, on your Mac.</p>
+        <p class="lede">Lima is a free Mac browser built on Zen. Clean Up tidies every tab in one press. Turn on learning, file a tab once, and Lima files the next ones like it, on your Mac.</p>
         <div class="cta">
           <a class="button primary large" data-download href="/download"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Download for Mac</a>
           <p class="cta-meta" id="release" data-platform-note>Free and open source · Apple Silicon · macOS 14 or later</p>
@@ -132,7 +132,7 @@
 
         <div class="demo-body">
         <div class="prompt" data-prompt tabindex="-1">
-          <p class="prompt-text" data-prompt-text>Press the broom to tidy these tabs.</p>
+          <p class="prompt-text" data-prompt-text>Press Clean Up to tidy these tabs.</p>
           <p class="prompt-sub" data-prompt-sub>It's at the top of your tabs, in the sidebar.</p>
           <p class="payoff" data-payoff hidden><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span data-payoff-text></span></p>
           <button type="button" class="alt-action" data-alt hidden></button>
@@ -162,18 +162,20 @@
               <span class="net-where"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>On this Mac</span>
               <button type="button" class="tool reset" data-act="reset">Reset</button>
             </figcaption>
-            <svg class="net-svg" viewBox="0 0 352 236" role="img" aria-label="Nothing learned yet." data-net-svg></svg>
-            <p class="net-cap" data-net-cap>Nothing learned yet.</p>
-            <p class="net-foot">In Lima this is off until you turn it on. It's on for this demo.</p>
+            <div class="net-body">
+              <svg class="net-svg" viewBox="-14 0 366 236" role="img" aria-label="Nothing learned yet." data-net-svg></svg>
+              <p class="net-empty on" data-net-empty aria-hidden="true"><strong>Nothing learned yet.</strong><span>File a tab by hand, and what Lima learns from it appears here.</span></p>
+            </div>
+            <p class="net-foot">In Lima, learning is off until you turn it on. It's on for this demo.</p>
           </figure>
         </div>
 
         <div class="finale" data-finale hidden tabindex="-1">
           <p class="finale-title">That's Lima.</p>
           <ul class="recap">
-            <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>One broom tidies eight tabs, with one Undo.</li>
+            <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Clean Up tidies eight tabs in one press, with one Undo.</li>
             <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>File a tab once, and it learns where tabs like it go.</li>
-            <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>The next broom files them your way. Folder Rules still win.</li>
+            <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>The next Clean Up files them your way. Folder Rules still win.</li>
             <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Clear All keeps your folders, and Undo keeps you safe.</li>
             <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>It all stays on your Mac, and Reset forgets it.</li>
           </ul>
@@ -185,7 +187,7 @@
         </div>
 
         <footer class="demo-foot" data-foot>
-          <button type="button" class="link-btn" data-restart hidden aria-label="Restart"><svg class="icon" aria-hidden="true"><use href="#i-restart"/></svg><span class="wide-only">Restart</span></button>
+          <button type="button" class="link-btn" data-restart hidden><svg class="icon" aria-hidden="true"><use href="#i-restart"/></svg>Restart</button>
           <span class="foot-gap"></span>
           <button type="button" class="link-btn" data-skip><span>Skip<span class="wide-only"> to the end</span></span></button>
           <button type="button" class="button ghost" data-back hidden><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>Back</button>
@@ -220,9 +222,9 @@
         </div>
         <div class="feature-art" aria-hidden="true">
           <ul class="art-rewind">
-            <li><span class="thumb t-a"><i></i><i></i><i></i></span><b>Four days in Lisbon</b><small>Cleared 11:40</small></li>
-            <li><span class="thumb t-b"><i></i><i></i><i></i></span><b>Fix sidebar scroll</b><small>Cleared 11:40</small></li>
-            <li><span class="thumb t-c"><i></i><i></i><i></i></span><b>Markets close higher</b><small>Closed 9:58</small></li>
+            <li><span class="thumb t-a"><span class="th-pic"><i class="sun"></i><i class="roof"></i></span><span class="th-h">Four days in Lisbon</span><span class="th-p">Day one: Alfama, the castle, a long lunch</span></span><b>Four days in Lisbon</b><small>Cleared 11:40</small></li>
+            <li><span class="thumb t-b"><span class="th-h">Fix sidebar scroll #214</span><span class="th-diff add">+ keepInPlace(row)</span><span class="th-diff del">− row.scrollIntoView()</span><span class="th-diff add">+ return row</span></span><b>Fix sidebar scroll</b><small>Cleared 11:40</small></li>
+            <li><span class="thumb t-c"><span class="th-h big">Markets close higher</span><span class="th-p">Shares rose for a third day as</span><span class="th-chart"><i></i><i></i><i></i><i></i><i></i></span></span><b>Markets close higher</b><small>Closed 9:58</small></li>
           </ul>
         </div>
       </article>
