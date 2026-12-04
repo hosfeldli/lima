@@ -13,6 +13,7 @@ import { SHORTCUTS_PREF, parseShortcuts as parseSiteShortcuts, shortAddress, sho
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  preconnect: "resource://lima/LimaSpeculative.sys.mjs",
   LimaAppearance: "resource://lima/LimaAppearance.sys.mjs",
   LimaCommands: "resource://lima/LimaCommands.sys.mjs",
   LimaLearning: "resource://lima/LimaLearning.sys.mjs",
@@ -1729,6 +1730,10 @@ class Panel {
     if (selectedIndex >= 0) this.input.setAttribute("aria-activedescendant", `lima-s-option-${selectedIndex}`);
     else this.input.removeAttribute("aria-activedescendant");
     this.results.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+    // Speculative loading: the highlighted result's site is connected to
+    // ahead of Return (an open tab needs nothing).
+    const item = this.items[selectedIndex];
+    if (item?.url && item.kind !== "tab" && !item.switchTo) lazy.preconnect(this.win, item.url);
   }
 
   /** The footer names only what the current state and selection can do. */

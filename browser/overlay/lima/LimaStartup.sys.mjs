@@ -19,6 +19,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaUpdates: "resource://lima/LimaUpdates.sys.mjs",
   LimaRetiredFeatures: "resource://lima/LimaRetiredFeatures.sys.mjs",
   LimaAppLock: "resource://lima/LimaAppLock.sys.mjs",
+  LimaFirstPaint: "resource://lima/LimaFirstPaint.sys.mjs",
 });
 
 let initialized = false;
@@ -160,6 +161,15 @@ export const LimaStartup = {
         const uri = Services.io.newURI(`resource://lima/${name}.css`);
         if (!sss.sheetRegistered(uri, sss.AUTHOR_SHEET)) sss.loadAndRegisterSheet(uri, sss.AUTHOR_SHEET);
       }
+    });
+
+    // Instant first paint: the sidebar's rows from the last quit, before Zen
+    // restores the session (LimaFirstPaint), and kept again at quit.
+    step("first rows", () => {
+      lazy.LimaFirstPaint.start();
+      Services.obs.addObserver(win => {
+        lazy.LimaFirstPaint.paint(win).catch(error => log(`first rows: ${error}`));
+      }, "browser-window-before-show");
     });
 
     Services.obs.addObserver(win => {

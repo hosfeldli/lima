@@ -1,4 +1,8 @@
-/* ⌥-click previews links in Zen's Glance on search result pages and pages
+/* Shift-click opens a link in Zen's Glance (Zen's own key, kept by Lima and
+ * switchable in Settings → Browsing → Advanced: `lima.glance.shiftClick`).
+ * ⌘-click still opens a background tab, and ⌥-click stays Zen's split view.
+ *
+ * ⌥-click previews links in Zen's Glance on search result pages and pages
  * that are mostly lists of links (Settings → Browsing → Advanced, off by
  * default: `lima.glance.linkLists`).
  *
@@ -17,6 +21,9 @@
 
 const PREF = "lima.glance.linkLists";
 const POPUPS = "lima.glance.popups";
+/** Shift-click opens a link in Glance (Settings → Browsing → Advanced). */
+export const SHIFT_CLICK = "lima.glance.shiftClick";
+const ZEN_ACTIVATION = "zen.glance.activation-method";
 /** A tab a page opened can't turn into an Essential in this long. */
 const ESSENTIAL_GUARD_MS = 3000;
 const ACTOR = "LimaGlanceLinks";
@@ -139,6 +146,20 @@ function syncPopups() {
   defaults.setBoolPref("dom.disable_open_during_load", !on);
 }
 
+/** Zen's Glance key follows the setting: Shift-click previews in Glance
+ * (Zen's own handler, so Glance grows from the link and shrinks back to it),
+ * or, with it off, Shift-click is Firefox's new window again. A key you
+ * chose yourself in Zen's settings still wins. */
+export function glanceActivation(shiftClick) {
+  return shiftClick ? "shift" : "";
+}
+
+function syncShiftClick() {
+  // Override: Zen 1.25 already uses ⇧; Lima keeps it so whatever Zen's
+  // default becomes, Shift-click stays Glance, and Settings can turn it off.
+  Services.prefs.getDefaultBranch("").setStringPref(ZEN_ACTIVATION, glanceActivation(Services.prefs.getBoolPref(SHIFT_CLICK, true)));
+}
+
 export const LimaGlanceLinks = {
   PREF,
   install(win) {
@@ -148,6 +169,8 @@ export const LimaGlanceLinks = {
       sync();
       Services.prefs.addObserver(POPUPS, syncPopups);
       syncPopups();
+      Services.prefs.addObserver(SHIFT_CLICK, syncShiftClick);
+      syncShiftClick();
     }
     installPopups(win);
     try { installGlanceKeys(win); } catch (error) { Services.console.logStringMessage(`[lima] glance keys: ${error}`); }
