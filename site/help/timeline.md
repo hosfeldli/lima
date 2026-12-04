@@ -1,26 +1,29 @@
 ---
 title: The timeline (Browsing Rewind)
-summary: Find and restore pages you closed or cleared in the last 30 days.
+summary: Find pages you visited, closed or cleared, bring back all or some of them, and save sessions to keep.
 ---
-Browsing Rewind is a timeline of the pages you closed, cleared or let Cleanup archive, with a small picture of each page and the folder it was in. It keeps 30 days on your Mac, encrypted.
+Browsing Rewind is one timeline of the pages you visited, closed, cleared or let Cleanup archive, grouped into sessions, with a small picture of each page and the folder it was in. It keeps 30 days on your Mac, encrypted; you can choose a week, 90 days or a year instead.
 
 ## Open it
-Run **Browsing Rewind** from ⌘K. Settings → Organization → **Recently Cleared** opens it too.
+Run **Browsing Rewind** from ⌘K, or choose it in the History menu. Settings → Organization → **Recently Cleared** opens it too.
 
 ## Find a page
-- Choose **Today**, **Yesterday**, **This week** or **Last 30 days**.
-- Type in **Search closed pages** to match a title or address.
-- Use the menu to show only pages closed a certain way, such as **Recently Cleared** (by Clear All), **Tab cleanup**, or **Closed folder**.
+- Type in the search field to match a title, an address, a site or a folder. Add a day to narrow it down: "swift yesterday", "recipes monday", "dec 2" or "2026-12-02". A word that names a day still finds pages with that word in them.
+- Choose **All**, **Closed**, **Cleared**, **Archived** or **Saved** to show one kind.
+- Use **Go to day** to jump through a long timeline, or the arrow keys to move between sessions and pages.
 
-Pages that closed together, like everything one Clear All closed or a whole folder, are grouped so you can bring them back together.
+## Bring pages back
+- Click a page to reopen it where it was, in its folder.
+- Click **Restore Session** to bring back a whole session. A session of more than 12 pages shows its pages first, all ticked: untick any you don't want.
+- ⌘-click pages to choose several. A bar at the bottom offers **Restore**, **Restore Into Folder…** and **Save as Session…**; press Esc to let go of them.
+- A session's **⋯** menu has **Choose Pages…**, **Restore Into Folder…** (the pages come back in a new folder you name, and you stay on the tab you were on) and **Save Session…**.
 
-## Restore pages
-Click **Restore** on a page to put it back where it was, in its folder, or **Restore all** on a group to bring back every page in it. To reopen just the tab you closed a moment ago, press **⇧⌘T** as in any browser.
+To reopen just the tab you closed a moment ago, press **⇧⌘T** as in any browser. After a restart, **Undo Last Cleanup or Clear All** in ⌘K (or **Restore Last Clear All** under the broom's arrow) brings back your last Clear All of the past day, in its order and groups, with each page's history and its name.
 
-## Thumbnails
-Each page gets a small picture as you leave it, so you can recognise it at a glance. Lima never takes one in a private window or on pages that look like sign-in, checkout, banking, mail or health pages.
+## Saved sessions
+A session you save stays on the **Saved** shelf, by its name, until you choose **Forget Saved Session** from its **⋯** menu. It isn't removed when the rest of the timeline gets old.
 
-To change this, open the **Thumbnails** disclosure at the top of Browsing Rewind. You can turn thumbnails off or list sites to skip.
+## Pictures and privacy
+Each page gets a small picture as you leave it, so you can recognise it. Lima never takes one in a private window, or of pages for signing in, accounts and settings, checkout and payment, banks, mail and messages, health or taxes, or of addresses that carry a token or code.
 
-## Clear it
-Click **Clear** in Browsing Rewind to forget every closed page. Private windows are never recorded.
+Settings → Privacy & Security → Advanced sets how long the timeline keeps pages, how much room pictures may use, and sites never to picture. Clearing History in Lima clears the timeline and its pictures for the same time or site. Private windows are never recorded.

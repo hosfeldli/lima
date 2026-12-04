@@ -7,7 +7,9 @@ Lima's data lives only on your Mac and stays until you delete it or it expires a
 | Data | Where | Kept | How it's deleted |
 | --- | --- | --- | --- |
 | Notes, canvases, revisions and attachments | Encrypted store on your Mac | Until you delete them | Delete them in the Notebook; deleted notes stay in Trash until you empty it |
-| Browsing Rewind (closed and cleared pages, with thumbnails) | Encrypted store on your Mac | 30 days, up to 3,000 pages | Removed automatically, or Clear in Browsing Rewind. Turn thumbnails off under Thumbnails there. Private windows are never recorded |
+| Browsing Rewind (closed and cleared pages, with thumbnails) | Encrypted store on your Mac | 30 days to start (7, 90 or 365 days if you choose), up to 10,000 pages | Removed automatically, or by clearing History. Choose the period and turn thumbnails off in Settings → Privacy & Security → Advanced. Private windows are never recorded |
+| Saved Browsing Rewind sessions | Encrypted store on your Mac | Until you forget them (up to 5,000 pages) | Forget Saved Session in Browsing Rewind, or clearing History |
+| Snoozed tabs (address, title, history) | Your browser profile on your Mac | Until the tab comes back | Bring Back Snoozed Tabs in ⌘K |
 | Clipboard history (off unless you turn it on) | Encrypted store on your Mac | 7 days and 500 items by default; pinned items until you unpin them | Removed automatically; Clear history or turning it off erases it |
 | Connected apps: grants and activity log | Encrypted store on your Mac | Grants until you revoke them; the activity log for 30 days | Revoke in Settings → Privacy & Security; the log expires on its own |
 | Credentials for MCP servers you add | macOS Keychain | Until you remove the connection | Remove the connection in Settings → Integrations |
