@@ -514,6 +514,8 @@ const BUILTINS = [
     } },
   { id: "today", title: "Open Today", description: "Your day: weather, meetings, mail, notes and the tabs you left open", icon: "sun",
     group: "Window", aliases: ["today", "my day", "briefing", "daily briefing", "weather", "agenda", "morning"], run: open("about:lima?view=today") },
+  { id: "design-system", title: "Design System", description: "Lima's tokens, icons, toast, motion and components, in light and dark", icon: "spark",
+    group: "Window", aliases: ["design tokens", "icons", "theme tokens", "style guide", "components"], run: open("about:lima?page=design") },
   { id: "google", title: "Google Mail & Calendar", description: "Unread mail and next meetings from your open Gmail and Calendar tabs", icon: "inbox",
     group: "Connections", aliases: ["gmail", "google calendar", "mail", "calendar", "meetings", "unread"],
     run: open("about:lima?view=integrations&section=google") },

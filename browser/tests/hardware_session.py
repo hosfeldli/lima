@@ -10,6 +10,12 @@ recording, credential or Console log is kept.
 
   python3 browser/tests/hardware_session.py /Applications/Lima.app [--out hardware-2026-12-03.json]
   python3 browser/tests/hardware_session.py build/Lima.app --only calls
+  python3 browser/tests/hardware_session.py /Applications/Lima.app --unattended   # on the Mac runner
+
+--unattended answers what a Mac can check on its own (hardware_auto.py: the
+accessibility tree, VoiceOver, native menus in dark mode, focus, ⌘Space,
+performance), records every other item as "needs a person" without asking,
+and fails only if an automatic check fails.
 """
 import argparse
 from datetime import datetime, timezone
@@ -21,6 +27,7 @@ import platform
 import plistlib
 import subprocess
 import tempfile
+import sys
 import threading
 
 PAGE = Path(__file__).with_name("media_hardware.html").read_bytes()
@@ -57,6 +64,26 @@ CHECKS = {
 }
 
 
+# Checklist items hardware_auto.py answers: (group, index) → its check.
+AUTOMATIC = {("system", 0): "shortcut", ("system", 1): "focus", ("performance", 0): "perf"}
+
+
+def unattended(app, out):
+    """Runs hardware_auto.py and folds its results into the checklist."""
+    auto_out = out.with_name(out.stem + "-auto.json")
+    done = subprocess.run([sys.executable, str(Path(__file__).with_name("hardware_auto.py")), str(app), "--out", str(auto_out)])
+    auto = json.loads(auto_out.read_text()) if auto_out.exists() else {"results": {}}
+    results = [{"group": "automatic", "check": name, "result": result["result"], "note": json.dumps({k: v for k, v in result.items() if k != "result"})[:400]}
+               for name, result in auto["results"].items()]
+    for group, items in CHECKS.items():
+        for index, item in enumerate(items):
+            name = AUTOMATIC.get((group, index))
+            answer = auto["results"].get(name, {}).get("result") if name else None
+            results.append({"group": group, "check": item, "result": answer or "needs a person",
+                            "note": f"answered by hardware_auto.py ({name})" if answer else ""})
+    return results, done.returncode
+
+
 class Page(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
@@ -82,8 +109,18 @@ def main():
     parser.add_argument("app", type=Path)
     parser.add_argument("--out", type=Path, default=Path(f"hardware-{datetime.now():%Y-%m-%d}.json"))
     parser.add_argument("--only", choices=sorted(CHECKS))
+    parser.add_argument("--unattended", action="store_true", help="run the automatic checks; record the rest as needing a person")
     options = parser.parse_args()
     app = options.app.resolve()
+    if options.unattended:
+        record = {"started": datetime.now(timezone.utc).isoformat(timespec="seconds"), **describe(app), "unattended": True}
+        record["results"], code = unattended(app, options.out)
+        record["finished"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        options.out.write_text(json.dumps(record, indent=2))
+        waiting = sum(1 for entry in record["results"] if entry["result"] == "needs a person")
+        failed = [entry["check"] for entry in record["results"] if entry["result"] == "fail"]
+        print(f"Saved {options.out}. {len(record['results'])} checks, {len(failed)} failed, {waiting} need a person.")
+        raise SystemExit(1 if failed or code else 0)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Page)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_address[1]}/"

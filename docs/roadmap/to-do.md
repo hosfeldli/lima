@@ -154,8 +154,12 @@ Items:
 - [x] Today: the What Lima learned card with the living network. (from the real snapshot, now with learnedAt/confirmedAt; Forget and Undo per line; network animates a few seconds, then rests)
 - [ ] Calmer Tabs header.
 - [ ] Advanced techniques 1.1–1.9 (the Mac runner and hardware checks need Liam's hardware).
+  - [x] 1.5 Evaluation harness: Cleanup F1 and Search nDCG floors in CI; meaning floor and words-only Cleanup tuned.
+  - [x] 1.6 Notebook CRDT (Yjs) with crash recovery and merging saves; encrypted sync through iCloud Drive, off by default (Settings → Data); export/import.
+  - [x] 1.1 and 1.9 Mac runner: hardware.yml, TCC resets, AX tree, VoiceOver, dark-mode menus, focus and ⌘Space checks, ready for the Mac mini.
 - [ ] Visuals 2.1, 2.3–2.9.
   - [x] 2.1 What Lima has learned (Settings → Privacy: four promises, each habit in plain words with its evidence and Forget, Undo on each action, Reset)
+  - [x] 2.9 Design System reference: about:lima?page=design and design-system.md.
 - [ ] Suggested additions (visual improvements and functions).
 - [ ] ⌘Z undoes the last browser action when you're not typing: reopens a closed tab where it was, and undoes Clear All, Cleanup and moves. It shares one stack with Undo history in Lima Search. (Liam, Dec 4)
   - [x] Settings with a left rail and live previews (an icon per group, animated transitions, a small Lima window previewing theme, width, tab size, domains, guides and close buttons)

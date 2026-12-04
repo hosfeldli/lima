@@ -35,7 +35,7 @@ Notes are searched three ways and merged by reciprocal rank fusion (`SearchIndex
 
 1. **BM25** over SQLite FTS5 (`porter unicode61`, prefixes 2 and 3), in memory, title 6× body.
 2. **Trigrams** (FTS5 `trigram`) for words inside words and one-slip typos, when BM25 finds fewer than the limit.
-3. **Meaning**: `SentenceEncoder` joins a centred average of NaturalLanguage word embeddings (title and the start of the note; weight 0.65) with the centred sentence embedding of the title (0.35), and compares by cosine (floor 0.3).
+3. **Meaning**: `SentenceEncoder` joins a centred average of NaturalLanguage word embeddings (title and the start of the note; weight 0.65) with the centred sentence embedding of the title (0.35), and compares by cosine (floor 0.25 for Search, `SearchIndex.Fusion.standard`; it was 0.3 until the evaluation harness showed 0.25 finds twice as many notes by meaning with nothing unrelated added).
 
 A word match keeps its BM25 relevance (×1.15 when meaning agrees); documents only the fallbacks or meaning find rank below every word match. History uses the word model the same way from the browser: `search.related` returns words near yours in meaning, and pages whose titles have them join below every direct match, labelled "Similar meaning".
 
@@ -103,3 +103,51 @@ Earlier versions' search selection counts (`settings/search.selections`) move in
 - Swift: `LimaLearningTests` (learning, corrections, decay, rollback, forget and reset, confidence fallback, every use, snapshot shape, saving) `LearningRuntimeTests` (opt-in, kept across restarts, MCP and Shortcuts refused, related notes by meaning) and `HybridSearchTests` (meaning finds what words miss, never outranks a word match, under 50 ms; search learns only while on).
 - Node: `browser/tests/learning.test.mjs` (rules win, unloading only waits longer, ⌘K boosts, the readable view, Rewind marks).
 - Packaged: `browser/tests/learning.py` — off by default; turned on, the broom groups two recipes, you move one into Cooking with Move to Folder, and the next Cleanup files a similar tab (same words, other site) and a same-site tab into Cooking, leaves unrelated tabs and lets a Folder Rule win; Undo is a correction; search by meaning; chosen results and commands rise; private windows teach nothing; off stops it; Reset forgets.
+
+## Evaluation harness
+
+Learning and search are scored on synthetic sessions, and CI fails when a score drops. Everything is in `browser/tests/eval/` (invented pages on real-looking sites; nothing was recorded from anyone's browsing):
+
+| Corpus | What it holds | Scored by | Measure |
+|---|---|---|---|
+| `cleanup-sessions.json` | 6 sessions, 93 tabs, each with the group a careful person would make (or none) | `node browser/tests/learning-eval.mjs` | Pairwise precision, recall and F1 of Cleanup's groups: rules alone, with shared words, and with the Mac's model |
+| `cleanup-model-scores.json` | TabSimilarity's scores for those tabs, recorded on a Mac | `TabSimilarityTests.cleanupSessionsKeepTheirModelAUC` | ROC AUC: how often a pair that belongs together outscores one that doesn't |
+| `search-queries.json` | 42 Search candidates (tabs, bookmarks, history, notes) and 28 graded queries | `learning-eval.mjs` | nDCG@8 (the panel's eight rows) and best answer first |
+| `search-notes.json` | 20 notes and 27 graded queries: words, inside words, typos, meaning only, and 5 about nothing in the Notebook | `SearchEvaluation.hybridSearchKeepsItsRelevanceScores` | nDCG@8 by kind, and results for the unrelated queries |
+| `placement-sessions.json` | Two filing histories replayed day by day, and 18 new tabs with the folder a person wants, or none | `learnedPlacementsKeepTheirAccuracy` | Precision, coverage, and how often a tab that belongs nowhere is filed |
+
+`baseline.json` holds the floors (`floors` for Node, `native` for Swift) and a tolerance of 0.01. The Node half runs in CI's `lint` job on every change; the Swift half runs in the `native` job, which now also runs when `browser/tests/eval/` changes. The model-dependent native checks skip on a Mac without the English models, and their floors sit a little under this Mac's scores so a runner's older macOS model doesn't fail them.
+
+### Scores (December 4, 2026, this Mac)
+
+| | Before tuning | After |
+|---|---|---|
+| Cleanup F1, rules alone | 46.8% | 46.8% |
+| Cleanup F1, shared words (no model) | 58.9% | **79.3%** |
+| Cleanup F1, with the model | 78.8% | 78.8% |
+| Model AUC over 675 pairs | 0.850 | 0.850 |
+| Search nDCG@8 (panel) | 0.891 | 0.891 |
+| Notes nDCG@8, words / inside / typos | 0.943 / 1.000 / 0.945 | same |
+| Notes nDCG@8, meaning only | 0.315 | **0.532** |
+| Notes nDCG@8, all | 0.691 | **0.780** |
+| Unrelated queries: results | 0 | 0 |
+| Placements: precision / coverage / filed wrongly | 0.929 / 1.000 / 0.20 | same |
+
+### What was tuned, and what wasn't
+
+- **Meaning floor 0.3 → 0.25** (`SearchIndex.Fusion.standard`). Meaning-only nDCG 0.315 → 0.532 with no results for unrelated queries. 0.2 scored higher still (0.842) but returned results for nonsense queries, so it wasn't taken.
+- **Cleanup without the model** (`WORDS_ONLY_THRESHOLDS` in `tab-semantic.sys.mjs`: join 0.25, late join 0.14, words weight 0.9). F1 58.9% → 79.3%. The same values cost 4.5 points with the model, so they apply only when the model's scores are missing; with the model the thresholds stay as they were (the best sweep gained 1.9 points, inside the noise of 6 sessions).
+- **Not changed:** fusion k (10–100) and the agreement boost (1.0–1.3) made no difference on this corpus; placement evidence and confidence (0.6–1.2, 0.45–0.7) changed nothing but one probe, which isn't a clear improvement.
+- Known weak spots the scores show: "lisbon flights" (the page's title says LIS, not Lisbon) and "ndcg" (no page title has the word) need meaning for history, which the panel only adds as "Similar meaning" rows.
+
+### Running it
+
+```
+node browser/tests/learning-eval.mjs                # scores; exits 1 below a floor
+node browser/tests/learning-eval.mjs --tune         # sweeps the meaning pass's thresholds
+LIMA_EVAL_TUNE=1 swift test --package-path native --filter "hybridSearchKeepsItsRelevanceScores|learnedPlacementsKeepTheirAccuracy"
+# After changing similarityText or the sessions, record the model's scores again (on a Mac):
+node browser/tests/learning-eval.mjs --write-texts
+LIMA_EVAL_RECORD=1 swift test --package-path native --filter cleanupSessionsKeepTheirModelAUC
+node browser/tests/learning-eval.mjs --write-baseline   # only for a change that clearly improves a score
+```

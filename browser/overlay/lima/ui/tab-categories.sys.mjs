@@ -112,7 +112,7 @@ export function movable(tab) {
  * words and the Mac's language model), tabs left loose join the group
  * they're most like or gather by meaning (tab-semantic.sys.mjs). Returns
  * [label, tabs] pairs. */
-export function categorize(tabs, reusable = new Set(), { similar = null } = {}) {
+export function categorize(tabs, reusable = new Set(), { similar = null, thresholds = undefined } = {}) {
   const byCategory = new Map();
   const bySite = new Map();
   for (const tab of tabs) {
@@ -140,7 +140,7 @@ export function categorize(tabs, reusable = new Set(), { similar = null } = {}) 
   const kept = [...named.values()].filter(({ label, list }) => list.length >= 2 || reusable.has(label));
   if (similar) {
     const loose = [...named.values()].filter(item => !kept.includes(item)).flatMap(({ list }) => list);
-    kept.push(...gatherLoose(kept, loose, similar));
+    kept.push(...gatherLoose(kept, loose, similar, thresholds));
   }
   return kept.map(({ label, list }) => [label, list]);
 }

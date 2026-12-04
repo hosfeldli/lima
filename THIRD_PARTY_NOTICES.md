@@ -21,9 +21,14 @@ Lima is open source under the [Mozilla Public License 2.0](LICENSE). It includes
 | orderedmap | 2.1.1 | same | MIT |
 | rope-sequence | 1.3.4 | same | MIT |
 | w3c-keyname | 2.2.8 | same | MIT |
+| yjs | 13.6.33 | same | MIT |
+| y-prosemirror | 1.3.7 | same | MIT |
+| y-protocols | 1.0.7 | same | MIT |
+| lib0 | 0.2.120 | same | MIT |
+| isomorphic.js | 0.2.5 | same | MIT |
 | Unicode emoji data (`emoji-test.txt`) | 2025-08-04 | `native/Sources/LimaRuntime/Resources/` | [Unicode License v3](https://www.unicode.org/license.txt) |
 
-ProseMirror and its dependencies are © Marijn Haverbeke and others. Their full MIT notices head the vendored bundle, which `browser/scripts/vendor_prosemirror.sh` builds from the lockfile in `browser/vendor/prosemirror/` (see [Notes editor](docs/architecture/notes-editor.md)). `browser/vendor-assets.json` pins its digest.
+ProseMirror and its dependencies are © Marijn Haverbeke and others; Yjs, y-prosemirror, y-protocols, lib0 and isomorphic.js are © Kevin Jahns and others (the Notebook's CRDT). Their full MIT notices head the vendored bundle, which `browser/scripts/vendor_prosemirror.sh` builds from the lockfile in `browser/vendor/prosemirror/` (see [Notes editor](docs/architecture/notes-editor.md)). `browser/vendor-assets.json` pins its digest.
 
 ## Apache License 2.0
 

@@ -11,7 +11,7 @@ import re
 import sys
 from pathlib import Path
 
-ORDER = ["page-prefs.sys.mjs", "calculator.sys.mjs", "live-data.sys.mjs", "icons.js", "motion.sys.mjs", "lima-pages.sys.mjs", "recipe.sys.mjs", "calc-graph.sys.mjs", "rich-content.js", "recipe-view.js", "note-format.sys.mjs", "notebook.sys.mjs", "lib.js", "mascot-look.sys.mjs", "mascot.js", "companion.js", "markup.js", "components.js", "note-extras.js", "note-share.sys.mjs", "note-share.js", "note-editor.js", "canvas-geometry.sys.mjs", "canvas.js", "notes.js", "extract.js", "sidebar-appearance.sys.mjs", "settings-motion.js", "settings-preview.js", "sidebar-settings.js", "settings-sections.sys.mjs", "settings-index.sys.mjs", "device-check.sys.mjs", "schema-form.sys.mjs", "mcp-activity.sys.mjs", "mcp-access.js", "site-permissions.sys.mjs", "learning.sys.mjs", "privacy.js", "qr.js", "automations.sys.mjs", "download-rules.sys.mjs", "automations.js", "today.sys.mjs", "today.js", "views.js", "home.js", "tab-cleanup.sys.mjs", "cleanup.js", "import.js", "welcome.js", "whatsnew-art.sys.mjs", "upgrade-guide.sys.mjs", "whatsnew.js", "mini.js", "rewind-timeline.sys.mjs", "rewind.js", "app.js"]
+ORDER = ["page-prefs.sys.mjs", "calculator.sys.mjs", "live-data.sys.mjs", "icons.js", "motion.sys.mjs", "lima-pages.sys.mjs", "recipe.sys.mjs", "calc-graph.sys.mjs", "rich-content.js", "recipe-view.js", "note-format.sys.mjs", "notebook.sys.mjs", "lib.js", "mascot-look.sys.mjs", "mascot.js", "companion.js", "markup.js", "components.js", "note-extras.js", "note-crdt.sys.mjs", "note-share.sys.mjs", "note-share.js", "note-editor.js", "canvas-geometry.sys.mjs", "canvas.js", "notes.js", "extract.js", "sidebar-appearance.sys.mjs", "settings-motion.js", "settings-preview.js", "sidebar-settings.js", "settings-sections.sys.mjs", "settings-index.sys.mjs", "device-check.sys.mjs", "schema-form.sys.mjs", "mcp-activity.sys.mjs", "mcp-access.js", "site-permissions.sys.mjs", "learning.sys.mjs", "privacy.js", "qr.js", "automations.sys.mjs", "download-rules.sys.mjs", "automations.js", "today.sys.mjs", "today.js", "views.js", "home.js", "tab-cleanup.sys.mjs", "cleanup.js", "import.js", "welcome.js", "whatsnew-art.sys.mjs", "upgrade-guide.sys.mjs", "whatsnew.js", "mini.js", "rewind-timeline.sys.mjs", "rewind.js", "theme-tokens.js", "design-system.js", "app.js"]
 
 # One icon set in one colour token: chrome passes its text colour in with
 # -moz-context-properties, so light and dark need no separate files. Without
@@ -29,6 +29,10 @@ def main(src: Path, out: Path) -> None:
     # rail and address bar, which live outside the page.
     icons = json.loads((src / "icons.json").read_text())
     (src / "icons.js").write_text("// Generated from icons.json by bundle_ui.py\nexport const ICONS = " + json.dumps(icons, indent=1) + ";\n")
+    # theme.css's token names, in order, for the Design System page: a page
+    # can't read a resource:// stylesheet's rules from its about: origin.
+    tokens = list(dict.fromkeys(re.findall(r"(--lima-[a-z0-9-]+)\s*:", (src / "theme.css").read_text())))
+    (src / "theme-tokens.js").write_text("// Generated from theme.css by bundle_ui.py\nexport const THEME_TOKENS = " + json.dumps(tokens) + ";\n")
     icon_dir = out.parent / "icons"
     (icon_dir / "menu").mkdir(parents=True, exist_ok=True)
     for name, d in icons.items():

@@ -1,0 +1,4 @@
+# Labels of Lima's self-hosted runner (docs/architecture/hardware-runner.md).
+self-hosted-runner:
+  labels:
+    - lima-hardware

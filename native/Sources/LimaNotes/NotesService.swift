@@ -149,9 +149,11 @@ public actor NotesService {
 
     // MARK: Mutations
 
-    public func create(title: String, kind: Note.Kind, markdown: String = "") async throws -> Note {
+    /// `id` is for a note another Mac made (Notebook sync), so both agree on it.
+    public func create(id: String? = nil, title: String, kind: Note.Kind, markdown: String = "") async throws -> Note {
         let automaticTitle = kind == .classic && title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        var note = Note(title: automaticTitle ? Note.titleFromMarkdown(markdown) : title.isEmpty ? "Untitled" : title,
+        if let id, cache[id] != nil { throw NoteEditError.noteNotFound(id) }
+        var note = Note(id: id ?? UUID().uuidString, title: automaticTitle ? Note.titleFromMarkdown(markdown) : title.isEmpty ? "Untitled" : title,
                         kind: kind, markdown: markdown)
         if automaticTitle { note.automaticTitle = true }
         try await persist(note)
