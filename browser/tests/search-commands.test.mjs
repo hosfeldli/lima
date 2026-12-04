@@ -148,9 +148,8 @@ test("every Search setting can be found and changed from Search", () => {
   const prefs = [...block.matchAll(/\["((?:lima|browser)\.[\w.]+)"/g)].map(match => match[1]);
   const indexed = new Set(SETTINGS.map(setting => setting.pref));
   // Lists edited in their own Settings controls, found by their section's words.
-  const lists = new Set(["lima.search.cleanEngines", "lima.rewind.thumbnailExclusions"]);
+  const lists = new Set(["lima.search.cleanEngines", "lima.rewind.thumbnailExclusions", "lima.sites.shortcuts"]);
   const unfindable = [...new Set(prefs)].filter(pref => !indexed.has(pref) && !lists.has(pref));
   assert.deepEqual(unfindable, []);
-  assert.ok(indexed.has("lima.search.shortcuts"));
   for (const setting of SETTINGS) assert.ok(setting.title && setting.section && setting.pref, setting.id);
 });

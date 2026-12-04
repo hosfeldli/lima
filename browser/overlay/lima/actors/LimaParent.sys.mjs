@@ -385,10 +385,6 @@ export class LimaParent extends JSWindowActorParent {
           Services.prefs.setStringPref("lima.rewind.thumbnailExclusions", value.split(/[\s,]+/).map(item => item.trim().toLowerCase()).filter(item => /^[a-z0-9.-]{1,100}$/.test(item)).slice(0, 100).join(","));
         }
         // Website shortcuts ("gh github.com"), one per line, kept tidy.
-        if (key === "searchShortcuts" && typeof value === "string") {
-          const { formatShortcuts, parseShortcuts } = ChromeUtils.importESModule("resource://lima/ui/search-ranking.sys.mjs");
-          Services.prefs.setStringPref("lima.search.shortcuts", formatShortcuts(parseShortcuts(value.slice(0, 20000))));
-        }
         if (key === "cleanEngines" && Array.isArray(value)) {
           Services.prefs.setStringPref("lima.search.cleanEngines", ENGINES.filter(name => value.includes(name)).join(","));
         }
@@ -409,7 +405,6 @@ export class LimaParent extends JSWindowActorParent {
           ...Object.entries(bools).map(([name, [pref, fallback]]) => [name, Services.prefs.getBoolPref(pref, fallback)]),
           ["cleanEngines", Services.prefs.getStringPref("lima.search.cleanEngines", ENGINES.join(",")).split(",").filter(Boolean)],
           ["rewindExclusions", Services.prefs.getStringPref("lima.rewind.thumbnailExclusions", "")],
-          ["searchShortcuts", Services.prefs.getStringPref("lima.search.shortcuts", "")],
           ["siteShortcuts", ChromeUtils.importESModule("resource://lima/ui/site-shortcuts.sys.mjs")
             .parseShortcuts(Services.prefs.getStringPref("lima.sites.shortcuts", "{}"))],
         ]);

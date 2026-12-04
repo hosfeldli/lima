@@ -55,7 +55,7 @@ run(async () => {
   const { transformText, hashFile, answerTransform } = ChromeUtils.importESModule("resource://lima/LimaFormatter.sys.mjs");
   const ids = LimaCommands.list({ win: window, isPrivate: false }).map(command => command.id);
   for (const id of ["format-json", "text-json-inspect", "text-sql-format", "text-regex", "text-qr", "text-hash-file", "copy-link", "save-tabs",
-    "sidebar-settings", "website-shortcut", "reading-list"]) {
+    "sidebar-settings", "site-shortcut", "reading-list"]) {
     assert(ids.includes(id), `⌘K is missing ${id}`);
   }
   // Format JSON through the command, with selected text as its context.
@@ -86,7 +86,7 @@ const [root] = arguments;
 run(async () => {
   const { LimaSearchPanel } = ChromeUtils.importESModule("resource://lima/LimaSearchPanel.sys.mjs");
   const { PlacesUtils } = ChromeUtils.importESModule("resource://gre/modules/PlacesUtils.sys.mjs");
-  Services.prefs.setStringPref("lima.search.shortcuts", "gh github.com\\nw en.wikipedia.org/wiki/%s");
+  Services.prefs.setStringPref("lima.sites.shortcuts", JSON.stringify({ gh: "https://github.com/", w: "https://en.wikipedia.org/wiki/%s" }));
   LimaSearchPanel.open(window, "gh");
   const panel = LimaSearchPanel.panelFor(window);
   const ask = text => { panel.input.value = text; panel.query(); };
@@ -202,7 +202,7 @@ def main():
             if "error" in search:
                 failures.append(f"search: {search}")
             else:
-                if search["first"] != "shortcut:https://github.com":
+                if search["first"] != "nav:https://github.com/":
                     failures.append(f"website shortcut isn't Best Match: {search['first']}")
                 if not isinstance(search["timed"], list):
                     failures.append(f"time in query: {search['timed']}")

@@ -8,7 +8,7 @@ import {
 } from "resource://lima/ui/search-ranking.sys.mjs";
 import { CALCULATING_TOOLS, looksLikeCurrency, nativeTool } from "resource://lima/ui/search-tools.sys.mjs";
 import { chainExpression, rememberCalculation } from "resource://lima/ui/calculator.sys.mjs";
-import { SHORTCUTS_PREF, shortAddress, shortcutURL } from "resource://lima/ui/site-shortcuts.sys.mjs";
+import { SHORTCUTS_PREF, parseShortcuts as parseSiteShortcuts, shortAddress, shortcutURL } from "resource://lima/ui/site-shortcuts.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -43,7 +43,7 @@ export const PREFS = {
   source: name => `lima.search.sources.${name}`,
   tools: "lima.search.tools", recent: "lima.search.recent", webSuggestions: "lima.search.webSuggestions",
   dimming: "lima.search.dimming", suggest: "browser.search.suggest.enabled", rates: "lima.search.currencyRates",
-  calculations: "lima.calculator.history", shortcuts: "lima.search.shortcuts",
+  calculations: "lima.calculator.history",
 };
 
 /** Recent calculations (⌘K → Calculator), kept in the profile and never
@@ -550,9 +550,12 @@ class Panel {
   }
 
   shortcutRow(text) {
-    let shortcuts = [];
-    try { shortcuts = parseShortcuts(Services.prefs.getStringPref(PREFS.shortcuts, "")); } catch {}
-    const found = shortcutMatch(text, { shortcuts, bookmarks: this.bookmarkKeywords ?? [], engines: this.engineKeywords ?? [] });
+    // A website shortcut with %s ("w" → en.wikipedia.org/wiki/%s) takes what
+    // you type after it; plain ones are handled in bestRows, where they can
+    // switch to a tab already on that site.
+    const templated = Object.entries(parseSiteShortcuts(Services.prefs.getStringPref(SHORTCUTS_PREF, "{}")))
+      .filter(([, url]) => url.includes("%s")).map(([keyword, url]) => ({ keyword, url }));
+    const found = shortcutMatch(text, { shortcuts: templated, bookmarks: this.bookmarkKeywords ?? [], engines: this.engineKeywords ?? [] });
     if (!found) return null;
     if (found.kind === "engine") {
       return { key: `keyword:${found.keyword}`, icon: "search", title: found.query, subtitle: `Search ${found.engine.name} · “${found.keyword}”`, action: "Search",
@@ -582,9 +585,9 @@ class Panel {
     }
     if (target === "web") return [this.webRow(text)];
     const rows = [];
-    // Your website shortcuts and search keywords ("gh", "w lima") mean exactly what you set.
-    const shortcut = this.shortcutRow(text);
-    if (shortcut) return [shortcut, this.webRow(text)];
+    // Search and bookmark keywords ("w lima") mean exactly what they say.
+    const keyword = this.shortcutRow(text);
+    if (keyword) return [keyword, this.webRow(text)];
     // A deterministic answer (2100 / 2, 5 km to mi) is the best match.
     const tool = this.toolRow(text);
     if (tool) rows.push(tool);

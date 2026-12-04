@@ -414,10 +414,6 @@ function searchSettings() {
     dimming.value = String(prefs?.searchDimming ?? 0);
     paintDim();
   };
-  // Website shortcuts: a keyword opens a site, or fills %s with what you type after it.
-  const shortcuts = el("textarea", { rows: "4", spellcheck: "false", class: "search-shortcuts", "aria-label": "Website shortcuts",
-    placeholder: "gh github.com\nw en.wikipedia.org/wiki/%s",
-    onchange: async () => { const prefs = await bridge.browser("browsingPrefs", { key: "searchShortcuts", value: shortcuts.value }).catch(() => null); if (prefs) shortcuts.value = prefs.searchShortcuts ?? ""; } });
   const restore = el("button", { onclick: async () => paintSearch(await bridge.browser("browsingPrefs", { key: "searchDefaults", value: true }).catch(() => null)) }, "Restore defaults");
   bridge.browser("browsingPrefs", {}).then(prefs => {
     ai.checked = prefs?.hideSearchAI !== false; ads.checked = prefs?.hideSearchAds !== false;
@@ -425,7 +421,6 @@ function searchSettings() {
     if (Array.isArray(prefs?.cleanEngines)) enabled = new Set(prefs.cleanEngines);
     paintEngines();
     paintSearch(prefs);
-    shortcuts.value = prefs?.searchShortcuts ?? "";
   }).catch(() => paintEngines());
   return [
     card("Universal Search", ...sources.map(([, , row]) => row), suggestRow,

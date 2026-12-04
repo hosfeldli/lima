@@ -517,22 +517,6 @@ const BUILTINS = [
     aliases: ["backups", "restore backup", "check backup"], run: open("about:lima?view=integrations&section=data") },
   { id: "automations", title: "Edit Automations", description: "Your automations, in Settings", icon: "bolt", group: "Automations", order: 2,
     aliases: ["automations", "macros", "routines", "recipes"], run: open("about:lima?view=integrations&section=automations") },
-  { id: "website-shortcut", title: "Add Website Shortcut…", description: "A keyword that opens a site from Search, like gh for github.com", icon: "globe",
-    group: "Settings", aliases: ["alias", "search keyword", "site shortcut", "bang", "quick search"],
-    form: { type: "object", required: ["keyword", "address"], properties: {
-      keyword: { type: "string", title: "Keyword", examples: ["gh"] },
-      address: { type: "string", title: "Address (%s for what you type after it)", examples: ["github.com", "en.wikipedia.org/wiki/%s"] },
-    } },
-    run: (ctx, values) => {
-      if (ctx.isPrivate) return { notice: "Add shortcuts from a regular window." };
-      const keyword = String(values.keyword ?? "").trim().toLowerCase(), address = String(values.address ?? "").trim();
-      const current = parseShortcuts(Services.prefs.getStringPref("lima.search.shortcuts", "")).filter(item => item.keyword !== keyword);
-      const added = parseShortcuts(`${keyword} ${address}`);
-      if (!added.length) throw new Error("Use one word for the keyword and a web address for the site.");
-      Services.prefs.setStringPref("lima.search.shortcuts", formatShortcuts([...current, ...added]));
-      return { notice: `Type “${keyword}” in Search to open ${added[0].url.replace(/^https?:\/\//, "")}` };
-    } },
-  // The same actions as the sidebar's menus, for the tab you're on or the tabs you selected.
   { id: "copy-link", title: "Copy Link", description: "The address of this page, or of the selected tabs", icon: "copy", shortcut: "⇧⌘C", group: "Tabs",
     private: true, contexts: ["page", "tabs"], aliases: ["copy url", "copy address", "share link"],
     run: ctx => {

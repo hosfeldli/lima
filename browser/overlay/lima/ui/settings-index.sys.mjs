@@ -70,8 +70,6 @@ export const SETTINGS = [
     pref: "lima.search.webSuggestions", type: "int", default: 3, min: 0, max: 8, aliases: ["suggestion count", "more suggestions"] },
   { id: "search-dimming", title: "Search Background Dimming", description: "How much the window darkens behind Search", section: "browsing",
     pref: "lima.search.dimming", type: "int", default: 0, min: 0, max: 30, unit: "%", aliases: ["dim", "backdrop"] },
-  { id: "website-shortcuts", title: "Website Shortcuts", description: "Keywords that open a site from Search, like gh for github.com", section: "browsing",
-    pref: "lima.search.shortcuts", type: "text", default: "", aliases: ["aliases", "search keywords", "bangs", "site shortcuts"] },
   { id: "rewind-thumbnails", title: "Browsing Rewind Thumbnails", description: "Keep small page pictures in Browsing Rewind", section: "privacy",
     pref: "lima.rewind.thumbnails", type: "bool", default: true, aliases: ["rewind previews", "history thumbnails"] },
   { id: "rewind-retention", title: "Keep Browsing Rewind For", description: "How long closed and cleared pages stay; saved sessions stay until you forget them",
