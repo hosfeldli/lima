@@ -10,3 +10,5 @@ body.og { margin: 0; width: 1200px; background: #ffffff; color-scheme: light; }
 .og-sb .toast { margin-top: 14px; font-size: 14px; }
 .og-undo { display: inline-flex; align-items: center; }
 .og-sb .sb-head { border-top: 0; margin-top: 0; }
+.og-sb .toast-text { display: block; white-space: nowrap; }
+.og-sb .toast-text > * { display: inline; }

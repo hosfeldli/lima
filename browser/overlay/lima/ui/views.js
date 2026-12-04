@@ -111,9 +111,9 @@ export async function renderIntegrations(app, section) {
         ["New Tab", "⌘T"], ["Address bar", "⌘L"], ["Commands", "⌘K"], ["Find", "⌘F"],
         ["Find next", "⌘G"], ["Find previous", "⇧⌘G"], ["Close tab", "⌘W"], ["Restore closed tab", "⇧⌘T"],
         ["Back", "⌘["], ["Forward", "⌘]"], ["Reload", "⌘R"], ["Quick Note", "⌥⌘N"], ["Save to Notebook", "⌥⌘S"], ["Censor Mode", "⌃⌘H"],
-        ["Paste as plain text", "⇧⌘V"], ["Clipboard history, from any app", "⌥⌘V"],
+        ["Paste as plain text", "⇧⌘V"], ["Clipboard history, in Lima or any app", "⌃⌘V"],
       ].flatMap(([label, key]) => [el("dt", { text: label }), el("dd", {}, el("kbd", { text: key }))])),
-        el("p", { class: "muted", text: "⇧⌘V pastes without formatting, Markdown or hidden characters, on any page. ⌥⌘V works while clipboard history is on (Settings → Privacy); in Lima itself it stays Zen's vertical split." }),
+        el("p", { class: "muted", text: "⇧⌘V pastes without formatting, Markdown or hidden characters, on any page. ⌃⌘V opens clipboard history in Lima and, while it's on (Settings → Privacy), from any app. ⌥⌘V is Zen's vertical split." }),
         el("button", { class: "ghost", onclick: () => bridge.openTab("about:keyboard") }, "Change shortcuts…")),
       extractionSettings(),
     ],
@@ -304,7 +304,7 @@ function clipboardSettings() {
     const settings = { ...(current ?? {}), enabled: enabled.checked, paused: paused.checked, retentionDays: Number(days.value), maxEntries: Number(entries.value),
       excludedApps: excluded.value.split("\n").map(line => line.trim()).filter(Boolean) };
     if (current?.enabled && !settings.enabled && !confirm("Turn off clipboard history? Everything it kept is erased.")) { enabled.checked = true; return; }
-    try { paint(await call("clipboard.settings", { settings })); status.textContent = settings.enabled ? (settings.paused ? "Paused." : "Recording. Press ⌥⌘V in any app to open it.") : "Off. Nothing is kept."; }
+    try { paint(await call("clipboard.settings", { settings })); status.textContent = settings.enabled ? (settings.paused ? "Paused." : "Recording. Press ⌃⌘V in any app to open it.") : "Off. Nothing is kept."; }
     catch (error) { status.textContent = errorText(error); }
   };
   const paint = settings => {
@@ -321,7 +321,7 @@ function clipboardSettings() {
   call("clipboard.settings", {}).then(paint).catch(error => { status.textContent = errorText(error); });
   return card("Clipboard history",
     el("label", { class: "row appearance-checkbox setting-check" }, enabled, el("span", {}, el("strong", { text: "Keep what I copy" }),
-      el("small", { class: "muted", text: "Find and paste earlier copies with ⌥⌘V in any app, or @clipboard in Search. Stored encrypted on this Mac; outside apps read it only with your permission." }))),
+      el("small", { class: "muted", text: "Find and paste earlier copies with ⌃⌘V in any app, or @clipboard in Search. Stored encrypted on this Mac; outside apps read it only with your permission." }))),
     el("label", { class: "row appearance-checkbox setting-check" }, paused, el("span", {}, el("strong", { text: "Pause recording" }))),
     el("label", { class: "row" }, "Keep for", days), el("label", { class: "row" }, "Keep at most", entries),
     el("label", { class: "row column" }, el("span", { text: "Never record from" }), excluded),

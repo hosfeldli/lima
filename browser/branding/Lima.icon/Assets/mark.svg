@@ -1,12 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <!-- Icon Composer's canvas is the icon's body, so the drawing on the
-       824 px macOS grid is scaled up to fill it (1024 / 824). -->
+       824 px macOS grid is scaled up to fill it (1024 / 824). The same
+       "l." as browser/branding/lima-app-icon.svg, in flat fills. -->
   <g transform="scale(1.242718) translate(-100 -100)">
-  <path d="M290 326 A56 56 0 0 1 402 326 V638 H566 A56 56 0 0 1 566 750 H346 A56 56 0 0 1 290 694 Z" fill="#ffffff"/>
-  <circle cx="714" cy="314" r="104" fill="#a6bf55"/>
-  <circle cx="714" cy="314" r="89.4" fill="#f1f5dc"/>
-  <circle cx="714" cy="314" r="79" fill="#c3d872"/>
-  <path d="M635 314 H793 M714 235 V393 M658.1 258.1 L769.9 369.9 M658.1 369.9 L769.9 258.1" transform="rotate(22.5 714 314)" stroke="#f1f5dc" stroke-width="8.8" stroke-linecap="round" fill="none"/>
-  <circle cx="714" cy="314" r="12.5" fill="#f1f5dc"/>
+  <rect x="306" y="284" width="118" height="456" rx="59" fill="#ffffff"/>
+  <circle cx="598" cy="622" r="118" fill="#a6bf55"/>
+  <circle cx="598" cy="622" r="101.5" fill="#f1f5dc"/>
+  <circle cx="598" cy="622" r="89.7" fill="#c3d872"/>
+  <path d="M598.0 622.0 L685.2 658.1 M598.0 622.0 L634.1 709.2 M598.0 622.0 L561.9 709.2 M598.0 622.0 L510.8 658.1 M598.0 622.0 L510.8 585.9 M598.0 622.0 L561.9 534.8 M598.0 622.0 L634.1 534.8 M598.0 622.0 L685.2 585.9" stroke="#f1f5dc" stroke-width="10" stroke-linecap="round" fill="none"/>
+  <circle cx="598" cy="622" r="14.2" fill="#f1f5dc"/>
   </g>
 </svg>

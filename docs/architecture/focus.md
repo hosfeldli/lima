@@ -9,13 +9,13 @@ Lima comes forward only when you ask for it: you click Lima, press a Lima shortc
 | Gecko chrome | `win.focus()` from any chrome script (Lima's modules, Firefox's and Zen's). On macOS, `nsCocoaWindow::SetFocus` calls `-activateIgnoringOtherApps:` when the app isn't active. | `LimaFocusGuard` wraps `focus` on every chrome window: browser windows, dialogs and prompts (`domwindowopened`). While another app is in front, the call waits and the window comes forward when you return (the window's `activate` event). `LimaFocusGuard.permit()` lets one through for 4 seconds after a Lima shortcut or a link sent from another app. |
 | Gecko chrome | `win.getAttention()` (Dock bounce), used by Firefox's prompts and downloads | No-op on every chrome window. |
 | Web content | `window.focus()` from a page | `dom.disable_window_flip` is locked on in `lima.cfg` (Firefox's default, now unchangeable). |
-| Native runtime | `NSRunningApplication.activate()` | Only in `Runtime.bringLimaForward()`, called from `search.summon`, `clipboard.summon` and `extract.summon`. The shortcut helper calls these only when you press ⌘Space, ⌥⌘V or ⇧⌘2. |
+| Native runtime | `NSRunningApplication.activate()` | Only in `Runtime.bringLimaForward()`, called from `search.summon`, `clipboard.summon` and `extract.summon`. The shortcut helper calls these only when you press ⌘Space, ⌃⌘V or ⇧⌘2. |
 
 ## Every path checked
 
 | Path | Before | Now |
 |---|---|---|
-| ⌘Space, ⌥⌘V, ⇧⌘2 (global shortcuts) | Activated Lima | Unchanged: you pressed a Lima shortcut. `LimaSearchPanel.summon` calls `permit()` before `win.focus()`. ⌥⌘V pressed while Lima is in front no longer re-activates it. |
+| ⌘Space, ⌃⌘V, ⇧⌘2 (global shortcuts) | Activated Lima | Unchanged: you pressed a Lima shortcut. `LimaSearchPanel.summon` calls `permit()` before `win.focus()`. ⌃⌘V pressed while Lima is in front no longer re-activates it. |
 | Links and `lima --new-tab` from other apps (`LimaCommandLine`, Mini Lima's `wrapLinkHandler`) | `win.focus()` | Unchanged: the command line handler calls `permit()` for links sent while Lima runs. At launch, macOS decides (a background launch such as `open -g` stays in the background). |
 | MCP approval sheet (`LimaMCPApprovals`) | `Services.prompt.confirmEx` in the front window, at once, over whatever app you were using | Waits for `LimaFocusGuard.whenActive()`: it appears when you return to Lima. |
 | MCP and automation tab actions (`LimaMCPTools`, `LimaAutomations`) | Select a tab in a Lima window | Selecting a tab never activates the app. Unchanged. |

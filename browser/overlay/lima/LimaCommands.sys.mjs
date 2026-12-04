@@ -304,7 +304,7 @@ const BUILTINS = [
   { id: "emoji", title: "Emoji & Symbols", description: "Find an emoji or symbol by name", icon: "smile", group: "Tools", order: 5,
     aliases: ["emoji", "emoticon", "symbols", "smiley"],
     run: ctx => { if (ctx.win.limaEmoji?.open) ctx.win.limaEmoji.open(); else ctx.win.document.getElementById("cmd_CharacterMenu")?.doCommand?.(); } },
-  { id: "clipboard", title: "Clipboard History", description: "What you copied, kept on this Mac when you turn it on", icon: "copy", shortcut: "⌥⌘V",
+  { id: "clipboard", title: "Clipboard History", description: "What you copied, kept on this Mac when you turn it on", icon: "copy", shortcut: "⌃⌘V",
     group: "Tools", order: 6, aliases: ["paste", "copied", "pasteboard"], run: ctx => { ctx.openSearch("clipboard", ""); return { keepOpen: true }; } },
   { id: "scan-text", title: "Scan Text on Screen", description: "Drag over any part of the screen to copy the text there", icon: "screen",
     group: "Tools", order: 6.5, aliases: ["ocr", "extract text", "read text", "text from screen", "screen text", "copy text from image", "scanner"],

@@ -8,6 +8,9 @@
  *   ⌥⌘S     Save to Notebook
  *   ⌃⌘H     Censor Mode (on and off)
  *   ⇧⌘V     paste as plain text (LimaPastePlain), on any page
+ *   ⌃⌘V     clipboard history (the runtime's helper takes the same keys
+ *           in every app while history is on, so this is for when it's off
+ *           or the helper isn't running: the history explains itself)
  *   ⌘Space  the same as ⌘T when it reaches the window (Lima's global
  *           shortcut, Settings → Shortcuts, opens Lima Search instead)
  *
@@ -43,6 +46,7 @@ export const LIMA_KEYS = [
   { id: "lima-key-save-notebook", command: "cmd_limaSaveToNotebook", key: "S", modifiers: "accel,alt" },
   { id: "lima-key-censor", command: "cmd_limaCensor", key: "H", modifiers: "accel,control" },
   { id: "lima-key-paste-plain", command: "cmd_limaPastePlain", key: "V", modifiers: "accel,shift" },
+  { id: "lima-key-clipboard", command: "cmd_limaClipboard", key: "V", modifiers: "accel,control" },
   { id: "lima-key-new-tab", command: null, key: " ", modifiers: "accel" },
 ];
 
@@ -79,6 +83,9 @@ function addLimaKeys(win) {
       if (!isPrivate) lazy.LimaNotebook.capturePage(win).catch(error => lazy.failed(win, "Save to Notebook", error));
     },
     cmd_limaCensor: () => lazy.LimaCensor.toggle(),
+    cmd_limaClipboard: () => {
+      if (!isPrivate) lazy.LimaSearchPanel.open(win, "", { target: "clipboard" });
+    },
   };
   const commands = doc.createXULElement("commandset");
   commands.id = "limaCommands";

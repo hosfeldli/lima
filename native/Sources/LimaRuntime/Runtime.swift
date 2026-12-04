@@ -123,6 +123,7 @@ public final class Runtime: @unchecked Sendable {
         registerMCPApprovals()
         registerMCPTools()
         registerMCPAccess()
+        registerGoogleTokens()
         registerResearch()
         registerNoteRelations()
         registerClipboard()

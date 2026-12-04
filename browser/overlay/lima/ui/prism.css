@@ -2285,6 +2285,14 @@ button.import-undo:hover { background: color-mix(in srgb, var(--lima-signal) 26%
 :is(.google-settings, .today-settings) > .today-places { padding-block: 0; border-top: 0; }
 .settings-pane .card > :is(.google-settings, .today-settings) { padding-block: 0; }
 .today-settings .row > input[type=search] { flex: 1; min-width: 180px; }
+/* Google sign-in: "Use your own Google client" folds under the account row. */
+.google-client { margin-top: 8px; }
+.google-client > summary { cursor: pointer; font-weight: 600; font-size: var(--t-sm); }
+.google-client > p { margin: 6px 0 10px; font-size: var(--t-sm); }
+.google-client > label.row.column { display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin: 0 0 8px; }
+.google-client > label.row.column > input { width: 100%; box-sizing: border-box; text-align: start; }
+.google-client > .row { gap: 8px; }
+.google-client button.link { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
 @media (prefers-reduced-motion: no-preference) {
   .today.enter > * { animation: today-in 260ms var(--lima-ease, ease) both; }
   .today.enter > :nth-child(2) { animation-delay: 30ms; } .today.enter > :nth-child(3) { animation-delay: 60ms; }

@@ -66,6 +66,7 @@ ui-test: browser
 	python3 browser/tests/music_notes.py build/Lima.app
 	python3 browser/tests/brand_motion.py build/Lima.app
 	python3 browser/tests/google_today.py build/Lima.app
+	python3 browser/tests/google_signin.py build/Lima.app
 	python3 browser/tests/glance_popups.py build/Lima.app
 	python3 browser/tests/sidebar_popups.py build/Lima.app
 	python3 browser/tests/app_lock.py build/Lima.app

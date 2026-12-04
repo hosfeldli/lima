@@ -356,6 +356,12 @@ def shortcuts(run):
     for value in ("ctrl+cmd+e", "cmd+shift+2"):
         run.set("Scan Text shortcut", value)
         run.check(run.observe("shortcuts")["extract"]["shortcut"] == value, f"Scan Text shortcut → {value}")
+    listed = run.content("""
+      const terms = [...document.querySelectorAll(".shortcut-list dt")];
+      return Object.fromEntries(terms.map(term => [term.textContent, term.nextElementSibling?.textContent]));
+    """)
+    run.check(listed.get("Clipboard history, in Lima or any app") == "⌃⌘V" and listed.get("Paste as plain text") == "⇧⌘V"
+              and "⌥⌘V" not in listed.values(), f"Shortcuts lists clipboard history on ⌃⌘V ({listed})")
 
 
 def privacy(run):
