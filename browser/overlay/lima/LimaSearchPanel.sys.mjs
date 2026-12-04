@@ -3,7 +3,7 @@ import { emptySections, rankCommands } from "resource://lima/ui/commands.sys.mjs
 import { buildSchemaForm, defaultValues, pruneValues } from "resource://lima/ui/schema-form.sys.mjs";
 import { SETTINGS, settingLabel, settingSchema } from "resource://lima/ui/settings-index.sys.mjs";
 import {
-  INITIAL_LIMIT, ResultSet, SCOPES, TARGETS, WEB_LIMIT, navigationURL, openTabMatch,
+  INITIAL_LIMIT, ResultSet, SCOPES, TARGETS, WEB_LIMIT, classifyIntent, likeTerms, navigationURL, openTabMatch, parseShortcuts, parseTimeFilter, shortcutMatch,
   parseQuery, partialScopes, recentDestinations, scopeLabel, suggestionParts,
 } from "resource://lima/ui/search-ranking.sys.mjs";
 import { CALCULATING_TOOLS, looksLikeCurrency, nativeTool } from "resource://lima/ui/search-tools.sys.mjs";
@@ -40,7 +40,7 @@ export const PREFS = {
   source: name => `lima.search.sources.${name}`,
   tools: "lima.search.tools", recent: "lima.search.recent", webSuggestions: "lima.search.webSuggestions",
   dimming: "lima.search.dimming", suggest: "browser.search.suggest.enabled", rates: "lima.search.currencyRates",
-  calculations: "lima.calculator.history",
+  calculations: "lima.calculator.history", shortcuts: "lima.search.shortcuts",
 };
 
 /** Recent calculations (⌘K → Calculator), kept in the profile and never
@@ -238,6 +238,7 @@ class Panel {
     const started = this.win.performance.now();
     this.metrics = {};
     this.setMode(mode);
+    this.loadKeywords();
     this.selectedEngine().then(async engine => {
       this.engineName = engine?.name;
       this.engineIcon = await Promise.resolve(engine?.getIconURL?.(16)).catch(() => null) || null;
@@ -495,6 +496,13 @@ class Panel {
     });
     if (target === "files" || (!target && sourceOn("files"))) run(() => this.fileRows(text).then(local), 2500);
     if (target === "history" || target === "bookmarks" || (!target && sourceOn("history"))) run(() => this.historyRows(text, { bookmarksOnly: target === "bookmarks", limit: target ? 30 : 12 }).then(local));
+    // "github yesterday", "notes from last week": the same places, in that time.
+    const when = !this.private && (!target || ["history", "bookmarks", "notes"].includes(target)) ? parseTimeFilter(text) : null;
+    if (when && target !== "notes" && (target || sourceOn("history"))) {
+      run(() => this.historyRows(when.text, { ...when, bookmarksOnly: target === "bookmarks", limit: target ? 30 : 8 })
+        .then(rows => local(rows.map(row => ({ ...row, key: `when:${row.url}`, score: 900 })))));
+    }
+    if (when && (target === "notes" || (!target && sourceOn("notes")))) run(() => this.notesInRange(when).then(local));
     if (suggest) run(() => this.webRows(text, webLimit).then(rows => {
       if (generation !== this.generation) return;
       this.set.setWeb(rows);
@@ -520,6 +528,41 @@ class Panel {
 
   webSubtitle() { return `Search with ${this.engineName ?? "your search engine"}`; }
 
+  /** Search engine keywords (@wikipedia, or one you set in Firefox's search
+   * settings) and bookmark keywords, read once per open so Best Match can
+   * use them synchronously. Your own shortcuts come from Settings. */
+  loadKeywords() {
+    const generation = this.openGeneration;
+    Promise.resolve(Services.search.getVisibleEngines()).then(engines => {
+      this.engineKeywords = engines.flatMap(engine => (engine.aliases ?? []).map(keyword => ({ keyword, engine })));
+    }).catch(() => {});
+    if (this.private) { this.bookmarkKeywords = []; return; }
+    lazy.PlacesUtils.promiseDBConnection().then(db => db.executeCached(
+      "SELECT k.keyword, h.url FROM moz_keywords k JOIN moz_places h ON h.id = k.place_id LIMIT 500")).then(rows => {
+      this.bookmarkKeywords = rows.map(row => ({ keyword: String(row.getResultByName("keyword")).toLowerCase(), url: row.getResultByName("url") }))
+        .filter(item => /^https?:/i.test(item.url));
+      if (generation === this.openGeneration && this.isOpen && this.input.value) this.query();
+    }).catch(() => { this.bookmarkKeywords = []; });
+  }
+
+  shortcutRow(text) {
+    let shortcuts = [];
+    try { shortcuts = parseShortcuts(Services.prefs.getStringPref(PREFS.shortcuts, "")); } catch {}
+    const found = shortcutMatch(text, { shortcuts, bookmarks: this.bookmarkKeywords ?? [], engines: this.engineKeywords ?? [] });
+    if (!found) return null;
+    if (found.kind === "engine") {
+      return { key: `keyword:${found.keyword}`, icon: "search", title: found.query, subtitle: `Search ${found.engine.name} · “${found.keyword}”`, action: "Search",
+        browser: true, url: null, run: () => {
+          const submission = found.engine.getSubmission(found.query);
+          if (submission?.uri) this.openURL(submission.uri.spec, submission.postData);
+        } };
+    }
+    let host = found.url;
+    try { host = new URL(found.url).host.replace(/^www\./, ""); } catch {}
+    return { key: `shortcut:${found.url}`, icon: "globe", title: host, subtitle: `${found.kind === "bookmark" ? "Bookmark keyword" : "Website shortcut"} “${found.keyword}” · ${found.url}`,
+      url: found.url, action: "Open", browser: true, run: () => this.openURL(found.url) };
+  }
+
   webRow(text) {
     return { key: "web", icon: "search", image: this.engineIcon, title: `Search the web for “${text}”`, subtitle: this.webSubtitle(),
       action: "Search", run: () => this.webSearch(text), browser: true, url: null };
@@ -535,13 +578,18 @@ class Panel {
     }
     if (target === "web") return [this.webRow(text)];
     const rows = [];
+    // Your website shortcuts and search keywords ("gh", "w lima") mean exactly what you set.
+    const shortcut = this.shortcutRow(text);
+    if (shortcut) return [shortcut, this.webRow(text)];
     // A deterministic answer (2100 / 2, 5 km to mi) is the best match.
     const tool = this.toolRow(text);
     if (tool) rows.push(tool);
     const url = navigationURL(text);
     // An open tab you mean (its address, its site, or its title) comes
     // first as Switch to Tab, so Return doesn't open a duplicate.
-    const match = (url || !tool) && sourceOn("tabs") ? openTabMatch(text, this.tabRows(text)) : null;
+    let match = (url || !tool) && sourceOn("tabs") ? openTabMatch(text, this.tabRows(text)) : null;
+    // A question is for the web even when a tab's title starts the same way.
+    if (match?.by === "title" && classifyIntent(text) === "question") match = null;
     if (match) rows.unshift({ ...match.tab, switchTo: true, subtitle: `Switch to tab · ${match.tab.host || match.tab.url}` });
     if (url) {
       if (!match) {
@@ -657,6 +705,21 @@ class Panel {
       });
   }
 
+  /** Notes changed in a time range ("notes yesterday"), matching any words left. */
+  async notesInRange({ text, since, until, label }) {
+    const notes = await lazy.LimaBridge.request("notes.list").catch(() => []);
+    const words = likeTerms(text);
+    return notes.filter(note => !note.trashed && !note.archived && ms(note.modifiedAt) >= since && ms(note.modifiedAt) < until)
+      .filter(note => words.every(word => `${note.title ?? ""} ${note.preview ?? note.excerpt ?? ""}`.toLowerCase().includes(word)))
+      .slice(0, 8).map(note => {
+        const url = `about:lima?note=${encodeURIComponent(note.id)}`;
+        // Scored as a strong match: the time phrase was the question.
+        return { key: `note:${note.id}`, kind: "note", icon: note.kind === "canvas" ? "canvas" : "note", title: note.title || "Untitled", url,
+          subtitle: `Note · edited ${label.toLowerCase()}`, score: 900, lastUsed: ms(note.modifiedAt), action: "Open",
+          run: () => lazy.LimaTabs.openOrFocus(this.win, url) };
+      });
+  }
+
   /** Firefox's find bar on the current page, already searching for `text`. */
   async findInPage(text) {
     this.close();
@@ -700,25 +763,35 @@ class Panel {
         action: "Search", browser: true, run: () => this.webSearch(entry.value) }));
   }
 
-  async historyRows(text, { bookmarksOnly = false, limit = 12 } = {}) {
+  async historyRows(text, { bookmarksOnly = false, limit = 12, since = null, until = null, label = null } = {}) {
     if (this.private) return [];
     const db = await lazy.PlacesUtils.promiseDBConnection();
-    // Gecko refuses a LIKE followed by anything but a binding (even a binding
-    // named :like), so each pattern is one.
-    const like = `%${text.replace(/[\\%_]/g, c => `\\${c}`)}%`;
+    // Every word must appear, in the title or the address, in any order
+    // ("lima github" finds "GitHub - lima"). Gecko refuses a LIKE followed by
+    // anything but a binding, so each pattern is one.
+    const terms = likeTerms(text);
+    const params = { lima: "about:lima%" };
+    const where = terms.map((term, i) => {
+      params[`p${i}`] = `%${term.replace(/[\\%_]/g, c => `\\${c}`)}%`;
+      return `(h.title LIKE :p${i} ESCAPE '\\' OR h.url LIKE :p${i} ESCAPE '\\')`;
+    });
+    // A time in the query ("yesterday", "last week"): visits in that range, newest first.
+    const timed = Number.isFinite(since) && Number.isFinite(until);
+    if (timed) { params.since = since * 1000; params.until = until * 1000; }
     const rows = await db.executeCached(
-      `SELECT h.url, h.title, h.frecency, h.last_visit_date, (SELECT 1 FROM moz_bookmarks b WHERE b.fk = h.id LIMIT 1) AS bookmarked
-         FROM moz_places h
-        WHERE h.hidden = 0 AND h.url NOT LIKE :lima AND (h.title LIKE :pattern ESCAPE '\\' OR h.url LIKE :pattern ESCAPE '\\')
+      `SELECT h.url, h.title, h.frecency, ${timed ? "MAX(v.visit_date)" : "h.last_visit_date"} AS last_visit_date,
+              (SELECT 1 FROM moz_bookmarks b WHERE b.fk = h.id LIMIT 1) AS bookmarked
+         FROM moz_places h ${timed ? "JOIN moz_historyvisits v ON v.place_id = h.id AND v.visit_date >= :since AND v.visit_date < :until" : ""}
+        WHERE h.hidden = 0 AND h.url NOT LIKE :lima ${where.map(clause => `AND ${clause}`).join(" ")}
           ${bookmarksOnly ? "AND EXISTS (SELECT 1 FROM moz_bookmarks b WHERE b.fk = h.id)" : ""}
-        ORDER BY bookmarked DESC, h.frecency DESC LIMIT ${Math.max(1, Math.min(50, limit))}`, { pattern: like, lima: "about:lima%" });
+        ${timed ? "GROUP BY h.id ORDER BY last_visit_date DESC" : "ORDER BY bookmarked DESC, h.frecency DESC"} LIMIT ${Math.max(1, Math.min(50, limit))}`, params);
     return rows.map(row => {
       const url = row.getResultByName("url");
       const bookmarked = !!row.getResultByName("bookmarked");
       let host = url;
       try { host = new URL(url).host.replace(/^www\./, ""); } catch {}
       return { key: `hist:${url}`, kind: bookmarked ? "bookmark" : "history", icon: bookmarked ? "bookmark" : "history",
-        title: row.getResultByName("title") || url, url, subtitle: `${bookmarked ? "Bookmark" : "Recent website"} · ${host}`, action: "Visit", browser: true,
+        title: row.getResultByName("title") || url, url, subtitle: `${label ? `Visited ${label.toLowerCase()}` : bookmarked ? "Bookmark" : "Recent website"} · ${host}`, action: "Visit", browser: true,
         frecency: row.getResultByName("frecency"), lastUsed: (row.getResultByName("last_visit_date") ?? 0) / 1000,
         run: () => this.openURL(url) };
     });

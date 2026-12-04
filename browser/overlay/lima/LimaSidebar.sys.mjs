@@ -403,7 +403,7 @@ export function saveFolderToNotebook(win, folder) {
   return saveTabsToNotebook(win, folder.tabs, folder.label);
 }
 
-async function saveTabsToNotebook(win, tabs, title) {
+export async function saveTabsToNotebook(win, tabs, title) {
   if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return;
   const links = [];
   for (const tab of tabs) {
@@ -1357,7 +1357,7 @@ const cleanupModule = () => ChromeUtils.importESModule("resource://lima/LimaBrow
 const plural = (number, noun = "tab") => `${number} ${noun}${number === 1 ? "" : "s"}`;
 
 /** Undoes a cleanup, and says if something you've changed since was left. */
-async function undoCleanup(win, id) {
+export async function undoCleanup(win, id) {
   const { restored = 0, kept } = await cleanupModule().undo(win, id);
   showSidebarNotice(win, { title: restored ? `${plural(restored)} back` : "Undone", detail: kept ? `${kept} changed since, left as ${kept === 1 ? "it is" : "they are"}` : "" });
 }

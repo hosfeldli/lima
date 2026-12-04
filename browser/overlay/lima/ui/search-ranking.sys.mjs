@@ -305,6 +305,155 @@ export function rankLocal(query, items, now = Date.now()) {
   return dedupe(scored).sort((a, b) => b.rank - a.rank || a.arrival - b.arrival);
 }
 
+// MARK: Website shortcuts and search keywords
+
+const KEYWORD = /^[\p{L}\p{N}@!._-]{1,24}$/u;
+
+/** Your website shortcuts, one per line: "gh github.com" or
+ * "w https://en.wikipedia.org/wiki/%s" (%s is what you type after it).
+ * Returns [{ keyword, url }] and skips lines that aren't one. */
+export function parseShortcuts(text) {
+  const seen = new Set();
+  const out = [];
+  for (const line of String(text ?? "").split(/\r?\n/)) {
+    const [keyword, address] = line.trim().split(/\s+/, 2);
+    if (!keyword || !address || !KEYWORD.test(keyword) || seen.has(keyword.toLowerCase())) continue;
+    const url = /^[a-z][\w+.-]*:/i.test(address) ? address : `https://${address}`;
+    try {
+      const parsed = new URL(url.replace(/%s/g, "x"));
+      if (!/^https?:$/.test(parsed.protocol) || !(parsed.hostname.includes(".") || parsed.hostname === "localhost")) continue;
+    } catch { continue; }
+    seen.add(keyword.toLowerCase());
+    out.push({ keyword: keyword.toLowerCase(), url });
+    if (out.length >= 200) break;
+  }
+  return out;
+}
+
+export const formatShortcuts = list => (list ?? []).map(({ keyword, url }) => `${keyword} ${url.replace(/^https:\/\//, "")}`).join("\n");
+
+/** What a typed keyword means. `shortcuts` are yours ({ keyword, url }),
+ * then bookmark keywords (same shape, `kind: "bookmark"`), then search
+ * engine keywords ({ keyword, engine }). A shortcut alone opens its site; a
+ * keyword and words fill %s or search that engine. Returns { kind, keyword,
+ * url } or { kind: "engine", keyword, engine, query }, or null. */
+export function shortcutMatch(text, { shortcuts = [], bookmarks = [], engines = [] } = {}) {
+  const typed = String(text ?? "").trim();
+  const match = typed.match(/^(\S+)(?:\s+([\s\S]+))?$/);
+  if (!match) return null;
+  const keyword = match[1].toLowerCase(), rest = match[2]?.trim() ?? "";
+  for (const [list, kind] of [[shortcuts, "site"], [bookmarks, "bookmark"]]) {
+    const found = list.find(item => item.keyword === keyword);
+    if (!found) continue;
+    const filled = found.url.includes("%s");
+    if (rest && !filled) continue;
+    if (!rest && filled) {
+      try { return { kind, keyword, url: new URL(found.url.replace(/%s/g, "")).origin + "/" }; } catch { continue; }
+    }
+    return { kind, keyword, url: found.url.replace(/%s/g, encodeURIComponent(rest).replace(/%20/g, "+")) };
+  }
+  if (rest) {
+    const engine = engines.find(item => item.keyword.toLowerCase() === keyword);
+    if (engine) return { kind: "engine", keyword, engine: engine.engine, query: rest };
+  }
+  return null;
+}
+
+// MARK: Time in a query
+
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const startOfDay = date => { const out = new Date(date); out.setHours(0, 0, 0, 0); return out; };
+const addDays = (date, days) => { const out = new Date(date); out.setDate(out.getDate() + days); return out; };
+
+/** A time phrase at the start or end of a query ("yesterday", "last week",
+ * "this morning", "3 days ago", "on monday", "in november"), split off for
+ * history and notes: { text, since, until, label } in local time, or null.
+ * The rest of Search still sees the whole query. */
+export function parseTimeFilter(raw, now = new Date()) {
+  const text = String(raw ?? "").trim();
+  if (!text || text.length > 200) return null;
+  const today = startOfDay(now);
+  const day = 86_400_000;
+  const phrases = [
+    [/today/, () => [today, now, "Today"]],
+    [/yesterday/, () => [addDays(today, -1), today, "Yesterday"]],
+    [/this morning/, () => [today, new Date(+today + 12 * 3600_000), "This morning"]],
+    [/this afternoon/, () => [new Date(+today + 12 * 3600_000), new Date(+today + 18 * 3600_000), "This afternoon"]],
+    [/(?:this evening|tonight)/, () => [new Date(+today + 17 * 3600_000), addDays(today, 1), "This evening"]],
+    [/last night/, () => [new Date(+addDays(today, -1) + 17 * 3600_000), new Date(+today + 5 * 3600_000), "Last night"]],
+    [/this week/, () => [addDays(today, -((today.getDay() + 6) % 7)), now, "This week"]],
+    [/last week/, () => { const monday = addDays(today, -((today.getDay() + 6) % 7)); return [addDays(monday, -7), monday, "Last week"]; }],
+    [/this month/, () => [new Date(today.getFullYear(), today.getMonth(), 1), now, "This month"]],
+    [/last month/, () => [new Date(today.getFullYear(), today.getMonth() - 1, 1), new Date(today.getFullYear(), today.getMonth(), 1), "Last month"]],
+    [/(?:past|last) (\d{1,3}) days/, n => [new Date(+now - Number(n) * day), now, `Past ${n} days`]],
+    [/(\d{1,3}|a|one|two|three) (day|week)s? ago/, (n, unit) => {
+      const count = { a: 1, one: 1, two: 2, three: 3 }[n] ?? Number(n);
+      const start = addDays(today, -count * (unit === "week" ? 7 : 1));
+      return [start, addDays(start, unit === "week" ? 7 : 1), `${count} ${unit}${count === 1 ? "" : "s"} ago`];
+    }],
+    [new RegExp(`(?:on |last )?(${WEEKDAYS.join("|")})`), name => {
+      const back = (today.getDay() - WEEKDAYS.indexOf(name) + 7) % 7 || 7;
+      const start = addDays(today, -back);
+      return [start, addDays(start, 1), name[0].toUpperCase() + name.slice(1)];
+    }],
+  ];
+  const lower = text.toLowerCase();
+  for (const [pattern, range] of phrases) {
+    const at = lower.match(new RegExp(`^(?:from |visited |opened )?${pattern.source}(?:\\s+|$)|\\s+(?:from |on |visited |opened )?${pattern.source}$`));
+    if (!at) continue;
+    const groups = at.slice(1).filter(group => group !== undefined);
+    const [since, until, label] = range(...groups);
+    const rest = (text.slice(0, at.index) + " " + text.slice(at.index + at[0].length)).replace(/\s+/g, " ").trim();
+    return { text: rest, since: +since, until: +until, label };
+  }
+  return null;
+}
+
+// MARK: Intent
+
+const QUESTION = /^(?:who|what|when|where|why|how|which|is|are|can|could|does|do|did|should|will|would)\b.*\s\S/i;
+const COMMAND_VERBS = /^(?:new|open|close|clear|clean|show|hide|turn|toggle|set|use|change|save|copy|paste|format|convert|generate|make|reopen|import|export|mute|play|pause|lock|start|stop|run|add|remove|move|group|bookmark|find|compare|count|hash|encode|decode|sort|test)\b/i;
+
+/** What someone typing `text` most likely wants, without any model:
+ * "navigate" (an address), "calculate" (a sum or conversion, `answer`
+ * known), "command" (a verb Lima has commands for), "question" (a web
+ * question), or "lookup" (a name: tabs, notes, history first). */
+export function classifyIntent(text, { answer = false } = {}) {
+  const value = String(text ?? "").trim();
+  if (!value) return "lookup";
+  if (navigationURL(value)) return "navigate";
+  if (answer) return "calculate";
+  if (/\?$/.test(value) || QUESTION.test(value)) return "question";
+  if (COMMAND_VERBS.test(value) && value.split(/\s+/).length <= 5) return "command";
+  return "lookup";
+}
+
+// MARK: Rank fusion
+
+/** Reciprocal rank fusion: lists ranked by different measures (bm25,
+ * trigram, recency) merged by summing 1 / (k + rank). `keyOf` names an
+ * item. Returns [{ item, score }], best first; ties keep first-seen order. */
+export function fuseRanks(lists, { k = 60, keyOf = item => item.key } = {}) {
+  const scores = new Map();
+  let order = 0;
+  for (const list of lists) {
+    list.forEach((item, rank) => {
+      const key = keyOf(item);
+      const entry = scores.get(key) ?? { item, score: 0, order: order++ };
+      entry.score += 1 / (k + rank + 1);
+      scores.set(key, entry);
+    });
+  }
+  return [...scores.values()].sort((a, b) => b.score - a.score || a.order - b.order).map(({ item, score }) => ({ item, score }));
+}
+
+/** Words for a SQL LIKE search: each word must appear (in the title or
+ * the address), at most four, longest first. */
+export function likeTerms(text) {
+  const terms = [...new Set(String(text ?? "").trim().toLowerCase().split(/\s+/).filter(Boolean))];
+  return terms.sort((a, b) => b.length - a.length).slice(0, 4);
+}
+
 /** Empty query: the last meaningful destinations, at most four. Unfinished
  * work (a running chat) outranks plain recency. */
 export function recentDestinations(items, limit = EMPTY_LIMIT, now = Date.now()) {
