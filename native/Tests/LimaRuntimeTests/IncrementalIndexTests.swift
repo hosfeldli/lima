@@ -7,6 +7,8 @@ import Testing
 /// replaced or removed, never the whole index rebuilt.
 @Test(.timeLimit(.minutes(1))) func theSearchIndexUpdatesOneNoteAtATime() async throws {
     let (runtime, dir) = try await openRuntime()
+    // Words only: by meaning, "quagga" would still (rightly) find a zebra.
+    runtime.search.index.semantic = nil
     defer { try? FileManager.default.removeItem(at: dir) }
     let keys: @Sendable (String) async -> [String] = { query in await runtime.search.search(query, source: "note").results.map(\.key) }
     let note = try await runtime.notes.create(title: "Zebra crossing", kind: .classic, markdown: "quagga")
