@@ -52,11 +52,22 @@ function canGroup(tab) {
     !tab.closest("zen-folder:is([lima-notebook], [lima-section])");
 }
 
+/** A tab can be dropped onto a folder row from a temporary group (a
+ * Cleanup group) too, not only when loose or in another folder. */
+function canFile(tab) {
+  const group = tab.group;
+  if (group && !group.isZenFolder && !group.hasAttribute?.("split-view-group")) {
+    return !tab.closing && !tab.splitView && !tab.splitview && !tab.hasAttribute("zen-essential") &&
+      !tab.hasAttribute("zen-empty-tab") && !tab.hasAttribute("zen-glance-tab") && !tab.hasAttribute("zen-live-folder-item-id");
+  }
+  return canGroup(tab);
+}
+
 function dropTarget(win, event, sources) {
   if (!sources.length) return null;
   const label = event.target.closest?.(FOLDER_ROW);
   const folder = label?.parentElement;
-  if (allowsFolderRules(folder) && sources.every(canGroup) && sources.some(tab => tab.group !== folder)) {
+  if (allowsFolderRules(folder) && sources.every(canFile) && sources.some(tab => tab.group !== folder)) {
     const space = folder.getAttribute("zen-workspace-id");
     const { top, height } = win.windowUtils.getBoundsWithoutFlushing(label);
     const position = (event.clientY - top) / height;
