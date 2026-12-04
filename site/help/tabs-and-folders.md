@@ -65,6 +65,24 @@ Copied a link? Press ⌘V when nothing you can type in is selected (for example 
 ## Switch tabs
 Use ⌘1 to ⌘8 for the first tabs, ⌘9 for the last, and ⌃Tab or ⌃⇧Tab to cycle. To jump to any open tab, press ⌘T and type part of its title or address.
 
+**Recent tabs:** hold ⌃ after pressing Tab and your last eight tabs appear as pictures, most recent first, like ⌘Tab for apps. Press Tab again (or ⇧Tab) to move along, and let go of ⌃ to switch; Esc stays where you are. A quick ⌃Tab still moves to the next tab. To turn it off, clear **Hold ⌃Tab to see your recent tabs** in Settings → Browsing → Advanced.
+
+**Find in the sidebar:** with a tab in the sidebar focused (press ⌃F6 or click the sidebar's empty space), start typing. Tabs and folders that don't match fade back; ↑ and ↓ move between matches, Return switches, ⌘A selects every match (then Group Tabs, Move to Folder or ⌘W), and Esc stops. **Find in Sidebar** is in ⌘K too.
+
+## What a tab row shows
+A row shows at most one small sign at its end, the most important first: a camera, microphone or screen in green while the page is in a call, the sound button while it plays, a ring round the icon while it loads, a clock when it's just back from snooze (it glows lime until you look at it), and a spark for a page Lima learned you come back to (only with **Learn from how I organize** on). An unloaded tab is a little dimmer. Point at the row and its close button takes the sign's place.
+
+**Folder colour strips:** give a folder a colour (right-click → **Folder Color**) and turn on **Show a thin colour strip beside coloured folders and their tabs** in Settings → Appearance → Advanced, and the folder and its tabs carry a thin edge in that colour, so a long sidebar scans at a glance.
+
+## Learned folder suggestions
+With **Learn from how I organize** on, a new tab that looks like ones you usually file shows a small question once its page loads, such as "Move to Development?". Click **Move** to file it; anything else leaves it where it is. Lima never moves a tab by itself, asks about a site at most once a day, and never in a private window.
+
+## On battery
+On battery or in Low Power Mode, Lima unloads idle background tabs sooner (the heaviest first, never a call or a page playing sound), pauses Browsing Rewind's page pictures and the music notes, and says so once. Turn it off with **On battery or in Low Power Mode, unload idle tabs sooner and pause page pictures** in Settings → Browsing → Advanced.
+
+## Trackpad
+On a Mac with a Force Touch trackpad, you feel a light tap when a tab snaps into a folder, a group forms or a split view locks in. It follows **Force Click and haptic feedback** in System Settings → Trackpad.
+
 ## When you restart
 Your Essentials, pinned tabs, folders, temporary tabs and split views come back when you quit and open Lima again. Lima opens on a new tab, as Zen does; to open on the tab you were on, turn on **Open on the tab you were on, instead of a new tab** in Settings → General.
 
@@ -72,7 +90,7 @@ Your Essentials, pinned tabs, folders, temporary tabs and split views come back 
 Turn on **Let your iPhone and iPad pick up the page you're on** in Settings → Browsing → Advanced. While you're using Lima, the page in your front window then appears in the app switcher (or Dock) of your iPhone and iPad signed in to the same Apple Account, and opens there in Safari. Private windows and Lima's own pages are never offered. Handoff must be on in System Settings → General → AirDrop & Handoff on both devices. Pages handed off from your iPhone or iPad open in Lima when it's your default browser.
 
 ## Glance
-Glance shows a link over the page you're on. Press Esc to close it, or ⌘O to keep it as an ordinary tab; both work while the page or the sidebar has focus, and both are in ⌘K (**Close Glance**, **Open Glance as Tab**). The buttons beside a Glance close it, keep it as a tab, or open it in a split view.
+Glance shows a link over the page you're on: Shift-click a link and it grows out of the link, and shrinks back to it when you close it. ⌘-click still opens a background tab. To make Shift-click open a new window instead, clear **Shift-click opens links in Glance** in Settings → Browsing → Advanced. Press Esc to close it, or ⌘O to keep it as an ordinary tab; both work while the page or the sidebar has focus, and both are in ⌘K (**Close Glance**, **Open Glance as Tab**). The buttons beside a Glance close it, keep it as a tab, or open it in a split view.
 
 ## Website shortcuts
 Give a site a short word, such as `gh` for github.com, and type just that word in the address field or Lima Search to go there. If the site is already open, Return switches to its tab. Add shortcuts in Settings → Browsing → Website shortcuts, or with **Add Website Shortcut…** in ⌘K, which suggests the site you're on. A shortcut only works on its own, so `gh issues` is still an ordinary search.
@@ -81,7 +99,7 @@ Give a site a short word, such as `gh` for github.com, and type just that word i
 To compare two pages side by side, right-click a tab in a split view and choose **Scroll Together**, or use **Scroll Split View Together** in ⌘K. Scrolling one page then scrolls the other by the same distance. Choose **Stop Scrolling Together** to scroll them separately again. It lasts as long as the split, and comes back after you quit and reopen Lima.
 
 ## Tab previews
-Turn on **Tab Previews** (Settings → Appearance, or "tab previews" in ⌘K) to see a picture of a tab when the pointer rests on it. An unloaded tab shows the picture Lima kept the last time you saw it, so it stays unloaded. Private windows don't show pictures of unloaded tabs.
+Turn on **Tab Previews** (Settings → Appearance, or "tab previews" in ⌘K) to see a picture of a tab when the pointer rests on it. An unloaded tab shows the picture Lima kept the last time you saw it, so it stays unloaded. Under the title, one small line says when you last looked at the tab, how much energy its page is using (low, some or high, from your Mac's own counters) and whether it just came back from snooze. Private windows don't show pictures of unloaded tabs.
 
 ## Site settings
 The site controls at the end of the address field show the site's permissions. Its ⋯ menu has **Reset Site Settings**, which puts this site's permissions, zoom and search-page cleanup back to their defaults, with Undo. Cookies and site data stay; **Clear Cookies and Site Data** in the same menu removes them. **Reset Site Settings** is in ⌘K too.

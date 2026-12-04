@@ -141,16 +141,20 @@ Items:
 - [ ] MCP: one switch, one disclaimer, one-click installs, the three-part Integrations page.
 - [ ] One Lima Search surface; the tutorial on demand; coach-mark Welcome Tour.
 - [ ] Censor Mode locked (unlock to turn off, remembers the method, survives restart).
-- [ ] Shift-click opens Glance (it grows from the link).
+- [x] Shift-click opens Glance (it grows from the link). Zen's own ⇧ key, kept by Lima as a setting (Browsing → Advanced); Glance grows from the link and shrinks back; ⌘-click and ⌥-click unchanged (`tabs_sidebar.py`).
 - [ ] Document viewers (Word, Excel, slides, Markdown, EPUB, HEIC, code, ZIP) with one viewer bar, and the file types registered.
 - [ ] Built-in ad blocking (uBlock Origin), with "Ads blocked" in the site panel and parity checks.
 - [ ] New group flash, Settings animations, and one signal light component.
+  - [x] Sidebar stream: the signal light (`ui/signal.sys.mjs`, `LimaSignal`; flash, glow, check; API in DESIGN.md), the new group flash from Cleanup and Group Tabs, the rule match and a snoozed tab's glow on it.
 - [ ] Scan Text shortcut (⇧⌘2) and the floating card; toasts close on action or after 10 s.
 - [ ] Music notes in an overlay, beat-accurate, following the tempo when the audio can't be read.
 - [ ] Recipe chip, and the recipe timeline on one line.
 - [ ] Note share sheet.
 - [ ] Today: the What Lima learned card with the living network.
-- [ ] Calmer Tabs header.
+- [x] Calmer Tabs header. One 24 px Cleanup button with a hairline, 11 px semibold muted weights, a count pill, aligned edges, 28 px tall, 8 px gaps; the arrow's four-item menu.
 - [ ] Advanced techniques 1.1–1.9 (the Mac runner and hardware checks need Liam's hardware).
+  - [x] Sidebar stream: 1.2 speculative loading (hover and highlighted result pre-connect; Back from the back-forward cache checked), 1.3 content-aware duplicates (canonical, og:url, SimHash), 1.4 energy-aware tabs (requestProcInfo; heaviest unload first; energy in the preview), 1.7 instant first paint on restore (`startup_bench.py` reports `firstRowsMs`).
 - [ ] Visuals 2.1, 2.3–2.9.
+  - [x] Sidebar stream: 2.4 tab hover previews (last visited, energy and snooze in the preview's one line).
 - [ ] Suggested additions (visual improvements and functions).
+  - [x] Sidebar stream: one signal light, one set of tab-row states, folder colour strips, trackpad feedback (needs a person to feel it), find in the sidebar, the recent-tabs switcher (hold ⌃Tab), low-power awareness, learned folder suggestions on new tabs.
