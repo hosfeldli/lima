@@ -293,3 +293,20 @@ test("an open tab you mean becomes Switch to Tab: by address, by site, or by tit
   assert.equal(match("ogle"), null);
   assert.equal(openTabMatch("git", []), null);
 });
+
+test("ranking only the rows that can show gives the same top rows as ranking everything", async () => {
+  const { rankLocal: rank } = await import("../overlay/lima/ui/search-ranking.sys.mjs");
+  const kinds = ["tab", "bookmark", "history", "note", "command"];
+  const items = Array.from({ length: 3000 }, (_, index) => ({
+    key: `k${index}`, kind: kinds[index % kinds.length],
+    title: `Page ${index % 7 ? "github" : "gitlab"} ${index % 13} notes`,
+    url: `https://site${index % 400}.example/${index % 3 ? "a" : "b"}`,
+    lastUsed: 1_700_000_000_000 - index * 1000, frecency: index % 50,
+  }));
+  for (const query of ["g", "gi", "github", "githbu", "notes 4"]) {
+    const all = rank(query, items, 1_700_000_100_000);
+    const top = rank(query, items, 1_700_000_100_000, 40);
+    const strip = rows => rows.slice(0, 40).map(({ key, rank: score, sources, subtitle }) => ({ key, score, sources, subtitle }));
+    assert.deepEqual(strip(top), strip(all), query);
+  }
+});

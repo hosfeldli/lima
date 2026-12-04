@@ -151,7 +151,7 @@ function derive(title, url) {
   const name = String(title ?? "");
   const t = name.toLowerCase();
   const address = String(url ?? "").toLowerCase();
-  item = { title, t, address, host: hostOf(address), name, parts: null, lowerParts: null, initials: null, capitals: null };
+  item = { title, t, address, host: hostOf(address), name, parts: null, lowerParts: null, initials: null, capitals: null, slipWords: null };
   if (derived.size >= DERIVED_LIMIT) derived.clear();
   derived.set(key, item);
   return item;
@@ -163,6 +163,17 @@ function prepareMatcher(query) {
   const q = String(query ?? "").trim().toLowerCase();
   if (!q) return () => 0;
   const terms = q.split(/\s+/);
+  // Words repeat across thousands of titles, so each word's one-slip answer
+  // is worked out once per query.
+  const slips = new Map(terms.map(term => [term, new Map()]));
+  const near = (term, word) => {
+    // The cheap first-letters test rules out most words without a lookup.
+    if (!word || term.length > 2 && term[0] !== word[0] && term[1] !== word[1] && term[0] !== word[1] && term[1] !== word[0]) return false;
+    const seen = slips.get(term);
+    let known = seen.get(word);
+    if (known === undefined) seen.set(word, known = nearly(term, word));
+    return known;
+  };
   return (title = "", url = "") => {
     const item = derive(title, url);
     const { t, address, host } = item;
@@ -186,9 +197,8 @@ function prepareMatcher(query) {
     }
     // One slip per word: "gooogle", "lmia", "recipie".
     if (q.length >= 4) {
-      let words;
       if (terms.every(term => term.length < 4 ? t.includes(term)
-        : (words ??= [...lowerPartsOf(item), host.split(".")[0]]).some(word => nearly(term, word)))) return 32;
+        : (item.slipWords ??= [...new Set([...lowerPartsOf(item), host.split(".")[0]])]).some(word => near(term, word)))) return 32;
     }
     return 0;
   };
@@ -225,8 +235,18 @@ function hostOf(url) {
 }
 
 /** Key used to merge rows that point at the same page. */
+const normalized = new Map();
 export function normalizeURL(url) {
   if (!url) return null;
+  let key = normalized.get(url);
+  if (key === undefined) {
+    if (normalized.size >= DERIVED_LIMIT) normalized.clear();
+    normalized.set(url, key = normalizeOnce(url));
+  }
+  return key;
+}
+
+function normalizeOnce(url) {
   return String(url).trim().toLowerCase()
     .replace(/^https?:\/\/(www\.)?/, "")
     .replace(/#.*$/, "")
@@ -293,17 +313,46 @@ function mergedSubtitle(item) {
   return [where, ...labels.slice(1).filter(label => label !== "History")].join(" · ");
 }
 
-/** Scores, merges and orders local candidates. Ties keep arrival order. */
-export function rankLocal(query, items, now = Date.now()) {
-  // Copy only what matches: most candidates don't.
-  const scored = [];
+/** Scores, merges and orders local candidates. Ties keep arrival order.
+ * With a `limit`, only the best rows are built: candidates are ordered by
+ * score first, and a row's lower-ranked copies still merge into it. */
+export function rankLocal(query, items, now = Date.now(), limit = Infinity) {
   const match = prepareMatcher(query);
+  if (!Number.isFinite(limit)) {
+    // Copy only what matches: most candidates don't.
+    const scored = [];
+    for (let arrival = 0; arrival < items.length; arrival++) {
+      const item = items[arrival];
+      const rank = scoreWithMatch(match(item.title, item.url), item, now);
+      if (rank > 0) scored.push({ ...item, rank, arrival });
+    }
+    return dedupe(scored).sort((a, b) => b.rank - a.rank || a.arrival - b.arrival);
+  }
+  const ranks = [];
   for (let arrival = 0; arrival < items.length; arrival++) {
     const item = items[arrival];
     const rank = scoreWithMatch(match(item.title, item.url), item, now);
-    if (rank > 0) scored.push({ ...item, rank, arrival });
+    if (rank > 0) ranks.push({ rank, arrival });
   }
-  return dedupe(scored).sort((a, b) => b.rank - a.rank || a.arrival - b.arrival);
+  ranks.sort((a, b) => b.rank - a.rank || a.arrival - b.arrival);
+  // Rows that will show, plus every lower copy of those rows (their
+  // sources and recency merge in), in arrival order as dedupe expects.
+  const keep = new Set();
+  const kept = [];
+  const rows = new Set();
+  for (const { arrival } of ranks) {
+    const item = items[arrival];
+    const key = KIND_RANK[item.kind] ? normalizeURL(item.url) : null;
+    if (key && rows.has(key)) { kept.push(arrival); continue; }
+    if (keep.size >= limit) continue;
+    keep.add(key ?? `#${arrival}`);
+    if (key) rows.add(key);
+    kept.push(arrival);
+  }
+  kept.sort((a, b) => a - b);
+  const byArrival = new Map(ranks.map(entry => [entry.arrival, entry.rank]));
+  return dedupe(kept.map(arrival => ({ ...items[arrival], rank: byArrival.get(arrival), arrival })))
+    .sort((a, b) => b.rank - a.rank || a.arrival - b.arrival);
 }
 
 // MARK: Website shortcuts and search keywords
@@ -500,7 +549,9 @@ export class ResultSet {
     const bestURLs = new Set(this.best.map(item => normalizeURL(item.url)).filter(Boolean));
     const learned = Object.keys(this.learning).length > 0;
     this.local = rankLocal(this.query, !learned ? this.pool : this.pool.map(item => this.learning[item.learningKey] ?
-      { ...item, learned: this.learning[item.learningKey] } : item), now)
+      { ...item, learned: this.learning[item.learningKey] } : item), now,
+      // Only rows that can show are built; Best Match may hide a few.
+      EXPANDED_LIMIT + 2 * this.best.length + 4)
       // A row Best Match already shows (the open tab for a typed address) isn't repeated.
       .filter(item => !best.has(item.key) && !(item.url && bestURLs.has(normalizeURL(item.url))));
   }
