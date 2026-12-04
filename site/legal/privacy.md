@@ -5,7 +5,7 @@ summary: What Lima keeps on your Mac, what reaches which service and when, and y
 Liam Hosfeld publishes Lima, a Mac browser. We never see your browsing, notes or bookmarks: Lima keeps them on your Mac and has no accounts. We collect no usage statistics, analytics or telemetry. Lima has no generative AI and doesn't record your activity.
 
 ## What stays on your Mac
-Your notes are kept in an encrypted store whose key is sealed to your Mac's Secure Enclave, so it can't be used on another computer. There is no cloud copy. Lima backs up that store once a day and keeps a week of backups on your Mac, still encrypted. An export you make goes only where you save it.
+Your notes are kept in an encrypted store whose key is sealed to your Mac's Secure Enclave, so it can't be used on another computer. There is no cloud copy. Lima backs up that store once a day and keeps a week of backups on your Mac, still encrypted; most days only what changed is copied. Identical attachments are stored once, named by a keyed fingerprint that can't be worked out without your Mac's key. An export you make goes only where you save it.
 
 The same encrypted store keeps, all on your Mac:
 - **Notebook**: your notes, canvases, their earlier versions and attachments, edits that couldn't be saved (until you open the note again), and pages, selections, screenshots and page snapshots you save to the Notebook. A note you lock is also encrypted with its own key, which opens only after Touch ID or your Mac's password (checked by macOS); its text stays out of search and connected apps.
@@ -102,6 +102,7 @@ Local data is encrypted at rest, and updates are signature-checked before they i
 
 ## Changes to this policy
 We announce material changes in the release notes and on this website before they take effect.
+- **December 4, 2026 (Lima 6.1).** Daily backups copy only what changed since the day before, and identical attachments are stored once. Nothing leaves your Mac.
 - **December 3, 2026 (Lima 6.1).** Added Send To Reminders and Calendar (each only when you choose it, after macOS asks), site permissions, blocked sites and download rules kept on your Mac, deleting one kind of data at a time, and backup verification. Private windows leave nothing in History, Browsing Rewind, recent commands or clipboard history.
 - **December 3, 2026 (Lima 6.1).** Added web highlights, earlier versions of notes, locked notes, screenshots and page snapshots in notes, and the note icon for pages your notes mention. All of them stay on your Mac in the encrypted store; finding the notes that mention a page happens on your Mac.
 - **December 3, 2026 (Lima 6.1).** Apps you connect over MCP are allowed once, when you sign off for them, instead of asking for each kind of access. Connect edits the app's own settings file on your Mac, with a backup. Lima no longer adds new connections to other MCP servers.

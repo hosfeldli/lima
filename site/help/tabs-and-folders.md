@@ -75,7 +75,7 @@ Glance shows a link over the page you're on. Press Esc to close it, or ⌘O to k
 Give a site a short word, such as `gh` for github.com, and type just that word in the address field or Lima Search to go there. If the site is already open, Return switches to its tab. Add shortcuts in Settings → Browsing → Website shortcuts, or with **Add Website Shortcut…** in ⌘K, which suggests the site you're on. A shortcut only works on its own, so `gh issues` is still an ordinary search.
 
 ## Split view: scroll together
-To compare two pages side by side, right-click a tab in a split view and choose **Scroll Together**, or use **Scroll Split View Together** in ⌘K. Scrolling one page then scrolls the other by the same distance. Choose **Stop Scrolling Together** to scroll them separately again. It lasts as long as the split.
+To compare two pages side by side, right-click a tab in a split view and choose **Scroll Together**, or use **Scroll Split View Together** in ⌘K. Scrolling one page then scrolls the other by the same distance. Choose **Stop Scrolling Together** to scroll them separately again. It lasts as long as the split, and comes back after you quit and reopen Lima.
 
 ## Tab previews
 Turn on **Tab Previews** (Settings → Appearance, or "tab previews" in ⌘K) to see a picture of a tab when the pointer rests on it. An unloaded tab shows the picture Lima kept the last time you saw it, so it stays unloaded. Private windows don't show pictures of unloaded tabs.

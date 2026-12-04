@@ -68,14 +68,14 @@ Lima never takes you away from the app you're using. Updates, tips, downloads, a
 Type a sum and see the answer as you type; your recent calculations show underneath. Start with an operator to continue from the last answer: `+ 15`, `× 2`, `/ 4`. Or write `ans` anywhere: `ans^2 + 1`. Whole numbers show exactly up to 9,007,199,254,740,991; everything else rounds away floating-point noise (`0.1 + 0.2` is `0.3`).
 
 ## Reading
-- **Read Later** (⌘K, or right-click a page) saves the page to your **Reading List**, a bookmarks folder, and closes the tab. **Open Reading List** in ⌘K, or `@reading` in Search, shows it, with the pages you're partway through underneath. Press **→** on an item for **Mark as Read**.
+- **Read Later** (⌘K, or right-click a page) saves the page to your **Reading List**, a bookmarks folder, and closes the tab. **Open Reading List** in ⌘K, or `@reading` in Search, shows it, with the pages you're partway through underneath. Press **→** on an item for **Mark as Read**. While the list is empty, Return saves the page you're on to it.
 - **Continue reading:** when you open a long page you'd read part of before, a notice offers **Continue Reading** and takes you back to where you were. Lima keeps only the place and title, on your Mac, never for private windows, and forgets them when you clear history.
 - **Go to Heading…** lists the page's headings; pick one to jump there.
 - **Copy Links in Selection** lists every link in the text you selected, with **Open All** and **Save to Notebook**.
 - **Read Aloud** reads the selection, or the article, in your Mac's voice; **Stop Reading Aloud** or Undo stops it.
 - **Reader View** shows an article without clutter, with type size, width, spacing and colours you choose from its toolbar.
 - **Look Up in Dictionary** opens the selected word in the macOS Dictionary.
-- **Copy Link** (⇧⌘C) copies the address without tracking parameters such as `utm_source` and `fbclid`; the card says when it removed some.
+- **Copy Link** (⇧⌘C) copies the address without tracking parameters such as `utm_source` and `fbclid`; the card says when it removed some. **Copy as Markdown** on the card, **Copy as Markdown Link** in ⌘K and a folder's **Copy Links** leave them off too.
 
 ## Formatting and converting text
 Select text on a page or in a note, press **⌘K**, and the text tools come first. Or run one and paste the text into its form. Everything runs on your Mac; nothing is sent anywhere, and SQL and HTML are only re-indented, never run.

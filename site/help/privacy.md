@@ -60,7 +60,7 @@ Settings → **Privacy & Security** also lists what each connected app was allow
 Settings → **Data & Backup** → **Delete data** shows each kind of data Lima keeps, with what it holds now: notes, Browsing Rewind, clipboard history, automation history, the connected apps' log, caches and recent commands. **Delete…** removes that one kind after you confirm. Before deleting notes Lima makes a backup, so **Restore** brings them back.
 
 ## Backups
-Lima backs up its encrypted store once a day and keeps a week of backups. **Verify** opens a backup with this Mac's key and checks every record and attachment, without changing anything, so you know it's good before you **Restore** it. **Export…** saves your notes as Markdown in their Notebook folders, with their images, plus your automations and a README saying what's where.
+Lima backs up its encrypted store once a day and keeps a week of backups. Most days it saves only what changed since the day before, and a picture or PDF you've attached to several notes is kept once, so backups take little space. Restoring one still brings back the whole store as it was that day. **Verify** opens a backup with this Mac's key and checks every record and attachment, without changing anything, so you know it's good before you **Restore** it. **Export…** saves your notes as Markdown in their Notebook folders, with their images, plus your automations and a README saying what's where.
 
 ## Moving from an older Lima
 If you used AI chats in an earlier version, they stay on your Mac; export them as Markdown in Settings → Data & Backup. Activity that earlier versions recorded is offered once as a Markdown export when you upgrade, then deleted.
