@@ -14,6 +14,8 @@ case "--stdio":
     StdioRelay.run()
 case "mcp":
     MCPServer.run()
+case "color-pick":
+    ColorPicker.run()
 case "shortcut":
     await ShortcutsHost.runCommand(Array(arguments.dropFirst()))
 case nil where Bundle.main.bundleIdentifier?.hasSuffix(".helper") == true:

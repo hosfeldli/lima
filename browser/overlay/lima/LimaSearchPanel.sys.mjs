@@ -17,6 +17,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaFocusGuard: "resource://lima/LimaFocusGuard.sys.mjs",
   LimaMini: "resource://lima/LimaMini.sys.mjs",
   LimaSiteSettings: "resource://lima/LimaSiteSettings.sys.mjs",
+  transformsFor: "resource://lima/ui/text-transforms.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   tabURL: "resource://lima/LimaTabs.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
@@ -794,6 +795,8 @@ class Panel {
       entry.kind !== "image" ? { key: "act:plain", icon: "paragraph", title: this.summoned ? "Paste as plain text" : "Copy as plain text", action: "Use", run: () => this.useClip(entry, { plain: true }) } : null,
       { key: "act:pin", icon: "star", title: entry.pinned ? "Unpin" : "Pin", action: entry.pinned ? "Unpin" : "Pin", inline: true,
         run: async () => { await lazy.LimaBridge.request("clipboard.pin", { id: entry.id, pinned: !entry.pinned }); this.actionsFor = null; this.query(); } },
+      entry.kind !== "image" && lazy.transformsFor(entry.text).length ? { key: "act:transform", icon: "paragraph",
+        title: this.summoned ? "Paste as…" : "Copy as…", action: "Choose", run: () => this.transformClip(item) } : null,
       entry.kind !== "image" ? { key: "act:note", icon: "note", title: "Save to note", action: "Save", run: async () => {
         const note = await lazy.LimaBridge.request("notes.create", { title: entry.text.split("\n")[0].slice(0, 60) || "Clipboard", markdown: entry.kind === "code" ? `\`\`\`\n${entry.text}\n\`\`\`` : entry.text });
         lazy.LimaTabs.openOrFocus(this.win, `about:lima?note=${encodeURIComponent(note.id)}`);
@@ -801,6 +804,26 @@ class Panel {
       { key: "act:delete", icon: "trash", title: "Delete from history", action: "Delete", inline: true,
         run: async () => { await lazy.LimaBridge.request("clipboard.delete", { id: entry.id }); this.actionsFor = null; this.query(); } },
     ].filter(Boolean);
+  }
+
+  /** Copy as…: the clip transformed (case, lines, JSON, links, encodings),
+   * each with a preview of the result. Copies it; summoned from another
+   * app, it's ready to paste with ⌘V. */
+  transformClip(item) {
+    const doc = this.doc;
+    const actions = lazy.transformsFor(item.clip.text).map(transform => ({
+      key: `act:t:${transform.id}`, icon: "paragraph", title: transform.title, subtitle: transform.text.replace(/\s+/g, " ").slice(0, 90),
+      action: "Copy", run: () => {
+        Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(transform.text);
+        this.notify(this.summoned ? "Copied. Press ⌘V to paste it." : `Copied: ${transform.title}`);
+      },
+    }));
+    this.actionsFor = { item, actions };
+    this.selectedKey = actions[0]?.key;
+    this.results.replaceChildren(el(doc, "div", { class: "lima-s-section" }, actions.map((action, index) => this.row(action, index))));
+    this.items = actions;
+    this.markSelection();
+    this.paintFoot();
   }
 
   /** Space on an empty query: the selected item in full. */

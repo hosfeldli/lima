@@ -1,5 +1,6 @@
 /* Prism components shared by every Lima surface. */
 import { bridge, call, CATEGORY_HUES, el, errorText, icon, markdown, onEvent } from "./lib.js";
+import { markupEditor } from "./markup.js";
 
 let manifest = null;
 /** The capability manifest — the single source for tiles, palette and tools. */
@@ -77,25 +78,33 @@ export function resultView(result) {
       root.append(el("div", { class: `notice ${result.tone ?? "ok"}` }, icon(result.tone === "bad" ? "warning" : "check"), result.message));
       break;
     case "image": {
-      // A screenshot: save it, keep it in a note, or read its text.
+      // A screenshot: mark it up, copy it (the usual next step), save it,
+      // keep it in a note, or read its text. Marks and redactions are drawn
+      // into what's copied or saved.
       const status = el("span", { class: "muted", role: "status", text: `${result.width} × ${result.height}` });
-      const save = () => {
-        const bytes = Uint8Array.from(atob(result.png), c => c.charCodeAt(0));
+      const editor = markupEditor(result.png);
+      const copy = async () => {
+        try { await bridge.browser("copyImage", { png: await editor.exportPNG() }); toast("Copied"); }
+        catch (error) { status.textContent = errorText(error); }
+      };
+      const save = async () => {
+        const bytes = Uint8Array.from(atob(await editor.exportPNG()), c => c.charCodeAt(0));
         const link = el("a", { href: URL.createObjectURL(new Blob([bytes], { type: "image/png" })),
           download: `Lima Screenshot ${new Date().toISOString().replace(/[:.]/g, "-")}.png` });
         document.body.append(link); link.click(); link.remove();
       };
       const toNote = async () => {
         try {
-          const { id } = await call("notes.attachment.put", { data: result.png });
+          const { id } = await call("notes.attachment.put", { data: await editor.exportPNG() });
           const note = await bridge.browser("createNote", { kind: "classic", title: `Screenshot ${new Date().toLocaleString()}`,
             markdown: `![Screenshot](lima-attachment:${id})` });
           bridge.openTab(`about:lima?note=${encodeURIComponent(note.id)}`);
         } catch (error) { status.textContent = errorText(error); }
       };
-      root.append(el("img", { class: "capture", src: `data:image/png;base64,${result.png}`, alt: "Capture" }),
+      root.append(editor.node,
         el("div", { class: "row", style: { marginTop: "12px" } },
-          el("button", { class: "primary", onclick: save }, icon("download"), "Save PNG"),
+          el("button", { class: "primary", onclick: copy }, icon("copy"), "Copy"),
+          el("button", { onclick: save }, icon("download"), "Save PNG"),
           el("button", { onclick: toNote }, icon("note"), "Save to Notebook"),
           result.id ? el("button", { onclick: () => bridge.openTab(`about:lima?view=extract&capture=${encodeURIComponent(result.id)}`) }, icon("paragraph"), "Copy text…") : null,
           status));

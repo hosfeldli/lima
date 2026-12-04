@@ -32,7 +32,7 @@ const done = arguments[arguments.length - 1];
   const { LimaBridge } = ChromeUtils.importESModule("resource://lima/LimaBridge.sys.mjs");
   const now = Date.now();
   await LimaBridge.request("automation.save", { automation: { id: "shortcut-test", title: "Open Example", trigger: { kind: "command" },
-    enabled: true, createdAt: now, updatedAt: now, steps: [{ id: "s1", type: "openURLs", urls: ["about:blank#automation"] }] } });
+    enabled: true, createdAt: now, updatedAt: now, steps: [{ id: "s1", type: "openURLs", urls: ["https://example.org/automation"] }] } });
   const { LimaAutomations } = ChromeUtils.importESModule("resource://lima/LimaAutomations.sys.mjs");
   await LimaAutomations.sync?.();
   return { folder: folder.label };
@@ -41,9 +41,15 @@ const done = arguments[arguments.length - 1];
 
 STATE = r"""
 const done = arguments[arguments.length - 1];
-const folder = [...document.querySelectorAll("zen-folder")].find(node => node.label === "Reading Pile");
-done({ selected: gBrowser.selectedTab.linkedBrowser.currentURI.spec, urls: gBrowser.tabs.map(tab => tab.linkedBrowser.currentURI.spec),
-       folderOpen: folder ? !folder.collapsed : null });
+(async () => {
+  // Let new tabs commit their address (or their error page) first.
+  const url = tab => tab.linkedBrowser.currentURI.spec;
+  for (let i = 0; i < 50 && gBrowser.tabs.some(tab => url(tab) === "about:blank" && tab.linkedBrowser.webProgress?.isLoadingDocument); i++) {
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  const folder = [...document.querySelectorAll("zen-folder")].find(node => node.label === "Reading Pile");
+  return { selected: url(gBrowser.selectedTab), urls: gBrowser.tabs.map(url), folderOpen: folder ? !folder.collapsed : null };
+})().then(done, error => done({ error: String(error) }));
 """
 
 
@@ -107,7 +113,7 @@ def main(app):
                 problems.append(f"searchNotes: {results['searchNotes']}")
             if results["automations"][0] or "Open Example" not in results["automations"][1]:
                 problems.append(f"automations: {results['automations']}")
-            if results["runAutomation"][0] or "about:blank#automation" not in after["urls"] and "about:blank#automation" not in json.dumps(after):
+            if results["runAutomation"][0] or "https://example.org/automation" not in after["urls"] and "https://example.org/automation" not in json.dumps(after):
                 problems.append(f"runAutomation: {results['runAutomation']}")
             for action in ("savePage", "cleanup", "clearAll"):
                 if results[action][0]:

@@ -48,7 +48,7 @@ export const shortcutActions = {
     if (!folder) throw new Error(`No folder is called “${String(name ?? "").slice(0, 60)}”.`);
     lazy.LimaFocusGuard.permit();
     if (folder.collapsed) folder.collapsed = false;
-    const first = folder.querySelector("tab");
+    const first = folder.querySelector("tab:not([zen-empty-tab])");
     if (first) win.gBrowser.selectedTab = first;
     win.focus();
     return `Opened ${folder.label}`;

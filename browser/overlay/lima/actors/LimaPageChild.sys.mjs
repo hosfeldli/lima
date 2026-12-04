@@ -39,6 +39,12 @@ export class LimaPageChild extends JSWindowActorChild {
     if (name === "notebook:capture") return this.#capture(data);
     if (name === "palette:context") return paletteContext(this.contentWindow);
     if (name === "mcp:read") return this.#read(data);
+    // Capture Full Page: how big the whole page is, in CSS pixels.
+    if (name === "page:size") {
+      const root = this.document.documentElement, body = this.document.body;
+      return { width: Math.max(root?.scrollWidth ?? 0, body?.scrollWidth ?? 0, this.contentWindow.innerWidth),
+               height: Math.max(root?.scrollHeight ?? 0, body?.scrollHeight ?? 0, this.contentWindow.innerHeight) };
+    }
     throw new Error("Unknown page request.");
   }
 
