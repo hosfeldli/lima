@@ -1,5 +1,5 @@
 import { appAccessSettings, appGrantSettings } from "./mcp-access.js";
-import { automationSettings } from "./automations.js";
+import { automationSettings, downloadRuleSettings } from "./automations.js";
 import { googleSettings, todaySettings } from "./today.js";
 import { blockedSiteSettings, dataDeletionSettings, siteDataSettings, siteDefaultSettings, sitePermissionSettings } from "./privacy.js";
 import { SETTINGS_SECTIONS } from "./settings-sections.sys.mjs";
@@ -117,7 +117,7 @@ export async function renderIntegrations(app, section) {
       extractionSettings(),
     ],
     integrations: () => [card("Apps that connect to Lima", appAccessSettings()),
-      card("Google Mail & Calendar", googleSettings()), card("Today", todaySettings()), card("Automations", automationSettings())],
+      card("Google Mail & Calendar", googleSettings()), card("Today", todaySettings()), card("Automations", automationSettings()), card("Download rules", downloadRuleSettings())],
     privacy: () => [
       card("Your privacy in Lima", privacySummary(), el("div", { class: "row" }, policyLinks([["Privacy Policy", "privacy"]]))),
       card("Site permissions", sitePermissionSettings()),

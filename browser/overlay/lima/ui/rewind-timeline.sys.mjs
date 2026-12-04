@@ -210,3 +210,22 @@ export function moveFocus(order, at, key, columns) {
   }
   return at;
 }
+
+/** A session as a research note: "## site" then its pages as links, each
+ * page once, sites in the order you first visited them. */
+export function sessionMarkdown(session, when = "") {
+  const bySite = new Map();
+  const seen = new Set();
+  for (const item of [...(session?.items ?? [])].sort((a, b) => (a.at ?? 0) - (b.at ?? 0))) {
+    if (!/^https?:/.test(item.url ?? "") || seen.has(item.url)) continue;
+    seen.add(item.url);
+    const site = hostOf(item.url);
+    if (!bySite.has(site)) bySite.set(site, []);
+    const label = String(item.title || item.url).replace(/[\r\n]+/g, " ").replace(/([\[\]\\])/g, "\\$1");
+    bySite.get(site).push(`- [${label}](${item.url.replace(/[()\s]/g, char => ({ "(": "%28", ")": "%29" })[char] ?? encodeURIComponent(char))})`);
+  }
+  const parts = when ? [`Pages from ${when}.`] : [];
+  for (const [site, links] of bySite) parts.push(`## ${site}`, links.join("\n"));
+  parts.push("## Notes", "");
+  return parts.join("\n\n");
+}

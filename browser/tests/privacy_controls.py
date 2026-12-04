@@ -38,9 +38,10 @@ SHOTS = ROOT / "build" / "privacy-controls"
 class Pages(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         title = self.path.strip("/").split("?")[0] or "home"
-        body = f"<!doctype html><title>{title}</title><p>{title} page</p>".encode()
+        pdf = title.endswith(".pdf")
+        body = b"%PDF-1.4\n% a test file\n" if pdf else f"<!doctype html><title>{title}</title><p>{title} page</p>".encode()
         self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Type", "application/pdf" if pdf else "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -209,6 +210,27 @@ run(async () => {
 });
 """
 
+DOWNLOADS = COMMON + r"""
+const [base, folder] = arguments;
+run(async () => {
+  const { Downloads } = ChromeUtils.importESModule("resource://gre/modules/Downloads.sys.mjs");
+  const { saveDownloadToNotebook, notebookKind } = ChromeUtils.importESModule("resource://lima/LimaDownloads.sys.mjs");
+  Services.prefs.setStringPref("lima.downloads.rules", JSON.stringify([{ id: "p", kind: "type", match: "pdfs", folder: PathUtils.join(folder, "Papers") }]));
+  const list = await Downloads.getList(Downloads.PUBLIC);
+  const download = await Downloads.createDownload({ source: `${base}/paper.pdf`, target: PathUtils.join(folder, "paper.pdf") });
+  await list.add(download);
+  await download.start();
+  const moved = await until(() => download.target.path.includes("/Papers/") && download.target.path, 8000);
+  const exists = moved ? await IOUtils.exists(moved) : false;
+  const left = await IOUtils.exists(PathUtils.join(folder, "paper.pdf"));
+  const kind = notebookKind(download);
+  const note = await saveDownloadToNotebook(window, download);
+  const saved = note ? await LimaBridge.request("notes.get", { id: note.id }) : null;
+  Services.prefs.clearUserPref("lima.downloads.rules");
+  return { moved: !!moved, exists, left, kind, attached: /lima-attachment:[\w-]+\.pdf/.test(saved?.markdown ?? "") };
+});
+"""
+
 UI = r"""
 const find = name => document.querySelector(`[aria-label="${CSS.escape(name)}"]`)
   ?? [...document.querySelectorAll("button")].find(node => node.textContent.trim() === name);
@@ -345,6 +367,10 @@ def main(app):
                     run.shot("qr-code")
                 else:
                     run.check(False, "Send To ▸ QR Code opens its page")
+                downloads = run.chrome(DOWNLOADS, base, folder)
+                run.results["downloads"] = downloads
+                run.check(downloads["moved"] and downloads["exists"] and not downloads["left"], "a download rule moves a finished PDF into its folder")
+                run.check(downloads["kind"] == "pdf" and downloads["attached"], "Save to Notebook puts a downloaded PDF in a note")
                 automations = run.chrome(AUTOMATIONS)
                 run.results["automations"] = automations
                 run.check(any("No temporary tabs" in text or "Closes" in text for text in automations["preview"]) and

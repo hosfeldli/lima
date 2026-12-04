@@ -70,6 +70,8 @@ export const LimaStartup = {
     step("sidebar routing", () => lazy.disableSpaceRouting());
     // Send To… in the page and tab menus and ⌘K (LimaSendTo).
     step("send to", () => ChromeUtils.importESModule("resource://lima/LimaSendTo.sys.mjs").registerSendTo());
+    // Download rules move finished downloads only once you've made one.
+    step("download rules", () => ChromeUtils.importESModule("resource://lima/LimaDownloadRules.sys.mjs").LimaDownloadRules.start().catch(Cu.reportError));
     step("sidebar migration", () => lazy.readLegacyGroupDisclosure());
     step("about:lima", () => {
       ChromeUtils.importESModule("resource://lima/LimaAbout.sys.mjs").registerAboutLima();

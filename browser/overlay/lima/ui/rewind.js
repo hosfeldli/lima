@@ -5,7 +5,7 @@
  * 10,000 entries scroll as smoothly as ten. */
 import { bridge, el, errorText, icon, onEvent, setPage } from "./lib.js";
 import { toast } from "./components.js";
-import { FILTERS, SIZES, buildSessions, countsLabel, dayLabel, focusOrder, hostOf, layout, moveFocus, planSize, rangeLabel, restorePlan, summary, timeOf, visibleRows } from "./rewind-timeline.sys.mjs";
+import { FILTERS, SIZES, buildSessions, countsLabel, dayLabel, focusOrder, hostOf, layout, moveFocus, planSize, rangeLabel, restorePlan, sessionMarkdown, summary, timeOf, visibleRows } from "./rewind-timeline.sys.mjs";
 
 const KIND_LABEL = { closed: "Closed", cleared: "Cleared", archived: "Archived" };
 const STRIP = 5, STACK = 6;
@@ -178,6 +178,8 @@ export async function renderBrowsingRewind(app) {
             el("strong", { class: "rw-what", text: summary(session) }),
             el("span", { class: "rw-meta" }, el("time", { text: rangeLabel(session) }), " · ", countsLabel(session))),
           icon("chevron", "icon rw-chevron")),
+        el("button", { type: "button", class: "rw-restore rw-save", tabindex: "-1", title: "A research note listing this session's pages, by site",
+          onclick: () => saveSession(session) }, icon("note"), "Save as Note"),
         el("button", { type: "button", class: "rw-restore", tabindex: session.key === focusKey ? "0" : "-1",
           onclick: () => restoreSession(session) }, icon("undo"), "Restore Session")),
       strip);
@@ -283,6 +285,15 @@ export async function renderBrowsingRewind(app) {
     if (!count) { toast("Everything in this session is already open."); return; }
     if (plan.urls.length > 20 && !confirm(`Open ${plan.urls.length} pages from History?`)) return;
     await restore(plan, session.items);
+  }
+
+  /** A research note from a session: its pages under each site, with when it was. */
+  async function saveSession(session) {
+    try {
+      const note = await bridge.browser("createNote", { title: `Research: ${summary(session)}`.slice(0, 120), markdown: sessionMarkdown(session, rangeLabel(session)) });
+      toast("Saved as a note", "ok", "note");
+      bridge.openTab(`about:lima?note=${encodeURIComponent(note.id)}`);
+    } catch (error) { toast(errorText(error), "bad"); }
   }
 
   async function restoreItems(items) {

@@ -10,6 +10,40 @@ import {
   DAILY_NOTE_TEMPLATE, DAILY_NOTE_TITLE, STEP, STEP_TYPES, TRIGGERS, automationSummary, clockTime, conditionSummary, dateText, exportAutomation, problem,
   recordedSteps, shortcutFrom, siteKey, triggerSummary, upcoming, webAddress,
 } from "./automations.sys.mjs";
+import { FILE_TYPES, ruleSite, ruleSummary } from "./download-rules.sys.mjs";
+
+/** Settings → Integrations → Download rules: finished downloads move to a
+ * folder you pick, by kind of file or the site they came from. */
+export function downloadRuleSettings() {
+  const list = el("ul", { class: "list download-rules", "aria-label": "Download rules" });
+  const status = el("p", { class: "muted", role: "status" });
+  const rules = (action, data = {}) => bridge.browser("downloadRules", { action, ...data });
+  const paint = found => {
+    list.replaceChildren(...found.map(rule => el("li", { "data-rule": rule.id },
+      icon(rule.kind === "site" ? "web" : "folder"), el("span", { class: "grow", text: ruleSummary(rule), title: rule.folder }),
+      el("button", { type: "button", class: "ghost icon-only", "aria-label": `Remove ${ruleSummary(rule)}`, title: "Remove this rule",
+        onclick: async () => { try { paint(await rules("remove", { id: rule.id })); } catch (error) { status.textContent = errorText(error); } } }, icon("close")))));
+    if (!found.length) list.replaceChildren(el("li", { class: "muted", text: "No rules. Downloads stay where macOS puts them." }));
+  };
+  const kind = el("select", { "aria-label": "Move downloads that are", onchange: () => { site.hidden = kind.value !== "site"; } },
+    FILE_TYPES.map(type => el("option", { value: type.id, text: type.title })), el("option", { value: "site", text: "From a site…" }));
+  const site = el("input", { type: "text", placeholder: "github.com", "aria-label": "Site", hidden: true });
+  const add = el("button", { type: "button", class: "ghost", onclick: async () => {
+    const isSite = kind.value === "site";
+    if (isSite && !ruleSite(site.value)) { status.textContent = "Type a site, like github.com."; return; }
+    const folder = await rules("pickFolder").catch(() => null);
+    if (!folder) return;
+    try {
+      paint(await rules("add", { kind: isSite ? "site" : "type", match: isSite ? site.value : kind.value, folder }));
+      status.textContent = "Saved. The next download that fits moves there, with Undo.";
+      site.value = "";
+    } catch (error) { status.textContent = errorText(error); }
+  } }, "Choose Folder…");
+  rules("list").then(paint).catch(error => { status.textContent = errorText(error); });
+  return el("div", { class: "download-rule-settings" },
+    el("p", { class: "muted", text: "When a download finishes, the first rule that fits moves it to the folder you chose. A notice says where, with Undo. Private windows' downloads stay put." }),
+    list, el("div", { class: "row" }, el("span", { class: "muted", text: "Move" }), kind, site, el("span", { class: "muted", text: "to" }), add), status);
+}
 
 const DAYS = [[1, "S", "Sunday"], [2, "M", "Monday"], [3, "T", "Tuesday"], [4, "W", "Wednesday"], [5, "T", "Thursday"], [6, "F", "Friday"], [7, "S", "Saturday"]];
 const EVERY = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360, 480, 720];

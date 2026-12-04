@@ -394,6 +394,12 @@ export class LimaParent extends JSWindowActorParent {
         const { LimaDataControls } = ChromeUtils.importESModule("resource://lima/LimaDataControls.sys.mjs");
         return LimaDataControls.handle(payload);
       }
+      // Settings → Integrations → Automations → Downloads.
+      case "downloadRules": {
+        if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open Lima Settings → Integrations.");
+        const { LimaDownloadRules } = ChromeUtils.importESModule("resource://lima/LimaDownloadRules.sys.mjs");
+        return LimaDownloadRules.handle(win, payload);
+      }
       // The Blocked page: let the site through for a while, or go back.
       case "blockedAllow":
       case "blockedLeave": {
