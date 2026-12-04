@@ -52,4 +52,4 @@ Everything is read on your Mac; nothing is uploaded. A file Lima can't show says
 Open Settings (⌘,) → General → **Startup and default browser**, then choose **Make Default…**. Lima never asks on its own.
 
 ## Get help
-Open Lima Search (⌘T, ⌘K, ⌘L or ⌘Space) and type what you're looking for: pages, tabs, notes, commands and settings all show up in one list. If something isn't working, use Settings → About Lima → Diagnostics and support → **Report a problem**, open an [issue on GitHub](https://github.com/hosfeldli/lima/issues), or email lima.issues@gmail.com.
+Open Lima Search (⌘T, ⌘K, ⌘L or ⌘Space) and type what you're looking for: pages, tabs, notes, commands and settings all show up in one list. If something isn't working, use Settings → About Lima → **Report Issue…** (you see every line before anything is sent), open an [issue on GitHub](https://github.com/hosfeldli/lima/issues), or email lima.issues@gmail.com.

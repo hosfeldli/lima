@@ -3,7 +3,7 @@
 title: Privacy
 summary: What Lima keeps, where it goes, and the switches that control it.
 ---
-Lima keeps your browsing, notes and bookmarks on your Mac. It has no accounts, no generative AI, cloud models or agents and no telemetry, and it doesn't record your activity. On-device learning is optional and off until you turn it on. The full details are in the [Privacy Policy](/legal/privacy).
+Lima keeps your browsing, notes and bookmarks on your Mac. It has no accounts, no generative AI, cloud models or agents and no telemetry (it sends nothing unless you send a report yourself), and it doesn't record your activity. On-device learning is optional and off until you turn it on. The full details are in the [Privacy Policy](/legal/privacy).
 
 ## What Lima keeps on your Mac
 | What | For how long | Where to change it |
@@ -37,6 +37,17 @@ Notes, the timeline and clipboard history are encrypted with a key that only you
 - **The European Central Bank** is asked for its public exchange rates only when you type something that looks like money.
 - **Update checks** download Lima's signed updates, including new ad-blocking lists, without sending anything that identifies you.
 - **Apps you connect** get only what you allowed when you signed off for them: they read, and create or edit notes, canvases and research boards, but never control the browser. You can block or limit each one (see [Connect an AI app](/help/connect-an-ai-app)).
+- **Lima's report service** gets a problem report only when you press **Send** in Report Issue (below): exactly the lines you saw in the preview. Otherwise Lima sends nothing about you.
+
+## Report Issue
+When something goes wrong, open **Settings → About Lima → Report Issue…** (or type "report a bug" in Lima Search, or choose **Help → Report Issue…**).
+
+1. Say what happened. Add your email if you'd like a reply.
+2. Choose what to include: **the last 30 minutes of Lima's activity**, **logs and crash notes**, **diagnostics**, and, if it helps, **a screenshot of this window** (off unless you tick it; it can show what's on the page).
+3. **Preview** shows every line that would be sent. Web addresses are cut to the site's name ("switched to a tab on github.com"), and email addresses, tokens and your home folder are removed. Hover over a line and click **×** to delete it.
+4. **Send** uploads exactly that and shows a reference like **LIMA-7K3QFM**, with **Copy**. Quote it if you write to us.
+
+Lima's activity is kept in memory only, for 30 minutes, and never from private windows: commands and how they went, Cleanup, Clear All and Undo, tabs by site name, downloads, and errors in Lima itself. It isn't saved when Lima quits, except inside a freeze or crash report on your Mac (Settings → About Lima → Freezes). Reports you send are kept privately for 90 days, then deleted. If sending doesn't work, **Save Report** keeps the same text on your Mac and **Email Instead** opens a draft to lima.issues@gmail.com.
 
 ## Lock Lima with a PIN
 Turn on **Require a PIN to open Lima** in Settings → Privacy & Security → Lock Lima. Choose 4 to 12 digits. From then on Lima opens to a lock screen, and your pages, tabs and menus stay hidden until you enter the PIN. You can also have Lima lock after you've been away for a while or when your Mac sleeps, and lock it yourself with **Lock Lima** in Lima Search.

@@ -28,7 +28,7 @@
 ## What Lima doesn't do
 
 - No built-in AI models, agents, chat or dictation. Earlier versions (Lima 5) had them; Lima 6 removed them.
-- No activity recording, no telemetry, no accounts, no cloud copy of notes.
+- No activity recording, no telemetry, no accounts, no cloud copy of notes. Lima sends nothing unless you send a problem report yourself (Report Issue shows every line first).
 - No Image Studio, Vector Studio, Messages or Google Workspace integration.
 
 ## Privacy
