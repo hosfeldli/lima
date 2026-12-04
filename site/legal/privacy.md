@@ -18,7 +18,7 @@ The same encrypted store keeps, all on your Mac:
 
 Your Today settings (whether it opens each day, and the city or rounded location its weather is for) live in your browser profile on your Mac.
 
-Your Reading List is a bookmarks folder in your browser profile. So that Lima can offer Continue Reading, it keeps how far you got and the title of up to 500 long pages in your profile, never for private windows, and deletes them when you clear your history. Read Aloud uses your Mac's own voices; Look Up opens the macOS Dictionary. Lima's text tools (formatting, conversions, hashes, QR codes) and calculator run on your Mac.
+Your Reading List is a bookmarks folder in your browser profile. So that Lima can offer Continue Reading, it keeps how far you got and the title of up to 500 long pages in your profile, never for private windows, and deletes them when you clear your history. When you choose Read Later, Lima also keeps a readable copy of that page (its article text and the pictures the page had already loaded) in your profile, so you can read it offline; Mark as Read, Undo or clearing your history deletes it, and nothing is sent anywhere for it. Focus sessions keep only their end time and the sites you chose, in your profile. Read Aloud uses your Mac's own voices; Look Up opens the macOS Dictionary. Lima's text tools (formatting, conversions, hashes, QR codes) and calculator run on your Mac.
 
 ## Google Mail and Calendar, and Today
 The Google connection is off until you turn it on in Settings → Integrations. Without signing in, Lima reads your inbox's unread count, the newest unread messages (sender, subject and a line of preview) and your next two days of meetings from the Gmail and Google Calendar tabs you already have open, on your Mac, in the page's own process, and sends nothing anywhere.
@@ -115,6 +115,7 @@ Local data is encrypted at rest, and updates are signature-checked before they i
 
 ## Changes to this policy
 We announce material changes in the release notes and on this website before they take effect.
+- **December 4, 2026 (Lima 6.1).** Read Later keeps a readable copy of the page on your Mac for reading offline, deleted when you mark it read or clear history.
 - **December 4, 2026 (Lima 6.1).** Documents you open in Lima (Word, Excel, slides, Markdown, EPUB, code, ZIP and photos) are read and converted on your Mac, and nothing is uploaded.
 - **December 4, 2026 (Lima 6.1).** Added built-in ad blocking (uBlock Origin, on by default): it runs on your Mac, keeps your choices in your browser profile, and gets new filter lists only inside Lima's signed updates, never from anyone else.
 - **December 3, 2026 (Lima 6.1).** Added Save to Lima from other apps' Share menus (encrypted on your Mac until Lima opens it into a note), Show in Spotlight for notes you choose (their title and text go into your Mac's Spotlight index), optional Handoff of the page you're on to your other Apple devices, and Shortcuts actions that find and add to notes.

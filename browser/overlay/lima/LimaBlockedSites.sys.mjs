@@ -8,7 +8,10 @@
  * off until you add one): a page on one of them shows Lima's "Blocked"
  * page instead, with Allow for 15 Minutes and Allow for Today. Those
  * exceptions last only while Lima is open. Frames from a blocked site
- * simply don't load. */
+ * simply don't load.
+ *
+ * A focus session (LimaFocus) adds its distracting sites for as long as it
+ * lasts; their Blocked page says when they open again. */
 
 import { blockingRule, endOfDay, excepted, parseBlockList } from "resource://lima/ui/site-permissions.sys.mjs";
 
@@ -25,15 +28,23 @@ function userRules() {
   return rules;
 }
 
+// A focus session's sites, until it ends.
+let focus = { rules: [], until: 0 };
+const focusRules = () => (focus.until > Date.now() ? focus.rules : []);
+
 /** The rule that blocks `url` right now (a site you blocked, not excepted), or null. */
 export function userBlock(url) {
   let host;
   try { const parsed = new URL(url); if (!/^https?:$/.test(parsed.protocol)) return null; host = parsed.hostname; } catch { return null; }
-  const rule = blockingRule(host, userRules());
+  const rule = blockingRule(host, userRules()) ?? blockingRule(host, focusRules());
   return rule && !excepted(exceptions, rule) ? rule : null;
 }
 
-export const blockedPageURL = (rule, url) => `about:lima?view=blocked&site=${encodeURIComponent(rule)}&url=${encodeURIComponent(url)}`;
+/** Whether `rule` is blocked only by the focus session. */
+export const focusBlocked = rule => focusRules().includes(rule) && !userRules().includes(rule);
+
+export const blockedPageURL = (rule, url) => `about:lima?view=blocked&site=${encodeURIComponent(rule)}&url=${encodeURIComponent(url)}` +
+  (focusBlocked(rule) ? `&focus=${focus.until}` : "");
 
 /** Shows the Blocked page in the tab whose load was stopped. */
 function showBlockedPage(context, rule, url) {
@@ -96,7 +107,7 @@ const observer = {
     const channel = subject.QueryInterface?.(Ci.nsIHttpChannel);
     const loadInfo = channel?.loadInfo;
     if (!loadInfo || !DOCUMENT_TYPES.has(loadInfo.externalContentPolicyType)) return;
-    const rule = userRules().length ? userBlock(channel.URI?.spec) : null;
+    const rule = userRules().length || focusRules().length ? userBlock(channel.URI?.spec) : null;
     if (rule) {
       channel.cancel(Cr.NS_BINDING_ABORTED);
       if (loadInfo.externalContentPolicyType === Ci.nsIContentPolicy.TYPE_DOCUMENT) {
@@ -142,9 +153,16 @@ export const LimaBlockedSites = {
     return this.userRules();
   },
 
+  /** A focus session's sites, blocked until `until` (ms); [] ends it. */
+  setFocus(sites, until) {
+    focus = { rules: parseBlockList(Array.isArray(sites) ? sites.join("\n") : sites), until: Number(until) || 0 };
+    for (const site of [...exceptions.keys()]) if (focus.rules.includes(site) && !userRules().includes(site)) exceptions.delete(site);
+    return { sites: [...focus.rules], until: focus.until };
+  },
+
   /** From the Blocked page: lets `site` through for `minutes`, or until midnight. */
   allow(site, { minutes = 15, today = false } = {}) {
-    const rule = userRules().find(item => item === String(site ?? "").toLowerCase());
+    const rule = [...userRules(), ...focusRules()].find(item => item === String(site ?? "").toLowerCase());
     if (!rule) throw new Error("That site isn't blocked.");
     const until = today ? endOfDay() : Date.now() + Math.max(1, Math.min(240, Number(minutes) || 15)) * 60_000;
     exceptions.set(rule, until);

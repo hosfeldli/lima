@@ -246,6 +246,21 @@ export function renderBlocked(app) {
   const site = params.get("site") ?? "";
   setPage("Blocked", "lock");
   const status = el("p", { class: "muted", role: "status" });
+  // Blocked by a focus session: it says when the site opens again.
+  const focusUntil = Number(params.get("focus")) || 0;
+  if (focusUntil) {
+    const at = new Date(focusUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    app.replaceChildren(el("main", { class: "page narrow blocked-page" },
+      el("h1", {}, icon("clock"), ` You're focusing`),
+      el("p", { class: "muted", text: `${site} opens again at ${at}, when your focus session ends.` }),
+      el("div", { class: "row" },
+        el("button", { type: "button", class: "primary", onclick: () => bridge.browser("blockedLeave", {}).catch(() => history.back()) }, "Go Back"),
+        el("button", { type: "button", class: "ghost", onclick: async () => {
+          try { await bridge.browser("blockedEndFocus", {}); } catch (error) { status.textContent = errorText(error); }
+        } }, "End Focus Session")),
+      status));
+    return;
+  }
   const allow = (data, label) => el("button", { type: "button", class: "ghost", onclick: async () => {
     try { await bridge.browser("blockedAllow", data); } catch (error) { status.textContent = errorText(error); }
   } }, label);

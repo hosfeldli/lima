@@ -69,6 +69,7 @@ Type a sum and see the answer as you type; your recent calculations show underne
 
 ## Reading
 - **Read Later** (⌘K, or right-click a page) saves the page to your **Reading List**, a bookmarks folder, and closes the tab. **Open Reading List** in ⌘K, or `@reading` in Search, shows it, with the pages you're partway through underneath. Press **→** on an item for **Mark as Read**. While the list is empty, Return saves the page you're on to it.
+- **Saved for offline:** Read Later also keeps a readable copy of the page, with its pictures, on your Mac. With no connection (on a plane), opening it from the Reading List shows that copy, with **Open Original** for when you're back online; **→ Read Saved Copy** opens it any time. Mark as Read deletes the copy, and clearing history deletes them all.
 - **Continue reading:** when you open a long page you'd read part of before, a notice offers **Continue Reading** and takes you back to where you were. Lima keeps only the place and title, on your Mac, never for private windows, and forgets them when you clear history.
 - **Go to Heading…** lists the page's headings; pick one to jump there.
 - **Copy Links in Selection** lists every link in the text you selected, with **Open All** and **Save to Notebook**.

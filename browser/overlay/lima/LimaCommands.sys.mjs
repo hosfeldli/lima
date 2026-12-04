@@ -40,6 +40,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaPastePlain: "resource://lima/LimaPastePlain.sys.mjs",
   LimaRecipes: "resource://lima/LimaRecipes.sys.mjs",
   LimaSnooze: "resource://lima/LimaSnooze.sys.mjs",
+  LimaFocus: "resource://lima/LimaFocus.sys.mjs",
+  LimaAdBlock: "resource://lima/LimaAdBlock.sys.mjs",
   LimaSiteSettings: "resource://lima/LimaSiteSettings.sys.mjs",
   LimaSplitScroll: "resource://lima/LimaSplitScroll.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
@@ -604,6 +606,9 @@ function installBuiltins() {
   try { registerCommands(lazy.LimaSnooze.commands()); } catch (error) { Services.console.logStringMessage(`[lima] snooze commands: ${error}`); }
   registerCommands(formatterCommands());
   registerCommands(readingCommands());
+  // Focus sessions (LimaFocus) and ad blocking's switches (LimaAdBlock).
+  try { registerCommands(lazy.LimaFocus.commands()); } catch (error) { Services.console.logStringMessage(`[lima] focus commands: ${error}`); }
+  try { registerCommands(lazy.LimaAdBlock.commands()); } catch (error) { Services.console.logStringMessage(`[lima] ad blocking commands: ${error}`); }
 }
 
 // MARK: MCP tools

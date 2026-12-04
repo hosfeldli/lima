@@ -173,6 +173,8 @@ export const LimaStartup = {
     }, "browser-window-before-show");
 
     Services.obs.addObserver(win => {
+      // A focus session still running (or one that ended while Lima was closed).
+      step("focus session", () => ChromeUtils.importESModule("resource://lima/LimaFocus.sys.mjs").LimaFocus.resume());
       try {
         lazy.LimaWindow.attach(win);
         if (win.limaMini) return; // Mini Lima has no sidebar to set up

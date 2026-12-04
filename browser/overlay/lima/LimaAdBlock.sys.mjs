@@ -261,6 +261,32 @@ export const LimaAdBlock = {
     return settings();
   },
 
+  /** ⌘K: the site switch and the settings, beside the site panel's. */
+  commands() {
+    const site = ctx => {
+      const browser = ctx?.win?.gBrowser?.selectedBrowser;
+      return browser && this.siteState(ctx.win, browser);
+    };
+    const flip = blocking => async ctx => {
+      const state = site(ctx);
+      if (!state?.applies) return { notice: "Ad blocking works on web pages." };
+      await this.setSite(state.host, blocking);
+      ctx.win.gBrowser.selectedBrowser.reload();
+      return { notice: blocking ? `Blocking ads on ${state.host} again` : `Ads aren't blocked on ${state.host} now` };
+    };
+    return [
+      { id: "adblock-site-off", title: "Allow Ads on This Site", description: "Turn ad blocking off for this site if something doesn't work, and reload",
+        icon: "eye", group: "Window", order: 8, contexts: ["page"], aliases: ["ad blocker", "disable ad block", "whitelist site", "ublock", "site broken"],
+        available: ctx => { const state = site(ctx); return !!state?.applies && !state.allowed; }, run: flip(false) },
+      { id: "adblock-site-on", title: "Block Ads on This Site", description: "Turn ad blocking back on for this site, and reload",
+        icon: "eye-off", group: "Window", order: 8, contexts: ["page"], aliases: ["ad blocker", "enable ad block", "ublock"],
+        available: ctx => { const state = site(ctx); return !!state?.applies && state.allowed; }, run: flip(true) },
+      { id: "adblock-settings", title: "Ad Blocking Settings", description: "The switch, the lists, and sites where ads aren't blocked",
+        icon: "sliders", group: "Settings", order: 30, aliases: ["ad blocker", "ublock origin", "easylist", "trackers", "block ads"],
+        run: ctx => { ChromeUtils.importESModule("resource://lima/LimaTabs.sys.mjs").LimaTabs.openOrFocus(ctx.win, "about:lima?view=integrations&section=privacy"); return undefined; } },
+    ];
+  },
+
   /** Waits until uBO is running (after install, enable or reload). */
   async ready(timeout = 30000) {
     const start = Date.now();

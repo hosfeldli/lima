@@ -4,7 +4,12 @@
  * Read Aloud, Reader View and Look Up.
  *
  * Where you got to is kept in the profile (lima-reading.json), only for
- * regular windows, and goes when you clear history. */
+ * regular windows, and goes when you clear history.
+ *
+ * Save for offline: Read Later also keeps a readable copy of the page (its
+ * article and pictures) in the profile (lima-offline/), so the list works
+ * without a connection. Opening a saved page while offline shows the copy;
+ * Mark as Read, Undo or clearing history deletes it. */
 
 import { clearTimeout, setTimeout } from "resource://gre/modules/Timer.sys.mjs";
 import { inProgress, isLong, linksMarkdown, outline, percent, progressKey, rememberProgress, resumable } from "resource://lima/ui/reading.sys.mjs";
@@ -50,7 +55,11 @@ function observeClearing() {
   if (observing) return;
   observing = true;
   // Clearing history clears where you got to as well.
-  Services.obs.addObserver(() => { store = {}; IOUtils.remove(storePath()).catch(() => {}); }, "browser:purge-session-history");
+  Services.obs.addObserver(() => {
+    store = {};
+    IOUtils.remove(storePath()).catch(() => {});
+    IOUtils.remove(offlineDir(), { recursive: true }).catch(() => {});
+  }, "browser:purge-session-history");
 }
 
 export async function forget(url) {
@@ -58,6 +67,55 @@ export async function forget(url) {
   const key = progressKey(url);
   if (key && store[key]) { delete store[key]; save(); }
 }
+
+// MARK: Saved for offline
+
+const offlineDir = () => PathUtils.join(PathUtils.profileDir, "lima-offline");
+
+/** A short stable file name for a page's address. */
+export function offlineName(url) {
+  const key = progressKey(url) ?? String(url);
+  let a = 0x811c9dc5, b = 0x01000193;
+  for (let i = 0; i < key.length; i++) { a = Math.imul(a ^ key.charCodeAt(i), 16777619) >>> 0; b = Math.imul(b ^ key.charCodeAt(i), 2246822519) >>> 0; }
+  return `${a.toString(16).padStart(8, "0")}${b.toString(16).padStart(8, "0")}.json`;
+}
+
+/** The saved copy of `url`, or null. */
+export async function offlineCopy(url) {
+  try {
+    const copy = await IOUtils.readJSON(PathUtils.join(offlineDir(), offlineName(url)));
+    return copy && progressKey(copy.url) === progressKey(url) ? copy : null;
+  } catch { return null; }
+}
+
+export async function hasOfflineCopy(url) {
+  return IOUtils.exists(PathUtils.join(offlineDir(), offlineName(url))).catch(() => false);
+}
+
+async function saveOffline(browser, url) {
+  const copy = await browser.browsingContext?.currentWindowGlobal?.getActor("LimaPage")?.sendQuery("reading:offline", { url }).catch(() => null);
+  if (!copy?.html) return false;
+  await IOUtils.makeDirectory(offlineDir(), { permissions: 0o700 });
+  const path = PathUtils.join(offlineDir(), offlineName(url));
+  await IOUtils.writeJSON(path, { ...copy, savedAt: Date.now() }, { tmpPath: `${path}.tmp` });
+  observeClearing();
+  return true;
+}
+
+export async function forgetOffline(url) {
+  await IOUtils.remove(PathUtils.join(offlineDir(), offlineName(url))).catch(() => {});
+}
+
+/** Whether Lima can reach the network right now (false on a plane). */
+export function online() {
+  if (Services.io.offline) return false;
+  try {
+    const link = Cc["@mozilla.org/network/network-link-service;1"].getService(Ci.nsINetworkLinkService);
+    return !link.linkStatusKnown || link.isLinkUp;
+  } catch { return true; }
+}
+
+export const offlineURL = url => `about:lima?view=offline&url=${encodeURIComponent(url)}`;
 
 // MARK: Reading List
 
@@ -103,21 +161,26 @@ export async function readLater(win, tab = win.gBrowser.selectedTab) {
   // Where you are in it comes along, for Continue Reading.
   const position = await browser.browsingContext?.currentWindowGlobal?.getActor("LimaPage")?.sendQuery("reading:position").catch(() => null);
   if (position?.y > 0) await LimaReading.progress(browser, position);
+  // A readable copy for reading offline, before the tab closes.
+  const kept = await saveOffline(browser, url).catch(() => false);
   const parentGuid = await folderGuid({ create: true });
   const already = (await readingList()).find(item => item.url === url);
   const bookmark = already ?? await lazy.PlacesUtils.bookmarks.insert({ parentGuid, url, title: tab.label || url, index: 0 });
   const closing = !tab.pinned && !tab.hasAttribute("zen-essential") && win.gBrowser.visibleTabs.length > 1;
   if (closing) win.gBrowser.removeTab(tab, { animate: true });
-  lazy.showSidebarNotice(win, { title: already ? "Already in your Reading List" : "Saved to Reading List", detail: tab.label,
+  lazy.showSidebarNotice(win, { title: already ? "Already in your Reading List" : "Saved to Reading List",
+    detail: kept ? `${tab.label} · saved for offline` : tab.label,
     actions: [["Undo", async () => {
-      if (!already) await lazy.PlacesUtils.bookmarks.remove(bookmark.guid).catch(() => {});
+      if (!already) { await lazy.PlacesUtils.bookmarks.remove(bookmark.guid).catch(() => {}); if (kept) await forgetOffline(url); }
       if (closing) win.undoCloseTab?.();
     }], ["Open List", () => openList(win)]] });
   return bookmark;
 }
 
 export async function markRead(guid) {
+  const bookmark = await lazy.PlacesUtils.bookmarks.fetch(guid).catch(() => null);
   await lazy.PlacesUtils.bookmarks.remove(guid).catch(() => {});
+  if (bookmark?.url) await forgetOffline(bookmark.url.href);
 }
 
 function openList(win) {
@@ -136,8 +199,9 @@ export async function readingRows(text) {
   const listed = new Set(list.map(item => progressKey(item.url)));
   const started = progress.filter(item => !listed.has(item.url)).filter(matches).slice(0, 20);
   const fraction = url => store[progressKey(url)]?.fraction;
+  const saved = await Promise.all(list.map(item => hasOfflineCopy(item.url)));
   return {
-    list: list.map(item => ({ ...item, fraction: fraction(item.url) ?? null })),
+    list: list.map((item, index) => ({ ...item, fraction: fraction(item.url) ?? null, offline: saved[index] })),
     started: started.map(item => ({ url: item.url, title: item.title || item.url, fraction: item.fraction, at: item.at })),
   };
 }
@@ -151,6 +215,18 @@ export const LimaReading = {
   markRead,
   openList,
   forget,
+  offlineCopy,
+  forgetOffline,
+  online,
+  offlineURL,
+
+  /** Opens a Reading List page: the page itself, or its saved copy when
+   * there's no connection. */
+  async open(win, url) {
+    if (!online() && await hasOfflineCopy(url)) { lazy.LimaTabs.openOrFocus(win, offlineURL(url)); return "offline"; }
+    lazy.LimaTabs.openOrFocus(win, url);
+    return "online";
+  },
 
   /** pagehide: remember where you got to (never in private windows). */
   async progress(browser, data) {

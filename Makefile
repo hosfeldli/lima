@@ -51,6 +51,7 @@ ui-test: browser
 	python3 browser/tests/browser_parity.py build/Lima.app
 	python3 browser/tests/ad_blocking.py build/Lima.app
 	python3 browser/tests/documents.py build/Lima.app
+	python3 browser/tests/reading_focus.py build/Lima.app
 	python3 browser/tests/browse_migration.py build/Lima.app
 	python3 browser/tests/clear_restart.py build/Lima.app
 	python3 browser/tests/clear_crash.py build/Lima.app

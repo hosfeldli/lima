@@ -241,3 +241,40 @@ export async function renderDocument(app, path) {
   main.removeAttribute("aria-busy");
   main.replaceChildren(content);
 }
+
+const escapeHTML = text => String(text ?? "").replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+
+/** about:lima?view=offline&url=… — the readable copy Read Later kept, for
+ * reading without a connection, under the same bar as documents. */
+export async function renderOffline(app, url) {
+  setPage("Saved copy", "paragraph");
+  document.documentElement.classList.add("doc-page");
+  document.documentElement.dataset.kind = "offline";
+  const status = el("p", { class: "muted doc-status", role: "status" });
+  const title = el("span", { class: "doc-name" }, el("strong", { text: url }));
+  const main = el("div", { class: "doc-body", "aria-busy": "true" }, el("p", { class: "muted doc-loading", text: "Opening the saved copy…" }));
+  const actions = el("div", { class: "doc-actions" },
+    el("button", { type: "button", class: "ghost", "data-action": "original", onclick: () => bridge.openTab(url) }, icon("external"), "Open Original"),
+    el("button", { type: "button", class: "ghost", "data-action": "notebook", onclick: () => bridge.browser("offline", { url, action: "notebook" })
+      .then(result => { if (result) status.textContent = "Saved to your Notebook."; }).catch(error => { status.textContent = errorText(error); }) },
+    icon("notebook"), "Save to Notebook"));
+  app.replaceChildren(el("div", { class: "doc-viewer" },
+    el("header", { class: "doc-bar", "aria-label": "Saved copy" }, el("span", { class: "doc-icon" }, icon("paragraph")), title, actions), main, status));
+  let copy;
+  try { copy = await bridge.browser("offline", { url }); }
+  catch (error) {
+    main.removeAttribute("aria-busy");
+    main.replaceChildren(el("div", { class: "doc-cannot" }, icon("warning"), el("h1", { text: "No saved copy" }), el("p", { class: "muted", text: errorText(error) })));
+    return;
+  }
+  setPage(copy.title || url, "paragraph");
+  let host = url;
+  try { host = new URL(url).host.replace(/^www\./, ""); } catch {}
+  title.replaceChildren(el("strong", { text: copy.title || url }),
+    el("span", { class: "muted", text: ` · ${copy.siteName || host} · saved ${new Date(copy.savedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` }));
+  const heading = `<h1>${escapeHTML(copy.title)}</h1>${copy.byline ? `<p class="byline">${escapeHTML(copy.byline)}</p>` : ""}`;
+  main.removeAttribute("aria-busy");
+  main.replaceChildren(documentFrame(`${heading}${copy.html}`, { label: copy.title || url,
+    css: `${READER_CSS} body { font-family: "New York", Charter, Georgia, serif; font-size: 19px; line-height: 1.65; }
+h1 { font-family: -apple-system, system-ui, sans-serif; line-height: 1.2; } .byline { color: #6b6f76; }` }));
+}
