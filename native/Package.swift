@@ -16,7 +16,10 @@ let package = Package(
         .target(name: "LimaAuthorization", dependencies: ["LimaProtocol"]),
         .target(name: "LimaStorage"),
         .target(name: "LimaNotes", dependencies: ["LimaStorage"]),
-        .target(name: "LimaSearch"),
+        // On-device learning (opt-in): small non-generative models trained
+        // from explicit actions, and sentence embeddings for hybrid search.
+        .target(name: "LimaLearning"),
+        .target(name: "LimaSearch", dependencies: ["LimaLearning"]),
         .target(name: "LimaContext", dependencies: ["LimaStorage"]),
         // Apple Shortcuts actions (App Intents). Imports nothing of Lima's so the
         // repack can extract its metadata on its own (browser/scripts/repack.sh).
@@ -24,7 +27,7 @@ let package = Package(
         .target(
             name: "LimaRuntime",
             dependencies: ["LimaProtocol", "LimaAuthorization", "LimaStorage",
-                           "LimaNotes", "LimaSearch", "LimaContext"],
+                           "LimaNotes", "LimaSearch", "LimaContext", "LimaLearning"],
             resources: [.copy("Resources/emoji-test.txt")]
         ),
         .executableTarget(
@@ -38,8 +41,9 @@ let package = Package(
         .testTarget(name: "LimaAuthorizationTests", dependencies: ["LimaAuthorization"]),
         .testTarget(name: "LimaStorageTests", dependencies: ["LimaStorage"]),
         .testTarget(name: "LimaNotesTests", dependencies: ["LimaNotes", "LimaStorage"]),
-        .testTarget(name: "LimaSearchTests", dependencies: ["LimaSearch"]),
-        .testTarget(name: "LimaRuntimeTests", dependencies: ["LimaRuntime", "LimaProtocol", "LimaAuthorization", "LimaSearch", "LimaContext", "LimaStorage"])
+        .testTarget(name: "LimaSearchTests", dependencies: ["LimaSearch", "LimaLearning"]),
+        .testTarget(name: "LimaLearningTests", dependencies: ["LimaLearning"]),
+        .testTarget(name: "LimaRuntimeTests", dependencies: ["LimaRuntime", "LimaProtocol", "LimaAuthorization", "LimaSearch", "LimaContext", "LimaStorage", "LimaLearning"])
     ],
     swiftLanguageModes: [.v6]
 )

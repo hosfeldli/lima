@@ -1,7 +1,8 @@
 /* Settings → Privacy & Security (site permissions, defaults, site data,
  * blocked sites), Settings → Data & Backup → Delete Data, and the Blocked
  * page. LimaPrivacy and LimaDataControls do the work in the browser. */
-import { bridge, el, errorText, icon, relativeTime, setPage } from "./lib.js";
+import { bridge, call, el, errorText, icon, relativeTime, setPage } from "./lib.js";
+import { learnedSections, recentActions } from "./learning.sys.mjs";
 import { filterSites } from "./site-permissions.sys.mjs";
 
 const privacy = (action, data = {}) => bridge.browser("privacy", { action, ...data });
@@ -137,6 +138,64 @@ export function dataDeletionSettings() {
   }
   draw().catch(error => { status.textContent = errorText(error); });
   return el("div", {}, el("p", { class: "muted", text: "Each kind of data Lima keeps on this Mac. Delete one without touching the rest." }), list, status);
+}
+
+/** Settings → Privacy → On-device learning: the switch (off until you turn
+ * it on), what Lima has learned in words with Forget for each, its recent
+ * actions with Undo, and Reset. The models are LimaLearning's, in the
+ * runtime, encrypted on this Mac. */
+export function learningSettings() {
+  const status = el("p", { class: "muted", role: "status" });
+  const box = el("input", { type: "checkbox", id: "lima-learning-enabled" });
+  const learned = el("div", { class: "learning-learned" });
+  const summary = el("span", { class: "muted" });
+  const details = el("details", { class: "learning-details" }, el("summary", {}, "What Lima has learned ", summary), learned);
+  const reset = el("button", { type: "button", class: "ghost danger", disabled: true }, "Reset…");
+  let snapshot = null;
+  const act = async (method, params, done) => {
+    try { snapshot = await call(method, params); paint(); status.textContent = done; }
+    catch (error) { status.textContent = errorText(error); }
+  };
+  function paint() {
+    const sections = learnedSections(snapshot);
+    const total = snapshot?.totals?.associations ?? 0;
+    summary.textContent = total ? `· ${total} ${total === 1 ? "thing" : "things"}` : "";
+    reset.disabled = !total && !(snapshot?.recent?.length);
+    const recent = recentActions(snapshot);
+    learned.replaceChildren(
+      !sections.length ? el("p", { class: "muted", text: box.checked
+        ? "Nothing yet. File a tab or note, or choose a result in Search, and it shows here."
+        : "Nothing. Turn on learning and Lima starts with what you do from then on." }) : null,
+      ...sections.map(section => el("section", { class: "learning-model", "data-model": section.id },
+        el("h3", { text: section.title }), el("p", { class: "muted", text: section.summary }),
+        el("ul", { class: "list learning-items" }, section.items.map(item => el("li", { class: "row", "data-context": item.context, "data-label": item.label },
+          el("span", { class: "grow", text: item.text }),
+          el("span", { class: "learning-strength", title: `${Math.round(item.strength * 100)}% sure`, style: `--strength: ${item.strength}` }),
+          el("button", { type: "button", class: "ghost", "aria-label": `Forget ${item.text}`,
+            onclick: () => act("learning.forget", { model: item.model, context: item.context, label: item.label }, `Forgot ${item.text}.`) }, "Forget")))))),
+      recent.length ? el("section", { class: "learning-model learning-recent" }, el("h3", { text: "Recently" }),
+        el("ul", { class: "list" }, recent.map((event, index) => el("li", { class: "row", "data-event": String(event.id) },
+          el("span", { class: "grow" }, event.summary, el("span", { class: "muted", text: ` · ${relativeTime(event.at)}` })),
+          index === 0 ? el("button", { type: "button", class: "ghost", onclick: () => act("learning.rollback", { id: event.id }, "Undone: Lima no longer learns from that.") }, "Undo") : null)))) : null);
+  }
+  const load = () => call("learning.snapshot").then(next => { snapshot = next; paint(); }).catch(error => { status.textContent = errorText(error); });
+  box.addEventListener("change", async () => {
+    try {
+      await bridge.browser("browsingPrefs", { key: "learnFromOrganizing", value: box.checked });
+      status.textContent = box.checked ? "Lima learns from what you do from now on." : "Off. Lima stops learning and stops using what it learned. Reset deletes it.";
+      setTimeout(load, 300);
+    } catch (error) { status.textContent = errorText(error); }
+  });
+  reset.addEventListener("click", () => {
+    if (confirm("Reset what Lima learned? Everything it learned is deleted. Your folders, notes and rules stay as they are.")) {
+      act("learning.reset", {}, "Reset. Lima has forgotten everything it learned.");
+    }
+  });
+  bridge.browser("browsingPrefs", {}).then(prefs => { box.checked = prefs?.learnFromOrganizing === true; load(); }).catch(load);
+  return el("div", { class: "learning-settings" },
+    el("label", { class: "toggle" }, box, "Learn from how I organize"),
+    el("p", { class: "muted", text: "Lima learns on this Mac, from where you file tabs and notes and what you choose in Search, ⌘K and Rewind, to place and rank things your way. No generative AI or cloud: Folder Rules always win, it never closes or deletes anything, and private windows never teach it." }),
+    details, el("div", { class: "row" }, reset), status);
 }
 
 /** The page shown in place of a site you blocked. */

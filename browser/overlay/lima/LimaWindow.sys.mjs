@@ -24,6 +24,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   installCopyLink: "resource://lima/LimaCopyLink.sys.mjs",
   LimaEmoji: "resource://lima/LimaEmoji.sys.mjs",
   LimaMemory: "resource://lima/LimaMemory.sys.mjs",
+  LimaLearning: "resource://lima/LimaLearning.sys.mjs",
   LimaShortcuts: "resource://lima/LimaShortcuts.sys.mjs",
   LimaSnooze: "resource://lima/LimaSnooze.sys.mjs",
   LimaCensor: "resource://lima/LimaCensor.sys.mjs",
@@ -69,6 +70,7 @@ export const LimaWindow = {
     try { lazy.installCopyLink(win); } catch (error) { Services.console.logStringMessage(`[lima] copy link: ${error}`); }
     try { lazy.LimaEmoji.install(win); } catch (error) { Services.console.logStringMessage(`[lima] emoji: ${error}`); }
     try { lazy.LimaMemory.install(win); } catch (error) { Services.console.logStringMessage(`[lima] memory: ${error}`); }
+    try { lazy.LimaLearning.install(win); } catch (error) { Services.console.logStringMessage(`[lima] learning: ${error}`); }
     try { lazy.LimaBrowsingRewind.install(win); } catch (error) { Services.console.logStringMessage(`[lima] rewind: ${error}`); }
     try { lazy.LimaSnooze.install(win); } catch (error) { Services.console.logStringMessage(`[lima] snooze: ${error}`); }
     try { lazy.LimaWebSurface.install(win); } catch (error) { Services.console.logStringMessage(`[lima] web surface: ${error}`); }

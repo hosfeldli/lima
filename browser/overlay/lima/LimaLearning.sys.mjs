@@ -1,0 +1,166 @@
+/* On-device learning (Settings → Privacy → "Learn from how I organize",
+ * off until you turn it on). The models live in the runtime (LimaLearning,
+ * encrypted with the rest of your data); this module tells them what you
+ * did on purpose and asks them for answers.
+ *
+ * What teaches it: filing a tab into a folder by hand, moving a tab Cleanup
+ * filed somewhere else, undoing a Cleanup that filed by what it learned,
+ * choosing a search result or a ⌘K command, coming back to a tab you'd left
+ * for a while, bringing pages back from Browsing Rewind, and filing or
+ * tagging a note. Private windows never teach it or ask it anything. It
+ * runs only when one of those happens or a screen needs an answer: no
+ * timers. What it learned only ranks and places; Folder Rules win, and it
+ * never closes, deletes or unloads anything you hadn't already set up. */
+
+import { LEARNING_PREF } from "resource://lima/ui/learning.sys.mjs";
+
+const lazy = {};
+ChromeUtils.defineESModuleGetters(lazy, {
+  LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
+  tabURL: "resource://lima/LimaTabs.sys.mjs",
+});
+
+const log = message => Services.console.logStringMessage(`[lima] learning: ${message}`);
+/** A tab left this long and then chosen again counts as a revisit. */
+export const REVISIT_AFTER_MS = 10 * 60_000;
+
+/** Tabs Cleanup filed by what Lima learned, and where: moving one elsewhere
+ * by hand is a correction. */
+const learnedPlace = new WeakMap();
+/** The last revisit scores the runtime gave, by address. */
+const revisitCache = new Map();
+let synced = null;
+
+export const learningEnabled = () => Services.prefs.getBoolPref(LEARNING_PREF, false);
+const privateWindow = win => !win || lazy.PrivateBrowsingUtils.isWindowPrivate(win);
+const plain = tab => ({ id: tab.id || tab.linkedPanel || "", url: lazy.tabURL(tab) ?? "", title: tab.label ?? "" });
+
+/** Tells the runtime whether to learn (it refuses everything while off). */
+function sync() {
+  const enabled = learningEnabled();
+  if (synced === enabled) return;
+  synced = enabled;
+  if (!enabled) revisitCache.clear();
+  lazy.LimaBridge.request("learning.setEnabled", { enabled }).catch(error => { synced = null; log(error); });
+}
+
+function record(win, data) {
+  if (!learningEnabled() || privateWindow(win)) return Promise.resolve(null);
+  return lazy.LimaBridge.request("learning.record", data).catch(error => { log(`${data.kind}: ${error}`); return null; });
+}
+
+export const LimaLearning = {
+  install(win) {
+    if (!this.observing) {
+      this.observing = true;
+      Services.prefs.addObserver(LEARNING_PREF, sync);
+      sync();
+    }
+    if (privateWindow(win) || win.limaLearning) return;
+    win.limaLearning = true;
+    // Coming back to a tab you'd left for a while: a revisit.
+    let previous = win.gBrowser.selectedTab;
+    const onSelect = event => {
+      const tab = event.target;
+      const now = Date.now();
+      if (previous && previous !== tab) previous.limaLeftAt = now;
+      previous = tab;
+      if (!learningEnabled() || !tab.limaLeftAt || now - tab.limaLeftAt < REVISIT_AFTER_MS) return;
+      const url = lazy.tabURL(tab) ?? "";
+      if (/^https?:/.test(url)) record(win, { kind: "revisit", url });
+    };
+    win.gBrowser.tabContainer.addEventListener("TabSelect", onSelect);
+    win.addEventListener("unload", () => win.gBrowser?.tabContainer?.removeEventListener("TabSelect", onSelect), { once: true });
+  },
+
+  enabled: learningEnabled,
+
+  /** You put `tabs` into `folder` by hand (a drag, Move to Folder). A tab
+   * Cleanup had filed elsewhere by what it learned makes this a correction. */
+  filed(win, tabs, folder) {
+    if (!folder?.isZenFolder || folder.isLiveFolder || !learningEnabled() || privateWindow(win)) return;
+    const byWrong = new Map();
+    for (const tab of tabs) {
+      const url = lazy.tabURL(tab) ?? "";
+      if (!/^https?:/.test(url)) continue;
+      const wrong = learnedPlace.get(tab);
+      learnedPlace.delete(tab);
+      const key = wrong && wrong !== folder.id ? wrong : "";
+      byWrong.set(key, [...byWrong.get(key) ?? [], plain(tab)]);
+    }
+    for (const [wrong, list] of byWrong) {
+      record(win, { kind: "filed", tabs: list, folder: folder.id, folderName: String(folder.label ?? ""), ...wrong ? { wrong } : {} });
+    }
+  },
+
+  /** After Zen's own drag and drop (`before`: each tab's group id as the
+   * drag began): a tab now in another folder was filed by hand; a tab
+   * Cleanup had filed by what it learned and you dragged out is a correction. */
+  moved(win, tabs, before) {
+    if (!learningEnabled() || privateWindow(win)) return;
+    for (const tab of tabs) {
+      if (!tab?.isConnected || tab.closing) continue;
+      const now = tab.group?.isZenFolder ? tab.group : null;
+      if ((now?.id ?? null) === (before.get(tab) ?? null)) continue;
+      if (now) { this.filed(win, [tab], now); continue; }
+      const folder = learnedPlace.get(tab);
+      learnedPlace.delete(tab);
+      if (folder) record(win, { kind: "unfiled", tabs: [plain(tab)], folder });
+    }
+  },
+
+  /** Cleanup filed this tab by what Lima learned. */
+  placed(tab, folderId) { learnedPlace.set(tab, folderId); },
+
+  /** You undid a Cleanup: each tab it filed by what Lima learned teaches
+   * that the folder was wrong for it. */
+  undone(win, learned = []) {
+    for (const { url, title, folder } of learned) record(win, { kind: "unfiled", tabs: [{ id: url, url, title }], folder });
+  },
+
+  /** Where Cleanup could file `tabs` (plain tabs) among `folders`
+   * ([{ id, label }]), for the ones Lima is confident about, or {} (off,
+   * private, slow or unavailable: Cleanup goes by its rules). */
+  async placements(win, tabs, folders, { timeout = 400 } = {}) {
+    if (!learningEnabled() || privateWindow(win) || !tabs.length || !folders.length) return {};
+    try {
+      const answer = await Promise.race([
+        lazy.LimaBridge.request("learning.placements", { tabs: tabs.slice(0, 500).map(({ id, url, title }) => ({ id, url, title })),
+          folders: folders.map(({ id, label }) => ({ id, label })) }),
+        new Promise(resolve => win.setTimeout(() => resolve(null), timeout)),
+      ]);
+      return answer ?? {};
+    } catch (error) { log(error); return {}; }
+  },
+
+  /** How likely you are to come back to each address (0–1), or {}. */
+  async revisitScores(win, urls) {
+    if (!learningEnabled() || privateWindow(win) || !urls.length) return {};
+    try {
+      const scores = await lazy.LimaBridge.request("learning.revisitScores", { urls: [...new Set(urls)].slice(0, 2000) });
+      for (const [url, score] of Object.entries(scores ?? {})) revisitCache.set(url, score);
+      return scores ?? {};
+    } catch (error) { log(error); return {}; }
+  },
+
+  /** The scores last fetched (Cleanup's review orders by them, without waiting). */
+  cachedRevisits() {
+    return learningEnabled() ? Object.fromEntries(revisitCache) : {};
+  },
+
+  /** You ran `command` after typing `query` in ⌘K. */
+  choseCommand(win, query, command) {
+    const typed = String(query ?? "").trim();
+    if (!typed || !command?.id || command.mcp) return;
+    record(win, { kind: "command", query: typed.slice(0, 32), id: command.id, title: command.title ?? "" });
+  },
+
+  /** Boosts for ⌘K commands for what you typed ({ id: points }), or {}. */
+  async commandBoosts(win, query) {
+    const typed = String(query ?? "").trim();
+    if (!typed || !learningEnabled() || privateWindow(win)) return {};
+    try { return await lazy.LimaBridge.request("learning.commandBoosts", { query: typed.slice(0, 32) }) ?? {}; }
+    catch { return {}; }
+  },
+};

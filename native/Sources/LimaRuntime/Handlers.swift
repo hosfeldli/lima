@@ -195,13 +195,16 @@ extension Runtime {
             return try JSONValue.from(response)
         }
         register("search.select") { [unowned self] params, _ in
-            let selections = await self.search.recordSelection(try params.string("key"), query: params.optionalString("query") ?? "")
-            try await self.store.put(selections, collection: "settings", id: "search.selections")
+            // Learned only while "Learn from how I organize" is on.
+            _ = await self.search.recordSelection(try params.string("key"), query: params.optionalString("query") ?? "",
+                                                  title: params.optionalString("title") ?? "")
+            try await self.saveLearning()
             return .null
         }
         register("search.resetLearning") { [unowned self] _, _ in
             await self.search.resetLearning()
-            try await self.store.delete(collection: "settings", id: "search.selections")
+            self.learning.reset(.search)
+            try await self.saveLearning()
             return .null
         }
         register("search.indexTabs") { [unowned self] params, _ in

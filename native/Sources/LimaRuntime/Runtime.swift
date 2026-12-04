@@ -1,6 +1,7 @@
 import Foundation
 import LimaAuthorization
 import LimaContext
+import LimaLearning
 import LimaNotes
 import LimaProtocol
 import LimaSearch
@@ -64,6 +65,8 @@ public final class Runtime: @unchecked Sendable {
     lazy var shortcuts = ClipboardShortcutProcess()
     public let notes: NotesService
     public let search: SearchService
+    /// On-device learning (Settings → Privacy, off until you turn it on).
+    public let learning: LearningEngine
     public let capabilities: CapabilityRegistry
     let browserCalls = BrowserCalls()
     let mcpApprovals = MCPApprovals()
@@ -95,15 +98,17 @@ public final class Runtime: @unchecked Sendable {
         let store = try EncryptedStore(directory: paths.data.appendingPathComponent("store"), keyProvider: keyProvider)
         try await StoreSchema.upgrade(store, data: paths.data)
         let notes = try await NotesService(store: store)
-        let selections = (try? await store.get([String: Int].self, collection: "settings", id: "search.selections")) ?? nil ?? [:]
-        let search = SearchService(selections: selections)
+        let learning = await openLearning(store)
+        let search = SearchService()
+        await search.setLearning(learning)
         // Lima no longer keeps usage statistics; earlier versions' counts go.
         try? await store.delete(collection: "settings", id: "usage")
-        return try await Runtime(paths: paths, store: store, notes: notes, search: search)
+        return try await Runtime(paths: paths, store: store, notes: notes, search: search, learning: learning)
     }
 
-    private init(paths: RuntimePaths, store: EncryptedStore, notes: NotesService, search: SearchService) async throws {
+    private init(paths: RuntimePaths, store: EncryptedStore, notes: NotesService, search: SearchService, learning: LearningEngine) async throws {
         self.paths = paths
+        self.learning = learning
         self.store = store
         self.notes = notes
         self.search = search
@@ -143,6 +148,7 @@ public final class Runtime: @unchecked Sendable {
         registerSystemSettings()
         registerFrontApps()
         registerTabSimilarity()
+        registerLearning()
         registerUpdates()
         registerAppLock()
         await relockIfPINSet()

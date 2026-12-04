@@ -18,6 +18,7 @@ const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  LimaLearning: "resource://lima/LimaLearning.sys.mjs",
   LimaCensor: "resource://lima/LimaCensor.sys.mjs",
   LimaReading: "resource://lima/LimaReading.sys.mjs",
   LimaDownloads: "resource://lima/LimaDownloads.sys.mjs",
@@ -300,9 +301,12 @@ function installMenus(win) {
       const folder = tabs[0]?.group?.isZenFolder ? tabs[0].group : null;
       const sameFolder = !!folder && tabs.every(tab => tab.group === folder);
       const choose = async into => {
+        const before = new Map(tabs.map(tab => [tab, tab.group?.isZenFolder ? tab.group.id : null]));
         await lazy.act(win, "Move to Folder", () => cleanupModule().moveRows(win, tabs,
           { parent: into?.id ?? null, space: lazy.LimaZen.activeSpaceId(win), pinned: into ? true : tabs[0].pinned }),
         () => ({ title: tabs.length === 1 ? "Tab moved" : `${tabs.length} tabs moved`, detail: into ? `into ${into.label}` : "to the top level" }));
+        // Where you file tabs teaches on-device learning, when it's on.
+        lazy.LimaLearning.moved(win, tabs, before);
         // Filed by hand twice from one site: offer, once, to make it a rule.
         const domain = into && lazy.recordManualFiling(into, tabs);
         if (domain) showSidebarNotice(win, { title: `File ${domain} in ${into.label}?`, detail: "Cleanup can do it for you", duration: 10_000,
@@ -1494,6 +1498,7 @@ export function cleanupWords(done) {
     done.sorted && (done.categories ? `${plural(done.sorted)} in ${plural(done.categories, "group")}` : `${plural(done.sorted)} grouped`),
     closed,
     done.filed && `${done.filed} filed by rules`,
+    done.learned && `${done.learned} filed the way you do`,
     done.emptyGroups && `${plural(done.emptyGroups, "empty group")} removed`,
   ].filter(Boolean);
   return parts.length ? { title: parts[0][0].toUpperCase() + parts[0].slice(1), detail: parts.slice(1).join(" · ") } : null;

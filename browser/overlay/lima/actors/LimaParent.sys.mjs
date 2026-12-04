@@ -25,6 +25,11 @@ const PERSONAL_METHODS = new Set(["mcp.external", "mcp.access.connections", "mcp
   "storage.exportRecoveryKey", "storage.snapshotNow", "storage.verifySnapshot", "storage.snapshots",
 ]);
 
+/** On-device learning, from Lima's pages: Settings reads and changes it;
+ * the Notebook and Rewind teach it and ask it for suggestions. */
+const LEARNING_SETTINGS = new Set(["learning.snapshot", "learning.forget", "learning.rollback", "learning.reset"]);
+const LEARNING_METHODS = new Set([...LEARNING_SETTINGS, "learning.record", "learning.noteSuggestions", "learning.sessionRelevance"]);
+
 function isWelcomePage(browser) {
   return browser?.currentURI?.spec === "about:lima?view=welcome";
 }
@@ -115,6 +120,21 @@ export class LimaParent extends JSWindowActorParent {
         // Private windows neither save nor read what Lima's pages remember.
         if (method.startsWith("pages.") && (!win || lazy.PrivateBrowsingUtils.isWindowPrivate(win))) {
           return { ok: false, code: "not_authorized", message: "This feature uses saved data from regular windows." };
+        }
+        // On-device learning: never from a private window; what it learned
+        // is changed (forget, undo, reset, on and off) only from Settings.
+        if (method.startsWith("learning.")) {
+          if (!win || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) {
+            return { ok: false, code: "not_authorized", message: "Private windows don't teach Lima anything." };
+          }
+          if (LEARNING_SETTINGS.has(method) && !isSettingsPage(browser)) {
+            return { ok: false, code: "not_authorized", message: "Open Settings → Privacy & Security to change what Lima learned." };
+          }
+          if (!LEARNING_METHODS.has(method) || (method === "learning.record" && !["noteFiled", "noteTagged", "restored"].includes(params?.kind))) {
+            return { ok: false, code: "not_authorized", message: `${method} is not available to Lima pages` };
+          }
+          try { return { ok: true, result: await lazy.LimaBridge.request(method, params) }; }
+          catch (error) { return { ok: false, code: error.code ?? "error", message: error.message }; }
         }
         // A personal method is refused outside Settings even when its
         // namespace (storage.) is otherwise open to Lima pages.
@@ -373,6 +393,8 @@ export class LimaParent extends JSWindowActorParent {
           tintToolbar: ["lima.toolbar.tint", true], glanceLinks: ["lima.glance.linkLists", false],
           glancePopups: ["lima.glance.popups", true], cleanupSimilar: ["lima.cleanup.similar", true],
           clearAllKeepTyped: ["lima.clearAll.keepTyped", false],
+          // Privacy: on-device learning (LimaLearning syncs the runtime).
+          learnFromOrganizing: ["lima.learning.enabled", false],
           // General: Zen's own "continue where you left off" (off in Zen, so Lima opens on a new tab).
           continueWhereLeftOff: ["zen.workspaces.continue-where-left-off", false] };
         const { key, value } = payload ?? {};

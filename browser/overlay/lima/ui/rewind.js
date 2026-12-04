@@ -7,7 +7,8 @@
  * ⌘-click cards to choose pages, then restore just those, into a folder
  * you name, or save them as a session that stays until you forget it. A
  * session of more than 12 pages shows what will come back first. */
-import { bridge, el, errorText, icon, onEvent, setPage } from "./lib.js";
+import { bridge, call, el, errorText, icon, onEvent, setPage } from "./lib.js";
+import { relevantSessions, sessionHosts } from "./learning.sys.mjs";
 import { toast } from "./components.js";
 import { FILTERS, SIZES, buildSessions, countsLabel, dayLabel, focusOrder, hostOf, layout, moveFocus, planSize, rangeLabel, restorePlan, sessionMarkdown, summary, timeOf, visibleRows } from "./rewind-timeline.sys.mjs";
 
@@ -112,8 +113,26 @@ export async function renderBrowsingRewind(app) {
     if (older.length) { entries = entries.concat(older); rebuild(); }
   }
 
+  // Sessions with sites you often bring back (on-device learning, when on).
+  let often = new Set();
+  let relevanceTicket = 0;
+  function markRelevant() {
+    const ticket = ++relevanceTicket;
+    const asked = sessions.slice(0, 400).map(session => ({ key: session.key, hosts: sessionHosts(session) }));
+    if (!asked.length) return;
+    call("learning.sessionRelevance", { sessions: asked }).then(relevance => {
+      if (ticket !== relevanceTicket) return;
+      const next = relevantSessions(relevance ?? {});
+      if ([...next].join() === [...often].join()) return;
+      often = next;
+      for (const [key, node] of rendered) if (node.classList.contains("rw-session")) { node.remove(); rendered.delete(key); }
+      draw();
+    }).catch(() => {});
+  }
+
   function rebuild() {
     sessions = buildSessions(entries, { filter, query });
+    markRelevant();
     for (const key of expanded) if (!sessions.some(session => session.key === key)) expanded.delete(key);
     relayout();
     const pages = sessions.reduce((sum, session) => sum + session.items.length, 0);
@@ -194,7 +213,8 @@ export async function renderBrowsingRewind(app) {
           stack,
           el("span", { class: "rw-head-text" },
             el("strong", { class: "rw-what", text: summary(session) }),
-            el("span", { class: "rw-meta" }, el("time", { text: rangeLabel(session) }), " · ", countsLabel(session))),
+            el("span", { class: "rw-meta" }, el("time", { text: rangeLabel(session) }), " · ", countsLabel(session),
+              often.has(session.key) ? el("span", { class: "rw-often", title: "From what Lima learned on this Mac" }, " · Sites you often bring back") : null)),
           icon("chevron", "icon rw-chevron")),
         el("button", { type: "button", class: "rw-restore rw-save", tabindex: "-1", title: "A research note listing this session's pages, by site",
           onclick: () => saveSessionAsNote(session) }, icon("note"), "Save as Note"),
@@ -474,6 +494,8 @@ export async function renderBrowsingRewind(app) {
   async function restore(plan, items) {
     try {
       const result = await bridge.browser("rewindRestore", plan);
+      // What you bring back teaches on-device learning, when it's on.
+      call("learning.record", { kind: "restored", urls: items.map(item => item.url).filter(Boolean).slice(0, 500) }).catch(() => {});
       const now = Date.now();
       for (const item of items) {
         if (item.kind !== "history") item.restored ??= now;

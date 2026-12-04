@@ -22,6 +22,7 @@ import { readingCommands } from "resource://lima/LimaReading.sys.mjs";
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  LimaLearning: "resource://lima/LimaLearning.sys.mjs",
   LimaAppLock: "resource://lima/LimaAppLock.sys.mjs",
   LimaCensor: "resource://lima/LimaCensor.sys.mjs",
   LimaCreate: "resource://lima/LimaSidebar.sys.mjs",
@@ -571,8 +572,10 @@ const BUILTINS = [
       const into = folderChoices(win).find(({ folder }) => folder.id === values.folder)?.folder;
       if (!into) throw new Error("That folder is gone.");
       const tabs = win.gBrowser.selectedTabs.length > 1 ? win.gBrowser.selectedTabs : [win.gBrowser.selectedTab];
+      const before = new Map(tabs.map(tab => [tab, tab.group?.isZenFolder ? tab.group.id : null]));
       await lazy.act(win, "Move to Folder", () => cleanupModule().moveRows(win, tabs, { parent: into.id, space: lazy.LimaZen.activeSpaceId(win), pinned: true }),
         () => ({ title: tabs.length === 1 ? "Tab moved" : `${tabs.length} tabs moved`, detail: `into ${into.label}` }));
+      lazy.LimaLearning.moved(win, tabs, before);
     } },
   { id: "folder-rules-current", title: "Edit Folder Rules…", description: "Which sites this tab's folder collects on its own", icon: "rule", group: "Tabs", order: 7,
     aliases: ["folder rules", "auto file", "rules"], available: ctx => !!ctx?.win && !!currentFolder(ctx.win),

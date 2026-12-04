@@ -1,7 +1,7 @@
 import { appAccessSettings, appGrantSettings } from "./mcp-access.js";
 import { automationSettings, downloadRuleSettings } from "./automations.js";
 import { googleSettings, todaySettings } from "./today.js";
-import { blockedSiteSettings, dataDeletionSettings, siteDataSettings, siteDefaultSettings, sitePermissionSettings } from "./privacy.js";
+import { blockedSiteSettings, dataDeletionSettings, learningSettings, siteDataSettings, siteDefaultSettings, sitePermissionSettings } from "./privacy.js";
 import { SETTINGS_SECTIONS } from "./settings-sections.sys.mjs";
 import { UTILITY_SHORTCUTS, utilityLayout } from "./sidebar-appearance.sys.mjs";
 /* Smaller Lima surfaces, each its own tab. */
@@ -127,6 +127,7 @@ export async function renderIntegrations(app, section) {
       card("Site permissions", sitePermissionSettings()),
       card("New sites", siteDefaultSettings()),
       appLockSettings(),
+      card("On-device learning", learningSettings()),
       card("App access", appGrantSettings()),
       clipboardSettings(),
       advanced("Advanced", card("Sites storing data", siteDataSettings()), card("Blocked sites", blockedSiteSettings()),
@@ -959,6 +960,7 @@ function privacySummary() {
     "Other apps can’t use Lima unless you let them in Integrations, and never see passwords, cookies or private windows.",
     "Private browsing history stays out of Browsing Rewind and Recently Cleared.",
     "Page cleanup (hiding AI answers, ads and Shorts) runs on your Mac and sends nothing anywhere.",
+    "No generative AI, cloud models or agents. On-device learning is off until you turn it on below, and stays on this Mac, encrypted.",
   ];
   return el("ul", { class: "privacy-facts" }, facts.map(text => el("li", {}, icon("check"), el("span", { text }))));
 }

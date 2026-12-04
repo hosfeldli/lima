@@ -1,4 +1,5 @@
 import Foundation
+import LimaLearning
 
 /// Parsed intent for one input (spec v2 §3.2). Prefixes are optional; the
 /// router never sends a query to the web or a model unless the user picks
@@ -44,6 +45,10 @@ public actor SearchService {
         "tool": 1.6, "app": 1.5, "note": 1.3, "conversation": 1.0, "report": 1.1, "context": 0.7, "tab": 1.4
     ]
     private var excludedSources: Set<String> = []
+    /// On-device learning (Settings → Privacy). When set, what you choose
+    /// is learned there, with decay, and counts only while it's on; the
+    /// plain selection counts below are for a SearchService on its own.
+    private var learning: LearningEngine?
 
     public init(index: SearchIndex = SearchIndex(), selections: [String: Int] = [:]) {
         self.index = index
@@ -51,6 +56,12 @@ public actor SearchService {
     }
 
     public func setExcludedSources(_ sources: Set<String>) { excludedSources = sources }
+    public func setLearning(_ engine: LearningEngine?) { learning = engine }
+
+    private func learnedBoost(_ words: String, _ key: String) -> Double {
+        if let learning { return learning.searchBoost(words: words, key: key) }
+        return log1p(Double(selections["\(words)\u{1F}\(key)"] ?? 0)) * 6
+    }
 
     public func search(_ raw: String, mode: SearchIntent.Mode? = nil, limit: Int = 30, source: String? = nil, notes: Set<String>? = nil) -> SearchResponse {
         let start = Date()
@@ -64,7 +75,7 @@ public actor SearchService {
             for (document, relevance) in index.query(intent.query, sources: sources, notes: notes, limit: limit) where !excludedSources.contains(document.source) {
                 let ageDays = document.timestamp > 0 ? max(0, (now - document.timestamp) / 86_400_000) : 30
                 let recency = 1 / (1 + ageDays / 14)
-                let learned = log1p(Double(selections["\(words)\u{1F}\(document.key)"] ?? 0)) * 6
+                let learned = learnedBoost(words, document.key)
                 let score = relevance * (sourceWeights[document.source] ?? 1) + recency * 2 + learned
                 let subtitle = document.source == "note" ? Self.excerpt(document.body, matching: intent.query) ?? document.subtitle : document.subtitle
                 var result = SearchResult(key: document.key, source: document.source, title: document.title,
@@ -95,19 +106,28 @@ public actor SearchService {
             results.append(web)
         case .tools: break
         }
-        let prefix = "\(words)\u{1F}local:"
-        let localLearning = selections.compactMap { key, value -> (String, Double)? in
-            guard key.hasPrefix(prefix) else { return nil }
-            return (String(key.dropFirst(prefix.count)), log1p(Double(value)) * 6)
+        let localLearning: [String: Double]
+        if let learning {
+            localLearning = learning.searchBoosts(words: words, prefix: "local:")
+        } else {
+            let prefix = "\(words)\u{1F}local:"
+            localLearning = Dictionary(uniqueKeysWithValues: selections.compactMap { key, value -> (String, Double)? in
+                guard key.hasPrefix(prefix) else { return nil }
+                return (String(key.dropFirst(prefix.count)), log1p(Double(value)) * 6)
+            })
         }
         return SearchResponse(intent: intent, results: results, elapsedMs: Date().timeIntervalSince(start) * 1000,
-                              learning: localLearning.isEmpty ? nil : Dictionary(uniqueKeysWithValues: localLearning))
+                              learning: localLearning.isEmpty ? nil : localLearning)
     }
 
     /// Count selections for the same query words. Old, unqualified counts
     /// stay readable during migration but cannot influence unrelated queries.
-    public func recordSelection(_ key: String, query: String) -> [String: Int] {
+    public func recordSelection(_ key: String, query: String, title: String = "") -> [String: Int] {
         let words = Self.learningQuery(SearchIntent.parse(query).query)
+        if let learning {
+            learning.chooseResult(query: words, key: key, title: title)
+            return selections
+        }
         guard !words.isEmpty, key.count <= 512 else { return selections }
         let bucket = "\(words)\u{1F}\(key)"
         if selections[bucket] == nil, selections.count >= 10_000 {

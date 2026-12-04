@@ -787,6 +787,13 @@ button.attachment-chip:hover { border-color: var(--line-2); background: var(--pa
 .privacy-facts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .privacy-facts li { display: grid; grid-template-columns: 16px 1fr; gap: 8px; align-items: start; }
 .privacy-facts .icon { width: 14px; height: 14px; margin-top: 2px; color: var(--ink-2); }
+/* On-device learning: what Lima learned, in words, each with how sure it is. */
+.learning-details > summary { cursor: pointer; padding: 6px 0; }
+.learning-model h3 { font-size: 13px; margin: 12px 0 2px; }
+.learning-model > p { margin: 0 0 4px; font-size: 12px; }
+.learning-items li, .learning-recent li { align-items: center; gap: 8px; }
+.learning-strength { width: 40px; height: 4px; border-radius: 2px; flex: none;
+  background: linear-gradient(to right, var(--ink-2) calc(var(--strength, 0) * 100%), var(--line) 0); }
 
 /* Chat replies keep the agent's spacing: paragraphs apart, single line breaks kept. */
 .msg.assistant .md > p, .companion-msg.assistant .md > p { margin: 0 0 .7em; }

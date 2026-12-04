@@ -1577,14 +1577,26 @@ export async function renderStructured(app, note, shared) {
   const tagsRow = el("div", { class: "note-tags", "aria-label": "Tags" });
   const tagInput = el("input", { type: "text", class: "note-tag-input", placeholder: "Add tag", "aria-label": "Add a tag", autocomplete: "off", spellcheck: "false" });
   const visibleTags = () => (note.tags ?? []).filter(tag => !["daily", "research"].includes(tag));
+  // Tags Lima suggests from how you tag notes (on-device learning, when on).
+  let suggestedTags = [];
   function paintTags() {
+    const have = new Set((note.tags ?? []).map(tag => tag.toLowerCase()));
     tagsRow.replaceChildren(...visibleTags().map(tag => el("span", { class: "note-tag" }, `#${tag}`,
-      el("button", { type: "button", class: "note-tag-remove", "aria-label": `Remove tag ${tag}`, onclick: () => setTags((note.tags ?? []).filter(entry => entry !== tag)) }, "×"))), tagInput);
+      el("button", { type: "button", class: "note-tag-remove", "aria-label": `Remove tag ${tag}`, onclick: () => setTags((note.tags ?? []).filter(entry => entry !== tag)) }, "×"))), tagInput,
+      ...suggestedTags.filter(tag => !have.has(tag.toLowerCase())).map(tag => el("button", { type: "button", class: "ghost note-tag-suggested",
+        title: "Suggested from how you tag notes", onclick: () => setTags([...(note.tags ?? []), tag]) }, `+ #${tag}`)));
   }
+  call("learning.noteSuggestions", { noteId: note.id }).then(found => {
+    suggestedTags = (found?.tags ?? []).map(tag => tag.name).slice(0, 3);
+    if (suggestedTags.length) paintTags();
+  }).catch(() => {});
   async function setTags(tags) {
     await saving;
+    const added = tags.filter(tag => !(note.tags ?? []).includes(tag));
     try {
       note = await call("notes.apply", { id: note.id, edits: [{ setTags: { _0: [...new Set(tags)].slice(0, 30) } }], baseRevision: note.revision, author: "user" });
+      // A tag you add teaches on-device learning, when it's on.
+      for (const tag of added) call("learning.record", { kind: "noteTagged", noteId: note.id, tag }).catch(() => {});
       paintTags();
       tagInput.focus();
     } catch (error) { status.textContent = errorText(error); }

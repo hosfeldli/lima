@@ -70,6 +70,8 @@ export const SETTINGS = [
     pref: "lima.search.webSuggestions", type: "int", default: 3, min: 0, max: 8, aliases: ["suggestion count", "more suggestions"] },
   { id: "search-dimming", title: "Search Background Dimming", description: "How much the window darkens behind Search", section: "browsing",
     pref: "lima.search.dimming", type: "int", default: 0, min: 0, max: 30, unit: "%", aliases: ["dim", "backdrop"] },
+  { id: "learning", title: "Learn from How I Organize", description: "On this Mac, Lima learns where you file tabs and notes and what you choose, to place and rank things your way",
+    section: "privacy", pref: "lima.learning.enabled", type: "bool", default: false, aliases: ["on-device learning", "machine learning", "learn", "personalize", "smart filing", "what lima learned"] },
   { id: "rewind-thumbnails", title: "Browsing Rewind Thumbnails", description: "Keep small page pictures in Browsing Rewind", section: "privacy",
     pref: "lima.rewind.thumbnails", type: "bool", default: true, aliases: ["rewind previews", "history thumbnails"] },
   { id: "rewind-retention", title: "Keep Browsing Rewind For", description: "How long closed and cleared pages stay; saved sessions stay until you forget them",
