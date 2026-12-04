@@ -190,7 +190,9 @@ const compiled = COMPILED;
       tool && commandScope && mute && unscoped && kept && closed && /Scope/.test(footer) &&
       !document.querySelector("#lima-search button:not(.lima-s-chip-remove, .lima-s-button, #lima-search-where, #lima-search-scope, .lima-s-hint-scope, .lima-s-close)"))
       || { question, aria, moved, back, url, plain, tool, commandScope, mute, unscoped, kept, closed, footer },
-    searchSpeed: metrics.open < 100 || metrics,
+    // A sanity bound on a possibly busy machine; perf_budgets.py measures
+    // the real, calibrated budget.
+    searchSpeed: metrics.open < 250 || metrics,
     // macOS light/dark comes from the runtime; windows carry the resolved
     // theme and switch with the setting.
     appearance: await (async () => {
