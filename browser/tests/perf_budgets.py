@@ -44,11 +44,11 @@ BUDGETS = {
     "autosaveAfterPasteMs": 2000,
     "canvasOpenMs": 1500,
     "canvasMoveMs": 150,  # the canvas redraws every card on a move: 5-75 ms measured
-    "idleBrowserCPUPercent": 3.0,  # headless parent and children, not scaled
+    "idleBrowserCPUPercent": 3.0,  # headless parent and children; Zen's own share included
     "idleRuntimeCPUPercent": 0.5,
     "idleRuntimeRSSMB": 40,  # the review asks for under 25 MB extra; 23.6 measured
 }
-UNSCALED = {"rowsTouchedByOneTitle@500", "idleBrowserCPUPercent", "idleRuntimeCPUPercent", "idleRuntimeRSSMB"}
+UNSCALED = {"rowsTouchedByOneTitle@500", "idleRuntimeCPUPercent", "idleRuntimeRSSMB"}
 
 
 class Pages(BaseHTTPRequestHandler):

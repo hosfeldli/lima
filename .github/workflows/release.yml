@@ -67,8 +67,10 @@ jobs:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_RELEASE_SERVICE_ACCOUNT }}
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
-      - name: Unit tests
-        run: node --test browser/tests/*.test.mjs
+      - name: Unit tests and the Search ranking budget
+        run: |
+          node --test browser/tests/*.test.mjs
+          node browser/tests/search-bench.mjs
       - name: Headless sidebar, search, Notes and Chat smoke test
         run: |
           LIMA_BUILD_DIR="$RUNNER_TEMP/lima-browser-smoke" browser/scripts/repack.sh
@@ -89,7 +91,7 @@ jobs:
           python3 browser/tests/browser_parity.py build/release/Lima.app
       - name: Regression tests on the signed package
         run: |
-          for test in zen_adapter cleanup_actions command_palette clear_restart notes_editor tab_icons; do
+          for test in zen_adapter cleanup_actions command_palette clear_restart notes_editor tab_icons browser_features crash_recovery consolidation perf_budgets; do
             python3 "browser/tests/$test.py" build/release/Lima.app
           done
       - name: Install signed update over the previous stable release

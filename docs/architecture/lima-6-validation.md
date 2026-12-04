@@ -61,13 +61,15 @@ The packaging check follows Apple's requirement for usage descriptions and the c
 - [ ] Compare structured editors against the existing storage format and reference hardware. Verify round-trip compatibility before changing the default.
   - ProseMirror was chosen and has been the default editor since Lima 6.0 (Settings → Notes → Advanced switches back to the classic editor). The fixture corpus round-trips byte for byte, and typing p95 at 50,000 words stays under 10 ms on a development Mac. See [Notes editor](notes-editor.md). Measurement on the reference hardware is still needed.
 - [ ] Verify large-document typing, paste, undo, autosave, recovery and export. Refine optional interactive blocks and canvas without changing existing documents.
+  - Typing and autosave at 50,000 words are gated in `notes_editor.py`; pasting 5,000 words, the autosave after it and a 300-card canvas in `perf_budgets.py`; a kill during editing and a runtime that dies while you type in `crash_recovery.py` (2026-12-03). Export and reference hardware remain.
 
 ## 5. MCP, Automation and built-in tools
 
 - [x] Complete per-connection, scoped and revocable MCP access, hard denials, activity history and Undo. Every inbound call passes one runtime gate (`mcp.tool`): hard denials first, then the app's one sign-off (Lima 6.1; Connect in Integrations or one sheet), a preview for bulk tab closes, and a 30-day per-app log with Undo. Turning an app off in Integrations ends its live sessions; Privacy & Security lists every grant. Swift tests and `browser/tests/mcp_access.py` cover hard denials, scoped grants, revocation, private-window invisibility and the bulk preview. File access to chosen folders is not offered yet.
 - [ ] Add trusted discovery, OAuth, schema-generated forms and command-palette shortcuts.
-- [ ] Replace recipes with deterministic Automations, and unify Image Studio, Screenshot Studio and the utilities.
+- [x] Replace recipes with deterministic Automations, and unify Image Studio, Screenshot Studio and the utilities. Automations are back in 6.1; both Studios were removed and their old addresses point to Lima tools (`consolidation.py`).
 - [ ] Measure all release performance budgets on the reference M1 MacBook Air and verify the signed update and Zen security release path.
+  - `perf_budgets.py` measures the budgets on any Mac, scaled by a calibration workload (search, 10–500 tabs, Clear All, paste, canvas, idle CPU and memory). The run on the M1 Air itself needs a person: `python3 browser/tests/perf_budgets.py build/Lima.app --json m1-air.json`.
 
 ## Notes
 
