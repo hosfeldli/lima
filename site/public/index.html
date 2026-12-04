@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Lima: a calm Mac browser that learns where your tabs go</title>
-  <meta name="description" content="Lima is a free, open-source Mac browser built on Zen and Firefox. The broom tidies your tabs, and if you turn it on, Lima learns where you keep things, on your Mac only. A Notebook, Browsing Rewind and calls that just work. No generative AI, no telemetry.">
+  <title>Lima: a calm Mac browser that keeps your tabs in order</title>
+  <meta name="description" content="Lima is a free, open-source Mac browser built on Zen and Firefox. One broom tidies your tabs, and if you turn it on, Lima learns where you file things, on your Mac only. A Notebook, Browsing Rewind and calls that just work. No generative AI, no telemetry.">
   <link rel="canonical" href="https://lima.liamhosfeld.com/">
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#1c1d1f" media="(prefers-color-scheme: dark)">
@@ -13,12 +13,12 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Lima">
   <meta property="og:url" content="https://lima.liamhosfeld.com/">
-  <meta property="og:title" content="Lima: show it once">
-  <meta property="og:description" content="File one tab and Lima's broom files the next ones like it. A calm Mac browser built on Zen, with optional learning that stays on your Mac. No generative AI, no telemetry.">
+  <meta property="og:title" content="This is Lima. Those are your tabs.">
+  <meta property="og:description" content="Press the broom to tidy up. File a tab once and, if you turn learning on, Lima files the next ones like it, on your Mac. Built on Zen. No generative AI, no telemetry.">
   <meta property="og:image" content="https://lima.liamhosfeld.com/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Lima's sidebar beside a drawing of what Lima learned: a recipe site and the words pasta and chicken joined to the Cooking folder.">
+  <meta property="og:image:alt" content="Lima's sidebar with a Cooking folder holding three recipes; threads join weekdaybaker.example, chicken, pasta and bake to the folder, beside the headline This is Lima. Those are your tabs.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="/lima.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -70,14 +70,13 @@
   }
   </script>
 </head>
-<body class="home">
-  <a class="skip" href="#top">Skip to content</a>
-
+<body class="home lima">
   <svg class="sprite" aria-hidden="true" focusable="false">
     <symbol id="i-download" viewBox="0 0 20 20"><path d="M10 3.5v9m-3.8-3.7L10 12.6l3.8-3.8M4 16.5h12"/></symbol>
     <symbol id="i-broom" viewBox="0 0 20 20"><path d="m14.5 3-5 7.2"/><path d="M8.2 9.2 11.8 11.7 10 16.5c-2.6.3-5.3-1.6-6.4-4Z"/><path d="m6.6 13.6 1.5-1.6m-.3 3.3 1.4-1.8"/></symbol>
     <symbol id="i-search" viewBox="0 0 20 20"><circle cx="8.8" cy="8.8" r="5.3"/><path d="m12.8 12.8 4 4"/></symbol>
     <symbol id="i-folder" viewBox="0 0 20 20"><path d="M2.8 6.2a1.5 1.5 0 0 1 1.5-1.5h3.4l1.7 1.8h6.3a1.5 1.5 0 0 1 1.5 1.5v6.8a1.5 1.5 0 0 1-1.5 1.5H4.3a1.5 1.5 0 0 1-1.5-1.5Z"/></symbol>
+    <symbol id="i-group" viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="12" rx="2.5"/><path d="M3 8h14"/></symbol>
     <symbol id="i-note" viewBox="0 0 20 20"><path d="M5 3h7l3.5 3.5V16a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M12 3v3.5h3.5M7 10h6M7 13h4"/></symbol>
     <symbol id="i-history" viewBox="0 0 20 20"><path d="M3.8 10a6.2 6.2 0 1 0 1.9-4.5M3.5 3.5v3h3"/><path d="M10 6.8V10l2.2 1.6"/></symbol>
     <symbol id="i-lock" viewBox="0 0 20 20"><rect x="4.5" y="9" width="11" height="8" rx="2"/><path d="M7 9V6.8a3 3 0 0 1 6 0V9"/></symbol>
@@ -85,346 +84,176 @@
     <symbol id="i-mic" viewBox="0 0 20 20"><rect x="7.5" y="2.8" width="5" height="9" rx="2.5"/><path d="M4.8 9.5a5.2 5.2 0 0 0 10.4 0M10 14.7v2.6"/></symbol>
     <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4.5v11M4.5 10h11"/></symbol>
     <symbol id="i-chevron" viewBox="0 0 20 20"><path d="m7.5 5 5 5-5 5"/></symbol>
-    <symbol id="i-down" viewBox="0 0 20 20"><path d="m6 8 4 4 4-4"/></symbol>
+    <symbol id="i-next" viewBox="0 0 20 20"><path d="M4 10h11.5m-4.5-4.5 4.5 4.5-4.5 4.5"/></symbol>
+    <symbol id="i-back" viewBox="0 0 20 20"><path d="M16 10H4.5M9 5.5 4.5 10 9 14.5"/></symbol>
     <symbol id="i-trash" viewBox="0 0 20 20"><path d="M4 6h12M8 6V4.5h4V6m-6.5 0 .7 9.6a1 1 0 0 0 1 .9h5.6a1 1 0 0 0 1-.9L14.5 6"/></symbol>
-    <symbol id="i-plug" viewBox="0 0 20 20"><path d="M7 3v4m6-4v4M5 7h10v2.5a5 5 0 0 1-10 0Z"/><path d="M10 14.5V17"/></symbol>
     <symbol id="i-check" viewBox="0 0 20 20"><path d="m5 10.5 3 3 7-7"/></symbol>
-    <symbol id="i-reload" viewBox="0 0 20 20"><path d="M15.6 9.2A5.7 5.7 0 1 1 13.9 5"/><path d="M14.3 2.6v3.2h-3.2"/></symbol>
-    <symbol id="i-back" viewBox="0 0 20 20"><path d="m11.5 5-5 5 5 5"/></symbol>
-    <symbol id="i-play" viewBox="0 0 20 20"><path d="M7 5.5v9l7-4.5Z"/></symbol>
-    <symbol id="i-sun" viewBox="0 0 20 20"><circle cx="10" cy="10" r="3.2"/><path d="M10 3v1.6M10 15.4V17M3 10h1.6M15.4 10H17M5 5l1.1 1.1M13.9 13.9 15 15M5 15l1.1-1.1M13.9 6.1 15 5"/></symbol>
-    <symbol id="i-gear" viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.8v2m0 10.4v2M2.8 10h2m10.4 0h2M4.9 4.9l1.4 1.4m7.4 7.4 1.4 1.4M4.9 15.1l1.4-1.4m7.4-7.4 1.4-1.4"/></symbol>
+    <symbol id="i-x" viewBox="0 0 20 20"><path d="m6 6 8 8m0-8-8 8"/></symbol>
+    <symbol id="i-restart" viewBox="0 0 20 20"><path d="M4.4 9.2A5.7 5.7 0 1 0 6.1 5"/><path d="M5.7 2.6v3.2h3.2"/></symbol>
+    <symbol id="i-drag" viewBox="0 0 20 20"><path d="M7.5 5.5h.01M12.5 5.5h.01M7.5 10h.01M12.5 10h.01M7.5 14.5h.01M12.5 14.5h.01"/></symbol>
     <symbol id="i-share" viewBox="0 0 20 20"><path d="M10 12.5V3.2M6.8 6.2 10 3l3.2 3.2"/><path d="M6.5 9H5.2a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h9.6a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1h-1.3"/></symbol>
-    <symbol id="i-hang" viewBox="0 0 20 20"><path d="M3 11.6c3.9-3.5 10.1-3.5 14 0l-1.6 2-2.6-1v-2a10 10 0 0 0-5.6 0v2l-2.6 1Z"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 20 20"><path d="M7 3v4m6-4v4M5 7h10v2.5a5 5 0 0 1-10 0Z"/><path d="M10 14.5V17"/></symbol>
+    <symbol id="i-chip" viewBox="0 0 20 20"><rect x="5" y="5" width="10" height="10" rx="2"/><path d="M8 2.5V5m4-2.5V5M8 15v2.5m4-2.5v2.5M2.5 8H5m-2.5 4H5m10-4h2.5M15 12h2.5"/></symbol>
   </svg>
 
-  <header class="topbar">
-    <div class="topbar-inner">
-      <a class="brand" href="/" aria-label="Lima home"><img src="/lima-animated.svg" alt="" width="24" height="24"><span>Lima</span></a>
-      <nav class="topnav" aria-label="Site">
-        <a href="#tabs">Tabs</a>
-        <a href="#notebook">Notebook</a>
-        <a href="#rewind">Rewind</a>
-        <a href="#privacy">Privacy</a>
-        <a href="/help/">Help</a>
-      </nav>
-      <a class="button primary small" data-download href="/download"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Download</a>
-    </div>
+  <a class="skip" href="#top">Skip to content</a>
+
+  <header class="toolbar">
+    <span class="tb-nav" aria-hidden="true"><svg class="icon"><use href="#i-back"/></svg><svg class="icon"><use href="#i-next"/></svg><svg class="icon"><use href="#i-restart"/></svg></span>
+    <a class="tb-address" href="/" aria-label="Lima home"><img src="/lima-animated.svg" alt="" width="16" height="16"><span>lima.liamhosfeld.com</span></a>
+    <nav class="tb-links" aria-label="Site"><a href="#more">What else</a><a href="#faq">Questions</a><a href="/help/">Help</a></nav>
+    <a class="button primary small" data-download href="/download"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Download</a>
   </header>
 
-  <main id="top">
+  <main id="top" class="page">
     <div class="story" data-story>
-      <div class="story-copy">
-        <section class="step hero" data-step="0" aria-labelledby="hero-title">
-          <div class="step-copy">
-            <h1 id="hero-title">Show it<br>once.</h1>
-            <p class="lede">Lima is a calm Mac browser built on Zen. File one tab, and the broom learns where the next ones like it go: on your Mac, and only if you turn it on.</p>
-            <div class="cta">
-              <a class="button primary large" data-download href="/download"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Download for Mac</a>
-              <p class="cta-meta" id="release" data-platform-note>Free and open source · Apple Silicon · macOS 14 or later</p>
-            </div>
-            <p class="act-line"><button type="button" class="act" data-go="1"><svg class="icon" aria-hidden="true"><use href="#i-broom"/></svg>Press the broom</button><span>or scroll, and watch the window and the drawing of what it learns.</span></p>
-          </div>
-          <div class="board" data-board></div>
-        </section>
+      <section class="ch hero" data-ch="0" aria-labelledby="hero-title">
+        <h1 id="hero-title">This is Lima. Those are your tabs.</h1>
+        <p class="lede">Lima is a calm Mac browser, built on Zen. Right now it has eight tabs open: two of them twice, two of them blank. <span class="wide-only">The broom at the top of the list</span><span class="narrow-only">The broom just below</span> sorts that out. <button type="button" class="act" data-do="0"><svg class="icon" aria-hidden="true"><use href="#i-broom"/></svg>Clean Up</button></p>
+        <p class="payoff" data-payoff="0"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>Duplicates and blank tabs closed, the rest grouped by what they're about. Tidying doesn't teach Lima anything; the next part does.</span></p>
+        <div class="cta">
+          <a class="button primary large" data-download href="/download"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Download for Mac</a>
+          <p class="cta-meta" id="release" data-platform-note>Free and open source · Apple Silicon · macOS 14 or later</p>
+        </div>
+      </section>
 
-        <section class="step" id="tabs" data-step="1" aria-labelledby="s1-title">
-          <div class="step-copy">
-            <h2 id="s1-title">Fourteen tabs. One broom.</h2>
-            <p>The broom closes duplicates and blank tabs, then gathers related tabs under a real name. One toast says what happened, with Undo.</p>
-            <p class="learned-none">Learned: nothing. Tidying on its own teaches Lima nothing.</p>
-            <p class="act-line"><button type="button" class="act" data-go="2"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg>Move a tab to Cooking</button><span>or drag Chicken pasta bake there.</span></p>
-          </div>
-          <div class="board" data-board></div>
-        </section>
+      <aside class="sb" data-sb aria-label="Lima's sidebar, with sample tabs">
+        <div class="sb-top" aria-hidden="true"><span class="traffic"><i></i><i></i><i></i></span></div>
+        <ul class="pinned" aria-label="Pinned">
+          <li><a class="row pin current" href="/" aria-current="page"><img src="/lima.svg" alt="" width="16" height="16"><span class="title">Lima</span></a></li>
+          <li><a class="row pin" href="/help/"><span class="fav c-help">?</span><span class="title">Help</span></a></li>
+          <li><a class="row pin" href="/legal/privacy"><span class="fav c-lock"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg></span><span class="title">Privacy</span></a></li>
+        </ul>
+        <ul class="rows kept" data-zone="kept" aria-label="Folders"></ul>
+        <p class="sb-learned" aria-hidden="true"><span data-chip-mini="wb">weekdaybaker.example</span><span data-chip-mini="chicken">chicken</span><span data-chip-mini="pasta">pasta</span><span data-chip-mini="bake">bake</span></p>
+        <div class="sb-head">
+          <span class="sb-label">Tabs</span>
+          <span class="sb-tools">
+            <button type="button" class="tool broom" data-act="cleanup" aria-label="Clean Up (the broom)"><svg class="icon" aria-hidden="true"><use href="#i-broom"/></svg><span>Clean Up</span></button>
+            <button type="button" class="tool" data-act="clear"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg><span>Clear All</span></button>
+          </span>
+        </div>
+        <ul class="rows temp" data-zone="temp" aria-label="Tabs"></ul>
+        <p class="sb-note">Sample tabs on this page only. The pinned tabs are real links.</p>
+        <div class="toast" data-toast hidden>
+          <span class="toast-text" data-toast-text></span>
+          <button type="button" class="toast-undo" data-act="undo">Undo</button>
+        </div>
+      </aside>
 
-        <section class="step" data-step="2" aria-labelledby="s2-title">
-          <div class="step-copy">
-            <h2 id="s2-title">File one tab, and a line appears.</h2>
-            <p>You moved Chicken pasta bake into Cooking. That's the lesson: its site and the words in its title now point to Cooking. Nothing else changed.</p>
-            <ul class="learned" aria-label="What Lima learned">
-              <li><span>weekdaybaker.example</span><span>Cooking</span><b>0.39</b></li>
-              <li><span>chicken</span><span>Cooking</span><b>0.39</b></li>
-              <li><span>pasta</span><span>Cooking</span><b>0.39</b></li>
-              <li><span>bake</span><span>Cooking</span><b>0.39</b></li>
-            </ul>
-            <p class="act-line"><button type="button" class="act" data-go="3"><svg class="icon" aria-hidden="true"><use href="#i-broom"/></svg>Open three tabs, then Clean Up</button></p>
-          </div>
-          <div class="board" data-board></div>
-        </section>
+      <aside class="learned" data-learned aria-labelledby="learned-title">
+        <p class="l-title" id="learned-title">What Lima learned</p>
+        <p class="l-where"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>On this Mac</p>
+        <ul class="chips" data-chips aria-label="Connections to Cooking">
+          <li data-chip="wb">weekdaybaker.example</li>
+          <li data-chip="chicken">chicken</li>
+          <li data-chip="pasta">pasta</li>
+          <li data-chip="bake">bake</li>
+        </ul>
+        <p class="l-empty" data-l-empty>Nothing yet.</p>
+        <button type="button" class="tool reset" data-act="reset">Reset</button>
+        <p class="l-note">Off until you turn it on in Settings. On for this page.</p>
+      </aside>
 
-        <section class="step" data-step="3" aria-labelledby="s3-title">
-          <div class="step-copy">
-            <h2 id="s3-title">Next time, the broom files them.</h2>
-            <p>Three new tabs. Your Folder Rule for Kitchen takes the floor tiles first, because rules always win. Then the broom files two recipes the way you did: one from the same site, one with the same words.</p>
-            <p>Filed one wrong? Move it, or press Undo. That's a correction, and the line it came from fades.</p>
-            <p class="note-line">Used, not taught: the lines light up as they file. Lima never makes a folder or closes a tab to do it.</p>
-            <p class="act-line"><button type="button" class="act" data-go="4"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>Clear All</button></p>
-          </div>
-          <div class="board" data-board></div>
-        </section>
+      <section class="ch" data-ch="1" aria-labelledby="ch1-title">
+        <h2 id="ch1-title">Now show it where one goes.</h2>
+        <p>Drag Chicken pasta bake into Cooking. Lima learns only from things you do on purpose, like filing a tab by hand. <button type="button" class="act" data-do="1"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg>Move it for me</button></p>
+        <p class="payoff" data-payoff="1"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>That's the whole lesson: the site and three words from the title, each joined to Cooking. No page content, nothing sent anywhere.</span></p>
+      </section>
 
-        <section class="step" data-step="4" aria-labelledby="s4-title">
-          <div class="step-copy">
-            <h2 id="s4-title">Clear All, without the worry.</h2>
-            <p>Clear All closes every temporary tab except the one you're on, its split view and a live call. Folders stay put. Undo brings everything back, even after a restart.</p>
-            <p class="learned-none">The drawing doesn't change: clearing teaches nothing, and learning never closes a tab.</p>
-          </div>
-          <div class="board" data-board></div>
-        </section>
+      <section class="ch" data-ch="2" aria-labelledby="ch2-title">
+        <h2 id="ch2-title">Two more recipes, same as last week.</h2>
+        <p>Sheet-pan chicken thighs is from the same site. Creamy chicken pasta just shares the words. Press the broom again. <button type="button" class="act" data-do="2"><svg class="icon" aria-hidden="true"><use href="#i-broom"/></svg>Clean Up</button></p>
+        <p class="payoff" data-payoff="2"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>Both went into Cooking along the lines you drew. The market news stayed where it was: Lima files only what it's sure of, and your Folder Rules always go first.</span></p>
+      </section>
 
-        <section class="step" id="search" data-step="5" aria-labelledby="s5-title">
-          <div class="step-copy">
-            <h2 id="s5-title">⌘T goes somewhere.</h2>
-            <p>Search switches to a tab you already have before it opens another, and answers sums, units and currencies as you type. Pick the same result for “nata” twice, and it ranks higher next time.</p>
-            <ul class="learned" aria-label="What Lima learned">
-              <li><span>nata</span><span>Custard tarts, explained</span><b>0.63</b></li>
-            </ul>
-          </div>
-          <div class="board" data-board></div>
-        </section>
+      <section class="ch" data-ch="3" aria-labelledby="ch3-title">
+        <h2 id="ch3-title">Done for the day?</h2>
+        <p>Clear All closes the loose tabs. Folders, pinned tabs and a tab in a call stay put. <button type="button" class="act" data-do="3"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>Clear All</button></p>
+        <p class="payoff" data-payoff="3"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>Five tabs gone, one Undo away, and in Browsing Rewind for 30 days in case tomorrow you want them after all.</span></p>
+      </section>
 
-        <section class="step" data-step="6" aria-labelledby="s6-title">
-          <div class="step-copy">
-            <h2 id="s6-title">⌘K does something.</h2>
-            <p>Every command, setting and small tool lives in ⌘K. Type “cam”, and the camera setting you always choose moves up.</p>
-            <ul class="learned" aria-label="What Lima learned">
-              <li><span>cam</span><span>Camera for meet.google.com</span><b>0.78</b></li>
-            </ul>
-          </div>
-          <div class="board" data-board></div>
-        </section>
+      <section class="ch" data-ch="4" aria-labelledby="ch4-title">
+        <h2 id="ch4-title">It stays on your Mac.</h2>
+        <p>Settings lists everything Lima learned, one line at a time, and you can forget any of it. Or all of it. <button type="button" class="act" data-do="4"><svg class="icon" aria-hidden="true"><use href="#i-restart"/></svg>Reset</button></p>
+        <p class="payoff" data-payoff="4"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>Forgotten. What it learned never left this Mac, and learning never closes anything: the closing was your broom and Clear All.</span></p>
+      </section>
 
-        <section class="step" id="notebook" data-step="7" aria-labelledby="s7-title">
-          <div class="step-copy">
-            <h2 id="s7-title">A notebook that knows its folders.</h2>
-            <p><kbd>⌥⌘S</kbd> saves the page or your selection with a link back; <kbd>⌥⌘N</kbd> opens a Quick Note. Save to Lima sends things from Safari, Finder and Notes to your Inbox. File a couple of Lisbon notes in Travel, and the next one asks “Move to Travel?”</p>
-            <ul class="learned" aria-label="What Lima learned">
-              <li><span>lisbon</span><span>Travel</span><b>0.63</b></li>
-              <li><span>lisbon</span><span>tag #lisbon</span><b>0.63</b></li>
-            </ul>
-          </div>
-          <div class="board" data-board></div>
-        </section>
-
-        <section class="step" id="rewind" data-step="8" aria-labelledby="s8-title">
-          <div class="step-copy">
-            <h2 id="s8-title">Closed it? Rewind.</h2>
-            <p>Browsing Rewind keeps the pages you closed and cleared, with a picture of each, for 30 days. Put a whole morning back in one click. Sessions with sites you often bring back are marked.</p>
-            <ul class="learned" aria-label="What Lima learned">
-              <li><span>flyaway.example</span><span>brought back</span><b>0.63</b></li>
-            </ul>
-          </div>
-          <div class="board" data-board></div>
-        </section>
-
-        <section class="step" id="calls" data-step="9" aria-labelledby="s9-title">
-          <div class="step-copy">
-            <h2 id="s9-title">Calls just work.</h2>
-            <p>Camera, microphone and screen sharing work the first time, and a tab in a call is never unloaded or cleared. Tabs you keep coming back to stay loaded longer, up to twice your setting and never less.</p>
-            <ul class="learned" aria-label="What Lima learned">
-              <li><span>github.com</span><span>you come back to it</span><b>0.78</b></li>
-            </ul>
-          </div>
-          <div class="board" data-board></div>
-        </section>
-
-        <section class="step" id="ai" data-step="10" aria-labelledby="s10-title">
-          <div class="step-copy">
-            <h2 id="s10-title">No generative AI. Bring your own.</h2>
-            <p>No generative AI, cloud models or agents; optional on-device learning. If you use Claude, Codex, OpenCode or Cursor, connect it in one click and sign off once. It can read and create notes and boards, with a 30-day log and Undo, and it can't see what Lima learned.</p>
-          </div>
-          <div class="board" data-board></div>
-        </section>
-
-        <section class="step" id="privacy" data-step="11" aria-labelledby="s11-title">
-          <div class="step-copy">
-            <h2 id="s11-title">It stays on this Mac.</h2>
-            <p>Learning is off until you turn it on in Settings → Privacy &amp; Security. It learns only from what you do on purpose, never from private windows, and fades unless you keep doing it. Read every line in words, Forget one, or Reset.</p>
-            <p>No account and no telemetry. Notes and the timeline are encrypted with a key only your Mac's Secure Enclave can unlock.</p>
-            <p class="more"><a href="/help/privacy">Privacy help</a><a href="/legal/privacy">Privacy Policy</a></p>
-          </div>
-          <div class="board" data-board></div>
-        </section>
-      </div>
-
-      <div class="stage-col">
-        <figure class="stage" data-stage aria-label="A recreation of Lima with sample tabs, beside a drawing of what Lima has learned">
-          <div class="win" data-focus="sidebar">
-            <div class="sb">
-              <div class="sb-top" aria-hidden="true"><span class="traffic"><i></i><i></i><i></i></span></div>
-              <div class="sb-search" aria-hidden="true"><svg class="icon"><use href="#i-search"/></svg><span>Search or enter address</span></div>
-              <ul class="sb-ess" aria-hidden="true">
-                <li><span class="fav f-mail">M</span></li>
-                <li><span class="fav f-cal">3</span></li>
-                <li><span class="fav f-docs">D</span></li>
-                <li><span class="fav f-music"><svg class="icon"><use href="#i-play"/></svg></span></li>
-              </ul>
-              <ul class="sb-list" data-zone="kept" aria-label="Folders"></ul>
-              <div class="sb-head">
-                <span>Tabs</span>
-                <span class="sb-tools">
-                  <button type="button" class="tool broom" data-act="cleanup"><svg class="icon" aria-hidden="true"><use href="#i-broom"/></svg><span>Clean Up</span></button>
-                  <button type="button" class="tool" data-act="clear"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg><span>Clear All</span></button>
-                </span>
-              </div>
-              <ul class="sb-list temp" data-zone="temp" aria-label="Temporary tabs"></ul>
-              <div class="dock">
-                <div class="call-pill" data-call hidden>
-                  <span class="live" aria-hidden="true"></span>
-                  <span class="call-who"><strong>Design review</strong><small>12:04 · meet.google.com</small></span>
-                  <span class="call-btn" aria-hidden="true"><svg class="icon"><use href="#i-mic"/></svg></span>
-                  <span class="call-btn" aria-hidden="true"><svg class="icon"><use href="#i-camera"/></svg></span>
-                </div>
-                <div class="toast" role="status" hidden>
-                  <span class="toast-text"><strong></strong><span></span></span>
-                  <button type="button" class="toast-undo" data-act="undo">Undo</button>
-                </div>
-                <div class="sb-util" aria-hidden="true"><svg class="icon"><use href="#i-note"/></svg><svg class="icon"><use href="#i-download"/></svg><svg class="icon"><use href="#i-history"/></svg></div>
-              </div>
-            </div>
-
-            <div class="pg">
-              <div class="scene sc-fares" data-scene="fares">
-                <div class="pg-bar bar-fares" aria-hidden="true"><span class="pg-nav"><svg class="icon"><use href="#i-back"/></svg><svg class="icon"><use href="#i-reload"/></svg></span><span class="pg-url"><svg class="icon"><use href="#i-lock"/></svg>flyaway.example/lisbon</span></div>
-                <div class="pg-body">
-                  <p class="pg-title">Three fares to Lisbon</p>
-                  <p class="pg-sub">Friday 12 December · one adult</p>
-                  <ol class="fares">
-                    <li><span class="fare-time">07:40 → 10:05</span><span class="fare-note">Direct · 2 h 25 m</span><span class="fare-price">€118</span></li>
-                    <li class="picked"><span class="fare-time">12:15 → 14:40</span><span class="fare-note">Direct · 2 h 25 m</span><span class="fare-price">€96</span></li>
-                    <li><span class="fare-time">18:50 → 23:30</span><span class="fare-note">1 stop · 4 h 40 m</span><span class="fare-price">€74</span></li>
-                  </ol>
-                </div>
-              </div>
-
-              <div class="scene sc-search" data-scene="search">
-                <div class="panel">
-                  <div class="panel-field"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span>nata<i class="caret"></i></span><kbd>⌘T</kbd></div>
-                  <ul class="panel-rows">
-                    <li><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span>nata<small>Search with Google</small></span></li>
-                    <li class="sel learned-row"><svg class="icon" aria-hidden="true"><use href="#i-history"/></svg><span>Custard tarts, explained<small>weekdaybaker.example · History</small></span></li>
-                    <li><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>How to make pastéis de nata<small>Open tab · Switch to it</small></span></li>
-                    <li><svg class="icon" aria-hidden="true"><use href="#i-note"/></svg><span>Nata, Saturday<small>Notebook · Cooking</small></span></li>
-                  </ul>
-                  <p class="panel-answer"><span>40 eur in usd</span><strong>$43.12</strong></p>
-                </div>
-              </div>
-
-              <div class="scene sc-cmd" data-scene="cmd">
-                <div class="panel">
-                  <div class="panel-field"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span>cam<i class="caret"></i></span><kbd>⌘K</kbd></div>
-                  <ul class="panel-rows">
-                    <li class="sel learned-row"><svg class="icon" aria-hidden="true"><use href="#i-camera"/></svg><span>Camera for meet.google.com<small>Allowed · Change to Ask or Block</small></span><b>Allow</b></li>
-                    <li><svg class="icon" aria-hidden="true"><use href="#i-camera"/></svg><span>Capture Full Page<small>Screenshot</small></span></li>
-                    <li><svg class="icon" aria-hidden="true"><use href="#i-mic"/></svg><span>Test Camera and Microphone<small>Settings · Calls</small></span></li>
-                  </ul>
-                </div>
-              </div>
-
-              <div class="scene sc-note" data-scene="note">
-                <div class="pg-bar bar-lima" aria-hidden="true"><span class="pg-url"><svg class="icon"><use href="#i-note"/></svg>Notebook · Inbox</span></div>
-                <div class="note">
-                  <p class="suggest learned-row"><span>Move to <strong>Travel</strong>?</span><span class="chip">Move</span><span class="chip ghost">Not now</span></p>
-                  <p class="note-title">Lisbon fares</p>
-                  <p class="note-tags"><span class="tag">#trip</span><span class="tag learned-row">+ #lisbon</span></p>
-                  <blockquote>12:15 → 14:40 · Direct · 2 h 25 m · €96</blockquote>
-                  <p class="note-source">Saved from <span>Three fares to Lisbon</span> with ⌥⌘S</p>
-                  <ul class="note-list">
-                    <li class="done"><span class="box"><svg class="icon"><use href="#i-check"/></svg></span>Pick a fare</li>
-                    <li><span class="box"></span>Book the Alfama flat</li>
-                    <li><span class="box"></span>Pastéis de nata, Belém</li>
-                  </ul>
-                  <p class="share-line"><svg class="icon" aria-hidden="true"><use href="#i-share"/></svg>Save to Lima from Safari, Finder and Notes lands here, in the Inbox.</p>
-                </div>
-              </div>
-
-              <div class="scene sc-rewind" data-scene="rewind">
-                <div class="pg-bar bar-lima" aria-hidden="true"><span class="pg-url"><svg class="icon"><use href="#i-history"/></svg>Browsing Rewind</span></div>
-                <div class="rewind">
-                  <div class="rw-head"><span><strong>This morning</strong> · 8 pages <em>· Sites you often bring back</em></span><button type="button" class="rw-restore" data-act="restore">Restore session</button></div>
-                  <ul class="rw-grid">
-                    <li><span class="shot mini-fares"><b class="mb"></b><b class="mt">Three fares to Lisbon</b><b class="mf"><i>07:40</i><i>€118</i></b><b class="mf on"><i>12:15</i><i>€96</i></b></span><strong>Three fares to Lisbon</strong><small>Cleared 11:40</small></li>
-                    <li><span class="shot mini-stay"><b class="mpic"><i></i><i></i></b><b class="mt">Alfama flat with a view</b></span><strong>Alfama flat with a view</strong><small>Cleared 11:40</small></li>
-                    <li><span class="shot mini-pr"><b class="mb"></b><b class="mt">Fix sidebar scroll #214</b><b class="md add">+ keepInPlace(row)</b><b class="md del">− row.scrollIntoView()</b></span><strong>Pull request #214</strong><small>Cleared 11:40</small></li>
-                    <li><span class="shot mini-tart"><b class="mt">Custard tarts, explained</b><b class="mimg"></b></span><strong>Custard tarts, explained</strong><small>Closed 9:58</small></li>
-                  </ul>
-                </div>
-              </div>
-
-              <div class="scene sc-call" data-scene="call">
-                <div class="pg-bar bar-meet" aria-hidden="true"><span class="pg-url"><svg class="icon"><use href="#i-lock"/></svg>meet.google.com/design-review</span></div>
-                <div class="meet">
-                  <div class="tiles"><span class="tile t1">AR</span><span class="tile t2">JS</span><span class="tile t3 you">You</span></div>
-                  <div class="meet-bar" aria-hidden="true"><span><svg class="icon"><use href="#i-mic"/></svg></span><span><svg class="icon"><use href="#i-camera"/></svg></span><span class="hang"><svg class="icon"><use href="#i-hang"/></svg></span></div>
-                </div>
-              </div>
-
-              <div class="scene sc-apps" data-scene="apps">
-                <div class="pg-bar bar-lima" aria-hidden="true"><span class="pg-url"><svg class="icon"><use href="#i-gear"/></svg>Settings · Integrations</span></div>
-                <div class="settings">
-                  <p class="set-h">Apps</p>
-                  <ul class="set-list">
-                    <li><span class="app-dot ad-claude">C</span><span>Claude Desktop<small>Connected · reads and creates</small></span><span class="chip ghost">Disconnect</span></li>
-                    <li><span class="app-dot ad-cursor">C</span><span>Cursor<small>Found on this Mac</small></span><span class="chip">Connect</span></li>
-                    <li><span class="app-dot ad-codex">X</span><span>Codex<small>Found on this Mac</small></span><span class="chip">Connect</span></li>
-                  </ul>
-                  <p class="set-h">Activity</p>
-                  <ul class="set-list log">
-                    <li><span>Claude created a note “Packing list”<small>11:02 · Notebook · Inbox</small></span><span class="chip undo">Undo</span></li>
-                    <li><span>Claude read “Pull request #214”<small>10:48 · github.com</small></span></li>
-                  </ul>
-                </div>
-              </div>
-
-              <div class="scene sc-privacy" data-scene="privacy">
-                <div class="pg-bar bar-lima" aria-hidden="true"><span class="pg-url"><svg class="icon"><use href="#i-gear"/></svg>Settings · Privacy &amp; Security</span></div>
-                <div class="settings">
-                  <p class="set-h">On-device learning</p>
-                  <div class="switch-row"><span>Learn from how I organize<small>On this Mac only, from what you do on purpose. Folder Rules always win.</small></span><span class="switch" aria-hidden="true"><i></i></span></div>
-                  <p class="set-h">What Lima has learned</p>
-                  <ul class="set-list forget" data-forget>
-                    <li data-edge="wb>cooking"><span>weekdaybaker.example → Cooking</span><button type="button" class="chip ghost" data-act="forget">Forget</button></li>
-                    <li data-edge="cam>camera"><span>cam → Camera for meet.google.com</span><button type="button" class="chip ghost" data-act="forget">Forget</button></li>
-                    <li data-edge="lisbon>travel"><span>lisbon → Travel</span><button type="button" class="chip ghost" data-act="forget">Forget</button></li>
-                    <li data-edge="github>revisit"><span>You come back to github.com</span><button type="button" class="chip ghost" data-act="forget">Forget</button></li>
-                  </ul>
-                  <p class="set-actions"><span class="chip ghost">Undo</span><button type="button" class="chip ghost danger" data-act="reset">Reset…</button></p>
-                </div>
-              </div>
-            </div>
-            <svg class="annot" aria-hidden="true"><path class="annot-line"/><text class="annot-text">drag</text></svg>
-          </div>
-
-          <div class="sheet">
-            <canvas class="net" aria-hidden="true"></canvas>
-            <p class="sheet-count" aria-hidden="true"><b data-count>0</b> <span data-count-word>associations</span><span class="sheet-where">on this Mac</span></p>
-            <figcaption class="sheet-cap">What Lima has learned, drawn: each line grows when you act and fades when you don't. Sample data.</figcaption>
-          </div>
-        </figure>
-      </div>
+      <section class="ch end" data-ch="5" aria-labelledby="ch5-title">
+        <h2 id="ch5-title">That's Lima.</h2>
+        <p>A browser that behaves the way you expect, keeps your tabs in order and, if you let it, learns where they go. Everything else is Zen.</p>
+        <div class="cta">
+          <a class="button primary large" data-download href="/download"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Download for Mac</a>
+          <button type="button" class="link-btn" data-restart><svg class="icon" aria-hidden="true"><use href="#i-restart"/></svg>Put the tabs back</button>
+        </div>
+      </section>
+      <p class="sr" aria-live="polite" data-live></p>
     </div>
 
-    <section class="basics" aria-labelledby="basics-title">
-      <h2 id="basics-title">And a browser you already know.</h2>
-      <dl class="ledger">
-        <div><dt>Zen underneath</dt><dd>Essentials, split view, Glance and compact mode behave as they do in Zen. Security fixes arrive as Zen ships them.</dd></div>
-        <div><dt>Firefox add-ons</dt><dd>Install and update as usual.</dd></div>
-        <div><dt>Feels native</dt><dd>The toolbar takes on the colour at the top of the page, and the Mac shortcuts, menus and gestures all work.</dd></div>
-        <div><dt>Cleaner search pages</dt><dd>Hide AI answers and sponsored results on Google, Bing, DuckDuckGo, Yahoo and Brave, and Shorts on YouTube.</dd></div>
-        <div><dt>Apple Passwords</dt><dd>Passwords and passkeys saved with Apple fill in through Apple's own iCloud Passwords add-on.</dd></div>
-        <div><dt>Move in</dt><dd>Import bookmarks from Safari, Chrome, Arc, Brave, Edge, Firefox or Zen, each into its own folder, with Undo.</dd></div>
-        <div><dt>Small tools</dt><dd>Calculator, formatter, password generator, emoji and audio output, all in ⌘K.</dd></div>
-        <div><dt>Automations</dt><dd>A trigger and a few steps, like opening a folder at 9 or running Cleanup. Try it before you save it.</dd></div>
-      </dl>
-      <p class="more"><a href="/help/clear-all-and-cleanup">Clear All and Cleanup</a><a href="/help/tabs-and-folders">Tabs and folders</a><a href="/help/command-palette">Search and ⌘K</a><a href="/help/notebook">The Notebook</a><a href="/help/timeline">The timeline</a><a href="/help/camera-and-microphone">Camera and microphone</a><a href="/help/connect-an-ai-app">Connect an AI app</a></p>
+    <svg class="threads" data-threads aria-hidden="true"></svg>
+    <p class="hint" data-hint aria-hidden="true"></p>
+    <div class="ghost" data-ghost aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M4.5 2.5v13.6l3.4-3.2 2.3 5 2.3-1-2.3-4.9h4.6Z"/></svg></div>
+
+    <section class="rest" id="more" aria-labelledby="more-title">
+      <h2 id="more-title">What else is in there</h2>
+
+      <article class="feature" id="rewind" aria-labelledby="f-rewind">
+        <h3 id="f-rewind">Closed it? Rewind.</h3>
+        <div class="feature-body">
+          <p>Browsing Rewind keeps the pages you closed and cleared, with a picture of each, for 30 days. The five tabs you cleared up there are in it now. <button type="button" class="act" data-rewind><svg class="icon" aria-hidden="true"><use href="#i-history"/></svg>Bring them back</button></p>
+          <p class="payoff" data-rewind-payoff><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>Back in the sidebar, in their groups. In Lima you'd pick them from a timeline of this morning.</span></p>
+        </div>
+      </article>
+
+      <article class="feature" id="notebook" aria-labelledby="f-notebook">
+        <h3 id="f-notebook">A notebook beside your tabs.</h3>
+        <div class="feature-body">
+          <p><kbd>⌥⌘S</kbd> saves the page or what you selected, with a link back to it. <kbd>⌥⌘N</kbd> opens a quick note. Share from Safari, Finder or Notes and it lands in your Inbox.</p>
+          <figure class="ui-note" aria-hidden="true">
+            <p class="un-path"><svg class="icon"><use href="#i-note"/></svg>Notebook <span>›</span> Inbox</p>
+            <p class="un-title">Lisbon fares</p>
+            <blockquote>12:15 → 14:40 · Direct · €96</blockquote>
+            <p class="un-src">Saved from <u>Three fares to Lisbon</u> with ⌥⌘S</p>
+          </figure>
+        </div>
+      </article>
+
+      <article class="feature" id="calls" aria-labelledby="f-calls">
+        <h3 id="f-calls">Calls just work.</h3>
+        <div class="feature-body">
+          <p>Camera, microphone and screen sharing work the first time, because Lima is one signed app macOS remembers. A tab in a call is never unloaded, and Clear All leaves it alone.</p>
+          <p class="ui-call" aria-hidden="true"><span class="live"></span><b>Design review</b><small>12:04 · meet.example</small><svg class="icon"><use href="#i-mic"/></svg><svg class="icon"><use href="#i-camera"/></svg></p>
+        </div>
+      </article>
+
+      <article class="feature" id="ai" aria-labelledby="f-ai">
+        <h3 id="f-ai">Your AI app, on a short leash.</h3>
+        <div class="feature-body">
+          <p>Lima has no generative AI of its own. If you use Claude, Codex, OpenCode or Cursor, connect it in one click and sign off once. It can read your tabs, pages, notes and history, and create notes, canvases and research boards. It can't open, close or move tabs, run Cleanup, organize folders or reach your files. Everything it does is logged for 30 days, with Undo.</p>
+        </div>
+      </article>
+
+      <article class="feature" id="privacy" aria-labelledby="f-privacy">
+        <h3 id="f-privacy">Yours, on your Mac.</h3>
+        <div class="feature-body">
+          <p>No generative AI, cloud models or agents; optional on-device learning. No telemetry and no account. Notes and the timeline are encrypted with a key only your Mac's Secure Enclave can unlock.</p>
+          <p class="more-links"><a href="/help/privacy">Privacy help</a><a href="/legal/privacy">Privacy Policy</a></p>
+        </div>
+      </article>
+
+      <article class="feature" id="zen" aria-labelledby="f-zen">
+        <h3 id="f-zen">Still Zen underneath.</h3>
+        <div class="feature-body">
+          <p>Essentials, split view, Glance and compact mode work as they do in Zen. Firefox add-ons install as usual, Apple Passwords and passkeys fill in, and your bookmarks come over from Safari, Chrome, Arc, Brave, Edge, Firefox or Zen.</p>
+        </div>
+      </article>
     </section>
 
     <section class="faq-band" id="faq" aria-labelledby="faq-title">
-      <h2 id="faq-title">Questions</h2>
+      <h2 id="faq-title">Questions people ask</h2>
       <div class="faq">
-        <details><summary>What exactly does Lima learn?</summary><p>With Learn from how I organize on, small tables on your Mac connect what you did on purpose to where it went: a tab's site and title words to the folder you filed it in, what you typed to the result or command you picked, a note's words to its folder and tags, the sites you come back to or bring back from Rewind. It writes no text and makes no folders, and Folder Rules always win. Settings lists every line in words, with Forget and Reset.</p></details>
-        <details><summary>Is that AI?</summary><p>Not the generative kind. Lima has no generative AI, cloud models or agents; the optional on-device learning only files and ranks things. If you want an AI app to work with Lima, you can connect it over MCP and sign off once for that app.</p></details>
+        <details><summary>What exactly does Lima learn?</summary><p>With Learn from how I organize on, small tables on your Mac connect what you did on purpose to where it went: a tab's site and title words to the folder you filed it in, what you typed to the result or command you picked, a note's words to its folder and tags. It writes no text and makes no folders, and Folder Rules always win. Settings lists every line in words, with Forget and Reset.</p></details>
+        <details><summary>Is that AI?</summary><p>Not the generative kind. Lima has no generative AI, cloud models or agents; the optional on-device learning only files and ranks things. If you want an AI app to work with Lima, you can connect it and sign off once for that app.</p></details>
         <details><summary>How is Lima different from Zen?</summary><p>Lima is Zen with more care for tabs and calls. It keeps Zen's behaviour and adds the broom, Clear All, Folder Rules, ⌘K, the Notebook and Browsing Rewind, and it signs the app so macOS remembers your camera and microphone choices.</p></details>
         <details><summary>I used AI chats in an older Lima. Where did they go?</summary><p>They're still on your Mac. Export them as Markdown in Settings → Data &amp; Backup.</p></details>
         <details><summary>Do Firefox extensions work?</summary><p>Yes. Lima is built on Firefox through Zen, so add-ons install and update normally.</p></details>
@@ -434,25 +263,23 @@
     </section>
 
     <section class="closing" aria-labelledby="closing-title">
-      <div class="closing-copy">
-        <img class="app-icon" src="/app-icon.png" alt="" width="96" height="96">
-        <h2 id="closing-title">Show it once. Try Lima beside your current browser.</h2>
+      <img class="app-icon" src="/app-icon.png" alt="" width="64" height="64">
+      <div>
+        <h2 id="closing-title">Try it beside the browser you have.</h2>
+        <p>Lima doesn't need to be your default. Bring your bookmarks over and see which one you reach for.</p>
+      </div>
+      <div class="cta">
         <a class="button primary large" data-download href="/download"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Download for Mac</a>
         <p class="cta-meta" data-platform-note><span data-version>Free</span> · Apple Silicon · macOS 14 or later</p>
       </div>
-      <figure class="sheet finale" data-finale>
-        <canvas class="net" aria-hidden="true"></canvas>
-        <p class="sheet-count" aria-hidden="true"><b data-count>0</b> <span data-count-word>associations</span><span class="sheet-where">on this Mac</span></p>
-        <figcaption class="sheet-cap">Everything this page taught Lima, laid on one sheet. Sample data.</figcaption>
-      </figure>
     </section>
-  </main>
 
-  <footer class="foot">
-    <div class="foot-inner">
-      <p class="foot-brand"><img src="/lima.svg" alt="" width="20" height="20"><span>Lima is built on <a href="https://zen-browser.app">Zen</a> and Firefox (MPL-2.0). Published by Liam Hosfeld.</span></p>
-      <p class="foot-links"><a href="/help/">Help</a><a href="https://github.com/hosfeldli/lima">Source on GitHub</a><a href="/legal/privacy">Privacy</a><a href="/legal">Legal</a><a href="mailto:lima.issues@gmail.com">Contact</a><a href="/llms.txt">For AI assistants</a></p>
-    </div>
-  </footer>
+    <footer class="foot">
+      <div class="foot-inner">
+        <p class="foot-brand"><img src="/lima.svg" alt="" width="20" height="20"><span>Lima is built on <a href="https://zen-browser.app">Zen</a> and Firefox (MPL-2.0). Published by Liam Hosfeld.</span></p>
+        <p class="foot-links"><a href="/help/">Help</a><a href="https://github.com/hosfeldli/lima">Source on GitHub</a><a href="/legal/privacy">Privacy</a><a href="/legal">Legal</a><a href="mailto:lima.issues@gmail.com">Contact</a><a href="/llms.txt">For AI assistants</a></p>
+      </div>
+    </footer>
+  </main>
 </body>
 </html>
