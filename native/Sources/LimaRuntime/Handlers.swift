@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import MachO
 import LimaAuthorization
 import LimaContext
 import LimaNotes
@@ -318,12 +319,30 @@ enum LegacyAudit {
 
 enum RuntimeBuild {
     /// Identifies the executable build so a browser relay can replace a
-    /// daemon left running from an older build.
-    static let id: String = {
+    /// daemon left running from an older build. It's the binary's link UUID
+    /// (LC_UUID), which every build changes and code signing doesn't, so the
+    /// copies of one build in Lima.app and lima-helper.app agree.
+    static let id: String = linkUUID() ?? fileStamp()
+
+    static func linkUUID() -> String? {
+        guard let header = _dyld_get_image_header(0) else { return nil }
+        var command = UnsafeRawPointer(header).advanced(by: MemoryLayout<mach_header_64>.size)
+        for _ in 0..<header.pointee.ncmds {
+            let load = command.assumingMemoryBound(to: load_command.self).pointee
+            if load.cmd == UInt32(LC_UUID) {
+                let uuid = command.assumingMemoryBound(to: uuid_command.self).pointee.uuid
+                return UUID(uuid: uuid).uuidString
+            }
+            command = command.advanced(by: Int(load.cmdsize))
+        }
+        return nil
+    }
+
+    private static func fileStamp() -> String {
         let path = CommandLine.arguments[0]
         let attributes = try? FileManager.default.attributesOfItem(atPath: (path as NSString).resolvingSymlinksInPath)
         let size = (attributes?[.size] as? NSNumber)?.intValue ?? 0
         let modified = (attributes?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
         return "\(size)-\(Int(modified))"
-    }()
+    }
 }

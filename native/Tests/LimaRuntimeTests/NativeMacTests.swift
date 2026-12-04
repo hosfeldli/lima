@@ -181,3 +181,9 @@ private extension Note {
     // Opening a note (a Spotlight result) needs a Lima window.
     #expect(await call(runtime, "shortcuts.run", ["action": .string("openNote"), "id": .string(list.id)], origin: .shortcuts).error?.message.hasPrefix("noWindow") == true)
 }
+
+@Test func theRuntimeBuildIsItsLinkUUIDSoSignedCopiesAgree() {
+    let id = RuntimeBuild.linkUUID()
+    #expect(id != nil)
+    #expect(RuntimeBuild.id == id)
+}
