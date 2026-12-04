@@ -10,6 +10,7 @@
 import {
   CITIES, calculate, calculation, colorValue, convertUnits, dateMath, evaluate, formatNumber, plainNumber, zoneTime,
 } from "./calculator.sys.mjs";
+import { quickTransform } from "./formatter.sys.mjs";
 
 export { CITIES, calculate, dateMath, evaluate };
 export const convert = convertUnits;
@@ -125,12 +126,19 @@ export const CALCULATING_TOOLS = new Set(["calc", "convert", "currency", "time",
  * bytes; `now` is the current time (tests pass fixed values). Fast enough
  * for every keystroke, and silent: anything that isn't a question it can
  * answer gives null. */
-export function nativeTool(text, { random = null, now = new Date(), rates = null, zone = null } = {}) {
+export function nativeTool(text, { random = null, now = new Date(), rates = null, zone = null, ans = null } = {}) {
   const query = String(text ?? "").trim();
-  if (!query || query.length > 200) return null;
+  if (!query || query.length > 2000) return null;
+  if (query.length > 200 && !/^(?:sha|md5|base64|b64|url)/i.test(query)) return null;
   // Every answer needs a digit, an operator, a colour or a known phrase.
-  if (!/[\d#(%πτφ√^*/]|\b(?:time|noon|midnight)\b|days?\b|weeks?\b|password|passphrase|uuid|guid|^(?:upper|lower|title|slug|count|reverse)/i.test(query)) return null;
+  const transform = /^(?:sha-?256|sha-?1|sha\d+sum|md5|md5sum|base64|b64|url\s*(?:en|de)code|camel|pascal|snake|kebab|constant|dot|unix|epoch|timestamp)\b/i.test(query) ? quickTransform(query) : null;
+  if (transform) return transform;
+  if (!/[\d#(%πτφ√^*/]|\b(?:time|noon|midnight)\b|days?\b|weeks?\b|password|passphrase|uuid|guid|\bans\b|^(?:upper|lower|title|slug|count|reverse)/i.test(query)) return null;
   const money = currency(query, rates);
+  // Offline before the first rates arrived: say so instead of a wrong or missing answer.
+  if (!money && !rates?.rates && looksLikeCurrency(query)) {
+    return { tool: "currency", title: "Exchange rates aren't loaded yet", detail: "Lima gets the European Central Bank's daily rates when you're online", copy: null, pending: true };
+  }
   if (money) return { tool: "currency", title: money.to, detail: `${money.from} =${money.date ? ` · ${shortDate(money.date)} rate` : ""}`, copy: plain(Math.round(money.value * 100) / 100) };
   const conversion = convertUnits(query);
   if (conversion) return { tool: "convert", title: conversion.to, detail: `${conversion.from} =`, copy: plain(conversion.value) };
@@ -153,7 +161,7 @@ export function nativeTool(text, { random = null, now = new Date(), rates = null
   }
   const transformed = textTool(query);
   if (transformed) return { tool: "text", copy: transformed.title, ...transformed };
-  const sum = calculation(query);
+  const sum = calculation(query, { ans });
   if (sum) return { tool: "calc", ...sum };
   return null;
 }

@@ -7,7 +7,7 @@ import test from "node:test";
 
 import {
   calculate, calculation, colorValue, convertUnits, dateMath, evaluate, formatNumber, parseDate, plainNumber,
-  rememberCalculation, zoneTime,
+  chainExpression, rememberCalculation, zoneTime,
 } from "../overlay/lima/ui/calculator.sys.mjs";
 import { CALCULATING_TOOLS, nativeTool } from "../overlay/lima/ui/search-tools.sys.mjs";
 
@@ -199,6 +199,61 @@ test("the history keeps the newest calculations, once each", () => {
   assert.equal(history[0].expression, "10 + 1");
   assert.equal(history.filter(entry => entry.expression === "10 + 1").length, 1);
   assert.deepEqual(rememberCalculation(null, { expression: "", answer: "1" }), []);
+});
+
+test("chained results continue from the previous answer", () => {
+  const history = [{ expression: "6 * 7", answer: "42", copy: "42" }];
+  assert.deepEqual(chainExpression("+ 8", history), { expression: "ans + 8", ans: 42, chained: true });
+  assert.deepEqual(chainExpression("× 2", history), { expression: "ans × 2", ans: 42, chained: true });
+  assert.deepEqual(chainExpression("- 2", history), { expression: "ans - 2", ans: 42, chained: true });
+  // A negative number is a new calculation, not a chain.
+  assert.equal(chainExpression("-2 + 5", history).chained, false);
+  assert.equal(chainExpression("ans^2", history).chained, true);
+  assert.equal(chainExpression("+ 8", []).chained, false);
+  // A time or a colour isn't a number to continue from.
+  assert.equal(chainExpression("+ 1", [{ expression: "time in tokyo", answer: "3:00 PM", copy: "15:00" }, ...history]).ans, 42);
+  assert.equal(calculate("ans + 8", { ans: 42 }), 50);
+  assert.equal(calculate("ans * ans", { ans: 3 }), 9);
+  assert.equal(calculate("2ans", { ans: 4 }), 8);
+  assert.equal(calculate("ans + 1"), null, "without a previous answer");
+  assert.equal(nativeTool("ans × 2", { ans: 21 }).title, "42");
+});
+
+test("precision: floating-point noise is rounded away, large and tiny numbers stay exact enough", () => {
+  for (const [text, shown] of [["0.1 + 0.2", "0.3"], ["1.1 * 3", "3.3"], ["0.3 - 0.1", "0.2"], ["1e21 * 10", "1e22"], ["1 / 3", "0.3333333333"],
+    ["2^53 - 1", "9,007,199,254,740,991"], ["10 / 4", "2.5"], ["100 * 1.15", "115"], ["19.99 * 3", "59.97"]]) {
+    assert.equal(calculation(text).title, shown, text);
+  }
+  assert.equal(calculation("0.1 + 0.2").copy, "0.3");
+});
+
+test("percentages read the way people say them", () => {
+  for (const [text, value] of [["15% of 80", 12], ["80 + 15%", 92], ["80 - 25%", 60], ["20% off 80", 64], ["50% * 10", 5], ["10 % 3", 1], ["200 * 7.5%", 15]]) {
+    near(calculate(text), value, text);
+  }
+});
+
+test("time zones follow daylight saving on both sides", () => {
+  // New York is UTC−4 in July and UTC−5 in January; London is UTC+1 in July.
+  const july = new Date("2026-07-15T12:00:00Z"), january = new Date("2026-01-15T12:00:00Z");
+  assert.match(zoneTime("time in new york", july).title, /8:00/);
+  assert.match(zoneTime("time in new york", january).title, /7:00/);
+  assert.match(zoneTime("time in london", july).title, /1:00/);
+  assert.match(zoneTime("time in london", january).title, /12:00/);
+  // The morning after the US change (Nov 1) and before Europe's? Both changed by Nov 2.
+  assert.match(zoneTime("3pm new york in london", new Date("2026-11-02T12:00:00Z"), "UTC").title, /8:00/);
+});
+
+test("currency: rate date shown, and offline before any rates says so", () => {
+  const rates = { date: "2026-12-01", rates: { USD: 1.25, JPY: 160 } };
+  const money = nativeTool("100 usd to eur", { rates });
+  assert.equal(money.title, "€80.00");
+  assert.match(money.detail, /Dec 1 rate/);
+  assert.equal(nativeTool("100 eur to jpy", { rates }).title, "¥16,000");
+  const offline = nativeTool("100 usd to eur", { rates: null });
+  assert.equal(offline.pending, true);
+  assert.equal(offline.copy, null);
+  assert.equal(nativeTool("100 usd to xyz", { rates }), null);
 });
 
 test("every answer stays well inside the per-keystroke budget", () => {

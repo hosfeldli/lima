@@ -15,6 +15,7 @@ import {
   unregisterCommand, unregisterPrefix,
 } from "resource://lima/ui/commands.sys.mjs";
 import { nativeTool, password } from "resource://lima/ui/search-tools.sys.mjs";
+import { formatterCommands } from "resource://lima/LimaFormatter.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -80,18 +81,6 @@ function filePicker(win, title, { images = false } = {}) {
   picker.init(win.browsingContext, title, Ci.nsIFilePicker.modeOpen);
   if (images) picker.appendFilters(Ci.nsIFilePicker.filterImages);
   return new Promise(resolve => picker.open(result => resolve(result === Ci.nsIFilePicker.returnOK ? picker.file.path : null)));
-}
-
-function formatJSON(text, { sortKeys = true, indent = "2", minify = false } = {}) {
-  let value;
-  try { value = JSON.parse(text); } catch (error) {
-    const where = String(error.message).match(/line (\d+) column (\d+)/);
-    throw new Error(where ? `That isn't valid JSON (line ${where[1]}, column ${where[2]}).` : "That isn't valid JSON.");
-  }
-  const sort = item => Array.isArray(item) ? item.map(sort)
-    : item && typeof item === "object" ? Object.fromEntries(Object.keys(item).sort().map(key => [key, sort(item[key])])) : item;
-  if (sortKeys) value = sort(value);
-  return JSON.stringify(value, null, minify ? 0 : indent === "tab" ? "\t" : Number(indent) || 2);
 }
 
 const WORDS = ("acorn amber anchor apple arch atlas autumn badge bamboo banner basil beacon berry birch bison blossom bluff bramble breeze brick " +
@@ -272,16 +261,6 @@ const BUILTINS = [
       ctx.openSearch(null, `= ${/\d/.test(selected) && selected.length <= 200 && nativeTool(selected) ? selected : ""}`);
       return { keepOpen: true };
     } },
-  { id: "format-json", title: "Format JSON", description: "Pretty-print JSON and sort its keys", icon: "braces", group: "Tools", order: 2,
-    contexts: ["text"], aliases: ["formatter", "pretty print", "beautify json", "minify json", "json"],
-    form: { type: "object", required: ["text"], properties: {
-      text: { type: "string", title: "JSON", format: "textarea" },
-      sortKeys: { type: "boolean", title: "Sort keys", default: true },
-      indent: { title: "Indent", oneOf: [{ const: "2", title: "2 spaces" }, { const: "4", title: "4 spaces" }, { const: "tab", title: "Tab" }], default: "2" },
-      minify: { type: "boolean", title: "Minify", default: false },
-    } },
-    defaults: ctx => ({ text: ctx?.context?.text?.trim() || undefined }),
-    run: (_ctx, values) => ({ text: formatJSON(values.text, values), code: true, title: values.minify ? "Minified JSON" : "Formatted JSON" }) },
   { id: "password", title: "Generate Password", description: "One strong password, copied", icon: "key", group: "Tools", order: 3, quick: true,
     aliases: ["new password", "random password", "passphrase", "secret"],
     form: { type: "object", properties: {
@@ -369,6 +348,7 @@ function installBuiltins() {
   if (installed) return;
   installed = true;
   registerCommands(BUILTINS);
+  registerCommands(formatterCommands());
 }
 
 // MARK: MCP tools

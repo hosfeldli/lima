@@ -7,13 +7,14 @@ import {
   parseQuery, partialScopes, recentDestinations, scopeLabel, suggestionParts,
 } from "resource://lima/ui/search-ranking.sys.mjs";
 import { CALCULATING_TOOLS, looksLikeCurrency, nativeTool } from "resource://lima/ui/search-tools.sys.mjs";
-import { rememberCalculation } from "resource://lima/ui/calculator.sys.mjs";
+import { chainExpression, rememberCalculation } from "resource://lima/ui/calculator.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaAppearance: "resource://lima/LimaAppearance.sys.mjs",
   LimaCommands: "resource://lima/LimaCommands.sys.mjs",
+  suggestedCommands: "resource://lima/LimaFormatter.sys.mjs",
   LimaFocusGuard: "resource://lima/LimaFocusGuard.sys.mjs",
   LimaMini: "resource://lima/LimaMini.sys.mjs",
   LimaSiteSettings: "resource://lima/LimaSiteSettings.sys.mjs",
@@ -90,6 +91,24 @@ function el(doc, tag, props = {}, ...children) {
   }
   for (const child of children.flat()) if (child) node.append(child);
   return node;
+}
+
+/** A JSON value as nested <details> you can fold; the first two levels
+ * start open. Large arrays show their first 500 items. */
+function jsonTree(doc, value, key = null, depth = 0) {
+  const label = key === null ? null : el(doc, "span", { class: "key", text: `${JSON.stringify(key)}: ` });
+  if (value && typeof value === "object") {
+    const entries = Array.isArray(value) ? value.slice(0, 500).map((item, i) => [i, item]) : Object.entries(value).slice(0, 500);
+    const count = Array.isArray(value) ? value.length : Object.keys(value).length;
+    const meta = Array.isArray(value) ? `[${count}]` : `{${count}}`;
+    const details = el(doc, "details", depth < 2 ? { open: true } : {},
+      el(doc, "summary", {}, label, el(doc, "span", { class: "meta", text: meta })),
+      entries.map(([childKey, child]) => jsonTree(doc, child, Array.isArray(value) ? null : childKey, depth + 1)),
+      count > 500 ? el(doc, "div", { class: "lima-s-tree-row meta", text: `… ${count - 500} more` }) : null);
+    return details;
+  }
+  const kind = value === null ? "null" : typeof value;
+  return el(doc, "div", { class: "lima-s-tree-row" }, label, el(doc, "span", { class: kind, text: kind === "string" ? JSON.stringify(value) : String(value) }));
 }
 
 function glyph(doc, name, className = "lima-s-glyph") {
@@ -542,16 +561,20 @@ class Panel {
 
   /** The inline answer for `text` (a sum, a conversion, a time, a colour),
    * shown large; Return copies it and keeps it in the calculator's history. */
-  toolRow(text) {
+  toolRow(text, { ans = null, chained = false } = {}) {
     if (!Services.prefs.getBoolPref(PREFS.tools, true)) return null;
     const random = n => { const bytes = new Uint8Array(n); this.win.crypto.getRandomValues(bytes); return bytes; };
-    const tool = nativeTool(text, { random, rates: this.cachedRates() });
+    const tool = nativeTool(text, { random, rates: this.cachedRates(), ans });
     if (!tool) return null;
-    return { key: `tool:${tool.tool}`, kind: "tool", icon: "calc", tool, title: tool.title, subtitle: tool.detail,
+    if (tool.pending) return { key: `tool:${tool.tool}`, kind: "tool", icon: "calc", tool, title: tool.title, subtitle: tool.detail, inline: true, run: () => {} };
+    // A chained calculation is remembered with the number it continued from.
+    const expression = (chained && ans !== null ? text.replace(/\bans\b/gi, String(ans)) : text).replace(/^=\s*/, "");
+    return { key: `tool:${tool.tool}`, kind: "tool", icon: "calc", tool, title: tool.title,
+      subtitle: chained ? `${expression} =` : tool.detail, noteExpression: CALCULATING_TOOLS.has(tool.tool) || tool.tool === "format" ? expression : null,
       action: "Copy", inline: true, copyText: tool.copy, run: () => {
         this.copy(tool.copy, tool.secret ? "Copied" : `Copied ${tool.copy}`);
         if (!this.private && CALCULATING_TOOLS.has(tool.tool)) {
-          CalculatorHistory.add({ expression: text.replace(/^=\s*/, ""), answer: tool.title, copy: tool.copy });
+          CalculatorHistory.add({ expression, answer: tool.title, copy: tool.copy });
         }
       } };
   }
@@ -561,7 +584,9 @@ class Panel {
   calculatorQuery(text) {
     const expression = text.replace(/^=\s*/, "");
     const sections = [];
-    const tool = expression ? this.toolRow(expression) : null;
+    // "+ 5" or "ans × 2" continues from the last answer.
+    const chain = this.private ? { expression, ans: null, chained: false } : chainExpression(expression, CalculatorHistory.list());
+    const tool = expression ? this.toolRow(chain.expression, chain) : null;
     if (tool) sections.push({ id: "best", title: "Answer", items: [tool] });
     const needle = expression.toLowerCase();
     const history = this.private ? [] : CalculatorHistory.list()
@@ -570,7 +595,7 @@ class Panel {
     if (history.length) {
       sections.push({ id: "recent", title: "Recent calculations", items: history.map(entry => ({
         key: `calc:${entry.expression}`, kind: "calculation", icon: "calc", title: entry.answer, subtitle: `${entry.expression} =`,
-        action: "Copy", inline: true, copyText: entry.copy, run: () => this.copy(entry.copy, `Copied ${entry.copy}`) })) });
+        noteExpression: entry.expression, action: "Copy", inline: true, copyText: entry.copy, run: () => this.copy(entry.copy, `Copied ${entry.copy}`) })) });
     }
     if (expression) this.loadRates(expression);
     this.view = { sections, text, frozen: false, calculator: true };
@@ -798,6 +823,10 @@ class Panel {
         const note = await lazy.LimaBridge.request("notes.create", { title: entry.text.split("\n")[0].slice(0, 60) || "Clipboard", markdown: entry.kind === "code" ? `\`\`\`\n${entry.text}\n\`\`\`` : entry.text });
         lazy.LimaTabs.openOrFocus(this.win, `about:lima?note=${encodeURIComponent(note.id)}`);
       } } : null,
+      // The formatter's tools that suit what you copied (JSON, a link, CSV…).
+      ...(entry.kind !== "image" && entry.text ? lazy.suggestedCommands(entry.text, 3) : []).map(id => lazy.LimaCommands.get(id)).filter(Boolean).map(command => ({
+        key: `act:fmt:${command.id}`, icon: command.icon, title: command.title, action: "Run", inline: true,
+        run: () => { this.actionsFor = null; this.pctx = { url: null, text: entry.text }; return this.runCommand(command); } })),
       { key: "act:delete", icon: "trash", title: "Delete from history", action: "Delete", inline: true,
         run: async () => { await lazy.LimaBridge.request("clipboard.delete", { id: entry.id }); this.actionsFor = null; this.query(); } },
     ].filter(Boolean);
@@ -945,8 +974,9 @@ class Panel {
       this.paintPaletteChip();
       if (this.view && !this.expanded) this.paletteQuery(this.text(), { mcpOnly: this.view.mcpOnly });
     }
-    if (!/^https?:/.test(url)) return;
-    const actor = gBrowser.selectedBrowser.browsingContext?.currentWindowGlobal?.getActor("LimaPage");
+    const notes = /^about:lima(?:$|[?#])/.test(url);
+    if (!/^https?:/.test(url) && !notes) return;
+    const actor = gBrowser.selectedBrowser.browsingContext?.currentWindowGlobal?.getActor(notes ? "Lima" : "LimaPage");
     const page = await Promise.race([actor?.sendQuery("palette:context").catch(() => null), new Promise(resolve => this.win.setTimeout(resolve, 200))]);
     if (generation !== this.openGeneration || !this.isOpen || !page) return;
     this.pctx = { ...base, text: this.private ? "" : page.text ?? "", image: page.image ?? null };
@@ -1105,10 +1135,20 @@ class Panel {
     const copyText = result.copyText ?? result.text ?? (result.table ? [result.table.columns, ...result.table.rows].map(row => row.join("\t")).join("\n") : null);
     let body;
     if (result.image) body = el(doc, "img", { class: "lima-s-result-image", src: result.image, alt: result.title ?? "Result" });
-    else if (result.table) {
-      body = el(doc, "div", { class: "lima-s-result-table" }, el(doc, "table", {},
+    else if (result.tree !== undefined) body = el(doc, "div", { class: "lima-s-result-tree", tabindex: "0" }, jsonTree(doc, result.tree));
+    else if (result.diff) {
+      body = el(doc, "pre", { class: "lima-s-result-text code lima-s-result-diff", tabindex: "0" }, result.diff.slice(0, 5000).map(line =>
+        el(doc, "span", { class: `lima-s-diff-${line.op}`, text: `${line.op === "add" ? "+" : line.op === "remove" ? "−" : " "} ${line.text}\n` })));
+    } else if (result.table) {
+      const rows = result.table.rows.slice(0, 2000).map(row => el(doc, "tr", { "data-search": row.join(" ").toLowerCase() }, row.map(cell => el(doc, "td", { text: cell }))));
+      const table = el(doc, "div", { class: "lima-s-result-table" }, el(doc, "table", {},
         el(doc, "thead", {}, el(doc, "tr", {}, result.table.columns.map(column => el(doc, "th", { text: column })))),
-        el(doc, "tbody", {}, result.table.rows.map(row => el(doc, "tr", {}, row.map(cell => el(doc, "td", { text: cell })))))));
+        el(doc, "tbody", {}, rows)));
+      // A long table (a CSV file, regex matches) gets a filter.
+      body = result.table.rows.length > 8 ? el(doc, "div", { class: "lima-s-result-filtered" },
+        el(doc, "input", { type: "search", class: "lima-s-result-filter", placeholder: `Filter ${result.table.rows.length.toLocaleString()} rows`, "aria-label": "Filter rows",
+          oninput: event => { const needle = event.target.value.trim().toLowerCase(); for (const row of rows) row.hidden = !!needle && !row.dataset.search.includes(needle); } }),
+        table) : table;
     } else body = el(doc, "pre", { class: `lima-s-result-text${result.code ? " code" : ""}`, tabindex: "0", text: String(result.text ?? "").slice(0, 100000) });
     const message = el(doc, "div", { class: "lima-s-inline-status", role: "status", hidden: true });
     const actions = el(doc, "div", { class: "lima-s-result-actions" },
@@ -1322,6 +1362,15 @@ class Panel {
     } else if (!item.ai) actions.push({ key: "act:open", icon: item.icon ?? "search", title: item.action ?? "Open", action: item.action ?? "Open", run: item.run, inline: item.inline });
     const copyable = item.copyText ?? item.url;
     if (copyable) actions.push({ key: "act:copy", icon: "copy", title: item.url ? "Copy link" : "Copy", action: "Copy", inline: true, run: () => this.copy(copyable, item.url ? "Link copied" : "Copied") });
+    // A calculation or a converted value, kept with what produced it.
+    if ((item.kind === "tool" || item.kind === "calculation") && !this.private && !item.tool?.secret && item.noteExpression) {
+      actions.push({ key: "act:note", icon: "note", title: "Save to note", action: "Save", inline: true, run: async () => {
+        try {
+          await lazy.LimaCommands.saveToNotebook(this.win, item.noteExpression.slice(0, 80), `${item.tool?.mono ? `\`${item.title}\`` : item.title}\n\n${item.noteExpression} = ${item.title}`);
+          this.actionsFor = null; this.flash("Saved to Notebook");
+        } catch (error) { this.setStatus("bad", "Couldn't save", friendlyError(error)); }
+      } });
+    }
     if (actions.length < 2) return false;
     this.actionsFor = { item, actions };
     this.selectedKey = actions[0].key;

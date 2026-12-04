@@ -58,6 +58,12 @@ export class LimaChild extends JSWindowActorChild {
   }
 
   receiveMessage(message) {
+    // ⌘K over a note: the selected text, for the formatter and Save Selection.
+    if (message.name === "palette:context") {
+      const uri = this.document?.documentURIObject;
+      if (uri?.scheme !== "about" || uri.filePath !== "lima") return null;
+      return { text: String(this.contentWindow?.getSelection?.() ?? "").trim().slice(0, 4000), image: null };
+    }
     if (message.name !== "event") return;
     const win = this.contentWindow;
     if (!win) return;

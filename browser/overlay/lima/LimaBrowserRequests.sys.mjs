@@ -1,6 +1,8 @@
 import { LimaBridge } from "resource://lima/LimaBridge.sys.mjs";
 import { LimaMCPTools } from "resource://lima/LimaMCPTools.sys.mjs";
 import { LimaNotesBookmarks } from "resource://lima/LimaNotesBookmarks.sys.mjs";
+import { answerTransform } from "resource://lima/LimaFormatter.sys.mjs";
+import { nativeTool } from "resource://lima/ui/search-tools.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -13,6 +15,14 @@ const noteRequests = {
   notesOrganize: ({ noteId, folder }) => LimaNotesBookmarks.organize(noteId, folder),
   notesArchive: ({ noteId }) => LimaNotesBookmarks.archiveNote(noteId),
   notesUnarchive: ({ noteId }) => LimaNotesBookmarks.unarchiveNote(noteId),
+  // MCP utilities: the same formatter and calculator as ⌘K and Search.
+  "utils.transform": request => answerTransform(request),
+  "utils.calculate": ({ input }) => {
+    // The answer copy gives: a plain number, a converted amount, a time.
+    const answer = nativeTool(String(input ?? ""), {});
+    if (!answer || answer.tool === "generate") throw new Error(`Can't calculate “${String(input ?? "").slice(0, 80)}”.`);
+    return { text: answer.tool === "calc" ? answer.copy : `${answer.title}${answer.detail ? ` (${answer.detail.replace(/\s*=$/, "")})` : ""}` };
+  },
 };
 
 async function answer(request) {
