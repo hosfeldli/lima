@@ -11,7 +11,7 @@
  * and the form's values; see ui/commands.sys.mjs for the result shapes. */
 
 import {
-  getCommand, listCommands, onCommandsChanged, registerCommand, registerCommands, remember, sentenceTitle, oneLine,
+  getCommand, listCommands, onCommandsChanged, registerCommand, registerCommands, remember, sentenceTitle, oneLine, shortcutLabel,
   unregisterCommand, unregisterPrefix,
 } from "resource://lima/ui/commands.sys.mjs";
 import { nativeTool, password } from "resource://lima/ui/search-tools.sys.mjs";
@@ -446,7 +446,7 @@ const BUILTINS = [
     run: ctx => { if (ctx.win.limaEmoji?.open) ctx.win.limaEmoji.open(); else ctx.win.document.getElementById("cmd_CharacterMenu")?.doCommand?.(); } },
   { id: "clipboard", title: "Clipboard History", description: "What you copied, kept on this Mac when you turn it on", icon: "copy", shortcut: "⌃⌘V",
     group: "Tools", order: 6, aliases: ["paste", "copied", "pasteboard"], run: ctx => { ctx.openSearch("clipboard", ""); return { keepOpen: true }; } },
-  { id: "scan-text", title: "Scan Text on Screen", description: "Drag over any part of the screen to copy the text there", icon: "screen",
+  { id: "scan-text", title: "Scan Text on Screen", description: "Drag over any part of the screen to copy the text there", icon: "screen", shortcut: extractShortcut(),
     group: "Tools", order: 6.5, aliases: ["ocr", "extract text", "read text", "text from screen", "screen text", "copy text from image", "scanner"],
     run: ctx => { lazy.scanScreenText(ctx.win).catch(error => lazy.showSidebarNotice(ctx.win, { title: "Couldn't scan", detail: String(error?.message ?? error), tone: "bad" })); } },
   { id: "screenshot-area", title: "Take Screenshot of an Area", description: "Drag over part of the screen, then mark it up, copy or save it", icon: "screen",
@@ -596,10 +596,20 @@ const BUILTINS = [
 ];
 
 let installed = false;
+/** Scan Text's global shortcut as Lima Search shows it (⇧⌘2 by default;
+ * Settings → Shortcuts changes it, and LimaParent keeps this pref in step). */
+function extractShortcut() {
+  return shortcutLabel(Services.prefs.getStringPref("lima.shortcuts.extract", "cmd+shift+2"));
+}
+
 function installBuiltins() {
   if (installed) return;
   installed = true;
   registerCommands(BUILTINS);
+  Services.prefs.addObserver("lima.shortcuts.extract", () => {
+    const scan = getCommand("scan-text");
+    if (scan) registerCommand({ ...scan, shortcut: extractShortcut() || undefined });
+  });
   // Snooze's choices and its list (LimaSnooze).
   try { registerCommands(lazy.LimaSnooze.commands()); } catch (error) { Services.console.logStringMessage(`[lima] snooze commands: ${error}`); }
   registerCommands(formatterCommands());

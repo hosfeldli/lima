@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   clearCommands, commandScore, contextKinds, emptySections, getCommand, listCommands, oneLine, onCommandsChanged, rankCommands,
-  registerCommand, remember, sentenceTitle, unregisterPrefix,
+  registerCommand, remember, sentenceTitle, shortcutLabel, unregisterPrefix,
 } from "../overlay/lima/ui/commands.sys.mjs";
 import { SETTINGS, settingLabel, settingSchema } from "../overlay/lima/ui/settings-index.sys.mjs";
 import { currency, looksLikeCurrency, nativeTool } from "../overlay/lima/ui/search-tools.sys.mjs";
@@ -133,4 +133,12 @@ test("currency converts with cached rates and only when it reads as money", () =
   assert.ok(!looksLikeCurrency("100 usd to usd"));
   assert.equal(nativeTool("100 usd to eur", { rates }).tool, "currency");
   assert.equal(nativeTool("100 usd to eur").pending, true, "no rates: says they are not loaded, copies nothing");
+});
+
+test("global shortcuts read as macOS menus show them", () => {
+  assert.equal(shortcutLabel("cmd+shift+2"), "⇧⌘2");
+  assert.equal(shortcutLabel("ctrl+shift+cmd+x"), "⌃⇧⌘X");
+  assert.equal(shortcutLabel("alt+cmd+t"), "⌥⌘T");
+  assert.equal(shortcutLabel("cmd+space"), "⌘Space");
+  assert.equal(shortcutLabel(""), "");
 });

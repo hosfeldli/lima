@@ -19,3 +19,18 @@ export function placeMini(area, saved = "", size = MINI_SIZE) {
   const top = Math.round(area.top + Math.max(Math.min(12, Math.max(0, area.height - height)), (area.height - height) * 0.42));
   return { width, height, left, top };
 }
+
+/** Where Scan Text's card goes: near the point where you let go of the
+ * drag (screen points from the top-left of the main display), inside the
+ * window, below and to the right of it when there's room. Pure. */
+export function scanCardPlace(pointer, { screenX, screenY, width, height }, card = { width: 340, height: 220 }, margin = 12) {
+  const clamp = (value, low, high) => Math.min(Math.max(value, low), Math.max(low, high));
+  if (!pointer || !Number.isFinite(pointer.x) || !Number.isFinite(pointer.y)) {
+    return { left: Math.round((width - card.width) / 2), top: Math.round(Math.min(96, height / 5)) };
+  }
+  const x = pointer.x - screenX;
+  const y = pointer.y - screenY;
+  const left = x + margin + card.width <= width - margin ? x + margin : x - margin - card.width;
+  const top = y + margin + card.height <= height - margin ? y + margin : y - margin - card.height;
+  return { left: Math.round(clamp(left, margin, width - card.width - margin)), top: Math.round(clamp(top, margin, height - card.height - margin)) };
+}

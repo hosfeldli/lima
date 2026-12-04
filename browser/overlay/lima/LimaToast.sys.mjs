@@ -1,8 +1,9 @@
 /* One toast for every Lima action: what happened in a few words, a count,
  * and Undo. Toasts float at the bottom of the sidebar, over the tabs and
- * above the utility bar,
- * last 6 seconds (longer while pointed at or focused), and never stack more
- * than two: a third pushes the oldest out.
+ * above the utility bar, and never stack more than two: a third pushes the
+ * oldest out. A toast closes as soon as you act on it, otherwise after 10
+ * seconds; a thin lime line along its foot shows the time left and stops
+ * while the pointer or focus is on it (the same rule as Scan Text's card).
  *
  *   showToast(win, { title: "18 tabs cleared", detail: "1 call kept", undo })
  *
@@ -13,7 +14,7 @@
 import { popIn, sinkAway } from "resource://lima/LimaMotion.sys.mjs";
 
 const HTML = "http://www.w3.org/1999/xhtml";
-export const TOAST_MS = 6000;
+export const TOAST_MS = 10000;
 export const TOAST_LIMIT = 2;
 const NEWEST = "lima-action-notice";
 
@@ -87,14 +88,36 @@ function add(win, toast) {
   return true;
 }
 
+/** The time a card has left: a thin lime line along its foot that shrinks
+ * over `ms`, stops while the pointer or focus is on the card, and calls
+ * `done` when it runs out (or as soon as you leave it, if it ran out while
+ * you were there). Toasts and Scan Text's card share it. */
+export function timeLine(win, card, ms, done) {
+  const doc = win.document;
+  const line = el(doc, "span", { class: "lima-time-line", "aria-hidden": "true" });
+  card.append(line);
+  const clock = line.animate([{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }], { duration: ms, easing: "linear", fill: "forwards" });
+  card.limaClock = clock;
+  let due = false;
+  const held = () => card.matches(":hover, :focus-within");
+  const hold = () => { if (clock.playState === "running") clock.pause(); };
+  const resume = () => win.setTimeout(() => {
+    if (held() || !card.isConnected) return;
+    if (due) done();
+    else if (clock.playState === "paused") clock.play();
+  }, 0);
+  card.addEventListener("mouseenter", hold);
+  card.addEventListener("focusin", hold);
+  card.addEventListener("mouseleave", resume);
+  card.addEventListener("focusout", resume);
+  clock.finished.then(() => { if (held()) due = true; else done(); }).catch(() => {});
+  if (held()) hold();
+  return clock;
+}
+
 /** Hides after `ms`, waiting while the pointer or focus is on it. */
-function expire(win, toast, ms) {
-  const later = wait => {
-    win.clearTimeout(toast.limaTimer);
-    toast.limaTimer = win.setTimeout(() => (toast.matches(":hover, :focus-within") ? later(1500) : dismiss(toast)), wait);
-  };
-  toast.addEventListener("mouseleave", () => later(2000));
-  later(ms);
+export function expire(win, toast, ms = TOAST_MS) {
+  return timeLine(win, toast, ms, () => dismiss(toast));
 }
 
 /** Shows a toast and returns it. `actions` are [label, run] pairs; `undo`

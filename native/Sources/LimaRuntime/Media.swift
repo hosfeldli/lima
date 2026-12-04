@@ -341,6 +341,18 @@ struct CaptureRecord: Codable, Sendable {
     var width: Int
     var height: Int
     var pngBase64: String
+    /// Where the pointer was when a region capture ended (the corner you
+    /// let go at), in screen points from the top-left of the main display,
+    /// so Scan Text's card can appear near where you dragged.
+    var pointerX: Double? = nil
+    var pointerY: Double? = nil
+}
+
+/// The pointer, in screen points from the top-left of the main display.
+@MainActor func pointerFromTop() -> (x: Double, y: Double) {
+    let location = NSEvent.mouseLocation
+    let height = NSScreen.screens.first?.frame.height ?? 0
+    return (Double(location.x), Double(height - location.y))
 }
 
 struct OCRLine: Codable, Sendable {
@@ -381,8 +393,13 @@ actor CaptureService {
               let rep = image.representations.first else {
             throw BridgeError(.badRequest, "Capture cancelled. If nothing was captured, allow Screen Recording for Lima in System Settings.")
         }
-        let record = CaptureRecord(id: UUID().uuidString, createdAt: Date().timeIntervalSince1970 * 1000,
+        var record = CaptureRecord(id: UUID().uuidString, createdAt: Date().timeIntervalSince1970 * 1000,
                                    width: rep.pixelsWide, height: rep.pixelsHigh, pngBase64: data.base64EncodedString())
+        if case .region = mode {
+            let pointer = await MainActor.run { pointerFromTop() }
+            record.pointerX = pointer.x
+            record.pointerY = pointer.y
+        }
         tray.insert(record, at: 0)
         if tray.count > 20 { tray.removeLast() }
         return record

@@ -594,7 +594,9 @@ extension Runtime {
             try owner(context)
             let record = try await CaptureService.shared.capture(.region)
             await Self.bringLimaForward()
-            self.broadcast("ui.extractOpen", .object(["id": .string(record.id)]))
+            var data: [String: JSONValue] = ["id": .string(record.id)]
+            if let x = record.pointerX, let y = record.pointerY { data["pointer"] = .object(["x": .number(x), "y": .number(y)]) }
+            self.broadcast("ui.extractOpen", .object(data))
             return .null
         }
         // ⌃⌘V from the shortcut helper: bring Lima forward with the history
