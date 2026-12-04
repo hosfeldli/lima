@@ -85,8 +85,9 @@ actor BrowsingTimeline {
             let values = try? file.resourceValues(forKeys: keys)
             files[file.deletingPathExtension().lastPathComponent] = (values?.fileSize ?? 0, (values?.contentModificationDate ?? Date()).timeIntervalSince1970 * 1000)
         }
-        for page in try await store.all(RewindPage.self, collection: Self.pagesCollection) { pages[page.key] = page }
-        for var entry in try await store.all(BrowsingEntry.self, collection: Self.collection) {
+        // One damaged record never hides the rest of the timeline.
+        for page in try await store.allReadable(RewindPage.self, collection: Self.pagesCollection).values { pages[page.key] = page }
+        for var entry in try await store.allReadable(BrowsingEntry.self, collection: Self.collection).values {
             // Records from before 6.0 kept the picture inline: it moves to its file once.
             if let legacy = entry.thumbnail {
                 entry.thumbnail = nil

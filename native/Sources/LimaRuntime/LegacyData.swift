@@ -100,6 +100,33 @@ struct LegacyWorkspace: Decodable, Sendable {
     var bookmarks: [Bookmark]
     var createdAt: Double
 
+    private enum CodingKeys: String, CodingKey { case id, name, parentID, tabs, tabFolderStyles, bookmarks, createdAt }
+
+    /// Lenient: a workspace from an early Lima 5 build without tabs,
+    /// bookmarks or a date still migrates, and one unreadable tab, folder
+    /// style or bookmark is dropped instead of the whole workspace.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        let rawName = (try? container.decodeIfPresent(String.self, forKey: .name)) ?? nil
+        name = rawName.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } ?? "Workspace"
+        parentID = (try? container.decodeIfPresent(String.self, forKey: .parentID)) ?? nil
+        tabs = Self.lossy(Tab.self, container, .tabs).filter { !$0.url.isEmpty }
+        let styles = Self.lossy(TabFolderStyle.self, container, .tabFolderStyles)
+        tabFolderStyles = styles.isEmpty ? nil : styles
+        bookmarks = Self.lossy(Bookmark.self, container, .bookmarks).filter { !$0.url.isEmpty }
+        createdAt = (try? container.decodeIfPresent(Double.self, forKey: .createdAt)) ?? nil ?? 0
+    }
+
+    private struct Lossy<T: Decodable>: Decodable {
+        let value: T?
+        init(from decoder: Decoder) throws { value = try? T(from: decoder) }
+    }
+
+    private static func lossy<T: Decodable>(_ type: T.Type, _ container: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> [T] {
+        ((try? container.decodeIfPresent([Lossy<T>].self, forKey: key)) ?? nil)?.compactMap(\.value) ?? []
+    }
+
     /// A tab folder path, tidied: up to three levels of short names, or nil.
     static func tabFolder(_ raw: String?) -> String? {
         let parts = (raw ?? "").split(separator: "/").map { String($0.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(40)) }
