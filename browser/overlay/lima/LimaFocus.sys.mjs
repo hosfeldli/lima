@@ -62,16 +62,20 @@ function setCompact(on) {
   wantCompact = on;
   if (!first) return;
   let tries = 0;
+  // Zen ignores a change while compact mode animates, and its animation can
+  // start a moment after the setting changes. So keep at it (at most 5 s)
+  // until Zen holds the last value asked for.
   const settle = () => {
     if (win.closed) { wantCompact = null; return; }
-    // At most 5 seconds; Zen's animation takes well under one.
-    if (root.hasAttribute("zen-compact-animating") && tries++ < 100) {
-      win.setTimeout(settle, 50);
-      return;
-    }
     const value = wantCompact;
-    wantCompact = null;
-    try { if (manager.preference !== value) manager.preference = value; } catch (error) { Cu.reportError(error); }
+    let held = false;
+    try { held = manager.preference === value; } catch {}
+    if (held && !root.hasAttribute("zen-compact-animating")) { wantCompact = null; return; }
+    if (!root.hasAttribute("zen-compact-animating")) {
+      try { manager.preference = value; } catch (error) { Cu.reportError(error); }
+    }
+    if (tries++ >= 100) { wantCompact = null; return; }
+    win.setTimeout(settle, 50);
   };
   settle();
 }
