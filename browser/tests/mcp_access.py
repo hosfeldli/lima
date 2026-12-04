@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Check how apps connect to Lima over MCP, against the packaged browser.
 
-Covers the opt-in switch, hard denials, the one sign-off per app (and that
-nothing asks after it), read-and-create only (tools that controlled the
-browser are refused and change nothing), private-window invisibility, the
-activity log with filters and Undo, and turning an app off ending its live
-sessions."""
+Covers the one switch (off by default, turned on from Settings through its
+disclaimer, and nothing asks after it), hard denials, read-and-create only
+(tools that controlled the browser are refused and change nothing),
+private-window invisibility, the three-part Integrations page (the switch,
+connected apps with their last 10 actions, activity by day with chips and
+Undo) and Advanced, blocking and disconnecting an app, and the switch off
+ending every session."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -162,6 +164,43 @@ def open_tab_count(lima, base):
     """, [base])
 
 
+TURN_ON = r"""
+const done = arguments[arguments.length - 1];
+(async () => {
+  const until = async query => {
+    for (let i = 0; i < 80; i++) {
+      const value = query();
+      if (value) return value;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    return null;
+  };
+  const toggle = await until(() => document.getElementById("mcp-switch"));
+  if (!toggle) return "no switch";
+  if (toggle.checked) return "the switch started on";
+  if (!document.body.textContent.includes("Apps can read and create. They can't control your browser.")) return "no line under the switch";
+  // Cancel leaves it off.
+  toggle.click();
+  let sheet = await until(() => document.querySelector("dialog.mcp-disclaimer[open]"));
+  if (!sheet) return "no disclaimer";
+  const words = sheet.textContent;
+  for (const part of ["Any connected app can", "No app can ever", "Read the pages in your tabs", "Create and edit notes, canvases and research boards",
+                      "Control your browser", "files on your Mac", "passwords", "cookies", "private windows"]) {
+    if (!words.includes(part)) return `disclaimer misses ${part}`;
+  }
+  const buttons = [...sheet.querySelectorAll("button")].map(button => button.textContent);
+  if (JSON.stringify(buttons) !== JSON.stringify(["Cancel", "Turn On"])) return `buttons ${buttons}`;
+  sheet.querySelector("button.ghost").click();
+  await until(() => !document.querySelector("dialog.mcp-disclaimer"));
+  if (toggle.checked) return "Cancel turned it on";
+  // Turn On turns it on.
+  toggle.click();
+  sheet = await until(() => document.querySelector("dialog.mcp-disclaimer[open]"));
+  sheet.querySelector("button.primary").click();
+  return (await until(() => toggle.checked)) === true;
+})().then(done, error => done(String(error)));
+"""
+
 SETTINGS = r"""
 const done = arguments[arguments.length - 1];
 (async () => {
@@ -173,28 +212,45 @@ const done = arguments[arguments.length - 1];
     }
     return null;
   };
+  // Three parts, top to bottom, then Advanced.
+  const pane = await until(() => document.querySelector(".settings-pane:not([hidden])"));
+  const titles = [...pane.querySelectorAll(":scope > .card > h2, :scope > details > summary")].map(node => node.textContent);
+  if (JSON.stringify(titles.slice(0, 4)) !== JSON.stringify(["AI apps", "Connected apps", "Activity", "Advanced"])) return `parts ${titles}`;
+  // Connected apps: a row with its mark, name, when it was last used and Disconnect.
   const app = await until(() => [...document.querySelectorAll(".mcp-app")].find(row => row.textContent.includes(arguments[0])));
   if (!app) return "no app row";
-  const activity = [...app.querySelectorAll("details")].find(node => node.querySelector(".mcp-activity"));
-  activity.open = true;
-  activity.dispatchEvent(new Event("toggle"));
-  const undone = await until(() => [...app.querySelectorAll(".mcp-activity li")].find(row => row.textContent.includes("Undone")));
-  if (!undone) return "no activity";
-  // Removed tools show as refused and "No longer offered"; reads and creates say which.
-  const rows = [...app.querySelectorAll(".mcp-activity-list li")];
-  if (!rows.some(row => row.dataset.kind === "removed" && row.textContent.includes("Not allowed"))) return "no refused removed tool";
-  if (!rows.some(row => row.dataset.kind === "create")) return "no create row";
-  // Filter to creates and edits only.
-  const kind = app.querySelector(".mcp-activity-filters select[aria-label='Kind']");
-  kind.value = "create";
-  kind.dispatchEvent(new Event("change"));
-  const filtered = await until(() => {
-    const now = [...app.querySelectorAll(".mcp-activity-list li")];
-    return now.length && now.every(row => row.dataset.kind === "create") ? now : null;
-  });
-  if (!filtered) return "kind filter didn't apply";
-  if (!document.body.textContent.includes("can't open, close or move tabs")) return "no read-and-create promise";
-  return app.querySelector("input[type=checkbox]").checked === true;
+  if (!document.getElementById("mcp-switch").checked) return "switch off";
+  if (!/Connected now|Last used/.test(app.textContent) || !app.querySelector(".mcp-avatar") || !app.querySelector("[data-disconnect]")) return `row ${app.textContent}`;
+  // Clicking the row expands its last 10 actions in place.
+  app.querySelector(".mcp-app-main").click();
+  const recent = await until(() => app.querySelectorAll(".mcp-recent li").length ? [...app.querySelectorAll(".mcp-recent li")] : null);
+  if (!recent || recent.length > 10) return `recent ${recent?.length}`;
+  if (!recent.some(row => row.textContent.includes("Undone"))) return "no Undone in the row";
+  if (!app.querySelector(".mcp-app-detail").textContent.includes(`Block ${arguments[0]}`)) return "no Block";
+  // One-click Install for the five apps, and the setup for any other.
+  const installs = [...document.querySelectorAll("[data-install]")].map(node => node.dataset.install);
+  if (JSON.stringify(installs) !== JSON.stringify(["claude-desktop", "claude-code", "codex", "opencode", "cursor"])) return `installs ${installs}`;
+  if (![...document.querySelectorAll("button.link")].some(button => button.textContent === "Copy setup for another app")) return "no Copy setup";
+  // Activity: grouped by day, chips for the app, Read, Created and Edited.
+  const chips = [...document.querySelectorAll(".mcp-chip")].map(chip => chip.textContent);
+  for (const chip of [arguments[0], "Read", "Created", "Edited"]) if (!chips.includes(chip)) return `chips ${chips}`;
+  if (!document.querySelector(".mcp-day h3")?.textContent.includes("Today")) return "no day heading";
+  const rows = () => [...document.querySelectorAll(".mcp-days .mcp-activity-row")];
+  if (!rows().some(row => row.dataset.change === "denied" && row.textContent.includes("Not allowed"))) return "no refused removed tool";
+  [...document.querySelectorAll(".mcp-chip")].find(chip => chip.textContent === "Created").click();
+  const created = await until(() => rows().length && rows().every(row => row.dataset.change === "created") ? rows() : null);
+  if (!created) return "Created didn't filter";
+  [...document.querySelectorAll(".mcp-chip")].find(chip => chip.textContent === "Created").click();
+  await until(() => rows().some(row => row.dataset.change === "read"));
+  // Advanced: what the app may do, and who signed it.
+  const limits = document.querySelector(`.mcp-advanced .mcp-kinds-panel[data-app]`);
+  if (!limits || !limits.textContent.includes("Create and edit")) return "no limits under Advanced";
+  // "What apps can do" opens the disclaimer again, with Done.
+  [...document.querySelectorAll("button.link")].find(button => button.textContent === "What apps can do").click();
+  const sheet = await until(() => document.querySelector("dialog.mcp-disclaimer[open]"));
+  if (!sheet || sheet.querySelector("button.primary").textContent !== "Done") return "no disclaimer to read";
+  sheet.querySelector("button.primary").click();
+  return true;
 })().then(done, error => done(String(error)));
 """
 
@@ -202,20 +258,29 @@ PRIVACY = r"""
 const done = arguments[arguments.length - 1];
 (async () => {
   for (let i = 0; i < 80; i++) {
-    const rows = [...document.querySelectorAll(".mcp-grants li")];
-    if (rows.length) return rows.some(row => row.textContent.includes(arguments[0]) && row.textContent.includes("Revoke"));
+    const line = document.querySelector(".mcp-privacy-line")?.textContent ?? "";
+    if (line.includes("On.")) return line.includes("1 app connected") && line.includes("can't control your browser") || line;
     await new Promise(resolve => setTimeout(resolve, 100));
   }
-  return "no grants";
+  return "no AI apps line";
 })().then(done, error => done(String(error)));
 """
 
 
-def settings_pages(lima):
-    """Integrations lists the app with its activity; Privacy lists its grants."""
+def turn_on_from_settings(lima):
+    """The switch in Settings shows the disclaimer; Turn On turns it on."""
     lima.send("Marionette:SetContext", {"value": "content"})
     lima.send("WebDriver:Navigate", {"url": "about:lima?view=integrations&section=integrations"})
-    assert run_script(lima.send, "content", SETTINGS, [APP]) is True
+    result = run_script(lima.send, "content", TURN_ON)
+    assert result is True, result
+
+
+def settings_pages(lima):
+    """Integrations shows its three parts and Advanced; Privacy says AI apps are on."""
+    lima.send("Marionette:SetContext", {"value": "content"})
+    lima.send("WebDriver:Navigate", {"url": "about:lima?view=integrations&section=integrations"})
+    shown = run_script(lima.send, "content", SETTINGS, [APP])
+    assert shown is True, shown
     lima.send("WebDriver:Navigate", {"url": "about:lima?view=integrations&section=privacy"})
     assert run_script(lima.send, "content", PRIVACY, [APP]) is True
 
@@ -243,11 +308,12 @@ def main(app):
         try:
             lima.start()
             path = str(root / "runtime/run/runtime.sock")
-            # Off until Settings → Integrations → Let apps connect to Lima.
+            # Off until Settings → Integrations → Let AI apps use Lima.
             assert bridge(lima, "mcp.external") is False
             sock = Socket(path)
             assert code(sock.send("host.identify", origin="mcp", client=APP)) == "not_authorized"
-            assert bridge(lima, "mcp.external", {"enabled": True}) is True
+            turn_on_from_settings(lima)
+            assert bridge(lima, "mcp.external") is True
             assert code(sock.send("host.identify", origin="mcp", workspaceToken="retired")) == "not_authorized"
             assert sock.send("host.identify", origin="mcp", client=APP)["result"]["connection"] == APP
             assert sock.send("host.ping")["ok"]
@@ -255,7 +321,7 @@ def main(app):
 
             # Hard denials: refused outright, with no sheet, whatever is granted.
             for method, words in [("update.check", "updates"), ("storage.exportRecoveryKey", "passwords"),
-                                  ("mcp.external", "Lima settings"), ("mcp.access.grants", "Lima settings"),
+                                  ("mcp.external", "Lima settings"), ("mcp.access.disconnect", "Lima settings"),
                                   ("notes.list", "MCP tools"), ("browsing.list", "MCP tools")]:
                 reply = sock.send(method)
                 assert code(reply) == "not_authorized" and words in reply["error"]["message"], (method, reply)
@@ -269,25 +335,14 @@ def main(app):
             # Utilities are allowed by default.
             assert text(sock.tool("utils_calculate", input="6*7")) == "42"
 
-            # One sign-off per app says what it can and can never do.
+            # The switch covers every app: no sheet, even for a raw socket
+            # Lima can't tie to a signed program.
             answer_next_sheet(lima, "deny")
-            reply = sock.tool("tabs_list")
-            assert code(reply) == "not_authorized" and "Settings → Integrations" in reply["error"]["message"], reply
-            sheet = last_sheet(lima)
-            assert sheet["text"].startswith(f"{APP} wants to use Lima."), sheet
-            assert "See your open tabs" in sheet["text"] and "Read the pages in your tabs" in sheet["text"], sheet
-            assert "passwords" in sheet["text"] and "private windows" in sheet["text"] and "shell commands" in sheet["text"], sheet
-            # A raw socket isn't a signed app Lima can verify (MCPCaller), so
-            # the sign-off lasts this session only and says so.
-            assert sheet["buttons"] == ["Allow This Session", "Don’t Allow"], sheet
-            assert "Lima can't tell which program is connecting" in sheet["text"], sheet
-            answer_next_sheet(lima, "confirm")
             tabs = data(sock.tool("tabs_list"))["tabs"]
+            assert last_sheet(lima) is None, "a sheet appeared"
             # Private windows are invisible: no tabs, no pages.
             assert not any("secret" in tab["url"] for tab in tabs), tabs
             assert sum(tab["url"].startswith(base) for tab in tabs) == 10, tabs
-            # After that nothing asks (a sheet would hold these calls up).
-            assert data(sock.tool("tabs_list"))["tabs"] == tabs
             by_url = {tab["url"]: tab["id"] for tab in tabs}
 
             # A page can't be read in Lima's settings.
@@ -299,19 +354,14 @@ def main(app):
             assert "Text of page page0" in page["text"] and "secret" not in page["text"], page
             assert "page1" in data(sock.tool("page_read", tab=by_url[base + "page1"]))["text"]
 
-            # Privacy lists what the sign-off allowed, everywhere, for this session.
-            grants = bridge(lima, "mcp.access.grants")
-            assert {(grant["label"], grant["scope"], grant["duration"]) for grant in grants} >= {
-                ("See your open tabs and tab folders", "Everywhere", "session"), ("Read the pages in your tabs", "Everywhere", "session")}, grants
-            # Another unverified connection for the same app asks again.
+            # Another connection for the same app works at once too.
             other = Socket(path)
             assert other.send("host.identify", origin="mcp", client=APP)["ok"]
-            answer_next_sheet(lima, "deny")
-            assert code(other.tool("tabs_list")) == "not_authorized"
-            assert last_sheet(lima)["buttons"] == ["Allow This Session", "Don’t Allow"]
+            assert data(other.tool("tabs_list"))["tabs"]
             other.close()
+            assert last_sheet(lima) is None, "a sheet appeared"
 
-            # After sign-off the removed tools still change nothing: every tab stays open.
+            # The removed tools still change nothing: every tab stays open.
             before = open_tab_count(lima, base)
             for name in ("tabs_close", "tabs_switch", "tabs_move", "timeline_reopen", "folders_create"):
                 reply = sock.tool(name, ids=[by_url[base + "page1"]])
@@ -341,23 +391,30 @@ def main(app):
                                 "tabs_open", "tabs_close", "tabs_switch", "tabs_move", "tabs_navigate", "folders_create",
                                 "folders_rename", "cleanup_apply", "bookmarks_add", "timeline_reopen"}
 
-            # One switch revokes the app and ends its live sessions now.
+            # Blocking the app ends its live sessions now and keeps it out.
             bridge(lima, "mcp.access.setEnabled", {"id": connection["id"], "enabled": False})
             assert process.wait(timeout=10) == 0, "the stdio session ended"
             assert sock.send("host.ping") is None, "the socket session ended"
             sock.close()
             sock = Socket(path)
             assert code(sock.send("host.identify", origin="mcp", client=APP)) == "not_authorized"
-            assert not [grant for grant in bridge(lima, "mcp.access.grants") if grant["connection"] == connection["id"]]
             bridge(lima, "mcp.access.setEnabled", {"id": connection["id"], "enabled": True})
             assert sock.send("host.identify", origin="mcp", client=APP)["ok"]
+            # Disconnect ends its session and takes it off the list; it can come back.
+            bridge(lima, "mcp.access.disconnect", {"id": connection["id"]})
+            assert sock.send("host.ping") is None, "disconnect ended the session"
+            assert not [item for item in bridge(lima, "mcp.access.connections") if item["id"] == connection["id"]]
+            sock.close()
+            sock = Socket(path)
+            assert sock.send("host.identify", origin="mcp", client=APP)["ok"]
 
-            # Turning access off stops everyone.
+            # Turning the switch off ends every session at once.
             assert bridge(lima, "mcp.external", {"enabled": False}) is False
             reply = sock.send("host.ping")
             assert reply is None or code(reply) == "not_authorized", reply
-            print("MCP opt-in, hard denials, one sign-off per app, read-and-create only, private windows, "
-                  "activity and Undo, and revocation passed.")
+            assert last_sheet(lima) is None, "a sheet appeared"
+            print("MCP: one switch with its disclaimer, no sheets, hard denials, read-and-create only, private windows, "
+                  "the three-part Integrations page, activity and Undo, block, disconnect and switch off passed.")
         finally:
             if sock:
                 sock.close()

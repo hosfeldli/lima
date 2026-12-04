@@ -9,8 +9,11 @@ import LimaSearch
 import LimaStorage
 
 extension Runtime {
+    /// "Let AI apps use Lima" (Settings → Integrations). Earlier per-app
+    /// sign-offs are carried over to it first (MCPAccess.migrate).
     func externalMCPEnabled() async throws -> Bool {
-        try await store.get(Bool.self, collection: "settings", id: "mcp.external.enabled") ?? false
+        await mcpAccess.ready()
+        return try await store.get(Bool.self, collection: "settings", id: MCPAccess.switchKey) ?? false
     }
 
     /// "Lima Recovery Key.limakey" in Documents, numbered if one is there.
@@ -26,7 +29,7 @@ extension Runtime {
 
     func requireExternalMCP() async throws {
         guard try await externalMCPEnabled() else {
-            throw BridgeError(.notAuthorized, "Turn on Let apps connect to Lima in Lima Settings → Integrations.")
+            throw BridgeError(.notAuthorized, "Turn on Let AI apps use Lima in Lima's Settings → Integrations.")
         }
     }
 
@@ -265,12 +268,13 @@ extension Runtime {
                 throw BridgeError(.notAuthorized, "Only Lima Settings can change which apps connect to Lima.")
             }
             if let enabled = params?["enabled"]?.boolValue {
-                try await self.store.put(enabled, collection: "settings", id: "mcp.external.enabled")
-                if !enabled {
-                    // Every live session ends now; grants kept "always" stay.
-                    for client in await self.mcpAccess.endAllSessions() { client.end() }
-                    await self.mcpApprovals.revoke(self)
-                }
+                await self.mcpAccess.ready()
+                try await self.store.put(enabled, collection: "settings", id: MCPAccess.switchKey)
+                // Settings turns it on only from the disclaimer's Turn On.
+                if enabled { try await self.store.put(MCPAccess.now(), collection: "settings", id: MCPAccess.acceptedKey) }
+                // Off ends every live session at once; blocks and limits stay.
+                else { for client in await self.mcpAccess.endAllSessions() { client.end() } }
+                self.broadcast("mcp.access.changed", .object([:]))
                 return .bool(enabled)
             }
             return .bool(try await self.externalMCPEnabled())

@@ -2,7 +2,10 @@ import { appAccessSettings, appGrantSettings } from "./mcp-access.js";
 import { automationSettings, downloadRuleSettings } from "./automations.js";
 import { googleSettings, todaySettings } from "./today.js";
 import { blockedSiteSettings, dataDeletionSettings, learningSettings, siteDataSettings, siteDefaultSettings, sitePermissionSettings } from "./privacy.js";
-import { SETTINGS_SECTIONS } from "./settings-sections.sys.mjs";
+import { SETTINGS_SECTIONS, SETTINGS_ICONS } from "./settings-sections.sys.mjs";
+import { settingById } from "./settings-index.sys.mjs";
+import { animateDisclosures, pulse, slideIn, watchSaves } from "./settings-motion.js";
+import { appearancePreview } from "./settings-preview.js";
 import { UTILITY_SHORTCUTS, utilityLayout } from "./sidebar-appearance.sys.mjs";
 /* Smaller Lima surfaces, each its own tab. */
 import { deviceFailure } from "./device-check.sys.mjs";
@@ -86,8 +89,12 @@ export async function renderIntegrations(app, section) {
       const theme = el("select", { "aria-label": "Theme", onchange: event =>
         bridge.browser("themeChanged", { value: event.target.value }).catch(() => {}) },
         [["system", "Match macOS"], ["light", "Light"], ["dark", "Dark"]].map(([value, text]) => el("option", { value, text })));
-      bridge.browser("appearanceTheme", {}).then(value => { theme.value = value; }).catch(() => {});
-      return [card("Theme", el("label", { class: "row" }, "Color scheme", theme)), card("Tab size", tabSizeSettings()), card("Sidebar shortcuts", sidebarSettings()),
+      bridge.browser("appearanceTheme", {}).then(value => {
+        theme.value = value;
+        document.dispatchEvent(new CustomEvent("lima-appearance", { detail: { theme: value } }));
+      }).catch(() => {});
+      theme.addEventListener("change", () => document.dispatchEvent(new CustomEvent("lima-appearance", { detail: { theme: theme.value } })));
+      return [appearancePreview(), card("Theme", el("label", { class: "row" }, "Color scheme", theme)), card("Tab size", tabSizeSettings()), card("Sidebar shortcuts", sidebarSettings()),
         ...sidebarFeatureCards().map(([title, node]) => card(title, node)),
         advanced("Advanced", card("Toolbar", browsingToggle("tintToolbar", "Tint the toolbar to match the page", true)))];
     },
@@ -122,7 +129,7 @@ export async function renderIntegrations(app, section) {
         el("button", { class: "ghost", onclick: () => bridge.openTab("about:keyboard") }, "Change shortcuts…")),
       extractionSettings(),
     ],
-    integrations: () => [card("Apps that connect to Lima", appAccessSettings()),
+    integrations: () => [...appAccessSettings(),
       card("Google Mail & Calendar", googleSettings()), card("Today", todaySettings()), card("Automations", automationSettings()), card("Download rules", downloadRuleSettings())],
     privacy: () => [
       card("Your privacy in Lima", privacySummary(), el("div", { class: "row" }, policyLinks([["Privacy Policy", "privacy"]]))),
@@ -130,7 +137,7 @@ export async function renderIntegrations(app, section) {
       card("New sites", siteDefaultSettings()),
       appLockSettings(),
       card("On-device learning", learningSettings()),
-      card("App access", appGrantSettings()),
+      card("AI apps", appGrantSettings()),
       clipboardSettings(),
       advanced("Advanced", card("Sites storing data", siteDataSettings()), card("Blocked sites", blockedSiteSettings()),
         card("Browsing Rewind", rewindPictureSettings()),
@@ -164,13 +171,15 @@ export async function renderIntegrations(app, section) {
     const help = HELP[id] ? el("button", { type: "button", class: "ghost settings-help", title: `Help with ${label} settings, on Lima's website`,
       onclick: () => bridge.openTab(`https://lima.liamhosfeld.com/help/${HELP[id]}.html`) }, icon("help"), "Help") : null;
     const pane = el("section", { class: "settings-pane", "aria-label": label }, el("div", { class: "settings-pane-head" }, el("h1", { text: label }), help));
-    const button = el("button", { class: "ghost", onclick: () => { active = id; search.value = ""; paint(); } }, label);
+    const button = el("button", { class: "ghost", "data-section": id, onclick: () => { active = id; search.value = ""; paint(); } },
+      icon(SETTINGS_ICONS[id] ?? "sliders"), el("span", { text: label }));
     nav.append(button);
     return { id, label, words, pane, button, build, loaded: false };
   });
   // What a pane says, including the names of controls that show no text.
   const paneText = pane => `${pane.textContent} ${[...pane.querySelectorAll("[aria-label], [title], [placeholder]")]
     .map(node => `${node.getAttribute("aria-label") ?? ""} ${node.getAttribute("title") ?? ""} ${node.getAttribute("placeholder") ?? ""}`).join(" ")}`;
+  let shown = null;
   function paint() {
     const terms = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     // Every setting is searchable: a search builds the panes you haven't opened yet.
@@ -192,10 +201,17 @@ export async function renderIntegrations(app, section) {
       }
     }
     empty.hidden = panes.some(item => !item.pane.hidden);
+    // Switching groups slides the new one in a few pixels and crossfades.
+    const now = terms.length ? null : active;
+    if (now && shown && now !== shown) slideIn(panes.find(item => item.id === now).pane);
+    shown = now;
   }
   search.addEventListener("input", paint);
+  const content = el("div", { class: "settings-content" }, ...panes.map(item => item.pane), empty);
   app.replaceChildren(el("header", { class: "settings-header" }, el("strong", { text: "Settings" }), search),
-    el("div", { class: "settings-layout" }, nav, el("div", { class: "settings-content" }, ...panes.map(item => item.pane), empty)));
+    el("div", { class: "settings-layout" }, nav, content));
+  animateDisclosures(content);
+  watchSaves(content);
   paint();
   // ⌘K's Site Permissions or Blocked Sites lands on that card, opened.
   const cardTitle = { permissions: "Site permissions", blocked: "Blocked sites" }[section];
@@ -203,8 +219,12 @@ export async function renderIntegrations(app, section) {
   if (heading) {
     const details = heading.closest("details");
     if (details) details.open = true;
-    requestAnimationFrame(() => heading.scrollIntoView({ block: "start" }));
+    requestAnimationFrame(() => { heading.scrollIntoView({ block: "start" }); pulse(heading.closest(".card") ?? heading); });
   }
+  // Lima Search's "Open in Settings" names the setting: scroll to it and
+  // pulse it once in lime.
+  const settingId = new URLSearchParams(location.search).get("setting");
+  if (settingId) setTimeout(() => jumpToSetting(content, settingId), 120);
 
   async function drawStorage() {
     const s = await call("storage.status");
@@ -239,6 +259,7 @@ function tabSizeSettings() {
     preview.style.setProperty("--preview-height", `${height + 4}px`);
     preview.style.setProperty("--preview-font", `${(13 + (height - 28) * 0.2).toFixed(2)}px`);
     readout.textContent = `${height + 4} px`;
+    document.dispatchEvent(new CustomEvent("lima-appearance", { detail: { tabHeight: height } }));
     for (const button of presets.children) button.setAttribute("aria-pressed", String(Number(button.dataset.height) === height));
   }
   function apply(height, save) {
@@ -1080,4 +1101,23 @@ function sidebarSettings() {
   }
   draw().catch(error => fail(node, error));
   return node;
+}
+
+/** Finds the row for a setting from settings-index (by its title,
+ * description or aliases), opens what hides it, scrolls to it and pulses it
+ * once. Returns the row, or null when the pane doesn't show it. */
+export function jumpToSetting(content, id) {
+  const setting = settingById(id);
+  if (!setting) return null;
+  const words = [setting.title, setting.description, ...(setting.aliases ?? [])].map(text => String(text).toLowerCase());
+  const rows = [...content.querySelectorAll(".settings-pane:not([hidden]) :is(label, .row, .settings-link-row, li)")]
+    .filter(node => node.offsetParent !== null || node.closest("details:not([open])"));
+  const text = node => node.textContent.toLowerCase();
+  const found = rows.filter(node => words.some(word => word && text(node).includes(word)))
+    .sort((a, b) => a.textContent.length - b.textContent.length)[0];
+  if (!found) return null;
+  for (let details = found.closest("details"); details; details = details.parentElement?.closest("details")) details.open = true;
+  found.scrollIntoView({ block: "center" });
+  pulse(found);
+  return found;
 }

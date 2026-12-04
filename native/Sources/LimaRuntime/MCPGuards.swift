@@ -2,8 +2,8 @@ import CryptoKit
 import Foundation
 import LimaProtocol
 
-/// Guards around connected apps' tool calls, kept apart from grants and
-/// sign-off (MCPAccess):
+/// Guards around connected apps' tool calls, kept apart from the switch,
+/// blocks and limits (MCPAccess):
 ///
 /// - **Rate limits.** Each app gets a bucket of calls that refills over
 ///   time, with a smaller one for calls that change something, so a looping

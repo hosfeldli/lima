@@ -17,7 +17,7 @@ Lima comes forward only when you ask for it: you click Lima, press a Lima shortc
 |---|---|---|
 | ⌘Space, ⌃⌘V, ⇧⌘2 (global shortcuts) | Activated Lima | Unchanged: you pressed a Lima shortcut. `LimaSearchPanel.summon` calls `permit()` before `win.focus()`. ⌃⌘V pressed while Lima is in front no longer re-activates it. |
 | Links and `lima --new-tab` from other apps (`LimaCommandLine`, Mini Lima's `wrapLinkHandler`) | `win.focus()` | Unchanged: the command line handler calls `permit()` for links sent while Lima runs. At launch, macOS decides (a background launch such as `open -g` stays in the background). |
-| MCP approval sheet (`LimaMCPApprovals`) | `Services.prompt.confirmEx` in the front window, at once, over whatever app you were using | Waits for `LimaFocusGuard.whenActive()`: it appears when you return to Lima. |
+| MCP approval sheet (`LimaMCPApprovals`) | `Services.prompt.confirmEx` in the front window, at once, over whatever app you were using | **Removed** with the one switch (6.1.1): connected apps never put a sheet in front of you. |
 | MCP and automation tab actions (`LimaMCPTools`, `LimaAutomations`) | Select a tab in a Lima window | Selecting a tab never activates the app. Unchanged. |
 | `LimaTabs.openOrFocus` from Mini Lima | `win.focus()` on the main window | Goes through the guard. |
 | Updates (`LimaUpdates`, `apply-update`) | The update card shows in the sidebar; restart only when you click Restart to Update | Unchanged. The relaunch after an install you started uses `open -a`. An install at quit (`--no-relaunch`) never reopens Lima. |

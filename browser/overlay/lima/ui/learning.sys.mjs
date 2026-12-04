@@ -76,6 +76,46 @@ export function itemText(model, { from, to }) {
   }
 }
 
+/** One learned habit in plain words, for "What Lima has learned". */
+export function habitText(model, { from, to }) {
+  switch (model) {
+    case "placement": return `Tabs from ${from} go in ${to}`;
+    case "search": return `When you search ${from}, you pick ${to}`;
+    case "command": return `Typing ${from} in Lima Search runs ${to}`;
+    case "noteFolder": return `Notes like ${from} go in ${to}`;
+    case "noteTag": return `Notes like ${from} get the tag ${to}`;
+    case "revisit": return `You often come back to ${from}`;
+    case "session": return `You often bring back ${from}`;
+    default: return `${from} → ${to}`;
+  }
+}
+
+/** How sure Lima is, in words: still learning, fairly sure or sure. */
+export function sureness(strength = 0) {
+  if (strength >= 0.67) return "sure";
+  if (strength >= 0.34) return "fairly sure";
+  return "still learning";
+}
+
+/** The evidence behind a habit: "From 6 things you did · fairly sure". */
+export function evidenceText({ actions = 0, strength = 0 } = {}) {
+  return `From ${actions} ${actions === 1 ? "thing" : "things"} you did · ${sureness(strength)}`;
+}
+
+/** What Settings' privacy screen shows: habits grouped by model with their
+ * evidence, how many there are in all, the actions behind them, and the
+ * most recent actions (each with Undo). */
+export function learnedHabits(snapshot) {
+  const groups = (snapshot?.models ?? []).filter(model => model.items?.length).map(model => ({
+    id: model.id,
+    title: model.title,
+    items: model.items.map(item => ({ ...item, text: habitText(model.id, item), evidence: evidenceText(item) })),
+  }));
+  const habits = snapshot?.totals?.associations ?? groups.reduce((sum, group) => sum + group.items.length, 0);
+  const actions = (snapshot?.models ?? []).reduce((sum, model) => sum + (model.actions ?? 0), 0);
+  return { groups, habits, actions, recent: recentActions(snapshot, 8) };
+}
+
 /** Rewind sessions worth a "You often bring these back" mark: relevance at
  * or above `threshold`, at most `limit`, strongest first. */
 export function relevantSessions(relevance = {}, { threshold = 0.5, limit = 3 } = {}) {

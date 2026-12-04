@@ -104,7 +104,7 @@ condensed to its items.
 - Public wording (updated 2026-12-04): "No generative AI, cloud models or agents; optional on-device learning". Cleanup can use your Mac's on-device language model.
 - The whole roadmap review (`roadmap-review-2026-12-03.md`) is in scope, worked in rounds.
 - 6.1 ships only after all development is complete.
-- Connected AI apps (MCP): read tabs, pages, notes and history, and create or edit notes, canvases and research boards. They never control the browser: no opening, closing, moving, switching or clicking tabs, no organizing folders, Cleanup or Clear All. No access to files on the Mac. (Decided 2026-12-04.)
+- Connected AI apps (MCP): read tabs, pages, notes and history, and create or edit notes, canvases and research boards. They never control the browser: no opening, closing, moving, switching or clicking tabs, no organizing folders, Cleanup or Clear All. No access to files on the Mac. (Decided 2026-12-04.) Access is one switch, "Let AI apps use Lima", with one disclaimer; no per-app sign-off or code-signature trust (decided 2026-12-04, round 6; apps allowed before keep working because the switch starts on).
 
 ## Next (from the decisions)
 
@@ -138,13 +138,14 @@ Items:
 - [ ] Hang watchdog and report, and a 6.0 → 6.1 update test that nothing restarts in a loop. Needs the frozen Mac's details and a `spindump` from Liam.
 - [ ] Location: the entitlement on both binaries (the build fails without it), Core Location, the site panel and the blocking bar, and `hardware_session.py`.
 - [ ] Google through `gws`, run entirely by Lima.
-- [ ] MCP: one switch, one disclaimer, one-click installs, the three-part Integrations page.
+- [x] MCP: one switch, one disclaimer, one-click installs, the three-part Integrations page (no sheets; 6.1.0 sign-offs turn the switch on and presets become limits; Disconnect and Block on each row; activity by day with chips; Advanced holds limits, signers and older servers)
 - [ ] One Lima Search surface; the tutorial on demand; coach-mark Welcome Tour.
 - [ ] Censor Mode locked (unlock to turn off, remembers the method, survives restart).
 - [ ] Shift-click opens Glance (it grows from the link).
 - [ ] Document viewers (Word, Excel, slides, Markdown, EPUB, HEIC, code, ZIP) with one viewer bar, and the file types registered.
 - [ ] Built-in ad blocking (uBlock Origin), with "Ads blocked" in the site panel and parity checks.
 - [ ] New group flash, Settings animations, and one signal light component.
+  - [x] Settings animations (groups slide in, Advanced and rows open with height, switches slide, saved check, new and removed rows, jump-and-pulse from Lima Search; all ≤ 220 ms, still under Reduce Motion; `settings_motion.py`)
 - [ ] Scan Text shortcut (⇧⌘2) and the floating card; toasts close on action or after 10 s.
 - [ ] Music notes in an overlay, beat-accurate, following the tempo when the audio can't be read.
 - [ ] Recipe chip, and the recipe timeline on one line.
@@ -153,4 +154,6 @@ Items:
 - [ ] Calmer Tabs header.
 - [ ] Advanced techniques 1.1–1.9 (the Mac runner and hardware checks need Liam's hardware).
 - [ ] Visuals 2.1, 2.3–2.9.
+  - [x] 2.1 What Lima has learned (Settings → Privacy: four promises, each habit in plain words with its evidence and Forget, Undo on each action, Reset)
 - [ ] Suggested additions (visual improvements and functions).
+  - [x] Settings with a left rail and live previews (an icon per group, animated transitions, a small Lima window previewing theme, width, tab size, domains, guides and close buttons)

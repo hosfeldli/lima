@@ -82,9 +82,6 @@ private func structured(_ response: BridgeResponse) -> JSONValue { response.resu
     let (runtime, browser, dir) = try await runtimeWithBrowser()
     defer { try? FileManager.default.removeItem(at: dir) }
     let app = try await TestApp.connect(runtime)
-    for capability in [MCPCapability.tabsRead, .pageRead] {
-        try await runtime.mcpAccess.grant("test-client", session: app.session, capability, scope: MCPScope.all, duration: .session)
-    }
     let (listed, _) = try await app.quiet("tabs_list")
     let tabs = try #require(structured(listed)["tabs"]?.arrayValue)
     #expect(tabs.count == 4 && tabs.allSatisfy { $0["private"] == nil && $0["id"]?.stringValue != "p1" })
@@ -125,33 +122,33 @@ private func structured(_ response: BridgeResponse) -> JSONValue { response.resu
     #expect(TestApp.text(try await app.quiet("utils_calculate", ["input": .string("6*7")]).0) == "42")
 }
 
-@Test(.timeLimit(.minutes(1))) func browserContextNeedsTabsAndPageGrants() async throws {
+@Test(.timeLimit(.minutes(1))) func browserContextFollowsAnAppsLimits() async throws {
     let (runtime, _, dir) = try await runtimeWithBrowser()
     defer { try? FileManager.default.removeItem(at: dir) }
     let app = try await TestApp.connect(runtime, name: "Claude")
-    // Not signed off: refused, and the refusal says what and that the user can allow it.
-    let (refused, sheet) = try await answering(runtime, "deny") { await app.tool("browser_context") }
-    #expect(sheet?["question"]?.stringValue == "Claude wants to use Lima")
+    // The switch covers every app: nothing asks, and the context comes back.
+    let (whole, sheet) = try await answering(runtime, "deny") { await app.tool("browser_context") }
+    #expect(sheet == nil && whole.ok)
+    // Limited to notes under Advanced: refused, saying what and where to change it.
+    try await runtime.mcpAccess.setKinds("claude", [.notesRead])
+    let refused = await app.tool("browser_context")
     let message = refused.error?.message ?? ""
     #expect(refused.error?.code == .notAuthorized)
-    #expect(message == "The user didn't allow you to use Lima. If they want you to, they can connect you in Lima's Settings → Integrations, or allow it when Lima asks again: tell them what you need and try again.", "\(message)")
-    // Tabs allowed but the page refused: the context comes back without the selection.
-    try await runtime.mcpAccess.grant("claude", session: app.session, .tabsRead, scope: MCPScope.all, duration: .session)
-    let (partial, pageSheet) = try await answering(runtime, "deny") { await app.tool("browser_context") }
-    #expect(pageSheet?["question"]?.stringValue == "Claude wants to use Lima")
+    #expect(message.hasPrefix("The user limited what Claude may do in Lima (“See your open tabs and tab folders” is off)")
+            && message.contains("Settings → Integrations → Advanced"), "\(message)")
+    // Tabs allowed but not pages: the context comes back without the selection.
+    try await runtime.mcpAccess.setKinds("claude", [.tabsRead])
+    let partial = await app.tool("browser_context")
     #expect(partial.ok && structured(partial)["selection"] == .null && TestApp.text(partial).contains("didn't allow reading this page"))
     // The MCP server turns refusals into readable tool errors.
     let text = MCPServer.errorText(BridgeError(.notAuthorized, message))
-    #expect(text.hasPrefix("Not allowed: The user didn't allow you to use Lima."))
+    #expect(text.hasPrefix("Not allowed: The user limited what Claude may do"))
 }
 
 @Test(.timeLimit(.minutes(1))) func notesSearchListAndTimelinePaginateAndFilter() async throws {
     let (runtime, browser, dir) = try await runtimeWithBrowser()
     defer { try? FileManager.default.removeItem(at: dir) }
     let app = try await TestApp.connect(runtime)
-    for capability in [MCPCapability.notesRead, .notesWrite, .history] {
-        try await runtime.mcpAccess.grant("test-client", session: app.session, capability, scope: MCPScope.all, duration: .session)
-    }
     var ids: [String] = []
     for index in 1...5 {
         ids.append(try await runtime.notes.create(title: "Trip \(index)", kind: .classic, markdown: "Packing list for the lighthouse trip number \(index).").id)

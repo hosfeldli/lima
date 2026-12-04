@@ -11,7 +11,7 @@ Lima keeps your browsing, notes and bookmarks on your Mac. It has no accounts, n
 | Notes and their history | Until you delete them | The Notebook |
 | Browsing Rewind, with thumbnails | 30 days | **Thumbnails** and **Clear** in Browsing Rewind |
 | Clipboard history (off until you turn it on; open it with ⌃⌘V) | 7 days by default | Settings → Privacy & Security → Clipboard history |
-| What connected apps did | 30 days | Settings → Integrations → the app → Activity |
+| What connected apps did | 30 days | Settings → Integrations → Activity |
 | Automations and their last 20 runs | Until you delete them | Settings → Integrations → Automations |
 | What your Gmail and Calendar tabs showed (off until you turn it on) | In memory, until you turn it off or quit | Settings → Integrations → Google Mail & Calendar |
 | Daily backups of your notes | One week | Settings → Data & Backup |
@@ -36,7 +36,7 @@ Notes, the timeline and clipboard history are encrypted with a key that only you
 - **Google** gets nothing from Lima. With the Google connection on, Lima only reads what your open Gmail and Calendar tabs already show.
 - **The European Central Bank** is asked for its public exchange rates only when you type something that looks like money.
 - **Update checks** download Lima's signed updates without sending anything that identifies you.
-- **Apps you connect** get only what you allowed when you signed off for them: they read, and create or edit notes, canvases and research boards, but never control the browser (see [Connect an AI app](/help/connect-an-ai-app)).
+- **Apps you connect** reach Lima only while **Let AI apps use Lima** is on: they read, and create or edit notes, canvases and research boards, but never control the browser. You can block or limit each one (see [Connect an AI app](/help/connect-an-ai-app)).
 
 ## Lock Lima with a PIN
 Turn on **Require a PIN to open Lima** in Settings → Privacy & Security → Lock Lima. Choose 4 to 12 digits. From then on Lima opens to a lock screen, and your pages, tabs and menus stay hidden until you enter the PIN. You can also have Lima lock after you've been away for a while or when your Mac sleeps, and lock it yourself with **Lock Lima** in ⌘K.
@@ -65,7 +65,7 @@ The site panel, at the end of the address field, has **All Site Permissions…**
 Add sites to **Blocked sites** (Privacy & Security → Advanced), one per line. Lima shows a Blocked page instead of them and their subdomains, with **Allow for 15 Minutes** and **Allow for Today**. Those exceptions end when you quit Lima. The list is empty until you add a site.
 
 ## See and revoke everything
-Settings → **Privacy & Security** also lists what each connected app was allowed, each with **Revoke**. Apps' access is separate from site permissions: a website never gets an app's access, and an app never gets a site's. Advanced has a link to the browser's own privacy settings.
+Settings → **Privacy & Security** also says whether AI apps are on and how many are connected, with a link to Integrations. Apps' access is separate from site permissions: a website never gets an app's access, and an app never gets a site's. Advanced has a link to the browser's own privacy settings.
 
 ## Delete one kind of data
 Settings → **Data & Backup** → **Delete data** shows each kind of data Lima keeps, with what it holds now: notes, Browsing Rewind, clipboard history, automation history, the connected apps' log, caches and recent commands. **Delete…** removes that one kind after you confirm. Before deleting notes Lima makes a backup, so **Restore** brings them back.

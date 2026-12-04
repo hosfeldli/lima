@@ -509,3 +509,27 @@ Nothing remaining: the visual formula builder, `[[` disambiguation by folder and
 - Dependency inventory — **done**: `docs/architecture/dependencies.md`.
 - Found while testing 2,000 notes: an open note, graph or Today reloaded the whole note list for every note that changed, and a burst (an app filling the Notebook) overflowed the runtime connection; they now reload once per burst — **done**.
 - Performance regression gates — **done**: CI runs `tab-cleanup-bench.mjs` (500 tabs < 20 ms) and `calc-bench.mjs` headlessly; `browser-repack.yml` runs `perf_budgets.py` on the dev build; `release.yml` already gated releases on it.
+
+## Stream: MCP and Settings (round 6, requests 2026-12-04)
+
+### MCP: on or off (decision change)
+- One switch, "Let AI apps use Lima", off by default — **done**: `mcp.external`; any app connects while it's on, nothing asks (`oneSwitchLetsEveryAppInWithoutAsking`, `mcp_access.py`).
+- One disclaimer when turning it on, one button Turn On — **done**: `disclaimerSheet` lists what any app can do and none can ever do; Cancel leaves it off; "What apps can do" reopens it with Done; acceptance time recorded (`mcp_access.py` drives it in Settings).
+- Then simply available, no per-app prompts — **done**: `MCPApprovals`, `mcp.permission.*` and `LimaMCPApprovals` removed; `MCPCall.require` only checks blocks and limits.
+- One-click Install for Claude Desktop, Claude Code, Codex, OpenCode and Cursor, and "Copy setup for another app" — **done**: one click previews and installs what it previewed (backup kept, "What Lima added"); apps not on this Mac are greyed out (`mcp_server.py` scratch home, `mcp_access.py`).
+- Any app installed anywhere can connect while on — **done** (signed, `node`-run and raw-socket callers all work; `anyProgramWorksAndAdvancedShowsWhoSignedIt`).
+- Safety without blocking: hard denials stay — **verified** (`hardDenialsCannotBeGrantedBySheetSettingOrAutomation`, `noToolCanChangeTheBrowser`, `removedToolsAreRefusedCleanly`); MCP pauses while locked — **verified** (`connectedAppsWaitWhileLimaIsLocked`); every call logged with Undo — **verified** (`appCallsAreLoggedForThirtyDaysWithUndo`); disconnect or block from its row — **done** (`mcp.access.disconnect`, `setEnabled`; `blockingEndsAnAppsSessionsAndDisconnectForgetsIt`); switch off ends every session at once — **done** (`turningTheSwitchOffEndsEverySessionAtOnce`, `mcp_access.py`).
+- Migration — **done**: if the switch was on, or never set while an app was signed off or held a grant, it starts on with the disclaimer accepted; a switch turned off stays off; a preset narrower than everything becomes the app's limit; grants deleted (`earlierSignOffsTurnTheSwitchOnAndKeepPresetsAsLimits`, `aSwitchYouTurnedOffStaysOffAfterTheMove`).
+- Three-part Integrations page with Advanced below — **done**: the switch with its line and link; Connected apps (mark, name, "Last used 2 min ago", Disconnect; a click expands the last 10 actions with Block); Activity by day with chips (app, Read, Created, Edited) and Undo; Advanced holds presets and per-app limits, who signed the program, and older MCP servers. Privacy & Security says whether AI apps are on, with a link (`mcp_access.py`, `mcp_presets_live.py`).
+- Expanding a row, filtering and connecting a new app animate — **done** (`settings_motion.py`).
+- Docs — **done**: `mcp-server.md`, `bridge-v1.md`, help (`connect-an-ai-app`, `privacy`), the privacy policy and `docs/PRIVACY.md`, PRODUCT.md, the validation checklist and the to-do decision line.
+
+### Animations in Settings
+- Group switch slides a few pixels and crossfades (180 ms) — **done**; Advanced sections and expandable rows open and close with height (180 ms) — **done**; switches slide (160 ms, every switch including plain toggles) — **done**; a saved setting shows a small lime check that fades — **done**; new rows slide in, removed rows collapse — **done** (`settings-motion.js` `reconcile`); jumping from Lima Search scrolls and pulses once in lime — **done** (`&setting=` from LimaSearchPanel's Open in Settings). Under Reduce Motion nothing travels or resizes and the pulse is a still tint — **done**. All checked in `settings_motion.py`.
+
+### Visuals 2.1: What Lima has learned
+- **done**: Settings → Privacy shows the switch, four promises (only on this Mac, only what you do on purpose, your rules win, never private windows), a count, every habit in plain words with its evidence ("From 2 things you did · fairly sure") and Forget, the actions it learned from with Undo on each, and Reset; drawn only from `learning.snapshot` (`mcp-activity.test.mjs`, `settings_motion.py`).
+
+### Settings with a left rail and live previews
+- **done**: an icon per group in the rail; animated group transitions; Appearance opens with a small Lima window (sticky while you scroll) that previews theme, sidebar width, tab size, domains, folder guides and close buttons as you change them (`settings_motion.py`).
+

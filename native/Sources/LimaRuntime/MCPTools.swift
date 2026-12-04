@@ -130,48 +130,19 @@ final class MCPCall: @unchecked Sendable {
     /// An ISO 8601 date or date-time argument, in milliseconds.
     func time(_ key: String) -> Double? { string(key).flatMap(MCPTools.time) }
 
-    /// Goes ahead if the app holds a grant covering `scope`. An app you
-    /// haven't signed off on asks once, for everything (the sign-off); after
-    /// that nothing asks. A capability you revoked later is refused quietly.
+    /// Goes ahead unless you limited this app under Settings → Integrations
+    /// → Advanced. While "Let AI apps use Lima" is on, nothing asks: the
+    /// switch's one disclaimer covers every app. `detail` and `scopeButton`
+    /// are kept for callers; nothing is scoped to a site or folder now.
     func require(_ capability: MCPCapability, scope: String = MCPScope.all, _ question: String,
                  detail: String? = nil, scopeButton: String? = nil) async throws {
         guard capability.kind == .read || kind == .create else {
             throw BridgeError(.notAuthorized, "\(tool) only reads, so it can't \(question).")
         }
         if local { return }
-        if await runtime.mcpAccess.allows(connection.id, session: context.session, capability, scope: scope) { return }
-        if await runtime.mcpAccess.signedOff(connection.id, session: context.session) {
-            throw BridgeError(.notAuthorized, "The user turned off “\(capability.label)” for \(name) in Lima, so you can't \(question). "
-                + "Tell them what you need; they can allow it again in Lima's Settings → Integrations.")
-        }
-        // A sign-off lasts while the app connects as the program its
-        // developer signed. One Lima can't verify (a CLI run through node,
-        // another signer) is allowed for this session only.
-        let trust = await runtime.mcpAccess.trust(connection.id, session: context.session)
-        let summary = MCPAccess.signOffSummary
-        let can = (summary["can"]?.arrayValue ?? []).compactMap(\.stringValue)
-        let never = (summary["never"]?.arrayValue ?? []).compactMap(\.stringValue)
-        var opening = "It will work without asking again, and every action is listed in Settings → Integrations with Undo."
-        if case .unverified(let reason) = trust {
-            opening = reason + ", so this lasts until it disconnects and Lima asks again next time. Until then it works without asking, "
-                + "and every action is listed in Settings → Integrations with Undo."
-        }
-        do {
-            _ = try await runtime.askMCP(MCPPrompt(kind: .signoff, connection: connection.id, client: name,
-                question: "\(name) wants to use Lima",
-                detail: opening + " It can never: "
-                    + never.map { $0.prefix(1).lowercased() + $0.dropFirst() }.joined(separator: "; ") + ".",
-                items: can, confirmButton: trust.verified ? "Allow" : "Allow This Session"), context: context)
-        } catch let refused as BridgeError where refused.code == .notAuthorized || refused.code == .deadlineExceeded {
-            throw MCPTools.refusal(refused, asked: "to use Lima", capability: capability)
-        }
-        switch trust {
-        case .verified(let caller):
-            await runtime.mcpAccess.signOff(connection.id, name: name, signer: caller)
-        case .unverified:
-            if let session = context.session { await runtime.mcpAccess.signOffSession(connection.id, session: session) }
-        }
-        runtime.broadcast("mcp.access.changed", .object(["connection": .string(connection.id)]))
+        if await runtime.mcpAccess.allows(connection.id, capability) { return }
+        throw BridgeError(.notAuthorized, "The user limited what \(name) may do in Lima (“\(capability.label)” is off), so you can't \(question). "
+            + "Tell them what you need; they can change it in Lima's Settings → Integrations → Advanced.")
     }
 
     /// Asks the browser to do something in a regular (never private) window.
@@ -195,23 +166,6 @@ final class MCPCall: @unchecked Sendable {
         }
         guard let handler = runtime.handler(method) else { throw BridgeError(.unknownMethod, method) }
         return try await handler(.object(params), CallContext(client: nil, origin: .browser))
-    }
-}
-
-extension Runtime {
-    /// Shows one permission sheet in Lima and waits for the answer.
-    func askMCP(_ prompt: MCPPrompt, context: CallContext) async throws -> MCPGrant.Duration {
-        if context.client != nil {
-            try await requireExternalMCP()
-            guard hasBrowserClients else { throw BridgeError(.notAuthorized, "Lima needs a window open to ask the user. Ask them to open Lima, then try again.") }
-        }
-        let answer = try await mcpApprovals.request(self, prompt)
-        // Revoked while the sheet was open: nothing goes ahead.
-        if context.client != nil { try await requireExternalMCP() }
-        guard await mcpAccess.connection(session: context.session) != nil else {
-            throw BridgeError(.notAuthorized, "\(prompt.client)'s access to Lima is turned off.")
-        }
-        return answer
     }
 }
 
@@ -322,6 +276,10 @@ enum MCPTools {
     /// Tools Lima 6.0 (and Lima 5) offered that controlled the browser or
     /// the Mac. Since 6.1 apps only read and create, so these are refused
     /// with a message that says why and what to do instead.
+    /// Create tools that make something new; the other create tools edit.
+    /// Settings' activity filters use it ("Created", "Edited").
+    static let creators: Set<String> = ["notes_create", "canvas_create"]
+
     static let removed: Set<String> = [
         "tabs_open", "tabs_close", "tabs_switch", "tabs_move", "tabs_navigate", "folders_create", "folders_rename",
         "cleanup_apply", "bookmarks_add", "timeline_reopen",
@@ -437,13 +395,6 @@ enum MCPTools {
 
     /// What an app is told when the user said no (or didn't answer): what
     /// was refused, and that the user can still allow it.
-    static func refusal(_ error: BridgeError, asked: String, capability: MCPCapability?) -> BridgeError {
-        guard !error.message.contains("turned off"), !error.message.contains("open Lima") else { return error }
-        let what = (" " + asked + " ").replacingOccurrences(of: " your ", with: " their ").trimmingCharacters(in: .whitespaces)
-        let reason = error.code == .deadlineExceeded ? "Nobody answered in Lima in time, so you weren't allowed" : "The user didn't allow you"
-        return BridgeError(error.code, "\(reason) \(what). If they want you to, they can connect you in Lima's Settings → Integrations, or allow it when Lima asks again: tell them what you need and try again.")
-    }
-
     // MARK: Schema builders
 
     static func string(_ description: String, _ choices: [String]? = nil, default fallback: String? = nil,

@@ -69,55 +69,24 @@ private func runtimeWithBrowser() async throws -> (Runtime, FakeBrowser, URL) {
     _ = inspector.signature(of: getppid())
 }
 
-@Test(.timeLimit(.minutes(1))) func anUnverifiedCallerIsAllowedForItsSessionOnly() async throws {
+@Test(.timeLimit(.minutes(1))) func anyProgramWorksAndAdvancedShowsWhoSignedIt() async throws {
     let (runtime, _, dir) = try await runtimeWithBrowser()
     defer { try? FileManager.default.removeItem(at: dir) }
+    // Claude Code run through node isn't signed by Anthropic: it still works
+    // without asking, and Advanced says what connected.
     let node = MCPCallerIdentity(path: "/opt/homebrew/bin/node", identifier: "node", team: nil)
     let first = try await TestApp.connect(runtime, name: "Claude Code", caller: node)
     let (allowed, sheet) = try await answering(runtime, "once") { await first.tool("tabs_list") }
-    #expect(allowed.ok && sheet?["kind"]?.stringValue == "signoff")
-    #expect(sheet?["confirmButton"]?.stringValue == "Allow This Session")
-    #expect(sheet?["detail"]?.stringValue?.hasPrefix(
-        "Claude Code is connecting through node, which isn't signed by its developer, so this lasts until it disconnects") == true)
-    // Asked once: the rest of the session doesn't ask.
-    #expect(try await first.quiet("page_read", ["tab": .string("t2")]).1 == nil)
-    let grants = await runtime.mcpAccess.grants().filter { $0.grant.connection == "claude-code" }
-    #expect(grants.count == MCPCapability.signOffOrder.count && grants.allSatisfy { $0.grant.duration == .session })
-    let listed = try #require(await call(runtime, "mcp.access.connections").result?.arrayValue?.first { $0["id"]?.stringValue == "claude-code" })
-    #expect(listed["sessionOnly"]?.boolValue == true && listed["signedOff"] == .null, "Settings says it's allowed for this session")
-    // The next session asks again, and nothing lasting was recorded.
-    let second = try await TestApp.connect(runtime, name: "Claude Code", caller: node)
-    #expect(try await second.quiet("tabs_list").1 != nil)
-    #expect(await runtime.mcpAccess.signedOff("claude-code") == false)
-    // The genuine, signed Claude Code signs off for good, and is remembered.
+    #expect(allowed.ok && sheet == nil)
+    var listed = try #require(await call(runtime, "mcp.access.connections").result?.arrayValue?.first { $0["id"]?.stringValue == "claude-code" })
+    #expect(listed["signer"]?["program"]?.stringValue == "node" && listed["signer"]?["verified"]?.boolValue == false)
+    #expect(listed["signer"]?["note"]?.stringValue == "Claude Code is connecting through node, which isn't signed by its developer")
+    // The genuine, signed Claude Code: Advanced names Anthropic.
     let genuine = try await TestApp.connect(runtime, name: "Claude Code", caller: TestApp.signed(team: "Q6L2SF6YDW"))
-    let (_, lasting) = try await answering(runtime, "once") { await genuine.tool("tabs_list") }
-    #expect(lasting?["confirmButton"]?.stringValue == "Allow")
-    let connection = try #require(await call(runtime, "mcp.access.connections").result?.arrayValue?.first { $0["id"]?.stringValue == "claude-code" })
-    #expect(connection["signer"]?.stringValue == "Anthropic")
-    let again = try await TestApp.connect(runtime, name: "Claude Code", caller: TestApp.signed(team: "Q6L2SF6YDW"))
-    #expect(try await again.quiet("tabs_list").1 == nil)
-    // node still asks, once per session, even after that.
-    let third = try await TestApp.connect(runtime, name: "Claude Code", caller: node)
-    #expect(try await third.quiet("tabs_list").1 != nil)
-}
-
-@Test(.timeLimit(.minutes(1))) func connectInSettingsRemembersTheFirstVerifiedProgram() async throws {
-    let (runtime, _, dir) = try await runtimeWithBrowser()
-    defer { try? FileManager.default.removeItem(at: dir) }
-    #expect(await call(runtime, "mcp.access.signOff", ["id": .string("zed"), "name": .string("Zed")]).ok)
-    let mine = try await TestApp.connect(runtime, name: "Zed", caller: TestApp.signed(team: "ABCDE12345"))
-    #expect(try await mine.quiet("tabs_list").1 == nil)
-    // Another developer's program calling itself Zed doesn't get the sign-off.
-    let impostor = try await TestApp.connect(runtime, name: "Zed", caller: TestApp.signed(team: "ZZZZZ99999"))
-    let (_, asked) = try await answering(runtime, "deny") { await impostor.tool("tabs_list") }
-    #expect(asked?["confirmButton"]?.stringValue == "Allow This Session")
-    #expect(asked?["detail"]?.stringValue?.contains("not team ABCDE12345 like the one you allowed") == true)
-    // Turning the app off forgets who it was.
-    _ = await call(runtime, "mcp.access.setEnabled", ["id": .string("zed"), "enabled": .bool(false)])
-    _ = await call(runtime, "mcp.access.setEnabled", ["id": .string("zed"), "enabled": .bool(true)])
-    let connection = try #require(await call(runtime, "mcp.access.connections").result?.arrayValue?.first { $0["id"]?.stringValue == "zed" })
-    #expect(connection["signer"] == .null)
+    #expect(try await genuine.quiet("tabs_list").0.ok)
+    listed = try #require(await call(runtime, "mcp.access.connections").result?.arrayValue?.first { $0["id"]?.stringValue == "claude-code" })
+    #expect(listed["signer"]?["developer"]?.stringValue == "Anthropic" && listed["signer"]?["verified"]?.boolValue == true)
+    #expect(listed["signer"]?["note"] == .null)
 }
 
 @Test(.timeLimit(.minutes(1))) func anotherProcessCantJoinASession() async throws {

@@ -10,7 +10,6 @@ private func signedOffApp() async throws -> (Runtime, TestApp, URL) {
     let (runtime, dir) = try await openRuntime()
     FakeBrowser().install(on: runtime)
     let app = try await TestApp.connect(runtime)
-    await runtime.mcpAccess.signOff("test-client", name: "Test Client")
     return (runtime, app, dir)
 }
 

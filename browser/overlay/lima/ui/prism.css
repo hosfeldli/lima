@@ -787,13 +787,6 @@ button.attachment-chip:hover { border-color: var(--line-2); background: var(--pa
 .privacy-facts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .privacy-facts li { display: grid; grid-template-columns: 16px 1fr; gap: 8px; align-items: start; }
 .privacy-facts .icon { width: 14px; height: 14px; margin-top: 2px; color: var(--ink-2); }
-/* On-device learning: what Lima learned, in words, each with how sure it is. */
-.learning-details > summary { cursor: pointer; padding: 6px 0; }
-.learning-model h3 { font-size: 13px; margin: 12px 0 2px; }
-.learning-model > p { margin: 0 0 4px; font-size: 12px; }
-.learning-items li, .learning-recent li { align-items: center; gap: 8px; }
-.learning-strength { width: 40px; height: 4px; border-radius: 2px; flex: none;
-  background: linear-gradient(to right, var(--ink-2) calc(var(--strength, 0) * 100%), var(--line) 0); }
 
 /* Chat replies keep the agent's spacing: paragraphs apart, single line breaks kept. */
 .msg.assistant .md > p, .companion-msg.assistant .md > p { margin: 0 0 .7em; }
@@ -1789,25 +1782,8 @@ a.note-link:hover { border-bottom-style: solid; }
 .companion-autonomous[hidden] { display: none; }
 .companion-autonomous ul { list-style: none; margin: 0; padding: 0; }
 /* MCP setup: one tab per AI client. */
-.mcp-clients { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
-.mcp-client { height: 28px; padding: 0 11px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--ink-2); font-size: 12.5px; font-weight: 600; cursor: pointer; }
-.mcp-client:hover { color: var(--ink); background: var(--panel); }
-.mcp-client[aria-selected="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
-.mcp-client-panel { display: grid; gap: 10px; margin-bottom: 12px; }
-.list li.mcp-client-panel { display: grid; align-items: stretch; padding-block: 8px; }
-.list li.mcp-client-panel[hidden] { display: none; }
-.list li.mcp-app { flex-wrap: wrap; }
-.mcp-app > details { flex-basis: 100%; }
 .mcp-app-actions { flex: none; gap: 6px; }
-.mcp-signoff { display: grid; gap: 4px; }
-.mcp-signoff p { margin: 0; }
-.mcp-signoff ul { margin: 0 0 6px; padding-inline-start: 18px; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); column-gap: 24px; row-gap: 2px; font-size: 12.5px; }
-.list .mcp-signoff li { display: list-item; min-height: 0; padding: 0; border: 0; list-style: disc; }
-.mcp-signoff .mcp-never li::marker { color: var(--lima-error); }
 .mcp-older { margin-top: var(--s2); }
-.mcp-other { margin-top: var(--s2); }
-.mcp-step { display: grid; gap: 4px; }
-.mcp-step .row { align-items: center; font-size: 12.5px; }
 .mcp-code { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); font-family: var(--mono); font-size: 12px; white-space: pre-wrap; word-break: break-all; overflow-x: auto; }
 .mcp-note { margin: 0; font-size: 12px; }
 .mcp-older-row { flex-wrap: wrap; }
@@ -1817,8 +1793,6 @@ a.note-link:hover { border-bottom-style: solid; }
 .mcp-kinds-panel > .row { flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; font-size: 12.5px; }
 .mcp-kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 2px 18px; margin: 4px 0 8px; padding: 0; border: 0; font-size: 12.5px; }
 .mcp-kinds legend { padding: 0; margin-bottom: 4px; font-weight: 600; color: var(--ink-2); }
-.mcp-activity-filters { flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
-.mcp-activity-filters select { max-width: 100%; }
 .mcp-activity-list .list li { flex-wrap: wrap; row-gap: 2px; }
 .mcp-activity-list code { font-size: 11px; }
 .mcp-all-activity { margin-top: var(--s2); }
@@ -2282,6 +2256,191 @@ button.import-undo:hover { background: color-mix(in srgb, var(--lima-signal) 26%
   .settings-layout { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
   .settings-nav { flex-direction: row; overflow-x: auto; }
 }
+
+/* ── Settings: the left rail, motion and live previews ───────────────
+   Each group has an icon; switching groups slides the pane a few pixels
+   (settings-motion.js). Every switch slides, a saved setting shows a small
+   lime check that fades, and a setting reached from Lima Search pulses once
+   in lime. Under Reduce Motion nothing travels or resizes. */
+.settings-nav button { display: flex; align-items: center; gap: 9px; }
+.settings-nav button .icon { width: 16px; height: 16px; flex: none; color: var(--ink-3); transition: color var(--lima-motion-open) var(--lima-ease); }
+.settings-nav button:hover .icon, .settings-nav button[aria-current="true"] .icon { color: var(--ink); }
+.settings-nav button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-content { position: relative; }
+/* Plain toggles in Settings are switches too, on the right like macOS. */
+.settings-pane label.toggle { justify-content: space-between; gap: 16px; min-height: 26px; font-size: 13px; }
+.settings-pane label.toggle > input[type="checkbox"] {
+  order: 2; appearance: none; flex: none; inline-size: 30px; block-size: 18px; margin: 0 0 0 auto; border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 18%, transparent); position: relative; transition: background-color 160ms var(--lima-ease, ease);
+}
+.settings-pane label.toggle > input[type="checkbox"]::after {
+  content: ""; position: absolute; inset-block-start: 2px; inset-inline-start: 2px; inline-size: 14px; block-size: 14px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .25); transition: transform 160ms var(--lima-ease, ease);
+}
+.settings-pane label.toggle > input[type="checkbox"]:checked { background: var(--action); }
+.settings-pane label.toggle > input[type="checkbox"]:checked::after { transform: translateX(12px); background: var(--action-contrast); }
+.settings-pane label.toggle > input[type="checkbox"]:disabled { opacity: .45; }
+.setting-saved { position: absolute; z-index: 3; display: grid; place-items: center; inline-size: 14px; block-size: 14px; pointer-events: none;
+  color: var(--lima-signal-ink); animation: setting-saved 1400ms var(--lima-ease) both; }
+.setting-saved .icon { width: 14px; height: 14px; stroke-width: 2.2; }
+@keyframes setting-saved { 0% { opacity: 0; } 10% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
+.setting-pulse { border-radius: var(--lima-radius); animation: setting-pulse 900ms var(--lima-ease) both; }
+@keyframes setting-pulse {
+  0% { background-color: transparent; box-shadow: 0 0 0 0 transparent; }
+  30% { background-color: var(--lima-signal-fill); box-shadow: 0 0 0 4px var(--lima-signal-fill); }
+  100% { background-color: transparent; box-shadow: 0 0 0 0 transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-pane label.toggle > input[type="checkbox"], .settings-pane label.toggle > input[type="checkbox"]::after { transition: none !important; }
+  .setting-pulse { animation: none; background-color: var(--lima-signal-fill); box-shadow: 0 0 0 4px var(--lima-signal-fill); }
+}
+
+/* Appearance: a small Lima window that previews your choices. */
+/* It stays in view while you change the settings below it. */
+.settings-pane .appearance-preview-card { position: sticky; top: 8px; z-index: 2; margin-top: 18px; padding-top: 10px;
+  box-shadow: 0 6px 16px -10px rgb(0 0 0 / .25); }
+.settings-pane .appearance-preview-card > h2 { position: static; }
+.appearance-preview {
+  --lima-bg: #ffffff; --lima-sidebar: #f2f3f5; --lima-elevated: #eceef1; --lima-border: #e2e4e8; --lima-fg: #222428; --lima-muted: #666b73;
+  display: flex; height: 236px; margin-block: 8px; overflow: hidden; border: 1px solid var(--lima-border); border-radius: 10px;
+  background: var(--lima-bg); color: var(--lima-fg); font-size: 10px; transition: background-color var(--lima-motion-move) var(--lima-ease);
+}
+.appearance-preview[lima-theme="dark"] { --lima-bg: #1c1d1f; --lima-sidebar: #202124; --lima-elevated: #313338; --lima-border: #3a3d42; --lima-fg: #ecedef; --lima-muted: #a2a6ae; }
+.pv-sidebar { flex: none; inline-size: var(--pv-sidebar, 154px); display: flex; flex-direction: column; gap: 2px; padding: 6px;
+  background: var(--lima-sidebar); border-inline-end: 1px solid var(--lima-border); overflow: hidden; transition: inline-size var(--lima-motion-move) var(--lima-ease); }
+.pv-lights { display: flex; gap: 4px; padding: 1px 2px 4px; }
+.pv-lights i { inline-size: 6px; block-size: 6px; border-radius: 50%; background: color-mix(in srgb, var(--lima-fg) 18%, transparent); }
+.pv-search { display: flex; align-items: center; gap: 4px; padding: 3px 5px; border-radius: 6px; background: var(--lima-elevated); color: var(--lima-muted); white-space: nowrap; overflow: hidden; }
+.pv-search .icon, .pv-folder .icon { width: 10px; height: 10px; flex: none; }
+.pv-essentials { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; margin-block: 3px; }
+.pv-essentials span { display: grid; place-items: center; block-size: 18px; border-radius: 5px; background: var(--lima-elevated); }
+.pv-essentials .icon { width: 10px; height: 10px; color: var(--lima-muted); }
+.pv-folder { display: flex; align-items: center; gap: 4px; padding: 2px 5px; font-weight: 600; }
+.pv-folder-tabs { position: relative; }
+.appearance-preview[data-guides="true"] .pv-folder-tabs::before { content: ""; position: absolute; inset-block: 2px; inset-inline-start: 9px; inline-size: 1px; background: var(--lima-border); }
+.pv-header { display: flex; justify-content: space-between; padding: 5px 5px 1px; color: var(--lima-muted); font-size: 8.5px; font-weight: 600; }
+.pv-tab { display: flex; align-items: center; gap: 5px; block-size: var(--pv-row, 25px); padding-inline: 5px; border-radius: 6px; overflow: hidden;
+  transition: block-size var(--lima-motion-move) var(--lima-ease); }
+.pv-tab.in-folder { padding-inline-start: 14px; }
+.pv-tab.selected { background: var(--lima-bg); box-shadow: 0 1px 2px rgb(0 0 0 / .08); }
+.pv-favicon { width: 10px; height: 10px; flex: none; color: var(--lima-muted); }
+.pv-words { display: grid; flex: 1; min-width: 0; line-height: 1.15; }
+.pv-title, .pv-domain { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-domain { display: none; color: var(--lima-muted); font-size: 8px; }
+.appearance-preview[data-domains="true"] .pv-domain { display: block; }
+.pv-close { display: grid; place-items: center; opacity: 0; transition: opacity var(--lima-motion-open) var(--lima-ease); }
+.pv-close .icon { width: 8px; height: 8px; color: var(--lima-muted); }
+.appearance-preview[data-close="always"] .pv-close, .appearance-preview[data-close="hover"] .pv-tab.selected .pv-close { opacity: 1; }
+.pv-page { flex: 1; display: grid; align-content: start; gap: 7px; padding: 18px 16px; }
+.pv-line { display: block; block-size: 5px; inline-size: 70%; border-radius: 3px; background: color-mix(in srgb, var(--lima-fg) 12%, transparent); }
+.pv-line.wide { inline-size: 45%; block-size: 8px; background: color-mix(in srgb, var(--lima-fg) 22%, transparent); }
+.pv-line.short { inline-size: 40%; }
+.pv-block { display: block; block-size: 38px; border-radius: 6px; background: color-mix(in srgb, var(--lima-fg) 6%, transparent); }
+@media (prefers-reduced-motion: reduce) { .appearance-preview, .pv-sidebar, .pv-tab, .pv-close { transition: none; } }
+
+/* Integrations → AI apps: the switch, connected apps, activity, Advanced. */
+.settings-pane button.link { height: auto !important; padding: 0 !important; background: none !important; border: 0; color: var(--ink-2) !important;
+  font: inherit; font-size: 12px !important; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.settings-pane button.link:hover { color: var(--ink) !important; }
+.mcp-switch-links { align-items: baseline; gap: 12px !important; padding-block: 0 10px !important; }
+.mcp-status { margin: 0; font-size: 12px; }
+.mcp-status:empty { display: none; }
+.settings-pane .card > ul.mcp-apps { margin: 0; padding: 0; }
+.mcp-apps > li { display: block; padding: 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 75%, transparent); }
+.mcp-apps > li:last-child { border-bottom: 0; }
+.mcp-apps > li.mcp-empty { padding: 12px 0; font-size: 12.5px; }
+.mcp-app-head { display: flex; align-items: center; gap: 10px; min-height: 48px; }
+.settings-pane .card button.mcp-app-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; height: auto; padding: 7px 6px; margin-inline: -6px;
+  border-radius: var(--lima-radius); background: transparent !important; text-align: start; font-weight: normal; }
+.settings-pane .card button.mcp-app-main:hover:not(:disabled) { background: var(--lima-state-hover) !important; }
+.settings-pane .card button.mcp-app-main:disabled { opacity: 1; cursor: default; }
+.mcp-avatar { display: grid; place-items: center; flex: none; inline-size: 30px; block-size: 30px; border-radius: 8px; background: var(--lima-elevated);
+  color: var(--ink-2); font-size: 11px; font-weight: 700; letter-spacing: .02em; }
+.mcp-app-words { display: grid; gap: 1px; min-width: 0; }
+.mcp-app-words strong { font-size: 13px; font-weight: 550; color: var(--ink); }
+.mcp-app-words small { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mcp-app-chevron { width: 12px; height: 12px; margin-inline-start: auto; color: var(--ink-3); transition: transform var(--lima-motion-open) var(--lima-ease); }
+.mcp-app-main[aria-expanded="true"] .mcp-app-chevron { transform: rotate(90deg); }
+.mcp-app-actions { flex: none; gap: 8px; font-size: 12px; }
+.mcp-app-detail { padding: 0 0 12px 40px; }
+.mcp-recent, .mcp-activity-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.mcp-activity-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto auto auto; align-items: center; gap: 8px; min-height: 30px;
+  font-size: 12.5px; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+.mcp-activity-row:last-child { border-bottom: 0; }
+.mcp-activity-row time { font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.mcp-activity-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mcp-activity-what strong { font-weight: 600; }
+.mcp-activity-row .badge { background: var(--lima-elevated); color: var(--ink-2); }
+.mcp-activity-row .badge.warn { background: transparent; color: var(--danger); box-shadow: inset 0 0 0 1px currentColor; }
+.settings-pane .card .mcp-activity-row button.mcp-undo { height: 24px; padding-inline: 9px; color: var(--lima-signal-ink); }
+.settings-pane .card .mcp-activity-row button.mcp-undo:disabled { color: var(--ink-3); background: transparent; }
+.mcp-app-more { align-items: center; gap: 10px !important; padding-top: 8px; font-size: 12px; }
+.mcp-installs { display: grid; gap: 8px; padding-block: 12px !important; }
+.mcp-install-label { margin: 0; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.mcp-install-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.mcp-install { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding-inline: 10px; border-radius: var(--lima-radius); font-size: 12.5px; font-weight: 550; }
+.mcp-install .icon { width: 12px; height: 12px; }
+.mcp-install.installed { color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line); }
+.mcp-install.missing { color: var(--ink-3); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 60%, transparent); }
+.mcp-installs > button.link { justify-self: start; }
+.mcp-install-result:empty { display: none; }
+.mcp-install-result { display: grid; gap: 6px; }
+.mcp-activity-chips { flex-wrap: wrap; gap: 6px !important; padding-block: 10px 6px !important; }
+.settings-pane .card button.mcp-chip { height: 26px; padding-inline: 11px; border-radius: 999px; background: transparent !important; box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink-2); font-size: 12px; font-weight: 550; transition: background-color var(--lima-motion-open) var(--lima-ease), color var(--lima-motion-open) var(--lima-ease); }
+.settings-pane .card button.mcp-chip:hover { background: var(--lima-state-hover) !important; color: var(--ink); }
+.settings-pane .card button.mcp-chip[aria-pressed="true"] { background: var(--ink) !important; color: var(--paper); box-shadow: none; }
+.mcp-chip-gap { inline-size: 1px; block-size: 16px; margin-inline: 2px; background: var(--line); }
+.mcp-days { display: grid; gap: 10px; padding-block: 4px 12px !important; }
+.mcp-day h3 { margin: 6px 0 2px; font-size: 11px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--ink-3); }
+.mcp-advanced > .mcp-advanced-body { display: grid; }
+.mcp-kinds-panel { margin-top: 8px !important; }
+.mcp-kinds-panel > summary { font-size: 13px !important; font-weight: 550 !important; color: var(--ink) !important; }
+.mcp-signer { padding-block: 4px 8px; }
+.settings-pane .mcp-older { margin-top: 34px; }
+/* The disclaimer: what any app can do, and what none can ever do. */
+.mcp-disclaimer { width: min(560px, calc(100vw - 32px)); padding: 24px; border: 1px solid var(--lima-border); border-radius: var(--lima-panel-radius, 14px);
+  background: var(--lima-bg); color: var(--lima-fg); box-shadow: var(--lima-overlay-shadow); }
+.mcp-disclaimer[open] { display: grid; gap: 12px; animation: mcp-disclaimer-in var(--lima-motion-gather) var(--lima-ease); }
+.mcp-disclaimer::backdrop { background: var(--lima-scrim); }
+.mcp-disclaimer h2 { margin: 0; font-size: 17px; font-weight: 650; }
+.mcp-disclaimer > p { margin: 0; font-size: 12.5px; line-height: 1.45; }
+.mcp-disclaimer-lists { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.mcp-disclaimer-lists h3 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.mcp-disclaimer-lists ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.mcp-disclaimer-lists li { display: grid; grid-template-columns: 14px 1fr; gap: 7px; align-items: start; font-size: 12.5px; line-height: 1.35; }
+.mcp-disclaimer-lists .icon { width: 13px; height: 13px; margin-top: 1px; stroke-width: 2; }
+.mcp-can .icon { color: var(--ink-2); }
+.mcp-never .icon { color: var(--danger); }
+.mcp-disclaimer-buttons { justify-content: flex-end; gap: 8px; margin-top: 4px; }
+@keyframes mcp-disclaimer-in { from { opacity: 0; transform: translateY(6px) scale(.99); } to { opacity: 1; transform: none; } }
+@media (max-width: 560px) { .mcp-disclaimer-lists { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .mcp-disclaimer[open] { animation: none; } .mcp-app-chevron, .settings-pane .card button.mcp-chip { transition: none; } }
+
+/* Privacy → What Lima has learned: the promises, every habit in plain
+   words with its evidence and Forget, the actions with Undo, and Reset. */
+.learning-settings { display: grid; padding-block: 2px 12px !important; }
+.learning-promises { list-style: none; margin: 4px 0 6px; padding: 10px 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 18px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--line) 75%, transparent); }
+.learning-promises li { display: grid; grid-template-columns: 16px 1fr; gap: 8px; align-items: start; }
+.learning-promises .icon { width: 15px; height: 15px; margin-top: 1px; color: var(--ink-2); }
+.learning-promises strong { display: block; font-size: 12.5px; font-weight: 600; }
+.learning-promises small { display: block; font-size: 11.5px; line-height: 1.35; }
+.learning-heading { margin: 12px 0 2px; font-size: 13px; font-weight: 650; }
+.learning-count { margin: 0 0 4px; font-size: 12.5px; color: var(--ink-2); }
+.learning-count strong { color: var(--ink); font-weight: 600; }
+.learning-model h3, .learning-recent h3 { margin: 12px 0 2px; font-size: 11px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--ink-3); }
+.learning-items { list-style: none; margin: 0; padding: 0; display: grid; }
+.learning-item { display: flex; align-items: center; gap: 10px; min-height: 40px; padding-block: 4px; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+.learning-item:last-child { border-bottom: 0; }
+.learning-words { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.learning-habit { font-size: 13px; }
+.learning-words small { font-size: 11.5px; }
+.learning-meter { flex: none; inline-size: 4px; block-size: 26px; border-radius: 2px;
+  background: linear-gradient(to top, var(--ink-2) calc(var(--strength, 0) * 100%), var(--line) 0); }
+.learning-reset { padding-top: 12px; }
+.learning-status:empty { display: none; }
+@media (max-width: 560px) { .learning-promises { grid-template-columns: 1fr; } }
 
 /* ── Today (about:lima?view=today) ──────────────────────────────────
    One calm column: the date and a greeting, the weather, then sections

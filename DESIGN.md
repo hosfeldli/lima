@@ -59,7 +59,7 @@ Lima is a browser first. Zen's layout is the baseline, and Lima adds only what t
 | Cleanup and Clear All | Review shows Before and After; Clear All closes temporary tabs, keeping the one you're on, its split view and live calls | One Undo brings everything back, in its groups, even after a restart |
 | Downloads | A sidebar button with a progress ring and badge; its panel lists files with progress, Show in Finder, Cancel, Retry and Remove | A failed download says so; Retry resumes, or starts again when the site can't resume |
 | Today | Opt-in: weather, calendar, mail from open tabs and recent quick notes, the first time you open Lima each day | Each part that can't load says so on its own |
-| Settings | Ten groups with search; options behind one Advanced disclosure | Disconnected when the runtime doesn't answer, with Check Again |
+| Settings | Ten groups in a left rail with icons, and search; options behind one Advanced disclosure. Groups slide in, disclosures and rows open with a height transition, switches slide, a saved setting shows a small lime check, a setting reached from Search pulses once in lime (all under 220 ms, still under Reduce Motion). Appearance previews on a small sidebar | Disconnected when the runtime doesn't answer, with Check Again |
 | Onboarding | Welcome (Pip, Get Started), Import, Start Browsing, under a minute, in an ordinary tab | An import failure stays on its row |
 | Old addresses | Links to Lima 5's workspaces, agents, terminal and studios open a page that says where that work lives now | — |
 

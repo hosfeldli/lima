@@ -33,10 +33,10 @@ import Testing
     }
     let grant = await runtime.handle(BridgeRequest(id: "3", method: "terminal.lease.grant", params: .object(["id": .string("t"), "agentId": .string("a")])), context: mcp)
     #expect(grant.error?.code == .unknownMethod, "Lima no longer has a terminal to control")
-    // Through the gate, an app is asked about first.
+    // Through the gate, with the switch on, an app uses its tools without asking.
     let app = try await TestApp.connect(runtime)
     let (search, sheet) = try await answering(runtime, "once") { await app.tool("notes_search", ["query": .string("zebra")]) }
-    #expect(sheet?["question"]?.stringValue == "Test Client wants to use Lima")
+    #expect(sheet == nil)
     #expect(TestApp.text(search).contains("Quarterly zebra plan"))
     let unknown = await runtime.handle(BridgeRequest(id: "5", method: "nope"), context: browser)
     #expect(unknown.error?.code == .unknownMethod)

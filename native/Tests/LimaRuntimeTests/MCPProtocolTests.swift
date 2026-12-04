@@ -195,9 +195,6 @@ final class TestBundleMarker {}
     let browser = FakeBrowser()
     browser.install(on: runtime)
     let app = try await TestApp.connect(runtime)
-    for capability in [MCPCapability.notesRead, .notesWrite] {
-        try await runtime.mcpAccess.grant("test-client", session: app.session, capability, scope: MCPScope.all, duration: .session)
-    }
     let arguments: JSONValue = .object(["title": .string("Once"), "markdown": .string("Body")])
     let params: [String: JSONValue] = ["name": .string("notes_create"), "arguments": arguments, "idempotencyKey": .string("retry-1")]
     let first = await call(runtime, "mcp.tool", params, origin: .mcp, session: app.session)

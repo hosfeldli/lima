@@ -39,7 +39,7 @@ export function client(id) {
   return found;
 }
 
-/** `lima-host mcp --app <id>`: the app keeps the sign-off you gave it. */
+/** `lima-host mcp --app <id>`: Settings lists the app by this id, whatever its client calls itself. */
 export const serverArgs = id => ["mcp", "--app", id];
 
 /** The JSON value Lima puts under the app's servers. */
