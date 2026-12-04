@@ -81,7 +81,7 @@
 
   // A damped spring, sampled at 60 fps: tabs settle into folders with a
   // little give, then rest.
-  const spring = (stiffness = 330, damping = 25) => {
+  const spring = (stiffness = 330, damping = 31) => {
     let x = 0, v = 0;
     const out = [0];
     for (let i = 1; i < 240; i++) {
@@ -184,7 +184,7 @@
     toast: $("[data-toast]"), toastText: $("[data-toast-text]"), toastUndo: $(".toast-undo"), hint: $("[data-hint]"),
     learned: $("[data-learned]"), chips: $("[data-chips]"), empty: $("[data-l-empty]"), threads: $("[data-threads]"), ghost: $("[data-ghost]"),
     live: $("[data-live]"), count: $("[data-count]"), sweep: $("[data-sweep]"), mini: $("[data-mini]"), sw: $("[data-switch]"),
-    meter: $("[data-meter]"), mTab: $("[data-m-tab]"), mRule: $("[data-m-rule]"), mVerdict: $("[data-m-verdict]"),
+    meter: $("[data-meter]"), mTab: $("[data-m-tab]"), mRule: $("[data-m-rule]"), mVerdict: $("[data-m-verdict]"), mParts: $("[data-m-parts]"),
     mm: $("[data-meter-mini]"), mmTab: $("[data-mm-tab]"), mmFill: $("[data-mm-fill]"), mmVerdict: $("[data-mm-verdict]"),
     search: $("[data-search]"), sInput: $("[data-s-input]"), sList: $("[data-s-list]"), sMode: $("[data-s-mode]"),
     glance: $("[data-glance]"), gCard: $("[data-g-card]"), gCount: $("[data-g-count]"), gShield: $("[data-g-shield]"),
@@ -200,7 +200,7 @@
   $(".toolbar")?.append(el.bar);
 
   // Tallies for the end: what you did here, counted as you did it.
-  const tally = { closed: 0, hand: 0, learned: 0, rule: 0, unsure: 0, blocked: 0 };
+  const tally = { closed: 0, hand: 0, corrected: 0, learned: 0, rule: 0, unsure: 0, blocked: 0 };
 
   const CH = [
     { act: "cleanup", from: S0, to: S1, target: () => tools.cleanup, hint: "Tidy up" },
@@ -325,6 +325,7 @@
 
     const { kept, temp } = rowsFor(state);
     const wanted = new Set([...kept, ...temp].map(row => row.key));
+    const countWas = new Map(kept.filter(row => row.kind === "folder").map(row => [row.key, Number(existing.get(row.key)?.querySelector(".n")?.textContent || 0)]));
     const entering = [];
     for (const [zone, rows] of [[el.kept, kept], [el.temp, temp]]) {
       rows.forEach((row, i) => {
@@ -353,6 +354,12 @@
     }
 
     if (!animate) return;
+    // A folder's count ticks up as a tab lands in it.
+    for (const row of kept) {
+      if (row.kind !== "folder" || !(row.n > (countWas.get(row.key) ?? row.n))) continue;
+      const n = existing.get(row.key)?.querySelector(".n");
+      if (n && !reduced) n.animate([{ transform: "translateY(6px)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 260, delay: opts.spring ? SPRING_MS * .45 : 120, easing: OUT, fill: "backwards" });
+    }
     const after = allRows().map(node => node.dataset.key);
     const staying = after.filter(key => first.has(key));
     const oldRank = new Map(firstOrder.filter(key => wanted.has(key)).map((key, i) => [key, i]));
@@ -591,6 +598,15 @@
     };
     counters.set(folder, requestAnimationFrame(tick));
   };
+  // The arithmetic, one line per clue as its part arrives.
+  const addPart = (text, cls = "") => {
+    const li = document.createElement("li");
+    if (cls) li.className = cls;
+    li.textContent = text;
+    el.mParts.append(li);
+    if (!still()) li.animate([{ opacity: 0, transform: "translateX(-6px)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: OUT });
+  };
+  const num1 = x => (Math.round(x * 10) / 10).toFixed(1);
   const meter = ({ tab = "", rule = "", verdict = "", state = "" } = {}) => {
     el.mTab.textContent = tab;
     el.mRule.textContent = rule;
@@ -600,7 +616,13 @@
     el.mmVerdict.textContent = verdict;
     el.mm.dataset.state = state;
   };
+  // The meter sits in the chapter you're reading, under its paragraph.
   const meterOn = on => {
+    if (on) {
+      const ch = chapters[stage], before = ch && $("[data-payoff]", ch);
+      if (before && el.meter.nextElementSibling !== before) before.before(el.meter);
+      if (!el.meter.classList.contains("on") && !still()) el.meter.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: OUT });
+    }
     el.meter.classList.toggle("on", on);
     if (!wideQuery.matches) {
       el.mm.hidden = !on;
@@ -609,7 +631,7 @@
       el.sb.classList.toggle("metering", on);
     }
   };
-  const resetBars = () => { for (const [id] of FOLDERS) { setBar(id, 0, 0); mRows[id].classList.remove("win", "short"); } el.mmFill.style.transform = "scaleX(0)"; };
+  const resetBars = () => { for (const [id] of FOLDERS) { setBar(id, 0, 0); mRows[id].classList.remove("win", "short"); } el.mmFill.style.transform = "scaleX(0)"; el.mParts.replaceChildren(); };
   const miniBar = (value, ms = 360) => {
     const to = `scaleX(${Math.max(0, Math.min(1, value)).toFixed(3)})`;
     if (still()) { el.mmFill.style.transform = to; return; }
@@ -622,6 +644,7 @@
   // line, and it's filed only if one folder clears it.
   const decide = async (key, state, first) => {
     const [title, , , host] = TABS[key];
+    clearLit();
     const row = rowEl(key);
     resetBars();
     meter({ tab: title, rule: "Folder Rules…" });
@@ -630,7 +653,7 @@
     await wait(first ? 320 : 200);
     const rule = RULES[host];
     if (rule) {
-      meter({ tab: title, rule: `Folder Rule: ${host}`, verdict: `→ ${FOLDER_NAME[rule]}, by your rule. Learning isn't asked.`, state: "rule" });
+      meter({ tab: title, rule: `Folder Rule: ${host} → ${FOLDER_NAME[rule]}`, verdict: `→ ${FOLDER_NAME[rule]}, by your rule. Rules go first, so learning isn't asked.`, state: "rule" });
       miniBar(0);
       const folderRow = rowEl(`f:${rule}`);
       folderRow?.classList.add("ruled");
@@ -656,8 +679,9 @@
     let total = 0;
     for (const part of s.parts) {
       const edge = edges.get(`${part.ctx}|${part.folder}`);
-      if (edge) run(edge, 0, first ? 520 : 420);
-      await wait(first ? 260 : 170);
+      if (edge) run(edge, 0, first ? 700 : 460);
+      await wait(first ? 420 : 220);
+      addPart(`+${num1(part.part)}  ${label(part.ctx)} → ${FOLDER_NAME[part.folder]}`);
       running[part.folder] += part.part;
       total += part.part;
       for (const [id] of FOLDERS) setBar(id, running[id] / (total + .5), 300);
@@ -666,7 +690,7 @@
     await wait(first ? 360 : 240);
     if (s.sure) {
       mRows[s.best].classList.add("win");
-      meter({ tab: title, rule: "Folder Rules: none match", verdict: `→ ${FOLDER_NAME[s.best]}, ${pct(s.confidence)} sure`, state: "win" });
+      meter({ tab: title, rule: "Folder Rules: none match", verdict: `${num1(s.evidence)} ÷ (${num1(s.evidence)} + 0.5 doubt) = ${pct(s.confidence)} → ${FOLDER_NAME[s.best]}`, state: "win" });
       await wait(first ? 420 : 280);
       move(state, key, s.best);
       renderSidebar(state, "gather", { spring: new Set([key]), trail: true });
@@ -678,7 +702,7 @@
     }
     if (s.best) mRows[s.best].classList.add("short");
     meter({ tab: title, rule: "Folder Rules: none match", state: "short",
-      verdict: s.best ? `${pct(s.confidence)}, evidence ${s.evidence.toFixed(1)}: not sure. It stays.` : "No clues it knows. It stays." });
+      verdict: s.best ? `${num1(s.evidence)} ÷ (${num1(s.evidence)} + 0.5 doubt) = ${pct(s.confidence)}, and ${num1(s.evidence)} evidence, needs 0.9. Not sure, so it stays.` : "No clues it knows. It stays." });
     row?.animate(still() ? [{ opacity: 1 }] : [{ transform: "none" }, { transform: "translateX(3px)" }, { transform: "translateX(-2px)" }, { transform: "none" }], { duration: 300, easing: EASE });
     await wait(first ? 900 : 700);
     clearLit();
@@ -691,6 +715,19 @@
   };
 
   let decisions = [];
+  const decisionRow = d => {
+    const li = document.createElement("li");
+    if (!d.folder) li.className = "stayed";
+    li.append(span("", d.title), Object.assign(document.createElement("b"), { textContent: d.folder ? FOLDER_NAME[d.folder] : "Stayed" }),
+      Object.assign(document.createElement("small"), { textContent: d.by === "rule" ? "Folder Rule" : d.by === "learned" ? `${pct(d.confidence)} sure` : d.confidence ? `${pct(d.confidence)}, not sure` : "no clues" }));
+    return li;
+  };
+  // Each verdict drops into the written list as it lands.
+  const landDecision = d => {
+    const li = decisionRow(d);
+    $("[data-decisions]").append(li);
+    if (!still()) li.animate([{ opacity: 0, transform: "translateY(-8px)" }, { opacity: 1, transform: "none" }], { duration: 280, easing: OUT });
+  };
   const showDecisions = list => {
     const ul = $("[data-decisions]");
     ul.replaceChildren(...list.map(d => {
@@ -721,7 +758,7 @@
         { transform: `translate(${sx}px, ${sy}px) scale(.8)`, opacity: 0 },
         { transform: `translate(${sx + (ex - sx) * .3}px, ${sy + (ey - sy) * .3 - lift}px) scale(1)`, opacity: 1, offset: .35 },
         { transform: `translate(${ex}px, ${ey}px) scale(1)`, opacity: 1 },
-      ], { duration: 620, delay: i * 90, easing: "cubic-bezier(.3, .7, .3, 1)", fill: "both" }).finished
+      ], { duration: 620, delay: i * 150, easing: "cubic-bezier(.3, .7, .3, 1)", fill: "both" }).finished
         .then(() => { chips.get(ctx)?.classList.add("on"); word.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: "forwards" }).finished.then(() => word.remove()); },
           () => word.remove());
     });
@@ -878,6 +915,16 @@
     settle(500);
   };
 
+  // Bring the next chapter up so its heading lines up with the top of what
+  // Lima learned in the margin (on a phone, just under the sidebar).
+  const bringUp = next => {
+    const head = $("h1, h2", next) || next;
+    const line = wideQuery.matches && el.learned.classList.contains("on")
+      ? parseFloat(getComputedStyle(el.learned).top) || innerHeight * .3
+      : innerHeight * .3;
+    scrollBy({ top: head.getBoundingClientRect().top - line, behavior: reduced ? "auto" : "smooth" });
+  };
+
   const enter = (index, motion = "gather") => {
     stage = index;
     done = false;
@@ -947,7 +994,7 @@
       // A correction: the threads that sent it to the wrong folder go grey first.
       if (wrong && !still()) for (const { ctx } of clues(key)) edges.get(`${ctx}|${wrong}`)?.path.classList.add("losing");
       teach(key, folder, wrong);
-      tally.hand += 1;
+      if (wrong) tally.corrected += 1; else tally.hand += 1;
       const state = clone(c.to);
       renderSidebar(state, "gather", { spring: new Set([key]) });
       await wait(SPRING_MS * .6);
@@ -956,8 +1003,10 @@
         resetBars();
         for (const [id] of FOLDERS) setBar(id, before.share(id), 0);
         meterOn(true);
-        meter({ tab: TABS[key][0], rule: "Moved by you: Cooking −1, Travel +1 per clue", verdict: "" });
+        meter({ tab: TABS[key][0], rule: "Moved by you, so Lima corrects itself:", verdict: "" });
+        addPart(`−1  Cooking for each clue: pasta and bake drop to 0`, "minus");
         await wait(240);
+        addPart(`+1  Travel for each clue: ${clues(key).map(f => label(f.ctx)).join(", ")}`);
         for (const [id] of FOLDERS) setBar(id, after.share(id), 700);
         miniBar(after.confidence, 700);
         mRows.cooking.classList.remove("win");
@@ -972,10 +1021,10 @@
       settle(1200);
       if (stage === 3) {
         const after = score(key);
-        meter({ tab: TABS[key][0], rule: "Moved by you: Cooking −1, Travel +1 per clue", verdict: `Next time: Travel, ${pct(after.confidence)} sure`, state: "win" });
+        meter({ tab: TABS[key][0], rule: "Moved by you, so Lima corrects itself:", verdict: `Next time: ${num1(after.evidence)} ÷ (${num1(after.evidence)} + 0.5 doubt) = ${pct(after.confidence)} → Travel`, state: "win" });
       }
       await wait(still() ? 0 : 700);
-      toast = stage === 1 ? ["Moved to Cooking"] : ["Moved to Travel", "1 correction"];
+      toast = stage === 1 ? ["Moved to Cooking"] : ["Corrected: Travel"];
     } else if (stage === 2) {
       tools.cleanup.classList.add("working");
       const state = clone(c.from);
@@ -990,19 +1039,19 @@
           decisions.push(d);
         }
         renderSidebar(state, "gather");
-        // The last decision stays on the meter as a still frame.
-        const last = decisions[decisions.length - 1], s = score(last.key);
-        resetBars();
-        meterOn(true);
-        for (const [id] of FOLDERS) setBar(id, s.share(id), 0);
-        miniBar(s.confidence);
-        if (s.best) mRows[s.best].classList.add(s.sure ? "win" : "short");
-        meter({ tab: last.title, rule: "Folder Rules: none match", verdict: last.folder ? `→ ${FOLDER_NAME[last.folder]}, ${pct(last.confidence)} sure` : "Not sure. It stays.", state: "win" });
+        // The written list of all five is the still frame.
       } else {
+        const payoff = $('[data-payoff="2"]');
+        $("[data-decisions]").replaceChildren();
+        payoff.classList.add("building");
         for (const [i, key] of ARRIVALS.entries()) {
           if (mine !== epoch) break;
-          decisions.push(await decide(key, state, i === 0));
+          const d = await decide(key, state, i === 0);
+          decisions.push(d);
+          landDecision(d);
         }
+        payoff.classList.remove("building");
+        meterOn(false);
       }
       if (mine !== epoch) { busy = false; quick = false; return false; }
       c.to = clone(state);
@@ -1054,7 +1103,7 @@
         const next = chapters[stage + 1];
         if (!next) return;
         const top = next.getBoundingClientRect().top;
-        if (top > innerHeight * .62) scrollBy({ top: top - innerHeight * .3, behavior: reduced ? "auto" : "smooth" });
+        if (top > innerHeight * .62) bringUp(next);
       }, reduced ? 300 : stage === 2 ? 2400 : c.drag ? 1800 : 1300);
     }
     // The Glance stays open until you close it; then the page moves on.
@@ -1063,7 +1112,7 @@
         if (stage !== 7) return;
         const next = chapters[8];
         const top = next?.getBoundingClientRect().top ?? 0;
-        if (top > innerHeight * .62) scrollBy({ top: top - innerHeight * .3, behavior: reduced ? "auto" : "smooth" });
+        if (top > innerHeight * .62) bringUp(next);
       };
     }
     return true;
@@ -1228,7 +1277,7 @@
     if (!reduced && glanceFrom) {
       // The card grows out of the tab you opened.
       const sx = glanceFrom.width / card.width, sy = glanceFrom.height / card.height;
-      el.gCard.animate([{ transform: `translate(${glanceFrom.left - card.left}px, ${glanceFrom.top - card.top}px) scale(${sx}, ${sy})`, opacity: .4, borderRadius: "40px" },
+      el.gCard.animate([{ transform: `translate(${glanceFrom.left - card.left}px, ${glanceFrom.top - card.top}px) scale(${sx}, ${sy})`, opacity: 1, borderRadius: "40px" },
         { transform: "none", opacity: 1, borderRadius: "14px" }], { duration: 420, easing: OUT });
       el.glance.animate([{ backgroundColor: "transparent" }, { backgroundColor: getComputedStyle(el.glance).backgroundColor }], { duration: 420, easing: OUT });
     }
@@ -1236,14 +1285,15 @@
     await wait(520);
     // The ads never load: each empty slot closes, and the page closes up.
     let count = 0;
-    const bump = n => { count += n; el.gCount.textContent = String(count); el.gShield.classList.add("on"); if (!still()) el.gShield.animate([{ transform: "scale(1.12)" }, { transform: "none" }], { duration: 220, easing: OUT }); };
+    const bump = n => { count += n; el.gCount.textContent = String(count); el.gShield.classList.add("on"); if (!still()) el.gShield.animate([{ transform: "scale(1.15)" }, { transform: "none" }], { duration: 200, easing: OUT }); };
     // Each slot held one ad and the trackers that came with it.
     const AMOUNTS = [2, 3, 3];
     for (const [i, ad] of ads.entries()) {
       if (openPanel !== "glance") break;
       ad.classList.add("blocked");
       await wait(160);
-      sparks(ad, AMOUNTS[i]);
+      // One spark per blocked request: the ad, then its trackers.
+      const landed = sparks(ad, AMOUNTS[i], () => bump(1));
       const below = [];
       for (let n = ad.nextElementSibling; n; n = n.nextElementSibling) below.push([n, n.getBoundingClientRect().top]);
       if (!still()) await ad.animate([{ transform: "none", opacity: 1 }, { transform: "scaleY(.2)", opacity: 0 }], { duration: 180, easing: EASE, fill: "forwards" }).finished.catch(() => {});
@@ -1252,16 +1302,18 @@
         const dy = top - n.getBoundingClientRect().top;
         if (dy && !still()) n.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 300, easing: OUT });
       }
-      bump(AMOUNTS[i]);
+      if (!landed) bump(AMOUNTS[i]);
       await wait(220);
     }
-    tally.blocked = Math.max(tally.blocked, count);
-    if (demo) { await wait(900); closeGlance(); }
-    return openPanel === "glance" || demo;
+    tally.blocked = Math.max(tally.blocked, AMOUNTS.reduce((a, b) => a + b, 0));
+    // Closes on its own after a moment, so the result line can be read.
+    await wait(demo ? 900 : 1500);
+    closeGlance();
+    return count > 0;
   };
   // Blocked requests: small lime sparks caught by the shield.
-  const sparks = (from, n) => {
-    if (still()) return;
+  const sparks = (from, n, onLand) => {
+    if (still()) return false;
     const a = from.getBoundingClientRect(), b = el.gShield.getBoundingClientRect();
     for (let i = 0; i < n; i++) {
       const dot = span("spark");
@@ -1274,8 +1326,9 @@
         const t = k / 10, u = 1 - t;
         frames.push({ transform: `translate(${(u * u * sx + 2 * u * t * cx + t * t * ex).toFixed(1)}px, ${(u * u * sy + 2 * u * t * cy + t * t * ey).toFixed(1)}px) scale(${(1 - t * .5).toFixed(2)})`, opacity: k === 10 ? 0 : 1 });
       }
-      dot.animate(frames, { duration: 520 + i * 60, delay: i * 70, easing: "cubic-bezier(.4, 0, .6, 1)", fill: "both" }).finished.then(() => dot.remove(), () => dot.remove());
+      dot.animate(frames, { duration: 520 + i * 60, delay: i * 110, easing: "cubic-bezier(.4, 0, .6, 1)", fill: "both" }).finished.then(() => { dot.remove(); onLand?.(); }, () => dot.remove());
     }
+    return true;
   };
   let glanceClosed = null;
   const closeGlance = () => {
@@ -1323,7 +1376,8 @@
         return;
       }
     } else if (stage === 1 || stage === 3 || stage === 8) {
-      tally.hand = Math.max(0, tally.hand - (stage === 8 ? 0 : 1));
+      if (stage === 1) tally.hand = Math.max(0, tally.hand - 1);
+      if (stage === 3) tally.corrected = Math.max(0, tally.corrected - 1);
       learning = copyLearning(learnedAt[stage]);
       if (stage !== 8) renderSidebar(c.from, "return");
       renderLearned();
@@ -1352,38 +1406,63 @@
       barTo(1);
       return;
     }
-    // Folder by folder, everything that sends tabs there lights at once:
-    // Cooking's clues, then Travel's, then Shopping's rule. Then the whole
-    // network holds its glow, and settles back to rest.
-    el.threads.classList.add("whole");
-    FOLDERS.forEach(([id], i) => setTimeout(() => {
-      if (mine !== finaleId) return;
-      const r = rowEl(`f:${id}`);
-      r?.classList.add(id === "shopping" ? "ruled" : "flash");
-      setTimeout(() => r?.classList.remove("flash", "ruled"), 1000);
-      [...edges.values()].filter(edge => edge.folder === id).forEach((edge, k) => run(edge, k * 50, 640));
-    }, 200 + i * 520));
-    setTimeout(() => {
-      if (mine !== finaleId) return;
-      el.threads.classList.remove("whole");
-      $$(".lit").forEach(node => node.classList.remove("lit"));
-    }, 3400);
+    // Each line of the ledger counts up while the sidebar shows what it
+    // counts: the tabs you filed, the ones Lima filed, the rule's, the one
+    // it left alone. Last, every connection it keeps fires into its folder
+    // at once and the folders tick, then the network settles back to rest.
+    const decided = by => decisions.filter(d => d.by === by).map(d => d.key);
+    const EVIDENCE = {
+      closed: () => [el.count],
+      hand: () => ["pasta"],
+      learned: () => decided("learned"),
+      corrected: () => ["taberna"],
+      rule: () => decided("rule"),
+      unsure: () => decided("unsure"),
+      blocked: () => ["sheet"],
+    };
+    const STEP = 420;
     cells.forEach((cell, i) => {
       const goal = values[cell.dataset.n] ?? 0;
+      const key = cell.dataset.n;
       setTimeout(() => {
         if (mine !== finaleId) return;
+        const line = cell.parentElement;
+        $$(".ledger .now").forEach(n => n.classList.remove("now"));
+        line.classList.add("now");
         const t0 = performance.now();
         const tick = now => {
-          const t = Math.min(1, (now - t0) / 520);
+          const t = Math.min(1, (now - t0) / 380);
           cell.textContent = String(Math.round(goal * (1 - Math.pow(1 - t, 3))));
           if (t < 1 && mine === finaleId) requestAnimationFrame(tick);
         };
         requestAnimationFrame(tick);
-        cell.parentElement.animate([{ opacity: .3, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: 320, easing: OUT });
-      }, 300 + i * 80);
+        line.animate([{ opacity: .3, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: 300, easing: OUT });
+        for (const ref of EVIDENCE[key]?.() || []) {
+          const node = typeof ref === "string" ? rowEl(ref) : ref;
+          if (!node) continue;
+          const cls = key === "unsure" ? "pulse" : "flash";
+          node.classList.add(cls);
+          setTimeout(() => node.classList.remove(cls), 900);
+        }
+        if (key === "rule") { const r = rowEl("f:shopping"); r?.classList.add("ruled"); setTimeout(() => r?.classList.remove("ruled"), 900); }
+        if (key === "kept") {
+          el.threads.classList.add("whole");
+          for (const edge of edges.values()) run(edge, 0, 760);
+          FOLDERS.forEach(([id]) => {
+            const n = rowEl(`f:${id}`)?.querySelector(".n");
+            n?.animate([{ transform: "scale(1)" }, { transform: "scale(1.45)", color: getComputedStyle(document.documentElement).getPropertyValue("--signal-ink") }, { transform: "scale(1)" }], { duration: 520, easing: OUT });
+          });
+          setTimeout(() => {
+            if (mine !== finaleId) return;
+            el.threads.classList.remove("whole");
+            line.classList.remove("now");
+            $$(".lit").forEach(node => node.classList.remove("lit"));
+          }, 1500);
+        }
+      }, 300 + i * STEP);
     });
     barTo(1);
-    say(`That's Lima. On this page you closed ${values.closed} tabs, filed ${values.hand} by hand; Lima filed ${values.learned} the way you do, a Folder Rule filed ${values.rule}, ${values.unsure} stayed, ${values.blocked} ads and trackers were blocked, and Lima keeps ${values.kept} connections, on this Mac. Nothing was sent anywhere.`);
+    say(`That's Lima. On this page you closed ${values.closed} tabs, filed ${values.hand} by hand and corrected ${values.corrected}; Lima filed ${values.learned} the way you do, a Folder Rule filed ${values.rule}, ${values.unsure} stayed, ${values.blocked} ads and trackers were blocked, and Lima keeps ${values.kept} connections, on this Mac. Nothing was sent anywhere.`);
   };
 
   // Scrolling on does what you skipped: each chapter you pass is played
@@ -1397,7 +1476,8 @@
     const mine = epoch;
     while (stage < goal && stage <= END && mine === epoch) {
       if (stage < END && !done) {
-        if (busy) { await wait(120); continue; }
+        // Scrolling ahead while a step plays hurries it to its end.
+        if (busy) { quick = true; await wait(120); continue; }
         if (!await perform(goal - stage === 1 ? "ghost" : "skip")) break;
       }
       if (mine !== epoch) break;

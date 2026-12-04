@@ -157,16 +157,6 @@
           <ul class="chips" data-chips aria-label="Connections Lima learned"></ul>
           <p class="l-empty" data-l-empty>Nothing yet.</p>
         </div>
-        <div class="meter" data-meter aria-hidden="true">
-          <p class="m-tab" data-m-tab></p>
-          <p class="m-rule" data-m-rule></p>
-          <div class="m-bars">
-            <p class="m-row" data-m-row="cooking"><span class="m-name">Cooking</span><span class="m-track"><i class="m-fill"></i></span><span class="m-pct">0%</span></p>
-            <p class="m-row" data-m-row="travel"><span class="m-name">Travel</span><span class="m-track"><i class="m-fill"></i></span><span class="m-pct">0%</span></p>
-            <p class="m-row" data-m-row="shopping"><span class="m-name">Shopping</span><span class="m-track"><i class="m-fill"></i></span><span class="m-pct">0%</span></p>
-          </div>
-          <p class="m-verdict" data-m-verdict></p>
-        </div>
         <button type="button" class="tool reset" data-act="reset">Reset</button>
         <p class="l-note">Off until you turn it on in Settings. On for this page.</p>
       </aside>
@@ -180,6 +170,17 @@
       <section class="ch" data-ch="2" aria-labelledby="ch2-title">
         <h2 id="ch2-title">Five more tabs. Watch it decide.</h2>
         <p>The broom checks your Folder Rules first. Then it weighs each tab's site and words against what you taught it, and files a tab only when one folder has at least 60% of the evidence. <button type="button" class="act" data-do="2"><svg class="icon" aria-hidden="true"><use href="#i-broom"/></svg>Clean Up</button></p>
+        <div class="meter" data-meter aria-hidden="true">
+          <p class="m-tab" data-m-tab></p>
+          <p class="m-rule" data-m-rule></p>
+          <ul class="m-parts" data-m-parts></ul>
+          <div class="m-bars">
+            <p class="m-row" data-m-row="cooking"><span class="m-name">Cooking</span><span class="m-track"><i class="m-fill"></i></span><span class="m-pct">0%</span></p>
+            <p class="m-row" data-m-row="travel"><span class="m-name">Travel</span><span class="m-track"><i class="m-fill"></i></span><span class="m-pct">0%</span></p>
+            <p class="m-row" data-m-row="shopping"><span class="m-name">Shopping</span><span class="m-track"><i class="m-fill"></i></span><span class="m-pct">0%</span></p>
+          </div>
+          <p class="m-verdict" data-m-verdict></p>
+        </div>
         <div class="payoff" data-payoff="2"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><div>
           <ul class="decisions" data-decisions>
             <li><span>Sheet-pan chicken thighs</span><b>Cooking</b><small>76% sure</small></li>
@@ -233,8 +234,9 @@
         <p>A browser that behaves the way you expect, keeps your tabs in order and, if you let it, learns where they go. Everything else is Zen.</p>
         <dl class="ledger" data-ledger aria-label="What you did on this page">
           <div><dt>Duplicates and blank tabs closed</dt><dd data-n="closed">3</dd></div>
-          <div><dt>Filed by you</dt><dd data-n="hand">2</dd></div>
+          <div><dt>Filed by you</dt><dd data-n="hand">1</dd></div>
           <div><dt>Filed by Lima, the way you do</dt><dd data-n="learned">3</dd></div>
+          <div><dt>Corrected by you</dt><dd data-n="corrected">1</dd></div>
           <div><dt>Filed by a Folder Rule</dt><dd data-n="rule">1</dd></div>
           <div><dt>Left alone, not sure enough</dt><dd data-n="unsure">1</dd></div>
           <div><dt>Ads and trackers blocked</dt><dd data-n="blocked">8</dd></div>
@@ -270,11 +272,11 @@
           <p class="g-site">Weekday Baker</p>
           <p class="g-title">Sheet-pan chicken thighs</p>
           <p class="g-meta">35 minutes · serves 4 · one pan</p>
-          <p class="g-ad" data-ad><span>Ad</span></p>
+          <p class="g-ad" data-ad><span class="g-ad-tag">Sample ad</span><span class="g-ad-copy">Cast-iron skillets, 30% off</span><span class="g-ad-cta">Shop now</span></p>
           <p class="g-lede">Crisp skin, soft potatoes and a lemon you squeeze over at the end. Everything cooks together, so there's one pan to wash.</p>
-          <p class="g-ad" data-ad><span>Ad</span></p>
+          <p class="g-ad" data-ad><span class="g-ad-tag">Sample ad</span><span class="g-ad-copy">Meal kits from $4.99 a plate</span><span class="g-ad-cta">Try it</span></p>
           <ul class="g-list"><li>6 chicken thighs, skin on</li><li>500 g small potatoes, halved</li><li>1 lemon, 4 garlic cloves, thyme</li><li>2 tbsp olive oil, salt</li></ul>
-          <p class="g-ad wide" data-ad><span>Ad</span></p>
+          <p class="g-ad wide" data-ad><span class="g-ad-tag">Sample ad</span><span class="g-ad-copy">The only knife you need</span><span class="g-ad-cta">See more</span></p>
           <p class="g-step">Heat the oven to 220 °C. Toss everything with the oil, lay the thighs skin up and roast for 35 minutes.</p>
         </div>
       </div>
