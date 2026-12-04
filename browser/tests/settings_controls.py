@@ -159,6 +159,7 @@ const done = arguments[arguments.length - 1];
     case "shortcuts": return await LimaBridge.request("shortcuts.status");
     case "clipboard": return await LimaBridge.request("clipboard.settings", {});
     case "notesBeside": return await LimaBridge.request("pages.pref", { key: "notesQuickNoteBeside" });
+    case "notesPlace": return await LimaBridge.request("pages.pref", { key: "notesQuickNotePlace" });
     case "notesEditor": return await LimaBridge.request("pages.pref", { key: "notesEditor" });
   }
   throw new Error(`unknown check ${name}`);
@@ -393,15 +394,22 @@ def organization(run):
 
 
 def notes(run):
-    run.open("notes", "Open Quick Notes beside the page")
-    run.set("Open Quick Notes beside the page", False)
-    time.sleep(1.5)  # page prefs save on a short debounce
-    run.check(run.observe("notesBeside") == "off", "Open Quick Notes beside the page → off")
+    run.open("notes", "Quick Note opens")
+    for place in ("tab", "window", "beside"):
+        run.set("Quick Note opens", place)
+        time.sleep(1.5)  # page prefs save on a short debounce
+        run.check(run.observe("notesPlace") == place, f"Quick Note opens → {place}")
+    run.set("Quick Note from any app", "ctrl+alt+cmd+n")
+    time.sleep(1)
+    state = run.observe("shortcuts")
+    run.check(state["quickNote"]["shortcut"] == "ctrl+alt+cmd+n", f"Quick Note from any app → ⌃⌥⌘N ({state['quickNote']})")
+    run.set("Quick Note from any app", "")
+    time.sleep(1)
+    run.check(run.observe("shortcuts")["quickNote"]["shortcut"] == "", "Quick Note from any app → off")
     run.set("Use the classic editor", True)
     time.sleep(1.5)
     run.check(run.observe("notesEditor") == "classic", "Use the classic editor → classic")
     run.set("Use the classic editor", False)
-    run.set("Open Quick Notes beside the page", True)
 
 
 def screenshot(run, name):

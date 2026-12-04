@@ -41,6 +41,7 @@ export async function renderCanvasBoard(app, note, shared) {
     archive.textContent = archived ? "Restore from archive" : "Archive";
   });
   if (!note.trashedAt) organization.node.append(archive);
+  organization.node.classList.add("canvas-meta");
 
   // MARK: Toolbar
   const toolButtons = TOOLS.map(([id, label, key]) => el("button", { type: "button", class: "fmt canvas-tool", "data-tool": id, title: `${label} (${key})`, "aria-label": label,

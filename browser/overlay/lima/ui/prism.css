@@ -286,7 +286,10 @@ pre.code .ln { width: 44px; flex: none; text-align: right; padding-right: 10px; 
 .page-body ul, .page-body ol { margin: .3em 0; padding-left: 1.4em; }
 .page-body li.task { list-style: none; margin-left: -1.4em; display: flex; gap: 8px; align-items: baseline; }
 .page-body li.task input { margin: 0; transform: translateY(2px); }
-.page-body li.task:has(input:checked) { color: var(--ink-3); text-decoration: line-through; }
+/* A done to-do is struck through; to-dos under it keep their own state. */
+.page-body li.task:has(> input:checked) { color: var(--ink-3); }
+.page-body li.task:has(> input:checked) > .task-text > p, .page-body li.task:not(:has(> .task-text)):has(> input:checked) { text-decoration: line-through; }
+.page-body li.task:has(> input:checked) li.task:not(:has(> input:checked)) { color: var(--ink); }
 .page-body code { font-size: .9em; background: var(--panel); padding: 0 4px; }
 .page-body pre { background: var(--panel); border: 1px solid var(--line); padding: 8px 10px; font: 12.5px/1.5 var(--mono); overflow: auto; }
 .page-body blockquote { margin: .4em 0; padding-left: 10px; border-left: 1px solid var(--action); color: var(--ink-2); }
@@ -2328,7 +2331,7 @@ button.import-undo:hover { background: color-mix(in srgb, var(--lima-signal) 26%
 
 /* Code blocks: language, Copy, and quiet highlighting from the page's inks. */
 .code-host { position: relative; margin: 12px 0; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); }
-.code-host pre { margin: 0; padding: 10px 12px 12px; overflow-x: auto; background: transparent; border: 0; }
+.code-host pre { margin: 0; padding: 2px 12px 12px; overflow-x: auto; background: transparent; border: 0; }
 .code-host code { font: 12.5px/1.55 var(--mono); white-space: pre; }
 .code-tools { display: flex; justify-content: flex-end; gap: 4px; padding: 4px 6px 0; opacity: .55; transition: opacity 120ms ease; }
 .code-host:hover .code-tools, .code-host:focus-within .code-tools { opacity: 1; }
@@ -2350,8 +2353,8 @@ button.import-undo:hover { background: color-mix(in srgb, var(--lima-signal) 26%
 .pm-note :is(h1, h2, h3, h4, h5, h6) { position: relative; }
 .fold-toggle { position: absolute; left: -24px; top: .2em; width: 18px; height: 18px; padding: 0; border: 0; background: transparent; color: var(--ink-3);
   opacity: 0; transition: opacity 120ms ease; cursor: default; }
-.fold-toggle .icon { width: 12px; height: 12px; transition: transform 160ms ease; }
-.fold-toggle.folded .icon { transform: rotate(-90deg); }
+.fold-toggle .icon { width: 12px; height: 12px; transform: rotate(90deg); transition: transform 160ms ease; }
+.fold-toggle.folded .icon { transform: none; }
 .pm-note :is(h1, h2, h3, h4, h5, h6):hover .fold-toggle, .fold-toggle.folded, .fold-toggle:focus-visible { opacity: 1; }
 .folded-heading::after { content: " …"; color: var(--ink-3); font-weight: 400; }
 .folded-away { display: none !important; }
@@ -2398,8 +2401,8 @@ body.note-focus .pm-note > .focus-current { opacity: 1; }
 .outline-entry { flex: 1; text-align: start; border: 0; background: transparent; padding: 4px 6px; border-radius: var(--r); }
 .outline-entry:hover { background: var(--panel); }
 .fold-mini { width: 22px; height: 22px; padding: 0; }
-.fold-mini .icon { width: 12px; height: 12px; }
-.fold-mini.folded .icon { transform: rotate(-90deg); }
+.fold-mini .icon { width: 12px; height: 12px; transform: rotate(90deg); }
+.fold-mini.folded .icon { transform: none; }
 
 /* Tags under the title. */
 /* Tags sit on the folder's line, so they take no room of their own. */
@@ -2473,6 +2476,14 @@ body.note-focus .pm-note > .focus-current { opacity: 1; }
 .canvas-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 .canvas-world > .canvas-svg { position: absolute; overflow: visible; pointer-events: none; }
 .canvas-tool[aria-pressed="true"] { background: var(--panel-2); color: var(--ink); }
+/* The canvas toolbar wraps rather than running off the window. */
+.bar:has(.canvas-tool) { flex-wrap: wrap; height: auto; min-height: 44px; row-gap: 4px; padding-block: 6px; }
+.bar:has(.canvas-tool) > .spacer { display: none; }
+.bar .canvas-tool, .bar:has(.canvas-tool) > button.ghost { height: 26px; min-height: 0; padding: 0 8px; font-size: var(--t-sm); }
+.bar .canvas-tool { border: 0; background: transparent; color: var(--ink-2); }
+.bar .canvas-tool:hover { background: var(--panel); color: var(--ink); }
+.bar .canvas-tool[aria-pressed="true"] { background: var(--panel-2); color: var(--ink); font-weight: 600; }
+.canvas-meta { padding: 0 16px; }
 .canvas-guide { stroke: var(--lima-signal); stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
 .canvas-link.pending { stroke-dasharray: 5 4; opacity: .7; }
 .canvas-stroke-live { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

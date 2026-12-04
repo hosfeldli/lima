@@ -2220,7 +2220,8 @@ export function graphLayout(nodes, edges, width, height) {
     const radius = Math.sqrt((index + 0.5) / count) * Math.min(width, height) * 0.45;
     positions.set(node.id, { x: width / 2 + Math.cos(angle) * radius, y: height / 2 + Math.sin(angle) * radius, dx: 0, dy: 0 });
   });
-  const ideal = Math.sqrt((width * height) / count) * 0.6;
+  // A few notes stay close together; many spread over the page.
+  const ideal = Math.min(170, Math.sqrt((width * height) / count) * 0.6);
   for (let step = 0; step < 220 && nodes.length > 1 && nodes.length <= 400; step++) {
     const heat = ideal * (1 - step / 220) * 0.1;
     for (const a of positions.values()) { a.dx = 0; a.dy = 0; }
