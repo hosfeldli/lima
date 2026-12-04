@@ -143,7 +143,8 @@ export function sinceYesterday(now = Date.now()) {
 }
 
 /** A learned habit in plain words: "github.com pages go to Development". */
-export function habitText({ model, context = "", from, to }) {
+/** Today's review wording for one habit (Settings uses habitText). */
+export function reviewHabitText({ model, context = "", from, to }) {
   switch (model) {
     case "placement":
       if (context.startsWith("word:")) return `Pages about ${from} go to ${to}`;
@@ -177,7 +178,7 @@ export function learnedReview(snapshot, { now = Date.now(), filed = 0, limit = 5
     if (!fresh && !surer) continue;
     const ref = { model: item.model, context: item.context, label: item.label };
     const event = events.find(entry => entry.at >= since && (entry.associations ?? []).some(other => sameRef(other, ref)));
-    lines.push({ kind: fresh ? "new" : "surer", text: `${fresh ? "New" : "More sure"}: ${habitText(item)}`, habit: habitText(item),
+    lines.push({ kind: fresh ? "new" : "surer", text: `${fresh ? "New" : "More sure"}: ${reviewHabitText(item)}`, habit: reviewHabitText(item),
       ref, eventId: event?.id ?? null, at: fresh ? item.learnedAt : item.confirmedAt, strength: item.strength ?? 0 });
   }
   // New before surer; a whole site reads better than a word, so sites lead.

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { countFiled, habitNetwork, habitText, itemText, learnedFilings, learnedReview, sinceYesterday, learnedSections, LEARNING_PREF, recentActions, relevantSessions, sessionHosts, unloadDelay, unloadOrder } from "../overlay/lima/ui/learning.sys.mjs";
+import { countFiled, habitNetwork, reviewHabitText, itemText, learnedFilings, learnedReview, sinceYesterday, learnedSections, LEARNING_PREF, recentActions, relevantSessions, sessionHosts, unloadDelay, unloadOrder } from "../overlay/lima/ui/learning.sys.mjs";
 import { rankCommands } from "../overlay/lima/ui/commands.sys.mjs";
 import { analyze } from "../overlay/lima/ui/tab-cleanup.sys.mjs";
 import { SETTINGS } from "../overlay/lima/ui/settings-index.sys.mjs";
@@ -115,8 +115,8 @@ test("Today's review says only what the snapshot shows, newest habits first", ()
   const empty = learnedReview({ models: [], recent: [], totals: { associations: 0 } }, { now: NOW });
   assert.deepEqual(empty.lines, []);
   assert.equal(empty.habits, 0);
-  assert.equal(habitText({ model: "placement", context: "word:recipe", from: "“recipe”", to: "Cooking" }), "Pages about “recipe” go to Cooking");
-  assert.equal(habitText({ model: "command", context: "nn", from: "“nn”", to: "New Note" }), "“nn” runs New Note");
+  assert.equal(reviewHabitText({ model: "placement", context: "word:recipe", from: "“recipe”", to: "Cooking" }), "Pages about “recipe” go to Cooking");
+  assert.equal(reviewHabitText({ model: "command", context: "nn", from: "“nn”", to: "New Note" }), "“nn” runs New Note");
 });
 
 test("the living network draws each learned habit once, thicker as it's confirmed", () => {
