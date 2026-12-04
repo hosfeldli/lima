@@ -84,7 +84,9 @@ actor SpotlightNotes {
     func ids() async -> Set<String> {
         if let chosen { return chosen }
         let saved = ((try? await store.get([String].self, collection: "settings", id: Self.settingsID)) ?? nil) ?? []
-        chosen = Set(saved)
+        // Another call may have loaded (and changed) the list while this read
+        // waited; a late read never replaces it.
+        if chosen == nil { chosen = Set(saved) }
         return chosen ?? []
     }
 
