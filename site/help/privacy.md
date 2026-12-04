@@ -41,10 +41,26 @@ Censor Mode turns every letter and number on screen into random ones, so you can
 Censor Mode only changes what's drawn. What you type, what websites save and what you copy stay real: ⌘C copies the original text. It lasts until you turn it off or quit Lima, and new tabs open censored while it's on. Text inside pictures, videos and canvases isn't changed.
 
 ## Private windows
-Private windows (⇧⌘P) aren't recorded in Browsing Rewind or Recently Cleared, don't save to the Notebook, don't ask for search suggestions, and are invisible to connected apps.
+Private windows (⇧⌘P) leave nothing behind: no History, no Browsing Rewind entry or picture, no recent ⌘K commands, nothing in the Notebook, and nothing in clipboard history (macOS is told what you copy there is private). They don't ask for search suggestions, are invisible to connected apps, and their site permissions end when they close.
+
+## Site permissions
+Settings → **Privacy & Security** → **Site permissions** lists every site you've allowed or blocked something for: camera, microphone, notifications, location, pop-ups, autoplay, cookies and more. Change one from its menu, remove it with **×** so the site asks again, or **Reset** a site. Type in the filter, like "notifications", to see only those. ⌘K: **Site Permissions**.
+
+**New sites** sets what every site gets until you choose: camera, microphone, notifications and location (Ask or Block), autoplay, and tracking protection (Standard or Strict). Standard blocks known trackers and keeps each site's cookies to that site; Strict blocks more and can break some sites.
+
+The site panel, at the end of the address field, has **All Site Permissions…** and **Forget This Site…**. Forget clears that site's cookies, storage and caches, so you're signed out there; History and permissions stay. Under **Advanced**, **Sites storing data** lists them all, largest first, each with **Forget…**.
+
+## Blocked sites
+Add sites to **Blocked sites** (Privacy & Security → Advanced), one per line. Lima shows a Blocked page instead of them and their subdomains, with **Allow for 15 Minutes** and **Allow for Today**. Those exceptions end when you quit Lima. The list is empty until you add a site.
 
 ## See and revoke everything
-Settings → **Privacy & Security** lists what each connected app was allowed, each with **Revoke**, and links to the browser's own privacy settings for cookies, history and site permissions.
+Settings → **Privacy & Security** also lists what each connected app was allowed, each with **Revoke**. Apps' access is separate from site permissions: a website never gets an app's access, and an app never gets a site's. Advanced has a link to the browser's own privacy settings.
+
+## Delete one kind of data
+Settings → **Data & Backup** → **Delete data** shows each kind of data Lima keeps, with what it holds now: notes, Browsing Rewind, clipboard history, automation history, the connected apps' log, caches and recent commands. **Delete…** removes that one kind after you confirm. Before deleting notes Lima makes a backup, so **Restore** brings them back.
+
+## Backups
+Lima backs up its encrypted store once a day and keeps a week of backups. **Verify** opens a backup with this Mac's key and checks every record and attachment, without changing anything, so you know it's good before you **Restore** it. **Export…** saves your notes as Markdown in their Notebook folders, with their images, plus your automations and a README saying what's where.
 
 ## Moving from an older Lima
 If you used AI chats in an earlier version, they stay on your Mac; export them as Markdown in Settings → Data & Backup. Activity that earlier versions recorded is offered once as a Markdown export when you upgrade, then deleted.
