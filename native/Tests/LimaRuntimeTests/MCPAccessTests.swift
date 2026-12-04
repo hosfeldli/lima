@@ -321,7 +321,7 @@ private func message(_ response: BridgeResponse) -> String { response.error?.mes
     #expect(MCPTools.validate(.object(["limit": .number(20)]), properties: limit, required: []) == nil)
     #expect(MCPServer.negotiate("2025-06-18") == "2025-06-18")
     #expect(MCPServer.negotiate("2024-11-05") == "2024-11-05")
-    #expect(MCPServer.negotiate("1999-01-01") == "2025-06-18", "an unsupported version isn't echoed back")
+    #expect(MCPServer.negotiate("1999-01-01") == "2025-11-25", "an unsupported version isn't echoed back")
     #expect(MCPServer.clientName(.object(["clientInfo": .object(["name": .string("claude-ai"), "title": .string("Claude")])])) == "Claude")
     // The catalog stays on browsing: no screenshots of the Mac, files,
     // shell, settings or image tools.
