@@ -13,3 +13,4 @@ Notes on features earlier versions of Lima had. They are kept for history and do
 | [unified-architecture.md](unified-architecture.md) | Mostly describes removed AI workspace UI |
 | [migration-map.md](migration-map.md) | The Lima 4 to 5 migration is finished |
 | [spec/](spec/README.md) | The Lima 5.0 specification and expanded-features plan |
+| [design-lima5.md](design-lima5.md) | The Lima 5 interface: agents, the Companion, workspaces, the terminal, Quick Ask, the Studios and Scheduled Tasks |

@@ -177,6 +177,7 @@ export function bringToLife(character, seed) {
   paintLook(character);
   resting.add(character);
   if (!idleTimer) scheduleIdle();
+  restTimer ??= setInterval(checkRest, 10_000);
 }
 
 /* Celebrations, for meaningful finished work only (companion.js decides):
@@ -245,7 +246,9 @@ function checkRest() {
     else if (character.dataset.rest && character.dataset.rest !== "waking") delete character.dataset.rest;
   }
 }
-const restTimer = setInterval(checkRest, 10_000);
+// Started by the first mascot on the page, so pages without Pip (the
+// Notebook, Settings) never wake for it.
+let restTimer = null;
 for (const type of ["pointerdown", "keydown", "wheel"]) addEventListener(type, () => { if (Date.now() - lastActivity > 1000) wake(); }, { passive: true, capture: true });
 
 addEventListener("pagehide", () => { clearTimeout(idleTimer); clearInterval(restTimer); }, { once: true });

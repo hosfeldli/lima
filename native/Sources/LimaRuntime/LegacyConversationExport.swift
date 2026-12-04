@@ -35,17 +35,22 @@ enum LegacyConversationExport {
     static func write(store: EncryptedStore, data: URL, to root: URL) async throws -> Int {
         let fm = FileManager.default
         guard !fm.fileExists(atPath: root.path) else { throw BridgeError(.badRequest, "Choose a new folder for the export.") }
-        let records = try await store.all(ArchivedConversation.self, collection: collection).sorted {
-            ($0.createdAt, $0.id) < ($1.createdAt, $1.id)
-        }
+        let read = try await store.allReadable(ArchivedConversation.self, collection: collection)
+        let records = read.values.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
         let staging = root.deletingLastPathComponent().appendingPathComponent(".lima-export-" + UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? fm.removeItem(at: staging) }
         for (index, record) in records.enumerated() {
             try write(record, index: index + 1, in: staging, mediaRoot: data.appendingPathComponent("chat-media"))
         }
+        // A conversation saved in a shape this export doesn't know is kept
+        // as its JSON, so nothing is left behind.
+        let raw = read.unreadable.compactMap(\.json)
+        for (offset, json) in raw.enumerated() {
+            try json.write(to: staging.appendingPathComponent("Conversation \(records.count + offset + 1).json"), options: .withoutOverwriting)
+        }
         try fm.moveItem(at: staging, to: root)
-        return records.count
+        return records.count + raw.count
     }
 
     private static func write(_ record: ArchivedConversation, index: Int, in output: URL, mediaRoot: URL) throws {

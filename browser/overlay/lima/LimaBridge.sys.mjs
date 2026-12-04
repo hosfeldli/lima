@@ -41,6 +41,7 @@ class Bridge {
   #pending = new Map();
   #listeners = new Set();
   #restarts = 0;
+  #startedAt = 0;
   #buffer = new Uint8Array(0);
   #startupError = null;
   status = "stopped";
@@ -101,6 +102,7 @@ class Bridge {
     }
     this.status = "starting";
     this.#startupError = null;
+    this.#startedAt = Date.now();
     this.#proc = await lazy.Subprocess.call({
       command: hostPath(),
       arguments: ["--stdio"],
@@ -172,6 +174,9 @@ class Bridge {
       handle.reject(this.#startupError ?? new Error(`Lima’s runtime exited (${exitCode})`));
     }
     this.#pending.clear();
+    // Only exits in quick succession count: a runtime that ran a while and
+    // then stopped starts again on the next request, however long Lima runs.
+    if (Date.now() - this.#startedAt > 60_000) this.#restarts = 0;
     this.status = this.#restarts < MAX_RESTARTS ? "stopped" : "failed";
     this.#restarts++;
     this.#dispatch({ event: "host.disconnected" });

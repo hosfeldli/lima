@@ -93,7 +93,7 @@ public final class Runtime: @unchecked Sendable {
         let store = try EncryptedStore(directory: paths.data.appendingPathComponent("store"), keyProvider: keyProvider)
         try await StoreSchema.upgrade(store, data: paths.data)
         let notes = try await NotesService(store: store)
-        let selections = try await store.get([String: Int].self, collection: "settings", id: "search.selections") ?? [:]
+        let selections = (try? await store.get([String: Int].self, collection: "settings", id: "search.selections")) ?? nil ?? [:]
         let search = SearchService(selections: selections)
         // Lima no longer keeps usage statistics; earlier versions' counts go.
         try? await store.delete(collection: "settings", id: "usage")

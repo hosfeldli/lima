@@ -26,7 +26,7 @@ Note the macOS version, Lima version and anything that differs. `browser/tests/s
 
 ### Hardware acceptance
 
-Use dedicated test profiles and explicit device consent. Serve the [local media test page](../../browser/tests/media_hardware.html) from a server bound to `127.0.0.1`. A loopback web origin can exercise permission prompts without a certificate or an outside service. Record the macOS version, app version and signer, site, observed prompt, and result. Keep site credentials, recordings and raw Console logs out of the repository.
+Use dedicated test profiles and explicit device consent. `python3 browser/tests/hardware_session.py <signed Lima.app>` opens the app in a disposable profile on the [local media test page](../../browser/tests/media_hardware.html), served from `127.0.0.1`, walks through the items below and saves a JSON record with the macOS version, app version and signer. A loopback web origin can exercise permission prompts without a certificate or an outside service. Record the macOS version, app version and signer, site, observed prompt, and result. Keep site credentials, recordings and raw Console logs out of the repository.
 
 - [ ] Verify a fresh install with Meet, Zoom web, Teams web, Discord, Slack huddles, and a WebRTC test page.
 - [ ] Upgrade from a self-signed build and from 5.0.24. Verify camera and microphone access and the reset recovery where needed.
@@ -40,7 +40,7 @@ The packaging check follows Apple's requirement for usage descriptions and the c
 
 ## 2. Browser parity and runtime retirement
 
-- [ ] Audit browser overrides, give each retained override a reason, and cover standard windows, menus, shortcuts, navigation, downloads, media, extensions, and error pages in packaged release tests. The [override audit](browser-overrides.md) is done against Zen as the baseline. `browser_parity.py` covers shortcuts, the menu bar, address-field flows and context menus. Downloads, media, extensions and error pages are still to do.
+- [x] Audit browser overrides, give each retained override a reason, and cover standard windows, menus, shortcuts, navigation, downloads, media, extensions, and error pages in packaged release tests. The [override audit](browser-overrides.md) is done against Zen as the baseline. `browser_parity.py` covers shortcuts, the menu bar, address-field flows and context menus; `browser_features.py` (2026-12-03) covers downloads (progress, failure, Retry, Show in Finder), a local test add-on, audio, mute and Picture-in-Picture, and the offline, DNS, refused-connection and certificate error pages. Both run on the signed release build.
 - [x] Make Mini Lima opt-in and restore upstream link and Find behavior. Reserve Option-Command-N for Quick Note and Option-Command-S for Notebook capture. Command-Space runs the same command as Command-T.
 - [ ] Add per-site and global permission controls that build on Gecko permissions.
 - [x] Offer legacy conversation and activity exports, then retire activity recording and remove the unused native integrations and agent services. The runtime no longer builds LimaAgentSupervisor, chat, the Orchestrator, schedules, Autonomous mode, workspace services, Messages, Google Workspace or dictation. A one-time bar offers the activity export before deleting it, and a one-time sheet points agent users to MCP. Swift tests cover both exports, the deletion and the read-only workspace migration.
@@ -61,13 +61,15 @@ The packaging check follows Apple's requirement for usage descriptions and the c
 - [ ] Compare structured editors against the existing storage format and reference hardware. Verify round-trip compatibility before changing the default.
   - ProseMirror was chosen and has been the default editor since Lima 6.0 (Settings → Notes → Advanced switches back to the classic editor). The fixture corpus round-trips byte for byte, and typing p95 at 50,000 words stays under 10 ms on a development Mac. See [Notes editor](notes-editor.md). Measurement on the reference hardware is still needed.
 - [ ] Verify large-document typing, paste, undo, autosave, recovery and export. Refine optional interactive blocks and canvas without changing existing documents.
+  - Typing and autosave at 50,000 words are gated in `notes_editor.py`; pasting 5,000 words, the autosave after it and a 300-card canvas in `perf_budgets.py`; a kill during editing and a runtime that dies while you type in `crash_recovery.py` (2026-12-03). Export and reference hardware remain.
 
 ## 5. MCP, Automation and built-in tools
 
 - [x] Complete per-connection, scoped and revocable MCP access, hard denials, activity history and Undo. Every inbound call passes one runtime gate (`mcp.tool`): hard denials first, then the app's one sign-off (Lima 6.1; Connect in Integrations or one sheet), a preview for bulk tab closes, and a 30-day per-app log with Undo. Turning an app off in Integrations ends its live sessions; Privacy & Security lists every grant. Swift tests and `browser/tests/mcp_access.py` cover hard denials, scoped grants, revocation, private-window invisibility and the bulk preview. File access to chosen folders is not offered yet.
 - [ ] Add trusted discovery, OAuth, schema-generated forms and command-palette shortcuts.
-- [ ] Replace recipes with deterministic Automations, and unify Image Studio, Screenshot Studio and the utilities.
+- [x] Replace recipes with deterministic Automations, and unify Image Studio, Screenshot Studio and the utilities. Automations are back in 6.1; both Studios were removed and their old addresses point to Lima tools (`consolidation.py`).
 - [ ] Measure all release performance budgets on the reference M1 MacBook Air and verify the signed update and Zen security release path.
+  - `perf_budgets.py` measures the budgets on any Mac, scaled by a calibration workload (search, 10–500 tabs, Clear All, paste, canvas, idle CPU and memory). The run on the M1 Air itself needs a person: `python3 browser/tests/perf_budgets.py build/Lima.app --json m1-air.json`.
 
 ## Notes
 

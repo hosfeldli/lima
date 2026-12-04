@@ -1232,14 +1232,29 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
   };
   for (const event of tabEvents) win.gBrowser.tabContainer.addEventListener(event, scheduleTabs);
   doc.addEventListener("visibilitychange", scheduleTabs);
-  const tabTimer = win.setInterval(refreshTabs, 5000);
+  // Polls only while Gmail and Calendar are connected: with them off, an
+  // idle window has no timers here.
+  let tabTimer = null;
+  let clock = null;
+  const syncTimers = () => {
+    const on = googleEnabled() && !privateMode;
+    if (on && !tabTimer) {
+      tabTimer = win.setInterval(refreshTabs, 5000);
+      clock = win.setInterval(() => { if (!privateMode && !doc.hidden && snapshot?.enabled) paint(); }, 3000);
+    } else if (!on && tabTimer) {
+      win.clearInterval(tabTimer);
+      win.clearInterval(clock);
+      tabTimer = clock = null;
+    }
+  };
+  const googleChanged = () => { syncTimers(); scheduleTabs(); };
+  syncTimers();
   Services.prefs.addObserver(pref, paintRail);
-  Services.prefs.addObserver(GOOGLE_PREF, scheduleTabs);
-  const clock = win.setInterval(() => { if (!privateMode && !doc.hidden && snapshot?.enabled) paint(); }, 3000);
+  Services.prefs.addObserver(GOOGLE_PREF, googleChanged);
   win.addEventListener("focus", () => { paint(); scheduleTabs(); });
   win.addEventListener("unload", () => {
     Services.prefs.removeObserver(pref, paintRail);
-    Services.prefs.removeObserver(GOOGLE_PREF, scheduleTabs);
+    Services.prefs.removeObserver(GOOGLE_PREF, googleChanged);
     win.clearInterval(tabTimer);
     win.clearInterval(clock);
     win.clearTimeout(refreshTimer);
