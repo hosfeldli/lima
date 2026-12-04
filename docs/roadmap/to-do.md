@@ -125,3 +125,32 @@ condensed to its items.
 - [x] Round 5, Notebook and reading leftovers and architecture proposals: inline PDF previews, `[[` folders for shared titles, table formula builder, reactive calculation graph, Copy as Markdown without tracking, empty Reading List saves the page, Scroll Together across restarts, content-addressed attachments, incremental backups, Notebook list row updates, thermal-aware clipboard checks, transactional Cleanup and moves, fuzz tests, dependency inventory, CI performance gates (see roadmap-status.md)
 - [ ] Physical-Mac checks: calls, ⌘Space bringing Lima forward, Screen Recording and Touch ID prompts, Dock animation, real Spotify/Apple Music tempo (all listed in `hardware_session.py`, which records the results)
 - [x] Website (built 2026-12-04; one story on a tracing sheet, not deployed yet): the whole site tells one woven story of Lima learning, not a separate section. From the first messy window to the download, the visitor watches a neural network grow and strengthen as tabs get organized: a corrected filing teaches it, the next Cleanup gets it right, and every later part of the page (folders, Search, Notebook, Rewind, calls, privacy) shows Lima a little smarter and the network a little richer. Show, don't tell: live visuals and interactions carry it, text only where it earns its place. Sell the power and the convenience, on-brand. Honest to what LimaLearning does (on-device, opt-in, no generative AI). Build after LimaLearning ships, as a redesign: new impeccable direction contract, then the finish review.
+
+## Requests, December 4 (round 6)
+
+The full text is in `requests-2026-12-04.md`. Its decision changes supersede earlier decisions above:
+- **MCP:** one switch ("Let AI apps use Lima", off by default) with one disclaimer. Per-app sign-off and code-signature trust are no longer required. Apps still only read and create.
+- **Google:** `gws` is the default again, run entirely by Lima (install, sign-in sheet, read-only commands). OAuth moves under Advanced.
+- **Search:** ⌘T, ⌘K, ⌘L and ⌘Space open one Lima Search panel with one ranked list; the separate palette goes.
+- **Ad blocking:** on by default, using uBlock Origin built in (Liam's choice).
+
+Items:
+- [ ] Hang watchdog and report, and a 6.0 → 6.1 update test that nothing restarts in a loop. Needs the frozen Mac's details and a `spindump` from Liam.
+- [ ] Location: the entitlement on both binaries (the build fails without it), Core Location, the site panel and the blocking bar, and `hardware_session.py`.
+- [ ] Google through `gws`, run entirely by Lima.
+- [ ] MCP: one switch, one disclaimer, one-click installs, the three-part Integrations page.
+- [ ] One Lima Search surface; the tutorial on demand; coach-mark Welcome Tour.
+- [ ] Censor Mode locked (unlock to turn off, remembers the method, survives restart).
+- [ ] Shift-click opens Glance (it grows from the link).
+- [ ] Document viewers (Word, Excel, slides, Markdown, EPUB, HEIC, code, ZIP) with one viewer bar, and the file types registered.
+- [ ] Built-in ad blocking (uBlock Origin), with "Ads blocked" in the site panel and parity checks.
+- [ ] New group flash, Settings animations, and one signal light component.
+- [ ] Scan Text shortcut (⇧⌘2) and the floating card; toasts close on action or after 10 s.
+- [ ] Music notes in an overlay, beat-accurate, following the tempo when the audio can't be read.
+- [ ] Recipe chip, and the recipe timeline on one line.
+- [ ] Note share sheet.
+- [ ] Today: the What Lima learned card with the living network.
+- [ ] Calmer Tabs header.
+- [ ] Advanced techniques 1.1–1.9 (the Mac runner and hardware checks need Liam's hardware).
+- [ ] Visuals 2.1, 2.3–2.9.
+- [ ] Suggested additions (visual improvements and functions).
