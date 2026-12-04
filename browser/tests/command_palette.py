@@ -15,6 +15,7 @@ import threading
 
 from lima_fixture import Lima
 from source_smoke import run_script
+from perf_budgets import CALIBRATE, REFERENCE_CALIBRATION_MS
 
 ROOT = Path(__file__).resolve().parents[2]
 SHOTS = ROOT / "build" / "palette"
@@ -254,12 +255,16 @@ def main(app):
                 lima.start()
                 lima.send("WebDriver:SetWindowRect", {"width": 1280, "height": 820})
                 assert lima.run(SETUP) is True
+                # Budgets are for an Apple silicon Mac; a slower machine (a CI
+                # runner) scales them by the same calibration as perf_budgets.py.
+                scale = max(1.0, run_script(lima.send, "chrome", "const done = arguments[arguments.length - 1]; done((() => {" + CALIBRATE + "})());", []) / REFERENCE_CALIBRATION_MS)
+                visible, first = 50 * scale, 75 * scale
                 out = chrome(PALETTE)
                 if isinstance(out, str):
                     raise RuntimeError(out)
                 expect("⌘K opens the palette", out["opened"], out["opened"])
-                expect("panel visible under 50 ms", (out["openMs"] or 999) < 50, f"{out['openMs']:.1f} ms")
-                expect("first results under 75 ms", (out["firstMs"] or 999) < 75, f"{out['firstMs']:.1f} ms")
+                expect(f"panel visible under {visible:.0f} ms", (out["openMs"] or 999) < visible, f"{out['openMs']:.1f} ms")
+                expect(f"first results under {first:.0f} ms", (out["firstMs"] or 999) < first, f"{out['firstMs']:.1f} ms")
                 expect("560 px panel", out["width"] == 560, out["width"])
                 expect("empty palette lists every command", out["emptyRows"] >= 30, out["emptyRows"])
                 expect("shortcuts show", out["shortcut"], out["shortcut"])
@@ -280,8 +285,8 @@ def main(app):
                 expect("setting shows its switch", checks["switch"], checks["switch"])
                 expect("Return flips it in place", checks["toggled"] and checks["restored"], (checks["toggled"], checks["restored"]))
                 expect("all-windows clear asks first", checks["confirm"], checks["confirm"])
-                expect("search panel visible under 50 ms", (checks["searchOpenMs"] or 999) < 50, f"{checks['searchOpenMs']:.1f} ms")
-                expect("search first results under 75 ms", (checks["searchFirstMs"] or 999) < 75, f"{checks['searchFirstMs']:.1f} ms")
+                expect(f"search panel visible under {visible:.0f} ms", (checks["searchOpenMs"] or 999) < visible, f"{checks['searchOpenMs']:.1f} ms")
+                expect(f"search first results under {first:.0f} ms", (checks["searchFirstMs"] or 999) < first, f"{checks['searchFirstMs']:.1f} ms")
                 expect("@ shows the scopes", checks["scopes"][:8] == ["@tabs", "@notes", "@history", "@bookmarks", "@files", "@apps", "@clipboard", "@mcp"], checks["scopes"])
                 expect("settings searchable from Search", checks["settingInSearch"], checks["settingInSearch"])
 

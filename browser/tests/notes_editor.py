@@ -328,7 +328,7 @@ def latency(session, failures, results):
         times.append(session.content("return page.limaNoteEditor.openedMs;"))
     times.sort()
     results["latency"]["openEverydayMs"] = {"median": round(times[2], 1), "max": round(times[-1], 1), "words": len(" ".join(paragraphs[:16]).split())}
-    check(times[2] < 150, f"opening an everyday note took {times[2]:.0f} ms (median), over 150 ms", failures)
+    check(times[2] < 150 * scale, f"opening an everyday note took {times[2]:.0f} ms (median), over {150 * scale:.0f} ms", failures)
     # Whole milliseconds hide too much; Lima's own pages aren't fingerprinted.
     session.chrome('Services.prefs.setBoolPref("privacy.reduceTimerPrecision", false); return true;')
 
