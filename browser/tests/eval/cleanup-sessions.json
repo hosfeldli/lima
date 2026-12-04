@@ -1,0 +1,128 @@
+{
+  "comment": "Synthetic browsing sessions for the Cleanup grouping score (browser/tests/learning-eval.mjs). Each tab is [group, url, title]: the group a careful person would put it in. \"-\" means it belongs with nothing else and should stay loose. Invented pages on real-looking sites; nothing here was recorded from anyone's browsing.",
+  "sessions": [
+    {
+      "name": "Planning a trip to Lisbon",
+      "tabs": [
+        ["travel", "https://www.booking.com/hotel/pt/lisboa-central.html", "Lisboa Central Hotel, Lisbon – Updated 2026 Prices"],
+        ["travel", "https://www.airbnb.com/rooms/41822", "Sunny flat in Alfama - Apartments for Rent in Lisbon"],
+        ["travel", "https://www.kayak.com/flights/SFO-LIS/2027-04-12", "SFO to LIS flights | KAYAK"],
+        ["travel", "https://www.tripadvisor.com/Attractions-g189158-Lisbon.html", "THE 15 BEST Things to Do in Lisbon (2026) - Tripadvisor"],
+        ["lisbon", "https://en.wikipedia.org/wiki/Lisbon", "Lisbon - Wikipedia"],
+        ["lisbon", "https://www.visitlisboa.com/en/places/belem-tower", "Belém Tower | Visit Lisboa"],
+        ["lisbon", "https://www.lonelyplanet.com/portugal/lisbon", "Lisbon travel guide - Lonely Planet | Europe"],
+        ["lisbon", "https://www.timeout.com/lisbon/restaurants/best-restaurants-in-lisbon", "The 24 best restaurants in Lisbon right now | Time Out"],
+        ["portuguese", "https://www.duolingo.com/course/pt/en/Learn-Portuguese", "Learn Portuguese in just 5 minutes a day | Duolingo"],
+        ["portuguese", "https://www.practiceportuguese.com/learning-notes/greetings/", "Portuguese greetings for travellers - Practice Portuguese"],
+        ["code", "https://github.com/lima/browser/pull/412", "Fix sidebar flicker by lima · Pull Request #412 · lima/browser"],
+        ["code", "https://stackoverflow.com/questions/7754/css-grid-auto-rows", "css - Grid auto rows not filling height - Stack Overflow"],
+        ["code", "https://github.com/lima/browser/issues/388", "Tabs jump when a folder opens · Issue #388 · lima/browser"],
+        ["-", "https://www.weather.gov/mtr/", "San Francisco Bay Area weather"],
+        ["mail", "https://mail.google.com/mail/u/0/#inbox", "Inbox (3) - someone@example.com - Gmail"],
+        ["mail", "https://calendar.google.com/calendar/u/0/r/week", "Google Calendar - Week of April 6, 2027"]
+      ]
+    },
+    {
+      "name": "Choosing a laptop",
+      "tabs": [
+        ["laptop", "https://www.amazon.com/dp/B0CM5JV268", "Apple 2026 MacBook Air 13-inch M5 : Amazon.com: Electronics"],
+        ["laptop", "https://www.bestbuy.com/site/apple-macbook-pro-14/6534.p", "Apple MacBook Pro 14\" M5 Pro - Best Buy"],
+        ["laptop", "https://www.apple.com/macbook-air/", "MacBook Air 13- and 15-inch with M5 - Apple"],
+        ["laptop", "https://www.rtings.com/laptop/reviews/apple/macbook-air-13-m5", "Apple MacBook Air 13 (M5) Review - RTINGS.com"],
+        ["laptop", "https://www.notebookcheck.net/Apple-MacBook-Air-M5-review.9921.0.html", "Apple MacBook Air M5 review: the fanless laptop gets faster - Notebookcheck"],
+        ["laptop", "https://www.theverge.com/reviews/macbook-air-m5", "MacBook Air M5 review: still the laptop to beat | The Verge"],
+        ["laptop", "https://www.reddit.com/r/macbookair/comments/1abc/air_vs_pro_for_coding", "Air vs Pro for coding? : r/macbookair"],
+        ["desk", "https://www.ikea.com/us/en/p/bekant-desk-sit-stand-white-s49022538/", "BEKANT Desk sit/stand, white - IKEA US"],
+        ["desk", "https://www.wirecutter.com/reviews/best-standing-desk/", "The Best Standing Desk | Reviews by Wirecutter"],
+        ["desk", "https://www.fully.com/standing-desks/jarvis-bamboo.html", "Jarvis Bamboo Standing Desk | Fully"],
+        ["news", "https://www.nytimes.com/2026/12/01/business/economy-jobs.html", "Job Growth Slows as Hiring Cools - The New York Times"],
+        ["news", "https://www.bbc.com/news/world-europe-6789", "Europe weather: storms bring flooding - BBC News"],
+        ["news", "https://apnews.com/article/election-results-2026", "Election results: what we know | AP News"],
+        ["music", "https://open.spotify.com/playlist/37i9dQZF1DX0XUsuxWHRQd", "RapCaviar | Spotify Playlist"],
+        ["-", "https://www.usps.com/manage/package-tracking.htm", "USPS Tracking Results"]
+      ]
+    },
+    {
+      "name": "Learning Swift concurrency at work",
+      "tabs": [
+        ["swift", "https://developer.apple.com/documentation/swift/actor", "Actor | Apple Developer Documentation"],
+        ["swift", "https://docs.swift.org/swift-book/documentation/the-swift-programming-language/concurrency/", "Concurrency | Documentation"],
+        ["swift", "https://forums.swift.org/t/strict-concurrency-checking-in-swift-6/7012", "Strict concurrency checking in Swift 6 - Evolution - Swift Forums"],
+        ["swift", "https://www.hackingwithswift.com/swift/6.0/concurrency", "What's new in Swift 6 concurrency – Hacking with Swift"],
+        ["swift", "https://www.swiftbysundell.com/articles/swift-actors/", "Swift actors: How do they work? | Swift by Sundell"],
+        ["swift", "https://www.avanderlee.com/concurrency/mainactor-dispatch-main-thread/", "MainActor usage in Swift explained - SwiftLee"],
+        ["swift", "https://stackoverflow.com/questions/71818/sendable-closure-captures-actor", "swift - Sendable closure captures actor-isolated state - Stack Overflow"],
+        ["swift", "https://github.com/apple/swift-evolution/blob/main/proposals/0306-actors.md", "swift-evolution/proposals/0306-actors.md at main · apple/swift-evolution"],
+        ["work", "https://linear.app/lima/issue/LIM-220/runtime-crash-on-quit", "LIM-220 Runtime crash on quit - Linear"],
+        ["work", "https://lima.slack.com/archives/C024/p1712", "#engineering - Lima - Slack"],
+        ["work", "https://www.notion.so/lima/Release-checklist-4a7c", "Release checklist - Notion"],
+        ["work", "https://www.figma.com/file/AbC/Sidebar-v6", "Sidebar v6 – Figma"],
+        ["lunch", "https://www.doordash.com/store/souvla-san-francisco-26/", "Souvla - San Francisco, CA - Menu & Delivery | DoorDash"],
+        ["lunch", "https://www.yelp.com/biz/souvla-san-francisco-3", "SOUVLA - Updated December 2026 - Yelp"],
+        ["-", "https://www.timeanddate.com/worldclock/", "World Clock — current time around the world"],
+        ["swift", "https://www.youtube.com/watch?v=8Jl2Fkx1lA", "Swift concurrency in practice - WWDC talk recap - YouTube"]
+      ]
+    },
+    {
+      "name": "Cooking for the week",
+      "tabs": [
+        ["recipes", "https://www.allrecipes.com/recipe/23600/worlds-best-lasagna/", "World's Best Lasagna Recipe"],
+        ["recipes", "https://www.seriouseats.com/the-best-chili-recipe", "The Best Chili Recipe | Serious Eats"],
+        ["recipes", "https://cooking.nytimes.com/recipes/1017937-weeknight-dal", "Weeknight Dal Recipe - NYT Cooking"],
+        ["recipes", "https://smittenkitchen.com/2026/11/crispy-tofu-with-greens/", "crispy tofu with greens – smitten kitchen"],
+        ["recipes", "https://www.bbcgoodfood.com/recipes/easy-pasta-bake", "Easy pasta bake recipe | BBC Good Food"],
+        ["recipes", "https://www.budgetbytes.com/one-pot-chicken-rice/", "One Pot Chicken and Rice - Budget Bytes"],
+        ["groceries", "https://www.instacart.com/store/safeway/storefront", "Safeway Delivery Near You | Instacart"],
+        ["groceries", "https://www.amazon.com/alm/storefront?almBrandId=wholefoods", "Whole Foods Market | Amazon.com"],
+        ["garden", "https://www.gardeners.com/how-to/winter-vegetable-garden/9311.html", "How to Plan a Winter Vegetable Garden - Gardener's Supply"],
+        ["garden", "https://extension.umn.edu/planting-and-growing-guides/growing-garlic", "Growing garlic in home gardens | UMN Extension"],
+        ["garden", "https://www.almanac.com/plant/garlic", "Garlic: Planting, Growing, and Harvesting Garlic | The Old Farmer's Almanac"],
+        ["finance", "https://www.chase.com/personal/checking", "Chase Total Checking | Chase.com"],
+        ["finance", "https://www.fidelity.com/retirement-ira/overview", "IRA: Retirement Accounts | Fidelity"],
+        ["-", "https://www.dmv.ca.gov/portal/appointments/", "Appointments - California DMV"],
+        ["-", "https://www.instagram.com/smittenkitchen/", "smitten kitchen (@smittenkitchen) • Instagram photos and videos"]
+      ]
+    },
+    {
+      "name": "Researching a paper",
+      "tabs": [
+        ["papers", "https://arxiv.org/abs/2310.06825", "[2310.06825] Sentence embeddings for search ranking"],
+        ["papers", "https://arxiv.org/abs/2104.08663", "[2104.08663] Reciprocal rank fusion revisited"],
+        ["papers", "https://dl.acm.org/doi/10.1145/1571941.1572114", "Reciprocal rank fusion outperforms condorcet and individual rank learning methods"],
+        ["papers", "https://www.semanticscholar.org/paper/BM25-and-beyond-7d1f", "The Probabilistic Relevance Framework: BM25 and Beyond | Semantic Scholar"],
+        ["papers", "https://scholar.google.com/scholar?q=ndcg+evaluation", "ndcg evaluation - Google Scholar"],
+        ["papers", "https://en.wikipedia.org/wiki/Discounted_cumulative_gain", "Discounted cumulative gain - Wikipedia"],
+        ["papers", "https://en.wikipedia.org/wiki/Okapi_BM25", "Okapi BM25 - Wikipedia"],
+        ["writing", "https://www.overleaf.com/project/64fa", "Ranking paper draft - Overleaf, Online LaTeX Editor"],
+        ["writing", "https://www.zotero.org/lima/library", "My Library - Zotero"],
+        ["writing", "https://docs.google.com/document/d/1xYz/edit", "Ranking paper outline - Google Docs"],
+        ["conference", "https://sigir2027.org/calls/papers", "Call for Papers – SIGIR 2027"],
+        ["conference", "https://sigir2027.org/attend/travel", "Travel and Visa – SIGIR 2027"],
+        ["shows", "https://www.netflix.com/title/81", "Severance | Netflix"],
+        ["shows", "https://tv.apple.com/show/severance", "Severance - Apple TV+"],
+        ["shows", "https://www.imdb.com/title/tt11280740/", "Severance (TV Series 2022– ) - IMDb"],
+        ["-", "https://www.speedtest.net/", "Speedtest by Ookla - The Global Broadband Speed Test"]
+      ]
+    },
+    {
+      "name": "Moving house",
+      "tabs": [
+        ["apartments", "https://www.zillow.com/homedetails/123-Elm-St-Oakland-CA/2077", "123 Elm St, Oakland, CA 94610 | Zillow"],
+        ["apartments", "https://www.redfin.com/CA/Oakland/456-Oak-Ave/home/1777", "456 Oak Ave, Oakland, CA 94610 | Redfin"],
+        ["apartments", "https://www.apartments.com/oakland-ca/", "Apartments for Rent in Oakland CA | Apartments.com"],
+        ["apartments", "https://sfbay.craigslist.org/eby/apa/d/oakland-sunny-2br/7712.html", "sunny 2br near Lake Merritt - apts/housing for rent - craigslist"],
+        ["movers", "https://www.uhaul.com/Trucks/", "Moving Trucks | U-Haul"],
+        ["movers", "https://www.yelp.com/search?find_desc=movers&find_loc=Oakland", "Top 10 Best Movers near Oakland, CA - Yelp"],
+        ["movers", "https://www.moving.com/tips/moving-checklist/", "The Ultimate Moving Checklist | Moving.com"],
+        ["furniture", "https://www.wayfair.com/furniture/pdp/sofa-w0012.html", "Mercury Row Sofa | Wayfair"],
+        ["furniture", "https://www.westelm.com/products/harmony-sofa-h1902/", "Harmony Sofa | West Elm"],
+        ["furniture", "https://www.ikea.com/us/en/p/kivik-sofa-hillared-anthracite-s69440543/", "KIVIK Sofa, Hillared anthracite - IKEA"],
+        ["utilities", "https://www.pge.com/en/account/service-requests/start-stop-move.html", "Start, Stop or Move Service | PG&E"],
+        ["utilities", "https://www.xfinity.com/moving", "Moving? Transfer Xfinity Service | Xfinity"],
+        ["code", "https://github.com/lima/browser/actions/runs/9921", "CI · lima/browser@a544a53 · GitHub Actions"],
+        ["code", "https://gitlab.com/lima/site/-/merge_requests/12", "Update help pages (!12) · Merge requests · lima / site · GitLab"],
+        ["-", "https://www.irs.gov/refunds", "Refunds | Internal Revenue Service"]
+      ]
+    }
+  ]
+}

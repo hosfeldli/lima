@@ -76,6 +76,25 @@ public final class SearchIndex: @unchecked Sendable {
     /// What hybrid search compares by meaning.
     public static let semanticSources: Set<String> = ["note"]
 
+    /// How hybrid search weighs its lists. The evaluation harness
+    /// (EvaluationTests.swift, browser/tests/eval/search-notes.json) scores
+    /// these by nDCG; change them only where that score clearly improves.
+    public struct Fusion: Sendable, Equatable {
+        /// Reciprocal rank fusion's k: higher flattens the lists' ranks.
+        public var k: Double
+        /// A word match that also means what you typed rises by this.
+        public var agreement: Double
+        /// The least cosine similarity a note needs to be found by meaning.
+        public var meaningFloor: Float
+        public static let standard = Fusion(k: 60, agreement: 1.15, meaningFloor: 0.25)
+        public init(k: Double, agreement: Double, meaningFloor: Float) {
+            self.k = k
+            self.agreement = agreement
+            self.meaningFloor = meaningFloor
+        }
+    }
+    public var fusion = Fusion.standard
+
     public init() {
         sqlite3_open(":memory:", &db)
         sqlite3_exec(db, "CREATE VIRTUAL TABLE docs USING fts5(key UNINDEXED, title, body, tokenize = 'porter unicode61 remove_diacritics 2', prefix = '2 3')", nil, nil, nil)
@@ -184,7 +203,7 @@ public final class SearchIndex: @unchecked Sendable {
             }
         }
         guard !inside.isEmpty || !slipped.isEmpty || !meaning.isEmpty else { return ranked }
-        let fused = Self.fuse([ranked.map(\.0), inside, slipped, meaning], k: 60)
+        let fused = Self.fuse([ranked.map(\.0), inside, slipped, meaning], k: fusion.k)
         let floor = ranked.map(\.1).min() ?? 1
         let known = Dictionary(ranked.map { ($0.0.key, $0.1) }, uniquingKeysWith: { first, _ in first })
         let alike = Set(meaning.map(\.key))
@@ -192,8 +211,8 @@ public final class SearchIndex: @unchecked Sendable {
             // A word match keeps its BM25 relevance, a little higher when it
             // also means what you typed. Documents only the fallbacks or
             // meaning find rank below every word match, in fused order.
-            if let relevance = known[document.key] { return (document, alike.contains(document.key) ? relevance * 1.15 : relevance) }
-            return (document, min(floor, 1) * 0.5 * score * 60)
+            if let relevance = known[document.key] { return (document, alike.contains(document.key) ? relevance * fusion.agreement : relevance) }
+            return (document, min(floor, 1) * 0.5 * score * fusion.k)
         }
     }
 
@@ -209,7 +228,8 @@ public final class SearchIndex: @unchecked Sendable {
             keys.append((key, stamp))
         }
         guard !keys.isEmpty else { return [] }
-        let found = semantic.rank(text, keys: keys, text: { [documents] in documents[$0].map(Self.meaningText) ?? "" }, limit: limit)
+        let found = semantic.rank(text, keys: keys, text: { [documents] in documents[$0].map(Self.meaningText) ?? "" }, limit: limit,
+                                  floor: fusion.meaningFloor)
         return found.compactMap { documents[$0.key] }
     }
 

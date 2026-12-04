@@ -1,0 +1,57 @@
+{
+  "comment": "Synthetic filing histories for the learned-placement score (native/Tests/LimaLearningTests/EvaluationTests.swift). `filed` replays tabs you filed by hand, in order, `days` apart; `probes` are new tabs Cleanup asks about, with the folder a person would want, or null where Lima should leave the tab to its rules.",
+  "folders": { "cooking": "Cooking", "work": "Work", "travel": "Travel", "money": "Money", "reading": "Reading" },
+  "sessions": [
+    {
+      "name": "A month of filing",
+      "days": 2,
+      "filed": [
+        ["https://www.allrecipes.com/recipe/23600/worlds-best-lasagna/", "World's Best Lasagna Recipe", "cooking"],
+        ["https://www.seriouseats.com/the-best-chili-recipe", "The Best Chili Recipe | Serious Eats", "cooking"],
+        ["https://linear.app/lima/issue/LIM-220/runtime-crash-on-quit", "LIM-220 Runtime crash on quit - Linear", "work"],
+        ["https://github.com/lima/browser/pull/412", "Fix sidebar flicker · Pull Request #412 · lima/browser", "work"],
+        ["https://www.booking.com/hotel/pt/lisboa-central.html", "Lisboa Central Hotel, Lisbon", "travel"],
+        ["https://www.kayak.com/flights/SFO-LIS/2027-04-12", "SFO to LIS flights | KAYAK", "travel"],
+        ["https://www.fidelity.com/retirement-ira/overview", "IRA: Retirement Accounts | Fidelity", "money"],
+        ["https://www.allrecipes.com/recipe/9/lemon-cake/", "Lemon Cake Recipe", "cooking"],
+        ["https://github.com/lima/browser/issues/388", "Tabs jump when a folder opens · Issue #388", "work"],
+        ["https://www.newyorker.com/magazine/2026/11/30/the-quiet-browser", "The Quiet Browser | The New Yorker", "reading"],
+        ["https://www.chase.com/personal/checking", "Chase Total Checking", "money"],
+        ["https://www.airbnb.com/rooms/41822", "Sunny flat in Alfama, Lisbon", "travel"],
+        ["https://www.bbcgoodfood.com/recipes/easy-pasta-bake", "Easy pasta bake recipe | BBC Good Food", "cooking"],
+        ["https://www.theatlantic.com/technology/archive/2026/10/attention/", "The Attention Economy Is Ending - The Atlantic", "reading"]
+      ],
+      "probes": [
+        ["https://www.allrecipes.com/recipe/77/banana-bread/", "Banana Bread Recipe", "cooking"],
+        ["https://www.seriouseats.com/pizza-dough", "Pizza dough | Serious Eats", "cooking"],
+        ["https://www.budgetbytes.com/one-pot-chicken-rice/", "One Pot Chicken and Rice Recipe", "cooking"],
+        ["https://github.com/lima/browser/pull/430", "Calmer tabs header · Pull Request #430 · lima/browser", "work"],
+        ["https://linear.app/lima/issue/LIM-231/notes-sync", "LIM-231 Notes sync - Linear", "work"],
+        ["https://www.booking.com/hotel/pt/porto-ribeira.html", "Porto Ribeira Hotel, Porto", "travel"],
+        ["https://www.airbnb.com/rooms/99120", "Loft by the river, Porto", "travel"],
+        ["https://www.fidelity.com/mutual-funds/overview", "Mutual funds | Fidelity", "money"],
+        ["https://www.newyorker.com/culture/2026/12/02/winter-books", "The Best Books of Winter | The New Yorker", "reading"],
+        ["https://github.com/apple/swift/issues/7001", "Crash in the type checker · Issue #7001 · apple/swift", null],
+        ["https://www.youtube.com/watch?v=abc", "How to bake bread - YouTube", null],
+        ["https://www.reddit.com/r/lisbon/comments/1", "First time in Lisbon, tips? : r/lisbon", "travel"],
+        ["https://www.wikipedia.org/wiki/Mortgage", "Mortgage - Wikipedia", null],
+        ["https://www.weather.gov/mtr/", "San Francisco Bay Area weather", null],
+        ["https://news.ycombinator.com/item?id=1", "Show HN: A calmer browser", null]
+      ]
+    },
+    {
+      "name": "One correction",
+      "days": 1,
+      "filed": [
+        ["https://www.nytimes.com/2026/12/01/technology/browsers.html", "The Browser Is Back - The New York Times", "reading"],
+        ["https://cooking.nytimes.com/recipes/1017937-weeknight-dal", "Weeknight Dal Recipe - NYT Cooking", "cooking", "reading"],
+        ["https://cooking.nytimes.com/recipes/1020045-tomato-soup", "Tomato Soup Recipe - NYT Cooking", "cooking"]
+      ],
+      "probes": [
+        ["https://cooking.nytimes.com/recipes/1019999-shakshuka", "Shakshuka Recipe - NYT Cooking", "cooking"],
+        ["https://www.nytimes.com/2026/12/02/technology/search.html", "Search Is Changing - The New York Times", "reading"],
+        ["https://www.nytimes.com/2026/12/03/sports/football.html", "A Late Goal - The New York Times", "reading"]
+      ]
+    }
+  ]
+}

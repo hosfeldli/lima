@@ -18,6 +18,14 @@ export const GATHER_FLOOR = 0.1;
 export const LATE_JOIN = 0.22;
 /** How much shared title words count, beside the model's score. */
 export const WORDS_WEIGHT = 0.7;
+/** All of them, as the evaluation harness (browser/tests/learning-eval.mjs)
+ * scores and tunes them. */
+export const DEFAULT_THRESHOLDS = Object.freeze({ join: JOIN, gather: GATHER, gatherFloor: GATHER_FLOOR, lateJoin: LATE_JOIN, wordsWeight: WORDS_WEIGHT });
+/** When the Mac's model isn't there, shared words are all there is, so they
+ * count for more and a tab joins a group on less. Tuned on the harness's
+ * sessions: F1 58.9% → 79.3% without the model; with the model these would
+ * cost 4.5 points, so they apply only without it. */
+export const WORDS_ONLY_THRESHOLDS = Object.freeze({ ...DEFAULT_THRESHOLDS, join: 0.25, lateJoin: 0.14, wordsWeight: 0.9 });
 
 const STOP = new Set(`the and for with how what why when where who your you this that from are was were new best top about into page home
 official site online free more all our its has have will can not but use using get one two three four five six seven eight nine ten
@@ -110,13 +118,15 @@ function rarities(tabs) {
 
 /** A similarity function over tab ids: the model's `scores` (row order,
  * i < j, for `ids`) when there are any, plus shared words. */
-export function similarityFrom(tabs, { ids = [], scores = [] } = {}) {
+export function similarityFrom(tabs, { ids = [], scores = [], wordsWeight = undefined } = {}) {
+  const thresholds = scores.length ? DEFAULT_THRESHOLDS : WORDS_ONLY_THRESHOLDS;
+  wordsWeight ??= thresholds.wordsWeight;
   const index = new Map(ids.map((id, position) => [id, position]));
   const byId = new Map(tabs.map(tab => [tab.id, tab]));
   const rarity = rarities(tabs);
   const count = ids.length;
   const cache = new Map();
-  return (a, b) => {
+  const similar = (a, b) => {
     if (a === b) return 1;
     const key = a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`;
     if (cache.has(key)) return cache.get(key);
@@ -124,10 +134,13 @@ export function similarityFrom(tabs, { ids = [], scores = [] } = {}) {
     if (i > j) [i, j] = [j, i];
     const model = i !== undefined && j !== undefined && scores.length ? scores[i * count - (i * (i + 1)) / 2 + (j - i - 1)] ?? 0 : 0;
     const left = byId.get(a), right = byId.get(b);
-    const value = Math.max(0, model) + (left && right ? WORDS_WEIGHT * wordOverlap(left, right, rarity) : 0);
+    const value = Math.max(0, model) + (left && right ? wordsWeight * wordOverlap(left, right, rarity) : 0);
     cache.set(key, value);
     return value;
   };
+  // The thresholds gatherLoose uses with it, unless it's given others.
+  similar.thresholds = thresholds;
+  return similar;
 }
 
 const average = (tab, list, similar) => list.length ? list.reduce((sum, other) => sum + similar(tab.id, other.id), 0) / list.length : 0;
@@ -189,10 +202,11 @@ export function clusterName(list) {
  * place as tabs join), `loose` the tabs no rule placed, `similar(a, b)` how
  * alike two tab ids are. Returns the new groups, [{ label, list }]; tabs
  * that fit nowhere stay loose. */
-export function gatherLoose(groups, loose, similar) {
+export function gatherLoose(groups, loose, similar, thresholds = similar.thresholds ?? DEFAULT_THRESHOLDS) {
+  const { join, gather, gatherFloor, lateJoin } = { ...DEFAULT_THRESHOLDS, ...thresholds };
   let left = [...loose];
   // Each loose tab joins the group it's most like.
-  const joins = left.map(tab => [tab, closest(tab, groups, similar, JOIN)]);
+  const joins = left.map(tab => [tab, closest(tab, groups, similar, join)]);
   for (const [tab, group] of joins) if (group) group.list.push(tab);
   left = joins.filter(([, group]) => !group).map(([tab]) => tab);
   // The rest gather with each other: the two most alike clusters merge
@@ -201,14 +215,14 @@ export function gatherLoose(groups, loose, similar) {
   const link = (a, b) => {
     let sum = 0, least = Infinity;
     for (const x of a) for (const y of b) { const score = similar(x.id, y.id); sum += score; least = Math.min(least, score); }
-    return least >= GATHER_FLOOR ? sum / (a.length * b.length) : 0;
+    return least >= gatherFloor ? sum / (a.length * b.length) : 0;
   };
   for (;;) {
     let best = null;
     for (let i = 0; i < clusters.length; i++) {
       for (let j = i + 1; j < clusters.length; j++) {
         const score = link(clusters[i], clusters[j]);
-        if (score >= GATHER && (!best || score > best.score)) best = { i, j, score };
+        if (score >= gather && (!best || score > best.score)) best = { i, j, score };
       }
     }
     if (!best) break;
@@ -230,7 +244,7 @@ export function gatherLoose(groups, loose, similar) {
   const placed = new Set([...groups, ...made].flatMap(group => group.list));
   const everything = [...groups, ...made];
   for (const tab of left.filter(tab => !placed.has(tab))) {
-    const group = closest(tab, everything, similar, LATE_JOIN);
+    const group = closest(tab, everything, similar, lateJoin);
     if (group) group.list.push(tab);
   }
   return made;

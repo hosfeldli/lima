@@ -1,0 +1,25 @@
+{
+  "tolerance": 0.01,
+  "floors": {
+    "cleanup.f1": 0.792,
+    "cleanup.precision": 0.847,
+    "cleanup.recall": 0.744,
+    "cleanup.rulesOnly.f1": 0.467,
+    "cleanup.model.f1": 0.787,
+    "cleanup.model.precision": 0.79,
+    "search.ndcg@8": 0.89,
+    "search.firstRight": 0.857
+  },
+  "native": {
+    "search.words.ndcg@8": 0.922,
+    "search.inside.ndcg@8": 1.0,
+    "search.slip.ndcg@8": 0.945,
+    "search.hybrid.ndcg@8": 0.74,
+    "search.meaning.ndcg@8": 0.45,
+    "search.none.noise.max": 0.0,
+    "placement.precision": 0.928,
+    "placement.coverage": 1.0,
+    "placement.falseRate.max": 0.2,
+    "cleanup.model.auc": 0.82
+  }
+}
