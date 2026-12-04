@@ -155,7 +155,11 @@ def main(app, shots=None):
             use_new_tab(lima)
             navigate(lima, origin + "/")
             position = run_script(lima.send, "content",
-                                  "const done = arguments[arguments.length - 1]; window.wrappedJSObject.locate().then(done);")
+                                  "const done = arguments[arguments.length - 1]; (async () => {"
+                                  # On a busy Mac the page's script may not have run yet.
+                                  " for (let i = 0; i < 100 && typeof window.wrappedJSObject.locate !== 'function'; i++) await new Promise(r => setTimeout(r, 100));"
+                                  " if (typeof window.wrappedJSObject.locate !== 'function') return { error: `no page helper on ${location.href}` };"
+                                  " return await window.wrappedJSObject.locate(); })().then(done, error => done({ error: String(error) }));")
             panel = check(chrome(lima, PANEL), "site panel")
             blocked = check(chrome(lima, BLOCKED, [None]), "macOS bar")
             if shots:

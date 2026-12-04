@@ -4,7 +4,7 @@
 Checks that a page's picture is taken once it has been on screen, kept when
 its tab closes, still shown after a restart, that the timeline restores a
 page and moves by keyboard, that clearing History deletes the pictures, and
-measures how fast the timeline opens with 10,000 entries (budget: 150 ms).
+measures how fast the timeline opens with 10,000 entries (budget: 150 ms on the reference Mac, scaled like perf_budgets.py).
 
     python3 browser/tests/rewind_timeline.py build/Lima.app [screenshot-dir]
 """
@@ -18,6 +18,7 @@ import tempfile
 import threading
 
 from lima_fixture import Lima
+from perf_budgets import CALIBRATE, CHROME_REFERENCE_CALIBRATION_MS
 from source_smoke import run_script
 
 PAGES = {
@@ -59,6 +60,9 @@ const media = items => LimaBridge.request("browsing.media", { items });
 """
 
 CAPTURE = """
+// Pictures pause on battery (LimaPower); this check is about taking them,
+// whatever the Mac running it is plugged into.
+Services.prefs.setBoolPref("lima.power.saveOnBattery", false);
 const principal = Services.scriptSecurityManager.getSystemPrincipal();
 const opened = [];
 for (const name of ["harbor", "garden", "orbit"]) {
@@ -328,7 +332,11 @@ def main(app, shots=None):
                 theme(None)
             check(samples[-1].get("entries", 0) >= 10_000, f"the timeline didn't load 10,000 entries: {benchmark}")
             # From the tab starting to load to every one of the 10,000 entries laid out.
-            check(loaded_from_load < 150, f"the timeline took {loaded_from_load} ms to open with 10,000 entries (budget 150 ms)")
+            # 150 ms on the reference Mac, scaled like perf_budgets.py on a slower or busier one.
+            scale = max(1.0, run_script(lima.send, "chrome", "const done = arguments[arguments.length - 1]; done((() => {" + CALIBRATE + "})());", [])
+                        / CHROME_REFERENCE_CALIBRATION_MS)
+            check(loaded_from_load < 150 * scale,
+                  f"the timeline took {loaded_from_load} ms to open with 10,000 entries (budget {round(150 * scale)} ms)")
 
             cleared = chrome(CLEAR_HISTORY, id=captured.get("id"), pageUrl=base + "harbor")
             check(cleared == {"left": 0, "pictures": 0, "closed": False, "page": False}, f"Clear History left Rewind data: {cleared}")
