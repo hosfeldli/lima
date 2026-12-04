@@ -2,7 +2,7 @@
 title: Privacy Policy
 summary: What Lima keeps on your Mac, what reaches which service and when, and your choices.
 ---
-Liam Hosfeld publishes Lima, a Mac browser. We never see your browsing, notes or bookmarks: Lima keeps them on your Mac and has no accounts. We collect no usage statistics, analytics or telemetry. Lima has no generative AI and doesn't record your activity.
+Liam Hosfeld publishes Lima, a Mac browser. We never see your browsing, notes or bookmarks: Lima keeps them on your Mac and has no accounts. We collect no usage statistics, analytics or telemetry. Lima has no generative AI, cloud models or agents, and doesn't record your activity; on-device learning is optional and off until you turn it on.
 
 ## What stays on your Mac
 Your notes are kept in an encrypted store whose key is sealed to your Mac's Secure Enclave, so it can't be used on another computer. There is no cloud copy. Lima backs up that store once a day and keeps a week of backups on your Mac, still encrypted. An export you make goes only where you save it.
@@ -53,7 +53,8 @@ Problem reports stay on your Mac too. When you create one in Settings, Lima writ
 
 ## What Lima doesn't do
 - **No activity recording.** Lima doesn't record which apps you use or build reports about your day.
-- **No generative AI.** Lima doesn't run generative AI models, chat or agents, and doesn't send your content to any AI provider. Cleanup can use your Mac's on-device language model to group tabs. AI apps reach Lima only if you connect them (see below).
+- **No generative AI, cloud models or agents; optional on-device learning.** Lima doesn't run generative AI models, chat or agents, and doesn't send your content to any AI provider. Cleanup can use your Mac's on-device language model to group tabs. AI apps reach Lima only if you connect them (see below).
+- **On-device learning (off until you turn it on).** With Settings → Privacy & Security → Learn from how I organize on, Lima keeps small models on your Mac, encrypted with your other Lima data, that learn from things you do on purpose: which folders you file tabs and notes into (from the tab's site and the words in its title and address, or the note's words), the tags you give notes, which Search results and ⌘K commands you choose for what you typed, which sites you come back to after leaving a tab, and which sites you bring back from Browsing Rewind. It stores those associations (such as "allrecipes.com → Cooking"), how strong each is, and a list of your last 300 such actions with a short description (which can include a tab or note title) so you can undo them. Nothing is sent anywhere, private windows never contribute, and apps you connect can't read it. What it learned fades over time; Settings lets you see it, forget items, undo the last action or reset it all, and turning it off stops it learning and using it. Search can also find notes by meaning with your Mac's language models; the vectors stay in memory while Search is in use and are never stored.
 - **No telemetry.** No usage statistics, analytics, crash uploads or identifiers. Firefox's telemetry is turned off.
 
 ## Where data goes, and when
@@ -109,6 +110,7 @@ Local data is encrypted at rest, and updates are signature-checked before they i
 ## Changes to this policy
 We announce material changes in the release notes and on this website before they take effect.
 - **December 3, 2026 (Lima 6.1).** Added Save to Lima from other apps' Share menus (encrypted on your Mac until Lima opens it into a note), Show in Spotlight for notes you choose (their title and text go into your Mac's Spotlight index), optional Handoff of the page you're on to your other Apple devices, and Shortcuts actions that find and add to notes.
+- **December 4, 2026 (Lima 6.1).** Added optional on-device learning (off until you turn it on): what it learns from, what it stores, and that it stays on your Mac. Search can find notes by meaning, on your Mac.
 - **December 3, 2026 (Lima 6.1).** Added Send To Reminders and Calendar (each only when you choose it, after macOS asks), site permissions, blocked sites and download rules kept on your Mac, deleting one kind of data at a time, and backup verification. Private windows leave nothing in History, Browsing Rewind, recent commands or clipboard history.
 - **December 3, 2026 (Lima 6.1).** Added web highlights, earlier versions of notes, locked notes, screenshots and page snapshots in notes, and the note icon for pages your notes mention. All of them stay on your Mac in the encrypted store; finding the notes that mention a page happens on your Mac.
 - **December 4, 2026 (Lima 6.1).** Apps you connect over MCP can only read your data and create or edit notes, canvases and research boards; they can no longer open, close or move tabs, organize folders, apply Cleanup, add bookmarks or reopen closed tabs. Older connections to remote MCP servers can sign in with OAuth, and their tokens are kept in your Keychain.

@@ -3,7 +3,7 @@
 title: Privacy
 summary: What Lima keeps, where it goes, and the switches that control it.
 ---
-Lima keeps your browsing, notes and bookmarks on your Mac. It has no accounts, no generative AI and no telemetry, and it doesn't record your activity. The full details are in the [Privacy Policy](/legal/privacy).
+Lima keeps your browsing, notes and bookmarks on your Mac. It has no accounts, no generative AI, cloud models or agents and no telemetry, and it doesn't record your activity. On-device learning is optional and off until you turn it on. The full details are in the [Privacy Policy](/legal/privacy).
 
 ## What Lima keeps on your Mac
 | What | For how long | Where to change it |
@@ -15,6 +15,17 @@ Lima keeps your browsing, notes and bookmarks on your Mac. It has no accounts, n
 | Automations and their last 20 runs | Until you delete them | Settings → Integrations → Automations |
 | What your Gmail and Calendar tabs showed (off until you turn it on) | In memory, until you turn it off or quit | Settings → Integrations → Google Mail & Calendar |
 | Daily backups of your notes | One week | Settings → Data & Backup |
+
+## On-device learning
+
+Settings → **Privacy & Security** → **Learn from how I organize** lets Lima learn, on your Mac only, from things you do on purpose: the folders you file tabs and notes into, the tags you give notes, the results and commands you choose in Search and ⌘K, the tabs you come back to, and the pages you bring back from Browsing Rewind. It then files similar tabs when you click the broom, ranks what you choose higher, suggests a folder or tag for a note, and lets tabs you often return to stay loaded a little longer. It's off until you turn it on.
+
+- It's not generative AI: it keeps small tables like "allrecipes.com → Cooking", and nothing leaves your Mac.
+- **Folder Rules always win**, and it never closes, deletes or archives anything.
+- When it files a tab where you didn't want it, move the tab, or Undo the Cleanup: that teaches it too.
+- Private windows never teach it.
+- **What Lima has learned** lists it in words, each with **Forget**; **Undo** takes back the last thing it learned; **Reset…** deletes it all. Turning it off stops it learning and using what it learned.
+- What it learned fades unless you keep doing it: half of it goes in three weeks to six months, depending on the kind.
 
 Notes, the timeline and clipboard history are encrypted with a key that only your Mac's Secure Enclave can unlock. Lima never asks for your Keychain to open them.
 

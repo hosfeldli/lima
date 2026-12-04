@@ -447,3 +447,34 @@ Tests: `notebook_round4.py` (packaged, all checks below marked with it),
 - **Page snapshots (Expand)** — done: Save Page Snapshot to Notebook keeps the page as a PDF attachment that opens offline (`notebook_round4.py`).
 
 Remaining: visual formula builder, `[[` disambiguation by folder, inline PDF previews.
+Remaining: visual formula builder, `[[` disambiguation by folder, inline PDF previews, sharing note formulas with MCP's native calculator.
+
+## Stream: on-device learning (round 5; "On-device learning proposal" and hybrid search from "Architecture proposals")
+
+Design, methods and the snapshot shape: `docs/architecture/learning.md`.
+
+### On-device learning proposal
+- **Module `native/Sources/LimaLearning`** — done: association-table models (context → label → weight), `LearningEngine`, `Features`, `SentenceEncoder`, `LearningSnapshot`; `LimaLearningTests` (13 tests).
+- **Small, never generative** — done: tables of readable associations (≈ 4,000 contexts per model at most), not Core ML. Why not Core ML: a Core ML classifier needs a compiled `.mlmodel` trained off the Mac and shipped in the bundle, and can't be forgotten item by item; tables learn online, show what they learned in words and stay well under the proposal's parameter sizes. The semantic encoder is Apple's own NaturalLanguage models (nothing shipped).
+- **Behavioural predictor: revisit, adaptive unloading** — done: `revisit` model from coming back to a tab after 10+ minutes; LimaMemory's sweep lets loose tabs you come back to wait up to twice your setting, never sooner, never closes (`unloadDelay`); Cleanup's review offers rarely-revisited tabs for unloading first (`learning.test.mjs`).
+- **Command ranking** — done: ⌘K learns typed text → command (`commandBoosts`, capped +30) (`learning.test.mjs`, `learning.py`).
+- **Text classifier: folder classification in Cleanup** — done: after rules, the broom files loose tabs into your folders by site and title/address words; a correction (Move to Folder, a drag, Undo of a Cleanup) teaches it; packaged `learning.py` does exactly the spec's scenario (move tab from Cleanup's group to Cooking → next Cleanup files a same-words tab and a same-site tab there).
+- **Note folder and tag prediction** — done: "Move to Finance?" under a note and "+ #tag" chips, from notes you filed and tagged (`searchCommandsRevisitsSessionsAndNotesLearnFromChoices`).
+- **Search ranking** — done: chosen results rise via the `search` model with decay; earlier versions' counts migrate once (`searchLearnsOnlyWhileLearningIsOn`, `learning.py`).
+- **Session relevance in Rewind** — done: "Sites you often bring back" on sessions, learned from restores (`learning.test.mjs`).
+- **Semantic encoder for search, related notes, contextual grouping** — done: hybrid search (below), "similar in meaning" related-note suggestions (`relatedNotesIncludeOnesAlikeInMeaningOnceSearchLoadedTheModels`); grouping already used TabSimilarity.
+- **Event-driven, under 1 ms, no network, no daemon** — verified: no timers (records are your actions; predictions are asked by a screen); predictions are dictionary lookups (the 13 engine tests run in ~0.05 s total); the only scheduled work is the one-shot model release after 45 s idle, as TabSimilarity does.
+- **Online learning from explicit actions, rollback, confidence fallback, decay, reset** — done: per-model half-lives, 300-action journal with exact reversal, evidence and share thresholds, Forget per item, Undo, Reset (`rollbackTakesBackTheLastActionsExactly`, `weightsHalveOverAHalfLifeAndOldHabitsFade`, `unclearEvidenceFallsBackToRules`, `forgetAndResetAreFinal`).
+- **Explicit rules win; never destructive** — done: `learnedFilings` skips ruled tabs, live folders, pinned and arranged tabs; nothing closes or creates folders (`learning.py` ruleWins, `learning.test.mjs`).
+- **Private windows excluded** — done: LimaLearning drops every record and query from private windows; LimaParent refuses `learning.*` in them (`learning.py` privateNothing).
+- **Opt-in, Settings → Privacy** — done: "Learn from how I organize" (off), one-sentence explanation, "What Lima has learned" with Forget, Recently with Undo, Reset…; ⌘K setting entry; encrypted in the store (`learning/model`); MCP and Shortcuts refused (`learningIsOptInSurvivesRestartsAndOnlyLimaReachesIt`).
+- **Wording** — done: "No generative AI, cloud models or agents; optional on-device learning" in PRODUCT.md, README, help, Privacy Policy, AI Usage, EULA, Terms, docs/PRIVACY.md.
+- **Read-only snapshot for the website** — done: `learning.snapshot`, shape documented in `docs/architecture/learning.md`.
+
+### Architecture proposals: hybrid search
+- **BM25 + embeddings + reciprocal rank fusion** — done: FTS5 BM25, trigram fallbacks and meaning (centred NaturalLanguage word + sentence embeddings) fused by RRF in `SearchIndex.query`; a word match never ranks below a meaning-only match (`meaningFindsNotesWordsMissAndNeverOutranksAWordMatch`). History: pages whose titles use words near yours join below direct matches ("Similar meaning").
+- **FTS5 evaluation** — verified: the store allows FTS5 (SQLite 3.43 on macOS 14); the index stays in memory, built from decrypted records, so nothing plaintext is written.
+- **Trigram and prefix indexes** — verified: `prefix = '2 3'` and the `grams` trigram table (existing tests `wordsInsideWordsAndOneSlipStillFindNotes`).
+- **First results under 50 ms** — verified: `hybridSearchStaysUnderFiftyMilliseconds` (1,000 notes, median under 50 ms in a debug build); perf_budgets on the packaged build: `searchFirstResultsMs` 0.34 (budget 50), `searchOpenMs` 11.35.
+- **Idle memory under 25 MB extra** — verified: loading both NaturalLanguage models adds ≈ 4 MB footprint (mapped model files); they're released with every vector 45 s after the last search. perf_budgets: `idleRuntimeFootprintMB` 16.2 (budget 25) after the search bench, idle runtime CPU 0.0%.
+- **Needs a person** — nothing for learning itself; how good "by meaning" feels on a real Notebook is worth a look (Apple's sentence model is coarse, so meaning only adds results below word matches).

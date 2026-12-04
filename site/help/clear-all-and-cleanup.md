@@ -41,3 +41,5 @@ Right-click a folder and choose **Clean Up This Folder…**. Review then looks o
 
 ## Grouping by meaning
 To group tabs by what they're about, Cleanup compares their titles and addresses with your Mac's own on-device language model (Apple's), on your Mac only. It isn't generative AI: group names are always words from your tabs' titles or the names of their sites. Nothing is sent anywhere or kept, and private windows are never looked at. To group by sites and shared words only, turn off **Group tabs by meaning** in Settings → Organization → Advanced.
+
+With **Learn from how I organize** on (Settings → Privacy & Security, off until you turn it on), the broom also files tabs the way you do. Move a tab into one of your folders (drag it, or right-click → Move to Folder) and the next Cleanup puts similar tabs (from the same site, or with the same words in their titles) there too, after your Folder Rules, which always win. If it gets one wrong, move the tab or Undo the Cleanup and it learns from that. It never makes folders, files into live folders or closes anything. See [Privacy](/help/privacy).

@@ -212,7 +212,7 @@ function folderChanges(folders) {
 /** Suggested changes, by category, and the tabs left alone (with why).
  * Every change has a `reason`, and none is made of anything but the tabs'
  * own titles, addresses, times and folders. */
-export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, folders = [], archive = true, scope = null, scopeLabel = "this folder" } = {}) {
+export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, folders = [], archive = true, scope = null, scopeLabel = "this folder", revisit = {} } = {}) {
   const protectedTabs = [];
   const open = [];
   // Reviewing one folder (Clean Up This Folder…): what's in it is what you
@@ -351,7 +351,8 @@ export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, 
   const idle = tab => now - (tab.lastAccessed || now);
   const ago = tab => idle(tab) >= DAY ? plural(days(tab), "day") : plural(Math.floor(idle(tab) / 3_600_000), "hour");
   const heavy = open.filter(tab => !taken.has(tab.id) && !tab.unloaded && idle(tab) > HEAVY_MINUTES * 60_000)
-    .sort((a, b) => (a.lastAccessed || 0) - (b.lastAccessed || 0))
+    // With on-device learning on, sites you rarely come back to come first.
+    .sort((a, b) => (revisit[a.url] ?? 0) - (revisit[b.url] ?? 0) || (a.lastAccessed || 0) - (b.lastAccessed || 0))
     .map(tab => take(tab, { action: "unload", reason: `Not used for ${ago(tab)}. It stays in the sidebar` }));
   suggest("inactive", "Background tabs using memory", `${plural(heavy.length, "loaded tab")} you haven't used for an hour or more. They reload when you open them.`, heavy);
 

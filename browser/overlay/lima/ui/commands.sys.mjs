@@ -140,7 +140,7 @@ const recency = (id, recent) => {
 /** Commands for `query`, best first. Context, pins and recent use add
  * weight; ties keep title order, so the list is deterministic.
  * `threshold` drops weak matches (universal search shows only strong ones). */
-export function rankCommands(query, { commands, context = null, recent = [], pinned = [], threshold = 1 } = {}) {
+export function rankCommands(query, { commands, context = null, recent = [], pinned = [], threshold = 1, learned = {} } = {}) {
   const kinds = contextKinds(context);
   const rows = [];
   let best = 0;
@@ -151,7 +151,9 @@ export function rankCommands(query, { commands, context = null, recent = [], pin
     // Browsing and organization lead; a command's own `weight` (settings
     // use a negative one) adjusts where it lands among equal matches.
     const weight = score + (contextual ? 24 : 0) + (pinned.includes(command.id) ? 6 : 0) + recency(command.id, recent) +
-      (GROUP_BONUS[command.group] ?? 0) + (command.weight ?? 0);
+      (GROUP_BONUS[command.group] ?? 0) + (command.weight ?? 0) +
+      // What you chose after typing this before (on-device learning, when on).
+      Math.min(30, learned[command.id] ?? 0);
     best = Math.max(best, score);
     rows.push({ command, score, weight, alias, contextual });
   }

@@ -11,7 +11,7 @@ By downloading, installing or using Lima you agree to these Terms, the End User 
 You must be at least 13, or the age of digital consent where you live if higher. If you use Lima for an organization, you confirm you may bind it to these Terms.
 
 ## 3. What Lima is
-Lima is a free macOS browser built on Zen and Firefox, with a local Notebook, tab organization and small built-in tools. Lima has no accounts, no cloud storage of your content and no built-in AI. You can choose to let AI apps connect to Lima over the Model Context Protocol (MCP), and to connect Lima to MCP servers.
+Lima is a free macOS browser built on Zen and Firefox, with a local Notebook, tab organization and small built-in tools. Lima has no accounts, no cloud storage of your content and no generative AI, cloud models or agents (optional on-device learning stays on your Mac). You can choose to let AI apps connect to Lima over the Model Context Protocol (MCP), and to connect Lima to MCP servers.
 
 ## 4. Third-party services
 Search engines, websites, apps you connect to Lima, MCP servers you add and other services you reach through Lima are governed by their own terms. You are responsible for complying with them, including any limits on automated use. We are not responsible for third-party services.

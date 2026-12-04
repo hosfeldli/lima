@@ -1,0 +1,179 @@
+import Foundation
+
+/// What each part of Lima teaches the models and asks of them.
+extension LearningEngine {
+    // MARK: Folder placement (Cleanup)
+
+    /// You filed a tab into `folder`. When it came out of a folder Lima had
+    /// placed it in (`wrong`), that's a correction: the wrong folder loses
+    /// what the tab's features had given it.
+    @discardableResult
+    public func fileTab(url: String, title: String, folder: String, folderName: String, wrong: String? = nil) -> LearningEvent? {
+        let features = Features.tab(url: url, title: title)
+        var changes = features.map { (context: $0.key, label: folder, amount: 1.0) }
+        if let wrong, wrong != folder { changes += features.map { (context: $0.key, label: wrong, amount: -1.0) } }
+        let what = title.isEmpty ? Features.host(url) : title
+        return learn(.placement, kind: wrong == nil ? .taught : .corrected,
+                     summary: wrong == nil ? "Filed “\(what)” in \(folderName)" : "Moved “\(what)” to \(folderName) instead of \(name("placement:\(wrong!)") ?? "another folder")",
+                     changes, names: ["placement:\(folder)": folderName])
+    }
+
+    /// You undid a Cleanup that filed this tab into `folder` by what Lima
+    /// learned: the folder loses what the tab's features had given it.
+    @discardableResult
+    public func unfileTab(url: String, title: String, folder: String) -> LearningEvent? {
+        let features = Features.tab(url: url, title: title)
+        let what = title.isEmpty ? Features.host(url) : title
+        return learn(.placement, kind: .corrected, summary: "Undid filing “\(what)” in \(name("placement:\(folder)") ?? "a folder")",
+                     features.map { (context: $0.key, label: folder, amount: -1.0) })
+    }
+
+    /// The folder each tab belongs in, among `folders` (id → name), for the
+    /// tabs Lima is confident about. Others are left to the rules.
+    public func placements(_ tabs: [(id: String, url: String, title: String)], folders: [String: String]) -> [String: Placement] {
+        guard enabled, !folders.isEmpty else { return [:] }
+        var out: [String: Placement] = [:]
+        for tab in tabs {
+            if let placement = predict(.placement, Features.tab(url: tab.url, title: tab.title), allowed: Set(folders.keys)) { out[tab.id] = placement }
+        }
+        return out
+    }
+
+    // MARK: Search and commands
+
+    /// You chose `key` (titled `title`) after typing `query`.
+    @discardableResult
+    public func chooseResult(query: String, key: String, title: String = "") -> LearningEvent? {
+        let words = Features.query(query)
+        guard !words.isEmpty, key.count <= 512 else { return nil }
+        return learn(.search, summary: "Chose “\(title.isEmpty ? key : title)” for “\(words)”", [(context: words, label: key, amount: 1)],
+                     names: title.isEmpty ? [:] : ["search:\(key)": title])
+    }
+
+    /// How much a result rises for these query words (the same scale the
+    /// search ranking always used: log(1 + n) × 6).
+    public func searchBoost(words: String, key: String) -> Double {
+        guard enabled else { return 0 }
+        let weight = weight(.search, words, key)
+        return weight > 0 ? log1p(weight) * 6 : 0
+    }
+
+    /// Every learned boost for these words whose key starts with `prefix`.
+    public func searchBoosts(words: String, prefix: String) -> [String: Double] {
+        guard enabled else { return [:] }
+        var out: [String: Double] = [:]
+        for (label, weight) in labels(.search, words) where label.hasPrefix(prefix) {
+            out[String(label.dropFirst(prefix.count))] = log1p(weight) * 6
+        }
+        return out
+    }
+
+    /// You ran command `id` after typing `query` in ⌘K.
+    @discardableResult
+    public func chooseCommand(query: String, id: String, title: String = "") -> LearningEvent? {
+        let typed = String(query.lowercased().trimmingCharacters(in: .whitespaces).prefix(32))
+        guard !typed.isEmpty, id.count <= 200 else { return nil }
+        return learn(.command, summary: "Chose \(title.isEmpty ? id : title) for “\(typed)”", [(context: typed, label: id, amount: 1)],
+                     names: title.isEmpty ? [:] : ["command:\(id)": title])
+    }
+
+    /// Boosts for commands when you've typed `query`: what you chose after
+    /// typing this, or something this starts or continues.
+    public func commandBoosts(query: String) -> [String: Double] {
+        guard enabled else { return [:] }
+        let typed = query.lowercased().trimmingCharacters(in: .whitespaces)
+        guard !typed.isEmpty else { return [:] }
+        var sums: [String: Double] = [:]
+        for (context, label, weight, _) in associations(.command) where context.hasPrefix(typed) || typed.hasPrefix(context) {
+            sums[label, default: 0] += context == typed ? weight : weight * 0.5
+        }
+        return sums.mapValues { (log1p($0) * 8 * 10).rounded() / 10 }
+    }
+
+    // MARK: Tab revisits (adaptive unloading)
+
+    /// You came back to a tab from this site after leaving it in the background.
+    @discardableResult
+    public func revisited(url: String) -> LearningEvent? {
+        let host = Features.host(url)
+        guard !host.isEmpty else { return nil }
+        return learn(.revisit, summary: "Came back to \(host)", [(context: "site:\(host)", label: "revisit", amount: 1)])
+    }
+
+    /// For each address, how likely you are to come back to it (0–1). The
+    /// least likely unload first; nothing is ever closed.
+    public func revisitScores(_ urls: [String]) -> [String: Double] {
+        guard enabled else { return [:] }
+        var out: [String: Double] = [:]
+        for url in urls {
+            let host = Features.host(url)
+            guard !host.isEmpty else { continue }
+            let value = strength(.revisit, "site:\(host)", "revisit")
+            if value > 0 { out[url] = (value * 1000).rounded() / 1000 }
+        }
+        return out
+    }
+
+    // MARK: Browsing Rewind
+
+    /// You brought these pages back from Browsing Rewind.
+    @discardableResult
+    public func restored(urls: [String]) -> LearningEvent? {
+        let hosts = Array(Set(urls.map(Features.host).filter { !$0.isEmpty })).sorted().prefix(30)
+        guard !hosts.isEmpty else { return nil }
+        return learn(.session, summary: hosts.count == 1 ? "Brought back \(hosts[0])" : "Brought back \(hosts.count) sites",
+                     hosts.map { (context: "site:\($0)", label: "restored", amount: 1) })
+    }
+
+    /// How much a Rewind session's sites are ones you bring back (0–1).
+    public func sessionRelevance(hosts: [String]) -> Double {
+        guard enabled else { return 0 }
+        let values = Set(hosts).map { strength(.session, "site:\($0)", "restored", scale: 2) }.sorted(by: >)
+        guard let top = values.first else { return 0 }
+        // The strongest site, a little more when others in it are too.
+        let rest = values.dropFirst().prefix(3).reduce(0, +) / 6
+        return (min(1, top + rest) * 1000).rounded() / 1000
+    }
+
+    // MARK: Notes
+
+    @discardableResult
+    public func fileNote(title: String, body: String, folder: String) -> LearningEvent? {
+        let features = Features.note(title: title, body: body)
+        return learn(.noteFolder, summary: "Filed “\(title.isEmpty ? "a note" : title)” in \(folder)",
+                     features.map { (context: $0.key, label: folder, amount: 1.0) })
+    }
+
+    @discardableResult
+    public func tagNote(title: String, body: String, tag: String) -> LearningEvent? {
+        let clean = String(tag.trimmingCharacters(in: .whitespaces).prefix(60))
+        guard !clean.isEmpty else { return nil }
+        return learn(.noteTag, summary: "Tagged “\(title.isEmpty ? "a note" : title)” \(clean)",
+                     Features.note(title: title, body: body).map { (context: $0.key, label: clean, amount: 1.0) })
+    }
+
+    /// A folder and tags for a note, when Lima is confident.
+    public func noteSuggestions(title: String, body: String, folder current: String?, tags: [String]) -> (folder: Placement?, tags: [Placement]) {
+        guard enabled else { return (nil, []) }
+        let features = Features.note(title: title, body: body)
+        var folder = predict(.noteFolder, features, evidence: 1.2, confidence: 0.55)
+        if folder?.label == current { folder = nil }
+        let have = Set(tags.map { $0.lowercased() })
+        return (folder, suggestions(.noteTag, features, minimum: 1.2).filter { !have.contains($0.label.lowercased()) })
+    }
+
+    // MARK: Earlier versions
+
+    /// Search selection counts saved before learning was a choice. They're
+    /// kept (encrypted, as before) but count only while learning is on.
+    public func seedSearch(_ selections: [String: Int]) {
+        let time = Date().timeIntervalSince1970
+        var changes: [(String, String, Double)] = []
+        for (bucket, count) in selections {
+            let parts = bucket.split(separator: "\u{1F}", maxSplits: 1).map(String.init)
+            guard parts.count == 2, !parts[0].isEmpty, count > 0 else { continue }
+            changes.append((parts[0], parts[1], Double(min(count, 50))))
+        }
+        seed(.search, changes, at: time)
+    }
+}

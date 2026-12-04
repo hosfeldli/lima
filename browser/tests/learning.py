@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""On-device learning in a packaged Lima: a correction teaches Cleanup.
+
+Learning is off by default. Turned on, the broom groups two recipe tabs;
+you drag one of them out of Cleanup's group into your folder "Cooking";
+the next Cleanup files a similar tab (same words, another site) and a tab
+from the same site into Cooking, leaves an unrelated tab alone, and lets a
+Folder Rule win over what it learned. Undo teaches it the filing was wrong.
+Private windows teach it nothing, turning it off stops it being used, and
+Reset forgets everything."""
+from pathlib import Path
+import sys
+import tempfile
+
+from lima_fixture import Lima
+
+
+LEARNING = r"""
+const done = arguments[arguments.length - 1];
+(async () => {
+  await gZenWorkspaces.promiseInitialized;
+  const { LimaTabCleanup } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
+  const { LimaLearning } = ChromeUtils.importESModule("resource://lima/LimaLearning.sys.mjs");
+  const { LimaBridge } = ChromeUtils.importESModule("resource://lima/LimaBridge.sys.mjs");
+  const wait = ms => new Promise(resolve => window.setTimeout(resolve, ms));
+  const snapshot = () => LimaBridge.request("learning.snapshot");
+  const until = async (check, tries = 40) => { for (let i = 0; i < tries; i++) { const value = await check(); if (value) return value; await wait(100); } return null; };
+  const space = gZenWorkspaces.activeWorkspace;
+  // These pages never load here, so each keeps the title a loaded page would give it.
+  const titles = [];
+  const relabel = () => { for (const [row, title] of titles) if (row.isConnected) gBrowser._setTabLabel(row, title); };
+  const tab = (url, title) => {
+    const row = gBrowser.addTab(url, { createLazyBrowser: true, inBackground: true, lazyTabTitle: title,
+      triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+    row.setAttribute("zen-workspace-id", space);
+    titles.push([row, title]);
+    return row;
+  };
+  const dropOn = (folder, tabs) => {
+    const label = folder.querySelector(":scope > .tab-group-label-container");
+    const bounds = label.getBoundingClientRect();
+    const event = new MouseEvent("drop", { bubbles: true, cancelable: true, clientX: bounds.x + 10, clientY: bounds.y + bounds.height / 2 });
+    Object.defineProperty(event, "dataTransfer", { value: { mozItemCount: tabs.length, mozGetDataAt: (_, index) => tabs[index] } });
+    label.dispatchEvent(event);
+  };
+
+  const offByDefault = !Services.prefs.getBoolPref("lima.learning.enabled", false) && (await snapshot()).enabled === false;
+  const cooking = gZenFolders.createFolder([], { label: "Cooking", workspaceId: space, collapsed: true });
+  const pasta = tab("https://www.allrecipes.com/recipe/1/chicken-pasta-bake/", "Chicken Pasta Bake Recipe");
+  const lasagna = tab("https://www.allrecipes.com/recipe/2/classic-lasagna/", "Lasagna Recipe");
+  await wait(600);
+
+  // Off: a drag into a folder teaches nothing.
+  const kitchen = tab("https://example.org/kitchen-notes", "Kitchen notes");
+  await wait(300);
+  dropOn(cooking, [kitchen]);
+  await wait(300);
+  const offLearnsNothing = kitchen.group === cooking && (await snapshot()).totals.associations === 0;
+
+  Services.prefs.setBoolPref("lima.learning.enabled", true);
+  const turnedOn = !!await until(async () => (await snapshot()).enabled);
+
+  // The broom gathers the two recipes into its own group.
+  relabel();
+  const first = await LimaTabCleanup.tidy(window);
+  const group = pasta.group;
+  const grouped = !!group && !group.isZenFolder && group.hasAttribute("lima-automatic-group");
+  // You right-click one in Cleanup's group, Move to Folder ▸ Cooking: Lima
+  // learns from it.
+  relabel();
+  TabContextMenu.contextTab = pasta;
+  const moveList = document.getElementById("lima-tabctx-move-list");
+  moveList.dispatchEvent(new Event("popupshowing"));
+  const choice = [...moveList.querySelectorAll("menuitem")].find(item => item.getAttribute("label") === "Cooking");
+  choice?.dispatchEvent(new Event("command", { bubbles: true }));
+  await wait(300);
+  const taught = await until(async () => {
+    const now = await snapshot();
+    return now.models.find(model => model.id === "placement").items.some(item => item.from === "allrecipes.com" && item.to === "Cooking") && now;
+  });
+  const movedByHand = pasta.group === cooking;
+
+  // The next Cleanup files similar tabs into Cooking.
+  const sameWords = tab("https://www.bbcgoodfood.com/recipes/easy-pasta-bake", "Easy pasta bake | BBC Good Food");
+  const sameSite = tab("https://www.allrecipes.com/recipe/3/chocolate-cake/", "Chocolate Cake");
+  const unrelated = tab("https://github.com/apple/swift/pulls", "Pull requests · apple/swift");
+  const unrelatedToo = tab("https://github.com/apple/swift/issues", "Issues · apple/swift");
+  // A Folder Rule wins over what Lima learned.
+  const ruled = gZenFolders.createFolder([], { label: "Serious Eats", workspaceId: space, collapsed: true });
+  const rules = JSON.parse(Services.prefs.getStringPref("lima.folders.rules", "[]"));
+  rules.push([ruled.id, { domain: "seriouseats.com", address: "", title: "" }]);
+  Services.prefs.setStringPref("lima.folders.rules", JSON.stringify(rules));
+  const ruleTab = tab("https://www.seriouseats.com/pasta-bake-recipe", "Pasta Bake Recipe");
+  await wait(600);
+  relabel();
+  const labelsBefore = [pasta, sameWords, sameSite].map(row => row.label);
+  const second = await LimaTabCleanup.tidy(window);
+  const learnedFiling = sameWords.group === cooking && sameSite.group === cooking && second.learned >= 2;
+  const unrelatedStays = unrelated.group !== cooking && unrelatedToo.group !== cooking;
+  const ruleWins = ruleTab.group === ruled && second.filed >= 1;
+  const { cleanupWords } = ChromeUtils.importESModule("resource://lima/LimaSidebar.sys.mjs");
+  const words = cleanupWords(second);
+  const toast = `${words?.title} · ${words?.detail}`;
+
+  // Undo puts them back and teaches Lima that filing was wrong.
+  const before = (await snapshot()).totals.corrected;
+  await LimaTabCleanup.undo(window, second.id);
+  const undone = sameWords.group !== cooking && sameSite.group !== cooking;
+  const correction = !!await until(async () => (await snapshot()).totals.corrected > before);
+
+  // Private windows teach nothing.
+  const taughtBefore = (await snapshot()).totals.taught;
+  const privateWin = OpenBrowserWindow({ private: true });
+  await new Promise(resolve => privateWin.addEventListener("load", resolve, { once: true }));
+  LimaLearning.filed(privateWin, [sameSite], cooking);
+  LimaLearning.moved(privateWin, [sameSite], new Map());
+  const privatePlacements = await LimaLearning.placements(privateWin, [{ id: "x", url: "https://www.allrecipes.com/x", title: "Soup" }], [{ id: cooking.id, label: "Cooking" }]);
+  await wait(400);
+  const privateNothing = (await snapshot()).totals.taught === taughtBefore && Object.keys(privatePlacements).length === 0;
+  privateWin.close();
+
+  // Off: what it learned isn't used, and isn't lost.
+  Services.prefs.setBoolPref("lima.learning.enabled", false);
+  await until(async () => !(await snapshot()).enabled);
+  const third = await LimaTabCleanup.tidy(window);
+  const offNotUsed = !third.learned && sameSite.group !== cooking && (await snapshot()).totals.associations > 0;
+  if (third.id) await LimaTabCleanup.undo(window, third.id).catch(() => {});
+
+  // Hybrid search: notes found by meaning once Search has opened.
+  await LimaBridge.request("notes.create", { title: "Car maintenance checklist", markdown: "Oil change, tyre pressure and engine repair." });
+  await LimaBridge.request("notes.create", { title: "Chocolate cake", markdown: "Flour, cocoa and frosting." });
+  await LimaBridge.request("search.prepare");
+  const meaning = await until(async () => {
+    const found = await LimaBridge.request("search.query", { query: "automobile repairs", source: "note" });
+    return found.results.find(row => row.source === "note")?.title === "Car maintenance checklist";
+  }, 50);
+  // Results you choose rise, commands you choose rise, sites you come back to count, only while it's on.
+  Services.prefs.setBoolPref("lima.learning.enabled", true);
+  await until(async () => (await snapshot()).enabled);
+  const notes = [await LimaBridge.request("notes.create", { title: "Quarterly budget A" }), await LimaBridge.request("notes.create", { title: "Quarterly budget B" })];
+  const top = async () => (await LimaBridge.request("search.query", { query: "quarterly budget", source: "note" })).results[0]?.key;
+  const pick = (await top()) === `note:${notes[0].id}` ? notes[1] : notes[0];
+  for (let i = 0; i < 3; i++) await LimaBridge.request("search.select", { key: `note:${pick.id}`, query: "quarterly budget", title: "Quarterly budget" });
+  const searchRises = (await top()) === `note:${pick.id}`;
+  LimaLearning.choseCommand(window, "nn", { id: "new-note", title: "New Note" });
+  const commandRises = !!await until(async () => (await LimaLearning.commandBoosts(window, "nn"))["new-note"] > 0);
+  await LimaBridge.request("learning.record", { kind: "revisit", url: "https://mail.example.com/inbox" });
+  const revisits = (await LimaLearning.revisitScores(window, ["https://mail.example.com/x"]))["https://mail.example.com/x"] > 0;
+
+  // Reset forgets everything; the switch stays as you set it.
+  const reset = await LimaBridge.request("learning.reset");
+  const resetAll = reset.totals.associations === 0 && reset.recent.length === 0;
+  const snapshotShape = ["version", "enabled", "models", "totals", "recent", "corrections"].every(key => key in reset);
+  return { meaning: !!meaning, searchRises, commandRises, revisits, offByDefault, offLearnsNothing, turnedOn, grouped, movedByHand, taught: !!taught, learnedFiling, unrelatedStays, ruleWins,
+    toast: /filed the way you do/.test(toast), undone, correction, privateNothing, offNotUsed, resetAll, snapshotShape,
+    ...(!learnedFiling ? { second, labelsBefore, items: taught?.models?.find(model => model.id === "placement")?.items?.map(item => item.from), urls: [sameWords, sameSite].map(row => row.linkedBrowser?.currentURI?.spec) } : {}),
+    ...(!grouped ? { first } : {}) };
+})().then(done, error => done({ error: String(error), stack: error.stack }));
+"""
+
+EXPECTED = {"meaning", "searchRises", "commandRises", "revisits", "offByDefault", "offLearnsNothing", "turnedOn", "grouped", "movedByHand", "taught", "learnedFiling", "unrelatedStays",
+            "ruleWins", "toast", "undone", "correction", "privateNothing", "offNotUsed", "resetAll", "snapshotShape"}
+
+
+def main(app):
+    with tempfile.TemporaryDirectory(prefix="lima-learning-", dir="/tmp") as folder:
+        lima = Lima(app, Path(folder))
+        try:
+            lima.start()
+            result = lima.run(LEARNING)
+            if not EXPECTED <= result.keys() or not all(result[key] for key in EXPECTED):
+                raise RuntimeError(result)
+            print("On-device learning: off by default; a correction files similar tabs on the next Cleanup; rules win; Undo corrects; search by meaning, chosen results and commands rise; private windows, off and Reset passed.")
+        finally:
+            if getattr(lima, "process", None) is not None:
+                lima.shut_down()
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]).resolve())

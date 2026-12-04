@@ -3,6 +3,7 @@ import { allowsFolderRules, declineRuleOffer, installFolderRules, openFolderRule
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   markArranged: "resource://lima/LimaBrowsingRewind.sys.mjs",
+  LimaLearning: "resource://lima/LimaLearning.sys.mjs",
 });
 import { showSidebarNotice, failed } from "resource://lima/LimaSidebar.sys.mjs";
 import { placeOf, putAt } from "resource://lima/LimaSidebarPlaces.sys.mjs";
@@ -233,12 +234,18 @@ export const LimaSidebarOrganize = {
       clear();
       if (!target) {
         // Zen reorders the tabs; Cleanup leaves tabs you placed by hand alone.
-        if (sources.length && event.target.closest?.("#navigator-toolbox")) lazy.markArranged(sources);
+        if (sources.length && event.target.closest?.("#navigator-toolbox")) {
+          lazy.markArranged(sources);
+          // A tab Zen drops into a folder was filed by hand (on-device learning).
+          const before = new Map(sources.map(tab => [tab, tab.group?.isZenFolder ? tab.group.id : null]));
+          win.setTimeout(() => lazy.LimaLearning.moved(win, sources, before), 0);
+        }
         return;
       }
       claim(event);
       try {
         pendingUndo = target.kind === "folder" ? moveIntoFolder(win, sources, target) : groupTabs(win, sources, target);
+        if (target.kind === "folder") lazy.LimaLearning.filed(win, sources, target.folder);
         const { domain, folder } = pendingUndo;
         const moved = sources.length;
         // The second drag from one site into a folder: offer, once, to make it a rule.

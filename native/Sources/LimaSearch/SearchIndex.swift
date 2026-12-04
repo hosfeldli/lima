@@ -1,4 +1,5 @@
 import Foundation
+import LimaLearning
 import SQLite3
 
 /// What selecting a result does. The browser performs navigation actions
@@ -65,6 +66,15 @@ public final class SearchIndex: @unchecked Sendable {
     private let lock = NSLock()
     nonisolated(unsafe) private var db: OpaquePointer?
     private var documents: [String: SearchDocument] = [:]
+    /// When each document meaning compares last changed, so its vector is
+    /// made again only then.
+    private var stamps: [String: Int] = [:]
+    private var stamp = 0
+    /// Sentence embeddings for hybrid search (set by the runtime; nil finds
+    /// by words alone). Used only while its model is already loaded.
+    public var semantic: SentenceEncoder?
+    /// What hybrid search compares by meaning.
+    public static let semanticSources: Set<String> = ["note"]
 
     public init() {
         sqlite3_open(":memory:", &db)
@@ -85,6 +95,10 @@ public final class SearchIndex: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         removeLocked(document.key)
         documents[document.key] = document
+        if Self.semanticSources.contains(document.source) {
+            stamp += 1
+            stamps[document.key] = stamp
+        }
         var stmt: OpaquePointer?
         sqlite3_prepare_v2(db, "INSERT INTO docs (key, title, body) VALUES (?1, ?2, ?3)", -1, &stmt, nil)
         sqlite3_bind_text(stmt, 1, document.key, -1, TRANSIENT)
@@ -112,6 +126,7 @@ public final class SearchIndex: @unchecked Sendable {
 
     private func removeLocked(_ key: String) {
         guard documents.removeValue(forKey: key) != nil else { return }
+        if stamps.removeValue(forKey: key) != nil { semantic?.forget(key: key) }
         for table in ["docs", "grams"] {
             var stmt: OpaquePointer?
             sqlite3_prepare_v2(db, "DELETE FROM \(table) WHERE key = ?1", -1, &stmt, nil)
@@ -145,32 +160,72 @@ public final class SearchIndex: @unchecked Sendable {
         }
         let ranked = rows("SELECT key, bm25(docs, 0.0, 6.0, 1.0) FROM docs WHERE docs MATCH ?1 ORDER BY 2", match, cap: limit * 3, visible: visible)
             .map { ($0.0, -$0.1) }
-        guard ranked.count < limit, terms.contains(where: { $0.count >= 3 }) else { return ranked }
-
-        // Inside words: every term of three letters or more, as a substring.
-        let long = terms.filter { $0.count >= 3 }
-        let inside = rows("SELECT key, rank FROM grams WHERE grams MATCH ?1 ORDER BY rank", long.map { "\"\($0)\"" }.joined(separator: " "),
-                          cap: limit * 3, visible: visible).map(\.0)
-        // One slip: candidates share trigrams with a long term, then a word in
-        // them has to be within one edit of it.
+        // Meaning: notes most like the query, by the Mac's sentence model,
+        // when it's already loaded (Search opening loads it).
+        let meaning = semanticLocked(text, sources: sources, visible: visible, limit: limit)
+        var inside: [SearchDocument] = []
         var slipped: [SearchDocument] = []
-        let fuzzy = long.filter { $0.count >= 4 }
-        if ranked.count + inside.count < limit, !fuzzy.isEmpty {
-            let grams = Set(fuzzy.flatMap { term in Array(term).windows(3).map { "\"\(String($0))\"" } })
-            let candidates = rows("SELECT key, rank FROM grams WHERE grams MATCH ?1 ORDER BY rank", grams.joined(separator: " OR "), cap: 400, visible: visible).map(\.0)
-            slipped = candidates.filter { document in
-                let words = (document.title + " " + document.body.prefix(4_000)).lowercased()
-                    .components(separatedBy: CharacterSet.alphanumerics.inverted).filter { $0.count >= 3 }
-                return fuzzy.allSatisfy { term in words.contains { word in Self.oneEdit(term, word) || Self.oneEdit(term, String(word.prefix(term.count))) } }
+        let long = terms.filter { $0.count >= 3 }
+        if ranked.count < limit, !long.isEmpty {
+            // Inside words: every term of three letters or more, as a substring.
+            inside = rows("SELECT key, rank FROM grams WHERE grams MATCH ?1 ORDER BY rank", long.map { "\"\($0)\"" }.joined(separator: " "),
+                          cap: limit * 3, visible: visible).map(\.0)
+            // One slip: candidates share trigrams with a long term, then a word in
+            // them has to be within one edit of it.
+            let fuzzy = long.filter { $0.count >= 4 }
+            if ranked.count + inside.count < limit, !fuzzy.isEmpty {
+                let grams = Set(fuzzy.flatMap { term in Array(term).windows(3).map { "\"\(String($0))\"" } })
+                let candidates = rows("SELECT key, rank FROM grams WHERE grams MATCH ?1 ORDER BY rank", grams.joined(separator: " OR "), cap: 400, visible: visible).map(\.0)
+                slipped = candidates.filter { document in
+                    let words = (document.title + " " + document.body.prefix(4_000)).lowercased()
+                        .components(separatedBy: CharacterSet.alphanumerics.inverted).filter { $0.count >= 3 }
+                    return fuzzy.allSatisfy { term in words.contains { word in Self.oneEdit(term, word) || Self.oneEdit(term, String(word.prefix(term.count))) } }
+                }
             }
         }
-        let fused = Self.fuse([ranked.map(\.0), inside, slipped], k: 60)
+        guard !inside.isEmpty || !slipped.isEmpty || !meaning.isEmpty else { return ranked }
+        let fused = Self.fuse([ranked.map(\.0), inside, slipped, meaning], k: 60)
         let floor = ranked.map(\.1).min() ?? 1
         let known = Dictionary(ranked.map { ($0.0.key, $0.1) }, uniquingKeysWith: { first, _ in first })
+        let alike = Set(meaning.map(\.key))
         return fused.prefix(limit * 3).map { document, score in
-            // Fallback-only documents rank below every BM25 hit, in fused order.
-            (document, known[document.key] ?? min(floor, 1) * 0.5 * score * 60)
+            // A word match keeps its BM25 relevance, a little higher when it
+            // also means what you typed. Documents only the fallbacks or
+            // meaning find rank below every word match, in fused order.
+            if let relevance = known[document.key] { return (document, alike.contains(document.key) ? relevance * 1.15 : relevance) }
+            return (document, min(floor, 1) * 0.5 * score * 60)
         }
+    }
+
+    /// Visible documents most like `text` by meaning, best first. Call with
+    /// `lock` held.
+    private func semanticLocked(_ text: String, sources: Set<String>?, visible: (SearchDocument) -> Bool, limit: Int) -> [SearchDocument] {
+        guard let semantic, semantic.isReady, text.trimmingCharacters(in: .whitespaces).count >= 3 else { return [] }
+        let wanted = sources.map { $0.intersection(Self.semanticSources) } ?? Self.semanticSources
+        guard !wanted.isEmpty else { return [] }
+        var keys: [(key: String, stamp: Int)] = []
+        for (key, stamp) in stamps {
+            guard let document = documents[key], wanted.contains(document.source), visible(document) else { continue }
+            keys.append((key, stamp))
+        }
+        guard !keys.isEmpty else { return [] }
+        let found = semantic.rank(text, keys: keys, text: { [documents] in documents[$0].map(Self.meaningText) ?? "" }, limit: limit)
+        return found.compactMap { documents[$0.key] }
+    }
+
+    static func meaningText(_ document: SearchDocument) -> String { document.title + "\n" + document.body.prefix(400) }
+
+    /// Gets meaning ready for the next query: vectors for notes it hasn't
+    /// seen yet, newest first, briefly (Search just opened).
+    public func warmSemantic(budget: TimeInterval = 0.25) {
+        guard let semantic, semantic.isReady else { return }
+        let (keys, texts) = lock.withLock { () -> ([(key: String, stamp: Int)], [String: String]) in
+            let chosen = stamps.compactMap { key, stamp in documents[key].map { (document: $0, stamp: stamp) } }
+                .sorted { $0.document.timestamp > $1.document.timestamp }
+            return (chosen.map { (key: $0.document.key, stamp: $0.stamp) },
+                    Dictionary(chosen.map { ($0.document.key, Self.meaningText($0.document)) }, uniquingKeysWith: { first, _ in first }))
+        }
+        semantic.warm(keys, text: { texts[$0] ?? "" }, budget: budget)
     }
 
     private func rows(_ sql: String, _ match: String, cap: Int, visible: (SearchDocument) -> Bool) -> [(SearchDocument, Double)] {

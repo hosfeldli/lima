@@ -8,10 +8,20 @@
  * camera, microphone or screen, a page that asks before leaving (unsaved
  * input), a tab an agent is working in or a workspace chat while its agent
  * works, Mini Lima's tabs, and tabs marked to stay loaded (the Gmail and
- * Calendar essentials that show your unread counts). */
+ * Calendar essentials that show your unread counts).
+ *
+ * With on-device learning on (Settings → Privacy), loose tabs from sites
+ * you often come back to wait up to twice as long, so others go first. */
 
 import { LimaZen } from "resource://lima/LimaZenAdapter.sys.mjs";
 import { callProtection } from "resource://lima/LimaCallProtection.sys.mjs";
+import { unloadDelay } from "resource://lima/ui/learning.sys.mjs";
+
+const lazy = {};
+ChromeUtils.defineESModuleGetters(lazy, {
+  LimaLearning: "resource://lima/LimaLearning.sys.mjs",
+  tabURL: "resource://lima/LimaTabs.sys.mjs",
+});
 
 const PREF = "lima.tabs.unloadAfterMinutes";
 const CHECK_MS = 2 * 60_000;
@@ -39,19 +49,32 @@ export const LimaMemory = {
     if (win.limaMemory || win.limaMini) return;
     win.limaMemory = true;
     const sweep = () => {
-      if (win.closed) return;
+      if (win.closed) return null;
       const after = unloadAfterMs();
-      if (!after) return;
-      const tabs = LimaZen.allTabs(win);
+      if (!after) return null;
+      const ready = [...LimaZen.allTabs(win)].filter(tab => canUnload(tab, { after }));
+      if (!ready.length) return null;
+      // With on-device learning on, loose tabs from sites you often come
+      // back to wait up to twice as long, so the others unload first.
+      // Nothing unloads sooner than your setting, and nothing closes.
+      if (!lazy.LimaLearning.enabled()) return unload(ready, after, {});
+      return lazy.LimaLearning.revisitScores(win, ready.map(tab => lazy.tabURL(tab) ?? ""))
+        .catch(() => ({})).then(revisit => win.closed ? null : unload(ready, after, revisit));
+    };
+    const unload = (ready, after, revisit) => {
+      const now = Date.now();
       let unloaded = 0;
-      for (const tab of [...tabs]) {
-        if (!canUnload(tab, { after })) continue;
+      for (const tab of ready) {
+        const loose = !tab.pinned && !tab.hasAttribute("zen-essential") && !tab.group?.isZenFolder;
+        const wait = unloadDelay(after, { score: revisit[lazy.tabURL(tab) ?? ""] ?? 0, loose });
+        if (!canUnload(tab, { now, after: wait })) continue;
         try {
           // Respects pages that ask before leaving (it won't force them).
           if (win.gBrowser.discardBrowser(tab)) unloaded++;
         } catch (error) { log(error); }
       }
       if (unloaded) log(`unloaded ${unloaded} idle tab${unloaded === 1 ? "" : "s"}`);
+      return unloaded;
     };
     // Off by default (Zen and Firefox unload under memory pressure), so an
     // idle window has no timer here until you set one.

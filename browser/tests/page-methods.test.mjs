@@ -13,7 +13,8 @@ const list = name => {
 // A blocked call only shows as an error on its page, so catch it here.
 test("every runtime method a Lima page calls is allowed", () => {
   const prefixes = [...list("ALLOWED_PREFIXES"), "browsing."];
-  const methods = new Set([...list("ALLOWED_METHODS"), ...list("PERSONAL_METHODS")]);
+  // learning.* has its own gate: no private windows, changes only from Settings.
+  const methods = new Set([...list("ALLOWED_METHODS"), ...list("PERSONAL_METHODS"), ...list("LEARNING_SETTINGS"), ...list("LEARNING_METHODS")]);
   const ui = new URL("ui/", overlay);
   const blocked = [];
   let calls = 0;

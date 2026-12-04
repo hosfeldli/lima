@@ -11,6 +11,7 @@ import { matchesFolderRule, pickRule } from "resource://lima-ui/folder-rules.sys
 
 import { analyze, automaticChanges, changeKey, isBlankTab, protection } from "resource://lima/ui/tab-cleanup.sys.mjs";
 import { categorize, movable } from "resource://lima/ui/tab-categories.sys.mjs";
+import { learnedFilings } from "resource://lima/ui/learning.sys.mjs";
 import { similarityFrom, similarityText } from "resource://lima/ui/tab-semantic.sys.mjs";
 import { sensitiveURL } from "resource://lima/ui/rewind-privacy.sys.mjs";
 import { captureSidebar } from "resource://lima/LimaSidebarMotion.sys.mjs";
@@ -24,6 +25,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   flashRuleFolder: "resource://lima/LimaFolderRules.sys.mjs",
   matchingRules: "resource://lima/LimaFolderRules.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  LimaLearning: "resource://lima/LimaLearning.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
@@ -818,7 +820,8 @@ function analyzeScope(win, id, includeState = false) {
   // A folder that is the scope itself stays; only what's in it is tidied.
   const folders = [...(folder ?? space)?.querySelectorAll("zen-folder") ?? []];
   return { tabs, result: analyze(tabs.map(tab => plainTab(win, tab, includeState)),
-    { folders: folders.map(plainFolder), ...folder ? { scope: folder.id, scopeLabel: String(folder.label ?? "") } : {} }) };
+    { folders: folders.map(plainFolder), revisit: lazy.LimaLearning.cachedRevisits(),
+      ...folder ? { scope: folder.id, scopeLabel: String(folder.label ?? "") } : {} }) };
 }
 
 function notPrivate(win) {
@@ -999,6 +1002,14 @@ export function prepareTabSimilarity() {
   lazy.LimaBridge.request("tabs.similarity", { texts: [] }).catch(() => {});
 }
 
+/** Folders in this window's space that Cleanup may file into: yours, not
+ * live ones, as [{ id, label, kept }]. */
+function fileableFolders(win) {
+  const space = LimaZen.activeSpace(win);
+  return [...space?.querySelectorAll("zen-folder") ?? []].filter(folder => folder.isZenFolder && !isKept(folder))
+    .map(folder => ({ id: folder.id, label: String(folder.label ?? ""), kept: false }));
+}
+
 /** Clear All keeps pages with text you've typed when this is on. */
 export const KEEP_TYPED_PREF = "lima.clearAll.keepTyped";
 
@@ -1031,33 +1042,41 @@ export const LimaTabCleanup = {
   async tidy(win, { groupOnly = false } = {}) {
     notPrivate(win);
     const all = (state = false) => spaceTabs(win).map(tab => plainTab(win, tab, state));
-    // How alike the loose tabs are, asked once, before anything moves.
-    const [scores] = await Promise.all([tabSimilarity(all().filter(movable)), refreshDownloads()]);
+    // How alike the loose tabs are, and where what Lima learned would file
+    // them (Settings → Privacy, off until you turn it on), asked once,
+    // before anything moves.
+    const loose = all().filter(movable);
+    const [scores, placements] = await Promise.all([tabSimilarity(loose),
+      groupOnly ? {} : lazy.LimaLearning.placements(win, loose, fileableFolders(win)), refreshDownloads()]);
     let planned = [];
-    const counts = { filed: 0, sorted: 0, groups: 0, emptyGroups: 0, hits: new Set() };
+    const counts = { filed: 0, learned: 0, learnedTabs: [], sorted: 0, groups: 0, emptyGroups: 0, hits: new Set() };
     const done = await this.apply(win, () => (planned = groupOnly ? [] : automaticChanges(all(true))), {
       rows: [...spaceTabs(win).filter(tab => plainTab(win, tab).temporary), ...LimaZen.temporaryGroups(win)],
-      then: () => this.gather(win, { groupOnly, counts, all, scores }),
+      then: () => this.gather(win, { groupOnly, counts, all, scores, placements }),
     });
     const run = cleanups.get(win).get(done.id);
+    // Undoing this run teaches Lima those folders were wrong for those tabs.
+    run.learned = counts.learnedTabs;
     const closedKeys = new Set(run.closed.map(item => item.key));
     const closedAs = kind => planned.filter(change => change.kind === kind && closedKeys.has(`tab:${change.tabId}`)).length;
     // A folder that took a tab by its rule lights up as the tab lands.
     for (const folder of counts.hits) lazy.flashRuleFolder(win, folder);
     finishRun(win, run);
-    run.done = { ...done, filed: done.filed + counts.filed, sorted: counts.sorted, duplicates: closedAs("duplicates"), blank: closedAs("blank"),
+    run.done = { ...done, filed: done.filed + counts.filed, learned: counts.learned, sorted: counts.sorted, duplicates: closedAs("duplicates"), blank: closedAs("blank"),
       emptyGroups: counts.emptyGroups };
+    run.changed ||= counts.learned > 0;
     run.changed ||= counts.emptyGroups > 0;
     return { ...run.done, categories: counts.groups };
   },
 
   /** The broom's moves, made inside its run: tabs into folders by your
    * rules, related tabs into named groups, and empty groups removed. */
-  gather(win, { groupOnly, counts, all, scores = null }) {
+  gather(win, { groupOnly, counts, all, scores = null, placements = {} }) {
     const byId = new Map(spaceTabs(win).map(tab => [tabId(tab), tab]));
     const automatic = () => LimaZen.temporaryGroups(win, "[lima-automatic-group]")
       .filter(group => group.isConnected && group.getAttribute("lima-automatic-group") === group.label);
     const rules = groupOnly ? [] : lazy.matchingRules(win);
+    const ruled = new Set();
     if (rules.length) {
       for (const candidate of all()) {
         if (!movable(candidate)) continue;
@@ -1067,8 +1086,24 @@ export const LimaTabCleanup = {
         const tab = byId.get(candidate.id);
         const folder = chosen.folder;
         putAt(win, tab, { ...placeOf(tab), parent: folder.id, pinned: true, before: [], after: [] });
+        ruled.add(candidate.id);
         counts.hits.add(folder);
         counts.filed++;
+      }
+    }
+    // Then what Lima learned from where you file tabs, for tabs no rule
+    // took, into folders you made (never a live folder, never a new one).
+    if (!groupOnly && counts.learnedTabs && Object.keys(placements ?? {}).length) {
+      const doc = win.document;
+      for (const filing of learnedFilings(all().filter(movable), { placements, ruled, folders: fileableFolders(win) })) {
+        const tab = byId.get(filing.tabId);
+        const folder = doc.getElementById(filing.folder);
+        if (!tab?.isConnected || tab.closing || !folder?.isZenFolder || isKept(folder)) continue;
+        putAt(win, tab, { ...placeOf(tab), parent: folder.id, pinned: true, before: [], after: [] });
+        lazy.LimaLearning.placed(tab, folder.id);
+        counts.learnedTabs.push({ url: lazy.tabURL(tab) ?? "", title: tab.label ?? "", folder: folder.id });
+        counts.hits.add(folder);
+        counts.learned++;
       }
     }
     const existing = new Map(automatic().filter(group => contents(group).length).map(group => [group.label, group]));
@@ -1462,7 +1497,13 @@ export const LimaTabCleanup = {
     }
     if (run.undoing) throw new Error("Lima is already undoing this.");
     run.undoing = true;
-    try { return await this.undoRun(win, run); } finally { run.undoing = false; }
+    const learned = run.learned ?? [];
+    try {
+      const done = await this.undoRun(win, run);
+      // You undid filings Lima made from what it learned: a correction.
+      if (learned.length) lazy.LimaLearning.undone(win, learned);
+      return done;
+    } finally { run.undoing = false; }
   },
 
   async undoRun(win, run) {

@@ -496,6 +496,20 @@ function placement(noteId, status, onLocation = () => {}) {
   let revision = 0;
   let busy = false;
   const undoButton = el("button", { type: "button", class: "ghost", hidden: true, onclick: () => undo() }, "Undo move");
+  // A folder Lima suggests from where you file notes (on-device learning,
+  // when it's on). It moves the note only when you click it.
+  const suggestion = el("button", { type: "button", class: "ghost note-folder-suggested", hidden: true, title: "Suggested from where you file notes" });
+  const suggest = async current => {
+    const found = await call("learning.noteSuggestions", { noteId, folder: current?.path ?? "" }).catch(() => null);
+    const name = found?.folder?.name;
+    const tree = name ? await bridge.browser("noteFolders").catch(() => null) : null;
+    const target = tree?.folders?.find(folder => (folder.path ?? folder.title) === name && folder.guid !== current?.guid);
+    suggestion.hidden = !target;
+    if (!target) return;
+    suggestion.textContent = `Move to ${name}?`;
+    suggestion.onclick = () => { suggestion.hidden = true; change(before => bridge.browser("moveNote", { noteId, folderGuid: target.guid, expectedGuid: before.guid })); };
+  };
+  let suggested = false;
   const refresh = async () => {
     const snapshot = ++revision;
     const current = await bridge.browser("noteLocation", { noteId });
@@ -504,6 +518,7 @@ function placement(noteId, status, onLocation = () => {}) {
     moveButton.hidden = !current;
     undoButton.hidden = !lastMove || lastMove.after !== current?.guid;
     if (current) onLocation(current);
+    if (current && !suggested) { suggested = true; suggest(current); }
     return current;
   };
   const attempt = async run => {
@@ -520,7 +535,10 @@ function placement(noteId, status, onLocation = () => {}) {
     if (after && before.guid !== after.guid) {
       lastMove = { before: before.guid, after: after.guid };
       undoButton.hidden = false;
+      suggestion.hidden = true;
       status.textContent = after.archived ? "Note archived" : `Note moved to ${after.path}`;
+      // Where you file notes teaches on-device learning, when it's on.
+      if (!after.archived && after.path) call("learning.record", { kind: "noteFiled", noteId, folder: after.path }).catch(() => {});
     }
   });
   const undo = (keyboard = false) => {
@@ -548,7 +566,7 @@ function placement(noteId, status, onLocation = () => {}) {
     directories.hidden = false;
     directories.focus();
   }) }, "Move");
-  const node = el("div", { class: "note-placement" }, path, moveButton, directories, undoButton);
+  const node = el("div", { class: "note-placement" }, path, moveButton, directories, undoButton, suggestion);
   const off = onEvent(({ event }) => { if (event === "notes.bookmarks" && node.isConnected) refresh().catch(() => {}); });
   window.addEventListener("pagehide", off, { once: true });
   refresh().catch(error => { status.textContent = errorText(error); });

@@ -1,5 +1,6 @@
 import Foundation
 import LimaContext
+import LimaLearning
 import LimaNotes
 import LimaProtocol
 
@@ -109,7 +110,23 @@ extension Runtime {
             let note = try await self.notes.get(try params.string("id"))
             let explicit = try await self.store.all(NoteRelations.Explicit.self, collection: Self.relationsCollection)
             let dismissed = Set(try await self.store.get([String].self, collection: Self.dismissedCollection, id: note.id) ?? [])
-            return try JSONValue.from(NoteRelations.related(to: note, among: await self.notes.all(), explicit: explicit, dismissed: dismissed))
+            let all = await self.notes.all()
+            var related = NoteRelations.related(to: note, among: all, explicit: explicit, dismissed: dismissed)
+            // Notes alike in meaning, from the Mac's language models, while
+            // Search has them loaded: suggestions, until you accept them.
+            let encoder = SentenceEncoder.shared
+            if encoder.isReady {
+                let known = Set(related.map(\.noteId) + [note.id]).union(dismissed)
+                let others = all.filter { !known.contains($0.id) && $0.trashedAt == nil }
+                let byID = Dictionary(others.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                let query = note.title + "\n" + note.searchableText.prefix(300)
+                for found in encoder.rank(String(query), among: others.map { (key: "note:\($0.id)", text: $0.title + "\n" + $0.searchableText.prefix(400)) },
+                                          limit: 3, floor: 0.45) {
+                    guard let other = byID[String(found.key.dropFirst(5))] else { continue }
+                    related.append(.suggestion(other.id, title: other.title, kind: .relatedTopic, reason: "similar in meaning"))
+                }
+            }
+            return try JSONValue.from(related)
         }
         // The graph: this note, what's related to it, and what's related to those.
         register("notes.graph") { [unowned self] params, context in

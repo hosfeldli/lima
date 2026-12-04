@@ -3,7 +3,7 @@ import { emptySections, rankCommands } from "resource://lima/ui/commands.sys.mjs
 import { buildSchemaForm, defaultValues, pruneValues } from "resource://lima/ui/schema-form.sys.mjs";
 import { SETTINGS, settingLabel, settingSchema } from "resource://lima/ui/settings-index.sys.mjs";
 import {
-  INITIAL_LIMIT, ResultSet, SCOPES, TARGETS, WEB_LIMIT, classifyIntent, likeTerms, navigationURL, openTabMatch, parseShortcuts, parseTimeFilter, shortcutMatch,
+  INITIAL_LIMIT, ResultSet, SCOPES, TARGETS, WEB_LIMIT, classifyIntent, fuseRanks, likeTerms, navigationURL, openTabMatch, parseShortcuts, parseTimeFilter, shortcutMatch,
   parseQuery, partialScopes, recentDestinations, scopeLabel, suggestionParts,
 } from "resource://lima/ui/search-ranking.sys.mjs";
 import { CALCULATING_TOOLS, looksLikeCurrency, nativeTool } from "resource://lima/ui/search-tools.sys.mjs";
@@ -15,6 +15,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaAppearance: "resource://lima/LimaAppearance.sys.mjs",
   LimaCommands: "resource://lima/LimaCommands.sys.mjs",
+  LimaLearning: "resource://lima/LimaLearning.sys.mjs",
   suggestedCommands: "resource://lima/LimaFormatter.sys.mjs",
   LimaReading: "resource://lima/LimaReading.sys.mjs",
   LimaFocusGuard: "resource://lima/LimaFocusGuard.sys.mjs",
@@ -274,6 +275,9 @@ class Panel {
     this.query();
     this.metrics.open = this.win.performance.now() - started;
     if (this.target === "commands" || this.target === "mcp") this.startPalette();
+    // Hybrid search: the Mac's language models get ready in the background
+    // while you type, so notes and history are found by meaning too.
+    else if (!this.private) lazy.LimaBridge.request("search.prepare").catch(() => {});
   }
 
   /** ⌘K's extras, after the panel shows: the context it ranks by and the
@@ -500,6 +504,9 @@ class Panel {
     });
     if (target === "files" || (!target && sourceOn("files"))) run(() => this.fileRows(text).then(local), 2500);
     if (target === "history" || target === "bookmarks" || (!target && sourceOn("history"))) run(() => this.historyRows(text, { bookmarksOnly: target === "bookmarks", limit: target ? 30 : 12 }).then(local));
+    // History by meaning: pages whose titles use words near yours, below
+    // every page that has your words.
+    if (target === "history" || (!target && sourceOn("history"))) run(() => this.relatedHistoryRows(text, { limit: target ? 8 : 4 }).then(local), 1500);
     // "github yesterday", "notes from last week": the same places, in that time.
     const when = !this.private && (!target || ["history", "bookmarks", "notes"].includes(target)) ? parseTimeFilter(text) : null;
     if (when && target !== "notes" && (target || sourceOn("history"))) {
@@ -807,6 +814,22 @@ class Panel {
     });
   }
 
+  /** History whose titles have words near the typed ones in meaning
+   * ("automobile" finds "Car insurance quotes"), from the Mac's word model
+   * in the runtime. Empty until it's ready, and for short queries. */
+  async relatedHistoryRows(text, { limit = 4 } = {}) {
+    if (this.private || text.trim().length < 3 || navigationURL(text)) return [];
+    const words = await lazy.LimaBridge.request("search.related", { query: text }).catch(() => []);
+    if (!Array.isArray(words) || !words.length) return [];
+    const lists = await Promise.all(words.slice(0, 6).map(word => this.historyRows(word, { limit: 3 }).catch(() => [])));
+    const typed = likeTerms(text);
+    return fuseRanks(lists).map(({ item }) => item)
+      .filter(item => !typed.every(term => `${item.title} ${item.url}`.toLowerCase().includes(term)))
+      .slice(0, limit)
+      // Ranked by meaning, below every row that matches what you typed.
+      .map(item => ({ ...item, key: `meaning:${item.url}`, score: 300, subtitle: `Similar meaning · ${item.subtitle.split(" · ").pop()}` }));
+  }
+
   /** Empty query: up to four recent destinations (Settings can turn them
    * off). With a scope and no text, that scope's recent items. */
   async empty(target, generation) {
@@ -1048,7 +1071,8 @@ class Panel {
       sections = emptySections({ commands, context: this.pctx, recent, pinned }).map(section => ({ ...section,
         items: section.items.map(command => this.commandRow(command, { contextual: section.id === "context" })) }));
     } else {
-      const rows = rankCommands(text, { commands, context: this.pctx, recent, pinned }).map(entry => this.commandRow(entry.command, entry));
+      const rows = rankCommands(text, { commands, context: this.pctx, recent, pinned, learned: this.learnedCommands(text, { mcpOnly }) })
+        .map(entry => this.commandRow(entry.command, entry));
       sections = rows.length ? [{ id: "commands", title: "Commands", items: rows }] : [];
       // "meet camera", "site settings": that site's permissions, first.
       if (!mcpOnly) {
@@ -1132,6 +1156,7 @@ class Panel {
   /** Runs a command: asks first when it needs confirmation, opens its form
    * when it needs input, otherwise runs it. */
   async runCommand(command, { values = null } = {}) {
+    if (!values) this.commandQuery = this.target === "commands" ? this.text() : null;
     if (command.confirm && this.confirming?.id !== command.id) {
       const question = command.confirm(this.commandContext());
       if (!question) return this.flash("Nothing to do");
@@ -1225,6 +1250,22 @@ class Panel {
     } else this.setStatus("bad", "Command failed", friendlyError(error));
   }
 
+  /** What you chose after typing `text` before (on-device learning, when
+   * it's on): boosts for that text, or {} while they're on their way (the
+   * palette ranks again when they arrive, if they change anything). */
+  learnedCommands(text, { mcpOnly = false } = {}) {
+    if (this.private || !lazy.LimaLearning.enabled()) return {};
+    if (this.commandLearning?.text === text) return this.commandLearning.boosts;
+    this.commandLearning = { text, boosts: {} };
+    lazy.LimaLearning.commandBoosts(this.win, text).then(boosts => {
+      if (this.commandLearning?.text !== text) return;
+      this.commandLearning.boosts = boosts;
+      if (Object.keys(boosts).length && this.isOpen && this.view && !this.expanded && this.text() === text &&
+        (this.target === "commands" || this.target === "mcp")) this.paletteQuery(text, { mcpOnly });
+    });
+    return {};
+  }
+
   /** Runs `command` with `values` and shows what came back. */
   async execute(command, values) {
     if (this.running) return;
@@ -1236,7 +1277,11 @@ class Panel {
     let result;
     try {
       result = await command.run(ctx, values ?? {});
-      if (!this.private && !command.mcp && !command.transient) lazy.LimaCommands.remember(command.id);
+      if (!this.private && !command.mcp && !command.transient) {
+        lazy.LimaCommands.remember(command.id);
+        // What you typed for it teaches ⌘K's ranking (on-device learning, when on).
+        if (this.commandQuery) lazy.LimaLearning.choseCommand(this.win, this.commandQuery, command);
+      }
     } catch (error) {
       dump(`[lima] command ${command.id} failed: ${error?.message ?? error}\n`);
       this.running = false;
@@ -1444,7 +1489,7 @@ class Panel {
     try {
       await item.run();
       if (query && !this.private && item.learningKey) {
-        lazy.LimaBridge.request("search.select", { key: item.nativeKey ?? `local:${item.learningKey}`, query }).catch(() => {});
+        lazy.LimaBridge.request("search.select", { key: item.nativeKey ?? `local:${item.learningKey}`, query, title: String(item.title ?? "").slice(0, 120) }).catch(() => {});
       }
       if (!this.isOpen) try { this.win.gBrowser.selectedBrowser.focus(); } catch {}
     } catch (error) {
