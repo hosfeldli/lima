@@ -1437,6 +1437,10 @@ def main(app, verify=verify_browser):
                 runtime_log = Path.home() / "Library/Logs/Lima/runtime.log"
                 if runtime_log.exists():
                     sys.stderr.write("\n--- runtime.log ---\n" + runtime_log.read_text(errors="replace")[-6000:])
+                # A crash leaves no log line, only macOS's crash report.
+                reports = sorted((Path.home() / "Library/Logs/DiagnosticReports").glob("lima-host*"), key=lambda path: path.stat().st_mtime)
+                if reports:
+                    sys.stderr.write(f"\n--- {reports[-1].name} ---\n" + reports[-1].read_text(errors="replace")[:12000])
                 raise
             finally:
                 if process.poll() is None:
