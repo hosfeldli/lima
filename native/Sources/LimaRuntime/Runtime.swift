@@ -69,6 +69,8 @@ public final class Runtime: @unchecked Sendable {
     let mcpApprovals = MCPApprovals()
     /// Apps connected to Lima: connections, grants and their activity.
     let mcpAccess: MCPAccess
+    /// Rate limits and idempotent replays for connected apps' calls.
+    let mcpGuards = MCPGuards()
     let updates = UpdateService()
     /// "Require a PIN to open Lima": whether Lima is locked right now.
     let appLock = AppLock()

@@ -8,12 +8,68 @@ import LimaProtocol
 /// `mcp.tools` and `mcp.tool` (MCPTools), so this process can't widen what
 /// an app may do. Each session belongs to the app named in `initialize`.
 public enum MCPServer {
-    /// Protocol versions this server implements, newest first. A client
-    /// asking for another gets the newest (MCP lifecycle: version negotiation).
-    static let protocolVersions = ["2025-06-18", "2025-03-26", "2024-11-05"]
+    /// Protocol versions this server implements, newest first. 2026-07-28
+    /// is the stateless ("modern") era: every request carries its version
+    /// in `_meta` and `server/discover` replaces the handshake. The others
+    /// start with `initialize` ("legacy" era). Lima serves both.
+    static let modernVersions = ["2026-07-28"]
+    static let legacyVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
+    static var protocolVersions: [String] { modernVersions + legacyVersions }
+    static let metaVersion = "io.modelcontextprotocol/protocolVersion"
+    static let metaClientInfo = "io.modelcontextprotocol/clientInfo"
+    static let metaServerInfo = "io.modelcontextprotocol/serverInfo"
+    /// Versions without `title`, `outputSchema` and `structuredContent`.
+    static let unstructuredVersions: Set<String> = ["2025-03-26", "2024-11-05"]
 
+    /// The legacy version answered to `initialize`: the one asked for when
+    /// Lima has it, else the newest legacy version (MCP lifecycle).
     static func negotiate(_ requested: String?) -> String {
-        requested.flatMap { protocolVersions.contains($0) ? $0 : nil } ?? protocolVersions[0]
+        requested.flatMap { legacyVersions.contains($0) ? $0 : nil } ?? legacyVersions[0]
+    }
+
+    /// A modern request's version from `params._meta`: nil for a legacy
+    /// request (no version there), or an UnsupportedProtocolVersion error.
+    static func requestVersion(_ params: JSONValue?) -> (version: String?, error: JSONValue?) {
+        guard let requested = params?["_meta"]?[metaVersion] else { return (nil, nil) }
+        if let text = requested.stringValue, protocolVersions.contains(text) { return (text, nil) }
+        return (nil, .object(["code": .number(-32022), "message": .string("Unsupported protocol version"),
+                              "data": .object(["supported": .array(protocolVersions.map(JSONValue.string)),
+                                               "requested": requested.stringValue.map(JSONValue.string) ?? requested])]))
+    }
+
+    static func isModern(_ version: String) -> Bool { modernVersions.contains(version) }
+
+    static var serverInfo: JSONValue {
+        .object(["name": .string("lima"), "title": .string("Lima"), "version": .string(limaRuntimeVersion)])
+    }
+
+    /// `server/discover`: what a modern client probes before anything else.
+    static func discover() -> JSONValue {
+        .object(["resultType": .string("complete"), "supportedVersions": .array(protocolVersions.map(JSONValue.string)),
+                 "capabilities": capabilities(), "instructions": .string(instructions),
+                 "ttlMs": .number(3_600_000), "cacheScope": .string("private"),
+                 "_meta": .object([metaServerInfo: serverInfo])])
+    }
+
+    /// Modern results say they're complete, carry the server's identity and
+    /// say how long they may be cached. Tabs and notes change all the time,
+    /// so listings live a few minutes and reads not at all.
+    static func finish(_ result: JSONValue, method: String, version: String) -> JSONValue {
+        guard isModern(version), var object = result.objectValue else { return result }
+        if object["resultType"] == nil { object["resultType"] = .string("complete") }
+        var meta = object["_meta"]?.objectValue ?? [:]
+        meta[metaServerInfo] = serverInfo
+        object["_meta"] = .object(meta)
+        switch method {
+        case "tools/list", "prompts/list", "resources/templates/list":
+            object["ttlMs"] = .number(300_000)
+            object["cacheScope"] = .string("private")
+        case "resources/list", "resources/read", "prompts/get":
+            object["ttlMs"] = .number(0)
+            object["cacheScope"] = .string("private")
+        default: break
+        }
+        return .object(object)
     }
 
     /// The app's name from `initialize`: its title, else its name.
@@ -56,7 +112,7 @@ public enum MCPServer {
     /// out: `title`, `outputSchema` and `structuredContent` came in
     /// 2025-06-18, tool annotations in 2025-03-26.
     static func tools(_ list: JSONValue, version: String) -> JSONValue {
-        guard version != protocolVersions[0] else { return list }
+        guard unstructuredVersions.contains(version) else { return list }
         return .array((list.arrayValue ?? []).map { tool in
             var object = tool.objectValue ?? [:]
             object["title"] = nil
@@ -67,7 +123,7 @@ public enum MCPServer {
     }
 
     static func callResult(_ result: JSONValue, version: String) -> JSONValue {
-        guard version != protocolVersions[0], var object = result.objectValue else { return result }
+        guard unstructuredVersions.contains(version), var object = result.objectValue else { return result }
         object["structuredContent"] = nil
         return .object(object)
     }
@@ -95,6 +151,15 @@ public enum MCPServer {
     }
 
     static func rpcError(_ code: Int, _ message: String) -> JSONValue { .object(["code": .number(Double(code)), "message": .string(message)]) }
+
+    /// A client's idempotency key for a call, from `_meta`: Lima's own key
+    /// or the common `idempotencyKey`. Printable ASCII, at most 128 bytes.
+    static func idempotencyKey(_ params: JSONValue?) -> String? {
+        let meta = params?["_meta"]
+        guard let key = (meta?["dev.lima/idempotencyKey"] ?? meta?["idempotencyKey"])?.stringValue,
+              (1...128).contains(key.utf8.count), key.utf8.allSatisfy({ (0x21...0x7e).contains($0) }) else { return nil }
+        return key
+    }
 
     /// Answers the requests that don't need Lima's runtime.
     static func local(_ method: String, _ params: JSONValue?) -> (result: JSONValue?, error: JSONValue?)? {
@@ -184,8 +249,17 @@ public enum MCPServer {
                 if method == "notifications/cancelled", let target = params?["requestId"] { inflight.cancel(target) }
                 continue
             }
+            // A modern request names its version in `_meta`; a legacy one
+            // uses what `initialize` agreed.
+            let (requested, unsupported) = requestVersion(params)
+            if let unsupported { respond(id, error: unsupported); continue }
+            if requested != nil, fixed == nil, name.value == nil, let info = params?["_meta"]?[metaClientInfo] {
+                name.value = clientName(.object(["clientInfo": info]))
+            }
+            let negotiated = requested ?? version.value
+            if method == "server/discover" { respond(id, result: discover()); continue }
             if let answer = local(method, params) {
-                respond(id, result: answer.result, error: answer.error)
+                respond(id, result: answer.result.map { finish($0, method: method, version: negotiated) }, error: answer.error)
                 continue
             }
             switch method {
@@ -199,29 +273,36 @@ public enum MCPServer {
                 if version.value != "2024-11-05" { result["instructions"] = .string(instructions) }
                 respond(id, result: .object(result))
             case "tools/list":
-                let negotiated = version.value
                 remote(id) { connection in
-                    do { return (.object(["tools": tools(try connection.call("mcp.tools"), version: negotiated)]), nil) }
+                    do { return (finish(.object(["tools": tools(try connection.call("mcp.tools"), version: negotiated)]), method: method, version: negotiated), nil) }
                     catch { return (nil, rpcError(-32603, errorText(error))) }
                 }
             case "tools/call":
-                let negotiated = version.value
-                let call: JSONValue = .object(["name": params?["name"] ?? .null, "arguments": params?["arguments"] ?? .null])
+                var fields: [String: JSONValue] = ["name": params?["name"] ?? .null, "arguments": params?["arguments"] ?? .null]
+                // A repeated call with the same key returns the first answer
+                // instead of acting twice (MCPGuards).
+                if let key = idempotencyKey(params) { fields["idempotencyKey"] = .string(key) }
+                let call: JSONValue = .object(fields)
                 remote(id) { connection in
-                    do { return (callResult(try connection.call("mcp.tool", params: call), version: negotiated), nil) }
-                    catch { return toolError(error) }
+                    do { return (finish(callResult(try connection.call("mcp.tool", params: call), version: negotiated), method: method, version: negotiated), nil) }
+                    catch {
+                        let failed = toolError(error)
+                        return (failed.result.map { finish($0, method: method, version: negotiated) }, failed.error)
+                    }
                 }
             case "resources/read":
                 let uri = params?["uri"]?.stringValue ?? ""
                 guard let resource = MCPResources.resolve(uri) else {
-                    respond(id, error: .object(["code": .number(-32002), "message": .string("Lima has no resource \(uri.prefix(200)). Call resources/list and resources/templates/list."),
+                    // 2026-07-28 moved "resource not found" to invalid params.
+                    respond(id, error: .object(["code": .number(isModern(negotiated) ? -32602 : -32002),
+                                                "message": .string("Lima has no resource \(uri.prefix(200)). Call resources/list and resources/templates/list."),
                                                 "data": .object(["uri": .string(uri)])]))
                     continue
                 }
                 remote(id) { connection in
                     do {
                         let result = try connection.call("mcp.tool", params: .object(["name": .string(resource.tool), "arguments": .object(resource.arguments)]))
-                        return (MCPResources.contents(resource, result: result), nil)
+                        return (finish(MCPResources.contents(resource, result: result), method: method, version: negotiated), nil)
                     } catch {
                         return (nil, rpcError(-32603, errorText(error)))
                     }
