@@ -103,7 +103,7 @@ async function capturePage(ctx) {
   const width = Math.min(size?.width || browser.clientWidth, 4096);
   // Very long pages stop at about 16,000 pixels.
   const height = Math.min(size?.height || browser.clientHeight, Math.floor(16384 / scale));
-  const bitmap = await global.drawSnapshot(new win.DOMRect(0, 0, width, height), scale, "white", true);
+  const bitmap = await global.drawSnapshot(new win.DOMRect(0, 0, width, height), scale, "white", { resetScrollPosition: true });
   const canvas = win.document.createElementNS(HTML, "canvas");
   canvas.width = bitmap.width;
   canvas.height = bitmap.height;
