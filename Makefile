@@ -63,6 +63,7 @@ ui-test: browser
 	python3 browser/tests/mcp_server.py build/Lima.app
 	python3 browser/tests/command_palette.py build/Lima.app
 	python3 browser/tests/notebook_capture.py build/Lima.app
+	python3 browser/tests/notebook_round4.py build/Lima.app
 	python3 browser/tests/music_notes.py build/Lima.app
 	python3 browser/tests/brand_motion.py build/Lima.app
 	python3 browser/tests/google_today.py build/Lima.app
