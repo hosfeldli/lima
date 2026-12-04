@@ -49,16 +49,16 @@ The MCP server (`lima-host mcp`) only translates JSON-RPC: `tools/list` reads `m
 
 ## Locking Lima with a PIN
 
-All `security.lock.*` methods are browser-origin only. The browser (`LimaAppLock`) draws the lock screen; about:lima pages reach these methods only through Settings → Privacy & Security (`browser` request `appLock`). The PIN is stored only as `PINRecord` (PBKDF2-SHA256, 16-byte salt, 310,000 rounds) in `settings/security.pin`, with wrong tries in `settings/security.pinLockout` (four free, then waits of 30 s, 1, 5 and 15 min, then 1 h).
+All `security.lock.*` methods are browser-origin only. The browser (`LimaAppLock`) draws the lock screen; about:lima pages reach these methods only through Settings → Privacy & Security (`browser` request `appLock`). A new PIN is exactly 4 digits; one set before 6.2 (4–12 digits) still verifies. The PIN is stored only as `PINRecord` (PBKDF2-SHA256, 16-byte salt, 310,000 rounds, and `length`, the number of digits, so the browser can show that many dots and check on the last one; a pre-6.2 record gets `length` the first time it matches) in `settings/security.pin`, with wrong tries in `settings/security.pinLockout` (four free, then waits of 30 s, 1, 5 and 15 min, then 1 h).
 
 | Method | Params | Result |
 |---|---|---|
-| `security.lock.status` | — | `{ enabled, pinSet, locked, biometrics, wait, failures, attemptsBeforeWait }`. `enabled`: Lima asks for the PIN when it opens; `pinSet`: a PIN exists (possibly only for Censor Mode) |
+| `security.lock.status` | — | `{ enabled, pinSet, pinLength, pinNeedsUpdate, locked, biometrics, wait, failures, attemptsBeforeWait }`. `pinLength`: digits in the PIN, or null for a pre-6.2 PIN not yet entered; `pinNeedsUpdate`: the PIN isn't 4 digits. `enabled`: Lima asks for the PIN when it opens; `pinSet`: a PIN exists (possibly only for Censor Mode) |
 | `security.lock.lock` | — | status. Locks when a PIN is set |
-| `security.lock.verify` | `{ pin }` | `{ ok, wait, attemptsBeforeWait }`; unlocks on a match. `not_authorized` while a wait runs |
+| `security.lock.verify` | `{ pin }` | `{ ok, wait, attemptsBeforeWait, pinNeedsUpdate }`; unlocks on a match. `not_authorized` while a wait runs |
 | `security.lock.release` | — | status. The browser confirmed Touch ID or the Mac password (macOS's prompt): unlocks and clears wrong tries |
-| `security.lock.setPIN` | `{ pin, current?, lockOnOpen? }` | status. 4–12 digits; `current` is required to change an existing PIN. `lockOnOpen: false` (Censor Mode's sheet) sets a PIN that doesn't lock Lima when it opens; omitted keeps the existing record's choice (new PINs lock) |
-| `security.lock.check` | `{ pin }` or `{ deviceOwner: true }` | `{ ok, wait, attemptsBeforeWait }`. Checks the PIN without unlocking or locking anything (turning Censor Mode off); wrong tries count and wait like `verify`. `deviceOwner` (macOS confirmed it's you) clears wrong tries |
+| `security.lock.setPIN` | `{ pin, current?, lockOnOpen? }` | status. Exactly 4 digits (`bad_request` "A PIN is 4 digits (0–9)." otherwise); `current` is required to change an existing PIN. `lockOnOpen: false` (Censor Mode's sheet) sets a PIN that doesn't lock Lima when it opens; omitted keeps the existing record's choice (new PINs lock) |
+| `security.lock.check` | `{ pin }` or `{ deviceOwner: true }` | `{ ok, wait, attemptsBeforeWait, pinNeedsUpdate }`. Checks the PIN without unlocking or locking anything (turning Censor Mode off); wrong tries count and wait like `verify`. `deviceOwner` (macOS confirmed it's you) clears wrong tries |
 | `security.lock.requireOnOpen` | `{ pin, on? }` or `{ deviceOwner: true, on? }` | status. Turns asking for an existing PIN when Lima opens on or off |
 | `security.lock.disable` | `{ pin }` or `{ deviceOwner: true }` | status. Deletes the PIN (both uses) |
 

@@ -14,26 +14,44 @@ public struct PINRecord: Codable, Sendable, Equatable {
     /// Censor Mode has `false`; records from before 6.1 have none, which
     /// means yes.
     public var lockOnOpen: Bool?
+    /// How many digits the PIN has, so the lock screen can show that many
+    /// dots and check as soon as the last one is typed. Every PIN set since
+    /// 6.2 has 4. Records from before have none until the PIN is next
+    /// entered correctly. Never the digits themselves.
+    public var length: Int?
 
     public var locksOnOpen: Bool { lockOnOpen ?? true }
+    /// A PIN set before PINs were 4 digits: it still works, and Lima asks
+    /// once to set a new one.
+    public var needsNewPIN: Bool { length != AppLockPIN.length }
 }
 
 public enum AppLockPIN {
     /// About a quarter of a second on an Apple silicon Mac.
     public static let defaultRounds: UInt32 = 310_000
 
-    /// 4 to 12 digits.
+    /// Every new PIN is exactly this many digits.
+    public static let length = 4
+
+    /// Exactly 4 digits (0–9). Older PINs of 4 to 12 digits still unlock,
+    /// but a new or changed PIN must be 4.
     public static func isAcceptable(_ pin: String) -> Bool {
-        (4...12).contains(pin.count) && pin.allSatisfy { $0.isASCII && $0.isNumber }
+        pin.count == length && pin.allSatisfy { $0.isASCII && $0.isNumber }
     }
 
     public static func make(_ pin: String, rounds: UInt32 = defaultRounds, lockOnOpen: Bool = true) throws -> PINRecord {
-        guard isAcceptable(pin) else { throw KeyProviderError.recovery("a PIN is 4 to 12 digits") }
+        guard isAcceptable(pin) else { throw KeyProviderError.recovery("a PIN is 4 digits") }
+        return try seal(pin, rounds: rounds, lockOnOpen: lockOnOpen, length: pin.count)
+    }
+
+    /// The record without checking the PIN's shape: `make`, and tests that
+    /// need a PIN from before PINs were 4 digits (`length` nil).
+    static func seal(_ pin: String, rounds: UInt32, lockOnOpen: Bool, length: Int?) throws -> PINRecord {
         var salt = Data(count: 16)
         let status = salt.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 16, $0.baseAddress!) }
         guard status == errSecSuccess else { throw KeyProviderError.keychain(status) }
         return PINRecord(v: 1, salt: salt, rounds: rounds, hash: try derive(pin, salt: salt, rounds: rounds),
-                         lockOnOpen: lockOnOpen ? nil : false)
+                         lockOnOpen: lockOnOpen ? nil : false, length: length)
     }
 
     /// Compares in constant time.

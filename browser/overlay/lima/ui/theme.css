@@ -152,6 +152,34 @@
 @keyframes lima-signal-still { 0%, 83% { --lima-signal-level: 1; } 100% { --lima-signal-level: 0; } }
 @keyframes lima-signal-check-still { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
 
+/* A PIN as four dots (ui/pin-entry.sys.mjs): the lock screen, Censor Mode,
+   Settings. A hidden numeric field sits over the dots and takes the keys;
+   the digits are never drawn. */
+.lima-pin {
+  position: relative; display: inline-flex; justify-content: center; align-items: center;
+  min-block-size: 44px; padding: 0 18px; box-sizing: border-box; border-radius: 22px;
+  color: var(--lima-fg);
+}
+/* !important: forms around it (sheets, Settings) style every input. */
+.lima-pin > input.lima-pin-input {
+  position: absolute !important; inset: 0 !important; inline-size: 100% !important; block-size: 100% !important;
+  min-inline-size: 0 !important; margin: 0 !important; padding: 0 !important; border: 0 !important; box-shadow: none !important;
+  outline: none !important; background: transparent !important; opacity: 0 !important; color: transparent !important;
+  caret-color: transparent; font-size: 16px; cursor: default; z-index: 1;
+}
+.lima-pin:focus-within { box-shadow: var(--lima-focus-ring); }
+.lima-pin-dots { display: flex; gap: 18px; pointer-events: none; }
+.lima-pin-dot {
+  inline-size: 14px; block-size: 14px; border-radius: 50%; box-sizing: border-box;
+  border: 1.5px solid color-mix(in srgb, var(--lima-fg) 45%, transparent); background: transparent;
+  transition: background-color 120ms var(--lima-ease), border-color 120ms var(--lima-ease), scale 120ms var(--lima-ease);
+}
+.lima-pin-dot[filled] { background: var(--lima-fg); border-color: var(--lima-fg); scale: 1.05; }
+.lima-pin[wrong] .lima-pin-dot { border-color: var(--lima-error); background: var(--lima-error); }
+.lima-pin[disabled] { opacity: var(--lima-state-disabled, .4); }
+.lima-pin-prompt { margin: 0; font-weight: 600; text-align: center; }
+@media (prefers-reduced-motion: reduce) { .lima-pin-dot { transition: none; } }
+
 /* Personal Memory. */
 .personal-memory fieldset { display: grid; gap: 12px; padding: 0; margin: 0; border: 0; min-inline-size: 0; }
 .personal-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 12px; }

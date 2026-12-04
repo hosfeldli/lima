@@ -2,7 +2,8 @@
 """Censor Mode is locked: on at once, off only after you unlock, and saved.
 
 Turns Censor Mode on for the first time and checks the setup sheet offers a
-PIN; sets one there (Lima still opens without a PIN). Then tries every way
+PIN; sets one there by typing 4 digits twice into the dots (Lima still opens
+without a PIN). Then tries every way
 off (⌃⌘H, the ⌘K command, the sidebar menu's handler, the indicator, the
 Settings switch) and checks each one asks for the PIN and leaves Censor Mode
 on. A wrong PIN is refused with App Lock's words and the count; the right PIN
@@ -39,14 +40,25 @@ async function closeUnlock() {
   await until(() => !unlockSheet());
   await wait(150);
 }
+const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+tip.beginInputTransactionForTests(window);
+// Real key presses into the dots' hidden field: no Return, no button.
+function typeDigits(field, digits) {
+  field.focus();
+  for (const digit of digits) {
+    const event = new KeyboardEvent("", { key: digit, code: `Digit${digit}`, keyCode: 48 + Number(digit) });
+    tip.keydown(event);
+    tip.keyup(event);
+  }
+}
 async function enterPIN(pin) {
   const node = unlockSheet();
   node.querySelector(".lima-censor-message").textContent = "";
-  node.querySelector(".lima-censor-pin").value = pin;
-  node.querySelector(".lima-action-buttons .primary").click();
+  typeDigits(node.querySelector(".lima-censor-pin"), pin);
   await until(() => !unlockSheet() || node.querySelector(".lima-censor-message").textContent);
   await wait(150);
-  return { closed: !unlockSheet(), message: node.querySelector(".lima-censor-message")?.textContent ?? "" };
+  return { closed: !unlockSheet(), message: node.querySelector(".lima-censor-message")?.textContent ?? "",
+    filled: node.querySelectorAll(".lima-pin-dot[filled]").length, buttons: [...node.querySelectorAll(".lima-action-buttons button")].filter(b => !b.closest("[hidden]")).map(b => b.textContent) };
 }
 """
 
@@ -63,9 +75,23 @@ FIRST = COMMON + r"""
   result.setupText = setup?.textContent ?? null;
   setup.querySelector(".lima-action-buttons .primary").click();
   await wait(200);
-  const [first, second] = setup.querySelectorAll(".lima-censor-pin");
-  first.value = "2580"; second.value = "2580";
-  setup.querySelector(".lima-action-buttons .primary").click();
+  await wait(200);
+  const prompt = () => setup.querySelector(".lima-censor-prompt")?.textContent ?? null;
+  result.setPIN = { firstPrompt: prompt(), dots: setup.querySelectorAll(".lima-pin-dot").length };
+  // Four digits, then the same four again: no Return, no button.
+  typeDigits(setup.querySelector(".lima-censor-pin"), "2580");
+  await until(() => prompt() === "Enter it again");
+  result.setPIN.secondPrompt = prompt();
+  result.setPIN.notYetSet = !(await LimaBridge.request("security.lock.status")).pinSet;
+  result.setPIN.cleared = setup.querySelectorAll(".lima-pin-dot[filled]").length === 0;
+  // Different the second time: start over.
+  typeDigits(setup.querySelector(".lima-censor-pin"), "1111");
+  await until(() => setup.querySelector(".lima-censor-message")?.textContent);
+  await wait(500);
+  result.setPIN.mismatch = { message: setup.querySelector(".lima-censor-message").textContent, prompt: prompt() };
+  typeDigits(setup.querySelector(".lima-censor-pin"), "2580");
+  await until(() => prompt() === "Enter it again");
+  typeDigits(setup.querySelector(".lima-censor-pin"), "2580");
   await until(() => !sheet("lima-censor-setup"));
   const status = await LimaBridge.request("security.lock.status");
   result.pin = { pinSet: status.pinSet, opensWithoutPIN: !status.enabled, method: Services.prefs.getStringPref(CENSOR_PREFS.method, "") };
@@ -194,6 +220,11 @@ def main(app, shots=None):
             else:
                 if not (first["startsOff"] and first["onAtOnce"] and "PIN" in (first["setupText"] or "")):
                     problems.append(f"turning on, and the first-time sheet: {first}")
+                set_pin = first["setPIN"]
+                if not (set_pin["firstPrompt"] == "Enter a 4-digit PIN" and set_pin["dots"] == 4 and set_pin["secondPrompt"] == "Enter it again"
+                        and set_pin["notYetSet"] and set_pin["cleared"] and "didn't match" in set_pin["mismatch"]["message"]
+                        and set_pin["mismatch"]["prompt"] == "Enter a 4-digit PIN"):
+                    problems.append(f"setting a PIN is four dots, twice: {set_pin}")
                 if first["pin"] != {"pinSet": True, "opensWithoutPIN": True, "method": "pin"}:
                     problems.append(f"the PIN set for Censor Mode: {first['pin']}")
                 for name in ("shortcut", "command", "indicator", "sidebar"):
@@ -202,7 +233,8 @@ def main(app, shots=None):
                         problems.append(f"{name} should ask for the PIN and stay on: {way}")
                 if not (first["ways"]["settingsAsked"] and first["ways"]["settingsStillOn"]):
                     problems.append(f"the Settings switch should ask too: {first['ways']}")
-                if not (unlock["wrong"]["message"].startswith("Wrong PIN") and unlock["wrongStillOn"]):
+                if not (unlock["wrong"]["message"].startswith("Wrong PIN") and unlock["wrongStillOn"] and unlock["wrong"]["filled"] == 0
+                        and "Unlock" not in unlock["wrong"]["buttons"]):
                     problems.append(f"a wrong PIN: {unlock['wrong']}")
                 if not (unlock["right"]["closed"] and unlock["off"] and unlock["method"] == "pin" and unlock["prefsHoldNoPIN"]
                         and unlock["settingsAnswer"].get("on") is False):

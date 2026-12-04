@@ -4,12 +4,14 @@ import Testing
 @testable import LimaStorage
 
 @Test func pinIsStoredOnlyAsASaltedSlowHash() throws {
-    let record = try AppLockPIN.make("482916", rounds: 1_000)
+    let record = try AppLockPIN.make("4829", rounds: 1_000)
     #expect(record.salt.count == 16 && record.hash.count == 32 && record.rounds == 1_000)
+    // Its length is kept (for the dots), never its digits.
+    #expect(record.length == 4 && !record.needsNewPIN)
     let encoded = try JSONEncoder().encode(record)
-    #expect(encoded.range(of: Data("482916".utf8)) == nil)
+    #expect(encoded.range(of: Data("4829".utf8)) == nil)
     // Same PIN, new salt: a different hash.
-    let again = try AppLockPIN.make("482916", rounds: 1_000)
+    let again = try AppLockPIN.make("4829", rounds: 1_000)
     #expect(again.hash != record.hash)
     #expect(AppLockPIN.defaultRounds >= 300_000)
 }
@@ -25,14 +27,29 @@ import Testing
     #expect(!AppLockPIN.verify("0731", against: damaged))
 }
 
-@Test func pinMustBeFourToTwelveDigits() {
+@Test func aNewPINMustBeExactlyFourDigits() {
     #expect(AppLockPIN.isAcceptable("1234"))
-    #expect(AppLockPIN.isAcceptable("123456789012"))
+    #expect(AppLockPIN.isAcceptable("0000"))
     #expect(!AppLockPIN.isAcceptable("123"))
-    #expect(!AppLockPIN.isAcceptable("1234567890123"))
+    #expect(!AppLockPIN.isAcceptable("12345"))
+    #expect(!AppLockPIN.isAcceptable("123456789012"))
     #expect(!AppLockPIN.isAcceptable("12a4"))
+    #expect(!AppLockPIN.isAcceptable("12 4"))
     #expect(!AppLockPIN.isAcceptable("١٢٣٤"))
     #expect(throws: KeyProviderError.self) { try AppLockPIN.make("12") }
+    #expect(throws: KeyProviderError.self) { try AppLockPIN.make("123456") }
+}
+
+@Test func aPINFromBeforeFourDigitsStillVerifies() throws {
+    // Saved by an earlier Lima: six digits, and no length on the record.
+    let old = try AppLockPIN.seal("482916", rounds: 1_000, lockOnOpen: true, length: nil)
+    #expect(old.length == nil && old.needsNewPIN)
+    #expect(AppLockPIN.verify("482916", against: old))
+    #expect(!AppLockPIN.verify("4829", against: old))
+    // A record written before `length` existed still decodes.
+    let json = #"{"v":1,"salt":"\#(old.salt.base64EncodedString())","rounds":1000,"hash":"\#(old.hash.base64EncodedString())"}"#
+    let decoded = try JSONDecoder().decode(PINRecord.self, from: Data(json.utf8))
+    #expect(decoded.length == nil && AppLockPIN.verify("482916", against: decoded))
 }
 
 @Test func wrongPINsWaitLongerAfterFourFreeTries() {
