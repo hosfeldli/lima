@@ -26,7 +26,7 @@ Note the macOS version, Lima version and anything that differs. `browser/tests/s
 
 ### Hardware acceptance
 
-Use dedicated test profiles and explicit device consent. Serve the [local media test page](../../browser/tests/media_hardware.html) from a server bound to `127.0.0.1`. A loopback web origin can exercise permission prompts without a certificate or an outside service. Record the macOS version, app version and signer, site, observed prompt, and result. Keep site credentials, recordings and raw Console logs out of the repository.
+Use dedicated test profiles and explicit device consent. `python3 browser/tests/hardware_session.py <signed Lima.app>` opens the app in a disposable profile on the [local media test page](../../browser/tests/media_hardware.html), served from `127.0.0.1`, walks through the items below and saves a JSON record with the macOS version, app version and signer. A loopback web origin can exercise permission prompts without a certificate or an outside service. Record the macOS version, app version and signer, site, observed prompt, and result. Keep site credentials, recordings and raw Console logs out of the repository.
 
 - [ ] Verify a fresh install with Meet, Zoom web, Teams web, Discord, Slack huddles, and a WebRTC test page.
 - [ ] Upgrade from a self-signed build and from 5.0.24. Verify camera and microphone access and the reset recovery where needed.
@@ -40,7 +40,7 @@ The packaging check follows Apple's requirement for usage descriptions and the c
 
 ## 2. Browser parity and runtime retirement
 
-- [ ] Audit browser overrides, give each retained override a reason, and cover standard windows, menus, shortcuts, navigation, downloads, media, extensions, and error pages in packaged release tests. The [override audit](browser-overrides.md) is done against Zen as the baseline. `browser_parity.py` covers shortcuts, the menu bar, address-field flows and context menus. Downloads, media, extensions and error pages are still to do.
+- [x] Audit browser overrides, give each retained override a reason, and cover standard windows, menus, shortcuts, navigation, downloads, media, extensions, and error pages in packaged release tests. The [override audit](browser-overrides.md) is done against Zen as the baseline. `browser_parity.py` covers shortcuts, the menu bar, address-field flows and context menus; `browser_features.py` (2026-12-03) covers downloads (progress, failure, Retry, Show in Finder), a local test add-on, audio, mute and Picture-in-Picture, and the offline, DNS, refused-connection and certificate error pages. Both run on the signed release build.
 - [x] Make Mini Lima opt-in and restore upstream link and Find behavior. Reserve Option-Command-N for Quick Note and Option-Command-S for Notebook capture. Command-Space runs the same command as Command-T.
 - [ ] Add per-site and global permission controls that build on Gecko permissions.
 - [x] Offer legacy conversation and activity exports, then retire activity recording and remove the unused native integrations and agent services. The runtime no longer builds LimaAgentSupervisor, chat, the Orchestrator, schedules, Autonomous mode, workspace services, Messages, Google Workspace or dictation. A one-time bar offers the activity export before deleting it, and a one-time sheet points agent users to MCP. Swift tests cover both exports, the deletion and the read-only workspace migration.

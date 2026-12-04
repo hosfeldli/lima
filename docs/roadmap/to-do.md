@@ -65,7 +65,12 @@ condensed to its items.
 ### Release reliability (from the roadmap review)
 - [x] CI: run every unit test instead of a stale list (6.0.1)
 - [x] Block publishing when required regression tests fail (release.yml runs the unit tests and core packaged tests on the signed build before staging)
-- [ ] Camera, microphone, screen sharing and call recovery verified on physical Macs with signed builds
+- [ ] Camera, microphone, screen sharing and call recovery verified on physical Macs with signed builds (harness ready: `browser/tests/hardware_session.py`; needs a person)
+- [x] Browser parity tests for downloads, extensions, media and error pages (`browser_features.py`, on the signed build)
+- [x] Legacy data checked against 20 synthetic Lima 4/5 profiles (`LegacyProfilesTests.swift`)
+- [x] Crash recovery and storage fault injection (`crash_recovery.py`, `FaultInjectionTests.swift`)
+- [x] Performance budgets, machine-calibrated, gate releases (`perf_budgets.py`; M1 Air run needs a person)
+- [x] Documentation consistency: DESIGN.md describes Lima 6; Lima 5's interface archived
 - [x] Validation checklist says the Notes editor is the default
 
 
@@ -86,5 +91,5 @@ condensed to its items.
 - [ ] Google sign-in (OAuth) with a client Liam registers, so badges and Today work without Gmail/Calendar tabs open; keep tab reading as the fallback
 - [ ] Clipboard history on ⌃⌘V everywhere (Lima and other apps); help, ⌘K and Settings updated
 - [ ] Work through every area of the roadmap review, in rounds
-- [ ] Remove or rewrite the stale `browser/tests/sidebar-bench.py` (calls the retired workspace.create)
-- [ ] Physical-Mac checks: calls, ⌘Space bringing Lima forward, Screen Recording and Touch ID prompts, Dock animation, real Spotify/Apple Music tempo
+- [x] Remove or rewrite the stale `browser/tests/sidebar-bench.py` (replaced by `perf_budgets.py`)
+- [ ] Physical-Mac checks: calls, ⌘Space bringing Lima forward, Screen Recording and Touch ID prompts, Dock animation, real Spotify/Apple Music tempo (all listed in `hardware_session.py`, which records the results)
