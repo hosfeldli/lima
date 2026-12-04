@@ -46,9 +46,34 @@ function compactManager() {
   return windows()[0]?.gZenCompactModeManager ?? null;
 }
 
+/* Zen ignores a change while compact mode is still animating (so a
+ * button can't be spammed). Ending a session right after starting it, as
+ * the start toast's Undo does, or on a busy Mac, would then leave compact
+ * mode on, so the change waits for the animation to finish. The last
+ * request wins. */
+let wantCompact = null;
+
 function setCompact(on) {
-  const manager = compactManager();
-  try { if (manager && manager.preference !== on) manager.preference = on; } catch (error) { Cu.reportError(error); }
+  const win = windows()[0];
+  const manager = win?.gZenCompactModeManager;
+  if (!manager) return;
+  const root = win.document.documentElement;
+  const first = wantCompact === null;
+  wantCompact = on;
+  if (!first) return;
+  let tries = 0;
+  const settle = () => {
+    if (win.closed) { wantCompact = null; return; }
+    // At most 5 seconds; Zen's animation takes well under one.
+    if (root.hasAttribute("zen-compact-animating") && tries++ < 100) {
+      win.setTimeout(settle, 50);
+      return;
+    }
+    const value = wantCompact;
+    wantCompact = null;
+    try { if (manager.preference !== value) manager.preference = value; } catch (error) { Cu.reportError(error); }
+  };
+  settle();
 }
 
 /* Web notifications pause the way Firefox's own "Pause notifications"
