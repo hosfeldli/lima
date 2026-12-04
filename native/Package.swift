@@ -18,6 +18,9 @@ let package = Package(
         .target(name: "LimaNotes", dependencies: ["LimaStorage"]),
         .target(name: "LimaSearch"),
         .target(name: "LimaContext", dependencies: ["LimaStorage"]),
+        // Apple Shortcuts actions (App Intents). Imports nothing of Lima's so the
+        // repack can extract its metadata on its own (browser/scripts/repack.sh).
+        .target(name: "LimaShortcuts"),
         .target(
             name: "LimaRuntime",
             dependencies: ["LimaProtocol", "LimaAuthorization", "LimaStorage",
@@ -26,7 +29,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "LimaHost",
-            dependencies: ["LimaRuntime", "LimaProtocol", "LimaAuthorization"],
+            dependencies: ["LimaRuntime", "LimaProtocol", "LimaAuthorization", "LimaShortcuts"],
             exclude: ["Support"],
             linkerSettings: [.unsafeFlags(["-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__info_plist",
                                            "-Xlinker", Context.packageDirectory + "/Sources/LimaHost/Support/Info.plist"])]

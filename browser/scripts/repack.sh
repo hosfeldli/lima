@@ -223,6 +223,18 @@ plutil -insert CFBundleName -string "$DISPLAY_NAME Helper" "$HELPER_PLIST"
 plutil -insert CFBundlePackageType -string APPL "$HELPER_PLIST"
 plutil -insert CFBundleInfoDictionaryVersion -string 6.0 "$HELPER_PLIST"
 plutil -insert LSUIElement -bool true "$HELPER_PLIST"
+# Apple Shortcuts lists Lima's actions under the helper (macOS starts it to
+# run them), so it carries Lima's name, icon and version, and the App
+# Intents metadata Xcode would normally extract (browser/scripts/app_intents.sh).
+plutil -insert CFBundleDisplayName -string "$DISPLAY_NAME" "$HELPER_PLIST"
+plutil -insert CFBundleShortVersionString -string "$VERSION" "$HELPER_PLIST"
+plutil -insert CFBundleVersion -string "$BUILD_NUMBER" "$HELPER_PLIST"
+plutil -insert CFBundleIconFile -string lima.icns "$HELPER_PLIST"
+plutil -insert LSMinimumSystemVersion -string 14.0 "$HELPER_PLIST"
+mkdir -p "$HELPER/Contents/Resources"
+cp "$R/lima.icns" "$HELPER/Contents/Resources/lima.icns"
+"$BROWSER/scripts/app_intents.sh" "$ROOT/native/Sources/LimaShortcuts" "$HELPER/Contents/MacOS/lima-host" "$HELPER/Contents/Resources" \
+  || echo "warning: Lima's Apple Shortcuts actions weren't added (App Intents metadata failed)" >&2
 mkdir -p "$R/lima-runtime"
 cp "$ROOT/native/Sources/LimaRuntime/Resources/emoji-test.txt" "$R/lima-runtime/"
 

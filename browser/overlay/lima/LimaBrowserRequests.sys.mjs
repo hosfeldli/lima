@@ -6,6 +6,7 @@ const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
+  runShortcutAction: "resource://lima/LimaShortcutActions.sys.mjs",
 });
 
 const noteRequests = {
@@ -20,6 +21,7 @@ async function answer(request) {
     .find(window => !window.limaMini && !lazy.PrivateBrowsingUtils.isWindowPrivate(window));
   if (!win) throw new Error("Open a regular Lima window.");
   if (Object.hasOwn(noteRequests, request.kind)) return noteRequests[request.kind](request);
+  if (request.kind === "shortcut") return { message: await lazy.runShortcutAction(win, request) };
   if (LimaMCPTools.handles(request.kind)) return LimaMCPTools.answer(request);
   throw new Error("This browser request has been retired.");
 }

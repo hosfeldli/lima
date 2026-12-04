@@ -8,6 +8,16 @@ import LimaProtocol
 enum SecurityPolicy {
     static func check(_ method: String, context: CallContext, runtime: Runtime) async throws {
         guard context.origin != .browser else { return }
+        // Apple Shortcuts reach only the actions Lima offers to Shortcuts.
+        if context.origin == .shortcuts {
+            guard Runtime.shortcutsEntryMethods.contains(method) else {
+                throw BridgeError(.notAuthorized, "Shortcuts can use only Lima's Shortcuts actions.")
+            }
+            if method == "shortcuts.run", runtime.appLock.isLocked {
+                throw BridgeError(.notAuthorized, "Lima is locked. Unlock Lima on your Mac to continue.")
+            }
+            return
+        }
         guard context.origin == .mcp, Runtime.mcpEntryMethods.contains(method) else {
             if let denial = MCPHardDenial.forMethod(method) { throw denial.error }
             throw BridgeError(.notAuthorized, "Apps connected to Lima can use only Lima's MCP tools.")

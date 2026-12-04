@@ -131,6 +131,7 @@ public final class Runtime: @unchecked Sendable {
         registerExtraction()
         registerBrowsingRewind()
         registerAutomations()
+        registerShortcutActions()
         registerCalendar()
         registerLiveValues()
         registerSystemSettings()
