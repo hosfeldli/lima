@@ -104,6 +104,7 @@ condensed to its items.
 - Public wording: "No generative AI; Cleanup can use your Mac's on-device language model."
 - The whole roadmap review (`roadmap-review-2026-12-03.md`) is in scope, worked in rounds.
 - 6.1 ships only after all development is complete.
+- Connected AI apps (MCP): read tabs, pages, notes and history, and create or edit notes, canvases and research boards. They never control the browser: no opening, closing, moving, switching or clicking tabs, no organizing folders, Cleanup or Clear All. No access to files on the Mac. (Decided 2026-12-04.)
 
 ## Next (from the decisions)
 
