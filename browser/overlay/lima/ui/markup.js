@@ -114,6 +114,8 @@ export function markupEditor(png, { onChange = () => {} } = {}) {
   const toolbar = el("div", { class: "markup-toolbar", role: "toolbar", "aria-label": "Mark up" }, buttons, el("span", { class: "markup-gap" }), undo, hint);
   const stage = el("div", { class: "markup-stage" }, canvas);
   const node = el("div", { class: "markup" }, toolbar, stage);
+  // Tests read the editor from its node.
+  node.limaMarkup = { exportPNG: () => exportPNG(), choose: id => choose(id) };
 
   const HINTS = { crop: "Drag to choose what to keep.", redact: "Drag over anything private. It's blacked out for good when you copy or save.",
     text: "Click where the words go.", number: "Click to add the next number." };
@@ -165,7 +167,7 @@ export function markupEditor(png, { onChange = () => {} } = {}) {
       return;
     }
     if (tool === "text") { askText(event, at); return; }
-    canvas.setPointerCapture(event.pointerId);
+    try { canvas.setPointerCapture(event.pointerId); } catch {}
     draft = { tool, x1: at.x, y1: at.y, x2: at.x, y2: at.y };
   });
   canvas.addEventListener("pointermove", event => {
