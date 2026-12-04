@@ -135,12 +135,12 @@ The full text is in `requests-2026-12-04.md`. Its decision changes supersede ear
 - **Ad blocking:** on by default, using uBlock Origin built in (Liam's choice).
 
 Items:
-- [ ] Hang watchdog and report, and a 6.0 → 6.1 update test that nothing restarts in a loop. Needs the frozen Mac's details and a `spindump` from Liam.
-- [ ] Location: the entitlement on both binaries (the build fails without it), Core Location, the site panel and the blocking bar, and `hardware_session.py`.
-- [ ] Google through `gws`, run entirely by Lima.
+- [x] Hang watchdog and report, and a 6.0 → 6.1 update test that nothing restarts in a loop. Needs the frozen Mac's details and a `spindump` from Liam. (Runtime pings every 2 s, a local report after 10 s in Settings → Help with the running Lima work, its JS stack and optional sampled frames; `test_previous_update.sh --previous 6.0.2` watches every process for restarts. Still needs the frozen Mac's spindump.)
+- [x] Location: the entitlement on both binaries (the build fails without it), Core Location, the site panel and the blocking bar, and `hardware_session.py`. (`location_access.py`; macOS's real prompt needs a person.)
+- [x] Google through `gws`, run entirely by Lima. (Bundled gws 0.22.5, Apache-2.0, or a checked download with progress; the sign-in sheet; fixed read-only commands; Sign Out; OAuth under Advanced. gws itself still needs a Google client on the Mac: see roadmap-status.md.)
 - [ ] MCP: one switch, one disclaimer, one-click installs, the three-part Integrations page.
 - [ ] One Lima Search surface; the tutorial on demand; coach-mark Welcome Tour.
-- [ ] Censor Mode locked (unlock to turn off, remembers the method, survives restart).
+- [x] Censor Mode locked (unlock to turn off, remembers the method, survives restart). (PIN, Touch ID or Mac password on every way off; first-time PIN sheet; `censor_locked.py`.)
 - [ ] Shift-click opens Glance (it grows from the link).
 - [ ] Document viewers (Word, Excel, slides, Markdown, EPUB, HEIC, code, ZIP) with one viewer bar, and the file types registered.
 - [ ] Built-in ad blocking (uBlock Origin), with "Ads blocked" in the site panel and parity checks.

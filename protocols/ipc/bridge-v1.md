@@ -50,12 +50,14 @@ All `security.lock.*` methods are browser-origin only. The browser (`LimaAppLock
 
 | Method | Params | Result |
 |---|---|---|
-| `security.lock.status` | — | `{ enabled, locked, biometrics, wait, failures, attemptsBeforeWait }` |
+| `security.lock.status` | — | `{ enabled, pinSet, locked, biometrics, wait, failures, attemptsBeforeWait }`. `enabled`: Lima asks for the PIN when it opens; `pinSet`: a PIN exists (possibly only for Censor Mode) |
 | `security.lock.lock` | — | status. Locks when a PIN is set |
 | `security.lock.verify` | `{ pin }` | `{ ok, wait, attemptsBeforeWait }`; unlocks on a match. `not_authorized` while a wait runs |
 | `security.lock.release` | — | status. The browser confirmed Touch ID or the Mac password (macOS's prompt): unlocks and clears wrong tries |
-| `security.lock.setPIN` | `{ pin, current? }` | status. 4–12 digits; `current` is required to change an existing PIN |
-| `security.lock.disable` | `{ pin }` or `{ deviceOwner: true }` | status |
+| `security.lock.setPIN` | `{ pin, current?, lockOnOpen? }` | status. 4–12 digits; `current` is required to change an existing PIN. `lockOnOpen: false` (Censor Mode's sheet) sets a PIN that doesn't lock Lima when it opens; omitted keeps the existing record's choice (new PINs lock) |
+| `security.lock.check` | `{ pin }` or `{ deviceOwner: true }` | `{ ok, wait, attemptsBeforeWait }`. Checks the PIN without unlocking or locking anything (turning Censor Mode off); wrong tries count and wait like `verify`. `deviceOwner` (macOS confirmed it's you) clears wrong tries |
+| `security.lock.requireOnOpen` | `{ pin, on? }` or `{ deviceOwner: true, on? }` | status. Turns asking for an existing PIN when Lima opens on or off |
+| `security.lock.disable` | `{ pin }` or `{ deviceOwner: true }` | status. Deletes the PIN (both uses) |
 
 The runtime starts locked when a PIN is set and locks again when its last browser connection closes. While it's locked, `mcp.tool` fails with `not_authorized` ("Lima is locked…"), so connected apps wait.
 
@@ -125,6 +127,14 @@ Notebook methods added in 6.1, all browser only:
 - Web highlights: `highlights.pages` → addresses with highlights; `highlights.list { page? }`; `highlights.put { highlight: { id, page, title, exact, prefix, suffix, start, end, color, note, createdAt, modifiedAt } }` (http(s) pages only, passages up to 10,000 characters); `highlights.delete { id }`. Each change broadcasts `highlights.changed { page }`.
 - `storage.verifySnapshot { name }` → `{ ok, records, unreadable, notes, attachments, missingAttachments }`, read-only.
 - `shortcuts.quickNote { value? }` reads or sets the global Quick Note shortcut ("" is off, the default); pressing it calls `note.summon`, which brings Lima forward and broadcasts `ui.quickNote`.
+
+### Freeze reports (hang watchdog)
+
+While a browser connection is identified, the runtime sends it the event `host.ping { seq, at }` every 2 s (no timer runs without one; a pause in the runtime itself longer than the 10 s limit, such as sleep, restarts the count). The browser answers from its main thread with `diagnostics.pong { seq }` → `{ report }`. After 10 s without an answer (`LIMA_HANG_SECONDS` in tests) the runtime writes `hang-<stamp>.json` (0600) in `~/Library/Logs/Lima/Hangs` (`LIMA_LOG_DIR`), keeping the newest 10. When the next answer comes, `report` names that file and the browser adds `diagnostics.hangDetails { id, details }` (≤ 200 KB): the Lima work running, with JS stacks, how late the ping arrived, and sampled main-thread JS frames if `lima.diagnostics.sampleFreezes` is on. `diagnostics.breadcrumb { kind, name }` records a command or shortcut name; the runtime also notes the names of the browser's own requests. `diagnostics.hangs` lists reports and `diagnostics.deleteHangs { id? }` deletes one or all. All browser-origin only; Lima pages reach them through Settings (`browser` request `hangReports`). Reports carry names, versions and process figures, never addresses, titles or input.
+
+### Google through gws
+
+`google.cli.status` → `{ installed, source ("bundled", "managed" or "override"), version, signedIn, account, clientConfigured, signingIn }`. `google.cli.install` downloads the pinned release when Lima.app has none (SHA-256 checked), broadcasting `google.cli.progress { received, total }`. `google.cli.signIn` runs `gws auth login --scopes gmail.readonly,calendar.readonly` and returns `{ url }` (an `https://accounts.google.com/` address gws printed); when gws exits the runtime broadcasts `google.cli.signedIn` (status, plus `error` and `noClient` on failure). `google.cli.cancel` stops it; `google.cli.signOut` runs `gws auth logout`. `google.cli.read` runs only the fixed read-only commands and returns `{ label, messages, events }` in Google's API shapes (`not_authorized` when signed out). All browser-origin only; MCP can't reach them. `LIMA_GWS_PATH` points the runtime at another gws (tests).
 
 ### Global shortcuts and screen text
 

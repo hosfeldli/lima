@@ -72,6 +72,7 @@ ui-test: browser
 	python3 browser/tests/brand_motion.py build/Lima.app
 	python3 browser/tests/google_today.py build/Lima.app
 	python3 browser/tests/google_signin.py build/Lima.app
+	python3 browser/tests/google_gws.py build/Lima.app
 	python3 browser/tests/glance_popups.py build/Lima.app
 	python3 browser/tests/browsing_extras.py build/Lima.app
 	python3 browser/tests/context_menus.py build/Lima.app
@@ -81,6 +82,10 @@ ui-test: browser
 	python3 browser/tests/sidebar_popups.py build/Lima.app
 	python3 browser/tests/app_lock.py build/Lima.app
 	python3 browser/tests/censor_mode.py build/Lima.app
+	python3 browser/tests/censor_locked.py build/Lima.app
+	python3 browser/tests/location_access.py build/Lima.app
+	python3 browser/tests/forget_on_close.py build/Lima.app
+	python3 browser/tests/hang_watchdog.py build/Lima.app
 	python3 browser/tests/recipe_import.py build/Lima.app
 	python3 browser/tests/keyboard_focus.py build/Lima.app
 	python3 browser/tests/settings_controls.py build/Lima.app
