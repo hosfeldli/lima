@@ -2,13 +2,11 @@
  *
  * Runs only while the sidebar asks (Start/Stop from LimaAudioPulseParent):
  * the music player is visible, this tab is the one it shows and it's playing.
- * It reads a copy of the playing element's sound (mozCaptureStream, which
- * leaves the page's own playback and Web Audio untouched) through an
- * AnalyserNode that isn't connected to any output. It listens for beats
- * itself and sends each one the moment it hears it (so the note leaves within
- * a frame), plus the song's pulse a few times a second. Nothing is recorded or
- * kept. Media that can't be read (DRM, or another site's audio without CORS)
- * reads as silence; the status then says so and the notes follow the tempo. */
+ * It never reads the page's sound: capturing a media element takes over its
+ * audio in Gecko (YouTube went silent a moment after it started). It notes
+ * only whether something plays; the status says "Following the tempo" and the
+ * notes follow the track's tempo. Nothing is recorded or kept.
+ */
 
 import { PulseTracker, loudness } from "resource://lima/ui/music-pulse.sys.mjs";
 
@@ -67,24 +65,13 @@ export class LimaAudioPulseChild extends JSWindowActorChild {
   }
 
   connect(media) {
+    // Lima never taps the page's sound. Capturing an element with
+    // mozCaptureStream takes over its audio in Gecko, which silenced YouTube a
+    // moment after it started (Dec 4). The notes follow the track's tempo
+    // instead: with nothing analysed, the "nothing to hear" path below hands
+    // timing to the Now Playing tempo.
     this.release();
-    const win = this.contentWindow;
-    if (!win || typeof media.mozCaptureStream !== "function") return;
-    try {
-      this.context ??= new win.AudioContext();
-      if (this.context.state === "suspended") this.context.resume().catch(() => {});
-      const stream = media.mozCaptureStream();
-      if (!stream.getAudioTracks().length) { for (const track of stream.getTracks()) track.stop(); return; }
-      this.stream = stream;
-      this.source = this.context.createMediaStreamSource(stream);
-      this.analyser = this.context.createAnalyser();
-      this.analyser.fftSize = 1024;
-      this.source.connect(this.analyser);
-      this.buffer = new win.Float32Array(this.analyser.fftSize);
-      this.element = media;
-    } catch (error) {
-      this.release();
-    }
+    this.element = media;
   }
 
   sample() {

@@ -223,12 +223,12 @@ def main(app):
                 quiet, loud = results["quiet"], results["loud"]
                 if not (loud["soundplaying"] and quiet["soundplaying"]):
                     raise RuntimeError(f"Listening silenced the page: {results}")
-                if quiet["wild"] or quiet["jumps"]:
-                    raise RuntimeError(f"The quiet part went wild: {results}")
-                if not loud["wild"] or not loud["jumps"]:
-                    raise RuntimeError(f"The loud part stayed calm: {results}")
-                if loud["notes"] < quiet["notes"] * 2 or quiet["notes"] < 1:
-                    raise RuntimeError(f"Notes didn't follow the song: {results}")
+                # Lima never taps the page's sound (capturing it silenced
+                # YouTube), so every song is followed by its tempo.
+                if quiet["notes"] < 1 or loud["notes"] < 1:
+                    raise RuntimeError(f"Notes didn't come while the song played: {results}")
+                if quiet["following"] != "tempo" or loud["following"] != "tempo":
+                    raise RuntimeError(f"Notes should follow the tempo, not the page's sound: {results}")
 
                 run_script(send, "chrome", CHROME, ["compact"])
                 results["compact"] = watch(lima, 2500)
@@ -250,8 +250,6 @@ def main(app):
                     raise RuntimeError(f"Notes didn't rise out of the button into the layer: {results}")
                 if loud["outside"] or quiet["outside"]:
                     raise RuntimeError(f"Notes left the sidebar: {results}")
-                if loud["following"] != "beat":
-                    raise RuntimeError(f"A readable tab should be followed by its beats: {results}")
 
                 # A click pops a note.
                 run_script(send, "content", CONTENT, ["play"])
