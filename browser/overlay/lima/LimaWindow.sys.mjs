@@ -35,6 +35,13 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaSplitScroll: "resource://lima/LimaSplitScroll.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
+  LimaTabStates: "resource://lima/LimaTabStates.sys.mjs",
+  LimaSidebarFind: "resource://lima/LimaSidebarFind.sys.mjs",
+  LimaTabSwitcher: "resource://lima/LimaTabSwitcher.sys.mjs",
+  LimaSpeculative: "resource://lima/LimaSpeculative.sys.mjs",
+  LimaPower: "resource://lima/LimaPower.sys.mjs",
+  LimaHaptics: "resource://lima/LimaHaptics.sys.mjs",
+  LimaFolderSuggest: "resource://lima/LimaFolderSuggest.sys.mjs",
 });
 
 export const LimaWindow = {
@@ -87,6 +94,15 @@ export const LimaWindow = {
     try { lazy.LimaPasteTab.install(win); } catch (error) { Services.console.logStringMessage(`[lima] paste to tab: ${error}`); }
     try { lazy.installTabPreview(win); lazy.LimaSplitScroll.install(win); } catch (error) { Services.console.logStringMessage(`[lima] previews and split scroll: ${error}`); }
     lazy.installSidebarRows(win, { privateWindow: lazy.PrivateBrowsingUtils.isWindowPrivate(win) });
+    // Sidebar, tabs and motion (round 6): row states, find, the recent-tabs
+    // switcher, pre-connecting, energy and power, trackpad taps, and
+    // learned folder suggestions.
+    for (const [name, install] of [["row states", () => lazy.LimaTabStates.install(win)], ["sidebar find", () => lazy.LimaSidebarFind.install(win)],
+      ["tab switcher", () => lazy.LimaTabSwitcher.install(win)], ["speculative", () => lazy.LimaSpeculative.install(win)],
+      ["power", () => lazy.LimaPower.install(win)], ["haptics", () => lazy.LimaHaptics.install(win)],
+      ["folder suggestions", () => lazy.LimaFolderSuggest.install(win)]]) {
+      try { install(); } catch (error) { Services.console.logStringMessage(`[lima] ${name}: ${error}`); }
+    }
     // Tab size (Settings → General → Tabs): row height, with the label scaled to match.
     const applyTabSize = () => {
       const height = Math.max(22, Math.min(40, Services.prefs.getIntPref("lima.tabs.height", 28)));

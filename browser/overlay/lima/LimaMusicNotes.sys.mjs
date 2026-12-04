@@ -24,6 +24,7 @@ import { DEFAULT_BPM, noteScale, notePlan, trackPulse } from "resource://lima-ui
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   watchTabAudio: "resource://lima/actors/LimaAudioPulseParent.sys.mjs",
+  LimaPower: "resource://lima/LimaPower.sys.mjs",
 });
 
 const HTML = "http://www.w3.org/1999/xhtml";
@@ -65,7 +66,8 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
 
   function live() {
     const current = state();
-    return current.playing && music.dataset.personality === "full" && !reducedMotion.matches && !doc.hidden
+    // Paused on battery or in Low Power Mode (LimaPower).
+    return current.playing && music.dataset.personality === "full" && !reducedMotion.matches && !doc.hidden && !lazy.LimaPower.saving()
       && !music.hidden && sidebarShown() && !!button()?.checkVisibility?.();
   }
 

@@ -8,6 +8,7 @@
  * call never closes. Snoozed tabs aren't Browsing Rewind's closed tabs. */
 import { dueSnoozes, MAX_SNOOZED, nextCheck, snoozeChoices, snoozeRecord, wakeLabel } from "resource://lima-ui/snooze.sys.mjs";
 import { LimaZen } from "resource://lima/LimaZenAdapter.sys.mjs";
+import { LimaSignal } from "resource://lima/LimaSignal.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -72,8 +73,16 @@ function reopen(win, item) {
   if (item.state?.entries?.length) {
     try { lazy.SessionStore.setTabState(tab, { ...item.state, groupId: undefined, hidden: false, pinned: false }); } catch {}
   }
+  // Back from snooze: its row glows (the signal light's steady strength) and
+  // carries the snoozed badge until you get to it.
   tab.setAttribute("lima-woke", "");
-  win.setTimeout(() => tab.removeAttribute("lima-woke"), 2400);
+  win.requestAnimationFrame(() => LimaSignal.glow(tab, { until: () => tab.selected || !tab.isConnected }));
+  const clear = event => {
+    if (event.target !== tab) return;
+    tab.removeAttribute("lima-woke");
+    win.gBrowser.tabContainer.removeEventListener("TabSelect", clear);
+  };
+  win.gBrowser.tabContainer.addEventListener("TabSelect", clear);
   return tab;
 }
 

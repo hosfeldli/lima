@@ -46,7 +46,12 @@ const done = arguments[arguments.length - 1];
   const folders = () => document.querySelectorAll("zen-folder").length;
   for (let i = 0; i < 300 && expected && (tabs() < expected.tabs || folders() < expected.folders); i++) await sleep(100);
   const restored = Date.now();
+  // When the sidebar first showed rows: the rows kept at the last quit
+  // (LimaFirstPaint), or the real ones when there was nothing to stand in.
+  const firstRows = window.limaFirstRowsAt ? Math.round(window.limaFirstRowsAt - info.process.getTime()) : null;
   done({
+    firstRowsMs: firstRows ?? Math.round(restored - info.process.getTime()),
+    keptRowsShown: !!window.limaFirstRowsPlaceholder,
     firstPaintMs: since(info.firstPaint),
     sessionRestoredMs: since(info.sessionRestored),
     sidebarReadyMs: Math.round(sidebar - info.process.getTime()),
@@ -141,6 +146,9 @@ def main():
         restored = report["restored"]
         if restored["tabs"] < args.tabs or restored["folders"] < args.folders:
             raise SystemExit(f"The session didn't come back: {restored['tabs']} tabs, {restored['folders']} folders")
+        # Instant first paint: the kept rows show before the session is back.
+        if not restored.get("keptRowsShown"):
+            raise SystemExit("The sidebar's kept rows didn't show on restore")
         # Loose budgets: a regression this large is a real one, even on a busy Mac.
         if restored["idleCPUPercent"] > 10:
             raise SystemExit(f"Idle CPU {restored['idleCPUPercent']}% is over the 10% budget")

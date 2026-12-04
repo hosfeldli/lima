@@ -141,25 +141,28 @@ Items:
 - [x] MCP: one switch, one disclaimer, one-click installs, the three-part Integrations page (no sheets; 6.1.0 sign-offs turn the switch on and presets become limits; Disconnect and Block on each row; activity by day with chips; Advanced holds limits, signers and older servers)
 - [ ] One Lima Search surface; the tutorial on demand; coach-mark Welcome Tour.
 - [x] Censor Mode locked (unlock to turn off, remembers the method, survives restart). (PIN, Touch ID or Mac password on every way off; first-time PIN sheet; `censor_locked.py`.)
-- [ ] Shift-click opens Glance (it grows from the link).
+- [x] Shift-click opens Glance (it grows from the link). Zen's own ⇧ key, kept by Lima as a setting (Browsing → Advanced); Glance grows from the link and shrinks back; ⌘-click and ⌥-click unchanged (`tabs_sidebar.py`).
 - [ ] Document viewers (Word, Excel, slides, Markdown, EPUB, HEIC, code, ZIP) with one viewer bar, and the file types registered.
 - [ ] Built-in ad blocking (uBlock Origin), with "Ads blocked" in the site panel and parity checks.
-- [ ] New group flash, Settings animations, and one signal light component.
+- [x] New group flash, Settings animations, and one signal light component. (Flash and signal light: sidebar stream; Settings animations: Settings stream.)
   - [x] Settings animations (groups slide in, Advanced and rows open with height, switches slide, saved check, new and removed rows, jump-and-pulse from Lima Search; all ≤ 220 ms, still under Reduce Motion; `settings_motion.py`)
-- [ ] Note share sheet.
+  - [x] Sidebar stream: the signal light (`ui/signal.sys.mjs`, `LimaSignal`; flash, glow, check; API in DESIGN.md), the new group flash from Cleanup and Group Tabs, the rule match and a snoozed tab's glow on it.
 - [x] Scan Text shortcut (⇧⌘2) and the floating card; toasts close on action or after 10 s. (⇧⌘2 shown in Lima Search; the card opens where you let go, Copy/Search/Save/Translate, a 10 s lime time line shared with toasts)
 - [x] Music notes in an overlay, beat-accurate, following the tempo when the audio can't be read. (a layer over the sidebar up to ~120 px; the tab sends each beat as it hears it and the note leaves next frame; "Following the tempo" in the popover; click pops)
 - [x] Recipe chip, and the recipe timeline on one line. (address-field chip, one lime pulse, once per site a day; Save / Cooking View / Print; steps sized to time, wrapping only when they don't fit)
 - [x] Note share sheet. (Link with live preview and small images, PDF/Markdown/HTML with images, macOS Share as a PDF, rich-text Copy; says what's left out; locked notes blocked)
 - [x] Today: the What Lima learned card with the living network. (from the real snapshot, now with learnedAt/confirmedAt; Forget and Undo per line; network animates a few seconds, then rests)
-- [ ] Calmer Tabs header.
+- [x] Calmer Tabs header. One 24 px Cleanup button with a hairline, 11 px semibold muted weights, a count pill, aligned edges, 28 px tall, 8 px gaps; the arrow's four-item menu.
 - [ ] Advanced techniques 1.1–1.9 (the Mac runner and hardware checks need Liam's hardware).
   - [x] 1.5 Evaluation harness: Cleanup F1 and Search nDCG floors in CI; meaning floor and words-only Cleanup tuned.
   - [x] 1.6 Notebook CRDT (Yjs) with crash recovery and merging saves; encrypted sync through iCloud Drive, off by default (Settings → Data); export/import.
   - [x] 1.1 and 1.9 Mac runner: hardware.yml, TCC resets, AX tree, VoiceOver, dark-mode menus, focus and ⌘Space checks, ready for the Mac mini.
+  - [x] Sidebar stream: 1.2 speculative loading (hover and highlighted result pre-connect; Back from the back-forward cache checked), 1.3 content-aware duplicates (canonical, og:url, SimHash), 1.4 energy-aware tabs (requestProcInfo; heaviest unload first; energy in the preview), 1.7 instant first paint on restore (`startup_bench.py` reports `firstRowsMs`).
 - [ ] Visuals 2.1, 2.3–2.9.
   - [x] 2.1 What Lima has learned (Settings → Privacy: four promises, each habit in plain words with its evidence and Forget, Undo on each action, Reset)
   - [x] 2.9 Design System reference: about:lima?page=design and design-system.md.
+  - [x] Sidebar stream: 2.4 tab hover previews (last visited, energy and snooze in the preview's one line).
 - [ ] Suggested additions (visual improvements and functions).
+  - [x] Sidebar stream: one signal light, one set of tab-row states, folder colour strips, trackpad feedback (needs a person to feel it), find in the sidebar, the recent-tabs switcher (hold ⌃Tab), low-power awareness, learned folder suggestions on new tabs.
 - [ ] ⌘Z undoes the last browser action when you're not typing: reopens a closed tab where it was, and undoes Clear All, Cleanup and moves. It shares one stack with Undo history in Lima Search. (Liam, Dec 4)
   - [x] Settings with a left rail and live previews (an icon per group, animated transitions, a small Lima window previewing theme, width, tab size, domains, guides and close buttons)

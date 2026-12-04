@@ -1539,6 +1539,14 @@ export async function closeTemporaryTabsInAllWindows(win) {
   return { closed, kept: calls, runs: runs.map(([, id]) => id) };
 }
 
+/** How many temporary tabs a Space has below its Tabs header (groups and
+ * split views included; empty new tabs, Glance previews and closing tabs not). */
+export function temporaryCount(space) {
+  if (!space) return 0;
+  return [...space.querySelectorAll(".zen-workspace-normal-tabs-section .tabbrowser-tab")].filter(tab => !tab.closing && !tab.pinned &&
+    !tab.hasAttribute("zen-empty-tab") && !tab.hasAttribute("zen-glance-tab") && !tab.hasAttribute("zen-essential")).length;
+}
+
 function attachTabsBar(win) {
   const doc = win.document;
   const privateMode = lazy.PrivateBrowsingUtils.isWindowPrivate(win);
@@ -1626,19 +1634,48 @@ function attachTabsBar(win) {
     if (event.target !== menu) return;
     const undoItem = doc.getElementById("lima-cleanup-undo");
     const recent = cleanupModule().recent(win).length > 0;
+    const line = doc.getElementById("lima-cleanup-undo-separator");
     undoItem.setAttribute("label", "Undo Last Cleanup");
-    undoItem.hidden = !recent;
+    undoItem.hidden = line.hidden = !recent;
     if (!recent) lastCleared().then(batch => {
       if (!batch || !menu.state?.startsWith?.("show") && menu.state !== "open") return;
       undoItem.setAttribute("label", "Restore Last Clear All");
-      undoItem.hidden = false;
+      undoItem.hidden = line.hidden = false;
     });
   });
+  // The arrow's menu: Review Cleanup, Group Tabs, Archive Inactive Tabs and
+  // Cleanup Settings, and Undo while there's something to undo.
+  const groupOnly = () => sweep(async () => {
+    const done = await cleanupModule().tidy(win, { groupOnly: true });
+    const words = cleanupWords(done);
+    if (words) showSidebarNotice(win, { ...words, actions: [["Undo", () => undoCleanup(win, done.id)]] });
+    else showSidebarNotice(win, { title: "Nothing to group" });
+    return !!words;
+  }).catch(error => failed(win, "Group Tabs", error));
+  const archive = () => sweep(async () => {
+    const done = await cleanupModule().archiveInactive(win);
+    const archived = done?.archived ?? 0;
+    if (archived) showSidebarNotice(win, { title: `${plural(archived)} archived`, detail: "In Browsing Rewind", actions: [["Undo", () => undoCleanup(win, done.id)]] });
+    else showSidebarNotice(win, { title: "No inactive tabs" });
+    return archived > 0;
+  }).catch(error => failed(win, "Archive Inactive Tabs", error));
+  win.limaGroupTemporaryTabs = groupOnly;
+  win.limaArchiveInactiveTabs = archive;
   for (const entry of [
     ["review", "Review Cleanup…", "sliders", () => lazy.LimaTabs.openOrFocus(win, "about:lima?view=cleanup")],
+    ["group", "Group Tabs", "gather", groupOnly],
+    ["archive", "Archive Inactive Tabs", "archive", archive],
+    ["settings", "Cleanup Settings…", "sliders", () => lazy.LimaTabs.openOrFocus(win, "about:lima?view=integrations&section=organization")],
+    ["separator"],
     ["undo", "Undo Last Cleanup", "undo", undoLast],
   ]) {
     const [id, label, icon, run] = entry;
+    if (id === "separator") {
+      const line = doc.createElementNS(XUL, "menuseparator");
+      line.id = "lima-cleanup-undo-separator";
+      menu.append(line);
+      continue;
+    }
     const node = doc.createElementNS(XUL, "menuitem");
     node.id = `lima-cleanup-${id}`;
     node.className = "menuitem-iconic lima-menuitem";
@@ -1651,14 +1688,20 @@ function attachTabsBar(win) {
   const decorate = () => {
     for (const bar of doc.querySelectorAll(".pinned-tabs-container-separator:not([lima-tabs-bar])")) {
       bar.setAttribute("lima-tabs-bar", "");
-      const parts = [el(doc, "span", { class: "lima-tabs-head-label", text: "Tabs" })];
+      // "Tabs" and, after it, how many temporary tabs Clear All would reach.
+      const parts = [el(doc, "span", { class: "lima-tabs-head-title" },
+        el(doc, "span", { class: "lima-tabs-head-label", text: "Tabs" }),
+        el(doc, "span", { class: "lima-tabs-head-count", "aria-hidden": "true" }))];
       if (!privateMode) {
+        // One Cleanup control: the broom and its arrow share one 24 px button.
         const broom = button("lima-tabs-bar-clean", "Clean Up", "broom", (_node, event) => { if (event.detail <= 1) cleanUp(); });
         // The Mac's language model gets ready while your pointer is on the broom.
         broom.addEventListener("pointerenter", () => lazy.prepareTabSimilarity(), { once: true });
-        const more = button("lima-tabs-bar-more", "More Cleanup", "chevron", (anchor, event) => menu.openPopup(anchor, "after_end", 0, 0, false, false, event));
+        const more = button("lima-tabs-bar-more", "More Cleanup", "chevron", (anchor, event) =>
+          menu.openPopup(anchor.parentElement, "after_end", 0, 2, false, false, event));
         more.setAttribute("aria-haspopup", "menu");
-        parts.push(el(doc, "div", { class: "lima-tabs-bar-split", role: "group", "aria-label": "Cleanup" }, broom, more));
+        parts.push(el(doc, "div", { class: "lima-tabs-bar-split", role: "group", "aria-label": "Cleanup" }, broom,
+          el(doc, "span", { class: "lima-tabs-bar-hairline", "aria-hidden": "true" }), more));
       }
       const clearAll = button("lima-tabs-bar-clear", "Clear All", "trash", () => clear());
       clearAll.title = "Close every temporary tab in this window except the one you're on";
@@ -1666,7 +1709,32 @@ function attachTabsBar(win) {
       parts.push(clearAll);
       bar.prepend(...parts);
     }
+    countTemporary();
   };
+  // The count pill: the temporary tabs below this header, groups included,
+  // so Clear All's reach is visible before you click.
+  let counting = 0;
+  const countTemporary = () => {
+    if (counting) return;
+    counting = win.requestAnimationFrame(() => {
+      counting = 0;
+      for (const bar of doc.querySelectorAll(".pinned-tabs-container-separator[lima-tabs-bar]")) {
+        const space = bar.closest("zen-workspace");
+        const count = temporaryCount(space);
+        const pill = bar.querySelector(".lima-tabs-head-count");
+        const label = bar.querySelector(".lima-tabs-head-label");
+        if (!pill) continue;
+        pill.textContent = count ? String(count) : "";
+        label?.parentElement?.setAttribute("aria-label", `Tabs, ${plural(count, "temporary tab")}`);
+        bar.querySelector(".lima-tabs-bar-clear")?.setAttribute("aria-label", `Clear All, ${plural(count)}`);
+      }
+    });
+  };
+  for (const type of ["TabOpen", "TabClose", "TabPinned", "TabUnpinned", "TabGrouped", "TabUngrouped", "TabMove", "TabGroupRemoved"]) {
+    win.gBrowser.tabContainer.addEventListener(type, countTemporary);
+  }
+  win.addEventListener("ZenWorkspacesUIUpdate", countTemporary);
+  win.limaCountTemporaryTabs = countTemporary;
   // Route Zen's alternate entry points through the same protected clear.
   doc.addEventListener("command", event => {
     if ((event.target.getAttribute?.("command") || event.target.id) !== "cmd_zenCloseUnpinnedTabs") return;

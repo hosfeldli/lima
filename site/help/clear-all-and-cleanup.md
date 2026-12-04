@@ -2,7 +2,7 @@
 title: Clear All and Cleanup
 summary: Close every temporary tab at once, or let the broom tidy them, and undo either.
 ---
-Both live on the **Tabs** header in the sidebar, which appears when you have temporary tabs. Neither touches Essentials, pinned tabs or folders.
+Both live on the **Tabs** header in the sidebar, which appears when you have temporary tabs. The small number after "Tabs" is how many temporary tabs you have, so you can see what Clear All would close before you click. Neither touches Essentials, pinned tabs or folders.
 
 ## Clear All
 Click **Clear All** to close every temporary tab and group in this window, including tabs that are playing, loading or downloading. A message says how many closed, for example "17 tabs cleared". Click **Undo** to bring them all back in the same order and groups, with any text you'd typed.
@@ -17,17 +17,24 @@ Missed the Undo? Run **Undo Last Cleanup or Clear All** from ⌘K, or choose **R
 
 ## Cleanup (the broom)
 Click the **broom** for a one-click tidy. It:
-- closes duplicate pages and new tabs you never used. Two addresses are the same page when they differ only by tracking or sharing bits, a redirect link (Google's, Facebook's, Reddit's) or a jump to a heading. Different searches, different accounts (such as /u/1/ in Google), an app's own views (Gmail's Inbox and Sent) and tabs in different containers are never duplicates, and a copy of a web app that has its own place in the app is only offered in Review;
+- closes duplicate pages and new tabs you never used. Two addresses are the same page when they differ only by tracking or sharing bits, a redirect link (Google's, Facebook's, Reddit's) or a jump to a heading, or when they're the same article: the page names the other address as its own (its canonical or sharing address, on the same site), or the two have nearly the same words and title on the same site. Lima reads that from the pages on your Mac when you click the broom, and keeps nothing. Different searches, different accounts (such as /u/1/ in Google), an app's own views (Gmail's Inbox and Sent) and tabs in different containers are never duplicates, and a copy of a web app that has its own place in the app is only offered in Review;
 - closes a loose copy of a page you already keep pinned or in a folder;
 - groups two or more related tabs under a sensible name, such as the site ("YouTube") or a topic ("News"), and folds the new groups closed;
 - puts tabs that fit no site or topic with the group they're most like, or gathers them by meaning under a word their titles share ("Lisbon");
 - removes empty groups;
 - files tabs into folders whose [Folder Rules](/help/tabs-and-folders) you turned on.
 
-Cleanup never moves tabs you arranged by hand, and it leaves tabs that fit nowhere where they are. When it's done, one message says what happened, for example "21 tabs in 7 groups · 9 tabs closed", and **Undo** puts everything back exactly.
+Cleanup never moves tabs you arranged by hand, and it leaves tabs that fit nowhere where they are. When it's done, one message says what happened, for example "21 tabs in 7 groups · 9 tabs closed", and **Undo** puts everything back exactly. A new group's row glows lime twice as it appears, so you can see where your tabs went.
+
+## The arrow next to the broom
+The broom and its arrow are one button. The arrow opens:
+- **Review Cleanup…**, below;
+- **Group Tabs**, which only gathers related temporary tabs into groups and closes nothing;
+- **Archive Inactive Tabs**, which closes temporary tabs you haven't opened for 14 days (they stay in Browsing Rewind, and Undo brings them back);
+- **Cleanup Settings…**, which opens Settings → Organization.
 
 ## Review Cleanup
-Click the arrow next to the broom and choose **Review Cleanup** to see every change before it happens, side by side. Review also offers things the one click doesn't do:
+Choose **Review Cleanup** to see every change before it happens, side by side. Review also offers things the one click doesn't do:
 - archive tabs you haven't opened for 14 days;
 - close sign-in and confirmation pages you've finished with;
 - shorten long titles;

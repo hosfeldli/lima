@@ -421,6 +421,8 @@ export class LimaParent extends JSWindowActorParent {
           // Appearance → Advanced and Browsing → Advanced.
           tintToolbar: ["lima.toolbar.tint", true], glanceLinks: ["lima.glance.linkLists", false],
           glancePopups: ["lima.glance.popups", true], cleanupSimilar: ["lima.cleanup.similar", true],
+          glanceShiftClick: ["lima.glance.shiftClick", true], recentTabs: ["lima.tabs.recentSwitcher", true],
+          saveEnergy: ["lima.power.saveOnBattery", true], folderStrips: ["lima.sidebar.folderStrips", false],
           clearAllKeepTyped: ["lima.clearAll.keepTyped", false], handoff: ["lima.handoff.enabled", false],
           // Privacy: on-device learning (LimaLearning syncs the runtime).
           learnFromOrganizing: ["lima.learning.enabled", false],

@@ -7,7 +7,7 @@ The sidebar and Lima's chrome follow the Lima 6 brief ([lima-6-brief.md](docs/ar
 | Element | Token | Value |
 | --- | --- | --- |
 | Neutral palette | `--lima-bg`, `--lima-sidebar`, `--lima-fg` … | White content, light-grey sidebar, graphite text; a charcoal set from the same names |
-| Signature accent | `--lima-signal`, `--lima-signal-ink`, `--lima-signal-fill` | Muted lime, only while a Lima feature acts: the broom at work, a folder rule (its dot, and the flash when a tab lands by it), Undo, changes in Review Cleanup's After column |
+| Signature accent | `--lima-signal`, `--lima-signal-ink`, `--lima-signal-fill` | Muted lime, only while a Lima feature acts: the broom at work, a folder rule (its dot), the signal light (a new group's flash, a rule match, a snoozed tab's glow, a check), Undo, changes in Review Cleanup's After column |
 | Rows and controls | `--lima-radius`, `--lima-radius-row` | 8 px |
 | Sheets | `--lima-radius-sheet` | 12 px: toasts and the small forms in them, Review's comparison |
 | Panels and popovers | `--lima-panel-radius` | 14 px: Search, the command palette, Downloads |
@@ -24,6 +24,24 @@ Icons are one 16 px line set in [icons.json](browser/overlay/lima/ui/icons.json)
 Every Lima action reports in one toast ([LimaToast](browser/overlay/lima/LimaToast.sys.mjs)): a few words, a count, and Undo in the accent, at the foot of the sidebar, at most two at once. A toast closes as soon as you act on it, otherwise after 10 seconds; a thin lime line along its foot shows the time left and stops while you point at it (Scan Text's floating card works the same way). Clear All says "18 tabs cleared", adding "1 call kept" only when a tab in a live call stayed, and that tab shows a small lock for a moment. Motion has three named moves: gather (Cleanup and grouping), sweep (Clear All, the rows rise away as one block) and return (Undo). Under Reduce Motion nothing travels; rows that come and go crossfade.
 
 The sidebar reads, top to bottom: window controls, search, Essentials, pinned tabs and folders, the Tabs header (Tabs, the broom with its arrow, Clear All), temporary tabs and groups, Zen's New Tab row, and the utility bar. An empty section takes no space and shows no heading.
+
+The Tabs header is 28 px tall with 8 px between controls. "Tabs" starts where the favicons do and Clear All ends where the close buttons do (14 px from the sidebar's right edge); the hairline above it is as wide as the tab rows. "Tabs", its count and Clear All share one weight: 11 px semibold in the muted ink. The count is a small muted pill with the number of temporary tabs, so Clear All's reach shows before you click. Cleanup is one 24 px rounded button: the broom (14 px, same ink) and the arrow, with a hairline between them; the broom cleans up and the arrow opens Review Cleanup, Group Tabs, Archive Inactive Tabs and Cleanup Settings. Hover darkens to full ink on the standard hover fill and nothing else changes. The broom tints lime while it works, and Clear All dims while it works.
+
+### One signal light
+
+Lime always means "Lima just did something". Every Lima action that lights something uses one of three strengths of one component, `signal(node, strength, options)` in [ui/signal.sys.mjs](browser/overlay/lima/ui/signal.sys.mjs) (pages import it from the bundle; chrome uses [LimaSignal](browser/overlay/lima/LimaSignal.sys.mjs), whose `flash`, `glow` and `check` take a tab, folder or group and light its row). The look is CSS in theme.css on the `lima-signal` attribute, so the sidebar and about:lima pages share it.
+
+| Strength | Looks like | Lasts | Used for |
+| --- | --- | --- | --- |
+| `flash` | Two soft pulses of `--lima-signal-fill` behind the row, rising and fading | 900 ms, then gone | A new group from Cleanup or Group Tabs; a tab filed by a folder rule |
+| `glow` | A steady `--lima-signal-fill` with a 1.5 px lime hairline | Until `until()` is true (checked on tab switches, focus and clicks), or `ms` (2 minutes by default) | Something waiting for you: a snoozed tab back until you look at it |
+| `check` | A 12 px lime check at the row's end that fades | 1.4 s | Saved, learned, done |
+
+`signal()` returns a function that ends the light early; lighting the same node again replaces the last signal and restarts it. Under Reduce Motion nothing pulses: a flash holds a still tint for 1.5 s and fades, a glow is still, a check appears and fades in place. Don't add another lime animation; pick a strength.
+
+### Tab rows
+
+Each tab row shows at most one 12 px state ([ui/tab-states.sys.mjs](browser/overlay/lima/ui/tab-states.sys.mjs)), the first that applies: in a call (a camera, microphone or screen badge in the call green), playing (Firefox's mute button at 12 px), loading (the thin ring around the icon), back from snooze (a clock), one Lima learned you come back to (a spark, only with on-device learning on), unloaded (no badge; the row dims). Pointing at the row shows its close button in the badge's place. With Folder colour strips on (Appearance → Advanced), a coloured folder and its tabs carry a thin edge in the folder's colour instead of the outline.
 
 ## Foundations
 

@@ -40,7 +40,12 @@ Lima is a Mac browser that keeps your browsing, notes and bookmarks on your Mac.
 - **Text tools and the calculator** (formatting, conversions, hashes, QR codes, regular expressions, the calculator's recent answers) run in the browser; regular expressions and file hashes in a worker. Recent calculations stay in a browser preference and never come from private windows. Website shortcuts are a browser preference.
 - **Global shortcuts** (⌘Space, ⌃⌘V, ⇧⌘2) are registered by Lima's background helper while Lima is open. To say whether Spotlight already uses ⌘Space, Lima reads macOS's keyboard shortcut settings on your Mac.
 
+- **Sidebar rows for instant first paint** (`LimaFirstPaint`): at quit, the titles, icon addresses (small data: icons inline) and folder names of up to 80 visible rows of the front window's Space, in `lima-sidebar-rows.json` in the profile. Never for private windows; removed instead while App Lock or Censor Mode is on.
+- **Content-aware duplicates** (`page:identity` in `LimaPageChild`): when Cleanup runs or Review opens, each loaded tab's canonical and og:url address and a 64-bit SimHash of its article text, kept on the tab in memory only.
+- **Energy** (`LimaEnergy`): two `ChromeUtils.requestProcInfo` readings 300 ms apart when a tab preview or the idle-tab sweep asks, kept 5 seconds in memory. **Power** (`system.power`): battery and Low Power Mode, read on demand, never stored.
+
 ## What leaves your Mac
+- **Speculative connections** (`LimaSpeculative`): pointing at a link for 120 ms, or highlighting a Lima Search result, opens a connection (DNS, TCP, TLS) to that site through Necko's `speculativeConnect`, as Firefox's address bar does. No request or cookie is sent. Off when `network.http.speculative-parallel-limit` is 0.
 - **Websites** you visit, as in any browser. Link previews and note images are fetched once, without cookies. A live value in a note is fetched only when you press refresh, after Lima asks.
 - **Your search engine** receives your searches and, while suggestions are on, what you type into Lima's search field, outside private windows. Google is the default for new installs; Lima never changes your choice.
 - **Open-Meteo** receives the forecast request for the place set for Today, rounded to about a kilometre (`api.open-meteo.com`), when Today is shown and at most every 30 minutes, and a city name while one is searched for in Settings (`geocoding-api.open-meteo.com`). No cookies, nothing else. No place set, no request. Using "Use My Location" asks macOS once through the browser's location service.

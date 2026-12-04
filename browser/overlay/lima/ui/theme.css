@@ -102,6 +102,56 @@
   --lima-state-selected: color-mix(in srgb, var(--lima-fg) 10%, transparent);
 }
 
+/* One signal light (ui/signal.sys.mjs, DESIGN.md): the lime that means
+   "Lima just did something", in three strengths on the `lima-signal`
+   attribute. The light is a background layer, so it shows over a row's own
+   fill (selected rows included) and never changes its size. */
+@property --lima-signal-level { syntax: "<number>"; inherits: false; initial-value: 0; }
+[lima-signal] {
+  background-image: linear-gradient(color-mix(in srgb, var(--lima-signal-fill) calc(var(--lima-signal-level) * 100%), transparent),
+    color-mix(in srgb, var(--lima-signal-fill) calc(var(--lima-signal-level) * 100%), transparent)) !important;
+}
+/* flash: two soft pulses, rising and fading over 900 ms, then gone. */
+[lima-signal="flash"] { animation: lima-signal-flash 900ms var(--lima-ease) 1 both; }
+@keyframes lima-signal-flash {
+  0% { --lima-signal-level: 0; }
+  22% { --lima-signal-level: 1; }
+  45% { --lima-signal-level: .3; }
+  68% { --lima-signal-level: 1; }
+  100% { --lima-signal-level: 0; }
+}
+/* glow: steady, with a hairline of the accent, until you get to it. */
+[lima-signal="glow"] {
+  --lima-signal-level: 1;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--lima-signal) 80%, transparent) !important;
+  animation: lima-signal-glow-in 220ms var(--lima-ease) 1 both;
+}
+@keyframes lima-signal-glow-in { from { --lima-signal-level: 0; } }
+/* check: a small check at the row's end that fades. */
+[lima-signal="check"] { position: relative; }
+[lima-signal="check"]::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 8px;
+  inline-size: 12px;
+  block-size: 12px;
+  margin-block: auto;
+  background: var(--lima-signal);
+  mask: url("resource://lima-ui/icons/check.svg") center / contain no-repeat;
+  pointer-events: none;
+  animation: lima-signal-check 1400ms var(--lima-ease) 1 both;
+}
+@keyframes lima-signal-check { 0% { opacity: 0; scale: .7; } 14%, 70% { opacity: 1; scale: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  /* Nothing pulses: a flash holds a still tint for 1.5 s, then fades. */
+  [lima-signal="flash"] { animation: lima-signal-still 1800ms linear 1 both; }
+  [lima-signal="glow"] { animation: none; }
+  [lima-signal="check"]::after { animation: lima-signal-check-still 1400ms linear 1 both; }
+}
+@keyframes lima-signal-still { 0%, 83% { --lima-signal-level: 1; } 100% { --lima-signal-level: 0; } }
+@keyframes lima-signal-check-still { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+
 /* Personal Memory. */
 .personal-memory fieldset { display: grid; gap: 12px; padding: 0; margin: 0; border: 0; min-inline-size: 0; }
 .personal-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 12px; }

@@ -10,6 +10,7 @@ import { matchesFolderRule, pickRule } from "resource://lima-ui/folder-rules.sys
  * can be undone. */
 
 import { analyze, automaticChanges, changeKey, isBlankTab, protection } from "resource://lima/ui/tab-cleanup.sys.mjs";
+import { canonicalFor } from "resource://lima/ui/page-identity.sys.mjs";
 import { categorize, movable } from "resource://lima/ui/tab-categories.sys.mjs";
 import { learnedFilings } from "resource://lima/ui/learning.sys.mjs";
 import { similarityFrom, similarityText } from "resource://lima/ui/tab-semantic.sys.mjs";
@@ -24,6 +25,9 @@ ChromeUtils.defineESModuleGetters(lazy, {
   Downloads: "resource://gre/modules/Downloads.sys.mjs",
   LimaForgetOnClose: "resource://lima/LimaForgetOnClose.sys.mjs",
   flashRuleFolder: "resource://lima/LimaFolderRules.sys.mjs",
+  LimaSignal: "resource://lima/LimaSignal.sys.mjs",
+  LimaPower: "resource://lima/LimaPower.sys.mjs",
+  haptic: "resource://lima/LimaHaptics.sys.mjs",
   matchingRules: "resource://lima/LimaFolderRules.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaLearning: "resource://lima/LimaLearning.sys.mjs",
@@ -173,6 +177,8 @@ async function snapshot(win, tab) {
 async function captureThumbnail(win, tab, { save = false, closing = false } = {}) {
   try {
     if (!thumbnailsOn() || (!closing && tab.closing) || !tab.linkedPanel || tab.hasAttribute("pending")) return null;
+    // On battery or in Low Power Mode, page pictures pause (LimaPower).
+    if (lazy.LimaPower.saving()) return null;
     if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return null;
     const url = lazy.tabURL(tab) ?? "";
     if (!thumbnailAllowed(url)) { tab.limaThumbnail = null; return null; }
@@ -695,6 +701,33 @@ function tabHasInput(state) {
     form.innerHTML || form.children?.some(child => tabHasInput({ formdata: child }))));
 }
 
+/** A page's own address and fingerprint, as last read for this address. */
+function identityOf(tab, url) {
+  const known = tab.limaIdentity;
+  if (!known || known.url !== url) return {};
+  return { canonical: canonicalFor(url, known) ?? undefined, fingerprint: known.fingerprint || undefined, textLength: known.textLength || 0 };
+}
+
+/** Reads each loaded web tab's canonical address and fingerprint (LimaPage),
+ * at most `timeout` ms in all, for content-aware duplicates. Tabs already
+ * read at their current address aren't asked again. */
+export async function readIdentities(win, { timeout = 400 } = {}) {
+  if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return 0;
+  const asks = [];
+  for (const tab of spaceTabs(win)) {
+    const browser = tab.linkedBrowser;
+    const url = browser?.currentURI?.spec ?? "";
+    if (!isLoaded(tab) || !/^https?:/.test(url) || tab.limaIdentity?.url === url) continue;
+    const actor = browser.browsingContext?.currentWindowGlobal?.getActor?.("LimaPage");
+    if (!actor) continue;
+    asks.push(actor.sendQuery("page:identity").then(identity => {
+      if (identity?.url === url) tab.limaIdentity = identity;
+    }).catch(() => {}));
+  }
+  await Promise.race([Promise.all(asks), new Promise(resolve => lazy.setTimeout(resolve, timeout))]);
+  return asks.length;
+}
+
 function plainTab(win, tab, includeState = false) {
   const copies = copiesOf(tab);
   const has = name => copies.some(copy => copy.hasAttribute(name));
@@ -734,6 +767,8 @@ function plainTab(win, tab, includeState = false) {
     // A group the broom made (and you haven't renamed) is the broom's to tidy.
     automatic: !!tab.group && !tab.group.isZenFolder && tab.group.getAttribute("lima-automatic-group") === tab.group.label,
     arranged: isArranged(tab),
+    // What the page says it is, and its words' fingerprint (identities()).
+    ...identityOf(tab, url),
     blank: !tab.selected && isBlankTab({ url, historyLength: url && !/^about:(blank|newtab|home|privatebrowsing)$/.test(url) ? 2 : historyLength(tab) }),
   };
 }
@@ -1034,7 +1069,7 @@ export function prepareTabSimilarity() {
 
 /** Folders in this window's space that Cleanup may file into: yours, not
  * live ones, as [{ id, label, kept }]. */
-function fileableFolders(win) {
+export function fileableFolders(win) {
   const space = LimaZen.activeSpace(win);
   return [...space?.querySelectorAll("zen-folder") ?? []].filter(folder => folder.isZenFolder && !isKept(folder))
     .map(folder => ({ id: folder.id, label: String(folder.label ?? ""), kept: false }));
@@ -1042,6 +1077,8 @@ function fileableFolders(win) {
 
 /** Clear All keeps pages with text you've typed when this is on. */
 export const KEEP_TYPED_PREF = "lima.clearAll.keepTyped";
+/** A new group flashes after the gather motion (220 ms) brings its rows in. */
+const GROUP_FLASH_AFTER_MS = 240;
 
 /** Not kept: below the Tabs header, outside Essentials, pinned tabs and
  * folders (a split view there counts too). Clear All closes these. */
@@ -1058,6 +1095,8 @@ export const LimaTabCleanup = {
     const { scopes, around } = scopesFor(win, scope);
     const chosen = scope === null ? null : around?.id ?? (scope ? null : scopes.at(-1).id);
     const { result } = analyzeScope(win, chosen);
+    // Pages read now count as the same article next time Review looks.
+    readIdentities(win).catch(() => {});
     for (const change of result.suggestions.flatMap(suggestion => suggestion.changes)) change.key = changeKey(change);
     return { ...result, recent: this.recent(win), scope: chosen, scopes, scopeTitle: scopes.find(item => item.id === chosen)?.label ?? scopes[0].label,
       ...layout ? { layout: sidebarLayout(win, chosen ? win.document.getElementById(chosen) : null) } : {} };
@@ -1077,9 +1116,9 @@ export const LimaTabCleanup = {
     // before anything moves.
     const loose = all().filter(movable);
     const [scores, placements] = await Promise.all([tabSimilarity(loose),
-      groupOnly ? {} : lazy.LimaLearning.placements(win, loose, fileableFolders(win)), refreshDownloads()]);
+      groupOnly ? {} : lazy.LimaLearning.placements(win, loose, fileableFolders(win)), refreshDownloads(), groupOnly ? 0 : readIdentities(win)]);
     let planned = [];
-    const counts = { filed: 0, learned: 0, learnedTabs: [], sorted: 0, groups: 0, emptyGroups: 0, hits: new Set() };
+    const counts = { filed: 0, learned: 0, learnedTabs: [], sorted: 0, groups: 0, emptyGroups: 0, hits: new Set(), made: new Set() };
     const done = await this.apply(win, () => (planned = groupOnly ? [] : automaticChanges(all(true))), {
       rows: [...spaceTabs(win).filter(tab => plainTab(win, tab).temporary), ...LimaZen.temporaryGroups(win)],
       then: () => this.gather(win, { groupOnly, counts, all, scores, placements }),
@@ -1091,6 +1130,14 @@ export const LimaTabCleanup = {
     const closedAs = kind => planned.filter(change => change.kind === kind && closedKeys.has(`tab:${change.tabId}`)).length;
     // A folder that took a tab by its rule lights up as the tab lands.
     for (const folder of counts.hits) lazy.flashRuleFolder(win, folder);
+    // A group that appeared among the temporary tabs glows lime like a small
+    // alert light, once the rows have gathered into it.
+    const made = [...counts.made];
+    if (made.length) {
+      win.setTimeout(() => { for (const group of made) if (group.isConnected) lazy.LimaSignal.flash(group); }, GROUP_FLASH_AFTER_MS);
+      lazy.haptic(win, "group");
+    }
+    run.newGroups = made.length;
     finishRun(win, run);
     run.done = { ...done, filed: done.filed + counts.filed, learned: counts.learned, sorted: counts.sorted, duplicates: closedAs("duplicates"), blank: closedAs("blank"),
       emptyGroups: counts.emptyGroups };
@@ -1150,6 +1197,7 @@ export const LimaTabCleanup = {
         const first = list[0].group?.hasAttribute("lima-automatic-group") ? list[0].group : list[0];
         group = win.gBrowser.addTabGroup(list, { label, color: "gray", insertBefore: first });
         group?.setAttribute("lima-automatic-group", label);
+        if (group) counts.made?.add(group);
         // Folded, so the sidebar reads as a few named groups. The one
         // holding the tab you're on stays open.
         if (group && !list.includes(win.gBrowser.selectedTab)) group.collapsed = true;

@@ -96,7 +96,8 @@ export async function renderIntegrations(app, section) {
       theme.addEventListener("change", () => document.dispatchEvent(new CustomEvent("lima-appearance", { detail: { theme: theme.value } })));
       return [appearancePreview(), card("Theme", el("label", { class: "row" }, "Color scheme", theme)), card("Tab size", tabSizeSettings()), card("Sidebar shortcuts", sidebarSettings()),
         ...sidebarFeatureCards().map(([title, node]) => card(title, node)),
-        advanced("Advanced", card("Toolbar", browsingToggle("tintToolbar", "Tint the toolbar to match the page", true)))];
+        advanced("Advanced", card("Toolbar", browsingToggle("tintToolbar", "Tint the toolbar to match the page", true)),
+          card("Folders", browsingToggle("folderStrips", "Show a thin colour strip beside coloured folders and their tabs", false)))];
     },
     browsing: () => [
       card("Tabs", unloadSettings()),
@@ -104,8 +105,11 @@ export async function renderIntegrations(app, section) {
       card("Website shortcuts", siteShortcutSettings()),
       card("Links from other apps", miniSettings()),
       card("Passwords", passwordSettings(), browserPreferences("Browser passwords and autofill", "privacy")),
-      advanced("Advanced", card("Links", browsingToggle("glanceLinks", "⌥-click links from search results and link lists to preview them", false),
+      advanced("Advanced", card("Links", browsingToggle("glanceShiftClick", "Shift-click opens links in Glance", true),
+        browsingToggle("glanceLinks", "⌥-click links from search results and link lists to preview them", false),
         browsingToggle("glancePopups", "Open pop-ups and new-window links in Glance", true)),
+        card("Tabs", browsingToggle("recentTabs", "Hold ⌃Tab to see your recent tabs", true),
+          browsingToggle("saveEnergy", "On battery or in Low Power Mode, unload idle tabs sooner and pause page pictures", true)),
         card("Handoff", browsingToggle("handoff", "Let your iPhone and iPad pick up the page you're on", false),
           el("p", { class: "muted", text: "While you're in Lima, your other Apple devices can open the page in Safari from their app switcher. Never for private windows. Needs Handoff on in System Settings → General → AirDrop & Handoff." }))),
     ],
