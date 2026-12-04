@@ -180,6 +180,26 @@ import Testing
     #expect(try SecureNoteSeal.open(sealed, key: a, noteID: "1") == "text")
 }
 
+// MARK: Merging
+
+@Test func mergingMovesTheTextTagsAndLinksAndEachChangeUndoes() async throws {
+    let (notes, _, dir) = try await makeService()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let into = try await notes.create(title: "Lisbon", kind: .classic, markdown: "Trams and tiles")
+    let from = try await notes.create(title: "Lisbon food", kind: .classic, markdown: "Pastéis de nata")
+    try await notes.apply([.setTags(["travel"])], to: from.id, author: .user)
+    let linker = try await notes.create(title: "Trips", kind: .classic, markdown: "- [[Lisbon food]]\n- [[Porto]]")
+    let changed = try await notes.merge(from.id, into: into.id)
+    #expect(Set(changed) == [into.id, linker.id])
+    #expect(try await notes.get(into.id).markdown == "Trams and tiles\n\n## Lisbon food\n\nPastéis de nata")
+    #expect(try await notes.get(into.id).tags == ["travel"])
+    #expect(try await notes.get(linker.id).markdown == "- [[Lisbon]]\n- [[Porto]]")
+    for id in changed { try await notes.undo(id, author: .user) }
+    #expect(try await notes.get(into.id).markdown == "Trams and tiles")
+    #expect(try await notes.get(linker.id).markdown == "- [[Lisbon food]]\n- [[Porto]]")
+    await #expect(throws: (any Error).self) { try await notes.merge(into.id, into: into.id) }
+}
+
 // MARK: Relationships
 
 @Test func relatedNotesComeOutInTheSameOrderWhateverOrderTheyGoIn() {

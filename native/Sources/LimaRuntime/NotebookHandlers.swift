@@ -118,6 +118,11 @@ extension Runtime {
 
         // MARK: Links
 
+        register("notes.merge") { [unowned self] params, context in
+            try userOnly(context)
+            let changed = try await noteError { try await self.notes.merge(try params.string("from"), into: try params.string("into")) }
+            return .object(["changed": .array(changed.map { .string($0) })])
+        }
         register("notes.brokenLinks") { [unowned self] params, context in
             try userOnly(context)
             return try JSONValue.from(NoteRelations.brokenLinks(among: await self.notes.all(), only: params.optionalString("id")))

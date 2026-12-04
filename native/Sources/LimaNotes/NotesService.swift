@@ -41,6 +41,7 @@ public struct NoteSummary: Codable, Equatable, Sendable {
     public var archived: Bool
     /// Locked (SecureNotes): the excerpt is empty.
     public var secured: Bool = false
+    public var tags: [String] = []
 }
 
 /// An earlier version of a note's text: what it said before a burst of
@@ -117,7 +118,7 @@ public actor NotesService {
                 return NoteSummary(
                     id: note.id, title: note.title, kind: note.kind, pinned: note.pinned, favorite: note.favorite,
                     modifiedAt: note.modifiedAt, excerpt: String(source.prefix(160)), trashed: note.trashedAt != nil,
-                    archived: archivedIDs.contains(note.id), secured: note.secured == true
+                    archived: archivedIDs.contains(note.id), secured: note.secured == true, tags: note.tags
                 )
             }
     }
@@ -318,6 +319,34 @@ public actor NotesService {
         }
         lastAuthor[id] = .user
         return try await apply([.setMarkdown(version.markdown)], to: id, author: .user)
+    }
+
+    // MARK: Merging
+
+    /// Merges `from` into `into`: its text goes at the end under its title,
+    /// its tags join, and every `[[from's title]]` in other notes now names
+    /// `into`. Returns the ids of every note changed, so each can be undone
+    /// (`undo` per note). The caller moves `from` to the trash.
+    public func merge(_ fromID: String, into intoID: String) async throws -> [String] {
+        let from = try working(fromID), into = try working(intoID)
+        guard fromID != intoID, from.kind == .classic, into.kind == .classic else { throw NoteEditError.undoNoLongerApplicable("only two different text notes can merge") }
+        guard from.secured != true, into.secured != true else { throw SecureNoteError.locked(from.secured == true ? fromID : intoID) }
+        var changed: [String] = []
+        let body = from.markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+        let joined = [into.markdown.replacingOccurrences(of: #"\s+$"#, with: "", options: .regularExpression),
+                      body.isEmpty ? "" : "## \(from.title)\n\n\(body)"].filter { !$0.isEmpty }.joined(separator: "\n\n")
+        let tags = Array(NSOrderedSet(array: into.tags + from.tags)) as? [String] ?? into.tags
+        var edits: [NoteEdit] = []
+        if joined != into.markdown { edits.append(.setMarkdown(NoteRelations.retarget(joined, from: from.title, to: into.title))) }
+        if tags != into.tags { edits.append(.setTags(tags)) }
+        if !edits.isEmpty { try await apply(edits, to: intoID, author: .user); changed.append(intoID) }
+        for note in cache.values.sorted(by: NoteRelations.stableOrder) where note.id != fromID && note.id != intoID && note.trashedAt == nil && note.secured != true {
+            let rewritten = NoteRelations.retarget(note.markdown, from: from.title, to: into.title)
+            guard rewritten != note.markdown else { continue }
+            try await apply([.setMarkdown(rewritten)], to: note.id, author: .user)
+            changed.append(note.id)
+        }
+        return changed
     }
 
     // MARK: Locked notes
