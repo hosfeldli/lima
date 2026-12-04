@@ -20,10 +20,10 @@ Temporary tabs are what [Clear All](/help/clear-all-and-cleanup) closes. Essenti
 
 ## Make a folder
 1. Select the tabs you want (⌘-click or ⇧-click to select several).
-2. Open ⌘K and run **Move Selected Tabs to New Folder**.
+2. Open Lima Search and run **Move Selected Tabs to New Folder**.
 3. Type a name. That's all a folder needs.
 
-To add tabs to a folder you already have, drag them onto it, or right-click and choose **Move to Folder**. Its list starts with the folders that fit best (one whose rule matches, or ones already holding pages from the same site), then shows your folders nested the way they are in the sidebar, with **New Folder…** at the bottom. **New Folder** in ⌘K makes an empty one. Dragging several tabs shows how many will land.
+To add tabs to a folder you already have, drag them onto it, or right-click and choose **Move to Folder**. Its list starts with the folders that fit best (one whose rule matches, or ones already holding pages from the same site), then shows your folders nested the way they are in the sidebar, with **New Folder…** at the bottom. **New Folder** in Lima Search makes an empty one. Dragging several tabs shows how many will land.
 
 To keep a few tabs together without keeping them for good, select them, right-click and choose **Group Tabs**. That makes a temporary group, which Clear All closes with the other tabs.
 
@@ -47,20 +47,20 @@ A rule files matching tabs into a folder when you run Cleanup.
 2. Add what to match: a site (such as github.com), part of an address, or words in the title.
 3. Check the preview of open tabs that match, then turn the rule on.
 
-A folder with a rule shows a small dot. You can also run **Edit Folder Rules** from ⌘K.
+A folder with a rule shows a small dot. You can also run **Edit Folder Rules** from Lima Search.
 
 - **Except** leaves out sites or words, separated by commas (news.example.com, draft).
 - When two rules match the same tab, the narrower one files it: an address beats words in the title, which beat a site, and docs.example.com beats example.com. Two equally narrow rules leave the tab where it is, and the rule editor says which folders overlap.
 - When you move tabs from one site into the same folder by hand a second time (dragging or **Move to Folder**), Lima offers once to remember it as a rule. **Not for This Site** stops it asking.
 
 ## Snooze a tab
-Right-click a tab and choose **Snooze**, then **Later Today**, **This Evening**, **Tomorrow**, **This Weekend** or **Next Week** (each shows when). The tab closes now and comes back at that time as a temporary tab with its history, with a short message. It opens in the background and never takes you away from what you're doing, in Lima or another app. Snoozed tabs wait through a restart; one whose time passed while Lima was closed comes back when you open Lima. The same choices are in ⌘K ("snooze"), along with **Snoozed Tabs** and **Bring Back Snoozed Tabs**. A tab in a call can't be snoozed, and private windows don't snooze.
+Right-click a tab and choose **Snooze**, then **Later Today**, **This Evening**, **Tomorrow**, **This Weekend** or **Next Week** (each shows when). The tab closes now and comes back at that time as a temporary tab with its history, with a short message. It opens in the background and never takes you away from what you're doing, in Lima or another app. Snoozed tabs wait through a restart; one whose time passed while Lima was closed comes back when you open Lima. The same choices are in Lima Search ("snooze"), along with **Snoozed Tabs** and **Bring Back Snoozed Tabs**. A tab in a call can't be snoozed, and private windows don't snooze.
 
 ## Pop-ups
 When a page opens a pop-up or a link in a new window, such as a sign-in window, it opens in Glance over the page instead of being blocked or opening a new window. The page and the pop-up can still talk to each other, so signing in works, and the Glance closes when the pop-up is done. Click the expand button to keep it as a tab. ⌘-click or middle-click a link to open it in a background tab as usual. To go back to Firefox's pop-up windows, turn off **Open pop-ups and new-window links in Glance** in Settings → Browsing → Advanced.
 
 ## Paste and go
-Copied a link? Press ⌘V when nothing you can type in is selected (for example after clicking the sidebar, or on an empty new tab) and it opens in a new tab. Copied text is searched with your search engine. **Paste and Go in New Tab** is also in ⌘K and in the menu when you right-click the sidebar's empty space or its New Tab row.
+Copied a link? Press ⌘V when nothing you can type in is selected (for example after clicking the sidebar, or on an empty new tab) and it opens in a new tab. Copied text is searched with your search engine. **Paste and Go in New Tab** is also in Lima Search and in the menu when you right-click the sidebar's empty space or its New Tab row.
 
 ## Switch tabs
 Use ⌘1 to ⌘8 for the first tabs, ⌘9 for the last, and ⌃Tab or ⌃⇧Tab to cycle. To jump to any open tab, press ⌘T and type part of its title or address.
@@ -72,16 +72,16 @@ Your Essentials, pinned tabs, folders, temporary tabs and split views come back 
 Turn on **Let your iPhone and iPad pick up the page you're on** in Settings → Browsing → Advanced. While you're using Lima, the page in your front window then appears in the app switcher (or Dock) of your iPhone and iPad signed in to the same Apple Account, and opens there in Safari. Private windows and Lima's own pages are never offered. Handoff must be on in System Settings → General → AirDrop & Handoff on both devices. Pages handed off from your iPhone or iPad open in Lima when it's your default browser.
 
 ## Glance
-Glance shows a link over the page you're on. Press Esc to close it, or ⌘O to keep it as an ordinary tab; both work while the page or the sidebar has focus, and both are in ⌘K (**Close Glance**, **Open Glance as Tab**). The buttons beside a Glance close it, keep it as a tab, or open it in a split view.
+Glance shows a link over the page you're on. Press Esc to close it, or ⌘O to keep it as an ordinary tab; both work while the page or the sidebar has focus, and both are in Lima Search (**Close Glance**, **Open Glance as Tab**). The buttons beside a Glance close it, keep it as a tab, or open it in a split view.
 
 ## Website shortcuts
-Give a site a short word, such as `gh` for github.com, and type just that word in the address field or Lima Search to go there. If the site is already open, Return switches to its tab. Add shortcuts in Settings → Browsing → Website shortcuts, or with **Add Website Shortcut…** in ⌘K, which suggests the site you're on. A shortcut only works on its own, so `gh issues` is still an ordinary search.
+Give a site a short word, such as `gh` for github.com, and type just that word in the address field or Lima Search to go there. If the site is already open, Return switches to its tab. Add shortcuts in Settings → Browsing → Website shortcuts, or with **Add Website Shortcut…** in Lima Search, which suggests the site you're on. A shortcut only works on its own, so `gh issues` is still an ordinary search.
 
 ## Split view: scroll together
-To compare two pages side by side, right-click a tab in a split view and choose **Scroll Together**, or use **Scroll Split View Together** in ⌘K. Scrolling one page then scrolls the other by the same distance. Choose **Stop Scrolling Together** to scroll them separately again. It lasts as long as the split, and comes back after you quit and reopen Lima.
+To compare two pages side by side, right-click a tab in a split view and choose **Scroll Together**, or use **Scroll Split View Together** in Lima Search. Scrolling one page then scrolls the other by the same distance. Choose **Stop Scrolling Together** to scroll them separately again. It lasts as long as the split, and comes back after you quit and reopen Lima.
 
 ## Tab previews
-Turn on **Tab Previews** (Settings → Appearance, or "tab previews" in ⌘K) to see a picture of a tab when the pointer rests on it. An unloaded tab shows the picture Lima kept the last time you saw it, so it stays unloaded. Private windows don't show pictures of unloaded tabs.
+Turn on **Tab Previews** (Settings → Appearance, or "tab previews" in Lima Search) to see a picture of a tab when the pointer rests on it. An unloaded tab shows the picture Lima kept the last time you saw it, so it stays unloaded. Private windows don't show pictures of unloaded tabs.
 
 ## Site settings
-The site controls at the end of the address field show the site's permissions. Its ⋯ menu has **Reset Site Settings**, which puts this site's permissions, zoom and search-page cleanup back to their defaults, with Undo. Cookies and site data stay; **Clear Cookies and Site Data** in the same menu removes them. **Reset Site Settings** is in ⌘K too.
+The site controls at the end of the address field show the site's permissions. Its ⋯ menu has **Reset Site Settings**, which puts this site's permissions, zoom and search-page cleanup back to their defaults, with Undo. Cookies and site data stay; **Clear Cookies and Site Data** in the same menu removes them. **Reset Site Settings** is in Lima Search too.

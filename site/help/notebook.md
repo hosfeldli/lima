@@ -6,7 +6,7 @@ The Notebook keeps your notes on your Mac, encrypted, with no account. Notes ope
 
 ## Write a note
 - Press **⌥⌘N** anywhere for a Quick Note. A blank note opens with the cursor ready; the first line becomes its title.
-- Or open the Notebook from **Notes** in the sidebar's utility bar, or run **Open Notebook** or **New Note** from ⌘K.
+- Or open the Notebook from **Notes** in the sidebar's utility bar, or run **Open Notebook** or **New Note** from Lima Search.
 
 ## Save a page or selection
 Press **⌥⌘S** on any web page. Lima saves the page's title and address to the Notebook, or, if you've selected text, the text with a link back to where it came from. You can also right-click a page, a selection, an image or a PDF and choose **Save to Notebook**. The same menu offers **Save Readable Article** on article pages, and **Send To ▸** with **Append to Note…** to add to a note you already have. To save a whole folder of links, right-click the folder and choose **Save to Notebook**; folders inside it stay nested in the note.
@@ -20,23 +20,23 @@ Right-click a page or a selection and choose **Send To ▸**:
 - **QR Code**, to open the page on your phone
 - **Calculator** for a sum, **Format JSON and Copy** for JSON, and **Copy as Markdown Link** for a page
 
-Right-click a tab for **Remind Me ▸**. macOS asks once before Lima can add to Reminders or Calendar. In ⌘K: **Send to Reminders**, **Send to Calendar** and **Show QR Code**.
+Right-click a tab for **Remind Me ▸**. macOS asks once before Lima can add to Reminders or Calendar. In Lima Search: **Send to Reminders**, **Send to Calendar** and **Show QR Code**.
 
 ## More ways in
-- **A note's links**: right-click a note's tab, or run **Open This Note's Links** in ⌘K, to open every link in it as one temporary tab group.
+- **A note's links**: right-click a note's tab, or run **Open This Note's Links** in Lima Search, to open every link in it as one temporary tab group.
 - **Downloads**: in the Downloads panel, an image or PDF has **Save to Notebook**.
 - **Browsing Rewind**: **Save as Note** on a session makes a research note of its pages, grouped by site.
 - **Calculations**: in Search, press → on an answer and choose **Save to Notebook**; the note keeps the expression.
 - **Clipboard history**: press → on an item and choose **Save to note**.
 - **Other apps**: choose **Share → Lima** in Safari, Finder, Notes, Photos and other apps to save a page, text, an image, a PDF or a text file (up to 25 MB) to your Notebook's Inbox. It works while Lima is closed: what you share waits, encrypted, and appears in the Inbox the next time you open Lima (straight away if Lima is open). If Lima isn't in the Share menu, turn it on under **Edit Extensions…** at the bottom of the menu, or in System Settings → General → Login Items & Extensions → Sharing.
-- **Apple Shortcuts**: **New Lima Note**, **Find Lima Notes**, **Append to Lima Note** and **Search Lima Notes** (see [Search and ⌘K](/help/command-palette)).
+- **Apple Shortcuts**: **New Lima Note**, **Find Lima Notes**, **Append to Lima Note** and **Search Lima Notes** (see [Lima Search](/help/command-palette)).
 
 Private windows never save to the Notebook.
 
 ## Save a recipe
-On a recipe page, right-click and choose **Save Recipe to Notebook**, or run **Save Recipe to Notebook** from ⌘K. Lima reads the recipe on your Mac, from the data the site publishes for search engines or from the page's own Ingredients and Method, and files it under **Recipes** with its photo.
+On a recipe page, right-click and choose **Save Recipe to Notebook**, or run **Save Recipe to Notebook** from Lima Search. Lima reads the recipe on your Mac, from the data the site publishes for search engines or from the page's own Ingredients and Method, and files it under **Recipes** with its photo.
 
-A saved recipe shows the key facts, ingredients you can tick off and rescale (Metric or US), and the method with a timer on every time a step mentions: click one to start it, again to pause, and the arrow to reset. Timers keep running when you switch tabs or reload, and when one finishes Lima plays a soft chime and shows a notice without taking focus (run **Recipe Timer Sound** from ⌘K to turn the chime off or on). **Cook along** takes you through the steps one at a time and moves on when a step's timer ends. The **Timeline** shows the whole recipe in time, with hands-off waits hatched, and the **Appendix** keeps notes, storage and make-ahead tips, swaps, equipment, nutrition and the recipe's details.
+A saved recipe shows the key facts, ingredients you can tick off and rescale (Metric or US), and the method with a timer on every time a step mentions: click one to start it, again to pause, and the arrow to reset. Timers keep running when you switch tabs or reload, and when one finishes Lima plays a soft chime and shows a notice without taking focus (run **Recipe Timer Sound** from Lima Search to turn the chime off or on). **Cook along** takes you through the steps one at a time and moves on when a step's timer ends. The **Timeline** shows the whole recipe in time, with hands-off waits hatched, and the **Appendix** keeps notes, storage and make-ahead tips, swaps, equipment, nutrition and the recipe's details.
 
 ## Find a note
 Press **⌘T** and type any word from the note. Type `@notes` first to search only notes.
@@ -48,7 +48,7 @@ Lima 6 brings a new note editor with Markdown shortcuts as you type (`#` for a h
 
 It's on for everyone, and your notes keep exactly the same format. For one release you can still switch back under Settings → Notes → **Advanced** → **Use the classic editor**.
 
-Type `[[` to link another note; when several notes share a title, each shows its folder and the link names it (`[[Work/Plan]]`) so it opens the one you chose; notes that link here are listed under **Linked from** at the bottom. **⌥⌘F** finds and replaces within a note, and the outline button lists its headings. **Open Today's Note** in ⌘K opens a daily note from a template you can edit in Notes settings.
+Type `[[` to link another note; when several notes share a title, each shows its folder and the link names it (`[[Work/Plan]]`) so it opens the one you chose; notes that link here are listed under **Linked from** at the bottom. **⌥⌘F** finds and replaces within a note, and the outline button lists its headings. **Open Today's Note** in Lima Search opens a daily note from a template you can edit in Notes settings.
 
 ## Writing tools
 - **Code blocks** have a language menu, a **Copy** button and quiet highlighting.
@@ -59,7 +59,7 @@ Type `[[` to link another note; when several notes share a title, each shows its
 - **Fold a section**: the arrow beside a heading hides what's under it. The **Outline** button (⌃⌘O) lists the headings with a filter, and folds or unfolds them all.
 - **Table of contents**: type `/contents` for a list of the note's headings that stays current.
 - **Focus Mode** (⇧⌘F, or the note's ⋯ menu) hides everything but your writing and dims all but the paragraph you're in. Escape leaves it.
-- **Templates**: start a note from **From Template…** in the Notebook or **New Note from Template…** in ⌘K: Meeting, Project plan, Reading notes, and three that calculate as you type (Budget, Comparison and Planning). **Save as Template** in a note's ⋯ menu adds your own.
+- **Templates**: start a note from **From Template…** in the Notebook or **New Note from Template…** in Lima Search: Meeting, Project plan, Reading notes, and three that calculate as you type (Budget, Comparison and Planning). **Save as Template** in a note's ⋯ menu adds your own.
 - **Daily notes** have **Previous Day**, **Today** and **Next Day** under their title.
 
 ## Values, formulas and tables that calculate
@@ -84,7 +84,7 @@ Type **@** to add a value, slider, switch, choice or date, or a result computed 
 A canvas is an open board. The toolbar adds text, sticky notes, shapes, frames, connectors and drawings (V, H, T, S, R, F, C and P). Drag the background or scroll to move around, and ⌘-scroll or pinch to zoom; **Fit** shows everything. Blocks snap to a grid and line up with their neighbours (hold ⌥ to move freely). Drag around blocks to select several, **⌘G** puts them in a frame, and moving a frame moves what's in it. Select a block and press **Tab** to add a connected idea (a mind map) or **⇧Return** for a sibling. **Export** saves the canvas as an SVG or PNG picture, or prints it.
 
 ## Highlights on web pages
-Select text on a page and choose **Highlight** from the right-click menu or ⌘K. The highlight comes back whenever you return to the page, even after it changes a little. Click a highlight to write a note on it, change its colour, add it to a note or remove it. **Save Highlights to Notebook** makes a note of a page's highlights, each with a link that opens the page at that passage. Highlights are kept only on your Mac, and private windows never have them.
+Select text on a page and choose **Highlight** from the right-click menu or Lima Search. The highlight comes back whenever you return to the page, even after it changes a little. Click a highlight to write a note on it, change its colour, add it to a note or remove it. **Save Highlights to Notebook** makes a note of a page's highlights, each with a link that opens the page at that passage. Highlights are kept only on your Mac, and private windows never have them.
 
 ## More ways to capture
 - Saved pages and selections keep where they came from: the site, the author and publication date when the page says, and when you saved it. Code you select keeps its language, and a passage from a PDF keeps its page number.

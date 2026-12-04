@@ -46,6 +46,8 @@ Lima is a Mac browser that keeps your browsing, notes and bookmarks on your Mac.
 - **MCP servers added in earlier versions** receive what you fill in when you run their tools. Their tokens are kept in the Keychain. Lima no longer adds new ones. Sign In (`MCPOAuth.swift`) uses OAuth 2.1 with PKCE (S256), the `resource` indicator and a one-time listener on 127.0.0.1 that is open only while you sign in; only HTTPS sign-in services are trusted, tokens go to the Keychain (`dev.lima.browser.mcp.oauth`) and are refreshed only when a tool runs.
 - **Your other Apple devices**, only with Handoff on: the front window's web address and title, through macOS's Handoff.
 - **Mozilla's add-ons site** serves Apple's iCloud Passwords add-on once, on builds that can use Apple's Passwords helper.
+- **Mozilla's Remote Settings** serves one language's translation model the first time you translate a page from that language (`LimaTranslate`: Translate This Page in Lima Search or the site panel, or Firefox's own offer). Translation runs on the Mac; the page's text never leaves it.
+- Lima Search's **undo history** (`LimaUndoHistory`) keeps the last 20 actions' titles and Undo functions in memory only, never written to disk, and gone when Lima quits; private windows keep their own. Connected apps' changes in it come from the 30-day activity log above.
 - **Firefox's safety services** (such as Safe Browsing) work as in Firefox. Firefox telemetry is turned off.
 
 ## Camera and microphone

@@ -139,7 +139,7 @@ Items:
 - [ ] Location: the entitlement on both binaries (the build fails without it), Core Location, the site panel and the blocking bar, and `hardware_session.py`.
 - [ ] Google through `gws`, run entirely by Lima.
 - [ ] MCP: one switch, one disclaimer, one-click installs, the three-part Integrations page.
-- [ ] One Lima Search surface; the tutorial on demand; coach-mark Welcome Tour.
+- [x] One Lima Search surface; the tutorial on demand; coach-mark Welcome Tour. (⌘T, ⌘K, ⌘L and ⌘Space open one panel and one ranked list; a command you name leads; `>` narrows; ⌘L opens in this tab; the separate palette and its styles are gone; "tutorial", "tour", "onboarding", "welcome", "help" and Settings → About Lima → Help start the coach marks, also after Import; Zen's address field is one Advanced setting away)
 - [ ] Censor Mode locked (unlock to turn off, remembers the method, survives restart).
 - [ ] Shift-click opens Glance (it grows from the link).
 - [ ] Document viewers (Word, Excel, slides, Markdown, EPUB, HEIC, code, ZIP) with one viewer bar, and the file types registered.
@@ -153,4 +153,6 @@ Items:
 - [ ] Calmer Tabs header.
 - [ ] Advanced techniques 1.1–1.9 (the Mac runner and hardware checks need Liam's hardware).
 - [ ] Visuals 2.1, 2.3–2.9.
+  - [x] 2.7 Search results by meaning: a quiet "by meaning" label on a result found only by meaning (the runtime says which); your words marked in a place's name
 - [ ] Suggested additions (visual improvements and functions).
+  - [x] Lima Search: richer rows (type badges, keycaps, answer cards, open-tab pictures), result actions in the footer (⌘↩ Glance, ⇧↩ Split, ⌥↩ New tab), the undo history (last 20, each with Undo) and ⌘Z for browser actions (a closed tab comes back in its folder), coach marks instead of tour pages, Translate in Lima Search and the site panel (Firefox's on-device translation)

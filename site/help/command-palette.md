@@ -1,13 +1,26 @@
 ---
-title: Search and ⌘K
-summary: Search goes somewhere; ⌘K does something. Every command, setting and tool is one keystroke away.
+title: Lima Search
+summary: One place to go anywhere and do anything. ⌘T, ⌘K, ⌘L and ⌘Space all open it.
 ---
-## Search (⌘T)
-Press **⌘T** and start typing. Lima looks through:
+## One place for everything
+**⌘T**, **⌘K**, **⌘L** and **⌘Space** all open Lima Search, the same panel with the same list. Start typing. Lima looks through:
 - addresses and the sites you visit most;
 - your open tabs (choose one to switch to it);
 - bookmarks, history and notes;
+- every command, setting and tool, and the tools of apps you connected;
 - suggestions from your search engine, if suggestions are on.
+
+Everything is in one list, best first. A command ranks by how well its name matches what you typed, so `clear all` puts **Clear All Tabs** first and `new note` puts **New Note** first, with no special mode. The only difference between the shortcuts is where a page opens:
+- **⌘L** starts with the address of the page you're on, selected, and opens what you choose in this tab.
+- **⌘T**, **⌘K** and **⌘Space** open it in a new tab.
+
+With nothing typed, Lima Search shows your recent places and recent commands together, at most eight. If you've selected text, the commands that suit it come first.
+
+Each row shows what kind of result it is, and a command shows its keyboard shortcut. Pages and open tabs also open elsewhere: **⌘↩** in Glance, **⇧↩** in split view beside this page, **⌥↩** in a new tab, and **→** lists every choice. The footer always shows the keys that work for the row you're on. When you highlight an open tab, a small picture of it appears.
+
+Results that match your words have those words marked. A note or page found by what your words mean rather than the words themselves says **by meaning**, quietly, next to its name. (Finding by meaning uses your Mac's own language model; nothing is sent anywhere.)
+
+Prefer Zen's own address field for ⌘T and ⌘L? Turn on **Use Zen's address field for ⌘T and ⌘L instead of Lima Search** in Settings → Browsing → Advanced. ⌘K and ⌘Space still open Lima Search.
 
 The top row answers simple questions right away:
 - **Calculations:** `12% of 340`, `(18 + 24) / 3`.
@@ -19,12 +32,12 @@ The top row answers simple questions right away:
 
 Press **→** on an answer for **Save to note**, which keeps the answer with what you typed. If exchange rates haven't loaded yet (you're offline, or search suggestions are off), Search says so rather than guessing; once loaded, the answer shows the date of the rate.
 
-To narrow a search, type `@` and pick a scope such as `@tabs`, `@notes`, `@history`, `@bookmarks` or `@reading`.
+To narrow a search, type `@` and pick a scope such as `@tabs`, `@notes`, `@history`, `@bookmarks`, `@reading` or `@undo`. Type `>` first to see only commands and settings. Neither is ever needed.
 
 Search matches every word you type, in any order, so `lima github` finds "GitHub - lima". In notes, it also finds words inside longer words (`script` finds JavaScript) and words with one slip (`recipie`), after the exact matches. Add a time to the start or end to search history and notes from then too: `github yesterday`, `recipes last week`, `invoice 3 days ago`, `this morning`.
 
 ## Website shortcuts and keywords
-A website shortcut is a keyword that opens a site: type `gh` and Return opens github.com. Put `%s` in the address and the words after the keyword fill it in: `w lima` with `w en.wikipedia.org/wiki/%s` opens Wikipedia's page for Lima. Add them in Settings → Browsing → Universal Search, one per line, or with **Add Website Shortcut…** in ⌘K. Search engine keywords (such as `@wikipedia lima`) and keywords you gave bookmarks work too. Your own shortcuts come first.
+A website shortcut is a keyword that opens a site: type `gh` and Return opens github.com. Put `%s` in the address and the words after the keyword fill it in: `w lima` with `w en.wikipedia.org/wiki/%s` opens Wikipedia's page for Lima. Add them in Settings → Browsing → Universal Search, one per line, or with **Add Website Shortcut…** in Lima Search. Search engine keywords (such as `@wikipedia lima`) and keywords you gave bookmarks work too. Your own shortcuts come first.
 
 Settings → Browsing → Universal Search chooses where Search looks (tabs, bookmarks and history, notes, files on this Mac), whether it shows calculations, recent places and search suggestions, and how much it dims the page behind it.
 
@@ -36,15 +49,15 @@ macOS uses ⌘Space for Spotlight. While it does, macOS keeps the shortcut for S
 ## Paste as plain text (⇧⌘V)
 Press **⇧⌘V** to paste what you copied as plain text, on any page and in Lima's own fields. Lima removes formatting, Markdown (`**bold**`, `# headings`, `[links](…)`, list markers), invisible characters such as zero-width spaces, and odd spacing, and joins lines that were wrapped in the middle of a sentence. In a one-line field, everything goes on one line. Undo takes it back. A site with its own ⇧⌘V keeps it.
 
-Clipboard history opens with **⌃⌘V**: in Lima, and in any app while it's on. You can also type `@clipboard` in Search or choose **Clipboard History** in ⌘K. **⇧⌘V** pastes as plain text, and **⌥⌘V** is Zen's vertical split view.
+Clipboard history opens with **⌃⌘V**: in Lima, and in any app while it's on. You can also type `@clipboard` in Lima Search or choose **Clipboard History** there. **⇧⌘V** pastes as plain text, and **⌥⌘V** is Zen's vertical split view.
 
 ## Scan text on screen (⇧⌘2)
-Choose **Scan Text on Screen** in ⌘K or the sidebar's **More** menu, or press **⇧⌘2** in any app, then drag over any part of the screen. Lima reads the text there, on your Mac, and shows it in a small card with **Copy** and **Save to Notebook**. **More…** shows tables, links, QR codes and numbers it found.
+Choose **Scan Text on Screen** in Lima Search or the sidebar's **More** menu, or press **⇧⌘2** in any app, then drag over any part of the screen. Lima reads the text there, on your Mac, and shows it in a small card with **Copy** and **Save to Notebook**. **More…** shows tables, links, QR codes and numbers it found.
 
 The first time, Lima explains that macOS needs **Screen Recording** for Lima to read other apps' windows. Turn it on in System Settings → Privacy & Security → Screen Recording, then quit and reopen Lima. You can change or turn off the shortcut in Settings → Shortcuts.
 
 ## Screenshots
-In ⌘K, choose **Take Screenshot of an Area**, **of a Window** or **of the Screen** (pick the display when you have several), or **Capture Full Page** for the whole page you're on, top to bottom. The picture opens in a Lima tab where you can mark it up before you use it:
+In Lima Search, choose **Take Screenshot of an Area**, **of a Window** or **of the Screen** (pick the display when you have several), or **Capture Full Page** for the whole page you're on, top to bottom. The picture opens in a Lima tab where you can mark it up before you use it:
 - **Crop**, **Arrow**, **Rectangle**, **Highlight**, **Text** and **Numbered callout** (each click adds the next number).
 - **Redact** blacks out anything private. It's permanent: what you copy or save has no trace of what was underneath.
 - **Undo** takes back the last mark.
@@ -64,21 +77,21 @@ In clipboard history, **Copy as…** offers the item changed the way you need: U
 ## Lima stays in the background
 Lima never takes you away from the app you're using. Updates, tips, downloads, automations and requests from connected apps wait until you come back to Lima. Lima comes forward only when you ask: a Lima shortcut such as ⌘Space, or a link you open from another app.
 
-## Calculator (⌘K → Calculator, or `=` in Search)
+## Calculator (Calculator in Lima Search, or `=`)
 Type a sum and see the answer as you type; your recent calculations show underneath. Start with an operator to continue from the last answer: `+ 15`, `× 2`, `/ 4`. Or write `ans` anywhere: `ans^2 + 1`. Whole numbers show exactly up to 9,007,199,254,740,991; everything else rounds away floating-point noise (`0.1 + 0.2` is `0.3`).
 
 ## Reading
-- **Read Later** (⌘K, or right-click a page) saves the page to your **Reading List**, a bookmarks folder, and closes the tab. **Open Reading List** in ⌘K, or `@reading` in Search, shows it, with the pages you're partway through underneath. Press **→** on an item for **Mark as Read**. While the list is empty, Return saves the page you're on to it.
+- **Read Later** (in Lima Search, or right-click a page) saves the page to your **Reading List**, a bookmarks folder, and closes the tab. **Open Reading List**, or `@reading`, shows it, with the pages you're partway through underneath. Press **→** on an item for **Mark as Read**. While the list is empty, Return saves the page you're on to it.
 - **Continue reading:** when you open a long page you'd read part of before, a notice offers **Continue Reading** and takes you back to where you were. Lima keeps only the place and title, on your Mac, never for private windows, and forgets them when you clear history.
 - **Go to Heading…** lists the page's headings; pick one to jump there.
 - **Copy Links in Selection** lists every link in the text you selected, with **Open All** and **Save to Notebook**.
 - **Read Aloud** reads the selection, or the article, in your Mac's voice; **Stop Reading Aloud** or Undo stops it.
 - **Reader View** shows an article without clutter, with type size, width, spacing and colours you choose from its toolbar.
 - **Look Up in Dictionary** opens the selected word in the macOS Dictionary.
-- **Copy Link** (⇧⌘C) copies the address without tracking parameters such as `utm_source` and `fbclid`; the card says when it removed some. **Copy as Markdown** on the card, **Copy as Markdown Link** in ⌘K and a folder's **Copy Links** leave them off too.
+- **Copy Link** (⇧⌘C) copies the address without tracking parameters such as `utm_source` and `fbclid`; the card says when it removed some. **Copy as Markdown** on the card, **Copy as Markdown Link** in Lima Search and a folder's **Copy Links** leave them off too.
 
 ## Formatting and converting text
-Select text on a page or in a note, press **⌘K**, and the text tools come first. Or run one and paste the text into its form. Everything runs on your Mac; nothing is sent anywhere, and SQL and HTML are only re-indented, never run.
+Select text on a page or in a note, press **⌘K** (or ⌘T), and the text tools come first. Or run one and paste the text into its form. Everything runs on your Mac; nothing is sent anywhere, and SQL and HTML are only re-indented, never run.
 - **Format JSON**, **Minify JSON**, **Validate JSON** (says the line and column of a mistake), **Inspect JSON** (a tree you can fold)
 - **Convert JSON to YAML**, **Convert YAML to JSON**, **Format XML** (checks every tag closes), **Format HTML**, **Format SQL**
 - **View CSV as a Table**, with a filter for long tables
@@ -90,8 +103,8 @@ Select text on a page or in a note, press **⌘K**, and the text tools come firs
 
 In clipboard history, press **→** on an item to see the tools that suit it: JSON offers Format and Inspect, a link offers Remove Tracking and Make QR Code. Connected AI apps can use the same tools through Lima's MCP server (`utils_transform_text`).
 
-## The command palette (⌘K)
-Press **⌘K** and type what you want to do in plain words. For example:
+## Commands
+Type what you want to do in plain words. For example:
 - **Clear All Tabs**, **Clean Up Tabs**, **Review Cleanup**
 - **New Note**, **Save Page to Notebook**, **Browsing Rewind**
 - **Generate Password**, **Format JSON**, **Emoji & Symbols**, **Calculator**
@@ -101,14 +114,25 @@ Press **⌘K** and type what you want to do in plain words. For example:
 
 Each command shows its shortcut and a one-line description. You don't need the exact name: "tidy" finds Cleanup and "incognito" finds New Private Window. Settings show up too, so typing "tab size" or "clipboard" takes you to the setting itself.
 
-Commands that need something from you, such as a password length, open a small form right in the palette. Press Return to run it with the defaults. Results offer **Copy** and **Save to Notebook**.
+Commands that need something from you, such as a password length, open a small form right in Lima Search. Press Return to run it with the defaults. Results offer **Copy** and **Save to Notebook**.
 
-When the palette is empty, it shows your recent and pinned commands first. Press **→** on a command and choose **Pin to the Top** to keep it there. Every item in the sidebar's menus has a command too, so anything you can click you can also type.
+Your pinned and recent commands show when Lima Search is empty. Press **→** on a command and choose **Pin to the Top** to keep it there. Every item in the sidebar's menus has a command too, so anything you can click you can also type.
+
+## Undo history
+Type `undo` and choose **Undo History** (or type `@undo`) to see the last 20 things Lima did, newest first, each with its own **Undo**: tabs and windows you closed, Clear All, Cleanup, moving and grouping tabs, snoozes, highlights and the changes connected apps made to your notes and canvases. You don't have to catch the toast in time. What you've undone says **Undone**. The list lives only while Lima is open; connected apps' changes come from their activity log, so they stay for 30 days.
+
+**⌘Z** works through the same list when you're not typing: click the sidebar (or anywhere that isn't a text field) and press ⌘Z to reopen the tab you just closed, in its folder and with its history, or to bring back what Clear All or Cleanup changed. A toast says what came back. **⌘⇧Z** closes a reopened tab again. While you type, in a page or in Lima, ⌘Z undoes your typing as always. **⇧⌘T** still reopens the last closed tab.
+
+## Translate a page
+Type `translate` and choose **Translate This Page**, or choose **Translate from…** in the site panel, to read a page in another language in yours. Firefox's translation runs on your Mac: the page's text never leaves it. The first time you translate from a language, Firefox downloads that language's model from Mozilla, once. **Show Original Page** (or Undo) puts the page back. Firefox also offers to translate a page in another language on its own.
+
+## The Welcome Tour
+Type `tutorial`, `tour`, `onboarding`, `welcome` or `help`, and **Show the Welcome Tour** is the first row. It's also in Settings → About Lima → Help. The tour points at the real controls, one at a time: Lima Search (with a chance to type one thing), the sidebar's Essentials, pinned tabs and folders, the broom and Clear All, and Save to Notebook. **Next**, **Back** and **Skip** move through it, and it skips anything that isn't on screen. It never changes a setting.
 
 ## Tools from connected apps
 Type **search history**, **search closed tabs** or **search bookmarks** for Lima's own data as a table, the same read-only searches connected AI apps use.
 
-If you added MCP servers in an earlier version of Lima (see [Connect an AI app](/help/connect-an-ai-app)), their tools still appear in ⌘K as plain forms, with the server's name after them. Lima checks what you enter against the tool's own description before sending it, shows lists and tables as tables, and offers **Save to Notebook** for the result.
+If you added MCP servers in an earlier version of Lima (see [Connect an AI app](/help/connect-an-ai-app)), their tools still appear in Lima Search as plain forms, with the server's name after them. Lima checks what you enter against the tool's own description before sending it, shows lists and tables as tables, and offers **Save to Notebook** for the result.
 
 ## Apple Shortcuts
 Lima's actions are in the Shortcuts app under **Lima**: **Open Address in Lima**, **Open Folder in Lima**, **New Lima Note**, **Find Lima Notes**, **Append to Lima Note**, **Search Lima Notes**, **Save Lima Page to Notebook**, **Clean Up Lima Tabs**, **Clear All Lima Tabs** and **Run Lima Automation**. You can also ask Siri, for example "New Lima note" or "Clean up Lima tabs".

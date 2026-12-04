@@ -18,7 +18,7 @@ Lima keeps your browsing, notes and bookmarks on your Mac. It has no accounts, n
 
 ## On-device learning
 
-Settings → **Privacy & Security** → **Learn from how I organize** lets Lima learn, on your Mac only, from things you do on purpose: the folders you file tabs and notes into, the tags you give notes, the results and commands you choose in Search and ⌘K, the tabs you come back to, and the pages you bring back from Browsing Rewind. It then files similar tabs when you click the broom, ranks what you choose higher, suggests a folder or tag for a note, and lets tabs you often return to stay loaded a little longer. It's off until you turn it on.
+Settings → **Privacy & Security** → **Learn from how I organize** lets Lima learn, on your Mac only, from things you do on purpose: the folders you file tabs and notes into, the tags you give notes, the results and commands you choose in Lima Search, the tabs you come back to, and the pages you bring back from Browsing Rewind. It then files similar tabs when you click the broom, ranks what you choose higher, suggests a folder or tag for a note, and lets tabs you often return to stay loaded a little longer. It's off until you turn it on.
 
 - It's not generative AI: it keeps small tables like "allrecipes.com → Cooking", and nothing leaves your Mac.
 - **Folder Rules always win**, and it never closes, deletes or archives anything.
@@ -39,7 +39,7 @@ Notes, the timeline and clipboard history are encrypted with a key that only you
 - **Apps you connect** get only what you allowed when you signed off for them: they read, and create or edit notes, canvases and research boards, but never control the browser (see [Connect an AI app](/help/connect-an-ai-app)).
 
 ## Lock Lima with a PIN
-Turn on **Require a PIN to open Lima** in Settings → Privacy & Security → Lock Lima. Choose 4 to 12 digits. From then on Lima opens to a lock screen, and your pages, tabs and menus stay hidden until you enter the PIN. You can also have Lima lock after you've been away for a while or when your Mac sleeps, and lock it yourself with **Lock Lima** in ⌘K.
+Turn on **Require a PIN to open Lima** in Settings → Privacy & Security → Lock Lima. Choose 4 to 12 digits. From then on Lima opens to a lock screen, and your pages, tabs and menus stay hidden until you enter the PIN. You can also have Lima lock after you've been away for a while or when your Mac sleeps, and lock it yourself with **Lock Lima** in Lima Search.
 
 - **Forgot the PIN?** Click **Use Touch ID or Password** on the lock screen. Your Mac's password always unlocks Lima.
 - **Wrong PINs.** After four wrong tries Lima makes you wait: 30 seconds, then longer each time, up to an hour. Your Mac's password still works while you wait.
@@ -47,15 +47,15 @@ Turn on **Require a PIN to open Lima** in Settings → Privacy & Security → Lo
 - Lima keeps only a salted hash of your PIN, never the PIN itself. To change it or turn it off, go back to Lock Lima; you'll need the PIN or your Mac's password.
 
 ## Censor Mode
-Censor Mode turns every letter and number on screen into random ones, so you can share your screen or work in public without anyone reading it. Pages, Lima's own pages and the names of your tabs and folders are scrambled; form fields, the address bar and text you're editing are blurred instead. Turn it on and off with ⌃⌘H, **Censor Mode** in ⌘K, or **⋯** at the bottom of the sidebar. The green **Censor Mode** button at the foot of the sidebar shows it's on; click it to turn it off.
+Censor Mode turns every letter and number on screen into random ones, so you can share your screen or work in public without anyone reading it. Pages, Lima's own pages and the names of your tabs and folders are scrambled; form fields, the address bar and text you're editing are blurred instead. Turn it on and off with ⌃⌘H, **Censor Mode** in Lima Search, or **⋯** at the bottom of the sidebar. The green **Censor Mode** button at the foot of the sidebar shows it's on; click it to turn it off.
 
 Censor Mode only changes what's drawn. What you type, what websites save and what you copy stay real: ⌘C copies the original text. It lasts until you turn it off or quit Lima, and new tabs open censored while it's on. Text inside pictures, videos and canvases isn't changed.
 
 ## Private windows
-Private windows (⇧⌘P) leave nothing behind: no History, no Browsing Rewind entry or picture, no recent ⌘K commands, nothing in the Notebook, and nothing in clipboard history (macOS is told what you copy there is private). They don't ask for search suggestions, are invisible to connected apps, and their site permissions end when they close.
+Private windows (⇧⌘P) leave nothing behind: no History, no Browsing Rewind entry or picture, no recent commands in Lima Search, nothing in the Notebook, and nothing in clipboard history (macOS is told what you copy there is private). They don't ask for search suggestions, are invisible to connected apps, and their site permissions end when they close.
 
 ## Site permissions
-Settings → **Privacy & Security** → **Site permissions** lists every site you've allowed or blocked something for: camera, microphone, notifications, location, pop-ups, autoplay, cookies and more. Change one from its menu, remove it with **×** so the site asks again, or **Reset** a site. Type in the filter, like "notifications", to see only those. ⌘K: **Site Permissions**.
+Settings → **Privacy & Security** → **Site permissions** lists every site you've allowed or blocked something for: camera, microphone, notifications, location, pop-ups, autoplay, cookies and more. Change one from its menu, remove it with **×** so the site asks again, or **Reset** a site. Type in the filter, like "notifications", to see only those. In Lima Search: **Site Permissions**.
 
 **New sites** sets what every site gets until you choose: camera, microphone, notifications and location (Ask or Block), autoplay, and tracking protection (Standard or Strict). Standard blocks known trackers and keeps each site's cookies to that site; Strict blocks more and can break some sites.
 

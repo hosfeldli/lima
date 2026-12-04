@@ -72,6 +72,7 @@ Problem reports stay on your Mac too. When you create one in Settings, Lima writ
 | MCP servers you added in earlier versions (outbound connections) | What you send when you run one of their tools: the form you fill in. If you choose Sign In for one, its sign-in service gets the sign-in request (with a one-time PKCE challenge) and Lima gets tokens back | Only when you run the tool or sign in. Tokens for these servers are kept in your Keychain and refreshed only when a tool runs; Sign Out forgets them. Lima no longer adds new servers |
 | Mozilla's add-ons site, then Apple Passwords | A download request for Apple's iCloud Passwords add-on. Once installed, the add-on fills and saves passwords and passkeys through the Passwords helper on your Mac (iCloud Keychain), under Apple's terms | Once, on the first start on a Mac whose build can use the Passwords helper. Turn it off in Settings and it stays off |
 | Your other Apple devices, through Handoff | The address and title of the web page in your front Lima window | Only if you turn on Handoff, while you're using Lima, and never for private windows |
+| Mozilla (Firefox's translation models) | A download request for one language's translation model, with no cookies, page text or anything about you. Translating itself runs on your Mac: the page's text never leaves it | Only the first time you translate a page from that language (Translate This Page, or Firefox's own offer on a page in another language) |
 | Firefox safety services | Standard browser safety checks such as Safe Browsing | As in Firefox |
 
 Shared note links carry the note itself after the "#" of a lima.liamhosfeld.com/n link. Browsers don't send that part to our server, so nothing is uploaded; anyone with the link can read the note.
@@ -109,6 +110,7 @@ Local data is encrypted at rest, and updates are signature-checked before they i
 
 ## Changes to this policy
 We announce material changes in the release notes and on this website before they take effect.
+- **December 4, 2026 (Lima 6.1).** Translate This Page uses Firefox's translation on your Mac; the first time you translate from a language, Firefox downloads that language's model from Mozilla. Lima Search's undo history keeps your last 20 actions in memory only, until Lima quits.
 - **December 3, 2026 (Lima 6.1).** Added Save to Lima from other apps' Share menus (encrypted on your Mac until Lima opens it into a note), Show in Spotlight for notes you choose (their title and text go into your Mac's Spotlight index), optional Handoff of the page you're on to your other Apple devices, and Shortcuts actions that find and add to notes.
 - **December 4, 2026 (Lima 6.1).** Added optional on-device learning (off until you turn it on): what it learns from, what it stores, and that it stays on your Mac. Search can find notes by meaning, on your Mac.
 - **December 4, 2026 (Lima 6.1).** Daily backups copy only what changed since the day before, and identical attachments are stored once. Nothing leaves your Mac.

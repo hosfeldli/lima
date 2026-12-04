@@ -47,11 +47,11 @@ Open the app in Settings → Integrations and expand **Activity** to see each ca
 - **Turn it all off:** switch off **Let apps connect to Lima**.
 
 ## Older connections to MCP servers
-Lima no longer adds connections to other MCP servers. Connections you made in earlier versions keep working: their tools stay in ⌘K and in Automations. Settings → Integrations → **Older connections to other MCP servers** lists them, each with **Diagnose** and **Remove**, and **Sign In…** for a server on the web.
+Lima no longer adds connections to other MCP servers. Connections you made in earlier versions keep working: their tools stay in Lima Search and in Automations. Settings → Integrations → **Older connections to other MCP servers** lists them, each with **Diagnose** and **Remove**, and **Sign In…** for a server on the web.
 
 - **Sign In…** signs you in to a server that offers it (OAuth 2.1 with PKCE). Lima opens the server's sign-in page in a tab; when you finish, the tab says you can close it. Lima keeps the sign-in in your Keychain and renews it when a tool runs. **Sign Out** forgets it. A server that doesn't support PKCE isn't used for sign-in.
 
 - **Diagnose** shows each step of reaching the server, with how long it took and what went wrong: connecting (and the MCP version it speaks), then its tools, resources and prompts.
 - What you enter in a tool's form is checked against the tool's description before Lima sends it, and results that don't match what the server promised arrive with a warning.
-- A server that fails three times in a row is paused for a minute (longer if it keeps failing), so it can't hold up ⌘K or an automation. Diagnose still works while it's paused.
+- A server that fails three times in a row is paused for a minute (longer if it keeps failing), so it can't hold up Lima Search or an automation. Diagnose still works while it's paused.
 - A request that takes longer than 75 seconds stops. Pressing Esc or closing the form cancels it.

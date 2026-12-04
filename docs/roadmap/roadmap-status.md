@@ -509,3 +509,28 @@ Nothing remaining: the visual formula builder, `[[` disambiguation by folder and
 - Dependency inventory — **done**: `docs/architecture/dependencies.md`.
 - Found while testing 2,000 notes: an open note, graph or Today reloaded the whole note list for every note that changed, and a burst (an app filling the Notebook) overflowed the runtime connection; they now reload once per burst — **done**.
 - Performance regression gates — **done**: CI runs `tab-cleanup-bench.mjs` (500 tabs < 20 ms) and `calc-bench.mjs` headlessly; `browser-repack.yml` runs `perf_budgets.py` on the dev build; `release.yml` already gated releases on it.
+
+## Stream: One search surface (round 6, requests-2026-12-04)
+
+### One search surface (Decision change)
+- ⌘T, ⌘K, ⌘L and ⌘Space open the same panel — **done**: `LimaSearchPanel` has one path; ⌘K toggles it (`LimaShortcuts`), ⌘T and Zen's New Tab (`handleNewTab`) and ⌘L (`openLocation`, a click on the address itself) open it by default; ⌘L starts with the address selected and opens in this tab, the others in a new tab. "Use Zen's address field for ⌘T and ⌘L" (Browsing → Advanced) restores Zen's flow. `browser_parity.py` checks both flows; `command_palette.py`, `search_reading.py`, `settings_controls.py`, `browser_checks.py`.
+- One ranked list — **done**: commands, settings and site settings rank with tabs, history and notes (`rankCommands` score as relevance in `rankLocal`); a command you name leads ahead of the web (`leadingCommand`: "clear all" → Clear All Tabs). `commands.test.mjs`, `command_palette.py`.
+- Empty panel — **done**: recent destinations and pinned/recent commands together, at most eight, with "For the selection" first when text is selected (`emptyRows`).
+- `>` narrows to commands, `@` scopes stay — **done**; commands with inputs keep their inline form — **verified** (`command_palette.py`).
+- Clean-up — **done**: the separate ⌘K mode (`toggleCommands`, `startPalette`, `paletteQuery`, the `commands: true` bridge option), the dead about:lima palette (`components.js` `openPalette`) and the unused panel styles (old AI answer, context hint) removed; `command_palette.py` rewritten for the merged panel without dropping a check; help, What's New's 6.1 guide, Settings' shortcut list and the walkthrough describe one place.
+- `search-bench.mjs` within budget — **verified**: now ranks 250 commands with every keystroke; p95 33 ms against 75 ms.
+- Tutorial on demand — **done**: Settings → About Lima → Help → Show the Welcome Tour; "tutorial", "tour", "onboarding", "welcome", "help" put it first (`leadsFor`).
+
+### Coach-mark tutorial
+- Coach marks on the real controls — **done** (`LimaTour`, `ui/tour.sys.mjs`): Lima Search (Try It opens it to type one thing, then the tour carries on), the sidebar (Essentials, pinned tabs, folders), the broom and Clear All with Undo, Save to Notebook (⌥⌘S), then "Find this tour again by searching tutorial."
+- Dim, Next/Back/Skip, a short glide that doesn't travel under Reduce Motion, hidden controls shown another way or skipped, never changes settings — **done**: `welcome_tour.py` (positions, glide, Reduce Motion, skipped step, no pref changed), `tour.test.mjs`.
+- Runs after Import (Start Browsing is on the Import step; the Start page is gone), from Settings and from Lima Search — **done**: `bookmark_import.py`, `welcome_tour.py`.
+
+### Visuals 2.7 and suggested additions
+- 2.7 Why a result matched — **done**: the runtime marks results found only by meaning (`SearchMatch`, `HybridSearchTests`); the row says "by meaning" quietly; your words are marked in a place's name.
+- Richer Lima Search rows — **done**: a type badge when a favicon stands in, keycaps, answer cards, an open tab's picture while highlighted (Firefox's tab-preview capture, or the picture Lima kept for an unloaded tab; never in private windows).
+- Result actions — **done**: ⌘↩ Glance, ⇧↩ split view, ⌥↩ new tab, named in the footer and in → (`command_palette.py`).
+- Undo history — **done**: `LimaUndoHistory` (every toast with Undo, tabs and windows you close, last 20, in memory) plus connected apps' note and canvas changes (`mcp.access.activity`); "undo" leads to Undo History, `@undo` (`command_palette.py`).
+- ⌘Z for browser actions (asked by the user) — **done**: with nothing typeable focused, ⌘Z undoes the newest entry of the same stack (a closed tab back in its folder with its history, Clear All, Cleanup, a move, a closed window) with a toast and Redo; ⌘⇧Z closes a reopened tab again; a focused field in a page or in Lima keeps its own undo (the page is asked through `LimaPastePlain`; unknown counts as editable); ⇧⌘T unchanged; recorded in `browser-overrides.md`; `undo_shortcut.py`. Plain drag-and-drop moves aren't recorded (only moves Lima makes, which have Undo).
+- Coach marks instead of tour pages — **done** (above).
+- Translate in Lima Search and the site panel — **done**: Translate This Page / Show Original Page with Firefox's on-device translation (`LimaTranslate`), and "Translate from French" in the site panel (separate commit); Firefox's own automatic offer stays on. **Needs a person**: an actual translation (Firefox downloads the language model from Mozilla the first time; the headless tests have no network), and Firefox's automatic offer appearing on a real foreign-language page.
