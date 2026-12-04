@@ -126,7 +126,7 @@ html[data-mode="board"] .story-copy { padding-bottom: 0; }
 
 /* The dock at the sidebar's foot: the call pill and Lima's one toast float
    above it and never shift the rows. */
-.dock { position: absolute; left: 9px; right: 9px; bottom: 8px; display: grid; gap: 8px; }
+.dock { position: absolute; z-index: 3; left: 9px; right: 9px; bottom: 8px; display: grid; gap: 8px; }
 .sb-util { display: flex; justify-content: center; gap: 18px; height: 22px; align-items: center; color: var(--muted); }
 .toast { display: flex; align-items: center; gap: 10px; padding: 9px 9px 9px 12px; border-radius: var(--sheet-radius); background: var(--bg); border: 1px solid var(--hairline); box-shadow: var(--shadow-soft); font-size: 12.5px; line-height: 1.35; }
 .toast-text { flex: 1; min-width: 0; }
