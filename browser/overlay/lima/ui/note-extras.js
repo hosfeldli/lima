@@ -211,7 +211,8 @@ function formulaPlugin(PM, scope) {
         const decorations = [];
         let tableIndex = -1;
         state.doc.descendants((table, tablePos) => {
-          if (table.type.name !== "table") return table.isBlock;
+          // Tables sit among blocks; nothing inside a paragraph can be one.
+          if (table.type.name !== "table") return table.isBlock && !table.isTextblock;
           tableIndex++;
           let any = false;
           table.descendants(cell => { if (!any && /^\s*=/.test(cell.textContent) && cell.type.spec.tableRole) any = true; return !any; });
@@ -253,23 +254,52 @@ function formulaPlugin(PM, scope) {
 
 function missingLinksPlugin(PM, titles) {
   const key = new PM.PluginKey("lima-missing-links");
+  const mark = (known, node, pos, out) => {
+    if (node.type.name === "note_link" && !known.has(node.attrs.title.trim().toLowerCase())) {
+      out.push(PM.Decoration.node(pos, pos + node.nodeSize, { class: "note-link-missing", title: `No note is called “${node.attrs.title}”. ⌘-click to create it or pick a close match.` }));
+    }
+  };
+  const all = doc => {
+    const known = titles();
+    if (!known) return PM.DecorationSet.empty;
+    const out = [];
+    doc.descendants((node, pos) => { mark(known, node, pos, out); return node.isBlock || node.isTextblock; });
+    return PM.DecorationSet.create(doc, out);
+  };
   const plugin = new PM.Plugin({
     key,
-    state: { init: () => 0, apply: (tr, value) => tr.getMeta(key) ?? value },
-    props: {
-      decorations(state) {
+    // Read in full when the note opens or the list of notes changes; after
+    // that only the paragraphs an edit touched, so long notes type quickly.
+    state: {
+      init: (_, state) => all(state.doc),
+      apply(tr, set) {
+        if (tr.getMeta(key) !== undefined) return all(tr.doc);
+        if (!tr.docChanged) return set;
         const known = titles();
-        if (!known) return null;
-        const decorations = [];
-        state.doc.descendants((node, pos) => {
-          if (node.type.name === "note_link" && !known.has(node.attrs.title.trim().toLowerCase())) {
-            decorations.push(PM.Decoration.node(pos, pos + node.nodeSize, { class: "note-link-missing", title: `No note is called “${node.attrs.title}”. ⌘-click to create it or pick a close match.` }));
-          }
-          return node.isBlock || node.isTextblock;
+        if (!known) return PM.DecorationSet.empty;
+        set = set.map(tr.mapping, tr.doc);
+        const size = tr.doc.content.size;
+        const done = new Set();
+        tr.mapping.maps.forEach((map, index) => {
+          const after = tr.mapping.slice(index + 1);
+          map.forEach((_from, _to, start, end) => {
+            const from = Math.max(0, Math.min(after.map(start, -1), size)), to = Math.max(0, Math.min(after.map(end, 1), size));
+            tr.doc.nodesBetween(from, to, (node, pos) => {
+              if (!node.isTextblock) return true;
+              if (done.has(pos)) return false;
+              done.add(pos);
+              set = set.remove(set.find(pos, pos + node.nodeSize));
+              const out = [];
+              node.forEach((child, offset) => mark(known, child, pos + 1 + offset, out));
+              if (out.length) set = set.add(tr.doc, out);
+              return false;
+            });
+          });
         });
-        return PM.DecorationSet.create(state.doc, decorations);
+        return set;
       },
     },
+    props: { decorations: state => key.getState(state) },
   });
   return { plugin, refresh: view => view.dispatch(view.state.tr.setMeta(key, Date.now())) };
 }

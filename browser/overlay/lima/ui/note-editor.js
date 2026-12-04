@@ -82,26 +82,61 @@ function pdfPreviewPlugin(PM, { attachments, download }) {
     cards.set(key, figure);
     return figure;
   };
+  // One paragraph's preview cards, after the PDF links in it.
+  const scan = (node, pos, decorations) => {
+    const seen = new Set();
+    node.forEach(child => {
+      const link = child.marks.find(mark => mark.type.name === "link" && PDF_ATTACHMENT.test(mark.attrs.href ?? ""));
+      if (!link || seen.has(link.attrs.href)) return;
+      seen.add(link.attrs.href);
+      const label = child.text || "PDF";
+      decorations.push(PM.Decoration.widget(pos + node.nodeSize, () => card(link.attrs.href, label),
+        { side: 1, key: `pdf-${link.attrs.href}-${label}`, ignoreSelection: true, stopEvent: () => true }));
+    });
+  };
+  const all = doc => {
+    const decorations = [];
+    doc.descendants((node, pos) => {
+      if (!node.isTextblock) return true;
+      scan(node, pos, decorations);
+      return false;
+    });
+    return PM.DecorationSet.create(doc, decorations);
+  };
+  const key = new PM.PluginKey("limaPdfPreview");
   return new PM.Plugin({
-    props: {
-      decorations(state) {
-        const decorations = [];
-        state.doc.descendants((node, pos) => {
-          if (!node.isTextblock) return true;
-          const seen = new Set();
-          node.forEach(child => {
-            const link = child.marks.find(mark => mark.type.name === "link" && PDF_ATTACHMENT.test(mark.attrs.href ?? ""));
-            if (!link || seen.has(link.attrs.href)) return;
-            seen.add(link.attrs.href);
-            const label = child.text || "PDF";
-            decorations.push(PM.Decoration.widget(pos + node.nodeSize, () => card(link.attrs.href, label),
-              { side: 1, key: `pdf-${link.attrs.href}-${label}`, ignoreSelection: true, stopEvent: () => true }));
-          });
-          return false;
+    key,
+    // The whole note is read once; after that only the paragraphs an edit
+    // touched are read again, so typing in a long note stays quick.
+    state: {
+      init: (_, state) => all(state.doc),
+      apply(tr, set) {
+        if (!tr.docChanged) return set;
+        set = set.map(tr.mapping, tr.doc);
+        const ranges = [];
+        tr.mapping.maps.forEach((map, index) => {
+          const after = tr.mapping.slice(index + 1);
+          map.forEach((_from, _to, start, end) => ranges.push([after.map(start, -1), after.map(end, 1)]));
         });
-        return PM.DecorationSet.create(state.doc, decorations);
+        const size = tr.doc.content.size;
+        const done = new Set();
+        for (const [from, to] of ranges) {
+          tr.doc.nodesBetween(Math.max(0, Math.min(from, size)), Math.max(0, Math.min(to, size)), (node, pos) => {
+            if (!node.isTextblock) return true;
+            if (done.has(pos)) return false;
+            done.add(pos);
+            // This paragraph's own cards sit at its end (not the one before's).
+            set = set.remove(set.find(pos + 1, pos + node.nodeSize));
+            const added = [];
+            scan(node, pos, added);
+            if (added.length) set = set.add(tr.doc, added);
+            return false;
+          });
+        }
+        return set;
       },
     },
+    props: { decorations: state => key.getState(state) },
   });
 }
 

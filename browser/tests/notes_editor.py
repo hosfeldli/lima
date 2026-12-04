@@ -18,6 +18,7 @@ import tempfile
 import time
 
 from lima_fixture import Lima
+from perf_budgets import CALIBRATE, REFERENCE_CALIBRATION_MS
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "notes"
 CANONICAL = sorted(path.name for path in FIXTURES.glob("*.md") if path.name != "legacy.md")
@@ -298,7 +299,14 @@ def interactive(session, corpus, failures, results):
                               "errorInWords": state["reason"], "liveBlocks": blocks["figures"]}
 
 
+TYPING_BUDGET_MS = 16
+
+
 def latency(session, failures, results):
+    # One frame on an Apple silicon Mac, scaled like perf_budgets.py on a
+    # slower machine (a shared CI runner) by the same calibration workload.
+    calibration = session.chrome(CALIBRATE)
+    scale = max(1.0, calibration / REFERENCE_CALIBRATION_MS)
     print("Typing at 50,000 words")
     words = "the quick brown fox jumps over a lazy dog while notes keep every idea close at hand today".split()
     paragraphs = []
@@ -310,7 +318,7 @@ def latency(session, failures, results):
         paragraphs.append(line + ".")
         count += 25
     big = "\n\n".join(paragraphs) + "\n"
-    results["latency"] = {"words": len(big.split())}
+    results["latency"] = {"words": len(big.split()), "calibrationMs": round(calibration, 2), "typingBudgetMs": round(TYPING_BUDGET_MS * scale, 1)}
     # Opening an everyday note (a few hundred words), warm: under 150 ms.
     session.editor("structured")
     everyday = session.create("Everyday", "\n\n".join(paragraphs[:16]) + "\n")
@@ -382,7 +390,8 @@ def latency(session, failures, results):
                 entry[phase]["editor"] = summary(sorted(samples["editor"]))
             check(entry[phase]["keystrokes"] >= len(keys) * .8, f"{mode} {phase}: the typing didn't land ({entry[phase]['keystrokes']} of {len(keys)})", failures)
             if structured:
-                check(entry[phase].get("p95Ms", 99) < 16, f"{phase}: typing p95 {entry[phase].get('p95Ms')} ms is over 16 ms at 50,000 words", failures)
+                limit = TYPING_BUDGET_MS * scale
+                check(entry[phase].get("p95Ms", 99) < limit, f"{phase}: typing p95 {entry[phase].get('p95Ms')} ms is over {limit:.1f} ms at 50,000 words", failures)
         landed = session.content('return document.querySelector(args.structured ? ".ProseMirror" : ".page-body").textContent.includes("lima lima lima");',
                                  structured=structured)
         check(landed, f"{mode}: the typed words aren't in the note", failures)
