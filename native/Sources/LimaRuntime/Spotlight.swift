@@ -129,14 +129,26 @@ actor SpotlightNotes {
     }
 
     /// At start: Spotlight matches your choices (a restored backup or a
-    /// note changed elsewhere can't leave stale items behind).
-    func resync(_ notes: [Note]) async {
-        let ids = await ids()
-        guard !ids.isEmpty else { return }
+    /// note changed elsewhere can't leave stale items behind). `considering`
+    /// is the set chosen before `notes` was read, so a note marked while
+    /// this runs (newer than the list) is never dropped.
+    func resync(_ notes: [Note], considering: Set<String>? = nil) async {
+        let considered: Set<String>
+        if let considering { considered = considering } else { considered = await ids() }
+        guard !considered.isEmpty else { return }
         let byID = Dictionary(notes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let keep = ids.filter { byID[$0].map(Self.indexable) == true }
-        if keep != ids { try? await save(keep) }
-        pending = SpotlightChange(add: keep.sorted().compactMap { byID[$0].map(Self.item) }, remove: [], removeAll: true)
+        let gone = considered.filter { byID[$0].map(Self.indexable) != true }
+        if !gone.isEmpty {
+            var current = await ids()
+            current.subtract(gone)
+            try? await save(current)
+        }
+        // Everything chosen goes back in, after anything already waiting.
+        let waiting = pending
+        var change = SpotlightChange(add: considered.subtracting(gone).sorted().compactMap { byID[$0].map(Self.item) }, remove: [], removeAll: true)
+        for item in waiting.add { change.add.removeAll { $0.id == item.id }; change.add.append(item) }
+        change.remove = waiting.remove.filter { id in !change.add.contains { $0.id == id } }
+        pending = change
         await flush()
     }
 
@@ -182,7 +194,9 @@ extension Runtime {
         let spotlight = spotlightNotes
         Task { [notes] in
             await notes.onChange { note, id in Task { await spotlight.changed(note, id: id) } }
-            await spotlight.resync(await notes.all())
+            // Choices first, then the notes, so a choice made meanwhile survives.
+            let chosen = await spotlight.ids()
+            await spotlight.resync(await notes.all(), considering: chosen)
         }
         register("notes.spotlight") { [unowned self] params, context in
             guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Only you can choose what's in Spotlight, in Lima.") }

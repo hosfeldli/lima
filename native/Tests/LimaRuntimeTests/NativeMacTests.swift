@@ -187,3 +187,21 @@ private extension Note {
     #expect(id != nil)
     #expect(RuntimeBuild.id == id)
 }
+
+@Test(.timeLimit(.minutes(1))) func aNoteMarkedWhileSpotlightResyncsStaysMarked() async throws {
+    let (runtime, dir) = try await openRuntime()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let spotlight = runtime.spotlightNotes
+    let before = await spotlight.ids()
+    let snapshot = try await runtime.notes.all()   // read before the note exists
+    let note = try await runtime.notes.create(title: "Fresh", kind: .classic, markdown: "New")
+    try await spotlight.set(note, on: true)
+    await spotlight.resync(snapshot, considering: before)
+    #expect(await spotlight.contains(note.id))
+    // A choice the list really doesn't have (a deleted note) still goes.
+    let gone = try await runtime.notes.create(title: "Gone", kind: .classic, markdown: "x")
+    try await spotlight.set(gone, on: true)
+    await spotlight.resync(try await runtime.notes.all().filter { $0.id != gone.id }, considering: await spotlight.ids())
+    #expect(await !spotlight.contains(gone.id))
+    #expect(await spotlight.contains(note.id))
+}

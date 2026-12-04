@@ -209,7 +209,9 @@ private let folders = ["cooking": "Cooking", "work": "Work", "travel": "Travel"]
     #expect(encoder.rank("car repairs", among: [(key: "a", text: "Fixing my car")]).isEmpty, "not loaded: words alone")
     guard encoder.load() else { return } // No English sentence model on this Mac.
     let found = encoder.rank("fixing a vehicle", among: [(key: "car", text: "Car maintenance and engine repair"),
-                                                         (key: "cake", text: "Chocolate cake recipe with frosting")], floor: -1)
+                                                         (key: "cake", text: "Chocolate cake recipe with frosting")], floor: -1,
+                             // Room to make both vectors even on a slow machine (a search allows 12 ms and finishes later).
+                             budget: 5)
     #expect(found.first?.key == "car")
     #expect(encoder.vectorCount == 2)
     encoder.release()
