@@ -15,6 +15,8 @@ import { renderImport } from "./import.js";
 import { renderWhatsNew } from "./whatsnew.js";
 import { renderMini } from "./mini.js";
 import { renderAudio, renderIntegrations } from "./views.js";
+import { renderBlocked } from "./privacy.js";
+import { renderQR } from "./qr.js";
 import { renderToday } from "./today.js";
 
 document.documentElement.style.setProperty("--lima-motion-settle", SETTLE);
@@ -51,6 +53,8 @@ function renderStart(root) {
 
 const routes = [
   [() => params.get("view") === "welcome", () => renderWelcome(app)],
+  [() => params.get("view") === "blocked", () => renderBlocked(app)],
+  [() => params.get("view") === "qr", () => renderQR(app)],
   [() => params.get("view") === "import", () => renderImport(app)],
   [() => params.get("view") === "whats-new", () => renderWhatsNew(app)],
   [() => params.get("view") === "mini", () => renderMini(app)],

@@ -1,0 +1,158 @@
+/* Settings → Privacy & Security (site permissions, defaults, site data,
+ * blocked sites), Settings → Data & Backup → Delete Data, and the Blocked
+ * page. LimaPrivacy and LimaDataControls do the work in the browser. */
+import { bridge, el, errorText, icon, relativeTime, setPage } from "./lib.js";
+import { filterSites } from "./site-permissions.sys.mjs";
+
+const privacy = (action, data = {}) => bridge.browser("privacy", { action, ...data });
+
+function bytes(value) {
+  if (!Number.isFinite(value) || value <= 0) return "";
+  const units = ["KB", "MB", "GB"];
+  let amount = value / 1000, unit = 0;
+  while (amount >= 1000 && unit < units.length - 1) { amount /= 1000; unit++; }
+  return `${amount >= 100 ? Math.round(amount) : amount.toFixed(1)} ${units[unit]}`;
+}
+
+/** Every site's permissions, each changeable or removable in place. */
+export function sitePermissionSettings() {
+  const filter = el("input", { type: "search", placeholder: "Filter by site or permission, like “notifications”", "aria-label": "Filter site permissions" });
+  const list = el("ul", { class: "list site-permission-list", "aria-label": "Site permissions" });
+  const status = el("p", { class: "muted", role: "status" });
+  let sites = [];
+  function paint() {
+    const shown = filterSites(sites, filter.value);
+    list.replaceChildren(...shown.map(site => el("li", { class: "site-permission-site", "data-origin": site.origin },
+      el("div", { class: "row" }, el("strong", { class: "grow", text: site.host }),
+        el("button", { type: "button", class: "ghost", title: `Remove every permission ${site.host} has, so it asks again`,
+          onclick: async () => { try { sites = await privacy("resetSite", { origin: site.origin }); status.textContent = `${site.host} will ask again.`; paint(); } catch (error) { status.textContent = errorText(error); } } }, "Reset")),
+      el("ul", { class: "site-permission-rows" }, site.permissions.map(item => el("li", { class: "row", "data-type": item.type },
+        el("span", { class: "grow", text: item.label }),
+        item.choices.length
+          ? el("select", { "aria-label": `${item.label} on ${site.host}`, onchange: async event => {
+            try { sites = await privacy("setPermission", { origin: site.origin, type: item.type, capability: Number(event.target.value) }); status.textContent = `${item.label} on ${site.host}: ${event.target.selectedOptions[0].textContent}`; }
+            catch (error) { status.textContent = errorText(error); }
+          } }, item.choices.map(([value, label]) => el("option", { value: String(value), text: label, selected: value === item.capability })))
+          : el("span", { class: "muted", text: item.state }),
+        el("button", { type: "button", class: "ghost icon-only", "aria-label": `Remove ${item.label} for ${site.host}`, title: "Remove: the site asks again",
+          onclick: async () => {
+            try { sites = await privacy("setPermission", { origin: site.origin, type: item.type, capability: null }); status.textContent = `Removed ${item.label} for ${site.host}.`; paint(); }
+            catch (error) { status.textContent = errorText(error); }
+          } }, icon("close"))))))));
+    if (!sites.length) list.replaceChildren(el("li", { class: "muted", text: "No site has a permission yet. When you allow or block one, it shows here." }));
+    else if (!shown.length) list.replaceChildren(el("li", { class: "muted", text: "No site matches." }));
+  }
+  filter.addEventListener("input", paint);
+  privacy("permissions").then(found => { sites = found; paint(); }).catch(error => { status.textContent = errorText(error); });
+  return el("div", { class: "site-permissions" },
+    el("p", { class: "muted", text: "What you've allowed or blocked for each site. Private windows forget theirs when they close. Apps connected to Lima have their own access, in Settings → Integrations." }),
+    filter, list, status);
+}
+
+/** What a site gets before you decide: camera, notifications, autoplay, tracking. */
+export function siteDefaultSettings() {
+  const root = el("div", { class: "site-defaults" });
+  const status = el("p", { class: "muted", role: "status" });
+  function paint(defaults) {
+    root.replaceChildren(...defaults.map(item => el("div", { class: "site-default" },
+      el("label", { class: "row" }, el("span", { class: "grow", text: item.label }),
+        el("select", { "aria-label": `${item.label} for new sites`, onchange: async event => {
+          const value = typeof item.value === "number" ? Number(event.target.value) : event.target.value;
+          try { paint(await privacy("setDefault", { key: item.key, value })); status.textContent = `${item.label}: ${event.target.selectedOptions[0].textContent}`; }
+          catch (error) { status.textContent = errorText(error); }
+        } }, item.choices.map(([value, label]) => el("option", { value: String(value), text: label, selected: value === item.value })))),
+      item.hint ? el("small", { class: "muted", text: item.hint }) : null)), status);
+  }
+  privacy("defaults").then(paint).catch(error => root.replaceChildren(el("p", { class: "error", text: errorText(error) })));
+  return el("div", {},
+    el("p", { class: "muted", text: "What sites get until you choose for them. Cookies stay with the site that set them; Forget clears one site's cookies and data." }),
+    root);
+}
+
+/** Sites keeping cookies or data on this Mac, with Forget. */
+export function siteDataSettings() {
+  const list = el("ul", { class: "list site-data-list", "aria-label": "Sites storing data" });
+  const status = el("p", { class: "muted", role: "status" });
+  const filter = el("input", { type: "search", placeholder: "Filter sites", "aria-label": "Filter sites storing data", hidden: true });
+  let sites = [];
+  const paint = () => {
+    const words = filter.value.trim().toLowerCase();
+    const shown = sites.filter(site => !words || site.host.includes(words)).slice(0, 200);
+    list.replaceChildren(...shown.map(site => el("li", { class: "row", "data-host": site.host },
+      el("span", { class: "grow" }, el("strong", { text: site.host }),
+        el("span", { class: "muted", text: ` · ${[bytes(site.usage), site.cookies ? `${site.cookies} cookie${site.cookies === 1 ? "" : "s"}` : "", site.lastAccessed ? `used ${relativeTime(site.lastAccessed)}` : ""].filter(Boolean).join(" · ")}` })),
+      el("button", { type: "button", class: "ghost", title: "Clear this site's cookies, storage and caches. History and permissions stay.", onclick: async () => {
+        if (!confirm(`Forget ${site.host}? Its cookies, storage and caches are deleted, so you'll be signed out there. History and permissions stay.`)) return;
+        try { await privacy("forgetSite", { host: site.host }); sites = sites.filter(other => other !== site); status.textContent = `Forgot ${site.host}.`; paint(); }
+        catch (error) { status.textContent = errorText(error); }
+      } }, "Forget…"))));
+    if (!sites.length) list.replaceChildren(el("li", { class: "muted", text: "No site is storing data." }));
+  };
+  const show = el("button", { type: "button", class: "ghost", onclick: async () => {
+    show.disabled = true;
+    status.textContent = "Looking…";
+    try { sites = await privacy("sitesWithData"); status.textContent = ""; filter.hidden = false; show.hidden = true; paint(); }
+    catch (error) { status.textContent = errorText(error); show.disabled = false; }
+  } }, "Show Sites Storing Data");
+  return el("div", {}, show, filter, list, status);
+}
+
+/** Sites Lima won't open, with temporary exceptions from the Blocked page. */
+export function blockedSiteSettings() {
+  const area = el("textarea", { rows: 3, placeholder: "One site per line, like news.example.com", "aria-label": "Blocked sites" });
+  const status = el("p", { class: "muted", role: "status" });
+  const paint = state => {
+    area.value = state.sites.join("\n");
+    status.textContent = state.exceptions.length
+      ? `Allowed for now: ${state.exceptions.map(item => `${item.site} until ${new Date(item.until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`).join(", ")}.`
+      : state.sites.length ? `${state.sites.length} site${state.sites.length === 1 ? "" : "s"} blocked.` : "";
+  };
+  const save = el("button", { type: "button", class: "ghost", onclick: async () => {
+    try { paint(await privacy("setBlocked", { text: area.value })); } catch (error) { status.textContent = errorText(error); }
+  } }, "Save");
+  privacy("blocked").then(paint).catch(() => {});
+  return el("div", {},
+    el("p", { class: "muted", text: "Lima shows a Blocked page instead of these sites and their subdomains. From there you can allow one for 15 minutes or for the rest of the day." }),
+    area, el("div", { class: "row" }, save), status);
+}
+
+/** Settings → Data & Backup: delete one kind of data at a time. */
+export function dataDeletionSettings() {
+  const list = el("ul", { class: "list data-categories", "aria-label": "Data Lima keeps" });
+  const status = el("p", { class: "muted", role: "status" });
+  const amount = row => [row.count !== null && row.count !== undefined ? `${row.count} ${row.count === 1 ? "item" : "items"}` : "", bytes(row.bytes)].filter(Boolean).join(" · ") || "Empty";
+  async function draw() {
+    const rows = await bridge.browser("browserData", { action: "categories" });
+    list.replaceChildren(...rows.map(row => el("li", { class: "row", "data-category": row.id },
+      el("span", { class: "grow" }, el("strong", { text: row.title }), el("span", { class: "muted", text: ` · ${amount(row)}` }), el("br"),
+        el("small", { class: "muted", text: row.detail })),
+      el("button", { type: "button", class: "ghost danger", "aria-label": `Delete ${row.title}`, disabled: row.count === 0 && !row.bytes, onclick: async () => {
+        if (!confirm(`Delete ${row.title.toLowerCase()}? ${row.detail}`)) return;
+        try {
+          const result = await bridge.browser("browserData", { action: "delete", id: row.id });
+          status.textContent = result?.backup ? `Deleted. A backup from just now is in the list above if you want them back.` : `Deleted ${row.title.toLowerCase()}.`;
+          await draw();
+        } catch (error) { status.textContent = errorText(error); }
+      } }, "Delete…"))));
+  }
+  draw().catch(error => { status.textContent = errorText(error); });
+  return el("div", {}, el("p", { class: "muted", text: "Each kind of data Lima keeps on this Mac. Delete one without touching the rest." }), list, status);
+}
+
+/** The page shown in place of a site you blocked. */
+export function renderBlocked(app) {
+  const params = new URLSearchParams(location.search);
+  const site = params.get("site") ?? "";
+  setPage("Blocked", "lock");
+  const status = el("p", { class: "muted", role: "status" });
+  const allow = (data, label) => el("button", { type: "button", class: "ghost", onclick: async () => {
+    try { await bridge.browser("blockedAllow", data); } catch (error) { status.textContent = errorText(error); }
+  } }, label);
+  app.replaceChildren(el("main", { class: "page narrow blocked-page" },
+    el("h1", {}, icon("lock"), ` ${site} is blocked`),
+    el("p", { class: "muted", text: "You asked Lima not to open this site. Change the list in Settings → Privacy & Security." }),
+    el("div", { class: "row" },
+      el("button", { type: "button", class: "primary", onclick: () => bridge.browser("blockedLeave", {}).catch(() => history.back()) }, "Go Back"),
+      allow({ minutes: 15 }, "Allow for 15 Minutes"), allow({ today: true }, "Allow for Today")),
+    status));
+}
