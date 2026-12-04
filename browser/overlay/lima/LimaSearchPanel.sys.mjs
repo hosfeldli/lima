@@ -8,6 +8,7 @@ import {
 } from "resource://lima/ui/search-ranking.sys.mjs";
 import { CALCULATING_TOOLS, looksLikeCurrency, nativeTool } from "resource://lima/ui/search-tools.sys.mjs";
 import { rememberCalculation } from "resource://lima/ui/calculator.sys.mjs";
+import { SHORTCUTS_PREF, shortAddress, shortcutURL } from "resource://lima/ui/site-shortcuts.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -519,14 +520,17 @@ class Panel {
     // A deterministic answer (2100 / 2, 5 km to mi) is the best match.
     const tool = this.toolRow(text);
     if (tool) rows.push(tool);
-    const url = navigationURL(text);
+    // A website shortcut you saved ("gh" → github.com) is an address.
+    const shortcut = shortcutURL(text, Services.prefs.getStringPref(SHORTCUTS_PREF, "{}"));
+    const url = shortcut ?? navigationURL(text);
     // An open tab you mean (its address, its site, or its title) comes
     // first as Switch to Tab, so Return doesn't open a duplicate.
-    const match = (url || !tool) && sourceOn("tabs") ? openTabMatch(text, this.tabRows(text)) : null;
+    const match = (url || !tool) && sourceOn("tabs") ? openTabMatch(shortcut ?? text, this.tabRows(text)) : null;
     if (match) rows.unshift({ ...match.tab, switchTo: true, subtitle: `Switch to tab · ${match.tab.host || match.tab.url}` });
     if (url) {
       if (!match) {
-        const row = { key: `nav:${url}`, icon: "globe", title: text, subtitle: url, url, action: "Open", browser: true, run: () => this.openURL(url) };
+        const row = { key: `nav:${url}`, icon: "globe", title: shortcut ? `${text.trim().toLowerCase()} → ${shortAddress(url)}` : text,
+          subtitle: shortcut ? "Website shortcut" : url, url, action: "Open", browser: true, run: () => this.openURL(url) };
         rows.push(row);
         const generation = this.generation;
         this.pageIcon(url).then(src => {

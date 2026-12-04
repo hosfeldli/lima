@@ -92,6 +92,7 @@ export async function renderIntegrations(app, section) {
     browsing: () => [
       card("Tabs", unloadSettings()),
       card("Search", ...searchSettings()),
+      card("Website shortcuts", siteShortcutSettings()),
       card("Links from other apps", miniSettings()),
       card("Passwords", passwordSettings(), browserPreferences("Browser passwords and autofill", "privacy")),
       advanced("Advanced", card("Links", browsingToggle("glanceLinks", "⌥-click links from search results and link lists to preview them", false),
@@ -852,6 +853,34 @@ function appLockSettings() {
 }
 
 /** How much room Browsing Rewind's page pictures may use, and sites they skip. */
+/** Website shortcuts: type a word in the address field to open a site. */
+function siteShortcutSettings() {
+  const list = el("ul", { class: "site-shortcuts" });
+  const word = el("input", { type: "text", placeholder: "gh", maxlength: "24", "aria-label": "Shortcut", class: "site-shortcut-word" });
+  const address = el("input", { type: "text", placeholder: "github.com", "aria-label": "Website", class: "site-shortcut-address" });
+  const message = el("p", { class: "muted", role: "status" });
+  const paint = prefs => {
+    const shortcuts = Object.entries(prefs?.siteShortcuts ?? {}).sort(([a], [b]) => a.localeCompare(b));
+    list.replaceChildren(...shortcuts.map(([key, url]) => el("li", { class: "row" },
+      el("kbd", { text: key }), el("span", { class: "grow", text: url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "") }),
+      el("button", { class: "ghost", "aria-label": `Remove ${key}`, onclick: () => save({ remove: key }) }, "Remove"))));
+    list.hidden = !shortcuts.length;
+  };
+  const save = value => bridge.browser("browsingPrefs", { key: "siteShortcuts", value })
+    .then(prefs => { paint(prefs); message.textContent = ""; return true; })
+    .catch(error => { message.textContent = errorText(error); return false; });
+  const add = async event => {
+    event.preventDefault();
+    if (await save({ word: word.value, address: address.value })) { word.value = ""; address.value = ""; word.focus(); }
+  };
+  bridge.browser("browsingPrefs", {}).then(paint).catch(() => {});
+  return el("div", {},
+    el("p", { class: "muted", text: "Type a shortcut in the address field or Lima Search and press Return to open its site." }),
+    list,
+    el("form", { class: "row", onsubmit: add }, word, address, el("button", { type: "submit" }, "Add")),
+    message);
+}
+
 function rewindPictureSettings() {
   const budget = el("select", { "aria-label": "Space for page pictures" },
     [[0, "Off"], [100, "100 MB"], [200, "200 MB"], [500, "500 MB"], [1024, "1 GB"]].map(([value, text]) => el("option", { value: String(value), text })));

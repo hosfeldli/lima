@@ -86,7 +86,84 @@ const sentence = (name, label, host) => name === "Ask" ? `Always Ask for ${label
 
 const available = id => !!PERMISSION[id] && (() => { try { return lazy.SitePermissions.listPermissions().includes(id); } catch { return true; } })();
 
+const ZOOM = "browser.content.full-zoom";
+const contentPrefs = () => Cc["@mozilla.org/content-pref/service;1"].getService(Ci.nsIContentPrefService2);
+const zoomOf = (url, context) => new Promise(resolve => {
+  let value = null;
+  contentPrefs().getByDomainAndName(url, ZOOM, context, {
+    handleResult: pref => { value = pref.value; }, handleCompletion: () => resolve(value), handleError: () => resolve(null),
+  });
+});
+const setZoom = (url, value, context) => new Promise(resolve => {
+  const done = { handleCompletion: resolve, handleError: resolve };
+  if (value == null) contentPrefs().removeByDomainAndName(url, ZOOM, context, done);
+  else contentPrefs().set(url, ZOOM, value, context, done);
+});
+
+/** What you changed for a site: its saved permissions, its zoom and
+ * whether Lima's page cleanup is off there. */
+async function siteChanges(tab) {
+  const url = lazy.tabURL(tab) ?? "";
+  const origin = originOf(url);
+  if (!origin) return null;
+  const win = tab.ownerDocument.defaultView;
+  const isPrivate = lazy.PrivateBrowsingUtils.isWindowPrivate(win);
+  const principal = principalFor(origin, isPrivate);
+  const permissions = lazy.SitePermissions.getAllByPrincipal(principal)
+    .filter(item => item.scope === lazy.SitePermissions.SCOPE_PERSISTENT && item.state !== lazy.SitePermissions.getDefault(item.id));
+  const context = tab.linkedBrowser?.loadContext ?? null;
+  const zoom = context ? await zoomOf(url, context) : null;
+  const host = hostOf(origin);
+  const { OFF_SITES } = ChromeUtils.importESModule("resource://lima/actors/LimaSearchCleanChild.sys.mjs");
+  const offSites = Services.prefs.getStringPref(OFF_SITES, "").split(",").filter(Boolean);
+  const cleanupOff = offSites.some(site => site === host || site === host.replace(/^www\./, ""));
+  return { url, host, principal, permissions, zoom, context, cleanupOff, OFF_SITES };
+}
+
 export const LimaSiteSettings = {
+  /** How many settings you changed for `tab`'s site (0 when none). */
+  async changedCount(tab) {
+    const found = await siteChanges(tab);
+    return found ? found.permissions.length + (found.zoom != null ? 1 : 0) + (found.cleanupOff ? 1 : 0) : 0;
+  },
+
+  /** Puts every setting you changed for `tab`'s site back to its default:
+   * permissions, zoom, and Lima's page cleanup. Returns { host, count,
+   * undo() } or null when there was nothing to reset. Site data and
+   * cookies are untouched (Clear Cookies and Site Data does that). */
+  async reset(tab) {
+    const found = await siteChanges(tab);
+    if (!found) return null;
+    const { url, host, principal, permissions, zoom, context, cleanupOff, OFF_SITES } = found;
+    const browser = tab.linkedBrowser ?? null;
+    for (const item of permissions) lazy.SitePermissions.removeFromPrincipal(principal, item.id, browser);
+    if (zoom != null && context) await setZoom(url, null, context);
+    const withoutHost = list => list.split(",").filter(site => site && site !== host && site !== host.replace(/^www\./, "")).join(",");
+    const offBefore = Services.prefs.getStringPref(OFF_SITES, "");
+    if (cleanupOff) Services.prefs.setStringPref(OFF_SITES, withoutHost(offBefore));
+    const count = permissions.length + (zoom != null ? 1 : 0) + (cleanupOff ? 1 : 0);
+    return {
+      host, count,
+      undo: async () => {
+        for (const item of permissions) lazy.SitePermissions.setForPrincipal(principal, item.id, item.state, item.scope, browser);
+        if (zoom != null && context) await setZoom(url, zoom, context);
+        if (cleanupOff) Services.prefs.setStringPref(OFF_SITES, offBefore);
+      },
+    };
+  },
+
+  /** Resets `tab`'s site with a toast that offers Undo. */
+  async resetWithToast(win, tab) {
+    const { showToast } = ChromeUtils.importESModule("resource://lima/LimaToast.sys.mjs");
+    const result = await this.reset(tab);
+    if (!result?.count) {
+      showToast(win, { title: "Nothing to reset", detail: result?.host ? `${result.host} uses the defaults` : "" });
+      return result;
+    }
+    showToast(win, { title: "Site settings reset", detail: `${result.count} on ${result.host}`, undo: () => result.undo() });
+    return result;
+  },
+
   /** ⌘K commands for `text` in `win`, or []. When the site is only in
    * history, the first call starts a lookup and `onLater` runs once it
    * answers, so the palette can show them. */

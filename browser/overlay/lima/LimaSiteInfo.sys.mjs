@@ -114,6 +114,33 @@ async function paint(win) {
   node.hidden = false;
 }
 
+/** "Reset Site Settings" in the site panel's ⋯ menu, beside Zen's Clear
+ * Cookies and Site Data: your permissions, zoom and cleanup choice for this
+ * site back to their defaults, with Undo (LimaSiteSettings.reset). */
+async function paintReset(win, menu) {
+  const doc = win.document;
+  let item = doc.getElementById("lima-site-reset");
+  if (!item) {
+    item = doc.createXULElement("menuitem");
+    item.id = "lima-site-reset";
+    item.setAttribute("label", "Reset Site Settings");
+    item.addEventListener("command", () => {
+      const { LimaSiteSettings } = ChromeUtils.importESModule("resource://lima/LimaSiteSettings.sys.mjs");
+      doc.getElementById(PANEL)?.hidePopup?.();
+      LimaSiteSettings.resetWithToast(win, win.gBrowser.selectedTab).catch(error => Cu.reportError(error));
+    });
+    const settings = doc.getElementById("context_zenOpenSiteSettings");
+    if (settings) settings.before(item);
+    else menu.append(item);
+  }
+  const tab = win.gBrowser.selectedTab;
+  item.disabled = true;
+  const { LimaSiteSettings } = ChromeUtils.importESModule("resource://lima/LimaSiteSettings.sys.mjs");
+  const count = await LimaSiteSettings.changedCount(tab);
+  item.disabled = !count;
+  item.setAttribute("label", count ? `Reset Site Settings (${count})` : "Reset Site Settings");
+}
+
 export const LimaSiteInfo = {
   install(win) {
     if (win.limaSiteInfo) return;
@@ -121,6 +148,7 @@ export const LimaSiteInfo = {
     shareOffSites();
     win.addEventListener("popupshowing", event => {
       if (event.target.id === PANEL) paint(win).catch(error => Cu.reportError(error));
+      if (event.target.id === "zenSiteDataActions") paintReset(win, event.target).catch(error => Cu.reportError(error));
     });
   },
 };
