@@ -142,8 +142,8 @@ Items:
 - [ ] One Lima Search surface; the tutorial on demand; coach-mark Welcome Tour.
 - [ ] Censor Mode locked (unlock to turn off, remembers the method, survives restart).
 - [ ] Shift-click opens Glance (it grows from the link).
-- [ ] Document viewers (Word, Excel, slides, Markdown, EPUB, HEIC, code, ZIP) with one viewer bar, and the file types registered.
-- [ ] Built-in ad blocking (uBlock Origin), with "Ads blocked" in the site panel and parity checks.
+- [x] Document viewers (Word, Excel, slides, Markdown, EPUB, HEIC, code, ZIP) with one viewer bar, and the file types registered: textutil, Quick Look and sips on the Mac, PDFs under the same bar, Finder/drop/Downloads routed, Info.plist entries; real Office/iWork files need a person (`documents.py`).
+- [x] Built-in ad blocking (uBlock Origin), with "Ads blocked" in the site panel and parity checks: pinned signed uBO, Settings and ⌘K controls, its own fetches refused so lists update only with Lima (`ad_blocking.py`, `browser_parity.py`, `call_protection.py`).
 - [ ] New group flash, Settings animations, and one signal light component.
 - [ ] Scan Text shortcut (⇧⌘2) and the floating card; toasts close on action or after 10 s.
 - [ ] Music notes in an overlay, beat-accurate, following the tempo when the audio can't be read.
@@ -154,3 +154,4 @@ Items:
 - [ ] Advanced techniques 1.1–1.9 (the Mac runner and hardware checks need Liam's hardware).
 - [ ] Visuals 2.1, 2.3–2.9.
 - [ ] Suggested additions (visual improvements and functions).
+  - [x] One document-viewer bar, Save for offline (Read Later keeps a readable copy) and Focus sessions (⌘K, lime ring): done in the documents stream (`reading_focus.py`).
