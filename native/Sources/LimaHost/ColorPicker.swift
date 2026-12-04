@@ -7,7 +7,13 @@ import Foundation
 /// "Pick Colour from Screen" utility, which you asked for, so the helper
 /// may come forward for the moment the sampler needs.
 enum ColorPicker {
+    /// Called from the top of main.swift, on the main thread.
     static func run() -> Never {
+        MainActor.assumeIsolated { sample() }
+        exit(1)
+    }
+
+    @MainActor private static func sample() {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         DispatchQueue.main.async {
@@ -22,6 +28,5 @@ enum ColorPicker {
         // Nobody picked within two minutes: give up.
         DispatchQueue.main.asyncAfter(deadline: .now() + 120) { exit(1) }
         app.run()
-        exit(1)
     }
 }

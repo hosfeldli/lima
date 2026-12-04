@@ -112,12 +112,15 @@ enum ShortcutsHost {
     /// Runs as the helper app until it has been idle for two minutes.
     static func runApp() -> Never {
         install()
-        let app = NSApplication.shared
-        MainActor.assumeIsolated { app.delegate = delegate }
-        Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { _ in
-            if activity.idle > 120 { exit(0) }
+        // Called from the top of main.swift, on the main thread.
+        MainActor.assumeIsolated {
+            let app = NSApplication.shared
+            app.delegate = delegate
+            Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { _ in
+                if activity.idle > 120 { exit(0) }
+            }
+            app.run()
         }
-        app.run()
         exit(0)
     }
 
