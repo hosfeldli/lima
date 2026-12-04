@@ -7,7 +7,7 @@
   --lima-border: #e2e4e8;
   --lima-fg: #222428;
   --lima-secondary: #4f545c;
-  --lima-muted: #6b7078;
+  --lima-muted: #666b73; /* 4.5:1 on every light surface */
   /* Primary actions stay ink; colour is kept for meaning. */
   --lima-accent: #2c2f34;
   --lima-accent-hover: #1d1f23;

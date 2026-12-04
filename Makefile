@@ -67,6 +67,7 @@ ui-test: browser
 	python3 browser/tests/context_menus.py build/Lima.app
 	python3 browser/tests/browser_checks.py build/Lima.app
 	python3 browser/tests/reduced_motion.py build/Lima.app
+	python3 browser/tests/sidebar_access.py build/Lima.app
 	python3 browser/tests/sidebar_popups.py build/Lima.app
 	python3 browser/tests/app_lock.py build/Lima.app
 	python3 browser/tests/censor_mode.py build/Lima.app

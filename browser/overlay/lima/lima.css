@@ -280,10 +280,10 @@
 }
 .lima-dock-rail button:is(:hover, [aria-expanded="true"]) { background: var(--lima-hover); }
 .lima-dock-rail button:is([lima-unread], [lima-upcoming], [lima-reconnect])::after {
-  content: ""; position: absolute; inset: 3px 3px auto auto; width: 5px; height: 5px; border-radius: 50%; background: #a85b61;
+  content: ""; position: absolute; inset: 3px 3px auto auto; width: 5px; height: 5px; border-radius: 50%; background: var(--lima-error);
 }
 .lima-dock-rail button[lima-reconnect]::after {
-  content: "!"; color: #a85b61; background: var(--lima-panel); width: 9px; height: 10px; font: 750 10px/1 system-ui;
+  content: "!"; color: var(--lima-error); background: var(--lima-panel); width: 9px; height: 10px; font: 750 10px/1 system-ui;
 }
 .lima-services-notice[hidden] { display: none; }
 #lima-dock button:disabled { opacity: .4; }
@@ -583,8 +583,8 @@
 .lima-music-timeline[hidden] { display: none; }
 .lima-music-time { min-inline-size: 22px; color: var(--lima-muted); font-size: 9px; font-variant-numeric: tabular-nums; }
 .lima-music-time:last-child { text-align: end; }
-#lima-music input[type="range"] { flex: 1; inline-size: 0; min-inline-size: 0; margin: 0; accent-color: #55545a; }
-#lima-music input[type="range"]:hover { accent-color: #242429; }
+#lima-music input[type="range"] { flex: 1; inline-size: 0; min-inline-size: 0; margin: 0; accent-color: var(--lima-secondary); }
+#lima-music input[type="range"]:hover { accent-color: var(--lima-fg); }
 .lima-music-audio { display: flex; align-items: center; gap: 5px; min-inline-size: 0; }
 .lima-music-audio > .lima-music-dj { margin-inline-start: 0; flex: none; }
 .lima-music-audio > :is(.lima-music-dj, .lima-music-btn)[hidden] { display: none; }
@@ -1302,7 +1302,7 @@
 }
 .lima-mini-identity { appearance: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--lima-ink-2, GrayText); flex: none; }
 .lima-mini-identity:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
-.lima-mini-identity[data-kind="insecure"] { color: #b4521c; }
+.lima-mini-identity[data-kind="insecure"] { color: var(--lima-error); }
 .lima-mini-identity .lima-mini-glyph { width: 13px; height: 13px; }
 .lima-mini-shown { display: flex; align-items: baseline; min-width: 0; flex: 1; cursor: text; white-space: nowrap; overflow: hidden; }
 .lima-mini-host { font-weight: 650; flex: none; }
@@ -1313,12 +1313,12 @@
 /* Open in Lima: the primary action, with where-to in its split. */
 .lima-mini-split { display: flex; margin-inline: 4px; }
 .lima-mini-handoff, .lima-mini-handoff-more {
-  appearance: none; height: 28px; border: 0; background: var(--lima-ink, #222); color: var(--lima-bg, #fff); font: 600 12.5px/1 inherit; cursor: default;
+  appearance: none; height: 28px; border: 0; background: var(--lima-ink); color: var(--lima-bg); font: 600 12.5px/1 inherit; cursor: default;
 }
 .lima-mini-handoff { padding: 0 11px 0 12px; border-radius: 8px 0 0 8px; }
-.lima-mini-handoff-more { display: grid; place-items: center; width: 24px; padding: 0; border-radius: 0 8px 8px 0; box-shadow: inset 1px 0 0 color-mix(in srgb, var(--lima-bg, #fff) 25%, transparent); }
+.lima-mini-handoff-more { display: grid; place-items: center; width: 24px; padding: 0; border-radius: 0 8px 8px 0; box-shadow: inset 1px 0 0 color-mix(in srgb, var(--lima-bg) 25%, transparent); }
 .lima-mini-handoff-more .lima-mini-glyph { width: 11px; height: 11px; transform: rotate(90deg); }
-.lima-mini-handoff:hover:not(:disabled), .lima-mini-handoff-more:hover:not(:disabled) { background: color-mix(in srgb, var(--lima-ink, #222) 86%, transparent); }
+.lima-mini-handoff:hover:not(:disabled), .lima-mini-handoff-more:hover:not(:disabled) { background: color-mix(in srgb, var(--lima-ink) 86%, transparent); }
 .lima-mini-handoff:disabled, .lima-mini-handoff-more:disabled { opacity: .4; }
 #lima-mini-bar :focus-visible { outline: 2px solid var(--lima-accent, currentColor); outline-offset: 1px; }
 /* Temporary tabs, only with more than one page. */
@@ -1338,7 +1338,7 @@
 /* A short note at the bottom: shortcuts on open, or why it stayed open. */
 #lima-mini-hint {
   position: fixed; bottom: 16px; left: 50%; z-index: 12; transform: translateX(-50%); padding: 6px 12px; border-radius: 9px;
-  background: color-mix(in srgb, var(--lima-ink, #222) 88%, transparent); color: var(--lima-bg, #fff);
+  background: color-mix(in srgb, var(--lima-ink) 88%, transparent); color: var(--lima-bg);
   font: 500 12px/1.3 -apple-system, system-ui, sans-serif; pointer-events: none; animation: lima-mini-hint 2.6s ease both;
 }
 #lima-mini-hint[hidden] { display: none; }
@@ -1355,9 +1355,9 @@
 }
 #lima-copied[hidden] { display: none; }
 #lima-copied[data-open] { opacity: 1; transform: translate(-50%, 0) scale(1); }
-.lima-copied-check { flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--lima-accent, #47966b); position: relative; }
+.lima-copied-check { flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--lima-accent); position: relative; }
 .lima-copied-check::after {
-  content: ""; position: absolute; left: 6px; top: 4px; width: 5px; height: 9px; border: solid var(--lima-accent-contrast, #fff);
+  content: ""; position: absolute; left: 6px; top: 4px; width: 5px; height: 9px; border: solid var(--lima-accent-contrast);
   border-width: 0 2px 2px 0; transform: rotate(45deg) scale(0); transform-origin: 60% 60%;
 }
 #lima-copied[data-open] .lima-copied-check::after { animation: lima-copied-tick 260ms 80ms cubic-bezier(.16, 1, .3, 1) forwards; }
@@ -1493,10 +1493,10 @@
 /* Teach Lima: the recording control in the toolbar. */
 #lima-teach {
   display: flex; align-items: center; gap: 8px; height: 26px; margin-inline: 6px; padding: 0 4px 0 10px; border-radius: 999px;
-  background: color-mix(in srgb, #d0435f 12%, var(--lima-bg)); color: var(--lima-ink); font: 500 12px/1 -apple-system, sans-serif; white-space: nowrap;
+  background: color-mix(in srgb, var(--lima-error) 12%, var(--lima-bg)); color: var(--lima-ink); font: 500 12px/1 -apple-system, sans-serif; white-space: nowrap;
 }
 #lima-teach strong { font-weight: 650; }
-.lima-teach-dot { width: 8px; height: 8px; border-radius: 50%; background: #d0435f; animation: lima-teach-pulse 1.4s ease-in-out infinite; }
+.lima-teach-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--lima-error); animation: lima-teach-pulse 1.4s ease-in-out infinite; }
 @keyframes lima-teach-pulse { 50% { opacity: .35; } }
 .lima-teach-clock, .lima-teach-count { color: var(--lima-ink-2); font-variant-numeric: tabular-nums; }
 #lima-teach button { appearance: none; height: 20px; padding: 0 9px; border: 0; border-radius: 999px; background: var(--lima-ink); color: var(--lima-bg); font: 600 11.5px/1 -apple-system, sans-serif; }
@@ -1709,11 +1709,11 @@
   content: attr(lima-badge); position: absolute; top: 2px; inset-inline-end: 2px; min-width: 14px; height: 14px; padding: 0 3px;
   box-sizing: border-box; border-radius: 7px; display: grid; place-items: center; pointer-events: none;
   font: 650 9px/14px var(--lima-font, -apple-system, sans-serif); font-variant-numeric: tabular-nums; text-align: center;
-  color: var(--lima-accent-contrast, #fff); background: var(--lima-accent, #2c2f34);
-  box-shadow: 0 0 0 1.5px var(--lima-sidebar, #f2f3f5);
+  color: var(--lima-accent-contrast); background: var(--lima-accent);
+  box-shadow: 0 0 0 1.5px var(--lima-sidebar);
 }
 :root[lima-window] .tabbrowser-tab[zen-essential="true"] .tab-content[lima-badge-kind="meeting"]::after {
-  color: var(--lima-fg, #222428); background: var(--lima-elevated, #eceef1);
+  color: var(--lima-fg); background: var(--lima-elevated);
 }
 
 /* MARK: Site automations (LimaAutomations). A bolt among the address
@@ -1723,7 +1723,7 @@
   list-style-image: url("resource://lima-ui/icons/bolt.svg");
   -moz-context-properties: stroke; stroke: currentColor;
 }
-#lima-automation-button[lima-acting] > .urlbar-icon { stroke: var(--lima-signal, #7c9a2e); }
+#lima-automation-button[lima-acting] > .urlbar-icon { stroke: var(--lima-signal); }
 /* MARK: Lock screen (LimaAppLock). While Lima is locked nothing behind the
    lock is drawn, clickable or focusable, so Mission Control's previews show
    only the lock. */
@@ -1735,15 +1735,15 @@
 :root[lima-locked] #lima-lock {
   position: fixed; inset: 0; z-index: 2147483647;
   display: grid; place-items: center;
-  background: var(--lima-sidebar, #f2f3f5);
-  color: var(--lima-fg, #222428);
+  background: var(--lima-sidebar);
+  color: var(--lima-fg);
   font: var(--lima-text-label, 13px)/1.45 var(--lima-font, -apple-system, system-ui, sans-serif);
   -moz-window-dragging: drag;
 }
 :root[lima-locked] #lima-lock .lima-lock-card {
   display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 10px; inline-size: min(320px, calc(100vw - 32px));
   padding: 28px 24px 20px; box-sizing: border-box; text-align: center;
-  background: var(--lima-bg, #fff); border: 1px solid var(--lima-hairline); border-radius: var(--lima-panel-radius, 14px);
+  background: var(--lima-bg); border: 1px solid var(--lima-hairline); border-radius: var(--lima-panel-radius, 14px);
   box-shadow: var(--lima-overlay-shadow);
   -moz-window-dragging: no-drag;
 }
