@@ -1409,7 +1409,7 @@ def main(app, verify=verify_browser):
         (profile / "user.js").write_text(f'user_pref("marionette.port", {port});\n')
         environment = dict(os.environ, MOZ_HEADLESS="1", MOZ_REMOTE_ALLOW_SYSTEM_ACCESS="1",
                            LIMA_DATA_DIR=str(root / "runtime"), LIMA_KEY_FILE=str(key),
-                           LIMA_WORKSPACES_ROOT=str(root / "workspaces"))
+                           LIMA_WORKSPACES_ROOT=str(root / "workspaces"), LIMA_TRACE_EXIT="1")
         with (root / "browser.log").open("w+b") as log:
             process = subprocess.Popen([app / "Contents/MacOS/lima", "-profile", profile, "-no-remote",
                                         "-headless", "--marionette"], env=environment, stdout=log, stderr=log)
@@ -1437,6 +1437,13 @@ def main(app, verify=verify_browser):
                 runtime_log = Path.home() / "Library/Logs/Lima/runtime.log"
                 if runtime_log.exists():
                     sys.stderr.write("\n--- runtime.log ---\n" + runtime_log.read_text(errors="replace")[-6000:])
+                try:
+                    system = subprocess.run(["log", "show", "--last", "3m", "--style", "compact", "--predicate",
+                                             'process == "lima-host" OR eventMessage CONTAINS "lima-host"'],
+                                            capture_output=True, text=True, timeout=60).stdout
+                    sys.stderr.write("\n--- system log ---\n" + system[-8000:])
+                except Exception as error:
+                    sys.stderr.write(f"\n(system log unavailable: {error})\n")
                 # A crash leaves no log line, only macOS's crash report.
                 reports = sorted((Path.home() / "Library/Logs/DiagnosticReports").glob("lima-host*"), key=lambda path: path.stat().st_mtime)
                 if reports:

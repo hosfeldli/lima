@@ -15,6 +15,21 @@ public enum Daemon {
             exit(0)
         }
         signal(SIGPIPE, SIG_IGN)
+        // Diagnostics for tests: say who ended the runtime, and how.
+        if ProcessInfo.processInfo.environment["LIMA_TRACE_EXIT"] != nil {
+            atexit {
+                let stack = Thread.callStackSymbols.prefix(14).joined(separator: "\n")
+                FileHandle.standardError.write(Data("lima-host: exiting from\n\(stack)\n".utf8))
+            }
+            for sig in [SIGTERM, SIGINT, SIGHUP, SIGABRT, SIGSEGV, SIGBUS, SIGILL, SIGTRAP] {
+                signal(sig) { number in
+                    let line = "lima-host: signal \(number)\n"
+                    _ = line.withCString { write(2, $0, strlen($0)) }
+                    signal(number, SIG_DFL)
+                    raise(number)
+                }
+            }
+        }
 
         let runtime: Runtime
         do {
