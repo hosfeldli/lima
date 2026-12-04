@@ -76,8 +76,8 @@
 /* The broom's pass down the list. */
 .sweep { position: absolute; inset: 0 0 auto; height: 44px; pointer-events: none; opacity: 0; border-radius: var(--radius); background: linear-gradient(transparent, var(--signal-fill) 45%, var(--signal-fill) 55%, transparent); }
 .rule-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: color-mix(in srgb, var(--fg) 30%, transparent); transition: background-color 200ms var(--ease), box-shadow 200ms var(--ease); }
-.row.closing { opacity: .45; transition: opacity 160ms var(--ease); }
-.row.closing .title { text-decoration: line-through; text-decoration-color: var(--muted); }
+.row.doomed { opacity: .45; transition: opacity 160ms var(--ease); }
+.row.doomed .title { text-decoration: line-through; text-decoration-color: var(--muted); }
 .row.ruled .rule-dot { background: var(--signal); box-shadow: 0 0 0 4px var(--signal-fill); }
 .row.ruled { background: var(--signal-fill); transition: background-color 200ms var(--ease); }
 /* A tab being weighed, and the clues in it that Lima knows. */

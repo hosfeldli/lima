@@ -927,11 +927,11 @@
           { duration: 720, easing: "cubic-bezier(.45, 0, .3, 1)" });
         for (const key of doomed) {
           const row = rowEl(key), r = row?.getBoundingClientRect();
-          if (r) setTimeout(() => row.classList.add("closing"), 60 + 720 * Math.min(1, (r.top - list.top + 20) / (list.height + 30)));
+          if (r) setTimeout(() => row.classList.add("doomed"), 60 + 720 * Math.min(1, (r.top - list.top + 20) / (list.height + 30)));
         }
         await wait(820);
       } else {
-        doomed.forEach(key => rowEl(key)?.classList.add("closing"));
+        doomed.forEach(key => rowEl(key)?.classList.add("doomed"));
         await wait(140);
       }
       renderSidebar(c.to, "gather");
