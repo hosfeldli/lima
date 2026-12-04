@@ -1433,6 +1433,10 @@ def main(app, verify=verify_browser):
             except Exception:
                 log.seek(0)
                 sys.stderr.write(log.read().decode(errors="replace")[-8000:])
+                # The runtime runs detached and writes here, not to the browser's log.
+                runtime_log = Path.home() / "Library/Logs/Lima/runtime.log"
+                if runtime_log.exists():
+                    sys.stderr.write("\n--- runtime.log ---\n" + runtime_log.read_text(errors="replace")[-6000:])
                 raise
             finally:
                 if process.poll() is None:
