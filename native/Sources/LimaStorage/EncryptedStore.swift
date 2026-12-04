@@ -99,6 +99,35 @@ public actor EncryptedStore {
         return results
     }
 
+    /// A record that couldn't be read as the expected type: its decrypted
+    /// JSON, or nil when it failed authentication.
+    public struct Unreadable: Sendable, Equatable {
+        public var id: String
+        public var json: Data?
+    }
+
+    /// Every record in a collection that decodes as `T`, and the ones that
+    /// don't, so one damaged or older-shaped record never hides the rest.
+    public func allReadable<T: Decodable & Sendable>(_ type: T.Type, collection: String) throws -> (values: [T], unreadable: [Unreadable]) {
+        var values: [T] = []
+        var unreadable: [Unreadable] = []
+        try query("SELECT id, body FROM records WHERE collection = ?1 ORDER BY updated DESC") { stmt in
+            bind(stmt, 1, collection)
+        } row: { stmt in
+            let id = String(cString: sqlite3_column_text(stmt, 0))
+            let length = Int(sqlite3_column_bytes(stmt, 1))
+            let sealed = Data(bytes: sqlite3_column_blob(stmt, 1), count: length)
+            guard let box = try? AES.GCM.SealedBox(combined: sealed),
+                  let plaintext = try? AES.GCM.open(box, using: key, authenticating: Self.aad(collection, id)) else {
+                unreadable.append(Unreadable(id: id, json: nil))
+                return
+            }
+            if let value = try? JSONDecoder.lima.decode(T.self, from: plaintext) { values.append(value) }
+            else { unreadable.append(Unreadable(id: id, json: plaintext)) }
+        }
+        return (values, unreadable)
+    }
+
     public func info(collection: String) throws -> [RecordInfo] {
         var results: [RecordInfo] = []
         try query("SELECT id, version, updated FROM records WHERE collection = ?1") { stmt in
@@ -276,7 +305,16 @@ public actor EncryptedStore {
 
     private static func aad(_ collection: String, _ id: String) -> Data { Data("lima/v1/\(collection)/\(id)".utf8) }
 
+    /// Fault injection for tests: the next `count` writes fail as a full or
+    /// failing disk would, before anything reaches SQLite.
+    private var injectedWriteFailures = 0
+    func failNextWrites(_ count: Int) { injectedWriteFailures = count }
+
     private func run(_ sql: String, bindings: (OpaquePointer?) -> Void) throws {
+        if injectedWriteFailures > 0 {
+            injectedWriteFailures -= 1
+            throw StoreError.sqlite("disk I/O error (injected)")
+        }
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw StoreError.sqlite(String(cString: sqlite3_errmsg(db))) }
         defer { sqlite3_finalize(stmt) }

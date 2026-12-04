@@ -166,7 +166,7 @@ private func message(_ response: BridgeResponse) -> String { response.error?.mes
     // Connect in Settings signs off before the app's first call.
     #expect(await call(runtime, "mcp.access.signOff", ["id": .string("codex"), "name": .string("Codex")], origin: .mcp, session: app.session).error?.code == .notAuthorized)
     #expect(await call(runtime, "mcp.access.signOff", ["id": .string("codex"), "name": .string("Codex")]).ok)
-    let codex = try await TestApp.connect(runtime, name: "Codex")
+    let codex = try await TestApp.connect(runtime, name: "Codex", caller: TestApp.signed(team: "2DC432GLL2"))
     let (listed, codexSheet) = try await codex.quiet("tabs_list")
     #expect(listed.ok && codexSheet == nil)
     // Lima's one-click setup names the app on the command line.
@@ -183,9 +183,9 @@ private func message(_ response: BridgeResponse) -> String { response.error?.mes
     let live = ClientConnection(fd: pair[0])
     defer { live.close(); Darwin.close(pair[1]) }
     let session = UUID().uuidString
-    try await runtime.mcpAccess.attach(live, session: session, name: "Claude")
+    try await runtime.mcpAccess.attach(live, session: session, name: "Claude", caller: { TestApp.signed() })
     let app = TestApp(runtime: runtime, session: session)
-    let bystander = try await TestApp.connect(runtime, name: "Cursor")
+    let bystander = try await TestApp.connect(runtime, name: "Cursor", caller: TestApp.signed(team: "VDXQ22DGB9"))
     try await runtime.mcpAccess.grant("claude", session: session, .tabsRead, scope: MCPScope.all, duration: .always)
     try await runtime.mcpAccess.grant("cursor", session: bystander.session, .tabsRead, scope: MCPScope.all, duration: .always)
     #expect(try await app.quiet("tabs_list").0.ok)
@@ -321,7 +321,7 @@ private func message(_ response: BridgeResponse) -> String { response.error?.mes
     #expect(MCPTools.validate(.object(["limit": .number(20)]), properties: limit, required: []) == nil)
     #expect(MCPServer.negotiate("2025-06-18") == "2025-06-18")
     #expect(MCPServer.negotiate("2024-11-05") == "2024-11-05")
-    #expect(MCPServer.negotiate("1999-01-01") == "2025-06-18", "an unsupported version isn't echoed back")
+    #expect(MCPServer.negotiate("1999-01-01") == "2025-11-25", "an unsupported version isn't echoed back")
     #expect(MCPServer.clientName(.object(["clientInfo": .object(["name": .string("claude-ai"), "title": .string("Claude")])])) == "Claude")
     // The catalog stays on browsing: no screenshots of the Mac, files,
     // shell, settings or image tools.

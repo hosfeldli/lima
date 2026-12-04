@@ -65,9 +65,35 @@ condensed to its items.
 ### Release reliability (from the roadmap review)
 - [x] CI: run every unit test instead of a stale list (6.0.1)
 - [x] Block publishing when required regression tests fail (release.yml runs the unit tests and core packaged tests on the signed build before staging)
-- [ ] Camera, microphone, screen sharing and call recovery verified on physical Macs with signed builds
+- [ ] Camera, microphone, screen sharing and call recovery verified on physical Macs with signed builds (harness ready: `browser/tests/hardware_session.py`; needs a person)
+- [x] Browser parity tests for downloads, extensions, media and error pages (`browser_features.py`, on the signed build)
+- [x] Legacy data checked against 20 synthetic Lima 4/5 profiles (`LegacyProfilesTests.swift`)
+- [x] Crash recovery and storage fault injection (`crash_recovery.py`, `FaultInjectionTests.swift`)
+- [x] Performance budgets, machine-calibrated, gate releases (`perf_budgets.py`; M1 Air run needs a person)
+- [x] Documentation consistency: DESIGN.md describes Lima 6; Lima 5's interface archived
 - [x] Validation checklist says the Notes editor is the default
 
+
+### Tabs and Browsing Rewind (roadmap review §3–4, round 4)
+- [x] Tab snoozing (tab menu → Snooze and ⌘K; comes back in the background after restarts too)
+- [x] Clear All: optional "Keep pages you've typed into" (off); one clear per double click; Undo after a restart
+- [x] Duplicates: anchors, redirect links and share parameters; app routes, accounts and app state kept apart
+- [x] Folders: Duplicate (nothing loads), Copy Links (list and Markdown), Move to Folder suggestions, rule offer from the menu too
+- [x] Folder Rules: Except, and the narrower rule wins
+- [x] Rewind: choose pages, preview large sessions, restore into a folder, saved sessions, retention setting, date search, Go to day
+- [x] Rewind pictures: stronger sensitive-page exclusions
+- [ ] Physical Mac: drag a folder between windows; crash and update between Clear All and restore on a signed build
+
+### Notebook and capture (roadmap review §6–7, round 4)
+- [x] Notes: code blocks (language, Copy, highlighting), folding and a searchable outline, Focus Mode (⇧⌘F), block moves (handle, ⇧⌘↑↓), table widths, CSV tables, nested checklist progress, bold+italic, table of contents
+- [x] Version history (compare, Restore with ⌘Z), unsaved drafts offered back, a save race fixed, Empty Trash, backups checked
+- [x] Locked notes: per-note key wrapped for a Secure Enclave key that needs Touch ID or the Mac's password
+- [x] Notebook: Inbox, nested folders by drag, bulk actions, pins, tags and saved filters, templates (Budget, Comparison and Planning calculate), daily note steps, Check Links, merging, the Notebook graph
+- [x] Interactive notes: units and currency on inputs, colour rules, table formulas, pie charts, Search's calculator for units and dates, loops named, a formula builder
+- [x] Canvas: tools for text, stickies, shapes, frames, connectors and drawing; pan and zoom; snapping and guides; frames and ⌘G; mind maps with Tab; SVG/PNG/print; only on-screen blocks drawn
+- [x] Capture: web highlights that come back (W3C selectors, fuzzy anchoring) with notes on them, notes-about-this-page icon, screenshots and page snapshots into notes, source lines, code with its language, PDF page numbers, nested folders saved, duplicates caught, Append picker with recents
+- [x] Quick Note in a floating window, and an opt-in shortcut from any app
+- [ ] Physical Mac: the Touch ID prompt for a locked note; the global Quick Note shortcut from another app; selecting text in a PDF for its page number; canvas painting on the M1 Air
 
 ## Decisions (2026-12-03)
 
@@ -81,10 +107,13 @@ condensed to its items.
 
 ## Next (from the decisions)
 
-- [ ] Icon: show the four candidates (and "l.") side by side and let Liam choose before 6.1
-- [ ] MCP: tie each app's sign-off to the calling program's code signature (genuine Claude, Codex, OpenCode, Cursor); unsigned callers ask once per session
-- [ ] Google sign-in (OAuth) with a client Liam registers, so badges and Today work without Gmail/Calendar tabs open; keep tab reading as the fallback
-- [ ] Clipboard history on ⌃⌘V everywhere (Lima and other apps); help, ⌘K and Settings updated
+- [x] Icon: show the four candidates (and "l.") side by side and let Liam choose before 6.1: Liam chose B, "l." with a lime-wheel dot; wired into the app icon, Lima.icon, the marks, the site and the goldens (the Dock flourish is gone: the badge corner can't reach the lime)
+- [x] MCP: tie each app's sign-off to the calling program's code signature (genuine Claude, Codex, OpenCode, Cursor); unsigned callers ask once per session: `MCPCaller` reads the parent's Developer ID team; Settings shows who signed it
+- [x] Google sign-in (OAuth) with a client Liam registers, so badges and Today work without Gmail/Calendar tabs open; keep tab reading as the fallback: PKCE + loopback, Keychain tokens, read-only gmail.metadata and calendar.events.readonly; client ID from Settings or LIMA_GOOGLE_CLIENT_ID; `google_signin.py`
+- [x] Clipboard history on ⌃⌘V everywhere (Lima and other apps); help, ⌘K and Settings updated: helper hotkey and `lima-key-clipboard`; ⌥⌘V is Zen's again
 - [ ] Work through every area of the roadmap review, in rounds
-- [ ] Remove or rewrite the stale `browser/tests/sidebar-bench.py` (calls the retired workspace.create)
-- [ ] Physical-Mac checks: calls, ⌘Space bringing Lima forward, Screen Recording and Touch ID prompts, Dock animation, real Spotify/Apple Music tempo
+  - [x] Round 4: Search and commands, Reading, Formatter, Calculator (sections 8, 9, 14, 15; status in `roadmap-status.md`)
+  - [x] Round 4: Notes and Browser to Notes (sections 6 and 7; status in `roadmap-status.md`)
+  - [x] Round 4, §10–13 and 16 (MCP, native macOS, screenshots, clipboard, utilities): Apple Shortcuts, MCP 2026-07-28 with rate limits, idempotency, schema checks and circuit breakers, screenshot markup and full-page capture, colour picker, reminders and calendar, Copy as…; what's left is in roadmap-status.md
+- [x] Remove or rewrite the stale `browser/tests/sidebar-bench.py` (calls the retired workspace.create): rewritten as `startup_bench.py` (cold start, restored session with N tabs and folders, idle CPU); nothing else measured these
+- [ ] Physical-Mac checks: calls, ⌘Space bringing Lima forward, Screen Recording and Touch ID prompts, Dock animation, real Spotify/Apple Music tempo (all listed in `hardware_session.py`, which records the results)

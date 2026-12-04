@@ -98,6 +98,9 @@ export const LimaDownloads = {
     function toggle(open = panel.hidden) {
       panel.hidden = !open;
       button.setAttribute("aria-expanded", String(open));
+      // Times and speeds move while the panel is open; closed, nothing ticks.
+      win.clearInterval(ticker);
+      ticker = open ? win.setInterval(() => { for (const item of downloads) if (!item.stopped) paintRow(item); }, 1000) : null;
       if (open) { unseen = 0; paintButton(); paintList(); toast.hidden = true; }
     }
 
@@ -159,7 +162,7 @@ export const LimaDownloads = {
       row.actions.replaceChildren(...[
         download.succeeded ? action("Show in Finder", "folder-open", () => download.showContainingDirectory()) : null,
         running ? action("Cancel", "close", () => download.cancel()) : null,
-        !running && !download.succeeded ? action("Retry", "redo", () => download.start()) : null,
+        !running && !download.succeeded ? action("Retry", "redo", () => retry(download)) : null,
         !running ? action("Remove from list", "trash", () => downloadList.remove(download)) : null,
       ].filter(Boolean));
       return row.node;
@@ -171,6 +174,16 @@ export const LimaDownloads = {
       list.replaceChildren(...shown.map(paintRow));
       empty.hidden = shown.length > 0;
       clear.hidden = !downloads.some(item => item.stopped);
+    }
+
+    /** Retry resumes where the file stopped; a server that can't resume
+     * starts it again from the beginning instead of failing a second time. */
+    async function retry(download) {
+      try { await download.start(); } catch (error) {
+        if (download.succeeded || download.canceled || !download.error) throw error;
+        await download.removePartialData().catch(() => {});
+        await download.start();
+      }
     }
 
     async function open(download) {
@@ -230,8 +243,6 @@ export const LimaDownloads = {
       downloadList = found;
       return found.addView(view);
     }).catch(error => Cu.reportError(error));
-    // Times and speeds move while the panel is open.
-    ticker = win.setInterval(() => { if (!panel.hidden) for (const item of downloads) if (!item.stopped) paintRow(item); }, 1000);
     win.addEventListener("unload", () => { win.clearInterval(ticker); downloadList?.removeView(view); }, { once: true });
     doc.addEventListener("keydown", event => { if (event.key === "Escape" && !panel.hidden) toggle(false); });
     doc.addEventListener("mousedown", event => {

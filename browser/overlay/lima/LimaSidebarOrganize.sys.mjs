@@ -180,6 +180,8 @@ export const LimaSidebarOrganize = {
     if (!privateWindow) installMenus(win, undo);
     const selection = () => win.gBrowser.selectedTabs.filter(tab => !tab.pinned && !tab.group && canGroup(tab));
     win.limaCanGroupSelection = () => selection().length >= 2;
+    // ⌘K → Undo Tab Grouping.
+    win.limaUndoGrouping = undo;
     win.limaGroupSelection = () => {
       const tabs = selection();
       if (tabs.length < 2) return false;
@@ -192,11 +194,14 @@ export const LimaSidebarOrganize = {
     let preview;
     let hoverFolder;
     let timer;
-    const showPreview = row => {
-      if (preview === row) return;
+    // The row a drop lands on, and how many tabs are coming (a badge for two or more).
+    const showPreview = (row, count = 0) => {
+      if (preview === row && (!row || row.getAttribute("lima-drop-count") === (count > 1 ? String(count) : null))) return;
       preview?.removeAttribute("lima-organize-drop");
+      preview?.removeAttribute("lima-drop-count");
       preview = row;
       preview?.setAttribute("lima-organize-drop", "");
+      if (count > 1) preview?.setAttribute("lima-drop-count", String(count));
     };
     const holdToExpand = folder => {
       if (folder === hoverFolder) return;
@@ -219,7 +224,7 @@ export const LimaSidebarOrganize = {
       const folder = sources.length && event.target.closest?.(FOLDER_ROW)?.parentElement;
       holdToExpand(folder?.isZenFolder ? folder : null);
       const target = dropTarget(win, event, sources);
-      showPreview(target?.row);
+      showPreview(target?.row, sources.length);
       if (target) claim(event);
     }, true);
     win.addEventListener("drop", event => {

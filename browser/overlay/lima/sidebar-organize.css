@@ -4,3 +4,14 @@
   outline-offset: -2px;
   border-radius: var(--tab-border-radius, 8px);
 }
+/* Dragging several tabs: the row they'll land on says how many. */
+.tabbrowser-tab[lima-drop-count] > .tab-stack > .tab-content::after,
+zen-folder > .tab-group-label-container[lima-drop-count]::after {
+  content: attr(lima-drop-count); flex: none; min-inline-size: 16px; block-size: 16px; margin-inline-start: 4px; padding-inline: 4px;
+  border-radius: 8px; background: var(--lima-accent, AccentColor); color: var(--lima-bg, white); font: 600 10px/16px var(--lima-font);
+  text-align: center; font-variant-numeric: tabular-nums;
+}
+/* A folder row a drop lands on is outlined like a tab. */
+zen-folder > .tab-group-label-container[lima-organize-drop] {
+  outline: 2px solid var(--lima-accent, AccentColor); outline-offset: -2px; border-radius: var(--lima-radius-row, 8px);
+}

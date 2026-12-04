@@ -143,6 +143,13 @@ public final class ClientConnection: @unchecked Sendable, Hashable {
         self.peerAuditToken = peerAuditToken
     }
 
+    /// The peer's process ID, from its audit token.
+    var peerPID: Int32? {
+        guard let peerAuditToken, peerAuditToken.count == MemoryLayout<audit_token_t>.size else { return nil }
+        let pid = peerAuditToken.withUnsafeBytes { $0.loadUnaligned(as: audit_token_t.self).val.5 }
+        return pid > 0 ? Int32(bitPattern: pid) : nil
+    }
+
     /// The peer is lima-host from this installation (signature-verified).
     var peerIsLimaHost: Bool {
         guard let peerAuditToken, let code = CodeTrust.code(auditToken: peerAuditToken) else { return CodeTrust.developmentOverride }

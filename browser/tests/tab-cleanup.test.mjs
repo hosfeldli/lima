@@ -1,13 +1,79 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { analyze, automaticChanges, changeKey, cleanupSummary, clearerTitle, folderName, pageKey, previewLayout, protection } from "../overlay/lima/ui/tab-cleanup.sys.mjs";
+import { analyze, automaticChanges, changeKey, cleanupSummary, clearerTitle, folderName, folderSuggestions, pageKey, previewLayout, protection, unwrapRedirect } from "../overlay/lima/ui/tab-cleanup.sys.mjs";
+import { matchesFolderRule } from "../overlay/lima/ui/folder-rules.sys.mjs";
 
 const NOW = Date.UTC(2026, 10, 28);
 const DAY = 86_400_000;
 const tab = (id, url, extra = {}) => ({ id, url, title: url, lastAccessed: NOW - DAY, ...extra });
 
+// Pairs that are one page, and pairs that only look alike, from real sites.
+const SAME_PAGE = [
+  ["https://developer.mozilla.org/en-US/docs/Web/API/fetch#syntax", "https://developer.mozilla.org/en-US/docs/Web/API/fetch"],
+  ["https://github.com/owner/repo#readme", "https://github.com/owner/repo#installation"],
+  ["https://www.google.com/url?q=https://example.com/story&sa=D&ust=1", "https://example.com/story"],
+  ["https://l.facebook.com/l.php?u=https%3A%2F%2Fexample.com%2Fa%3Fid%3D2&h=AT0", "https://example.com/a?id=2"],
+  ["https://out.reddit.com/t3_x?url=https%3A%2F%2Fexample.com%2Fpost&token=1", "https://example.com/post"],
+  ["https://docs.google.com/document/d/1abc/edit?usp=sharing", "https://docs.google.com/document/d/1abc/edit"],
+  ["https://www.notion.so/team/Plan-0123?pvs=4", "https://www.notion.so/team/Plan-0123"],
+  ["https://www.figma.com/design/KEY/File?node-id=1-2&t=AbC-0", "https://www.figma.com/design/KEY/File?node-id=1-2"],
+];
+const DIFFERENT = [
+  // An app's own routes and state.
+  ["https://mail.google.com/mail/u/0/#inbox", "https://mail.google.com/mail/u/0/#sent"],
+  ["https://mail.google.com/mail/u/0/#inbox/FMfcg", "https://mail.google.com/mail/u/0/#inbox"],
+  ["https://app.example.com/#/projects/1", "https://app.example.com/#/projects/2"],
+  ["https://example.com/report#view=2", "https://example.com/report"],
+  // Two Google accounts, and meaningful parameters.
+  ["https://mail.google.com/mail/u/0/#inbox", "https://mail.google.com/mail/u/1/#inbox"],
+  ["https://calendar.google.com/calendar/r?authuser=1", "https://calendar.google.com/calendar/r?authuser=0"],
+  ["https://www.figma.com/design/KEY/File?node-id=1-2", "https://www.figma.com/design/KEY/File?node-id=3-4"],
+  ["https://shop.example/search?q=sofa", "https://shop.example/search?q=chair"],
+  ["https://www.google.com/search?q=lima", "https://www.google.com/search?q=lime"],
+];
+
+test("copies are the same page across anchors, redirect links and share parameters, never across routes, accounts or searches", () => {
+  for (const [a, b] of SAME_PAGE) assert.equal(pageKey(a), pageKey(b), `${a} = ${b}`);
+  for (const [a, b] of DIFFERENT) assert.notEqual(pageKey(a), pageKey(b), `${a} ≠ ${b}`);
+  assert.equal(unwrapRedirect("https://www.google.com/url?q=javascript:alert(1)"), "https://www.google.com/url?q=javascript:alert(1)");
+  assert.equal(unwrapRedirect("https://example.com/url?q=https://a.com"), "https://example.com/url?q=https://a.com");
+});
+
+test("the broom closes copies in other containers never, and app copies with their own place only from Review", () => {
+  const loose = (id, url, extra = {}) => tab(id, url, { temporary: true, ...extra });
+  const tabs = [
+    loose("work", "https://mail.google.com/mail/u/0/#inbox", { containerId: 1, lastAccessed: NOW - 1000 }),
+    loose("home", "https://mail.google.com/mail/u/0/#inbox", { containerId: 2 }),
+    loose("app-new", "https://app.example.com/board", { lastAccessed: NOW - 1000 }),
+    loose("app-old", "https://app.example.com/board", { applicationState: ['{"scroll":4}', null] }),
+    loose("doc-new", "https://docs.example.com/a#intro", { lastAccessed: NOW - 1000 }),
+    loose("doc-old", "https://docs.example.com/a#usage"),
+  ];
+  assert.deepEqual(automaticChanges(tabs, { now: NOW }).map(change => change.tabId), ["doc-old"]);
+  const review = analyze(tabs, { now: NOW }).suggestions.find(entry => entry.id === "duplicates").changes;
+  assert.deepEqual(review.map(change => change.tabId).sort(), ["app-old", "doc-old"]);
+  assert.match(review.find(change => change.tabId === "app-old").reason, /own place in the app/);
+});
+
+test("moving tabs by hand offers the folder whose rule takes them, then folders holding their site", () => {
+  const folders = [
+    { id: "f1", label: "Reading", urls: ["https://news.example/1"], rule: { domain: "", address: "", title: "guide" } },
+    { id: "f2", label: "GitHub", urls: ["https://github.com/a", "https://github.com/b", "https://github.com/c"] },
+    { id: "f3", label: "Mixed", urls: ["https://github.com/d", "https://github.com/e", "https://other.example/"] },
+    { id: "f4", label: "Stray", urls: ["https://github.com/z", "https://a.example/", "https://b.example/"] },
+  ];
+  const matches = (page, rule) => matchesFolderRule(page, rule);
+  assert.deepEqual(folderSuggestions([{ url: "https://github.com/new", title: "Repo" }], folders, { matches }).map(item => [item.id, item.reason]),
+    [["f2", "3 from github.com"], ["f3", "2 from github.com"]]);
+  assert.deepEqual(folderSuggestions([{ url: "https://github.com/x", title: "Style guide" }], folders, { matches }).map(item => item.id), ["f1", "f2"]);
+  assert.deepEqual(folderSuggestions([{ url: "https://nothing.example/", title: "x" }], folders, { matches }), []);
+  // A folder that already holds every page isn't offered.
+  assert.deepEqual(folderSuggestions([{ url: "https://github.com/a", title: "a" }], folders.slice(1, 2), { matches }), []);
+  assert.deepEqual(folderSuggestions([{ url: "about:blank", title: "" }], folders, { matches }), []);
+});
+
 test("duplicates ignore tracking parameters and keep the copy used last", () => {
-  assert.equal(pageKey("https://example.com/a?utm_source=x&ref=1#top"), "https://example.com/a?ref=1#top");
+  assert.equal(pageKey("https://example.com/a?utm_source=x&ref=1#top"), "https://example.com/a?ref=1");
   for (const url of ["http://example.com/a", "https://www.example.com/a", "https://example.com/a/", "https://example.com/a#/inbox", "https://example.com/a?si=1", "https://example.com/a?ref=1", "https://example.com/a?mc_valid=1"]) {
     assert.notEqual(pageKey(url), pageKey("https://example.com/a"), url);
   }

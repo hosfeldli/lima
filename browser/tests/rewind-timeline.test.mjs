@@ -88,3 +88,39 @@ test("arrow keys move through a session's grid and back to its header", () => {
   assert.equal(moveFocus(order, 7, "ArrowDown", 3), 8);
   assert.equal(moveFocus(order, 3, "End", 3), 8);
 });
+
+test("search combines words with dates: today, yesterday, a weekday, a month and day", () => {
+  const now = NOON; // Wednesday, December 2, 2026
+  const day = 86_400_000;
+  const entries = [
+    visit("https://a.test/swift", now - MIN, { title: "Swift guide" }),
+    visit("https://b.test/swift", now - day, { title: "Swift forums" }),
+    visit("https://c.test/swift", now - 2 * day, { title: "Swift news", folder: "Reading" }),
+    visit("https://d.test/may", new Date(2026, 4, 3, 12).getTime(), { title: "May plans" }),
+    visit("https://e.test/old", new Date(2026, 10, 2, 12).getTime(), { title: "November page" }),
+  ];
+  const found = query => buildSessions(entries, { query, now }).flatMap(session => session.items.map(item => item.url.slice(8, 9))).sort().join("");
+  assert.equal(found("swift today"), "a");
+  assert.equal(found("swift yesterday"), "b");
+  assert.equal(found("monday swift"), "c");
+  assert.equal(found("reading monday"), "c");
+  assert.equal(found("dec 1"), "b");
+  assert.equal(found("2 november"), "e");
+  assert.equal(found("2026-12-02"), "a");
+  // A word that names a date still finds the text.
+  assert.equal(found("may"), "d");
+  assert.equal(found("swift"), "abc");
+});
+
+test("saved sessions have their own shelf, one session each, named", () => {
+  const saved = (url, group, name, at) => ({ k: `s${next++}`, kind: "saved", url, title: url, at, group, name, id: url });
+  const entries = [visit("https://a.test/", NOON),
+    saved("https://x.test/1", "g1", "Trip", NOON - 40 * 86_400_000), saved("https://x.test/2", "g1", "Trip", NOON - 3 * 86_400_000),
+    saved("https://y.test/", "g2", "Taxes", NOON - 5 * 86_400_000)];
+  assert.deepEqual(buildSessions(entries).map(session => session.items.length), [1]);
+  const shelf = buildSessions(entries, { filter: "saved" });
+  assert.deepEqual(shelf.map(summary), ["Trip", "Taxes"]);
+  assert.equal(shelf[0].items.length, 2);
+  assert.equal(countsLabel(shelf[0]), "2 pages");
+  assert.deepEqual(restorePlan(shelf[0].items), { batches: [], ids: ["https://x.test/2", "https://x.test/1"], urls: [] });
+});

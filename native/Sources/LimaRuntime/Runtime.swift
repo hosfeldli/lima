@@ -69,6 +69,8 @@ public final class Runtime: @unchecked Sendable {
     let mcpApprovals = MCPApprovals()
     /// Apps connected to Lima: connections, grants and their activity.
     let mcpAccess: MCPAccess
+    /// Rate limits and idempotent replays for connected apps' calls.
+    let mcpGuards = MCPGuards()
     let updates = UpdateService()
     /// "Require a PIN to open Lima": whether Lima is locked right now.
     let appLock = AppLock()
@@ -93,7 +95,7 @@ public final class Runtime: @unchecked Sendable {
         let store = try EncryptedStore(directory: paths.data.appendingPathComponent("store"), keyProvider: keyProvider)
         try await StoreSchema.upgrade(store, data: paths.data)
         let notes = try await NotesService(store: store)
-        let selections = try await store.get([String: Int].self, collection: "settings", id: "search.selections") ?? [:]
+        let selections = (try? await store.get([String: Int].self, collection: "settings", id: "search.selections")) ?? nil ?? [:]
         let search = SearchService(selections: selections)
         // Lima no longer keeps usage statistics; earlier versions' counts go.
         try? await store.delete(collection: "settings", id: "usage")
@@ -125,6 +127,7 @@ public final class Runtime: @unchecked Sendable {
         registerMCPApprovals()
         registerMCPTools()
         registerMCPAccess()
+        registerGoogleTokens()
         registerResearch()
         registerNoteRelations()
         registerNotebook()
@@ -132,6 +135,7 @@ public final class Runtime: @unchecked Sendable {
         registerExtraction()
         registerBrowsingRewind()
         registerAutomations()
+        registerShortcutActions()
         registerCalendar()
         registerLiveValues()
         registerSystemSettings()

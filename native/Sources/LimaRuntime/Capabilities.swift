@@ -303,10 +303,12 @@ public final class CapabilityRegistry: @unchecked Sendable {
         add("password.generate", "Generate Password", "Random password (8–128 chars)", category: "developer", icon: "key", keywords: ["secret", "random"],
             input: ("Length", false), rank: 50) { input, _, _ in
             let length = Int(input).map { min(max($0, 8), 128) } ?? 24
-            let alphabet = Array("abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789-_!@#%+=")
-            var bytes = [UInt8](repeating: 0, count: length)
-            _ = SecRandomCopyBytes(kSecRandomDefault, length, &bytes)
-            return CapabilityResult.text(String(bytes.map { alphabet[Int($0) % alphabet.count] }))
+            return CapabilityResult.text(Self.password(length: length))
+        }
+        add("color.pick", "Pick Colour from Screen", "Point at any pixel on any display; copies its hex, RGB and HSL", category: "developer",
+            icon: "pipette", keywords: ["color", "colour", "eyedropper", "picker", "hex"], risk: .localUtility, rank: 55) { _, _, _ in
+            guard let hex = try await Self.pickColor() else { return CapabilityResult.notice("No colour picked") }
+            return CapabilityResult.text(Self.describeColor(hex))
         }
         add("uuid.generate", "Generate UUID", "A random UUID", category: "developer", icon: "hash", keywords: ["guid", "id"], mcp: "utilities", rank: 51) { _, _, _ in
             CapabilityResult.text(UUID().uuidString.lowercased())

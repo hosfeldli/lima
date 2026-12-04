@@ -20,6 +20,17 @@ export function tabURL(tab) {
   } catch { return spec; }
 }
 
+/** A tab's title, including one that hasn't loaded yet (it can read New
+ * Tab until it does): the name you gave it, or its page's saved title. */
+export function tabTitle(tab) {
+  if (typeof tab.zenStaticLabel === "string" && tab.zenStaticLabel) return tab.zenStaticLabel;
+  if (tab.linkedPanel && !tab.hasAttribute("pending")) return tab.label;
+  try {
+    const state = JSON.parse(lazy.SessionStore.getTabState(tab));
+    return state.entries?.[(state.index ?? state.entries.length) - 1]?.title || tab.label;
+  } catch { return tab.label; }
+}
+
 /** Whether `win` is a Mini Lima window rather than a full Lima window. */
 export function isMiniWindow(win) {
   return Boolean(win?.limaMini || win?.document?.documentElement?.hasAttribute("lima-mini"));

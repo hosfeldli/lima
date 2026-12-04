@@ -417,7 +417,10 @@ def main(app):
             sheet = last_sheet(lima)
             assert sheet["text"].startswith(f"{APP} wants to use Lima.") and "It will be able to:" in sheet["text"], sheet
             assert "passwords" in sheet["text"] and "private windows" in sheet["text"], sheet
-            assert sheet["buttons"] == ["Allow", "Don’t Allow"], sheet
+            # The test's Python started lima-host mcp: Allow when it carries a
+            # Developer ID (any team counts for an app Lima doesn't know), else
+            # for this session only (MCPCaller).
+            assert sheet["buttons"] in (["Allow", "Don’t Allow"], ["Allow This Session", "Don’t Allow"]), sheet
             # Lists page with a cursor; ids are stable and complete.
             total, seen, cursor = listed["total"], [tab["id"] for tab in listed["tabs"]], listed["nextCursor"]
             assert total >= 11 and len(seen) == 4 and cursor, listed
@@ -529,7 +532,7 @@ def main(app):
             assert "structuredContent" not in old.ok("utils_calculate", input="1+1")
             old.close()
             future = Client(lima, version="2099-01-01", title=APP)
-            assert future.init["protocolVersion"] == "2025-06-18"
+            assert future.init["protocolVersion"] == "2025-11-25"
             future.close()
 
             # Nobody watching: with the window minimized, reading a page in a

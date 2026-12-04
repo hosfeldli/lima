@@ -10,7 +10,7 @@
  *   as usual.
  * - While you're in another app, focus() waits: the window comes forward
  *   only when you return to Lima. The exceptions are the moments you asked
- *   for Lima: a Lima shortcut (⌘Space, ⌥⌘V, ⇧⌘2), and a link or command
+ *   for Lima: a Lima shortcut (⌘Space, ⌃⌘V, ⇧⌘2), and a link or command
  *   you sent to Lima from another app. Those call `permit()` first.
  * - getAttention() never bounces the Dock.
  *

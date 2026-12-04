@@ -1,18 +1,19 @@
 # How Lima integrates with Zen
 
-Every Lima surface is a page at `about:lima?…` that opens in an ordinary Zen tab, so tabs, workspaces,
+Every Lima surface is a page at `about:lima?…` that opens in an ordinary Zen tab, so tabs, folders,
 Essentials/pinning, split view, Glance, session restore, history and bookmarks apply to it unchanged.
 
 | URL | Surface |
 |---|---|
 | `about:lima?note=<id>` | A note (classic editor or canvas, by the note's kind) |
 | `about:lima?view=notes` | Notes index, organized by bookmark folders, plus trash |
-| `about:lima?terminal=<id>` / `?view=terminal` | A terminal session (new sessions get a permanent `?terminal=` URL) |
-| `about:lima?chat=<id>` / `?chat=new&prompt=` | An AI conversation |
-| `about:lima?ask=<prompt>` | Quick Ask (no tools, no page access) |
-| `about:lima?tool=<id>&input=` | A built-in command's result |
-| `about:lima?view=context|studio|audio|integrations` | Other surfaces |
-| `about:lima?workspace=<id>` | Redirects to the workspace's Chat (pre-sidebar links) |
+| `about:lima?view=rewind` | Browsing Rewind |
+| `about:lima?view=today` | Today |
+| `about:lima?view=cleanup&scope=` | Review Cleanup |
+| `about:lima?tool=<id>&input=` / `?run=` | A built-in command's result |
+| `about:lima?view=integrations&section=` | Settings (`section` picks the group) |
+| `about:lima?view=tools|audio|activity|welcome|import|whats-new|mini` | Lima tools, audio, Command History, onboarding, What's New, Mini Lima |
+| `?view=workspaces|agents|terminal|studio|image`, `?terminal=`, `?view=chat|schedules` | Lima 5 addresses: a page that says where that work lives now, Data & Backup (conversation export) or Automations. `consolidation.py` checks each |
 
 ## Notes are bookmarks
 `LimaNotesBookmarks.sys.mjs` keeps every note as a bookmark to `about:lima?note=<id>`. The bookmark tree is
@@ -22,9 +23,10 @@ restorable from the Notes index); permanent deletion is explicit. New notes go t
 Bookmarks Menu. Titles live in the Firefox profile (`places.sqlite`); note content stays encrypted by Lima.
 
 ## Search
-`LimaUrlbar.sys.mjs` registers a provider in Zen's address bar. Notes, chats, reports, terminal history and
-Lima commands appear alongside history/bookmarks; questions offer Quick Ask. Nothing is sent to a model
-unless that row is chosen.
+`LimaUrlbar.sys.mjs` registers a provider in Zen's address bar. Notes and Lima commands appear alongside
+history and bookmarks, and an open tab you type is offered first as Switch to Tab. The provider adds rows and
+never changes navigation or what you typed. Lima Search (⌘T when you choose it, ⌘K for commands) is the
+same index in Lima's own panel.
 
 ## Security model
 - `about:lima` is untrusted content (not chrome), loads only in the **privileged-about** content process

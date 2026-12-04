@@ -259,7 +259,10 @@ def main(app):
             assert sheet["text"].startswith(f"{APP} wants to use Lima."), sheet
             assert "See your open tabs" in sheet["text"] and "Read the pages in your tabs" in sheet["text"], sheet
             assert "passwords" in sheet["text"] and "private windows" in sheet["text"] and "shell commands" in sheet["text"], sheet
-            assert sheet["buttons"] == ["Allow", "Don’t Allow"], sheet
+            # A raw socket isn't a signed app Lima can verify (MCPCaller), so
+            # the sign-off lasts this session only and says so.
+            assert sheet["buttons"] == ["Allow This Session", "Don’t Allow"], sheet
+            assert "Lima can't tell which program is connecting" in sheet["text"], sheet
             answer_next_sheet(lima, "confirm")
             tabs = data(sock.tool("tabs_list"))["tabs"]
             # Private windows are invisible: no tabs, no pages.
@@ -278,10 +281,17 @@ def main(app):
             assert "Text of page page0" in page["text"] and "secret" not in page["text"], page
             assert "page1" in data(sock.tool("page_read", tab=by_url[base + "page1"]))["text"]
 
-            # Privacy lists what the sign-off allowed, everywhere, until turned off.
+            # Privacy lists what the sign-off allowed, everywhere, for this session.
             grants = bridge(lima, "mcp.access.grants")
             assert {(grant["label"], grant["scope"], grant["duration"]) for grant in grants} >= {
-                ("See your open tabs", "Everywhere", "always"), ("Read the pages in your tabs", "Everywhere", "always")}, grants
+                ("See your open tabs", "Everywhere", "session"), ("Read the pages in your tabs", "Everywhere", "session")}, grants
+            # Another unverified connection for the same app asks again.
+            other = Socket(path)
+            assert other.send("host.identify", origin="mcp", client=APP)["ok"]
+            answer_next_sheet(lima, "deny")
+            assert code(other.tool("tabs_list")) == "not_authorized"
+            assert last_sheet(lima)["buttons"] == ["Allow This Session", "Don’t Allow"]
+            other.close()
 
             # Closing more than five tabs previews first, even after sign-off.
             closing = [by_url[base + f"page{i}"] for i in range(1, 7)]

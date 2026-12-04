@@ -100,7 +100,9 @@ export async function renderIntegrations(app, section) {
     organization: () => [
       card("Tab organization", link("Review Cleanup", "about:lima?view=cleanup"),
         link("Recently Cleared", "about:lima?view=rewind")),
-      advanced("Advanced", card("Cleanup", browsingToggle("cleanupSimilar", "Group tabs by meaning with your Mac's on-device language model", true))),
+      advanced("Advanced", card("Cleanup", browsingToggle("cleanupSimilar", "Group tabs by meaning with your Mac's on-device language model", true)),
+        card("Clear All", browsingToggle("clearAllKeepTyped", "Keep pages you've typed into", false),
+          el("p", { class: "muted", text: "Clear All always keeps the tab you're on, its split view and calls. Undo brings back everything else, with what you typed." }))),
     ],
     notes: () => notesSettings(),
     shortcuts: () => [
@@ -109,9 +111,9 @@ export async function renderIntegrations(app, section) {
         ["New Tab", "⌘T"], ["Address bar", "⌘L"], ["Commands", "⌘K"], ["Find", "⌘F"],
         ["Find next", "⌘G"], ["Find previous", "⇧⌘G"], ["Close tab", "⌘W"], ["Restore closed tab", "⇧⌘T"],
         ["Back", "⌘["], ["Forward", "⌘]"], ["Reload", "⌘R"], ["Quick Note", "⌥⌘N"], ["Save to Notebook", "⌥⌘S"], ["Censor Mode", "⌃⌘H"],
-        ["Paste as plain text", "⇧⌘V"], ["Clipboard history, from any app", "⌥⌘V"],
+        ["Paste as plain text", "⇧⌘V"], ["Clipboard history, in Lima or any app", "⌃⌘V"],
       ].flatMap(([label, key]) => [el("dt", { text: label }), el("dd", {}, el("kbd", { text: key }))])),
-        el("p", { class: "muted", text: "⇧⌘V pastes without formatting, Markdown or hidden characters, on any page. ⌥⌘V works while clipboard history is on (Settings → Privacy); in Lima itself it stays Zen's vertical split." }),
+        el("p", { class: "muted", text: "⇧⌘V pastes without formatting, Markdown or hidden characters, on any page. ⌃⌘V opens clipboard history in Lima and, while it's on (Settings → Privacy), from any app. ⌥⌘V is Zen's vertical split." }),
         el("button", { class: "ghost", onclick: () => bridge.openTab("about:keyboard") }, "Change shortcuts…")),
       extractionSettings(),
     ],
@@ -123,7 +125,7 @@ export async function renderIntegrations(app, section) {
       appLockSettings(),
       card("App access", appGrantSettings()),
       clipboardSettings(),
-      advanced("Advanced", card("Browsing Rewind pictures", rewindPictureSettings())),
+      advanced("Advanced", card("Browsing Rewind", rewindPictureSettings())),
     ],
     data: () => {
       drawStorage().catch(error => fail(storage, error));
@@ -302,7 +304,7 @@ function clipboardSettings() {
     const settings = { ...(current ?? {}), enabled: enabled.checked, paused: paused.checked, retentionDays: Number(days.value), maxEntries: Number(entries.value),
       excludedApps: excluded.value.split("\n").map(line => line.trim()).filter(Boolean) };
     if (current?.enabled && !settings.enabled && !confirm("Turn off clipboard history? Everything it kept is erased.")) { enabled.checked = true; return; }
-    try { paint(await call("clipboard.settings", { settings })); status.textContent = settings.enabled ? (settings.paused ? "Paused." : "Recording. Press ⌥⌘V in any app to open it.") : "Off. Nothing is kept."; }
+    try { paint(await call("clipboard.settings", { settings })); status.textContent = settings.enabled ? (settings.paused ? "Paused." : "Recording. Press ⌃⌘V in any app to open it.") : "Off. Nothing is kept."; }
     catch (error) { status.textContent = errorText(error); }
   };
   const paint = settings => {
@@ -319,7 +321,7 @@ function clipboardSettings() {
   call("clipboard.settings", {}).then(paint).catch(error => { status.textContent = errorText(error); });
   return card("Clipboard history",
     el("label", { class: "row appearance-checkbox setting-check" }, enabled, el("span", {}, el("strong", { text: "Keep what I copy" }),
-      el("small", { class: "muted", text: "Find and paste earlier copies with ⌥⌘V in any app, or @clipboard in Search. Stored encrypted on this Mac; outside apps read it only with your permission." }))),
+      el("small", { class: "muted", text: "Find and paste earlier copies with ⌃⌘V in any app, or @clipboard in Search. Stored encrypted on this Mac; outside apps read it only with your permission." }))),
     el("label", { class: "row appearance-checkbox setting-check" }, paused, el("span", {}, el("strong", { text: "Pause recording" }))),
     el("label", { class: "row" }, "Keep for", days), el("label", { class: "row" }, "Keep at most", entries),
     el("label", { class: "row column" }, el("span", { text: "Never record from" }), excluded),
@@ -381,6 +383,10 @@ function searchSettings() {
     dimming.value = String(prefs?.searchDimming ?? 0);
     paintDim();
   };
+  // Website shortcuts: a keyword opens a site, or fills %s with what you type after it.
+  const shortcuts = el("textarea", { rows: "4", spellcheck: "false", class: "search-shortcuts", "aria-label": "Website shortcuts",
+    placeholder: "gh github.com\nw en.wikipedia.org/wiki/%s",
+    onchange: async () => { const prefs = await bridge.browser("browsingPrefs", { key: "searchShortcuts", value: shortcuts.value }).catch(() => null); if (prefs) shortcuts.value = prefs.searchShortcuts ?? ""; } });
   const restore = el("button", { onclick: async () => paintSearch(await bridge.browser("browsingPrefs", { key: "searchDefaults", value: true }).catch(() => null)) }, "Restore defaults");
   bridge.browser("browsingPrefs", {}).then(prefs => {
     ai.checked = prefs?.hideSearchAI !== false; ads.checked = prefs?.hideSearchAds !== false;
@@ -388,12 +394,16 @@ function searchSettings() {
     if (Array.isArray(prefs?.cleanEngines)) enabled = new Set(prefs.cleanEngines);
     paintEngines();
     paintSearch(prefs);
+    shortcuts.value = prefs?.searchShortcuts ?? "";
   }).catch(() => paintEngines());
   return [
     card("Universal Search", ...sources.map(([, , row]) => row), suggestRow,
       el("label", { class: "row" }, "Search suggestions to show", webCount),
       el("label", { class: "row" }, "Background dimming", dimming, dimValue),
-      el("p", { class: "muted", text: "Type > for commands, or @tabs, @notes, @history, @bookmarks, @files, @clipboard, @web or @page to search one place." }),
+      el("p", { class: "muted", text: "Type > for commands, or @tabs, @notes, @history, @bookmarks, @files, @clipboard, @web or @page to search one place. Add a time to search history and notes then: “github yesterday”, “recipes last week”." }),
+      el("label", { class: "row column" }, el("strong", { text: "Website shortcuts" }),
+        el("small", { class: "muted", text: "One per line: a keyword, then a site. Typing the keyword opens the site; with %s in the address, the words after it fill it in. Search engine keywords (like @wikipedia) and bookmark keywords work too." }),
+        shortcuts),
       el("div", { class: "row" }, restore)),
     card("Lima Search", addressRow, policyLinks([["Search and Commercial Data", "commercial-data"]]),
       el("div", { class: "row" },
@@ -870,21 +880,26 @@ function rewindPictureSettings() {
   const budget = el("select", { "aria-label": "Space for page pictures" },
     [[0, "Off"], [100, "100 MB"], [200, "200 MB"], [500, "500 MB"], [1024, "1 GB"]].map(([value, text]) => el("option", { value: String(value), text })));
   const used = el("span", { class: "muted" });
+  const keep = el("select", { "aria-label": "Keep pages for" },
+    [[7, "1 week"], [30, "30 days"], [90, "90 days"], [365, "1 year"]].map(([value, text]) => el("option", { value: String(value), text })));
   const skip = el("input", { type: "text", placeholder: "example.com, intranet.work", "aria-label": "Sites without pictures" });
   const show = state => {
     if (!state) return;
     budget.value = [0, 100, 200, 500, 1024].includes(state.budgetMB) ? String(state.budgetMB) : "200";
+    keep.value = String(state.retentionDays ?? 30);
     skip.value = (state.exclusions ?? "").split(",").filter(Boolean).join(", ");
     used.textContent = state.usedBytes == null ? "" : `Using ${(state.usedBytes / 1048576).toFixed(state.usedBytes < 10485760 ? 1 : 0)} MB`;
   };
   const save = payload => bridge.browser("rewindStorage", payload).then(show).catch(error => { used.textContent = errorText(error); });
   budget.addEventListener("change", () => save({ budgetMB: Number(budget.value) }));
   skip.addEventListener("change", () => save({ exclusions: skip.value }));
+  keep.addEventListener("change", () => save({ retentionDays: Number(keep.value) }));
   save({});
   return el("div", {},
+    el("label", { class: "row" }, "Keep closed and cleared pages for", keep),
     el("label", { class: "row" }, "Keep page pictures up to", budget, used),
     el("label", { class: "row" }, "Never for", skip),
-    el("p", { class: "muted", text: "Small pictures help you recognise pages in Browsing Rewind. They stay on this Mac, encrypted, and the oldest go first when they reach this size. Never taken in private windows or on sign-in, checkout, banking, mail or health pages. Clearing History deletes them." }));
+    el("p", { class: "muted", text: "Small pictures help you recognise pages in Browsing Rewind. They stay on this Mac, encrypted, and the oldest go first when they reach this size. Never taken in private windows or on sign-in, account, checkout, banking, mail, health or tax pages, or addresses carrying a code. Clearing History deletes them. Sessions you save stay until you forget them." }));
 }
 
 /** What Lima keeps and where: plain facts, first. */

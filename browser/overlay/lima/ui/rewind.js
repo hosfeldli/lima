@@ -2,13 +2,19 @@
  * Cleared and Archived tabs, grouped by session, with a picture of each
  * page. A session opens into cards; a card or a whole session comes back
  * into the sidebar. The list is virtual: only the rows on screen exist, so
- * 10,000 entries scroll as smoothly as ten. */
+ * 10,000 entries scroll as smoothly as ten.
+ *
+ * ⌘-click cards to choose pages, then restore just those, into a folder
+ * you name, or save them as a session that stays until you forget it. A
+ * session of more than 12 pages shows what will come back first. */
 import { bridge, el, errorText, icon, onEvent, setPage } from "./lib.js";
 import { toast } from "./components.js";
 import { FILTERS, SIZES, buildSessions, countsLabel, dayLabel, focusOrder, hostOf, layout, moveFocus, planSize, rangeLabel, restorePlan, summary, timeOf, visibleRows } from "./rewind-timeline.sys.mjs";
 
-const KIND_LABEL = { closed: "Closed", cleared: "Cleared", archived: "Archived" };
+const KIND_LABEL = { closed: "Closed", cleared: "Cleared", archived: "Archived", saved: "Saved" };
 const STRIP = 5, STACK = 6;
+/** A session larger than this shows what will come back before it does. */
+const PREVIEW_OVER = 12;
 const MEDIA_LIMIT = 900;
 
 export async function renderBrowsingRewind(app) {
@@ -22,20 +28,30 @@ export async function renderBrowsingRewind(app) {
   const wanted = new Map();
   const rendered = new Map();
   const returned = new Set();
+  /** Pages you chose with ⌘-click, by key. */
+  const selected = new Map();
 
   const search = el("input", { type: "search", class: "rw-search", placeholder: "Search titles, sites and pages", "aria-label": "Search your timeline",
     autocomplete: "off", spellcheck: "false" });
   const chips = el("div", { class: "rw-filters", role: "group", "aria-label": "Show" },
     FILTERS.map(([id, label]) => el("button", { type: "button", "data-filter": id, "aria-pressed": String(id === filter), onclick: () => setFilter(id) }, label)));
   const status = el("p", { class: "rw-status", role: "status" });
+  const jump = el("select", { class: "rw-jump", "aria-label": "Go to a day", onchange: () => goToDay(jump.value) });
+  const selectionCount = el("strong", { class: "rw-selection-count" });
+  const selectionBar = el("div", { class: "rw-selection", role: "toolbar", "aria-label": "Chosen pages", hidden: true },
+    selectionCount,
+    el("button", { type: "button", class: "rw-restore", onclick: () => restoreItems([...selected.values()]).then(clearSelection) }, icon("undo"), "Restore"),
+    el("button", { type: "button", class: "ghost", onclick: () => openSheet("folder", [...selected.values()], { title: "Chosen pages" }) }, "Restore Into Folder…"),
+    el("button", { type: "button", class: "ghost", onclick: () => openSheet("save", [...selected.values()], { title: "Chosen pages" }) }, "Save as Session…"),
+    el("button", { type: "button", class: "ghost", onclick: () => clearSelection() }, "Clear"));
   const canvas = el("div", { class: "rw-canvas", role: "list", "aria-label": "Sessions" });
   const scroller = el("div", { class: "rw-scroller", tabindex: "-1" }, canvas);
   const emptyNote = el("div", { class: "rw-empty", hidden: true });
   app.replaceChildren(
     el("header", { class: "bar rw-bar" }, el("h1", {}, el("span", { class: "title-icon" }, icon("history")), el("span", { text: "Browsing Rewind" })),
       el("div", { class: "spacer" }), el("label", { class: "rw-search-field" }, icon("search"), search)),
-    el("div", { class: "rw-toolbar" }, chips, status),
-    scroller, emptyNote);
+    el("div", { class: "rw-toolbar" }, chips, jump, status),
+    scroller, emptyNote, selectionBar);
   document.documentElement.dataset.rewind = "loading";
 
   // MARK: Data
@@ -101,11 +117,13 @@ export async function renderBrowsingRewind(app) {
     for (const key of expanded) if (!sessions.some(session => session.key === key)) expanded.delete(key);
     relayout();
     const pages = sessions.reduce((sum, session) => sum + session.items.length, 0);
+    fillDays();
     status.textContent = !sessions.length ? "" : `${pages.toLocaleString()} ${pages === 1 ? "page" : "pages"} in ${sessions.length.toLocaleString()} ${sessions.length === 1 ? "session" : "sessions"}`;
     emptyNote.hidden = sessions.length > 0;
     if (!sessions.length) {
       const words = { all: "Pages you visit, close or clear show up here.", closed: "Tabs you close show up here.",
-        cleared: "Tabs you clear with Clear All show up here.", archived: "Tabs Cleanup archives show up here." };
+        cleared: "Tabs you clear with Clear All show up here.", archived: "Tabs Cleanup archives show up here.",
+        saved: "Sessions you save stay here until you forget them. Choose pages with ⌘-click, or use a session's ⋯ menu." };
       emptyNote.replaceChildren(icon(query ? "search" : "history"),
         el("p", { text: query ? `Nothing matches “${query}”.` : words[filter] }),
         el("p", { class: "muted", text: "Private windows are never recorded." }));
@@ -179,7 +197,9 @@ export async function renderBrowsingRewind(app) {
             el("span", { class: "rw-meta" }, el("time", { text: rangeLabel(session) }), " · ", countsLabel(session))),
           icon("chevron", "icon rw-chevron")),
         el("button", { type: "button", class: "rw-restore", tabindex: session.key === focusKey ? "0" : "-1",
-          onclick: () => restoreSession(session) }, icon("undo"), "Restore Session")),
+          onclick: () => restoreSession(session) }, icon("undo"), "Restore Session"),
+        el("button", { type: "button", class: "rw-more-button", tabindex: "-1", "aria-label": "More for this session", "aria-haspopup": "menu",
+          onclick: event => sessionMenu(session, event.currentTarget) }, icon("more"))),
       strip);
   }
 
@@ -188,8 +208,12 @@ export async function renderBrowsingRewind(app) {
     const host = hostOf(item.url);
     const label = `${item.title}, ${host}, ${timeOf(item.at)}${KIND_LABEL[item.kind] ? `, ${KIND_LABEL[item.kind]}` : ""}`;
     return el("button", { type: "button", class: `rw-card${returned.has(item.k) ? " returned" : ""}`, role: "listitem", ...focusable(key),
-      "data-kind": item.kind, "data-restored": item.restored ? "" : null, title: `${item.title}\n${item.url}`, "aria-label": `Restore ${label}`,
-      onclick: () => restoreItems([item], session), onfocus: () => { focusKey = key; } },
+      "data-kind": item.kind, "data-restored": item.restored ? "" : null, "data-selected": selected.has(item.k) ? "" : null,
+      "aria-pressed": selected.size ? String(selected.has(item.k)) : null,
+      title: `${item.title}\n${item.url}\n⌘-click to choose`, "aria-label": `${selected.size ? "Choose" : "Restore"} ${label}`,
+      onclick: event => (event.metaKey || event.shiftKey || selected.size) ? toggleSelected(item) : restoreItems([item], session),
+      onfocus: () => { focusKey = key; } },
+      el("span", { class: "rw-check", "aria-hidden": "true" }, icon("check")),
       thumb(item, "rw-card-thumb"),
       el("span", { class: "rw-card-text" },
         el("span", { class: "rw-card-title" }, favicon(item), el("span", { text: item.title })),
@@ -281,15 +305,159 @@ export async function renderBrowsingRewind(app) {
     const plan = restorePlan(session.items);
     const count = planSize(plan);
     if (!count) { toast("Everything in this session is already open."); return; }
-    if (plan.urls.length > 20 && !confirm(`Open ${plan.urls.length} pages from History?`)) return;
+    // A large session shows what will come back, to choose from, first.
+    if (session.items.length > PREVIEW_OVER) { openSheet("restore", session.items, { title: summary(session), session }); return; }
     await restore(plan, session.items);
   }
 
-  async function restoreItems(items) {
+  /** Just these pages: a cleared page comes back by itself, not its whole batch. */
+  const pagesPlan = items => {
     const plan = restorePlan(items.map(item => item.kind === "cleared" ? { ...item, group: null } : item));
     // A single page from History opens again, as a link would.
     if (!plan.ids.length && !plan.urls.length && items[0]) plan.urls.push(items[0].url);
-    await restore(plan, items);
+    return plan;
+  };
+
+  async function restoreItems(items, _session, folder = "") {
+    if (!items.length) return;
+    await restore({ ...pagesPlan(items), ...folder ? { folder } : {} }, items);
+  }
+
+  // MARK: Choosing pages
+
+  function toggleSelected(item) {
+    if (selected.has(item.k)) selected.delete(item.k); else selected.set(item.k, item);
+    showSelection();
+  }
+
+  function clearSelection() {
+    selected.clear();
+    showSelection();
+  }
+
+  function showSelection() {
+    selectionBar.hidden = !selected.size;
+    selectionCount.textContent = `${selected.size} ${selected.size === 1 ? "page" : "pages"} chosen`;
+    document.documentElement.dataset.rewindSelected = String(selected.size);
+    for (const [key, node] of rendered) if (node.classList.contains("rw-cards")) { node.remove(); rendered.delete(key); }
+    draw();
+  }
+
+  /** A session's ⋯ menu: choose pages, restore into a folder, save or forget it. */
+  function sessionMenu(session, anchor) {
+    document.querySelector(".rw-menu")?.remove();
+    const close = () => { menu.remove(); document.removeEventListener("pointerdown", outside, true); };
+    const outside = event => { if (!menu.contains(event.target) && event.target !== anchor) close(); };
+    const entry = (label, run) => el("button", { type: "button", role: "menuitem", onclick: () => { close(); run(); } }, label);
+    const menu = el("div", { class: "rw-menu", role: "menu", "aria-label": "Session" },
+      entry("Choose Pages…", () => openSheet("restore", session.items, { title: summary(session), session })),
+      entry("Restore Into Folder…", () => openSheet("folder", session.items, { title: summary(session), session })),
+      session.name ? entry("Forget Saved Session", () => forgetSession(session)) : entry("Save Session…", () => openSheet("save", session.items, { title: summary(session), session })));
+    menu.addEventListener("keydown", event => {
+      const items = [...menu.querySelectorAll("button")];
+      const at = items.indexOf(document.activeElement);
+      if (event.key === "Escape") { close(); anchor.focus(); event.preventDefault(); }
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") { items[(at + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus(); event.preventDefault(); }
+    });
+    const box = anchor.getBoundingClientRect();
+    menu.style.insetBlockStart = `${box.bottom + 4}px`;
+    menu.style.insetInlineEnd = `${Math.max(8, innerWidth - box.right)}px`;
+    document.body.append(menu);
+    document.addEventListener("pointerdown", outside, true);
+    menu.querySelector("button").focus();
+  }
+
+  /** The sheet that shows the pages first: restore them (`restore`), into a
+   * named folder (`folder`), or save them as a session (`save`). Every page
+   * starts chosen; untick any you don't want. */
+  function openSheet(mode, items, { title = "", session = null } = {}) {
+    if (!items.length) return;
+    const pages = [...new Map(items.map(item => [item.url, item])).values()];
+    const boxes = pages.map(item => el("input", { type: "checkbox", checked: true, "aria-label": item.title }));
+    const name = el("input", { type: "text", class: "rw-sheet-name", value: session?.name ?? title, maxlength: "120", "aria-label": mode === "save" ? "Session name" : "Folder name" });
+    const intoFolder = el("input", { type: "checkbox", checked: mode === "folder" });
+    const action = el("button", { type: "submit", class: "primary" });
+    const all = el("input", { type: "checkbox", checked: true, "aria-label": "Choose every page" });
+    const chosen = () => pages.filter((_, index) => boxes[index].checked);
+    const update = () => {
+      const count = chosen().length;
+      const nouns = `${count} ${count === 1 ? "Page" : "Pages"}`;
+      action.textContent = mode === "save" ? `Save ${nouns}` : `Restore ${nouns}`;
+      action.disabled = !count || ((mode === "save" || intoFolder.checked) && !name.value.trim());
+      all.checked = count === pages.length;
+      all.indeterminate = count > 0 && count < pages.length;
+      name.disabled = mode !== "save" && !intoFolder.checked;
+    };
+    all.addEventListener("change", () => { for (const box of boxes) box.checked = all.checked; update(); });
+    const dialog = el("dialog", { class: "rw-sheet", "aria-label": mode === "save" ? "Save session" : "Restore pages" });
+    const form = el("form", { method: "dialog" },
+      el("h2", { text: mode === "save" ? "Save as a session" : `Restore from ${title}` }),
+      el("p", { class: "muted", text: mode === "save" ? "Saved sessions stay in Browsing Rewind until you forget them, however long you keep the timeline."
+        : "These pages come back into the sidebar. Untick any you don't want." }),
+      mode === "save" ? el("label", { class: "rw-sheet-row" }, "Name", name)
+        : el("label", { class: "rw-sheet-row" }, intoFolder, "Into a new folder named", name),
+      el("label", { class: "rw-sheet-all" }, all, `All ${pages.length} pages`),
+      el("ul", { class: "rw-sheet-list" }, pages.map((item, index) => el("li", {},
+        el("label", {}, boxes[index], favicon(item), el("span", { class: "rw-sheet-title", text: item.title }), el("span", { class: "rw-site", text: hostOf(item.url) }))))),
+      el("div", { class: "rw-sheet-foot" }, el("button", { type: "button", class: "ghost", onclick: () => dialog.close() }, "Cancel"), action));
+    form.addEventListener("change", update);
+    form.addEventListener("input", update);
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      const picked = chosen();
+      action.disabled = true;
+      dialog.close();
+      if (mode === "save") await saveSession(name.value.trim(), picked);
+      // Every page of a session, as it was: cleared batches come back whole, in their groups.
+      else if (session && picked.length === pages.length && !intoFolder.checked) await restore(restorePlan(session.items), session.items);
+      else await restoreItems(picked, session, intoFolder.checked ? name.value.trim() : "");
+      clearSelection();
+    });
+    dialog.append(form);
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    document.body.append(dialog);
+    update();
+    dialog.showModal();
+    document.documentElement.dataset.rewindSheet = mode;
+    dialog.addEventListener("close", () => { delete document.documentElement.dataset.rewindSheet; }, { once: true });
+    action.focus();
+  }
+
+  async function saveSession(name, items) {
+    try {
+      await bridge.browser("rewindSave", { name, pages: items.map(item => ({ url: item.url, title: item.title, at: item.at,
+        ...item.folder ? { folder: item.folder } : {}, ...item.id && item.kind !== "saved" ? { id: item.id } : {} })) });
+      toast(`Saved “${name}”, ${items.length} ${items.length === 1 ? "page" : "pages"}`, "ok", "check");
+    } catch (error) { toast(errorText(error), "bad"); }
+  }
+
+  async function forgetSession(session) {
+    if (!confirm(`Forget “${session.name}”? Its ${session.items.length} ${session.items.length === 1 ? "page goes" : "pages go"} from Browsing Rewind.`)) return;
+    try {
+      await bridge.browser("rewindForget", { group: session.group });
+      entries = entries.filter(entry => !(entry.kind === "saved" && entry.group === session.group));
+      rebuild();
+      toast(`Forgot “${session.name}”`);
+    } catch (error) { toast(errorText(error), "bad"); }
+  }
+
+  // MARK: Days
+
+  /** The day menu: every day in the timeline, newest first. */
+  function fillDays() {
+    const days = view.rows.filter(row => row.type === "day");
+    jump.hidden = days.length < 2;
+    jump.replaceChildren(el("option", { value: "", text: "Go to day", disabled: true, selected: true }),
+      ...days.map(row => el("option", { value: row.key, text: dayLabel(row.at) })));
+  }
+
+  function goToDay(key) {
+    const row = view.rows.find(item => item.key === key);
+    if (!row) return;
+    scroller.scrollTop = row.top;
+    const session = view.rows[view.rows.indexOf(row) + 1];
+    if (session?.type === "session") { focusKey = session.key; reveal(session.key, true); }
+    jump.value = "";
   }
 
   async function restore(plan, items) {
@@ -300,7 +468,7 @@ export async function renderBrowsingRewind(app) {
         if (item.kind !== "history") item.restored ??= now;
         returned.add(item.k);
       }
-      toast(`Restored ${result.restored} ${result.restored === 1 ? "page" : "pages"}`, "ok", "undo");
+      toast(`Restored ${result.restored} ${result.restored === 1 ? "page" : "pages"}${result.folder ? ` into ${result.folder}` : ""}`, "ok", "undo");
       for (const [key, node] of rendered) if (node.classList.contains("rw-cards")) { node.remove(); rendered.delete(key); }
       draw();
       setTimeout(() => { for (const item of items) returned.delete(item.k); }, 1200);
@@ -353,8 +521,9 @@ export async function renderBrowsingRewind(app) {
     event.preventDefault();
   });
 
-  // "/" finds; ↓ from the search goes to the timeline.
+  // "/" finds; ↓ from the search goes to the timeline; Esc lets go of chosen pages.
   document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && selected.size && !document.querySelector("dialog[open]")) { clearSelection(); event.preventDefault(); return; }
     if (event.key === "/" && document.activeElement !== search && !event.metaKey && !event.ctrlKey) { search.focus(); search.select(); event.preventDefault(); }
   });
   search.addEventListener("keydown", event => {

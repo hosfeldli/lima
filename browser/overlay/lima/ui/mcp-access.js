@@ -77,10 +77,13 @@ export function appAccessSettings() {
     let state;
     if (connection && !connection.enabled) state = "Turned off";
     else if (found?.connected && signedOff) state = connection.live ? "Connected now" : connection.lastSeen > connection.signedOff ? `Connected · last used ${relativeTime(connection.lastSeen)}` : "Connected";
+    else if (connection?.sessionOnly) state = "Connected now · this session only";
     else if (found?.connected) state = "Added, waiting for your OK";
     else if (connection && signedOff) state = connection.live ? "Connected now" : `Last used ${relativeTime(connection.lastSeen)}`;
     else if (connection) state = "Asked to connect";
     else state = "Not connected";
+    // Who signed the program Lima allowed; unsigned callers are asked each session.
+    if (signedOff && connection.signer) state += ` · signed by ${connection.signer}`;
 
     if (connection) {
       const allowed = el("input", { type: "checkbox", checked: connection.enabled, "aria-label": `Allow ${name}` });
@@ -98,7 +101,7 @@ export function appAccessSettings() {
 
     if (found && !found.connected) actions.append(el("button", { class: "primary", "data-client": id, onclick: () => connect() }, "Connect…"));
     if (found?.connected) actions.append(el("button", { class: "ghost", "data-client": id, onclick: event => disconnect(event.target) }, "Disconnect"));
-    if (connection && connection.enabled && !signedOff && (!found || found.connected)) {
+    if (connection && connection.enabled && !signedOff && !connection.sessionOnly && (!found || found.connected)) {
       actions.append(el("button", { class: "primary", onclick: () => allow() }, "Allow…"));
     }
     if (connection) {
@@ -196,7 +199,20 @@ function olderConnections(connections) {
     el("p", { class: "muted mcp-note", text: "Lima no longer adds connections to other MCP servers. These keep working in ⌘K and Automations until you remove them." }),
     list);
   for (const connection of connections) {
-    list.append(el("li", {}, el("span", { class: "grow", text: connection.name }),
+    const report = el("ol", { class: "mcp-diagnosis muted", hidden: true, "aria-live": "polite" });
+    list.append(el("li", { class: "mcp-older-row" }, el("span", { class: "grow", text: connection.name }),
+      // Each step of reaching the server, timed, with what went wrong.
+      el("button", { class: "ghost", onclick: async event => {
+        event.target.disabled = true;
+        report.hidden = false;
+        report.replaceChildren(el("li", { text: "Checking…" }));
+        try {
+          const result = await call("mcp.connection.diagnose", { id: connection.id, requestId: crypto.randomUUID() });
+          report.replaceChildren(...result.steps.map(step => el("li", { class: step.ok ? "ok" : "bad",
+            text: `${step.ok ? "✓" : "✕"} ${step.step}: ${step.detail}${step.ms ? ` (${step.ms} ms)` : ""}` })));
+        } catch (error) { report.replaceChildren(el("li", { class: "bad", text: errorText(error) })); }
+        event.target.disabled = false;
+      } }, "Diagnose"),
       el("button", { class: "ghost", onclick: async event => {
         event.target.disabled = true;
         try {
@@ -204,7 +220,7 @@ function olderConnections(connections) {
           event.target.closest("li").remove();
           if (!list.children.length) node.remove();
         } catch (error) { event.target.disabled = false; event.target.title = errorText(error); }
-      } }, "Remove")));
+      } }, "Remove"), report));
   }
   return node;
 }

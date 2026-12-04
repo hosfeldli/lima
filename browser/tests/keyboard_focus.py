@@ -6,8 +6,9 @@
   you return, getAttention() never bounces the Dock, a shortcut you pressed
   may bring Lima forward, and pages can't raise windows
   (dom.disable_window_flip is locked on).
-- ⌘Space from another app opens Lima Search (Escape goes back there); ⌥⌘V
-  pressed in Lima itself stays Zen's vertical split.
+- ⌘Space from another app opens Lima Search (Escape goes back there); ⌃⌘V
+  opens clipboard history from another app and in Lima itself (its own
+  <key>, which no Zen or Firefox key shares), and ⌥⌘V is Zen's split view.
 - ⇧⌘V pastes the clipboard as plain text, with Markdown and invisible
   characters gone, into an input, a textarea, an editable region, an editor
   that pastes from the clipboard event, and Lima Search's own field.
@@ -120,14 +121,21 @@ const done = arguments[arguments.length - 1];
   const panel = LimaSearchPanel.panelFor(window);
   out.searchOpen = panel.isOpen && !panel.target && panel.summoned === true;
   panel.close({ restoreFocus: false });
-  // ⌥⌘V inside Lima: Zen's vertical split, not clipboard history.
-  const command = document.getElementById("cmd_zenSplitViewVertical");
-  let ran = false;
-  const original = command.doCommand;
-  command.doCommand = () => { ran = true; };
-  try { out.clipboardInLima = LimaSearchPanel.summon(window, { event: "ui.clipboardOpen", data: { limaFront: true } }); }
-  finally { command.doCommand = original; }
-  out.zenSplitRan = ran;
+  // ⌃⌘V while Lima is in front (the helper's hotkey): clipboard history, here too.
+  out.clipboardInLima = LimaSearchPanel.summon(window, { event: "ui.clipboardOpen", data: { limaFront: true } });
+  await wait(200);
+  out.clipboardInLimaOpen = panel.isOpen && panel.target === "clipboard" && panel.summoned === false;
+  panel.close({ restoreFocus: false });
+  // ⌃⌘V as a browser key (the helper isn't running): the same view.
+  const norm = node => (node.getAttribute("modifiers") ?? "").split(/[,\s]+/).filter(Boolean)
+    .map(name => name === "ctrl" ? "control" : name === "meta" ? "accel" : name).sort().join(",");
+  const keys = [...document.querySelectorAll("key")].filter(node => (node.getAttribute("key") ?? "").toUpperCase() === "V");
+  out.ctrlCmdV = keys.filter(node => norm(node) === "accel,control").map(node => node.id);
+  out.altCmdV = keys.filter(node => norm(node) === "accel,alt" && !node.hasAttribute("disabled")).map(node => node.id);
+  document.getElementById("cmd_limaClipboard").doCommand();
+  await wait(200);
+  out.clipboardKeyOpen = panel.isOpen && panel.target === "clipboard";
+  panel.close({ restoreFocus: false });
   out.clipboardElsewhere = LimaSearchPanel.summon(window, { event: "ui.clipboardOpen", data: { limaFront: false } });
   await wait(200);
   out.clipboardOpen = panel.isOpen && panel.target === "clipboard";
@@ -216,11 +224,13 @@ def main(app):
                 summon = run_script(lima.send, "chrome", SUMMON)
                 results["summon"] = summon
                 check(failures, summon.get("searchOpen") is True, "⌘Space from another app opens Lima Search")
-                check(failures, summon.get("clipboardInLima") == "zen" and summon.get("zenSplitRan") is True, "⌥⌘V in Lima stays Zen's split view")
-                check(failures, summon.get("clipboardOpen") is True, "⌥⌘V from another app opens clipboard history")
+                check(failures, summon.get("clipboardInLima") == "clipboard" and summon.get("clipboardInLimaOpen") is True, "⌃⌘V in Lima opens clipboard history")
+                check(failures, summon.get("ctrlCmdV") == ["lima-key-clipboard"] and summon.get("clipboardKeyOpen") is True, "⌃⌘V is Lima's key alone, and opens clipboard history")
+                check(failures, summon.get("altCmdV") == ["zen-split-view-vertical"], "⌥⌘V is Zen's vertical split")
+                check(failures, summon.get("clipboardOpen") is True, "⌃⌘V from another app opens clipboard history")
                 check(failures, summon.get("scanCommand") is True and summon.get("sidebarScan") is True, "Scan Text on Screen is in ⌘K and the sidebar")
                 check(failures, summon.get("pasteKey") == "accel,shift+V" and summon.get("pasteCommand") == "⇧⌘V", "⇧⌘V is Paste as Plain Text")
-                check(failures, summon.get("clipboardShortcut") == "⌥⌘V", "⌘K lists clipboard history on ⌥⌘V")
+                check(failures, summon.get("clipboardShortcut") == "⌃⌘V", "⌘K lists clipboard history on ⌃⌘V")
 
                 lima.send("Marionette:SetContext", {"value": "content"})
                 lima.send("WebDriver:Navigate", {"url": f"{base}/paste"})

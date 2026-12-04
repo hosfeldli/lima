@@ -261,7 +261,7 @@ actor ClipboardHistory {
 }
 
 /// `lima-host clipboard-shortcut [--clipboard] [--extract cmd+shift+2] [--search cmd+space]`:
-/// Lima's global shortcuts. ⌥⌘V opens clipboard history (while it's on), the
+/// Lima's global shortcuts. ⌃⌘V opens clipboard history (while it's on), the
 /// extraction shortcut (Settings → Shortcuts) captures a region and reads
 /// it, and the search shortcut (⌘Space unless you change it) opens Lima
 /// Search. Started by the runtime with whichever shortcuts are turned on.
@@ -271,6 +271,16 @@ actor ClipboardHistory {
 public final class ClipboardShortcut: NSObject {
     private static var hotKeys: [EventHotKeyRef?] = []
     private static var handler: EventHandlerRef?
+
+    /// Clipboard history's keys (⌃⌘V): fixed, everywhere. ⌥⌘V is Zen's
+    /// split view and ⇧⌘V pastes plain text, so neither is used.
+    nonisolated static let clipboardSpec = "ctrl+cmd+v"
+
+    /// Whether `spec` is the same keys as clipboard history's.
+    nonisolated static func isClipboardKeys(_ spec: String) -> Bool {
+        guard let keys = parse(spec), let clipboard = parse(clipboardSpec) else { return false }
+        return keys == clipboard
+    }
 
     /// Hotkey IDs and the runtime method each one calls.
     nonisolated static let methods: [UInt32: String] = [2: "clipboard.summon", 3: "extract.summon", 4: "search.summon", 5: "note.summon"]
@@ -359,7 +369,7 @@ public final class ClipboardShortcut: NSObject {
             if RegisterEventHotKey(key, modifiers, EventHotKeyID(signature: 0x4C494D43, id: id), GetApplicationEventTarget(), 0, &ref) == noErr { hotKeys.append(ref) }
             else { failed.append(name) }
         }
-        if arguments.contains("--clipboard") { add(UInt32(kVK_ANSI_V), UInt32(cmdKey | optionKey), 2, "clipboard") }
+        if arguments.contains("--clipboard"), let (key, modifiers) = parse(clipboardSpec) { add(key, modifiers, 2, "clipboard") }
         func value(_ flag: String) -> String? {
             guard let index = arguments.firstIndex(of: flag), index + 1 < arguments.count else { return nil }
             return arguments[index + 1]
@@ -512,6 +522,7 @@ extension Runtime {
             try owner(context)
             if let value = params.optionalString("value") {
                 guard value.isEmpty || ClipboardShortcut.parse(value) != nil else { throw BridgeError(.badRequest, "A shortcut needs ⌘ or ⌃ and one letter or number.") }
+                guard !ClipboardShortcut.isClipboardKeys(value) else { throw BridgeError(.badRequest, "⌃⌘V opens clipboard history. Choose other keys.") }
                 try await self.store.put(value, collection: "settings", id: "shortcuts.extract")
                 await shortcut.configure(extract: .some(value.isEmpty ? nil : value))
             }
@@ -522,6 +533,7 @@ extension Runtime {
             try owner(context)
             if let value = params.optionalString("value") {
                 guard value.isEmpty || ClipboardShortcut.parse(value) != nil else { throw BridgeError(.badRequest, "A shortcut needs ⌘ or ⌃ and one letter, number or Space.") }
+                guard !ClipboardShortcut.isClipboardKeys(value) else { throw BridgeError(.badRequest, "⌃⌘V opens clipboard history. Choose other keys.") }
                 try await self.store.put(value, collection: "settings", id: "shortcuts.search")
                 await shortcut.configure(search: .some(value.isEmpty ? nil : value))
             }
@@ -561,9 +573,9 @@ extension Runtime {
             self.broadcast("ui.extractOpen", .object(["id": .string(record.id)]))
             return .null
         }
-        // ⌥⌘V from the shortcut helper: bring Lima forward with the history
-        // open. Pressed in Lima itself, the keys are Zen's (vertical split),
-        // so the browser runs that instead.
+        // ⌃⌘V from the shortcut helper: bring Lima forward with the history
+        // open. Pressed in Lima itself, it opens there too (no Zen or
+        // Firefox key uses ⌃⌘V).
         register("clipboard.summon") { [unowned self] _, context in
             try owner(context)
             let front = await Self.limaIsFrontmost()

@@ -19,6 +19,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaCensor: "resource://lima/LimaCensor.sys.mjs",
+  LimaReading: "resource://lima/LimaReading.sys.mjs",
   LimaDownloads: "resource://lima/LimaDownloads.sys.mjs",
   LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
   LimaWebNotes: "resource://lima/LimaWebNotes.sys.mjs",
@@ -29,10 +30,15 @@ ChromeUtils.defineESModuleGetters(lazy, {
   prepareTabSimilarity: "resource://lima/LimaBrowsingRewind.sys.mjs",
   scanScreenText: "resource://lima/LimaSearchPanel.sys.mjs",
   LimaSidebarOrganize: "resource://lima/LimaSidebarOrganize.sys.mjs",
+  LimaSnooze: "resource://lima/LimaSnooze.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   LimaZen: "resource://lima/LimaZenAdapter.sys.mjs",
   LimaFolderMenu: "resource://lima/LimaFolderMenu.sys.mjs",
   folderTree: "resource://lima/LimaFolderMenu.sys.mjs",
+  suggestedFolders: "resource://lima/LimaFolderMenu.sys.mjs",
+  recordManualFiling: "resource://lima/LimaFolderRules.sys.mjs",
+  openFolderRules: "resource://lima/LimaFolderRules.sys.mjs",
+  declineRuleOffer: "resource://lima/LimaFolderRules.sys.mjs",
   act: "resource://lima/LimaFolderMenu.sys.mjs",
   tidySeparators: "resource://lima/LimaFolderMenu.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
@@ -136,7 +142,8 @@ export const LimaCreate = {
 const TAB_MENU = [
   ["context_openANewTab"],
   ["context_reloadTab", "context_reloadSelectedTabs", "context_duplicateTab", "context_duplicateTabs",
-    "context_playTab", "context_playSelectedTabs", "context_toggleMuteTab", "context_toggleMuteSelectedTabs", "context_unloadTab"],
+    "context_playTab", "context_playSelectedTabs", "context_toggleMuteTab", "context_toggleMuteSelectedTabs", "context_unloadTab",
+    "lima-tabctx-snooze"],
   ["context_pinTab", "context_unpinTab", "context_pinSelectedTabs", "context_unpinSelectedTabs",
     "context_zen-add-essential", "context_zen-remove-essential", "lima-tabctx-move", "lima-tabctx-group",
     "context_zenSplitTabs", "context_moveTabToSplitView", "context_separateSplitView", "context_reverseSplitView", "context_openTabInWindow"],
@@ -280,17 +287,40 @@ function installMenus(win) {
       const tabs = contextTabs();
       const folder = tabs[0]?.group?.isZenFolder ? tabs[0].group : null;
       const sameFolder = !!folder && tabs.every(tab => tab.group === folder);
+      const choose = async into => {
+        await lazy.act(win, "Move to Folder", () => cleanupModule().moveRows(win, tabs,
+          { parent: into?.id ?? null, space: lazy.LimaZen.activeSpaceId(win), pinned: into ? true : tabs[0].pinned }),
+        () => ({ title: tabs.length === 1 ? "Tab moved" : `${tabs.length} tabs moved`, detail: into ? `into ${into.label}` : "to the top level" }));
+        // Filed by hand twice from one site: offer, once, to make it a rule.
+        const domain = into && lazy.recordManualFiling(into, tabs);
+        if (domain) showSidebarNotice(win, { title: `File ${domain} in ${into.label}?`, detail: "Cleanup can do it for you", duration: 10_000,
+          actions: [["Remember Rule…", () => lazy.openFolderRules(win, into, { domain })], ["Not for This Site", () => lazy.declineRuleOffer(domain)]] });
+      };
       lazy.folderTree(win, moveList, {
         current: other => sameFolder && other === folder,
         top: tabs.some(tab => tab.group?.isZenFolder) ? "Top Level" : null,
         extra: newFolder ? [newFolder] : [],
-        choose: into => lazy.act(win, "Move to Folder", () => cleanupModule().moveRows(win, tabs,
-          { parent: into?.id ?? null, space: lazy.LimaZen.activeSpaceId(win), pinned: into ? true : tabs[0].pinned }),
-        () => ({ title: tabs.length === 1 ? "Tab moved" : `${tabs.length} tabs moved`, detail: into ? `into ${into.label}` : "to the top level" })),
+        choose,
       });
+      // The folders that fit these tabs best come first.
+      const suggestions = lazy.suggestedFolders(win, tabs);
+      if (suggestions.length) {
+        const first = moveList.firstChild;
+        for (const { folder: into, reason } of suggestions) {
+          const node = doc.createXULElement("menuitem");
+          node.setAttribute("label", into.label || "Untitled folder");
+          node.setAttribute("acceltext", reason);
+          node.setAttribute("image", MENU_ICON("folder"));
+          node.classList.add("menuitem-iconic", "lima-menuitem", "lima-folder-suggestion");
+          node.addEventListener("command", () => choose(into));
+          moveList.insertBefore(node, first);
+        }
+        moveList.insertBefore(separator("lima-tabctx-move-suggested-sep"), first);
+      }
     });
     const own = {
       "lima-tabctx-move": move,
+      "lima-tabctx-snooze": lazy.LimaSnooze.menu(win, contextTabs),
       "lima-tabctx-group": item("lima-tabctx-group", "Group Tabs", "folder", () => win.limaGroupSelection?.()),
       "lima-tabctx-copy": item("lima-tabctx-copy", "Copy Link", "copy", () => {
         const clipboard = Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper);
@@ -344,6 +374,7 @@ function installMenus(win) {
       own["lima-tabctx-copy"].hidden = !web;
       own["lima-tabctx-copy"].setAttribute("label", target?.multiselected ? "Copy Links" : "Copy Link");
       own["lima-tabctx-save-tabs"].hidden = !web;
+      own["lima-tabctx-snooze"].hidden = !web || contextTabs().some(tab => tab.hasAttribute("zen-essential"));
       own["lima-tabctx-save-tabs"].setAttribute("label",
         target?.multiselected || target?.group?.isZenFolder ? "Save Tabs to Notebook" : "Save to Notebook");
       // Essentials and split views have their own places.
@@ -369,6 +400,10 @@ function installMenus(win) {
       item("lima-page-save", "Save to Notebook", "note", event => lazy.LimaNotebook.captureFromMenu(win,
         { browser: browser(), selection: selection(), image: image(), pdf: pdf(), append: !!event?.shiftKey })),
       item("lima-page-save-article", "Save Readable Article", "note", () => lazy.LimaNotebook.captureFromMenu(win, { browser: browser(), article: true })),
+      item("lima-page-read-later", "Read Later", "bookmark", () => {
+        const tab = win.gBrowser.getTabForBrowser(browser());
+        if (tab) lazy.LimaReading.readLater(win, tab).catch(error => failed(win, "Read Later", error));
+      }),
       // On a recipe page it takes Save Readable Article's place.
       item("lima-page-save-recipe", "Save Recipe to Notebook", "note", async () => {
         const result = await lazy.LimaRecipes.importFrom(win, browser());
@@ -437,7 +472,7 @@ export function saveFolderToNotebook(win, folder) {
   return lazy.LimaNotebook.saveCapture(win, null, folder.label || "Saved tabs", lines.join("\n"));
 }
 
-async function saveTabsToNotebook(win, tabs, title) {
+export async function saveTabsToNotebook(win, tabs, title) {
   if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return;
   const links = [];
   for (const tab of tabs) {
@@ -1236,14 +1271,29 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
   };
   for (const event of tabEvents) win.gBrowser.tabContainer.addEventListener(event, scheduleTabs);
   doc.addEventListener("visibilitychange", scheduleTabs);
-  const tabTimer = win.setInterval(refreshTabs, 5000);
+  // Polls only while Gmail and Calendar are connected: with them off, an
+  // idle window has no timers here.
+  let tabTimer = null;
+  let clock = null;
+  const syncTimers = () => {
+    const on = googleEnabled() && !privateMode;
+    if (on && !tabTimer) {
+      tabTimer = win.setInterval(refreshTabs, 5000);
+      clock = win.setInterval(() => { if (!privateMode && !doc.hidden && snapshot?.enabled) paint(); }, 3000);
+    } else if (!on && tabTimer) {
+      win.clearInterval(tabTimer);
+      win.clearInterval(clock);
+      tabTimer = clock = null;
+    }
+  };
+  const googleChanged = () => { syncTimers(); scheduleTabs(); };
+  syncTimers();
   Services.prefs.addObserver(pref, paintRail);
-  Services.prefs.addObserver(GOOGLE_PREF, scheduleTabs);
-  const clock = win.setInterval(() => { if (!privateMode && !doc.hidden && snapshot?.enabled) paint(); }, 3000);
+  Services.prefs.addObserver(GOOGLE_PREF, googleChanged);
   win.addEventListener("focus", () => { paint(); scheduleTabs(); });
   win.addEventListener("unload", () => {
     Services.prefs.removeObserver(pref, paintRail);
-    Services.prefs.removeObserver(GOOGLE_PREF, scheduleTabs);
+    Services.prefs.removeObserver(GOOGLE_PREF, googleChanged);
     win.clearInterval(tabTimer);
     win.clearInterval(clock);
     win.clearTimeout(refreshTimer);
@@ -1391,7 +1441,7 @@ const cleanupModule = () => ChromeUtils.importESModule("resource://lima/LimaBrow
 const plural = (number, noun = "tab") => `${number} ${noun}${number === 1 ? "" : "s"}`;
 
 /** Undoes a cleanup, and says if something you've changed since was left. */
-async function undoCleanup(win, id) {
+export async function undoCleanup(win, id) {
   const { restored = 0, kept } = await cleanupModule().undo(win, id);
   showSidebarNotice(win, { title: restored ? `${plural(restored)} back` : "Undone", detail: kept ? `${kept} changed since, left as ${kept === 1 ? "it is" : "they are"}` : "" });
 }
@@ -1407,16 +1457,17 @@ function showKept(win, tabs) {
   }
 }
 
-const callsKept = calls => calls ? `${calls} call${calls === 1 ? "" : "s"} kept` : "";
+const callsKept = (calls, typed = 0) => [calls && `${calls} call${calls === 1 ? "" : "s"} kept`,
+  typed && `${typed} with typing kept`].filter(Boolean).join(" · ");
 
 /** "18 tabs cleared · Undo", and "1 call kept" only when a call stayed. */
-function clearedToast(win, { closed, calls = 0, keptTabs = [] }, undo) {
+function clearedToast(win, { closed, calls = 0, typed = 0, keptTabs = [] }, undo) {
   if (keptTabs.length) showKept(win, keptTabs);
   if (!closed) {
-    showSidebarNotice(win, { title: "Nothing to clear", detail: callsKept(calls) });
+    showSidebarNotice(win, { title: "Nothing to clear", detail: callsKept(calls, typed) });
     return;
   }
-  showSidebarNotice(win, { title: `${plural(closed)} cleared`, detail: callsKept(calls), actions: [["Undo", undo]] });
+  showSidebarNotice(win, { title: `${plural(closed)} cleared`, detail: callsKept(calls, typed), actions: [["Undo", undo]] });
 }
 
 /** What a Cleanup did, as a title with a count and a short detail:
@@ -1507,22 +1558,57 @@ function attachTabsBar(win) {
     else showSidebarNotice(win, { title: "Already tidy" });
     return !!words;
   }).catch(error => failed(win, "Clean Up", error));
-  const clear = () => (async () => {
-    const done = await cleanupModule().clear(win);
-    clearedToast(win, done, () => undoCleanup(win, done.id));
-    return done.closed > 0;
+  // One Clear All at a time: a double click clears once, and its toast
+  // (with Undo) isn't replaced by "Nothing to clear".
+  let clearing = null;
+  const clear = () => clearing ??= (async () => {
+    const buttons = [...doc.querySelectorAll(".lima-tabs-bar-clear")];
+    for (const node of buttons) node.dataset.state = "clearing";
+    try {
+      const done = await cleanupModule().clear(win);
+      clearedToast(win, done, () => undoCleanup(win, done.id));
+      return done.closed > 0;
+    } finally {
+      for (const node of buttons) delete node.dataset.state;
+      clearing = null;
+    }
   })().catch(error => failed(win, "Clear All", error));
   win.limaClearTemporaryTabs = clear;
   win.limaCleanUpTabs = cleanUp;
   win.limaCloseTemporaryTabsInAllWindows = () => closeTemporaryTabsInAllWindows(win).catch(error => failed(win, "Close Temporary Tabs", error));
-  const undoLast = () => {
-    const [last] = cleanupModule().recent(win);
-    if (last) undoCleanup(win, last.id).catch(error => failed(win, "Undo Cleanup", error, undoLast));
+  // After a restart this window has no runs to undo; the last Clear All
+  // (in the past day, not yet restored) still comes back from Browsing Rewind,
+  // in its order and groups, with each page's history and what you typed.
+  const lastCleared = async () => {
+    if (privateMode) return null;
+    const records = await lazy.LimaBridge.request("browsing.list", { limit: 400 }).catch(() => []);
+    const last = records.find(entry => entry.reason === "clear" && !entry.restoredAt && entry.groupId && Date.now() - entry.at < 86_400_000);
+    return last?.groupId ?? null;
   };
+  const undoLast = async () => {
+    const [last] = cleanupModule().recent(win);
+    if (last) return undoCleanup(win, last.id).catch(error => failed(win, "Undo Cleanup", error, undoLast));
+    const batch = await lastCleared();
+    if (!batch) { showSidebarNotice(win, { title: "Nothing to undo" }); return; }
+    try {
+      const { restored } = await cleanupModule().restoreCleared(win, batch);
+      showSidebarNotice(win, { title: restored ? `${plural(restored)} back` : "Already open" });
+    } catch (error) { failed(win, "Restore Last Clear All", error, undoLast); }
+  };
+  win.limaUndoLastCleanup = undoLast;
   const menu = doc.createElementNS(XUL, "menupopup");
   menu.id = "lima-cleanup-menu";
-  menu.addEventListener("popupshowing", () => {
-    doc.getElementById("lima-cleanup-undo").hidden = !cleanupModule().recent(win).length;
+  menu.addEventListener("popupshowing", event => {
+    if (event.target !== menu) return;
+    const undoItem = doc.getElementById("lima-cleanup-undo");
+    const recent = cleanupModule().recent(win).length > 0;
+    undoItem.setAttribute("label", "Undo Last Cleanup");
+    undoItem.hidden = !recent;
+    if (!recent) lastCleared().then(batch => {
+      if (!batch || !menu.state?.startsWith?.("show") && menu.state !== "open") return;
+      undoItem.setAttribute("label", "Restore Last Clear All");
+      undoItem.hidden = false;
+    });
   });
   for (const entry of [
     ["review", "Review Cleanup…", "sliders", () => lazy.LimaTabs.openOrFocus(win, "about:lima?view=cleanup")],

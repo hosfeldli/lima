@@ -60,6 +60,8 @@ function kindOf(key, schema) {
   if (type === "integer") return "integer";
   if (type === "number") return "number";
   if (type === "object") return schema.properties && Object.keys(schema.properties).length ? "object" : "pairs";
+  // A list chosen from a few fixed values: checkboxes (MCP's multi-select).
+  if (type === "array" && resolve(schema.items ?? {}).enum?.length) return "choices";
   if (type === "array") return "array";
   if (format === "date") return "date";
   if (format === "date-time") return "datetime";
@@ -84,6 +86,10 @@ function describeField(key, raw, required, path) {
   if (kind === "select") {
     field.options = schema.enum.map((value, index) => ({ value, label: schema.enumTitles?.[index] ?? schema["x-enumNames"]?.[index] ?? String(value) }));
   }
+  if (kind === "choices") {
+    const items = resolve(schema.items);
+    field.options = items.enum.map((value, index) => ({ value, label: items.enumTitles?.[index] ?? items["x-enumNames"]?.[index] ?? String(value) }));
+  }
   if (kind === "object") Object.assign(field, describeSchema(schema, path));
   if (kind === "array") field.item = describeField(key, schema.items ?? { type: "string" }, true, `${path}[]`);
   if (kind === "pairs") field.item = describeField("value", schema.additionalProperties && typeof schema.additionalProperties === "object" ? schema.additionalProperties : { type: "string" }, true, `${path}{}`);
@@ -92,8 +98,31 @@ function describeField(key, raw, required, path) {
 
 /** The fields of an object schema: required ones first (in schema order),
  * the rest separately for "More options". */
+/** The schema with local `$ref`s (`#/$defs/…`, `#/definitions/…`) written
+ * out, as generated schemas use them for nested types. A reference that
+ * loops back on itself stops after a few levels. */
+export function inlineRefs(schema, root = schema, depth = 0) {
+  if (!schema || typeof schema !== "object" || depth > 8) return schema;
+  if (Array.isArray(schema)) return schema.map(item => inlineRefs(item, root, depth + 1));
+  let value = schema;
+  if (typeof value.$ref === "string" && value.$ref.startsWith("#/")) {
+    let target = root;
+    for (const token of value.$ref.slice(2).split("/")) target = target?.[token.replace(/~1/g, "/").replace(/~0/g, "~")];
+    const { $ref, ...rest } = value;
+    value = target && typeof target === "object" ? { ...target, ...rest } : rest;
+  }
+  const out = {};
+  for (const [key, child] of Object.entries(value)) {
+    if (key === "$defs" || key === "definitions") continue;
+    out[key] = key === "properties" && child && typeof child === "object"
+      ? Object.fromEntries(Object.entries(child).map(([name, property]) => [name, inlineRefs(property, root, depth + 1)]))
+      : child && typeof child === "object" ? inlineRefs(child, root, depth + 1) : child;
+  }
+  return out;
+}
+
 export function describeSchema(schema, prefix = "") {
-  const object = resolve(schema);
+  const object = resolve(prefix ? schema : inlineRefs(schema));
   const required = new Set(Array.isArray(object.required) ? object.required : []);
   const fields = [], more = [];
   for (const [key, child] of Object.entries(object.properties ?? {})) {
@@ -146,8 +175,10 @@ function problem(field, value) {
     }
     case "select":
       return field.options.some(option => option.value === value) ? "" : "Choose one of the options.";
+    case "choices":
     case "array": {
       if (!Array.isArray(value)) return "";
+      if (field.kind === "choices" && !value.every(item => field.options.some(option => option.value === item))) return "Choose from the options.";
       if (s.minItems !== undefined && value.length < s.minItems) return `Add at least ${plural(s.minItems, singular(name))}.`;
       if (s.maxItems !== undefined && value.length > s.maxItems) return `Use at most ${plural(s.maxItems, singular(name))}.`;
       if (s.uniqueItems && new Set(value.map(item => JSON.stringify(item))).size !== value.length) return "Remove the repeated entries.";
@@ -282,6 +313,20 @@ export function buildSchemaForm(doc, schema, { values = {}, pickFile = null, mor
         read = inner.read;
         node = make(doc, "fieldset", { class: "lima-form-group" }, make(doc, "legend", { text: field.label }), help, inner.node, message);
         input = inner.first;
+        break;
+      }
+      case "choices": {
+        const chosen = new Set(Array.isArray(value) ? value : []);
+        const boxes = field.options.map((option, index) => {
+          const box = make(doc, "input", { type: "checkbox", id: `${id}-${index}` });
+          box.checked = chosen.has(option.value);
+          return [box, option];
+        });
+        input = boxes[0]?.[0];
+        read = () => { const picked = boxes.filter(([box]) => box.checked).map(([, option]) => option.value); return picked.length ? picked : undefined; };
+        node = make(doc, "fieldset", { class: "lima-form-group lima-form-choices", "aria-describedby": describedBy },
+          make(doc, "legend", { text: field.label }), help,
+          boxes.map(([box, option]) => make(doc, "label", { class: "lima-form-choice", for: box.id }, box, option.label)), message);
         break;
       }
       case "array": return repeat(field, Array.isArray(value) ? value : [], path, { id, message, help });

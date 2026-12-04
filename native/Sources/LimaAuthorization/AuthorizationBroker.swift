@@ -4,7 +4,7 @@ import Foundation
 /// Where an action request came from. Policy is identical for every origin
 /// (spec §1 rule 4); the origin is recorded for audit only.
 public enum ActionOrigin: String, Codable, Sendable {
-    case chat, terminal, search, mcp, automation, browser
+    case chat, terminal, search, mcp, automation, browser, shortcuts
 }
 
 /// Action classes from spec §4.6, ordered roughly by impact.

@@ -713,8 +713,8 @@ extension MCPTools {
 
     /// Light utilities from the command manifest, allowed by default.
     static let utilityTools: [MCPToolDefinition] = [
-        ("calc", "utils_calculate", "Calculate", "Evaluate arithmetic with + - * / % ^ and parentheses, and return the result as text.",
-         ("An arithmetic expression.", true, ["(12.5 * 4) / 3"])),
+        ("calc", "utils_calculate", "Calculate", "Lima's calculator: arithmetic with + - * / % ^ and parentheses, percentages (\"15% of 80\"), units (\"5 km to mi\"), dates (\"today + 45 days\"), time zones (\"3pm PST in Tokyo\") and colours. Without a Lima window open, arithmetic only.",
+         ("An expression or conversion.", true, ["(12.5 * 4) / 3", "72 F to C", "15% of 80"])),
         ("json.format", "utils_format_json", "Format JSON", "Pretty-print JSON with sorted keys, or say why it isn't valid JSON.",
          ("The JSON text.", true, ["{\"b\":1,\"a\":[1,2]}"])),
         ("uuid.generate", "utils_generate_uuid", "Generate a UUID", "Return a new random UUID (version 4).", nil),
@@ -727,9 +727,57 @@ extension MCPTools {
                           hints: id == "uuid.generate" ? MCPToolHints(readOnly: true) : .read) { call in
             call.target = String((call.string("input") ?? "").prefix(80))
             try await call.require(.utilities, "use a utility")
+            // The same calculator as Search and ⌘K, when a window can answer.
+            if id == "calc", call.runtime.hasBrowserClients || call.runtime.browserCalls.responder != nil,
+               let answer = try? await call.browser("utils.calculate", ["input": .string(call.string("input") ?? "")]),
+               let text = answer["text"]?.stringValue {
+                return MCPResult(text)
+            }
             let output = try await call.runtime.capabilities.run(id, input: call.string("input") ?? "", runtime: call.runtime,
                                                                  context: call.context, preauthorized: true)
             return MCPResult(output.stringValue ?? output["text"]?.stringValue ?? json(output))
         }
+    } + [transformTool]
+
+    /// Every transform in Lima's formatter (browser/overlay/lima/ui/formatter.sys.mjs),
+    /// run by the browser so apps get the same engine as ⌘K.
+    static let transforms = ["json-format", "json-minify", "json-validate", "json-inspect", "json-to-yaml", "yaml-to-json", "xml-format", "html-format",
+                             "sql-format", "csv-table", "diff", "case", "whitespace", "sort-lines", "dedupe-lines", "regex", "base64-encode", "base64-decode",
+                             "url-encode", "url-decode", "url-inspect", "clean-link", "hash", "qr", "text-stats", "timestamp"]
+
+    static let transformTool = MCPToolDefinition(
+        name: "utils_transform_text", title: "Transform text",
+        description: "Lima's offline text tools: format or validate JSON, XML, HTML or SQL (never run), JSON and YAML, CSV as a table, diffs, case, whitespace, sorting, duplicates, regular expressions, Base64, URLs and links, hashes, QR codes (SVG), word counts and Unix timestamps. Needs a Lima window open.",
+        properties: ["transform": string("Which transform to run.", transforms),
+                     "input": string("The text to transform.", maxLength: 2_000_000),
+                     "other": string("diff only: the changed text to compare the input with.", maxLength: 2_000_000),
+                     "style": string("case only: the case to convert to.", ["camel", "pascal", "snake", "kebab", "constant", "dot", "title", "sentence", "upper", "lower"]),
+                     "pattern": string("regex only: the regular expression, without slashes.", maxLength: 2_000),
+                     "flags": string("regex only: flags such as i, m, s or u.", maxLength: 6),
+                     "replace": string("regex only: replace each match with this ($1 for a group) and return the new text.", maxLength: 10_000),
+                     "order": string("sort-lines only: the order.", ["az", "za", "length", "reverse"]),
+                     "unique": boolean("sort-lines only: also remove duplicate lines.", default: false),
+                     "ignore_case": boolean("dedupe-lines only: treat lines differing only in case as duplicates.", default: false),
+                     "header": boolean("csv-table only: the first row holds column names.", default: true)],
+        required: ["transform", "input"], hints: .read,
+        output: out(["title": type("string", nullable: true), "text": type("string"),
+                     "table": .object(["type": .array([.string("object"), .string("null")])]), "svg": type("string", nullable: true)], required: ["text"])
+    ) { call in
+        let transform = call.string("transform") ?? ""
+        guard transforms.contains(transform) else { throw BridgeError(.badRequest, "Unknown transform “\(transform)”. Use one of: \(transforms.joined(separator: ", ")).") }
+        call.target = transform
+        try await call.require(.utilities, "use a utility")
+        // Options go to the engine under its own names.
+        let names = ["other": "other", "style": "style", "pattern": "pattern", "flags": "flags", "replace": "replace", "order": "order",
+                     "unique": "unique", "ignore_case": "ignoreCase", "header": "header"]
+        var options: [String: JSONValue] = [:]
+        for (key, name) in names { if let value = call.arguments[key] { options[name] = value } }
+        let result = try await call.browser("utils.transform", ["transform": .string(transform), "input": call.arguments["input"] ?? .string(""),
+                                                                "options": .object(options)])
+        var structured: [String: JSONValue] = ["title": result["title"] ?? .null, "text": result["text"] ?? .string("")]
+        if let table = result["table"] { structured["table"] = table }
+        if let svg = result["svg"] { structured["svg"] = svg }
+        // The text once, after its title; the structured copy is for clients that read it.
+        return MCPResult(result["title"]?.stringValue ?? "Done", structured, body: result["text"]?.stringValue ?? "")
     }
 }

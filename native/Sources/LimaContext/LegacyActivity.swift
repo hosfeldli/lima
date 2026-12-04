@@ -67,8 +67,13 @@ public enum LegacyActivity {
     public static func export(store: EncryptedStore, to root: URL, timeZone: TimeZone = .current) async throws -> Summary {
         let fm = FileManager.default
         guard !fm.fileExists(atPath: root.path) else { throw ExportError.destinationExists }
-        let events = try await store.all(ActivityEvent.self, collection: eventsCollection).sorted { ($0.timestamp, $0.id) < ($1.timestamp, $1.id) }
-        let reports = try await store.all(WeeklyReport.self, collection: reportsCollection).sorted { $0.weekStart < $1.weekStart }
+        // A record from another Lima 5 build that doesn't read as an event
+        // or report is kept as its JSON rather than stopping the export.
+        let readEvents = try await store.allReadable(ActivityEvent.self, collection: eventsCollection)
+        let readReports = try await store.allReadable(WeeklyReport.self, collection: reportsCollection)
+        let events = readEvents.values.sorted { ($0.timestamp, $0.id) < ($1.timestamp, $1.id) }
+        let reports = readReports.values.sorted { $0.weekStart < $1.weekStart }
+        let unreadable = (readEvents.unreadable + readReports.unreadable).sorted { $0.id < $1.id }
         let staging = root.deletingLastPathComponent().appendingPathComponent(".lima-activity-" + UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? fm.removeItem(at: staging) }
@@ -85,8 +90,15 @@ public enum LegacyActivity {
                 try Data(report.markdown.utf8).write(to: folder.appendingPathComponent("Week \(unique).md"), options: .withoutOverwriting)
             }
         }
+        if !unreadable.isEmpty {
+            let raw = unreadable.map { entry in
+                entry.json.map { String(decoding: $0, as: UTF8.self) } ?? "{\"id\":\(String(reflecting: entry.id)),\"unreadable\":true}"
+            }
+            try Data(("[\n" + raw.joined(separator: ",\n") + "\n]\n").utf8)
+                .write(to: staging.appendingPathComponent("Other entries.json"), options: .withoutOverwriting)
+        }
         try fm.moveItem(at: staging, to: root)
-        return Summary(events: events.count, reports: reports.count)
+        return Summary(events: events.count + readEvents.unreadable.count, reports: reports.count + readReports.unreadable.count)
     }
 
     /// Removes every stored activity record, weekly report and the old

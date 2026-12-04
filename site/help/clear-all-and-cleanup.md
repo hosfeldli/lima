@@ -11,11 +11,13 @@ Clear All keeps only:
 - the tab you're looking at (and the other side of its split view);
 - a tab in a live camera, microphone or screen-sharing call, so a meeting never ends by accident. The message then adds "1 call kept", and the tab shows a small lock for a moment.
 
-Missed the Undo? Cleared tabs stay in [Browsing Rewind](/help/timeline) under **Recently Cleared** for 30 days, even after you quit Lima. To close temporary tabs in every window, run **Close Temporary Tabs in All Windows…** from ⌘K; it asks first.
+To keep pages you've typed into as well (a half-written message or form), turn on **Keep pages you've typed into** in Settings → Organization → Advanced. It's off to start, because Undo brings back what you typed anyway.
+
+Missed the Undo? Run **Undo Last Cleanup or Clear All** from ⌘K, or choose **Restore Last Clear All** from the arrow next to the broom, even after you quit Lima: your tabs come back in their order and groups, with their history, names and typing. Cleared tabs also stay in [Browsing Rewind](/help/timeline) under **Cleared**. To close temporary tabs in every window, run **Close Temporary Tabs in All Windows…** from ⌘K; it asks first.
 
 ## Cleanup (the broom)
 Click the **broom** for a one-click tidy. It:
-- closes duplicate pages (ignoring tracking bits in the address) and new tabs you never used;
+- closes duplicate pages and new tabs you never used. Two addresses are the same page when they differ only by tracking or sharing bits, a redirect link (Google's, Facebook's, Reddit's) or a jump to a heading. Different searches, different accounts (such as /u/1/ in Google), an app's own views (Gmail's Inbox and Sent) and tabs in different containers are never duplicates, and a copy of a web app that has its own place in the app is only offered in Review;
 - closes a loose copy of a page you already keep pinned or in a folder;
 - groups two or more related tabs under a sensible name, such as the site ("YouTube") or a topic ("News"), and folds the new groups closed;
 - puts tabs that fit no site or topic with the group they're most like, or gathers them by meaning under a word their titles share ("Lisbon");

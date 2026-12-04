@@ -51,6 +51,10 @@ ui-test: browser
 	python3 browser/tests/browser_parity.py build/Lima.app
 	python3 browser/tests/browse_migration.py build/Lima.app
 	python3 browser/tests/clear_restart.py build/Lima.app
+	python3 browser/tests/clear_crash.py build/Lima.app
+	python3 browser/tests/tabs_organize.py build/Lima.app
+	python3 browser/tests/tab_snooze.py build/Lima.app
+	python3 browser/tests/rewind_sessions.py build/Lima.app
 	python3 browser/tests/folder_rules.py build/Lima.app
 	python3 browser/tests/zen_adapter.py build/Lima.app
 	python3 browser/tests/cleanup_actions.py build/Lima.app
@@ -62,6 +66,7 @@ ui-test: browser
 	python3 browser/tests/music_notes.py build/Lima.app
 	python3 browser/tests/brand_motion.py build/Lima.app
 	python3 browser/tests/google_today.py build/Lima.app
+	python3 browser/tests/google_signin.py build/Lima.app
 	python3 browser/tests/glance_popups.py build/Lima.app
 	python3 browser/tests/sidebar_popups.py build/Lima.app
 	python3 browser/tests/app_lock.py build/Lima.app
@@ -69,6 +74,12 @@ ui-test: browser
 	python3 browser/tests/recipe_import.py build/Lima.app
 	python3 browser/tests/keyboard_focus.py build/Lima.app
 	python3 browser/tests/settings_controls.py build/Lima.app
+	python3 browser/tests/browser_features.py build/Lima.app
+	python3 browser/tests/crash_recovery.py build/Lima.app
+	python3 browser/tests/consolidation.py build/Lima.app
+	python3 browser/tests/perf_budgets.py build/Lima.app
+	python3 browser/tests/search_page_cleanup.py build/Lima.app
+	python3 browser/tests/search_reading.py build/Lima.app
 
 visual: browser
 	python3 browser/tests/visual/visual.py build/Lima.app

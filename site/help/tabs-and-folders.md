@@ -23,7 +23,7 @@ Temporary tabs are what [Clear All](/help/clear-all-and-cleanup) closes. Essenti
 2. Open ⌘K and run **Move Selected Tabs to New Folder**.
 3. Type a name. That's all a folder needs.
 
-To add tabs to a folder you already have, drag them onto it, or right-click and choose **Move to Folder**. Its list shows your folders nested the way they are in the sidebar, with **New Folder…** at the bottom. **New Folder** in ⌘K makes an empty one.
+To add tabs to a folder you already have, drag them onto it, or right-click and choose **Move to Folder**. Its list starts with the folders that fit best (one whose rule matches, or ones already holding pages from the same site), then shows your folders nested the way they are in the sidebar, with **New Folder…** at the bottom. **New Folder** in ⌘K makes an empty one. Dragging several tabs shows how many will land.
 
 To keep a few tabs together without keeping them for good, select them, right-click and choose **Group Tabs**. That makes a temporary group, which Clear All closes with the other tabs.
 
@@ -33,8 +33,10 @@ Right-click a folder for a short menu in groups:
 - **New Tab in Folder** and **New Folder Inside**
 - **Rename**, **Change Icon…** and **Folder Color**
 - **Move to Folder** (your folders, nested as in the sidebar) and **Make Temporary**
-- **Save to Notebook**, **Clean Up This Folder…** and **Folder Rules…**
-- **Close Folder**, and **More** for Merge Into, Flatten, Unload Tabs and Archive
+- **Save to Notebook**, **Copy Links**, **Clean Up This Folder…** and **Folder Rules…**
+- **Close Folder**, and **More** for Duplicate, Merge Into, Flatten, Unload Tabs and Archive
+
+**Copy Links** copies the folder's pages as a list: with links when you paste into Mail, Notes or a document, and as Markdown in plain text. Folders inside it become nested lists. **Duplicate** makes a copy of the folder, and the folders inside it, just below it. The copies don't load until you open them.
 
 Every change shows a short message with **Undo**.
 
@@ -46,6 +48,13 @@ A rule files matching tabs into a folder when you run Cleanup.
 3. Check the preview of open tabs that match, then turn the rule on.
 
 A folder with a rule shows a small dot. You can also run **Edit Folder Rules** from ⌘K.
+
+- **Except** leaves out sites or words, separated by commas (news.example.com, draft).
+- When two rules match the same tab, the narrower one files it: an address beats words in the title, which beat a site, and docs.example.com beats example.com. Two equally narrow rules leave the tab where it is, and the rule editor says which folders overlap.
+- When you move tabs from one site into the same folder by hand a second time (dragging or **Move to Folder**), Lima offers once to remember it as a rule. **Not for This Site** stops it asking.
+
+## Snooze a tab
+Right-click a tab and choose **Snooze**, then **Later Today**, **This Evening**, **Tomorrow**, **This Weekend** or **Next Week** (each shows when). The tab closes now and comes back at that time as a temporary tab with its history, with a short message. It opens in the background and never takes you away from what you're doing, in Lima or another app. Snoozed tabs wait through a restart; one whose time passed while Lima was closed comes back when you open Lima. The same choices are in ⌘K ("snooze"), along with **Snoozed Tabs** and **Bring Back Snoozed Tabs**. A tab in a call can't be snoozed, and private windows don't snooze.
 
 ## Pop-ups
 When a page opens a pop-up or a link in a new window, such as a sign-in window, it opens in Glance over the page instead of being blocked or opening a new window. The page and the pop-up can still talk to each other, so signing in works, and the Glance closes when the pop-up is done. Click the expand button to keep it as a tab. ⌘-click or middle-click a link to open it in a background tab as usual. To go back to Firefox's pop-up windows, turn off **Open pop-ups and new-window links in Glance** in Settings → Browsing → Advanced.

@@ -6,6 +6,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaTips: "resource://lima/LimaTips.sys.mjs",
   LimaTabIcons: "resource://lima/LimaTabIcons.sys.mjs",
   LimaWebNotes: "resource://lima/LimaWebNotes.sys.mjs",
+  LimaReading: "resource://lima/LimaReading.sys.mjs",
 });
 
 export class LimaPageParent extends JSWindowActorParent {
@@ -19,6 +20,8 @@ export class LimaPageParent extends JSWindowActorParent {
     // Your highlights on this page, and a click on one.
     if (name === "highlights:want") lazy.LimaWebNotes.paint(browser).catch(error => Cu.reportError(error));
     if (name === "highlights:clicked" && typeof data?.id === "string") lazy.LimaWebNotes.showHighlight(browser, data.id).catch(error => Cu.reportError(error));
+    if (name === "reading:progress") lazy.LimaReading.progress(browser, data);
+    if (name === "reading:shown") lazy.LimaReading.shown(browser, data, this);
     return null;
   }
 }

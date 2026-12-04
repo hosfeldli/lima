@@ -390,6 +390,14 @@ actor CaptureService {
 
     func list() -> [CaptureRecord] { tray }
 
+    func put(_ png: Data, width: Int, height: Int) -> CaptureRecord {
+        let record = CaptureRecord(id: UUID().uuidString, createdAt: Date().timeIntervalSince1970 * 1000, width: width, height: height,
+                                   pngBase64: png.base64EncodedString())
+        tray.insert(record, at: 0)
+        if tray.count > 20 { tray.removeLast() }
+        return record
+    }
+
     func get(_ id: String) -> CaptureRecord? { tray.first { $0.id == id } }
 
     func discard(_ id: String) { tray.removeAll { $0.id == id } }
@@ -477,6 +485,20 @@ extension Runtime {
             return .object(["screen": .bool(await MainActor.run { CGRequestScreenCaptureAccess() })])
         }
         register("capture.list") { _, _ in try JSONValue.from(await CaptureService.shared.list()) }
+        // A page captured in the browser (Capture Full Page), kept in the
+        // same in-memory tray as screen captures until you save it.
+        register("capture.put") { params, context in
+            guard context.origin == .browser else { throw BridgeError(.notAuthorized, "only Lima adds captures") }
+            let png = try params.string("png")
+            guard png.utf8.count <= 80_000_000, let data = Data(base64Encoded: png), let image = NSImage(data: data),
+                  let rep = image.representations.first else { throw BridgeError(.badRequest, "That isn't a PNG.") }
+            return try JSONValue.from(await CaptureService.shared.put(data, width: rep.pixelsWide, height: rep.pixelsHigh))
+        }
+        register("capture.get") { params, context in
+            guard context.origin == .browser else { throw BridgeError(.notAuthorized, "only Lima reads captures") }
+            guard let record = await CaptureService.shared.get(try params.string("id")) else { throw BridgeError(.badRequest, "That capture is gone. Take it again.") }
+            return try JSONValue.from(record)
+        }
         register("capture.discard") { params, _ in await CaptureService.shared.discard(try params.string("id")); return .null }
         register("capture.ocr") { params, _ in
             let png: Data

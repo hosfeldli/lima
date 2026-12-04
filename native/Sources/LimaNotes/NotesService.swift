@@ -97,10 +97,18 @@ public actor NotesService {
     private var lastAuthor: [String: EditAuthor] = [:]
     /// Keys of locked notes you've opened this session (memory only).
     private var unlocked: [String: SymmetricKey] = [:]
+    /// Stored notes that couldn't be read when the Notebook opened.
+    public private(set) var unreadableIDs: [String] = []
 
     public init(store: EncryptedStore) async throws {
         self.store = store
-        for note in try await store.all(Note.self, collection: Self.collection) { cache[note.id] = note }
+        // A note that doesn't read (damaged, or from a build that saved
+        // another shape) stays in the store untouched and never stops the
+        // rest of the Notebook from opening.
+        let read = try await store.allReadable(Note.self, collection: Self.collection)
+        for note in read.values { cache[note.id] = note }
+        unreadableIDs = read.unreadable.map(\.id)
+        if !unreadableIDs.isEmpty { FileHandle.standardError.write(Data("[lima] notes: \(unreadableIDs.count) unreadable, kept as they are\n".utf8)) }
         archivedIDs = Set(try await store.get([String].self, collection: "settings", id: Self.archivedKey) ?? [])
     }
 
@@ -151,12 +159,14 @@ public actor NotesService {
     }
 
     public func delete(_ id: String) async throws {
-        guard cache.removeValue(forKey: id) != nil else { throw NoteEditError.noteNotFound(id) }
+        guard cache[id] != nil else { throw NoteEditError.noteNotFound(id) }
+        // The store first: if the write fails, the note is still here.
+        try await store.delete(collection: Self.collection, id: id)
+        cache[id] = nil
         undoStacks[id] = nil
         redoStacks[id] = nil
         versions[id] = nil
         unlocked[id] = nil
-        try await store.delete(collection: Self.collection, id: id)
         try? await store.delete(collection: Self.versionsCollection, id: id)
         for observer in observers { observer(nil, id) }
     }

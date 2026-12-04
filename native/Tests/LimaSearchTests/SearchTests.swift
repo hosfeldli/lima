@@ -38,3 +38,56 @@ import Testing
     index.upsert(SearchDocument(source: "note", id: "kept", title: "A longer title that mentions a zebra last", action: SearchAction("openNote", ["id": "kept"])))
     #expect(index.query("zebra", notes: ["kept"], limit: 1).map(\.0.id) == ["kept"])
 }
+
+private func note(_ id: String, _ title: String, _ body: String = "") -> SearchDocument {
+    SearchDocument(source: "note", id: id, title: title, body: body, action: SearchAction("openNote", ["id": id]))
+}
+
+@Test func wordsInsideWordsAndOneSlipStillFindNotes() {
+    let index = SearchIndex()
+    index.upsert(note("js", "Learning JavaScript", "closures and promises"))
+    index.upsert(note("pie", "Grandma's apple pie recipe", "butter, flour, apples"))
+    index.upsert(note("other", "Groceries", "milk and eggs"))
+    // BM25 only matches word prefixes; "script" is inside "JavaScript".
+    #expect(index.query("script").map(\.0.id) == ["js"])
+    // One slip in a word: transposed, doubled or missing letters.
+    #expect(index.query("recipie").map(\.0.id) == ["pie"])
+    #expect(index.query("grandam").map(\.0.id) == ["pie"])
+    #expect(index.query("javascirpt").map(\.0.id) == ["js"])
+    // Nothing close: nothing found, rather than noise.
+    #expect(index.query("zzzzzz").isEmpty)
+    #expect(index.query("quantum").isEmpty)
+    // Removed documents leave the trigram index too.
+    index.remove(source: "note", id: "js")
+    #expect(index.query("script").isEmpty)
+}
+
+@Test func exactMatchesRankAboveFallbacks() {
+    let index = SearchIndex()
+    index.upsert(note("inside", "Typescript handbook"))
+    index.upsert(note("exact", "Script for the talk"))
+    let found = index.query("script", limit: 1)
+    #expect(found.map(\.0.id) == ["exact"], "a word match fills the list; trigrams only add when there are few")
+    let few = index.query("script", limit: 5)
+    #expect(few.first?.0.id == "exact")
+    #expect(few.map(\.0.id).contains("inside"))
+    #expect((few.first?.1 ?? 0) > (few.last?.1 ?? 0))
+}
+
+@Test func rankFusionRewardsAgreement() {
+    let a = note("a", "A"), b = note("b", "B"), c = note("c", "C"), d = note("d", "D")
+    #expect(SearchIndex.fuse([[a, b, c], [b, d, a]], k: 60).map(\.0.id) == ["b", "a", "d", "c"])
+    #expect(SearchIndex.oneEdit("recipie", "recipe"))
+    #expect(SearchIndex.oneEdit("lmia", "lima"))
+    #expect(!SearchIndex.oneEdit("lima", "limes"))
+}
+
+@Test func fallbackSearchStaysFastWithAThousandNotes() {
+    let index = SearchIndex()
+    for number in 0..<1_000 {
+        index.upsert(note("n\(number)", "Note \(number) about project \(number % 37)", String(repeating: "meeting notes and decisions \(number) ", count: 40)))
+    }
+    let started = Date()
+    for query in ["decisoins", "projetc", "ecisio", "meeting", "zzzzqq"] { _ = index.query(query, limit: 18) }
+    #expect(Date().timeIntervalSince(started) < 1.0, "five queries took \(Date().timeIntervalSince(started)) s")
+}

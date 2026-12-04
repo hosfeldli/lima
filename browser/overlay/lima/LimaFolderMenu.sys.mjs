@@ -5,15 +5,18 @@
  *   New Tab in Folder · New Folder Inside
  *   Rename · Change Icon… · Folder Color ▸
  *   Move to Folder ▸ · Make Temporary
- *   Save to Notebook · Clean Up This Folder… · Folder Rules…
- *   Close Folder · More ▸ (Merge Into ▸, Flatten, Unload Tabs, Archive)
+ *   Save to Notebook · Copy Links · Clean Up This Folder… · Folder Rules…
+ *   Close Folder · More ▸ (Duplicate, Merge Into ▸, Flatten, Unload Tabs, Archive)
  *
  * Move to Folder and Merge Into show your folders as they're nested in the
  * sidebar (folderTree). Every change it makes has one Undo in its toast.
  * Zen's Space items stay hidden; Lima shows one sidebar. */
 import { installFolderColors } from "resource://lima/LimaFolderIcons.sys.mjs";
-import { allowsFolderRules, openFolderRules } from "resource://lima/LimaFolderRules.sys.mjs";
+import { allowsFolderRules, matchingRules, openFolderRules } from "resource://lima/LimaFolderRules.sys.mjs";
+import { folderSuggestions } from "resource://lima-ui/tab-cleanup.sys.mjs";
+import { matchesFolderRule } from "resource://lima-ui/folder-rules.sys.mjs";
 import { LimaZen } from "resource://lima/LimaZenAdapter.sys.mjs";
+import { folderLinks } from "resource://lima-ui/folder-links.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -22,6 +25,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   tabURL: "resource://lima/LimaTabs.sys.mjs",
+  tabTitle: "resource://lima/LimaTabs.sys.mjs",
 });
 
 // LimaSidebar imports this module, so it's loaded when first used.
@@ -121,6 +125,46 @@ export async function act(win, label, run, words) {
   } catch (error) { failed(win, label, error, () => act(win, label, run, words)); }
 }
 
+/** Folders to offer first when you move `tabs` by hand: the one whose rule
+ * takes them, then ones already holding their site (at most two). */
+export function suggestedFolders(win, tabs) {
+  const space = LimaZen.activeSpace(win);
+  const rules = new Map(matchingRules(win).map(({ folder, rule }) => [folder, rule]));
+  const folders = [...space?.querySelectorAll("zen-folder") ?? []].filter(folder => fileable(folder) && !tabs.every(tab => tab.group === folder));
+  const byId = new Map(folders.map(folder => [folder.id, folder]));
+  const plain = folders.map(folder => ({ id: folder.id, label: String(folder.label ?? ""), rule: rules.get(folder) ?? null,
+    urls: contentsOf(folder).map(tab => lazy.tabURL(tab)) }));
+  return folderSuggestions(tabs.map(tab => ({ url: lazy.tabURL(tab), title: tab.label })), plain, { matches: matchesFolderRule })
+    .map(item => ({ ...item, folder: byId.get(item.id) })).filter(item => item.folder);
+}
+const contentsOf = folder => [...(folder.groupContainer ?? folder).children].filter(node => node.localName === "tab" && !node.closing && !node.hasAttribute("zen-empty-tab"));
+
+/** A folder as a tree of { title, url } and { label, items }, for sharing. */
+export function folderTreeOf(folder) {
+  const rows = node => [...(node.groupContainer ?? node).children].filter(child => !child.closing &&
+    (child.isZenFolder || child.localName === "tab-group" || child.localName === "tab" && !child.hasAttribute("zen-empty-tab") && !child.hasAttribute("zen-glance-tab")));
+  const walk = node => rows(node).flatMap(child => child.isZenFolder ? [{ label: String(child.label ?? ""), items: walk(child) }]
+    : child.localName === "tab-group" ? walk(child) : [{ title: lazy.tabTitle(child), url: lazy.tabURL(child) }]);
+  return { label: String(folder.label ?? ""), items: walk(folder) };
+}
+
+/** Copy Links: the folder's links as a Markdown list (plain text) and as a
+ * formatted list with links (for Mail, Notes and Docs). Returns the count. */
+export function copyFolderLinks(folder) {
+  const { markdown, html, count } = folderLinks(folderTreeOf(folder));
+  if (!count) return 0;
+  const transferable = Cc["@mozilla.org/widget/transferable;1"].createInstance(Ci.nsITransferable);
+  transferable.init(null);
+  for (const [flavor, text] of [["text/html", html], ["text/plain", markdown]]) {
+    const value = Cc["@mozilla.org/supports-string;1"].createInstance(Ci.nsISupportsString);
+    value.data = text;
+    transferable.addDataFlavor(flavor);
+    transferable.setTransferData(flavor, value);
+  }
+  Services.clipboard.setData(transferable, null, Ci.nsIClipboard.kGlobalClipboard);
+  return count;
+}
+
 /** No leading, trailing or doubled separators once items are hidden. */
 export function tidySeparators(popup) {
   const win = popup.ownerDocument.defaultView;
@@ -190,6 +234,14 @@ export const LimaFolderMenu = {
         done => ({ title: `${folder.label} archived`, detail: done.closed ? `${plural(done.closed)} in History` : "" })));
     const rules = item("lima-folder-rules", "Folder Rules…", "rule", folder => openFolderRules(win, folder));
     const save = item("lima-folder-save-tabs", "Save to Notebook", "note", folder => lazy.sidebar.saveFolderToNotebook(win, folder));
+    const copyLinks = item("lima-folder-copy-links", "Copy Links", "copy", folder => {
+      const count = copyFolderLinks(folder);
+      lazy.sidebar.showSidebarNotice(win, count ? { title: `${plural(count, "link")} copied`, detail: "As a list, with Markdown for plain text" }
+        : { title: "No links to copy" });
+    });
+    const duplicate = item("lima-folder-duplicate", "Duplicate", "copy", folder =>
+      act(win, "Duplicate", () => lazy.LimaTabCleanup.duplicateFolder(win, folder),
+        done => ({ title: `${folder.label} duplicated`, detail: [plural(done.tabs), done.folders > 1 && plural(done.folders - 1, "folder")].filter(Boolean).join(" · ") + " · not loaded" })));
     const cleanup = item("lima-folder-cleanup", "Clean Up This Folder…", "broom", folder =>
       lazy.LimaTabs.openOrFocus(win, `about:lima?view=cleanup&scope=${encodeURIComponent(folder.id)}`));
     installFolderColors(popup, () => menuFolder(win, popup));
@@ -201,9 +253,9 @@ export const LimaFolderMenu = {
     const shown = [newTab, take("context_zenFolderNewSubfolder"), separator("lima-folder-sep-name"),
       take("context_zenFolderRename"), take("context_zenFolderChangeIcon"), color, separator("lima-folder-sep-place"),
       move, temporary, separator("lima-folder-sep-lima"),
-      save, cleanup, rules, separator("lima-folder-sep-end"),
+      save, copyLinks, cleanup, rules, separator("lima-folder-sep-end"),
       close, more].filter(Boolean);
-    morePopup.append(merge, flatten, take("context_zenFolderUnloadAll") ?? "", separator("lima-folder-more-sep"), archive);
+    morePopup.append(duplicate, merge, flatten, take("context_zenFolderUnloadAll") ?? "", separator("lima-folder-more-sep"), archive);
     const holder = doc.createXULElement("menupopup");
     holder.id = "lima-folder-hidden";
     holder.hidden = true;
@@ -218,7 +270,7 @@ export const LimaFolderMenu = {
       if (event.target !== popup) return;
       target = menuFolder(win, popup);
       const ours = !!target && allowsFolderRules(target);
-      for (const node of [newTab, temporary, move, close, more, save, cleanup, rules]) node.hidden = !ours;
+      for (const node of [newTab, temporary, move, close, more, save, copyLinks, cleanup, rules]) node.hidden = !ours;
       if (!ours) { Promise.resolve().then(() => tidySeparators(popup)); return; }
       const folder = target;
       const parent = folder.parentElement?.closest("zen-folder") ?? null;
@@ -238,6 +290,7 @@ export const LimaFolderMenu = {
       });
       const web = [...folder.tabs].some(tab => /^https?:/.test(lazy.tabURL(tab)));
       save.hidden = privateWindow || !web;
+      copyLinks.hidden = !folder.allItemsRecursive?.some?.(node => node.localName === "tab" && /^https?:/.test(lazy.tabURL(node)));
       archive.hidden = privateWindow;
       cleanup.hidden = privateWindow;
       rules.hidden = privateWindow;

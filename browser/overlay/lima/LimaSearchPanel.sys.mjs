@@ -3,20 +3,23 @@ import { emptySections, rankCommands } from "resource://lima/ui/commands.sys.mjs
 import { buildSchemaForm, defaultValues, pruneValues } from "resource://lima/ui/schema-form.sys.mjs";
 import { SETTINGS, settingLabel, settingSchema } from "resource://lima/ui/settings-index.sys.mjs";
 import {
-  INITIAL_LIMIT, ResultSet, SCOPES, TARGETS, WEB_LIMIT, navigationURL, openTabMatch,
+  INITIAL_LIMIT, ResultSet, SCOPES, TARGETS, WEB_LIMIT, classifyIntent, likeTerms, navigationURL, openTabMatch, parseShortcuts, parseTimeFilter, shortcutMatch,
   parseQuery, partialScopes, recentDestinations, scopeLabel, suggestionParts,
 } from "resource://lima/ui/search-ranking.sys.mjs";
 import { CALCULATING_TOOLS, looksLikeCurrency, nativeTool } from "resource://lima/ui/search-tools.sys.mjs";
-import { rememberCalculation } from "resource://lima/ui/calculator.sys.mjs";
+import { chainExpression, rememberCalculation } from "resource://lima/ui/calculator.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaAppearance: "resource://lima/LimaAppearance.sys.mjs",
   LimaCommands: "resource://lima/LimaCommands.sys.mjs",
+  suggestedCommands: "resource://lima/LimaFormatter.sys.mjs",
+  LimaReading: "resource://lima/LimaReading.sys.mjs",
   LimaFocusGuard: "resource://lima/LimaFocusGuard.sys.mjs",
   LimaMini: "resource://lima/LimaMini.sys.mjs",
   LimaSiteSettings: "resource://lima/LimaSiteSettings.sys.mjs",
+  transformsFor: "resource://lima/ui/text-transforms.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   tabURL: "resource://lima/LimaTabs.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
@@ -32,14 +35,14 @@ const SOURCE = {
   app: { kind: "app", icon: "app" }, file: { kind: "file", icon: "file" },
 };
 const obsoleteCapability = id => /^(?:ai|chat|workspace)\./.test(id ?? "");
-const SCOPE_ICON = { apps: "app", mcp: "integrations", tabs: "tab", notes: "note", files: "file", history: "history", bookmarks: "bookmark", clipboard: "copy",
+const SCOPE_ICON = { apps: "app", mcp: "integrations", tabs: "tab", notes: "note", files: "file", history: "history", bookmarks: "bookmark", clipboard: "copy", reading: "bookmark",
   web: "globe", page: "web", commands: "bolt" };
 // What Search may look in by default (Settings → Search → Universal Search).
 export const PREFS = {
   source: name => `lima.search.sources.${name}`,
   tools: "lima.search.tools", recent: "lima.search.recent", webSuggestions: "lima.search.webSuggestions",
   dimming: "lima.search.dimming", suggest: "browser.search.suggest.enabled", rates: "lima.search.currencyRates",
-  calculations: "lima.calculator.history",
+  calculations: "lima.calculator.history", shortcuts: "lima.search.shortcuts",
 };
 
 /** Recent calculations (⌘K → Calculator), kept in the profile and never
@@ -90,6 +93,24 @@ function el(doc, tag, props = {}, ...children) {
   }
   for (const child of children.flat()) if (child) node.append(child);
   return node;
+}
+
+/** A JSON value as nested <details> you can fold; the first two levels
+ * start open. Large arrays show their first 500 items. */
+function jsonTree(doc, value, key = null, depth = 0) {
+  const label = key === null ? null : el(doc, "span", { class: "key", text: `${JSON.stringify(key)}: ` });
+  if (value && typeof value === "object") {
+    const entries = Array.isArray(value) ? value.slice(0, 500).map((item, i) => [i, item]) : Object.entries(value).slice(0, 500);
+    const count = Array.isArray(value) ? value.length : Object.keys(value).length;
+    const meta = Array.isArray(value) ? `[${count}]` : `{${count}}`;
+    const details = el(doc, "details", depth < 2 ? { open: true } : {},
+      el(doc, "summary", {}, label, el(doc, "span", { class: "meta", text: meta })),
+      entries.map(([childKey, child]) => jsonTree(doc, child, Array.isArray(value) ? null : childKey, depth + 1)),
+      count > 500 ? el(doc, "div", { class: "lima-s-tree-row meta", text: `… ${count - 500} more` }) : null);
+    return details;
+  }
+  const kind = value === null ? "null" : typeof value;
+  return el(doc, "div", { class: "lima-s-tree-row" }, label, el(doc, "span", { class: kind, text: kind === "string" ? JSON.stringify(value) : String(value) }));
 }
 
 function glyph(doc, name, className = "lima-s-glyph") {
@@ -219,6 +240,7 @@ class Panel {
     const started = this.win.performance.now();
     this.metrics = {};
     this.setMode(mode);
+    this.loadKeywords();
     this.selectedEngine().then(async engine => {
       this.engineName = engine?.name;
       this.engineIcon = await Promise.resolve(engine?.getIconURL?.(16)).catch(() => null) || null;
@@ -397,7 +419,7 @@ class Panel {
     this.input.setAttribute("aria-expanded", "false");
     this.setContext(null);
     this.suggester?.stop();
-    // Opened with a global shortcut (⌘Space, ⌥⌘V) from another app: Escape goes back there.
+    // Opened with a global shortcut (⌘Space, ⌃⌘V) from another app: Escape goes back there.
     if (this.summoned && restoreFocus) { this.summoned = false; lazy.LimaBridge.request("system.activatePrevious").catch(() => {}); return; }
     this.summoned = false;
     // Back to where Search was opened from.
@@ -457,6 +479,7 @@ class Panel {
     }
     this.view = null;
     if (target === "clipboard") return this.clipboardQuery(text, generation);
+    if (target === "reading") return this.readingQuery(text, generation);
     if (!target && text.startsWith("=")) return this.calculatorQuery(text);
     if (!text) {
       this.set.titles = ["Suggested", "Recent"];
@@ -476,6 +499,13 @@ class Panel {
     });
     if (target === "files" || (!target && sourceOn("files"))) run(() => this.fileRows(text).then(local), 2500);
     if (target === "history" || target === "bookmarks" || (!target && sourceOn("history"))) run(() => this.historyRows(text, { bookmarksOnly: target === "bookmarks", limit: target ? 30 : 12 }).then(local));
+    // "github yesterday", "notes from last week": the same places, in that time.
+    const when = !this.private && (!target || ["history", "bookmarks", "notes"].includes(target)) ? parseTimeFilter(text) : null;
+    if (when && target !== "notes" && (target || sourceOn("history"))) {
+      run(() => this.historyRows(when.text, { ...when, bookmarksOnly: target === "bookmarks", limit: target ? 30 : 8 })
+        .then(rows => local(rows.map(row => ({ ...row, key: `when:${row.url}`, score: 900 })))));
+    }
+    if (when && (target === "notes" || (!target && sourceOn("notes")))) run(() => this.notesInRange(when).then(local));
     if (suggest) run(() => this.webRows(text, webLimit).then(rows => {
       if (generation !== this.generation) return;
       this.set.setWeb(rows);
@@ -501,6 +531,41 @@ class Panel {
 
   webSubtitle() { return `Search with ${this.engineName ?? "your search engine"}`; }
 
+  /** Search engine keywords (@wikipedia, or one you set in Firefox's search
+   * settings) and bookmark keywords, read once per open so Best Match can
+   * use them synchronously. Your own shortcuts come from Settings. */
+  loadKeywords() {
+    const generation = this.openGeneration;
+    Promise.resolve(lazy.SearchService.getVisibleEngines()).then(engines => {
+      this.engineKeywords = engines.flatMap(engine => (engine.aliases ?? []).map(keyword => ({ keyword, engine })));
+    }).catch(() => {});
+    if (this.private) { this.bookmarkKeywords = []; return; }
+    lazy.PlacesUtils.promiseDBConnection().then(db => db.executeCached(
+      "SELECT k.keyword, h.url FROM moz_keywords k JOIN moz_places h ON h.id = k.place_id LIMIT 500")).then(rows => {
+      this.bookmarkKeywords = rows.map(row => ({ keyword: String(row.getResultByName("keyword")).toLowerCase(), url: row.getResultByName("url") }))
+        .filter(item => /^https?:/i.test(item.url));
+      if (generation === this.openGeneration && this.isOpen && this.input.value) this.query();
+    }).catch(() => { this.bookmarkKeywords = []; });
+  }
+
+  shortcutRow(text) {
+    let shortcuts = [];
+    try { shortcuts = parseShortcuts(Services.prefs.getStringPref(PREFS.shortcuts, "")); } catch {}
+    const found = shortcutMatch(text, { shortcuts, bookmarks: this.bookmarkKeywords ?? [], engines: this.engineKeywords ?? [] });
+    if (!found) return null;
+    if (found.kind === "engine") {
+      return { key: `keyword:${found.keyword}`, icon: "search", title: found.query, subtitle: `Search ${found.engine.name} · “${found.keyword}”`, action: "Search",
+        browser: true, url: null, run: () => {
+          const submission = found.engine.getSubmission(found.query);
+          if (submission?.uri) this.openURL(submission.uri.spec, submission.postData);
+        } };
+    }
+    let host = found.url;
+    try { host = new URL(found.url).host.replace(/^www\./, ""); } catch {}
+    return { key: `shortcut:${found.url}`, icon: "globe", title: host, subtitle: `${found.kind === "bookmark" ? "Bookmark keyword" : "Website shortcut"} “${found.keyword}” · ${found.url}`,
+      url: found.url, action: "Open", browser: true, run: () => this.openURL(found.url) };
+  }
+
   webRow(text) {
     return { key: "web", icon: "search", image: this.engineIcon, title: `Search the web for “${text}”`, subtitle: this.webSubtitle(),
       action: "Search", run: () => this.webSearch(text), browser: true, url: null };
@@ -516,13 +581,18 @@ class Panel {
     }
     if (target === "web") return [this.webRow(text)];
     const rows = [];
+    // Your website shortcuts and search keywords ("gh", "w lima") mean exactly what you set.
+    const shortcut = this.shortcutRow(text);
+    if (shortcut) return [shortcut, this.webRow(text)];
     // A deterministic answer (2100 / 2, 5 km to mi) is the best match.
     const tool = this.toolRow(text);
     if (tool) rows.push(tool);
     const url = navigationURL(text);
     // An open tab you mean (its address, its site, or its title) comes
     // first as Switch to Tab, so Return doesn't open a duplicate.
-    const match = (url || !tool) && sourceOn("tabs") ? openTabMatch(text, this.tabRows(text)) : null;
+    let match = (url || !tool) && sourceOn("tabs") ? openTabMatch(text, this.tabRows(text)) : null;
+    // A question is for the web even when a tab's title starts the same way.
+    if (match?.by === "title" && classifyIntent(text) === "question") match = null;
     if (match) rows.unshift({ ...match.tab, switchTo: true, subtitle: `Switch to tab · ${match.tab.host || match.tab.url}` });
     if (url) {
       if (!match) {
@@ -542,16 +612,20 @@ class Panel {
 
   /** The inline answer for `text` (a sum, a conversion, a time, a colour),
    * shown large; Return copies it and keeps it in the calculator's history. */
-  toolRow(text) {
+  toolRow(text, { ans = null, chained = false } = {}) {
     if (!Services.prefs.getBoolPref(PREFS.tools, true)) return null;
     const random = n => { const bytes = new Uint8Array(n); this.win.crypto.getRandomValues(bytes); return bytes; };
-    const tool = nativeTool(text, { random, rates: this.cachedRates() });
+    const tool = nativeTool(text, { random, rates: this.cachedRates(), ans });
     if (!tool) return null;
-    return { key: `tool:${tool.tool}`, kind: "tool", icon: "calc", tool, title: tool.title, subtitle: tool.detail,
+    if (tool.pending) return { key: `tool:${tool.tool}`, kind: "tool", icon: "calc", tool, title: tool.title, subtitle: tool.detail, inline: true, run: () => {} };
+    // A chained calculation is remembered with the number it continued from.
+    const expression = (chained && ans !== null ? text.replace(/\bans\b/gi, String(ans)) : text).replace(/^=\s*/, "");
+    return { key: `tool:${tool.tool}`, kind: "tool", icon: "calc", tool, title: tool.title,
+      subtitle: chained ? `${expression} =` : tool.detail, noteExpression: CALCULATING_TOOLS.has(tool.tool) || tool.tool === "format" ? expression : null,
       action: "Copy", inline: true, copyText: tool.copy, run: () => {
         this.copy(tool.copy, tool.secret ? "Copied" : `Copied ${tool.copy}`);
         if (!this.private && CALCULATING_TOOLS.has(tool.tool)) {
-          CalculatorHistory.add({ expression: text.replace(/^=\s*/, ""), answer: tool.title, copy: tool.copy });
+          CalculatorHistory.add({ expression, answer: tool.title, copy: tool.copy });
         }
       } };
   }
@@ -561,7 +635,9 @@ class Panel {
   calculatorQuery(text) {
     const expression = text.replace(/^=\s*/, "");
     const sections = [];
-    const tool = expression ? this.toolRow(expression) : null;
+    // "+ 5" or "ans × 2" continues from the last answer.
+    const chain = this.private ? { expression, ans: null, chained: false } : chainExpression(expression, CalculatorHistory.list());
+    const tool = expression ? this.toolRow(chain.expression, chain) : null;
     if (tool) sections.push({ id: "best", title: "Answer", items: [tool] });
     const needle = expression.toLowerCase();
     const history = this.private ? [] : CalculatorHistory.list()
@@ -570,7 +646,7 @@ class Panel {
     if (history.length) {
       sections.push({ id: "recent", title: "Recent calculations", items: history.map(entry => ({
         key: `calc:${entry.expression}`, kind: "calculation", icon: "calc", title: entry.answer, subtitle: `${entry.expression} =`,
-        action: "Copy", inline: true, copyText: entry.copy, run: () => this.copy(entry.copy, `Copied ${entry.copy}`) })) });
+        noteExpression: entry.expression, action: "Copy", inline: true, copyText: entry.copy, run: () => this.copy(entry.copy, `Copied ${entry.copy}`) })) });
     }
     if (expression) this.loadRates(expression);
     this.view = { sections, text, frozen: false, calculator: true };
@@ -632,6 +708,21 @@ class Panel {
       });
   }
 
+  /** Notes changed in a time range ("notes yesterday"), matching any words left. */
+  async notesInRange({ text, since, until, label }) {
+    const notes = await lazy.LimaBridge.request("notes.list").catch(() => []);
+    const words = likeTerms(text);
+    return notes.filter(note => !note.trashed && !note.archived && ms(note.modifiedAt) >= since && ms(note.modifiedAt) < until)
+      .filter(note => words.every(word => `${note.title ?? ""} ${note.preview ?? note.excerpt ?? ""}`.toLowerCase().includes(word)))
+      .slice(0, 8).map(note => {
+        const url = `about:lima?note=${encodeURIComponent(note.id)}`;
+        // Scored as a strong match: the time phrase was the question.
+        return { key: `note:${note.id}`, kind: "note", icon: note.kind === "canvas" ? "canvas" : "note", title: note.title || "Untitled", url,
+          subtitle: `Note · edited ${label.toLowerCase()}`, score: 900, lastUsed: ms(note.modifiedAt), action: "Open",
+          run: () => lazy.LimaTabs.openOrFocus(this.win, url) };
+      });
+  }
+
   /** Firefox's find bar on the current page, already searching for `text`. */
   async findInPage(text) {
     this.close();
@@ -675,25 +766,35 @@ class Panel {
         action: "Search", browser: true, run: () => this.webSearch(entry.value) }));
   }
 
-  async historyRows(text, { bookmarksOnly = false, limit = 12 } = {}) {
+  async historyRows(text, { bookmarksOnly = false, limit = 12, since = null, until = null, label = null } = {}) {
     if (this.private) return [];
     const db = await lazy.PlacesUtils.promiseDBConnection();
-    // Gecko refuses a LIKE followed by anything but a binding (even a binding
-    // named :like), so each pattern is one.
-    const like = `%${text.replace(/[\\%_]/g, c => `\\${c}`)}%`;
+    // Every word must appear, in the title or the address, in any order
+    // ("lima github" finds "GitHub - lima"). Gecko refuses a LIKE followed by
+    // anything but a binding, so each pattern is one.
+    const terms = likeTerms(text);
+    const params = { lima: "about:lima%" };
+    const where = terms.map((term, i) => {
+      params[`p${i}`] = `%${term.replace(/[\\%_]/g, c => `\\${c}`)}%`;
+      return `(h.title LIKE :p${i} ESCAPE '\\' OR h.url LIKE :p${i} ESCAPE '\\')`;
+    });
+    // A time in the query ("yesterday", "last week"): visits in that range, newest first.
+    const timed = Number.isFinite(since) && Number.isFinite(until);
+    if (timed) { params.since = since * 1000; params.until = until * 1000; }
     const rows = await db.executeCached(
-      `SELECT h.url, h.title, h.frecency, h.last_visit_date, (SELECT 1 FROM moz_bookmarks b WHERE b.fk = h.id LIMIT 1) AS bookmarked
-         FROM moz_places h
-        WHERE h.hidden = 0 AND h.url NOT LIKE :lima AND (h.title LIKE :pattern ESCAPE '\\' OR h.url LIKE :pattern ESCAPE '\\')
+      `SELECT h.url, h.title, h.frecency, ${timed ? "MAX(v.visit_date)" : "h.last_visit_date"} AS last_visit_date,
+              (SELECT 1 FROM moz_bookmarks b WHERE b.fk = h.id LIMIT 1) AS bookmarked
+         FROM moz_places h ${timed ? "JOIN moz_historyvisits v ON v.place_id = h.id AND v.visit_date >= :since AND v.visit_date < :until" : ""}
+        WHERE h.hidden = 0 AND h.url NOT LIKE :lima ${where.map(clause => `AND ${clause}`).join(" ")}
           ${bookmarksOnly ? "AND EXISTS (SELECT 1 FROM moz_bookmarks b WHERE b.fk = h.id)" : ""}
-        ORDER BY bookmarked DESC, h.frecency DESC LIMIT ${Math.max(1, Math.min(50, limit))}`, { pattern: like, lima: "about:lima%" });
+        ${timed ? "GROUP BY h.id ORDER BY last_visit_date DESC" : "ORDER BY bookmarked DESC, h.frecency DESC"} LIMIT ${Math.max(1, Math.min(50, limit))}`, params);
     return rows.map(row => {
       const url = row.getResultByName("url");
       const bookmarked = !!row.getResultByName("bookmarked");
       let host = url;
       try { host = new URL(url).host.replace(/^www\./, ""); } catch {}
       return { key: `hist:${url}`, kind: bookmarked ? "bookmark" : "history", icon: bookmarked ? "bookmark" : "history",
-        title: row.getResultByName("title") || url, url, subtitle: `${bookmarked ? "Bookmark" : "Recent website"} · ${host}`, action: "Visit", browser: true,
+        title: row.getResultByName("title") || url, url, subtitle: `${label ? `Visited ${label.toLowerCase()}` : bookmarked ? "Bookmark" : "Recent website"} · ${host}`, action: "Visit", browser: true,
         frecency: row.getResultByName("frecency"), lastUsed: (row.getResultByName("last_visit_date") ?? 0) / 1000,
         run: () => this.openURL(url) };
     });
@@ -733,9 +834,33 @@ class Panel {
     this.paint();
   }
 
+  // MARK: Reading List
+
+  /** @reading (⌘K → Open Reading List): pages saved for later, then pages
+   * you're partway through. Opening one keeps it; → offers Mark as Read. */
+  async readingQuery(text, generation) {
+    this.set.titles = ["Reading List", "Continue reading"];
+    this.set.loading = true;
+    this.paint();
+    const { list, started } = this.private ? { list: [], started: [] } : await lazy.LimaReading.readingRows(text).catch(() => ({ list: [], started: [] }));
+    if (generation !== this.generation) return;
+    const host = url => { try { return new URL(url).host.replace(/^www\./, ""); } catch { return url; } };
+    const read = fraction => Number.isFinite(fraction) && fraction >= 0.05 ? ` · ${Math.round(fraction * 100)}% read` : "";
+    this.set.loading = false;
+    this.set.best = list.slice(0, 30).map(item => ({ key: `read:${item.guid}`, kind: "bookmark", icon: "bookmark", title: item.title, url: item.url, browser: true,
+      subtitle: `${host(item.url)}${read(item.fraction)}`, action: "Open", reading: item, run: () => this.openURL(item.url) }));
+    this.set.local = started.map(item => ({ key: `started:${item.url}`, kind: "history", icon: "history", title: item.title, url: item.url, browser: true,
+      subtitle: `${host(item.url)}${read(item.fraction)}`, action: "Open", run: () => this.openURL(item.url) }));
+    if (!list.length && !started.length) {
+      this.set.best = [{ key: "read:empty", icon: "bookmark", title: text ? "Nothing in your Reading List matches" : "Your Reading List is empty",
+        subtitle: "⌘K → Read Later, or right-click a page, saves it here and closes the tab", inline: true, run: () => {} }];
+    }
+    this.paint();
+  }
+
   // MARK: Clipboard
 
-  /** @clipboard (⌥⌘V): what you copied, newest first, pinned on top. */
+  /** @clipboard (⌃⌘V): what you copied, newest first, pinned on top. */
   async clipboardQuery(text, generation) {
     const kinds = [[null, "All"], ["text", "Text"], ["link", "Links"], ["image", "Images"], ["code", "Code"]];
     this.scopeHint.hidden = false;
@@ -775,7 +900,7 @@ class Panel {
     this.paint();
   }
 
-  /** ↩ on a clipboard item: pasted into the app you came from (⌥⌘V), or
+  /** ↩ on a clipboard item: pasted into the app you came from (⌃⌘V), or
    * copied (inside Lima). */
   async useClip(entry, { plain = false } = {}) {
     if (this.summoned) {
@@ -794,13 +919,39 @@ class Panel {
       entry.kind !== "image" ? { key: "act:plain", icon: "paragraph", title: this.summoned ? "Paste as plain text" : "Copy as plain text", action: "Use", run: () => this.useClip(entry, { plain: true }) } : null,
       { key: "act:pin", icon: "star", title: entry.pinned ? "Unpin" : "Pin", action: entry.pinned ? "Unpin" : "Pin", inline: true,
         run: async () => { await lazy.LimaBridge.request("clipboard.pin", { id: entry.id, pinned: !entry.pinned }); this.actionsFor = null; this.query(); } },
+      entry.kind !== "image" && lazy.transformsFor(entry.text).length ? { key: "act:transform", icon: "paragraph",
+        title: this.summoned ? "Paste as…" : "Copy as…", action: "Choose", run: () => this.transformClip(item) } : null,
       entry.kind !== "image" ? { key: "act:note", icon: "note", title: "Save to note", action: "Save", run: async () => {
         const note = await lazy.LimaBridge.request("notes.create", { title: entry.text.split("\n")[0].slice(0, 60) || "Clipboard", markdown: entry.kind === "code" ? `\`\`\`\n${entry.text}\n\`\`\`` : entry.text });
         lazy.LimaTabs.openOrFocus(this.win, `about:lima?note=${encodeURIComponent(note.id)}`);
       } } : null,
+      // The formatter's tools that suit what you copied (JSON, a link, CSV…).
+      ...(entry.kind !== "image" && entry.text ? lazy.suggestedCommands(entry.text, 3) : []).map(id => lazy.LimaCommands.get(id)).filter(Boolean).map(command => ({
+        key: `act:fmt:${command.id}`, icon: command.icon, title: command.title, action: "Run", inline: true,
+        run: () => { this.actionsFor = null; this.pctx = { url: null, text: entry.text }; return this.runCommand(command); } })),
       { key: "act:delete", icon: "trash", title: "Delete from history", action: "Delete", inline: true,
         run: async () => { await lazy.LimaBridge.request("clipboard.delete", { id: entry.id }); this.actionsFor = null; this.query(); } },
     ].filter(Boolean);
+  }
+
+  /** Copy as…: the clip transformed (case, lines, JSON, links, encodings),
+   * each with a preview of the result. Copies it; summoned from another
+   * app, it's ready to paste with ⌘V. */
+  transformClip(item) {
+    const doc = this.doc;
+    const actions = lazy.transformsFor(item.clip.text).map(transform => ({
+      key: `act:t:${transform.id}`, icon: "paragraph", title: transform.title, subtitle: transform.text.replace(/\s+/g, " ").slice(0, 90),
+      action: "Copy", run: () => {
+        Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(transform.text);
+        this.notify(this.summoned ? "Copied. Press ⌘V to paste it." : `Copied: ${transform.title}`);
+      },
+    }));
+    this.actionsFor = { item, actions };
+    this.selectedKey = actions[0]?.key;
+    this.results.replaceChildren(el(doc, "div", { class: "lima-s-section" }, actions.map((action, index) => this.row(action, index))));
+    this.items = actions;
+    this.markSelection();
+    this.paintFoot();
   }
 
   /** Space on an empty query: the selected item in full. */
@@ -945,8 +1096,9 @@ class Panel {
       this.paintPaletteChip();
       if (this.view && !this.expanded) this.paletteQuery(this.text(), { mcpOnly: this.view.mcpOnly });
     }
-    if (!/^https?:/.test(url)) return;
-    const actor = gBrowser.selectedBrowser.browsingContext?.currentWindowGlobal?.getActor("LimaPage");
+    const notes = /^about:lima(?:$|[?#])/.test(url);
+    if (!/^https?:/.test(url) && !notes) return;
+    const actor = gBrowser.selectedBrowser.browsingContext?.currentWindowGlobal?.getActor(notes ? "Lima" : "LimaPage");
     const page = await Promise.race([actor?.sendQuery("palette:context").catch(() => null), new Promise(resolve => this.win.setTimeout(resolve, 200))]);
     if (generation !== this.openGeneration || !this.isOpen || !page) return;
     this.pctx = { ...base, text: this.private ? "" : page.text ?? "", image: page.image ?? null };
@@ -1105,10 +1257,20 @@ class Panel {
     const copyText = result.copyText ?? result.text ?? (result.table ? [result.table.columns, ...result.table.rows].map(row => row.join("\t")).join("\n") : null);
     let body;
     if (result.image) body = el(doc, "img", { class: "lima-s-result-image", src: result.image, alt: result.title ?? "Result" });
-    else if (result.table) {
-      body = el(doc, "div", { class: "lima-s-result-table" }, el(doc, "table", {},
+    else if (result.tree !== undefined) body = el(doc, "div", { class: "lima-s-result-tree", tabindex: "0" }, jsonTree(doc, result.tree));
+    else if (result.diff) {
+      body = el(doc, "pre", { class: "lima-s-result-text code lima-s-result-diff", tabindex: "0" }, result.diff.slice(0, 5000).map(line =>
+        el(doc, "span", { class: `lima-s-diff-${line.op}`, text: `${line.op === "add" ? "+" : line.op === "remove" ? "−" : " "} ${line.text}\n` })));
+    } else if (result.table) {
+      const rows = result.table.rows.slice(0, 2000).map(row => el(doc, "tr", { "data-search": row.join(" ").toLowerCase() }, row.map(cell => el(doc, "td", { text: cell }))));
+      const table = el(doc, "div", { class: "lima-s-result-table" }, el(doc, "table", {},
         el(doc, "thead", {}, el(doc, "tr", {}, result.table.columns.map(column => el(doc, "th", { text: column })))),
-        el(doc, "tbody", {}, result.table.rows.map(row => el(doc, "tr", {}, row.map(cell => el(doc, "td", { text: cell })))))));
+        el(doc, "tbody", {}, rows)));
+      // A long table (a CSV file, regex matches) gets a filter.
+      body = result.table.rows.length > 8 ? el(doc, "div", { class: "lima-s-result-filtered" },
+        el(doc, "input", { type: "search", class: "lima-s-result-filter", placeholder: `Filter ${result.table.rows.length.toLocaleString()} rows`, "aria-label": "Filter rows",
+          oninput: event => { const needle = event.target.value.trim().toLowerCase(); for (const row of rows) row.hidden = !!needle && !row.dataset.search.includes(needle); } }),
+        table) : table;
     } else body = el(doc, "pre", { class: `lima-s-result-text${result.code ? " code" : ""}`, tabindex: "0", text: String(result.text ?? "").slice(0, 100000) });
     const message = el(doc, "div", { class: "lima-s-inline-status", role: "status", hidden: true });
     const actions = el(doc, "div", { class: "lima-s-result-actions" },
@@ -1304,6 +1466,8 @@ class Panel {
       this.overrideWhere = value; this.background = background; return item.run();
     } });
     if (item.clip) actions.push(...this.clipActions(item));
+    if (item.reading) actions.push({ key: "act:read", icon: "check", title: "Mark as Read", action: "Remove", inline: true,
+      run: async () => { await lazy.LimaReading.markRead(item.reading.guid); this.actionsFor = null; this.flash("Marked as read"); this.query(); } });
     else if (item.browser) {
       actions.push(where("Open in a new tab", "plus", "new"), where("Open in this tab", "tab", "here"), where("Open in the background", "tab", "new", true));
       if (!this.private) actions.push(where("Open in Mini Lima", "web", "mini"));
@@ -1322,6 +1486,15 @@ class Panel {
     } else if (!item.ai) actions.push({ key: "act:open", icon: item.icon ?? "search", title: item.action ?? "Open", action: item.action ?? "Open", run: item.run, inline: item.inline });
     const copyable = item.copyText ?? item.url;
     if (copyable) actions.push({ key: "act:copy", icon: "copy", title: item.url ? "Copy link" : "Copy", action: "Copy", inline: true, run: () => this.copy(copyable, item.url ? "Link copied" : "Copied") });
+    // A calculation or a converted value, kept with what produced it.
+    if ((item.kind === "tool" || item.kind === "calculation") && !this.private && !item.tool?.secret && item.noteExpression) {
+      actions.push({ key: "act:note", icon: "note", title: "Save to note", action: "Save", inline: true, run: async () => {
+        try {
+          await lazy.LimaCommands.saveToNotebook(this.win, item.noteExpression.slice(0, 80), `${item.tool?.mono ? `\`${item.title}\`` : item.title}\n\n${item.noteExpression} = ${item.title}`);
+          this.actionsFor = null; this.flash("Saved to Notebook");
+        } catch (error) { this.setStatus("bad", "Couldn't save", friendlyError(error)); }
+      } });
+    }
     if (actions.length < 2) return false;
     this.actionsFor = { item, actions };
     this.selectedKey = actions[0].key;
@@ -1664,20 +1837,6 @@ function summonWindow() {
   return usable(front) ? front : [...Services.wm.getEnumerator("navigator:browser")].find(usable);
 }
 
-/** Runs the browser's own <key> for these keys (Zen's, or yours from
- * about:keyboard), as if the global shortcut hadn't taken them. */
-export function runZenKey(win, letter, modifiers) {
-  const wanted = modifiers.split(",").sort().join(",");
-  const key = [...win.document.querySelectorAll("key")].find(node => (node.getAttribute("key") ?? "").toUpperCase() === letter &&
-    (node.getAttribute("modifiers") ?? "").split(/[,\s]+/).filter(Boolean).sort().join(",") === wanted && !node.hasAttribute("disabled"));
-  const command = key?.getAttribute("command");
-  const target = command ? win.document.getElementById(command) : key;
-  if (!target) return false;
-  if (command) target.doCommand();
-  else key.dispatchEvent(new win.Event("command"));
-  return true;
-}
-
 /** ⌘K → Scan Text on Screen, the sidebar's More menu and ⇧⌘2 anywhere:
  * you drag over part of the screen and Lima reads the text there, on this
  * Mac. The first time, it explains Screen Recording before macOS asks. */
@@ -1839,8 +1998,6 @@ export const LimaSearchPanel = {
 
   /** A global shortcut you pressed (the runtime's `ui.*Open` events). */
   summon(win, { event, data } = {}) {
-    // ⌥⌘V pressed in Lima itself: the keys stay Zen's (split view).
-    if (event === "ui.clipboardOpen" && data?.limaFront && runZenKey(win, "V", "accel,alt")) return "zen";
     lazy.LimaFocusGuard.permit();
     win.focus();
     if (event === "ui.extractOpen") {
@@ -1883,7 +2040,7 @@ export const LimaSearchPanel = {
       }
     }
     // Lima's global shortcuts (the runtime's shortcut helper), handled in
-    // the front Lima window: ⌘Space opens Lima Search, ⌥⌘V clipboard
+    // the front Lima window: ⌘Space opens Lima Search, ⌃⌘V clipboard
     // history and ⇧⌘2 reads text from the screen. You pressed a Lima
     // shortcut, so its window may come forward (LimaFocusGuard).
     if (!win.limaClipboardListener && !lazy.PrivateBrowsingUtils.isWindowPrivate(win)) {

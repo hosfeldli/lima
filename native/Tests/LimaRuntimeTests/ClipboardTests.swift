@@ -1,3 +1,4 @@
+import Carbon
 import Foundation
 import Testing
 import LimaStorage
@@ -54,6 +55,14 @@ struct ClipboardTests {
         #expect(ClipboardShortcut.parse("shift+e") == nil, "plain typing is never a global shortcut")
         #expect(ClipboardShortcut.parse("cmd+shift") == nil)
         #expect(ClipboardShortcut.parse("cmd+a+b") == nil, "one key per shortcut")
+    }
+
+    @Test func clipboardHistoryIsControlCommandV() {
+        let keys = ClipboardShortcut.parse(ClipboardShortcut.clipboardSpec)
+        #expect(keys?.0 == UInt32(kVK_ANSI_V) && keys?.1 == UInt32(cmdKey | controlKey), "⌃⌘V, not Zen's ⌥⌘V or plain-text ⇧⌘V")
+        #expect(ClipboardShortcut.isClipboardKeys("cmd+ctrl+v"))
+        #expect(!ClipboardShortcut.isClipboardKeys("alt+cmd+v"))
+        #expect(!ClipboardShortcut.isClipboardKeys("cmd+shift+v"))
     }
 
     @Test func searchShortcutAcceptsSpace() {

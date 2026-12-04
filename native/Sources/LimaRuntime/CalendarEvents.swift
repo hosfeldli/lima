@@ -87,5 +87,70 @@ extension Runtime {
             try Self.requireLocalSettings(context)
             return try JSONValue.from(Self.calendarEvents())
         }
+        // A reminder in the Reminders app (⌘K: Remind Me About This Tab).
+        // You asked for it, so macOS's prompt may show the first time.
+        register("reminders.add") { params, context in
+            try Self.requireLocalSettings(context)
+            let store = EKEventStore()
+            if EKEventStore.authorizationStatus(for: .reminder) == .notDetermined { _ = try? await store.requestFullAccessToReminders() }
+            guard EKEventStore.authorizationStatus(for: .reminder) == .fullAccess, let list = store.defaultCalendarForNewReminders() else {
+                throw BridgeError(.notAuthorized, "Lima can't add reminders. Allow it in System Settings → Privacy & Security → Reminders.")
+            }
+            let reminder = EKReminder(eventStore: store)
+            reminder.calendar = list
+            reminder.title = String(try params.string("title").prefix(300))
+            reminder.notes = params.optionalString("notes").map { String($0.prefix(4000)) }
+            if let link = params.optionalString("url"), let url = URL(string: link), ["http", "https"].contains(url.scheme) { reminder.url = url }
+            if let due = params?["due"]?.doubleValue {
+                let date = Date(timeIntervalSince1970: due / 1000)
+                reminder.dueDateComponents = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+                reminder.addAlarm(EKAlarm(absoluteDate: date))
+            }
+            try store.save(reminder, commit: true)
+            return .object(["title": .string(reminder.title), "list": .string(list.title)])
+        }
+        // An event from text that names a time ("lunch Friday at 1pm"),
+        // in your default calendar.
+        register("calendar.addEvent") { params, context in
+            try Self.requireLocalSettings(context)
+            let text = String(try params.string("text").prefix(2000))
+            guard let when = Self.eventTime(in: text) else {
+                throw BridgeError(.badRequest, "There's no date or time in that text.")
+            }
+            let store = EKEventStore()
+            if EKEventStore.authorizationStatus(for: .event) == .notDetermined { _ = try? await store.requestFullAccessToEvents() }
+            let status = EKEventStore.authorizationStatus(for: .event)
+            guard status == .fullAccess || status == .writeOnly, let calendar = store.defaultCalendarForNewEvents else {
+                throw BridgeError(.notAuthorized, "Lima can't add events. Allow it in System Settings → Privacy & Security → Calendars.")
+            }
+            let event = EKEvent(eventStore: store)
+            event.calendar = calendar
+            event.title = String((params.optionalString("title") ?? when.title).prefix(200))
+            event.startDate = when.start
+            event.endDate = when.start.addingTimeInterval(when.duration)
+            event.isAllDay = when.allDay
+            if let link = params.optionalString("url"), let url = URL(string: link), ["http", "https"].contains(url.scheme) { event.url = url }
+            event.notes = text
+            try store.save(event, span: .thisEvent, commit: true)
+            return .object(["title": .string(event.title), "startsAt": .number(when.start.timeIntervalSince1970 * 1000), "calendar": .string(calendar.title)])
+        }
+    }
+
+    /// The first date in `text` (Foundation's data detector), with a title
+    /// from the rest of the text: an hour long, or all day without a time.
+    static func eventTime(in text: String, now: Date = Date()) -> (start: Date, duration: TimeInterval, allDay: Bool, title: String)? {
+        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue),
+              let match = detector.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)), let date = match.date,
+              let range = Range(match.range, in: text) else { return nil }
+        let phrase = text[range].lowercased()
+        let hasTime = phrase.range(of: #"\d(:\d\d)?\s*(am|pm|a\.m\.|p\.m\.)|\d:\d\d|\bnoon\b|\bmidnight\b|\bat\s+\d"#, options: .regularExpression) != nil
+        var title = text.replacingCharacters(in: range, with: " ")
+            .replacingOccurrences(of: #"\s+(on|at|by)\s*$"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))
+        if title.isEmpty { title = "Event" }
+        let start = hasTime ? date : Calendar.current.startOfDay(for: date)
+        let duration = match.duration > 0 ? match.duration : hasTime ? 3600 : 86400
+        return (start, duration, !hasTime, String(title.split(separator: "\n").first ?? "Event").trimmingCharacters(in: .whitespaces))
     }
 }

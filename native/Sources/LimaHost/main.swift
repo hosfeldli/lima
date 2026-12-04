@@ -14,6 +14,13 @@ case "--stdio":
     StdioRelay.run()
 case "mcp":
     MCPServer.run()
+case "color-pick":
+    ColorPicker.run()
+case "shortcut":
+    await ShortcutsHost.runCommand(Array(arguments.dropFirst()))
+case nil where Bundle.main.bundleIdentifier?.hasSuffix(".helper") == true:
+    // macOS started the helper app to run an Apple Shortcuts action.
+    ShortcutsHost.runApp()
 case "chunk-manifest":
     // Release tooling: lima-host chunk-manifest <Lima.app> <out-directory>
     guard arguments.count == 3 else { print("usage: lima-host chunk-manifest <app> <out>"); exit(64) }

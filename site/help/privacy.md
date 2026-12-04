@@ -10,7 +10,7 @@ Lima keeps your browsing, notes and bookmarks on your Mac. It has no accounts, n
 | --- | --- | --- |
 | Notes and their history | Until you delete them | The Notebook |
 | Browsing Rewind, with thumbnails | 30 days | **Thumbnails** and **Clear** in Browsing Rewind |
-| Clipboard history (off until you turn it on) | 7 days by default | Settings → Privacy & Security → Clipboard history |
+| Clipboard history (off until you turn it on; open it with ⌃⌘V) | 7 days by default | Settings → Privacy & Security → Clipboard history |
 | What connected apps did | 30 days | Settings → Integrations → the app → Activity |
 | Automations and their last 20 runs | Until you delete them | Settings → Integrations → Automations |
 | What your Gmail and Calendar tabs showed (off until you turn it on) | In memory, until you turn it off or quit | Settings → Integrations → Google Mail & Calendar |
