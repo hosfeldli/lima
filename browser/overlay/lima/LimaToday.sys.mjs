@@ -274,6 +274,8 @@ export const LimaToday = {
       case "googleClient": { const state = await lazy.LimaGoogleAccount.setClient(payload ?? {}); broadcast(); return state; }
       case "googleSignIn": { const state = await lazy.LimaGoogleAccount.signIn(win); broadcast(); return state; }
       case "googleSignOut": { const state = await lazy.LimaGoogleAccount.signOut(); broadcast(); return state; }
+      // Sign in with Google through gws (Lima installs and runs it).
+      case "googleCLI": { const state = await lazy.LimaGoogleAccount.cli(win, String(payload?.action ?? "status")); broadcast(); return state; }
     }
     throw new Error("Unknown Today request.");
   },

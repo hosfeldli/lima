@@ -192,8 +192,10 @@ export function googleSettings() {
     };
     const id = el("input", { type: "text", value: account.clientId ?? "", placeholder: "1234-abc.apps.googleusercontent.com", "aria-label": "Google client ID", spellcheck: "false" });
     const secret = el("input", { type: "password", placeholder: account.hasSecret ? "Saved" : "Client secret (optional)", "aria-label": "Google client secret", autocomplete: "off" });
-    const client = el("details", { class: "google-client", open: !account.configured || undefined },
-      el("summary", { text: "Use your own Google client" }),
+    // Advanced: your own Google client (OAuth) instead of Google's tool.
+    const client = el("details", { class: "google-client google-advanced" },
+      el("summary", { text: "Advanced" }),
+      el("p", { class: "muted", text: "Sign in with your own Google client (OAuth) instead of Google's tool." }),
       el("p", { class: "muted", text: account.clientFromEnvironment
         ? "Lima is using the client from LIMA_GOOGLE_CLIENT_ID."
         : "Lima doesn't come with a Google client. Create a Desktop app client in Google Cloud (it's free), then paste its ID and secret here. Google treats a desktop client's secret as public." },
@@ -204,17 +206,60 @@ export function googleSettings() {
         el("button", { type: "button", class: "ghost", onclick: act("googleClient", null) }, "Save"),
         account.clientId ? el("button", { type: "button", class: "ghost", onclick: act("googleClient", { id: "" }) }, "Remove") : null));
     // Save reads the fields when clicked.
-    client.querySelector("button").onclick = event => act("googleClient", { id: id.value, secret: secret.value })(event);
+    client.querySelector(".row button").onclick = event => act("googleClient", { id: id.value, secret: secret.value })(event);
+    // Your own client lives under Advanced, with its own sign-in.
+    if (account.configured && !account.signedIn) {
+      client.append(el("div", { class: "row" }, el("button", { type: "button", class: "ghost",
+        onclick: act("googleSignIn", null, "Finish signing in in the Google tab…") }, account.signingIn ? "Signing In…" : "Sign In with This Client…")));
+    }
     const words = account.signedIn
-      ? `Signed in${account.account ? ` as ${account.account}` : ""}. Lima asks Google for your unread count, newest messages' senders and subjects, and your next events, only while Lima is open.`
-      : account.configured ? "Sign in so the badges and Today work without Gmail or Calendar open. Until then, Lima reads your open tabs."
-      : "Lima reads your open tabs. Add your own Google client below to sign in instead.";
+      ? `Signed in${account.account ? ` as ${account.account}` : ""}. Lima asks Google for your unread count, newest messages' senders and subjects, and your next events, only while Lima is open, and only reads.`
+      : "Sign in so the badges and Today work without Gmail or Calendar open. Until then, Lima reads your open tabs.";
     const button = account.signedIn
       ? el("button", { type: "button", class: "ghost", onclick: act("googleSignOut") }, "Sign Out")
-      : account.configured ? el("button", { type: "button", class: "primary", onclick: act("googleSignIn", null, "Finish signing in in the Google tab…") }, account.signingIn ? "Signing In…" : "Sign In with Google…") : null;
+      : el("button", { type: "button", class: "primary google-sign-in", onclick: () => signInSheet() }, "Sign in with Google");
     return el("div", { class: "google-account" },
       el("div", { class: "settings-link-row" }, el("span", {}, el("strong", { text: "Google account" }), el("small", { class: "muted", text: account.error ? `${account.error} ${words}` : words })), button),
-      account.signedIn ? null : client);
+      sheet, account.signedIn && account.via !== "oauth" ? null : client);
+  }
+
+  /** The small sheet that tracks signing in through gws: getting Google's
+   * tool (with progress), "Waiting for Google…", then a check mark and the
+   * account. Cancel and Try Again; nothing to copy or type. */
+  const sheet = el("div", { class: "google-sheet", role: "dialog", "aria-label": "Sign in with Google", hidden: true });
+  let sheetDone = null;
+  function showSheet(state, { text = "", detail = "", progress = null } = {}) {
+    sheet.hidden = false;
+    sheet.dataset.state = state;
+    const glyph = state === "done" ? icon("check") : state === "failed" ? null : el("span", { class: "google-sheet-spinner", "aria-hidden": "true" });
+    const bar = progress === null ? null : el("progress", { max: "1", value: String(Math.max(0, Math.min(1, progress))), "aria-label": "Downloading" });
+    const cancel = el("button", { type: "button", class: "ghost", onclick: async () => {
+      sheet.hidden = true;
+      await ask("googleCLI", { action: "cancel" }).catch(() => {});
+      paint().catch(() => {});
+    } }, "Cancel");
+    const again = el("button", { type: "button", class: "primary", onclick: () => signInSheet() }, "Try Again");
+    sheet.replaceChildren(
+      el("div", { class: "google-sheet-line" }, glyph, el("span", {}, el("strong", { text }), detail ? el("small", { class: "muted", text: detail }) : null)),
+      bar,
+      state === "done" ? null : el("div", { class: "row" }, state === "failed" ? again : null, cancel));
+  }
+  async function signInSheet() {
+    clearTimeout(sheetDone);
+    status.textContent = "";
+    try {
+      const cli = await ask("googleCLI", { action: "status" });
+      if (!cli?.installed) {
+        showSheet("installing", { text: "Getting Google's sign-in tool…", detail: "Once, about 15 MB.", progress: 0 });
+        await ask("googleCLI", { action: "install" });
+      }
+      showSheet("waiting", { text: "Waiting for Google…", detail: "Finish signing in in the Google tab Lima opened." });
+      await ask("googleCLI", { action: "signIn" });
+    } catch (error) {
+      const text = errorText(error);
+      showSheet("failed", { text: "Couldn't sign in", detail: /no sign-in client/i.test(text)
+        ? `${text} Use your own Google client under Advanced, or keep reading your open tabs.` : text });
+    }
   }
 
   async function paint() {
@@ -241,7 +286,23 @@ export function googleSettings() {
       status);
   }
   paint().then(() => reveal(root, "google")).catch(error => { status.textContent = errorText(error); root.append(status); });
-  const off = onEvent(message => { if (message.event === "today.changed") paint().catch(() => {}); });
+  const off = onEvent(message => {
+    if (message.event === "today.changed") paint().catch(() => {});
+    if (message.event === "google.cli.progress" && sheet.dataset.state === "installing") {
+      const { received = 0, total = 0 } = message.data ?? {};
+      sheet.querySelector("progress")?.setAttribute("value", String(total > 0 ? received / total : 0));
+    }
+    if (message.event === "google.cli.signedIn" && !sheet.hidden) {
+      const result = message.data ?? {};
+      if (result.signedIn) {
+        showSheet("done", { text: result.account ? `Signed in as ${result.account}` : "Signed in", detail: "Lima reads Gmail and Calendar; it never sends or changes anything." });
+        sheetDone = setTimeout(() => { sheet.hidden = true; }, 2500);
+      } else {
+        showSheet("failed", { text: "Couldn't sign in", detail: result.error ?? "Google didn't finish signing in." });
+      }
+      paint().catch(() => {});
+    }
+  });
   window.addEventListener("pagehide", off, { once: true });
   return root;
 }

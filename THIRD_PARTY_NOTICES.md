@@ -25,6 +25,10 @@ Lima is open source under the [Mozilla Public License 2.0](LICENSE). It includes
 
 ProseMirror and its dependencies are © Marijn Haverbeke and others. Their full MIT notices head the vendored bundle, which `browser/scripts/vendor_prosemirror.sh` builds from the lockfile in `browser/vendor/prosemirror/` (see [Notes editor](docs/architecture/notes-editor.md)). `browser/vendor-assets.json` pins its digest.
 
+## Apache License 2.0
+
+Google Workspace CLI (`gws`) 0.22.5, https://github.com/googleworkspace/cli, © Google LLC, is shipped unmodified in Lima.app (Contents/Resources/gws, with its LICENSE) under the Apache License, Version 2.0: https://www.apache.org/licenses/LICENSE-2.0
+
 ## MIT License
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:

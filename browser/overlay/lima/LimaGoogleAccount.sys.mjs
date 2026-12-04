@@ -3,6 +3,13 @@
  * Calendar open in a tab. Reading your open tabs (LimaGoogleEssentials)
  * stays the fallback, and the only way when you don't sign in.
  *
+ * The default is Google's own command-line tool, `gws`, run entirely by
+ * Lima (native GoogleCLI.swift): Sign in with Google installs it if needed,
+ * runs `gws auth login` in the background and opens Google's page in a Lima
+ * tab; Lima then runs only fixed, read-only Gmail and Calendar commands.
+ * Sign Out runs `gws auth logout`. Nothing to copy, no Terminal.
+ *
+ * Under Advanced, OAuth with your own Google client stays available:
  * OAuth 2.0 for installed apps: PKCE, a loopback redirect to a one-off
  * listener on 127.0.0.1, and Google's page in an ordinary Lima tab, so you
  * sign in where your Google session already is. Read-only scopes
@@ -38,6 +45,9 @@ let reading = null;  // { mail, calendar, at }
 let fetching = null;
 let pending = null;  // a sign-in in progress: { cancel }
 let lastError = null;
+let cliState = null;   // gws: { installed, signedIn, account, ... } from the runtime
+let cliAt = 0;
+let cliTab = null;     // Google's sign-in page, opened for gws
 
 function automated() {
   let running = Cu.isInAutomation;
@@ -170,15 +180,79 @@ async function profile() {
   try { return (await getJSON(`${endpoints().gmail}/profile`))?.emailAddress ?? null; } catch { return null; }
 }
 
+async function cliStatus(force = false) {
+  if (!force && cliState && Date.now() - cliAt < 30_000) return cliState;
+  try { cliState = await lazy.LimaBridge.request("google.cli.status"); } catch { cliState = { installed: false }; }
+  cliAt = Date.now();
+  return cliState;
+}
+
+/** gws finished signing in (or didn't): tidy Google's tab away. */
+let cliWatching = false;
+function watchCLI() {
+  if (cliWatching) return;
+  cliWatching = true;
+  lazy.LimaBridge.onEvent(message => {
+    if (message.event !== "google.cli.signedIn") return;
+    cliState = message.data;
+    cliAt = Date.now();
+    reading = null;
+    lastError = message.data?.error ?? null;
+    if (message.data?.signedIn) Services.prefs.setBoolPref("lima.google.enabled", true);
+    const tab = cliTab;
+    cliTab = null;
+    lazy.setTimeout(() => {
+      if (tab && !tab.closing && tab.isConnected) tab.ownerDocument.defaultView.gBrowser.removeTab(tab);
+    }, 1500);
+  });
+}
+
 export const LimaGoogleAccount = {
+  /** Sign in with Google through gws: "status", "install", "signIn",
+   * "cancel" or "signOut". Progress and the result arrive as runtime
+   * events (google.cli.progress, google.cli.signedIn) on Lima's pages. */
+  async cli(win, action) {
+    watchCLI();
+    switch (action) {
+      case "status": return cliStatus(true);
+      case "install": cliState = await lazy.LimaBridge.request("google.cli.install"); cliAt = Date.now(); return cliState;
+      case "signIn": {
+        if (!(await cliStatus(true))?.installed) await this.cli(win, "install");
+        lastError = null;
+        const { url } = await lazy.LimaBridge.request("google.cli.signIn");
+        // Google's own page, in a Lima tab, where your Google session already is.
+        if (!/^https:\/\/accounts\.google\.com\//.test(url)) throw new Error("Google's tool gave an unexpected address.");
+        if (cliTab && !cliTab.closing && cliTab.isConnected) win.gBrowser.removeTab(cliTab);
+        cliTab = openSignInTab(win, url);
+        return { ...(await cliStatus(true)), signingIn: true };
+      }
+      case "cancel": {
+        await lazy.LimaBridge.request("google.cli.cancel").catch(() => {});
+        if (cliTab && !cliTab.closing && cliTab.isConnected) win.gBrowser.removeTab(cliTab);
+        cliTab = null;
+        return cliStatus(true);
+      }
+      case "signOut": {
+        cliState = await lazy.LimaBridge.request("google.cli.signOut");
+        cliAt = Date.now();
+        reading = null;
+        return cliState;
+      }
+    }
+    throw new Error("Unknown Google action.");
+  },
+
   /** What Settings shows. */
   async status() {
     const saved = await loadTokens();
     const client = googleClient();
+    const cli = await cliStatus();
     return {
+      cli,
       configured: !!client, clientFromEnvironment: !!client?.fromEnvironment,
       clientId: Services.prefs.getStringPref(GOOGLE_CLIENT_PREFS.id, ""), hasSecret: !!Services.prefs.getStringPref(GOOGLE_CLIENT_PREFS.secret, ""),
-      signedIn: !!saved, account: saved?.account ?? null, services: saved ? grantedServices(saved.scope) : null,
+      signedIn: !!saved || !!cli?.signedIn, account: saved?.account ?? (cli?.signedIn ? cli.account : null) ?? null,
+      via: saved ? "oauth" : cli?.signedIn ? "gws" : null, services: saved ? grantedServices(saved.scope) : null,
       signingIn: !!pending, error: lastError,
       readAt: reading?.at ?? null,
     };
@@ -237,6 +311,7 @@ export const LimaGoogleAccount = {
 
   /** Revokes Lima's access at Google and forgets the tokens. */
   async signOut() {
+    if (!(await loadTokens()) && (await cliStatus())?.signedIn) return this.cli(null, "signOut");
     const saved = await loadTokens();
     reading = null;
     lastError = null;
@@ -253,7 +328,25 @@ export const LimaGoogleAccount = {
    * minutes. Returns null when not signed in or Google can't be reached,
    * so callers fall back to reading tabs. */
   async reading({ force = false } = {}) {
-    if (!(await loadTokens())) return null;
+    if (!(await loadTokens())) {
+      // Signed in through gws: the same readings from Lima's fixed commands.
+      if (!(await cliStatus())?.signedIn) return null;
+      if (!force && reading && Date.now() - reading.at < FRESH_MS) return reading;
+      fetching ??= (async () => {
+        const account = cliState.account ?? null;
+        try {
+          const answer = await lazy.LimaBridge.request("google.cli.read");
+          reading = { mail: answer.label ? readInbox(answer.label, answer.messages ?? [], account) : null,
+            calendar: answer.events ? readEvents(answer.events, account) : null, at: Date.now() };
+          return reading;
+        } catch (error) {
+          // Signed out at Google: say so in Settings, and read tabs again.
+          if (error.code === "not_authorized") { cliState = { ...cliState, signedIn: false }; lastError = error.message; }
+          return null;
+        }
+      })().finally(() => { fetching = null; });
+      return fetching;
+    }
     if (!force && reading && Date.now() - reading.at < FRESH_MS) return reading;
     fetching ??= (async () => {
       const base = endpoints();

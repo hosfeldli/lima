@@ -22,18 +22,22 @@ Lima gets these one of two ways.
 
 **From your open tabs** (no sign-in). Lima reads what your Gmail and Calendar tabs already show, on your Mac. Keep them as **Essentials** (right-click a tab → Add to Essentials) and Lima keeps them loaded so the count stays current. Any open Gmail or Calendar tab works too; Lima reads it as it is and never wakes it.
 
-**By signing in to Google.** Then the badges, the reminder and Today work without Gmail or Calendar open. Choose **Sign In with Google…**: Google's sign-in opens in a Lima tab, you allow Lima to read your mail's headers and your calendar's events, and the tab closes. Lima asks only for read-only access: it sees senders, subjects and labels but never the text of your messages, and it can't send, delete or change anything. While Lima is open it asks Google for your unread count, newest messages and next events, at most every two minutes; it never runs in the background. The sign-in is kept in your Mac's Keychain. **Sign Out** revokes Lima's access at Google and deletes it. You can also remove Lima from your Google Account's security settings at any time.
+**By signing in to Google.** Then the badges, the reminder and Today work without Gmail or Calendar open. Choose **Sign in with Google**. Lima uses Google's own command-line tool, `gws`, and does all the work itself: it comes with Lima (or Lima downloads it once, with a progress bar, if your copy doesn't have it), Lima starts its sign-in in the background, and Google's page opens in a Lima tab. A small sheet says **Waiting for Google…**, then shows a check mark and your account, and the tab closes. There's nothing to copy and no Terminal. **Cancel** stops it; **Try Again** starts over.
+
+Lima runs only a few fixed, read-only commands: your inbox's unread count, your newest messages' senders and subjects, and your next two days of events. It never sees the text of your messages and can't send, delete or change anything. While Lima is open it asks at most every two minutes; it never runs in the background. `gws` keeps its sign-in where it always does, encrypted with a key in your Mac's keychain, so if you already use `gws` in Terminal, Lima is already signed in. **Sign Out** runs `gws auth logout`. You can also remove access from your Google Account's security settings at any time.
+
+`gws` itself needs a Google sign-in client on your Mac. If it has none yet, the sheet says so: set one up for `gws` (its `gws auth setup`), or use your own client under **Advanced** below.
 
 Either way, the readings are kept in memory only, and forgotten when you turn the connection off or quit Lima.
 
-## Sign in with your own Google client
-Lima doesn't come with a Google client of its own, so to sign in you create one. It's free and takes a few minutes:
+## Sign in with your own Google client (Advanced)
+Instead of `gws`, Lima can sign in with OAuth using a Google client you create. It's under **Advanced** in the Google card. It's free and takes a few minutes:
 
 1. Open the [Google Cloud console](https://console.cloud.google.com/) and create a project (or pick one).
 2. In **APIs & Services → Library**, enable the **Gmail API** and the **Google Calendar API**.
 3. In **APIs & Services → OAuth consent screen** (Google Auth Platform), set the app up as **External**, add yourself as a **test user**, and add the scopes `gmail.metadata` and `calendar.events.readonly`.
 4. In **APIs & Services → Credentials**, choose **Create Credentials → OAuth client ID**, application type **Desktop app**.
-5. Copy the **Client ID** and **Client secret** into Settings → Integrations → Google Mail & Calendar → **Use your own Google client**, then choose **Save** and **Sign In with Google…**.
+5. Copy the **Client ID** and **Client secret** into Settings → Integrations → Google Mail & Calendar → **Advanced**, then choose **Save** and **Sign In with This Client…**.
 
 Google treats a desktop app's client secret as public, so it's kept as an ordinary setting. Developers can set `LIMA_GOOGLE_CLIENT_ID` and `LIMA_GOOGLE_CLIENT_SECRET` in Lima's environment instead. While the app is in testing, Google may ask you to sign in again every week.
 
