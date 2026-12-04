@@ -41,11 +41,16 @@ FORBIDDEN = (
     "com.apple.security.cs.disable-executable-page-protection",
 )
 DISABLE_LIBRARY_VALIDATION = "com.apple.security.cs.disable-library-validation"
+# Camera, microphone and location for websites you allow. Without one of
+# these on both the launcher and the engine, macOS refuses that device
+# silently (no prompt, no error), so `verify` fails the build without them.
 MEDIA_ENTITLEMENTS = {
     "com.apple.security.device.camera": True,
     "com.apple.security.device.audio-input": True,
+    "com.apple.security.personal-information.location": True,
 }
-MEDIA_USAGE_KEYS = ("NSCameraUsageDescription", "NSMicrophoneUsageDescription")
+MEDIA_USAGE_KEYS = ("NSCameraUsageDescription", "NSMicrophoneUsageDescription",
+                    "NSLocationUsageDescription", "NSLocationWhenInUseUsageDescription")
 
 # Lima's own executables (relative to Lima.app).
 LIMA_ENTITLEMENTS = {
@@ -57,6 +62,8 @@ LIMA_ENTITLEMENTS = {
     },
     # lima-host again, as a background-only app for the hotkey helpers.
     "Contents/MacOS/lima-helper.app/Contents/MacOS/lima-host": {},
+    # Google's gws (Apache-2.0), which Sign in with Google runs: no entitlements.
+    "Contents/Resources/gws/gws": {},
     # "Save to Lima" in other apps' Share menus. macOS loads only sandboxed
     # extensions; this one may write exactly one folder, where Lima's runtime
     # picks up what you shared (native/Sources/LimaShareDrop).

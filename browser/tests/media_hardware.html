@@ -10,10 +10,11 @@
   video { display: block; width: 100%; max-height: 460px; margin-top: 1rem; border-radius: 8px; }
 </style>
 <main>
-  <h1>Test camera, microphone or screen sharing</h1>
+  <h1>Test camera, microphone, screen sharing or location</h1>
   <p>The preview stays in this tab. Capture stops after 20 seconds or when you click Stop.</p>
   <button id="request">Test Camera and Microphone</button>
   <button id="screen">Test Screen Sharing</button>
+  <button id="location">Test Location</button>
   <button id="stop" disabled>Stop</button>
   <p id="status" role="status">Ready.</p>
   <video aria-label="Capture preview" muted playsinline hidden></video>
@@ -67,6 +68,21 @@ async function start(capture, label) {
 devices.onclick = () => start(() => navigator.mediaDevices.getUserMedia({ audio: true, video: true }), "Camera and microphone are on.");
 screen.onclick = () => start(() => navigator.mediaDevices.getDisplayMedia({ video: true }), "Screen sharing is on.");
 stopButton.onclick = () => stop();
+// Location goes through macOS's Core Location (Lima's location entitlement).
+document.getElementById("location").onclick = () => {
+  document.body.dataset.result = "pending";
+  status.textContent = "Waiting for permission…";
+  navigator.geolocation.getCurrentPosition(
+    position => {
+      document.body.dataset.result = "allowed";
+      status.textContent = `Location is on: within ${Math.round(position.coords.accuracy)} m.`;
+    },
+    error => {
+      document.body.dataset.result = ["", "PermissionDenied", "PositionUnavailable", "Timeout"][error.code] ?? "error";
+      status.textContent = `${error.message || "Location failed"}. Check the site and macOS permissions, then try again.`;
+    },
+    { timeout: 20000 });
+};
 addEventListener("pagehide", () => { closing = true; stop(); });
 addEventListener("pageshow", () => { closing = false; });
 </script>
