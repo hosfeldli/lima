@@ -73,16 +73,20 @@ private final class MCPNoRedirects: NSObject, URLSessionTaskDelegate {
 }
 
 actor MCPClient {
-    private static let versions = ["2025-11-25", "2025-06-18", "2025-03-26"]
+    /// 2026-07-28 is stateless: no handshake or session, and every request
+    /// carries the version in `_meta`. Older servers start with `initialize`.
+    static let modernVersion = "2026-07-28"
+    static let versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
     private static let maximumResponseBytes = 1_000_000
     private let endpoint: URL?
     private let token: String?
     private let transport: URLSession?
     private let stdio: MCPStdio?
-    private var protocolVersion: String?
+    private(set) var protocolVersion: String?
     private var sessionID: String?
+    private var modern: Bool { protocolVersion == Self.modernVersion }
 
-    init(endpoint: URL, token: String? = nil) {
+    init(endpoint: URL, token: String? = nil, timeout: TimeInterval = 60) {
         self.endpoint = endpoint
         self.token = token
         self.stdio = nil
@@ -91,9 +95,39 @@ actor MCPClient {
         config.httpCookieStorage = nil
         config.urlCredentialStorage = nil
         config.urlCache = nil
-        config.timeoutIntervalForRequest = 25
-        config.timeoutIntervalForResource = 60
+        config.timeoutIntervalForRequest = min(25, timeout)
+        config.timeoutIntervalForResource = timeout
         transport = URLSession(configuration: config, delegate: MCPNoRedirects(), delegateQueue: nil)
+    }
+
+    static var clientInfo: JSONValue { .object(["name": .string("Lima"), "version": .string(limaRuntimeVersion)]) }
+
+    /// A modern request's `_meta`: version, identity and capabilities.
+    static func modernMeta() -> [String: JSONValue] {
+        ["io.modelcontextprotocol/protocolVersion": .string(modernVersion),
+         "io.modelcontextprotocol/clientInfo": clientInfo,
+         "io.modelcontextprotocol/clientCapabilities": .object([:])]
+    }
+
+    /// Starts talking to the server. Over HTTP Lima first asks
+    /// `server/discover`; a server that answers with 2026-07-28 is used
+    /// statelessly, anything else (an error, no answer) gets the handshake.
+    func connect() async throws -> JSONValue {
+        if stdio == nil, let discovered = try? await discover() { return discovered }
+        return try await initialize()
+    }
+
+    private func discover() async throws -> JSONValue {
+        let reply = try await exchange(method: "server/discover", params: ["_meta": .object(Self.modernMeta())], id: UUID().uuidString, probe: true)
+        guard let result = reply["result"], reply["error"] == nil,
+              result["supportedVersions"]?.arrayValue?.contains(.string(Self.modernVersion)) == true else {
+            throw BridgeError(.badRequest, "The server doesn't speak MCP \(Self.modernVersion).")
+        }
+        protocolVersion = Self.modernVersion
+        var info = result.objectValue ?? [:]
+        info["protocolVersion"] = .string(Self.modernVersion)
+        info["serverInfo"] = result["_meta"]?["io.modelcontextprotocol/serverInfo"] ?? info["serverInfo"] ?? .null
+        return .object(info)
     }
 
     init(stdio: MCPStdio) {
@@ -107,7 +141,7 @@ actor MCPClient {
         let info = try await call("initialize", [
             "protocolVersion": .string(Self.versions[0]),
             "capabilities": .object([:]),
-            "clientInfo": .object(["name": .string("Lima"), "version": .string(limaRuntimeVersion)]),
+            "clientInfo": Self.clientInfo,
         ])
         guard let version = info["protocolVersion"]?.stringValue, Self.versions.contains(version) else {
             throw BridgeError(.badRequest, "The server chose an MCP protocol version Lima does not support.")
@@ -119,15 +153,28 @@ actor MCPClient {
 
     func call(_ method: String, _ params: [String: JSONValue] = [:], id: String = UUID().uuidString) async throws -> JSONValue {
         do {
+            var params = params
+            if modern {
+                var meta = params["_meta"]?.objectValue ?? [:]
+                meta.merge(Self.modernMeta()) { _, lima in lima }
+                params["_meta"] = .object(meta)
+            }
             let reply = try await exchange(method: method, params: params, id: id)
-            if reply["error"] != nil {
-                let code = reply["error"]?["code"]?.intValue
-                throw BridgeError(.badRequest, "The MCP server rejected " + method + (code.map { " (\($0))." } ?? "."))
+            if let error = reply["error"] {
+                let code = error["code"]?.intValue
+                let message = error["message"]?.stringValue.map { ": " + String($0.prefix(200)) } ?? ""
+                throw BridgeError(.badRequest, "The MCP server rejected " + method + (code.map { " (\($0))" } ?? "") + message)
             }
             guard let result = reply["result"] else { throw BridgeError(.badRequest, "The MCP response has no result.") }
+            // A 2026-07-28 server can pause a call to ask its client for
+            // more input. Lima can't answer those yet.
+            if result["resultType"]?.stringValue == "input_required" {
+                throw BridgeError(.badRequest, "The MCP server asked for more input, which Lima can't give yet.")
+            }
             return result
         } catch where Task.isCancelled {
-            if method != "initialize", stdio == nil {
+            // Modern HTTP servers take a closed stream as the cancellation.
+            if method != "initialize", stdio == nil, !modern {
                 let cancellation = Task {
                     try? await self.exchange(method: "notifications/cancelled", params: ["requestId": .string(id)], id: nil)
                 }
@@ -174,12 +221,28 @@ actor MCPClient {
         return request
     }
 
-    private func exchange(method: String, params: [String: JSONValue], id: String?) async throws -> JSONValue {
+    /// The headers a 2026-07-28 server routes by: the method, and for a
+    /// call or read, what it names.
+    static func routingHeaders(method: String, params: [String: JSONValue]) -> [String: String] {
+        var headers = ["Mcp-Method": method]
+        let name = method == "resources/read" ? params["uri"]?.stringValue : ["tools/call", "prompts/get"].contains(method) ? params["name"]?.stringValue : nil
+        if let name, name.utf8.allSatisfy({ (0x20...0x7e).contains($0) }) { headers["Mcp-Name"] = name }
+        return headers
+    }
+
+    private func exchange(method: String, params: [String: JSONValue], id: String?, probe: Bool = false) async throws -> JSONValue {
         var payload: [String: JSONValue] = ["jsonrpc": .string("2.0"), "method": .string(method), "params": .object(params)]
         if let id { payload["id"] = .string(id) }
         if let stdio { return try await stdio.exchange(.object(payload), id: id) }
         guard let transport, let endpoint else { throw BridgeError(.badRequest, "There is no MCP endpoint for this connection.") }
         var request = requestFor("POST", to: endpoint)
+        if probe {
+            request.setValue(Self.modernVersion, forHTTPHeaderField: "MCP-Protocol-Version")
+            request.timeoutInterval = 8
+        }
+        if modern || probe {
+            for (field, value) in Self.routingHeaders(method: method, params: params) { request.setValue(value, forHTTPHeaderField: field) }
+        }
         if method == "notifications/cancelled" { request.timeoutInterval = 3 }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let body = try JSONEncoder().encode(JSONValue.object(payload))
@@ -245,6 +308,7 @@ private actor MCPConnections {
     private static let collection = "mcp-http-connections"
     private var calls: [String: (connection: String, task: Task<JSONValue, Error>)] = [:]
     private var revoking: Set<String> = []
+    private var circuits: [String: MCPCircuit] = [:]
 
     init(store: EncryptedStore) { self.store = store }
 
@@ -316,6 +380,13 @@ private actor MCPConnections {
         }
     }
 
+    /// Runs one request on a fresh connection to the server: `inspect`
+    /// (its catalog), `tool` (a call), `resource` (a read) or `diagnose`
+    /// (each step, timed, for Settings and ⌘K). Arguments are checked
+    /// against the tool's `inputSchema` first and `structuredContent`
+    /// against its `outputSchema` after. A server that fails three times in
+    /// a row is paused for a while (its circuit opens), so one misbehaving
+    /// server can't hold up ⌘K or an automation.
     func run(_ method: String, params: JSONValue?) async throws -> JSONValue {
         let connectionID = try params.string("id")
         guard let connection = try await store.get(MCPConnection.self, collection: Self.collection, id: connectionID) else {
@@ -324,29 +395,19 @@ private actor MCPConnections {
         guard !revoking.contains(connectionID) else { throw BridgeError(.notAuthorized, "This MCP connection is being removed.") }
         let requestID = params.optionalString("requestId") ?? UUID().uuidString
         guard calls[requestID] == nil else { throw BridgeError(.badRequest, "The MCP request is already running.") }
+        if method != "diagnose" { try circuits[connectionID, default: MCPCircuit()].check(name: connection.name) }
+        // 5 s to 5 min; 75 s unless the caller asks.
+        let timeout = min(max(params?["timeout"]?.doubleValue ?? 75, 5), 300)
         let token = try connection.authenticated ? MCPCredential.read(connection.id) : nil
         let client: MCPClient
         if let endpoint = connection.endpoint {
-            client = MCPClient(endpoint: endpoint, token: token)
+            client = MCPClient(endpoint: endpoint, token: token, timeout: timeout)
         } else if let executable = connection.executable {
             client = MCPClient(stdio: try MCPStdio(executable: executable, arguments: connection.arguments ?? []))
         } else { throw BridgeError(.badRequest, "This connection does not have an endpoint.") }
         let active = Task { () throws -> JSONValue in
             do {
-                let info = try await client.initialize()
-                let output: JSONValue
-                if method == "inspect" {
-                    let capabilities = info["capabilities"]
-                    let tools = try await capabilities?["tools"] == nil ? [] : client.list("tools/list", key: "tools")
-                    let resources = try await capabilities?["resources"] == nil ? [] : client.list("resources/list", key: "resources")
-                    output = .object(["server": info["serverInfo"] ?? .null, "version": info["protocolVersion"] ?? .null,
-                                      "tools": .array(tools), "resources": .array(resources)])
-                } else if method == "tool" {
-                    let name = try params.string("name")
-                    output = try await client.call("tools/call", ["name": .string(name), "arguments": params?["arguments"] ?? .object([:])], id: requestID)
-                } else {
-                    output = try await client.call("resources/read", ["uri": .string(try params.string("uri"))], id: requestID)
-                }
+                let output = try await Self.perform(method, client: client, params: params, requestID: requestID)
                 await client.close()
                 return output
             } catch {
@@ -355,18 +416,161 @@ private actor MCPConnections {
             }
         }
         calls[requestID] = (connectionID, active)
+        let timedOut = MCPServer.Locked(false)
         let deadline = Task {
-            do { try await Task.sleep(for: .seconds(75)); active.cancel() } catch {}
+            do { try await Task.sleep(for: .seconds(timeout)); timedOut.value = true; active.cancel() } catch {}
         }
         defer {
             deadline.cancel()
             calls.removeValue(forKey: requestID)
         }
-        do { return try await active.value }
-        catch is CancellationError { throw BridgeError(.badRequest, "Request cancelled.") }
+        do {
+            let output = try await active.value
+            circuits[connectionID, default: MCPCircuit()].record(success: true)
+            return output
+        } catch is CancellationError {
+            if timedOut.value {
+                circuits[connectionID, default: MCPCircuit()].record(success: false)
+                throw BridgeError(.deadlineExceeded, "\(connection.name) didn't answer within \(Int(timeout)) s.")
+            }
+            throw BridgeError(.badRequest, "Request cancelled.")
+        } catch {
+            if method != "diagnose" { circuits[connectionID, default: MCPCircuit()].record(success: false) }
+            throw error
+        }
+    }
+
+    private static func perform(_ method: String, client: MCPClient, params: JSONValue?, requestID: String) async throws -> JSONValue {
+        switch method {
+        case "diagnose":
+            return await diagnose(client)
+        case "inspect":
+            let info = try await client.connect()
+            let capabilities = info["capabilities"]
+            let tools = capabilities?["tools"] == nil ? [] : try await client.list("tools/list", key: "tools")
+            // Tools are what matter: a server whose resources or prompts
+            // fail still shows its tools, with a warning.
+            var warnings: [JSONValue] = []
+            var resources: [JSONValue] = []
+            var prompts: [JSONValue] = []
+            if capabilities?["resources"] != nil {
+                do { resources = try await client.list("resources/list", key: "resources") }
+                catch { warnings.append(.string("Resources: " + MCPServer.errorText(error))) }
+            }
+            if capabilities?["prompts"] != nil {
+                do { prompts = try await client.list("prompts/list", key: "prompts") }
+                catch { warnings.append(.string("Prompts: " + MCPServer.errorText(error))) }
+            }
+            return .object(["server": info["serverInfo"] ?? .null, "version": info["protocolVersion"] ?? .null,
+                            "tools": .array(tools), "resources": .array(resources), "prompts": .array(prompts),
+                            "warnings": .array(warnings)])
+        case "tool":
+            let info = try await client.connect()
+            let name = try params.string("name")
+            let arguments = params?["arguments"] ?? .object([:])
+            // The server's own description of the tool, to check against.
+            let tool: JSONValue? = info["capabilities"]?["tools"] == nil ? nil
+                : (try? await client.list("tools/list", key: "tools"))?.first { $0["name"]?.stringValue == name }
+            if let schema = tool?["inputSchema"] {
+                let problems = MCPSchema.problems(arguments, schema: schema)
+                if !problems.isEmpty { throw BridgeError(.badRequest, "Check the inputs for \(name): " + problems.joined(separator: "; ") + ".") }
+            }
+            var output = try await client.call("tools/call", ["name": .string(name), "arguments": arguments], id: requestID)
+            if let schema = tool?["outputSchema"], output["isError"]?.boolValue != true {
+                if let structured = output["structuredContent"] {
+                    let problems = MCPSchema.problems(structured, schema: schema)
+                    if !problems.isEmpty, var object = output.objectValue {
+                        object["schemaWarnings"] = .array(problems.map(JSONValue.string))
+                        output = .object(object)
+                    }
+                } else if var object = output.objectValue {
+                    object["schemaWarnings"] = .array([.string("The server described structured results but sent none.")])
+                    output = .object(object)
+                }
+            }
+            return output
+        default:
+            _ = try await client.connect()
+            return try await client.call("resources/read", ["uri": .string(try params.string("uri"))], id: requestID)
+        }
+    }
+
+    /// Each step of reaching the server, with what went wrong where.
+    private static func diagnose(_ client: MCPClient) async -> JSONValue {
+        var steps: [JSONValue] = []
+        func step(_ name: String, _ body: () async throws -> String) async -> Bool {
+            let started = Date()
+            do {
+                let detail = try await body()
+                steps.append(.object(["step": .string(name), "ok": .bool(true), "detail": .string(detail),
+                                      "ms": .number((Date().timeIntervalSince(started) * 1000).rounded())]))
+                return true
+            } catch {
+                steps.append(.object(["step": .string(name), "ok": .bool(false), "detail": .string(MCPServer.errorText(error)),
+                                      "ms": .number((Date().timeIntervalSince(started) * 1000).rounded())]))
+                return false
+            }
+        }
+        var info: JSONValue = .null
+        let connected = await step("Connect") {
+            info = try await client.connect()
+            let server = info["serverInfo"]?["title"]?.stringValue ?? info["serverInfo"]?["name"]?.stringValue ?? "The server"
+            return "\(server) speaks MCP \(info["protocolVersion"]?.stringValue ?? "?")"
+        }
+        if connected {
+            for (key, method, label) in [("tools", "tools/list", "Tools"), ("resources", "resources/list", "Resources"), ("prompts", "prompts/list", "Prompts")] {
+                guard info["capabilities"]?[key] != nil else {
+                    steps.append(.object(["step": .string(label), "ok": .bool(true), "detail": .string("Not offered"), "ms": .number(0)]))
+                    continue
+                }
+                _ = await step(label) {
+                    let items = try await client.list(method, key: key)
+                    if key == "tools" {
+                        let unchecked = items.filter { $0["inputSchema"]?["type"]?.stringValue != "object" }.count
+                        return "\(items.count) offered" + (unchecked > 0 ? ", \(unchecked) without a usable input schema" : "")
+                    }
+                    return "\(items.count) offered"
+                }
+            }
+        }
+        await client.close()
+        return .object(["ok": .bool(steps.allSatisfy { $0["ok"]?.boolValue == true }), "steps": .array(steps),
+                        "version": info["protocolVersion"] ?? .null, "server": info["serverInfo"] ?? .null])
     }
 
     func cancel(_ id: String) { calls[id]?.task.cancel() }
+
+    /// Each connection's circuit, for Settings and diagnostics.
+    func circuit(_ id: String) -> JSONValue { circuits[id, default: MCPCircuit()].state }
+}
+
+/// A connection's circuit breaker: closed while calls succeed; open for a
+/// while after `threshold` failures in a row (one minute, doubling each
+/// time it opens again, at most 15); then one trial call is let through.
+struct MCPCircuit: Sendable {
+    var threshold = 3
+    private(set) var failures = 0
+    private(set) var trips = 0
+    private(set) var openUntil: Date?
+
+    func check(name: String, now: Date = Date()) throws {
+        guard let openUntil, openUntil > now else { return }
+        let wait = Int(openUntil.timeIntervalSince(now).rounded(.up))
+        throw BridgeError(.badRequest, "Lima paused \(name) after \(threshold) failed requests in a row. Try again in \(wait) s, or run Diagnose.")
+    }
+
+    mutating func record(success: Bool, now: Date = Date()) {
+        if success { failures = 0; trips = 0; openUntil = nil; return }
+        failures += 1
+        guard failures >= threshold else { return }
+        openUntil = now.addingTimeInterval(min(60 * pow(2, Double(trips)), 900))
+        trips += 1
+        failures = threshold - 1 // the trial call after the pause reopens it on failure
+    }
+
+    var state: JSONValue {
+        .object(["failures": .number(Double(failures)), "pausedUntil": openUntil.map { .number($0.timeIntervalSince1970 * 1000) } ?? .null])
+    }
 }
 
 extension Runtime {
@@ -389,7 +593,7 @@ extension Runtime {
             try await connections.remove(try params.string("id"))
             return .null
         }
-        for method in ["inspect", "tool", "resource"] {
+        for method in ["inspect", "tool", "resource", "diagnose"] {
             register("mcp.connection." + method) { params, context in
                 try Self.requireLocalSettings(context)
                 return try await connections.run(method, params: params)

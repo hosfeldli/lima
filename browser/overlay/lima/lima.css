@@ -943,6 +943,7 @@
 .lima-form-file input { flex: 1; }
 .lima-form-group { margin: 0; padding: 6px 0 0; border: 0; border-top: 1px solid var(--lima-line); }
 .lima-form-group > legend { padding: 0 6px 0 0; color: var(--lima-ink-2); font-size: 12px; font-weight: 600; }
+.lima-form-choice { display: inline-flex; align-items: center; gap: 6px; margin: 4px 14px 4px 0; font-size: 13px; }
 .lima-form-rows { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
 .lima-form-row { display: flex; align-items: center; gap: 6px; }
 .lima-form-row > .lima-form-field { flex: 1; grid-template-columns: 1fr; }

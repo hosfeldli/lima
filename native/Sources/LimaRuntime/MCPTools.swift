@@ -216,6 +216,12 @@ extension Runtime {
             if let problem = MCPTools.validate(arguments, properties: tool.properties, required: tool.required) {
                 throw BridgeError(.badRequest, "invalid arguments for \(name): \(problem). See the tool's inputSchema.")
             }
+            // A retried call with the same idempotency key gets its first
+            // answer; otherwise the app's rate limit applies.
+            let key = params.optionalString("idempotencyKey")
+            let fingerprint = MCPGuards.fingerprint(name, arguments)
+            if let key, let earlier = try await self.mcpGuards.replay(connection.id, key: key, fingerprint: fingerprint) { return earlier }
+            try await self.mcpGuards.admit(connection.id, changes: !tool.hints.readOnly)
             let call = MCPCall(runtime: self, connection: connection, context: context, tool: name, arguments: arguments?.objectValue ?? [:])
             var entry = MCPActivityEntry(id: UUID().uuidString, connection: connection.id, at: MCPAccess.now(), tool: name,
                                          target: "", result: "done")
@@ -225,7 +231,9 @@ extension Runtime {
                 entry.undo = call.undo
                 await self.mcpAccess.log(entry)
                 self.broadcast("mcp.activity", .object(["connection": .string(connection.id)]))
-                return MCPTools.content(output)
+                let content = MCPTools.content(output)
+                if let key { await self.mcpGuards.remember(connection.id, key: key, fingerprint: fingerprint, result: content) }
+                return content
             } catch {
                 let failure = (error as? BridgeError) ?? BridgeError(.internalError, String(describing: error))
                 entry.target = call.target

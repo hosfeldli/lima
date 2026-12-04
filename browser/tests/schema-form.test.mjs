@@ -164,3 +164,38 @@ test("arrays become repeatable rows", () => {
   form.node.all(node => node.className === "lima-form-remove")[0].click();
   assert.deepEqual(form.read(), { tags: ["ui"] });
 });
+
+test("generated schemas with $defs and multi-select lists become forms", () => {
+  const schema = {
+    type: "object", required: ["trip"],
+    $defs: {
+      Stop: { type: "object", required: ["city"], properties: { city: { type: "string" }, nights: { type: "integer", minimum: 1 } } },
+      Trip: { type: "object", required: ["stops"], properties: { stops: { type: "array", items: { $ref: "#/$defs/Stop" } } } },
+    },
+    properties: {
+      trip: { $ref: "#/$defs/Trip", description: "Where you're going" },
+      seats: { type: "array", items: { enum: ["aisle", "window", "exit"], "x-enumNames": ["Aisle", "Window", "Exit row"] } },
+      loop: { $ref: "#" },
+    },
+  };
+  const { fields, more } = describeSchema(schema);
+  assert.equal(fields[0].kind, "object");
+  assert.equal(fields[0].description, "Where you're going");
+  const stops = fields[0].fields[0];
+  assert.equal(stops.kind, "array");
+  assert.equal(stops.item.kind, "object");
+  assert.deepEqual(stops.item.fields.map(field => field.key), ["city"]);
+  const seats = more.find(field => field.key === "seats");
+  assert.equal(seats.kind, "choices");
+  assert.deepEqual(seats.options.map(option => option.label), ["Aisle", "Window", "Exit row"]);
+  assert.equal(validateValues(schema, { trip: { stops: [{ city: "Oslo" }] }, seats: ["middle"] }).seats, "Choose from the options.");
+
+  const doc = fakeDoc();
+  const form = buildSchemaForm(doc, { type: "object", required: ["seats"], properties: { seats: schema.properties.seats } });
+  doc.root = form.node;
+  const boxes = form.node.all(node => node.localName === "input" && node.attributes.type === "checkbox");
+  assert.equal(boxes.length, 3);
+  boxes[1].checked = true;
+  boxes[2].checked = true;
+  assert.deepEqual(form.read(), { seats: ["window", "exit"] });
+});

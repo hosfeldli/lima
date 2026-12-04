@@ -52,9 +52,12 @@ public enum Daemon {
             guard params?["workspaceToken"] == nil else {
                 throw BridgeError(.notAuthorized, "Workspace authentication has been retired.")
             }
-            let requested: ActionOrigin = params.optionalString("origin") == "browser" ? .browser : .mcp
-            if requested == .browser, !client.peerIsLimaHost {
-                throw BridgeError(.notAuthorized, "The browser origin is reserved for Lima itself.")
+            // Apple Shortcuts run Lima's actions through Lima's own helper
+            // (signed like this runtime); everyone else is an MCP client.
+            let claimed = params.optionalString("origin")
+            let requested: ActionOrigin = claimed == "browser" ? .browser : claimed == "shortcuts" ? .shortcuts : .mcp
+            if requested != .mcp, !client.peerIsLimaHost {
+                throw BridgeError(.notAuthorized, "The \(requested.rawValue) origin is reserved for Lima itself.")
             }
             var session = params.optionalString("session").flatMap { $0.range(of: #"^[0-9A-Fa-f-]{36}$"#, options: .regularExpression) != nil ? $0 : nil }
             var name: String?
@@ -119,6 +122,12 @@ public enum Daemon {
         } catch {
             FileHandle.standardError.write(Data("lima-host: cannot listen on \(paths.socket): \(error)\n".utf8))
             exit(1)
+        }
+        // Apple Shortcuts finds Lima's actions in the helper app; make
+        // sure macOS knows it (a no-op once registered).
+        let helper = URL(fileURLWithPath: CodeTrust.helperBundle)
+        if FileManager.default.fileExists(atPath: helper.appendingPathComponent("Contents/Resources/Metadata.appintents").path) {
+            LSRegisterURL(helper as CFURL, false)
         }
         // A runtime started for a client that never connected stops too.
         stopWhenUnused(after: max(grace, 60))

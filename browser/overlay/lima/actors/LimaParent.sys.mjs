@@ -20,7 +20,7 @@ const ALLOWED_METHODS = new Set(["auth.approve", "auth.evaluate", "system.openAp
 const PERSONAL_METHODS = new Set(["mcp.external", "mcp.access.connections", "mcp.access.setEnabled", "mcp.access.grants",
   "mcp.access.revokeGrant", "mcp.access.activity", "mcp.access.undo", "mcp.access.signOff", "mcp.access.signOffText",
   "mcp.connection.list", "mcp.connection.add", "mcp.connection.remove", "mcp.connection.inspect", "mcp.connection.tool",
-  "mcp.connection.resource", "mcp.connection.cancel", "mcp.connection.pin", "clipboard.settings", "clipboard.clear", "shortcuts.extract", "shortcuts.search", "shortcuts.status",
+  "mcp.connection.resource", "mcp.connection.cancel", "mcp.connection.pin", "mcp.connection.diagnose", "clipboard.settings", "clipboard.clear", "shortcuts.extract", "shortcuts.search", "shortcuts.status",
   "system.permissions", "system.openSettings", "system.previousApp", "support.report", "support.diagnostics", "data.export", "data.exportConversations", "storage.restoreSnapshot",
   "storage.exportRecoveryKey", "storage.snapshotNow",
 ]);
@@ -172,6 +172,19 @@ export class LimaParent extends JSWindowActorParent {
     const win = this.browsingContext.topChromeWindow;
     const browser = this.browsingContext.top.embedderElement;
     switch (kind) {
+      // A screenshot (PNG, base64) onto the clipboard as an image.
+      case "copyImage": {
+        const png = String(payload?.png ?? "");
+        if (!png || png.length > 60_000_000) throw new Error("There's no image to copy.");
+        const bytes = Uint8Array.from(atob(png), c => c.charCodeAt(0));
+        const image = Cc["@mozilla.org/image/tools;1"].getService(Ci.imgITools).decodeImageFromArrayBuffer(bytes.buffer, "image/png");
+        const transferable = Cc["@mozilla.org/widget/transferable;1"].createInstance(Ci.nsITransferable);
+        transferable.init(null);
+        transferable.addDataFlavor("image/png");
+        transferable.setTransferData("image/png", image);
+        Services.clipboard.setData(transferable, null, Ci.nsIClipboard.kGlobalClipboard);
+        return true;
+      }
       // Where lima-host lives, for the MCP setup instructions in Settings.
       case "hostPath": {
         const { LimaMCPSetup } = ChromeUtils.importESModule("resource://lima/LimaMCPSetup.sys.mjs");

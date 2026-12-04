@@ -2,6 +2,20 @@
  * table, links, QR codes, numbers, code or a document. Everything is
  * editable, and nothing leaves the Mac. */
 import { bar, bridge, call, el, errorText, setPage } from "./lib.js";
+import { resultView } from "./components.js";
+
+/** A screenshot or page capture, ready to mark up, copy or save. It lives
+ * only in the runtime's memory until you save it. */
+export async function renderCapture(app, id) {
+  setPage("Screenshot", "studio");
+  app.replaceChildren(bar("Screenshot"));
+  try {
+    const record = await call("capture.get", { id });
+    app.append(resultView({ type: "image", png: record.pngBase64, width: record.width, height: record.height, id: record.id }));
+  } catch (error) {
+    app.append(el("p", { class: "error", text: errorText(error) }));
+  }
+}
 
 export async function renderExtract(app, id) {
   setPage("Extracted text", "studio");

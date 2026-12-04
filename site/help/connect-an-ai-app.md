@@ -24,6 +24,8 @@ You sign off once per app, when you connect it. The app can then:
 
 It never asks again, and it works while Lima is in the background, minimized or on another Space: it doesn't switch your tab or bring Lima forward. Closing more than five tabs at once still shows you a preview first.
 
+An app that calls Lima many times in a few seconds is slowed down and told when to try again, so a runaway agent can't flood your tabs or notes. An app that sends the same request twice with the same idempotency key gets the first answer back instead of acting twice. Lima speaks the newest MCP version (2026-07-28) and the earlier ones apps still use.
+
 Some things no app can ever have, whatever it asks: your **passwords** and **passkeys**, **cookies**, **private windows**, **shell commands** and files, Lima's **settings** and **updates**.
 
 ## Canvases and research boards
@@ -39,4 +41,9 @@ Open the app in Settings → Integrations and expand **Activity** to see each ca
 - **Turn it all off:** switch off **Let apps connect to Lima**.
 
 ## Older connections to MCP servers
-Lima no longer adds connections to other MCP servers. Connections you made in earlier versions keep working: their tools stay in ⌘K and in Automations. Settings → Integrations → **Older connections to other MCP servers** lists them, each with **Remove**.
+Lima no longer adds connections to other MCP servers. Connections you made in earlier versions keep working: their tools stay in ⌘K and in Automations. Settings → Integrations → **Older connections to other MCP servers** lists them, each with **Diagnose** and **Remove**.
+
+- **Diagnose** shows each step of reaching the server, with how long it took and what went wrong: connecting (and the MCP version it speaks), then its tools, resources and prompts.
+- What you enter in a tool's form is checked against the tool's description before Lima sends it, and results that don't match what the server promised arrive with a warning.
+- A server that fails three times in a row is paused for a minute (longer if it keeps failing), so it can't hold up ⌘K or an automation. Diagnose still works while it's paused.
+- A request that takes longer than 75 seconds stops. Pressing Esc or closing the form cancels it.

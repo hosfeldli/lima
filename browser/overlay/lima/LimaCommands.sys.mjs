@@ -76,6 +76,46 @@ export async function saveToNotebook(win, title, markdown) {
   return note;
 }
 
+const openCapture = (win, record) => lazy.LimaTabs.openOrFocus(win, `about:lima?view=capture&capture=${encodeURIComponent(record.id)}`);
+
+/** A screen capture (macOS's own picker), opened to mark up, copy or save.
+ * The palette closes first so it isn't in the picture. Captures stay in
+ * memory until you save one. */
+async function screenshot(ctx, mode, display = 1) {
+  ctx.close();
+  try {
+    openCapture(ctx.win, await lazy.LimaBridge.request("capture.take", { mode, display }));
+  } catch (error) {
+    if (/cancelled/i.test(String(error?.message ?? error)) && !/Screen Recording/.test(String(error?.message))) return undefined;
+    lazy.showSidebarNotice(ctx.win, { title: "Couldn't take the screenshot", detail: String(error?.message ?? error), tone: "bad" });
+  }
+  return undefined;
+}
+
+/** The whole page, top to bottom (Gecko draws it; no scrolling or stitching). */
+async function capturePage(ctx) {
+  const { win } = ctx;
+  const browser = win.gBrowser.selectedBrowser;
+  const global = browser.browsingContext?.currentWindowGlobal;
+  if (!global) return { notice: "This page can't be captured." };
+  let size = null;
+  try { size = await global.getActor("LimaPage").sendQuery("page:size"); } catch {}
+  const scale = Math.min(win.devicePixelRatio || 1, 2);
+  const width = Math.min(size?.width || browser.clientWidth, 4096);
+  // Very long pages stop at about 16,000 pixels.
+  const height = Math.min(size?.height || browser.clientHeight, Math.floor(16384 / scale));
+  const bitmap = await global.drawSnapshot(new win.DOMRect(0, 0, width, height), scale, "white", { resetScrollPosition: true });
+  const canvas = win.document.createElementNS(HTML, "canvas");
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  canvas.getContext("2d").drawImage(bitmap, 0, 0);
+  bitmap.close?.();
+  const record = await lazy.LimaBridge.request("capture.put", { png: canvas.toDataURL("image/png").split(",")[1] });
+  ctx.close();
+  openCapture(win, record);
+  return undefined;
+}
+
 function filePicker(win, title, { images = false } = {}) {
   const picker = Cc["@mozilla.org/filepicker;1"].createInstance(Ci.nsIFilePicker);
   picker.init(win.browsingContext, title, Ci.nsIFilePicker.modeOpen);
@@ -118,7 +158,13 @@ function generatePassword(win, { length = 20, symbols = true, passphrase = false
     return `${words.join("-")}-${digit % 10}`;
   }
   const value = password(length, random);
-  return symbols ? value : value.replace(/[^A-Za-z0-9]/g, () => "abcdefghjkmnpqrstuvwxyz23456789"[random(1)[0] % 31]);
+  if (symbols) return value;
+  // Letters and digits only, still without bias (rejection sampling).
+  const plain = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const limit = 256 - (256 % plain.length);
+  return value.replace(/[^A-Za-z0-9]/g, () => {
+    for (;;) { const [byte] = random(1); if (byte < limit) return plain[byte % plain.length]; }
+  });
 }
 
 // MARK: Built-in commands
@@ -234,6 +280,29 @@ const BUILTINS = [
       if (!/^https?:/.test(pageOf(ctx.win).url)) return { notice: "Open a web page to save it." };
       await lazy.LimaNotebook.capturePage(ctx.win, { append: true });
     } },
+  { id: "remind-tab", title: "Remind Me About This Tab", description: "A reminder in the Reminders app, with a link back to this page (or the selected text)",
+    icon: "bell", group: "Tabs", order: 20, contexts: ["text"], aliases: ["reminder", "remind me", "reminders", "follow up", "todo"], quick: true,
+    form: { type: "object", properties: { when: { type: "string", format: "date-time", title: "When", description: "Leave empty for no due time" } } },
+    run: async (ctx, values) => {
+      const page = pageOf(ctx.win);
+      const selected = String(ctx.context?.text ?? "").trim();
+      const due = values.when ? Date.parse(values.when) : NaN;
+      const added = await lazy.LimaBridge.request("reminders.add", { title: (selected || page.title || page.url).slice(0, 300),
+        notes: selected ? `${page.title}\n${page.url}` : "", url: /^https?:/.test(page.url) ? page.url : undefined,
+        due: Number.isFinite(due) ? due : undefined });
+      return { notice: `Added to ${added.list}` };
+    } },
+  { id: "add-to-calendar", title: "Add Selection to Calendar", description: "An event at the date and time in the selected text, in your default calendar",
+    icon: "calendar", group: "Tabs", order: 21, contexts: ["text"], aliases: ["calendar", "event", "schedule", "add event", "meeting"],
+    available: ctx => !ctx || !!ctx.context?.text,
+    run: async ctx => {
+      const text = String(ctx.context?.text ?? "").trim();
+      if (!text) return { notice: "Select text with a date or time first." };
+      const page = pageOf(ctx.win);
+      const added = await lazy.LimaBridge.request("calendar.addEvent", { text, url: /^https?:/.test(page.url) ? page.url : undefined });
+      const when = new Date(added.startsAt).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+      return { notice: `“${added.title}” added to ${added.calendar}, ${when}` };
+    } },
   { id: "save-selection", title: "Save Selection to Notebook", description: "Quote the selected text, with its source, in a new note", icon: "paragraph",
     group: "Notes", order: 5, contexts: ["text"], aliases: ["save selection", "quote", "clip text"],
     available: ctx => !ctx || !!ctx.context?.text,
@@ -309,6 +378,20 @@ const BUILTINS = [
   { id: "scan-text", title: "Scan Text on Screen", description: "Drag over any part of the screen to copy the text there", icon: "screen",
     group: "Tools", order: 6.5, aliases: ["ocr", "extract text", "read text", "text from screen", "screen text", "copy text from image", "scanner"],
     run: ctx => { lazy.scanScreenText(ctx.win).catch(error => lazy.showSidebarNotice(ctx.win, { title: "Couldn't scan", detail: String(error?.message ?? error), tone: "bad" })); } },
+  { id: "screenshot-area", title: "Take Screenshot of an Area", description: "Drag over part of the screen, then mark it up, copy or save it", icon: "screen",
+    group: "Tools", order: 6.55, aliases: ["screenshot", "capture", "snip", "screen grab", "screen shot", "annotate", "redact"],
+    run: ctx => screenshot(ctx, "region") },
+  { id: "screenshot-window", title: "Take Screenshot of a Window", description: "Click a window to capture it", icon: "screen", group: "Tools", order: 6.56,
+    aliases: ["screenshot window", "capture window"], run: ctx => screenshot(ctx, "window") },
+  { id: "screenshot-screen", title: "Take Screenshot of the Screen", description: "The whole display; choose which one when you have several", icon: "screen",
+    group: "Tools", order: 6.57, aliases: ["screenshot display", "capture screen", "full screen", "second monitor"], quick: true,
+    form: { type: "object", properties: { display: { type: "integer", title: "Display", minimum: 1, maximum: 8, default: 1, description: "1 is the main display" } } },
+    run: (ctx, values) => screenshot(ctx, "display", values.display ?? 1) },
+  { id: "capture-page", title: "Capture Full Page", description: "The whole page you're on, top to bottom, ready to mark up", icon: "screen", group: "Tools", order: 6.58,
+    aliases: ["full page screenshot", "scrolling screenshot", "capture page", "page screenshot"], run: ctx => capturePage(ctx) },
+  { id: "pick-color", title: "Pick Colour from Screen", description: "Point at any pixel on any display to get its hex, RGB and HSL", icon: "pipette",
+    group: "Tools", order: 6.6, aliases: ["color picker", "colour picker", "eyedropper", "eye dropper", "hex colour", "pick color"],
+    run: ctx => capability(ctx, "color.pick") },
   { id: "paste-plain", title: "Paste as Plain Text", description: "Paste without formatting, Markdown or hidden characters", icon: "paragraph", shortcut: "⇧⌘V",
     group: "Tools", order: 6.7, private: true, aliases: ["paste plain", "paste without formatting", "paste and match style", "strip formatting"],
     run: ctx => { lazy.LimaPastePlain.paste(ctx.win).catch(() => {}); } },

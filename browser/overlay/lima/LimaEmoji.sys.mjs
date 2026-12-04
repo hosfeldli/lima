@@ -11,6 +11,17 @@ ChromeUtils.defineESModuleGetters(lazy, {
 const HTML = "http://www.w3.org/1999/xhtml";
 const RECENT = "lima.emoji.recent";
 const DOUBLE_TAP_MS = 350;
+/** Symbols people type often and keyboards hide, searchable by name. */
+const SYMBOLS = { name: "Symbols", emoji: [
+  ["→", "right arrow"], ["←", "left arrow"], ["↑", "up arrow"], ["↓", "down arrow"], ["↔", "left right arrow"], ["⇒", "implies double arrow"],
+  ["✓", "check mark tick"], ["✗", "cross mark x"], ["•", "bullet dot"], ["…", "ellipsis dots"], ["—", "em dash"], ["–", "en dash"],
+  ["“", "left double quote"], ["”", "right double quote"], ["‘", "left single quote"], ["’", "apostrophe right single quote"],
+  ["°", "degree"], ["±", "plus minus"], ["×", "multiply times"], ["÷", "divide"], ["≠", "not equal"], ["≈", "approximately"],
+  ["≤", "less than or equal"], ["≥", "greater than or equal"], ["∞", "infinity"], ["√", "square root"], ["½", "half fraction"], ["¼", "quarter fraction"],
+  ["€", "euro currency"], ["£", "pound sterling currency"], ["¥", "yen yuan currency"], ["¢", "cent currency"], ["©", "copyright"], ["®", "registered"],
+  ["™", "trademark"], ["§", "section"], ["¶", "paragraph pilcrow"], ["†", "dagger"], ["№", "numero number"], ["‰", "per mille"],
+  ["⌘", "command key"], ["⌥", "option key"], ["⇧", "shift key"], ["⌃", "control key"], ["⏎", "return key"], ["⌫", "delete key"],
+] };
 let catalog = null;
 
 function loadCatalog() {
@@ -116,7 +127,7 @@ export const LimaEmoji = {
       search.focus();
       if (!groups.length) {
         grid.replaceChildren(el("div", { class: "lima-emoji-group" }, "Loading…"));
-        try { groups = await loadCatalog(); } catch { grid.replaceChildren(el("div", { class: "lima-emoji-group" }, "Emoji aren't available right now.")); return; }
+        try { groups = [SYMBOLS, ...await loadCatalog()]; } catch { grid.replaceChildren(el("div", { class: "lima-emoji-group" }, "Emoji aren't available right now.")); return; }
       }
       paint();
     }
