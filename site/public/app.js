@@ -286,7 +286,7 @@
 
     count() {
       let n = 0;
-      for (const edge of this.edges.values()) if (!edge.rule && !edge.blocked && edge.ts > 0 && edge.drawn >= 1) n++;
+      for (const edge of this.edges.values()) if (!edge.rule && !edge.blocked && edge.drawn >= 1 && (edge.ts > 0 || edge.s > .12)) n++;
       if (n === this.shownCount) return;
       this.shownCount = n;
       if (this.countEl) this.countEl.textContent = String(n);
@@ -311,11 +311,11 @@
       this.wide = W > H * 1.25;
       if (!this.wide) {
         const pad = 10, reserve = outs.length ? 66 : 0;
-        let title = 24, gap = 10;
+        let title = 24, gap = -3;
         const rows = BANDS.reduce((sum, band, b) => sum + Math.max(band.ins.length, band.outs.length) * (shown[b] ? 1 : SMALL), 0);
         let room = H - pad * 2 - BANDS.length * (title + 6) - (BANDS.length - 1) * gap - reserve - 6;
         let rowH = room / Math.max(rows, 1);
-        if (rowH < 18) { title = 19; gap = 6; room = H - pad * 2 - BANDS.length * (title + 6) - (BANDS.length - 1) * gap - reserve - 6; rowH = room / Math.max(rows, 1); }
+        if (rowH < 18) { title = 19; gap = -3; room = H - pad * 2 - BANDS.length * (title + 6) - (BANDS.length - 1) * gap - reserve - 6; rowH = room / Math.max(rows, 1); }
         rowH = Math.max(13, Math.min(34, rowH));
         const xIn = Math.round(W * .4), xOut = Math.round(W * .64);
         let y = pad;
@@ -641,7 +641,9 @@
         ctx.fill();
         ctx.stroke();
 
-        ctx.fillStyle = outsider ? P.muted : on ? P.fg : P.secondary;
+        const pencil = node.ta < 1 && !outsider;
+        ctx.fillStyle = outsider || pencil ? P.muted : on ? P.fg : P.secondary;
+        if (pencil) ctx.globalAlpha = Math.max(node.a, .85 * Math.min(1, node.a / FAINT));
         ctx.font = `${on && !isIn ? 650 : 550} ${this.wide || W < 250 ? 10 : 11}px ${FONT}`;
         ctx.textBaseline = "middle";
         if (outsider) {
@@ -744,7 +746,10 @@
 
     show(spec, { animate = false, enter = true } = {}) {
       const motion = animate && !reduced;
+      const head = $(".sb-head", this.win);
       const before = motion ? new Map($$(".row", this.win).map(el => [el.dataset.key, el.getBoundingClientRect()])) : null;
+      const zoneOf = motion ? new Map($$(".row", this.win).map(el => [el.dataset.key, el.parentElement])) : null;
+      const headWas = motion ? head.getBoundingClientRect() : null;
       const winRect = this.win.getBoundingClientRect();
       const want = rowsFor(spec.sb);
       const existing = new Map($$(".row", this.win).filter(el => !el.classList.contains("ghost-row")).map(el => [el.dataset.key, el]));
@@ -781,9 +786,16 @@
           const dx = was.left - now.left, dy = was.top - now.top;
           if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
           el.classList.add("moving");
+          if (zoneOf.get(el.dataset.key) !== el.parentElement) el.classList.add("crossing");
+          this.win.dataset.moving = "";
+          clearTimeout(this.movingTimer);
+          this.movingTimer = setTimeout(() => this.win.removeAttribute("data-moving"), 300);
           el.animate([{ translate: `${dx}px ${dy}px` }, { translate: "0 0" }], { duration: 260, easing: "cubic-bezier(.2, .8, .25, 1)" })
-            .finished.then(() => el.classList.remove("moving"), () => el.classList.remove("moving"));
+            .finished.then(() => el.classList.remove("moving", "crossing"), () => el.classList.remove("moving", "crossing"));
         }
+        const headNow = head.getBoundingClientRect();
+        const hy = headWas.top - headNow.top;
+        if (Math.abs(hy) >= 1) head.animate([{ translate: `0 ${hy}px` }, { translate: "0 0" }], { duration: 260, easing: "cubic-bezier(.2, .8, .25, 1)" });
       }
       if (enter) {
         for (const key of spec.sb.flash ?? []) {
@@ -906,18 +918,30 @@
       board.show(spec.via, { animate: true });
       setTimeout(() => { if (board.step === to && (board !== stage || mine === token)) board.show(spec, { animate: true }); }, 1000);
     } else board.show(spec, { animate: animate && Math.abs(to - from) === 1 });
-    if (animate && to === from + 1 && spec.net.learn) countUp(steps[to]);
+    // Readouts count up when their chapter plays in order; otherwise they
+    // (and every chapter before) simply show their values.
+    steps.slice(0, to).forEach(settleReadouts);
+    if (animate && !reduced && to === from + 1 && spec.net.learn) countUp(steps[to]);
+    else settleReadouts(steps[to]);
   };
 
+  const zeroReadouts = () => {
+    if (reduced) return;
+    for (const cell of $$(".learned b", story)) { cell.dataset.value ??= cell.textContent; cell.textContent = "0.00"; }
+  };
+  const settleReadouts = step => {
+    for (const cell of $$(".learned b", step)) if (cell.dataset.value != null && !cell.dataset.counting) cell.textContent = cell.dataset.value;
+  };
   const countUp = step => {
     if (reduced || !step) return;
     $$(".learned b", step).forEach((cell, i) => {
       const target = Number(cell.dataset.value ?? (cell.dataset.value = cell.textContent));
       const start = performance.now() + i * 150;
+      cell.dataset.counting = "";
       const tick = now => {
         const k = ease((now - start) / 700);
         cell.textContent = (target * k).toFixed(2);
-        if (k < 1) requestAnimationFrame(tick);
+        if (k < 1) requestAnimationFrame(tick); else delete cell.dataset.counting;
       };
       cell.textContent = "0.00";
       requestAnimationFrame(tick);
@@ -1023,9 +1047,20 @@
   const finale = $("[data-finale]");
   if (finale) {
     const net = new Net($(".net", finale), $("[data-count]", finale), $("[data-count-word]", finale));
-    net.set({ ...STEPS[STEPS.length - 1].net }, false);
+    const whole = STEPS[STEPS.length - 1].net;
+    if (reduced) net.set({ ...whole }, false);
+    else {
+      net.set({ ...whole, w: {}, boundary: false, out: [] }, false);
+      const seen = new IntersectionObserver(entries => {
+        if (!entries.some(entry => entry.isIntersecting)) return;
+        seen.disconnect();
+        net.set({ ...whole, learn: Object.keys(whole.w) }, true);
+      }, { threshold: .5 });
+      seen.observe(finale);
+    }
   }
 
+  zeroReadouts();
   stage.step = 0;
   stage.show(STEPS[0], { animate: false });
   choose();

@@ -102,6 +102,9 @@ html[data-mode="board"] .story-copy { padding-bottom: 0; }
 .row[data-unloaded] .fav { opacity: .45; }
 .row[data-unloaded] .title { color: var(--muted); }
 .row.moving { z-index: 1; background: var(--sidebar); }
+.row.crossing { z-index: 2; }
+.sb-head { position: relative; z-index: 1; background: var(--sidebar); }
+.win[data-moving] .sb-list.temp { overflow: visible; }
 .row.current.moving { background: var(--bg); }
 .row[data-flash] { animation: row-flash 850ms var(--ease) both; }
 @keyframes row-flash { 0%, 15% { background: color-mix(in srgb, var(--signal) 30%, var(--sidebar)); } 100% { background: var(--sidebar); } }
