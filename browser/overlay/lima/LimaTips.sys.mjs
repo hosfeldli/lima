@@ -2,6 +2,8 @@
  *
  *   broom         after 15 temporary tabs in a window: the broom tidies them
  *   saveNotebook  after the first copy from a web page: ⌥⌘S keeps it
+ *   downloadRules after the fifth download in one session, with no rule yet:
+ *                 download rules can file them
  *
  * Each shows one toast, once, and never returns once shown or dismissed.
  * Private windows never show tips. */
@@ -13,7 +15,9 @@ ChromeUtils.defineESModuleGetters(lazy, {
 });
 
 export const BROOM_AFTER = 15;
-export const TIP_PREFS = { broom: "lima.tips.broom", saveNotebook: "lima.tips.saveNotebook" };
+export const TIP_PREFS = { broom: "lima.tips.broom", saveNotebook: "lima.tips.saveNotebook", downloadRules: "lima.tips.downloadRules" };
+export const DOWNLOADS_BEFORE_TIP = 5;
+let downloadsThisSession = 0;
 // Pages report a copy only while this is set (LimaPageChild).
 const COPY_PENDING = "lima.tips.copyPending";
 const TIP_MS = 10000;
@@ -55,6 +59,17 @@ export const LimaTips = {
     const onOpen = () => { if (!timer) timer = win.setTimeout(check, 600); };
     win.gBrowser.tabContainer.addEventListener("TabOpen", onOpen);
     win.addEventListener("unload", () => win.gBrowser?.tabContainer?.removeEventListener("TabOpen", onOpen), { once: true });
+  },
+
+  /** From LimaDownloadRules: a download finished and no rule moved it. */
+  downloaded() {
+    if (shown("downloadRules") || ++downloadsThisSession < DOWNLOADS_BEFORE_TIP) return;
+    const win = Services.wm.getMostRecentWindow("navigator:browser");
+    if (!eligible(win)) return;
+    markShown("downloadRules");
+    lazy.showToast(win, { title: "Downloads piling up?", detail: "Download rules can move PDFs, images or files from a site into folders you pick.",
+      duration: TIP_MS, actions: [["Set Up", () => ChromeUtils.importESModule("resource://lima/LimaTabs.sys.mjs").LimaTabs
+        .openOrFocus(win, "about:lima?view=integrations&section=integrations")]] });
   },
 
   /** From LimaPageParent: you copied something on a web page. */

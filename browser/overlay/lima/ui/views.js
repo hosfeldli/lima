@@ -149,24 +149,40 @@ export async function renderIntegrations(app, section) {
   const search = el("input", { type: "search", placeholder: "Search settings", "aria-label": "Search settings" });
   const nav = el("nav", { class: "settings-nav", "aria-label": "Settings categories" });
   const empty = el("p", { class: "muted", hidden: true, text: "No settings match your search." });
+  // Each pane links to its help page on the website instead of a panel of its own.
+  const HELP = { general: "getting-started", appearance: "tabs-and-folders", browsing: "getting-started", organization: "clear-all-and-cleanup",
+    notes: "notebook", shortcuts: "command-palette", integrations: "automations", privacy: "privacy", data: "privacy", about: "camera-and-microphone" };
   const panes = SETTINGS_SECTIONS.map(([id, label, words]) => {
     const build = sections[id];
-    const pane = el("section", { class: "settings-pane", "aria-label": label }, el("h1", { text: label }));
+    const help = HELP[id] ? el("button", { type: "button", class: "ghost settings-help", title: `Help with ${label} settings, on Lima's website`,
+      onclick: () => bridge.openTab(`https://lima.liamhosfeld.com/help/${HELP[id]}.html`) }, icon("help"), "Help") : null;
+    const pane = el("section", { class: "settings-pane", "aria-label": label }, el("div", { class: "settings-pane-head" }, el("h1", { text: label }), help));
     const button = el("button", { class: "ghost", onclick: () => { active = id; search.value = ""; paint(); } }, label);
     nav.append(button);
     return { id, label, words, pane, button, build, loaded: false };
   });
+  // What a pane says, including the names of controls that show no text.
+  const paneText = pane => `${pane.textContent} ${[...pane.querySelectorAll("[aria-label], [title], [placeholder]")]
+    .map(node => `${node.getAttribute("aria-label") ?? ""} ${node.getAttribute("title") ?? ""} ${node.getAttribute("placeholder") ?? ""}`).join(" ")}`;
   function paint() {
     const terms = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    // Every setting is searchable: a search builds the panes you haven't opened yet.
+    if (terms.length) for (const item of panes) if (!item.loaded) { item.pane.append(...item.build()); item.loaded = true; }
     for (const item of panes) {
       const { id, label, words, pane, button, build } = item;
-      const index = `${label} ${words} ${pane.textContent}`.toLowerCase();
+      const index = `${label} ${words} ${paneText(pane)}`.toLowerCase();
       pane.hidden = terms.length ? !terms.every(term => index.includes(term)) : id !== active;
       if (!pane.hidden && !item.loaded) {
         pane.append(...build());
         item.loaded = true;
       }
       button.setAttribute("aria-current", String(id === active && !terms.length));
+      // A match inside Advanced opens it.
+      if (terms.length && !pane.hidden) {
+        for (const details of pane.querySelectorAll("details:not([open])")) {
+          if (terms.every(term => paneText(details).toLowerCase().includes(term))) details.open = true;
+        }
+      }
     }
     empty.hidden = panes.some(item => !item.pane.hidden);
   }

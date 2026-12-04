@@ -81,7 +81,14 @@ export const LimaDownloadRules = {
     const list = await lazy.Downloads.getList(lazy.Downloads.PUBLIC);
     await list.addView({
       onDownloadAdded(download) { if (download.succeeded) handled.add(download); },
-      onDownloadChanged(download) { if (download.succeeded && rules().length) apply(download).catch(Cu.reportError); },
+      onDownloadChanged(download) {
+        if (!download.succeeded || handled.has(download)) return;
+        if (rules().length) apply(download).catch(Cu.reportError);
+        else {
+          handled.add(download);
+          ChromeUtils.importESModule("resource://lima/LimaTips.sys.mjs").LimaTips.downloaded();
+        }
+      },
     });
   },
 

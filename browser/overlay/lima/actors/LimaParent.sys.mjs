@@ -208,12 +208,14 @@ export class LimaParent extends JSWindowActorParent {
       }
       // Lima's bookmark import, from the walkthrough or its own page.
       case "importSources":
+      case "importPreview":
       case "importBookmarks":
       case "importUndo":
       case "importFullDiskAccess": {
         if (lazy.PrivateBrowsingUtils.isWindowPrivate(win) || !isImportPage(browser)) throw new Error("Open Import Bookmarks in Lima.");
         const { LimaBookmarkImport } = ChromeUtils.importESModule("resource://lima/LimaBookmarkImport.sys.mjs");
         if (kind === "importSources") return LimaBookmarkImport.sources();
+        if (kind === "importPreview") return LimaBookmarkImport.preview(String(payload?.browser ?? ""), String(payload?.profile ?? ""));
         if (kind === "importUndo") return LimaBookmarkImport.undo();
         if (kind === "importFullDiskAccess") return LimaBookmarkImport.openFullDiskAccess();
         return LimaBookmarkImport.import(win, String(payload?.browser ?? ""), String(payload?.profile ?? ""));

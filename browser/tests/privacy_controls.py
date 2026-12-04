@@ -231,6 +231,37 @@ run(async () => {
 });
 """
 
+EXTRAS = COMMON + r"""
+run(async () => {
+  const out = {};
+  // Browsing Rewind never pictures sign-in, bank or mail pages, or sites you exclude.
+  const { thumbnailAllowed } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
+  Services.prefs.setStringPref("lima.rewind.thumbnailExclusions", "private.example");
+  out.pictures = { article: thumbnailAllowed("https://news.example/story"), login: thumbnailAllowed("https://example.com/login"),
+    bank: thumbnailAllowed("https://www.mybank.example/banking"), excluded: thumbnailAllowed("https://docs.private.example/x") };
+  Services.prefs.clearUserPref("lima.rewind.thumbnailExclusions");
+  // A calculation saves to the Notebook with its expression.
+  const { LimaSearchPanel } = ChromeUtils.importESModule("resource://lima/LimaSearchPanel.sys.mjs");
+  LimaSearchPanel.open(window, "");
+  const panel = LimaSearchPanel.panelFor(window);
+  const input = document.getElementById("lima-search-input");
+  input.value = "12*12";
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  const row = await until(() => (panel.items ?? []).find(item => item.kind === "tool"));
+  out.calcRow = !!row;
+  if (row) {
+    panel.rowActions(row);
+    const save = (panel.actionsFor?.actions ?? []).find(action => action.key === "act:note");
+    out.calcSave = !!save;
+    if (save) await save.run();
+    const notes = await until(async () => (await LimaBridge.request("notes.list")).find(note => note.title.startsWith("12*12")));
+    out.calcNote = notes ? (await LimaBridge.request("notes.get", { id: notes.id })).markdown : null;
+  }
+  panel.close({ restoreFocus: false });
+  return out;
+});
+"""
+
 UI = r"""
 const find = name => document.querySelector(`[aria-label="${CSS.escape(name)}"]`)
   ?? [...document.querySelectorAll("button")].find(node => node.textContent.trim() === name);
@@ -371,6 +402,11 @@ def main(app):
                 run.results["downloads"] = downloads
                 run.check(downloads["moved"] and downloads["exists"] and not downloads["left"], "a download rule moves a finished PDF into its folder")
                 run.check(downloads["kind"] == "pdf" and downloads["attached"], "Save to Notebook puts a downloaded PDF in a note")
+                extras = run.chrome(EXTRAS)
+                run.results["extras"] = extras
+                run.check(extras["pictures"] == {"article": True, "login": False, "bank": False, "excluded": False},
+                          f"Rewind skips pictures of sign-in, bank and excluded sites ({extras['pictures']})")
+                run.check((extras.get("calcNote") or "").startswith("`12*12` = **144**"), f"a calculation saves with its expression ({extras.get('calcNote')})")
                 automations = run.chrome(AUTOMATIONS)
                 run.results["automations"] = automations
                 run.check(any("No temporary tabs" in text or "Closes" in text for text in automations["preview"]) and

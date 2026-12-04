@@ -140,6 +140,11 @@ def main(app):
             if page("return !!document.querySelector('.welcome-import .companion')"):
                 raise RuntimeError("Pip appears only on Welcome.")
             page("document.querySelector('.import-row[data-browser=chrome] .import-go').click()")
+            # A preview first: what's new, what's skipped, where it goes.
+            preview = until("return document.querySelector('.import-preview')?.textContent", "the import preview")
+            if "3 new bookmarks from Chrome" not in preview or "1 bookmark you already have is skipped" not in preview or "new “" not in preview:
+                raise RuntimeError(preview)
+            page("document.querySelector('.import-preview button.primary').click()")
             outcome = until("return document.querySelector('.import-outcome strong')?.textContent", "the import")
             if outcome != "3 bookmarks imported" or "1 duplicate skipped" not in page("return document.querySelector('.import-outcome').textContent"):
                 raise RuntimeError(page("return document.querySelector('.import-outcome').textContent"))
@@ -156,6 +161,8 @@ def main(app):
             navigate("about:lima?view=import")
             until("return document.querySelectorAll('.import-go').length === 2", "the import page")
             page("document.querySelector('.import-go').click()")
+            until("return document.querySelector('.import-preview button.primary')", "first preview")
+            page("document.querySelector('.import-preview button.primary').click()")
             until("return document.querySelector('.import-outcome strong')", "first import")
             navigate("about:lima?view=import")
             until("return document.querySelectorAll('.import-go').length === 2", "the import page again")

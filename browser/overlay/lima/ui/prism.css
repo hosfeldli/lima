@@ -2267,3 +2267,14 @@ button.import-undo:hover { background: color-mix(in srgb, var(--lima-signal) 26%
 .qr-image { image-rendering: pixelated; background: #fff; padding: 12px; border-radius: var(--lima-radius-sheet, 12px); }
 .qr-text { word-break: break-all; color: var(--ink-2); font-size: var(--t-sm); }
 .blocked-page h1 .icon { width: 22px; height: 22px; }
+/* Each Settings pane: its title, and Help on the website. */
+.settings-pane-head { display: flex; align-items: baseline; gap: 8px; }
+.settings-pane-head h1 { flex: 1; }
+.settings-help { font-size: var(--t-sm); color: var(--ink-2); }
+.settings-help .icon { width: 13px; height: 13px; }
+/* What's New: what changed in a release that moves things around. */
+.whats-new-guide { margin: 0 0 24px; padding: 16px 20px; border-radius: var(--lima-panel-radius, 14px); background: var(--panel); }
+.whats-new-guide h2 { margin: 0 0 8px; font-size: 17px; }
+.whats-new-guide h3 { margin: 8px 0 4px; font-size: var(--t-sm); color: var(--ink-2); font-weight: 600; }
+.whats-new-guide-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px 24px; }
+.whats-new-guide ul { margin: 0; padding-inline-start: 18px; display: grid; gap: 4px; font-size: var(--t-sm); line-height: 1.45; }

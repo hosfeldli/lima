@@ -547,7 +547,7 @@ class Panel {
     const random = n => { const bytes = new Uint8Array(n); this.win.crypto.getRandomValues(bytes); return bytes; };
     const tool = nativeTool(text, { random, rates: this.cachedRates() });
     if (!tool) return null;
-    return { key: `tool:${tool.tool}`, kind: "tool", icon: "calc", tool, title: tool.title, subtitle: tool.detail,
+    return { key: `tool:${tool.tool}`, kind: "tool", icon: "calc", tool, title: tool.title, subtitle: tool.detail, expression: text.replace(/^=\s*/, "").trim(),
       action: "Copy", inline: true, copyText: tool.copy, run: () => {
         this.copy(tool.copy, tool.secret ? "Copied" : `Copied ${tool.copy}`);
         if (!this.private && CALCULATING_TOOLS.has(tool.tool)) {
@@ -1320,6 +1320,14 @@ class Panel {
           run: () => { lazy.LimaCommands.setPinned(item.cmd.id, !pinned); this.actionsFor = null; this.flash(pinned ? "Unpinned" : "Pinned"); this.query(); } });
       }
     } else if (!item.ai) actions.push({ key: "act:open", icon: item.icon ?? "search", title: item.action ?? "Open", action: item.action ?? "Open", run: item.run, inline: item.inline });
+    // A calculation goes to the Notebook with its expression, so you can see how you got there.
+    if (item.kind === "tool" && item.expression && !item.tool?.secret && !this.private && CALCULATING_TOOLS.has(item.tool?.tool)) {
+      actions.push({ key: "act:note", icon: "note", title: "Save to Notebook", action: "Save", run: async () => {
+        this.actionsFor = null;
+        await lazy.LimaCommands.saveToNotebook(this.win, `${item.expression} = ${item.title}`.slice(0, 80),
+          `\`${item.expression.replace(/`/g, "")}\` = **${item.title}**${item.subtitle ? `\n\n${item.subtitle}` : ""}`);
+      } });
+    }
     const copyable = item.copyText ?? item.url;
     if (copyable) actions.push({ key: "act:copy", icon: "copy", title: item.url ? "Copy link" : "Copy", action: "Copy", inline: true, run: () => this.copy(copyable, item.url ? "Link copied" : "Copied") });
     if (actions.length < 2) return false;
