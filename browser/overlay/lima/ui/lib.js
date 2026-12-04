@@ -5,6 +5,7 @@ import { SPRING, SINK } from "./motion.sys.mjs";
 import { ICONS } from "./icons.js";
 import { artifactFromBlock, markdownCells, markdownTableAt, renderers, valueChip, wireValues } from "./rich-content.js";
 import { parseIngredient, shoppingList } from "./recipe.sys.mjs";
+import { noteLinkTargets, resolveNoteLink } from "./notebook.sys.mjs";
 
 function requestBridge() {
   // Ask the LimaChild actor to install window.lima (dispatch is synchronous).
@@ -488,8 +489,9 @@ document.addEventListener("click", async event => {
   if (link.closest("[contenteditable='true']") && !event.metaKey) return;
   const title = link.dataset.noteTitle ?? link.textContent;
   try {
-    const notes = await call("notes.list");
-    const match = notes.find(note => !note.trashed && (note.title ?? "").trim().toLowerCase() === title.trim().toLowerCase());
+    const [notes, tree] = await Promise.all([call("notes.list"), bridge.browser("noteFolders").catch(() => ({ folders: [] }))]);
+    // "Folder/Title" opens that folder's note when several share the title.
+    const match = resolveNoteLink(title, noteLinkTargets(notes, tree?.folders ?? []));
     if (match) return bridge.openTab(`about:lima?note=${encodeURIComponent(match.id)}`);
     // A broken link: offer the closest note there is, then to create one.
     const broken = await call("notes.brokenLinks", {}).catch(() => []);

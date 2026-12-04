@@ -9,6 +9,21 @@ struct NoteRelationsTests {
         return note
     }
 
+    @Test func folderQualifiedLinksCountAsLinksAndAreNeverBroken() {
+        let plan = note("Plan", "Work plan")
+        let other = note("Plan", "Home plan")
+        let source = note("Week", "See [[Work/Plan]] and [[Inbox/Plan]] and [[A/B testing]].")
+        let slashed = note("A/B testing", "A title with a slash")
+        let all = [plan, other, source, slashed]
+        #expect(NoteRelations.linkTitle("Work/Plan", known: ["plan", "a/b testing"]) == "plan")
+        #expect(NoteRelations.linkTitle("A/B testing", known: ["plan", "a/b testing"]) == "a/b testing", "a title with a slash is matched whole first")
+        #expect(NoteRelations.brokenLinks(among: all).isEmpty)
+        let related = NoteRelations.related(to: source, among: all, explicit: [])
+        #expect(related.contains { $0.title == "Plan" && $0.outgoing })
+        #expect(related.contains { $0.title == "A/B testing" })
+        #expect(NoteRelations.related(to: plan, among: all, explicit: []).contains { $0.noteId == source.id && $0.reason == "links here" })
+    }
+
     @Test func linksAreReadOutsideCodeWithoutRepeats() {
         #expect(NoteRelations.links(in: "See [[Trip plan]] and [[trip plan]], `[[not this]]`\n```\n[[nor this]]\n```\n[[Budget]]") == ["Trip plan", "Budget"])
     }

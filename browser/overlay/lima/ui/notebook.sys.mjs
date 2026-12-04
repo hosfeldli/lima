@@ -216,3 +216,54 @@ export function dailyNote(template, now = new Date(), locale = undefined) {
   const text = typeof template === "string" && template.trim() ? template : DAILY_TEMPLATE;
   return { title, markdown: text.replace(/\{(date|weekday|time)\}/g, (_, key) => fill[key]) };
 }
+
+/** "Notes / Work / Clients" → "Work/Clients"; the Inbox (the Notes folder itself) is "". */
+export const notePath = path => String(path ?? "").replace(/^Notes(?: \/ ?|$)/, "").replace(/ \/ /g, "/").trim();
+
+/** Every note a [[link]] can point at, with its folder. A title that more
+ * than one note has links as "Folder/Title" so it opens the one you chose.
+ * `folders` is the Notebook's folder tree ({ path, notes: [{ id }] }). */
+export function noteLinkTargets(notes, folders = []) {
+  const folderOf = new Map();
+  for (const folder of folders ?? []) for (const entry of folder.notes ?? []) folderOf.set(entry.id, notePath(folder.path ?? folder.title));
+  const live = (notes ?? []).filter(entry => !entry.trashed);
+  const counts = new Map();
+  for (const entry of live) { const key = (entry.title || "Untitled").trim().toLowerCase(); counts.set(key, (counts.get(key) ?? 0) + 1); }
+  return live.map(entry => {
+    const title = (entry.title || "Untitled").trim();
+    const folder = folderOf.get(entry.id) ?? "";
+    const duplicate = counts.get(title.toLowerCase()) > 1;
+    return { id: entry.id, title, folder, duplicate, kind: entry.kind, modifiedAt: entry.modifiedAt ?? 0,
+      link: duplicate ? `${folder || "Inbox"}/${title}` : title };
+  });
+}
+
+/** The note a [[link]] opens: its exact title, or "Folder/Title" for one of
+ * several notes with that title (the folder matched from its end, so
+ * "Clients/Plan" finds "Work/Clients/Plan"). Null when nothing matches. */
+export function resolveNoteLink(target, targets) {
+  const wanted = String(target ?? "").trim().toLowerCase();
+  if (!wanted) return null;
+  const exact = targets.filter(entry => entry.title.toLowerCase() === wanted);
+  if (exact.length) return exact.sort((a, b) => b.modifiedAt - a.modifiedAt)[0];
+  const slash = wanted.lastIndexOf("/");
+  if (slash < 0) return null;
+  const folder = wanted.slice(0, slash).trim(), title = wanted.slice(slash + 1).trim();
+  const named = targets.filter(entry => entry.title.toLowerCase() === title);
+  const inFolder = named.filter(entry => {
+    const path = entry.folder.toLowerCase();
+    return folder === "inbox" ? !path : path === folder || path.endsWith(`/${folder}`);
+  });
+  return (inFolder[0] ?? null);
+}
+
+/** What the [[ menu offers for `query`: titles that start with it first,
+ * and the folder beside any title more than one note has. */
+export function noteLinkChoices(targets, query, { exclude = null, limit = 8 } = {}) {
+  const q = String(query ?? "").trim().toLowerCase();
+  return targets.filter(entry => entry.id !== exclude && entry.kind !== "canvas")
+    .filter(entry => !q || entry.title.toLowerCase().includes(q) || (entry.duplicate && entry.link.toLowerCase().includes(q)))
+    .sort((a, b) => Number(!a.title.toLowerCase().startsWith(q)) - Number(!b.title.toLowerCase().startsWith(q)) || b.modifiedAt - a.modifiedAt)
+    .slice(0, limit)
+    .map(entry => ({ label: entry.title, detail: entry.duplicate ? (entry.folder ? entry.folder.replace(/\//g, " › ") : "Inbox") : "", link: entry.link, id: entry.id }));
+}

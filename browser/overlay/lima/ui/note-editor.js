@@ -5,9 +5,9 @@
  * parallel with reading the note. */
 import { bridge, call, debounce, el, errorText, hydrateEmbeds, icon, noteEmbed, onEvent, prefs, setPage } from "./lib.js";
 import { confetti } from "./mascot.js";
-import { artifactFromBlock, CALCULATOR_TEMPLATE, evaluateFormula, formatValue, noteFacts, noteScope, parseValueSource, sharedCalculation, valueChip, wireValues } from "./rich-content.js";
+import { artifactFromBlock, CALCULATOR_TEMPLATE, evaluateFormula, evaluateTable, formatValue, noteFacts, noteScope, parseValueSource, sharedCalculation, valueChip, wireValues } from "./rich-content.js";
 import { countWords, embedURL, noteOutline, openableHref, parseNote, pastedMarkdown, SCHEMA_SPEC, serializeBlock, serializeNote } from "./note-format.sys.mjs";
-import { csvToTable, fillTemplate, noteLinks, rankItems, rememberItem, TEMPLATES } from "./notebook.sys.mjs";
+import { csvToTable, fillTemplate, noteLinkChoices, noteLinks, noteLinkTargets, rankItems, rememberItem, TEMPLATES } from "./notebook.sys.mjs";
 import { editorExtras, moveBlock, openLinksAsGroup, outlinePanel, versionsPanel } from "./note-extras.js";
 
 export const EDITOR_PREF = "notesEditor";
@@ -49,6 +49,61 @@ const isEmptyDoc = doc => doc.childCount === 1 && doc.firstChild.type.name === "
 const interactive = event => !!event.target.closest?.("input, select, textarea, button, a, label, summary, form, output, iframe, [contenteditable='true'], .calc-editor");
 
 // MARK: Node views (the live blocks keep their own DOM and behaviour)
+
+/* PDF attachments show their pages inline, in Gecko's own PDF viewer
+ * (pdf.js) inside a frame, so you can look without downloading. The frame
+ * loads when it scrolls into view; Download still saves a copy. */
+export const PDF_ATTACHMENT = /^lima-attachment:([0-9a-f-]{36})\.pdf$/i;
+function pdfPreviewPlugin(PM, { attachments, download }) {
+  const cards = new Map();
+  const card = (href, label) => {
+    const key = `${href}\u0000${label}`;
+    if (cards.has(key)) return cards.get(key);
+    const frame = el("iframe", { class: "pdf-preview-frame", title: `${label} (PDF)`, tabindex: "0" });
+    const status = el("span", { class: "pdf-preview-status muted", role: "status", text: "Loading…" });
+    const figure = el("figure", { class: "pdf-preview", contenteditable: "false", "data-href": href },
+      el("figcaption", { class: "pdf-preview-bar" }, icon("file"), el("span", { class: "pdf-preview-name", text: label }), status,
+        el("button", { type: "button", class: "ghost pdf-preview-download", title: "Download PDF", onmousedown: event => event.preventDefault(),
+          onclick: () => download(href, label) }, "Download")),
+      frame);
+    let started = false;
+    const load = () => {
+      if (started) return;
+      started = true;
+      attachments(href.slice("lima-attachment:".length)).then(url => {
+        frame.src = `${url}#view=FitH`;
+        status.textContent = "";
+      }).catch(() => { status.textContent = "This PDF is unavailable."; figure.dataset.missing = "true"; });
+    };
+    if (typeof IntersectionObserver === "function") {
+      const watch = new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) { watch.disconnect(); load(); } }, { rootMargin: "200px" });
+      requestAnimationFrame(() => watch.observe(figure));
+    } else load();
+    cards.set(key, figure);
+    return figure;
+  };
+  return new PM.Plugin({
+    props: {
+      decorations(state) {
+        const decorations = [];
+        state.doc.descendants((node, pos) => {
+          if (!node.isTextblock) return true;
+          const seen = new Set();
+          node.forEach(child => {
+            const link = child.marks.find(mark => mark.type.name === "link" && PDF_ATTACHMENT.test(mark.attrs.href ?? ""));
+            if (!link || seen.has(link.attrs.href)) return;
+            seen.add(link.attrs.href);
+            const label = child.text || "PDF";
+            decorations.push(PM.Decoration.widget(pos + node.nodeSize, () => card(link.attrs.href, label),
+              { side: 1, key: `pdf-${link.attrs.href}-${label}`, ignoreSelection: true, stopEvent: () => true }));
+          });
+          return false;
+        });
+        return PM.DecorationSet.create(state.doc, decorations);
+      },
+    },
+  });
+}
 
 function nodeViews(PM, schema, { attachments, recalc, onBlockError }) {
   const at = getPos => { const pos = getPos(); return typeof pos === "number" ? pos : null; };
@@ -448,8 +503,9 @@ export async function renderStructured(app, note, shared) {
   // Note titles, for links to notes that don't exist.
   let knownTitles = null;
   const extras = editorExtras(PM, { scope: () => viewRef ? noteScope(viewRef.dom) : {}, titles: () => knownTitles });
-  const loadTitles = () => call("notes.list").then(list => {
-    knownTitles = new Set(list.filter(entry => !entry.trashed).map(entry => (entry.title ?? "").trim().toLowerCase()));
+  const loadTitles = () => Promise.all([call("notes.list"), bridge.browser("noteFolders").catch(() => ({ folders: [] }))]).then(([list, tree]) => {
+    // Titles, and "Folder/Title" for titles several notes share.
+    knownTitles = new Set(noteLinkTargets(list, tree?.folders ?? []).flatMap(entry => [entry.title.toLowerCase(), entry.link.toLowerCase()]));
     if (viewRef) extras.refreshLinks(viewRef);
   }).catch(() => {});
   loadTitles();
@@ -478,6 +534,7 @@ export async function renderStructured(app, note, shared) {
     PM.history({ depth: 500, newGroupDelay: 1000 }),
     PM.dropCursor(), PM.gapCursor(), PM.columnResizing({ cellMinWidth: 48 }), PM.tableEditing(),
     find.plugin,
+    pdfPreviewPlugin(PM, { attachments, download: (href, label) => downloadAttachment(href, label) }),
     ...extras.plugins,
     new PM.Plugin({ props: { attributes: state => ({ class: isEmptyDoc(state.doc) ? "page-body pm-note empty" : "page-body pm-note" }) } }),
   ];
@@ -872,6 +929,7 @@ export async function renderStructured(app, note, shared) {
     tool("↑ Row", "Add row above", exec(PM.addRowBefore)), tool("+ Row", "Add row below", exec(PM.addRowAfter)),
     tool("← Column", "Add column before", exec(PM.addColumnBefore)), tool("+ Column", "Add column after", exec(PM.addColumnAfter)),
     tool("− Row", "Delete this row", exec(PM.deleteRow)), tool("− Column", "Delete this column", exec(PM.deleteColumn)),
+    tool("ƒx", "Formula for this cell", () => tableFormulaForm()),
     tool(icon("trash"), "Delete table", exec(PM.deleteTable)),
   ];
   const styles = [["p", "Text"], ["h1", "Heading"], ["h2", "Subheading"], ["h3", "Small heading"]];
@@ -1123,11 +1181,11 @@ export async function renderStructured(app, note, shared) {
     placePicker(menuState.from);
   }
   // [[ suggests notes by title as you type; Return links the one chosen.
-  let noteTitles = null;
-  async function titles() {
-    noteTitles ??= call("notes.list").then(list => [...new Set(list.filter(entry => !entry.trashed && entry.id !== note.id && entry.kind !== "canvas")
-      .sort((a, b) => (b.modifiedAt ?? 0) - (a.modifiedAt ?? 0)).map(entry => entry.title || "Untitled"))]).catch(() => []);
-    return noteTitles;
+  let noteTargets = null;
+  async function targets() {
+    noteTargets ??= Promise.all([call("notes.list"), bridge.browser("noteFolders").catch(() => ({ folders: [] }))])
+      .then(([list, tree]) => noteLinkTargets(list, tree?.folders ?? [])).catch(() => []);
+    return noteTargets;
   }
   async function filterLinks() {
     const state = menuState;
@@ -1136,12 +1194,11 @@ export async function renderStructured(app, note, shared) {
     const typed = doc.textBetween(state.from, selection.from, "\n", "￼");
     if (!typed.startsWith("[[") || typed.includes("]") || typed.length > 120 || typed.includes("\n")) return closePicker();
     const query = typed.slice(2).trim().toLowerCase();
-    const all = await titles();
+    const all = await targets();
     if (menuState !== state) return;
-    const found = all.filter(title => !query || title.toLowerCase().includes(query))
-      .sort((a, b) => Number(!a.toLowerCase().startsWith(query)) - Number(!b.toLowerCase().startsWith(query))).slice(0, 8);
-    const items = found.map(title => ({ label: title, link: title }));
-    if (query && !all.some(title => title.toLowerCase() === query)) items.push({ label: `Link to “${typed.slice(2).trim()}”`, detail: "a note by this name", link: typed.slice(2).trim() });
+    // A title several notes share shows its folder, and links to that one.
+    const items = noteLinkChoices(all, query, { exclude: note.id });
+    if (query && !all.some(entry => entry.title.toLowerCase() === query || entry.link.toLowerCase() === query)) items.push({ label: `Link to “${typed.slice(2).trim()}”`, detail: "a note by this name", link: typed.slice(2).trim() });
     if (!items.length) return closePicker();
     state.items = items;
     state.index = Math.min(state.index, items.length - 1);
@@ -1286,6 +1343,97 @@ export async function renderStructured(app, note, shared) {
       preview);
   }
 
+  /* The table formula builder: the cell's row by column name, whole
+   * columns, the cell above, operators and functions as buttons, and the
+   * result as you build it. Insert writes "=…" into the cell. */
+  function tableFormulaForm() {
+    const { $from } = view.state.selection;
+    let cellDepth = -1;
+    for (let depth = $from.depth; depth > 0; depth--) if ($from.node(depth).type.spec.tableRole === "cell" || $from.node(depth).type.spec.tableRole === "header_cell") { cellDepth = depth; break; }
+    if (cellDepth < 2) return;
+    const tableDepth = cellDepth - 2;
+    const table = $from.node(tableDepth);
+    const rowIndex = $from.index(tableDepth), colIndex = $from.index(cellDepth - 1);
+    const cellPos = $from.before(cellDepth);
+    const rows = [];
+    table.forEach(row => { const cells = []; row.forEach(cell => cells.push(cell.textContent)); rows.push(cells); });
+    const letter = index => String.fromCharCode(65 + index);
+    const here = `${letter(colIndex)}${rowIndex + 1}`;
+    const headers = rows[0] ?? [];
+    const field = el("input", { type: "text", placeholder: "qty * price", autocomplete: "off", spellcheck: "false", "aria-label": `Formula for ${here}`,
+      value: (rows[rowIndex]?.[colIndex] ?? "").trim().replace(/^=/, "") });
+    const preview = el("p", { class: "value-form-hint formula-preview", role: "status" });
+    const put = text => {
+      const start = field.selectionStart ?? field.value.length, end = field.selectionEnd ?? start;
+      const before = field.value.slice(0, start), after = field.value.slice(end);
+      const spaced = /^[a-z_A-Z]/.test(text) && /[\w)]$/.test(before) ? ` ${text}` : text;
+      field.value = before + spaced + after;
+      const caret = (before + spaced).length - (text.endsWith("()") ? 1 : 0);
+      field.focus();
+      field.setSelectionRange(caret, caret);
+      show();
+    };
+    const chip = (label, text, title = null) => el("button", { type: "button", class: "formula-chip", title, onmousedown: event => event.preventDefault(), onclick: () => put(text) }, label);
+    const name = header => header.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 30);
+    const numeric = column => rows.slice(1).some((row, r) => r + 1 !== rowIndex && /^-?[$€£]?\d/.test(String(row[column] ?? "").trim()) || String(row[column] ?? "").trim().startsWith("="));
+    const columns = headers.map((header, column) => ({ header: header.trim(), name: name(header), column })).filter(entry => entry.column !== colIndex && /^[a-z_]/.test(entry.name));
+    const lastRow = rows.length;
+    const range = column => {
+      // The column's cells above this one (a total row), or the whole column.
+      const end = rowIndex > 1 ? rowIndex : lastRow;
+      return `${letter(column)}2:${letter(column)}${end}`;
+    };
+    const show = () => {
+      const source = field.value.trim();
+      if (!source) { preview.textContent = "Pick from the buttons, or type a formula."; preview.removeAttribute("data-error"); return; }
+      const trial = rows.map(row => [...row]);
+      trial[rowIndex][colIndex] = `=${source}`;
+      const result = evaluateTable(trial, noteScope(view.dom));
+      const value = result.values[rowIndex][colIndex], problem = result.errors[rowIndex][colIndex];
+      if (problem) { preview.textContent = problem; preview.dataset.error = "true"; }
+      else { preview.textContent = `${here} = ${Number.isFinite(value) ? formatValue(value) : "?"}`; preview.removeAttribute("data-error"); }
+    };
+    field.addEventListener("input", show);
+    const back = () => { closePicker(); view.focus(); };
+    const insert = () => {
+      const source = field.value.trim().replace(/^=/, "");
+      back();
+      const cell = view.state.doc.nodeAt(cellPos);
+      if (!cell) return;
+      const content = source ? schema.text(`=${source}`) : PM.Fragment.empty;
+      view.dispatch(view.state.tr.replaceWith(cellPos + 1, cellPos + cell.nodeSize - 1, content));
+    };
+    const rowChips = columns.filter(entry => numeric(entry.column));
+    const form = el("form", { class: "value-form table-formula-form", onsubmit: event => { event.preventDefault(); insert(); } },
+      el("p", { class: "value-form-title", text: `Formula for ${here}` }),
+      el("label", { class: "value-form-field" }, el("span", { text: "=" }), field),
+      el("div", { class: "formula-builder" },
+        rowChips.length && rowIndex > 0 ? el("div", { class: "formula-chips", "aria-label": "This row" },
+          el("span", { class: "formula-chips-label", text: "This row" }), rowChips.map(entry => chip(entry.header || entry.name, entry.name, `${entry.header} in this row (${letter(entry.column)}${rowIndex + 1})`))) : null,
+        rowChips.length ? el("div", { class: "formula-chips", "aria-label": "Columns" },
+          el("span", { class: "formula-chips-label", text: "Column" }), rowChips.flatMap(entry => [
+            chip(`Sum of ${entry.header || entry.name}`, `sum(${range(entry.column)})`, `sum(${range(entry.column)})`),
+            chip(`Average`, `avg(${range(entry.column)})`, `Average of ${entry.header}: avg(${range(entry.column)})`)])) : null,
+        rowIndex > 1 ? el("div", { class: "formula-chips", "aria-label": "Cells" },
+          el("span", { class: "formula-chips-label", text: "Cell" }), chip("Above", `${letter(colIndex)}${rowIndex}`, `The cell above (${letter(colIndex)}${rowIndex})`),
+          colIndex > 0 ? chip("Left", `${letter(colIndex - 1)}${rowIndex + 1}`, `The cell to the left (${letter(colIndex - 1)}${rowIndex + 1})`) : null) : null,
+        el("div", { class: "formula-chips", "aria-label": "Operators" }, [["+", " + "], ["−", " - "], ["×", " * "], ["÷", " / "], ["(", "("], [")", ")"], ["%", "%"]].map(([label, text]) => chip(label, text))),
+        el("div", { class: "formula-chips", "aria-label": "Functions" }, [["round", "Round"], ["min", "Smallest"], ["max", "Largest"], ["if", "If (test, then, else)"], ["pct", "Percent of a whole"]]
+          .map(([fn, title]) => chip(`${fn}()`, `${fn}()`, title))),
+        preview),
+      el("div", { class: "value-form-actions" },
+        el("button", { type: "button", class: "ghost", onclick: back }, "Cancel"),
+        el("button", { type: "submit", class: "primary" }, "Insert")));
+    form.addEventListener("keydown", event => { if (event.key === "Escape") { event.preventDefault(); back(); } event.stopPropagation(); });
+    menuState = { kind: "form", from: cellPos, items: [], index: 0 };
+    picker.replaceChildren(form);
+    picker.dataset.mode = "form";
+    placePicker(cellPos + 1);
+    show();
+    field.focus();
+  }
+  view.dom.limaTableFormula = tableFormulaForm;
+
   /** Link to Note: pick a note by name (or name one that doesn't exist yet). */
   async function noteLinkForm(from) {
     const at = view.state.selection.from;
@@ -1295,10 +1443,11 @@ export async function renderStructured(app, note, shared) {
     const pick = name => { closePicker(); view.focus(); if (name.trim()) insertNoteLink(name, from); };
     const paint = () => {
       const query = input.value.trim().toLowerCase();
-      list.replaceChildren(...notes.filter(entry => !query || entry.toLowerCase().includes(query)).slice(0, 8).map(entry =>
-        el("button", { type: "button", class: "value-picker-item", onclick: () => pick(entry) }, el("span", { class: "value-picker-label", text: entry }))));
+      list.replaceChildren(...noteLinkChoices(notes, query).map(entry =>
+        el("button", { type: "button", class: "value-picker-item", "data-link": entry.link, onclick: () => pick(entry.link) }, el("span", { class: "value-picker-label", text: entry.label }),
+          entry.detail ? el("span", { class: "value-picker-detail", text: entry.detail }) : null)));
     };
-    const form = el("form", { class: "value-form", onsubmit: event => { event.preventDefault(); pick(list.querySelector("button")?.textContent ?? input.value); } },
+    const form = el("form", { class: "value-form", onsubmit: event => { event.preventDefault(); pick(list.querySelector("button")?.dataset.link ?? input.value); } },
       el("p", { class: "value-form-title", text: "Link to Note" }), input, list,
       el("div", { class: "value-form-actions" }, el("button", { type: "button", class: "ghost", onclick: () => { closePicker(); view.focus(); } }, "Cancel")));
     form.addEventListener("keydown", event => { if (event.key === "Escape") { event.preventDefault(); closePicker(); view.focus(); } event.stopPropagation(); });
@@ -1309,7 +1458,7 @@ export async function renderStructured(app, note, shared) {
     placePicker(at);
     input.focus();
     try {
-      notes = (await call("notes.list")).filter(entry => !entry.trashed && entry.id !== note.id).map(entry => entry.title || "Untitled");
+      notes = (await targets()).filter(entry => entry.id !== note.id);
       paint();
     } catch (error) { list.replaceChildren(el("p", { class: "value-form-error", text: errorText(error) })); }
   }
