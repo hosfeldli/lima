@@ -98,6 +98,9 @@ export const LimaDownloads = {
     function toggle(open = panel.hidden) {
       panel.hidden = !open;
       button.setAttribute("aria-expanded", String(open));
+      // Times and speeds move while the panel is open; closed, nothing ticks.
+      win.clearInterval(ticker);
+      ticker = open ? win.setInterval(() => { for (const item of downloads) if (!item.stopped) paintRow(item); }, 1000) : null;
       if (open) { unseen = 0; paintButton(); paintList(); toast.hidden = true; }
     }
 
@@ -230,8 +233,6 @@ export const LimaDownloads = {
       downloadList = found;
       return found.addView(view);
     }).catch(error => Cu.reportError(error));
-    // Times and speeds move while the panel is open.
-    ticker = win.setInterval(() => { if (!panel.hidden) for (const item of downloads) if (!item.stopped) paintRow(item); }, 1000);
     win.addEventListener("unload", () => { win.clearInterval(ticker); downloadList?.removeView(view); }, { once: true });
     doc.addEventListener("keydown", event => { if (event.key === "Escape" && !panel.hidden) toggle(false); });
     doc.addEventListener("mousedown", event => {

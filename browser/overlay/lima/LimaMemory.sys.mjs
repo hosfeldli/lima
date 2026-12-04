@@ -29,14 +29,9 @@ export function canUnload(tab, { now = Date.now(), after = unloadAfterMs() } = {
   if (!after || tab.selected || tab.multiselected || tab.closing || tab.hasAttribute("pending") || !tab.linkedPanel) return false;
   if (tab.undiscardable || tab.hasAttribute("undiscardable")) return false;
   if (tab.hasAttribute("soundplaying") || tab.hasAttribute("pictureinpicture") || callProtection(tab, now)) return false;
-  if (tab.hasAttribute("lima-ai") || tab.hasAttribute("zen-glance-tab") || tab.hasAttribute("busy")) return false;
+  if (tab.hasAttribute("zen-glance-tab") || tab.hasAttribute("busy")) return false;
   const lastSeen = tab.lastAccessed || 0;
-  if (now - lastSeen < after) return false;
-  // A workspace chat while its agent works keeps streaming in place.
-  const folder = tab.closest?.("zen-folder[lima-workspace]");
-  const url = tab.linkedBrowser?.currentURI?.spec ?? "";
-  if (url.startsWith("about:lima?chat=") && folder?.getAttribute("lima-status") === "working") return false;
-  return true;
+  return now - lastSeen >= after;
 }
 
 export const LimaMemory = {
@@ -58,8 +53,16 @@ export const LimaMemory = {
       }
       if (unloaded) log(`unloaded ${unloaded} idle tab${unloaded === 1 ? "" : "s"}`);
     };
-    const timer = win.setInterval(sweep, CHECK_MS);
-    win.addEventListener("unload", () => win.clearInterval(timer), { once: true });
+    // Off by default (Zen and Firefox unload under memory pressure), so an
+    // idle window has no timer here until you set one.
+    let timer = null;
+    const sync = () => {
+      win.clearInterval(timer);
+      timer = unloadAfterMs() ? win.setInterval(sweep, CHECK_MS) : null;
+    };
+    sync();
+    Services.prefs.addObserver(PREF, sync);
+    win.addEventListener("unload", () => { win.clearInterval(timer); Services.prefs.removeObserver(PREF, sync); }, { once: true });
     win.limaMemorySweep = sweep;
   },
 };
