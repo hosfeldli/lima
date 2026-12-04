@@ -25,7 +25,7 @@ func openRuntime() async throws -> (Runtime, URL) {
     let mcp = await runtime.handle(BridgeRequest(id: "1", method: "capabilities.list"), context: CallContext(client: nil, origin: .mcp))
     #expect(mcp.error?.code == .notAuthorized)
     let utilities = MCPTools.catalog.map(\.name).filter { $0.hasPrefix("utils_") }
-    #expect(Set(utilities) == ["utils_calculate", "utils_format_json", "utils_generate_uuid", "utils_world_time"])
+    #expect(Set(utilities) == ["utils_calculate", "utils_format_json", "utils_generate_uuid", "utils_world_time", "utils_transform_text"])
     let capture = await call(runtime, "capabilities.run", ["id": .string("screenshot.region")], origin: .mcp)
     #expect(capture.error?.code == .notAuthorized)
     // The sidebar replaced the rail: nothing points at a dashboard any more.
@@ -140,5 +140,42 @@ func openRuntime() async throws -> (Runtime, URL) {
     #expect(LinkPreviews.allowed(URL(string: "http://localhost:3000")!))
     #expect(!LinkPreviews.allowed(URL(string: "http://example.com")!))
     #expect(!LinkPreviews.allowed(URL(string: "file:///etc/passwd")!))
+}
+
+private final class SeenKinds: @unchecked Sendable {
+    private let lock = NSLock()
+    private var kinds: [String] = []
+    func add(_ kind: String) { lock.withLock { kinds.append(kind) } }
+    var value: [String] { lock.withLock { kinds } }
+}
+
+// The formatter and calculator for apps are the browser's, the same engine
+// as ⌘K: the runtime only passes the request through and checks the name.
+@Test(.timeLimit(.minutes(1))) func transformTextAndCalculateUseTheBrowserEngine() async throws {
+    let (runtime, dir) = try await openRuntime()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let seen = SeenKinds()
+    runtime.browserCalls.responder = { kind, payload in
+        seen.add(kind)
+        switch kind {
+        case "utils.transform":
+            guard payload["transform"]?.stringValue == "case", payload["options"]?["style"]?.stringValue == "snake" else { throw BridgeError(.badRequest, "wrong payload") }
+            return .object(["title": .string("snake_case"), "text": .string("hello_world")])
+        case "utils.calculate":
+            return .object(["text": .string("22.2222 °C (72 °F)")])
+        default: throw BridgeError(.badRequest, "unexpected \(kind)")
+        }
+    }
+    let app = try await TestApp.connect(runtime)
+    let (formatted, sheet) = try await app.quiet("utils_transform_text", ["transform": .string("case"), "input": .string("Hello world"),
+                                                                       "style": .string("snake")])
+    #expect(sheet == nil, "utilities are allowed by default")
+    #expect(TestApp.text(formatted).hasSuffix("hello_world"))
+    #expect(formatted.result?["structuredContent"]?["text"]?.stringValue == "hello_world")
+    let unknown = try await app.quiet("utils_transform_text", ["transform": .string("rm -rf"), "input": .string("x")]).0
+    #expect(unknown.result?["isError"]?.boolValue == true || unknown.error != nil)
+    let converted = try await app.quiet("utils_calculate", ["input": .string("72 F to C")]).0
+    #expect(TestApp.text(converted) == "22.2222 °C (72 °F)")
+    #expect(seen.value == ["utils.transform", "utils.calculate"])
 }
 

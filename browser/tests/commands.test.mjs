@@ -132,5 +132,5 @@ test("currency converts with cached rates and only when it reads as money", () =
   assert.ok(!looksLikeCurrency("5 km to mi"));
   assert.ok(!looksLikeCurrency("100 usd to usd"));
   assert.equal(nativeTool("100 usd to eur", { rates }).tool, "currency");
-  assert.equal(nativeTool("100 usd to eur"), null, "no rates, no answer");
+  assert.equal(nativeTool("100 usd to eur").pending, true, "no rates: says they are not loaded, copies nothing");
 });

@@ -78,6 +78,8 @@ ui-test: browser
 	python3 browser/tests/crash_recovery.py build/Lima.app
 	python3 browser/tests/consolidation.py build/Lima.app
 	python3 browser/tests/perf_budgets.py build/Lima.app
+	python3 browser/tests/search_page_cleanup.py build/Lima.app
+	python3 browser/tests/search_reading.py build/Lima.app
 
 visual: browser
 	python3 browser/tests/visual/visual.py build/Lima.app

@@ -17,6 +17,8 @@ The same encrypted store keeps, all on your Mac:
 
 Your Today settings (whether it opens each day, and the city or rounded location its weather is for) live in your browser profile on your Mac.
 
+Your Reading List is a bookmarks folder in your browser profile. So that Lima can offer Continue Reading, it keeps how far you got and the title of up to 500 long pages in your profile, never for private windows, and deletes them when you clear your history. Read Aloud uses your Mac's own voices; Look Up opens the macOS Dictionary. Lima's text tools (formatting, conversions, hashes, QR codes) and calculator run on your Mac.
+
 ## Google Mail and Calendar, and Today
 The Google connection is off until you turn it on in Settings → Integrations. Without signing in, Lima reads your inbox's unread count, the newest unread messages (sender, subject and a line of preview) and your next two days of meetings from the Gmail and Google Calendar tabs you already have open, on your Mac, in the page's own process, and sends nothing anywhere.
 

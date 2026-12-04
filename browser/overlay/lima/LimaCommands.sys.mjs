@@ -15,6 +15,9 @@ import {
   unregisterCommand, unregisterPrefix,
 } from "resource://lima/ui/commands.sys.mjs";
 import { nativeTool, password } from "resource://lima/ui/search-tools.sys.mjs";
+import { formatShortcuts, parseShortcuts } from "resource://lima/ui/search-ranking.sys.mjs";
+import { formatterCommands } from "resource://lima/LimaFormatter.sys.mjs";
+import { readingCommands } from "resource://lima/LimaReading.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -22,6 +25,13 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaAppLock: "resource://lima/LimaAppLock.sys.mjs",
   LimaCensor: "resource://lima/LimaCensor.sys.mjs",
   LimaCreate: "resource://lima/LimaSidebar.sys.mjs",
+  LimaFolderMenu: "resource://lima/LimaFolderMenu.sys.mjs",
+  LimaZen: "resource://lima/LimaZenAdapter.sys.mjs",
+  act: "resource://lima/LimaFolderMenu.sys.mjs",
+  childFolders: "resource://lima/LimaFolderMenu.sys.mjs",
+  openFolderRules: "resource://lima/LimaFolderRules.sys.mjs",
+  saveTabsToNotebook: "resource://lima/LimaSidebar.sys.mjs",
+  undoCleanup: "resource://lima/LimaSidebar.sys.mjs",
   LimaMini: "resource://lima/LimaMini.sys.mjs",
   LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
   LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
@@ -123,18 +133,6 @@ function filePicker(win, title, { images = false } = {}) {
   return new Promise(resolve => picker.open(result => resolve(result === Ci.nsIFilePicker.returnOK ? picker.file.path : null)));
 }
 
-function formatJSON(text, { sortKeys = true, indent = "2", minify = false } = {}) {
-  let value;
-  try { value = JSON.parse(text); } catch (error) {
-    const where = String(error.message).match(/line (\d+) column (\d+)/);
-    throw new Error(where ? `That isn't valid JSON (line ${where[1]}, column ${where[2]}).` : "That isn't valid JSON.");
-  }
-  const sort = item => Array.isArray(item) ? item.map(sort)
-    : item && typeof item === "object" ? Object.fromEntries(Object.keys(item).sort().map(key => [key, sort(item[key])])) : item;
-  if (sortKeys) value = sort(value);
-  return JSON.stringify(value, null, minify ? 0 : indent === "tab" ? "\t" : Number(indent) || 2);
-}
-
 const WORDS = ("acorn amber anchor apple arch atlas autumn badge bamboo banner basil beacon berry birch bison blossom bluff bramble breeze brick " +
   "bridge brook cabin cactus canal candle canyon cargo cedar chalk charm cherry cider citrus clover cobalt comet coral cotton crane crater " +
   "creek crystal cymbal dahlia delta denim desert dune echo ember falcon fennel fern fiddle fig fjord flint forest fossil fox garnet ginger " +
@@ -174,6 +172,24 @@ const THEME = value => ctx => {
   Services.prefs.setStringPref("lima.theme", value);
   return { notice: value === "system" ? "Matching macOS" : `${value === "dark" ? "Dark" : "Light"} appearance` };
 };
+
+/** The folder the tab you're on is in, or null. */
+const currentFolder = win => { const group = win.gBrowser.selectedTab?.group; return group?.isZenFolder ? group : null; };
+const cleanupModule = () => ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs").LimaTabCleanup;
+
+/** Every folder you can file tabs into, nested ones as "Parent › Child". */
+function folderChoices(win) {
+  const out = [];
+  const walk = (parent, path) => {
+    for (const folder of lazy.childFolders(win, parent)) {
+      const name = [...path, folder.label].join(" › ");
+      out.push({ folder, name });
+      walk(folder, [...path, folder.label]);
+    }
+  };
+  try { walk(null, []); } catch {}
+  return out;
+}
 
 const BUILTINS = [
   // Tabs
@@ -346,16 +362,6 @@ const BUILTINS = [
       ctx.openSearch(null, `= ${/\d/.test(selected) && selected.length <= 200 && nativeTool(selected) ? selected : ""}`);
       return { keepOpen: true };
     } },
-  { id: "format-json", title: "Format JSON", description: "Pretty-print JSON and sort its keys", icon: "braces", group: "Tools", order: 2,
-    contexts: ["text"], aliases: ["formatter", "pretty print", "beautify json", "minify json", "json"],
-    form: { type: "object", required: ["text"], properties: {
-      text: { type: "string", title: "JSON", format: "textarea" },
-      sortKeys: { type: "boolean", title: "Sort keys", default: true },
-      indent: { title: "Indent", oneOf: [{ const: "2", title: "2 spaces" }, { const: "4", title: "4 spaces" }, { const: "tab", title: "Tab" }], default: "2" },
-      minify: { type: "boolean", title: "Minify", default: false },
-    } },
-    defaults: ctx => ({ text: ctx?.context?.text?.trim() || undefined }),
-    run: (_ctx, values) => ({ text: formatJSON(values.text, values), code: true, title: values.minify ? "Minified JSON" : "Formatted JSON" }) },
   { id: "password", title: "Generate Password", description: "One strong password, copied", icon: "key", group: "Tools", order: 3, quick: true,
     aliases: ["new password", "random password", "passphrase", "secret"],
     form: { type: "object", properties: {
@@ -448,6 +454,71 @@ const BUILTINS = [
     run: open("about:lima?view=integrations&section=google") },
   { id: "automations", title: "Edit Automations", description: "Your automations, in Settings", icon: "bolt", group: "Automations", order: 2,
     aliases: ["automations", "macros", "routines", "recipes"], run: open("about:lima?view=integrations&section=automations") },
+  { id: "website-shortcut", title: "Add Website Shortcut…", description: "A keyword that opens a site from Search, like gh for github.com", icon: "globe",
+    group: "Settings", aliases: ["alias", "search keyword", "site shortcut", "bang", "quick search"],
+    form: { type: "object", required: ["keyword", "address"], properties: {
+      keyword: { type: "string", title: "Keyword", examples: ["gh"] },
+      address: { type: "string", title: "Address (%s for what you type after it)", examples: ["github.com", "en.wikipedia.org/wiki/%s"] },
+    } },
+    run: (ctx, values) => {
+      if (ctx.isPrivate) return { notice: "Add shortcuts from a regular window." };
+      const keyword = String(values.keyword ?? "").trim().toLowerCase(), address = String(values.address ?? "").trim();
+      const current = parseShortcuts(Services.prefs.getStringPref("lima.search.shortcuts", "")).filter(item => item.keyword !== keyword);
+      const added = parseShortcuts(`${keyword} ${address}`);
+      if (!added.length) throw new Error("Use one word for the keyword and a web address for the site.");
+      Services.prefs.setStringPref("lima.search.shortcuts", formatShortcuts([...current, ...added]));
+      return { notice: `Type “${keyword}” in Search to open ${added[0].url.replace(/^https?:\/\//, "")}` };
+    } },
+  // The same actions as the sidebar's menus, for the tab you're on or the tabs you selected.
+  { id: "copy-link", title: "Copy Link", description: "The address of this page, or of the selected tabs", icon: "copy", shortcut: "⇧⌘C", group: "Tabs",
+    private: true, contexts: ["page", "tabs"], aliases: ["copy url", "copy address", "share link"],
+    run: ctx => {
+      const tabs = ctx.win.gBrowser.selectedTabs?.length > 1 ? ctx.win.gBrowser.selectedTabs : null;
+      if (!tabs && ctx.win.gZenCommonActions?.copyCurrentURLToClipboard) { ctx.win.gZenCommonActions.copyCurrentURLToClipboard(); return undefined; }
+      const links = (tabs ?? [ctx.win.gBrowser.selectedTab]).map(tab => tab.linkedBrowser?.currentURI?.spec).filter(url => /^https?:/.test(url ?? ""));
+      if (!links.length) return { notice: "This page has no link to copy." };
+      Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(links.join("\n"));
+      return { notice: links.length === 1 ? "Link copied" : `${links.length} links copied` };
+    } },
+  { id: "save-tabs", title: "Save Tabs to Notebook", description: "Links to the selected tabs, or this folder's, in a new note", icon: "note", group: "Notes", order: 5.5,
+    contexts: ["tabs", "group"], aliases: ["save tabs", "tabs to note", "save folder", "save session"],
+    run: async ctx => {
+      const { gBrowser } = ctx.win;
+      const folder = currentFolder(ctx.win);
+      const tabs = gBrowser.selectedTabs.length > 1 ? gBrowser.selectedTabs : folder?.tabs ?? [gBrowser.selectedTab];
+      await lazy.saveTabsToNotebook(ctx.win, tabs, gBrowser.selectedTabs.length > 1 ? "Selected tabs" : folder?.label ?? gBrowser.selectedTab.label);
+    } },
+  { id: "save-article", title: "Save Readable Article", description: "The article on this page, without menus or ads, in a new note", icon: "note", group: "Notes", order: 4.2,
+    contexts: ["page"], aliases: ["save article", "reader view to note", "archive article", "read later offline", "clip article"],
+    available: ctx => !ctx?.isPrivate,
+    run: ctx => { lazy.LimaNotebook.captureFromMenu(ctx.win, { browser: ctx.win.gBrowser.selectedBrowser, article: true }); } },
+  { id: "move-to-folder", title: "Move Tab to Folder…", description: "Put this tab, or the selected tabs, in a folder", icon: "folder", group: "Tabs", order: 6.5,
+    contexts: ["page", "tabs"], aliases: ["move to folder", "file tab", "put in folder"],
+    available: ctx => !!ctx?.win && folderChoices(ctx.win).length > 0,
+    form: ctx => ({ type: "object", required: ["folder"], properties: { folder: { title: "Folder",
+      oneOf: folderChoices(ctx.win).map(({ folder, name }) => ({ const: folder.id, title: name })) } } }),
+    run: async (ctx, values) => {
+      const { win } = ctx;
+      const into = folderChoices(win).find(({ folder }) => folder.id === values.folder)?.folder;
+      if (!into) throw new Error("That folder is gone.");
+      const tabs = win.gBrowser.selectedTabs.length > 1 ? win.gBrowser.selectedTabs : [win.gBrowser.selectedTab];
+      await lazy.act(win, "Move to Folder", () => cleanupModule().moveRows(win, tabs, { parent: into.id, space: lazy.LimaZen.activeSpaceId(win), pinned: true }),
+        () => ({ title: tabs.length === 1 ? "Tab moved" : `${tabs.length} tabs moved`, detail: `into ${into.label}` }));
+    } },
+  { id: "folder-rules-current", title: "Edit Folder Rules…", description: "Which sites this tab's folder collects on its own", icon: "rule", group: "Tabs", order: 7,
+    aliases: ["folder rules", "auto file", "rules"], available: ctx => !!ctx?.win && !!currentFolder(ctx.win),
+    run: ctx => { lazy.openFolderRules(ctx.win, currentFolder(ctx.win)); } },
+  { id: "cleanup-folder", title: "Clean Up This Folder…", description: "Copies and finished tabs in the folder this tab is in", icon: "broom", group: "Tabs", order: 3.5,
+    aliases: ["clean folder", "tidy folder"], available: ctx => !!ctx?.win && !!currentFolder(ctx.win),
+    run: ctx => { lazy.LimaTabs.openOrFocus(ctx.win, `about:lima?view=cleanup&scope=${encodeURIComponent(currentFolder(ctx.win).id)}`); } },
+  { id: "undo-cleanup", title: "Undo Last Cleanup", description: "Put back what the last Cleanup or Clear All changed", icon: "undo", group: "Tabs", order: 4.5,
+    aliases: ["undo clear all", "restore cleanup", "bring tabs back"], available: ctx => !!ctx?.win && cleanupModule().recent(ctx.win).length > 0,
+    run: async ctx => { const [last] = cleanupModule().recent(ctx.win); if (last) await lazy.undoCleanup(ctx.win, last.id); } },
+  { id: "undo-grouping", title: "Undo Tab Grouping", description: "Take apart the group you just made", icon: "undo", group: "Tabs", order: 5.2,
+    aliases: ["ungroup"], available: ctx => !!ctx?.win?.limaUndoGrouping?.available(),
+    run: ctx => ctx.win.limaUndoGrouping.run().then(() => undefined) },
+  { id: "sidebar-settings", title: "Sidebar Settings", description: "Tab size, folder guides, close buttons and the utility bar", icon: "sliders", group: "Settings",
+    aliases: ["sidebar", "utility bar", "tab density"], run: open("about:lima?view=integrations&section=sidebar") },
   { id: "mcp", title: "Manage Connected Apps", description: "Apps whose tools you can run from ⌘K", icon: "integrations", group: "Connections",
     aliases: ["integrations", "mcp", "connect app", "add connection", "connections"], run: open("about:lima?view=integrations&section=integrations") },
 ];
@@ -459,6 +530,8 @@ function installBuiltins() {
   registerCommands(BUILTINS);
   // Snooze's choices and its list (LimaSnooze).
   try { registerCommands(lazy.LimaSnooze.commands()); } catch (error) { Services.console.logStringMessage(`[lima] snooze commands: ${error}`); }
+  registerCommands(formatterCommands());
+  registerCommands(readingCommands());
 }
 
 // MARK: MCP tools

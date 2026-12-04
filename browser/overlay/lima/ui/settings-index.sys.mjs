@@ -3,7 +3,8 @@
  * preferences. Each entry names the Settings section it lives in, so
  * "Open in Settings" lands on the right page.
  *
- * type: "bool" (a switch), "choice" ([value, label] pairs) or "int" (min, max). */
+ * type: "bool" (a switch), "choice" ([value, label] pairs), "int" (min, max) or
+ * "text" (a few lines, such as website shortcuts). */
 
 export const SETTINGS = [
   // Appearance
@@ -60,6 +61,12 @@ export const SETTINGS = [
     pref: "lima.search.sources.notes", type: "bool", default: true, aliases: ["note results"] },
   { id: "search-files", title: "Search Files on This Mac", description: "Include Spotlight files in search results", section: "browsing",
     pref: "lima.search.sources.files", type: "bool", default: false, aliases: ["spotlight", "file results"] },
+  { id: "search-suggestion-count", title: "Search Suggestions to Show", description: "How many suggestions from your search engine Search lists", section: "browsing",
+    pref: "lima.search.webSuggestions", type: "int", default: 3, min: 0, max: 8, aliases: ["suggestion count", "more suggestions"] },
+  { id: "search-dimming", title: "Search Background Dimming", description: "How much the window darkens behind Search", section: "browsing",
+    pref: "lima.search.dimming", type: "int", default: 0, min: 0, max: 30, unit: "%", aliases: ["dim", "backdrop"] },
+  { id: "website-shortcuts", title: "Website Shortcuts", description: "Keywords that open a site from Search, like gh for github.com", section: "browsing",
+    pref: "lima.search.shortcuts", type: "text", default: "", aliases: ["aliases", "search keywords", "bangs", "site shortcuts"] },
   { id: "rewind-thumbnails", title: "Browsing Rewind Thumbnails", description: "Keep small page pictures in Browsing Rewind", section: "privacy",
     pref: "lima.rewind.thumbnails", type: "bool", default: true, aliases: ["rewind previews", "history thumbnails"] },
   { id: "rewind-retention", title: "Keep Browsing Rewind For", description: "How long closed and cleared pages stay; saved sessions stay until you forget them",
@@ -76,6 +83,7 @@ export const settingById = id => SETTINGS.find(setting => setting.id === id) ?? 
 export function settingLabel(setting, value) {
   if (setting.type === "bool") return value ? "On" : "Off";
   if (setting.type === "choice") return setting.choices.find(([choice]) => choice === value)?.[1] ?? String(value);
+  if (setting.type === "text") { const count = String(value ?? "").split("\n").filter(line => line.trim()).length; return count ? `${count} set` : "None"; }
   return setting.unit ? `${value} ${setting.unit}` : String(value);
 }
 
@@ -88,6 +96,9 @@ export function settingSchema(setting) {
   if (setting.type === "int") {
     return { type: "object", required: ["value"], properties: { value: { type: "integer", title: setting.unit ? `${setting.title} (${setting.unit})` : setting.title,
       minimum: setting.min, maximum: setting.max, default: setting.default } } };
+  }
+  if (setting.type === "text") {
+    return { type: "object", properties: { value: { type: "string", title: setting.title, format: "textarea", description: setting.description } } };
   }
   return null;
 }

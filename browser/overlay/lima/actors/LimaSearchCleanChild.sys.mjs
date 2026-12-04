@@ -9,7 +9,7 @@
 
 // Stable structural selectors. AI blocks that only reveal themselves by their
 // heading ("AI Overview", "Copilot") are found by text below.
-const RULES = {
+export const RULES = {
   google: {
     ads: ["#tads", "#tadsb", "#bottomads", "[data-text-ad]", "#rhs .cu-container", ".commercial-unit-desktop-top",
       ".commercial-unit-desktop-rhs", "[aria-label='Ads']", "div[data-pla]", ".pla-unit-container"],
@@ -136,8 +136,10 @@ export function countHidden(doc, engine, { ai, ads, shorts }) {
 
 // The results themselves. A rule never hides an element that holds these, so
 // a selector or heading that matches too much hides nothing instead of the page.
-const RESULTS = "#rso, #search, #center_col, #rcnt, #b_results, #b_content, [data-testid='mainline'], .react-results--main, #web, #results, main";
-const ORGANIC = "a h3, li.b_algo, [data-testid='result'], article[data-nrn='result'], #web > ol > li, .snippet[data-type='web']";
+export const RESULTS = "#rso, #search, #center_col, #rcnt, #b_results, #b_content, [data-testid='mainline'], .react-results--main, #web, #results, main";
+// One search result, as each engine wraps it.
+export const RESULT_ITEMS = "div.g, li.b_algo, [data-testid='result'], article[data-nrn='result'], #web > ol > li, .snippet[data-type='web'], .result:not(.result--ad)";
+export const ORGANIC = "a h3, li.b_algo, [data-testid='result'], article[data-nrn='result'], #web > ol > li, .snippet[data-type='web']";
 
 /** True when hiding `element` can't take real results with it. */
 export function safeToHide(element) {
@@ -150,7 +152,10 @@ export function safeToHide(element) {
  * marked part of it): the widest wrapper that still holds no results of its
  * own, so its heading and empty frame go too, never a real result. */
 export function aiBlock(start, container) {
-  let block = start.closest(container) ?? start;
+  // The engine's block wrapper, unless it holds results (a list of them):
+  // then the widest wrapper of the answer itself.
+  let block = start.closest(container);
+  if (!block || !safeToHide(block)) block = start;
   const organic = node => node.querySelectorAll(ORGANIC).length;
   while (block.parentElement && !block.parentElement.matches(RESULTS) && safeToHide(block.parentElement)
     && organic(block.parentElement) === organic(block)) block = block.parentElement;
@@ -164,6 +169,44 @@ export function stylesheet(engine, { ai, ads, shorts }) {
   const guard = `:not(:has(${RESULTS}))`;
   const selectors = [...(ads ? rules.ads : []), ...(ai ? rules.ai : [])].map(selector => selector + guard);
   return `${selectors.length ? `${selectors.join(",\n")} { display: none !important; }\n` : ""}[data-lima-hidden] { display: none !important; }\n`;
+}
+
+/** Marks the AI answer blocks found by their headings (data-lima-hidden).
+ * Only real headings count (not tab labels or links such as Google's "AI
+ * Mode" tab), and only a block that holds no real results is hidden. */
+export function sweepAI(doc, engine) {
+  const { aiHeadings, container, ai } = RULES[engine];
+  const hide = start => {
+    const block = aiBlock(start, container);
+    if (block && !block.hasAttribute("data-lima-hidden")) block.setAttribute("data-lima-hidden", "ai");
+  };
+  // Headings, including the plain labels Google now uses for them.
+  for (const heading of doc.querySelectorAll("h1, h2, h3, h4, [role='heading'], div:not(:has(div)), span:not(:has(span, div))")) {
+    if (heading.closest("[data-lima-hidden]")) continue;
+    const text = heading.textContent?.trim();
+    if (!text || text.length > 60 || !aiHeadings.some(pattern => pattern.test(text))) continue;
+    if (heading.closest("a, nav, [role='navigation'], [role='tablist'], header, button, [role='button']")) continue;
+    // A result's own title or label ("AI Answer", a review of Copilot) is
+    // never an AI block: real answers' headings aren't links or inside a result.
+    if (heading.querySelector("a[href]") || heading.closest(RESULT_ITEMS)) continue;
+    const block = aiBlock(heading, container);
+    if (!block || block.querySelector(ORGANIC) || block.matches(RESULT_ITEMS)) continue;
+    hide(heading);
+  }
+  // A marked AI block hidden by the stylesheet can leave its frame behind.
+  for (const marked of doc.querySelectorAll(ai.join(","))) if (!marked.closest("[data-lima-hidden]")) hide(marked);
+}
+
+/** Whether cleanup hides `element` on an `engine` page: a stylesheet rule
+ * or a swept AI block covers it or one of its ancestors. */
+export function isHidden(element, engine, { ai = true, ads = true } = {}) {
+  const rules = RULES[engine];
+  const selectors = [...(ads ? rules.ads : []), ...(ai ? rules.ai : [])];
+  for (let node = element; node && node.nodeType === 1; node = node.parentElement) {
+    if (node.hasAttribute("data-lima-hidden")) return true;
+    if (selectors.some(selector => node.matches(selector) && !node.querySelector(RESULTS))) return true;
+  }
+  return false;
 }
 
 export class LimaSearchCleanChild extends JSWindowActorChild {
@@ -245,28 +288,10 @@ export class LimaSearchCleanChild extends JSWindowActorChild {
     }
   }
 
-  /** Hides the result block around a heading that names an AI answer.
-   * Only real headings count (not tab labels or links such as Google's "AI
-   * Mode" tab), and only a block that holds no real results is hidden. */
+  /** Hides AI answer blocks now and as the page streams more in. */
   watchHeadings(engine) {
     const doc = this.document;
-    const { aiHeadings, container, ai } = RULES[engine];
-    const hide = start => {
-      const block = aiBlock(start, container);
-      if (block && !block.hasAttribute("data-lima-hidden")) block.setAttribute("data-lima-hidden", "ai");
-    };
-    const sweep = () => {
-      // Headings, including the plain labels Google now uses for them.
-      for (const heading of doc.querySelectorAll("h1, h2, h3, h4, [role='heading'], div:not(:has(div)), span:not(:has(span, div))")) {
-        if (heading.closest("[data-lima-hidden]")) continue;
-        const text = heading.textContent?.trim();
-        if (!text || text.length > 60 || !aiHeadings.some(pattern => pattern.test(text))) continue;
-        if (heading.closest("a, nav, [role='navigation'], [role='tablist'], header, button, [role='button']")) continue;
-        hide(heading);
-      }
-      // A marked AI block hidden by the stylesheet can leave its frame behind.
-      for (const marked of doc.querySelectorAll(ai.join(","))) if (!marked.closest("[data-lima-hidden]")) hide(marked);
-    };
+    const sweep = () => sweepAI(doc, engine);
     sweep();
     let pending = false;
     this.observer?.disconnect();

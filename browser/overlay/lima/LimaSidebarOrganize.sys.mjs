@@ -180,6 +180,8 @@ export const LimaSidebarOrganize = {
     if (!privateWindow) installMenus(win, undo);
     const selection = () => win.gBrowser.selectedTabs.filter(tab => !tab.pinned && !tab.group && canGroup(tab));
     win.limaCanGroupSelection = () => selection().length >= 2;
+    // ⌘K → Undo Tab Grouping.
+    win.limaUndoGrouping = undo;
     win.limaGroupSelection = () => {
       const tabs = selection();
       if (tabs.length < 2) return false;

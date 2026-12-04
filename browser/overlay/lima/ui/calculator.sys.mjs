@@ -30,7 +30,8 @@ export function formatNumber(value, digits = 10) {
   if (value === 0) return "0";
   const abs = Math.abs(value);
   if (abs >= 1e21 || abs < 1e-9) return scientific(value);
-  return grouped(Number(value.toPrecision(14)), digits);
+  // Whole numbers JavaScript holds exactly are shown exactly (2^53); the rest lose float noise.
+  return grouped(Number.isSafeInteger(value) ? value : Number(value.toPrecision(14)), digits);
 }
 
 /** What Copy puts on the clipboard: no separators. */
@@ -38,7 +39,7 @@ export function plainNumber(value) {
   if (!Number.isFinite(value)) return null;
   const abs = Math.abs(value);
   if (value !== 0 && (abs >= 1e21 || abs < 1e-9)) return scientific(value);
-  return String(Number(value.toPrecision(14)));
+  return String(Number.isSafeInteger(value) ? value : Number(value.toPrecision(14)));
 }
 
 function scientific(value) {
@@ -98,7 +99,7 @@ function normalize(source) {
     .replace(/\bsquare root of\b/gi, "sqrt ").replace(/\bcube root of\b/gi, "cbrt ");
 }
 
-function tokenize(text) {
+function tokenize(text, ans = null) {
   const tokens = [];
   let i = 0;
   while (i < text.length) {
@@ -123,7 +124,8 @@ function tokenize(text) {
     match = WORD.exec(text);
     if (match) {
       const word = match[0].toLowerCase();
-      if (word in FUNCTIONS) tokens.push({ t: "fn", v: word });
+      if (word === "ans" && Number.isFinite(ans)) tokens.push({ t: "num", v: ans, constant: true, ans: true });
+      else if (word in FUNCTIONS) tokens.push({ t: "fn", v: word });
       else if (word in CONSTANTS) tokens.push({ t: "num", v: CONSTANTS[word], constant: true });
       else if (word in WORD_OPS) tokens.push(WORD_OPS[word] === "%" ? { t: "op", v: "%" } : { t: "op", v: WORD_OPS[word] });
       else return null;
@@ -237,13 +239,13 @@ const BASE_PREFIX = { 16: "0x", 2: "0b", 8: "0o" };
 /** Arithmetic: { value, expression, base? } or null. A lone number isn't a
  * calculation, except a hex, binary, octal or scientific literal, which
  * shows its decimal value. "255 in hex" answers in that base. */
-export function evaluate(source) {
+export function evaluate(source, { ans = null } = {}) {
   let text = normalize(source);
   if (!text || text.length > 200 || NOT_MATH.test(text)) return null;
   let base = null;
   const into = text.match(/\s+(?:in|to|into|as)\s+(hex(?:adecimal)?|bin(?:ary)?|oct(?:al)?|dec(?:imal)?)$/i);
   if (into) { base = BASES[into[1].toLowerCase()]; text = text.slice(0, into.index); }
-  const tokens = tokenize(text);
+  const tokens = tokenize(text, ans);
   if (!tokens?.length) return null;
   // A lone number or constant isn't a sum, and neither is "-5" or "(2)".
   const literal = tokens.length === 1 && tokens[0].literal;
@@ -259,13 +261,13 @@ export function evaluate(source) {
 }
 
 /** Just the number, for callers that don't need the rest. */
-export function calculate(source) {
-  return evaluate(source)?.value ?? null;
+export function calculate(source, options) {
+  return evaluate(source, options)?.value ?? null;
 }
 
 /** The answer as Search shows it: { title, detail, copy } or null. */
-export function calculation(source) {
-  const result = evaluate(source);
+export function calculation(source, options) {
+  const result = evaluate(source, options);
   if (!result) return null;
   const { value, expression, base } = result;
   if (base && base !== 10) {
@@ -699,6 +701,18 @@ export function colorValue(text) {
 }
 
 // MARK: History
+
+/** Chained results: in the calculator, an expression that starts with an
+ * operator ("+ 5", "× 2", "/ 3") continues from the previous answer, and
+ * "ans" names it anywhere ("ans^2 + 1"). Returns { expression, ans }. */
+export function chainExpression(expression, history) {
+  const previous = Array.isArray(history) ? history.find(entry => entry && Number.isFinite(Number(entry.copy))) : null;
+  const ans = previous ? Number(previous.copy) : null;
+  const text = String(expression ?? "").trim();
+  if (ans === null) return { expression: text, ans: null, chained: false };
+  if (/^(?:[+*/^×÷✕−–]|-\s)/.test(text)) return { expression: `ans ${text}`, ans, chained: true };
+  return { expression: text, ans, chained: /\bans\b/i.test(text) };
+}
 
 export const HISTORY_LIMIT = 20;
 

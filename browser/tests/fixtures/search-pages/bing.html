@@ -1,0 +1,17 @@
+<!doctype html>
+<html><head><title>lima browser - Search</title></head>
+<body>
+<header><nav><a href="/search?q=lima&showconv=1">Copilot</a><a href="/images">Images</a></nav></header>
+<div id="b_content">
+<ol id="b_results">
+  <li class="b_ad b_adTop" data-expect="hide"><h2><a href="https://ad.example/">Sponsored browser</a></h2></li>
+  <li class="b_ans" data-expect="hide"><div><h2>Copilot Answer</h2><p>Lima is a browser...</p></div></li>
+  <li class="b_algo" data-expect="keep"><h2><a href="https://lima.example/">Lima — a calm browser</a></h2><p>Clean up tabs.</p></li>
+  <!-- A real result that mentions Copilot in a label of its own. -->
+  <li class="b_algo" data-expect="keep"><h2><a href="https://review.example/copilot">Copilot vs. Lima's Cleanup</a></h2><div><span>Copilot</span></div><p>Comparison.</p></li>
+  <li class="b_algo" data-expect="keep"><h2><a href="https://github.com/lima">GitHub - lima</a></h2></li>
+  <li class="b_ad b_adBottom" data-expect="hide"><h2><a href="https://ad2.example/">Bottom ad</a></h2></li>
+</ol>
+<ol id="b_context"><li data-expect="keep"><h2>Lima (software)</h2><p>Knowledge panel</p></li></ol>
+</div>
+</body></html>

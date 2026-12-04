@@ -1,6 +1,6 @@
 /* ⇧⌘C: copying the page's link shows a small card under the address bar,
  * with the site, the link itself, and Copy as Markdown and Share. Replaces
- * Zen's one-line toast. Hovering keeps it open; it fades after a moment. */
+ * Zen's one-line toast. Tracking parameters (utm_, fbclid…) are left off. Hovering keeps it open; it fades after a moment. */
 
 const HTML = "http://www.w3.org/1999/xhtml";
 
@@ -61,15 +61,19 @@ export function installCopyLink(win) {
   actions.copyCurrentURLToClipboard = function () {
     const [urls, multiple] = this.getCurrentURLs();
     const { BrowserUtils } = ChromeUtils.importESModule("resource://gre/modules/BrowserUtils.sys.mjs");
-    BrowserUtils.copyLinks(urls.map(({ uri, title: name }) => ({ url: uri.displaySpec, title: name })));
+    const { cleanLink } = ChromeUtils.importESModule("resource://lima/ui/formatter.sys.mjs");
+    // Links are copied without tracking (utm_, fbclid, gclid…): they only say where you came from.
+    const removed = new Set();
+    const clean = spec => { const out = cleanLink(spec); if (!out) return spec; for (const key of out.removed) removed.add(key); return out.url; };
+    BrowserUtils.copyLinks(urls.map(({ uri, title: name }) => ({ url: /^https?:/.test(uri.spec) ? clean(uri.displaySpec) : uri.displaySpec, title: name })));
     current = urls;
     const first = urls[0];
     let host = "";
     try { host = first.uri.host.replace(/^www\./, ""); } catch {}
-    title.textContent = multiple ? `${urls.length} links copied` : "Link copied";
+    title.textContent = (multiple ? `${urls.length} links copied` : "Link copied") + (removed.size ? " · tracking removed" : "");
     link.textContent = multiple ? urls.map(({ uri }) => { try { return uri.host.replace(/^www\./, ""); } catch { return uri.spec; } }).join(", ")
-      : first.uri.displaySpec.replace(/^https?:\/\/(www\.)?/, "");
-    link.title = multiple ? "" : first.uri.displaySpec;
+      : clean(first.uri.displaySpec).replace(/^https?:\/\/(www\.)?/, "");
+    link.title = multiple ? "" : removed.size ? `Removed ${[...removed].join(", ")}` : first.uri.displaySpec;
     const image = !multiple && win.gBrowser.selectedTab.getAttribute("image");
     icon.hidden = !image;
     if (image) icon.src = image;

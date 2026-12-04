@@ -16,6 +16,7 @@
  *     group: "Tools",                   // for the empty palette
  *     private: false,                   // also offered in private windows
  *     contexts: ["text"],               // "text" | "image" | "group" | "tabs" | "page": ranks first then
+ *     fits: context => 0,               // optional: higher puts it first among the context's commands
  *     form: { type: "object", properties: {...}, required: [...] },  // JSON Schema, or (ctx) => schema
  *     defaults: ctx => ({ text: ctx.context?.text }),               // optional prefilled values
  *     quick: false,                     // with a form: Return runs at once with the defaults
@@ -39,7 +40,7 @@ const registry = new Map();
 const listeners = new Set();
 
 export const CONTEXT_KINDS = ["text", "image", "group", "tabs", "page"];
-export const GROUP_ORDER = ["Tabs", "Notes", "Window", "Settings", "Tools", "Automations", "Audio", "Appearance", "Connections"];
+export const GROUP_ORDER = ["Tabs", "Notes", "Window", "Settings", "Tools", "Text", "Automations", "Audio", "Appearance", "Connections"];
 
 function check(spec) {
   if (!spec || typeof spec.id !== "string" || !spec.id) throw new Error("A command needs an id.");
@@ -179,8 +180,11 @@ export function emptySections({ commands, context = null, recent = [], pinned = 
   const strongest = ["image", "text", "tabs", "group", "page"].find(kind => kinds.has(kind));
   if (strongest) {
     // Only what fits the strongest context, so the heading stays true.
+    // A command's `fits(context)` (a number) puts what suits this text first,
+    // such as Format JSON for selected JSON.
+    const fit = command => { try { return Number(command.fits?.(context)) || 0; } catch { return 0; } };
     const fitting = commands.filter(command => !used.has(command.id) && command.contexts.includes(strongest))
-      .sort((a, b) => (a.order ?? 50) - (b.order ?? 50) || a.title.localeCompare(b.title))
+      .sort((a, b) => fit(b) - fit(a) || (a.order ?? 50) - (b.order ?? 50) || a.title.localeCompare(b.title))
       .slice(0, contextLimit);
     for (const command of fitting) used.add(command.id);
     if (fitting.length) sections.push({ id: "context", title: CONTEXT_TITLES[strongest], items: fitting });

@@ -383,6 +383,10 @@ function searchSettings() {
     dimming.value = String(prefs?.searchDimming ?? 0);
     paintDim();
   };
+  // Website shortcuts: a keyword opens a site, or fills %s with what you type after it.
+  const shortcuts = el("textarea", { rows: "4", spellcheck: "false", class: "search-shortcuts", "aria-label": "Website shortcuts",
+    placeholder: "gh github.com\nw en.wikipedia.org/wiki/%s",
+    onchange: async () => { const prefs = await bridge.browser("browsingPrefs", { key: "searchShortcuts", value: shortcuts.value }).catch(() => null); if (prefs) shortcuts.value = prefs.searchShortcuts ?? ""; } });
   const restore = el("button", { onclick: async () => paintSearch(await bridge.browser("browsingPrefs", { key: "searchDefaults", value: true }).catch(() => null)) }, "Restore defaults");
   bridge.browser("browsingPrefs", {}).then(prefs => {
     ai.checked = prefs?.hideSearchAI !== false; ads.checked = prefs?.hideSearchAds !== false;
@@ -390,12 +394,16 @@ function searchSettings() {
     if (Array.isArray(prefs?.cleanEngines)) enabled = new Set(prefs.cleanEngines);
     paintEngines();
     paintSearch(prefs);
+    shortcuts.value = prefs?.searchShortcuts ?? "";
   }).catch(() => paintEngines());
   return [
     card("Universal Search", ...sources.map(([, , row]) => row), suggestRow,
       el("label", { class: "row" }, "Search suggestions to show", webCount),
       el("label", { class: "row" }, "Background dimming", dimming, dimValue),
-      el("p", { class: "muted", text: "Type > for commands, or @tabs, @notes, @history, @bookmarks, @files, @clipboard, @web or @page to search one place." }),
+      el("p", { class: "muted", text: "Type > for commands, or @tabs, @notes, @history, @bookmarks, @files, @clipboard, @web or @page to search one place. Add a time to search history and notes then: “github yesterday”, “recipes last week”." }),
+      el("label", { class: "row column" }, el("strong", { text: "Website shortcuts" }),
+        el("small", { class: "muted", text: "One per line: a keyword, then a site. Typing the keyword opens the site; with %s in the address, the words after it fill it in. Search engine keywords (like @wikipedia) and bookmark keywords work too." }),
+        shortcuts),
       el("div", { class: "row" }, restore)),
     card("Lima Search", addressRow, policyLinks([["Search and Commercial Data", "commercial-data"]]),
       el("div", { class: "row" },

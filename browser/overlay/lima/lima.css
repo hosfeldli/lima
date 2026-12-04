@@ -971,6 +971,21 @@
 .lima-s-result-table :is(th, td) { padding: 4px 8px 4px 0; text-align: start; vertical-align: top; border-bottom: 1px solid color-mix(in srgb, var(--lima-line) 70%, transparent); }
 .lima-s-result-table th { color: var(--lima-ink-3); font-weight: 500; text-transform: capitalize; }
 .lima-s-result-image { display: block; max-width: 100%; max-height: 240px; border-radius: 6px; }
+/* QR codes stay black on white, so phones can read them in dark mode too. */
+.lima-s-result-image[src^="data:image/svg"] { max-height: 200px; image-rendering: pixelated; }
+.lima-s-result-filter { width: 100%; height: 26px; margin-bottom: 6px; padding: 0 8px; border: 1px solid var(--lima-line); border-radius: 6px;
+  background: var(--lima-bg); color: var(--lima-ink); font: 12px -apple-system, sans-serif; }
+.lima-s-result-diff span { display: block; }
+.lima-s-diff-add { background: color-mix(in srgb, var(--lima-success, #47966b) 18%, transparent); }
+.lima-s-diff-remove { background: color-mix(in srgb, var(--lima-error, #c0504d) 16%, transparent); }
+.lima-s-result-tree { max-height: 240px; overflow: auto; font: 12px/1.55 ui-monospace, "SF Mono", Menlo, monospace; color: var(--lima-ink); user-select: text; }
+.lima-s-result-tree details { padding-inline-start: 14px; }
+.lima-s-result-tree summary { margin-inline-start: -14px; cursor: default; list-style-position: outside; }
+.lima-s-result-tree .lima-s-tree-row { padding-inline-start: 14px; }
+.lima-s-result-tree .key { color: var(--lima-ink-2, var(--lima-ink)); }
+.lima-s-result-tree .meta { color: var(--lima-ink-3); }
+.lima-s-result-tree .string { color: color-mix(in srgb, var(--lima-success, #47966b) 75%, var(--lima-ink)); }
+.lima-s-result-tree .number, .lima-s-result-tree .boolean, .lima-s-result-tree .null { color: var(--lima-ink-2); }
 .lima-s-result-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 #lima-search ::selection { background: color-mix(in srgb, var(--lima-focus, var(--lima-accent)) 28%, transparent); }
 /* Quick answers: Markdown, streamed in place. */

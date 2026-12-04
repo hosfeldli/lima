@@ -5,6 +5,7 @@ const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaTips: "resource://lima/LimaTips.sys.mjs",
   LimaTabIcons: "resource://lima/LimaTabIcons.sys.mjs",
+  LimaReading: "resource://lima/LimaReading.sys.mjs",
 });
 
 export class LimaPageParent extends JSWindowActorParent {
@@ -15,6 +16,8 @@ export class LimaPageParent extends JSWindowActorParent {
     // The page menu offers Save Recipe while this address is showing.
     if (name === "recipe:found" && typeof data?.url === "string") browser.limaRecipeURL = data.url;
     if (name === "icons:themed") lazy.LimaTabIcons.apply(browser, data).catch(error => Cu.reportError(error));
+    if (name === "reading:progress") lazy.LimaReading.progress(browser, data);
+    if (name === "reading:shown") lazy.LimaReading.shown(browser, data, this);
     return null;
   }
 }

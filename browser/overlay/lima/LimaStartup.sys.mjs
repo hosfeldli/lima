@@ -77,7 +77,7 @@ export const LimaStartup = {
       ChromeUtils.registerWindowActor("LimaPage", {
         // Requests start in the browser; pages send nothing on their own.
         parent: { esModuleURI: "resource://lima/actors/LimaPageParent.sys.mjs" },
-        child: { esModuleURI: "resource://lima/actors/LimaPageChild.sys.mjs", events: { copy: {}, pageshow: {} } },
+        child: { esModuleURI: "resource://lima/actors/LimaPageChild.sys.mjs", events: { copy: {}, pageshow: {}, pagehide: {} } },
         matches: ["http://*/*", "https://*/*"],
         messageManagerGroups: ["browsers"],
         safeForUntrustedWebProcess: true,

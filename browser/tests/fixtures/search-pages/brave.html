@@ -1,0 +1,11 @@
+<!doctype html>
+<html><head><title>lima browser - Brave Search</title></head>
+<body>
+<main><div id="results">
+  <div id="search-ad" data-expect="hide"><a href="https://ad.example/">Ad</a></div>
+  <div class="chatllm-results" data-expect="hide"><h2>Answer with AI</h2><p>Lima is...</p></div>
+  <div class="snippet" data-type="web" data-expect="keep"><a href="https://lima.example/"><div class="title">Lima — a calm browser</div></a></div>
+  <div class="snippet" data-type="web" data-expect="keep"><a href="https://blog.example/summarizer"><div class="title">Summarizer</div></a><div><span>Summarizer</span></div><p>How Brave's summarizer works.</p></div>
+  <div class="snippet" data-type="web" data-expect="keep"><a href="https://github.com/lima"><div class="title">GitHub - lima</div></a></div>
+</div></main>
+</body></html>

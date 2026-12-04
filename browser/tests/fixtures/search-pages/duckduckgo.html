@@ -1,0 +1,11 @@
+<!doctype html>
+<html><head><title>lima browser at DuckDuckGo</title></head>
+<body>
+<section data-testid="mainline"><ol class="react-results--main">
+  <li data-layout="ad" data-expect="hide"><article data-testid="ad"><h2><a href="https://ad.example/">Sponsored</a></h2></article></li>
+  <li data-expect="hide"><div data-testid="assist-answer"><h2>Search Assist</h2><p>Lima is...</p></div></li>
+  <li data-expect="keep"><article data-testid="result" data-nrn="result"><h2><a href="https://lima.example/">Lima — a calm browser</a></h2></article></li>
+  <li data-expect="keep"><article data-testid="result" data-nrn="result"><h2><a href="https://duck.example/duckassist-review">DuckAssist</a></h2><p>Review of DuckAssist.</p></article></li>
+  <li data-expect="keep"><article data-testid="result" data-nrn="result"><h2><a href="https://github.com/lima">GitHub - lima</a></h2></article></li>
+</ol></section>
+</body></html>
