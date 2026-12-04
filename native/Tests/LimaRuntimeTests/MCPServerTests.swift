@@ -59,10 +59,10 @@ private func structured(_ response: BridgeResponse) -> JSONValue { response.resu
     let readOnly = Set(MCPTools.catalog.filter(\.hints.readOnly).map(\.name))
     #expect(readOnly.isSuperset(of: ["browser_context", "tabs_list", "tabs_search", "page_read", "page_find", "folders_list", "cleanup_preview",
                                      "notes_search", "notes_get", "history_search", "timeline_search", "bookmarks_search"]))
-    #expect(readOnly.isDisjoint(with: ["tabs_open", "tabs_close", "cleanup_apply", "notes_create", "notes_update", "timeline_reopen"]))
-    #expect(Set(MCPTools.catalog.filter(\.hints.destructive).map(\.name)) == ["tabs_close", "cleanup_apply", "canvas_delete"])
+    #expect(readOnly.isDisjoint(with: ["notes_create", "notes_update", "canvas_add"]))
+    #expect(Set(MCPTools.catalog.filter(\.hints.destructive).map(\.name)) == ["canvas_delete"])
     #expect(MCPTools.tool("page_read")?.hints.openWorld == true && MCPTools.tool("notes_get")?.hints.openWorld == false)
-    #expect(Set(names).isSuperset(of: ["browser_context", "tabs_search", "page_find", "timeline_search", "timeline_reopen", "cleanup_preview", "cleanup_apply"]))
+    #expect(Set(names).isSuperset(of: ["browser_context", "tabs_search", "page_find", "timeline_search", "cleanup_preview"]))
 }
 
 @Test func datesAndEnumsAreChecked() throws {
@@ -101,7 +101,7 @@ private func structured(_ response: BridgeResponse) -> JSONValue { response.resu
     let (found, _) = try await app.quiet("tabs_search", ["query": .string("github lima")])
     #expect(structured(found)["tabs"]?.arrayValue?.map { $0["id"] } == [.string("t1")])
     // A missing tab says how to get current ids.
-    let (missing, _) = try await app.quiet("tabs_switch", ["tab": .string("gone_1")])
+    let (missing, _) = try await app.quiet("page_read", ["tab": .string("gone_1")])
     #expect(missing.error?.message == "No tab with id gone_1 in the user's regular Lima windows. Call tabs_list to get current ids.")
     // Page text comes in chunks with the total length.
     browser.pageText = String(repeating: "abcdefghij", count: 3000) + " needle " + String(repeating: "z", count: 100)
@@ -188,8 +188,9 @@ private func structured(_ response: BridgeResponse) -> JSONValue { response.resu
     #expect(structured(docs)["pages"]?.arrayValue?.map { $0["id"] } == [.string("b1")])
     let (cleared, _) = try await app.quiet("timeline_search", ["reason": .string("clear")])
     #expect(structured(cleared)["pages"]?.arrayValue?.first?["reason"] == .string("clear"))
-    let (reopen, _) = try await app.quiet("timeline_reopen", ["ids": .array([.string("missing")])])
-    #expect(reopen.error?.message.contains("Call timeline_search") == true)
+    // Apps find closed pages but never reopen them.
+    let (reopen, _) = try await app.quiet("timeline_reopen", ["ids": .array([.string("b1")])])
+    #expect(reopen.error?.message.hasPrefix("removed tool timeline_reopen") == true)
 }
 
 @Test func resourcesAndPromptsGoThroughTheCatalog() throws {
@@ -203,7 +204,7 @@ private func structured(_ response: BridgeResponse) -> JSONValue { response.resu
     let contents = MCPResources.contents(note, result: .object(["structuredContent": .object(["markdown": .string("# Hi")])]))
     #expect(contents["contents"]?.arrayValue?.first?["text"] == .string("# Hi"))
 
-    #expect(MCPPrompts.all.map(\.title) == ["Summarize this page into a note", "Organize my tabs", "Find that page I closed"])
+    #expect(MCPPrompts.all.map(\.title) == ["Summarize this page into a note", "Plan how to organize my tabs", "Find that page I closed"])
     let summary = try MCPPrompts.get("summarize_page_to_note", arguments: ["folder": .string("Reading")])
     let text = summary["messages"]?.arrayValue?.first?["content"]?["text"]?.stringValue ?? ""
     #expect(text.contains("page_read") && text.contains("notes_create") && text.contains("\"Reading\""))
@@ -233,7 +234,11 @@ private func structured(_ response: BridgeResponse) -> JSONValue { response.resu
     #expect(MCPServer.capabilities()["resources"] != nil && MCPServer.capabilities()["prompts"] != nil)
     // Unknown tools are protocol errors; everything else is a tool error the model can read.
     #expect(MCPServer.toolError(BridgeError(.badRequest, "unknown tool x")).error?["code"] == .number(-32602))
-    let invalid = MCPServer.toolError(BridgeError(.badRequest, "invalid arguments for tabs_open: missing required argument 'url'"))
+    let invalid = MCPServer.toolError(BridgeError(.badRequest, "invalid arguments for page_read: unknown argument 'x'"))
+    // A tool Lima removed (it controlled the browser) is a protocol error that says so.
+    let removed = MCPServer.toolError(BridgeError(.badRequest, MCPTools.removedMessage("tabs_open")!))
+    #expect(removed.error?["code"] == .number(-32602) && removed.error?["data"]?["removed"] == .bool(true))
+    #expect(removed.error?["message"]?.stringValue?.contains("can't control the browser") == true)
     #expect(invalid.result?["isError"] == .bool(true) && invalid.error == nil)
     let denied = MCPServer.toolError(MCPHardDenial.passwords.error)
     #expect(denied.result?["content"]?.arrayValue?.first?["text"]?.stringValue == "Not allowed: " + MCPHardDenial.passwords.message)

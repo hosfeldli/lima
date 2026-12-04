@@ -6,12 +6,16 @@ import LimaStorage
 /// What an app connected to Lima (an inbound MCP connection) can be granted.
 /// A grant is one connection, one capability and one scope, for once, this
 /// session or always (docs/architecture/lima-6-brief.md, "Trust and permissions").
+///
+/// Apps only read and create (decided 2026-12-04): they read tabs, pages,
+/// notes, bookmarks, history and Rewind, and create or edit notes, canvases
+/// and research boards. Nothing here opens, closes, moves, switches or
+/// reloads a tab, organizes folders, runs Cleanup, Clear All or an
+/// automation, or changes a setting. Grants for the kinds Lima 6.0 had
+/// (`tabs.manage`, `navigation`, `organize`) are dropped when Lima loads them.
 enum MCPCapability: String, Codable, CaseIterable, Sendable {
     case tabsRead = "tabs.read"
-    case tabsManage = "tabs.manage"
-    case navigation
     case pageRead = "page.read"
-    case organize
     case notesRead = "notes.read"
     case notesWrite = "notes.write"
     case bookmarks
@@ -19,19 +23,25 @@ enum MCPCapability: String, Codable, CaseIterable, Sendable {
     case clipboard = "clipboard.read"
     case utilities
 
+    /// Read: looks at data and changes nothing. Create: makes or edits your
+    /// notes, canvases and research boards, each change one undoable step.
+    enum Kind: String, Codable, Sendable { case read, create }
+
+    var kind: Kind { self == .notesWrite ? .create : .read }
+
+    /// Grant kinds earlier versions stored that Lima no longer offers.
+    static let retired: Set<String> = ["tabs.manage", "navigation", "organize"]
+
     /// How Settings names it: "Claude can …".
     var label: String {
         switch self {
-        case .tabsRead: "See your open tabs"
-        case .tabsManage: "Open, close and move tabs"
-        case .navigation: "Go to pages in your tabs"
+        case .tabsRead: "See your open tabs and tab folders"
         case .pageRead: "Read the pages in your tabs"
-        case .organize: "Organize tabs and folders"
-        case .notesRead: "Read notes"
-        case .notesWrite: "Create and change notes, canvases and research boards"
-        case .bookmarks: "Use bookmarks"
-        case .history: "Use history"
-        case .clipboard: "Read clipboard text"
+        case .notesRead: "Read notes, canvases and research boards"
+        case .notesWrite: "Create and edit notes, canvases and research boards"
+        case .bookmarks: "Search bookmarks"
+        case .history: "Search history and Browsing Rewind"
+        case .clipboard: "Search clipboard history"
         case .utilities: "Use calculators and formatters"
         }
     }
@@ -40,8 +50,7 @@ enum MCPCapability: String, Codable, CaseIterable, Sendable {
     var allowedByDefault: Bool { self == .utilities }
 
     /// What the sign-off sheet lists, in the order people read it.
-    static let signOffOrder: [MCPCapability] = [.tabsRead, .pageRead, .notesRead, .notesWrite, .organize, .tabsManage, .navigation,
-                                                .bookmarks, .history, .clipboard]
+    static let signOffOrder: [MCPCapability] = [.tabsRead, .pageRead, .notesRead, .notesWrite, .bookmarks, .history, .clipboard]
 
     /// What "Allow for This …" covers: a site for pages, a folder for notes,
     /// and the whole capability otherwise.
@@ -169,6 +178,71 @@ struct MCPGrant: Codable, Sendable, Equatable {
     var at: Double
 }
 
+/// A saved set of what an app may read and create, applied to one app at a
+/// time in Settings → Integrations. Lima has four; you can save more.
+struct MCPPreset: Codable, Sendable, Equatable {
+    var id: String
+    var name: String
+    var kinds: [MCPCapability]
+    var builtIn = false
+
+    static let builtIns: [MCPPreset] = [
+        MCPPreset(id: "everything", name: "Read and create", kinds: MCPCapability.signOffOrder, builtIn: true),
+        MCPPreset(id: "read-only", name: "Read only", kinds: MCPCapability.signOffOrder.filter { $0.kind == .read }, builtIn: true),
+        MCPPreset(id: "notes", name: "Notes only", kinds: [.notesRead, .notesWrite], builtIn: true),
+        MCPPreset(id: "research", name: "Research", kinds: [.tabsRead, .pageRead, .notesRead, .notesWrite, .bookmarks, .history], builtIn: true),
+    ]
+
+    var json: JSONValue {
+        .object(["id": .string(id), "name": .string(name), "kinds": .array(kinds.map { .string($0.rawValue) }), "builtIn": .bool(builtIn)])
+    }
+
+    init(id: String, name: String, kinds: [MCPCapability], builtIn: Bool = false) {
+        self.id = id
+        self.name = name
+        self.kinds = kinds
+        self.builtIn = builtIn
+    }
+
+    /// Kinds Lima no longer offers are left out when a saved preset loads.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        kinds = try container.decode([String].self, forKey: .kinds).compactMap(MCPCapability.init(rawValue:))
+        builtIn = false
+    }
+
+    /// The preset an app's lasting grants match exactly, if any.
+    static func matching(_ connection: String, grants: [MCPGrant], presets: [MCPPreset]) -> String? {
+        let held = Set(grants.filter { $0.connection == connection && $0.duration == .always && $0.scope == MCPScope.all }.map(\.capability))
+        guard !held.isEmpty else { return nil }
+        return presets.first { Set($0.kinds) == held }?.id
+    }
+}
+
+/// Settings → Integrations' activity filters.
+struct MCPActivityFilter: Sendable {
+    var connection: String?
+    var tool: String?
+    /// read, create or denied.
+    var kind: String?
+    var since: Double?
+    var until: Double?
+
+    func matches(_ entry: MCPActivityEntry) -> Bool {
+        if let connection, entry.connection != connection { return false }
+        if let tool, entry.tool != tool { return false }
+        if let since, entry.at < since { return false }
+        if let until, entry.at >= until { return false }
+        switch kind {
+        case "denied": return entry.result == "denied"
+        case "read", "create": return MCPTools.tool(entry.tool)?.kind.rawValue == kind
+        default: return true
+        }
+    }
+}
+
 /// One call an app made, kept 30 days.
 struct MCPActivityEntry: Codable, Sendable, Equatable {
     var id: String
@@ -228,13 +302,24 @@ actor MCPAccess {
         loaded = true
         let saved = (try? await store.get([MCPAppConnection].self, collection: Self.collection, id: "connections")) ?? []
         connections = Dictionary(saved.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        // Saved grants decode only as known capabilities, so a hard-denied
-        // one can't be planted in the store either.
-        alwaysGrants = (try? await store.get([MCPGrant].self, collection: Self.collection, id: "grants")) ?? []
+        // Saved grants keep only known capabilities, so a hard-denied one
+        // can't be planted in the store either. Kinds Lima no longer offers
+        // (opening or moving tabs, organizing) are dropped, and the rest kept.
+        let stored = (try? await store.get([JSONValue].self, collection: Self.collection, id: "grants")) ?? []
+        alwaysGrants = Self.migrate(stored)
         alwaysGrants.removeAll { $0.duration != .always || connections[$0.connection]?.enabled != true }
+        if alwaysGrants.count != stored.count { await saveGrants() }
         // Lima 5 granted scopes to every app at once; Lima 6 asks per app.
         try? await store.delete(collection: "settings", id: "mcp.grants")
         await prune()
+    }
+
+    /// Stored grants that are still offered; retired and unknown kinds go.
+    static func migrate(_ stored: [JSONValue]) -> [MCPGrant] {
+        stored.compactMap { value in
+            guard let capability = value["capability"]?.stringValue, MCPCapability(rawValue: capability) != nil else { return nil }
+            return try? value.decode(as: MCPGrant.self)
+        }
     }
 
     private func saveConnections() async {
@@ -414,7 +499,9 @@ actor MCPAccess {
         guard connections[id]?.enabled == true, sessions[session] == id else { return }
         sessionSignOffs.insert(session)
         let now = Self.now()
-        for capability in MCPCapability.signOffOrder {
+        // A preset you chose for the app holds for its unverified sessions too.
+        let chosen = Set(alwaysGrants.filter { $0.connection == id && $0.scope == MCPScope.all }.map(\.capability))
+        for capability in MCPCapability.signOffOrder where chosen.isEmpty || chosen.contains(capability) {
             sessionGrants.append(MCPGrant(id: UUID().uuidString, connection: id, capability: capability, scope: MCPScope.all,
                                           duration: .session, session: session, at: now))
         }
@@ -462,6 +549,50 @@ actor MCPAccess {
         await load()
         alwaysGrants.removeAll { $0.id == id }
         sessionGrants.removeAll { $0.id == id }
+        await saveGrants()
+    }
+
+    // MARK: Presets
+
+    func presets() async -> [MCPPreset] {
+        let saved = (try? await store.get([MCPPreset].self, collection: Self.collection, id: "presets")) ?? []
+        return MCPPreset.builtIns + saved
+    }
+
+    func savePreset(name: String, kinds: [String]) async throws -> MCPPreset {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (1...40).contains(title.count) else { throw BridgeError(.badRequest, "Name the preset (up to 40 characters).") }
+        let chosen = MCPCapability.signOffOrder.filter { kinds.contains($0.rawValue) }
+        guard !chosen.isEmpty else { throw BridgeError(.badRequest, "Choose at least one thing apps may do.") }
+        var saved = (try? await store.get([MCPPreset].self, collection: Self.collection, id: "presets")) ?? []
+        guard saved.count < 20 else { throw BridgeError(.badRequest, "Delete a preset before saving another.") }
+        let preset = MCPPreset(id: "custom-" + UUID().uuidString.prefix(8).lowercased(), name: title, kinds: chosen)
+        saved.append(preset)
+        try await store.put(saved, collection: Self.collection, id: "presets")
+        return preset
+    }
+
+    func deletePreset(_ id: String) async throws {
+        var saved = (try? await store.get([MCPPreset].self, collection: Self.collection, id: "presets")) ?? []
+        guard saved.contains(where: { $0.id == id }) else { throw BridgeError(.badRequest, "Lima's own presets can't be deleted.") }
+        saved.removeAll { $0.id == id }
+        try await store.put(saved, collection: Self.collection, id: "presets")
+    }
+
+    /// Sets exactly which kinds an app may use, everywhere, from now on. The
+    /// app keeps its sign-off; a kind left out is refused without asking.
+    func setKinds(_ id: String, _ kinds: [MCPCapability]) async throws {
+        await load()
+        guard connections[id]?.enabled == true, connections[id]?.signedOffAt != nil else {
+            throw BridgeError(.badRequest, "Connect the app first, then choose what it may do.")
+        }
+        let now = Self.now()
+        alwaysGrants.removeAll { $0.connection == id && $0.scope == MCPScope.all && !$0.capability.allowedByDefault }
+        for capability in MCPCapability.signOffOrder where kinds.contains(capability) {
+            alwaysGrants.append(MCPGrant(id: UUID().uuidString, connection: id, capability: capability, scope: MCPScope.all,
+                                         duration: .always, session: nil, at: now))
+        }
+        sessionGrants.removeAll { $0.connection == id && !kinds.contains($0.capability) }
         await saveGrants()
     }
 
@@ -513,9 +644,18 @@ extension MCPAccess {
     /// "Can" and "never" lists for the sign-off.
     static var signOffSummary: JSONValue {
         .object(["can": .array(MCPCapability.signOffOrder.map { .string($0.label) } + [.string(MCPCapability.utilities.label)]),
-                 "never": .array([.string("See passwords, passkeys or cookies"), .string("See private windows"),
-                                  .string("Run shell commands or open files"), .string("Change Lima's settings or install updates")])])
+                 "never": .array(neverList.map(JSONValue.string))])
     }
+
+    /// What no app can do, however it asks. Lima offers no tool for any of it.
+    static let neverList = ["Open, close, move, switch or reload tabs", "Organize tab folders, run Cleanup or Clear All",
+                            "Run automations or change Lima's settings", "See passwords, passkeys, cookies or private windows",
+                            "Run shell commands, open files on your Mac or install updates"]
+
+    /// Undo kinds Settings can still put back. Entries from Lima 6.0 for
+    /// changes apps can no longer make (bookmarks, folders) stay listed
+    /// without Undo; Cleanup runs keep theirs.
+    static let undoKinds: Set<String> = ["cleanup", "note", "canvas", "noteCreate", "noteMove", "noteArchive", "noteUnarchive", "noteLink"]
 }
 
 // MARK: Settings
@@ -528,13 +668,59 @@ extension Runtime {
             try Self.requireLocalSettings(context)
             let grants = await self.mcpAccess.grants()
             let sessionOnly = await self.mcpAccess.sessionOnly()
-            return .array(await self.mcpAccess.list().map { item in
+            let apps = await self.mcpAccess.list()
+            var paused: [String: Double] = [:]
+            for item in apps {
+                if let until = await self.mcpGuards.pausedUntil(item.connection.id) { paused[item.connection.id] = until.timeIntervalSince1970 * 1000 }
+            }
+            let presets = await self.mcpAccess.presets()
+            return .array(apps.map { item in
                 .object(["id": .string(item.connection.id), "name": .string(item.connection.name), "enabled": .bool(item.connection.enabled),
                          "live": .bool(item.live), "sessionOnly": .bool(sessionOnly.contains(item.connection.id)), "lastSeen": .number(item.connection.lastSeen),
                          "signedOff": item.connection.signedOffAt.map(JSONValue.number) ?? .null,
                          "signer": item.connection.signer?.team.map { .string(MCPCaller.developer(team: $0)) } ?? .null,
-                         "grants": .number(Double(grants.filter { $0.grant.connection == item.connection.id }.count))])
+                         "grants": .number(Double(grants.filter { $0.grant.connection == item.connection.id }.count)),
+                         "kinds": .array(MCPCapability.signOffOrder.filter { capability in
+                             grants.contains { $0.grant.connection == item.connection.id && $0.grant.capability == capability && $0.grant.scope == MCPScope.all }
+                         }.map { .string($0.rawValue) }),
+                         "preset": MCPPreset.matching(item.connection.id, grants: grants.map(\.grant), presets: presets).map(JSONValue.string) ?? .null,
+                         "pausedUntil": paused[item.connection.id].map(JSONValue.number) ?? .null])
             })
+        }
+        // Presets: saved sets of what an app may read and create.
+        register("mcp.access.presets") { [unowned self] _, context in
+            try Self.requireLocalSettings(context)
+            return .object([
+                "kinds": .array(MCPCapability.signOffOrder.map { capability in
+                    .object(["id": .string(capability.rawValue), "label": .string(capability.label), "kind": .string(capability.kind.rawValue)])
+                }),
+                "presets": .array(await self.mcpAccess.presets().map(\.json)),
+            ])
+        }
+        register("mcp.access.savePreset") { [unowned self] params, context in
+            try Self.requireLocalSettings(context)
+            let preset = try await self.mcpAccess.savePreset(name: try params.string("name"), kinds: (params?["kinds"]?.arrayValue ?? []).compactMap(\.stringValue))
+            self.broadcast("mcp.access.changed", .object([:]))
+            return preset.json
+        }
+        register("mcp.access.deletePreset") { [unowned self] params, context in
+            try Self.requireLocalSettings(context)
+            try await self.mcpAccess.deletePreset(try params.string("id"))
+            self.broadcast("mcp.access.changed", .object([:]))
+            return .null
+        }
+        // Applies a preset, or a list of kinds, to one app's lasting grants.
+        register("mcp.access.applyKinds") { [unowned self] params, context in
+            try Self.requireLocalSettings(context)
+            let id = try params.string("id")
+            var kinds = (params?["kinds"]?.arrayValue ?? []).compactMap(\.stringValue)
+            if let preset = params.optionalString("preset") {
+                guard let found = await self.mcpAccess.presets().first(where: { $0.id == preset }) else { throw BridgeError(.badRequest, "That preset is gone.") }
+                kinds = found.kinds.map(\.rawValue)
+            }
+            try await self.mcpAccess.setKinds(id, kinds.compactMap(MCPCapability.init(rawValue:)))
+            self.broadcast("mcp.access.changed", .object(["connection": .string(id)]))
+            return .null
         }
         // What an app can and can never do once you sign off: the same list
         // the sheet and Settings → Integrations show.
@@ -557,6 +743,8 @@ extension Runtime {
             let id = try params.string("id")
             let enabled = params?["enabled"]?.boolValue == true
             let closing = try await self.mcpAccess.setEnabled(id, enabled)
+            // Off and on again starts the app fresh: no pause, no limits used.
+            await self.mcpGuards.forget(id)
             if !enabled {
                 await self.mcpApprovals.revoke(self, connection: id)
                 for client in closing { client.end() }
@@ -579,12 +767,17 @@ extension Runtime {
             self.broadcast("mcp.access.changed", .object([:]))
             return .null
         }
+        // Activity, newest first, filtered by app, tool, kind (read, create
+        // or denied) and time.
         register("mcp.access.activity") { [unowned self] params, context in
             try Self.requireLocalSettings(context)
-            return .array(await self.mcpAccess.activity(connection: params.optionalString("connection")).map { entry in
+            let filter = MCPActivityFilter(connection: params.optionalString("connection"), tool: params.optionalString("tool"),
+                                           kind: params.optionalString("kind"), since: params?["since"]?.doubleValue, until: params?["until"]?.doubleValue)
+            return .array(await self.mcpAccess.activity(connection: filter.connection, limit: 1000).filter(filter.matches).prefix(300).map { entry in
                 .object(["id": .string(entry.id), "connection": .string(entry.connection), "at": .number(entry.at), "tool": .string(entry.tool),
+                         "kind": .string(MCPTools.tool(entry.tool)?.kind.rawValue ?? "removed"),
                          "target": .string(entry.target), "result": .string(entry.result), "detail": entry.detail.map(JSONValue.string) ?? .null,
-                         "canUndo": .bool(entry.undo != nil && entry.undoneAt == nil), "undoneAt": entry.undoneAt.map(JSONValue.number) ?? .null])
+                         "canUndo": .bool(entry.undo.map { MCPAccess.undoKinds.contains($0["kind"]?.stringValue ?? "") } == true && entry.undoneAt == nil), "undoneAt": entry.undoneAt.map(JSONValue.number) ?? .null])
             })
         }
         register("mcp.access.undo") { [unowned self] params, context in
@@ -638,13 +831,6 @@ extension Runtime {
             try await store.delete(collection: Self.relationsCollection, id: id)
             broadcast("notes.relationsChanged", .object([:]))
             return .null
-        case "bookmark":
-            return try await browserCalls.call(self, kind: "mcp.bookmarks.remove", payload: ["guid": undo["guid"] ?? .null])
-        case "folderRename":
-            return try await browserCalls.call(self, kind: "mcp.folders.rename",
-                                               payload: ["id": .string(id), "name": undo["name"] ?? .null, "expect": undo["now"] ?? .null])
-        case "folderCreate":
-            return try await browserCalls.call(self, kind: "mcp.folders.remove", payload: ["id": .string(id)])
         default:
             throw BridgeError(.badRequest, "Lima can't undo this.")
         }

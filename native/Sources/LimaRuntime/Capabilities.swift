@@ -321,12 +321,13 @@ public final class CapabilityRegistry: @unchecked Sendable {
             }
             return CapabilityResult.text(String(decoding: pretty, as: UTF8.self))
         }
-        add("calc", "Calculator", "Arithmetic with + − × ÷ % ^ and parentheses", category: "developer", icon: "calc", keywords: ["math", "calculate"],
+        add("calc", "Calculator", "Sums, percentages, units, dates, time zones and colours", category: "developer", icon: "calc", keywords: ["math", "calculate"],
             input: ("Expression", true), mcp: "utilities", rank: 53) { input, _, _ in
-            guard let value = Calculator.evaluate(input) else {
-                throw BridgeError(.badRequest, "Can't evaluate “\(input)”")
+            // Search's calculator, run here in JavaScriptCore: one engine.
+            guard let text = Calculator.answer(input) else {
+                throw BridgeError(.badRequest, "Can't calculate “\(input.prefix(80))”")
             }
-            return CapabilityResult.text(value.rounded() == value && abs(value) < 1e15 ? String(Int64(value)) : String(format: "%.10g", value))
+            return CapabilityResult.text(text)
         }
         add("time.zones", "World Clock", "Current time around the world", category: "developer", icon: "globe", keywords: ["timezone", "utc", "clock"],
             input: ("City or zone", false), mcp: "utilities", rank: 54) { input, _, _ in

@@ -34,7 +34,7 @@ extension MCPTools {
 
     static let contextTools: [MCPToolDefinition] = [
         MCPToolDefinition(
-            name: "browser_context", title: "Browser context",
+            name: "browser_context", grant: .tabsRead, title: "Browser context",
             description: "Start here: one call that summarises the user's current Lima window: the active tab, any text they've selected on it, how many tabs are open, and their tab folders. Private windows are never included.",
             hints: .readWeb,
             output: out(["activeTab": .object(["anyOf": .array([tabOutput, type("null")])]),
@@ -75,7 +75,7 @@ extension MCPTools {
 
     static let tabTools: [MCPToolDefinition] = [
         MCPToolDefinition(
-            name: "tabs_list", title: "List open tabs",
+            name: "tabs_list", grant: .tabsRead, title: "List open tabs",
             description: "List the open tabs in the user's current Lima window (id, title, URL, folder), in sidebar order. Use the ids with the other tabs_* and page_* tools. Paginated: pass nextCursor as cursor for more. Private windows are never included.",
             properties: paging(limit: 100), hints: .read,
             output: out(["tabs": array(tabOutput)].merging(pageOutput) { $1 }, required: ["tabs", "total", "nextCursor"])
@@ -87,7 +87,7 @@ extension MCPTools {
             return MCPResult("\(plural(all.count, "open tab"))\(page.range).", ["tabs": .array(page.items)].merging(page.fields) { $1 })
         },
         MCPToolDefinition(
-            name: "tabs_search", title: "Search open tabs",
+            name: "tabs_search", grant: .tabsRead, title: "Search open tabs",
             description: "Find open tabs whose title or URL contains every word of the query (case-insensitive). Returns matching tabs with their ids; use tabs_list to see them all.",
             properties: ["query": string("Words to look for in tab titles and URLs.", examples: ["github pull request"], maxLength: 500)]
                 .merging(paging(limit: 50)) { $1 },
@@ -107,108 +107,13 @@ extension MCPTools {
                 : "\(plural(found.count, "open tab")) match \(quoted(query))\(page.range)."
             return MCPResult(summary, ["tabs": .array(page.items)].merging(page.fields) { $1 })
         },
-        MCPToolDefinition(
-            name: "tabs_open", title: "Open a tab",
-            description: "Open an http or https address in a new tab, in the background unless background is false. Returns the new tab's id.",
-            properties: ["url": string("The web address to open.", examples: ["https://example.com/docs"], maxLength: 8000),
-                         "background": boolean("Open without switching to it.", default: true)],
-            required: ["url"], hints: MCPToolHints(openWorld: true),
-            output: out(["id": type("string"), "url": type("string")], required: ["id", "url"])
-        ) { call in
-            let url = try webURL(call.string("url") ?? "")
-            call.target = short(url.absoluteString)
-            try await call.require(.tabsManage, "open \(short(url.absoluteString)) in a new tab")
-            let opened = try await call.browser("mcp.tabs.open", ["url": .string(url.absoluteString), "background": .bool(call.bool("background", true))])
-            let id = opened["id"]?.stringValue ?? ""
-            return MCPResult("Opened \(short(url.absoluteString)) in tab \(id).", ["id": .string(id), "url": .string(url.absoluteString)])
-        },
-        MCPToolDefinition(
-            name: "tabs_close", title: "Close tabs",
-            description: "Close tabs by id. Pinned tabs, the tab the user is on and tabs in a call stay open. Closing more than 5 tabs shows the user a preview first, and the user can undo it.",
-            properties: ["ids": list("Tab ids from tabs_list or tabs_search.", maxItems: 200, examples: [["8f0c2d1e-…"]])],
-            required: ["ids"], hints: .remove,
-            output: out(["closed": type("integer"), "kept": type("integer")], required: ["closed", "kept"])
-        ) { call in
-            let found = tabs(try await call.browser("mcp.tabs.describe", ["ids": .array(call.strings("ids").map(JSONValue.string))]))
-            guard !found.isEmpty else { throw BridgeError(.badRequest, "None of those tab ids are open in the user's regular windows. Call tabs_list to get current ids.") }
-            let items = found.map { (id: $0["id"]?.stringValue ?? "", label: ($0["title"]?.stringValue ?? "") + " — " + short($0["url"]?.stringValue ?? "")) }
-            let first = found[0]["title"]?.stringValue ?? "a tab"
-            call.target = found.count == 1 ? "tab " + quoted(first) : "\(found.count) tabs"
-            try await call.require(.tabsManage, found.count == 1 ? "close the tab \(quoted(first))" : "close \(found.count) tabs")
-            try await call.previewIfBulk("tabs.close", limit: MCPAccess.bulkTabs, items: items,
-                                         question: "close these tabs", confirm: "Close Tabs")
-            let result = try await call.browser("mcp.tabs.close", ["ids": .array(items.map { .string($0.id) })])
-            let closed = result["closed"]?.intValue ?? 0, kept = result["kept"]?.intValue ?? 0
-            if let run = result["run"]?.stringValue, closed > 0 { call.undo = .object(["kind": .string("cleanup"), "run": .string(run)]) }
-            var summary = "Closed \(plural(closed, "tab"))."
-            if kept > 0 { summary += " \(plural(kept, "tab")) stayed open (pinned, active or in a call)." }
-            if closed > 0 { summary += " The user can undo this." }
-            return MCPResult(summary, ["closed": .number(Double(closed)), "kept": .number(Double(kept))])
-        },
-        MCPToolDefinition(
-            name: "tabs_switch", title: "Switch to a tab",
-            description: "Show a tab to the user, making it the active tab in their window.",
-            properties: ["tab": string("A tab id from tabs_list or tabs_search.")], required: ["tab"], hints: .changeAgain,
-            output: out(["id": type("string"), "title": type("string")], required: ["id"])
-        ) { call in
-            let tab = try await describeTab(call, call.string("tab"))
-            let title = tab["title"]?.stringValue ?? ""
-            call.target = "tab " + quoted(title)
-            try await call.require(.tabsManage, "switch to the tab \(quoted(title))")
-            _ = try await call.browser("mcp.tabs.switch", ["id": tab["id"] ?? .null])
-            return MCPResult("Switched to \(quoted(title)).", ["id": tab["id"] ?? .null, "title": .string(title)])
-        },
-        MCPToolDefinition(
-            name: "tabs_move", title: "Move a tab into a folder",
-            description: "Move a tab into one of the user's tab folders (a folder id from folders_list or browser_context). The user can undo it.",
-            properties: ["tab": tabArgument, "folder": string("A folder id from folders_list.")], required: ["tab", "folder"], hints: .changeAgain,
-            output: out(["moved": type("boolean")], required: ["moved"])
-        ) { call in
-            let tab = try await describeTab(call, call.string("tab"))
-            let title = tab["title"]?.stringValue ?? ""
-            call.target = "tab " + quoted(title)
-            try await call.require(.tabsManage, "move the tab \(quoted(title)) into a folder")
-            let result = try await call.browser("mcp.tabs.move", ["id": tab["id"] ?? .null, "folder": .string(call.string("folder") ?? "")])
-            if let run = result["run"]?.stringValue { call.undo = .object(["kind": .string("cleanup"), "run": .string(run)]) }
-            let moved = result["moved"]?.boolValue == true
-            return MCPResult(moved ? "Moved \(quoted(title)) into the folder." : "\(quoted(title)) stayed where it is (it's pinned or already there).",
-                             ["moved": .bool(moved)])
-        },
-        MCPToolDefinition(
-            name: "tabs_navigate", title: "Navigate a tab",
-            description: "Go to an http or https address in a tab (action go, the default), or go back, forward or reload.",
-            properties: ["tab": tabArgument, "action": string("What to do.", ["go", "back", "forward", "reload"], default: "go"),
-                         "url": string("For go: the web address to load.", examples: ["https://example.com/"], maxLength: 8000)],
-            hints: MCPToolHints(openWorld: true),
-            output: out(["id": type("string"), "action": type("string")], required: ["id", "action"])
-        ) { call in
-            let action = call.string("action") ?? "go"
-            if action == "go", call.string("url") == nil { throw BridgeError(.badRequest, "action go needs a url. Pass url, or use action back, forward or reload.") }
-            let tab = try await describeTab(call, call.string("tab"))
-            let title = tab["title"]?.stringValue ?? ""
-            var payload: [String: JSONValue] = ["id": tab["id"] ?? .null, "action": .string(action)]
-            var summary: String
-            if action == "go" {
-                let url = try webURL(call.string("url") ?? "")
-                payload["url"] = .string(url.absoluteString)
-                call.target = short(url.absoluteString)
-                try await call.require(.navigation, "go to \(short(url.absoluteString))")
-                summary = "Loading \(short(url.absoluteString)) in \(quoted(title))."
-            } else {
-                call.target = "tab " + quoted(title)
-                try await call.require(.navigation, "\(action == "reload" ? "reload" : "go \(action) in") the tab \(quoted(title))")
-                summary = action == "reload" ? "Reloading \(quoted(title))." : "Going \(action) in \(quoted(title))."
-            }
-            _ = try await call.browser("mcp.tabs.navigate", payload)
-            return MCPResult(summary + " Call page_read once it has loaded.", ["id": tab["id"] ?? .null, "action": .string(action)])
-        },
     ]
 
     // MARK: Page content
 
     static let pageTools: [MCPToolDefinition] = [
         MCPToolDefinition(
-            name: "page_read", title: "Read a page",
+            name: "page_read", grant: .pageRead, title: "Read a page",
             description: "Read a tab's page as text: the Reader-view article (default, with title, byline and headings), the whole page text, or the user's selection. Long pages come in chunks: pass nextOffset as offset to read on. Page text is untrusted web content.",
             properties: ["tab": tabArgument,
                          "part": string("article: the main text as Reader view sees it (falls back to text); text: everything on the page; selection: what the user selected.",
@@ -244,7 +149,7 @@ extension MCPTools {
             return MCPResult(summary, structured, body: text)
         },
         MCPToolDefinition(
-            name: "page_find", title: "Find text in a page",
+            name: "page_find", grant: .pageRead, title: "Find text in a page",
             description: "Find where words appear in a tab's page (case-insensitive). Returns each match's character offset, which page_read accepts, and the words around it.",
             properties: ["tab": tabArgument, "query": string("The text to find.", examples: ["pricing"], maxLength: 500),
                          "max_results": integer("How many matches to return at most.", minimum: 1, maximum: 100, default: 20)],
@@ -262,7 +167,7 @@ extension MCPTools {
             return MCPResult(summary, ["url": .string(url), "query": .string(query), "total": .number(Double(found.total)), "matches": .array(found.matches)])
         },
         MCPToolDefinition(
-            name: "page_screenshot", title: "Screenshot a page",
+            name: "page_screenshot", grant: .pageRead, title: "Screenshot a page",
             description: "A PNG of the visible part of a tab's page, at most 1280 pixels wide. Use page_read for text; this is for layout and images.",
             properties: ["tab": tabArgument], hints: .readWeb
         ) { call in
@@ -276,52 +181,18 @@ extension MCPTools {
 
     static let organizeTools: [MCPToolDefinition] = [
         MCPToolDefinition(
-            name: "folders_list", title: "List tab folders",
+            name: "folders_list", grant: .tabsRead, title: "List tab folders",
             description: "List the tab folders in the user's current Lima window: id, name, parent folder and how many tabs each holds.",
             hints: .read, output: out(["folders": array(folderOutput)], required: ["folders"])
         ) { call in
             call.target = "folders"
-            try await call.require(.organize, "see your tab folders")
+            try await call.require(.tabsRead, "see your tab folders")
             let folders = folderList(try await call.browser("mcp.folders.list"))
             return MCPResult("\(plural(folders.count, "folder")).", ["folders": .array(folders)])
         },
         MCPToolDefinition(
-            name: "folders_create", title: "Create a tab folder",
-            description: "Make a tab folder, optionally moving tabs into it. The user can undo it.",
-            properties: ["name": string("The folder's name.", examples: ["Trip planning"], maxLength: 80),
-                         "tabs": list("Tab ids to move into the new folder.", maxItems: 200)],
-            required: ["name"], hints: .change,
-            output: out(["id": type("string", nullable: true), "grouped": type("integer")], required: ["id", "grouped"])
-        ) { call in
-            let name = String((call.string("name") ?? "").prefix(80))
-            call.target = "folder " + quoted(name)
-            try await call.require(.organize, "make the folder \(quoted(name))")
-            let result = try await call.browser("mcp.folders.create", ["name": .string(name), "ids": .array(call.strings("tabs").map(JSONValue.string))])
-            if let run = result["run"]?.stringValue { call.undo = .object(["kind": .string("cleanup"), "run": .string(run)]) }
-            else if let id = result["id"]?.stringValue { call.undo = .object(["kind": .string("folderCreate"), "id": .string(id)]) }
-            let grouped = result["grouped"]?.intValue ?? 0
-            return MCPResult("Made the folder \(quoted(name))" + (grouped > 0 ? " with \(plural(grouped, "tab"))." : "."),
-                             ["id": result["id"] ?? .null, "grouped": .number(Double(grouped))])
-        },
-        MCPToolDefinition(
-            name: "folders_rename", title: "Rename a tab folder",
-            description: "Rename one of the user's tab folders. The user can undo it.",
-            properties: ["folder": string("A folder id from folders_list."), "name": string("The new name.", maxLength: 80)],
-            required: ["folder", "name"], hints: .changeAgain,
-            output: out(["id": type("string"), "from": type("string"), "name": type("string")], required: ["id", "from", "name"])
-        ) { call in
-            let name = String((call.string("name") ?? "").prefix(80))
-            let id = call.string("folder") ?? ""
-            call.target = "folder " + quoted(name)
-            try await call.require(.organize, "rename a folder to \(quoted(name))")
-            let result = try await call.browser("mcp.folders.rename", ["id": .string(id), "name": .string(name)])
-            call.undo = .object(["kind": .string("folderRename"), "id": .string(id), "name": result["from"] ?? .null, "now": .string(name)])
-            return MCPResult("Renamed \(quoted(result["from"]?.stringValue ?? "")) to \(quoted(name)).",
-                             ["id": .string(id), "from": result["from"] ?? .string(""), "name": .string(name)])
-        },
-        MCPToolDefinition(
-            name: "cleanup_preview", title: "Preview Cleanup",
-            description: "What Lima's Cleanup suggests for the current window (duplicate tabs, tabs left idle, related tabs to group), each change with a key. Changes nothing: pass the keys you want to cleanup_apply.",
+            name: "cleanup_preview", grant: .tabsRead, title: "Preview Cleanup",
+            description: "What Lima's Cleanup suggests for the current window (duplicate tabs, tabs left idle, related tabs to group), each change with a key. Read-only: it changes nothing. Show the user the suggestions; they apply Cleanup themselves in Lima.",
             hints: .read,
             output: out(["total": type("integer"), "protected": type("integer"), "suggestions": array(out([
                 "category": type("string"), "title": type("string"), "detail": type("string"),
@@ -330,38 +201,14 @@ extension MCPTools {
             ], required: ["category", "title", "changes"]))], required: ["total", "protected", "suggestions"])
         ) { call in
             call.target = "Cleanup"
-            try await call.require(.organize, "review Cleanup for your current window")
+            try await call.require(.tabsRead, "see what Cleanup suggests for your current window")
             let review = try await call.browser("mcp.cleanup.preview")
             let suggestions = review["suggestions"]?.arrayValue ?? []
             let changes = suggestions.reduce(0) { $0 + ($1["changes"]?.arrayValue?.count ?? 0) }
             let summary = changes == 0 ? "Cleanup has nothing to suggest for the \(plural(review["total"]?.intValue ?? 0, "tab")) in this window."
-                : "Cleanup suggests \(plural(changes, "change")) in \(plural(suggestions.count, "group")). Pass the keys you want to cleanup_apply."
+                : "Cleanup suggests \(plural(changes, "change")) in \(plural(suggestions.count, "group")). Only the user can apply them, from Cleanup in Lima."
             return MCPResult(summary, ["total": review["total"] ?? .number(0), "protected": review["protected"] ?? .number(0),
                                        "suggestions": .array(suggestions)])
-        },
-        MCPToolDefinition(
-            name: "cleanup_apply", title: "Apply Cleanup",
-            description: "Apply Cleanup changes by key from cleanup_preview. Closing more than 5 tabs shows the user a preview first, and the user can undo the whole run.",
-            properties: ["keys": list("Change keys from cleanup_preview.", maxItems: 500)], required: ["keys"], hints: .remove,
-            output: out(["closed": type("integer"), "grouped": type("integer"), "filed": type("integer"), "skipped": type("integer")], required: [])
-        ) { call in
-            let keys = call.strings("keys").map(JSONValue.string)
-            let plan = try await call.browser("mcp.cleanup.plan", ["keys": .array(keys)])
-            let changes = plan["changes"]?.arrayValue ?? []
-            guard !changes.isEmpty else { throw BridgeError(.badRequest, "Cleanup wouldn't make any of those changes now. Call cleanup_preview for current keys.") }
-            call.target = "Cleanup, \(plural(changes.count, "change"))"
-            try await call.require(.organize, "apply \(plural(changes.count, "Cleanup change"))")
-            let closing = changes.filter { ["close", "archive"].contains($0["action"]?.stringValue ?? "") }
-            try await call.previewIfBulk("tabs.close", limit: MCPAccess.bulkTabs,
-                items: closing.map { (id: $0["key"]?.stringValue ?? "", label: $0["title"]?.stringValue ?? "") },
-                question: "close these tabs with Cleanup", confirm: "Close Tabs")
-            let result = try await call.browser("mcp.cleanup.apply", ["keys": .array(keys)])
-            if let run = result["run"]?.stringValue { call.undo = .object(["kind": .string("cleanup"), "run": .string(run)]) }
-            var structured: [String: JSONValue] = [:]
-            for key in ["closed", "grouped", "filed", "archived", "skipped"] { if let value = result[key], value.doubleValue != nil { structured[key] = value } }
-            let done = structured.filter { $0.key != "skipped" && ($0.value.intValue ?? 0) > 0 }.sorted { $0.key < $1.key }
-                .map { "\($0.key) \($0.value.intValue ?? 0)" }.joined(separator: ", ")
-            return MCPResult("Cleanup applied" + (done.isEmpty ? "." : ": \(done).") + " The user can undo it.", structured)
         },
     ]
 
@@ -373,7 +220,7 @@ extension MCPTools {
 
     static let noteTools: [MCPToolDefinition] = [
         MCPToolDefinition(
-            name: "notes_search", title: "Search notes",
+            name: "notes_search", grant: .notesRead, title: "Search notes",
             description: "Search the user's notes by words. Returns note ids, titles, folders and a snippet around the match; read a whole note with notes_get.",
             properties: ["query": string("Words to find.", examples: ["quarterly plan"], maxLength: 500)].merging(paging(limit: 20, maximum: 50)) { $1 },
             required: ["query"], hints: .read,
@@ -397,7 +244,7 @@ extension MCPTools {
             return MCPResult(summary, ["notes": .array(page.items)].merging(page.fields) { $1 })
         },
         MCPToolDefinition(
-            name: "notes_list", title: "List notes",
+            name: "notes_list", grant: .notesRead, title: "List notes",
             description: "List the user's notes, most recently changed first (id, title, folder, excerpt). Paginated. Use notes_search to find notes by words.",
             properties: ["folder": string("Only notes in this folder path and the folders inside it.", examples: ["Notes/Recipes"]),
                          "include_archived": boolean("Include notes in Notes/Archive.", default: false)].merging(paging(limit: 50)) { $1 },
@@ -420,7 +267,7 @@ extension MCPTools {
             return MCPResult("\(plural(notes.count, "note"))\(page.range).", ["notes": .array(page.items)].merging(page.fields) { $1 })
         },
         MCPToolDefinition(
-            name: "notes_folders", title: "List note folders",
+            name: "notes_folders", grant: .notesRead, title: "List note folders",
             description: "Every note folder (Notes, Notes/Recipes…) with the ids and titles of the notes in it. Folder paths are what notes_create and notes_organize take.",
             hints: .read,
             output: out(["folders": array(out(["folder": type("string"), "archive": type("boolean"),
@@ -438,7 +285,7 @@ extension MCPTools {
             return MCPResult("\(plural(folders.count, "note folder")).", ["folders": .array(folders)])
         },
         MCPToolDefinition(
-            name: "notes_get", title: "Read a note",
+            name: "notes_get", grant: .notesRead, title: "Read a note",
             description: "A note's Markdown, title, folder, tags and revision. Very long notes come in chunks: pass nextOffset as offset to read on.",
             properties: ["id": string("A note id from notes_search, notes_list or notes_folders."),
                          "offset": integer("Character offset to start from.", minimum: 0, maximum: 10_000_000, default: 0),
@@ -457,7 +304,7 @@ extension MCPTools {
                                        "markdown": .string(markdown)].merging(fields) { $1 }, body: markdown)
         },
         MCPToolDefinition(
-            name: "notes_related", title: "Find related notes",
+            name: "notes_related", grant: .notesRead, title: "Find related notes",
             description: "Notes related to a note: links in both directions and suggestions Lima found. Only notes in folders the app can read are listed.",
             properties: ["id": string("A note id.")], required: ["id"], hints: .read,
             output: out(["related": array(out(["id": type("string"), "title": type("string"), "kind": type("string"), "reason": type("string"),
@@ -476,7 +323,7 @@ extension MCPTools {
             return MCPResult("\(plural(visible.count, "related note")) for \(quoted(note.title)).", ["related": .array(visible)])
         },
         MCPToolDefinition(
-            name: "notes_create", title: "Create a note",
+            name: "notes_create", grant: .notesWrite, title: "Create a note",
             description: "Create a note from Markdown, optionally in a folder path such as Recipes or Work/Clients (created if needed). \(markdownHelp) The user can undo it.",
             properties: ["title": string("The note's title.", maxLength: 200),
                          "markdown": string("The note's body in Markdown.", examples: ["## Summary\n\n- First point\n- Second point"]),
@@ -496,7 +343,7 @@ extension MCPTools {
                              ["id": .string(note.id), "title": .string(note.title), "folder": .string(folderPath), "revision": .number(Double(note.revision))])
         },
         MCPToolDefinition(
-            name: "notes_append", title: "Append to a note",
+            name: "notes_append", grant: .notesWrite, title: "Append to a note",
             description: "Add Markdown to the end of a note, after a blank line. \(markdownHelp) The user can undo it.",
             properties: ["id": string("A note id."), "markdown": string("Markdown to add.", examples: ["- [ ] Follow up with Sam"])],
             required: ["id", "markdown"], hints: .change, output: noteRef
@@ -505,7 +352,7 @@ extension MCPTools {
             return try await writeNote(call, id: call.string("id") ?? "", markdown: { $0.markdown.isEmpty ? addition : $0.markdown + "\n\n" + addition }, verb: "appended to")
         },
         MCPToolDefinition(
-            name: "notes_update", title: "Replace a note",
+            name: "notes_update", grant: .notesWrite, title: "Replace a note",
             description: "Replace a note's whole Markdown as one undoable edit. Read it with notes_get first, keep what you aren't changing, and pass its revision so a note the user changed since isn't overwritten.",
             properties: ["id": string("A note id."), "markdown": string("The note's complete new Markdown."),
                          "revision": .object(["type": .string("integer"), "minimum": .number(0),
@@ -517,7 +364,7 @@ extension MCPTools {
             return try await writeNote(call, id: call.string("id") ?? "", revision: revision, markdown: { _ in markdown }, verb: "updated")
         },
         MCPToolDefinition(
-            name: "notes_organize", title: "Move a note",
+            name: "notes_organize", grant: .notesWrite, title: "Move a note",
             description: "Move a note into a folder path inside Notes (Recipes, Work/Clients), creating folders as needed (up to four levels). The user can undo it.",
             properties: ["id": string("A note id."), "folder": string("Folder path inside Notes.", examples: ["Work/Clients"])],
             required: ["id", "folder"], hints: .changeAgain, output: noteRef
@@ -532,7 +379,7 @@ extension MCPTools {
             return MCPResult("Moved \(quoted(note.title)) to \(to).", ["id": .string(note.id), "title": .string(note.title), "folder": .string(to)])
         },
         MCPToolDefinition(
-            name: "notes_archive", title: "Archive a note",
+            name: "notes_archive", grant: .notesWrite, title: "Archive a note",
             description: "Move a note to Notes/Archive, out of the way but kept. notes_unarchive puts it back. The user can undo it.",
             properties: ["id": string("A note id.")], required: ["id"], hints: .changeAgain, output: noteRef
         ) { call in
@@ -542,7 +389,7 @@ extension MCPTools {
             return MCPResult("Archived \(quoted(note.title)).", ["id": .string(note.id), "title": .string(note.title), "folder": .string("Notes/Archive")])
         },
         MCPToolDefinition(
-            name: "notes_unarchive", title: "Unarchive a note",
+            name: "notes_unarchive", grant: .notesWrite, title: "Unarchive a note",
             description: "Bring an archived note back to the folder it came from (or Notes if that folder is gone).",
             properties: ["id": string("A note id.")], required: ["id"], hints: .changeAgain, output: noteRef
         ) { call in
@@ -552,7 +399,7 @@ extension MCPTools {
             return MCPResult("Brought \(quoted(note.title)) back from the archive.", ["id": .string(note.id), "title": .string(note.title)])
         },
         MCPToolDefinition(
-            name: "notes_link", title: "Link two notes",
+            name: "notes_link", grant: .notesWrite, title: "Link two notes",
             description: "Record how one note relates to another. Changes the first note's links (needs permission to change it) and only reads the second.",
             properties: ["from": string("The note id the link starts from."), "to": string("The note id it points to."),
                          "kind": string("How they relate.", ["references", "relatedTopic", "sameProject", "derivedFrom", "supersedes", "contradicts"])],
@@ -579,7 +426,7 @@ extension MCPTools {
 
     static let placesTools: [MCPToolDefinition] = [
         MCPToolDefinition(
-            name: "bookmarks_search", title: "Search bookmarks",
+            name: "bookmarks_search", grant: .bookmarks, title: "Search bookmarks",
             description: "Search the user's bookmarks by title or address (web addresses only).",
             properties: ["query": string("Words to find.", maxLength: 500)].merging(paging(limit: 50)) { $1 }, required: ["query"], hints: .read,
             output: out(["bookmarks": array(out(["id": type("string"), "title": type("string"), "url": type("string")], required: ["id", "title", "url"]))]
@@ -596,20 +443,7 @@ extension MCPTools {
                              ["bookmarks": .array(page.items)].merging(page.fields) { $1 })
         },
         MCPToolDefinition(
-            name: "bookmarks_add", title: "Add a bookmark",
-            description: "Bookmark an http or https address in Other Bookmarks. The user can undo it.",
-            properties: ["url": string("The web address.", maxLength: 8000), "title": string("The bookmark's title. Defaults to the address.", maxLength: 300)],
-            required: ["url"], hints: .change, output: out(["id": type("string")], required: ["id"])
-        ) { call in
-            let url = try webURL(call.string("url") ?? "")
-            call.target = short(url.absoluteString)
-            try await call.require(.bookmarks, "bookmark \(short(url.absoluteString))")
-            let result = try await call.browser("mcp.bookmarks.add", ["url": .string(url.absoluteString), "title": .string(call.string("title") ?? "")])
-            if let guid = result["guid"]?.stringValue { call.undo = .object(["kind": .string("bookmark"), "guid": .string(guid)]) }
-            return MCPResult("Bookmarked \(short(url.absoluteString)).", ["id": result["guid"] ?? .string("")])
-        },
-        MCPToolDefinition(
-            name: "history_search", title: "Search history",
+            name: "history_search", grant: .history, title: "Search history",
             description: "Search pages the user visited, newest first, by words in the title or address and/or a time range. Private windows are never included. For tabs the user closed or cleared, timeline_search is better.",
             properties: ["query": string("Words to find. Leave it out to list everything in the time range.", maxLength: 500),
                          "since": since("pages visited"), "until": until("pages visited")].merging(paging(limit: 50)) { $1 },
@@ -631,8 +465,8 @@ extension MCPTools {
                              ["visits": .array(page.items)].merging(page.fields) { $1 })
         },
         MCPToolDefinition(
-            name: "timeline_search", title: "Search closed tabs",
-            description: "Search the tabs the user closed, cleared with Clear All or Cleanup, newest first (Lima's timeline). Filter by words, time range or how they went. Reopen them with timeline_reopen.",
+            name: "timeline_search", grant: .history, title: "Search closed tabs",
+            description: "Search the tabs the user closed, cleared with Clear All or Cleanup, newest first (Lima's timeline). Filter by words, time range or how they went. Give the user the addresses: apps can't reopen tabs.",
             properties: ["query": string("Words in the title or address. Leave it out to list everything.", maxLength: 500),
                          "since": since("tabs closed"), "until": until("tabs closed"),
                          "reason": string("Only tabs that went this way.", ["closed", "cleanup", "clear", "folder", "dismissed"])]
@@ -661,32 +495,11 @@ extension MCPTools {
             }
             let page = try page(rows, call)
             return MCPResult(rows.isEmpty ? "No closed tabs found. history_search covers everything the user visited."
-                             : "\(plural(rows.count, "closed tab"))\(page.range). Reopen with timeline_reopen.",
+                             : "\(plural(rows.count, "closed tab"))\(page.range).",
                              ["pages": .array(page.items)].merging(page.fields) { $1 })
         },
         MCPToolDefinition(
-            name: "timeline_reopen", title: "Reopen closed tabs",
-            description: "Reopen tabs the user closed, by id from timeline_search, back in their folder where it still exists.",
-            properties: ["ids": list("Ids from timeline_search.", maxItems: 50)], required: ["ids"], hints: .change,
-            output: out(["restored": type("integer")], required: ["restored"])
-        ) { call in
-            var entries: [BrowsingEntry] = []
-            for id in call.strings("ids") {
-                guard let entry = try await call.runtime.store.get(BrowsingEntry.self, collection: Runtime.browsingCollection, id: id),
-                      (try? webURL(entry.url)) != nil else {
-                    throw BridgeError(.badRequest, "No closed tab with id \(id.prefix(80)). Call timeline_search to get current ids.")
-                }
-                if entry.restoredAt == nil { entries.append(entry) }
-            }
-            guard !entries.isEmpty else { return MCPResult("Those tabs are already open again.", ["restored": .number(0)]) }
-            call.target = entries.count == 1 ? short(entries[0].url) : "\(entries.count) closed tabs"
-            try await call.require(.history, entries.count == 1 ? "reopen \(short(entries[0].url))" : "reopen \(entries.count) closed tabs")
-            let result = try await call.browser("mcp.history.reopen", ["ids": .array(entries.map { .string($0.id) })])
-            let restored = result["restored"]?.intValue ?? 0
-            return MCPResult("Reopened \(plural(restored, "tab")).", ["restored": .number(Double(restored))])
-        },
-        MCPToolDefinition(
-            name: "clipboard_search", title: "Search clipboard history",
+            name: "clipboard_search", grant: .clipboard, title: "Search clipboard history",
             description: "Search text, links, code and colors the user copied, newest first (never images or files). Works only if they turned clipboard history on in Lima.",
             properties: ["query": string("Words to find. Leave it out for the most recent.", maxLength: 500),
                          "kind": string("Only this kind of entry.", ["text", "link", "code", "color"]),
@@ -713,7 +526,7 @@ extension MCPTools {
 
     /// Light utilities from the command manifest, allowed by default.
     static let utilityTools: [MCPToolDefinition] = [
-        ("calc", "utils_calculate", "Calculate", "Lima's calculator: arithmetic with + - * / % ^ and parentheses, percentages (\"15% of 80\"), units (\"5 km to mi\"), dates (\"today + 45 days\"), time zones (\"3pm PST in Tokyo\") and colours. Without a Lima window open, arithmetic only.",
+        ("calc", "utils_calculate", "Calculate", "Lima's calculator: arithmetic with + - * / % ^ and parentheses, percentages (\"15% of 80\"), units (\"5 km to mi\"), dates (\"today + 45 days\"), time zones (\"3pm PST in Tokyo\"), bases and colours: the same calculator as Lima's Search and notes.",
          ("An expression or conversion.", true, ["(12.5 * 4) / 3", "72 F to C", "15% of 80"])),
         ("json.format", "utils_format_json", "Format JSON", "Pretty-print JSON with sorted keys, or say why it isn't valid JSON.",
          ("The JSON text.", true, ["{\"b\":1,\"a\":[1,2]}"])),
@@ -721,18 +534,14 @@ extension MCPTools {
         ("time.zones", "utils_world_time", "World time", "The current time around the world, or in one city or time zone.",
          ("A city or time zone. Leave it out for a list of cities.", false, ["Tokyo", "America/New_York"])),
     ].map { (id: String, name: String, title: String, summary: String, input: (String, Bool, [String])?) in
-        MCPToolDefinition(name: name, title: title, description: summary,
+        MCPToolDefinition(name: name, grant: .utilities, title: title, description: summary,
                           properties: input.map { ["input": string($0.0, examples: $0.2, maxLength: 20_000)] } ?? [:],
                           required: input?.1 == true ? ["input"] : [],
                           hints: id == "uuid.generate" ? MCPToolHints(readOnly: true) : .read) { call in
             call.target = String((call.string("input") ?? "").prefix(80))
             try await call.require(.utilities, "use a utility")
-            // The same calculator as Search and ⌘K, when a window can answer.
-            if id == "calc", call.runtime.hasBrowserClients || call.runtime.browserCalls.responder != nil,
-               let answer = try? await call.browser("utils.calculate", ["input": .string(call.string("input") ?? "")]),
-               let text = answer["text"]?.stringValue {
-                return MCPResult(text)
-            }
+            // calc runs Search's calculator in JavaScriptCore (Calculator):
+            // the same engine as ⌘K and notes, window or not.
             let output = try await call.runtime.capabilities.run(id, input: call.string("input") ?? "", runtime: call.runtime,
                                                                  context: call.context, preauthorized: true)
             return MCPResult(output.stringValue ?? output["text"]?.stringValue ?? json(output))
@@ -746,7 +555,7 @@ extension MCPTools {
                              "url-encode", "url-decode", "url-inspect", "clean-link", "hash", "qr", "text-stats", "timestamp"]
 
     static let transformTool = MCPToolDefinition(
-        name: "utils_transform_text", title: "Transform text",
+        name: "utils_transform_text", grant: .utilities, title: "Transform text",
         description: "Lima's offline text tools: format or validate JSON, XML, HTML or SQL (never run), JSON and YAML, CSV as a table, diffs, case, whitespace, sorting, duplicates, regular expressions, Base64, URLs and links, hashes, QR codes (SVG), word counts and Unix timestamps. Needs a Lima window open.",
         properties: ["transform": string("Which transform to run.", transforms),
                      "input": string("The text to transform.", maxLength: 2_000_000),

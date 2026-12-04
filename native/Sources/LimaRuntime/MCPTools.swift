@@ -17,11 +17,19 @@ struct MCPToolHints: Sendable, Equatable {
     static let remove = MCPToolHints(destructive: true, idempotent: true)
 }
 
-/// One tool Lima offers to apps that connect to it. Every call goes through
-/// `mcp.tool`: hard denials, grants, bulk previews and the activity log are
-/// all decided here, in the runtime, never in the MCP process or the browser.
+/// One capability in Lima's typed registry: its name, whether it reads or
+/// creates (`kind`, from the grant it needs), its input and output schemas
+/// and its handler. MCP lists and runs these; Lima's own windows read the
+/// same list for ⌘K and live note blocks (`capabilities.typed`). Every app
+/// call goes through `mcp.tool`: hard denials, grants, guards and the
+/// activity log are decided here, in the runtime, never in the MCP process
+/// or the browser.
 struct MCPToolDefinition: Sendable {
     var name: String
+    /// The one grant this tool needs. A read tool can only ever ask for read
+    /// grants, and only create tools may ask for `notes.write`.
+    var grant: MCPCapability
+    var kind: MCPCapability.Kind { grant.kind }
     var title: String
     var description: String
     var properties: [String: JSONValue]
@@ -31,9 +39,10 @@ struct MCPToolDefinition: Sendable {
     var output: JSONValue?
     var run: @Sendable (MCPCall) async throws -> MCPResult
 
-    init(name: String, title: String, description: String, properties: [String: JSONValue] = [:], required: [String] = [],
+    init(name: String, grant: MCPCapability, title: String, description: String, properties: [String: JSONValue] = [:], required: [String] = [],
          hints: MCPToolHints, output: JSONValue? = nil, run: @escaping @Sendable (MCPCall) async throws -> MCPResult) {
         self.name = name
+        self.grant = grant
         self.title = title
         self.description = description
         self.properties = properties
@@ -56,6 +65,15 @@ struct MCPToolDefinition: Sendable {
         ]
         if let output { tool["outputSchema"] = output }
         return .object(tool)
+    }
+
+    /// This capability as the typed registry lists it to Lima's windows.
+    var registryEntry: JSONValue {
+        var entry: [String: JSONValue] = ["name": .string(name), "title": .string(title), "description": .string(description),
+                                          "kind": .string(kind.rawValue), "grant": .string(grant.rawValue), "grantLabel": .string(grant.label),
+                                          "inputSchema": inputSchema]
+        if let output { entry["outputSchema"] = output }
+        return .object(entry)
     }
 }
 
@@ -84,15 +102,24 @@ final class MCPCall: @unchecked Sendable {
     let context: CallContext
     let tool: String
     let arguments: [String: JSONValue]
+    /// What the tool may do: a read tool can't ask for notes.write or reach
+    /// anything in the browser but reads (`MCPTools.browserReads`).
+    let kind: MCPCapability.Kind
+    /// Lima's own window ran it (a live note block): your click is the
+    /// permission, and only read tools run this way.
+    let local: Bool
     var target = ""
     var undo: JSONValue?
 
-    init(runtime: Runtime, connection: MCPAppConnection, context: CallContext, tool: String = "", arguments: [String: JSONValue]) {
+    init(runtime: Runtime, connection: MCPAppConnection, context: CallContext, tool: String = "", arguments: [String: JSONValue],
+         kind: MCPCapability.Kind = .read, local: Bool = false) {
         self.runtime = runtime
         self.connection = connection
         self.context = context
         self.tool = tool
         self.arguments = arguments
+        self.kind = kind
+        self.local = local
     }
 
     var name: String { connection.name }
@@ -108,6 +135,10 @@ final class MCPCall: @unchecked Sendable {
     /// that nothing asks. A capability you revoked later is refused quietly.
     func require(_ capability: MCPCapability, scope: String = MCPScope.all, _ question: String,
                  detail: String? = nil, scopeButton: String? = nil) async throws {
+        guard capability.kind == .read || kind == .create else {
+            throw BridgeError(.notAuthorized, "\(tool) only reads, so it can't \(question).")
+        }
+        if local { return }
         if await runtime.mcpAccess.allows(connection.id, session: context.session, capability, scope: scope) { return }
         if await runtime.mcpAccess.signedOff(connection.id, session: context.session) {
             throw BridgeError(.notAuthorized, "The user turned off “\(capability.label)” for \(name) in Lima, so you can't \(question). "
@@ -143,24 +174,13 @@ final class MCPCall: @unchecked Sendable {
         runtime.broadcast("mcp.access.changed", .object(["connection": .string(connection.id)]))
     }
 
-    /// Closing more than 5 tabs in a short time always shows what will
-    /// change first, even after sign-off. Note edits never preview: each is
-    /// undoable in the activity log.
-    func previewIfBulk(_ kind: String, limit: Int, items: [(id: String, label: String)], question: String, confirm: String) async throws {
-        guard let window = await runtime.mcpAccess.bulk(connection.id, kind: kind, targets: items.map { $0.id + "\u{1F}" + $0.label }, limit: limit)
-        else { return }
-        do {
-            _ = try await runtime.askMCP(MCPPrompt(kind: .preview, connection: connection.id, client: name,
-                question: "\(name) wants to \(question)", items: window.map { String($0.split(separator: "\u{1F}", maxSplits: 1).last ?? "") },
-                confirmButton: confirm), context: context)
-        } catch let refused as BridgeError where refused.code == .notAuthorized || refused.code == .deadlineExceeded {
-            throw MCPTools.refusal(refused, asked: "to \(question)", capability: nil)
-        }
-        await runtime.mcpAccess.resetBulk(connection.id, kind: kind)
-    }
-
     /// Asks the browser to do something in a regular (never private) window.
     func browser(_ kind: String, _ payload: [String: JSONValue] = [:]) async throws -> JSONValue {
+        // Apps never control the browser: tools reach only what reads, and
+        // create tools also the Notebook's own note moves.
+        guard MCPTools.browserReads.contains(kind) || (self.kind == .create && MCPTools.browserNoteEdits.contains(kind)) else {
+            throw BridgeError(.notAuthorized, "Apps connected to Lima can't change your browser.")
+        }
         guard runtime.hasBrowserClients || runtime.browserCalls.responder != nil else {
             throw BridgeError(.badRequest, "Lima has no window open. Ask the user to open a Lima window, then try again.")
         }
@@ -170,6 +190,9 @@ final class MCPCall: @unchecked Sendable {
     /// Runs a runtime method once the gate has allowed the call. Methods
     /// can't be reached by apps any other way.
     func method(_ method: String, _ params: [String: JSONValue]) async throws -> JSONValue {
+        guard MCPTools.methodReads.contains(method) || (kind == .create && MCPTools.methodNoteEdits.contains(method)) else {
+            throw BridgeError(.notAuthorized, "Apps connected to Lima can't use \(method).")
+        }
         guard let handler = runtime.handler(method) else { throw BridgeError(.unknownMethod, method) }
         return try await handler(.object(params), CallContext(client: nil, origin: .browser))
     }
@@ -203,26 +226,68 @@ extension Runtime {
             guard context.origin == .mcp else { throw BridgeError(.badRequest, "for apps connected to Lima") }
             return .array(MCPTools.catalog.map(\.schema))
         }
+        // The typed capability registry, for Lima's own windows: every read
+        // and create capability with its kind, grant and schemas. ⌘K and
+        // live note blocks read this instead of keeping their own lists.
+        register("capabilities.typed") { _, context in
+            guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Only Lima's own windows list capabilities.") }
+            return .array(MCPTools.catalog.map(\.registryEntry))
+        }
+        // Runs one read capability for you (a live note block's Refresh):
+        // your click is the permission. Create capabilities never run here.
+        register("capabilities.read") { [unowned self] params, context in
+            guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Only you refresh Lima data in a note.") }
+            let name = try params.string("name")
+            guard let tool = MCPTools.tool(name), tool.kind == .read else {
+                throw BridgeError(.badRequest, "\(name.prefix(80)) isn't something Lima can show in a note.")
+            }
+            let arguments = params?["arguments"] ?? .object([:])
+            if let problem = MCPTools.validate(arguments, properties: tool.properties, required: tool.required) {
+                throw BridgeError(.badRequest, problem)
+            }
+            let lima = MCPAppConnection(id: "lima", name: "Lima", enabled: true, firstSeen: 0, lastSeen: 0)
+            let call = MCPCall(runtime: self, connection: lima, context: context, tool: name, arguments: arguments.objectValue ?? [:],
+                               kind: .read, local: true)
+            let output = try await tool.run(call)
+            return .object(["summary": .string(output.summary), "data": output.structured.map(JSONValue.object) ?? .null,
+                            "text": output.body.map(JSONValue.string) ?? .null])
+        }
         register("mcp.tool") { [unowned self] params, context in
             guard context.origin == .mcp else { throw BridgeError(.badRequest, "for apps connected to Lima") }
             guard let connection = await self.mcpAccess.connection(session: context.session) else {
                 throw BridgeError(.notAuthorized, "This app's access to Lima is turned off.")
             }
             let name = try params.string("name")
+            // A client that keeps misbehaving (tools that don't exist, bad
+            // arguments, too many calls) is paused for a while (its circuit
+            // opens), then gets one call to show it's working again.
+            try await self.mcpGuards.check(connection.id, name: connection.name)
+            let misbehaved: (BridgeError) async -> BridgeError = { error in
+                await self.mcpGuards.record(connection.id, ok: false)
+                return error
+            }
+            if let removed = MCPTools.removedMessage(name) {
+                await self.mcpAccess.log(MCPActivityEntry(id: UUID().uuidString, connection: connection.id, at: MCPAccess.now(), tool: String(name.prefix(80)),
+                                                          target: "", result: "denied", detail: "Lima doesn't let apps control the browser."))
+                self.broadcast("mcp.activity", .object(["connection": .string(connection.id)]))
+                throw await misbehaved(BridgeError(.badRequest, removed))
+            }
             guard let tool = MCPTools.tool(name) else {
-                throw BridgeError(.badRequest, "unknown tool \(name). Call tools/list for the tools Lima offers.")
+                throw await misbehaved(BridgeError(.badRequest, "unknown tool \(name). Call tools/list for the tools Lima offers."))
             }
             let arguments = params?["arguments"]
             if let problem = MCPTools.validate(arguments, properties: tool.properties, required: tool.required) {
-                throw BridgeError(.badRequest, "invalid arguments for \(name): \(problem). See the tool's inputSchema.")
+                throw await misbehaved(BridgeError(.badRequest, "invalid arguments for \(name): \(problem). See the tool's inputSchema."))
             }
             // A retried call with the same idempotency key gets its first
             // answer; otherwise the app's rate limit applies.
             let key = params.optionalString("idempotencyKey")
             let fingerprint = MCPGuards.fingerprint(name, arguments)
             if let key, let earlier = try await self.mcpGuards.replay(connection.id, key: key, fingerprint: fingerprint) { return earlier }
-            try await self.mcpGuards.admit(connection.id, changes: !tool.hints.readOnly)
-            let call = MCPCall(runtime: self, connection: connection, context: context, tool: name, arguments: arguments?.objectValue ?? [:])
+            do { try await self.mcpGuards.admit(connection.id, changes: tool.kind == .create) }
+            catch let refused as BridgeError { throw await misbehaved(refused) }
+            let call = MCPCall(runtime: self, connection: connection, context: context, tool: name, arguments: arguments?.objectValue ?? [:],
+                               kind: tool.kind)
             var entry = MCPActivityEntry(id: UUID().uuidString, connection: connection.id, at: MCPAccess.now(), tool: name,
                                          target: "", result: "done")
             do {
@@ -231,6 +296,7 @@ extension Runtime {
                 entry.undo = call.undo
                 await self.mcpAccess.log(entry)
                 self.broadcast("mcp.activity", .object(["connection": .string(connection.id)]))
+                await self.mcpGuards.record(connection.id, ok: true)
                 let content = MCPTools.content(output)
                 if let key { await self.mcpGuards.remember(connection.id, key: key, fingerprint: fingerprint, result: content) }
                 return content
@@ -239,6 +305,9 @@ extension Runtime {
                 entry.target = call.target
                 entry.result = failure.code == .notAuthorized || failure.code == .deadlineExceeded ? "denied" : "failed"
                 entry.detail = String(failure.message.prefix(300))
+                // Refusals are the user's choice and a closed window isn't the
+                // client's fault; a wrong id or argument again and again is.
+                if failure.code == .badRequest, !failure.message.contains("no window open") { await self.mcpGuards.record(connection.id, ok: false) }
                 await self.mcpAccess.log(entry)
                 self.broadcast("mcp.activity", .object(["connection": .string(connection.id)]))
                 throw failure
@@ -249,6 +318,37 @@ extension Runtime {
 
 enum MCPTools {
     static func tool(_ name: String) -> MCPToolDefinition? { catalog.first { $0.name == name } }
+
+    /// Tools Lima 6.0 (and Lima 5) offered that controlled the browser or
+    /// the Mac. Since 6.1 apps only read and create, so these are refused
+    /// with a message that says why and what to do instead.
+    static let removed: Set<String> = [
+        "tabs_open", "tabs_close", "tabs_switch", "tabs_move", "tabs_navigate", "folders_create", "folders_rename",
+        "cleanup_apply", "bookmarks_add", "timeline_reopen",
+        // Lima 5
+        "automation_run", "automation_list", "lima_media_playpause", "lima_media_next", "lima_media_previous", "lima_audio_output",
+        "lima_audio_volume", "lima_screenshot_display", "lima_screenshot_region", "lima_screenshot_window", "lima_workspace_new",
+        "tabs_propose_cleanup", "history_propose_restore", "tabs_analyze",
+    ]
+
+    static let readOnlyPromise = "Apps connected to Lima can read your tabs, pages, notes, bookmarks, history and Browsing Rewind, "
+        + "and create or edit notes, canvases and research boards. They can't control the browser or your Mac."
+
+    static func removedMessage(_ name: String) -> String? {
+        guard removed.contains(name) else { return nil }
+        return "removed tool \(name.prefix(80)): \(readOnlyPromise) Tell the user what to do in Lima instead. Call tools/list for the tools Lima offers."
+    }
+
+    /// Everything a tool can ask the browser for: reads only.
+    static let browserReads: Set<String> = [
+        "mcp.context", "mcp.tabs.list", "mcp.tabs.describe", "mcp.page.read", "mcp.page.screenshot", "mcp.folders.list",
+        "mcp.cleanup.preview", "mcp.bookmarks.search", "mcp.history.search", "notesOutline", "utils.transform",
+    ]
+    /// The Notebook's own note moves, for create tools (each one undoable).
+    static let browserNoteEdits: Set<String> = ["notesOrganize", "notesArchive", "notesUnarchive"]
+    /// Runtime methods tools run once the gate allowed them.
+    static let methodReads: Set<String> = ["notes.related", "clipboard.list"]
+    static let methodNoteEdits: Set<String> = ["notes.link"]
 
     /// Checks arguments against a tool's schema before anything runs.
     static func validate(_ arguments: JSONValue?, properties: [String: JSONValue], required: [String]) -> String? {

@@ -3,19 +3,22 @@
  * this module only acts in the most recent regular window. Private windows
  * and Mini Lima are never read or changed: their tabs have no ids here.
  *
+ * Apps only read here (decided 2026-12-04): nothing in this module opens,
+ * closes, moves, switches or reloads a tab, changes a folder or applies
+ * Cleanup. The runtime refuses any other kind before it gets here
+ * (MCPTools.browserReads), and mcp-reach.test.mjs checks this list.
+ *
  * Tools work while nobody is watching: Lima in the background, a window
  * minimized or on another Space. Nothing here focuses a window or raises
  * Lima, and reading or picturing a tab never selects it; an unloaded tab is
- * loaded in the background first. Only tabs_switch and tabs_open with
- * background false change the selected tab, and only inside Lima. */
+ * loaded in the background first. */
 
-import { removeEmptyFolder, tabId } from "resource://lima/LimaSidebarPlaces.sys.mjs";
+import { tabId } from "resource://lima/LimaSidebarPlaces.sys.mjs";
 import { mainWindow, tabURL } from "resource://lima/LimaTabs.sys.mjs";
 import { LimaZen } from "resource://lima/LimaZenAdapter.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
-  LimaBrowsingRewind: "resource://lima/LimaBrowsingRewind.sys.mjs",
   LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
   LimaTabCleanup: "resource://lima/LimaBrowsingRewind.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
@@ -24,7 +27,6 @@ ChromeUtils.defineESModuleGetters(lazy, {
 });
 
 const web = url => /^https?:\/\//i.test(String(url ?? ""));
-const nullPrincipal = () => Services.scriptSecurityManager.createNullPrincipal({});
 
 function regularWindow() {
   const win = mainWindow();
@@ -56,12 +58,6 @@ function folders(win) {
     id: folder.id, name: String(folder.label ?? ""), parent: folder.group?.isZenFolder ? folder.group.id : null,
     live: !!folder.isLiveFolder, tabs: folder.querySelectorAll("tab").length,
   }));
-}
-
-function folderById(win, id) {
-  const folder = id && win.document.getElementById(id);
-  if (!folder?.isZenFolder || !LimaZen.activeSpace(win)?.contains(folder)) throw new Error(`No folder with id ${id}. Call folders_list to get current ids.`);
-  return folder;
 }
 
 const loaded = tab => !!tab.linkedPanel && !tab.hasAttribute("pending") && !tab.hasAttribute("busy")
@@ -143,94 +139,20 @@ const requests = {
   "mcp.tabs.describe": (win, { ids }) => ({
     tabs: ids?.length ? visibleTabs(win).filter(tab => ids.includes(tabId(tab))).map(describe) : [describe(win.gBrowser.selectedTab)],
   }),
-  "mcp.tabs.open": (win, { url, background }) => {
-    if (!web(url)) throw new Error("Apps can open only web addresses.");
-    const tab = win.gBrowser.addTab(url, { triggeringPrincipal: nullPrincipal(), inBackground: background !== false });
-    if (background === false) win.gBrowser.selectedTab = tab;
-    return { id: tabId(tab) };
-  },
-  "mcp.tabs.close": async (win, { ids }) => {
-    const tabs = visibleTabs(win).filter(tab => ids.includes(tabId(tab)));
-    const done = await lazy.LimaTabCleanup.apply(win, tabs.map(tab => ({ tabId: tabId(tab), url: tabURL(tab), action: "close" })));
-    return { closed: done.closed, kept: tabs.length - done.closed, run: done.id };
-  },
-  "mcp.tabs.switch": (win, { id }) => {
-    win.gBrowser.selectedTab = findTab(win, id);
-    return { switched: true };
-  },
-  "mcp.tabs.move": async (win, { id, folder }) => {
-    const tab = findTab(win, id);
-    const into = folderById(win, folder);
-    const done = await lazy.LimaTabCleanup.apply(win, [{ tabId: tabId(tab), url: tabURL(tab), action: "file", into: into.id }]);
-    return { moved: done.filed > 0, run: done.filed ? done.id : null };
-  },
-  "mcp.tabs.navigate": (win, { id, action, url }) => {
-    const browser = findTab(win, id).linkedBrowser;
-    if (action === "back") browser.goBack();
-    else if (action === "forward") browser.goForward();
-    else if (action === "reload") browser.reload();
-    else {
-      if (!web(url)) throw new Error("Apps can open only web addresses.");
-      browser.fixupAndLoadURIString(url, { triggeringPrincipal: nullPrincipal() });
-    }
-    return { ok: true };
-  },
   "mcp.page.read": async (win, { id, url, part }) => (await pageActor(findTab(win, id), url)).sendQuery("mcp:read", { url, part }),
   "mcp.page.screenshot": (win, { id, url }) => screenshot(win, findTab(win, id), url),
   "mcp.folders.list": win => ({ folders: folders(win) }),
-  "mcp.folders.create": async (win, { name, ids }) => {
-    const label = String(name ?? "").trim().slice(0, 80);
-    if (!label) throw new Error("Name the folder.");
-    if (ids?.length) {
-      const tabs = visibleTabs(win).filter(tab => ids.includes(tabId(tab)));
-      const done = await lazy.LimaTabCleanup.apply(win, tabs.map(tab => ({ tabId: tabId(tab), url: tabURL(tab), action: "group", destination: label })));
-      return { grouped: done.grouped, run: done.grouped ? done.id : null };
-    }
-    const folder = win.gZenFolders.createFolder([], { label });
-    return { id: folder?.id ?? null };
-  },
-  "mcp.folders.rename": (win, { id, name, expect }) => {
-    const folder = folderById(win, id);
-    const from = String(folder.label ?? "");
-    if (expect !== undefined && expect !== null && from !== expect) throw new Error("That folder was renamed since.");
-    const label = String(name ?? "").trim().slice(0, 80);
-    if (!label) throw new Error("Name the folder.");
-    folder.label = label;
-    return { from, name: label };
-  },
-  "mcp.folders.remove": async (win, { id }) => {
-    const folder = folderById(win, id);
-    if (!(await removeEmptyFolder(win, folder))) throw new Error("The folder has tabs in it now, so it stays.");
-    return { removed: true };
-  },
   "mcp.cleanup.preview": win => cleanupReview(win),
-  "mcp.cleanup.plan": (win, { keys }) => ({
-    changes: cleanupReview(win).suggestions.flatMap(entry => entry.changes).filter(change => keys.includes(change.key)),
-  }),
-  "mcp.cleanup.apply": async (win, { keys }) => {
-    const done = await lazy.LimaTabCleanup.applySuggestions(win, null, keys);
-    return { ...done, run: done.id };
-  },
+  // Undo from Settings → Integrations for a Cleanup run an app made in Lima 6.0:
+  // your click, not the app's.
   "mcp.undo.cleanup": (win, { run }) => lazy.LimaTabCleanup.undo(win, run),
   "mcp.bookmarks.search": async (win, { query }) => {
     const found = await lazy.PlacesUtils.bookmarks.search(String(query ?? ""));
     return found.filter(item => web(item.url?.href ?? item.url)).slice(0, 200)
       .map(item => ({ guid: item.guid, title: item.title ?? "", url: String(item.url?.href ?? item.url) }));
   },
-  "mcp.bookmarks.add": async (win, { url, title }) => {
-    if (!web(url)) throw new Error("Apps can bookmark only web addresses.");
-    const item = await lazy.PlacesUtils.bookmarks.insert({ parentGuid: lazy.PlacesUtils.bookmarks.unfiledGuid, url,
-      title: String(title || url).slice(0, 300) });
-    return { guid: item.guid };
-  },
-  "mcp.bookmarks.remove": async (win, { guid }) => {
-    const item = await lazy.PlacesUtils.bookmarks.fetch(guid);
-    if (!item || !web(item.url?.href)) throw new Error("That bookmark is gone.");
-    await lazy.PlacesUtils.bookmarks.remove(guid);
-    return { removed: true };
-  },
   "mcp.history.search": (win, { query, since, until }) => searchHistory(query ?? "", since, until),
-  "mcp.history.reopen": (win, { ids }) => lazy.LimaBrowsingRewind.restore(win, ids ?? []),
+  // Undo of a note an app created (your click in Settings).
   "mcp.notes.trash": (win, { noteId }) => lazy.LimaNotesBookmarks.trashNote(noteId).then(() => ({ trashed: true })),
 };
 

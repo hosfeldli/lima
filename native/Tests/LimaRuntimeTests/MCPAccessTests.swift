@@ -39,8 +39,6 @@ final class FakeBrowser: @unchecked Sendable {
             let found = ids.map { id in tabs.first { $0["id"]?.stringValue == id }
                 ?? (id.hasPrefix("t") ? .object(["id": .string(id), "title": .string("Page \(id)"), "url": .string("https://\(id).example/")]) : nil) }
             return .object(["tabs": .array(ids.isEmpty ? [tabs[0]] : found.compactMap { $0 })])
-        case "mcp.tabs.close":
-            return .object(["closed": .number(Double(payload["ids"]?.arrayValue?.count ?? 0)), "run": .string("run-1")])
         case "mcp.page.read":
             return .object(["url": payload["url"] ?? .null, "title": .string("A page"), "part": payload["part"] ?? .string("text"),
                             "headings": .array([.object(["level": .number(1), "text": .string("A page")])]), "text": .string(pageText)])
@@ -94,17 +92,13 @@ private func message(_ response: BridgeResponse) -> String { response.error?.mes
         ("page_read", ["tab": .string("t4")], .passwords),
         ("page_read", ["tab": .string("t3")], .settings),
         ("page_screenshot", ["tab": .string("t3")], .settings),
-        ("tabs_open", ["url": .string("about:logins")], .passwords),
-        ("tabs_navigate", ["url": .string("about:config")], .settings),
-        ("tabs_navigate", ["url": .string("javascript:alert(1)")], .shellCommands),
-        ("bookmarks_add", ["url": .string("file:///etc/passwd")], .shellCommands),
     ]
     for (tool, arguments, denial) in attempts {
         let (refused, sheet) = try await app.quiet(tool, arguments)
         #expect(sheet == nil, "\(tool) asked")
         #expect(refused.error?.code == .notAuthorized && message(refused) == denial.message, "\(tool) \(arguments)")
     }
-    #expect(!browser.requests.contains("mcp.page.read") && !browser.requests.contains("mcp.tabs.open"))
+    #expect(!browser.requests.contains("mcp.page.read"))
     // Lima's settings, updates, the recovery key and shell-like system
     // methods are out of reach, from an app or an automation.
     let methods: [(String, MCPHardDenial)] = [("update.check", .updates), ("update.install", .updates), ("storage.exportRecoveryKey", .passwords),
@@ -134,7 +128,8 @@ private func message(_ response: BridgeResponse) -> String { response.error?.mes
     #expect(sheet?["question"]?.stringValue == "Claude wants to use Lima")
     #expect(sheet?["confirmButton"]?.stringValue == "Allow")
     let items = sheet?["items"]?.arrayValue?.compactMap(\.stringValue) ?? []
-    #expect(items.contains("Read the pages in your tabs") && items.contains("Create and change notes, canvases and research boards"))
+    #expect(items.contains("Read the pages in your tabs") && items.contains("Create and edit notes, canvases and research boards"))
+    #expect(sheet?["detail"]?.stringValue?.contains("open, close, move, switch or reload tabs") == true)
     #expect(sheet?["detail"]?.stringValue?.contains("passwords") == true && sheet?["detail"]?.stringValue?.contains("private windows") == true)
     // After that nothing asks: other sites, other tools, notes, a new session.
     let note = try await runtime.notes.create(title: "Plan", kind: .classic)
@@ -221,42 +216,178 @@ private func message(_ response: BridgeResponse) -> String { response.error?.mes
     let (runtime, browser, dir) = try await runtimeWithBrowser()
     defer { try? FileManager.default.removeItem(at: dir) }
     let app = try await TestApp.connect(runtime)
-    for capability in [MCPCapability.tabsRead, .tabsManage, .pageRead, .navigation] {
+    for capability in [MCPCapability.tabsRead, .pageRead] {
         try await runtime.mcpAccess.grant("test-client", session: app.session, capability, scope: MCPScope.all, duration: .session)
     }
     let tabs = TestApp.text(try await app.quiet("tabs_list").0)
     #expect(tabs.contains("t1") && !tabs.contains("p1") && !tabs.contains("bank.example") && !tabs.contains("private"))
     for (tool, arguments) in [("page_read", ["tab": JSONValue.string("p1")]), ("page_screenshot", ["tab": .string("p1")]),
-                              ("tabs_switch", ["tab": .string("p1")]), ("tabs_close", ["ids": .array([.string("p1")])]),
-                              ("tabs_navigate", ["tab": .string("p1"), "action": .string("reload")])] {
+                              ("page_find", ["tab": .string("p1"), "query": .string("bank")])] {
         let refused = await app.tool(tool, arguments)
         #expect(refused.error?.code == .badRequest, "\(tool)")
     }
-    #expect(!browser.requests.contains("mcp.page.read") && !browser.requests.contains("mcp.page.screenshot") && !browser.requests.contains("mcp.tabs.close"))
+    #expect(!browser.requests.contains("mcp.page.read") && !browser.requests.contains("mcp.page.screenshot"))
 }
 
-@Test(.timeLimit(.minutes(1))) func closingManyTabsPreviewsEvenAfterSignOff() async throws {
+/// Kinds a browser request may have when a tool changes nothing in the
+/// browser: anything else would open, close, move or reload something.
+private let browserReadKinds: Set<String> = MCPTools.browserReads
+
+@Test(.timeLimit(.minutes(1))) func noToolCanChangeTheBrowser() async throws {
     let (runtime, browser, dir) = try await runtimeWithBrowser()
     defer { try? FileManager.default.removeItem(at: dir) }
-    let app = try await TestApp.connect(runtime)
-    for capability in [MCPCapability.tabsManage, .notesWrite] {
-        try await runtime.mcpAccess.grant("test-client", session: app.session, capability, scope: MCPScope.all, duration: .always)
+    let app = try await TestApp.connect(runtime, name: "Claude")
+    await runtime.mcpAccess.signOff("claude", name: "Claude", signer: TestApp.signed())
+    // Every kind is read or create, and only create kinds change anything.
+    #expect(Set(MCPCapability.allCases.map(\.rawValue)) == ["tabs.read", "page.read", "notes.read", "notes.write", "bookmarks", "history", "clipboard.read", "utilities"])
+    #expect(MCPCapability.allCases.filter { $0.kind == .create } == [.notesWrite])
+    for tool in MCPTools.catalog {
+        // What a tool says about itself matches its kind.
+        if tool.kind == .read { #expect(tool.hints.readOnly, "\(tool.name) reads, so it says it's read-only") }
+        else { #expect(!tool.hints.readOnly && tool.grant == .notesWrite, "\(tool.name)") }
+        #expect(!tool.name.hasPrefix("tabs_") || tool.kind == .read, "\(tool.name)")
     }
-    // Five tabs close without a sheet.
-    let five = (11...15).map { JSONValue.string("t\($0)") }
-    let (closed, none) = try await app.quiet("tabs_close", ["ids": .array(five)])
-    #expect(closed.ok && none == nil)
-    // The sixth within two minutes is a bulk close: previewed, and refused unless confirmed.
-    let (refused, preview) = try await answering(runtime, "deny") { await app.tool("tabs_close", ["ids": .array([.string("t16")])]) }
-    #expect(preview?["kind"]?.stringValue == "preview")
-    #expect(preview?["question"]?.stringValue == "Test Client wants to close these tabs")
-    #expect(preview?["confirmButton"]?.stringValue == "Close Tabs")
-    #expect(refused.error?.code == .notAuthorized)
-    #expect(browser.requests.filter { $0 == "mcp.tabs.close" }.count == 1)
-    #expect(preview?["items"]?.arrayValue?.count == 6)
-    let (confirmed, _) = try await answering(runtime, "once") { await app.tool("tabs_close", ["ids": .array([.string("t16")])]) }
-    #expect(confirmed.ok)
-    #expect(browser.requests.filter { $0 == "mcp.tabs.close" }.count == 2)
+    // Run every tool with plausible arguments: the browser only ever hears
+    // read requests, and the Notebook's own note moves from create tools.
+    let note = try await runtime.notes.create(title: "Plan", kind: .classic, markdown: "x")
+    let canvas = try await runtime.notes.create(title: "Board", kind: .canvas)
+    browser.noteFolders = [note.id: "Notes", canvas.id: "Notes"]
+    let samples: [String: JSONValue] = ["tab": .string("t1"), "query": .string("lima"), "id": .string(note.id), "markdown": .string("y"),
+                                        "title": .string("New"), "input": .string("1+1"), "folder": .string("Work"), "transform": .string("json-format")]
+    for tool in MCPTools.catalog {
+        var arguments: [String: JSONValue] = [:]
+        for name in tool.required { arguments[name] = samples[name] ?? .string("x") }
+        if tool.name.hasPrefix("canvas_") { arguments["id"] = .string(canvas.id) }
+        _ = await app.tool(tool.name, arguments)
+    }
+    // The tools really ran: pages were read and a note was moved.
+    #expect(browser.requests.contains("mcp.page.read") && browser.requests.contains("notesOrganize") && browser.requests.contains("mcp.history.search"))
+    let notReads = Set(browser.requests).subtracting(browserReadKinds).subtracting(MCPTools.browserNoteEdits)
+    #expect(notReads.isEmpty, "browser requests that change it: \(notReads)")
+    // A read tool can't reach note moves or note writes, whatever it tries.
+    let lima = MCPAppConnection(id: "claude", name: "Claude", enabled: true, firstSeen: 0, lastSeen: 0)
+    let reader = MCPCall(runtime: runtime, connection: lima, context: CallContext(client: nil, origin: .mcp), tool: "tabs_list", arguments: [:], kind: .read)
+    await #expect(throws: BridgeError.self) { try await reader.browser("notesArchive", ["noteId": .string(note.id)]) }
+    await #expect(throws: BridgeError.self) { try await reader.require(.notesWrite, "change a note") }
+    await #expect(throws: BridgeError.self) { try await reader.method("notes.link", [:]) }
+    // Neither a read nor a create tool can ask the browser to open, close or move anything.
+    let writer = MCPCall(runtime: runtime, connection: lima, context: CallContext(client: nil, origin: .mcp), tool: "notes_create", arguments: [:], kind: .create)
+    for kind in ["mcp.tabs.open", "mcp.tabs.close", "mcp.tabs.switch", "mcp.tabs.move", "mcp.tabs.navigate", "mcp.folders.create",
+                 "mcp.cleanup.apply", "mcp.bookmarks.add", "mcp.history.reopen", "automation.run", "shortcut"] {
+        await #expect(throws: BridgeError.self) { try await writer.browser(kind) }
+        await #expect(throws: BridgeError.self) { try await reader.browser(kind) }
+    }
+    #expect(!browser.requests.contains { $0.hasPrefix("mcp.tabs.") && !["mcp.tabs.list", "mcp.tabs.describe"].contains($0) })
+}
+
+@Test(.timeLimit(.minutes(1))) func removedToolsAreRefusedCleanly() async throws {
+    let (runtime, browser, dir) = try await runtimeWithBrowser()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let app = try await TestApp.connect(runtime, name: "Claude")
+    await runtime.mcpAccess.signOff("claude", name: "Claude", signer: TestApp.signed())
+    let attempts: [(String, [String: JSONValue])] = [
+        ("tabs_open", ["url": .string("https://example.com")]), ("tabs_close", ["ids": .array([.string("t2")])]),
+        ("tabs_switch", ["tab": .string("t2")]), ("tabs_move", ["tab": .string("t2"), "folder": .string("f1")]),
+        ("tabs_navigate", ["tab": .string("t2"), "action": .string("reload")]), ("folders_create", ["name": .string("X")]),
+        ("folders_rename", ["folder": .string("f1"), "name": .string("Y")]), ("cleanup_apply", ["keys": .array([.string("k")])]),
+        ("bookmarks_add", ["url": .string("https://example.com")]), ("timeline_reopen", ["ids": .array([.string("b1")])]),
+        ("automation_run", ["id": .string("a")]),
+    ]
+    for (tool, arguments) in attempts {
+        let (refused, sheet) = try await app.quiet(tool, arguments)
+        #expect(sheet == nil, "\(tool) asked")
+        #expect(refused.error?.code == .badRequest && message(refused).hasPrefix("removed tool \(tool):"), "\(tool)")
+        #expect(message(refused).contains("can't control the browser"))
+    }
+    #expect(browser.requests.isEmpty, "nothing reached the browser")
+    // Each one is in the activity log as refused.
+    let log = try #require(await call(runtime, "mcp.access.activity", ["connection": .string("claude")]).result?.arrayValue)
+    #expect(log.count == attempts.count && log.allSatisfy { $0["result"]?.stringValue == "denied" && $0["kind"]?.stringValue == "removed" })
+    // tools/list never offers them.
+    let listed = try #require(await call(runtime, "mcp.tools", origin: .mcp, session: app.session).result?.arrayValue)
+    let listedNames: Set<String> = Set(listed.compactMap { $0["name"]?.stringValue })
+    #expect(listedNames.isDisjoint(with: MCPTools.removed))
+}
+
+@Test(.timeLimit(.minutes(1))) func storedGrantsForRemovedKindsAreDropped() async throws {
+    let (runtime, _, dir) = try await runtimeWithBrowser()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    // Lima 6.0 saved tabs.manage, navigation and organize grants beside the ones that stay.
+    let connections: JSONValue = .array([.object(["id": .string("claude"), "name": .string("Claude"), "enabled": .bool(true),
+                                                  "firstSeen": .number(0), "lastSeen": .number(0), "signedOffAt": .number(1)])])
+    try await runtime.store.put(connections, collection: MCPAccess.collection, id: "connections")
+    let saved: [JSONValue] = ["tabs.read", "tabs.manage", "navigation", "organize", "notes.write"].map { kind in
+        .object(["id": .string(kind), "connection": .string("claude"), "capability": .string(kind), "scope": .string("*"),
+                 "duration": .string("always"), "at": .number(0)])
+    }
+    try await runtime.store.put(JSONValue.array(saved), collection: MCPAccess.collection, id: "grants")
+    #expect(MCPAccess.migrate(saved).map(\.capability) == [.tabsRead, .notesWrite])
+    let kept = await runtime.mcpAccess.grants().map(\.grant.capability.rawValue)
+    #expect(Set(kept) == ["tabs.read", "notes.write"])
+    // The store is rewritten without them.
+    let stored = try await runtime.store.get([JSONValue].self, collection: MCPAccess.collection, id: "grants") ?? []
+    #expect(stored.compactMap { $0["capability"]?.stringValue }.sorted() == ["notes.write", "tabs.read"])
+}
+
+@Test(.timeLimit(.minutes(1))) func presetsSetWhatAnAppMayReadAndCreate() async throws {
+    let (runtime, browser, dir) = try await runtimeWithBrowser()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let app = try await TestApp.connect(runtime, name: "Claude")
+    #expect(await call(runtime, "mcp.access.signOff", ["id": .string("claude"), "name": .string("Claude")]).ok)
+    let listed = try #require(await call(runtime, "mcp.access.presets").result)
+    #expect(listed["presets"]?.arrayValue?.compactMap { $0["id"]?.stringValue } == ["everything", "read-only", "notes", "research"])
+    #expect(listed["kinds"]?.arrayValue?.first { $0["id"]?.stringValue == "notes.write" }?["kind"]?.stringValue == "create")
+    // Read only: reads keep working without asking; creating a note is refused quietly.
+    #expect(await call(runtime, "mcp.access.applyKinds", ["id": .string("claude"), "preset": .string("read-only")]).ok)
+    let connection = try #require(await call(runtime, "mcp.access.connections").result?.arrayValue?.first { $0["id"]?.stringValue == "claude" })
+    #expect(connection["preset"]?.stringValue == "read-only" && connection["kinds"]?.arrayValue?.contains(.string("notes.write")) == false)
+    let (read, readSheet) = try await app.quiet("tabs_list")
+    #expect(read.ok && readSheet == nil)
+    let (created, createSheet) = try await app.quiet("notes_create", ["title": .string("Nope"), "markdown": .string("x")])
+    #expect(createSheet == nil && created.error?.code == .notAuthorized && message(created).contains("turned off"))
+    // A preset you save is listed and can be applied; Lima's own can't be deleted.
+    let saved = try #require(await call(runtime, "mcp.access.savePreset", ["name": .string("Tabs and notes"),
+                                                                           "kinds": .array([.string("tabs.read"), .string("notes.read"), .string("tabs.manage")])]).result)
+    #expect(saved["kinds"]?.arrayValue == [.string("tabs.read"), .string("notes.read")], "kinds Lima doesn't offer are left out")
+    #expect(await call(runtime, "mcp.access.applyKinds", ["id": .string("claude"), "preset": saved["id"] ?? .null]).ok)
+    #expect(try await app.quiet("page_read", ["tab": .string("t1")]).0.error?.code == .notAuthorized)
+    #expect(await call(runtime, "mcp.access.deletePreset", ["id": .string("read-only")]).error?.code == .badRequest)
+    #expect(await call(runtime, "mcp.access.deletePreset", ["id": saved["id"] ?? .null]).ok)
+    // Only Lima's own windows change presets.
+    #expect(await call(runtime, "mcp.access.applyKinds", ["id": .string("claude"), "preset": .string("everything")], origin: .mcp, session: app.session).error?.code == .notAuthorized)
+    _ = browser
+}
+
+@Test(.timeLimit(.minutes(1))) func activityFiltersByAppToolKindAndDate() async throws {
+    let (runtime, _, dir) = try await runtimeWithBrowser()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let now = MCPAccess.now()
+    let entries = [
+        MCPActivityEntry(id: "a", connection: "claude", at: now - 1000, tool: "tabs_list", target: "", result: "done"),
+        MCPActivityEntry(id: "b", connection: "claude", at: now - 2000, tool: "notes_create", target: "", result: "done"),
+        MCPActivityEntry(id: "c", connection: "cursor", at: now - 3000, tool: "notes_create", target: "", result: "denied"),
+        MCPActivityEntry(id: "d", connection: "cursor", at: now - 3 * 86_400_000, tool: "history_search", target: "", result: "done"),
+        MCPActivityEntry(id: "e", connection: "claude", at: now - 4000, tool: "tabs_close", target: "", result: "denied"),
+    ]
+    for entry in entries { await runtime.mcpAccess.log(entry) }
+    func ids(_ params: [String: JSONValue]) async -> [String] {
+        (await call(runtime, "mcp.access.activity", params).result?.arrayValue ?? []).compactMap { $0["id"]?.stringValue }
+    }
+    #expect(await ids([:]) == ["a", "b", "c", "e", "d"])
+    #expect(await ids(["connection": .string("cursor")]) == ["c", "d"])
+    #expect(await ids(["tool": .string("notes_create")]) == ["b", "c"])
+    #expect(await ids(["kind": .string("create")]) == ["b", "c"])
+    #expect(await ids(["kind": .string("read")]) == ["a", "d"])
+    #expect(await ids(["kind": .string("denied")]) == ["c", "e"])
+    #expect(await ids(["since": .number(now - 86_400_000)]) == ["a", "b", "c", "e"])
+    #expect(await ids(["until": .number(now - 86_400_000)]) == ["d"])
+}
+
+@Test(.timeLimit(.minutes(1))) func noteEditsNeverPreview() async throws {
+    let (runtime, _, dir) = try await runtimeWithBrowser()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let app = try await TestApp.connect(runtime)
+    try await runtime.mcpAccess.grant("test-client", session: app.session, .notesWrite, scope: MCPScope.all, duration: .always)
     // Note edits never preview: each is undoable in the activity log.
     var created: [String] = []
     for index in 1...6 { created.append(try await runtime.notes.create(title: "Note \(index)", kind: .classic).id) }
@@ -269,24 +400,28 @@ private func message(_ response: BridgeResponse) -> String { response.error?.mes
     defer { try? FileManager.default.removeItem(at: dir) }
     let app = try await TestApp.connect(runtime, name: "Claude")
     try await runtime.mcpAccess.grant("claude", session: app.session, .notesWrite, scope: MCPScope.all, duration: .always)
-    try await runtime.mcpAccess.grant("claude", session: app.session, .tabsManage, scope: MCPScope.all, duration: .always)
+    // Two entries from Lima 6.0, when apps could still close tabs and bookmark.
+    await runtime.mcpAccess.log(MCPActivityEntry(id: "bookmark", connection: "claude", at: MCPAccess.now() - 5000, tool: "bookmarks_add", target: "",
+                                                 result: "done", undo: .object(["kind": .string("bookmark"), "guid": .string("g")])))
+    await runtime.mcpAccess.log(MCPActivityEntry(id: "closed", connection: "claude", at: MCPAccess.now() - 4000, tool: "tabs_close", target: "tab “Example”",
+                                                 result: "done", undo: .object(["kind": .string("cleanup"), "run": .string("run-1")])))
     let note = try await runtime.notes.create(title: "Groceries", kind: .classic, markdown: "Milk")
     #expect(try await app.quiet("notes_update", ["id": .string(note.id), "markdown": .string("Milk, eggs")]).0.ok)
-    #expect(try await app.quiet("tabs_close", ["ids": .array([.string("t2")])]).0.ok)
     _ = try await answering(runtime, "deny") { await app.tool("tabs_list") }
     let log = await call(runtime, "mcp.access.activity", ["connection": .string("claude")])
     let entries = try #require(log.result?.arrayValue)
-    #expect(entries.map { $0["tool"]?.stringValue } == ["tabs_list", "tabs_close", "notes_update"])
-    #expect(entries.map { $0["result"]?.stringValue } == ["denied", "done", "done"])
-    #expect(entries[1]["target"]?.stringValue == "tab “Example”" && entries[2]["target"]?.stringValue == "note “Groceries”")
-    #expect(entries.map { $0["canUndo"]?.boolValue } == [false, true, true])
+    #expect(entries.map { $0["tool"]?.stringValue } == ["tabs_list", "notes_update", "tabs_close", "bookmarks_add"])
+    #expect(entries.map { $0["result"]?.stringValue } == ["denied", "done", "done", "done"])
+    #expect(entries.map { $0["kind"]?.stringValue } == ["read", "create", "removed", "removed"])
+    #expect(entries[1]["target"]?.stringValue == "note “Groceries”")
+    // An old Cleanup run can still be undone (your click); an old bookmark can't.
+    #expect(entries.map { $0["canUndo"]?.boolValue } == [false, true, true, false])
     // Undo puts the note back, once.
-    let undone = await call(runtime, "mcp.access.undo", ["id": entries[2]["id"] ?? .null])
+    let undone = await call(runtime, "mcp.access.undo", ["id": entries[1]["id"] ?? .null])
     #expect(undone.ok)
     #expect(try await runtime.notes.get(note.id).markdown == "Milk")
-    #expect(await call(runtime, "mcp.access.undo", ["id": entries[2]["id"] ?? .null]).error?.code == .badRequest)
-    // Undo of a tab close asks the browser to undo the run.
-    #expect(await call(runtime, "mcp.access.undo", ["id": entries[1]["id"] ?? .null]).ok)
+    #expect(await call(runtime, "mcp.access.undo", ["id": entries[1]["id"] ?? .null]).error?.code == .badRequest)
+    #expect(await call(runtime, "mcp.access.undo", ["id": .string("closed")]).ok)
     #expect(browser.requests.contains("mcp.undo.cleanup"))
     // A note changed since isn't overwritten.
     #expect(try await app.quiet("notes_append", ["id": .string(note.id), "markdown": .string("Bread")]).0.ok)
@@ -309,11 +444,11 @@ private func message(_ response: BridgeResponse) -> String { response.error?.mes
     #expect(validate(.object(["query": .number(3)])) != nil)
     #expect(validate(.object(["query": .string("notes"), "extra": .bool(true)])) != nil)
     #expect(validate(.object(["query": .string("notes")])) == nil)
-    let close = try #require(MCPTools.catalog.first { $0.name == "tabs_close" })
-    #expect(MCPTools.validate(.object(["ids": .array([])]), properties: close.properties, required: close.required) != nil)
-    #expect(MCPTools.validate(.object(["ids": .array([.number(1)])]), properties: close.properties, required: close.required) != nil)
-    let navigate = try #require(MCPTools.catalog.first { $0.name == "tabs_navigate" })
-    #expect(MCPTools.validate(.object(["action": .string("delete")]), properties: navigate.properties, required: navigate.required) != nil)
+    let delete = try #require(MCPTools.catalog.first { $0.name == "canvas_delete" })
+    #expect(MCPTools.validate(.object(["id": .string("n"), "ids": .array([])]), properties: delete.properties, required: delete.required) != nil)
+    #expect(MCPTools.validate(.object(["id": .string("n"), "ids": .array([.number(1)])]), properties: delete.properties, required: delete.required) != nil)
+    let link = try #require(MCPTools.catalog.first { $0.name == "notes_link" })
+    #expect(MCPTools.validate(.object(["from": .string("a"), "to": .string("b"), "kind": .string("delete")]), properties: link.properties, required: link.required) != nil)
     let limit: [String: JSONValue] = ["limit": .object(["type": .string("integer"), "minimum": .number(1), "maximum": .number(1000)])]
     for bad in [JSONValue.number(-1), .number(1e300), .number(2.5)] {
         #expect(MCPTools.validate(.object(["limit": bad]), properties: limit, required: []) != nil)
@@ -327,5 +462,6 @@ private func message(_ response: BridgeResponse) -> String { response.error?.mes
     // shell, settings or image tools.
     let names = Set(MCPTools.catalog.map(\.name))
     #expect(names.isDisjoint(with: ["lima_screenshot_region", "lima_canvas_new", "automation_run", "image_convert", "files_read", "lima_github_inbox"]))
-    #expect(names.isSuperset(of: ["tabs_list", "tabs_close", "page_read", "cleanup_preview", "cleanup_apply", "notes_get", "bookmarks_search", "history_search"]))
+    #expect(names.isSuperset(of: ["tabs_list", "page_read", "cleanup_preview", "notes_get", "bookmarks_search", "history_search"]))
+    #expect(names.isDisjoint(with: MCPTools.removed))
 }
