@@ -48,7 +48,7 @@ Lima 6 brings a new note editor with Markdown shortcuts as you type (`#` for a h
 
 It's on for everyone, and your notes keep exactly the same format. For one release you can still switch back under Settings → Notes → **Advanced** → **Use the classic editor**.
 
-Type `[[` to link another note; notes that link here are listed under **Linked from** at the bottom. **⌥⌘F** finds and replaces within a note, and the outline button lists its headings. **Open Today's Note** in ⌘K opens a daily note from a template you can edit in Notes settings.
+Type `[[` to link another note; when several notes share a title, each shows its folder and the link names it (`[[Work/Plan]]`) so it opens the one you chose; notes that link here are listed under **Linked from** at the bottom. **⌥⌘F** finds and replaces within a note, and the outline button lists its headings. **Open Today's Note** in ⌘K opens a daily note from a template you can edit in Notes settings.
 
 ## Writing tools
 - **Code blocks** have a language menu, a **Copy** button and quiet highlighting.
@@ -63,7 +63,7 @@ Type `[[` to link another note; notes that link here are listed under **Linked f
 - **Daily notes** have **Previous Day**, **Today** and **Next Day** under their title.
 
 ## Values, formulas and tables that calculate
-Type **@** to add a value, slider, switch, choice or date, or a result computed from them. Inputs can carry a currency, percent or unit (`{{price := 12 as $}}`), and results can change colour with a rule (`{{balance as $ | red < 0 | green >= goal}}`). Units, percentages and dates use the same calculator as Search: `{{5 km in mi}}`, `{{15% of 80}}`, `{{days until dec 25}}`. In a table, a cell that starts with `=` calculates: `=qty * price` uses the row's cells by column name, `=A2*B2` by column letter and row, and `=sum(C2:C9)` a range. A result that can't be worked out says why, and names a loop when two results need each other. Charts can be bars, lines or a pie. Everything you change in a note undoes with ⌘Z, and exports and printing keep the computed values.
+Type **@** to add a value, slider, switch, choice or date, or a result computed from them. Inputs can carry a currency, percent or unit (`{{price := 12 as $}}`), and results can change colour with a rule (`{{balance as $ | red < 0 | green >= goal}}`). Units, percentages and dates use the same calculator as Search: `{{5 km in mi}}`, `{{15% of 80}}`, `{{days until dec 25}}`. In a table, a cell that starts with `=` calculates: `=qty * price` uses the row's cells by column name, `=A2*B2` by column letter and row, and `=sum(C2:C9)` a range. To build one without typing, put the cursor in a cell and choose **ƒx** in the table toolbar: pick the row's columns, a column's sum or average, the cell above, and operators, and see the result before you insert it. Changing a cell recalculates only the cells that use it. A result that can't be worked out says why, and names the cells in a loop (`Circular: A2 → B2 → A2`). Charts can be bars, lines or a pie. Everything you change in a note undoes with ⌘Z, and exports and printing keep the computed values.
 
 ## Version history
 **Version History…** in a note's ⋯ menu lists earlier versions: one before each burst of writing, and one before an app or a restore changes the note. Choose one to compare it with the note now, then **Restore This Version** (⌘Z takes it back). If Lima couldn't save your last edits, for example because the note changed in another window, the note offers them back the next time you open it.
@@ -88,6 +88,7 @@ Select text on a page and choose **Highlight** from the right-click menu or ⌘K
 
 ## More ways to capture
 - Saved pages and selections keep where they came from: the site, the author and publication date when the page says, and when you saved it. Code you select keeps its language, and a passage from a PDF keeps its page number.
+- A PDF in a note shows its pages right in the note, in the same viewer Lima uses for PDFs on the web; **Download** saves a copy.
 - **Save Screenshot to Notebook** saves what you see of the page as a picture; **Save Page Snapshot to Notebook** keeps the whole page as a PDF that opens offline.
 - **Append to Note…** lists the notes you added to lately first, and finds notes by title or text.
 - Saving something that's already in your Notebook says so and offers **Save Again**.

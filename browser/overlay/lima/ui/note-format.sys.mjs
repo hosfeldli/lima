@@ -256,6 +256,8 @@ function parseBlocks(lines, { artifact = artifactShape } = {}) {
       while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) code.push(lines[i++]);
       const closed = i < lines.length;
       i++;
+      // A fence left open runs to the end of the note; blank lines there aren't code.
+      if (!closed) while (code.length && !code.at(-1).trim()) code.pop();
       const data = code.join("\n");
       add(closed && artifact(kind, data) ? node("artifact", { kind, source: data })
         : node("code_block", { language: kind }, data ? [text(data)] : []), start, Math.min(i, lines.length), !closed);
@@ -393,11 +395,14 @@ function serializeList(list, depth, out) {
     const [first, ...nested] = childrenOf(item);
     const words = first && typeOf(first) === "paragraph" ? serializeInline(first).trim() : "";
     const lists = (first && typeOf(first) !== "paragraph" ? [first, ...nested] : nested).filter(child => /_list$/.test(typeOf(child)));
-    if (words.replace(/​/g, "") || lists.length) {
+    // An empty item is written only when what's nested under it writes something.
+    const inner = [];
+    for (const nested of lists) serializeList(nested, depth + 1, inner);
+    if (words.replace(/​/g, "") || inner.length) {
       const checked = item.attrs?.checked;
       out.push(`${"  ".repeat(depth)}${ordered ? `${n++}.` : "-"} ${checked === null || checked === undefined ? "" : `[${checked ? "x" : " "}] `}${words}`);
     }
-    for (const nested of lists) serializeList(nested, depth + 1, out);
+    out.push(...inner);
   }
 }
 
@@ -406,7 +411,12 @@ export function serializeBlock(block) {
   const type = typeOf(block);
   const attrs = block.attrs ?? {};
   switch (type) {
-    case "paragraph": return serializeInline(block).trim();
+    case "paragraph": {
+      // Text that starts like a heading ("#  x", kept from an indented
+      // line) keeps one space in front, so it opens as text again.
+      const words = serializeInline(block).trim();
+      return /^#{1,6}\s/.test(words) ? ` ${words}` : words;
+    }
     case "heading": return `${"#".repeat(attrs.level ?? 1)} ${serializeInline(block).trim()}`;
     case "blockquote": {
       const words = serializeInline(block).trim();

@@ -95,3 +95,12 @@ struct ClipboardTests {
         #expect(ClipboardShortcut.spotlightOwns("alt+cmd+space", hotKeys: moved))
     }
 }
+
+@Test func clipboardChecksSlowDownWhenYouAreAwayOrTheMacIsHot() {
+    #expect(ClipboardHistory.pollInterval(thermal: .nominal, lowPower: false, idleSeconds: 2) == 700)
+    #expect(ClipboardHistory.pollInterval(thermal: .nominal, lowPower: false, idleSeconds: 60) == 1500)
+    #expect(ClipboardHistory.pollInterval(thermal: .nominal, lowPower: false, idleSeconds: 600) == 4000)
+    #expect(ClipboardHistory.pollInterval(thermal: .nominal, lowPower: true, idleSeconds: 2) == 2000)
+    #expect(ClipboardHistory.pollInterval(thermal: .serious, lowPower: false, idleSeconds: 2) == 2000)
+    #expect(ClipboardHistory.pollInterval(thermal: .critical, lowPower: false, idleSeconds: 2) == 5000)
+}

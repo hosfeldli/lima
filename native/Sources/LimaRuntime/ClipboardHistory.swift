@@ -132,9 +132,23 @@ actor ClipboardHistory {
         watcher = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.poll()
-                try? await Task.sleep(for: .milliseconds(700))
+                let info = ProcessInfo.processInfo
+                let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+                try? await Task.sleep(for: .milliseconds(Self.pollInterval(thermal: info.thermalState, lowPower: info.isLowPowerModeEnabled, idleSeconds: idle)))
             }
         }
+    }
+
+    /// How long to wait before looking at the pasteboard again: 0.7 s while
+    /// you're using the Mac, longer when nothing can be copied (you've been
+    /// away) or the Mac is hot or saving power. macOS has no pasteboard
+    /// notification, so this is the only check; it reads just a counter.
+    static func pollInterval(thermal: ProcessInfo.ThermalState, lowPower: Bool, idleSeconds: Double) -> Int {
+        if thermal == .critical { return 5000 }
+        if idleSeconds > 300 { return 4000 }
+        if thermal == .serious || lowPower { return 2000 }
+        if idleSeconds > 30 { return 1500 }
+        return 700
     }
 
     private struct Snapshot: Sendable {
@@ -149,6 +163,10 @@ actor ClipboardHistory {
     }
 
     private func poll() async {
+        // Only the change counter while nothing new was copied: reading the
+        // types, files and pictures every time cost CPU for nothing.
+        let change = await MainActor.run { NSPasteboard.general.changeCount }
+        if lastChange != -1, change == lastChange { return }
         let snapshot: Snapshot? = await MainActor.run {
             let board = NSPasteboard.general
             let change = board.changeCount
@@ -271,6 +289,7 @@ actor ClipboardHistory {
 public final class ClipboardShortcut: NSObject {
     private static var hotKeys: [EventHotKeyRef?] = []
     private static var handler: EventHandlerRef?
+    private static var parentWatch: DispatchSourceProcess?
 
     /// Clipboard history's keys (⌃⌘V): fixed, everywhere. ⌥⌘V is Zen's
     /// split view and ⇧⌘V pastes plain text, so neither is used.
@@ -383,7 +402,12 @@ public final class ClipboardShortcut: NSObject {
             _ = try? client.call("shortcuts.report", params: .object(["failed": .array(failed.map { .string($0) })]))
         }
         guard !hotKeys.isEmpty else { exit(0) }
-        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in if getppid() != parent { exit(0) } }
+        // Ends with the runtime that started it: told by the kernel, no polling.
+        let watch = DispatchSource.makeProcessSource(identifier: parent, eventMask: .exit, queue: .main)
+        watch.setEventHandler { exit(0) }
+        watch.resume()
+        if getppid() != parent { exit(0) }
+        parentWatch = watch
         app.run()
         exit(0)
     }

@@ -28,9 +28,9 @@ public actor EncryptedStore {
         public var updatedAt: Date
     }
 
-    private let key: SymmetricKey
-    private let blobDirectory: URL
-    nonisolated(unsafe) private var db: OpaquePointer?
+    let key: SymmetricKey
+    let blobDirectory: URL
+    nonisolated(unsafe) var db: OpaquePointer?
 
     public init(directory: URL, keyProvider: KeyProvider) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -57,7 +57,10 @@ public actor EncryptedStore {
                 PRIMARY KEY (collection, id)
             );
             CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS attachments (id TEXT PRIMARY KEY, address TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS attachments_address ON attachments (address);
             """)
+        try FileManager.default.createDirectory(at: blobDirectory.appendingPathComponent(Self.casFolder, isDirectory: true), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     }
 
     deinit { sqlite3_close_v2(db) }
@@ -240,34 +243,39 @@ public actor EncryptedStore {
                 result.unreadableRecords += 1
             }
         }
-        if let blobs, let files = try? FileManager.default.contentsOfDirectory(at: blobs, includingPropertiesForKeys: nil) {
-            for file in files where !file.lastPathComponent.hasPrefix(".") {
+        if let blobs {
+            let fm = FileManager.default
+            // Files kept by id (stores from before content addressing).
+            for file in (try? fm.contentsOfDirectory(at: blobs, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
+            where !file.lastPathComponent.hasPrefix(".") && !file.hasDirectoryPath {
                 result.attachments += 1
                 let opened = (try? Data(contentsOf: file)).flatMap { sealed in
                     try? AES.GCM.open(AES.GCM.SealedBox(combined: sealed), using: key, authenticating: Self.aad("attachment", file.lastPathComponent))
                 }
                 if opened == nil { result.unreadableAttachments += 1 }
             }
+            // Content-addressed files: each must open and still match its address.
+            let cas = blobs.appendingPathComponent(Self.casFolder, isDirectory: true)
+            var present = Set<String>()
+            for file in (try? fm.contentsOfDirectory(at: cas, includingPropertiesForKeys: nil)) ?? [] where !file.lastPathComponent.hasPrefix(".") {
+                result.attachments += 1
+                let address = file.lastPathComponent
+                let opened = (try? Data(contentsOf: file)).flatMap { sealed in
+                    try? AES.GCM.open(AES.GCM.SealedBox(combined: sealed), using: key, authenticating: Self.aad(Self.casLabel, address))
+                }
+                if let opened, Self.address(of: opened, key: key) == address { present.insert(address) } else { result.unreadableAttachments += 1 }
+            }
+            // Every attachment the database names must have its file.
+            var mapped: OpaquePointer?
+            if sqlite3_prepare_v2(handle, "SELECT DISTINCT address FROM attachments", -1, &mapped, nil) == SQLITE_OK {
+                while sqlite3_step(mapped) == SQLITE_ROW {
+                    let address = String(cString: sqlite3_column_text(mapped, 0))
+                    if !present.contains(address), !fm.fileExists(atPath: cas.appendingPathComponent(address).path) { result.unreadableAttachments += 1 }
+                }
+            }
+            sqlite3_finalize(mapped)
         }
         return result
-    }
-
-    // MARK: Attachments
-
-    public func putAttachment(_ data: Data, id: String) throws {
-        let sealed = try AES.GCM.seal(data, using: key, authenticating: Self.aad("attachment", id)).combined!
-        let url = blobDirectory.appendingPathComponent(id)
-        try sealed.write(to: url, options: [.atomic, .completeFileProtection])
-    }
-
-    public func attachment(id: String) throws -> Data? {
-        let url = blobDirectory.appendingPathComponent(id)
-        guard let sealed = try? Data(contentsOf: url) else { return nil }
-        do {
-            return try AES.GCM.open(AES.GCM.SealedBox(combined: sealed), using: key, authenticating: Self.aad("attachment", id))
-        } catch {
-            throw StoreError.integrity(collection: "attachment", id: id)
-        }
     }
 
     // MARK: Sealed files kept outside the store
@@ -288,7 +296,7 @@ public actor EncryptedStore {
 
     // MARK: Plumbing
 
-    private func open<T: Decodable>(_ type: T.Type, stmt: OpaquePointer?, column: Int32, collection: String, id: String) throws -> T {
+    func open<T: Decodable>(_ type: T.Type, stmt: OpaquePointer?, column: Int32, collection: String, id: String) throws -> T {
         let length = Int(sqlite3_column_bytes(stmt, column))
         let sealed = Data(bytes: sqlite3_column_blob(stmt, column), count: length)
         let plaintext: Data
@@ -300,14 +308,14 @@ public actor EncryptedStore {
         return try JSONDecoder.lima.decode(T.self, from: plaintext)
     }
 
-    private static func aad(_ collection: String, _ id: String) -> Data { Data("lima/v1/\(collection)/\(id)".utf8) }
+    static func aad(_ collection: String, _ id: String) -> Data { Data("lima/v1/\(collection)/\(id)".utf8) }
 
     /// Fault injection for tests: the next `count` writes fail as a full or
     /// failing disk would, before anything reaches SQLite.
     private var injectedWriteFailures = 0
     func failNextWrites(_ count: Int) { injectedWriteFailures = count }
 
-    private func run(_ sql: String, bindings: (OpaquePointer?) -> Void) throws {
+    func run(_ sql: String, bindings: (OpaquePointer?) -> Void) throws {
         if injectedWriteFailures > 0 {
             injectedWriteFailures -= 1
             throw StoreError.sqlite("disk I/O error (injected)")
@@ -319,7 +327,7 @@ public actor EncryptedStore {
         guard sqlite3_step(stmt) == SQLITE_DONE else { throw StoreError.sqlite(String(cString: sqlite3_errmsg(db))) }
     }
 
-    private func query(_ sql: String, bindings: (OpaquePointer?) -> Void, row: (OpaquePointer?) throws -> Void) throws {
+    func query(_ sql: String, bindings: (OpaquePointer?) -> Void, row: (OpaquePointer?) throws -> Void) throws {
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw StoreError.sqlite(String(cString: sqlite3_errmsg(db))) }
         defer { sqlite3_finalize(stmt) }
@@ -332,7 +340,7 @@ public actor EncryptedStore {
         }
     }
 
-    private static func exec(_ db: OpaquePointer?, _ sql: String) throws {
+    static func exec(_ db: OpaquePointer?, _ sql: String) throws {
         var error: UnsafeMutablePointer<CChar>?
         guard sqlite3_exec(db, sql, nil, nil, &error) == SQLITE_OK else {
             let message = error.map { String(cString: $0) } ?? "unknown"

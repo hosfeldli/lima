@@ -1,6 +1,7 @@
 import { pageStorage } from "./page-prefs.sys.mjs";
 import { calculate, convertUnits, dateMath } from "./calculator.sys.mjs";
 import { liveKey, liveRows, liveSpec, liveTitle } from "./live-data.sys.mjs";
+import { CalcGraph } from "./calc-graph.sys.mjs";
 export function markdownCells(line) {
   const row = line.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "");
   const cells = [];
@@ -1267,58 +1268,73 @@ const cellNumber = text => {
  * `=B2*C2` uses cells by column letter and row (row 1 is the header),
  * `=qty * price` uses this row's cells by column name, `=sum(B2:B9)` (or
  * avg, min, max, count) a range, and any value in the note works too.
- * Returns { values, errors }: numbers (null for text) and, for each formula
- * that can't be worked out, why. */
-export function evaluateTable(rows, scope = {}) {
+ * Returns { values, errors, recomputed }: numbers (null for text), for each
+ * formula that can't be worked out why, and the cells calculated this time.
+ * Pass the same `graph` (a CalcGraph) on every edit of one table and only
+ * the edited cells and what depends on them are calculated again. */
+export function evaluateTable(rows, scope = {}, graph = new CalcGraph()) {
   const headers = (rows[0] ?? []).map(columnName);
   const letter = index => String.fromCharCode(65 + index);
-  const values = rows.map(row => row.map(text => String(text).trim().startsWith("=") ? undefined : cellNumber(text)));
-  const errors = rows.map(row => row.map(() => null));
-  const formulas = [];
-  rows.forEach((row, r) => row.forEach((text, c) => { if (String(text).trim().startsWith("=")) formulas.push({ r, c, source: String(text).trim().slice(1) }); }));
-  const at = (column, row) => values[row - 1]?.[column.charCodeAt(0) - 65];
-  let pending = formulas;
-  for (let pass = 0; pending.length && pass <= formulas.length; pass++) {
-    const next = [];
-    for (const item of pending) {
-      let waiting = false;
-      // Ranges inside sum/avg/min/max/count become their result.
-      let source = item.source.replace(/\b(sum|avg|min|max|count)\(\s*([A-Z])(\d{1,4})\s*:\s*([A-Z])(\d{1,4})\s*\)/gi, (_, fn, c1, r1, c2, r2) => {
-        const cells = [];
-        for (let row = Math.min(r1, r2); row <= Math.max(r1, r2); row++) {
-          for (let code = Math.min(c1.charCodeAt(0), c2.charCodeAt(0)); code <= Math.max(c1.charCodeAt(0), c2.charCodeAt(0)); code++) {
-            const value = at(String.fromCharCode(code), row);
-            if (value === undefined && !(row - 1 === item.r && code - 65 === item.c)) waiting = true;
-            if (Number.isFinite(value)) cells.push(value);
-          }
-        }
+  const id = (c, r) => `${letter(c)}${r + 1}`;
+  const defined = new Set();
+  const define = (name, spec) => { defined.add(name); graph.define(name, spec); };
+  const RANGE = /\b(sum|avg|min|max|count)\(\s*([A-Z])(\d{1,4})\s*:\s*([A-Z])(\d{1,4})\s*\)/gi;
+  const cellsIn = (c1, r1, c2, r2) => {
+    const out = [];
+    for (let row = Math.min(r1, r2); row <= Math.max(r1, r2); row++) {
+      for (let code = Math.min(c1.charCodeAt(0), c2.charCodeAt(0)); code <= Math.max(c1.charCodeAt(0), c2.charCodeAt(0)); code++) out.push(`${String.fromCharCode(code)}${row}`);
+    }
+    return out;
+  };
+  const present = new Set(rows.flatMap((row, r) => row.map((_, c) => id(c, r))));
+  const word = name => new RegExp(`(?<![\\w.])${name.replace(/[^\w]/g, "")}(?![\\w(])`);
+  // The note's values are cells too, so changing one recalculates its users.
+  for (const [name, value] of Object.entries(scope)) define(`$${name}`, { key: `v:${value}`, value: Number.isFinite(value) ? value : null });
+  rows.forEach((row, r) => row.forEach((raw, c) => {
+    const text = String(raw).trim();
+    const self = id(c, r);
+    if (!text.startsWith("=")) { define(self, { key: `c:${text}`, value: cellNumber(text) }); return; }
+    const source = text.slice(1);
+    const deps = new Set();
+    const ranges = [];
+    for (const [, , c1, r1, c2, r2] of source.matchAll(RANGE)) {
+      const cells = cellsIn(c1, Number(r1), c2, Number(r2)).filter(cell => cell !== self && present.has(cell));
+      ranges.push(cells);
+      for (const cell of cells) deps.add(cell);
+    }
+    const bare = source.replace(RANGE, "");
+    const columns = new Map();
+    headers.forEach((name, column) => {
+      if (name && column !== c && word(name).test(bare)) { columns.set(name, id(column, r)); deps.add(id(column, r)); }
+    });
+    const refs = [...new Set([...bare.matchAll(/\b([A-Z])(\d{1,4})\b/g)].map(match => match[0]))];
+    for (const ref of refs) deps.add(ref);
+    const names = Object.keys(scope).filter(name => !columns.has(name) && word(name).test(bare));
+    for (const name of names) deps.add(`$${name}`);
+    define(self, { key: `f:${source}|${headers.join(",")}|${rows.length}x${row.length}`, deps: [...deps], compute: get => {
+      let index = 0;
+      const expression = source.replace(RANGE, (_, fn) => {
+        const cells = (ranges[index++] ?? []).map(get).filter(Number.isFinite);
         const name = fn.toLowerCase();
         const result = name === "count" ? cells.length : !cells.length ? 0 : name === "sum" ? cells.reduce((a, b) => a + b, 0)
           : name === "avg" ? cells.reduce((a, b) => a + b, 0) / cells.length : name === "min" ? Math.min(...cells) : Math.max(...cells);
         return `(${result})`;
       });
-      const local = { ...scope };
-      headers.forEach((name, column) => {
-        if (!name || column === item.c) return;
-        const value = values[item.r][column];
-        if (value === undefined) { if (new RegExp(`\\b${name}\\b`).test(source)) waiting = true; }
-        else local[name] = value ?? 0;
-      });
-      for (const [ref, column, row] of source.matchAll(/\b([A-Z])(\d{1,4})\b/g)) {
-        const value = at(column, Number(row));
-        if (value === undefined) waiting = true; else local[ref] = value ?? 0;
+      const local = {};
+      for (const name of names) local[name] = get(`$${name}`) ?? 0;
+      for (const [name, cell] of columns) local[name] = get(cell) ?? 0;
+      for (const ref of refs) {
+        if (!present.has(ref)) throw new Error(`There's no cell ${ref}`);
+        local[ref] = get(ref) ?? 0;
       }
-      if (waiting) { next.push(item); continue; }
-      try { values[item.r][item.c] = evaluateFormula(source, local); }
-      catch (error) { values[item.r][item.c] = null; errors[item.r][item.c] = error.message; }
-    }
-    if (next.length === pending.length) {
-      for (const item of next) { values[item.r][item.c] = null; errors[item.r][item.c] = `Circular: ${letter(item.c)}${item.r + 1} needs a cell that needs it`; }
-      break;
-    }
-    pending = next;
-  }
-  return { values, errors };
+      return evaluateFormula(expression, local);
+    } });
+  }));
+  for (const old of graph.ids()) if (!defined.has(old)) graph.remove(old);
+  const recomputed = graph.recalc().filter(name => !name.startsWith("$"));
+  const values = rows.map((row, r) => row.map((_, c) => graph.value(id(c, r))));
+  const errors = rows.map((row, r) => row.map((_, c) => graph.error(id(c, r))));
+  return { values, errors, recomputed };
 }
 
 /** Facts about the note itself: its checklist and its tables' number columns. */

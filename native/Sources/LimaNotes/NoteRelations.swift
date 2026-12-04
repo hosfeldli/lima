@@ -142,8 +142,9 @@ public enum NoteRelations {
             add(other, relation.kind, label(relation.kind, outgoing: outgoing), suggested: false, outgoing: outgoing, relation: relation.id)
         }
         let text = note.searchableText
-        for title in links(in: text) { if let other = byTitle[title.lowercased()] { add(other, .references, "linked from this note", suggested: false, outgoing: true) } }
-        for other in others where links(in: other.searchableText).contains(where: { $0.caseInsensitiveCompare(note.title) == .orderedSame }) {
+        let known = Set(notes.map { $0.title.lowercased() })
+        for title in links(in: text) { if let other = byTitle[linkTitle(title, known: known)] { add(other, .references, "linked from this note", suggested: false, outgoing: true) } }
+        for other in others where links(in: other.searchableText).contains(where: { linkTitle($0, known: known) == note.title.lowercased() }) {
             add(other, .references, "links here", suggested: false, outgoing: false)
             // Already listed for another reason (it's linked from here too):
             // it still links here.
@@ -211,12 +212,21 @@ public enum NoteRelations {
         let titles = Set(live.map { $0.title.lowercased() })
         var out: [BrokenLink] = []
         for note in live where only == nil || note.id == only {
-            for target in links(in: note.markdown) where !titles.contains(target.lowercased()) {
+            for target in links(in: note.markdown) where !titles.contains(linkTitle(target, known: titles)) {
                 let closest = closestTitle(to: target, among: live.filter { $0.id != note.id && $0.kind == .classic })
                 out.append(BrokenLink(noteId: note.id, noteTitle: note.title, target: target, suggestionId: closest?.id, suggestion: closest?.title))
             }
         }
         return out
+    }
+
+    /// The lowercased title a `[[link]]` names: the whole target when a note
+    /// has that title, else the part after the last "/" (the Notebook writes
+    /// `[[Folder/Title]]` for a title several notes share).
+    public static func linkTitle(_ target: String, known: Set<String>) -> String {
+        let lowered = target.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !known.contains(lowered), let slash = lowered.lastIndex(of: "/") else { return lowered }
+        return String(lowered[lowered.index(after: slash)...]).trimmingCharacters(in: .whitespaces)
     }
 
     /// The note whose title is nearest `title`: same words in another case
@@ -283,12 +293,13 @@ public enum NoteRelations {
     public static func notebookGraph(_ notes: [Note], explicit: [Explicit], limit: Int = 400) -> (nodes: [GraphNode], edges: [GraphEdge]) {
         let live = notes.filter { $0.trashedAt == nil }.sorted(by: stableOrder)
         let byTitle = Dictionary(live.map { ($0.title.lowercased(), $0.id) }, uniquingKeysWith: { first, _ in first })
+        let known = Set(byTitle.keys)
         let ids = Set(live.map(\.id))
         var edges: [GraphEdge] = []
         var seen = Set<String>()
         for note in live {
             for title in links(in: note.markdown) {
-                guard let target = byTitle[title.lowercased()], target != note.id, seen.insert("\(note.id)>\(target)").inserted else { continue }
+                guard let target = byTitle[linkTitle(title, known: known)], target != note.id, seen.insert("\(note.id)>\(target)").inserted else { continue }
                 edges.append(GraphEdge(from: note.id, to: target, kind: .references))
             }
         }

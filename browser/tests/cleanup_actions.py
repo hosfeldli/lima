@@ -162,7 +162,7 @@ const done = arguments[arguments.length - 1];
   await LimaTabCleanup.undo(window, flattened.id);
   await wait(600);
 
-  const moved = LimaTabCleanup.moveRows(window, [tripsBack], { parent: b.id, space, pinned: true });
+  const moved = await LimaTabCleanup.moveRows(window, [tripsBack], { parent: b.id, space, pinned: true });
   await wait(400);
   const inside = tripsBack.group === b;
   await LimaTabCleanup.undo(window, moved.id);
@@ -210,6 +210,40 @@ const done = arguments[arguments.length - 1];
   result.tabMove = loose.group === inner && loose.pinned || { group: loose.group?.label, pinned: loose.pinned };
   inner.delete?.();
   await wait(300);
+
+  // Transactions: a failure part way through a move or a Cleanup never
+  // leaves things half done without an exact way back.
+  {
+    const { tabId } = ChromeUtils.importESModule("resource://lima/LimaSidebarPlaces.sys.mjs");
+    const where = tab => JSON.stringify([tab.group?.id ?? null, tab.pinned, tab._tPos]);
+    const movers = [add("https://tx.example/1", "T1"), add("https://tx.example/2", "T2"), add("https://tx.example/3", "T3"), add("https://tx.example/4", "T4")];
+    const box = gZenFolders.createFolder([add("https://tx.example/box", "Box")], { label: "Box", workspaceId: space });
+    await wait(600);
+    const before = movers.map(where);
+    // Move to Folder is all or nothing: the third move fails, the first two go back.
+    LimaTabCleanup.failAfter(2);
+    let moveError = null;
+    try { await LimaTabCleanup.moveRows(window, movers, { parent: box.id, space, pinned: true }); } catch (error) { moveError = String(error.message); }
+    await wait(500);
+    result.moveAllOrNothing = (moveError?.startsWith("Nothing was moved") && JSON.stringify(movers.map(where)) === JSON.stringify(before)
+      && movers.every(tab => tab.group !== box)) || { moveError, before, after: movers.map(where) };
+    // Cleanup's changes: the second filing fails; the others are made, the
+    // log says which failed, and Undo puts every tab back exactly.
+    LimaTabCleanup.failAfter(1);
+    const filed = await LimaTabCleanup.apply(window, movers.map(tab => ({ action: "file", tabId: tabId(tab), into: box.id })),
+      { keep: () => false });
+    await wait(500);
+    const log = LimaTabCleanup.runLog(window, filed.id);
+    const inBox = movers.filter(tab => tab.group === box).length;
+    result.cleanupPartial = (filed.filed === 3 && filed.failed === 1 && inBox === 3 && log.length === 4
+      && log.filter(entry => !entry.ok).length === 1 && log[1].error === "injected failure") || { filed, inBox, log };
+    await LimaTabCleanup.undo(window, filed.id);
+    await wait(700);
+    result.cleanupUndoExact = JSON.stringify(movers.map(where)) === JSON.stringify(before) || { before, after: movers.map(where) };
+    for (const tab of movers) gBrowser.removeTab(tab, { animate: false });
+    box.delete?.();
+    await wait(300);
+  }
 
   // The Tabs header shows only while there are temporary tabs.
   const header = () => document.querySelector(".pinned-tabs-container-separator[lima-tabs-bar]");

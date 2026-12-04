@@ -6,7 +6,10 @@
 
 const escapeMarkdown = text => String(text ?? "").replace(/([\\[\]*_`<>])/g, "\\$1").replace(/\s+/g, " ").trim();
 const escapeHTML = text => String(text ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
-const linkTarget = url => String(url).replace(/[()\s]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`);
+import { cleanLink } from "./formatter.sys.mjs";
+
+// Shared links leave off tracking parameters (utm_, fbclid…).
+const linkTarget = url => String(cleanLink(url)?.url ?? url).replace(/[()\s]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`);
 const web = url => /^https?:\/\//.test(String(url ?? ""));
 
 /** How many links a folder (and the folders in it) shares. */
@@ -29,7 +32,7 @@ export function folderLinks(folder) {
   lines(folder.items, 0);
   const list = items => {
     const rows = items.map(item => item.items ? (linkCount(item) ? `<li>${escapeHTML(item.label || "Folder")}${list(item.items)}</li>` : "")
-      : web(item.url) ? `<li><a href="${escapeHTML(item.url)}">${escapeHTML(item.title || item.url)}</a></li>` : "").join("");
+      : web(item.url) ? `<li><a href="${escapeHTML(cleanLink(item.url)?.url ?? item.url)}">${escapeHTML(item.title || item.url)}</a></li>` : "").join("");
     return rows ? `<ul>${rows}</ul>` : "";
   };
   return { markdown: markdown.join("\n"), html: `<p><strong>${escapeHTML(folder.label || "Folder")}</strong></p>${list(folder.items)}`, count: linkCount(folder) };

@@ -183,8 +183,14 @@ enum Support {
 
 /// Daily copies of the encrypted store, kept for a week, and a restore that
 /// takes effect when Lima next starts (the live database is never swapped).
+///
+/// Most daily copies are incremental: only the records and attachment files
+/// that changed since the one before (`SnapshotChain`). Every seventh is
+/// full, and a full one is never removed while a kept snapshot builds on it.
 enum Snapshots {
     static let keep = 7
+    /// Incremental snapshots allowed in a row before the next is full.
+    static let longestChain = 6
     static func folder(_ data: URL) -> URL { data.appendingPathComponent("snapshots", isDirectory: true) }
     static func pendingMarker(_ data: URL) -> URL { folder(data).appendingPathComponent("restore-on-launch") }
     static func isSnapshotName(_ name: String) -> Bool {
@@ -197,34 +203,71 @@ enum Snapshots {
             .sorted { $0.lastPathComponent > $1.lastPathComponent }
     }
 
+    /// The snapshot a new incremental one should build on: the newest daily
+    /// one whose chain is whole and still short.
+    static func base(_ data: URL) -> URL? {
+        guard let newest = list(data).first(where: { !$0.lastPathComponent.hasSuffix("-before-restore") }),
+              let chain = try? SnapshotChain.chain(newest), chain.count <= longestChain else { return nil }
+        return newest
+    }
+
     /// Takes one if the newest is a day old (or `force`), then trims to `keep`.
+    /// `full` skips the incremental form.
     @discardableResult
-    static func take(store: EncryptedStore, data: URL, force: Bool = false, now: Date = Date()) async throws -> URL? {
+    static func take(store: EncryptedStore, data: URL, force: Bool = false, full: Bool = false, now: Date = Date()) async throws -> URL? {
         let fm = FileManager.default
         if !force, let newest = list(data).first,
            let date = try? newest.resourceValues(forKeys: [.creationDateKey]).creationDate, now.timeIntervalSince(date) < 86_000 { return nil }
         let stamp = DateFormatter.snapshotStamp.string(from: now)
-        let target = folder(data).appendingPathComponent("lima-\(stamp)", isDirectory: true)
-        try fm.createDirectory(at: target, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        try await store.snapshot(to: target.appendingPathComponent("lima.db"))
-        let blobs = await store.attachmentDirectory
-        if fm.fileExists(atPath: blobs.path) {
-            // APFS clones the files, so this costs little space.
-            try? fm.copyItem(at: blobs, to: target.appendingPathComponent("blobs"))
+        var name = "lima-\(stamp)", n = 2
+        while fm.fileExists(atPath: folder(data).appendingPathComponent(name).path) { name = "lima-\(stamp)-\(n)"; n += 1 }
+        let target = folder(data).appendingPathComponent(name, isDirectory: true)
+        // Written beside the others under a hidden name and renamed when
+        // complete, so a snapshot cut short is never listed or built on.
+        let partial = folder(data).appendingPathComponent(".partial-\(name)", isDirectory: true)
+        try? fm.removeItem(at: partial)
+        try fm.createDirectory(at: partial, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        do {
+            if !full, let base = base(data) {
+                try await store.incrementalSnapshot(to: partial, base: base)
+            } else {
+                try await store.snapshot(to: partial.appendingPathComponent(SnapshotChain.fullDatabase))
+                let blobs = await store.attachmentDirectory
+                if fm.fileExists(atPath: blobs.path) {
+                    // APFS clones the files, so this costs little space.
+                    try? fm.copyItem(at: blobs, to: partial.appendingPathComponent("blobs"))
+                }
+            }
+            try fm.moveItem(at: partial, to: target)
+        } catch {
+            try? fm.removeItem(at: partial)
+            throw error
         }
-        for old in list(data).dropFirst(keep) { try? fm.removeItem(at: old) }
+        trim(data)
         return target
+    }
+
+    /// Keeps the newest `keep` and every snapshot they build on.
+    static func trim(_ data: URL) {
+        let all = list(data)
+        var needed = Set<String>()
+        for snapshot in all.prefix(keep) {
+            for link in (try? SnapshotChain.chain(snapshot)) ?? [snapshot] { needed.insert(link.lastPathComponent) }
+        }
+        for old in all where !needed.contains(old.lastPathComponent) { try? FileManager.default.removeItem(at: old) }
     }
 
     /// Asks for `snapshot` to replace the store at the next start.
     static func scheduleRestore(_ name: String, data: URL) throws {
         guard isSnapshotName(name),
-              list(data).contains(where: { $0.lastPathComponent == name }) else { throw BridgeError(.badRequest, "That backup no longer exists.") }
+              let snapshot = list(data).first(where: { $0.lastPathComponent == name }) else { throw BridgeError(.badRequest, "That backup no longer exists.") }
+        guard (try? SnapshotChain.chain(snapshot)) != nil else { throw BridgeError(.badRequest, "That backup builds on one that's missing, so it can't be restored.") }
         try Data(name.utf8).write(to: pendingMarker(data), options: .atomic)
     }
 
-    /// Before the store opens: swaps in a scheduled snapshot, first saving
-    /// the current store as its own snapshot so the restore can be undone.
+    /// Before the store opens: rebuilds a scheduled snapshot as a complete
+    /// store and swaps it in, first saving the current store as its own
+    /// (full) snapshot so the restore can be undone.
     static func applyPendingRestore(data: URL) {
         let fm = FileManager.default
         let marker = pendingMarker(data)
@@ -234,16 +277,18 @@ enum Snapshots {
         guard isSnapshotName(name) else { return }
         let source = folder(data).appendingPathComponent(name)
         let store = data.appendingPathComponent("store")
-        guard fm.fileExists(atPath: source.appendingPathComponent("lima.db").path) else { return }
+        let rebuilt = folder(data).appendingPathComponent(".restoring-\(name)", isDirectory: true)
+        defer { try? fm.removeItem(at: rebuilt) }
+        // A snapshot that can't be rebuilt in full leaves the store alone.
+        guard (try? SnapshotChain.materialize(source, into: rebuilt)) != nil else { return }
         let aside = folder(data).appendingPathComponent("lima-\(DateFormatter.snapshotStamp.string(from: Date()))-before-restore")
         do {
             try fm.createDirectory(at: aside, withIntermediateDirectories: true)
             for item in ["lima.db", "lima.db-wal", "lima.db-shm", "blobs"] where fm.fileExists(atPath: store.appendingPathComponent(item).path) {
                 try fm.moveItem(at: store.appendingPathComponent(item), to: aside.appendingPathComponent(item))
             }
-            try fm.copyItem(at: source.appendingPathComponent("lima.db"), to: store.appendingPathComponent("lima.db"))
-            if fm.fileExists(atPath: source.appendingPathComponent("blobs").path) {
-                try fm.copyItem(at: source.appendingPathComponent("blobs"), to: store.appendingPathComponent("blobs"))
+            for item in ["lima.db", "lima.db-wal", "lima.db-shm", "blobs"] where fm.fileExists(atPath: rebuilt.appendingPathComponent(item).path) {
+                try fm.moveItem(at: rebuilt.appendingPathComponent(item), to: store.appendingPathComponent(item))
             }
         } catch {
             // Put the current store back rather than start with neither.
@@ -382,7 +427,8 @@ extension Runtime {
             try userOnly(context)
             return .array(Snapshots.list(self.paths.data).map { url in
                 let date = (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date()
-                return .object(["name": .string(url.lastPathComponent), "createdAt": .number(date.timeIntervalSince1970 * 1000)])
+                return .object(["name": .string(url.lastPathComponent), "createdAt": .number(date.timeIntervalSince1970 * 1000),
+                                "incremental": .bool(SnapshotChain.isIncremental(url))])
             })
         }
         register("storage.snapshotNow") { [unowned self] _, context in

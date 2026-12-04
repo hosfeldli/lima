@@ -83,7 +83,7 @@ export async function renderIndex(app) {
     paintCollections();
     load();
   }
-  const body = el("div", { class: "page narrow" });
+  const body = el("div", { class: "page narrow notes-index" });
   const filter = el("input", { type: "search", placeholder: "Filter notes (#tag, in:Folder, edited:7d)", "aria-label": "Filter notes", style: { minWidth: "260px" } });
   const saveFilter = el("button", { type: "button", class: "ghost", hidden: true, title: "Keep this filter as a collection", onclick: () => {
     const name = prompt("Name this collection", filter.value.trim().slice(0, 40));
@@ -253,8 +253,13 @@ export async function renderIndex(app) {
     body.prepend(section);
   }
 
+  // Rows on screen by note id, so a note saved elsewhere updates its own
+  // row instead of the whole list being rebuilt.
+  let rowsById = new Map();
+  let lastRule = null;
   async function load() {
     const redraw = ++redraws;
+    const rendered = new Map();
     try {
       const [tree, notes] = await Promise.all([bridge.browser("noteFolders"), call("notes.list")]);
       if (redraw !== redraws) return;
@@ -269,6 +274,7 @@ export async function renderIndex(app) {
         .filter(result => result.source === "note").map(result => result.action?.payload?.id)) : null;
       if (redraw !== redraws) return;
       const structured = rule.tag || rule.folder || rule.days || rule.pinned || rule.favorite;
+      lastRule = { q, structured: !!structured };
       const match = (n, folderPath) => {
         const summary = byId.get(n.id);
         if (structured && !matchesSmart({ ...rule, query: "" }, { summary, folderPath, tags: summary?.tags ?? [] })) return false;
@@ -299,8 +305,11 @@ export async function renderIndex(app) {
           const tick = el("input", { type: "checkbox", class: "note-select", "aria-label": `Select ${entry.title || "Untitled"}`, checked: selected.has(entry.id),
             onclick: event => event.stopPropagation(),
             onchange: () => { if (tick.checked) selected.add(entry.id); else selected.delete(entry.id); paintBulk(); } });
-          list.append(el("li", {
-            class: `clickable${selected.has(entry.id) ? " selected" : ""}`, draggable: "true",
+          const titleNode = el("strong", { text: entry.title || "Untitled" });
+          const excerptNode = el("span", { class: "muted", text: summary?.secured ? "Locked" : summary ? plain(summary.excerpt).slice(0, 90) : "(content unavailable)" });
+          const timeNode = summary ? el("span", { class: "muted", text: relativeTime(summary.modifiedAt) }) : null;
+          const row = el("li", {
+            class: `clickable${selected.has(entry.id) ? " selected" : ""}`, draggable: "true", "data-note-id": entry.id,
             ondragstart: e => {
               const ids = selected.has(entry.id) ? [...selected] : [entry.id];
               e.dataTransfer.setData("text/lima-note", ids.join(","));
@@ -313,12 +322,11 @@ export async function renderIndex(app) {
           },
             tick,
             el("img", { src: `resource://lima-ui/icons/${summary?.secured ? "lock" : "note"}.svg`, width: 16, height: 16, alt: summary?.secured ? "Locked" : "" }),
-            el("span", { class: "grow" }, el("strong", { text: entry.title || "Untitled" }), " ",
-              el("span", { class: "muted", text: summary?.secured ? "Locked" : summary ? plain(summary.excerpt).slice(0, 90) : "(content unavailable)" }),
+            el("span", { class: "grow" }, titleNode, " ", excerptNode,
               ...(summary?.tags ?? []).filter(tag => !["daily", "research"].includes(tag)).slice(0, 4).map(tag => el("button", { type: "button", class: "note-tag-chip",
                 onclick: event => { event.stopPropagation(); filter.value = `#${tag}`; load(); } }, `#${tag}`))),
             summary?.kind === "canvas" ? el("span", { class: "badge", text: "canvas" }) : null,
-            summary ? el("span", { class: "muted", text: relativeTime(summary.modifiedAt) }) : null,
+            timeNode,
             el("button", { class: "ghost icon-only", "aria-pressed": String(!!summary?.pinned), title: summary?.pinned ? "Unpin" : "Pin to the top", "aria-label": summary?.pinned ? "Unpin" : "Pin to the top", onclick: e => {
               e.stopPropagation();
               change(() => call("notes.apply", { id: entry.id, edits: [{ setPinned: { _0: !summary?.pinned } }], author: "user" }));
@@ -332,7 +340,9 @@ export async function renderIndex(app) {
               await bridge.browser("trashNote", { noteId: entry.id });
               remember("Moved to the trash", () => bridge.browser("restoreNote", { noteId: entry.id }));
               load();
-            } }, icon("trash"))));
+            } }, icon("trash")));
+          list.append(row);
+          if (summary) rendered.set(entry.id, { row, titleNode, excerptNode, timeNode, summary });
         }
         if (!rows.length) list.append(el("li", { class: "muted", text: "No notes. Drag a note here." }));
         const depth = folder.guid === tree.defaultGuid ? 0 : Math.max(0, (folder.path ?? "").split(" / ").length - 2);
@@ -373,6 +383,7 @@ export async function renderIndex(app) {
       if (!content.length) content.push(el("p", { class: "muted", text: q || structured ? "No notes match." : "No notes here yet." }));
       const broken = body.querySelector(".broken-links");
       body.replaceChildren(...(broken ? [broken] : []), ...content);
+      rowsById = rendered;
       paintBulk();
     } catch (error) {
       if (redraw !== redraws) return;
@@ -395,7 +406,27 @@ export async function renderIndex(app) {
     if (event.key === "Escape" && selected.size) { selected.clear(); load(); }
   };
   document.addEventListener("keydown", keydown);
-  const off = onEvent(m => { if (["notes.changed", "notes.deleted", "notes.bookmarks"].includes(m.event)) load(); });
+  // A burst of changes (autosave, a bulk move) reloads once.
+  let reloadTimer = 0;
+  const reloadSoon = () => { clearTimeout(reloadTimer); reloadTimer = setTimeout(load, 120); };
+  /** A note saved with the same place in the list: only its row changes. */
+  const patchRow = note => {
+    const shown = note?.id && rowsById.get(note.id);
+    if (!shown || collection === "recent" || lastRule?.q || lastRule?.structured || note.trashedAt || note.archived) return false;
+    const was = shown.summary;
+    const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+    if (!same(was.pinned, note.pinned) || !same(was.favorite, note.favorite) || !same(was.tags, note.tags) || !!was.secured !== !!note.secured
+      || was.kind !== note.kind) return false;
+    shown.titleNode.textContent = note.title || "Untitled";
+    shown.excerptNode.textContent = note.secured ? "Locked" : plain(String(note.markdown ?? "")).slice(0, 90);
+    if (shown.timeNode && note.modifiedAt) shown.timeNode.textContent = relativeTime(note.modifiedAt);
+    shown.summary = { ...was, title: note.title, modifiedAt: note.modifiedAt ?? was.modifiedAt };
+    return true;
+  };
+  const off = onEvent(m => {
+    if (m.event === "notes.changed" && patchRow(m.data)) return;
+    if (["notes.changed", "notes.deleted", "notes.bookmarks"].includes(m.event)) reloadSoon();
+  });
   window.addEventListener("pagehide", () => { off(); document.removeEventListener("keydown", keydown); }, { once: true });
   load();
 }
@@ -2129,7 +2160,8 @@ function backlinksSection(note) {
       item.context ? el("span", { class: "note-backlink-context", text: item.context }) : null))));
   }
   load();
-  const off = onEvent(message => { if (message.event === "notes.changed" && message.data?.id !== note.id) load(); });
+  const loadSoon = debounce(load, 400);
+  const off = onEvent(message => { if (message.event === "notes.changed" && message.data?.id !== note.id) loadSoon(); });
   window.addEventListener("pagehide", off, { once: true });
   return section;
 }
@@ -2176,7 +2208,8 @@ function relatedSection(note) {
   section.addEventListener("toggle", () => { if (section.open) load(); });
   // The count shows without opening; links found later update it.
   load();
-  const off = onEvent(message => { if (message.event === "notes.relationsChanged" || (message.event === "notes.changed" && message.data?.id !== note.id)) load(); });
+  const loadSoon = debounce(load, 400);
+  const off = onEvent(message => { if (message.event === "notes.relationsChanged" || (message.event === "notes.changed" && message.data?.id !== note.id)) loadSoon(); });
   window.addEventListener("pagehide", off, { once: true });
   return section;
 }

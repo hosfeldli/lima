@@ -101,6 +101,11 @@ public final class Runtime: @unchecked Sendable {
         Snapshots.applyPendingRestore(data: paths.data)
         let store = try EncryptedStore(directory: paths.data.appendingPathComponent("store"), keyProvider: keyProvider)
         try await StoreSchema.upgrade(store, data: paths.data)
+        // Attachments kept one file per id move to content-addressed files,
+        // a few at a time so notes open meanwhile; safe to stop at any point.
+        Task.detached(priority: .utility) {
+            while ((try? await store.migrateLegacyAttachments(limit: 25)) ?? 0) > 0 { await Task.yield() }
+        }
         let notes = try await NotesService(store: store)
         let learning = await openLearning(store)
         let search = SearchService()

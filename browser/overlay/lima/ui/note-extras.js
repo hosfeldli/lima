@@ -5,6 +5,7 @@
  * decorates: nothing here changes how a note is stored. */
 import { bridge, call, el, errorText, icon, relativeTime } from "./lib.js";
 import { evaluateTable, formatValue } from "./rich-content.js";
+import { CalcGraph } from "./calc-graph.sys.mjs";
 import { lineDiff } from "./notebook.sys.mjs";
 import { noteOutline } from "./note-format.sys.mjs";
 
@@ -201,12 +202,17 @@ export function foldPlugin(PM) {
 
 /** Cells that start with = show their result, except while you edit them. */
 function formulaPlugin(PM, scope) {
+  // One calculation graph per table (by its place in the note), kept between
+  // edits so changing a cell recalculates only the cells that use it.
+  const graphs = new Map();
   return new PM.Plugin({
     props: {
       decorations(state) {
         const decorations = [];
+        let tableIndex = -1;
         state.doc.descendants((table, tablePos) => {
           if (table.type.name !== "table") return table.isBlock;
+          tableIndex++;
           let any = false;
           table.descendants(cell => { if (!any && /^\s*=/.test(cell.textContent) && cell.type.spec.tableRole) any = true; return !any; });
           if (!any) return false;
@@ -219,7 +225,8 @@ function formulaPlugin(PM, scope) {
             });
           });
           let result;
-          try { result = evaluateTable(rows, scope()); } catch { return false; }
+          if (!graphs.has(tableIndex)) graphs.set(tableIndex, new CalcGraph());
+          try { result = evaluateTable(rows, scope(), graphs.get(tableIndex)); } catch { return false; }
           const { from, to } = state.selection;
           for (const { r, c, cell, pos } of cells) {
             if (!/^\s*=/.test(cell.textContent)) continue;

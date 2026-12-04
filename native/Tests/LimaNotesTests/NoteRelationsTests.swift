@@ -9,6 +9,38 @@ struct NoteRelationsTests {
         return note
     }
 
+    @Test func linkParsingHoldsOnRandomText() {
+        var state: UInt64 = 99
+        func next(_ n: Int) -> Int { state = state &* 6364136223846793005 &+ 1442695040888963407; return Int((state >> 33) % UInt64(n)) }
+        let pieces = ["[[", "]]", "[", "]", "a", "Plan", "/", " ", "`", "```", "\n", "é", "😀", "Work/Plan", "|"]
+        for _ in 0..<3000 {
+            let text = (0..<next(25)).map { _ in pieces[next(pieces.count)] }.joined().replacingOccurrences(of: "\\n", with: "\n")
+            let found = NoteRelations.links(in: text)
+            #expect(Set(found.map { $0.lowercased() }).count == found.count, "no repeats: \(text)")
+            for link in found {
+                #expect(!link.contains("]]") && !link.contains("\n") && !link.isEmpty, "\(link) from \(text)")
+                #expect(link.count <= 120 && !link.contains("[") && link == link.trimmingCharacters(in: .whitespaces), "\(link.debugDescription) from \(text.debugDescription)")
+                let title = NoteRelations.linkTitle(link, known: [])
+                #expect(!title.contains("/"), "the title part has no folder: \(title)")
+            }
+        }
+    }
+
+    @Test func folderQualifiedLinksCountAsLinksAndAreNeverBroken() {
+        let plan = note("Plan", "Work plan")
+        let other = note("Plan", "Home plan")
+        let source = note("Week", "See [[Work/Plan]] and [[Inbox/Plan]] and [[A/B testing]].")
+        let slashed = note("A/B testing", "A title with a slash")
+        let all = [plan, other, source, slashed]
+        #expect(NoteRelations.linkTitle("Work/Plan", known: ["plan", "a/b testing"]) == "plan")
+        #expect(NoteRelations.linkTitle("A/B testing", known: ["plan", "a/b testing"]) == "a/b testing", "a title with a slash is matched whole first")
+        #expect(NoteRelations.brokenLinks(among: all).isEmpty)
+        let related = NoteRelations.related(to: source, among: all, explicit: [])
+        #expect(related.contains { $0.title == "Plan" && $0.outgoing })
+        #expect(related.contains { $0.title == "A/B testing" })
+        #expect(NoteRelations.related(to: plan, among: all, explicit: []).contains { $0.noteId == source.id && $0.reason == "links here" })
+    }
+
     @Test func linksAreReadOutsideCodeWithoutRepeats() {
         #expect(NoteRelations.links(in: "See [[Trip plan]] and [[trip plan]], `[[not this]]`\n```\n[[nor this]]\n```\n[[Budget]]") == ["Trip plan", "Budget"])
     }

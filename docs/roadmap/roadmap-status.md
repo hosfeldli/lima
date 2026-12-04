@@ -15,7 +15,7 @@ possible, the rest needs a physical Mac or a person.
 - **Cleanup accuracy, duplicate detection, grouping precision** — done: anchors ignored, app routes kept (Gmail #inbox/#sent, #/routes, pages ending in /), redirect links unwrapped (Google, Facebook, Reddit, Slack, YouTube), Docs/Notion/Figma share parameters ignored, accounts and containers never merged, web-app copies with their own state only offered in Review; fixture tables in `tab-cleanup.test.mjs`. Grouping precision was round 3's work and stays covered by `cleanup_realistic.py`.
 - **Review UI (select and apply individual changes)** — verified: each change has its own tick and key, `applySuggestions` applies only the chosen keys (`cleanup_actions.py`, `cleanup-actions.test.mjs`).
 - **Folder Rules conflicts, order, exclusions** — done: the narrowest rule wins (address > title > site, longer site first), equal rules file nothing and the editor names the overlapping folders; "Except" sites or words (`folder-rules.test.mjs`, `tabs_organize.py`).
-- **Temporary groups distinct from folders** — verified by reading the styles, not measured: groups are Zen tab-groups below the Tabs header with their colour line and no folder icon; folders keep the folder icon above it. No change made.
+- **Temporary groups distinct from folders** — verified, measured (round 5, `group_folder_contrast.py`): a folder row has its glyph, 13 px label and sits above the Tabs header; a group has no glyph, an 11 px section label and sits below it. Label contrast on the sidebar: folder 14.0:1 light / 13.7:1 dark, group 4.83:1 light / 6.59:1 dark (AA); folder vs group label 2.9:1 light / 2.1:1 dark. Screenshots light and dark looked at. No change needed.
 - **Nested folders** — verified: each level indents 12 px, the list never scrolls sideways, held drags open folders, folder rows are drop targets (now outlined) (`tabs_organize.py`, `folder_rules.py`).
 - **Folder link sharing** — done: folder menu → Copy Links: HTML list with links plus Markdown in plain text, nested by folder (`folder-links.test.mjs`, `tabs_organize.py`).
 - **Unloading** — verified: unloading stays off by default; Lima's own unloads skip calls (`call_protection.py`), Review's "unload" skips current, playing and protected tabs (`tab-cleanup.test.mjs`).
@@ -376,7 +376,7 @@ Tests: `notebook_round4.py` (packaged, all checks below marked with it),
 - **Tables** — done: column resize stored in the rule row (dash shares adding up to 100, ignored by other readers), Tab/⇧Tab, copy cells as TSV, paste spreadsheet cells as a table, rows/columns before and after (`note-format.test.mjs`).
 - **Checklists (nested, progress)** — done: an item with to-dos under it shows "done/total" with a bar (`notebook_round4.py`).
 - **Code blocks** — done: language menu, Copy, highlighting (comments, strings, numbers, keywords); not spell-checked (`notebook_round4.py`).
-- **Attachments (previews, missing recovery)** — done: a missing picture says so with Replace… and Remove. PDF attachments keep their download link; no inline PDF preview (not built).
+- **Attachments (previews, missing recovery)** — done: a missing picture says so with Replace… and Remove. PDF attachments preview inline in Gecko's pdf.js (round 5, `notebook_round5.py`), with Download.
 - **Find** — verified: ⌘F/⌥⌘F unchanged (`notes_writing.py`).
 - **Outline (collapsible, searchable)** — done: Outline panel (⌃⌘O) with filter, fold per heading, Fold All/Unfold All; chevrons beside headings fold sections in the note (`notebook_round4.py`, `notes_writing.py`).
 - **Table of contents (Add)** — done: `toc` block listing headings, kept current, click to jump (`notebook_round4.py`).
@@ -400,7 +400,7 @@ Tests: `notebook_round4.py` (packaged, all checks below marked with it),
 - **Conditional formatting (Add)** — done: `{{x as $ | red < 0 | green >= goal}}` on results (`notebook-tools`, `notebook_round4.py`).
 - **Dates** — done: date math from Search's calculator (`days until dec 25`, `today + 45 days`) inside notes (`notebook-tools`).
 - **Interactive templates (Add)** — done: Budget, Comparison, Planning (`notebook-organize`).
-- **Formula builder** — not built beyond the existing value forms and the names hint; listed as remaining.
+- **Formula builder** — done (round 5): value formulas have chips and a live preview; table cells get the ƒx builder (row columns, column sums/averages, the cell above, operators, preview) (`notebook_round5.py`).
 - **Dependency errors (missing, circular)** — done: "Circular: a → b → a" and missing names in words (`notebook-tools`, `notebook_round4.py`).
 - **Shared calculator engine** — done: anything note formulas don't read goes to Search's `calculator.sys.mjs` (units, percentages, dates, bases). MCP's calculator now runs the same file in JavaScriptCore (round 5).
 - **Export preserves values** — done: HTML/PDF/print/plain text export computed values (table formulas included); Markdown keeps formulas.
@@ -478,3 +478,36 @@ Design, methods and the snapshot shape: `docs/architecture/learning.md`.
 - **First results under 50 ms** — verified: `hybridSearchStaysUnderFiftyMilliseconds` (1,000 notes, median under 50 ms in a debug build); perf_budgets on the packaged build: `searchFirstResultsMs` 0.34 (budget 50), `searchOpenMs` 11.35.
 - **Idle memory under 25 MB extra** — verified: loading both NaturalLanguage models adds ≈ 4 MB footprint (mapped model files); they're released with every vector 45 s after the last search. perf_budgets: `idleRuntimeFootprintMB` 16.2 (budget 25) after the search bench, idle runtime CPU 0.0%.
 - **Needs a person** — nothing for learning itself; how good "by meaning" feels on a real Notebook is worth a look (Apple's sentence model is coarse, so meaning only adds results below word matches).
+Remaining: sharing note formulas with MCP's native calculator. (Visual formula builder, `[[` disambiguation by folder and inline PDF previews were done in round 5.)
+
+
+## Stream: Notebook and reading leftovers, architecture proposals (round 5)
+
+### Notebook
+- Inline PDF preview — **done**: a PDF attachment shows its pages in Gecko's pdf.js in a frame, loaded as it scrolls into view, with Download; the note is unchanged (`notebook_round5.py`, screenshot looked at).
+- `[[` suggestions with duplicate titles — **done**: titles several notes share show their folder and link as `[[Folder/Title]]`; clicking, "missing" marking, backlinks, broken links and the graph all resolve it (`note-links.test.mjs`, `NoteRelationsTests`, `notebook_round5.py`).
+- Visual formula builder for table formulas — **done**: ƒx in the table toolbar (`notebook_round5.py`).
+- Reactive calculation graph — **done**: `ui/calc-graph.sys.mjs`; tables keep a graph per table so an edit recalculates only dependants (1,000-row table: one edit touches 3 cells, ~3 ms); loops say `Circular: A2 → B2 → A2` (`calc-graph.test.mjs`, `calc-bench.mjs`, fuzzed against full recalculation in `property.test.mjs`).
+
+### Reading
+- Copy as Markdown strips tracking — **done**: the ⇧⌘C card, ⌘K Copy as Markdown Link and folder Copy Links (Markdown and HTML) use the shared `TRACKING_PARAMS` (`send-to.test.mjs`, `folder-links.test.mjs`).
+- Empty Reading List "Open" hint — **done**: with a web page open, the empty list's row is "Read “…” Later" and Return saves it; otherwise the row is informational and the footer offers no ↩.
+- Scroll Together persists across restarts — **done**: remembered by split id (Zen keeps split ids; pinned tabs lose session values), restored as Zen rebuilds splits (`scroll_together_restart.py`, two restarts).
+- Temporary groups vs folders — **verified** with measurements, see §3 above (`group_folder_contrast.py`).
+
+### Storage
+- Content-addressed attachments — **done**: identical files stored once under a keyed HMAC-SHA256 address; a migration moves old per-id files one at a time and survives being cut short at every step (`AttachmentsAndBackupsTests`).
+- Incremental backups — **done**: daily snapshots hold only changed records and new attachment files (full every seventh; bases kept while needed); restore rebuilds and checks a full store; `storage.verifySnapshot` rebuilds an incremental one and checks it (`AttachmentsAndBackupsTests`, `DataControlsTests`, a randomized history in `SnapshotPropertyTests`).
+
+### Interface
+- Virtualized long lists — **done/verified**: Rewind was already virtual (only on-screen rows exist); History is Rewind plus Firefox's Library; the Notebook list now skips layout for off-screen rows (`content-visibility`) and a note saved elsewhere updates only its row (2,000 notes reopen in ~0.27 s; `notebook_round5.py`).
+- Event-driven, thermal-aware scheduling — **done**: audited every interval timer. Clipboard history now reads only the change counter while nothing changed and slows from 0.7 s to 1.5–5 s when you're away, in Low Power Mode or when the Mac is hot; the hotkey helper learns its parent exited from the kernel instead of a 2 s timer. Others were already gated (Google polling only while connected, unload sweep only when set, wake poll ends after 30 min, Today/automations timers only while their page is open).
+
+### Organization transactions
+- **done**: every Cleanup change goes through a logged step (`run.log`); the run is recorded even if a step throws, so Undo is exact; Move to Folder is all-or-nothing and rolls back on failure. `cleanup_actions.py` injects a failure mid-apply for both.
+
+### Quality gates
+- Fuzz/property tests — **done**: `property.test.mjs` (note format round trips, Folder Rules, calculator vs arithmetic, table recalculation vs scratch, link cleaner) and Swift (`CalculatorPropertyTests`, `SnapshotPropertyTests`, `[[link]]` parsing). They found two note-format bugs, fixed: an indented `#` line turned into a heading on the next save, and an empty list item with empty children flip-flopped.
+- Dependency inventory — **done**: `docs/architecture/dependencies.md`.
+- Found while testing 2,000 notes: an open note, graph or Today reloaded the whole note list for every note that changed, and a burst (an app filling the Notebook) overflowed the runtime connection; they now reload once per burst — **done**.
+- Performance regression gates — **done**: CI runs `tab-cleanup-bench.mjs` (500 tabs < 20 ms) and `calc-bench.mjs` headlessly; `browser-repack.yml` runs `perf_budgets.py` on the dev build; `release.yml` already gated releases on it.

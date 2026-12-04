@@ -2392,6 +2392,8 @@ button.import-undo:hover { background: color-mix(in srgb, var(--lima-signal) 26%
 .formula-chip { height: 22px; min-height: 0; padding: 0 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); font: 550 var(--t-xs)/1 var(--mono); color: var(--ink-2); }
 .formula-chip:hover { background: var(--panel); color: var(--ink); }
 .formula-preview { font-variant-numeric: tabular-nums; }
+.formula-chips-label { align-self: center; min-width: 58px; font: 550 var(--t-xs)/1 var(--font); color: var(--ink-3); }
+.table-formula-form .value-form-field { grid-template-columns: auto 1fr; align-items: center; }
 .formula-preview[data-error] { color: var(--danger); }
 
 /* Code blocks: language, Copy, and quiet highlighting from the page's inks. */
@@ -2565,3 +2567,16 @@ body.note-focus .pm-note > .focus-current { opacity: 1; }
   body.printing-canvas .canvas-print-sheet { display: block; }
   body.printing-canvas .canvas-print-sheet svg { width: 100%; height: auto; }
 }
+
+/* PDF attachments preview inline (pdf.js in a frame). */
+.pdf-preview { margin: 6px 0 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); overflow: hidden; }
+.pdf-preview-bar { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 10px; font: 550 var(--t-sm)/1.2 var(--font); color: var(--ink-2); border-bottom: 1px solid var(--line); }
+.pdf-preview-bar .icon { width: 14px; height: 14px; flex: none; }
+.pdf-preview-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.pdf-preview-download { height: 24px; min-height: 0; padding: 0 8px; }
+.pdf-preview-frame { display: block; width: 100%; height: 420px; border: 0; background: var(--paper); }
+.pdf-preview[data-missing] .pdf-preview-frame { display: none; }
+
+/* Long Notebook lists: rows off screen skip layout and painting until
+   they scroll near (the browser's own virtualization). */
+.notes-index .folder .list > li { content-visibility: auto; contain-intrinsic-size: auto 40px; }
