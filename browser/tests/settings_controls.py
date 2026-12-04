@@ -13,7 +13,7 @@ for every Universal Search setting, what Search then does:
   Recent items               the empty panel lists (no) recent places
   Search suggestions         the engine is (not) asked; "to show" caps them
   Background dimming         the scrim darkens by that much
-  Lima Search as address bar ⌘L opens Lima Search, or Zen's address field
+  Zen's address field        ⌘L opens Lima Search (default), or Zen's address field
 
 and for the rest: theme, tab size, sidebar appearance, tab unloading,
 search-page cleanup, Mini Lima, the global shortcuts, clipboard history,
@@ -291,8 +291,9 @@ def search(run):
                   f"Background dimming {value}% → {color}")
         run.results[f"dimming {value}"] = color
 
-    seen = run.flip("Use Lima Search as the address bar", "lima.search.replaceAddressBar", "address", on=False, off=True)
-    run.check(seen.get("True") is True and seen.get("False") is False, f"Lima Search as the address bar: ⌘L follows it ({seen})")
+    seen = run.flip("Use Zen's address field for ⌘T and ⌘L instead of Lima Search", "lima.search.zenAddressBar", "address", on=True, off=False)
+    run.check(seen.get("False") is True and seen.get("True") is False, f"Zen's address field: ⌘L follows it ({seen})")
+    run.set("Use Zen's address field for ⌘T and ⌘L instead of Lima Search", False)
 
     # Restore defaults puts every Universal Search setting back.
     run.set("Search open tabs", False)

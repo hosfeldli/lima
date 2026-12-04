@@ -2018,29 +2018,17 @@ img.ProseMirror-separator { display: inline !important; border: none !important;
 
 .welcome-import .import-chooser { width: 100%; margin-top: 22px; }
 
-.welcome-highlights { display: grid; gap: 18px; width: 100%; margin: 22px 0 0; padding: 0; list-style: none; }
-.welcome-highlights li { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 12px; align-items: start;
-  animation: welcome-in var(--lima-motion-gather) var(--lima-ease) both; }
-.welcome-highlights li:nth-child(2) { animation-delay: 40ms; }
-.welcome-highlights li:nth-child(3) { animation-delay: 80ms; }
-.welcome-highlights li:nth-child(4) { animation-delay: 120ms; }
-.welcome-highlight-icon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--lima-radius); background: var(--panel-2); color: var(--ink); }
-.welcome-highlight-icon .icon { width: 16px; height: 16px; }
-.welcome-highlights strong { display: block; margin: 1px 0 2px; font-size: var(--t-md); font-weight: 620; }
-.welcome-highlights p { margin: 0; color: var(--ink-2); font-size: var(--t-md); line-height: 1.45; }
-.welcome-note { margin: 18px 0 0 42px; color: var(--ink-3); font-size: var(--t-sm); line-height: 1.4; }
 .welcome-default { display: inline-flex; align-items: center; gap: 6px; margin-inline-end: 8px; color: var(--ink-3); font-size: var(--t-sm); }
 .welcome-default input { width: 14px; height: 14px; margin: 0; accent-color: var(--lima-accent); }
 
 @media (prefers-reduced-motion: reduce) {
-  .welcome-screen, .welcome-highlights li { animation-name: welcome-fade; }
+  .welcome-screen { animation-name: welcome-fade; }
   .welcome-progress li { transition: none; }
 }
 @keyframes welcome-fade { from { opacity: 0; } }
 @media (max-width: 560px) {
   .welcome-title { font-size: 26px; }
-  .welcome-start .welcome-actions { flex-wrap: wrap; }
-  .welcome-note { margin-inline-start: 0; }
+  .welcome-import .welcome-actions { flex-wrap: wrap; }
 }
 
 /* ── Import Bookmarks (its own page and the walkthrough's second step) ─ */

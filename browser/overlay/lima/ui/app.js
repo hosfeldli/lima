@@ -124,11 +124,11 @@ function pageStrip(current) {
   strip.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "center", behavior: "instant" });
 }
 
-// ⌘K opens the command palette from a Lima page.
+// ⌘K opens Lima Search from a Lima page, as it does everywhere else.
 document.addEventListener("keydown", event => {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
     event.preventDefault();
-    bridge?.browser("search", { commands: true });
+    bridge?.browser("search", {});
   }
 });
 

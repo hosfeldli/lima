@@ -8,5 +8,5 @@ export const SETTINGS_SECTIONS = [
   ["integrations", "Integrations", "mcp apps connect claude codex opencode cursor sign-off permission local server connection activity automation automations shortcut schedule download rules move downloads folder google gmail calendar mail meetings today weather location briefing"],
   ["privacy", "Privacy & Security", "privacy permissions site permissions camera microphone notifications location autoplay pop-ups security cookies tracking protection forget site data blocked sites block clipboard data history app access grants revoke pin lock passcode touch id"],
   ["data", "Data & Backup", "import export data backup verify restore delete data recovery recovery key storage encrypted notes bookmarks clipboard history automation history caches"],
-  ["about", "About Lima", "version license release help support diagnostics camera microphone crash report"],
+  ["about", "About Lima", "version license release help support diagnostics camera microphone crash report tour tutorial onboarding welcome"],
 ];

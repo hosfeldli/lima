@@ -6,9 +6,8 @@
  *   the open tab already showing it), a strongly matching open tab, a native
  *   tool answer, otherwise "Search the web". Slower sources never take row
  *   one, so Enter is predictable.
- * - "In Lima" holds tabs, notes, workspaces, bookmarks, history, files and
- *   commands.
- *   Assign to an agent; at most three search suggestions come last.
+ * - "In Lima" holds tabs, notes, bookmarks, history, files, commands and
+ *   settings, ranked together; at most three search suggestions come last.
  * - Rows pointing at the same page merge into one row.
  * - Once the user moves the selection, the visible rows are frozen: later
  *   results only add to the hidden overflow or append below everything. */
@@ -36,6 +35,7 @@ export const SCOPES = [
   { id: "clipboard", label: "Clipboard", aliases: ["clip", "copied"] },
   { id: "mcp", label: "Connections", aliases: ["connections"] },
   { id: "reading", label: "Reading List", aliases: ["later", "readinglist"] },
+  { id: "undo", label: "Undo history", aliases: ["undos"] },
   { id: "web", label: "Web" },
   { id: "page", label: "This page" },
   { id: "commands", label: "Commands", prefix: ">" },
@@ -268,6 +268,8 @@ export function scoreItem(query, item, now = Date.now()) {
 }
 
 function scoreWithMatch(relevance, item, now) {
+  // A command's own match (its aliases and connection name count too).
+  if (Number.isFinite(item.relevance)) relevance = Math.max(relevance, item.relevance);
   if (!relevance && Number.isFinite(item.score)) relevance = Math.min(70, Math.max(20, item.score / 15));
   if (!relevance) return 0;
   let score = relevance + (KIND_BONUS[item.kind] ?? 0);
@@ -537,7 +539,8 @@ export class ResultSet {
     this.frozen = null;
   }
 
-  setBest(items) { this.best = items.slice(0, 3); }
+  /** Row one and up to two more (four when the empty panel suggests commands for a selection). */
+  setBest(items, limit = 3) { this.best = items.slice(0, limit); }
 
   addLocal(items, now = Date.now()) {
     this.pool.push(...items);

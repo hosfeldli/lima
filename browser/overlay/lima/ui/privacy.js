@@ -194,7 +194,7 @@ export function learningSettings() {
   bridge.browser("browsingPrefs", {}).then(prefs => { box.checked = prefs?.learnFromOrganizing === true; load(); }).catch(load);
   return el("div", { class: "learning-settings" },
     el("label", { class: "toggle" }, box, "Learn from how I organize"),
-    el("p", { class: "muted", text: "Lima learns on this Mac, from where you file tabs and notes and what you choose in Search, ⌘K and Rewind, to place and rank things your way. No generative AI or cloud: Folder Rules always win, it never closes or deletes anything, and private windows never teach it." }),
+    el("p", { class: "muted", text: "Lima learns on this Mac, from where you file tabs and notes and what you choose in Lima Search and Rewind, to place and rank things your way. No generative AI or cloud: Folder Rules always win, it never closes or deletes anything, and private windows never teach it." }),
     details, el("div", { class: "row" }, reset), status);
 }
 

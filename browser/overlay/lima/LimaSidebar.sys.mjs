@@ -29,6 +29,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
   LimaPasteTab: "resource://lima/LimaPasteTab.sys.mjs",
   LimaSearchPanel: "resource://lima/LimaSearchPanel.sys.mjs",
+  LimaUndoHistory: "resource://lima/LimaUndoHistory.sys.mjs",
   prepareTabSimilarity: "resource://lima/LimaBrowsingRewind.sys.mjs",
   scanScreenText: "resource://lima/LimaSearchPanel.sys.mjs",
   LimaSidebarOrganize: "resource://lima/LimaSidebarOrganize.sys.mjs",
@@ -1710,5 +1711,6 @@ export const LimaSidebar = {
     }
     try { attachMultiSelect(win); } catch (error) { log(`multiselect: ${error}`); }
     try { lazy.LimaSearchPanel.install(win); } catch (error) { log(`search: ${error}`); }
+    try { lazy.LimaUndoHistory.install(win); } catch (error) { log(`undo history: ${error}`); }
   },
 };

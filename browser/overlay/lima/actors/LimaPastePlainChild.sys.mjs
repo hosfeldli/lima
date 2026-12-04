@@ -7,6 +7,8 @@
  * editor's own binding. */
 
 const TEXT_INPUTS = new Set(["text", "search", "url", "email", "tel", "password", ""]);
+// Inputs with no text to undo.
+const NOT_TYPED = new Set(["button", "checkbox", "radio", "submit", "reset", "range", "color", "file", "image", "hidden"]);
 
 const isPastePlain = event => event.metaKey && event.shiftKey && !event.altKey && !event.ctrlKey &&
   (event.code === "KeyV" || event.key === "V" || event.key === "v");
@@ -34,6 +36,17 @@ export class LimaPastePlainChild extends JSWindowActorChild {
 
   receiveMessage({ name, data }) {
     if (name === "paste") return this.paste(data);
+    // ⌘Z (LimaUndoHistory): is something you type in focused here? Then
+    // ⌘Z is the page's own undo. A focused frame counts too.
+    if (name === "editable") {
+      const doc = this.document;
+      const target = doc?.activeElement;
+      if (!target) return false;
+      if (doc.designMode === "on" || target.isContentEditable) return true;
+      if (["iframe", "frame", "object", "embed"].includes(target.localName)) return true;
+      if (target.localName === "textarea") return true;
+      return target.localName === "input" && !NOT_TYPED.has(target.type ?? "");
+    }
     return null;
   }
 

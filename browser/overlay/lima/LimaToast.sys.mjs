@@ -11,6 +11,10 @@
  * Note); it counts toward the two and stays until closed. The newest card
  * carries the id `lima-action-notice` for tests and assistive tools. */
 import { popIn, sinkAway } from "resource://lima/LimaMotion.sys.mjs";
+import { LimaUndoHistory } from "resource://lima/LimaUndoHistory.sys.mjs";
+
+const lazy = {};
+ChromeUtils.defineESModuleGetters(lazy, { PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs" });
 
 const HTML = "http://www.w3.org/1999/xhtml";
 export const TOAST_MS = 6000;
@@ -103,11 +107,17 @@ function expire(win, toast, ms) {
 export function showToast(win, { title, detail = "", tone = "ok", actions = [], undo = null, duration = TOAST_MS, onError = null, preview = null } = {}) {
   const doc = win.document;
   const buttons = [...actions];
-  if (undo) buttons.unshift(["Undo", undo]);
+  // Every Undo also waits in Lima Search's undo history (the last 20).
+  let toastRef = null;
+  const historyId = undo && tone !== "bad" ? LimaUndoHistory.record({ title, detail, undo,
+    isPrivate: lazy.PrivateBrowsingUtils.isWindowPrivate(win),
+    dismiss: () => dismiss(toastRef), win }) : null;
+  if (undo) buttons.unshift(["Undo", historyId ? () => LimaUndoHistory.undo(historyId) : undo]);
   // More than one button, or a sentence, moves the buttons onto their own line.
   const stacked = buttons.length > 1 || (buttons.length && `${title} · ${detail}`.length > 30);
   const toast = el(doc, "div", { class: "lima-toast", "data-tone": tone, "data-stacked": stacked || null, "data-preview": preview ? "" : null,
     role: tone === "bad" ? "alert" : "status" });
+  toastRef = toast;
   // `preview` ({ image, icon }): a small picture of the page the toast is
   // about, or its icon when there's no picture. `toast.limaPreview(image)`
   // swaps in a picture that arrives later.

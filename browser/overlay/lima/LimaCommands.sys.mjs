@@ -1,4 +1,4 @@
-/* Lima's commands for ⌘K and Search: the registry (ui/commands.sys.mjs)
+/* Lima's commands for Lima Search: the registry (ui/commands.sys.mjs)
  * plus every built-in action, tool and connected MCP tool.
  *
  * Other features register their own commands here:
@@ -43,6 +43,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaSiteSettings: "resource://lima/LimaSiteSettings.sys.mjs",
   LimaSplitScroll: "resource://lima/LimaSplitScroll.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
+  LimaTour: "resource://lima/LimaTour.sys.mjs",
+  LimaTranslate: "resource://lima/LimaTranslate.sys.mjs",
   tabURL: "resource://lima/LimaTabs.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   scanScreenText: "resource://lima/LimaSearchPanel.sys.mjs",
@@ -60,7 +62,7 @@ const markdownURL = url => `<${String(url).replace(/[<>\s]/g, encodeURIComponent
 
 // MARK: Shared helpers
 
-/** Runs one native capability and turns its answer into a palette result. */
+/** Runs one native capability and turns its answer into a Lima Search result. */
 async function capability(ctx, id, input = "") {
   const executionId = Services.uuid.generateUUID().toString().slice(1, -1);
   const result = await lazy.LimaBridge.request("capabilities.run", { id, input: String(input ?? ""), executionId });
@@ -94,7 +96,7 @@ export async function saveToNotebook(win, title, markdown) {
 const openCapture = (win, record) => lazy.LimaTabs.openOrFocus(win, `about:lima?view=capture&capture=${encodeURIComponent(record.id)}`);
 
 /** A screen capture (macOS's own picker), opened to mark up, copy or save.
- * The palette closes first so it isn't in the picture. Captures stay in
+ * Lima Search closes first so it isn't in the picture. Captures stay in
  * memory until you save one. */
 async function screenshot(ctx, mode, display = 1) {
   ctx.close();
@@ -316,6 +318,27 @@ const BUILTINS = [
   { id: "lock-lima", title: "Lock Lima", description: "Show the lock screen until you enter your PIN", icon: "lock", group: "Window", private: true,
     aliases: ["lock", "pin", "lock browser"], available: () => Services.prefs.getBoolPref("lima.lock.enabled", false),
     run: () => { lazy.LimaAppLock.lockAll(); } },
+  // Help: the Welcome Tour, coach marks on the real controls (LimaTour).
+  { id: "welcome-tour", title: "Show the Welcome Tour", description: "A short tour of Lima Search, the sidebar, the broom and the Notebook",
+    icon: "help", group: "Window", order: 30, private: true, aliases: ["tutorial", "tour", "onboarding", "welcome", "help", "getting started", "how to use lima"],
+    leadsFor: ["tutorial", "tour", "onboarding", "welcome", "help"],
+    run: ctx => {
+      ctx.close();
+      ctx.win.setTimeout(() => { if (!lazy.LimaTour.start(ctx.win)) lazy.showSidebarNotice(ctx.win, { title: "Open the sidebar to take the tour" }); }, 0);
+    } },
+  // Every Lima action with Undo, the last 20 (LimaUndoHistory).
+  { id: "undo-history", title: "Undo History", description: "The last 20 things Lima did, each with its own Undo", icon: "undo", group: "Tabs", order: 2.4,
+    private: true, aliases: ["undo", "recent actions", "what did lima do", "undo list", "undo clear all", "undo cleanup"], leadsFor: ["undo"],
+    run: ctx => { ctx.openSearch("undo", ""); return { keepOpen: true }; } },
+  // Firefox's on-device translation (LimaTranslate).
+  { id: "translate-page", title: "Translate This Page", description: "Into your language, on this Mac; nothing is sent to a translation service",
+    icon: "globe", group: "Window", private: true, contexts: ["page"], aliases: ["translate", "translation", "in english", "language"],
+    available: ctx => /^https?:/.test(ctx?.win?.gBrowser?.selectedBrowser?.currentURI?.spec ?? "") && !lazy.LimaTranslate.translated(ctx.win.gBrowser.selectedBrowser),
+    run: ctx => lazy.LimaTranslate.translate(ctx.win) },
+  { id: "translate-restore", title: "Show Original Page", description: "Undo the translation of this page", icon: "undo", group: "Window", private: true,
+    contexts: ["page"], aliases: ["untranslate", "original language", "stop translating"],
+    available: ctx => !!ctx?.win && lazy.LimaTranslate.translated(ctx.win.gBrowser.selectedBrowser),
+    run: ctx => { lazy.LimaTranslate.restore(ctx.win); } },
 
   // Notes
   { id: "note", title: "New Note", description: "A blank page in your Notebook", icon: "note", shortcut: "⌥⌘N", group: "Notes", order: 1,
@@ -501,7 +524,7 @@ const BUILTINS = [
     aliases: ["auto theme", "system theme"], run: THEME("system") },
 
   // Automations and connections
-  { id: "new-automation", title: "New Automation", description: "Steps Lima runs for you from ⌘K, a shortcut, a schedule or a site", icon: "bolt",
+  { id: "new-automation", title: "New Automation", description: "Steps Lima runs for you from Lima Search, a shortcut, a schedule or a site", icon: "bolt",
     group: "Automations", order: 1, aliases: ["automate", "macro", "routine", "workflow", "record", "schedule"],
     run: open("about:lima?view=integrations&section=automations&automation=new") },
   { id: "site-automation", title: "New Automation for This Site", description: "Runs from a bolt in the address field on this site", icon: "bolt",
@@ -591,7 +614,7 @@ const BUILTINS = [
     run: ctx => ctx.win.limaUndoGrouping.run().then(() => undefined) },
   { id: "sidebar-settings", title: "Sidebar Settings", description: "Tab size, folder guides, close buttons and the utility bar", icon: "sliders", group: "Settings",
     aliases: ["sidebar", "utility bar", "tab density"], run: open("about:lima?view=integrations&section=sidebar") },
-  { id: "mcp", title: "Manage Connected Apps", description: "Apps whose tools you can run from ⌘K", icon: "integrations", group: "Connections",
+  { id: "mcp", title: "Manage Connected Apps", description: "Apps whose tools you can run from Lima Search", icon: "integrations", group: "Connections",
     aliases: ["integrations", "mcp", "connect app", "add connection", "connections"], run: open("about:lima?view=integrations&section=integrations") },
 ];
 
@@ -610,7 +633,7 @@ function installBuiltins() {
 
 /* What each connection offers, from its last inspection. Kept in the
  * profile so tools show at once; a connection without a catalog is
- * inspected the first time ⌘K or @mcp opens in a session. */
+ * inspected the first time Lima Search or @mcp opens in a session. */
 const catalog = new Map();
 let catalogLoaded = null;
 const inspected = new Set();
@@ -673,7 +696,7 @@ function registerConnectionTools(connection, tools) {
 }
 
 /* Lima's own read capabilities, from the typed registry the MCP server
- * serves (`capabilities.typed`): one description per capability, so ⌘K and
+ * serves (`capabilities.typed`): one description per capability, so Lima Search and
  * apps connected to Lima never keep separate lists. Only reads come here;
  * creating notes and canvases keeps its own commands. */
 const LIMA_DATA = ["history_search", "timeline_search", "bookmarks_search"];

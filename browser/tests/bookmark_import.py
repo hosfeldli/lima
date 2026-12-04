@@ -46,6 +46,21 @@ const { tabURL } = ChromeUtils.importESModule("resource://lima/LimaTabs.sys.mjs"
 })().then(done, error => done({ error: String(error) }));
 """
 
+# The tour is showing on Lima Search; it ends with Skip.
+TOUR = r"""
+const done = arguments[arguments.length - 1];
+(async () => {
+  const { LimaTour } = ChromeUtils.importESModule("resource://lima/LimaTour.sys.mjs");
+  const win = Services.wm.getMostRecentWindow("navigator:browser");
+  let state = null;
+  for (let i = 0; i < 50 && !state; i++) { state = LimaTour.current(win); if (!state) await new Promise(resolve => win.setTimeout(resolve, 100)); }
+  const card = !!win.document.querySelector("#lima-tour .lima-tour-card:not([hidden])");
+  win.document.querySelector("#lima-tour .lima-tour-skip")?.click();
+  await new Promise(resolve => win.setTimeout(resolve, 400));
+  return { ...state, card, ended: !LimaTour.current(win) && !win.document.getElementById("lima-tour") };
+})().then(done, error => done({ error: String(error) }));
+"""
+
 TIPS = r"""
 const done = arguments[arguments.length - 1];
 const root = arguments[0];
@@ -170,23 +185,27 @@ def main(app):
             repeat = until("return document.querySelector('.import-outcome p')?.textContent", "second import")
             if "already in your bookmarks" not in repeat or lima.run(PLACES)["count"] != 1:
                 raise RuntimeError([repeat, lima.run(PLACES)])
-            # 3. Start Browsing: four highlights, no Pip, then the browser.
+            # 3. Start Browsing, on the Import step (two steps, no Pip), then
+            # the Welcome Tour as coach marks on the real window.
             navigate("about:lima?view=welcome")
             until("return document.querySelector('.welcome-next')", "Welcome again")
             page("document.querySelector('.welcome-next').click()")
-            until("return document.querySelector('.welcome-import')", "Import step")
-            page("[...document.querySelectorAll('.welcome-actions button')].find(b => b.textContent === 'Skip').click()")
-            start = until("const s = document.querySelector('.welcome-start'); return s && {items: [...s.querySelectorAll('.welcome-highlights strong')].map(n => n.textContent), pip: !!s.querySelector('.companion'), progress: [...document.querySelectorAll('.welcome-progress li')].map(li => li.dataset.state)}", "Start Browsing")
-            if len(start["items"]) != 4 or start["pip"] or start["progress"] != ["done", "done", "current"]:
+            start = until("const s = document.querySelector('.welcome-import'); return s && {buttons: [...document.querySelectorAll('.welcome-actions button')].filter(b => !b.hidden).map(b => b.textContent), pip: !!s.querySelector('.companion'), progress: [...document.querySelectorAll('.welcome-progress li')].map(li => li.dataset.state)}", "Import step")
+            if start["pip"] or start["progress"] != ["done", "current"] or start["buttons"] != ["Back", "Start Browsing"]:
                 raise RuntimeError(start)
-            text = page("return document.querySelector('.welcome-start').textContent")
+            text = page("return document.querySelector('.welcome').textContent")
             for banned in ("agent", "Workspace", "Spaces", "Image Studio", "dictation", "Teach Lima"):
                 if banned.lower() in text.lower():
-                    raise RuntimeError(f"Start Browsing mentions {banned}")
+                    raise RuntimeError(f"The walkthrough mentions {banned}")
             page("[...document.querySelectorAll('.welcome-next')].find(b => b.textContent === 'Start Browsing').click()")
             finished = lima.run("const done = arguments[arguments.length - 1]; (async () => { for (let i = 0; i < 50 && !Services.prefs.getBoolPref('lima.welcome.finished', false); i++) await new Promise(r => setTimeout(r, 100)); return Services.prefs.getBoolPref('lima.welcome.finished', false); })().then(done);")
             if finished is not True:
                 raise RuntimeError("The walkthrough didn't finish.")
+            tour = lima.run(TOUR)
+            if not isinstance(tour, dict) or tour.get("step") != "search" or tour.get("steps", [None])[-1] != "done" or not tour.get("card"):
+                raise RuntimeError(f"The Welcome Tour didn't start on Lima Search: {tour}")
+            if not tour.get("ended"):
+                raise RuntimeError(f"Skip didn't end the tour: {tour}")
             menu = lima.run(MENU_AND_PALETTE)
             if menu != {"menuLabel": "Import Bookmarks…", "opened": True, "wizard": False, "command": "Import Bookmarks"}:
                 raise RuntimeError(menu)
@@ -200,7 +219,7 @@ def main(app):
                 raise RuntimeError(tips)
             if fingerprint() != before:
                 raise RuntimeError("The import wrote to the other browser's files.")
-            print("Welcome, Import (profiles, counts, duplicates, Undo), Start Browsing, File → Import, ⌘K and both tips passed.")
+            print("Welcome, Import (profiles, counts, duplicates, Undo), Start Browsing, the Welcome Tour, File → Import and both tips passed.")
         finally:
             if getattr(lima, "process", None) is not None:
                 lima.shut_down()

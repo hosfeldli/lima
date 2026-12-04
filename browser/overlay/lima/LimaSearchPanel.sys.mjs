@@ -1,5 +1,5 @@
 import { SETTLE } from "resource://lima/LimaMotion.sys.mjs";
-import { emptySections, rankCommands } from "resource://lima/ui/commands.sys.mjs";
+import { contextKinds, emptyRows, emptySections, leadingCommand, rankCommands } from "resource://lima/ui/commands.sys.mjs";
 import { buildSchemaForm, defaultValues, pruneValues } from "resource://lima/ui/schema-form.sys.mjs";
 import { SETTINGS, settingLabel, settingSchema } from "resource://lima/ui/settings-index.sys.mjs";
 import {
@@ -23,8 +23,12 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaSiteSettings: "resource://lima/LimaSiteSettings.sys.mjs",
   transformsFor: "resource://lima/ui/text-transforms.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
+  LimaUndoHistory: "resource://lima/LimaUndoHistory.sys.mjs",
   tabURL: "resource://lima/LimaTabs.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
+  PageThumbs: "resource://gre/modules/PageThumbs.sys.mjs",
+  cachedPicture: "resource://lima/LimaTabPreview.sys.mjs",
+  thumbnailAllowed: "resource://lima/LimaBrowsingRewind.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   SearchService: "moz-src:///toolkit/components/search/SearchService.sys.mjs",
   SearchSuggestionController: "moz-src:///toolkit/components/search/SearchSuggestionController.sys.mjs",
@@ -38,7 +42,7 @@ const SOURCE = {
 };
 const obsoleteCapability = id => /^(?:ai|chat|workspace)\./.test(id ?? "");
 const SCOPE_ICON = { apps: "app", mcp: "integrations", tabs: "tab", notes: "note", files: "file", history: "history", bookmarks: "bookmark", clipboard: "copy", reading: "bookmark",
-  web: "globe", page: "web", commands: "bolt" };
+  web: "globe", page: "web", commands: "bolt", undo: "undo" };
 // What Search may look in by default (Settings → Search → Universal Search).
 export const PREFS = {
   source: name => `lima.search.sources.${name}`,
@@ -81,7 +85,13 @@ function ago(when, now = Date.now()) {
   if (minutes < 7 * 24 * 60) return `${Math.round(minutes / 1440)}d`;
   return new Date(when).toLocaleDateString([], { month: "short", day: "numeric" });
 }
-const EMPTY_HINT = "Type to search · ⌘K for commands · @ for a scope";
+const EMPTY_HINT = "Search, go anywhere or run any command · > for commands · @ for a scope";
+const PLACEHOLDER = "Search, enter an address or run a command";
+// The empty panel: recent destinations and commands together.
+const EMPTY_ROWS = 8;
+// ⌘T and ⌘L use Zen's address field instead (Settings → Browsing → Advanced).
+export const ZEN_ADDRESS_BAR = "lima.search.zenAddressBar";
+const usesLimaSearch = () => !Services.prefs.getBoolPref(ZEN_ADDRESS_BAR, false);
 const ms = value => (value && value < 1e12 ? value * 1000 : value) || 0;
 
 function el(doc, tag, props = {}, ...children) {
@@ -114,6 +124,18 @@ function jsonTree(doc, value, key = null, depth = 0) {
   const kind = value === null ? "null" : typeof value;
   return el(doc, "div", { class: "lima-s-tree-row" }, label, el(doc, "span", { class: kind, text: kind === "string" ? JSON.stringify(value) : String(value) }));
 }
+
+/** A command's shortcut as keycaps: ⌥⌘N → ⌥ ⌘ N. */
+function keycaps(doc, shortcut) {
+  const keys = String(shortcut).match(/[⌃⌥⇧⌘]|[^⌃⌥⇧⌘]+/g) ?? [];
+  return el(doc, "span", { class: "lima-s-shortcut", "aria-label": shortcut }, keys.map(key => el(doc, "kbd", { text: key })));
+}
+
+// Rows whose name is marked where your words match it, and each kind's badge and name.
+const WORD_KINDS = new Set(["tab", "history", "bookmark", "note", "file", "app"]);
+const TYPE_BADGE = { tab: "tab", history: "history", bookmark: "bookmark", note: "note", file: "file" };
+const KIND_NAME = { tab: "Open tab", history: "History", bookmark: "Bookmark", note: "Note", file: "File", app: "App", command: "Command",
+  setting: "Setting", tool: "Answer", calculation: "Calculation", suggestion: "Search suggestion", clip: "Clipboard", undo: "Undo" };
 
 function glyph(doc, name, className = "lima-s-glyph") {
   const node = el(doc, "span", { class: className });
@@ -164,7 +186,7 @@ class Panel {
     const doc = this.doc;
     this.input = el(doc, "input", { id: "lima-search-input", type: "text", role: "combobox", "aria-label": "Lima Search",
       "aria-controls": "lima-search-results", "aria-expanded": "false", "aria-autocomplete": "list",
-      placeholder: "Search or enter an address", autocomplete: "off", spellcheck: "false" });
+      placeholder: PLACEHOLDER, autocomplete: "off", spellcheck: "false" });
     this.mark = el(doc, "span", { id: "lima-search-mark", "aria-hidden": "true" }, glyph(doc, "search"));
     // The active scope, as a token before the query. Backspace at the start
     // of the query or a click removes it.
@@ -236,6 +258,10 @@ class Panel {
    * open keeps the query and returns focus to the input. */
   open(initial = "", { context = null, mode = "new", target = null, summoned = false } = {}) {
     if (this.isOpen && !initial && !context && !target) {
+      // Already open (⌘T twice, or Lima Search at startup): keep the query,
+      // but take on what this shortcut means.
+      if (summoned) this.summoned = true;
+      if ((mode === "here" ? "here" : "new") !== this.mode) { this.setMode(mode); this.paintFoot(); }
       this.input.focus();
       return;
     }
@@ -274,15 +300,16 @@ class Panel {
     this.input.select();
     this.query();
     this.metrics.open = this.win.performance.now() - started;
-    if (this.target === "commands" || this.target === "mcp") this.startPalette();
+    this.startCommands();
     // Hybrid search: the Mac's language models get ready in the background
     // while you type, so notes and history are found by meaning too.
-    else if (!this.private) lazy.LimaBridge.request("search.prepare").catch(() => {});
+    if (!this.private) lazy.LimaBridge.request("search.prepare").catch(() => {});
   }
 
-  /** ⌘K's extras, after the panel shows: the context it ranks by and the
-   * tools connected apps offer. */
-  startPalette() {
+  /** After the panel shows: the context commands rank by (the selection,
+   * the image under the pointer, the selected tabs) and the tools connected
+   * apps offer. The same for every shortcut. */
+  startCommands() {
     this.watchCommands();
     if (!this.pctx) this.gatherContext(this.openGeneration);
     if (!this.private) lazy.LimaCommands.syncMCP({ refresh: this.target === "mcp" && !this.mcpRefreshed }).catch(() => {});
@@ -297,7 +324,7 @@ class Panel {
     const label = this.mode === "here" ? "This tab" : "New tab";
     this.where.replaceChildren(glyph(doc, this.mode === "here" ? "tab" : "plus"), el(doc, "span", { text: label }));
     this.where.setAttribute("aria-label", `Pages open: ${label}. Click to change`);
-    this.input.placeholder = "Search or enter an address";
+    this.input.placeholder = PLACEHOLDER;
   }
 
   cycleMode() {
@@ -328,20 +355,19 @@ class Panel {
   allowed(target) {
     if (!target) return true;
     if (!TARGETS.includes(target)) return false;
-    if (this.private) return ["tabs", "web", "page", "commands"].includes(target);
+    if (this.private) return ["tabs", "web", "page", "commands", "undo"].includes(target);
     return true;
   }
 
   applyTarget(target) {
-    const palette = (target === "commands" || target === "mcp") && this.target !== target;
+    const connections = target === "mcp" && this.target !== target;
     this.target = target;
     this.confirming = null;
     this.expanded = null;
     this.view = null;
     if (target !== "page" && this.context?.kind === "page" && this.context.auto) this.setContext(null);
-    if (target !== "commands" && target !== "mcp" && this.pctx) { this.pctx = null; this.contextChip.hidden = true; this.contextChip.replaceChildren(); }
     this.paintScope();
-    if (palette && this.isOpen) this.startPalette();
+    if (connections && this.isOpen) this.startCommands();
   }
 
   /** Searches one scope (or all). Keeps the typed query. */
@@ -368,7 +394,7 @@ class Panel {
     this.scope.dataset.target = this.target ?? "";
     this.scope.replaceChildren(...(label ? [glyph(doc, SCOPE_ICON[this.target] ?? "search"), el(doc, "span", { text: label })] : []));
     this.scope.setAttribute("aria-label", label ? `Searching ${label}. Remove to search everything` : "");
-    if (this.target === "commands") this.input.placeholder = "Type a command or setting…";
+    if (this.target === "commands") this.input.placeholder = "Commands and settings…";
     else if (this.target === "mcp") this.input.placeholder = "Search connected tools…";
     else if (this.target) this.input.placeholder = `Search ${scopeLabel(this.target).toLowerCase()}…`;
     else this.setMode(this.mode);
@@ -478,22 +504,28 @@ class Panel {
       });
     };
 
+    // ">" narrows to commands and settings, @mcp to connected tools.
     if (target === "commands" || target === "mcp") {
       this.metrics.local ??= this.win.performance.now() - started;
-      return this.paletteQuery(text, { mcpOnly: target === "mcp" });
+      return this.commandsQuery(text, { mcpOnly: target === "mcp" });
     }
     this.view = null;
     if (target === "clipboard") return this.clipboardQuery(text, generation);
     if (target === "reading") return this.readingQuery(text, generation);
+    if (target === "undo") return this.undoQuery(text, generation);
     if (!target && text.startsWith("=")) return this.calculatorQuery(text);
     if (!text) {
       this.set.titles = ["Suggested", "Recent"];
       if (!target) this.set.setBest(this.contextActions());
       this.empty(target, generation);
+      // The empty panel paints its commands at once; destinations follow.
+      this.metrics.local ??= this.win.performance.now() - started;
       return;
     }
+    this.ranked = null;
     this.set.setBest(this.bestRows(text, target));
     if ((!target && sourceOn("tabs")) || target === "tabs") local(this.tabRows(text).filter(row => !this.set.best.some(best => best.key === row.key)));
+    // Commands, settings and site settings rank with everything else.
     if (!target) local(this.commandRows(text));
     if (!target) this.loadRates(text);
     if (!this.private && (!target || target === "notes" || target === "apps")) run(async () => {
@@ -607,6 +639,10 @@ class Panel {
     // A question is for the web even when a tab's title starts the same way.
     if (match?.by === "title" && classifyIntent(text) === "question") match = null;
     if (match) rows.unshift({ ...match.tab, switchTo: true, subtitle: `Switch to tab · ${match.tab.host || match.tab.url}` });
+    // A command you named ("clear all", "new note", "tutorial") is row one,
+    // ahead of a tab whose title starts the same way and of the web.
+    const lead = !url && !tool && classifyIntent(text) !== "question" ? leadingCommand(text, this.rankedCommands(text)) : null;
+    if (lead) rows.splice(match?.by === "title" ? 0 : rows.length, 0, { ...this.commandRow(lead.command, lead), lead: true });
     if (url) {
       if (!match) {
         const row = { key: `nav:${url}`, icon: "globe", title: shortcut ? `${text.trim().toLowerCase()} → ${shortAddress(url)}` : text,
@@ -687,7 +723,7 @@ class Panel {
         const image = tab.image && /^(data|https?|page-icon|moz-remote-image|chrome|resource):/.test(tab.image) ? tab.image : null;
         let host = "";
         try { host = /^https?:/.test(url) ? new URL(url).host.replace(/^www\./, "") : ""; } catch {}
-        return { key: `tab:${tab.linkedPanel ?? url}`, kind: "tab", icon: "tab", image, title: tab.label, url, group, host, selected: tab.selected,
+        return { key: `tab:${tab.linkedPanel ?? url}`, kind: "tab", icon: "tab", image, title: tab.label, url, group, host, selected: tab.selected, tab,
           subtitle: [group ? `Tab in ${group}` : "Open tab", host].filter(Boolean).join(" · "), action: "Switch to tab", lastUsed: tab.lastAccessed,
           closeTab: () => this.win.gBrowser.removeTab(tab, { animate: false }),
           run: () => { this.win.gBrowser.selectedTab = tab; } };
@@ -714,7 +750,7 @@ class Panel {
         return { key: command ? `cap:${r.action.payload?.id}` : `lima:${r.key}`, kind: command ? "command" : source.kind, icon: command ? "bolt" : source.icon, title: r.title,
           // Apps show their own icon, as in the Dock.
           image: r.action.type === "openApp" && r.action.payload?.path ? macIcon(r.action.payload.path) : undefined,
-          subtitle: r.subtitle, score: r.score, learned: r.learned, nativeKey: r.key, command,
+          subtitle: r.subtitle, score: r.score, learned: r.learned, nativeKey: r.key, command, why: r.matched === "meaning" ? "meaning" : null,
           url: r.action.type === "openNote" ? `about:lima?note=${encodeURIComponent(r.action.payload.id)}` : undefined,
           highlights: r.source === "note" ? text.match(/[\p{L}\p{N}]+/gu) : null,
           action: r.action.type === "openApp" ? "Launch" : command ? "Run" : r.action.type === "copyText" ? "Copy" : "Open",
@@ -827,16 +863,23 @@ class Panel {
       .filter(item => !typed.every(term => `${item.title} ${item.url}`.toLowerCase().includes(term)))
       .slice(0, limit)
       // Ranked by meaning, below every row that matches what you typed.
-      .map(item => ({ ...item, key: `meaning:${item.url}`, score: 300, subtitle: `Similar meaning · ${item.subtitle.split(" · ").pop()}` }));
+      .map(item => ({ ...item, key: `meaning:${item.url}`, score: 300, why: "meaning", subtitle: item.subtitle.split(" · ").pop() }));
   }
 
-  /** Empty query: up to four recent destinations (Settings can turn them
-   * off). With a scope and no text, that scope's recent items. */
+  /** Empty query, at most eight rows: commands that fit the selection, then
+   * recent destinations (Settings can turn them off) and your pinned and
+   * recent commands together. With a scope and no text, that scope's
+   * recent items. */
   async empty(target, generation) {
     const recent = target || Services.prefs.getBoolPref(PREFS.recent, true);
+    if (!target) {
+      // Commands first, so the panel never paints empty while notes load.
+      this.set.limit = EMPTY_ROWS;
+      this.emptyCommands([]);
+    }
     this.set.loading = !this.private && recent;
     this.paint();
-    if (this.private || !recent) return;
+    if (this.private || !recent) { this.set.loading = false; this.paint(); return; }
     // Recent destinations come only from the places Settings lets Search look.
     const tabs = target === "tabs" || (!target && sourceOn("tabs"))
       ? this.tabRows().filter(tab => /^(https?:|about:lima\?)/.test(tab.url)).map(tab => ({ ...tab, when: tab.lastUsed })) : [];
@@ -860,8 +903,21 @@ class Panel {
     } catch {}
     if (generation !== this.generation) return;
     this.set.loading = false;
-    this.set.local = recentDestinations(rows, target ? INITIAL_LIMIT : undefined);
+    if (target) this.set.local = recentDestinations(rows, INITIAL_LIMIT);
+    else this.emptyCommands(recentDestinations(rows, EMPTY_ROWS));
     this.paint();
+  }
+
+  /** The empty panel's rows: what fits the selection, then destinations and
+   * commands together (commands.sys.mjs emptyRows). */
+  emptyCommands(destinations) {
+    const { suggested, recent } = emptyRows({ commands: this.commandList({ settings: false }), destinations, context: this.pctx,
+      recent: this.private ? [] : lazy.LimaCommands.recent(), pinned: lazy.LimaCommands.pinned(), limit: EMPTY_ROWS - this.contextActions().length });
+    const kinds = contextKinds(this.pctx);
+    const heading = kinds.has("image") ? "For this image" : kinds.has("text") ? "For the selection" : "For the selected tabs";
+    this.set.titles = [suggested.length ? heading : "Suggested", "Recent"];
+    this.set.setBest([...this.contextActions(), ...suggested.map(command => this.commandRow(command, { contextual: true }))], 4);
+    this.set.local = recent.map(entry => entry.command ? this.commandRow(entry.command) : entry.destination);
   }
 
   // MARK: Reading List
@@ -893,6 +949,50 @@ class Panel {
           } }]
         : [{ key: "read:empty", icon: "bookmark", title: text ? "Nothing in your Reading List matches" : "Your Reading List is empty",
           subtitle: "⌘K → Read Later, or right-click a page, saves it here and closes the tab", inline: true, info: true, run: () => {} }];
+    }
+    this.paint();
+  }
+
+  // MARK: Undo history
+
+  /** @undo ("undo" in Lima Search): the last 20 things Lima did, newest
+   * first, each with its own Undo: toasts' actions (LimaUndoHistory) and
+   * what connected apps changed in notes and canvases (their activity log). */
+  async undoQuery(text, generation) {
+    this.set.titles = ["Undo history"];
+    this.set.loading = true;
+    this.paint();
+    const own = lazy.LimaUndoHistory.list({ isPrivate: this.private });
+    const apps = this.private ? [] : await lazy.LimaBridge.request("mcp.access.activity", { kind: "create", since: Date.now() - 7 * 86_400_000 })
+      .then(list => (Array.isArray(list) ? list : []).filter(entry => entry.result === "done" && (entry.canUndo || entry.undoneAt)))
+      .catch(() => []);
+    if (generation !== this.generation) return;
+    const needle = text.toLowerCase();
+    const rows = [
+      ...own.map(entry => ({ key: `undo:${entry.id}`, title: entry.title, detail: entry.detail, at: entry.at, done: entry.done,
+        undo: () => lazy.LimaUndoHistory.undo(entry.id) })),
+      ...apps.map(entry => ({ key: `undo:mcp:${entry.id}`, title: entry.detail || `${entry.tool.replace(/_/g, " ")} ${entry.target}`.trim(),
+        detail: "By a connected app", at: entry.at, done: !!entry.undoneAt,
+        undo: () => lazy.LimaBridge.request("mcp.access.undo", { id: entry.id }) })),
+    ].filter(row => !needle || `${row.title} ${row.detail}`.toLowerCase().includes(needle))
+      .sort((a, b) => b.at - a.at).slice(0, lazy.LimaUndoHistory.LIMIT);
+    this.set.loading = false;
+    this.set.limit = lazy.LimaUndoHistory.LIMIT;
+    this.set.expand();
+    this.set.setBest([]);
+    this.set.local = rows.map(row => ({ key: row.key, kind: "undo", icon: row.done ? "check" : "undo", title: row.title,
+      subtitle: [row.done ? "Undone" : null, row.detail || null].filter(Boolean).join(" · "), when: row.at,
+      action: row.done ? "Undone" : "Undo", info: row.done, inline: true, run: async () => {
+        if (row.done) return;
+        try {
+          await row.undo();
+          this.flash(`Undone: ${row.title}`);
+        } catch (error) { this.setStatus("bad", "Couldn't undo", friendlyError(error)); }
+        this.query();
+      } }));
+    if (!rows.length) {
+      this.set.local = [{ key: "undo:empty", icon: "undo", title: text ? "Nothing in the undo history matches" : "Nothing to undo yet",
+        subtitle: "Clear All, Cleanup, moves and changes connected apps make show here, each with Undo", inline: true, info: true, run: () => {} }];
     }
     this.paint();
   }
@@ -1010,14 +1110,14 @@ class Panel {
 
   // MARK: Commands
 
-  /** What run() receives: the window, the palette's context and helpers. */
+  /** What run() receives: the window, the context commands rank by, and helpers. */
   commandContext() {
     return { win: this.win, context: this.pctx ?? null, isPrivate: this.private, rates: this.cachedRates(),
       close: () => this.close({ restoreFocus: false }),
       openSearch: (target, text = "") => this.win.setTimeout(() => LimaSearchPanel.open(this.win, text, { target }), 0) };
   }
 
-  /** Settings as rows the palette can rank. */
+  /** Settings as rows Lima Search can rank. */
   settingCommands() {
     // Settings rank below commands that match as well: "tab" finds tab
     // actions first, "tab previews" still finds its switch.
@@ -1025,7 +1125,7 @@ class Panel {
   }
 
   /** Registered commands plus settings (settings only while typing). */
-  paletteCommands({ settings = true, mcpOnly = false } = {}) {
+  commandList({ settings = true, mcpOnly = false } = {}) {
     const ctx = this.commandContext();
     const commands = lazy.LimaCommands.list(ctx).filter(command => !mcpOnly || command.mcp || command.id === "mcp");
     return settings && !mcpOnly ? [...commands, ...this.settingCommands()] : commands;
@@ -1053,26 +1153,41 @@ class Panel {
       const value = this.settingValue(setting);
       return { key: `set:${setting.id}`, kind: "setting", icon: "sliders", title: setting.title, subtitle: setting.description, setting,
         toggle: setting.type === "bool" ? value : undefined, valueLabel: setting.type === "bool" ? null : settingLabel(setting, value),
-        action: setting.type === "bool" ? (value ? "Turn Off" : "Turn On") : "Change", inline: true, matched: score,
-        score: alias ? score * 14 : undefined, run: () => this.runSetting(setting) };
+        action: setting.type === "bool" ? (value ? "Turn Off" : "Turn On") : "Change", inline: true, relevance: score, run: () => this.runSetting(setting) };
     }
     const description = command.description ?? "";
     return { key: command.id.startsWith("mcp:") ? command.id : `cmd:${command.id}`, kind: "command", icon: command.icon ?? "bolt",
       title: command.title, suffix: command.suffix, subtitle: alias && !description.toLowerCase().includes(alias) ? `“${alias}” · ${description}` : description,
-      shortcut: command.shortcut || null, cmd: command, contextual, matched: score, score: alias ? score * 14 : undefined,
+      shortcut: command.shortcut || null, cmd: command, contextual, relevance: Math.min(100, score + (contextual ? 12 : 0)),
       action: command.form && !command.quick ? "Open" : "Run", command: true, inline: true, run: () => this.runCommand(command) };
   }
 
-  /** In All: only strong command and setting matches join the results. */
-  commandRows(text) {
-    if (!text) return [];
-    const commands = this.paletteCommands();
-    return rankCommands(text, { commands, threshold: 62 }).slice(0, 4).map(entry => this.commandRow(entry.command, entry));
+  /** Every command and setting for `text`, best first: the selection,
+   * pins, recent use and what you chose before add weight. Worked out once
+   * per query (Best Match and the list share it). */
+  rankedCommands(text) {
+    if (this.ranked?.text === text) return this.ranked.rows;
+    const rows = rankCommands(text, { commands: this.commandList(), context: this.pctx, threshold: 45,
+      recent: this.private ? [] : lazy.LimaCommands.recent(), pinned: lazy.LimaCommands.pinned(), learned: this.learnedCommands(text) });
+    this.ranked = { text, rows };
+    return rows;
   }
 
-  /** ⌘K: every command, ranked; pinned, recent and fitting ones first when empty. */
-  paletteQuery(text, { mcpOnly = false } = {}) {
-    const commands = this.paletteCommands({ settings: !!text, mcpOnly });
+  /** Commands, settings and this site's settings ("meet camera") as rows
+   * that rank with tabs, history and notes in one list. */
+  commandRows(text) {
+    if (!text) return [];
+    const rows = this.rankedCommands(text).slice(0, 8).map(entry => this.commandRow(entry.command, entry));
+    const site = lazy.LimaSiteSettings.commands(this.win, text, { onLater: () => {
+      if (this.isOpen && !this.view && !this.expanded && !this.set?.frozen && this.text() === text) this.query();
+    } }).map(command => ({ ...this.commandRow(command), kind: "setting", valueLabel: command.valueLabel ?? null, relevance: 90 }));
+    return [...site, ...rows];
+  }
+
+  /** ">" (and @mcp): every command, ranked; pinned, recent and fitting ones
+   * first when nothing is typed. */
+  commandsQuery(text, { mcpOnly = false } = {}) {
+    const commands = this.commandList({ settings: !!text, mcpOnly });
     const recent = this.private ? [] : lazy.LimaCommands.recent();
     const pinned = lazy.LimaCommands.pinned();
     let sections;
@@ -1086,7 +1201,7 @@ class Panel {
       // "meet camera", "site settings": that site's permissions, first.
       if (!mcpOnly) {
         const site = lazy.LimaSiteSettings.commands(this.win, text, { onLater: () => {
-          if (this.isOpen && this.view && !this.expanded && this.text() === text) this.paletteQuery(text, { mcpOnly });
+          if (this.isOpen && this.view && !this.expanded && this.text() === text) this.commandsQuery(text, { mcpOnly });
         } }).map(command => ({ ...this.commandRow(command), valueLabel: command.valueLabel ?? null }));
         if (site.length) sections.unshift({ id: "site", title: "Site settings", items: site });
       }
@@ -1111,20 +1226,21 @@ class Panel {
     this.paint();
   }
 
-  /** Re-ranks the palette when commands change (an MCP catalog arrives). */
+  /** Ranks again when commands change (an MCP catalog arrives). */
   watchCommands() {
     if (this.unwatchCommands) return;
     this.unwatchCommands = lazy.LimaCommands.onChange(() => {
       this.win.clearTimeout(this.commandsTimer);
+      this.ranked = null;
       this.commandsTimer = this.win.setTimeout(() => {
-        if (this.isOpen && this.view && !this.expanded) this.paletteQuery(this.text(), { mcpOnly: this.view.mcpOnly });
+        if (this.isOpen && this.view && !this.view.calculator && !this.expanded) this.commandsQuery(this.text(), { mcpOnly: this.view.mcpOnly });
       }, 40);
     });
     this.win.addEventListener("unload", () => this.unwatchCommands(), { once: true });
   }
 
   /** The selection, the image under the pointer and the selected tabs, for
-   * ranking commands. Arrives a moment after the palette opens. */
+   * ranking commands. Arrives a moment after the panel opens. */
   async gatherContext(generation) {
     const gBrowser = this.win.gBrowser;
     const tab = gBrowser.selectedTab;
@@ -1133,8 +1249,8 @@ class Panel {
     const base = { url, tabs: gBrowser.selectedTabs?.length ?? 1, group };
     this.pctx = base;
     if (base.tabs > 1 || group) {
-      this.paintPaletteChip();
-      if (this.view && !this.expanded) this.paletteQuery(this.text(), { mcpOnly: this.view.mcpOnly });
+      this.paintContextChip();
+      this.contextArrived();
     }
     const notes = /^about:lima(?:$|[?#])/.test(url);
     if (!/^https?:/.test(url) && !notes) return;
@@ -1142,14 +1258,26 @@ class Panel {
     const page = await Promise.race([actor?.sendQuery("palette:context").catch(() => null), new Promise(resolve => this.win.setTimeout(resolve, 200))]);
     if (generation !== this.openGeneration || !this.isOpen || !page) return;
     this.pctx = { ...base, text: this.private ? "" : page.text ?? "", image: page.image ?? null };
-    this.paintPaletteChip();
-    if (this.view && !this.expanded) this.paletteQuery(this.text(), { mcpOnly: this.view.mcpOnly });
+    this.paintContextChip();
+    // Only a selection or an image changes what fits; a plain page adds nothing.
+    if (this.pctx.text?.trim() || this.pctx.image) this.contextArrived();
   }
 
-  /** Names the context the palette ranks by, with one-click removal. */
-  paintPaletteChip() {
+  /** The context changed what fits: rank again, unless you've started
+   * choosing (the rows you see stay put). */
+  contextArrived() {
+    this.ranked = null;
+    if (!this.isOpen || this.expanded || this.actionsFor) return;
+    if (this.view && !this.view.calculator) this.commandsQuery(this.text(), { mcpOnly: this.view.mcpOnly });
+    else if (!this.view && !this.set?.frozen) this.query();
+  }
+
+  /** Names the context commands rank by, with one-click removal. A chip
+   * for a page (setContext) wins: it's what was asked for. */
+  paintContextChip() {
     const doc = this.doc;
     const context = this.pctx;
+    if (this.context) return;
     const text = context?.text?.trim();
     const what = context?.image ? ["image", "Image under the pointer", decodeURIComponent(context.image.split("/").pop()?.split("?")[0] || context.image)]
       : text ? ["paragraph", "Selected text", text.length > 60 ? `${text.slice(0, 57)}…` : text]
@@ -1159,13 +1287,13 @@ class Panel {
     this.contextChip.replaceChildren(glyph(doc, what[0]), el(doc, "span", { text: what[1] }), el(doc, "strong", { text: what[2] }),
       el(doc, "button", { class: "lima-s-chip-remove", title: "Don't use", "aria-label": `Don't use the ${what[1].toLowerCase()}`,
         onmousedown: event => event.preventDefault(),
-        onclick: () => { this.pctx = { url: this.pctx?.url }; this.paintPaletteChip(); this.input.focus(); this.query(); } }, "×"));
+        onclick: () => { this.pctx = { url: this.pctx?.url }; this.ranked = null; this.paintContextChip(); this.input.focus(); this.query(); } }, "×"));
   }
 
   /** Runs a command: asks first when it needs confirmation, opens its form
    * when it needs input, otherwise runs it. */
   async runCommand(command, { values = null } = {}) {
-    if (!values) this.commandQuery = this.target === "commands" ? this.text() : null;
+    if (!values) this.commandQuery = this.text() || null;
     if (command.confirm && this.confirming?.id !== command.id) {
       const question = command.confirm(this.commandContext());
       if (!question) return this.flash("Nothing to do");
@@ -1261,16 +1389,18 @@ class Panel {
 
   /** What you chose after typing `text` before (on-device learning, when
    * it's on): boosts for that text, or {} while they're on their way (the
-   * palette ranks again when they arrive, if they change anything). */
+   * list ranks again when they arrive, if they change anything). */
   learnedCommands(text, { mcpOnly = false } = {}) {
-    if (this.private || !lazy.LimaLearning.enabled()) return {};
+    if (this.private || !text || !lazy.LimaLearning.enabled()) return {};
     if (this.commandLearning?.text === text) return this.commandLearning.boosts;
     this.commandLearning = { text, boosts: {} };
     lazy.LimaLearning.commandBoosts(this.win, text).then(boosts => {
       if (this.commandLearning?.text !== text) return;
       this.commandLearning.boosts = boosts;
-      if (Object.keys(boosts).length && this.isOpen && this.view && !this.expanded && this.text() === text &&
-        (this.target === "commands" || this.target === "mcp")) this.paletteQuery(text, { mcpOnly });
+      if (!Object.keys(boosts).length || !this.isOpen || this.expanded || this.text() !== text) return;
+      this.ranked = null;
+      if (this.view && (this.target === "commands" || this.target === "mcp")) this.commandsQuery(text, { mcpOnly });
+      else if (!this.view && !this.set?.frozen) this.query();
     });
     return {};
   }
@@ -1446,6 +1576,19 @@ class Panel {
     this.overrideWhere = null;
     const current = this.win.gBrowser.selectedTab;
     if (where === "mini") return lazy.LimaMini.open(url);
+    if (where === "glance" && !postData && this.win.gZenGlanceManager?.openGlance) {
+      // Glance over the page, growing from the middle of it.
+      const rect = this.win.gBrowser.selectedBrowser.getBoundingClientRect();
+      return this.win.gZenGlanceManager.openGlance({ url, triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+        clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 3, width: 0, height: 0 });
+    }
+    if (where === "split") {
+      const page = this.win.gBrowser.addTrustedTab(url, { postData, inBackground: true });
+      const split = this.win.gZenViewSplitter;
+      try { if (split?.canSplit !== false && split?.splitTabs?.([current, page], "vsep", 1)) return page; } catch {}
+      this.win.gBrowser.selectedTab = page;
+      return page;
+    }
     if (where === "here" && !background && !current.pinned && !current.hasAttribute("zen-essential")) {
       return this.win.openTrustedLinkIn(url, "current", { postData });
     }
@@ -1530,7 +1673,8 @@ class Panel {
     if (item.reading) actions.push({ key: "act:read", icon: "check", title: "Mark as Read", action: "Remove", inline: true,
       run: async () => { await lazy.LimaReading.markRead(item.reading.guid); this.actionsFor = null; this.flash("Marked as read"); this.query(); } });
     else if (item.browser) {
-      actions.push(where("Open in a new tab", "plus", "new"), where("Open in this tab", "tab", "here"), where("Open in the background", "tab", "new", true));
+      actions.push(where("Open in a new tab", "plus", "new"), where("Open in this tab", "tab", "here"), where("Open in Glance", "web", "glance"),
+        where("Open in split view", "split", "split"), where("Open in the background", "tab", "new", true));
       if (!this.private) actions.push(where("Open in Mini Lima", "web", "mini"));
     } else if (item.kind === "tab") {
       actions.push({ key: "act:switch", icon: "tab", title: "Switch to tab", action: "Switch", run: item.run });
@@ -1656,6 +1800,8 @@ class Panel {
     const kind = item.kind ?? item.key.split(":")[0];
     const title = el(doc, "span", { class: "lima-s-title" });
     if (item.parts) for (const part of item.parts) title.append(part.strong ? el(doc, "strong", { text: part.text }) : part.text);
+    // Why a place matched: your words, marked in its name.
+    else if (WORD_KINDS.has(kind) && item.why !== "meaning") title.append(...[this.highlight(String(item.title ?? ""), this.words(), { starts: true })].flat());
     else title.textContent = item.title;
     const tool = item.tool;
     const swatch = tool?.swatch ?? item.swatch;
@@ -1664,21 +1810,27 @@ class Panel {
     if (swatch) icon.style.background = swatch;
     if (item.suffix) title.append(el(doc, "span", { class: "lima-s-suffix", text: ` · ${item.suffix}` }));
     const expanded = this.expanded?.key === item.key;
+    // An open tab's picture, while its row is highlighted.
+    const thumb = selected && kind === "tab" && item.tab ? this.thumbnail(item) : null;
     const trailing = item.toggle !== undefined
       ? el(doc, "span", { class: "lima-s-switch", "data-on": String(!!item.toggle), "aria-hidden": "true" })
       : item.valueLabel ? el(doc, "span", { class: "lima-s-value", text: item.valueLabel })
-        : item.shortcut ? el(doc, "span", { class: "lima-s-shortcut", "aria-hidden": "true" }, el(doc, "kbd", { text: item.shortcut }))
+        : item.shortcut ? keycaps(doc, item.shortcut)
           : selected && !expanded ? el(doc, "span", { class: "lima-s-action", "aria-hidden": "true" }, el(doc, "kbd", { text: "↩" }), ` ${item.action ?? "Open"}`)
             : (item.when ?? item.lastUsed) && item.kind !== "tab" ? el(doc, "span", { class: "lima-s-when", text: ago(item.when ?? item.lastUsed) }) : null;
-    return el(doc, "div", { id: `lima-s-option-${index}`, class: `lima-s-row${tool ? " lima-s-tool" : ""}`,
+    // A favicon or app icon says what the place is; a small badge says what kind of result it is.
+    const badge = item.image && TYPE_BADGE[kind] ? el(doc, "span", { class: "lima-s-type" }, glyph(doc, TYPE_BADGE[kind])) : null;
+    return el(doc, "div", { id: `lima-s-option-${index}`, class: `lima-s-row${tool ? " lima-s-tool" : ""}${thumb ? " lima-s-has-thumb" : ""}`,
       role: "option", "aria-selected": String(selected), "data-key": item.key, "data-kind": kind,
       "aria-expanded": item.cmd?.form || (item.setting && item.toggle === undefined) ? String(expanded) : null,
       "aria-checked": item.toggle !== undefined ? String(!!item.toggle) : null,
       onmousemove: () => { if (this.selectedKey !== item.key) this.select(item.key); },
       onmousedown: event => { event.preventDefault(); this.activate(item); } },
-      el(doc, "span", { class: "lima-s-icon", "data-kind": kind }, icon),
+      el(doc, "span", { class: "lima-s-icon", "data-kind": kind, title: KIND_NAME[kind] ?? null }, icon, badge),
       el(doc, "span", { class: "lima-s-text" }, title,
+        item.why === "meaning" ? el(doc, "span", { class: "lima-s-why", title: "Found by what your words mean, on this Mac", text: "by meaning" }) : null,
         item.subtitle ? el(doc, "span", { class: "lima-s-sub" }, this.highlight(item.subtitle, item.highlights)) : null),
+      thumb,
       trailing,
       item.closeTab ? el(doc, "button", { type: "button", class: "lima-s-close", title: "Close tab (⌘⌫)", "aria-label": `Close ${item.title}`,
         onmousedown: event => { event.preventDefault(); event.stopPropagation(); this.closeTab(item); } }, "×") : null);
@@ -1747,24 +1899,68 @@ class Panel {
     } else if (this.actionsFor) {
       parts.push(hint("↑↓", "Navigate"), hint("↩", item?.action ?? "Choose"), hint("esc", "Back"));
     } else {
-      if (this.items.length > 1) parts.push(hint("↑↓", "Navigate"));
+      // A page: where else it can open, in place of the general keys.
+      const page = this.opensPage(item);
+      if (this.items.length > 1 && !page) parts.push(hint("↑↓", "Navigate"));
       // A row that only says something (an empty list) offers no ↩.
       if (item && !item.info) parts.push(hint("↩", item.action ?? "Open"));
-      if (item?.cmd?.openFull) parts.push(hint("⌘↩", "Full tool"));
-      if (item?.kind === "tab" && /^https?:/.test(item.url ?? "")) parts.push(hint("⌥↩", "New tab"));
+      if (page) parts.push(hint("⌘↩", "Glance"), hint("⇧↩", "Split"), hint("⌥↩", "New tab"));
+      else if (item?.cmd?.openFull) parts.push(hint("⌘↩", "Full tool"));
       if (item?.closeTab) parts.push(hint("⌘⌫", "Close tab"));
       if (!this.view) parts.push(hint("⇥", "Scope"));
       if (item && (item.browser || item.kind === "tab" || item.cmd || item.setting)) parts.push(hint("→", "More"));
-      parts.push(hint("esc", "Close"));
+      if (!page) parts.push(hint("esc", "Close"));
       if (this.hidden) parts.push(el(doc, "span", { class: "lima-s-more-hint" }, `${this.hidden} more ↓`));
     }
     this.foot.replaceChildren(...parts);
   }
 
-  highlight(subtitle, words) {
+  /** The words typed, for marking them in results. */
+  words() {
+    const text = this.text();
+    if (this.wordsFor?.text !== text) this.wordsFor = { text, words: text.match(/[\p{L}\p{N}]{2,}/gu) ?? [] };
+    return this.wordsFor.words;
+  }
+
+  /** A small picture of an open tab: Firefox's tab-preview capture for a
+   * loaded tab, the picture Lima kept for an unloaded one. Kept for a
+   * minute; never in private windows or for pages Rewind won't picture. */
+  thumbnail(item) {
+    const tab = item.tab;
+    const url = lazy.tabURL(tab) ?? "";
+    if (this.private || !/^https?:/.test(url) || !lazy.thumbnailAllowed(url)) return null;
+    const cached = this.thumbs?.get(tab);
+    const node = el(this.doc, "span", { class: "lima-s-thumb", "aria-hidden": "true" });
+    if (cached?.url === url && Date.now() - cached.at < 60_000) {
+      if (!cached.picture) return null;
+      // Rows are drawn afresh each time, so the one picture moves to the new row.
+      node.append(cached.picture);
+      return node;
+    }
+    this.thumbs ??= new WeakMap();
+    const entry = { url, at: Date.now(), picture: null };
+    this.thumbs.set(tab, entry);
+    (async () => {
+      if (tab.hasAttribute("pending")) {
+        const data = await lazy.cachedPicture(this.win, tab);
+        if (data) entry.picture = el(this.doc, "img", { src: data, alt: "" });
+      } else {
+        const canvas = this.doc.createElementNS(HTML, "canvas");
+        canvas.width = 192;
+        canvas.height = 120;
+        if (await lazy.PageThumbs.captureTabPreviewThumbnail(tab.linkedBrowser, canvas)) entry.picture = canvas;
+      }
+    })().catch(() => {}).finally(() => {
+      if (entry.picture && this.isOpen && this.selectedKey === item.key && !this.actionsFor) this.paint();
+    });
+    return null;
+  }
+
+  highlight(subtitle, words, { starts = false } = {}) {
     if (!words?.length) return subtitle;
     const escaped = words.slice(0, 20).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-    const pattern = new RegExp(`(${escaped.join("|")})`, "giu");
+    // `starts`: only where a word begins (a name), not inside one.
+    const pattern = new RegExp(`${starts ? "(?<![\\p{L}\\p{N}])" : ""}(${escaped.join("|")})`, "giu");
     return subtitle.split(pattern).map((part, index) =>
       index % 2 ? el(this.doc, "mark", { text: part }) : part);
   }
@@ -1777,6 +1973,19 @@ class Panel {
       const count = this.items.length;
       this.live.textContent = text ? `${count} result${count === 1 ? "" : "s"}` : count ? `${count} recent` : EMPTY_HINT;
     }, 450);
+  }
+
+  /** A row that opens a web page: a site, a search, history or an open tab. */
+  opensPage(item) {
+    return !!item && !item.info && (item.browser || (item.kind === "tab" && /^https?:/.test(item.url ?? "")));
+  }
+
+  /** `item` opened somewhere else: "new", "glance" or "split". An open tab
+   * opens its address there (⌥↩ "even for a page that's already open"). */
+  openElsewhere(item, where) {
+    this.overrideWhere = where;
+    if (item.kind === "tab") this.activate({ ...item, browser: true, run: () => this.openURL(item.url) });
+    else this.activate(item);
   }
 
   /** Closes a tab from its row and keeps the panel and selection near it. */
@@ -1860,6 +2069,10 @@ class Panel {
       // ⌘↩ on a command: its full panel or tool.
       event.preventDefault();
       this.openFull(item.cmd ?? { id: `setting:${item.setting.id}`, setting: item.setting });
+    } else if (event.key === "Enter" && event.metaKey !== event.shiftKey && !event.altKey && this.opensPage(item)) {
+      // ⌘↩ opens a page in Glance, ⇧↩ in split view beside this one.
+      event.preventDefault();
+      this.openElsewhere(item, event.metaKey ? "glance" : "split");
     } else if (event.key === "Enter" && event.metaKey && event.shiftKey) {
       // ⌘⇧↩ opens a browser result in the background.
       event.preventDefault();
@@ -1882,12 +2095,10 @@ class Panel {
       if (this.expanded) this.collapse();
       const previous = this.items[Math.max(0, index - 1)]?.key;
       if (previous) this.select(previous);
-    } else if (event.key === "Enter" && event.altKey && !event.metaKey && (item?.browser || (item?.kind === "tab" && /^https?:/.test(item.url ?? "")))) {
+    } else if (event.key === "Enter" && event.altKey && !event.metaKey && this.opensPage(item)) {
       // ⌥↩ opens a new tab, even for a page that's already open.
       event.preventDefault();
-      this.overrideWhere = "new";
-      if (item.kind === "tab") this.activate({ ...item, browser: true, run: () => this.openURL(item.url) });
-      else this.activate(item);
+      this.openElsewhere(item, "new");
     } else if (event.key === "Enter") {
       event.preventDefault();
       if (this.confirming) { this.runCommand(this.confirming); return; }
@@ -2013,13 +2224,7 @@ export const LimaSearchPanel = {
     panels.get(win).open(initial, options);
   },
 
-  /** ⌘K (LimaShortcuts): commands, or closes them when they're showing. */
-  toggleCommands(win) {
-    const panel = panels.get(win);
-    if (panel?.isOpen && panel.target === "commands") panel.close();
-    else this.open(win, "", { target: "commands" });
-  },
-
+  /** ⌘K (LimaShortcuts): Lima Search, the same panel as ⌘T, or closes it. */
   toggle(win) {
     const panel = panels.get(win);
     if (panel?.isOpen) panel.close();
@@ -2032,8 +2237,8 @@ export const LimaSearchPanel = {
   /** The window's panel, for tests (settings_controls.py). */
   panelFor(win) { return panels.get(win) ?? null; },
 
-  /** Lima Search as the address bar: ⌘L and clicks on Zen's URL bar open it
-   * with the current address selected, opening pages in this tab. */
+  /** ⌘L and clicks on Zen's address field: Lima Search with the current
+   * address selected, opening pages in this tab. */
   openAddress(win) {
     const url = win.gBrowser.selectedBrowser?.currentURI?.spec ?? "";
     this.open(win, /^https?:/i.test(url) ? url : "", { mode: "here" });
@@ -2042,28 +2247,26 @@ export const LimaSearchPanel = {
   installAddressBar(win) {
     if (win.limaAddressBar) return;
     win.limaAddressBar = true;
-    const enabled = () => Services.prefs.getBoolPref("lima.search.replaceAddressBar", false);
+    const enabled = usesLimaSearch;
     const original = win.openLocation?.bind(win);
-    // Override: opt-in only (Settings → Browsing, off by default); otherwise Firefox's ⌘L runs unchanged.
+    // Override: ⌘L opens Lima Search, one surface for ⌘T, ⌘K, ⌘L and ⌘Space (decided 2026-12-04);
+    // Settings → Browsing → Advanced gives ⌘L back to Zen's address field.
     win.openLocation = (...args) => {
       if (!enabled()) return original?.(...args);
       LimaSearchPanel.openAddress(win);
       return undefined;
     };
+    // A click on the address itself opens Lima Search too. The buttons in
+    // the field (site controls, translation, reader view) keep their clicks,
+    // and Firefox focusing the field on its own (a blank tab) is left alone.
     const urlbar = win.document.getElementById("urlbar");
     const take = event => {
-      if (!enabled() || event.button > 0) return;
+      if (!enabled() || event.button > 0 || !event.target.closest?.(".urlbar-input-box, #urlbar-input")) return;
       event.preventDefault();
       event.stopPropagation();
       LimaSearchPanel.openAddress(win);
     };
     urlbar?.addEventListener("mousedown", take, true);
-    // Anything else that focuses the address bar (Tab, extensions) lands in Search.
-    win.gURLBar?.inputField?.addEventListener("focus", () => {
-      if (!enabled()) return;
-      win.gURLBar.blur();
-      LimaSearchPanel.openAddress(win);
-    });
   },
 
   /** A global shortcut you pressed (the runtime's `ui.*Open` events). */
@@ -2082,8 +2285,11 @@ export const LimaSearchPanel = {
   },
 
   /** ⌘T and Zen's "New Tab" become Lima Search. Pressing ⌘T again while it
-   * is open keeps the query and focuses the input. */
+   * is open keeps the query and focuses the input. ⌘K, ⌘L and ⌘Space open
+   * the same panel. */
   install(win) {
+    // Lima 6.1's opt-ins for ⌘T and ⌘L are the default now.
+    for (const old of ["lima.search.replaceAddressBar", "lima.search.replaceNewTab"]) Services.prefs.clearUserPref(old);
     this.installAddressBar(win);
     CalculatorHistory.watchHistoryClears();
     // Build the panel and load the command list while the window is idle,
@@ -2123,11 +2329,11 @@ export const LimaSearchPanel = {
     const ui = win.gZenUIManager;
     if (!ui?.handleNewTab || ui.limaWrapped) return;
     const original = ui.handleNewTab.bind(ui);
-    // Override: opt-in only (lima.search.replaceNewTab, off by default); otherwise Zen's ⌘T runs unchanged.
+    // Override: ⌘T and Zen's New Tab open Lima Search, and a page you choose opens in a new tab
+    // (one surface, decided 2026-12-04); Settings → Browsing → Advanced gives ⌘T back to Zen.
     ui.handleNewTab = (...args) => {
       const [werePassedURL, searchClipboard, where, forceUpstream, closeToken] = args;
-      if (!werePassedURL && !searchClipboard && where === "tab" && !forceUpstream && !closeToken &&
-          Services.prefs.getBoolPref("lima.search.replaceNewTab", false)) {
+      if (!werePassedURL && !searchClipboard && where === "tab" && !forceUpstream && !closeToken && usesLimaSearch()) {
         LimaSearchPanel.open(win);
         return true;
       }

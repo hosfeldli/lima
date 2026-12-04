@@ -1,4 +1,4 @@
-/* The command registry behind ⌘K and universal search. Pure (no Gecko
+/* The command registry behind Lima Search (⌘T, ⌘K, ⌘L, ⌘Space). Pure (no Gecko
  * APIs), so `browser/tests` runs it in Node. Chrome code registers through
  * resource://lima/LimaCommands.sys.mjs, which re-exports this module and
  * adds Lima's built-in commands; import this module only by that URL or
@@ -25,6 +25,7 @@
  *     run: async (ctx, values) => result,
  *     openFull: (ctx, values) => {},    // ⌘Return: the full panel or tool
  *     suffix: "GitHub",                 // quiet suffix ("Create Issue · GitHub")
+ *     leadsFor: ["tutorial"],           // words that put it in row one
  *   });
  *
  * `run` returns nothing (the palette closes), or one of
@@ -166,6 +167,55 @@ export function rankCommands(query, { commands, context = null, recent = [], pin
 const GROUP_BONUS = { Tabs: 4, Notes: 3, Window: 2 };
 
 const CONTEXT_TITLES = { image: "For this image", text: "For the selection", group: "For the selected tabs", tabs: "For the selected tabs", page: "For this page" };
+
+/** The command that takes row one in Lima Search, ahead of searching the web,
+ * or null. Commands rank by how well their name matches, so "clear all" puts
+ * Clear All Tabs first: the title is what you typed or starts with it, or a
+ * phrase it's known by (an alias of two words or more) is exactly that. A
+ * command's `leadsFor` words ("tutorial", "help") make it first for them
+ * too, and their start from three letters. A setting leads only when its
+ * name is exactly what you typed. `ranked` is rankCommands' output. */
+export function leadingCommand(text, ranked) {
+  const typed = String(text ?? "").trim().toLowerCase();
+  if (typed.length < 3) return null;
+  for (const row of ranked) {
+    const words = row.command.leadsFor ?? [];
+    if (words.some(word => word === typed || (typed.length >= 3 && word.startsWith(typed)))) return row;
+  }
+  let best = null;
+  for (const row of ranked) {
+    const { command, score, alias } = row;
+    // The title itself, even when an alias matched better ("translate" is
+    // also an alias of Translate This Page).
+    const title = matchScore(typed, command.title);
+    const strong = command.setting ? title === 100
+      : title >= 80 || (score === 100 && !!alias && /\s/.test(alias));
+    if (strong && (!best || row.weight > best.weight)) best = row;
+  }
+  return best;
+}
+
+/** Lima Search with nothing typed, at most `limit` rows: commands that fit
+ * the selection (at most four, under their own heading), then pinned and
+ * recent commands and recent destinations together. Destinations come
+ * first, newest first, and leave room for at least two commands when there
+ * are any. Each command appears once. Returns { suggested, recent }, where
+ * `recent` holds { destination } or { command } entries. */
+export function emptyRows({ commands = [], destinations = [], context = null, recent = [], pinned = [], limit = 8 } = {}) {
+  const byId = new Map(commands.map(command => [command.id, command]));
+  const used = new Set();
+  const kinds = contextKinds(context);
+  const strongest = ["image", "text", "tabs", "group"].find(kind => kinds.has(kind));
+  const fit = command => { try { return Number(command.fits?.(context)) || 0; } catch { return 0; } };
+  const suggested = strongest ? commands.filter(command => command.contexts.includes(strongest))
+    .sort((a, b) => fit(b) - fit(a) || (a.order ?? 50) - (b.order ?? 50) || a.title.localeCompare(b.title)).slice(0, 4) : [];
+  for (const command of suggested) used.add(command.id);
+  const own = [...pinned, ...recent].map(id => byId.get(id)).filter(command => command && !used.has(command.id) && used.add(command.id));
+  const room = Math.max(0, limit - suggested.length);
+  const places = destinations.slice(0, Math.max(0, room - Math.min(2, own.length)));
+  const rows = [...places.map(destination => ({ destination })), ...own.slice(0, room - places.length).map(command => ({ command }))];
+  return { suggested, recent: rows };
+}
 
 /** The palette with nothing typed: pinned, then recent, then what fits the
  * context, then everything else by group. Each command appears once. */

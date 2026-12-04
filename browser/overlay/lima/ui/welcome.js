@@ -1,24 +1,13 @@
-import { bridge, el, errorText, icon, limaMark, setPage } from "./lib.js";
+import { bridge, el, errorText, limaMark, setPage } from "./lib.js";
 import { companion } from "./companion.js";
 import { importChooser } from "./import.js";
 
-/* The walkthrough: three screens, under a minute. Welcome (with Pip),
- * Import (bookmarks, skippable) and Start Browsing (what makes Lima
- * different, and a quiet default-browser checkbox). */
+/* The walkthrough: two screens, under a minute. Welcome (with Pip) and
+ * Import (bookmarks, skippable, with a quiet default-browser checkbox).
+ * Start Browsing then shows the Welcome Tour as coach marks on the real
+ * sidebar, broom and Lima Search (LimaTour), instead of more pages. */
 
-const STEPS = ["welcome", "bookmarks", "start"];
-
-// What Start Browsing shows. Each line is true of this build.
-const HIGHLIGHTS = [
-  { icon: "folder", title: "A sidebar that stays tidy",
-    text: "Folders and pinned tabs stay. Everything else is a temporary tab: Clear All closes them, and the broom closes duplicates and groups the rest. Both undo." },
-  { icon: "search", title: "⌘K for everything",
-    text: "Every command, setting and tool in one list. ⌘T opens a new tab." },
-  { icon: "notebook", title: "A Notebook at hand",
-    text: "⌥⌘N writes a Quick Note. ⌥⌘S saves the page or your selection to the Notebook." },
-  { icon: "history", title: "A timeline of your browsing",
-    text: "History, recently closed and cleared tabs in one place: History → Browsing Rewind." },
-];
+const STEPS = ["welcome", "bookmarks"];
 
 export function renderWelcome(app) {
   setPage("Welcome to Lima");
@@ -47,38 +36,21 @@ export function renderWelcome(app) {
       actions(next("Get Started"))),
 
     bookmarks: () => {
-      const skip = el("button", { type: "button", class: "ghost", onclick: () => go(index + 1) }, "Skip");
-      const onward = next();
-      onward.hidden = !imported;
-      const chooser = importChooser({ onImported: result => {
-        if (!result.added) return;
-        imported = true;
-        skip.hidden = true;
-        onward.hidden = false;
-      } });
-      chooser.addEventListener("import-undone", () => { imported = false; skip.hidden = false; onward.hidden = true; });
-      return el("section", { class: "welcome-screen welcome-import" },
-        heading("Bring your bookmarks"),
-        lede("Each browser’s bookmarks go into a folder of their own. Nothing changes in the other browser."),
-        chooser,
-        actions(back(), el("span", { class: "spacer" }), skip, onward));
-    },
-
-    start: () => {
       const makeDefault = el("input", { type: "checkbox", id: "welcome-default" });
       const defaultRow = el("label", { class: "welcome-default", for: "welcome-default", hidden: true }, makeDefault, "Make Lima your default browser");
       bridge.browser("welcomeDefaultStatus", {}).then(isDefault => { defaultRow.hidden = !!isDefault; }).catch(() => {});
+      // Start Browsing finishes here; the tour then points at the real controls.
       const start = el("button", { type: "button", class: "primary welcome-next", onclick: async () => {
         start.disabled = true;
         try { await bridge.browser("finishWelcome", { makeDefault: makeDefault.checked }); }
         catch (error) { status.textContent = errorText(error); start.disabled = false; }
       } }, "Start Browsing");
-      return el("section", { class: "welcome-screen welcome-start" },
-        heading("Ready when you are"),
-        el("ul", { class: "welcome-highlights" }, HIGHLIGHTS.map(item => el("li", {},
-          el("span", { class: "welcome-highlight-icon" }, icon(item.icon)),
-          el("div", {}, el("strong", { text: item.title }), el("p", { text: item.text }))))),
-        el("p", { class: "welcome-note", text: "⌘Space can open a new tab too, once you change Spotlight’s shortcut in System Settings → Keyboard." }),
+      const chooser = importChooser({ onImported: result => { if (result.added) imported = true; } });
+      chooser.addEventListener("import-undone", () => { imported = false; });
+      return el("section", { class: "welcome-screen welcome-import" },
+        heading("Bring your bookmarks"),
+        lede("Each browser’s bookmarks go into a folder of their own. Nothing changes in the other browser. You can skip this."),
+        chooser,
         actions(back(), el("span", { class: "spacer" }), defaultRow, start));
     },
   };

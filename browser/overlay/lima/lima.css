@@ -717,8 +717,6 @@
 .lima-s-title { font-size: 13px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
 .lima-s-sub { font-size: 11.5px; color: var(--lima-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1 1 0; }
 .lima-s-action { flex: none; display: flex; align-items: center; gap: 5px; color: var(--lima-ink-2); font-size: 11.5px; }
-.lima-s-more .lima-s-title { color: var(--lima-ink-2); }
-.lima-s-more .lima-s-icon { rotate: 90deg; }
 .lima-s-empty { padding: 14px 15px 10px; color: var(--lima-ink-3); }
 .lima-s-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
@@ -762,8 +760,7 @@
 .lima-s-status-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .lima-s-status-copy > strong { font-weight: 600; }
 .lima-s-status-copy > span { color: var(--lima-ink-2); overflow-wrap: anywhere; }
-.lima-s-status-actions, .lima-s-answer-actions { display: flex; gap: 6px; flex: none; }
-.lima-s-answer-actions[hidden] { display: none; }
+.lima-s-status-actions { display: flex; gap: 6px; flex: none; }
 .lima-s-button {
   appearance: none;
   height: 26px;
@@ -778,16 +775,6 @@
 .lima-s-button.primary { background: var(--lima-accent); border-color: var(--lima-accent); color: var(--lima-accent-contrast); }
 .lima-s-button:focus-visible { outline: 2px solid var(--lima-accent); outline-offset: 1px; }
 
-/* An inline answer replaces the results and scrolls inside the panel. */
-.lima-s-answer { display: flex; flex-direction: column; gap: 8px; min-height: 0; padding: 10px 15px 6px; }
-.lima-s-answer-question { font-weight: 500; color: var(--lima-ink-2); font-size: 12px; }
-.lima-s-answer-text { max-height: calc(65vh - 150px); overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.5; min-height: 20px; }
-.lima-s-answer-text:focus-visible { outline: 2px solid var(--lima-accent); outline-offset: 2px; }
-.lima-s-answer-text:empty::before { content: "…"; color: var(--lima-ink-3); }
-.lima-s-answer-text[data-tone="bad"] { color: var(--lima-ink-2); }
-.lima-s-answer-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.lima-s-answer-meta { flex: 1; color: var(--lima-ink-3); font-size: 11.5px; }
-.lima-s-disclaimer { margin: 8px 0 0; color: var(--lima-ink-3); font-size: 10.5px; }
 #lima-search-foot {
   display: flex;
   align-items: center;
@@ -809,7 +796,7 @@
   padding-top: max(56px, 16vh);
   background: color-mix(in srgb, black var(--lima-search-dim, 0%), transparent);
 }
-/* Search (⌘T) and the command palette (⌘K) share one 560 px panel. */
+/* Lima Search: one 560 px panel for ⌘T, ⌘K, ⌘L and ⌘Space. */
 #lima-search {
   box-sizing: border-box;
   width: min(560px, 100%);
@@ -877,8 +864,6 @@
 .lima-s-tool .lima-s-title { font-size: 22px; font-weight: 600; letter-spacing: -.01em; font-variant-numeric: tabular-nums; max-width: 100%; }
 .lima-s-swatch { width: 18px; height: 18px; border-radius: 5px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .15); }
 .lima-s-reserve { flex: none; }
-.lima-s-context-hint { display: flex; align-items: center; gap: 6px; padding: 8px 10px 0; color: var(--lima-ink-3); font-size: 11.5px; }
-.lima-s-context-hint .lima-s-glyph { width: 12px; height: 12px; }
 /* Close a tab from its row: shows on hover or selection. */
 .lima-s-close {
   appearance: none; display: grid; place-items: center; flex: none; width: 22px; height: 22px; margin-inline-end: -4px;
@@ -988,23 +973,116 @@
 .lima-s-result-tree .number, .lima-s-result-tree .boolean, .lima-s-result-tree .null { color: var(--lima-ink-2); }
 .lima-s-result-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 #lima-search ::selection { background: color-mix(in srgb, var(--lima-focus, var(--lima-accent)) 28%, transparent); }
-/* Quick answers: Markdown, streamed in place. */
-.lima-s-answer { padding: 12px 10px 4px; }
-.lima-s-answer-head { display: flex; align-items: center; gap: 7px; color: var(--lima-ink-2); }
-.lima-s-answer-head .lima-s-glyph { width: 13px; height: 13px; flex: none; color: var(--lima-accent); }
-.lima-s-answer-text { white-space: normal; max-height: 360px; }
-.lima-s-md > :first-child { margin-top: 0; }
-.lima-s-md p, .lima-s-md ul, .lima-s-md ol, .lima-s-md pre { margin: 0 0 8px; }
-.lima-s-md ul, .lima-s-md ol { padding-inline-start: 20px; }
-.lima-s-md .lima-s-md-h { font-weight: 650; }
-.lima-s-md code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 4px; border-radius: 4px; background: var(--lima-surface, var(--lima-hover)); }
-.lima-s-md pre { font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 8px 10px; border-radius: 8px; background: var(--lima-surface, var(--lima-hover)); overflow-x: auto; white-space: pre; }
 /* The footer names only what the selection can do. */
 #lima-search-foot { height: 30px; gap: 14px; padding: 0 16px; background: transparent; border-top: 1px solid color-mix(in srgb, var(--lima-line) 70%, transparent); }
 #lima-search-foot:empty { display: none; }
 #lima-search-foot > span:last-child { margin-inline-start: auto; }
 #lima-search-foot kbd { background: var(--lima-bg); }
 @media (prefers-reduced-motion: reduce) { .lima-s-close { transition: none; } #lima-search { animation: none; } }
+
+/* Richer rows: what kind each result is, why it matched, an open tab's
+   picture while it's highlighted, and answers as a small card. */
+.lima-s-icon { position: relative; }
+.lima-s-type {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  display: grid;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  background: var(--lima-bg);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--lima-line) 80%, transparent);
+  color: var(--lima-ink-3);
+}
+.lima-s-icon .lima-s-type .lima-s-glyph { width: 8px; height: 8px; }
+.lima-s-title mark { background: transparent; color: inherit; font-weight: 650; }
+.lima-s-why {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--lima-surface, var(--lima-hover));
+  color: var(--lima-ink-3);
+  font-size: 10.5px;
+  line-height: 16px;
+}
+.lima-s-row.lima-s-has-thumb { height: 56px; }
+.lima-s-thumb {
+  flex: none;
+  width: 64px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--lima-surface, var(--lima-hover));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lima-line) 80%, transparent);
+}
+.lima-s-thumb > :is(canvas, img) { display: block; width: 100%; height: 100%; object-fit: cover; }
+.lima-s-row.lima-s-tool {
+  margin: 4px 0;
+  border-radius: var(--lima-radius-sheet);
+  background: var(--lima-surface, var(--lima-hover));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lima-line) 70%, transparent);
+}
+.lima-s-row.lima-s-tool[aria-selected="true"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lima-ink) 25%, transparent); }
+
+/* ── Welcome Tour: coach marks on the real controls (LimaTour) ─────────── */
+#lima-tour, #lima-tour-leaving {
+  position: fixed;
+  inset: 0;
+  z-index: 2147482990;
+  pointer-events: none;
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
+  color: var(--lima-fg);
+}
+#lima-tour[hidden] { display: none; }
+/* The control in a clear window, the rest dimmed slightly. */
+.lima-tour-spot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: var(--lima-radius-sheet);
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--lima-fg) 35%, transparent), 0 0 0 100vmax var(--lima-scrim);
+}
+#lima-tour[data-center] .lima-tour-spot { width: 0; height: 0; box-shadow: 0 0 0 100vmax var(--lima-scrim); }
+.lima-tour-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 300px;
+  box-sizing: border-box;
+  padding: 14px 16px 12px;
+  border-radius: var(--lima-panel-radius);
+  border: 1px solid var(--lima-border);
+  background: var(--lima-bg);
+  box-shadow: var(--lima-overlay-shadow);
+  pointer-events: auto;
+}
+#lima-tour[data-glide] :is(.lima-tour-spot, .lima-tour-card) {
+  transition: transform var(--lima-tour-glide, 220ms) var(--lima-tour-ease, ease), width var(--lima-tour-glide, 220ms) var(--lima-tour-ease, ease),
+    height var(--lima-tour-glide, 220ms) var(--lima-tour-ease, ease);
+}
+.lima-tour-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.lima-tour-count { color: var(--lima-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.lima-tour-title { margin: 0 0 6px; font-size: 15px; font-weight: 650; letter-spacing: -.005em; }
+.lima-tour-lines { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; color: var(--lima-secondary); }
+.lima-tour-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
+.lima-tour-card button {
+  appearance: none;
+  height: 26px;
+  padding: 0 12px;
+  border-radius: var(--lima-radius);
+  border: 1px solid var(--lima-border);
+  background: transparent;
+  color: var(--lima-fg);
+  font: 500 12px -apple-system, sans-serif;
+}
+.lima-tour-card button[hidden] { display: none; }
+.lima-tour-card button:hover { background: var(--lima-state-hover); }
+.lima-tour-card button:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
+.lima-tour-card .lima-tour-next { background: var(--lima-accent); border-color: var(--lima-accent); color: var(--lima-accent-contrast); }
+.lima-tour-card .lima-tour-next:hover { background: var(--lima-accent-hover); }
+.lima-tour-card .lima-tour-skip { height: 20px; padding: 0 6px; border: 0; color: var(--lima-muted); font-size: 11px; }
 
 /* Menu icons (icons/menu) take their item's text colour, so they match the
    menu in any theme, and when pointed at or disabled. */
