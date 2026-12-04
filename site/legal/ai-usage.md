@@ -8,6 +8,7 @@ Lima has no built-in AI. It doesn't run models or agents, and nothing in Lima se
 Connecting apps is off until you turn on "Let apps connect to Lima" in Settings → Integrations. An app such as Claude, Codex, OpenCode or Cursor then connects on your Mac. Lima can add itself to the app's MCP settings for you (Connect), after backing the file up.
 
 - **You sign off once per app.** When you connect an app, Lima shows what it will be able to do (see your tabs and read their pages; read, create and change notes, canvases and research boards; organize, open, close and move tabs; use bookmarks, history, clipboard text and utilities) and what it never can. After you allow it, the app works without asking again, including while Lima is in the background, until you turn it off. You can take back any one kind of access in Settings → Privacy & Security.
+- **The sign-off belongs to the genuine app.** Lima checks the code signature of the program that starts its connection. Your sign-off lasts only while the app connects as a program signed by its developer (Anthropic for Claude, OpenAI for Codex, and so on), and by the same developer as when you allowed it. A program Lima can't verify, such as a command-line tool run through Node, or a copy signed by someone else, is asked once each time it connects, and that answer lasts only until it disconnects. Lima asks when you're in Lima, never while you're in another app.
 - **Some things are never available.** No sign-off, setting or automation can give an app your passwords, cookies, private windows, shell commands, Lima's settings or updates.
 - **Bulk closes are shown first.** Closing many tabs at once shows you what will change before it happens.
 - **You can see and undo what happened.** Lima logs every call for 30 days (time, tool, target and result), with Undo for changes that can be reversed, such as closed tabs or a changed note or canvas.
@@ -31,6 +32,6 @@ Web pages and notes can contain text written to manipulate AI. An app that reads
 Report a way an app got access you didn't grant to lima.issues@gmail.com, under the Vulnerability Disclosure Policy.
 
 ## Change history
-- **December 3, 2026 (Lima 6.1).** One sign-off per app instead of a request for each kind of access; one-click Connect for Claude, Codex, OpenCode and Cursor; apps can build canvases and research boards. Lima no longer adds connections to other MCP servers.
+- **December 3, 2026 (Lima 6.1).** Each app's sign-off is tied to its developer's code signature; unsigned programs are asked once per connection. One sign-off per app instead of a request for each kind of access; one-click Connect for Claude, Codex, OpenCode and Cursor; apps can build canvases and research boards. Lima no longer adds connections to other MCP servers.
 - **December 2, 2026 (Lima 6).** Replaces the AI Usage Policy. Lima no longer runs AI agents; this policy now covers apps and MCP servers you choose to connect.
 - **November 26, 2026.** The AI Usage Policy for Lima 5's built-in agents.

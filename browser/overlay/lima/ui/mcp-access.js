@@ -77,10 +77,13 @@ export function appAccessSettings() {
     let state;
     if (connection && !connection.enabled) state = "Turned off";
     else if (found?.connected && signedOff) state = connection.live ? "Connected now" : connection.lastSeen > connection.signedOff ? `Connected · last used ${relativeTime(connection.lastSeen)}` : "Connected";
+    else if (connection?.sessionOnly) state = "Connected now · this session only";
     else if (found?.connected) state = "Added, waiting for your OK";
     else if (connection && signedOff) state = connection.live ? "Connected now" : `Last used ${relativeTime(connection.lastSeen)}`;
     else if (connection) state = "Asked to connect";
     else state = "Not connected";
+    // Who signed the program Lima allowed; unsigned callers are asked each session.
+    if (signedOff && connection.signer) state += ` · signed by ${connection.signer}`;
 
     if (connection) {
       const allowed = el("input", { type: "checkbox", checked: connection.enabled, "aria-label": `Allow ${name}` });
@@ -98,7 +101,7 @@ export function appAccessSettings() {
 
     if (found && !found.connected) actions.append(el("button", { class: "primary", "data-client": id, onclick: () => connect() }, "Connect…"));
     if (found?.connected) actions.append(el("button", { class: "ghost", "data-client": id, onclick: event => disconnect(event.target) }, "Disconnect"));
-    if (connection && connection.enabled && !signedOff && (!found || found.connected)) {
+    if (connection && connection.enabled && !signedOff && !connection.sessionOnly && (!found || found.connected)) {
       actions.append(el("button", { class: "primary", onclick: () => allow() }, "Allow…"));
     }
     if (connection) {

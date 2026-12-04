@@ -331,6 +331,11 @@ actor MCPAccess {
         return connections.values.sorted { $0.lastSeen > $1.lastSeen }.map { ($0, live.contains($0.id)) }
     }
 
+    /// Apps allowed for a live session only (their program isn't verified).
+    func sessionOnly() -> Set<String> {
+        Set(sessionSignOffs.compactMap { sessions[$0] })
+    }
+
     /// The one switch: off revokes every grant and ends live sessions now;
     /// on lets the app connect again, with nothing granted.
     /// Returns the socket connections to close.
@@ -521,9 +526,10 @@ extension Runtime {
         register("mcp.access.connections") { [unowned self] _, context in
             try Self.requireLocalSettings(context)
             let grants = await self.mcpAccess.grants()
+            let sessionOnly = await self.mcpAccess.sessionOnly()
             return .array(await self.mcpAccess.list().map { item in
                 .object(["id": .string(item.connection.id), "name": .string(item.connection.name), "enabled": .bool(item.connection.enabled),
-                         "live": .bool(item.live), "lastSeen": .number(item.connection.lastSeen),
+                         "live": .bool(item.live), "sessionOnly": .bool(sessionOnly.contains(item.connection.id)), "lastSeen": .number(item.connection.lastSeen),
                          "signedOff": item.connection.signedOffAt.map(JSONValue.number) ?? .null,
                          "signer": item.connection.signer?.team.map { .string(MCPCaller.developer(team: $0)) } ?? .null,
                          "grants": .number(Double(grants.filter { $0.grant.connection == item.connection.id }.count))])

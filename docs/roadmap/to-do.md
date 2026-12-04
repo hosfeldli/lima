@@ -82,7 +82,7 @@ condensed to its items.
 ## Next (from the decisions)
 
 - [ ] Icon: show the four candidates (and "l.") side by side and let Liam choose before 6.1
-- [ ] MCP: tie each app's sign-off to the calling program's code signature (genuine Claude, Codex, OpenCode, Cursor); unsigned callers ask once per session
+- [x] MCP: tie each app's sign-off to the calling program's code signature (genuine Claude, Codex, OpenCode, Cursor); unsigned callers ask once per session: `MCPCaller` reads the parent's Developer ID team; Settings shows who signed it
 - [ ] Google sign-in (OAuth) with a client Liam registers, so badges and Today work without Gmail/Calendar tabs open; keep tab reading as the fallback
 - [x] Clipboard history on ⌃⌘V everywhere (Lima and other apps); help, ⌘K and Settings updated: helper hotkey and `lima-key-clipboard`; ⌥⌘V is Zen's again
 - [ ] Work through every area of the roadmap review, in rounds

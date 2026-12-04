@@ -83,6 +83,8 @@ private func runtimeWithBrowser() async throws -> (Runtime, FakeBrowser, URL) {
     #expect(try await first.quiet("page_read", ["tab": .string("t2")]).1 == nil)
     let grants = await runtime.mcpAccess.grants().filter { $0.grant.connection == "claude-code" }
     #expect(grants.count == MCPCapability.signOffOrder.count && grants.allSatisfy { $0.grant.duration == .session })
+    let listed = try #require(await call(runtime, "mcp.access.connections").result?.arrayValue?.first { $0["id"]?.stringValue == "claude-code" })
+    #expect(listed["sessionOnly"]?.boolValue == true && listed["signedOff"] == .null, "Settings says it's allowed for this session")
     // The next session asks again, and nothing lasting was recorded.
     let second = try await TestApp.connect(runtime, name: "Claude Code", caller: node)
     #expect(try await second.quiet("tabs_list").1 != nil)
