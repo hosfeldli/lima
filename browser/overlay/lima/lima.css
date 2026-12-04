@@ -1801,3 +1801,17 @@
 :root[lima-window] #lima-censor-indicator[hidden] { display: none; }
 :root[lima-window] #lima-censor-indicator .lima-glyph { inline-size: 13px; block-size: 13px; background: currentColor; mask: center / contain no-repeat; }
 #browser > #lima-censor-indicator, :root > #lima-censor-indicator { position: fixed; inset-block-end: 12px; inset-inline-start: 12px; z-index: 10; }
+
+/* Reduce Motion, across Lima's chrome: nothing travels, spins, scales or
+   bounces. Colour and opacity changes stay, so things still fade in and out.
+   LimaSidebarMotion, LimaMotion, the music notes and Search do the same for
+   their scripted moves; reduced_motion.py checks it. */
+@media (prefers-reduced-motion: reduce) {
+  :root[lima-window] :is(#navigator-toolbox, #lima-dock, #lima-toasts, #lima-search, #lima-copied, #lima-emoji, #lima-lock,
+    #lima-mini-hint, #lima-censor-indicator, .zen-glance-sidebar-container) :is(*, *::before, *::after) {
+    animation-duration: 1ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-property: opacity, color, background-color, border-color, box-shadow, outline-color !important;
+  }
+}

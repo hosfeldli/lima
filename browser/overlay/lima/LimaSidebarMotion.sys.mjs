@@ -213,9 +213,24 @@ function retimeFolder(win, folder, duration) {
     if (own || animation.playState !== "running" || running.get(animation.effect?.target) === animation) continue;
     // Only what has just begun, and never something that repeats.
     const { duration: length, iterations } = animation.effect.getTiming();
-    if (iterations !== 1 || !(length > 0) || (animation.currentTime ?? 0) > 1) continue;
+    if (iterations !== 1 || !(length > 0) || (!reduced && (animation.currentTime ?? 0) > 1)) continue;
     animation.effect.updateTiming({ duration: reduced ? 0 : duration, easing: SETTLE });
   }
+}
+
+/** Ends every one-off animation in `node` each frame until `until` settles
+ * (or a second passes). Repeating ones, like a loading ring, are left. */
+function settleWhile(win, node, until) {
+  let done = false;
+  Promise.resolve(until).finally(() => { done = true; });
+  const started = Date.now();
+  const step = () => {
+    for (const animation of node.getAnimations({ subtree: true })) {
+      try { if (animation.effect?.getTiming().iterations === 1 && animation.playState === "running") animation.finish(); } catch {}
+    }
+    if (!done && Date.now() - started < 1000) win.requestAnimationFrame(step);
+  };
+  step();
 }
 
 const MOVES = {
@@ -291,9 +306,28 @@ export const LimaSidebarMotion = {
     // Zen starts its animation as it handles the event, and this runs after.
     const retime = event => {
       const folder = event.target;
-      if (folder.isZenFolder) Promise.resolve().then(() => retimeFolder(win, folder, MOTION.open)).catch(Cu.reportError);
+      if (!folder.isZenFolder) return;
+      Promise.resolve().then(() => retimeFolder(win, folder, MOTION.open)).catch(Cu.reportError);
+      // Zen starts some of its moves a frame later; under Reduce Motion
+      // those end at once too.
+      if (reducedMotion(win)) {
+        win.requestAnimationFrame(() => retimeFolder(win, folder, 0));
+        win.setTimeout(() => retimeFolder(win, folder, 0), 60);
+      }
     };
     win.addEventListener("TabGroupExpand", retime);
     win.addEventListener("TabGroupCollapse", retime);
+    // Override: Zen's folder open and close play in steps, some of them a
+    // few frames in, whatever Reduce Motion says. Under Reduce Motion each
+    // step ends as it starts, so the folder simply opens or closes.
+    for (const name of ["animateCollapse", "animateExpand", "animateSelect", "animateUnload", "animateUnloadAll"]) {
+      const real = folders?.[name];
+      if (typeof real !== "function") continue;
+      folders[name] = function (group, ...rest) {
+        const result = real.call(this, group, ...rest);
+        if (reducedMotion(win) && group?.getAnimations) settleWhile(win, group, result);
+        return result;
+      };
+    }
   },
 };
