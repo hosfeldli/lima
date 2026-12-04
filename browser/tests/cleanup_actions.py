@@ -192,8 +192,8 @@ const done = arguments[arguments.length - 1];
   menu.hidePopup();
   const nested = moveTree.find(entry => typeof entry === "object" && entry[b.label]);
   result.menu = JSON.stringify(shown) === JSON.stringify(["New Tab in Folder", "New Folder Inside", "|", "Rename", "Change Icon…", "Folder Color", "|",
-    "Move to Folder", "Make Temporary", "|", "Save to Notebook", "Clean Up This Folder…", "Folder Rules…", "|", "Close Folder", "More"]) &&
-    ["Merge Into", "Flatten", "Unload Tabs", "Archive"].every(item => more.includes(item)) &&
+    "Move to Folder", "Make Temporary", "|", "Save to Notebook", "Copy Links", "Clean Up This Folder…", "Folder Rules…", "|", "Close Folder", "More"]) &&
+    ["Duplicate", "Merge Into", "Flatten", "Unload Tabs", "Archive"].every(item => more.includes(item)) &&
     !moveTree.includes(recipes.label) && JSON.stringify(nested?.[b.label]) === JSON.stringify([b.label, "Inner"]) || { shown, more, moveTree };
   // The tab menu's Move to Folder files a tab into a nested folder, with Undo.
   const loose = gBrowser.addTab("https://loose.example/", { createLazyBrowser: true, inBackground: true, lazyTabTitle: "Loose",

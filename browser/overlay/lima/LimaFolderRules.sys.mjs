@@ -1,4 +1,4 @@
-import { matchesFolderRule, normalizeFolderRule } from "resource://lima-ui/folder-rules.sys.mjs";
+import { matchesFolderRule, normalizeFolderRule, pickRule } from "resource://lima-ui/folder-rules.sys.mjs";
 import { tabURL } from "resource://lima/LimaTabs.sys.mjs";
 import { sidebarCard } from "resource://lima/LimaSidebar.sys.mjs";
 import { LimaZen } from "resource://lima/LimaZenAdapter.sys.mjs";
@@ -132,7 +132,7 @@ export function openFolderRules(win, folder, defaults = {}) {
   const fields = new Map();
   for (const [key, text, example, max] of [
     ["domain", "Site", "example.com", 253], ["address", "Address pattern", "https://example.com/docs/*", 300],
-    ["title", "Title contains", "Reference", 120],
+    ["title", "Title contains", "Reference", 120], ["except", "Except", "news.example.com, draft", 600],
   ]) {
     const label = element("label", text);
     const field = element("input");
@@ -178,7 +178,21 @@ export function openFolderRules(win, folder, defaults = {}) {
       item.append(element("span", tab.label));
       list.append(item);
     }
-    status.replaceChildren(count, tabs.length ? list : "");
+    // Another folder's rule that also takes some of them: the narrower rule
+    // files a tab, and two equally narrow ones leave it where it is.
+    const others = [...saved()].filter(([id]) => id !== folder.id)
+      .map(([id, rule]) => ({ folder: doc.getElementById(id), rule })).filter(other => allowsFolderRules(other.folder));
+    const elsewhere = new Set();
+    for (const tab of tabs) {
+      const plain = { url: tabURL(tab), title: tab.label };
+      const rivals = others.filter(other => matchesFolderRule(plain, other.rule));
+      if (!rivals.length) continue;
+      const { chosen, conflict } = pickRule([{ folder, rule: preview }, ...rivals]);
+      if (chosen?.folder !== folder) for (const other of chosen ? [chosen] : conflict) if (other.folder !== folder) elsewhere.add(other.folder.label);
+    }
+    const note = elsewhere.size ? element("span", `Some also match ${[...elsewhere].join(", ")}: a narrower rule files them, and equal rules leave them`) : "";
+    if (note) note.className = "lima-folder-rule-conflict";
+    status.replaceChildren(count, tabs.length ? list : "", note);
     enable.disabled = false;
   };
   let timer;

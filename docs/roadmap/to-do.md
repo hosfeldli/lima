@@ -69,6 +69,16 @@ condensed to its items.
 - [x] Validation checklist says the Notes editor is the default
 
 
+### Tabs and Browsing Rewind (roadmap review §3–4, round 4)
+- [x] Tab snoozing (tab menu → Snooze and ⌘K; comes back in the background after restarts too)
+- [x] Clear All: optional "Keep pages you've typed into" (off); one clear per double click; Undo after a restart
+- [x] Duplicates: anchors, redirect links and share parameters; app routes, accounts and app state kept apart
+- [x] Folders: Duplicate (nothing loads), Copy Links (list and Markdown), Move to Folder suggestions, rule offer from the menu too
+- [x] Folder Rules: Except, and the narrower rule wins
+- [x] Rewind: choose pages, preview large sessions, restore into a folder, saved sessions, retention setting, date search, Go to day
+- [x] Rewind pictures: stronger sensitive-page exclusions
+- [ ] Physical Mac: drag a folder between windows; crash and update between Clear All and restore on a signed build
+
 ## Decisions (2026-12-03)
 
 - ⌘Space: both, as built — inside Lima it's ⌘T; from any app it opens Lima Search (you move Spotlight off ⌘Space).

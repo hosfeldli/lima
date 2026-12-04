@@ -356,7 +356,8 @@ export class LimaParent extends JSWindowActorParent {
           rewindThumbnails: ["lima.rewind.thumbnails", true],
           // Appearance → Advanced and Browsing → Advanced.
           tintToolbar: ["lima.toolbar.tint", true], glanceLinks: ["lima.glance.linkLists", false],
-          glancePopups: ["lima.glance.popups", true], cleanupSimilar: ["lima.cleanup.similar", true] };
+          glancePopups: ["lima.glance.popups", true], cleanupSimilar: ["lima.cleanup.similar", true],
+          clearAllKeepTyped: ["lima.clearAll.keepTyped", false] };
         const { key, value } = payload ?? {};
         if (key === "searchDefaults") {
           for (const name of ["searchWebSuggestions", "searchDimming"]) Services.prefs.clearUserPref(ints[name][0]);
@@ -511,19 +512,25 @@ export class LimaParent extends JSWindowActorParent {
       // for the cards on screen, and restoring pages or whole sessions.
       case "rewindTimeline":
       case "rewindMedia":
+      case "rewindSave":
+      case "rewindForget":
       case "rewindRestore": {
         if (!/^about:lima\?view=rewind(&|$)/.test(browser?.currentURI?.spec ?? "")) throw new Error("Open Browsing Rewind to see your timeline.");
         const { LimaBrowsingRewind } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
         const strings = (value, limit) => (Array.isArray(value) ? value : []).filter(item => typeof item === "string").slice(0, limit);
         if (kind === "rewindTimeline") return LimaBrowsingRewind.timeline(win, { limit: payload?.limit, query: typeof payload?.query === "string" ? payload.query.slice(0, 200) : "" });
         if (kind === "rewindMedia") return LimaBrowsingRewind.media(Array.isArray(payload?.items) ? payload.items : []);
+        if (kind === "rewindSave") return LimaBrowsingRewind.saveSession(win, { name: typeof payload?.name === "string" ? payload.name : "",
+          pages: Array.isArray(payload?.pages) ? payload.pages.slice(0, 500) : [] });
+        if (kind === "rewindForget") return LimaBrowsingRewind.forgetSession(win, typeof payload?.group === "string" ? payload.group : "");
         return LimaBrowsingRewind.restoreTimeline(win, { ids: strings(payload?.ids, 500), batches: strings(payload?.batches, 20),
-          urls: strings(payload?.urls, 100).filter(url => /^https?:\/\//.test(url)) });
+          urls: strings(payload?.urls, 100).filter(url => /^https?:\/\//.test(url)), folder: typeof payload?.folder === "string" ? payload.folder : "" });
       }
       // Settings → Privacy & Security → Advanced: how much room page pictures may use.
       case "rewindStorage": {
         if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Change this in Settings.");
-        const { BUDGET_PREF } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
+        const { BUDGET_PREF, RETENTION_PREF, RETENTION_CHOICES, retentionDays } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
+        if (RETENTION_CHOICES.includes(payload?.retentionDays)) Services.prefs.setIntPref(RETENTION_PREF, payload.retentionDays);
         if (Number.isInteger(payload?.budgetMB)) {
           const budgetMB = Math.max(0, Math.min(2048, payload.budgetMB));
           Services.prefs.setIntPref(BUDGET_PREF, budgetMB);
@@ -536,7 +543,8 @@ export class LimaParent extends JSWindowActorParent {
         const on = Services.prefs.getBoolPref("lima.rewind.thumbnails", true);
         const budgetMB = on ? Services.prefs.getIntPref(BUDGET_PREF, 200) : 0;
         const usage = await lazy.LimaBridge.request("browsing.thumbnails.configure", { budget: budgetMB * 1024 * 1024 }).catch(() => null);
-        return { budgetMB, usedBytes: usage?.bytes ?? null, exclusions: Services.prefs.getStringPref("lima.rewind.thumbnailExclusions", "") };
+        return { budgetMB, usedBytes: usage?.bytes ?? null, exclusions: Services.prefs.getStringPref("lima.rewind.thumbnailExclusions", ""),
+          retentionDays: retentionDays() };
       }
       case "browsingRestore": {
         if (!/^about:lima\?view=rewind(&|$)/.test(browser?.currentURI?.spec ?? "")) throw new Error("Restore pages from Browsing Rewind.");

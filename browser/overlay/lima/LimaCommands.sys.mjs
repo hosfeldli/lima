@@ -27,6 +27,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
   LimaPastePlain: "resource://lima/LimaPastePlain.sys.mjs",
   LimaRecipes: "resource://lima/LimaRecipes.sys.mjs",
+  LimaSnooze: "resource://lima/LimaSnooze.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   scanScreenText: "resource://lima/LimaSearchPanel.sys.mjs",
@@ -155,6 +156,10 @@ const BUILTINS = [
         if (!win.closed && !lazy.PrivateBrowsingUtils.isWindowPrivate(win)) await win.limaClearTemporaryTabs?.(true);
       }
     } },
+  { id: "undo-cleanup", title: "Undo Last Cleanup or Clear All", description: "Bring back what the last Cleanup or Clear All changed, even after a restart",
+    icon: "undo", group: "Tabs", order: 2.5, aliases: ["restore cleared tabs", "undo clear all", "bring back cleared tabs"],
+    available: ctx => !ctx?.isPrivate,
+    run: ctx => ctx.win.limaUndoLastCleanup ? void ctx.win.limaUndoLastCleanup() : { notice: "Open a Lima window first." } },
   { id: "cleanup", title: "Clean Up Tabs", description: "Close duplicates and group related temporary tabs", icon: "broom", group: "Tabs", order: 3,
     aliases: ["tidy", "tidy tabs", "organize tabs", "declutter", "duplicate tabs", "too many tabs", "broom"],
     run: ctx => {
@@ -369,6 +374,8 @@ function installBuiltins() {
   if (installed) return;
   installed = true;
   registerCommands(BUILTINS);
+  // Snooze's choices and its list (LimaSnooze).
+  try { registerCommands(lazy.LimaSnooze.commands()); } catch (error) { Services.console.logStringMessage(`[lima] snooze commands: ${error}`); }
 }
 
 // MARK: MCP tools

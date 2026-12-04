@@ -7,7 +7,8 @@
  * A tab is a plain object: { id, url, title, lastAccessed, pinned, essential,
  * selected, playing, sharing, busy, downloading, split, live,
  * folder, folderId, containerId, privateBrowsingId, unsavedInput, temporary,
- * unloaded, renamed, arranged, blank }. `arranged` marks a tab you moved by
+ * unloaded, renamed, arranged, blank, applicationState }. `applicationState`
+ * is [history state, session storage] when the page keeps its own. `arranged` marks a tab you moved by
  * hand, which Cleanup never touches; `blank` a new tab never used.
  * A folder is { id, label, parent, parentLabel, tabs, folders, kept },
  * where `tabs` and `folders` list what is directly inside it, and `kept` is
@@ -28,12 +29,52 @@ const SITE_PARAMETERS = [
   [/(^|\.)spotify\.com$/, /^(si|context|nd)$/],
   [/(^|\.)amazon\.[a-z.]+$/, /^(ref|ref_|pd_rd_\w+|pf_rd_\w+|qid|sr|crid|sprefix|dib|dib_tag|content-id|_encoding|psc|th)$/],
   [/(^|\.)(x|twitter)\.com$/, /^(s|t)$/],
+  // Docs, Drive, Notion and Figma links say only how they were shared.
+  [/^(docs|drive)\.google\.com$/, /^(usp|pli)$/],
+  [/(^|\.)notion\.(so|site|com)$/, /^(pvs|source)$/],
+  [/(^|\.)figma\.com$/, /^(t|fuid|share_link_id)$/],
 ];
 
-/** Keep the full address and remove only recognized tracking parameters. */
-export function pageKey(url) {
+/** Links that only pass you on: Google's, Facebook's, Reddit's, Slack's and
+ * YouTube's redirect pages, each with the parameter that names where to. */
+const REDIRECTS = [
+  [/^(www\.)?google\.[a-z.]+$/, /^\/url$/, ["q", "url"]],
+  [/^l\.(facebook|instagram|messenger)\.com$/, /^\/l\.php$/, ["u"]],
+  [/^out\.reddit\.com$/, /^\//, ["url"]],
+  [/^slack-redir\.net$/, /^\/link$/, ["url"]],
+  [/^(www\.)?youtube\.com$/, /^\/redirect$/, ["q"]],
+];
+
+/** Where a redirect link leads, or the address itself. */
+export function unwrapRedirect(url) {
   try {
     const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase();
+    for (const [site, path, names] of REDIRECTS) {
+      if (!site.test(host) || !path.test(parsed.pathname)) continue;
+      for (const name of names) {
+        const target = parsed.searchParams.get(name);
+        if (target && /^https?:\/\//i.test(target)) return target;
+      }
+    }
+  } catch {}
+  return url;
+}
+
+/** A fragment that is an app's own route or state (#/inbox, #!/a,
+ * #inbox/12, #view=2, Gmail's #sent) makes a different page. One that only
+ * names a spot in a document (/docs/fetch#syntax, /repo#readme) doesn't.
+ * An address ending in "/" is an app's or a site's front page, so its
+ * fragment counts too. */
+const APP_HOSTS = /^(mail|calendar|chat|keep|contacts)\.google\.com$|^outlook\.(live|office|office365)\.com$|^app\.|^web\./;
+const isRoute = ({ hash, pathname, hostname }) => /^#[!/]|[/=&?]/.test(hash) || pathname.endsWith("/") || APP_HOSTS.test(hostname);
+
+/** The page an address shows, for finding copies: the full address without
+ * recognized tracking or share parameters, redirect wrappers or in-page
+ * anchors. Parameters a site uses (?v=, ?authuser=, /u/1/) stay. */
+export function pageKey(url) {
+  try {
+    const parsed = new URL(unwrapRedirect(url));
     if (!/^https?:$/.test(parsed.protocol)) return url;
     const host = parsed.hostname.toLowerCase();
     const local = SITE_PARAMETERS.find(([site]) => site.test(host))?.[1];
@@ -47,6 +88,7 @@ export function pageKey(url) {
     }
     // Amazon puts its click trail in the path too: /dp/B0…/ref=sr_1_1.
     if (/(^|\.)amazon\./.test(host)) parsed.pathname = parsed.pathname.replace(/\/ref=[^/]*$/, "");
+    if (parsed.hash && !isRoute(parsed)) parsed.hash = "";
     return parsed.href;
   } catch { return url; }
 }
@@ -225,6 +267,11 @@ export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, 
     taken.add(keep.id);
     keepers.add(keep.id);
     return rest.map(tab => take(tab, { action: "close", keepTabId: keep.id, reason: "The copy you used last stays open" }));
+  }).map(change => {
+    // A web app that keeps its own state in this copy (where you were in
+    // it) is offered here, never closed by the broom's one click.
+    const tab = tabs.find(item => item.id === change.tabId);
+    return tab?.applicationState?.[0] ? { ...change, stateful: true, reason: `${change.reason}. This copy has its own place in the app` } : change;
   });
   suggest("duplicates", "Duplicate tabs", `${plural(duplicates.length, "tab")} ${duplicates.length === 1 ? "repeats" : "repeat"} a page that's already open.`, duplicates);
 
@@ -319,6 +366,27 @@ export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, 
  * groups related tabs, files tabs by your folder rules and removes empty
  * temporary groups; those need the sidebar, so LimaTabCleanup.tidy does them.) */
 export const ONE_CLICK = ["duplicates", "blank"];
+
+/** Folders to offer first when you move `tabs` by hand ({ url, title }),
+ * best first: ones whose rule takes them, then ones that already hold
+ * pages from the same site. `folders` are { id, label, urls, rule? }, with
+ * `matches(tab, rule)` from folder-rules. At most `limit`, each with why. */
+export function folderSuggestions(tabs, folders, { matches = () => false, limit = 2 } = {}) {
+  const sites = new Set(tabs.map(tab => siteOf(tab.url)).filter(Boolean));
+  if (!sites.size) return [];
+  const scored = [];
+  for (const folder of folders) {
+    if (tabs.length && tabs.every(tab => folder.urls.includes(tab.url))) continue;
+    const ruled = folder.rule && tabs.every(tab => matches(tab, folder.rule));
+    const same = folder.urls.filter(url => sites.has(siteOf(url))).length;
+    // One stray page from the site isn't a home for it.
+    if (!ruled && (same < 2 && !(same === 1 && folder.urls.length === 1))) continue;
+    const site = [...sites][0];
+    scored.push({ id: folder.id, label: folder.label, score: (ruled ? 1000 : 0) + same * 10 + (same === folder.urls.length ? 5 : 0),
+      reason: ruled ? "Its rule matches" : `${same} from ${sites.size === 1 ? site : "these sites"}` });
+  }
+  return scored.sort((a, b) => b.score - a.score || a.label.localeCompare(b.label)).slice(0, limit).map(({ score, ...rest }) => rest);
+}
 /** A temporary tab Cleanup may tidy: loose, or in a group the broom made. */
 export const isLoose = tab => !!tab.temporary && (!tab.grouped || !!tab.automatic) && !tab.renamed && !tab.arranged;
 export function automaticChanges(tabs, options) {
@@ -327,7 +395,7 @@ export function automaticChanges(tabs, options) {
   return analyze(tabs, { ...options, archive: false }).suggestions
     .filter(suggestion => ONE_CLICK.includes(suggestion.id))
     .flatMap(suggestion => suggestion.changes.map(change => ({ ...change, kind: suggestion.id })))
-    .filter(change => loose.has(change.tabId));
+    .filter(change => loose.has(change.tabId) && !change.stateful);
 }
 
 /** Temporary groups left with nothing in them. `groups` are { id, label, size }. */

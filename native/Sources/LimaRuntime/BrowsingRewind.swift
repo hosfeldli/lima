@@ -6,7 +6,8 @@ import LimaStorage
 /// Browsing Rewind: pages you closed (or Lima closed for you in a cleanup),
 /// with the space and folder they were in, so they can come back where they
 /// were. Recorded by the browser from its own session events, never from
-/// private windows; kept encrypted for 30 days (10,000 pages).
+/// private windows; kept encrypted for 30 days to start (7 days to a year,
+/// your choice; 10,000 pages). Sessions you save stay until you forget them.
 struct BrowsingEntry: Codable, Equatable, Sendable {
     var id: String
     var url: String
@@ -21,12 +22,15 @@ struct BrowsingEntry: Codable, Equatable, Sendable {
     var folder: String?
     var folderId: String?
     var workspaceId: String?
-    /// closed, cleanup, clear, archive, dismissed (Mini Lima), folder (a closed folder), agent.
+    /// closed, cleanup, clear, archive, dismissed (Mini Lima), folder (a closed folder), agent,
+    /// saved (a session you saved by name; never expires).
     var reason: String
     /// Pages closed together (a folder, a cleanup) share one.
     var groupId: String?
     var restoredAt: Double?
     var recovery: JSONValue?
+    /// A saved session's name.
+    var name: String?
 }
 
 /// A page's latest picture, for History visits: one per address.
@@ -50,6 +54,11 @@ actor BrowsingTimeline {
     static let pagesCollection = "browsingPages"
     static let maximumEntries = 10_000
     static let retention: Double = 30 * 86_400_000
+    static let retentionKey = "rewind.retentionDays"
+    /// The choices Settings offers, in days.
+    static let retentionChoices = [7, 30, 90, 365]
+    /// Saved sessions keep at most this many pages between them.
+    static let maximumSaved = 5_000
     static let defaultBudget = 200 * 1024 * 1024
     static let budgetKey = "rewind.thumbnailBudget"
     /// A thumbnail is about 15–25 KB; anything far larger isn't one.
@@ -62,6 +71,7 @@ actor BrowsingTimeline {
     private var files: [String: (bytes: Int, at: Double)] = [:]
     private var loading: Task<Void, Error>?
     private(set) var budget = defaultBudget
+    private(set) var retentionDays = 30
 
     init(store: EncryptedStore, directory: URL) {
         self.store = store
@@ -80,6 +90,7 @@ actor BrowsingTimeline {
     private func read() async throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         if let saved = try await store.meta(Self.budgetKey), let value = Int(saved) { budget = value }
+        if let saved = try await store.meta(Self.retentionKey), let value = Int(saved), Self.retentionChoices.contains(value) { retentionDays = value }
         let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
         for file in (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys))) ?? [] where file.pathExtension == "thumb" {
             let values = try? file.resourceValues(forKeys: keys)
@@ -120,14 +131,65 @@ actor BrowsingTimeline {
         try await prune()
     }
 
-    /// 30 days and 10,000 pages; thumbnails within their budget.
+    /// The days you chose (30 to start) and 10,000 pages; thumbnails within
+    /// their budget. Saved sessions stay, up to 5,000 pages of them.
     private func prune() async throws {
-        let oldest = Date().timeIntervalSince1970 * 1000 - Self.retention
-        let sorted = entries.values.sorted { $0.at > $1.at }
+        let oldest = Date().timeIntervalSince1970 * 1000 - Double(retentionDays) * 86_400_000
+        let sorted = entries.values.filter { $0.reason != "saved" }.sorted { $0.at > $1.at }
         for (index, entry) in sorted.enumerated() where index >= Self.maximumEntries || entry.at < oldest {
             try await forget(entry.id)
         }
+        let saved = entries.values.filter { $0.reason == "saved" }.sorted { $0.at > $1.at }
+        for entry in saved.dropFirst(Self.maximumSaved) { try await forget(entry.id) }
         try await enforceBudget()
+    }
+
+    // MARK: Saved sessions
+
+    /// Keeps these pages as one session called `name`, beyond the timeline's
+    /// retention, until you forget it. Returns its group ID.
+    func saveSession(name: String, pages: [JSONValue]) async throws -> String {
+        try await load()
+        let title = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
+        guard !title.isEmpty else { throw BridgeError(.badRequest, "Name the session.") }
+        let group = UUID().uuidString.lowercased()
+        var kept = 0
+        for (index, page) in pages.prefix(500).enumerated() {
+            guard let url = page["url"]?.stringValue, let parsed = URL(string: url), ["http", "https"].contains(parsed.scheme?.lowercased() ?? ""),
+                  parsed.user == nil, url.count <= 4096 else { continue }
+            let at = page["at"]?.doubleValue ?? Date().timeIntervalSince1970 * 1000 - Double(index)
+            let entry = BrowsingEntry(id: UUID().uuidString.lowercased(), url: url, title: String((page["title"]?.stringValue ?? url).prefix(300)),
+                                      icon: nil, thumbnail: nil, at: at, space: nil, spaceName: nil,
+                                      folder: page["folder"]?.stringValue.map { String($0.prefix(120)) }, folderId: nil, workspaceId: nil,
+                                      reason: "saved", groupId: group, restoredAt: nil, recovery: nil, name: title)
+            try await store.put(entry, collection: Self.collection, id: entry.id)
+            entries[entry.id] = entry
+            // The page's latest picture comes with it.
+            var picture: String? = nil
+            if let source = page["from"]?.stringValue, Self.validKey(source) { picture = await readThumbnail(source) }
+            if picture == nil { picture = await readThumbnail(Self.pageKey(url)) }
+            if let picture, let bytes = Self.imageBytes(picture) { try? await writeThumbnail(bytes, key: entry.id, at: at) }
+            kept += 1
+        }
+        guard kept > 0 else { throw BridgeError(.badRequest, "None of those pages can be saved.") }
+        try await prune()
+        return group
+    }
+
+    /// Forgets a saved session: its pages and their pictures.
+    func forgetSession(_ group: String) async throws {
+        try await load()
+        for entry in entries.values where entry.reason == "saved" && entry.groupId == group { try await forget(entry.id) }
+    }
+
+    /// How long the timeline keeps pages (saved sessions aside).
+    func configure(retention days: Int) async throws -> JSONValue {
+        try await load()
+        guard Self.retentionChoices.contains(days) else { throw BridgeError(.badRequest, "Keep pages for 7, 30, 90 or 365 days.") }
+        retentionDays = days
+        try await store.setMeta(Self.retentionKey, String(days))
+        try await prune()
+        return usage()
     }
 
     private func forget(_ id: String) async throws {
@@ -147,7 +209,8 @@ actor BrowsingTimeline {
     }
 
     /// The timeline's rows, newest first, in a compact form: [id, url,
-    /// title, at, reason, groupId, folder, folderId, spaceName, restoredAt].
+    /// title, at, reason, groupId, folder, folderId, spaceName, restoredAt,
+    /// name] (`name` for a saved session).
     /// `before` pages through them.
     func rows(before: Double?, limit: Int) async throws -> JSONValue {
         try await load()
@@ -158,7 +221,7 @@ actor BrowsingTimeline {
         return .object([
             "rows": .array(page.map { entry in
                 .array([.string(entry.id), .string(entry.url), .string(entry.title), .number(entry.at), .string(entry.reason), text(entry.groupId),
-                        text(entry.folder), text(entry.folderId), text(entry.spaceName), number(entry.restoredAt)])
+                        text(entry.folder), text(entry.folderId), text(entry.spaceName), number(entry.restoredAt), text(entry.name)])
             }),
             "more": .bool(sorted.count > page.count),
         ])
@@ -332,7 +395,8 @@ actor BrowsingTimeline {
 
     func usage() -> JSONValue {
         .object(["bytes": .number(Double(files.values.reduce(0) { $0 + $1.bytes })), "count": .number(Double(files.count)),
-                 "budget": .number(Double(budget)), "entries": .number(Double(entries.count))])
+                 "budget": .number(Double(budget)), "entries": .number(Double(entries.count)), "retentionDays": .number(Double(retentionDays)),
+                 "saved": .number(Double(entries.values.filter { $0.reason == "saved" }.count))])
     }
 }
 
@@ -405,6 +469,23 @@ extension Runtime {
             try browserOnly(context)
             guard let budget = params?["budget"]?.intValue else { throw BridgeError(.badRequest, "budget is required") }
             return try await timeline.configure(budget: budget)
+        }
+        register("browsing.configure") { params, context in
+            try browserOnly(context)
+            guard let days = params?["retentionDays"]?.intValue else { throw BridgeError(.badRequest, "retentionDays is required") }
+            return try await timeline.configure(retention: days)
+        }
+        register("browsing.saveSession") { [unowned self] params, context in
+            try browserOnly(context)
+            let group = try await timeline.saveSession(name: try params.string("name"), pages: params?["pages"]?.arrayValue ?? [])
+            self.broadcast("browsing.changed", .object([:]))
+            return .object(["groupId": .string(group)])
+        }
+        register("browsing.forgetSession") { [unowned self] params, context in
+            try browserOnly(context)
+            try await timeline.forgetSession(try params.string("groupId"))
+            self.broadcast("browsing.changed", .object([:]))
+            return .null
         }
         register("browsing.thumbnails.usage") { _, context in
             try browserOnly(context)
