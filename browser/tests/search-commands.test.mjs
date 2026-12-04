@@ -78,7 +78,7 @@ test("reciprocal rank fusion rewards agreement between rankings", () => {
  * command. Labels come from the sources, so a new menu item without a
  * command fails here. */
 function commandNames() {
-  const text = source("LimaCommands.sys.mjs");
+  const text = source("LimaCommands.sys.mjs") + source("LimaReading.sys.mjs");
   const names = [];
   for (const block of text.split(/\n\s*\{ id: "/).slice(1)) {
     const title = block.match(/title: "([^"]+)"/)?.[1];

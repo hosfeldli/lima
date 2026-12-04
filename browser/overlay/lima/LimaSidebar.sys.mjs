@@ -19,6 +19,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaCensor: "resource://lima/LimaCensor.sys.mjs",
+  LimaReading: "resource://lima/LimaReading.sys.mjs",
   LimaDownloads: "resource://lima/LimaDownloads.sys.mjs",
   LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
   LimaRecipes: "resource://lima/LimaRecipes.sys.mjs",
@@ -366,6 +367,10 @@ function installMenus(win) {
       item("lima-page-save", "Save to Notebook", "note", event => lazy.LimaNotebook.captureFromMenu(win,
         { browser: browser(), selection: selection(), image: image(), pdf: pdf(), append: !!event?.shiftKey })),
       item("lima-page-save-article", "Save Readable Article", "note", () => lazy.LimaNotebook.captureFromMenu(win, { browser: browser(), article: true })),
+      item("lima-page-read-later", "Read Later", "bookmark", () => {
+        const tab = win.gBrowser.getTabForBrowser(browser());
+        if (tab) lazy.LimaReading.readLater(win, tab).catch(error => failed(win, "Read Later", error));
+      }),
       // On a recipe page it takes Save Readable Article's place.
       item("lima-page-save-recipe", "Save Recipe to Notebook", "note", async () => {
         const result = await lazy.LimaRecipes.importFrom(win, browser());

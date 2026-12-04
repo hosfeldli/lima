@@ -1,0 +1,22 @@
+<!doctype html>
+<html><head><title>lima browser - Google Search</title></head>
+<body>
+<div id="searchform"><div role="navigation"><div role="tablist"><a href="/search?udm=50">AI Mode</a><a href="/search?tbm=isch">Images</a></div></div></div>
+<div id="rcnt"><div id="center_col">
+  <div id="tads" data-expect="hide"><div data-text-ad="1"><a href="https://ad.example/"><h3>Sponsored: Best Browser 2026</h3></a><span>Ad</span></div></div>
+  <div id="search"><div id="rso">
+    <div class="ai-wrapper" data-expect="hide"><div><div role="heading" aria-level="2">AI Overview</div></div>
+      <div><p>Lima is a macOS browser built on Zen...</p><a href="https://lima.example/">lima.example</a></div></div>
+    <div class="g" data-expect="keep"><a href="https://lima.example/"><h3>Lima — a calm browser for macOS</h3></a><span>Clean up forty tabs at once.</span></div>
+    <!-- A real result whose title reads like the AI block's heading. -->
+    <div class="g" data-expect="keep"><a href="https://news.example/ai-overview"><h3>AI Overview</h3></a><span>What Google's AI Overview means for publishers.</span></div>
+    <!-- A real result with a short label that matches a heading pattern on its own line. -->
+    <div class="g" data-expect="keep"><div><a href="https://blog.example/ai-mode"><h3>Hands-on with the new search</h3></a></div><div><span>AI Mode</span></div><span>Our review of the feature.</span></div>
+    <div class="related-question-pair" data-expect="keep"><div role="heading">People also ask</div><div>Is Lima free?</div></div>
+    <div data-subtree="aimc" data-expect="hide"><p>An AI answer marked by Google.</p></div>
+    <div class="g" data-expect="keep"><a href="https://github.com/lima"><h3>GitHub - lima</h3></a></div>
+  </div></div>
+  <div id="bottomads" data-expect="hide"><a href="https://ad2.example/"><h3>Another ad</h3></a></div>
+  <div id="botstuff"><div data-expect="keep"><a href="/search?q=lima+download">lima download</a></div></div>
+</div></div>
+</body></html>

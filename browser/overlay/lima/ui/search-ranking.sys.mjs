@@ -35,6 +35,7 @@ export const SCOPES = [
   { id: "apps", label: "Apps", aliases: ["app"] },
   { id: "clipboard", label: "Clipboard", aliases: ["clip", "copied"] },
   { id: "mcp", label: "Connections", aliases: ["connections"] },
+  { id: "reading", label: "Reading List", aliases: ["later", "readinglist"] },
   { id: "web", label: "Web" },
   { id: "page", label: "This page" },
   { id: "commands", label: "Commands", prefix: ">" },

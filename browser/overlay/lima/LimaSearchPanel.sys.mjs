@@ -15,6 +15,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaAppearance: "resource://lima/LimaAppearance.sys.mjs",
   LimaCommands: "resource://lima/LimaCommands.sys.mjs",
   suggestedCommands: "resource://lima/LimaFormatter.sys.mjs",
+  LimaReading: "resource://lima/LimaReading.sys.mjs",
   LimaFocusGuard: "resource://lima/LimaFocusGuard.sys.mjs",
   LimaMini: "resource://lima/LimaMini.sys.mjs",
   LimaSiteSettings: "resource://lima/LimaSiteSettings.sys.mjs",
@@ -33,7 +34,7 @@ const SOURCE = {
   app: { kind: "app", icon: "app" }, file: { kind: "file", icon: "file" },
 };
 const obsoleteCapability = id => /^(?:ai|chat|workspace)\./.test(id ?? "");
-const SCOPE_ICON = { apps: "app", mcp: "integrations", tabs: "tab", notes: "note", files: "file", history: "history", bookmarks: "bookmark", clipboard: "copy",
+const SCOPE_ICON = { apps: "app", mcp: "integrations", tabs: "tab", notes: "note", files: "file", history: "history", bookmarks: "bookmark", clipboard: "copy", reading: "bookmark",
   web: "globe", page: "web", commands: "bolt" };
 // What Search may look in by default (Settings → Search → Universal Search).
 export const PREFS = {
@@ -477,6 +478,7 @@ class Panel {
     }
     this.view = null;
     if (target === "clipboard") return this.clipboardQuery(text, generation);
+    if (target === "reading") return this.readingQuery(text, generation);
     if (!target && text.startsWith("=")) return this.calculatorQuery(text);
     if (!text) {
       this.set.titles = ["Suggested", "Recent"];
@@ -533,7 +535,7 @@ class Panel {
    * use them synchronously. Your own shortcuts come from Settings. */
   loadKeywords() {
     const generation = this.openGeneration;
-    Promise.resolve(Services.search.getVisibleEngines()).then(engines => {
+    Promise.resolve(lazy.SearchService.getVisibleEngines()).then(engines => {
       this.engineKeywords = engines.flatMap(engine => (engine.aliases ?? []).map(keyword => ({ keyword, engine })));
     }).catch(() => {});
     if (this.private) { this.bookmarkKeywords = []; return; }
@@ -828,6 +830,30 @@ class Panel {
     if (generation !== this.generation) return;
     this.set.loading = false;
     this.set.local = recentDestinations(rows, target ? INITIAL_LIMIT : undefined);
+    this.paint();
+  }
+
+  // MARK: Reading List
+
+  /** @reading (⌘K → Open Reading List): pages saved for later, then pages
+   * you're partway through. Opening one keeps it; → offers Mark as Read. */
+  async readingQuery(text, generation) {
+    this.set.titles = ["Reading List", "Continue reading"];
+    this.set.loading = true;
+    this.paint();
+    const { list, started } = this.private ? { list: [], started: [] } : await lazy.LimaReading.readingRows(text).catch(() => ({ list: [], started: [] }));
+    if (generation !== this.generation) return;
+    const host = url => { try { return new URL(url).host.replace(/^www\./, ""); } catch { return url; } };
+    const read = fraction => Number.isFinite(fraction) && fraction >= 0.05 ? ` · ${Math.round(fraction * 100)}% read` : "";
+    this.set.loading = false;
+    this.set.best = list.slice(0, 30).map(item => ({ key: `read:${item.guid}`, kind: "bookmark", icon: "bookmark", title: item.title, url: item.url, browser: true,
+      subtitle: `${host(item.url)}${read(item.fraction)}`, action: "Open", reading: item, run: () => this.openURL(item.url) }));
+    this.set.local = started.map(item => ({ key: `started:${item.url}`, kind: "history", icon: "history", title: item.title, url: item.url, browser: true,
+      subtitle: `${host(item.url)}${read(item.fraction)}`, action: "Open", run: () => this.openURL(item.url) }));
+    if (!list.length && !started.length) {
+      this.set.best = [{ key: "read:empty", icon: "bookmark", title: text ? "Nothing in your Reading List matches" : "Your Reading List is empty",
+        subtitle: "⌘K → Read Later, or right-click a page, saves it here and closes the tab", inline: true, run: () => {} }];
+    }
     this.paint();
   }
 
@@ -1417,6 +1443,8 @@ class Panel {
       this.overrideWhere = value; this.background = background; return item.run();
     } });
     if (item.clip) actions.push(...this.clipActions(item));
+    if (item.reading) actions.push({ key: "act:read", icon: "check", title: "Mark as Read", action: "Remove", inline: true,
+      run: async () => { await lazy.LimaReading.markRead(item.reading.guid); this.actionsFor = null; this.flash("Marked as read"); this.query(); } });
     else if (item.browser) {
       actions.push(where("Open in a new tab", "plus", "new"), where("Open in this tab", "tab", "here"), where("Open in the background", "tab", "new", true));
       if (!this.private) actions.push(where("Open in Mini Lima", "web", "mini"));

@@ -12,8 +12,14 @@ function recipeData(doc) {
 export class LimaPageChild extends JSWindowActorChild {
   handleEvent(event) {
     // A site with separate light and dark icons: the tab shows the one for Lima's theme.
+    // Where you got to in a long page, kept for Continue Reading (LimaReading).
+    if (event.type === "pagehide") {
+      if (!this.browsingContext.parent) this.#reportProgress();
+      return;
+    }
     if (event.type === "pageshow") {
       if (!this.browsingContext.parent) {
+        this.#offerResume(event.persisted);
         // A recipe page offers Save Recipe in its menu (a quick look, no parsing).
         try { if (recipes().recipeHint(this.document)) this.sendAsyncMessage("recipe:found", { url: this.document.location.href }); } catch {}
         const icons = pageIcons(this.document);
@@ -39,7 +45,90 @@ export class LimaPageChild extends JSWindowActorChild {
     if (name === "notebook:capture") return this.#capture(data);
     if (name === "palette:context") return paletteContext(this.contentWindow);
     if (name === "mcp:read") return this.#read(data);
+    if (name === "reading:position") return this.#position();
+    if (name === "reading:outline") return headingsOf(this.document).map((heading, index) => ({ ...heading, index }));
+    if (name === "reading:heading") return this.#scrollToHeading(data);
+    if (name === "reading:scroll") return this.#scrollTo(data);
+    if (name === "reading:links") return selectionLinks(this.contentWindow);
+    if (name === "reading:speak") return this.#speak(data);
+    if (name === "reading:stop") { this.contentWindow?.speechSynthesis?.cancel(); return true; }
+    if (name === "reading:speaking") return !!this.contentWindow?.speechSynthesis?.speaking;
     throw new Error("Unknown page request.");
+  }
+
+  #position() {
+    const win = this.contentWindow, doc = this.document;
+    const scrollHeight = doc?.documentElement?.scrollHeight ?? 0, viewport = win?.innerHeight ?? 0;
+    if (!win || !/^https?:/.test(doc.location.href) || scrollHeight < viewport * 3) return null;
+    return { url: doc.location.href, title: doc.title, y: win.scrollY, fraction: Math.min(1, (win.scrollY + viewport) / scrollHeight) };
+  }
+
+  #reportProgress() {
+    const position = this.#position();
+    if (position && position.y > 0) try { this.sendAsyncMessage("reading:progress", position); } catch {}
+  }
+
+  /** A long page opened fresh (not from the back button, not restored with
+   * its scroll position) asks whether you were partway through it. */
+  #offerResume(persisted) {
+    const win = this.contentWindow;
+    if (persisted || !win) return;
+    win.setTimeout(() => {
+      if (this.document?.location?.href && win.scrollY < 50) {
+        const position = this.#position();
+        if (position) try { this.sendAsyncMessage("reading:shown", { url: position.url }); } catch {}
+      }
+    }, 1200);
+  }
+
+  #scrollTo({ fraction, y }) {
+    const win = this.contentWindow, doc = this.document;
+    if (!win) return false;
+    const height = doc.documentElement.scrollHeight;
+    const top = Number.isFinite(fraction) ? Math.max(0, fraction * height - win.innerHeight) : Math.max(0, y ?? 0);
+    win.scrollTo({ top, behavior: win.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+    return true;
+  }
+
+  #scrollToHeading({ index }) {
+    const heading = [...this.document.querySelectorAll("h1,h2,h3,h4,h5,h6")].filter(node => node.textContent.replace(/\s+/g, " ").trim())[index];
+    if (!heading) return false;
+    const win = this.contentWindow;
+    heading.scrollIntoView({ block: "start", behavior: win.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+    return true;
+  }
+
+  /** Read Aloud with the Mac's voices (the Web Speech API): the selection,
+   * or the article as Reader view sees it. */
+  async #speak() {
+    const win = this.contentWindow, doc = this.document;
+    const synth = win?.speechSynthesis;
+    if (!synth) throw new Error("Speech isn't available on this page.");
+    synth.cancel();
+    let text = String(win.getSelection?.() ?? "").trim();
+    if (!text) {
+      try {
+        const { ReaderMode } = ChromeUtils.importESModule("moz-src:///toolkit/components/reader/ReaderMode.sys.mjs");
+        const article = await ReaderMode.parseDocument(doc);
+        text = article?.textContent?.trim() ?? "";
+      } catch {}
+    }
+    if (!text) text = (doc.body?.innerText ?? "").trim();
+    if (!text) throw new Error("There's no text on this page to read.");
+    // Short utterances: long ones stop early on some voices.
+    const parts = text.replace(/\s+/g, " ").slice(0, 200000).match(/[^.!?]+[.!?]+["')\]]*\s*|[^.!?]+$/g) ?? [text];
+    const chunks = [];
+    for (const part of parts) {
+      if (chunks.length && (chunks.at(-1) + part).length < 600) chunks[chunks.length - 1] += part;
+      else chunks.push(part);
+    }
+    const lang = doc.documentElement.lang || undefined;
+    for (const chunk of chunks) {
+      const utterance = new win.SpeechSynthesisUtterance(chunk.trim());
+      if (lang) utterance.lang = lang;
+      synth.speak(utterance);
+    }
+    return { chunks: chunks.length, words: text.split(/\s+/).length };
   }
 
   /** A page's text for an app the user allowed to read this site. Only
@@ -142,6 +231,21 @@ function readableText(root) {
   }
   // Consecutive list items stay together.
   return blocks.join("\n\n").replace(/^(- .*)\n\n(?=- )/gm, "$1\n");
+}
+
+/** The links inside the selection, for ⌘K → Copy Links in Selection. */
+function selectionLinks(win) {
+  const selection = win?.getSelection?.();
+  if (!selection || selection.isCollapsed) return [];
+  const out = [];
+  for (let i = 0; i < selection.rangeCount; i++) {
+    const range = selection.getRangeAt(i);
+    const root = range.commonAncestorContainer.nodeType === 1 ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement;
+    const enclosing = root?.closest?.("a[href]");
+    if (enclosing) out.push(enclosing);
+    for (const link of root?.querySelectorAll?.("a[href]") ?? []) if (range.intersectsNode(link)) out.push(link);
+  }
+  return out.slice(0, 1000).map(link => ({ href: link.href, text: link.textContent }));
 }
 
 /** What ⌘K ranks commands by: the selected text and the image under the

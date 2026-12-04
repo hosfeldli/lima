@@ -3,6 +3,7 @@
  * module turns its transforms into commands and runs the risky parts
  * (regular expressions, file hashes) in a worker it can stop. */
 
+import { clearTimeout, setTimeout } from "resource://gre/modules/Timer.sys.mjs";
 import { HASHES, TRANSFORMS, getTransform, runTransform, suggestTransforms, transformForm } from "resource://lima/ui/formatter.sys.mjs";
 
 const lazy = {};
@@ -108,7 +109,9 @@ export function formatterCommands() {
     const simple = !transform.second && !transform.required && !Object.keys(transform.options ?? {}).length;
     return {
       id: commandId(transform.id), title: transform.title, description: transform.description, icon: ICONS[transform.id] ?? "paragraph",
-      group: "Text", order: index, private: true, contexts: ["text"], aliases: transform.aliases, formatter: transform.id,
+      group: "Text", order: transform.id === "json-format" ? 6 : 30 + index, private: true, contexts: ["text"], aliases: transform.aliases, formatter: transform.id,
+      // The two tools that suit the selected text lead "For the selection".
+      fits: context => { const at = suggestTransforms(context?.text).slice(0, 2).indexOf(transform.id); return at < 0 ? -1 : 10 - at; },
       // With text selected, a transform without options runs at once.
       form: ctx => simple && ctx?.context?.text?.trim() ? null : schema,
       defaults: ctx => ({ text: ctx?.context?.text?.trim() || undefined }),

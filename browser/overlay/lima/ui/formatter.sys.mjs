@@ -860,7 +860,7 @@ export function base64Decode(text) {
 }
 
 /** Query parameters that only track where a link came from. */
-export const TRACKING_PARAMS = /^(?:utm_[a-z_]+|fbclid|gclid|gclsrc|dclid|gbraid|wbraid|msclkid|mc_cid|mc_eid|yclid|igshid|_hsenc|_hsmi|mkt_tok|vero_id|oly_[a-z_]+|rb_clickid|s_cid|twclid|ttclid|li_fat_id|epik|si|ref_src|ref_url|spm|scid|__s|_ga|_gl|wickedid)$/i;
+export const TRACKING_PARAMS = /^(?:utm_[a-z_]+|fbclid|gclid|gclsrc|dclid|gbraid|wbraid|msclkid|mc_cid|mc_eid|yclid|igshid|_hsenc|_hsmi|mkt_tok|vero_id|oly_[a-z_]+|rb_clickid|s_cid|twclid|ttclid|li_fat_id|epik|ref_src|ref_url|_ga|_gl|wickedid)$/i;
 
 /** The link without tracking parameters; everything else stays. */
 export function cleanLink(url) {
@@ -868,7 +868,7 @@ export function cleanLink(url) {
   try { parsed = new URL(String(url ?? "").trim()); } catch { return null; }
   const removed = [];
   for (const key of [...parsed.searchParams.keys()]) if (TRACKING_PARAMS.test(key)) { removed.push(key); parsed.searchParams.delete(key); }
-  // A share link's "si" is tracking only on the sites that use it that way.
+  // Only parameters that do nothing but track; ambiguous ones (si, ref) stay.
   return { url: parsed.href.replace(/\?$/, "").replace(/\?#/, "#"), removed: [...new Set(removed)] };
 }
 

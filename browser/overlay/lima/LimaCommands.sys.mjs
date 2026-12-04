@@ -17,6 +17,7 @@ import {
 import { nativeTool, password } from "resource://lima/ui/search-tools.sys.mjs";
 import { formatShortcuts, parseShortcuts } from "resource://lima/ui/search-ranking.sys.mjs";
 import { formatterCommands } from "resource://lima/LimaFormatter.sys.mjs";
+import { readingCommands } from "resource://lima/LimaReading.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -440,6 +441,7 @@ function installBuiltins() {
   installed = true;
   registerCommands(BUILTINS);
   registerCommands(formatterCommands());
+  registerCommands(readingCommands());
 }
 
 // MARK: MCP tools

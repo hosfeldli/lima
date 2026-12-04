@@ -69,6 +69,8 @@ ui-test: browser
 	python3 browser/tests/recipe_import.py build/Lima.app
 	python3 browser/tests/keyboard_focus.py build/Lima.app
 	python3 browser/tests/settings_controls.py build/Lima.app
+	python3 browser/tests/search_page_cleanup.py build/Lima.app
+	python3 browser/tests/search_reading.py build/Lima.app
 
 visual: browser
 	python3 browser/tests/visual/visual.py build/Lima.app
