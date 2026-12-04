@@ -358,6 +358,27 @@ const BUILTINS = [
   { id: "google", title: "Google Mail & Calendar", description: "Unread mail and next meetings from your open Gmail and Calendar tabs", icon: "inbox",
     group: "Connections", aliases: ["gmail", "google calendar", "mail", "calendar", "meetings", "unread"],
     run: open("about:lima?view=integrations&section=google") },
+  // Privacy and data (Settings → Privacy & Security, Data & Backup).
+  { id: "site-permissions", title: "Site Permissions", description: "Every site's camera, notifications, location and other permissions, with Remove",
+    icon: "lock", group: "Settings", aliases: ["permissions", "all site permissions", "notification permissions", "revoke permission", "autoplay",
+      "tracking protection", "cookies"], run: open("about:lima?view=integrations&section=permissions") },
+  { id: "blocked-sites", title: "Blocked Sites", description: "Sites Lima won't open, and the ones you've allowed for now",
+    icon: "lock", group: "Settings", aliases: ["block site", "block a website", "site blocker", "distracting sites"], run: open("about:lima?view=integrations&section=blocked") },
+  { id: "forget-site", title: "Forget This Site…", description: "Delete this site's cookies, storage and caches; history and permissions stay",
+    icon: "trash", group: "Settings", contexts: ["page"], aliases: ["clear site data", "delete cookies", "sign out of site", "forget about this site"],
+    available: ctx => /^https?:/.test(ctx?.win?.gBrowser?.selectedBrowser?.currentURI?.spec ?? "") && !ctx?.isPrivate,
+    confirm: ctx => `Forget ${ctx.win.gBrowser.selectedBrowser.currentURI.host}? Its cookies, storage and caches are deleted, so you'll be signed out there.`,
+    run: async ctx => {
+      const { LimaPrivacy } = ChromeUtils.importESModule("resource://lima/LimaPrivacy.sys.mjs");
+      const host = ctx.win.gBrowser.selectedBrowser.currentURI.host;
+      await LimaPrivacy.forgetSite(host);
+      return { notice: `Forgot ${host}` };
+    } },
+  { id: "delete-data", title: "Delete Data…", description: "Delete one kind of data Lima keeps: notes, Rewind, clipboard, histories, caches",
+    icon: "trash", group: "Settings", aliases: ["delete clipboard history", "clear rewind", "erase data", "clear caches"],
+    run: open("about:lima?view=integrations&section=data") },
+  { id: "verify-backups", title: "Back Up and Verify", description: "Lima's backups, each with Verify and Restore", icon: "archive", group: "Settings",
+    aliases: ["backups", "restore backup", "check backup"], run: open("about:lima?view=integrations&section=data") },
   { id: "automations", title: "Edit Automations", description: "Your automations, in Settings", icon: "bolt", group: "Automations", order: 2,
     aliases: ["automations", "macros", "routines", "recipes"], run: open("about:lima?view=integrations&section=automations") },
   { id: "mcp", title: "Manage Connected Apps", description: "Apps whose tools you can run from ⌘K", icon: "integrations", group: "Connections",

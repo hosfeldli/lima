@@ -256,7 +256,7 @@ plutil -replace LimaSourceCommit -string "$SOURCE_STAMP" "$PLIST"
 # Dictation is gone, so the app no longer carries a speech-recognition string.
 plutil -remove NSSpeechRecognitionUsageDescription "$PLIST" 2>/dev/null || true
 for key in NSAppleEventsUsageDescription \
-           NSCalendarsFullAccessUsageDescription NSRemindersFullAccessUsageDescription; do
+           NSCalendarsFullAccessUsageDescription NSCalendarsWriteOnlyAccessUsageDescription NSRemindersFullAccessUsageDescription; do
   plutil -replace "$key" -string "$(plutil -extract "$key" raw "$HOST_PLIST")" "$PLIST"
 done
 # The browser owns location requests for websites and for Lima itself.
