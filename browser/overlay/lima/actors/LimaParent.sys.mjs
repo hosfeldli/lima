@@ -624,6 +624,10 @@ export class LimaParent extends JSWindowActorParent {
       case "todayPlaces":
       case "todayLocate":
       case "todayShow":
+      case "googleAccount":
+      case "googleClient":
+      case "googleSignIn":
+      case "googleSignOut":
       case "todayStatus": {
         const view = browser?.currentURI?.spec?.startsWith("about:lima?") ? new URL(browser.currentURI.spec).searchParams.get("view") : null;
         if (!["today", "integrations"].includes(view) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open Today or Settings.");

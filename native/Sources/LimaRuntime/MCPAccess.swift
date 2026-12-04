@@ -135,6 +135,7 @@ enum MCPHardDenial: String, CaseIterable, Sendable {
     static func forMethod(_ method: String) -> MCPHardDenial? {
         if method.hasPrefix("update.") { return .updates }
         if method == "storage.exportRecoveryKey" { return .passwords }
+        if method.hasPrefix("google.") { return .passwords }
         if method.hasPrefix("system.") { return .shellCommands }
         if method.hasPrefix("pages.") || method.hasPrefix("mcp.") || method.hasPrefix("shortcuts.") { return .settings }
         return nil

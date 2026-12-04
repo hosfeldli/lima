@@ -9,7 +9,7 @@
  * Lima, and left behind a sidebar notice if you're already using Lima.
  *
  * What it reads stays on this Mac: the Google connection's latest reading
- * (LimaGoogleEssentials), the Calendar app through the runtime (only after
+ * (LimaGoogleEssentials: Google's read-only APIs when you signed in, else your tabs), the Calendar app through the runtime (only after
  * you allow it), notes and open tabs. The one network request is the
  * forecast (and, when you search for a city, its name) to Open-Meteo,
  * with your place rounded to about a kilometre. */
@@ -21,6 +21,7 @@ const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaComeBack: "resource://lima/LimaComeBack.sys.mjs",
+  LimaGoogleAccount: "resource://lima/LimaGoogleAccount.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   LimaZen: "resource://lima/LimaZenAdapter.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
@@ -261,6 +262,11 @@ export const LimaToday = {
       }
       case "todayShow": show(win, { select: true }); return null;
       case "todayStatus": return this.prefs(win);
+      // Google sign-in (Settings → Integrations → Google).
+      case "googleAccount": return lazy.LimaGoogleAccount.status();
+      case "googleClient": { const state = await lazy.LimaGoogleAccount.setClient(payload ?? {}); broadcast(); return state; }
+      case "googleSignIn": { const state = await lazy.LimaGoogleAccount.signIn(win); broadcast(); return state; }
+      case "googleSignOut": { const state = await lazy.LimaGoogleAccount.signOut(); broadcast(); return state; }
     }
     throw new Error("Unknown Today request.");
   },

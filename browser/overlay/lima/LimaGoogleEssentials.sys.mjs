@@ -1,6 +1,8 @@
-/* The Google connection: Gmail and Google Calendar, read from the tabs you
- * already have open. Off until you turn it on in Settings → Integrations.
- * Nothing signs in and nothing leaves the Mac: Lima reads the inbox count,
+/* The Google connection: Gmail and Google Calendar. Off until you turn it
+ * on in Settings → Integrations. Signed in to Google (LimaGoogleAccount),
+ * readings come from Google's read-only APIs and no tab needs to be open or
+ * kept loaded. Otherwise, and whenever the API can't answer, Lima reads
+ * the tabs you already have open; nothing leaves the Mac: it reads the inbox count,
  * the newest unread messages and the next meetings from the page itself
  * (ui/google-readers.sys.mjs, in the page's own process), keeps the latest
  * reading in memory for the sidebar, the Essentials and the Today page, and
@@ -12,6 +14,7 @@
 import { LimaZen } from "resource://lima/LimaZenAdapter.sys.mjs";
 import { tabURL } from "resource://lima/LimaTabs.sys.mjs";
 import { GOOGLE_ORIGINS } from "resource://lima/ui/google-readers.sys.mjs";
+import { LimaGoogleAccount } from "resource://lima/LimaGoogleAccount.sys.mjs";
 
 export const GOOGLE_PREF = "lima.google.enabled";
 const origins = GOOGLE_ORIGINS;
@@ -103,8 +106,12 @@ export async function refreshGoogleEssentials(win, retained) {
     paintEssentials(win, {}, {});
     return {};
   }
+  // Signed in: Google's API answers, and no Essential needs keeping loaded.
+  const account = await LimaGoogleAccount.reading().catch(() => null);
+  if (!googleEnabled()) return {};
+  for (const [service, entry] of latest) if (entry.source === "account" && !account?.[service]) latest.delete(service);
   // One Essential per service stays loaded for its unread count, not every copy.
-  const tabs = googleEssentialTabs(win);
+  const tabs = Object.fromEntries(Object.entries(googleEssentialTabs(win)).filter(([service]) => !account?.[service]));
   const owned = new Set(Object.values(tabs).filter(entry => entry.essential).map(({ tab }) => tab));
   for (const tab of retained) {
     if (owned.has(tab)) continue;
@@ -127,7 +134,7 @@ export async function refreshGoogleEssentials(win, retained) {
       } catch {}
     }
   }
-  const entries = Object.entries(googleEssentialTabs(win));
+  const entries = Object.entries(googleEssentialTabs(win)).filter(([service]) => !account?.[service]);
   const results = await Promise.all(entries.map(async ([service, { tab, essential }]) => {
     try {
       const global = tab.linkedBrowser.browsingContext?.currentWindowGlobal;
@@ -139,6 +146,11 @@ export async function refreshGoogleEssentials(win, retained) {
     } catch { return [service, null]; }
   }));
   const status = Object.fromEntries(results);
+  for (const service of ["mail", "calendar"]) {
+    if (!account?.[service]) continue;
+    status[service] = account[service];
+    latest.set(service, { value: account[service], at: account.at, essential: true, source: "account" });
+  }
   paintEssentials(win, status, googleEssentialTabs(win));
   return status;
 }

@@ -179,8 +179,44 @@ function switchRow(label, note, checked, onChange) {
 export function googleSettings() {
   const root = el("div", { class: "google-settings" });
   const status = el("p", { class: "muted", role: "status" });
+  /** Sign in with your own Google client, or keep reading tabs. */
+  function accountRow(account) {
+    const act = (kind, payload, busy) => async event => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      status.textContent = busy ?? "";
+      try { await ask(kind, payload); status.textContent = ""; } catch (error) { status.textContent = errorText(error); }
+      finally { button.disabled = false; paint().catch(() => {}); }
+    };
+    const id = el("input", { type: "text", value: account.clientId ?? "", placeholder: "1234-abc.apps.googleusercontent.com", "aria-label": "Google client ID", spellcheck: "false" });
+    const secret = el("input", { type: "password", placeholder: account.hasSecret ? "Saved" : "Client secret (optional)", "aria-label": "Google client secret", autocomplete: "off" });
+    const client = el("details", { class: "google-client", open: !account.configured || undefined },
+      el("summary", { text: "Use your own Google client" }),
+      el("p", { class: "muted", text: account.clientFromEnvironment
+        ? "Lima is using the client from LIMA_GOOGLE_CLIENT_ID."
+        : "Lima doesn't come with a Google client. Create a Desktop app client in Google Cloud (it's free), then paste its ID and secret here. Google treats a desktop client's secret as public." },
+        " ", el("button", { type: "button", class: "link", onclick: () => bridge.openTab("https://lima.liamhosfeld.com/help/today-and-google#sign-in-with-your-own-google-client") }, "How to create one")),
+      el("label", { class: "row column" }, el("span", { text: "Client ID" }), id),
+      el("label", { class: "row column" }, el("span", { text: "Client secret" }), secret),
+      el("div", { class: "row" },
+        el("button", { type: "button", class: "ghost", onclick: act("googleClient", null) }, "Save"),
+        account.clientId ? el("button", { type: "button", class: "ghost", onclick: act("googleClient", { id: "" }) }, "Remove") : null));
+    // Save reads the fields when clicked.
+    client.querySelector("button").onclick = event => act("googleClient", { id: id.value, secret: secret.value })(event);
+    const words = account.signedIn
+      ? `Signed in${account.account ? ` as ${account.account}` : ""}. Lima asks Google for your unread count, newest messages' senders and subjects, and your next events, only while Lima is open.`
+      : account.configured ? "Sign in so the badges and Today work without Gmail or Calendar open. Until then, Lima reads your open tabs."
+      : "Lima reads your open tabs. Add your own Google client below to sign in instead.";
+    const button = account.signedIn
+      ? el("button", { type: "button", class: "ghost", onclick: act("googleSignOut") }, "Sign Out")
+      : account.configured ? el("button", { type: "button", class: "primary", onclick: act("googleSignIn", null, "Finish signing in in the Google tab…") }, account.signingIn ? "Signing In…" : "Sign In with Google…") : null;
+    return el("div", { class: "google-account" },
+      el("div", { class: "settings-link-row" }, el("span", {}, el("strong", { text: "Google account" }), el("small", { class: "muted", text: account.error ? `${account.error} ${words}` : words })), button),
+      account.signedIn ? null : client);
+  }
+
   async function paint() {
-    const state = await ask("todayStatus");
+    const [state, account] = await Promise.all([ask("todayStatus"), ask("googleAccount")]);
     const line = (service, name, url) => {
       const latest = state.googleLatest?.[service];
       const tab = state.googleTabs?.[service];
@@ -190,8 +226,9 @@ export function googleSettings() {
         state.google ? el("button", { type: "button", class: "ghost", onclick: () => open(url) }, "Open…") : null);
     };
     root.replaceChildren(
-      switchRow("Read Gmail and Google Calendar from your tabs", "Unread count and newest messages; meetings with Join buttons. Read on this Mac from the tabs you have open; Lima doesn't sign in to Google.",
+      switchRow("Gmail and Google Calendar", "Unread count and newest messages; meetings with Join buttons. Read from the tabs you have open, or from Google when you sign in.",
         state.google, async value => { try { await ask("todayPrefs", { key: "google", value }); paint(); } catch (error) { status.textContent = errorText(error); } }),
+      state.google ? accountRow(account) : null,
       state.google ? line("mail", "Gmail", "https://mail.google.com/mail/u/0/#inbox") : null,
       state.google ? line("calendar", "Google Calendar", "https://calendar.google.com/calendar/u/0/r") : null,
       switchRow("Also use the Calendar app", "Today's events from the calendars on this Mac. macOS asks first; Lima only reads them.",
