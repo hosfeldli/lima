@@ -100,6 +100,9 @@ export function managedPolicy({ lists = DEFAULT_LISTS, allow = [] } = {}) {
       filterLists: assets,
       filters: [`! Lima: ${chosenLists(lists).join(",") || "none"}`],
     },
+    // uBO saves its built engine 53 s after lists change; Lima's lists only
+    // change when you choose, so save it soon after and stay idle after that.
+    advancedSettings: [["selfieDelayInSeconds", "8"]],
     disableDashboard: true,
   };
 }
