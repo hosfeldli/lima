@@ -1,0 +1,355 @@
+import CryptoKit
+import Darwin
+import Foundation
+import LimaProtocol
+import Security
+
+/// Signing in to a remote MCP server Lima already connects to (connections
+/// saved before Lima 6.1, used from ⌘K and Automations), with OAuth 2.1 and
+/// PKCE as the MCP authorization spec asks:
+///
+/// 1. **Discovery.** The server's protected-resource metadata (RFC 9728),
+///    from its `WWW-Authenticate` header or `/.well-known/oauth-protected-resource`,
+///    names its authorization server; that server's metadata (RFC 8414, or
+///    OpenID discovery) gives the endpoints. Only HTTPS endpoints are
+///    trusted, and the authorization server must support S256 PKCE.
+/// 2. **Registration.** A server that offers dynamic client registration
+///    (RFC 7591) gets Lima registered as a public client; otherwise Lima uses
+///    the client id you gave.
+/// 3. **Authorization.** Lima opens the sign-in page in a tab, with a fresh
+///    PKCE verifier, `state` and the `resource` indicator (RFC 8707). The
+///    answer comes back to a one-time listener on 127.0.0.1 (RFC 8252), open
+///    only while you sign in (at most ten minutes).
+/// 4. **Tokens.** The code is exchanged for tokens, kept in the Keychain
+///    (never in Lima's store), and refreshed when they expire.
+enum MCPOAuth {
+    typealias Fetch = @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse)
+
+    struct Metadata: Codable, Sendable, Equatable {
+        var issuer: String
+        var authorizationEndpoint: URL
+        var tokenEndpoint: URL
+        var registrationEndpoint: URL?
+        var scopes: [String]
+    }
+
+    /// What the Keychain keeps for a signed-in connection.
+    struct Tokens: Codable, Sendable, Equatable {
+        var accessToken: String
+        var refreshToken: String?
+        var expiresAt: Double?
+        var clientID: String
+        var tokenEndpoint: URL
+        var resource: String
+        var scope: String?
+
+        func fresh(now: Date = Date()) -> Bool {
+            guard let expiresAt else { return true }
+            return expiresAt - 60_000 > now.timeIntervalSince1970 * 1000
+        }
+    }
+
+    /// A sign-in waiting for its answer.
+    struct Pending: Sendable {
+        var connection: String
+        var verifier: String
+        var state: String
+        var clientID: String
+        var redirect: String
+        var metadata: Metadata
+        var resource: String
+        var started: Date
+    }
+
+    static let pendingFor: TimeInterval = 600
+
+    // MARK: PKCE
+
+    static func base64URL(_ data: Data) -> String {
+        data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    static func randomToken(bytes: Int = 32) -> String {
+        var data = Data(count: bytes)
+        _ = data.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, bytes, $0.baseAddress!) }
+        return base64URL(data)
+    }
+
+    /// The S256 challenge for a verifier (RFC 7636).
+    static func challenge(_ verifier: String) -> String {
+        base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))
+    }
+
+    // MARK: Discovery
+
+    static func secure(_ text: String?) -> URL? {
+        guard let text, let url = URL(string: text), url.scheme == "https", url.host?.isEmpty == false, url.user == nil else { return nil }
+        return url
+    }
+
+    /// `resource_metadata="…"` from a `WWW-Authenticate: Bearer …` header.
+    static func resourceMetadataURL(_ header: String?) -> URL? {
+        guard let header, let range = header.range(of: #"resource_metadata="([^"]+)""#, options: .regularExpression) else { return nil }
+        let value = header[range].dropFirst("resource_metadata=\"".count).dropLast()
+        return secure(String(value))
+    }
+
+    /// Well-known locations for a URL's path: path-specific first, then the root.
+    static func wellKnown(_ name: String, for url: URL) -> [URL] {
+        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return [] }
+        let path = parts.path == "/" ? "" : parts.path
+        parts.query = nil
+        parts.fragment = nil
+        var found: [URL] = []
+        for suffix in path.isEmpty ? [""] : [path, ""] {
+            parts.path = "/.well-known/\(name)\(suffix)"
+            if let url = parts.url { found.append(url) }
+        }
+        return found
+    }
+
+    static func json(_ url: URL, fetch: Fetch) async throws -> JSONValue? {
+        var request = URLRequest(url: url, timeoutInterval: 15)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.httpShouldHandleCookies = false
+        let (data, response) = try await fetch(request)
+        guard (200...299).contains(response.statusCode), data.count <= 256_000 else { return nil }
+        return try? JSONDecoder().decode(JSONValue.self, from: data)
+    }
+
+    /// Finds the authorization server for an MCP endpoint and its metadata.
+    static func discover(endpoint: URL, fetch: Fetch) async throws -> (Metadata, resource: String) {
+        // Ask the server without a token: a 401 names its resource metadata.
+        var probe = URLRequest(url: endpoint, timeoutInterval: 15)
+        probe.httpMethod = "POST"
+        probe.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        probe.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
+        probe.httpBody = Data(#"{"jsonrpc":"2.0","id":"lima-probe","method":"ping"}"#.utf8)
+        let named = (try? await fetch(probe)).flatMap { resourceMetadataURL($0.1.value(forHTTPHeaderField: "WWW-Authenticate")) }
+        var resourceMetadata: JSONValue?
+        for url in (named.map { [$0] } ?? []) + wellKnown("oauth-protected-resource", for: endpoint) {
+            if let found = try await json(url, fetch: fetch), found["authorization_servers"] != nil { resourceMetadata = found; break }
+        }
+        guard let resourceMetadata, let server = secure(resourceMetadata["authorization_servers"]?.arrayValue?.first?.stringValue) else {
+            throw BridgeError(.badRequest, "This server doesn't offer sign-in (it publishes no OAuth metadata). Use a token from the server instead.")
+        }
+        let resource = resourceMetadata["resource"]?.stringValue ?? endpoint.absoluteString
+        var metadata: JSONValue?
+        for url in wellKnown("oauth-authorization-server", for: server) + wellKnown("openid-configuration", for: server) {
+            if let found = try await json(url, fetch: fetch), found["token_endpoint"] != nil { metadata = found; break }
+        }
+        guard let metadata, let authorize = secure(metadata["authorization_endpoint"]?.stringValue),
+              let token = secure(metadata["token_endpoint"]?.stringValue) else {
+            throw BridgeError(.badRequest, "The server's sign-in service didn't describe itself. Try again later.")
+        }
+        // OAuth 2.1 needs PKCE with S256; a server that doesn't say it supports
+        // it isn't trusted with your sign-in.
+        guard (metadata["code_challenge_methods_supported"]?.arrayValue ?? []).contains(.string("S256")) else {
+            throw BridgeError(.badRequest, "The server's sign-in service doesn't support PKCE, so Lima won't sign in with it.")
+        }
+        let scopes = (resourceMetadata["scopes_supported"]?.arrayValue ?? metadata["scopes_supported"]?.arrayValue ?? []).compactMap(\.stringValue)
+        return (Metadata(issuer: metadata["issuer"]?.stringValue ?? server.absoluteString, authorizationEndpoint: authorize, tokenEndpoint: token,
+                         registrationEndpoint: secure(metadata["registration_endpoint"]?.stringValue), scopes: Array(scopes.prefix(20))), resource)
+    }
+
+    /// Registers Lima as a public client (RFC 7591) and returns its client id.
+    static func register(_ metadata: Metadata, redirect: String, fetch: Fetch) async throws -> String {
+        guard let endpoint = metadata.registrationEndpoint else {
+            throw BridgeError(.badRequest, "This server needs a client id to sign in, and doesn't let apps register one.")
+        }
+        var request = URLRequest(url: endpoint, timeoutInterval: 15)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(JSONValue.object([
+            "client_name": .string("Lima"), "redirect_uris": .array([.string(redirect)]), "token_endpoint_auth_method": .string("none"),
+            "grant_types": .array([.string("authorization_code"), .string("refresh_token")]), "response_types": .array([.string("code")]),
+        ]))
+        let (data, response) = try await fetch(request)
+        guard (200...299).contains(response.statusCode), let body = try? JSONDecoder().decode(JSONValue.self, from: data),
+              let client = body["client_id"]?.stringValue, !client.isEmpty else {
+            throw BridgeError(.badRequest, "The server didn't register Lima for sign-in (HTTP \(response.statusCode)).")
+        }
+        return client
+    }
+
+    /// The sign-in page address for a pending sign-in.
+    static func authorizationURL(_ pending: Pending) -> URL {
+        var parts = URLComponents(url: pending.metadata.authorizationEndpoint, resolvingAgainstBaseURL: false)!
+        var items = parts.queryItems ?? []
+        items += [URLQueryItem(name: "response_type", value: "code"), URLQueryItem(name: "client_id", value: pending.clientID),
+                  URLQueryItem(name: "redirect_uri", value: pending.redirect), URLQueryItem(name: "state", value: pending.state),
+                  URLQueryItem(name: "code_challenge", value: challenge(pending.verifier)), URLQueryItem(name: "code_challenge_method", value: "S256"),
+                  URLQueryItem(name: "resource", value: pending.resource)]
+        if !pending.metadata.scopes.isEmpty { items.append(URLQueryItem(name: "scope", value: pending.metadata.scopes.joined(separator: " "))) }
+        parts.queryItems = items
+        return parts.url!
+    }
+
+    static func form(_ fields: [String: String]) -> Data {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        return Data(fields.sorted { $0.key < $1.key }.map { key, value in
+            "\(key)=\(value.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")"
+        }.joined(separator: "&").utf8)
+    }
+
+    /// Posts to the token endpoint: a code exchange or a refresh.
+    static func tokenRequest(_ endpoint: URL, fields: [String: String], previous: Tokens?, clientID: String, resource: String,
+                             fetch: Fetch, now: Date = Date()) async throws -> Tokens {
+        var request = URLRequest(url: endpoint, timeoutInterval: 20)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.httpBody = form(fields)
+        let (data, response) = try await fetch(request)
+        guard let body = try? JSONDecoder().decode(JSONValue.self, from: data) else {
+            throw BridgeError(.badRequest, "The sign-in service sent an answer Lima couldn't read (HTTP \(response.statusCode)).")
+        }
+        guard (200...299).contains(response.statusCode), let access = body["access_token"]?.stringValue, !access.isEmpty,
+              (body["token_type"]?.stringValue ?? "bearer").lowercased() == "bearer" else {
+            let reason = body["error_description"]?.stringValue ?? body["error"]?.stringValue ?? "HTTP \(response.statusCode)"
+            throw BridgeError(.notAuthorized, "Sign-in didn't finish: \(reason.prefix(200)).")
+        }
+        let expires = body["expires_in"]?.doubleValue.map { now.timeIntervalSince1970 * 1000 + $0 * 1000 }
+        return Tokens(accessToken: access, refreshToken: body["refresh_token"]?.stringValue ?? previous?.refreshToken, expiresAt: expires,
+                      clientID: clientID, tokenEndpoint: endpoint, resource: resource, scope: body["scope"]?.stringValue ?? previous?.scope)
+    }
+
+    static func exchange(_ pending: Pending, code: String, fetch: Fetch, now: Date = Date()) async throws -> Tokens {
+        try await tokenRequest(pending.metadata.tokenEndpoint, fields: [
+            "grant_type": "authorization_code", "code": code, "redirect_uri": pending.redirect, "client_id": pending.clientID,
+            "code_verifier": pending.verifier, "resource": pending.resource,
+        ], previous: nil, clientID: pending.clientID, resource: pending.resource, fetch: fetch, now: now)
+    }
+
+    static func refresh(_ tokens: Tokens, fetch: Fetch, now: Date = Date()) async throws -> Tokens {
+        guard let refresh = tokens.refreshToken else { throw BridgeError(.notAuthorized, "Your sign-in expired. Sign in again in Settings → Integrations.") }
+        return try await tokenRequest(tokens.tokenEndpoint, fields: [
+            "grant_type": "refresh_token", "refresh_token": refresh, "client_id": tokens.clientID, "resource": tokens.resource,
+        ], previous: tokens, clientID: tokens.clientID, resource: tokens.resource, fetch: fetch, now: now)
+    }
+
+    static let urlSessionFetch: Fetch = { request in
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.httpShouldSetCookies = false
+        config.urlCache = nil
+        let (data, response) = try await URLSession(configuration: config).data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw BridgeError(.badRequest, "The server didn't answer over HTTP.") }
+        return (data, http)
+    }
+}
+
+/// Where signed-in connections' tokens live: the Keychain, beside the bearer
+/// tokens Lima already keeps there. Tests use memory.
+protocol MCPTokenStore: Sendable {
+    func read(_ id: String) -> MCPOAuth.Tokens?
+    func write(_ tokens: MCPOAuth.Tokens, id: String) throws
+    func remove(_ id: String)
+}
+
+struct KeychainTokenStore: MCPTokenStore {
+    private static let service = "dev.lima.browser.mcp.oauth"
+
+    private func query(_ id: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Self.service, kSecAttrAccount as String: id]
+    }
+
+    func read(_ id: String) -> MCPOAuth.Tokens? {
+        var options = query(id)
+        options[kSecReturnData as String] = true
+        options[kSecMatchLimit as String] = kSecMatchLimitOne
+        var value: CFTypeRef?
+        guard SecItemCopyMatching(options as CFDictionary, &value) == errSecSuccess, let data = value as? Data else { return nil }
+        return try? JSONDecoder().decode(MCPOAuth.Tokens.self, from: data)
+    }
+
+    func write(_ tokens: MCPOAuth.Tokens, id: String) throws {
+        let data = try JSONEncoder().encode(tokens)
+        var entry = query(id)
+        let update = [kSecValueData as String: data]
+        let status = SecItemUpdate(entry as CFDictionary, update as CFDictionary)
+        if status == errSecSuccess { return }
+        if status == errSecItemNotFound {
+            entry.merge(update) { _, new in new }
+            entry[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            if SecItemAdd(entry as CFDictionary, nil) == errSecSuccess { return }
+        }
+        throw BridgeError(.notAuthorized, "Lima couldn't save your sign-in to the Keychain.")
+    }
+
+    func remove(_ id: String) { SecItemDelete(query(id) as CFDictionary) }
+}
+
+final class MemoryTokenStore: MCPTokenStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var tokens: [String: MCPOAuth.Tokens] = [:]
+    func read(_ id: String) -> MCPOAuth.Tokens? { lock.withLock { tokens[id] } }
+    func write(_ tokens: MCPOAuth.Tokens, id: String) throws { lock.withLock { self.tokens[id] = tokens } }
+    func remove(_ id: String) { lock.withLock { tokens[id] = nil } }
+}
+
+/// The one-time answer listener on 127.0.0.1: accepts the sign-in page's
+/// redirect (`GET /callback?code=…&state=…`), tells the browser tab it can
+/// close, and stops. Open only while a sign-in waits.
+final class MCPOAuthListener: @unchecked Sendable {
+    let port: UInt16
+    private let socket: Int32
+    private let lock = NSLock()
+    private var closed = false
+
+    init() throws {
+        let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw BridgeError(.internalError, "Lima couldn't wait for the sign-in.") }
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        address.sin_port = 0
+        let bound = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+        guard bound == 0, listen(fd, 4) == 0 else { Darwin.close(fd); throw BridgeError(.internalError, "Lima couldn't wait for the sign-in.") }
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        _ = withUnsafeMutablePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &length) } }
+        socket = fd
+        port = UInt16(bigEndian: address.sin_port)
+    }
+
+    var redirect: String { "http://127.0.0.1:\(port)/callback" }
+
+    func close() {
+        lock.withLock {
+            guard !closed else { return }
+            closed = true
+            shutdown(socket, SHUT_RDWR)
+            Darwin.close(socket)
+        }
+    }
+
+    /// Waits for the redirect and returns its query, or nil when closed.
+    func next() async -> [String: String]? {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global().async { [self] in
+                while true {
+                    let client = accept(socket, nil, nil)
+                    guard client >= 0 else { continuation.resume(returning: nil); return }
+                    var timeout = timeval(tv_sec: 5, tv_usec: 0)
+                    setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+                    var buffer = [UInt8](repeating: 0, count: 8192)
+                    let count = read(client, &buffer, buffer.count)
+                    let request = count > 0 ? String(decoding: buffer[0..<count], as: UTF8.self) : ""
+                    let line = request.split(separator: "\r\n").first.map(String.init) ?? ""
+                    let parts = line.split(separator: " ")
+                    var query: [String: String]?
+                    if parts.count >= 2, parts[0] == "GET", let url = URLComponents(string: "http://127.0.0.1" + parts[1]), url.path == "/callback" {
+                        query = Dictionary((url.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { first, _ in first })
+                    }
+                    let page = query == nil ? "Not found" : "<!doctype html><meta charset=utf-8><title>Lima</title><body style=\"font:15px -apple-system;padding:40px\">You can close this tab and go back to Lima.</body>"
+                    let response = "HTTP/1.1 \(query == nil ? "404 Not Found" : "200 OK")\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(page.utf8.count)\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n\(page)"
+                    _ = response.withCString { write(client, $0, strlen($0)) }
+                    Darwin.close(client)
+                    if let query { continuation.resume(returning: query); return }
+                }
+            }
+        }
+    }
+}
