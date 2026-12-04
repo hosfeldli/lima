@@ -39,6 +39,10 @@ test("times in a selection", () => {
 
 test("titles, links and reminder times", () => {
   assert.equal(markdownLink("A [draft] plan", "https://example.com/a (b)"), "[A \\[draft\\] plan](https://example.com/a%20%28b%29)");
+  // Copy as Markdown leaves off tracking parameters and keeps the rest.
+  assert.equal(markdownLink("Story", "https://news.example/a?id=7&utm_source=x&fbclid=y#top"), "[Story](https://news.example/a?id=7#top)");
+  assert.equal(markdownLink("Ad", "https://shop.example/?gclid=1"), "[Ad](https://shop.example/)");
+  assert.equal(markdownLink("Note", "about:lima?note=1"), "[Note](about:lima?note=1)");
   assert.equal(shortTitle({ text: "\n  First line\nSecond", title: "Page" }), "First line");
   assert.equal(shortTitle({ title: "Page" }), "Page");
   assert.equal(shortTitle({ text: "x".repeat(100) }).length, 80);

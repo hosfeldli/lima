@@ -2,6 +2,8 @@
  * readings they need (a time in the selection, JSON, a sum). Pure, so
  * `browser/tests` runs it in Node; LimaSendTo.sys.mjs does the sending. */
 
+import { cleanLink } from "./formatter.sys.mjs";
+
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 
@@ -43,6 +45,8 @@ export function targetsFor({ text = "", url = "" } = {}) {
 /** "[Title](https://…)", escaping what Markdown would read. */
 export function markdownLink(title, url) {
   const label = String(title || url).replace(/[\r\n]+/g, " ").replace(/([\[\]\\])/g, "\\$1").trim();
+  // Shared links leave off tracking (utm_, fbclid…), like ⇧⌘C.
+  url = /^https?:/i.test(String(url)) ? cleanLink(url)?.url ?? url : url;
   return `[${label}](${String(url).replace(/[()\s]/g, char => ({ "(": "%28", ")": "%29" })[char] ?? encodeURIComponent(char))})`;
 }
 

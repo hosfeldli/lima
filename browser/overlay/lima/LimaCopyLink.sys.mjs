@@ -46,7 +46,12 @@ export function installCopyLink(win) {
     timer = win.setTimeout(hide, 2800);
   };
   markdown.addEventListener("click", () => {
-    actions.copyCurrentURLAsMarkdownToClipboard();
+    // [Title](link), the link without tracking parameters, like the plain copy.
+    const first = current[0];
+    if (!first) return;
+    const { markdownLink } = ChromeUtils.importESModule("resource://lima/ui/send-to.sys.mjs");
+    const text = markdownLink(first.title || first.uri.displaySpec, first.uri.displaySpec);
+    Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(text);
     title.textContent = "Copied as Markdown";
     show();
   });

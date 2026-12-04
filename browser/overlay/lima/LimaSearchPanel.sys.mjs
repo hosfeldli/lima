@@ -859,8 +859,17 @@ class Panel {
     this.set.local = started.map(item => ({ key: `started:${item.url}`, kind: "history", icon: "history", title: item.title, url: item.url, browser: true,
       subtitle: `${host(item.url)}${read(item.fraction)}`, action: "Open", run: () => this.openURL(item.url) }));
     if (!list.length && !started.length) {
-      this.set.best = [{ key: "read:empty", icon: "bookmark", title: text ? "Nothing in your Reading List matches" : "Your Reading List is empty",
-        subtitle: "⌘K → Read Later, or right-click a page, saves it here and closes the tab", inline: true, run: () => {} }];
+      // Empty: offer to save the page you're on, the one useful thing ↩ can do.
+      const tab = this.win.gBrowser?.selectedTab;
+      const url = tab?.linkedBrowser?.currentURI?.spec ?? "";
+      this.set.best = !text && !this.private && /^https?:/.test(url)
+        ? [{ key: "read:save", icon: "bookmark", title: `Read “${tab.label || host(url)}” Later`, subtitle: "Your Reading List is empty. This saves the page and closes the tab.",
+          action: "Read Later", inline: true, run: async () => {
+            this.close();
+            try { await lazy.LimaReading.readLater(this.win, tab); } catch (error) { console.error("[lima] read later", error); }
+          } }]
+        : [{ key: "read:empty", icon: "bookmark", title: text ? "Nothing in your Reading List matches" : "Your Reading List is empty",
+          subtitle: "⌘K → Read Later, or right-click a page, saves it here and closes the tab", inline: true, info: true, run: () => {} }];
     }
     this.paint();
   }
@@ -1694,7 +1703,8 @@ class Panel {
       parts.push(hint("↑↓", "Navigate"), hint("↩", item?.action ?? "Choose"), hint("esc", "Back"));
     } else {
       if (this.items.length > 1) parts.push(hint("↑↓", "Navigate"));
-      if (item) parts.push(hint("↩", item.action ?? "Open"));
+      // A row that only says something (an empty list) offers no ↩.
+      if (item && !item.info) parts.push(hint("↩", item.action ?? "Open"));
       if (item?.cmd?.openFull) parts.push(hint("⌘↩", "Full tool"));
       if (item?.kind === "tab" && /^https?:/.test(item.url ?? "")) parts.push(hint("⌥↩", "New tab"));
       if (item?.closeTab) parts.push(hint("⌘⌫", "Close tab"));

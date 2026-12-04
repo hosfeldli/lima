@@ -22,3 +22,9 @@ test("a folder's links copy as a Markdown list and a formatted list, with folder
     '<li>Hotels<ul><li><a href="https://hotel.example/1">Hotel &lt;One&gt;</a></li></ul></li><li><a href="https://maps.example/">https://maps.example/</a></li></ul>');
   assert.equal(linkCount({ label: "x", items: [] }), 0);
 });
+
+test("shared folder links leave off tracking parameters", () => {
+  const { markdown, html } = folderLinks({ label: "Reading", items: [{ title: "Post", url: "https://blog.example/p?utm_medium=email&page=2" }] });
+  assert.match(markdown, /\(https:\/\/blog\.example\/p\?page=2\)/);
+  assert.ok(!html.includes("utm_medium"));
+});
