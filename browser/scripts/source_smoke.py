@@ -308,6 +308,8 @@ const compiled = COMPILED;
     // playing sound, never is.
     idleTabsUnload: await (async () => {
       const { canUnload } = ChromeUtils.importESModule("resource://lima/LimaMemory.sys.mjs");
+      // As on mains power, so a laptop on battery checks the same defaults (LimaPower).
+      ChromeUtils.importESModule("resource://lima/LimaPower.sys.mjs").LimaPower.apply({ onBattery: false, lowPower: false, saving: false });
       const idle = gBrowser.addTab("data:text/html,<title>Idle</title>idle", { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(), inBackground: true });
       for (let i = 0; i < 50 && (idle.linkedBrowser.currentURI.spec === "about:blank" || idle.hasAttribute("busy")); i++) {
         await new Promise(resolve => setTimeout(resolve, 100));

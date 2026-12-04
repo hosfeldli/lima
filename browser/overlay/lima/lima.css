@@ -1120,6 +1120,16 @@
 #tab-preview-panel .lima-tab-preview-picture {
   display: block; width: 100%; aspect-ratio: 2 / 1; object-fit: cover; object-position: top;
 }
+/* Its one small line: when you last looked, energy use, back from snooze. */
+#tab-preview-panel .lima-tab-preview-meta {
+  margin-block-start: 2px;
+  color: var(--lima-muted, GrayText);
+  font: var(--lima-text-section, 11px)/1.3 var(--lima-font, system-ui);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#tab-preview-panel .lima-tab-preview-meta:empty { display: none; }
 
 /* Glance controls (close, open in tab, split) follow Lima's light/dark
    surfaces instead of Zen's accent tint. */
