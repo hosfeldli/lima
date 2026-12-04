@@ -1,0 +1,102 @@
+name: Hardware
+run-name: Hardware checks on ${{ inputs.tag || github.event.workflow_run.display_title }}
+
+# The checks a headless runner can't do, on Lima's own Mac (a Mac mini
+# registered as a self-hosted runner with the labels below; setup in
+# docs/architecture/hardware-runner.md). Runs after every staged release and
+# on demand, against the signed build from the release, never against code
+# from a pull request: a self-hosted runner must not run untrusted code.
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag whose signed build to check, e.g. v6.1.2
+        required: true
+        type: string
+      only:
+        description: Checks to run (ax, voiceover, menus, focus, shortcut, perf); empty runs all
+        required: false
+        type: string
+      update_golden:
+        description: Save new golden screenshots and trees (after a deliberate change)
+        required: false
+        default: false
+        type: boolean
+
+permissions: {}
+
+concurrency:
+  # One Mac, one run at a time: the checks own the screen and the keyboard.
+  group: hardware
+  cancel-in-progress: false
+
+jobs:
+  hardware:
+    # Release runs only from a maintainer's dispatch, so its completion is trusted.
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: [self-hosted, macOS, lima-hardware]
+    timeout-minutes: 90
+    permissions:
+      contents: write   # a staged release is a draft, which only writers can download; nothing is written
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TITLE: ${{ github.event.workflow_run.display_title }}
+      INPUT_TAG: ${{ inputs.tag }}
+      ONLY: ${{ inputs.only }}
+      UPDATE_GOLDEN: ${{ inputs.update_golden }}
+    steps:
+      - name: Which release
+        id: tag
+        run: |
+          tag="$INPUT_TAG"
+          # The Release run is named "Lima vX.Y.Z (stage)" or "(publish)".
+          if [[ -z "$tag" ]]; then tag="$(grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' <<<"$TITLE" | head -1)"; fi
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::No release tag in '$TITLE$INPUT_TAG'"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: refs/tags/${{ steps.tag.outputs.tag }}
+          persist-credentials: false
+      - name: Download the signed build
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          rm -rf build/hardware-app && mkdir -p build/hardware-app
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "Lima-*.zip" --dir build/hardware-app
+          ditto -x -k build/hardware-app/Lima-*.zip build/hardware-app
+          codesign --verify --strict --deep build/hardware-app/Lima.app
+          spctl --assess --type execute build/hardware-app/Lima.app || echo "::warning::Gatekeeper rejects this build (a staged draft may not be notarized yet)"
+      - name: Check the runner's permissions
+        run: browser/scripts/hardware/prepare-mac.sh --check
+      - name: Reset Lima's privacy permissions
+        run: browser/scripts/hardware/tcc-reset.sh
+      - name: Run the checks a Mac can do on its own
+        run: |
+          args=()
+          [[ -n "$ONLY" ]] && args+=(--only "$ONLY")
+          [[ "$UPDATE_GOLDEN" == "true" ]] && args+=(--update)
+          python3 browser/tests/hardware_auto.py build/hardware-app/Lima.app --out build/hardware/auto.json "${args[@]}"
+      - name: Record the checklist (the rest waits for a person)
+        if: ${{ !cancelled() && inputs.only == '' }}
+        run: python3 browser/tests/hardware_session.py build/hardware-app/Lima.app --unattended --out build/hardware/session.json
+      - name: Reset Lima's privacy permissions again
+        if: always()
+        run: browser/scripts/hardware/tcc-reset.sh
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: hardware-${{ steps.tag.outputs.tag }}
+          path: |
+            build/hardware/*.json
+            build/hardware/*.png
+            build/hardware-diff/
+            browser/tests/hardware/golden/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Clean up
+        if: always()
+        run: rm -rf build/hardware-app

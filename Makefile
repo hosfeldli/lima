@@ -39,7 +39,7 @@ run: browser
 
 lint:
 	actionlint .github/workflows/*.yml
-	shellcheck --severity=warning browser/scripts/*.sh browser/scripts/release/*.sh
+	shellcheck --severity=warning browser/scripts/*.sh browser/scripts/release/*.sh browser/scripts/hardware/*.sh
 	python3 -m py_compile browser/scripts/*.py
 	browser/scripts/release/release.sh check
 

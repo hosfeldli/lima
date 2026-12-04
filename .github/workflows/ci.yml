@@ -52,7 +52,7 @@ jobs:
       - name: Lint workflows
         run: docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12 -color
       - name: Lint shell scripts
-        run: shellcheck --severity=warning browser/scripts/*.sh browser/scripts/release/*.sh site/deploy.sh
+        run: shellcheck --severity=warning browser/scripts/*.sh browser/scripts/release/*.sh browser/scripts/hardware/*.sh site/deploy.sh
       - name: Compile Python tools
         run: python3 -m py_compile browser/scripts/lima_codesign.py browser/scripts/bundle_ui.py
       - name: Check JavaScript syntax
