@@ -7,6 +7,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
 });
 import { showSidebarNotice, failed } from "resource://lima/LimaSidebar.sys.mjs";
 import { placeOf, putAt } from "resource://lima/LimaSidebarPlaces.sys.mjs";
+import { LimaSignal } from "resource://lima/LimaSignal.sys.mjs";
+import { haptic } from "resource://lima/LimaHaptics.sys.mjs";
 import { preserveFolderDisclosure } from "resource://lima/LimaFolderDisclosure.sys.mjs";
 
 const TAB_TYPE = "application/x-moz-tabbrowser-tab";
@@ -162,6 +164,9 @@ function manualTemporaryGroup(win, tabs) {
   const group = win.gBrowser.addTabGroup(original.map(([tab]) => tab), {
     label: "Tab group", color: "gray", insertBefore: original[0][0],
   });
+  // A group appears among the temporary tabs: its row flashes lime.
+  if (group) win.requestAnimationFrame(() => LimaSignal.flash(group));
+  haptic(win, "group");
   return {
     folder: group,
     run() {
@@ -249,13 +254,18 @@ export const LimaSidebarOrganize = {
           lazy.markArranged(sources);
           // A tab Zen drops into a folder was filed by hand (on-device learning).
           const before = new Map(sources.map(tab => [tab, tab.group?.isZenFolder ? tab.group.id : null]));
-          win.setTimeout(() => lazy.LimaLearning.moved(win, sources, before), 0);
+          win.setTimeout(() => {
+            // A tab that landed in another folder snaps in with a tap.
+            if (sources.some(tab => tab.group?.isZenFolder && tab.group.id !== before.get(tab))) haptic(win, "snap");
+            lazy.LimaLearning.moved(win, sources, before);
+          }, 0);
         }
         return;
       }
       claim(event);
       try {
         pendingUndo = target.kind === "folder" ? moveIntoFolder(win, sources, target) : groupTabs(win, sources, target);
+        haptic(win, target.kind === "folder" ? "snap" : "group");
         if (target.kind === "folder") lazy.LimaLearning.filed(win, sources, target.folder);
         const { domain, folder } = pendingUndo;
         const moved = sources.length;

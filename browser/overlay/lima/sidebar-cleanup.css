@@ -7,12 +7,13 @@
 :root[lima-window] .pinned-tabs-container-separator[lima-tabs-bar] {
   display: flex;
   align-items: center;
-  gap: 2px;
+  /* 8 px between controls; the header is 28 px tall. */
+  gap: 8px;
+  box-sizing: border-box;
   block-size: 28px !important;
   min-block-size: 28px !important;
+  max-block-size: 28px !important;
   margin-block: 6px 2px !important;
-  /* The label lines up with the row icons below it. */
-  padding-inline: 14px 0 !important;
   opacity: 1 !important;
 }
 .pinned-tabs-container-separator[lima-tabs-bar] > toolbarseparator { display: none !important; }
@@ -24,24 +25,44 @@
 }
 :root:not([zen-sidebar-expanded="true"]) .pinned-tabs-container-separator[lima-tabs-bar] > :not(toolbarseparator) { display: none; }
 
-.lima-tabs-head-label {
+/* "Tabs", Clear All and the broom share one weight: 11 px semibold in the
+   muted ink. Hover darkens to full ink on the standard hover fill; nothing
+   else changes. */
+.lima-tabs-head-title {
+  display: flex;
   flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+}
+.lima-tabs-head-label {
   min-inline-size: 0;
   overflow: hidden;
   color: var(--lima-ink-3);
-  font: 500 var(--lima-text-section)/1 var(--lima-font);
-  letter-spacing: .01em;
+  font: 600 var(--lima-text-section)/1 var(--lima-font);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.lima-tabs-bar-split { display: flex; flex: none; border-radius: var(--lima-radius); }
-.lima-tabs-bar-split:hover { background: var(--lima-state-hover); }
+/* How many temporary tabs there are: Clear All's reach, before you click. */
+.lima-tabs-head-count {
+  flex: none;
+  box-sizing: border-box;
+  min-inline-size: 16px;
+  block-size: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--lima-state-hover);
+  color: var(--lima-ink-3);
+  font: 600 10px/16px var(--lima-font);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.lima-tabs-head-count:empty { display: none; }
 .lima-tabs-bar-button {
   appearance: none;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
   min-inline-size: 0;
   block-size: 24px;
   margin: 0;
@@ -50,34 +71,45 @@
   border-radius: var(--lima-radius);
   background: transparent;
   color: var(--lima-ink-3);
-  font: 500 var(--lima-text-section)/1 var(--lima-font);
+  font: 600 var(--lima-text-section)/1 var(--lima-font);
   transition: background-color 120ms var(--lima-ease), color 120ms var(--lima-ease);
 
   &:hover { background: var(--lima-state-hover); color: var(--lima-ink); }
   &:active { background: var(--lima-state-pressed); }
   &:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
   &:disabled { opacity: var(--lima-state-disabled); }
-  & .lima-glyph { flex: none; inline-size: 15px; block-size: 15px; background: currentColor; mask: center / contain no-repeat; }
+  & .lima-glyph { flex: none; inline-size: 14px; block-size: 14px; background: currentColor; mask: center / contain no-repeat; }
   & .lima-tabs-bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
-.lima-tabs-bar-split > .lima-tabs-bar-button:hover { background: var(--lima-state-hover); }
-.lima-tabs-bar-clean { inline-size: 26px; padding: 0; }
-.lima-tabs-bar-more { inline-size: 14px; padding: 0; }
-.lima-tabs-bar-more .lima-glyph { inline-size: 9px; block-size: 9px; rotate: 90deg; }
-.lima-tabs-bar-clear { padding: 0 8px; }
+/* One Cleanup control: the broom and its arrow in one 24 px rounded button,
+   a hairline between them. The broom cleans up; the arrow opens the menu. */
+.lima-tabs-bar-split {
+  display: flex;
+  flex: none;
+  align-items: center;
+  block-size: 24px;
+  border-radius: var(--lima-radius);
+  transition: background-color 120ms var(--lima-ease);
+}
+.lima-tabs-bar-split:hover { background: var(--lima-state-hover); }
+.lima-tabs-bar-split > .lima-tabs-bar-button:hover { background: transparent; }
+.lima-tabs-bar-split > .lima-tabs-bar-button:active { background: var(--lima-state-pressed); }
+.lima-tabs-bar-clean { inline-size: 24px; padding: 0; border-start-end-radius: 0; border-end-end-radius: 0; }
+.lima-tabs-bar-more { inline-size: 16px; padding: 0; border-start-start-radius: 0; border-end-start-radius: 0; }
+.lima-tabs-bar-more .lima-glyph { inline-size: 10px; block-size: 10px; rotate: 90deg; }
+.lima-tabs-bar-hairline { flex: none; inline-size: 1px; block-size: 12px; background: var(--lima-hairline); }
+.lima-tabs-bar-split:hover > .lima-tabs-bar-hairline { background: color-mix(in srgb, var(--lima-fg) 14%, transparent); }
+.lima-tabs-bar-clear { padding: 0 6px; }
 .lima-tabs-bar-clear .lima-glyph { display: none; }
 /* Clear All while it works: dimmed, so a second click reads as already done. */
 .lima-tabs-bar-clear[data-state="clearing"] { opacity: var(--lima-state-disabled); pointer-events: none; }
 
-/* A snoozed tab coming back: the accent outlines its row for a moment. */
-#navigator-toolbox .tabbrowser-tab[lima-woke] > .tab-stack > .tab-background { animation: lima-woke 2400ms var(--lima-ease) both; }
-@keyframes lima-woke { 0%, 70% { box-shadow: inset 0 0 0 1.5px var(--lima-signal); } 100% { box-shadow: inset 0 0 0 1.5px transparent; } }
-@media (prefers-reduced-motion: reduce) { #navigator-toolbox .tabbrowser-tab[lima-woke] > .tab-stack > .tab-background { animation: none; } }
+/* A snoozed tab coming back glows until you get to it: the signal light's
+   steady strength (LimaSignal.glow), drawn by theme.css. */
 
-/* The broom: tilts when pointed at, tints with the accent while it works,
-   and shows a check in the accent when something changed. */
-.lima-tabs-bar-clean .lima-glyph { transform-origin: 50% 20%; transition: rotate 120ms var(--lima-ease); }
-.lima-tabs-bar-clean:hover .lima-glyph { rotate: -10deg; }
+/* The broom tints with the accent while it works, and shows a check in the
+   accent when something changed. */
+.lima-tabs-bar-clean .lima-glyph { transform-origin: 50% 20%; }
 .lima-tabs-bar-clean:is([data-state="sweeping"], [data-state="done"]) { color: var(--lima-signal); }
 .lima-tabs-bar-clean[data-state="sweeping"] .lima-glyph { animation: lima-broom-sweep 420ms var(--lima-ease) 1; }
 .lima-tabs-bar-clean[data-state="done"] .lima-glyph { rotate: none; }
@@ -108,13 +140,7 @@
   border-radius: 50%;
   background: var(--lima-signal);
 }
-#navigator-toolbox zen-folder[lima-rule-hit] > .tab-group-label-container {
-  animation: lima-rule-hit 900ms var(--lima-ease) 1;
-}
-@keyframes lima-rule-hit {
-  0%, 35% { background-color: var(--lima-signal-fill); }
-  100% { background-color: transparent; }
-}
+/* The flash is the signal light (LimaSignal.flash), drawn by theme.css. */
 
 /* Stand-ins for rows on their way out (LimaSidebarMotion). */
 .lima-motion-layer { position: fixed; inset: 0; z-index: 10; pointer-events: none; }
@@ -136,9 +162,7 @@
 .lima-motion-ghost > span:last-child { overflow: hidden; text-overflow: ellipsis; }
 
 @media (prefers-reduced-motion: reduce) {
-  .lima-tabs-bar-button, .lima-tabs-bar-clean .lima-glyph { transition: none; animation: none !important; }
-  .lima-tabs-bar-clean:hover .lima-glyph { rotate: none; }
-  #navigator-toolbox zen-folder[lima-rule-hit] > .tab-group-label-container { animation-duration: 1ms; background-color: var(--lima-signal-fill); }
+  .lima-tabs-bar-button, .lima-tabs-bar-split, .lima-tabs-bar-clean .lima-glyph { transition: none; animation: none !important; }
 }
 
 /* Menus Firefox draws share one size. macOS sizes its own, and the colours
@@ -219,9 +243,12 @@
    temporary tabs below a hairline and their quiet "Tabs" label. */
 :root[lima-window] .pinned-tabs-container-separator[lima-tabs-bar] {
   border-block-start: 1px solid var(--lima-hairline);
-  margin-inline: 6px !important;
-  padding-inline-start: 8px !important;
-  padding-block-start: 4px;
+  /* Even edges. The section already insets 6 px, the width of the tab rows
+     (and of the hairline). Then "Tabs" starts where the favicons do (11 px
+     in) and Clear All ends where the close buttons do (8 px in, 14 px from
+     the sidebar's edge). browser/tests/tabs_header.py measures both. */
+  margin-inline: 0 !important;
+  padding-inline: 11px 8px !important;
 }
 /* The row you're on, unmistakable in light too: white on the light-grey
    sidebar is faint, so it also lifts a hair. (Dark reads by its tint.) */
@@ -317,3 +344,177 @@
 }
 #lima-dock .lima-call-pill .lima-glyph { inline-size: 14px; block-size: 14px; background: currentColor; mask: center / contain no-repeat; }
 @media (prefers-reduced-motion: reduce) { #lima-dock .lima-call-pill button { transition: none; } }
+
+/* One set of tab-row states (LimaTabStates): at most one 12 px badge per
+   row. In a call, back from snooze and "one you come back to" draw a badge
+   at the row's end; playing is Firefox's mute button at the same size;
+   loading is the ring around the icon; unloaded only dims. */
+#navigator-toolbox .tabbrowser-tab .lima-row-badge {
+  display: none;
+  flex: none;
+  order: 1;
+  inline-size: 12px;
+  block-size: 12px;
+  margin-inline: 4px 2px;
+  background: var(--lima-ink-3);
+  mask: center / contain no-repeat;
+}
+#navigator-toolbox .tabbrowser-tab:is([lima-row-state="call"], [lima-row-state="snoozed"], [lima-row-state="learned"]):not([lima-kept]) .lima-row-badge {
+  display: block;
+}
+/* A call reads at a glance: the badge takes the live-call green. */
+#navigator-toolbox .tabbrowser-tab[lima-row-state="call"] .lima-row-badge { background: var(--lima-success); }
+/* The row's end holds one thing: the close button replaces the badge while
+   you point at the row. */
+#navigator-toolbox .tabbrowser-tab:hover .lima-row-badge { display: none !important; }
+/* Firefox's mute button, only while sound is the row's state, at 12 px. */
+#navigator-toolbox .tabbrowser-tab[lima-row-state]:not([lima-row-state="playing"]) :is(.tab-audio-button, .tab-icon-overlay[soundplaying], .tab-icon-overlay[muted]) {
+  display: none !important;
+}
+#navigator-toolbox .tabbrowser-tab[lima-row-state="playing"] .tab-audio-button {
+  --button-size-icon-small: 20px;
+  --icon-size: 12px;
+}
+/* Unloaded: the row dims a little; it comes back as soon as you click it. */
+#navigator-toolbox .tabbrowser-tab[lima-row-state="unloaded"]:not([selected]) > .tab-stack > .tab-content { opacity: .62; }
+
+/* Find in the sidebar (LimaSidebarFind): a small field above the tabs;
+   rows that don't match fade back in place, so nothing moves. */
+#lima-sidebar-find {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  block-size: 28px;
+  margin: 4px 6px;
+  padding: 0 8px;
+  border-radius: var(--lima-radius);
+  background: var(--lima-state-hover);
+  box-shadow: var(--lima-focus-ring);
+  color: var(--lima-ink);
+}
+#lima-sidebar-find > input {
+  flex: 1;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: var(--lima-text-label)/1 var(--lima-font);
+}
+#lima-sidebar-find > .lima-sidebar-find-count {
+  flex: none;
+  color: var(--lima-ink-3);
+  font: 600 var(--lima-text-section)/1 var(--lima-font);
+  font-variant-numeric: tabular-nums;
+}
+#navigator-toolbox[lima-finding] .tabbrowser-tab[lima-find-miss] > .tab-stack,
+#navigator-toolbox[lima-finding] :is(zen-folder, tab-group)[lima-find-miss] > .tab-group-label-container {
+  opacity: .28;
+  transition: opacity 120ms var(--lima-ease);
+}
+#navigator-toolbox[lima-finding] .tabbrowser-tab[lima-find-current] > .tab-stack > .tab-background {
+  box-shadow: var(--lima-focus-ring) !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  #navigator-toolbox[lima-finding] .tabbrowser-tab[lima-find-miss] > .tab-stack { transition: none; }
+}
+
+/* The recent-tabs switcher (hold ⌃Tab): up to eight pictures in a row,
+   centred over the page, the chosen one outlined, its title below. */
+#lima-tab-switcher {
+  position: fixed;
+  inset-block-start: 30%;
+  inset-inline-start: 50%;
+  z-index: 20;
+  translate: -50% 0;
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+  max-inline-size: calc(100vw - 48px);
+  padding: 14px;
+  border-radius: var(--lima-panel-radius);
+  background: var(--lima-bg);
+  box-shadow: var(--lima-overlay-shadow);
+  color: var(--lima-ink);
+  font: var(--lima-text-label)/1.3 var(--lima-font);
+  animation: lima-switcher-in 140ms var(--lima-ease) both;
+}
+.lima-switcher-row { display: flex; gap: 10px; max-inline-size: 100%; overflow: hidden; }
+.lima-switcher-card {
+  flex: 0 1 120px;
+  min-inline-size: 64px;
+  padding: 4px;
+  border-radius: var(--lima-radius-sheet);
+  cursor: default;
+}
+.lima-switcher-card[aria-selected="true"] { background: var(--lima-state-selected); box-shadow: var(--lima-focus-ring); }
+.lima-switcher-shot {
+  aspect-ratio: 8 / 5;
+  border-radius: var(--lima-radius);
+  background: var(--lima-surface) var(--lima-switcher-icon, none) center / 24px 24px no-repeat;
+  background-size: 24px 24px;
+  box-shadow: inset 0 0 0 1px var(--lima-hairline);
+}
+.lima-switcher-shot[style*="background-image"] { background-size: cover; background-position: top center; }
+.lima-switcher-title {
+  max-inline-size: 100%;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@keyframes lima-switcher-in { from { opacity: 0; scale: .97; } }
+@media (prefers-reduced-motion: reduce) { #lima-tab-switcher { animation: none; } }
+
+/* Instant first paint (LimaFirstPaint): the rows kept at quit, drawn in
+   place until Zen's restored rows take over with a short crossfade. */
+#lima-first-rows {
+  position: fixed;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 6px;
+  overflow: hidden;
+  background: var(--lima-sidebar);
+  color: var(--lima-ink);
+  font: var(--lima-tab-font, var(--lima-text-label))/1.2 var(--lima-font);
+  pointer-events: none;
+  transition: opacity 140ms var(--lima-ease);
+}
+#lima-first-rows[leaving] { opacity: 0; }
+.lima-first-essentials { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; margin-block-end: 8px; }
+.lima-first-essentials > span {
+  block-size: 40px; border-radius: var(--lima-radius); background: var(--lima-state-hover) center / 18px 18px no-repeat;
+}
+.lima-first-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  block-size: var(--lima-tab-height, 28px);
+  padding-inline-end: 10px;
+  border-radius: var(--lima-radius-row);
+  white-space: nowrap;
+}
+.lima-first-row[selected] { background: var(--lima-state-selected); }
+.lima-first-icon { flex: none; inline-size: 16px; block-size: 16px; border-radius: 3px; background: center / contain no-repeat; }
+.lima-first-row:not(:has(.lima-first-icon[style])) .lima-first-icon { background-color: var(--lima-state-hover); }
+.lima-first-folder .lima-first-icon { background: var(--lima-ink-3); mask: url("resource://lima-ui/icons/folder.svg") center / contain no-repeat; }
+.lima-first-title { overflow: hidden; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) { #lima-first-rows { transition: none; } }
+
+/* Folder colour strips (Settings → Appearance → Advanced): a thin edge in
+   the folder's colour beside it and its tabs, instead of the outline. */
+:root[lima-folder-strips] #navigator-toolbox zen-folder[lima-color] > .tab-group-label-container,
+:root[lima-folder-strips] #navigator-toolbox zen-folder[lima-color] > .tab-group-container .tabbrowser-tab > .tab-stack > .tab-background {
+  /* A straight 2 px edge, inset from the row's rounded corners. */
+  background-image: linear-gradient(var(--lima-folder-color), var(--lima-folder-color));
+  background-size: 2px 14px;
+  background-position: 2px center;
+  background-repeat: no-repeat;
+}
+:root[lima-folder-strips] #navigator-toolbox zen-folder[lima-color] > .tab-group-label-container { box-shadow: none; }

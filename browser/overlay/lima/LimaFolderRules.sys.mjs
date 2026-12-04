@@ -2,6 +2,7 @@ import { matchesFolderRule, normalizeFolderRule, pickRule } from "resource://lim
 import { tabURL } from "resource://lima/LimaTabs.sys.mjs";
 import { sidebarCard } from "resource://lima/LimaSidebar.sys.mjs";
 import { LimaZen } from "resource://lima/LimaZenAdapter.sys.mjs";
+import { LimaSignal } from "resource://lima/LimaSignal.sys.mjs";
 /* Folder Rules: a folder can file loose tabs that match a site, an address
  * pattern or words in the title, when you run Cleanup. A folder with a rule
  * carries a small accent dot, and lights up when a tab lands by its rule.
@@ -60,10 +61,8 @@ export function paintRuleFolders() {
 /** A tab just landed in `folder` by its rule: the folder lights for a moment. */
 export function flashRuleFolder(win, folder) {
   if (!folder?.isConnected) return;
-  folder.removeAttribute("lima-rule-hit");
-  void folder.getBoundingClientRect();
-  folder.setAttribute("lima-rule-hit", "");
-  win.setTimeout(() => folder.removeAttribute("lima-rule-hit"), 950);
+  // The signal light's soft flash, the same as a new group's.
+  LimaSignal.flash(folder);
 }
 
 let observing = false;
