@@ -384,6 +384,26 @@ extension Runtime {
             let url = try await Snapshots.take(store: self.store, data: self.paths.data, force: true)
             return .object(["name": url.map { .string($0.lastPathComponent) } ?? .null])
         }
+        // Opens a backup read-only and checks that every record and the
+        // pictures and PDFs its notes use can be read with this Mac's key.
+        register("storage.verifySnapshot") { [unowned self] params, context in
+            try userOnly(context)
+            let name = try params.string("name")
+            guard Snapshots.isSnapshotName(name),
+                  let folder = Snapshots.list(self.paths.data).first(where: { $0.lastPathComponent == name }) else {
+                throw BridgeError(.badRequest, "That backup no longer exists.")
+            }
+            let check = try await self.store.verifySnapshot(database: folder.appendingPathComponent("lima.db"),
+                                                            blobs: folder.appendingPathComponent("blobs"), referencesIn: NotesService.collection)
+            return .object([
+                "ok": .bool(check.unreadable == 0 && check.records > 0),
+                "records": .number(Double(check.records)),
+                "unreadable": .number(Double(check.unreadable)),
+                "notes": .number(Double(check.collections[NotesService.collection] ?? 0)),
+                "attachments": .number(Double(check.attachments)),
+                "missingAttachments": .number(Double(check.missingAttachments)),
+            ])
+        }
         register("storage.restoreSnapshot") { [unowned self] params, context in
             try userOnly(context)
             try Snapshots.scheduleRestore(try params.string("name"), data: self.paths.data)

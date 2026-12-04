@@ -120,7 +120,8 @@ public enum NoteRelations {
     /// links and backlinks, then suggestions (shared addresses, tags and
     /// topics) that weren't dismissed.
     public static func related(to note: Note, among notes: [Note], explicit: [Explicit], dismissed: Set<String> = [], limit: Int = 30) -> [Related] {
-        let others = notes.filter { $0.id != note.id && $0.trashedAt == nil }
+        // Same notes in, same list out, whatever order the store keeps them in.
+        let others = notes.filter { $0.id != note.id && $0.trashedAt == nil }.sorted(by: stableOrder)
         let byTitle = Dictionary(others.map { ($0.title.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
         var out: [Related] = []
         var seen = Set<String>()
@@ -160,7 +161,7 @@ public enum NoteRelations {
             else if !tags.isEmpty { scored.append((other, .sameProject, "both tagged \(tags.sorted().prefix(2).joined(separator: ", "))", 6 + Double(tags.count))) }
             else if words.count >= 2 { scored.append((other, .relatedTopic, "topics: \(words.sorted().prefix(3).joined(separator: ", "))", Double(words.count))) }
         }
-        for (other, kind, reason, _) in scored.sorted(by: { $0.3 > $1.3 }).prefix(max(0, limit - out.count)) {
+        for (other, kind, reason, _) in scored.sorted(by: { $0.3 != $1.3 ? $0.3 > $1.3 : stableOrder($0.0, $1.0) }).prefix(max(0, limit - out.count)) {
             add(other, kind, reason, suggested: true, outgoing: true)
         }
         return Array(out.prefix(limit))
@@ -178,5 +179,133 @@ public enum NoteRelations {
         case (.supersedes, false): "replaces this note"
         case (.contradicts, _): "disagrees — worth a look"
         }
+    }
+
+    /// Title, then id: the order ties break in, so results never depend on
+    /// how the store happens to list notes.
+    public static func stableOrder(_ a: Note, _ b: Note) -> Bool {
+        let order = a.title.localizedCaseInsensitiveCompare(b.title)
+        return order != .orderedSame ? order == .orderedAscending : a.id < b.id
+    }
+
+    // MARK: Broken links
+
+    /// A `[[Title]]` that names no note, with the closest title there is.
+    public struct BrokenLink: Codable, Equatable, Sendable {
+        public var noteId: String
+        public var noteTitle: String
+        public var target: String
+        public var suggestionId: String?
+        public var suggestion: String?
+    }
+
+    /// Links in `notes` (or only in `only`) that point at no note. A note
+    /// in the trash still counts as missing; one in the archive doesn't.
+    public static func brokenLinks(among notes: [Note], only: String? = nil) -> [BrokenLink] {
+        let live = notes.filter { $0.trashedAt == nil }.sorted(by: stableOrder)
+        let titles = Set(live.map { $0.title.lowercased() })
+        var out: [BrokenLink] = []
+        for note in live where only == nil || note.id == only {
+            for target in links(in: note.markdown) where !titles.contains(target.lowercased()) {
+                let closest = closestTitle(to: target, among: live.filter { $0.id != note.id && $0.kind == .classic })
+                out.append(BrokenLink(noteId: note.id, noteTitle: note.title, target: target, suggestionId: closest?.id, suggestion: closest?.title))
+            }
+        }
+        return out
+    }
+
+    /// The note whose title is nearest `title`: same words in another case
+    /// or order, a title that starts the same way, or a few letters apart.
+    static func closestTitle(to title: String, among notes: [Note]) -> Note? {
+        let wanted = normalized(title)
+        guard !wanted.isEmpty else { return nil }
+        var best: (Note, Double)?
+        for note in notes {
+            let candidate = normalized(note.title)
+            guard !candidate.isEmpty else { continue }
+            var score: Double
+            if candidate == wanted { score = 0 }
+            else if Set(candidate.split(separator: " ")) == Set(wanted.split(separator: " ")) { score = 0.05 }
+            else if candidate.hasPrefix(wanted) || wanted.hasPrefix(candidate) { score = 0.2 }
+            else { score = Double(distance(candidate, wanted)) / Double(max(candidate.count, wanted.count)) }
+            if score <= 0.34, best == nil || score < best!.1 { best = (note, score) }
+        }
+        return best?.0
+    }
+
+    static func normalized(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+    }
+
+    /// Levenshtein distance, for short titles.
+    static func distance(_ a: String, _ b: String) -> Int {
+        let a = Array(a.prefix(120)), b = Array(b.prefix(120))
+        if a.isEmpty || b.isEmpty { return max(a.count, b.count) }
+        var previous = Array(0...b.count)
+        for i in 1...a.count {
+            var current = [i] + Array(repeating: 0, count: b.count)
+            for j in 1...b.count {
+                current[j] = min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1))
+            }
+            previous = current
+        }
+        return previous[b.count]
+    }
+
+    /// Rewrites `[[old]]` (any case, spaces inside allowed) as `[[new]]`,
+    /// outside code. Used when notes merge or a broken link is repaired.
+    public static func retarget(_ markdown: String, from old: String, to new: String) -> String {
+        let escaped = NSRegularExpression.escapedPattern(for: old.trimmingCharacters(in: .whitespaces))
+        guard let pattern = try? NSRegularExpression(pattern: #"\[\[\s*"# + escaped + #"\s*\]\]"#, options: [.caseInsensitive]) else { return markdown }
+        var inFence = false
+        return markdown.split(separator: "\n", omittingEmptySubsequences: false).map { line -> String in
+            let text = String(line)
+            if text.trimmingCharacters(in: .whitespaces).hasPrefix("```") { inFence.toggle(); return text }
+            if inFence { return text }
+            return pattern.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text),
+                                                    withTemplate: NSRegularExpression.escapedTemplate(for: "[[\(new)]]"))
+        }.joined(separator: "\n")
+    }
+
+    // MARK: The whole Notebook
+
+    public struct GraphNode: Codable, Equatable, Sendable { public var id: String; public var title: String; public var links: Int }
+    public struct GraphEdge: Codable, Equatable, Sendable { public var from: String; public var to: String; public var kind: Kind }
+
+    /// Every note that links or is linked, and the links and stated
+    /// relationships between them. Suggestions are left out.
+    public static func notebookGraph(_ notes: [Note], explicit: [Explicit], limit: Int = 400) -> (nodes: [GraphNode], edges: [GraphEdge]) {
+        let live = notes.filter { $0.trashedAt == nil }.sorted(by: stableOrder)
+        let byTitle = Dictionary(live.map { ($0.title.lowercased(), $0.id) }, uniquingKeysWith: { first, _ in first })
+        let ids = Set(live.map(\.id))
+        var edges: [GraphEdge] = []
+        var seen = Set<String>()
+        for note in live {
+            for title in links(in: note.markdown) {
+                guard let target = byTitle[title.lowercased()], target != note.id, seen.insert("\(note.id)>\(target)").inserted else { continue }
+                edges.append(GraphEdge(from: note.id, to: target, kind: .references))
+            }
+        }
+        for relation in explicit.sorted(by: { $0.id < $1.id }) where ids.contains(relation.from) && ids.contains(relation.to) {
+            guard seen.insert("\(relation.from)>\(relation.to)").inserted else { continue }
+            edges.append(GraphEdge(from: relation.from, to: relation.to, kind: relation.kind))
+        }
+        var degree: [String: Int] = [:]
+        for edge in edges { degree[edge.from, default: 0] += 1; degree[edge.to, default: 0] += 1 }
+        let kept = live.filter { degree[$0.id] != nil }
+            .sorted { (degree[$0.id]!, $1.title) > (degree[$1.id]!, $0.title) }
+            .prefix(limit)
+        let keptIDs = Set(kept.map(\.id))
+        return (kept.map { GraphNode(id: $0.id, title: $0.title, links: degree[$0.id] ?? 0) },
+                edges.filter { keptIDs.contains($0.from) && keptIDs.contains($0.to) })
+    }
+
+    /// Notes that mention a web address (normalized like `addresses`), for
+    /// the toolbar's "notes about this page".
+    public static func notes(mentioning url: String, among notes: [Note]) -> [Note] {
+        guard let wanted = addresses(in: url).first else { return [] }
+        return notes.filter { $0.trashedAt == nil && $0.secured != true && addresses(in: $0.searchableText).contains(wanted) }
+            .sorted { $0.modifiedAt > $1.modifiedAt }
     }
 }

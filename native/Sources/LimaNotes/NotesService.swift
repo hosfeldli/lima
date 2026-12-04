@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import LimaStorage
 
@@ -38,6 +39,35 @@ public struct NoteSummary: Codable, Equatable, Sendable {
     public var excerpt: String
     public var trashed: Bool
     public var archived: Bool
+    /// Locked (SecureNotes): the excerpt is empty.
+    public var secured: Bool = false
+}
+
+/// An earlier version of a note's text: what it said before a burst of
+/// edits that started at least `NotesService.versionGap` after the last
+/// version, or before someone else (an app, a restore) changed it.
+public struct NoteVersion: Codable, Equatable, Sendable {
+    /// When the note last read like this (its modification time then).
+    public var at: Double
+    public var revision: Int
+    public var title: String
+    public var markdown: String
+    /// Who changed it next: "user", "agent:…" or "restore".
+    public var replacedBy: String
+
+    public var summary: NoteVersionSummary {
+        NoteVersionSummary(at: at, revision: revision, title: title, characters: markdown.count,
+                           words: markdown.split(whereSeparator: { $0.isWhitespace }).count, replacedBy: replacedBy)
+    }
+}
+
+public struct NoteVersionSummary: Codable, Equatable, Sendable {
+    public var at: Double
+    public var revision: Int
+    public var title: String
+    public var characters: Int
+    public var words: Int
+    public var replacedBy: String
 }
 
 /// Owns notes, their undo/redo history, and change notifications. Views and
@@ -46,6 +76,14 @@ public actor NotesService {
     public static let collection = "notes"
     private static let archivedKey = "notes.archived"
     private static let historyLimit = 200
+    public static let versionsCollection = "noteVersions"
+    /// A new version starts after this long without one (ten minutes).
+    public private(set) var versionGap: Double = 10 * 60_000
+    /// For tests: how long a pause starts a new version.
+    public func setVersionGap(_ value: Double) { versionGap = value }
+    public static let versionLimit = 50
+    /// Versions kept per note stop at this many characters in all.
+    public static let versionBudget = 4_000_000
 
     private let store: EncryptedStore
     private var cache: [String: Note] = [:]
@@ -54,6 +92,10 @@ public actor NotesService {
     private var undoStacks: [String: [NoteTransaction]] = [:]
     private var redoStacks: [String: [NoteTransaction]] = [:]
     private var observers: [@Sendable (Note?, String) -> Void] = []
+    private var versions: [String: [NoteVersion]] = [:]
+    private var lastAuthor: [String: EditAuthor] = [:]
+    /// Keys of locked notes you've opened this session (memory only).
+    private var unlocked: [String: SymmetricKey] = [:]
 
     public init(store: EncryptedStore) async throws {
         self.store = store
@@ -75,7 +117,7 @@ public actor NotesService {
                 return NoteSummary(
                     id: note.id, title: note.title, kind: note.kind, pinned: note.pinned, favorite: note.favorite,
                     modifiedAt: note.modifiedAt, excerpt: String(source.prefix(160)), trashed: note.trashedAt != nil,
-                    archived: archivedIDs.contains(note.id)
+                    archived: archivedIDs.contains(note.id), secured: note.secured == true
                 )
             }
     }
@@ -111,24 +153,34 @@ public actor NotesService {
         guard cache.removeValue(forKey: id) != nil else { throw NoteEditError.noteNotFound(id) }
         undoStacks[id] = nil
         redoStacks[id] = nil
+        versions[id] = nil
+        unlocked[id] = nil
         try await store.delete(collection: Self.collection, id: id)
+        try? await store.delete(collection: Self.versionsCollection, id: id)
         for observer in observers { observer(nil, id) }
     }
 
     /// Applies edits atomically: all succeed or the note is unchanged.
     @discardableResult
     public func apply(_ edits: [NoteEdit], to id: String, author: EditAuthor, baseRevision: Int? = nil) async throws -> Note {
-        guard var note = cache[id] else { throw NoteEditError.noteNotFound(id) }
+        guard cache[id] != nil else { throw NoteEditError.noteNotFound(id) }
+        if cache[id]?.secured == true, author != .user { throw SecureNoteError.locked(id) }
+        var note = try working(id)
         if let baseRevision, baseRevision != note.revision {
             throw NoteEditError.revisionConflict(expected: baseRevision, actual: note.revision)
         }
+        let before = note
         let expanded = note.expandRemovals(edits)
         var inverse: [NoteEdit] = []
         for edit in expanded { inverse.insert(try note.apply(edit), at: 0) }
 
         note.revision += 1
         note.modifiedAt = Note.now()
-        try await persist(note)
+        let previousAuthor = lastAuthor[id]
+        lastAuthor[id] = author
+        try await commit(note)
+        // A version that couldn't be kept never fails the save itself.
+        try? await recordVersion(before: before, after: note, author: author.label, previousAuthor: previousAuthor?.label)
 
         let transaction = NoteTransaction(id: UUID().uuidString, author: author, edits: expanded, inverse: inverse, timestamp: note.modifiedAt)
         undoStacks[id, default: []].append(transaction)
@@ -151,7 +203,8 @@ public actor NotesService {
     }
 
     private func replay(_ id: String, author: EditAuthor, isUndo: Bool) async throws -> Note {
-        guard var note = cache[id] else { throw NoteEditError.noteNotFound(id) }
+        guard cache[id] != nil else { throw NoteEditError.noteNotFound(id) }
+        var note = try working(id)
         var source = (isUndo ? undoStacks[id] : redoStacks[id]) ?? []
         guard let index = source.lastIndex(where: { $0.author == author }) else { throw NoteEditError.nothingToUndo }
         let transaction = source[index]
@@ -163,7 +216,7 @@ public actor NotesService {
         }
         note.revision += 1
         note.modifiedAt = Note.now()
-        try await persist(note)
+        try await commit(note)
         source.remove(at: index)
         let replayed = NoteTransaction(id: UUID().uuidString, author: author, edits: transaction.inverse, inverse: reapplied, timestamp: note.modifiedAt)
         if isUndo {
@@ -207,9 +260,166 @@ public actor NotesService {
         try await persist(note)
     }
 
+    // MARK: Versions
+
+    /// Earlier versions of a note, newest first.
+    public func history(_ id: String) async throws -> [NoteVersionSummary] {
+        guard cache[id] != nil else { throw NoteEditError.noteNotFound(id) }
+        return try await loadVersions(id).reversed().map(\.summary)
+    }
+
+    /// One earlier version, by the revision it was.
+    public func version(_ id: String, revision: Int) async throws -> NoteVersion? {
+        try await loadVersions(id).last { $0.revision == revision }
+    }
+
+    private func loadVersions(_ id: String) async throws -> [NoteVersion] {
+        if let known = versions[id] { return known }
+        let stored = try await store.get([NoteVersion].self, collection: Self.versionsCollection, id: id) ?? []
+        versions[id] = stored
+        return stored
+    }
+
+    /// Keeps what the note said before this edit when a new burst of
+    /// editing starts, or when someone else takes over.
+    private func recordVersion(before: Note, after: Note, author: String, previousAuthor: String?) async throws {
+        guard before.kind == .classic, before.secured != true, before.markdown != after.markdown,
+              !before.markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        var list = try await loadVersions(before.id)
+        let gap = versionGap
+        let quiet = list.last.map { before.modifiedAt - $0.at >= gap } ?? true || after.modifiedAt - before.modifiedAt >= gap
+        let handedOver = previousAuthor != nil && previousAuthor != author
+        guard quiet || handedOver, list.last?.markdown != before.markdown else { return }
+        try await keepVersion(NoteVersion(at: before.modifiedAt, revision: before.revision, title: before.title,
+                                          markdown: before.markdown, replacedBy: author), of: before.id, in: &list)
+    }
+
+    private func keepVersion(_ version: NoteVersion, of id: String, in list: inout [NoteVersion]) async throws {
+        list.append(version)
+        while list.count > Self.versionLimit || (list.count > 1 && list.reduce(0, { $0 + $1.markdown.count }) > Self.versionBudget) {
+            list.removeFirst()
+        }
+        versions[id] = list
+        try await store.put(list, collection: Self.versionsCollection, id: id)
+    }
+
+    /// Puts an earlier version back as one undoable edit, keeping what the
+    /// note says now as a version of its own.
+    @discardableResult
+    public func restoreVersion(_ id: String, revision: Int) async throws -> Note {
+        guard let version = try await version(id, revision: revision) else { throw NoteEditError.undoNoLongerApplicable("that version is gone") }
+        let current = try working(id)
+        if current.markdown != version.markdown {
+            var list = try await loadVersions(id)
+            if list.last?.markdown != current.markdown {
+                try await keepVersion(NoteVersion(at: current.modifiedAt, revision: current.revision, title: current.title,
+                                                  markdown: current.markdown, replacedBy: "restore"), of: id, in: &list)
+            }
+        }
+        lastAuthor[id] = .user
+        return try await apply([.setMarkdown(version.markdown)], to: id, author: .user)
+    }
+
+    // MARK: Locked notes
+
+    /// The note as it reads: a locked note's text opened with its key.
+    private func working(_ id: String) throws -> Note {
+        guard var note = cache[id] else { throw NoteEditError.noteNotFound(id) }
+        guard note.secured == true else { return note }
+        guard let key = unlocked[id], let sealed = note.sealed else { throw SecureNoteError.locked(id) }
+        note.markdown = try SecureNoteSeal.open(sealed, key: key, noteID: id)
+        return note
+    }
+
+    /// Saves the note; a locked note's text is sealed with its key first.
+    private func commit(_ note: Note) async throws {
+        guard note.secured == true else { return try await persist(note) }
+        guard let key = unlocked[note.id] else { throw SecureNoteError.locked(note.id) }
+        var stored = note
+        stored.sealed = try SecureNoteSeal.seal(note.markdown, key: key, noteID: note.id)
+        stored.markdown = ""
+        try await persist(stored)
+    }
+
+    public func isSecured(_ id: String) -> Bool { cache[id]?.secured == true }
+    public func isOpen(_ id: String) -> Bool { unlocked[id] != nil }
+
+    /// Locks a note with its own key. Its earlier versions and undo history
+    /// (which hold its text in the clear) are deleted. It stays open for
+    /// this session until you lock it again.
+    @discardableResult
+    public func secure(_ id: String, keys: SecureNoteKeys) async throws -> Note {
+        var note = try working(id)
+        guard note.secured != true else { return note }
+        guard note.kind == .classic else { throw SecureNoteError.unavailable("only text notes can be locked") }
+        let key = SymmetricKey(size: .bits256)
+        note.wrappedKey = try keys.wrap(key)
+        note.secured = true
+        note.automaticTitle = false
+        note.revision += 1
+        note.modifiedAt = Note.now()
+        unlocked[id] = key
+        undoStacks[id] = nil
+        redoStacks[id] = nil
+        versions[id] = []
+        try? await store.delete(collection: Self.versionsCollection, id: id)
+        try await commit(note)
+        return note
+    }
+
+    /// Opens a locked note for this session (asks for Touch ID or your
+    /// password unless it's already open). Returns it with its text.
+    public func open(_ id: String, keys: SecureNoteKeys, reason: String) async throws -> Note {
+        guard let note = cache[id] else { throw NoteEditError.noteNotFound(id) }
+        guard note.secured == true else { return note }
+        if unlocked[id] != nil { return try working(id) }
+        guard let wrapped = note.wrappedKey, let sealed = note.sealed else { throw SecureNoteError.unavailable("the note's key is missing") }
+        let key = try await keys.unwrap(wrapped, reason: reason)
+        _ = try SecureNoteSeal.open(sealed, key: key, noteID: id)
+        unlocked[id] = key
+        return try working(id)
+    }
+
+    /// Closes an opened locked note (or all of them): its key and undo
+    /// history leave memory.
+    public func relock(_ id: String? = nil) {
+        let ids = id.map { [$0] } ?? Array(unlocked.keys)
+        for id in ids {
+            unlocked[id] = nil
+            undoStacks[id] = nil
+            redoStacks[id] = nil
+        }
+    }
+
+    /// Removes the lock: the text is stored like any other note's again.
+    @discardableResult
+    public func unsecure(_ id: String) async throws -> Note {
+        var note = try working(id)
+        guard note.secured == true else { throw SecureNoteError.notSecured(id) }
+        note.secured = nil
+        note.sealed = nil
+        note.wrappedKey = nil
+        note.revision += 1
+        note.modifiedAt = Note.now()
+        unlocked[id] = nil
+        try await persist(note)
+        return note
+    }
+
+
+    /// The cache changes before the write is awaited, so a second edit that
+    /// arrives meanwhile (the actor is reentrant) sees the new revision and
+    /// is refused instead of overwriting this one. A failed write puts the
+    /// note back as it was.
     private func persist(_ note: Note) async throws {
-        try await store.put(note, collection: Self.collection, id: note.id)
+        let previous = cache[note.id]
         cache[note.id] = note
+        do {
+            try await store.put(note, collection: Self.collection, id: note.id)
+        } catch {
+            if cache[note.id] == note { cache[note.id] = previous }
+            throw error
+        }
         for observer in observers { observer(note, note.id) }
     }
 }

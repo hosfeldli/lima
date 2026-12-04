@@ -72,6 +72,8 @@ public final class Runtime: @unchecked Sendable {
     let updates = UpdateService()
     /// "Require a PIN to open Lima": whether Lima is locked right now.
     let appLock = AppLock()
+    /// Locked notes' key and the addresses notes mention (NotebookHandlers).
+    let notebookState = NotebookState()
     /// Browsing Rewind's records and thumbnails.
     let browsingTimeline: BrowsingTimeline
     public let startedAt = Date()
@@ -125,6 +127,7 @@ public final class Runtime: @unchecked Sendable {
         registerMCPAccess()
         registerResearch()
         registerNoteRelations()
+        registerNotebook()
         registerClipboard()
         registerExtraction()
         registerBrowsingRewind()

@@ -38,6 +38,8 @@ extension Runtime {
 
     /// Called as the runtime opens and when the last window closes.
     func relockIfPINSet() async {
+        // Locked notes you opened close too.
+        await notes.relock()
         if await pinRecord() != nil { appLock.set(true) }
     }
 

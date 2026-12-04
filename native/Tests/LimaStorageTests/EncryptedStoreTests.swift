@@ -97,3 +97,27 @@ func tempDir() -> URL {
     try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     #expect(try Data(contentsOf: url) == original)
 }
+
+@Test func aSnapshotIsVerifiedWithoutChangingIt() async throws {
+    let dir = tempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = try EncryptedStore(directory: dir, keyProvider: FileKeyProvider(url: dir.appendingPathComponent("key")))
+    let attachment = "11111111-2222-3333-4444-555555555555"
+    try await store.put(Sample(name: "note", secret: "![x](lima-attachment:\(attachment)) and lima-attachment:99999999-2222-3333-4444-555555555555"), collection: "notes", id: "1")
+    try await store.put(Sample(name: "other", secret: "s"), collection: "settings", id: "a")
+    try await store.putAttachment(Data("png".utf8), id: attachment)
+    let snapshot = dir.appendingPathComponent("snap.db")
+    try await store.snapshot(to: snapshot)
+    let check = try await store.verifySnapshot(database: snapshot, blobs: await store.attachmentDirectory, referencesIn: "notes")
+    #expect(check.records == 2)
+    #expect(check.unreadable == 0)
+    #expect(check.collections == ["notes": 1, "settings": 1])
+    #expect(check.attachments == 1)
+    #expect(check.missingAttachments == 1)
+    // Another Mac's key can't read it, and says so.
+    let otherDir = tempDir()
+    defer { try? FileManager.default.removeItem(at: otherDir) }
+    let other = try EncryptedStore(directory: otherDir, keyProvider: FileKeyProvider(url: otherDir.appendingPathComponent("key")))
+    let failed = try await other.verifySnapshot(database: snapshot)
+    #expect(failed.unreadable == 2)
+}

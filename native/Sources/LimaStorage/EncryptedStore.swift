@@ -165,6 +165,67 @@ public actor EncryptedStore {
     /// The encrypted attachment files, for copying into a snapshot.
     public var attachmentDirectory: URL { blobDirectory }
 
+    /// What a check of a snapshot found: every record opened with this
+    /// store's key, or how many didn't.
+    public struct SnapshotCheck: Sendable, Equatable {
+        public var records: Int
+        public var unreadable: Int
+        /// Records per collection that opened.
+        public var collections: [String: Int]
+        public var attachments: Int
+        public var missingAttachments: Int
+    }
+
+    /// Opens `database` (a snapshot's lima.db) read-only and authenticates
+    /// every record with this store's key, without changing anything.
+    /// The attachments that records in `referencesIn` name
+    /// (`lima-attachment:<id>`) are checked in `blobs` beside it the same way.
+    public func verifySnapshot(database: URL, blobs: URL? = nil, referencesIn: String? = nil) throws -> SnapshotCheck {
+        var attachmentIDs = Set<String>()
+        var handle: OpaquePointer?
+        guard sqlite3_open_v2(database.path, &handle, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
+            defer { sqlite3_close_v2(handle) }
+            throw StoreError.sqlite(String(cString: sqlite3_errmsg(handle)))
+        }
+        defer { sqlite3_close_v2(handle) }
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, "SELECT collection, id, body FROM records", -1, &stmt, nil) == SQLITE_OK else {
+            throw StoreError.sqlite(String(cString: sqlite3_errmsg(handle)))
+        }
+        defer { sqlite3_finalize(stmt) }
+        var check = SnapshotCheck(records: 0, unreadable: 0, collections: [:], attachments: 0, missingAttachments: 0)
+        while true {
+            let status = sqlite3_step(stmt)
+            if status == SQLITE_DONE { break }
+            guard status == SQLITE_ROW else { throw StoreError.sqlite(String(cString: sqlite3_errmsg(handle))) }
+            let collection = String(cString: sqlite3_column_text(stmt, 0))
+            let id = String(cString: sqlite3_column_text(stmt, 1))
+            let sealed = Data(bytes: sqlite3_column_blob(stmt, 2), count: Int(sqlite3_column_bytes(stmt, 2)))
+            check.records += 1
+            if let plaintext = try? AES.GCM.open(AES.GCM.SealedBox(combined: sealed), using: key, authenticating: Self.aad(collection, id)) {
+                check.collections[collection, default: 0] += 1
+                if collection == referencesIn {
+                    for match in String(decoding: plaintext, as: UTF8.self).matches(of: /lima-attachment:([0-9A-Fa-f-]{36})/) {
+                        attachmentIDs.insert(String(match.1))
+                    }
+                }
+            } else {
+                check.unreadable += 1
+            }
+        }
+        if let blobs {
+            for id in attachmentIDs {
+                guard let sealed = try? Data(contentsOf: blobs.appendingPathComponent(id)) else { check.missingAttachments += 1; continue }
+                if (try? AES.GCM.open(AES.GCM.SealedBox(combined: sealed), using: key, authenticating: Self.aad("attachment", id))) != nil {
+                    check.attachments += 1
+                } else {
+                    check.unreadable += 1
+                }
+            }
+        }
+        return check
+    }
+
     // MARK: Attachments
 
     public func putAttachment(_ data: Data, id: String) throws {

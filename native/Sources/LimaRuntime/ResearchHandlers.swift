@@ -113,7 +113,13 @@ extension Runtime {
         }
         // The graph: this note, what's related to it, and what's related to those.
         register("notes.graph") { [unowned self] params, context in
-            let center = try await self.notes.get(try params.string("id"))
+            // Without a note: the whole Notebook's links (no suggestions).
+            guard let id = params.optionalString("id") else {
+                let explicit = try await self.store.all(NoteRelations.Explicit.self, collection: Self.relationsCollection)
+                let graph = NoteRelations.notebookGraph(await self.notes.all(), explicit: explicit)
+                return .object(["nodes": try JSONValue.from(graph.nodes), "edges": try JSONValue.from(graph.edges)])
+            }
+            let center = try await self.notes.get(id)
             let all = await self.notes.all()
             let explicit = try await self.store.all(NoteRelations.Explicit.self, collection: Self.relationsCollection)
             var nodes: [String: String] = [center.id: center.title]
