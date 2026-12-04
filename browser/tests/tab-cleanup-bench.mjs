@@ -1,4 +1,6 @@
-/* Deterministic cleanup analysis with 10, 50, 200 and 500 synthetic tabs. */
+/* Deterministic cleanup analysis with 10, 50, 200 and 500 synthetic tabs.
+ * A regression gate in CI: the roadmap review's budget is Cleanup of 500
+ * tabs under 20 ms (measured about 3 ms on an M-series Mac). */
 import { analyze, automaticChanges } from "../overlay/lima/ui/tab-cleanup.sys.mjs";
 import { categorize } from "../overlay/lima/ui/tab-categories.sys.mjs";
 
@@ -46,4 +48,5 @@ for (const count of [10, 50, 200, 500]) {
   const p95 = samples[94];
   console.log(count + " tabs, " + changes + " actions, p50 " + samples[49].toFixed(2) + " ms, p95 " + p95.toFixed(2) + " ms");
   if (count === 200 && p95 >= limit) process.exitCode = 1;
+  if (count === 500 && p95 >= 20) { console.error(`500 tabs took ${p95.toFixed(2)} ms at p95; the budget is 20 ms`); process.exitCode = 1; }
 }

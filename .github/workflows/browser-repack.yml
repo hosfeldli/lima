@@ -12,6 +12,8 @@ jobs:
         with: { submodules: false, persist-credentials: false }
       - run: browser/scripts/repack.sh
         env: { GH_TOKEN: "${{ github.token }}" }
+      # The packaged performance budgets, headless, calibrated to the runner.
+      - run: python3 browser/tests/perf_budgets.py build/Lima.app --json build/perf-budgets.json
       - run: ditto -c -k --keepParent build/Lima.app build/Lima-dev.zip
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: Lima-dev, path: build/Lima-dev.zip }

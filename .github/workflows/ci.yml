@@ -65,6 +65,12 @@ jobs:
         run: node --test browser/tests/*.test.mjs
       - name: Benchmark Search ranking
         run: node browser/tests/search-bench.mjs
+      # Performance regression gates that run without a browser: Cleanup of
+      # 500 tabs and table recalculation (packaged budgets run in release.yml).
+      - name: Benchmark Cleanup and calculations
+        run: |
+          node browser/tests/tab-cleanup-bench.mjs
+          node browser/tests/calc-bench.mjs
 
   native:
     needs: changes

@@ -9,6 +9,23 @@ struct NoteRelationsTests {
         return note
     }
 
+    @Test func linkParsingHoldsOnRandomText() {
+        var state: UInt64 = 99
+        func next(_ n: Int) -> Int { state = state &* 6364136223846793005 &+ 1442695040888963407; return Int((state >> 33) % UInt64(n)) }
+        let pieces = ["[[", "]]", "[", "]", "a", "Plan", "/", " ", "`", "```", "\n", "é", "😀", "Work/Plan", "|"]
+        for _ in 0..<3000 {
+            let text = (0..<next(25)).map { _ in pieces[next(pieces.count)] }.joined().replacingOccurrences(of: "\\n", with: "\n")
+            let found = NoteRelations.links(in: text)
+            #expect(Set(found.map { $0.lowercased() }).count == found.count, "no repeats: \(text)")
+            for link in found {
+                #expect(!link.contains("]]") && !link.contains("\n") && !link.isEmpty, "\(link) from \(text)")
+                #expect(link.count <= 120 && !link.contains("[") && link == link.trimmingCharacters(in: .whitespaces), "\(link.debugDescription) from \(text.debugDescription)")
+                let title = NoteRelations.linkTitle(link, known: [])
+                #expect(!title.contains("/"), "the title part has no folder: \(title)")
+            }
+        }
+    }
+
     @Test func folderQualifiedLinksCountAsLinksAndAreNeverBroken() {
         let plan = note("Plan", "Work plan")
         let other = note("Plan", "Home plan")
