@@ -20,6 +20,9 @@ Run **Browsing Rewind** from ⌘K, or choose it in the History menu. Settings �
 
 To reopen just the tab you closed a moment ago, press **⇧⌘T** as in any browser. After a restart, **Undo Last Cleanup or Clear All** in ⌘K (or **Restore Last Clear All** under the broom's arrow) brings back your last Clear All of the past day, in its order and groups, with each page's history and its name.
 
+## Coming back
+Above the timeline, **Coming back** keeps what's waiting for you in one place: the tabs you snoozed, in the order they wake, each with when it comes back (**Open Now** brings one back at once), and your saved sessions. A tab due within the hour has a small lime dot.
+
 ## Saved sessions
 A session you save stays on the **Saved** shelf, by its name, until you choose **Forget Saved Session** from its **⋯** menu. It isn't removed when the rest of the timeline gets old.
 

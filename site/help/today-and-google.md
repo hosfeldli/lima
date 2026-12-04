@@ -9,6 +9,9 @@ Turn on **Show Today on your first Lima window each day** in Settings → Integr
 
 Today appears once a day (a day starts at 4 AM): when you open Lima, or when you come back to your Mac after it slept or you were away. It never brings Lima to the front. If you're in another app, Today waits as the selected tab for when you switch to Lima. If you're already using Lima, it waits in a tab and a notice says **Your day is ready**.
 
+## What Lima learned
+When **Learn from how I organize** is on (Settings → Privacy & Security), Today has a **What Lima learned** card: a few plain lines about what it learned or grew surer of since yesterday ("New: github.com pages go to Development"), each with **Forget** and **Undo**, and how many tabs it filed your way. Beside them, a small network shows the habits it knows: what it noticed on the left, where it leads on the right, with links that thicken as you confirm a habit and new ones marked in lime. It moves for a few seconds when you open Today, then rests (Reduce Motion shows it still). Everything comes from what Lima actually learned on this Mac. When learning is off, the card says so, with one switch to turn it on.
+
 ## Weather
 Choose **Use My Location** (macOS asks first) or search for a city in Settings → Integrations → Today. Lima keeps the place rounded to about a kilometre and asks [Open-Meteo](https://open-meteo.com) for the forecast, without cookies or anything else about you. Offline, Today shows the last forecast it had, or says it's unavailable. Choose **Remove** and Lima asks for no weather at all.
 

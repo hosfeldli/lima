@@ -145,11 +145,11 @@ Items:
 - [ ] Document viewers (Word, Excel, slides, Markdown, EPUB, HEIC, code, ZIP) with one viewer bar, and the file types registered.
 - [ ] Built-in ad blocking (uBlock Origin), with "Ads blocked" in the site panel and parity checks.
 - [ ] New group flash, Settings animations, and one signal light component.
-- [ ] Scan Text shortcut (⇧⌘2) and the floating card; toasts close on action or after 10 s.
-- [ ] Music notes in an overlay, beat-accurate, following the tempo when the audio can't be read.
-- [ ] Recipe chip, and the recipe timeline on one line.
-- [ ] Note share sheet.
-- [ ] Today: the What Lima learned card with the living network.
+- [x] Scan Text shortcut (⇧⌘2) and the floating card; toasts close on action or after 10 s. (⇧⌘2 shown in Lima Search; the card opens where you let go, Copy/Search/Save/Translate, a 10 s lime time line shared with toasts)
+- [x] Music notes in an overlay, beat-accurate, following the tempo when the audio can't be read. (a layer over the sidebar up to ~120 px; the tab sends each beat as it hears it and the note leaves next frame; "Following the tempo" in the popover; click pops)
+- [x] Recipe chip, and the recipe timeline on one line. (address-field chip, one lime pulse, once per site a day; Save / Cooking View / Print; steps sized to time, wrapping only when they don't fit)
+- [x] Note share sheet. (Link with live preview and small images, PDF/Markdown/HTML with images, macOS Share as a PDF, rich-text Copy; says what's left out; locked notes blocked)
+- [x] Today: the What Lima learned card with the living network. (from the real snapshot, now with learnedAt/confirmedAt; Forget and Undo per line; network animates a few seconds, then rests)
 - [ ] Calmer Tabs header.
 - [ ] Advanced techniques 1.1–1.9 (the Mac runner and hardware checks need Liam's hardware).
 - [ ] Visuals 2.1, 2.3–2.9.

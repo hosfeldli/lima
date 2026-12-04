@@ -39,7 +39,7 @@ Press **⇧⌘V** to paste what you copied as plain text, on any page and in Lim
 Clipboard history opens with **⌃⌘V**: in Lima, and in any app while it's on. You can also type `@clipboard` in Search or choose **Clipboard History** in ⌘K. **⇧⌘V** pastes as plain text, and **⌥⌘V** is Zen's vertical split view.
 
 ## Scan text on screen (⇧⌘2)
-Choose **Scan Text on Screen** in ⌘K or the sidebar's **More** menu, or press **⇧⌘2** in any app, then drag over any part of the screen. Lima reads the text there, on your Mac, and shows it in a small card with **Copy** and **Save to Notebook**. **More…** shows tables, links, QR codes and numbers it found.
+Choose **Scan Text on Screen** in ⌘K or the sidebar's **More** menu, or press **⇧⌘2** in any app, then drag over any part of the screen. Lima reads the text there, on your Mac, and shows it in a small card near where you let go, with **Copy**, **Search**, **Save to Notebook** and **Translate** (Firefox's own translation, on your Mac). **More…** shows tables, links, QR codes and numbers it found. The card closes as soon as you choose any of them, or after 10 seconds; the thin lime line along its foot is the time left, and it stops while the pointer is on the card. Change the shortcut in Settings → Shortcuts; Lima Search shows it beside the command. Lima's toasts follow the same rule: they close when you act on them, otherwise after 10 seconds.
 
 The first time, Lima explains that macOS needs **Screen Recording** for Lima to read other apps' windows. Turn it on in System Settings → Privacy & Security → Screen Recording, then quit and reopen Lima. You can change or turn off the shortcut in Settings → Shortcuts.
 

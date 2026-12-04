@@ -74,7 +74,7 @@ Problem reports stay on your Mac too. When you create one in Settings, Lima writ
 | Your other Apple devices, through Handoff | The address and title of the web page in your front Lima window | Only if you turn on Handoff, while you're using Lima, and never for private windows |
 | Firefox safety services | Standard browser safety checks such as Safe Browsing | As in Firefox |
 
-Shared note links carry the note itself after the "#" of a lima.liamhosfeld.com/n link. Browsers don't send that part to our server, so nothing is uploaded; anyone with the link can read the note.
+Shared note links carry the note itself after the "#" of a lima.liamhosfeld.com/n link, with small copies of its images when they fit. Browsers don't send that part to our server, so nothing is uploaded; anyone with the link can read the note. Sharing a note through the Mac's Share menu (AirDrop, Messages, Mail, Notes) hands a PDF of it to the app you choose; Lima sends nothing itself. A locked note can't be shared until you remove its lock.
 
 ## Apps you connect over MCP
 Connecting AI apps is off until you turn it on. You sign off once per app, and Lima shows you what that app will be able to do and what it never can. Connected apps only read and create: they can read your tabs, pages, notes, bookmarks, history and Browsing Rewind, and create or edit notes, canvases and research boards. They can never control the browser (open, close, move, switch or reload tabs, organize folders, run Cleanup, Clear All or automations, or change settings), and never reach files on your Mac. Every request from a connected app passes one check on your Mac: some things are never available to any app (passwords, cookies, private windows, shell commands, Lima's settings and updates), and everything else needs your sign-off. You can choose what each app may read and create, with a preset such as Read only. Lima logs each call for 30 days, with filters and with Undo for note and canvas changes, and pauses an app whose calls keep failing. Turning an app off ends its live sessions at once, and Settings → Privacy & Security lists what each app was allowed, with Revoke.
@@ -109,6 +109,7 @@ Local data is encrypted at rest, and updates are signature-checked before they i
 
 ## Changes to this policy
 We announce material changes in the release notes and on this website before they take effect.
+- **December 4, 2026.** Note share links can carry small copies of a note's images; notes can be shared as a PDF through the Mac's Share menu; Today can show what on-device learning learned, from this Mac only.
 - **December 3, 2026 (Lima 6.1).** Added Save to Lima from other apps' Share menus (encrypted on your Mac until Lima opens it into a note), Show in Spotlight for notes you choose (their title and text go into your Mac's Spotlight index), optional Handoff of the page you're on to your other Apple devices, and Shortcuts actions that find and add to notes.
 - **December 4, 2026 (Lima 6.1).** Added optional on-device learning (off until you turn it on): what it learns from, what it stores, and that it stays on your Mac. Search can find notes by meaning, on your Mac.
 - **December 4, 2026 (Lima 6.1).** Daily backups copy only what changed since the day before, and identical attachments are stored once. Nothing leaves your Mac.
