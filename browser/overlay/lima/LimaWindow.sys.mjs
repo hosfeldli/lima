@@ -24,6 +24,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaEmoji: "resource://lima/LimaEmoji.sys.mjs",
   LimaMemory: "resource://lima/LimaMemory.sys.mjs",
   LimaShortcuts: "resource://lima/LimaShortcuts.sys.mjs",
+  LimaSnooze: "resource://lima/LimaSnooze.sys.mjs",
   LimaCensor: "resource://lima/LimaCensor.sys.mjs",
   installSidebarRows: "resource://lima/LimaSidebarRows.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
@@ -66,6 +67,7 @@ export const LimaWindow = {
     try { lazy.LimaEmoji.install(win); } catch (error) { Services.console.logStringMessage(`[lima] emoji: ${error}`); }
     try { lazy.LimaMemory.install(win); } catch (error) { Services.console.logStringMessage(`[lima] memory: ${error}`); }
     try { lazy.LimaBrowsingRewind.install(win); } catch (error) { Services.console.logStringMessage(`[lima] rewind: ${error}`); }
+    try { lazy.LimaSnooze.install(win); } catch (error) { Services.console.logStringMessage(`[lima] snooze: ${error}`); }
     try { lazy.LimaWebSurface.install(win); } catch (error) { Services.console.logStringMessage(`[lima] web surface: ${error}`); }
     try { lazy.LimaAutomations.install(win); } catch (error) { Services.console.logStringMessage(`[lima] automations: ${error}`); }
     try { lazy.LimaToday.install(win); } catch (error) { Services.console.logStringMessage(`[lima] today: ${error}`); }

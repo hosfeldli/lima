@@ -146,3 +146,53 @@ private func thumbnailFiles(_ dir: URL) -> [URL] {
     #expect(rows.first?.arrayValue?[0].stringValue == "t0")
     #expect(rows.last?.arrayValue?[0].stringValue == "t9999")
 }
+
+@Test(.timeLimit(.minutes(1))) func retentionIsYourChoiceAndSurvivesARestart() async throws {
+    let (runtime, dir) = try await openRuntime()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let day = 86_400_000.0
+    _ = await call(runtime, "browsing.record", ["entries": .array([
+        entry("fresh", url: "https://example.com/fresh", at: now - day),
+        entry("week-old", url: "https://example.com/week", at: now - 10 * day),
+        entry("old", url: "https://example.com/old", at: now - 60 * day),
+    ])])
+    // Thirty days to start: the 60-day-old page is already gone.
+    var ids = (await call(runtime, "browsing.list").result?.arrayValue ?? []).compactMap { $0["id"]?.stringValue }
+    #expect(Set(ids) == ["fresh", "week-old"])
+    #expect(await call(runtime, "browsing.configure", ["retentionDays": .number(12)]).error != nil, "only the offered choices")
+    let set = await call(runtime, "browsing.configure", ["retentionDays": .number(7)]).result
+    #expect(set?["retentionDays"]?.doubleValue == 7)
+    ids = (await call(runtime, "browsing.list").result?.arrayValue ?? []).compactMap { $0["id"]?.stringValue }
+    #expect(ids == ["fresh"])
+    let restarted = try await reopen(dir)
+    _ = await call(restarted, "browsing.record", ["entries": .array([entry("nine", url: "https://example.com/nine", at: now - 9 * day)])])
+    ids = (await call(restarted, "browsing.list").result?.arrayValue ?? []).compactMap { $0["id"]?.stringValue }
+    #expect(ids == ["fresh"], "seven days still applies after a restart")
+}
+
+@Test(.timeLimit(.minutes(1))) func savedSessionsOutlastRetentionUntilForgotten() async throws {
+    let (runtime, dir) = try await openRuntime()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let day = 86_400_000.0
+    let shot = picture(9)
+    _ = await call(runtime, "browsing.record", ["entries": .array([entry("closed", url: "https://example.com/a", at: now - day, thumbnail: shot)])])
+    let saved = await call(runtime, "browsing.saveSession", ["name": .string("  Trip planning "), "pages": .array([
+        .object(["url": .string("https://example.com/a"), "title": .string("A"), "at": .number(now - 40 * day), "from": .string("closed")]),
+        .object(["url": .string("https://example.com/b"), "title": .string("B"), "at": .number(now - 40 * day), "folder": .string("Trips")]),
+        .object(["url": .string("javascript:alert(1)")]),
+    ])]).result
+    let group = try #require(saved?["groupId"]?.stringValue)
+    #expect(await call(runtime, "browsing.saveSession", ["name": .string(" "), "pages": .array([])]).error != nil)
+    // Forty days old, and still there, with its name and the closed page's picture.
+    let restarted = try await reopen(dir)
+    _ = await call(restarted, "browsing.configure", ["retentionDays": .number(7)])
+    let rows = (await call(restarted, "browsing.timeline").result?["rows"]?.arrayValue ?? []).filter { $0.arrayValue?[4].stringValue == "saved" }
+    #expect(rows.count == 2)
+    #expect(rows.allSatisfy { $0.arrayValue?[5].stringValue == group && $0.arrayValue?[10].stringValue == "Trip planning" })
+    let pageA = try #require(rows.first { $0.arrayValue?[1].stringValue == "https://example.com/a" }?.arrayValue?[0].stringValue)
+    let media = await call(restarted, "browsing.media", ["items": .array([.object(["key": .string("k"), "id": .string(pageA)])])])
+    #expect(media.result?["k"]?["thumbnail"]?.stringValue == shot)
+    _ = await call(restarted, "browsing.forgetSession", ["groupId": .string(group)])
+    let left = (await call(restarted, "browsing.timeline").result?["rows"]?.arrayValue ?? []).filter { $0.arrayValue?[4].stringValue == "saved" }
+    #expect(left.isEmpty)
+}

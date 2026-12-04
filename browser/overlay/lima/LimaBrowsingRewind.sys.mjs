@@ -1,5 +1,5 @@
 import { LimaZen } from "resource://lima/LimaZenAdapter.sys.mjs";
-import { matchesFolderRule } from "resource://lima-ui/folder-rules.sys.mjs";
+import { matchesFolderRule, pickRule } from "resource://lima-ui/folder-rules.sys.mjs";
 /* Browsing Rewind: one timeline of History, Recently Closed, Recently
  * Cleared and Archived tabs, with a small picture of each page so you can
  * recognise what you had open. Pages you close are remembered with the
@@ -12,6 +12,7 @@ import { matchesFolderRule } from "resource://lima-ui/folder-rules.sys.mjs";
 import { analyze, automaticChanges, changeKey, isBlankTab, protection } from "resource://lima/ui/tab-cleanup.sys.mjs";
 import { categorize, movable } from "resource://lima/ui/tab-categories.sys.mjs";
 import { similarityFrom, similarityText } from "resource://lima/ui/tab-semantic.sys.mjs";
+import { sensitiveURL } from "resource://lima/ui/rewind-privacy.sys.mjs";
 import { captureSidebar } from "resource://lima/LimaSidebarMotion.sys.mjs";
 import { callProtection } from "resource://lima/LimaCallProtection.sys.mjs";
 import { keepInPlace } from "resource://lima/LimaSidebarLayout.sys.mjs";
@@ -29,6 +30,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   SessionStore: "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
   preserveFolderDisclosure: "resource://lima/LimaFolderDisclosure.sys.mjs",
   tabURL: "resource://lima/LimaTabs.sys.mjs",
+  tabTitle: "resource://lima/LimaTabs.sys.mjs",
 });
 
 const uuid = () => Services.uuid.generateUUID().toString().slice(1, -1);
@@ -101,7 +103,7 @@ export function record(win, tab, reason, groupId = null) {
  * pages, sign-in, checkout, bank, mail or health pages, or sites you
  * exclude. Kept on this Mac, sealed, within the size you chose in Settings
  * → Privacy & Security → Advanced, and deleted with History. */
-const SENSITIVE = /(log-?in|sign-?in|signin|auth|account|password|checkout|payment|billing|wallet|bank|banking|mail\.|webmail|inbox|health|patient|medical|tax)/i;
+// Which pages are sensitive: ui/rewind-privacy.sys.mjs.
 const DWELL_MS = 3000;
 /** A picture older than this is taken again when you leave or close the page. */
 const STALE_MS = 60_000;
@@ -110,9 +112,16 @@ const SAVE_EVERY_MS = 10 * 60_000;
 const THUMB_WIDTH = 320, THUMB_HEIGHT = 200;
 export const BUDGET_PREF = "lima.rewind.thumbnailBudgetMB";
 export const thumbnailBudgetMB = () => Math.max(0, Services.prefs.getIntPref(BUDGET_PREF, 200));
+/** Days Browsing Rewind keeps pages: 7, 30 (to start), 90 or 365. */
+export const RETENTION_PREF = "lima.rewind.retentionDays";
+export const RETENTION_CHOICES = [7, 30, 90, 365];
+export const retentionDays = () => {
+  const days = Services.prefs.getIntPref(RETENTION_PREF, 30);
+  return RETENTION_CHOICES.includes(days) ? days : 30;
+};
 export const thumbnailsOn = () => Services.prefs.getBoolPref("lima.rewind.thumbnails", true) && thumbnailBudgetMB() > 0;
 function excluded(url) {
-  if (SENSITIVE.test(url)) return true;
+  if (sensitiveURL(url)) return true;
   let host = "";
   try { host = new URL(url).hostname.replace(/^www\./, ""); } catch { return true; }
   return Services.prefs.getStringPref("lima.rewind.thumbnailExclusions", "").split(",").map(item => item.trim().replace(/^www\./, "")).filter(Boolean)
@@ -239,6 +248,10 @@ function watchHistory() {
     { budget: (Services.prefs.getBoolPref("lima.rewind.thumbnails", true) ? thumbnailBudgetMB() : 0) * 1024 * 1024 }).catch(() => {});
   for (const pref of ["lima.rewind.thumbnails", BUDGET_PREF]) Services.prefs.addObserver(pref, syncBudget);
   syncBudget();
+  // How long the timeline keeps pages (Settings → Privacy & Security → Advanced).
+  const syncRetention = () => lazy.LimaBridge.request("browsing.configure", { retentionDays: retentionDays() }).catch(() => {});
+  Services.prefs.addObserver(RETENTION_PREF, syncRetention);
+  syncRetention();
   let removed = [];
   PlacesObservers.addListener(["page-removed", "history-cleared"], events => {
     for (const event of events) {
@@ -384,7 +397,7 @@ function addToolbarButton(win) {
 
 /* The timeline page's data: History visits from Places with Rewind's own
  * records, newest first, in one list. */
-const KINDS = { clear: "cleared", archive: "archived" };
+const KINDS = { clear: "cleared", archive: "archived", saved: "saved" };
 // One text column per visit: reading one value per row instead of five
 // halves the time to read 10,000 visits.
 const HISTORY_SQL = `SELECT v.id || char(31) || v.visit_date || char(31) || h.url || char(31) ||
@@ -419,9 +432,10 @@ async function rewindRecords(limit) {
   let before;
   while (all.length < limit) {
     const page = await lazy.LimaBridge.request("browsing.timeline", { limit: Math.min(4000, limit - all.length), ...before ? { before } : {} });
-    for (const [id, url, title, at, reason, group, folder, folderId, space, restored] of page?.rows ?? []) {
+    for (const [id, url, title, at, reason, group, folder, folderId, space, restored, name] of page?.rows ?? []) {
       all.push({ k: `r${id}`, id, kind: KINDS[reason] ?? "closed", reason, url, title: title || url, at,
-        ...group ? { group } : {}, ...folder ? { folder } : {}, ...folderId ? { folderId } : {}, ...space ? { space } : {}, ...restored ? { restored } : {} });
+        ...group ? { group } : {}, ...folder ? { folder } : {}, ...folderId ? { folderId } : {}, ...space ? { space } : {}, ...restored ? { restored } : {},
+        ...name ? { name } : {} });
     }
     if (!page?.more || !page.rows?.length) break;
     before = page.rows.at(-1)[3];
@@ -458,7 +472,8 @@ export const LimaBrowsingRewind = {
     const mini = win.document.documentElement.hasAttribute("lima-mini");
     win.gBrowser.tabContainer.addEventListener("TabClose", event => {
       const tab = event.target;
-      if (tab.hasAttribute("zen-empty-tab")) return;
+      // A snoozed tab comes back by itself (LimaSnooze); an undone copy was never yours.
+      if (tab.hasAttribute("zen-empty-tab") || tab.hasAttribute("lima-snoozing") || tab.hasAttribute("lima-unrecorded")) return;
       // A folder closing takes its tabs with it: they come back together.
       const folder = tab.group?.isZenFolder ? tab.group : null;
       const closingFolder = folder && (folder.removing || !folder.isConnected || folder.hasAttribute("closing"));
@@ -526,8 +541,27 @@ export const LimaBrowsingRewind = {
   /** Restore from the timeline: closed pages by ID, cleared batches as they
    * were (groups, order, containers), and History pages by address, as one
    * return into the sidebar. Folders that are gone come back by name. */
-  async restoreTimeline(win, { ids = [], batches = [], urls = [] } = {}) {
+  async restoreTimeline(win, { ids = [], batches = [], urls = [], folder = "" } = {}) {
     if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Restore pages in a normal window.");
+    // Into a folder you named: every page that comes back goes into a new
+    // folder of that name, in the order they come back.
+    const name = String(folder ?? "").trim().slice(0, 120);
+    if (name) {
+      const before = new Set(win.gBrowser.tabs);
+      const current = win.gBrowser.selectedTab;
+      const done = await this.restoreTimeline(win, { ids, batches, urls });
+      const tabs = [...win.gBrowser.tabs].filter(tab => !before.has(tab) && !tab.closing && !tab.hasAttribute("zen-empty-tab") && !tab.hasAttribute("zen-glance-tab"));
+      let made = null;
+      if (tabs.length) {
+        const play = captureSidebar(win, { motion: "gather" });
+        try {
+          made = win.gZenFolders.createFolder(tabs, { label: name, workspaceId: LimaZen.activeSpaceId(win) });
+        } finally { play(); }
+      }
+      // Restoring into a folder leaves you where you were.
+      if (current?.isConnected && !current.closing) win.gBrowser.selectedTab = current;
+      return { ...done, folder: made?.label ?? null, folderId: made?.id ?? null };
+    }
     let restored = 0;
     for (const batch of batches) restored += (await LimaTabCleanup.restoreCleared(win, batch)).restored ?? 0;
     const entries = ids.length ? (await lazy.LimaBridge.request("browsing.list", { ids, limit: ids.length })) : [];
@@ -547,6 +581,23 @@ export const LimaBrowsingRewind = {
       play();
     }
     return { restored };
+  },
+
+  /** Keeps these pages ({ url, title, at, folder?, id? }) as a session named
+   * `name`, beyond the timeline's retention, until you forget it. */
+  async saveSession(win, { name, pages }) {
+    if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Private windows don't save sessions.");
+    const list = (Array.isArray(pages) ? pages : []).filter(page => /^https?:\/\//.test(page?.url ?? "")).slice(0, 500)
+      .map(page => ({ url: String(page.url), title: String(page.title ?? page.url).slice(0, 300), at: Number(page.at) || Date.now(),
+        ...page.folder ? { folder: String(page.folder).slice(0, 120) } : {}, ...typeof page.id === "string" ? { from: page.id } : {} }));
+    if (!list.length) throw new Error("Choose pages to save.");
+    return lazy.LimaBridge.request("browsing.saveSession", { name: String(name ?? "").slice(0, 120), pages: list });
+  },
+
+  /** Forgets a saved session and its pictures. */
+  forgetSession(win, groupId) {
+    if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Private windows have no saved sessions.");
+    return lazy.LimaBridge.request("browsing.forgetSession", { groupId: String(groupId) });
   },
 
   /** Reopens entries in the current window, keeping the original folder and
@@ -942,6 +993,9 @@ export function prepareTabSimilarity() {
   lazy.LimaBridge.request("tabs.similarity", { texts: [] }).catch(() => {});
 }
 
+/** Clear All keeps pages with text you've typed when this is on. */
+export const KEEP_TYPED_PREF = "lima.clearAll.keepTyped";
+
 /** Not kept: below the Tabs header, outside Essentials, pinned tabs and
  * folders (a split view there counts too). Clear All closes these. */
 function isTemporary(tab) {
@@ -1001,10 +1055,11 @@ export const LimaTabCleanup = {
     if (rules.length) {
       for (const candidate of all()) {
         if (!movable(candidate)) continue;
-        const targets = rules.filter(({ rule }) => matchesFolderRule(candidate, rule));
-        if (targets.length !== 1) continue;
+        // The narrowest matching rule wins; two equally narrow ones file nothing.
+        const { chosen } = pickRule(rules.filter(({ rule }) => matchesFolderRule(candidate, rule)));
+        if (!chosen) continue;
         const tab = byId.get(candidate.id);
-        const folder = targets[0].folder;
+        const folder = chosen.folder;
         putAt(win, tab, { ...placeOf(tab), parent: folder.id, pinned: true, before: [], after: [] });
         counts.hits.add(folder);
         counts.filed++;
@@ -1057,13 +1112,23 @@ export const LimaTabCleanup = {
     const visible = new Set([current]);
     if (current?.group?.hasAttribute("split-view-group")) for (const tab of contents(current.group)) visible.add(tab);
     const inCall = tab => copiesOf(tab).some(copy => callProtection(copy) === "active");
+    // Settings → Tabs → Advanced: pages you've typed into can stay too (off
+    // to start; Undo brings back what you typed either way).
+    const keepTyped = Services.prefs.getBoolPref(KEEP_TYPED_PREF, false);
+    const typed = new Set();
+    const hasTyping = tab => {
+      if (!keepTyped || !copiesOf(tab).some(isLoaded)) return false;
+      if (plainTab(win, tab, true).unsavedInput) typed.add(tab);
+      return typed.has(tab);
+    };
     const candidates = () => spaceTabs(win).filter(isTemporary);
     const calls = candidates().filter(tab => !visible.has(tab) && inCall(tab));
     const done = await this.apply(win, () => candidates().map(tab => ({ tabId: tabId(tab), url: lazy.tabURL(tab) ?? "", action: "close" })),
-      { closeReason: "clear", keep: tab => visible.has(tab) || inCall(tab) });
-    // The calls that stayed, so the sidebar can mark each for a moment.
+      { closeReason: "clear", keep: tab => visible.has(tab) || inCall(tab) || hasTyping(tab) });
+    // The calls (and typed pages) that stayed, so the sidebar can mark each for a moment.
     const keptTabs = calls.filter(tab => tab.isConnected && !tab.closing);
-    return { ...done, calls: keptTabs.length, kept: keptTabs.length, keptTabs };
+    const typedTabs = [...typed].filter(tab => tab.isConnected && !tab.closing && !keptTabs.includes(tab));
+    return { ...done, calls: keptTabs.length, kept: keptTabs.length, typed: typedTabs.length, keptTabs: [...keptTabs, ...typedTabs] };
   },
 
   /** Preview clearable web pages in a folder or throughout the window. */
@@ -1265,6 +1330,60 @@ export const LimaTabCleanup = {
     return { id: run.id, folder };
   },
 
+  /** Duplicate: a copy of the folder, with the folders inside it, just
+   * below it. The copies don't load until you open them, and each keeps
+   * its page's history. Undo removes the copy. */
+  duplicateFolder(win, folder) {
+    if (!folder?.isZenFolder || !folder.isConnected) throw new Error("That folder is gone.");
+    if (isKept(folder)) throw new Error("A live folder keeps its own tabs.");
+    const space = LimaZen.activeSpaceId(win);
+    const run = startRun([]);
+    const copies = [];
+    const copyTab = tab => {
+      let state = null;
+      try { state = JSON.parse(lazy.SessionStore.getTabState(tab)); } catch {}
+      const url = lazy.tabURL(tab) ?? "about:blank";
+      const copy = win.gBrowser.addTab(url, { triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({}), createLazyBrowser: true,
+        inBackground: true, skipAnimation: true, userContextId: Number(tab.getAttribute("usercontextid")) || 0, lazyTabTitle: lazy.tabTitle(tab) });
+      if (state?.entries?.length) {
+        try { lazy.SessionStore.setTabState(copy, { ...state, groupId: undefined, hidden: false, pinned: false, zenEssential: false, zenSyncId: undefined, zenPinnedId: undefined }); } catch {}
+      }
+      if (typeof tab.zenStaticLabel === "string" && tab.zenStaticLabel) {
+        copy.zenStaticLabel = tab.zenStaticLabel;
+        win.gBrowser._setTabLabel(copy, tab.zenStaticLabel, { _zenChangeLabelFlag: true });
+      }
+      copies.push(rowKey(copy));
+      return copy;
+    };
+    const play = captureSidebar(win, { motion: "gather" });
+    const copyFolder = (source, place) => {
+      const items = contents(source);
+      // A split view inside comes along as its tabs.
+      const tabs = items.flatMap(item => item.localName === "tab" ? [item] : !item.isZenFolder ? contents(item).filter(node => node.localName === "tab") : [])
+        .filter(tab => !tab.hasAttribute("zen-essential")).map(copyTab);
+      const made = win.gZenFolders.createFolder(tabs, { label: String(source.label ?? ""), workspaceId: space, collapsed: true });
+      if (!made) throw new Error("Couldn't make the copy.");
+      try { if (source.iconURL) win.gZenFolders.setFolderUserIcon(made, source.iconURL); } catch {}
+      putAt(win, made, { ...place, key: rowKey(made) });
+      run.created.push({ id: made.id, label: String(made.label ?? "") });
+      for (const child of items.filter(item => item.isZenFolder && !isKept(item))) {
+        copyFolder(child, { parent: made.id, space, pinned: true, before: [], after: [] });
+      }
+      return made;
+    };
+    let made;
+    try {
+      const at = placeOf(folder);
+      made = copyFolder(folder, { parent: at.parent, space, pinned: true, before: at.before, after: [rowKey(folder)] });
+      made.collapsed = folder.collapsed;
+    } finally { play(); }
+    run.copies = copies;
+    finishRun(win, run);
+    run.changed = true;
+    run.done = { ...nothingDone(), grouped: copies.length };
+    return { id: run.id, folder: made, tabs: copies.length, folders: run.created.length };
+  },
+
   /** Moves folders or tabs somewhere else (`place` as in LimaSidebarPlaces),
    * as one Undo. Used by Move to Folder. */
   moveRows(win, rows, place) {
@@ -1413,8 +1532,13 @@ export const LimaTabCleanup = {
       const tab = rows.get(key);
       if (tab && lazy.tabURL(tab) === url && (!tab.linkedPanel || tab.hasAttribute("pending"))) tab.linkedBrowser.reload();
     });
+    // Tabs the run copied (Duplicate) close again, if they're still in its folders.
+    const madeIds = new Set(run.created.map(item => item.id));
+    const copies = (run.copies ?? []).map(key => rows.get(key)).filter(tab => tab && !tab.closing && madeIds.has(tab.group?.id));
+    for (const tab of copies) tab.setAttribute("lima-unrecorded", "");
+    if (copies.length) win.gBrowser.removeTabs(copies, { animate: false, skipPermitUnload: true });
     // Folders the run made go if they're empty and you haven't renamed them.
-    for (const made of run.created) {
+    for (const made of run.created.toReversed()) {
       const folder = doc.getElementById(made.id);
       if (folder && String(folder.label) === made.label) await removeEmptyFolder(win, folder).catch(error => failures.push(`Remove a folder: ${error.message ?? error}`));
     }

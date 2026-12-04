@@ -374,6 +374,16 @@ def privacy(run):
     run.check(run.pref("lima.rewind.thumbnails") is False, "Browsing Rewind pictures off")
     run.set("Space for page pictures", 200)
     run.check(run.pref("lima.rewind.thumbnails") is True, "Browsing Rewind pictures back on")
+    run.set("Keep pages for", 90)
+    run.check(run.pref("lima.rewind.retentionDays") == 90, "Keep Browsing Rewind for 90 days")
+    run.set("Keep pages for", 30)
+    run.check(run.pref("lima.rewind.retentionDays") == 30, "Keep Browsing Rewind for 30 days")
+
+
+def organization(run):
+    run.open("organization", "Keep pages you've typed into")
+    run.flip("Keep pages you've typed into", "lima.clearAll.keepTyped")
+    run.set("Keep pages you've typed into", False)
 
 
 def notes(run):
@@ -407,7 +417,7 @@ def main(app):
                 setup = run_script(lima.send, "chrome", SETUP, [base])
                 if setup is not True:
                     raise RuntimeError(f"setup: {setup}")
-                for section in (search, appearance, shortcuts, privacy, notes):
+                for section in (search, appearance, shortcuts, privacy, organization, notes):
                     section(run)
                     screenshot(run, section.__name__)
             finally:

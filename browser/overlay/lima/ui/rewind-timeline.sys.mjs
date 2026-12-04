@@ -2,12 +2,14 @@
  * filters and search, and the virtual layout the page draws from. Pure, so
  * it's tested with node and stays fast at 10,000 entries.
  *
- * An entry: { k, kind: history|closed|cleared|archived, url, title, at,
- *   id?, group?, folder?, folderId?, space?, restored?, text? } */
+ * An entry: { k, kind: history|closed|cleared|archived|saved, url, title, at,
+ *   id?, group?, folder?, folderId?, space?, restored?, text?, name? }
+ * Saved sessions (kind "saved") show only under their own filter, one
+ * session per name, and never expire. */
 
 /** A pause this long starts a new session. */
 export const SESSION_GAP = 30 * 60_000;
-export const FILTERS = [["all", "All"], ["closed", "Closed"], ["cleared", "Cleared"], ["archived", "Archived"]];
+export const FILTERS = [["all", "All"], ["closed", "Closed"], ["cleared", "Cleared"], ["archived", "Archived"], ["saved", "Saved"]];
 
 const HOST = /^[a-z][a-z0-9+.-]*:\/\/(?:[^/?#@]*@)?(?:www\.)?(\[[^\]]*\]|[^/?#:]+)/i;
 export function hostOf(url) {
@@ -33,6 +35,33 @@ export const timeOf = at => new Date(at).toLocaleTimeString(undefined, { hour: "
 /** Lower-case words of a search, each of which must match. */
 export const searchTerms = query => String(query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
 
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+const named = (list, word) => word.length >= 3 ? list.findIndex(name => name.startsWith(word)) : -1;
+
+/** A search's words, each with the dates it can also mean: "today",
+ * "yesterday", a weekday (the last 7 days), a month, a day of the month
+ * after or before a month ("dec 2", "2 december") and 2026-12-02. A word
+ * that names a date matches either the date or the text, so "may" still
+ * finds pages about May. Returns [{ term, date?(at) }]. */
+export function searchQuery(query, now = Date.now()) {
+  const terms = searchTerms(query);
+  const midnight = at => { const day = new Date(at); day.setHours(0, 0, 0, 0); return day.getTime(); };
+  const today = midnight(now);
+  const daysAgo = at => Math.round((today - midnight(at)) / 86_400_000);
+  const month = terms.findIndex(term => !/^\d+$/.test(term) && named(MONTHS, term) >= 0);
+  return terms.map((term, index) => {
+    if (term === "today") return { term, date: at => daysAgo(at) === 0 };
+    if (term === "yesterday") return { term, date: at => daysAgo(at) === 1 };
+    const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(term);
+    if (iso) return { term, date: at => { const day = new Date(at); return day.getFullYear() === +iso[1] && day.getMonth() + 1 === +iso[2] && day.getDate() === +iso[3]; } };
+    const weekday = /^\d/.test(term) ? -1 : named(WEEKDAYS, term);
+    if (weekday >= 0) return { term, date: at => new Date(at).getDay() === weekday && daysAgo(at) < 7 };
+    if (index === month) { const which = named(MONTHS, term); return { term, date: at => new Date(at).getMonth() === which }; }
+    if (month >= 0 && Math.abs(index - month) === 1 && /^\d{1,2}$/.test(term) && +term >= 1 && +term <= 31) return { term, date: at => new Date(at).getDate() === +term };
+    return { term };
+  });
+}
 /** What a search looks through: title, address, site, folder, space and
  * the page's description where History has one. Built once per entry. */
 function haystack(entry) {
@@ -40,21 +69,35 @@ function haystack(entry) {
 }
 
 export function matches(entry, filter, terms) {
-  if (filter !== "all" && entry.kind !== filter) return false;
+  // Saved sessions have their own shelf.
+  if (filter === "all" ? entry.kind === "saved" : entry.kind !== filter) return false;
   if (!terms.length) return true;
   const hay = haystack(entry);
-  return terms.every(term => hay.includes(term));
+  return terms.every(item => typeof item === "string" ? hay.includes(item) : hay.includes(item.term) || !!item.date?.(entry.at));
 }
 
 /** Newest first, into sessions: a new one after a 30-minute pause or at
  * midnight. Within a session each page shows once, a closed, cleared or
  * archived copy ahead of its History visit, since it can come back as it was. */
-export function buildSessions(entries, { filter = "all", query = "" } = {}) {
-  const terms = searchTerms(query);
+export function buildSessions(entries, { filter = "all", query = "", now = Date.now() } = {}) {
+  const terms = searchQuery(query, now);
   const sorted = entries.filter(entry => matches(entry, filter, terms)).sort((a, b) => b.at - a.at);
   const sessions = [];
   let current = null;
+  const saved = new Map();
   for (const entry of sorted) {
+    // A saved session is one session, whenever its pages were from.
+    if (entry.kind === "saved") {
+      let session = saved.get(entry.group);
+      if (!session) {
+        session = { key: `g${entry.group}`, day: dayKey(entry.at), start: entry.at, end: entry.at, items: [], byUrl: new Map(), name: entry.name || "Saved session", group: entry.group };
+        saved.set(entry.group, session);
+        sessions.push(session);
+      }
+      session.start = entry.at;
+      if (!session.byUrl.has(entry.url)) { session.byUrl.set(entry.url, entry); session.items.push(entry); }
+      continue;
+    }
     if (!current || current.start - entry.at > SESSION_GAP || dayKey(entry.at) !== current.day) {
       current = { key: `s${entry.at}:${entry.k}`, day: dayKey(entry.at), start: entry.at, end: entry.at, items: [], byUrl: new Map() };
       sessions.push(current);
@@ -74,7 +117,7 @@ export function buildSessions(entries, { filter = "all", query = "" } = {}) {
   }
   for (const session of sessions) {
     delete session.byUrl;
-    const counts = { history: 0, closed: 0, cleared: 0, archived: 0 };
+    const counts = { history: 0, closed: 0, cleared: 0, archived: 0, saved: 0 };
     for (const item of session.items) counts[item.kind]++;
     session.counts = counts;
     session.hosts = [...new Set(session.items.map(item => hostOf(item.url)))];
@@ -84,6 +127,7 @@ export function buildSessions(entries, { filter = "all", query = "" } = {}) {
 
 /** "github.com, swift.org and 6 more" */
 export function summary(session) {
+  if (session.name) return session.name;
   const hosts = session.hosts;
   if (hosts.length <= 2) return hosts.join(" and ");
   return `${hosts.slice(0, 2).join(", ")} and ${hosts.length - 2} more`;
@@ -107,6 +151,7 @@ export function rangeLabel(session) {
  * archived pages by ID, into their folders; History pages by address. */
 export function restorePlan(items) {
   const batches = new Set(), ids = [], urls = [];
+  // Some pages of a cleared batch come back by themselves, not the whole batch.
   const covered = new Set();
   for (const item of items) {
     if (item.kind === "cleared" && item.group && !item.restored) { batches.add(item.group); covered.add(item.url); }

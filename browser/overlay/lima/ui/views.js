@@ -100,7 +100,9 @@ export async function renderIntegrations(app, section) {
     organization: () => [
       card("Tab organization", link("Review Cleanup", "about:lima?view=cleanup"),
         link("Recently Cleared", "about:lima?view=rewind")),
-      advanced("Advanced", card("Cleanup", browsingToggle("cleanupSimilar", "Group tabs by meaning with your Mac's on-device language model", true))),
+      advanced("Advanced", card("Cleanup", browsingToggle("cleanupSimilar", "Group tabs by meaning with your Mac's on-device language model", true)),
+        card("Clear All", browsingToggle("clearAllKeepTyped", "Keep pages you've typed into", false),
+          el("p", { class: "muted", text: "Clear All always keeps the tab you're on, its split view and calls. Undo brings back everything else, with what you typed." }))),
     ],
     notes: () => notesSettings(),
     shortcuts: () => [
@@ -123,7 +125,7 @@ export async function renderIntegrations(app, section) {
       appLockSettings(),
       card("App access", appGrantSettings()),
       clipboardSettings(),
-      advanced("Advanced", card("Browsing Rewind pictures", rewindPictureSettings())),
+      advanced("Advanced", card("Browsing Rewind", rewindPictureSettings())),
     ],
     data: () => {
       drawStorage().catch(error => fail(storage, error));
@@ -856,21 +858,26 @@ function rewindPictureSettings() {
   const budget = el("select", { "aria-label": "Space for page pictures" },
     [[0, "Off"], [100, "100 MB"], [200, "200 MB"], [500, "500 MB"], [1024, "1 GB"]].map(([value, text]) => el("option", { value: String(value), text })));
   const used = el("span", { class: "muted" });
+  const keep = el("select", { "aria-label": "Keep pages for" },
+    [[7, "1 week"], [30, "30 days"], [90, "90 days"], [365, "1 year"]].map(([value, text]) => el("option", { value: String(value), text })));
   const skip = el("input", { type: "text", placeholder: "example.com, intranet.work", "aria-label": "Sites without pictures" });
   const show = state => {
     if (!state) return;
     budget.value = [0, 100, 200, 500, 1024].includes(state.budgetMB) ? String(state.budgetMB) : "200";
+    keep.value = String(state.retentionDays ?? 30);
     skip.value = (state.exclusions ?? "").split(",").filter(Boolean).join(", ");
     used.textContent = state.usedBytes == null ? "" : `Using ${(state.usedBytes / 1048576).toFixed(state.usedBytes < 10485760 ? 1 : 0)} MB`;
   };
   const save = payload => bridge.browser("rewindStorage", payload).then(show).catch(error => { used.textContent = errorText(error); });
   budget.addEventListener("change", () => save({ budgetMB: Number(budget.value) }));
   skip.addEventListener("change", () => save({ exclusions: skip.value }));
+  keep.addEventListener("change", () => save({ retentionDays: Number(keep.value) }));
   save({});
   return el("div", {},
+    el("label", { class: "row" }, "Keep closed and cleared pages for", keep),
     el("label", { class: "row" }, "Keep page pictures up to", budget, used),
     el("label", { class: "row" }, "Never for", skip),
-    el("p", { class: "muted", text: "Small pictures help you recognise pages in Browsing Rewind. They stay on this Mac, encrypted, and the oldest go first when they reach this size. Never taken in private windows or on sign-in, checkout, banking, mail or health pages. Clearing History deletes them." }));
+    el("p", { class: "muted", text: "Small pictures help you recognise pages in Browsing Rewind. They stay on this Mac, encrypted, and the oldest go first when they reach this size. Never taken in private windows or on sign-in, account, checkout, banking, mail, health or tax pages, or addresses carrying a code. Clearing History deletes them. Sessions you save stay until you forget them." }));
 }
 
 /** What Lima keeps and where: plain facts, first. */

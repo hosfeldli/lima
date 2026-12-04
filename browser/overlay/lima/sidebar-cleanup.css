@@ -66,6 +66,13 @@
 .lima-tabs-bar-more .lima-glyph { inline-size: 9px; block-size: 9px; rotate: 90deg; }
 .lima-tabs-bar-clear { padding: 0 8px; }
 .lima-tabs-bar-clear .lima-glyph { display: none; }
+/* Clear All while it works: dimmed, so a second click reads as already done. */
+.lima-tabs-bar-clear[data-state="clearing"] { opacity: var(--lima-state-disabled); pointer-events: none; }
+
+/* A snoozed tab coming back: the accent outlines its row for a moment. */
+#navigator-toolbox .tabbrowser-tab[lima-woke] > .tab-stack > .tab-background { animation: lima-woke 2400ms var(--lima-ease) both; }
+@keyframes lima-woke { 0%, 70% { box-shadow: inset 0 0 0 1.5px var(--lima-signal); } 100% { box-shadow: inset 0 0 0 1.5px transparent; } }
+@media (prefers-reduced-motion: reduce) { #navigator-toolbox .tabbrowser-tab[lima-woke] > .tab-stack > .tab-background { animation: none; } }
 
 /* The broom: tilts when pointed at, tints with the accent while it works,
    and shows a check in the accent when something changed. */

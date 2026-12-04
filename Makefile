@@ -51,6 +51,10 @@ ui-test: browser
 	python3 browser/tests/browser_parity.py build/Lima.app
 	python3 browser/tests/browse_migration.py build/Lima.app
 	python3 browser/tests/clear_restart.py build/Lima.app
+	python3 browser/tests/clear_crash.py build/Lima.app
+	python3 browser/tests/tabs_organize.py build/Lima.app
+	python3 browser/tests/tab_snooze.py build/Lima.app
+	python3 browser/tests/rewind_sessions.py build/Lima.app
 	python3 browser/tests/folder_rules.py build/Lima.app
 	python3 browser/tests/zen_adapter.py build/Lima.app
 	python3 browser/tests/cleanup_actions.py build/Lima.app
