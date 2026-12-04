@@ -25,3 +25,12 @@ body.og { margin: 0; width: 1200px; height: 630px; overflow: hidden; background:
 .og-copy { position: absolute; left: 340px; right: 50px; top: 170px; }
 .og h1 { margin: 0; font-size: 66px; line-height: 1.04; font-weight: 700; letter-spacing: -.025em; color: #222428; }
 .og-copy p { margin: 26px 0 0; font-size: 24px; line-height: 1.4; color: #4f545c; }
+.og-meter { position: absolute; left: 128px; top: 448px; width: 190px; padding-top: 12px; border-top: 1px solid #e2e4e8; font-size: 13px; color: #4f545c; }
+.og-meter p { margin: 0; }
+.og-meter .t { font-weight: 650; color: #222428; margin-bottom: 10px; }
+.og-meter .r { display: grid; grid-template-columns: 58px 1fr 34px; align-items: center; gap: 8px; margin-bottom: 7px; }
+.og-meter i { position: relative; height: 6px; border-radius: 3px; background: #eceef1; }
+.og-meter i::after { content: ""; position: absolute; left: 60%; top: -3px; bottom: -3px; width: 1.5px; background: #222428; opacity: .55; }
+.og-meter b { position: absolute; left: 0; top: 0; bottom: 0; width: 76%; border-radius: 3px; background: #7c9a2e; }
+.og-meter em { font-style: normal; text-align: right; font-variant-numeric: tabular-nums; }
+.og-meter .v { margin-top: 4px; font-weight: 650; color: #4a601a; }
