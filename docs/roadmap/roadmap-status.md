@@ -471,4 +471,5 @@ Remaining: sharing note formulas with MCP's native calculator. (Visual formula b
 ### Quality gates
 - Fuzz/property tests — **done**: `property.test.mjs` (note format round trips, Folder Rules, calculator vs arithmetic, table recalculation vs scratch, link cleaner) and Swift (`CalculatorPropertyTests`, `SnapshotPropertyTests`, `[[link]]` parsing). They found two note-format bugs, fixed: an indented `#` line turned into a heading on the next save, and an empty list item with empty children flip-flopped.
 - Dependency inventory — **done**: `docs/architecture/dependencies.md`.
+- Found while testing 2,000 notes: an open note, graph or Today reloaded the whole note list for every note that changed, and a burst (an app filling the Notebook) overflowed the runtime connection; they now reload once per burst — **done**.
 - Performance regression gates — **done**: CI runs `tab-cleanup-bench.mjs` (500 tabs < 20 ms) and `calc-bench.mjs` headlessly; `browser-repack.yml` runs `perf_budgets.py` on the dev build; `release.yml` already gated releases on it.
