@@ -120,7 +120,7 @@ export function blockedSiteSettings() {
 export function dataDeletionSettings() {
   const list = el("ul", { class: "list data-categories", "aria-label": "Data Lima keeps" });
   const status = el("p", { class: "muted", role: "status" });
-  const amount = row => [row.count !== null && row.count !== undefined ? `${row.count} ${row.count === 1 ? "item" : "items"}` : "", bytes(row.bytes)].filter(Boolean).join(" · ") || "Empty";
+  const amount = row => [row.count ? `${row.count} ${row.count === 1 ? "item" : "items"}` : "", bytes(row.bytes)].filter(Boolean).join(" · ") || "Empty";
   async function draw() {
     const rows = await bridge.browser("browserData", { action: "categories" });
     list.replaceChildren(...rows.map(row => el("li", { class: "row", "data-category": row.id },

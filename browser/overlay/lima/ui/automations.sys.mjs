@@ -320,6 +320,9 @@ const tabs = count => `${count} ${count === 1 ? "tab" : "tabs"}`;
  * toolName). Marks steps that close or change things with `changes`. */
 export function consequence(step, facts = {}) {
   const folderCount = name => facts.folderTabs?.(String(name ?? "").trim()) ?? null;
+  if (["openFolder", "archiveFolder"].includes(step?.type) && !String(step.folder ?? "").trim()) {
+    return { text: "Choose a folder for this step.", changes: false, problem: true };
+  }
   switch (step?.type) {
     case "openURLs": {
       const count = (step.urls ?? []).length;
@@ -337,7 +340,7 @@ export function consequence(step, facts = {}) {
     }
     case "clearAll": {
       const count = facts.temporaryTabs ?? 0;
-      return { text: count ? `Closes ${tabs(count)} that aren't pinned or in a folder (the one you're on, split views and calls stay). Undo brings them back.`
+      return { text: count ? `Closes ${tabs(count)} that ${count === 1 ? "isn't" : "aren't"} pinned or in a folder (the one you're on, split views and calls stay). Undo brings them back.`
         : "No temporary tabs to close right now.", changes: count > 0 };
     }
     case "cleanup": {

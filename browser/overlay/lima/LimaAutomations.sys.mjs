@@ -295,9 +295,10 @@ function folderTabCount(win, name) {
   return folder ? (folder.tabs ?? []).filter(tab => !tab.hasAttribute("zen-empty-tab")).length : null;
 }
 
-/** Tabs Clear All or Cleanup would look at: not Essentials, pinned or in a folder. */
+/** Tabs Clear All or Cleanup would look at: not Essentials, pinned or in a
+ * folder, and not the one you're on (Clear All keeps it). */
 function temporaryTabCount(win) {
-  return [...win.gBrowser.tabs].filter(tab => !tab.closing && !tab.pinned && !tab.hasAttribute("zen-essential") && !tab.hasAttribute("zen-empty-tab")
+  return [...win.gBrowser.tabs].filter(tab => !tab.closing && !tab.selected && !tab.pinned && !tab.hasAttribute("zen-essential") && !tab.hasAttribute("zen-empty-tab")
     && !tab.hasAttribute("zen-glance-tab") && !tab.group?.isZenFolder).length;
 }
 

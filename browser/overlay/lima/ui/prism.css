@@ -2278,3 +2278,4 @@ button.import-undo:hover { background: color-mix(in srgb, var(--lima-signal) 26%
 .whats-new-guide h3 { margin: 8px 0 4px; font-size: var(--t-sm); color: var(--ink-2); font-weight: 600; }
 .whats-new-guide-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px 24px; }
 .whats-new-guide ul { margin: 0; padding-inline-start: 18px; display: grid; gap: 4px; font-size: var(--t-sm); line-height: 1.45; }
+.data-categories li .grow, .site-data-list li .grow { white-space: normal; overflow: visible; }
