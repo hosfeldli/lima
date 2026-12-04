@@ -24,6 +24,7 @@ export const STEP_TYPES = [
   { type: "wait", title: "Wait", icon: "clock", description: "Pauses before the next step" },
   { type: "copy", title: "Copy the Result", icon: "copy", description: "Copies what the step before it returned" },
   { type: "openToday", title: "Open Today", icon: "sun", description: "Your day: weather, events, mail and notes" },
+  { type: "command", title: "Run a Lima Command", icon: "bolt", description: "Any ⌘K command that needs no typing, like New Note" },
 ];
 export const STEP = Object.fromEntries(STEP_TYPES.map(step => [step.type, step]));
 
@@ -74,6 +75,7 @@ export function stepSummary(step, { toolName = null } = {}) {
     case "clearAll": return "Clear all tabs";
     case "mcpTool": return toolName || step.tool ? `Run ${toolName || step.tool}` : "Run a connected tool";
     case "copy": return step.template && step.template !== "{result}" ? "Copy text" : "Copy the result";
+    case "command": return step.title ? `Run “${step.title}”` : "Run a Lima command";
     default: return "A step Lima doesn't know";
   }
 }
@@ -271,6 +273,7 @@ export function problem(automation) {
     if (step.type === "notify" && !String(step.title ?? "").trim()) return `${which}: write what the notice says.`;
     if (step.type === "wait" && !(Number.isInteger(step.seconds) && step.seconds >= 1 && step.seconds <= 600)) return `${which}: wait from 1 second to 10 minutes.`;
     if (step.type === "mcpTool" && !(step.connection && step.tool)) return `${which}: choose a connected tool.`;
+    if (step.type === "command" && !String(step.command ?? "").trim()) return `${which}: choose a command.`;
   }
   return null;
 }
@@ -283,6 +286,77 @@ export function webAddress(text) {
   if (/^https?:\/\//i.test(value)) return value;
   if (/^[\w-]+(\.[\w-]+)+(:\d+)?([/?#].*)?$/.test(value)) return `https://${value}`;
   return value;
+}
+
+// MARK: Conditions, consequences, retries
+
+/** Triggers you start yourself: they run whatever the conditions say. */
+export const BY_HAND = new Set(["command", "toolbar", "preview", "retry"]);
+
+/** "Only on weekdays", "Only if “Work” has tabs": the conditions in words. */
+export function conditionSummary(conditions) {
+  const parts = [];
+  const days = daysText(conditions?.days);
+  if (days) parts.push(`on ${days}`);
+  if (String(conditions?.folderHasTabs ?? "").trim()) parts.push(`if “${conditions.folderHasTabs.trim()}” has tabs`);
+  return parts.length ? `Only ${parts.join(" and ")}` : "";
+}
+
+/** Why a due automation skips this run, or null when it runs.
+ * `folderTabs(name)` counts the open tabs in a sidebar folder (null when there's no such folder). */
+export function conditionProblem(automation, { now = new Date(), folderTabs = () => null } = {}) {
+  const conditions = automation?.conditions;
+  if (!conditions) return null;
+  if (conditions.days?.length && !conditions.days.includes(now.getDay() + 1)) return `${conditionSummary({ days: conditions.days })}`;
+  const folder = String(conditions.folderHasTabs ?? "").trim();
+  if (folder && !(folderTabs(folder) > 0)) return `Only if “${folder}” has tabs`;
+  return null;
+}
+
+const tabs = count => `${count} ${count === 1 ? "tab" : "tabs"}`;
+
+/** What a step will do right now, in one sentence, from what the browser
+ * sees (`facts`: folderTabs(name), temporaryTabs, commandTitle(id),
+ * toolName). Marks steps that close or change things with `changes`. */
+export function consequence(step, facts = {}) {
+  const folderCount = name => facts.folderTabs?.(String(name ?? "").trim()) ?? null;
+  switch (step?.type) {
+    case "openURLs": {
+      const count = (step.urls ?? []).length;
+      return { text: `Opens ${tabs(count)}: ${stepSummary(step).replace(/^Open /, "")}.`, changes: false };
+    }
+    case "openFolder": {
+      const count = folderCount(step.folder);
+      return { text: count === null ? `There's no folder named “${step.folder}” now, so this step would stop.` : `Shows “${step.folder}” and its first tab (${tabs(count)}).`,
+        changes: false, problem: count === null };
+    }
+    case "archiveFolder": {
+      const count = folderCount(step.folder);
+      return { text: count === null ? `There's no folder named “${step.folder}” now, so this step would stop.`
+        : `Closes the ${tabs(count)} in “${step.folder}”. They stay in History; Undo brings them back.`, changes: true, problem: count === null };
+    }
+    case "clearAll": {
+      const count = facts.temporaryTabs ?? 0;
+      return { text: count ? `Closes ${tabs(count)} that aren't pinned or in a folder (the one you're on, split views and calls stay). Undo brings them back.`
+        : "No temporary tabs to close right now.", changes: count > 0 };
+    }
+    case "cleanup": {
+      const count = facts.temporaryTabs ?? 0;
+      return { text: `Tidies ${tabs(count)}: closes duplicates and groups related ones. Undo puts them back.`, changes: count > 0 };
+    }
+    case "saveTabs": return { text: "Adds a note listing this window's open pages.", changes: false };
+    case "dailyNote": return { text: "Opens today's note, making it from your template if it isn't there yet.", changes: false };
+    case "notify": return { text: `Shows “${String(step.title ?? "").slice(0, 60)}” at the foot of the sidebar.`, changes: false };
+    case "wait": return { text: `Waits ${duration(step.seconds ?? 0)}.`, changes: false };
+    case "copy": return { text: "Replaces what's on your clipboard.", changes: true };
+    case "openToday": return { text: "Opens Today.", changes: false };
+    case "mcpTool": return { text: `Runs ${facts.toolName || step.tool || "a tool"} in a connected app, with the access you gave it. What it changes is up to that app.`, changes: true };
+    case "command": {
+      const title = facts.commandTitle?.(step.command);
+      return title ? { text: `Runs “${title}”, as ⌘K would.`, changes: true } : { text: "That command isn't available, so this step would stop.", changes: false, problem: true };
+    }
+    default: return { text: "Lima doesn't know this step.", changes: false, problem: true };
+  }
 }
 
 /** A file to keep or share: the automation without its run history. */

@@ -128,3 +128,41 @@ private func automation(_ id: String = "a1", steps: [[String: JSONValue]], trigg
         #expect(response.error?.code == .badRequest, "\(step)")
     }
 }
+
+@Test func conditionsAndCommandStepsAreKeptPlain() async throws {
+    let (runtime, dir) = try await openRuntime()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    var value = automation(steps: [["id": .string("1"), "type": .string("command"), "command": .string("today-note")],
+                                   ["id": .string("2"), "type": .string("cleanup"), "command": .string("ignored")]])
+    if case .object(var object) = value {
+        object["conditions"] = .object(["days": .array([.number(2), .number(6), .number(9), .number(2)]), "folderHasTabs": .string("  Research ")])
+        value = .object(object)
+    }
+    #expect(await call(runtime, "automation.save", ["automation": value]).error == nil)
+    let saved = try (await call(runtime, "automation.get", ["id": .string("a1")])).result!.decode(as: Automation.self)
+    #expect(saved.conditions == .init(days: [2, 6], folderHasTabs: "Research"))
+    #expect(saved.steps[0].command == "today-note" && saved.steps[1].command == nil)
+    let missing = await call(runtime, "automation.save", ["automation": automation(steps: [["id": .string("1"), "type": .string("command")]])])
+    #expect(missing.error?.code == .badRequest)
+}
+
+@Test func shortcutsRunAnAutomationThroughTheBrowserByNameOrID() async throws {
+    let (runtime, dir) = try await openRuntime()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    _ = await call(runtime, "automation.save", ["automation": automation(steps: [["id": .string("1"), "type": .string("cleanup")]])])
+    let asked = MCPServer.Locked<[String]>([])
+    runtime.browserCalls.responder = { kind, payload in
+        asked.value.append("\(kind):\(payload["id"]?.stringValue ?? ""):\(payload["trigger"]?.stringValue ?? "")")
+        return .object(["ok": .bool(true), "steps": .array([])])
+    }
+    let byName = try await runtime.runAutomationFromShortcuts("start MY day")
+    #expect(byName["ok"] == .bool(true))
+    _ = try await runtime.runAutomationFromShortcuts("a1")
+    #expect(asked.value == ["automation.run:a1:shortcuts", "automation.run:a1:shortcuts"])
+    #expect(await runtime.automationsForShortcuts().map(\.title) == ["Start my day"])
+    await #expect(throws: (any Error).self) { try await runtime.runAutomationFromShortcuts("Nothing like it") }
+    var off = automation(steps: [["id": .string("1"), "type": .string("cleanup")]])
+    if case .object(var object) = off { object["enabled"] = .bool(false); off = .object(object) }
+    _ = await call(runtime, "automation.save", ["automation": off])
+    await #expect(throws: (any Error).self) { try await runtime.runAutomationFromShortcuts("a1") }
+}
