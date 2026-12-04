@@ -31,6 +31,18 @@ public struct LearningSnapshot: Codable, Equatable, Sendable {
         /// 0–1.
         public var strength: Double
         public var actions: Int
+        /// When your actions first and last taught it (ms since 1970), from
+        /// the journal; nil once those actions are older than the journal
+        /// keeps. Today's "What Lima learned" marks what's new since yesterday.
+        public var learnedAt: Double?
+        public var confirmedAt: Double?
+    }
+
+    /// One association an action changed, so Today can offer Forget beside it.
+    public struct Reference: Codable, Equatable, Sendable {
+        public var model: String
+        public var context: String
+        public var label: String
     }
 
     public struct Event: Codable, Equatable, Sendable {
@@ -40,6 +52,8 @@ public struct LearningSnapshot: Codable, Equatable, Sendable {
         public var kind: String
         public var model: String
         public var summary: String
+        /// What it taught (at most twelve associations, strongest first).
+        public var associations: [Reference]
     }
 
     public var version: Int
@@ -55,6 +69,15 @@ public struct LearningSnapshot: Codable, Equatable, Sendable {
 extension LearningEngine {
     public func snapshot(itemsPerModel: Int = 12, recent: Int = 10) -> LearningSnapshot {
         let state = current
+        // When each association was first and last taught, from the journal.
+        var taughtAt: [String: (first: Double, last: Double)] = [:]
+        for event in state.journal {
+            for delta in event.deltas where delta.amount > 0 {
+                let key = "\(delta.model.rawValue)\u{1F}\(delta.context)\u{1F}\(delta.label)"
+                let at = (event.at * 1000).rounded()
+                if let known = taughtAt[key] { taughtAt[key] = (min(known.first, at), max(known.last, at)) } else { taughtAt[key] = (at, at) }
+            }
+        }
         var models: [LearningSnapshot.Model] = []
         var associationsTotal = 0
         for model in LearningModel.allCases {
@@ -63,16 +86,21 @@ extension LearningEngine {
             let items = rows.sorted { $0.weight != $1.weight ? $0.weight > $1.weight : ($0.context, $0.label) < ($1.context, $1.label) }
                 .prefix(itemsPerModel)
                 .map { row in
-                    LearningSnapshot.Item(model: model.rawValue, context: row.context, label: row.label,
-                                          from: Features.readable(model == .search || model == .command ? "query:\(row.context)" : row.context),
-                                          to: target(model, row.label, state: state),
-                                          strength: ((1 - exp(-row.weight / 2)) * 100).rounded() / 100, actions: row.count)
+                    let taught = taughtAt["\(model.rawValue)\u{1F}\(row.context)\u{1F}\(row.label)"]
+                    return LearningSnapshot.Item(model: model.rawValue, context: row.context, label: row.label,
+                                                 from: Features.readable(model == .search || model == .command ? "query:\(row.context)" : row.context),
+                                                 to: target(model, row.label, state: state),
+                                                 strength: ((1 - exp(-row.weight / 2)) * 100).rounded() / 100, actions: row.count,
+                                                 learnedAt: taught?.first, confirmedAt: taught?.last)
                 }
             models.append(.init(id: model.rawValue, title: model.title, associations: rows.count, labels: Set(rows.map(\.label)).count,
                                 actions: rows.reduce(0) { $0 + $1.count }, halfLifeDays: model.halfLifeDays, items: Array(items)))
         }
-        let events = state.journal.reversed().map {
-            LearningSnapshot.Event(id: $0.id, at: ($0.at * 1000).rounded(), kind: $0.kind.rawValue, model: $0.model.rawValue, summary: $0.summary)
+        let events = state.journal.reversed().map { event in
+            let references = event.deltas.filter { $0.amount > 0 }.sorted { $0.amount > $1.amount }.prefix(12)
+                .map { LearningSnapshot.Reference(model: $0.model.rawValue, context: $0.context, label: $0.label) }
+            return LearningSnapshot.Event(id: event.id, at: (event.at * 1000).rounded(), kind: event.kind.rawValue, model: event.model.rawValue,
+                                          summary: event.summary, associations: Array(references))
         }
         return LearningSnapshot(version: state.version, enabled: state.enabled, models: models,
                                 totals: ["associations": associationsTotal, "taught": state.taught, "corrected": state.corrected,

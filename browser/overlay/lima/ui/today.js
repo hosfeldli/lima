@@ -1,13 +1,15 @@
 /* Today (about:lima?view=today): one calm column for the start of your day.
  * The date and a greeting, the weather where you are, today's meetings with
- * Join buttons, unread mail, the notes you've been working on and the tabs
- * you left open. Every part works offline or empty and says how to fill it.
+ * Join buttons, unread mail, the notes you've been working on, the tabs
+ * you left open and what Lima learned (with a living network picture).
+ * Every part works offline or empty and says how to fill it.
  * LimaToday gathers the data in the browser; nothing here reaches the web.
  *
  * Also the two Settings → Integrations cards it shares a bridge with:
  * Google Mail & Calendar, and Today. */
 import { bridge, debounce, el, errorText, icon, onEvent, relativeTime, setPage } from "./lib.js";
-import { agenda, greeting, meetingTime } from "./today.sys.mjs";
+import { agenda, glanceLine, greeting, meetingTime } from "./today.sys.mjs";
+import { habitNetwork, learnedReview } from "./learning.sys.mjs";
 
 const ask = (kind, payload = {}) => bridge.browser(kind, payload);
 const open = url => bridge.openTab(url);
@@ -125,27 +127,151 @@ function tabsView(data) {
   })));
 }
 
+// MARK: What Lima learned
+
+const SVG = "http://www.w3.org/2000/svg";
+const svg = (tag, attrs = {}, ...children) => {
+  const node = document.createElementNS(SVG, tag);
+  for (const [key, value] of Object.entries(attrs)) if (value !== null && value !== undefined) node.setAttribute(key, String(value));
+  for (const child of children.flat()) if (child) node.append(child);
+  return node;
+};
+const clip = (text, length) => (text.length > length ? `${text.slice(0, length - 1)}…` : text);
+const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** The living network: nodes for the habits Lima learned (what it noticed,
+ * the kind of habit, where it leads) and links that thicken as each habit is
+ * confirmed. Drawn from the snapshot; it moves for a few seconds on open,
+ * then rests. Habits learned since yesterday grow in with a lime pulse.
+ * Reduce Motion shows the finished picture. */
+function networkView(network, { animate }) {
+  const W = 300, H = 200, X = [84, 150, 216], top = 14, span = H - 28;
+  const at = node => ({ x: X[node.layer], y: top + node.y * span });
+  const byId = new Map(network.nodes.map(node => [node.id, node]));
+  const paths = network.links.map((link, index) => {
+    const a = at(byId.get(link.from));
+    const b = at(byId.get(link.to));
+    const bend = (b.x - a.x) * 0.5;
+    const d = `M${a.x.toFixed(1)} ${a.y.toFixed(1)} C${(a.x + bend).toFixed(1)} ${a.y.toFixed(1)} ${(b.x - bend).toFixed(1)} ${b.y.toFixed(1)} ${b.x.toFixed(1)} ${b.y.toFixed(1)}`;
+    return svg("path", { d, class: `learned-link${link.isNew ? " is-new" : ""}`, "stroke-width": link.width, pathLength: 1,
+      style: `--delay: ${(byId.get(link.from).layer * 260 + (index % 7) * 40)}ms`, "data-strength": link.strength.toFixed(2) });
+  });
+  const nodes = network.nodes.map((node, index) => {
+    const { x, y } = at(node);
+    const r = (node.layer === 1 ? 4.5 : 3) + node.strength * 2.5;
+    const label = node.layer === 1 ? null : svg("text", {
+      x: node.layer === 0 ? x - r - 5 : x + r + 5, y: y + 3.5, class: "learned-label", "text-anchor": node.layer === 0 ? "end" : "start",
+    }, clip(String(node.label ?? ""), 14));
+    return svg("g", { class: `learned-node layer-${node.layer}${node.isNew ? " is-new" : ""}`, style: `--delay: ${node.layer * 260 + 120 + index * 25}ms; --x: ${x}px; --y: ${y}px` },
+      svg("title", {}, String(node.label ?? "")),
+      node.isNew ? svg("circle", { class: "learned-pulse", cx: x, cy: y, r: r + 5 }) : null,
+      svg("circle", { class: "learned-dot", cx: x, cy: y, r: r.toFixed(1) }), label);
+  });
+  // A few signals travel the strongest links for a moment, then all rests.
+  const signals = animate ? network.links.slice().sort((a, b) => b.strength - a.strength).slice(0, 4).map((link, index) => {
+    const path = paths[network.links.indexOf(link)];
+    // Hidden except while it travels, so nothing rests at the corner.
+    const begin = `${1.1 + index * 0.35}s`;
+    return svg("circle", { class: "learned-signal", r: 2, visibility: "hidden" },
+      svg("set", { attributeName: "visibility", to: "visible", begin, dur: "3.2s" }),
+      svg("animateMotion", { dur: "1.6s", begin, repeatCount: 2, path: path.getAttribute("d"), fill: "remove" }));
+  }) : [];
+  return svg("svg", { class: `learned-network${animate ? " animate" : ""}`, viewBox: `0 0 ${W} ${H}`, role: "img",
+    "aria-label": `A map of ${network.nodes.filter(node => node.layer === 0).length} things Lima noticed and where they lead` },
+    svg("g", { class: "learned-links" }, paths), svg("g", { class: "learned-nodes" }, nodes), signals);
+}
+
+/** Today → What Lima learned: a short review with Forget and Undo on each
+ * line, beside the living network. When learning is off, says so, with the
+ * one switch. Everything comes from LimaLearning's real snapshot. */
+function learnedSection() {
+  const body = el("div", { class: "learned-card" }, el("p", { class: "muted", text: "Looking at what Lima learned…" }));
+  const status = el("p", { class: "muted learned-status", role: "status" });
+  const section = el("section", { class: "today-section today-learned", "aria-label": "What Lima learned" },
+    el("h2", { text: "What Lima learned" }), body, status);
+  let animated = false;
+  const paint = state => {
+    if (!state?.enabled) {
+      const box = el("input", { type: "checkbox", id: "today-learning-switch" });
+      box.addEventListener("change", async () => {
+        box.disabled = true;
+        try { paint(await ask("todayLearning", { op: "enable" })); load(); }
+        catch (error) { box.checked = false; box.disabled = false; status.textContent = errorText(error); }
+      });
+      body.replaceChildren(el("div", { class: "learned-review learned-off" },
+        el("p", { text: "Lima isn't learning from how you organize." }),
+        el("label", { class: "toggle" }, box, "Learn from how I organize"),
+        el("p", { class: "muted", text: "On this Mac only. No generative AI or cloud. Folder Rules always win, and it never closes or deletes anything." })));
+      return;
+    }
+    const now = Date.now();
+    const review = learnedReview(state.snapshot, { now, filed: state.filed });
+    const network = habitNetwork(state.snapshot, { now });
+    const act = (op, payload, done) => async event => {
+      const line = event.currentTarget.closest("li");
+      for (const button of line.querySelectorAll("button")) button.disabled = true;
+      try { const next = await ask("todayLearning", { op, ...payload }); status.textContent = done; paint(next); }
+      catch (error) { status.textContent = errorText(error); for (const button of line.querySelectorAll("button")) button.disabled = false; }
+    };
+    const lines = review.lines.map(line => el("li", { class: "learned-line", "data-kind": line.kind },
+      el("span", { class: "learned-mark", "aria-hidden": "true" }),
+      el("span", { class: "learned-text", text: line.text }),
+      el("span", { class: "learned-actions" },
+        el("button", { type: "button", class: "ghost", "aria-label": `Forget: ${line.habit}`,
+          onclick: act("forget", line.ref, `Forgot: ${line.habit}.`) }, "Forget"),
+        line.eventId != null ? el("button", { type: "button", class: "ghost", "aria-label": `Undo: ${line.habit}`,
+          onclick: act("undo", { id: line.eventId }, "Undone. Lima no longer learns from that.") }, "Undo") : null)));
+    const settings = el("a", { href: "#", onclick: event => { event.preventDefault(); open("about:lima?view=integrations&section=privacy"); } }, "See everything in Settings");
+    const summary = review.habits
+      ? `Lima knows ${review.habits} ${review.habits === 1 ? "habit" : "habits"} in all${review.more ? `, and ${review.more} more changed since yesterday` : ""}. `
+      : "";
+    const review_ = el("div", { class: "learned-review" },
+      review.lead ? el("p", { class: "learned-lead", text: review.lead }) : null,
+      lines.length ? el("ul", { class: "learned-lines" }, lines)
+        : el("p", { class: "learned-quiet", text: review.habits ? "Nothing new since yesterday." : "Nothing learned yet. File a tab into a folder and Lima starts learning your way." }),
+      el("p", { class: "muted learned-more" }, summary, settings, "."));
+    const animate = !animated && !reduceMotion();
+    animated = true;
+    body.replaceChildren(review_, network.nodes.length ? el("figure", { class: "learned-figure" }, networkView(network, { animate })) : null);
+  };
+  const load = () => ask("todayLearning", { op: "read" }).then(paint).catch(error => {
+    body.replaceChildren(el("p", { class: "muted", text: errorText(error) }));
+  });
+  load();
+  section.limaReload = load;
+  return section;
+}
+
 export async function renderToday(app) {
   setPage("Today", "sun");
   document.documentElement.dataset.view = "today";
   const status = el("p", { class: "muted", role: "status" });
   let drawing = false;
   let first = true;
+  let learned = null;
   async function draw({ refresh = false } = {}) {
     if (drawing) return;
     drawing = true;
     try {
       const data = await ask("todayData", { refresh });
       const now = new Date(data.now ?? Date.now());
-      app.replaceChildren(el("main", { class: first ? "today enter" : "today" },
+      const glance = glanceLine(data, now.getTime());
+      learned ??= learnedSection();
+      // The first look of the day: the horizon draws, the weather rises
+      // over it and the greeting settles in. Later looks just appear.
+      const sunrise = first && data.firstLook && !reduceMotion();
+      app.replaceChildren(el("main", { class: ["today", first ? "enter" : "", sunrise ? "sunrise" : ""].filter(Boolean).join(" ") },
         el("header", { class: "today-head" },
           el("p", { class: "today-date", text: now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }) }),
           el("h1", { text: greeting(now) }),
+          glance ? el("p", { class: "today-glance", text: glance }) : null,
+          el("span", { class: "today-horizon", "aria-hidden": "true" }),
           weatherView(data.weather, { onChanged: () => draw({ refresh: true }) })),
         section("Today's calendar", meetingsView(data)),
         section("Mail", mailView(data)),
         section("Notes you've been working on", notesView(data)),
         section("Pick up where you left off", tabsView(data)),
+        learned,
         el("footer", { class: "today-foot muted" },
           data.enabled ? "Today opens with your first Lima window each day. " : "Show this page on your first Lima window each day in ",
           el("a", { href: "#", onclick: event => { event.preventDefault(); open("about:lima?view=integrations&section=today"); } },
@@ -159,7 +285,7 @@ export async function renderToday(app) {
   const drawSoon = debounce(draw, 300);
   const off = onEvent(message => { if (["today.changed", "notes.changed"].includes(message.event)) drawSoon(); });
   // Fresh when you look at it, and every few minutes while it's open.
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) draw(); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { draw(); learned?.limaReload?.(); } });
   const timer = setInterval(() => { if (!document.hidden) draw(); }, 5 * 60_000);
   window.addEventListener("pagehide", () => { off(); clearInterval(timer); }, { once: true });
 }
