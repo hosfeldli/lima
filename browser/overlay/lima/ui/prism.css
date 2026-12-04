@@ -2315,3 +2315,42 @@ button.import-undo:hover { background: color-mix(in srgb, var(--lima-signal) 26%
 /* Settings → Shortcuts: whether a global shortcut works, under its card. */
 .settings-pane .shortcut-status > p { margin-block: 2px 0; }
 .settings-pane .shortcut-status .row { margin-block-start: 6px; }
+/* Settings → Privacy & Security: site permissions, defaults, site data, blocked sites; Data → Delete data. */
+.site-permissions > input[type="search"], .site-data-list ~ input, .site-data-list + .muted { width: 100%; }
+.site-permission-list, .site-data-list, .data-categories { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; }
+.list li.site-permission-site { display: block; padding: 6px 8px; border-block-end: 1px solid var(--line); }
+.site-permission-site > .row { display: flex; align-items: center; }
+.site-permission-site:last-child { border-block-end: 0; }
+.site-permission-rows { list-style: none; margin: 4px 0 0; padding: 0 0 0 12px; display: grid; gap: 2px; }
+.list .site-permission-rows li { min-height: 28px; font-size: var(--t-sm); border-bottom: 0; padding-inline: 0; }
+.site-data-list li, .data-categories li { min-height: 32px; padding: 4px 8px; border-radius: 7px; }
+.site-data-list li:hover, .data-categories li:hover { background: var(--panel); }
+.site-defaults { display: grid; gap: 8px; }
+.site-default small { display: block; margin-block-start: 2px; }
+.blocked-page { padding-block-start: 12vh; }
+.blocked-page h1 { display: flex; align-items: center; gap: 8px; }
+/* Automations: what a run would do now, and its conditions. */
+.automation-consequences { list-style: none; margin: var(--s2) 0 0; padding: var(--s2); border-radius: var(--lima-radius-row, 8px); background: var(--panel); display: grid; gap: 2px; }
+.automation-consequences li { display: flex; gap: var(--s2); align-items: baseline; font-size: var(--t-sm); }
+.automation-consequences li .icon { width: 12px; height: 12px; flex: none; color: var(--ink-2); }
+.automation-consequences li[data-problem="true"] .icon, .automation-consequences li[data-problem="true"] { color: var(--danger); }
+.automation-only { margin-block: var(--s2); font-size: var(--t-sm); }
+.automation-only > .row { margin-block-start: 4px; gap: var(--s2); }
+/* Send To ▸ QR Code. Black on white in either theme, so phones can read it. */
+.qr-page { text-align: center; padding-block-start: 8vh; }
+.qr-page .row { justify-content: center; }
+.qr-image { image-rendering: pixelated; background: #fff; padding: 12px; border-radius: var(--lima-radius-sheet, 12px); }
+.qr-text { word-break: break-all; color: var(--ink-2); font-size: var(--t-sm); }
+.blocked-page h1 .icon { width: 22px; height: 22px; }
+/* Each Settings pane: its title, and Help on the website. */
+.settings-pane-head { display: flex; align-items: baseline; gap: 8px; }
+.settings-pane-head h1 { flex: 1; }
+.settings-help { font-size: var(--t-sm); color: var(--ink-2); }
+.settings-help .icon { width: 13px; height: 13px; }
+/* What's New: what changed in a release that moves things around. */
+.whats-new-guide { margin: 0 0 24px; padding: 16px 20px; border-radius: var(--lima-panel-radius, 14px); background: var(--panel); }
+.whats-new-guide h2 { margin: 0 0 8px; font-size: 17px; }
+.whats-new-guide h3 { margin: 8px 0 4px; font-size: var(--t-sm); color: var(--ink-2); font-weight: 600; }
+.whats-new-guide-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px 24px; }
+.whats-new-guide ul { margin: 0; padding-inline-start: 18px; display: grid; gap: 4px; font-size: var(--t-sm); line-height: 1.45; }
+.data-categories li .grow, .site-data-list li .grow { white-space: normal; overflow: visible; }

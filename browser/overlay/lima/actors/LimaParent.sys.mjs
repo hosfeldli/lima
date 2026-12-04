@@ -22,7 +22,7 @@ const PERSONAL_METHODS = new Set(["mcp.external", "mcp.access.connections", "mcp
   "mcp.connection.list", "mcp.connection.add", "mcp.connection.remove", "mcp.connection.inspect", "mcp.connection.tool",
   "mcp.connection.resource", "mcp.connection.cancel", "mcp.connection.pin", "mcp.connection.diagnose", "clipboard.settings", "clipboard.clear", "shortcuts.extract", "shortcuts.search", "shortcuts.status",
   "system.permissions", "system.openSettings", "system.previousApp", "support.report", "support.diagnostics", "data.export", "data.exportConversations", "storage.restoreSnapshot",
-  "storage.exportRecoveryKey", "storage.snapshotNow",
+  "storage.exportRecoveryKey", "storage.snapshotNow", "storage.verifySnapshot", "storage.snapshots",
 ]);
 
 function isWelcomePage(browser) {
@@ -221,12 +221,14 @@ export class LimaParent extends JSWindowActorParent {
       }
       // Lima's bookmark import, from the walkthrough or its own page.
       case "importSources":
+      case "importPreview":
       case "importBookmarks":
       case "importUndo":
       case "importFullDiskAccess": {
         if (lazy.PrivateBrowsingUtils.isWindowPrivate(win) || !isImportPage(browser)) throw new Error("Open Import Bookmarks in Lima.");
         const { LimaBookmarkImport } = ChromeUtils.importESModule("resource://lima/LimaBookmarkImport.sys.mjs");
         if (kind === "importSources") return LimaBookmarkImport.sources();
+        if (kind === "importPreview") return LimaBookmarkImport.preview(String(payload?.browser ?? ""), String(payload?.profile ?? ""));
         if (kind === "importUndo") return LimaBookmarkImport.undo();
         if (kind === "importFullDiskAccess") return LimaBookmarkImport.openFullDiskAccess();
         return LimaBookmarkImport.import(win, String(payload?.browser ?? ""), String(payload?.profile ?? ""));
@@ -399,6 +401,49 @@ export class LimaParent extends JSWindowActorParent {
           ["rewindExclusions", Services.prefs.getStringPref("lima.rewind.thumbnailExclusions", "")],
           ["searchShortcuts", Services.prefs.getStringPref("lima.search.shortcuts", "")],
         ]);
+      }
+      // Settings → Privacy & Security: site permissions, defaults, site
+      // data and blocked sites. Never from a private window.
+      case "privacy": {
+        if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open Lima Settings → Privacy & Security.");
+        const { LimaPrivacy } = ChromeUtils.importESModule("resource://lima/LimaPrivacy.sys.mjs");
+        return LimaPrivacy.handle(payload);
+      }
+      // Settings → Data & Backup: what each kind of data holds, and deleting
+      // one kind (the browser's own caches here; the runtime's in data.*).
+      case "browserData": {
+        if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open Lima Settings → Data & Backup.");
+        const { LimaDataControls } = ChromeUtils.importESModule("resource://lima/LimaDataControls.sys.mjs");
+        return LimaDataControls.handle(payload);
+      }
+      // Settings → Integrations → Automations → Downloads.
+      case "downloadRules": {
+        if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open Lima Settings → Integrations.");
+        const { LimaDownloadRules } = ChromeUtils.importESModule("resource://lima/LimaDownloadRules.sys.mjs");
+        return LimaDownloadRules.handle(win, payload);
+      }
+      // The Blocked page: let the site through for a while, or go back.
+      case "blockedAllow":
+      case "blockedLeave": {
+        const spec = browser?.currentURI?.spec ?? "";
+        if (!spec.startsWith("about:lima?view=blocked")) throw new Error("Not the Blocked page.");
+        const { LimaBlockedSites } = ChromeUtils.importESModule("resource://lima/LimaBlockedSites.sys.mjs");
+        const params = new URL(spec).searchParams;
+        if (kind === "blockedLeave") {
+          const tab = win.gBrowser.getTabForBrowser(browser);
+          if (browser.canGoBack) browser.goBack();
+          else if (tab && win.gBrowser.tabs.length > 1) win.gBrowser.removeTab(tab);
+          else browser.loadURI(Services.io.newURI("about:newtab"), { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+          return null;
+        }
+        const allowed = LimaBlockedSites.allow(params.get("site"), { minutes: Number(payload?.minutes) || 15, today: payload?.today === true });
+        let target;
+        try { target = new URL(params.get("url") ?? ""); } catch { target = null; }
+        if (target && /^https?:$/.test(target.protocol)) {
+          browser.loadURI(Services.io.newURI(target.href), { triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({}),
+            loadFlags: Ci.nsIWebNavigation.LOAD_FLAGS_REPLACE_HISTORY });
+        }
+        return allowed;
       }
       case "themeChanged": {
         if (["system", "light", "dark"].includes(payload?.value) && !lazy.PrivateBrowsingUtils.isWindowPrivate(win)) {
@@ -594,6 +639,8 @@ export class LimaParent extends JSWindowActorParent {
       // (each step really runs), the folders a step can open, and whether
       // a shortcut is taken.
       case "automationRun":
+      case "automationPreview":
+      case "automationCommands":
       case "automationFolders":
       case "automationShortcut": {
         if (!/^about:lima\?view=integrations(&|$)/.test(browser?.currentURI?.spec ?? "")) throw new Error("Use Settings → Integrations → Automations.");
@@ -602,8 +649,14 @@ export class LimaParent extends JSWindowActorParent {
           return [...new Set([...(win.gBrowser.tabGroups ?? [])].filter(group => group.isZenFolder && group.label).map(group => String(group.label)))].sort();
         }
         if (kind === "automationShortcut") return LimaAutomations.shortcutOwner(win, String(payload?.shortcut ?? ""), String(payload?.id ?? "")) ?? null;
+        if (kind === "automationCommands") return LimaAutomations.automationCommands();
         const automation = payload?.automation;
         if (!automation || typeof automation !== "object" || !Array.isArray(automation.steps)) throw new Error("There's nothing to run yet.");
+        if (kind === "automationPreview") return LimaAutomations.preview(win, automation);
+        // Retry from History: the saved automation, from the step that stopped.
+        if (payload?.retry && automation.id) {
+          return LimaAutomations.run(win, automation.id, { trigger: "retry", from: Math.max(1, Number(payload.from) || 1) });
+        }
         const editor = win.gBrowser.getTabForBrowser(browser);
         const outcome = await LimaAutomations.run(win, automation, { trigger: "preview" });
         // Back to the editor, to read what each step did and save.

@@ -133,6 +133,8 @@ public final class Runtime: @unchecked Sendable {
         registerBrowsingRewind()
         registerAutomations()
         registerShortcutActions()
+        registerDataControls()
+        registerSendTo()
         registerCalendar()
         registerLiveValues()
         registerSystemSettings()

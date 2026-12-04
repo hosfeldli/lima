@@ -194,6 +194,64 @@ public actor EncryptedStore {
     /// The encrypted attachment files, for copying into a snapshot.
     public var attachmentDirectory: URL { blobDirectory }
 
+    /// What checking a copy of the store found.
+    public struct Verification: Sendable, Equatable {
+        /// SQLite's own integrity check said "ok".
+        public var databaseOK: Bool
+        public var records: Int
+        /// Records whose body didn't open with this Mac's key (changed, damaged or another key).
+        public var unreadableRecords: Int
+        public var attachments: Int
+        public var unreadableAttachments: Int
+        public var ok: Bool { databaseOK && unreadableRecords == 0 && unreadableAttachments == 0 }
+    }
+
+    /// Opens a snapshot's database read-only, runs SQLite's integrity check
+    /// and opens every record and attachment with this store's key, without
+    /// keeping any of it. Nothing in the snapshot is changed.
+    public nonisolated func verify(database url: URL, attachments blobs: URL?) throws -> Verification {
+        var handle: OpaquePointer?
+        guard sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
+            defer { sqlite3_close_v2(handle) }
+            throw StoreError.sqlite(String(cString: sqlite3_errmsg(handle)))
+        }
+        defer { sqlite3_close_v2(handle) }
+        var result = Verification(databaseOK: false, records: 0, unreadableRecords: 0, attachments: 0, unreadableAttachments: 0)
+        var stmt: OpaquePointer?
+        if sqlite3_prepare_v2(handle, "PRAGMA integrity_check", -1, &stmt, nil) == SQLITE_OK, sqlite3_step(stmt) == SQLITE_ROW,
+           let text = sqlite3_column_text(stmt, 0) {
+            result.databaseOK = String(cString: text) == "ok"
+        }
+        sqlite3_finalize(stmt)
+        stmt = nil
+        guard sqlite3_prepare_v2(handle, "SELECT collection, id, body FROM records", -1, &stmt, nil) == SQLITE_OK else {
+            throw StoreError.sqlite(String(cString: sqlite3_errmsg(handle)))
+        }
+        defer { sqlite3_finalize(stmt) }
+        while true {
+            let status = sqlite3_step(stmt)
+            if status == SQLITE_DONE { break }
+            guard status == SQLITE_ROW else { result.databaseOK = false; break }
+            result.records += 1
+            let collection = String(cString: sqlite3_column_text(stmt, 0))
+            let id = String(cString: sqlite3_column_text(stmt, 1))
+            let sealed = Data(bytes: sqlite3_column_blob(stmt, 2), count: Int(sqlite3_column_bytes(stmt, 2)))
+            if (try? AES.GCM.open(AES.GCM.SealedBox(combined: sealed), using: key, authenticating: Self.aad(collection, id))) == nil {
+                result.unreadableRecords += 1
+            }
+        }
+        if let blobs, let files = try? FileManager.default.contentsOfDirectory(at: blobs, includingPropertiesForKeys: nil) {
+            for file in files where !file.lastPathComponent.hasPrefix(".") {
+                result.attachments += 1
+                let opened = (try? Data(contentsOf: file)).flatMap { sealed in
+                    try? AES.GCM.open(AES.GCM.SealedBox(combined: sealed), using: key, authenticating: Self.aad("attachment", file.lastPathComponent))
+                }
+                if opened == nil { result.unreadableAttachments += 1 }
+            }
+        }
+        return result
+    }
+
     // MARK: Attachments
 
     public func putAttachment(_ data: Data, id: String) throws {

@@ -32,6 +32,11 @@ async function answer(request) {
   if (!win) throw new Error("Open a regular Lima window.");
   if (Object.hasOwn(noteRequests, request.kind)) return noteRequests[request.kind](request);
   if (request.kind === "shortcut") return { message: await lazy.runShortcutAction(win, request) };
+  // Apple Shortcuts: run one automation in the front regular window, as ⌘K would.
+  if (request.kind === "automation.run") {
+    const { LimaAutomations } = ChromeUtils.importESModule("resource://lima/LimaAutomations.sys.mjs");
+    return LimaAutomations.run(win, String(request.id ?? ""), { trigger: "shortcuts" });
+  }
   if (LimaMCPTools.handles(request.kind)) return LimaMCPTools.answer(request);
   throw new Error("This browser request has been retired.");
 }

@@ -7,14 +7,48 @@
 import { bridge, call, el, errorText, icon, onEvent, relativeTime } from "./lib.js";
 import { buildSchemaForm } from "./schema-form.sys.mjs";
 import {
-  DAILY_NOTE_TEMPLATE, DAILY_NOTE_TITLE, STEP, STEP_TYPES, TRIGGERS, automationSummary, clockTime, dateText, exportAutomation, problem,
+  DAILY_NOTE_TEMPLATE, DAILY_NOTE_TITLE, STEP, STEP_TYPES, TRIGGERS, automationSummary, clockTime, conditionSummary, dateText, exportAutomation, problem,
   recordedSteps, shortcutFrom, siteKey, triggerSummary, upcoming, webAddress,
 } from "./automations.sys.mjs";
+import { FILE_TYPES, ruleSite, ruleSummary } from "./download-rules.sys.mjs";
+
+/** Settings → Integrations → Download rules: finished downloads move to a
+ * folder you pick, by kind of file or the site they came from. */
+export function downloadRuleSettings() {
+  const list = el("ul", { class: "list download-rules", "aria-label": "Download rules" });
+  const status = el("p", { class: "muted", role: "status" });
+  const rules = (action, data = {}) => bridge.browser("downloadRules", { action, ...data });
+  const paint = found => {
+    list.replaceChildren(...found.map(rule => el("li", { "data-rule": rule.id },
+      icon(rule.kind === "site" ? "web" : "folder"), el("span", { class: "grow", text: ruleSummary(rule), title: rule.folder }),
+      el("button", { type: "button", class: "ghost icon-only", "aria-label": `Remove ${ruleSummary(rule)}`, title: "Remove this rule",
+        onclick: async () => { try { paint(await rules("remove", { id: rule.id })); } catch (error) { status.textContent = errorText(error); } } }, icon("close")))));
+    if (!found.length) list.replaceChildren(el("li", { class: "muted", text: "No rules. Downloads stay where macOS puts them." }));
+  };
+  const kind = el("select", { "aria-label": "Move downloads that are", onchange: () => { site.hidden = kind.value !== "site"; } },
+    FILE_TYPES.map(type => el("option", { value: type.id, text: type.title })), el("option", { value: "site", text: "From a site…" }));
+  const site = el("input", { type: "text", placeholder: "github.com", "aria-label": "Site", hidden: true });
+  const add = el("button", { type: "button", class: "ghost", onclick: async () => {
+    const isSite = kind.value === "site";
+    if (isSite && !ruleSite(site.value)) { status.textContent = "Type a site, like github.com."; return; }
+    const folder = await rules("pickFolder").catch(() => null);
+    if (!folder) return;
+    try {
+      paint(await rules("add", { kind: isSite ? "site" : "type", match: isSite ? site.value : kind.value, folder }));
+      status.textContent = "Saved. The next download that fits moves there, with Undo.";
+      site.value = "";
+    } catch (error) { status.textContent = errorText(error); }
+  } }, "Choose Folder…");
+  rules("list").then(paint).catch(error => { status.textContent = errorText(error); });
+  return el("div", { class: "download-rule-settings" },
+    el("p", { class: "muted", text: "When a download finishes, the first rule that fits moves it to the folder you chose. A notice says where, with Undo. Private windows' downloads stay put." }),
+    list, el("div", { class: "row" }, el("span", { class: "muted", text: "Move" }), kind, site, el("span", { class: "muted", text: "to" }), add), status);
+}
 
 const DAYS = [[1, "S", "Sunday"], [2, "M", "Monday"], [3, "T", "Tuesday"], [4, "W", "Wednesday"], [5, "T", "Thursday"], [6, "F", "Friday"], [7, "S", "Saturday"]];
 const EVERY = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360, 480, 720];
 const TRIGGER_NAMES = { command: "⌘K", shortcut: "shortcut", time: "schedule", interval: "schedule", date: "schedule", launch: "Lima opening",
-  wake: "coming back", site: "site", toolbar: "address bar", preview: "Try" };
+  wake: "coming back", site: "site", toolbar: "address bar", preview: "Try", retry: "Retry", shortcuts: "Shortcuts" };
 const uid = () => crypto.randomUUID();
 
 /** Starting points: a name, when, and steps, ready to adjust and save. */
@@ -26,6 +60,8 @@ const TEMPLATES = [
   { title: "Stretch", icon: "bell", trigger: { kind: "interval", every: 60, days: [2, 3, 4, 5, 6] },
     steps: [{ type: "notify", title: "Time to stand up and stretch" }] },
   { title: "Back at my desk", icon: "bolt", trigger: { kind: "wake" }, steps: [{ type: "cleanup" }] },
+  { title: "Archive on Fridays", icon: "archive", trigger: { kind: "time", time: 18 * 60, days: [6] },
+    conditions: { folderHasTabs: "" }, steps: [{ type: "archiveFolder", folder: "" }] },
 ];
 
 function download(name, text) {
@@ -49,7 +85,7 @@ function untilText(at, now = Date.now()) {
   return dateText(at);
 }
 
-const runWords = run => run.ok ? `Ran ${run.stepsDone === 1 ? "1 step" : `${run.stepsDone} steps`}`
+const runWords = run => run.skipped ? `Skipped: ${run.skipped.replace(/^Only/, "only")}` : run.ok ? `Ran ${run.stepsDone === 1 ? "1 step" : `${run.stepsDone} steps`}`
   : `Stopped at step ${run.failedStep ?? "?"}${run.error ? `: ${run.error}` : ""}`;
 
 export function automationSettings() {
@@ -99,7 +135,7 @@ export function automationSettings() {
         } },
         icon(automation.trigger?.kind === "site" ? "web" : ["time", "interval", "date"].includes(automation.trigger?.kind) ? "clock" : "bolt"),
         el("span", { class: "grow" }, el("strong", { text: automation.title }),
-          el("span", { class: "muted", text: ` · ${triggerSummary(automation.trigger)} · ${automationSummary(automation)}` })),
+          el("span", { class: "muted", text: ` · ${triggerSummary(automation.trigger)}${automation.conditions ? ` (${conditionSummary(automation.conditions).replace(/^Only/, "only")})` : ""} · ${automationSummary(automation)}` })),
         automation.cantRun ? el("span", { class: "badge bad", text: "Can't run" })
           : last && !last.ok ? el("span", { class: "badge bad", title: last.error ?? "", text: `Stopped at step ${last.failedStep ?? "?"}` })
             : last ? el("span", { class: "muted", title: new Date(last.at).toLocaleString(), text: relativeTime(last.at) }) : null,
@@ -136,6 +172,7 @@ export function automationSettings() {
  * what the last Try did, its history, and Save. */
 function automationEditor(saved, { template = null, onSaved }) {
   const start = template ? { title: template.title, trigger: structuredClone(template.trigger),
+    ...(template.conditions ? { conditions: structuredClone(template.conditions) } : {}),
     steps: template.steps.map(step => ({ id: uid(), ...structuredClone(step) })) } : null;
   const automation = structuredClone(saved ?? { id: uid(), title: "", trigger: { kind: "command" }, steps: [], enabled: true, ...start });
   if (!saved && start) automation.id = uid();
@@ -156,6 +193,24 @@ function automationEditor(saved, { template = null, onSaved }) {
   const trigger = el("div", { class: "automation-trigger" });
   const save = el("button", { type: "button", class: "primary", text: "Save", title: "⌘Return", onclick: () => doSave() });
   const tryButton = el("button", { type: "button", text: "Try", title: "Runs each step now, for real", onclick: () => preview() });
+  // What it would do right now, before anything runs.
+  const consequences = el("ol", { class: "automation-consequences", "aria-label": "If it ran now", hidden: true });
+  let lastPreview = null;
+  let previewTimer = 0;
+  function paintConsequences() {
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(async () => {
+      if (legacy || !automation.steps.length) { consequences.hidden = true; return; }
+      try {
+        lastPreview = await bridge.browser("automationPreview", { automation: { ...automation, title: automation.title || "Untitled" } });
+        consequences.replaceChildren(el("li", { class: "automation-subhead", text: "If it ran now" }),
+          ...lastPreview.steps.map(step => el("li", { "data-changes": String(!!step.changes), "data-problem": String(!!step.problem) },
+            icon(step.problem ? "warning" : step.changes ? "undo" : "check"), el("span", {}, el("strong", { text: `${step.index}. ` }), step.text))),
+          lastPreview.skipped ? el("li", { class: "muted", text: `On its own it would skip today: ${lastPreview.skipped.replace(/^Only/, "only")}.` }) : null);
+        consequences.hidden = false;
+      } catch { consequences.hidden = true; }
+    }, 250);
+  }
 
   // MARK: Trigger
 
@@ -253,7 +308,58 @@ function automationEditor(saved, { template = null, onSaved }) {
     paintWhen();
   }
 
+  // MARK: Only when
+
+  const onlyWhen = el("details", { class: "automation-only" });
+  function paintConditions() {
+    const conditions = automation.conditions ?? {};
+    const set = next => {
+      const merged = { ...(automation.conditions ?? {}), ...next };
+      if (!merged.days?.length) delete merged.days;
+      if (!String(merged.folderHasTabs ?? "").trim()) delete merged.folderHasTabs;
+      automation.conditions = Object.keys(merged).length ? merged : undefined;
+      summary.textContent = conditionSummary(automation.conditions) || "Only when… (optional)";
+      paintConsequences();
+      check();
+    };
+    const summary = el("summary", { text: conditionSummary(conditions) || "Only when… (optional)" });
+    const days = el("span", { class: "automation-days", role: "group", "aria-label": "Only on these days" }, DAYS.map(([day, letter, name]) => {
+      const on = () => (automation.conditions?.days ?? []).includes(day);
+      const button = el("button", { type: "button", class: "ghost", title: name, "aria-label": `Only on ${name}`, "aria-pressed": String(on()), text: letter,
+        onclick: () => {
+          const chosen = new Set(automation.conditions?.days ?? []);
+          if (chosen.has(day)) chosen.delete(day); else chosen.add(day);
+          set({ days: [...chosen].sort() });
+          button.setAttribute("aria-pressed", String(on()));
+        } });
+      return button;
+    }));
+    const listId = `automation-only-folders-${automation.id}`;
+    const folder = el("input", { type: "text", list: listId, placeholder: "Any folder", value: conditions.folderHasTabs ?? "", "aria-label": "Only if this folder has tabs",
+      oninput: () => set({ folderHasTabs: folder.value }) });
+    const options = el("datalist", { id: listId });
+    bridge.browser("automationFolders", {}).then(names => options.replaceChildren(...names.map(name => el("option", { value: name })))).catch(() => {});
+    onlyWhen.open = !!conditionSummary(conditions);
+    onlyWhen.replaceChildren(summary,
+      el("div", { class: "row" }, el("span", { class: "muted", text: "On" }), days),
+      el("label", { class: "row" }, el("span", { class: "muted", text: "If this folder has tabs" }), folder, options),
+      el("small", { class: "muted", text: "When it comes due and these don't hold, it skips that run. Running it yourself ignores them." }));
+  }
+
   // MARK: Steps
+
+  function commandPicker(step) {
+    const select = el("select", { "aria-label": "Command", onchange: () => {
+      step.command = select.value || undefined;
+      step.title = select.selectedOptions[0]?.dataset.title || undefined;
+      check();
+    } }, el("option", { value: "", text: "Choose a command…" }));
+    bridge.browser("automationCommands", {}).then(commands => {
+      select.append(...commands.map(command => el("option", { value: command.id, text: command.title, title: command.description,
+        "data-title": command.title, selected: command.id === step.command })));
+    }).catch(() => {});
+    return [select, el("small", { class: "muted", text: "Commands from ⌘K that need nothing typed." })];
+  }
 
   function folderField(step) {
     const listId = `automation-folders-${step.id}`;
@@ -301,6 +407,7 @@ function automationEditor(saved, { template = null, onSaved }) {
         return [el("div", { class: "row" }, seconds, el("span", { class: "muted", text: "seconds" }))];
       }
       case "mcpTool": return [toolPicker(step)];
+      case "command": return commandPicker(step);
       case "copy": {
         const text = el("input", { type: "text", placeholder: "{result}", value: step.template ?? "", "aria-label": "What to copy",
           oninput: () => { step.template = text.value || undefined; check(); } });
@@ -398,6 +505,7 @@ function automationEditor(saved, { template = null, onSaved }) {
   // MARK: Try, save
 
   function check() {
+    paintConsequences();
     const issue = problem({ ...automation, title: automation.title || "untitled" });
     save.disabled = legacy || running || !!problem(automation);
     tryButton.disabled = legacy || running || !!issue;
@@ -408,6 +516,8 @@ function automationEditor(saved, { template = null, onSaved }) {
 
   async function preview() {
     if (running) return;
+    const changing = (lastPreview?.steps ?? []).filter(step => step.changes);
+    if (changing.length && !confirm(`Try runs every step for real:\n\n${changing.map(step => `${step.index}. ${step.text}`).join("\n")}\n\nRun it now?`)) return;
     running = true;
     check();
     message.textContent = "Running…";
@@ -453,12 +563,30 @@ function automationEditor(saved, { template = null, onSaved }) {
       icon(run.ok ? "check" : "warning"),
       el("time", { datetime: new Date(run.at).toISOString(), title: new Date(run.at).toLocaleString(), text: relativeTime(run.at) }),
       el("span", { class: "muted", text: TRIGGER_NAMES[run.trigger] ?? run.trigger }),
-      el("span", { class: "grow", text: runWords(run) }))))) : null;
+      el("span", { class: "grow", text: runWords(run) }),
+      !run.ok && run.failedStep ? el("button", { type: "button", class: "ghost", text: `Retry from step ${run.failedStep}`, onclick: () => retry(run.failedStep) }) : null)))) : null;
+
+  async function retry(from) {
+    if (running || !saved) return;
+    running = true;
+    check();
+    message.textContent = "Running…";
+    try {
+      const outcome = await bridge.browser("automationRun", { automation: saved, retry: true, from });
+      results.replaceChildren(...outcome.steps.map(step => el("li", { "data-ok": String(step.ok) },
+        icon(step.ok ? "check" : "close"), el("span", {}, el("strong", { text: `${step.index}. ${step.title}` }), ` ${step.detail}`))));
+      results.hidden = false;
+      message.dataset.tone = outcome.ok ? "ok" : "bad";
+      message.textContent = outcome.ok ? "It finished this time." : `Step ${outcome.failedStep} stopped again: ${outcome.error}`;
+    } catch (error) { message.dataset.tone = "bad"; message.textContent = errorText(error); }
+    running = false;
+    check();
+  }
 
   const body = legacy
     ? [el("p", { class: "muted", text: "Recorded with Teach Lima. These steps are kept so you can read and export them." }),
       el("ol", { class: "automation-recorded" }, recordedSteps(automation).map(label => el("li", { text: label })))]
-    : [trigger, el("h3", { class: "automation-subhead", text: "Then" }), steps, add];
+    : [trigger, onlyWhen, el("h3", { class: "automation-subhead", text: "Then" }), steps, add, consequences];
   dialog.append(
     el("header", { class: "automation-sheet-head" }, title),
     ...body,
@@ -469,6 +597,7 @@ function automationEditor(saved, { template = null, onSaved }) {
       el("button", { type: "button", class: "ghost", text: "Cancel", onclick: close }), legacy ? null : tryButton, legacy ? null : save));
   if (legacy) title.readOnly = true;
   paintTrigger();
+  paintConditions();
   paintSteps();
   check();
   queueMicrotask(() => (automation.title ? null : title)?.focus());

@@ -620,7 +620,7 @@ class Panel {
     if (tool.pending) return { key: `tool:${tool.tool}`, kind: "tool", icon: "calc", tool, title: tool.title, subtitle: tool.detail, inline: true, run: () => {} };
     // A chained calculation is remembered with the number it continued from.
     const expression = (chained && ans !== null ? text.replace(/\bans\b/gi, String(ans)) : text).replace(/^=\s*/, "");
-    return { key: `tool:${tool.tool}`, kind: "tool", icon: "calc", tool, title: tool.title,
+    return { key: `tool:${tool.tool}`, kind: "tool", icon: "calc", tool, title: tool.title, expression,
       subtitle: chained ? `${expression} =` : tool.detail, noteExpression: CALCULATING_TOOLS.has(tool.tool) || tool.tool === "format" ? expression : null,
       action: "Copy", inline: true, copyText: tool.copy, run: () => {
         this.copy(tool.copy, tool.secret ? "Copied" : `Copied ${tool.copy}`);
@@ -1484,6 +1484,14 @@ class Panel {
           run: () => { lazy.LimaCommands.setPinned(item.cmd.id, !pinned); this.actionsFor = null; this.flash(pinned ? "Unpinned" : "Pinned"); this.query(); } });
       }
     } else if (!item.ai) actions.push({ key: "act:open", icon: item.icon ?? "search", title: item.action ?? "Open", action: item.action ?? "Open", run: item.run, inline: item.inline });
+    // A calculation goes to the Notebook with its expression, so you can see how you got there.
+    if (item.kind === "tool" && item.expression && !item.tool?.secret && !this.private && CALCULATING_TOOLS.has(item.tool?.tool)) {
+      actions.push({ key: "act:note", icon: "note", title: "Save to Notebook", action: "Save", run: async () => {
+        this.actionsFor = null;
+        await lazy.LimaCommands.saveToNotebook(this.win, `${item.expression} = ${item.title}`.slice(0, 80),
+          `\`${item.expression.replace(/`/g, "")}\` = **${item.title}**${item.subtitle ? `\n\n${item.subtitle}` : ""}`);
+      } });
+    }
     const copyable = item.copyText ?? item.url;
     if (copyable) actions.push({ key: "act:copy", icon: "copy", title: item.url ? "Copy link" : "Copy", action: "Copy", inline: true, run: () => this.copy(copyable, item.url ? "Link copied" : "Copied") });
     // A calculation or a converted value, kept with what produced it.

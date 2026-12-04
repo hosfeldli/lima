@@ -8,10 +8,10 @@ An automation is a short list of steps you pick from a menu, like "open these th
 1. Open Settings → Integrations → **Automations**, or type **New Automation** in ⌘K.
 2. Name it. The name is how you find it in ⌘K.
 3. Choose **when** it runs and add **steps**.
-4. Press **Try** to run it now and see what each step did. Try really runs the steps.
+4. Under the steps, **If it ran now** says what each step would do at this moment: which tabs would close, which folder would archive, which step would stop. Press **Try** to run it and see what each step did. Try really runs the steps, so it asks first when a step closes or changes something.
 5. Press **Save** (⌘Return).
 
-To start faster, pick one of the starting points under the list: **Start my day**, **Wrap up**, **Stretch** or **Back at my desk**.
+To start faster, pick one of the starting points under the list: **Start my day**, **Wrap up**, **Stretch**, **Back at my desk** or **Archive on Fridays**.
 
 In the editor, ⌥↑ and ⌥↓ move the step you're in, and Esc closes without saving.
 
@@ -31,6 +31,12 @@ In the editor, ⌥↑ and ⌥↓ move the step you're in, and Esc closes without
 
 The list in Settings shows what's **Coming up** next, and each automation has an on/off switch.
 
+## Only when…
+Open **Only when…** to limit an automation to some days (say, weekdays) or to times a folder has tabs open. When it comes due and these don't hold, it skips that run, and its History says why. Running it yourself from ⌘K or the ⚡ ignores them.
+
+## From Apple Shortcuts
+Shortcuts can run an automation by its name while Lima is open, as if you'd chosen it in ⌘K.
+
 ## Steps
 - **Open Web Pages** and **Open a Folder**
 - **Archive a Folder**: closes its tabs; they stay in History and Browsing Rewind
@@ -40,8 +46,14 @@ The list in Settings shows what's **Coming up** next, and each automation has an
 - **Run a Connected Tool** from an app you connected, with saved inputs
 - **Show a Notice** at the foot of the sidebar (and in Notification Center when Lima is in the background). It never takes focus
 - **Wait** up to 10 minutes, and **Copy the Result** of the step before
+- **Run a Lima Command**: any ⌘K command that needs nothing typed, like New Note or Generate UUID
+
+Pages an automation opens on a schedule or on a site open behind the tab you're reading; run by hand, the first one shows.
 
 ## When something goes wrong
-The first step that fails stops the automation, and a notice says which step and why, with **Edit**. Open an automation to see its **History**: its last runs, what started each one and why any stopped. Automations that run every few minutes or by themselves on a site only tell you when something goes wrong.
+The first step that fails stops the automation, and a notice says which step and why, with **Retry** and **Edit**. Retry starts again at the step that stopped. Open an automation to see its **History**: its last runs, what started each one, why any stopped or skipped, and **Retry from step N** on a run that stopped. Automations that run every few minutes or by themselves on a site only tell you when something goes wrong.
 
 Automations never run in private windows and never bring Lima to the front.
+
+## Download rules
+Settings → Integrations → **Download rules** files finished downloads for you. Choose a kind of file (images, PDFs, documents, archives, disk images, audio or video) or a site, then **Choose Folder…**. When a download that fits finishes, Lima moves it there and says so at the foot of the sidebar, with **Undo** and **Show**. The first rule that fits wins. Downloads from private windows, and anything downloaded before Lima opened, stay where they are.

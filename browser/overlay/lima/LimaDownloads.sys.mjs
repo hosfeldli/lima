@@ -10,7 +10,42 @@ ChromeUtils.defineESModuleGetters(lazy, {
   Downloads: "resource://gre/modules/Downloads.sys.mjs",
   FileUtils: "resource://gre/modules/FileUtils.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
+  LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
 });
+
+const IMAGE = /\.(png|jpe?g|gif|webp|heic|heif|tiff?|bmp)$/i;
+// One attachment fits in one reply to notes.attachment.get.
+const PDF_LIMIT = 3 * 1024 * 1024;
+
+/** Whether a finished download can go into the Notebook: an image, or a PDF up to 3 MB. */
+export function notebookKind(download) {
+  const path = download.target?.path ?? "";
+  if (!download.succeeded || download.target?.exists === false) return null;
+  if (IMAGE.test(path)) return "image";
+  if (/\.pdf$/i.test(path) && (download.target?.size ?? download.totalBytes ?? 0) <= PDF_LIMIT) return "pdf";
+  return null;
+}
+
+/** A note with the downloaded image or PDF in it, and where it came from. */
+export async function saveDownloadToNotebook(win, download) {
+  const path = download.target.path;
+  const name = path.split("/").pop();
+  const source = /^https?:/.test(download.source?.url ?? "") ? `\n\n<${download.source.url.replace(/[<>\s]/g, encodeURIComponent)}>` : "";
+  let body;
+  if (notebookKind(download) === "image") {
+    const image = await lazy.LimaBridge.request("notes.image.add", { source: path, alt: name });
+    body = image.markdown;
+  } else {
+    const bytes = await IOUtils.read(path, { maxBytes: PDF_LIMIT + 1 });
+    if (bytes.length > PDF_LIMIT) throw new Error("PDFs over 3 MB don't fit in a note.");
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    const file = await lazy.LimaBridge.request("notes.attachment.put", { data: btoa(binary) });
+    body = `[${name.replace(/[\[\]]/g, "")}](lima-attachment:${file.id}.pdf)`;
+  }
+  return lazy.LimaNotebook.saveCapture(win, null, name, body + source);
+}
 
 const HTML = "http://www.w3.org/1999/xhtml";
 const ICON = name => `resource://lima-ui/icons/${name}.svg`;
@@ -161,6 +196,9 @@ export const LimaDownloads = {
       row.node.dataset.state = download.succeeded ? "done" : running ? "running" : download.error ? "failed" : "stopped";
       row.actions.replaceChildren(...[
         download.succeeded ? action("Show in Finder", "folder-open", () => download.showContainingDirectory()) : null,
+        !isPrivate && notebookKind(download) ? action("Save to Notebook", "note", () => saveDownloadToNotebook(win, download).catch(error => {
+          row.status.textContent = String(error?.message ?? error);
+        })) : null,
         running ? action("Cancel", "close", () => download.cancel()) : null,
         !running && !download.succeeded ? action("Retry", "redo", () => retry(download)) : null,
         !running ? action("Remove from list", "trash", () => downloadList.remove(download)) : null,

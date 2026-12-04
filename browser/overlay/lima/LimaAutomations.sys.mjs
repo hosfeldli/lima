@@ -20,8 +20,8 @@
  * is in the background). Automations don't run in private windows. */
 
 import {
-  DAILY_NOTE_FOLDER, DAILY_NOTE_TEMPLATE, DAILY_NOTE_TITLE, SCHEDULED, STEP, automationSummary, fillTemplate, nextDue, parseShortcut, problem,
-  siteMatches, triggerSummary,
+  BY_HAND, DAILY_NOTE_FOLDER, DAILY_NOTE_TEMPLATE, DAILY_NOTE_TITLE, SCHEDULED, STEP, automationSummary, conditionProblem, consequence, fillTemplate,
+  nextDue, parseShortcut, problem, siteMatches, triggerSummary,
 } from "resource://lima/ui/automations.sys.mjs";
 import { oneLine } from "resource://lima/ui/commands.sys.mjs";
 
@@ -77,11 +77,13 @@ function outputText(output) {
 
 /** Each step: (win, step, { result, now }) → { result, detail }. */
 const RUN = {
-  async openURLs(win, step) {
+  async openURLs(win, step, { trigger }) {
     const urls = (step.urls ?? []).filter(url => /^https?:\/\//i.test(url));
     if (!urls.length) throw new Error("There's no web address to open.");
     const tabs = urls.map(url => win.gBrowser.addTab(url, { triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({}), inBackground: true }));
-    win.gBrowser.selectedTab = tabs[0];
+    // Run by hand, the first page shows; on a schedule or a site, they open
+    // behind the tab you're reading.
+    if (BY_HAND.has(trigger) || trigger === "shortcut" || trigger === "shortcuts") win.gBrowser.selectedTab = tabs[0];
     // The next step (Cleanup, say) sees these pages loaded, at their
     // addresses (a page still loading is one Cleanup leaves alone).
     const loading = tab => !tab.closing && (tab.hasAttribute("busy") || /^about:blank/.test(tab.linkedBrowser?.currentURI?.spec ?? ""));
@@ -179,6 +181,25 @@ const RUN = {
     return { result: text, detail: text ? oneLine(text, 120) : `Ran ${step.tool}` };
   },
 
+  /** Any ⌘K command that needs no typing, from the registry menus and ⌘K share. */
+  async command(win, step) {
+    const command = lazy.LimaCommands.get(step.command);
+    if (!command) throw new Error("That command isn't available any more.");
+    const ctx = { win, context: null, isPrivate: false, close() {}, openSearch() {} };
+    if (command.available && !command.available(ctx)) throw new Error(`“${command.title}” can't run right now.`);
+    let values = {};
+    if (command.form) {
+      const schema = typeof command.form === "function" ? await command.form(ctx) : command.form;
+      values = { ...Object.fromEntries(Object.entries(schema?.properties ?? {}).filter(([, field]) => field.default !== undefined).map(([key, field]) => [key, field.default])),
+        ...(command.defaults?.(ctx) ?? {}) };
+      const missing = (schema?.required ?? []).find(key => values[key] === undefined || values[key] === "");
+      if (missing) throw new Error(`“${command.title}” needs you to type something, so it can't run in an automation.`);
+    }
+    const output = await command.run(ctx, values);
+    const text = typeof output?.text === "string" ? output.text : "";
+    return { result: text, detail: output?.notice ?? (text ? oneLine(text, 120) : `Ran “${command.title}”`) };
+  },
+
   async copy(win, step, { result, now }) {
     const text = fillTemplate(step.template || "{result}", { now, result }).trim();
     if (!text) throw new Error("There's nothing to copy yet. Put this step after one that returns something.");
@@ -193,7 +214,7 @@ const RUN = {
  * { ok, steps: [{ index, title, ok, detail }], failedStep, error }; never
  * throws for a failed step. `trigger` is what started it ("preview" for
  * the editor's Run Once). */
-async function run(win, automationOrId, { trigger = "command" } = {}) {
+async function run(win, automationOrId, { trigger = "command", from = 1 } = {}) {
   const automation = typeof automationOrId === "string"
     ? automations.find(item => item.id === automationOrId) ?? await lazy.LimaBridge.request("automation.get", { id: automationOrId })
     : automationOrId;
@@ -203,6 +224,15 @@ async function run(win, automationOrId, { trigger = "command" } = {}) {
   if (issue) throw new Error(issue);
   const key = automation.id ?? "preview";
   if (running.has(key)) throw new Error(`“${automation.title}” is already running.`);
+  // Only on weekdays, only if a folder has tabs: a due run that doesn't fit
+  // is skipped, and its history says why. Runs you start yourself always run.
+  const skipped = BY_HAND.has(trigger) ? null : conditionProblem(automation, { folderTabs: name => folderTabCount(win, name) });
+  if (skipped) {
+    if (automation.id) {
+      lazy.LimaBridge.request("automation.recordRun", { id: automation.id, run: { at: Date.now(), ok: true, stepsDone: 0, trigger, skipped } }).catch(() => {});
+    }
+    return { ok: true, skipped, steps: [], failedStep: null, error: null, result: "" };
+  }
   running.add(key);
   const steps = [];
   let result = "";
@@ -210,9 +240,11 @@ async function run(win, automationOrId, { trigger = "command" } = {}) {
   const now = new Date();
   try {
     for (const [index, step] of automation.steps.entries()) {
+      // A retry starts at the step that stopped.
+      if (index + 1 < from) continue;
       const title = STEP[step.type]?.title ?? step.type;
       try {
-        const done = await RUN[step.type](win, step, { result, now, automation });
+        const done = await RUN[step.type](win, step, { result, now, automation, trigger });
         result = done.result ?? result;
         steps.push({ index: index + 1, title, ok: true, detail: done.detail });
       } catch (stepError) {
@@ -225,7 +257,7 @@ async function run(win, automationOrId, { trigger = "command" } = {}) {
   } finally { running.delete(key); }
   const ok = failedStep === null;
   if (automation.id && trigger !== "preview") {
-    lazy.LimaBridge.request("automation.recordRun", { id: automation.id, run: { at: Date.now(), ok, stepsDone: steps.filter(step => step.ok).length,
+    lazy.LimaBridge.request("automation.recordRun", { id: automation.id, run: { at: Date.now(), ok, stepsDone: steps.filter(step => step.ok).length + from - 1,
       ...(ok ? {} : { failedStep, error }), trigger } }).catch(() => {});
   }
   return { ok, steps, failedStep, error, result };
@@ -239,20 +271,51 @@ export function failureText(outcome) {
 
 /** Runs from a shortcut, a schedule, a site or launch: the result is a
  * toast (only a failure, for a frequent schedule or a site). */
-async function runAndReport(win, automation, trigger) {
+async function runAndReport(win, automation, trigger, from = 1) {
   const button = win.document.getElementById(BUTTON);
   button?.setAttribute("lima-acting", "true");
   try {
-    const outcome = await run(win, automation, { trigger });
+    const outcome = await run(win, automation, { trigger, from });
     const quiet = QUIET_TRIGGERS.has(trigger);
+    if (outcome.skipped) return;
     if (outcome.ok) { if (!quiet) lazy.showSidebarNotice(win, { title: `“${automation.title}” finished`, detail: outcome.steps.length === 1 ? outcome.steps[0].detail : `${outcome.steps.length} steps` }); }
     else lazy.showSidebarNotice(win, { title: `“${automation.title}” stopped`, detail: failureText(outcome), tone: "bad",
-      actions: [["Edit", () => lazy.LimaTabs.openOrFocus(win, editorURL(automation.id))]] });
+      actions: [["Retry", () => runAndReport(win, automation, "retry", outcome.failedStep)], ["Edit", () => lazy.LimaTabs.openOrFocus(win, editorURL(automation.id))]] });
   } catch (error) {
     lazy.showSidebarNotice(win, { title: `“${automation.title}” didn't run`, detail: String(error?.message ?? error), tone: "bad" });
   } finally {
     button?.removeAttribute("lima-acting");
   }
+}
+
+/** Open tabs in the sidebar folder named `name` in `win`, or null when there's none. */
+function folderTabCount(win, name) {
+  const want = String(name ?? "").trim().toLowerCase();
+  const folder = [...(win?.gBrowser?.tabGroups ?? [])].find(group => group.isZenFolder && String(group.label ?? "").trim().toLowerCase() === want);
+  return folder ? (folder.tabs ?? []).filter(tab => !tab.hasAttribute("zen-empty-tab")).length : null;
+}
+
+/** Tabs Clear All or Cleanup would look at: not Essentials, pinned or in a
+ * folder, and not the one you're on (Clear All keeps it). */
+function temporaryTabCount(win) {
+  return [...win.gBrowser.tabs].filter(tab => !tab.closing && !tab.selected && !tab.pinned && !tab.hasAttribute("zen-essential") && !tab.hasAttribute("zen-empty-tab")
+    && !tab.hasAttribute("zen-glance-tab") && !tab.group?.isZenFolder).length;
+}
+
+/** What running `automation` in `win` would do now, step by step, before
+ * anything runs: { steps: [{ index, title, text, changes, problem }], skipped }. */
+export function preview(win, automation) {
+  const facts = { folderTabs: name => folderTabCount(win, name), temporaryTabs: temporaryTabCount(win),
+    commandTitle: id => lazy.LimaCommands.get(id)?.title ?? null };
+  return { steps: (automation?.steps ?? []).map((step, index) => ({ index: index + 1, title: STEP[step.type]?.title ?? step.type, ...consequence(step, facts) })),
+    skipped: conditionProblem(automation, { folderTabs: facts.folderTabs }) };
+}
+
+/** Commands an automation step can run: no typing needed, not automations or connected tools. */
+export function automationCommands() {
+  return lazy.LimaCommands.list({ isPrivate: false }).filter(command => !command.id.startsWith("automation:") && !command.mcp
+    && (!command.form || command.quick)).map(command => ({ id: command.id, title: command.title, description: command.description ?? "", group: command.group }))
+    .sort((a, b) => a.title.localeCompare(b.title));
 }
 
 export const editorURL = id => `about:lima?view=integrations&section=automations${id ? `&automation=${encodeURIComponent(id)}` : ""}`;
@@ -484,6 +547,8 @@ async function sync() {
 
 export const LimaAutomations = {
   run,
+  preview,
+  automationCommands,
   failureText,
   editorURL,
   sync,

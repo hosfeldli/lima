@@ -101,6 +101,7 @@ condensed to its items.
 - [x] Google sign-in (OAuth) with a client Liam registers, so badges and Today work without Gmail/Calendar tabs open; keep tab reading as the fallback: PKCE + loopback, Keychain tokens, read-only gmail.metadata and calendar.events.readonly; client ID from Settings or LIMA_GOOGLE_CLIENT_ID; `google_signin.py`
 - [x] Clipboard history on ⌃⌘V everywhere (Lima and other apps); help, ⌘K and Settings updated: helper hotkey and `lima-key-clipboard`; ⌥⌘V is Zen's again
 - [ ] Work through every area of the roadmap review, in rounds
+  - [x] Round 4: privacy and site controls, Automations, connecting features, onboarding (sections 17, 18, 19, 21; see roadmap-status.md)
   - [x] Round 4: Search and commands, Reading, Formatter, Calculator (sections 8, 9, 14, 15; status in `roadmap-status.md`)
   - [x] Round 4, §10–13 and 16 (MCP, native macOS, screenshots, clipboard, utilities): Apple Shortcuts, MCP 2026-07-28 with rate limits, idempotency, schema checks and circuit breakers, screenshot markup and full-page capture, colour picker, reminders and calendar, Copy as…; what's left is in roadmap-status.md
 - [x] Remove or rewrite the stale `browser/tests/sidebar-bench.py` (calls the retired workspace.create): rewritten as `startup_bench.py` (cold start, restored session with N tabs and folders, idle CPU); nothing else measured these

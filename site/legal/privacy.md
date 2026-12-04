@@ -30,6 +30,12 @@ If you also turn on "Use the Calendar app", macOS asks you first; Lima then read
 
 Screenshots you take in Lima stay in memory until you copy or save one, and are gone when Lima closes. Apple Shortcuts can run Lima's actions (open an address or folder, save or search notes, save the page, Clean Up, Clear All, run an automation) and nothing else in Lima.
 
+## Send To Reminders and Calendar
+When you choose Send To ▸ Reminders or Calendar (or Remind Me on a tab), macOS asks you once, and Lima then adds that one reminder or event, with the title, the text you selected and the page's address, to the Reminders or Calendar app on your Mac. Lima doesn't read your other reminders for this, keeps no copy, and sends nothing anywhere; your Mac's own sync (for example iCloud) carries it as it would any reminder you make. A QR code is drawn on your Mac.
+
+## Site permissions, blocked sites and download rules
+The permissions you give sites, the sites you block and your download rules are kept in Lima's browser profile on your Mac. Temporary exceptions to a blocked site are kept in memory and end when you quit. A download rule moves a file only on your Mac. Forget This Site deletes that site's cookies and stored data from your Mac.
+
 Today shows your notes, tabs and meetings from your Mac. Its weather comes from Open-Meteo (see below). To use your location, Lima asks macOS once, through the browser's location service, and keeps only the place rounded to about a kilometre.
 
 Bookmarks, history, open tabs, saved site permissions and settings live in your browser profile on your Mac, as in Firefox. Each note also has a bookmark there, holding its title and folder, so your notes can be organized like bookmarks; the note itself stays in the encrypted store.
@@ -85,7 +91,7 @@ Earlier versions of Lima included AI chats and agents and could record activity 
 We don't sell or share personal data, show ads, build profiles of individuals, or use your content to train models.
 
 ## Your choices and rights
-You can turn off search suggestions (Settings → Browsing), the Google connection, the Calendar app, Today and its weather (Settings → Integrations), Rewind thumbnails (in Browsing Rewind), clipboard history and app connections in Settings, revoke any grant, and delete everything Lima keeps by deleting its data on your Mac (see the Data Retention and Deletion Policy). Depending on where you live (for example under the GDPR or the CCPA), you may have rights to access, correct or delete personal data or to object to processing. Because we hold no personal data about you, there is usually nothing on our side to act on; contact lima.issues@gmail.com with any request.
+You can turn off search suggestions (Settings → Browsing), the Google connection, the Calendar app, Today and its weather (Settings → Integrations), Rewind thumbnails (in Browsing Rewind), clipboard history and app connections in Settings, revoke any grant or site permission, delete one kind of data at a time in Settings → Data & Backup → Delete data (notes, Browsing Rewind, clipboard history, automation history, the connected apps' log, caches or recent commands), and delete everything Lima keeps by deleting its data on your Mac (see the Data Retention and Deletion Policy). Depending on where you live (for example under the GDPR or the CCPA), you may have rights to access, correct or delete personal data or to object to processing. Because we hold no personal data about you, there is usually nothing on our side to act on; contact lima.issues@gmail.com with any request.
 
 ## Children
 Lima isn't directed to children under 13, or under 16 in the EEA and UK.
@@ -95,6 +101,7 @@ Local data is encrypted at rest, and updates are signature-checked before they i
 
 ## Changes to this policy
 We announce material changes in the release notes and on this website before they take effect.
+- **December 3, 2026 (Lima 6.1).** Added Send To Reminders and Calendar (each only when you choose it, after macOS asks), site permissions, blocked sites and download rules kept on your Mac, deleting one kind of data at a time, and backup verification. Private windows leave nothing in History, Browsing Rewind, recent commands or clipboard history.
 - **December 3, 2026 (Lima 6.1).** Apps you connect over MCP are allowed once, when you sign off for them, instead of asking for each kind of access. Connect edits the app's own settings file on your Mac, with a backup. Lima no longer adds new connections to other MCP servers.
 - **December 3, 2026 (Lima 6.1).** Lima adds Calendar events and Reminders only when you ask, keeps screenshots in memory until you save one, and lets Apple Shortcuts run only its Shortcuts actions.
 - **December 3, 2026 (Lima 6.1).** Explained that the music player reads how loud a playing tab is, on your Mac, so its notes keep time, and keeps nothing.

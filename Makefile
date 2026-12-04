@@ -60,6 +60,8 @@ ui-test: browser
 	python3 browser/tests/cleanup_actions.py build/Lima.app
 	python3 browser/tests/mcp_access.py build/Lima.app
 	python3 browser/tests/mcp_client.py build/Lima.app
+	python3 browser/tests/privacy_controls.py build/Lima.app
+	python3 browser/tests/settings_search.py build/Lima.app
 	python3 browser/tests/mcp_server.py build/Lima.app
 	python3 browser/tests/command_palette.py build/Lima.app
 	python3 browser/tests/notebook_capture.py build/Lima.app

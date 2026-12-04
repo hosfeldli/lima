@@ -78,3 +78,123 @@ export function stateLabel(state, { ALLOW = 1, BLOCK = 2, PROMPT = 3, UNKNOWN = 
   if (state === PROMPT || state === UNKNOWN) return "Ask";
   return "Ask";
 }
+
+// MARK: The permission overview (Settings → Privacy & Security)
+
+/** Permissions the overview lists beyond PERMISSIONS, with their names. */
+export const OVERVIEW_TYPES = {
+  ...Object.fromEntries(PERMISSIONS.map(permission => [permission.id, permission.label])),
+  "midi-sysex": "MIDI Devices (full access)",
+  cookie: "Cookies",
+  trackingprotection: "Tracking Protection",
+  "https-only-load-insecure": "HTTPS-Only",
+  install: "Add-on Installs",
+  canvas: "Canvas Reading",
+  shortcuts: "Keyboard Shortcuts",
+};
+
+/** "Allow", "Block", "Ask" or a type's own words for a stored capability
+ * (Services.perms: 1 allow, 2 deny, 3 prompt, 8 session; autoplay 5 blocks
+ * all media). */
+export function capabilityLabel(type, capability) {
+  if (type === "cookie") return capability === 1 ? "Allow" : capability === 2 ? "Block" : capability === 8 ? "Allow for This Session" : "Ask";
+  if (type === "trackingprotection" || type === "https-only-load-insecure") return capability === 1 || capability === 2 ? "Off for This Site" : "On";
+  if (type === "autoplay-media") return capability === 1 ? "Allow Audio and Video" : capability === 5 ? "Block Audio and Video" : capability === 2 ? "Block Audio" : "Ask";
+  return capability === 1 ? "Allow" : capability === 2 ? "Block" : "Ask";
+}
+
+/** The choices a type offers in the overview, as [capability, label]; an
+ * empty list means it can only be removed. */
+export function capabilityChoices(type) {
+  if (type === "cookie") return [[1, "Allow"], [8, "Allow for This Session"], [2, "Block"]];
+  if (type === "trackingprotection" || type === "https-only-load-insecure") return [];
+  if (type === "autoplay-media") return [[1, "Allow Audio and Video"], [2, "Block Audio"], [5, "Block Audio and Video"]];
+  if (type === "screen") return [[3, "Ask"], [2, "Block"]];
+  return [[1, "Allow"], [3, "Ask"], [2, "Block"]];
+}
+
+/** Stored permissions ([{ origin, type, capability, expires, private }]) as
+ * one row per site, sites by name, each site's permissions in a steady
+ * order. Unknown types, private-window entries and non-web origins are left out. */
+export function groupPermissions(entries) {
+  const order = Object.keys(OVERVIEW_TYPES);
+  const sites = new Map();
+  for (const entry of entries ?? []) {
+    if (!OVERVIEW_TYPES[entry?.type] || entry.private) continue;
+    let url;
+    try { url = new URL(entry.origin); } catch { continue; }
+    if (!["http:", "https:"].includes(url.protocol)) continue;
+    const site = sites.get(url.origin) ?? { origin: url.origin, host: url.host, permissions: [] };
+    if (site.permissions.some(item => item.type === entry.type)) continue;
+    site.permissions.push({ type: entry.type, label: OVERVIEW_TYPES[entry.type], capability: entry.capability,
+      state: capabilityLabel(entry.type, entry.capability), expires: entry.expires ?? 0 });
+    sites.set(url.origin, site);
+  }
+  const bare = host => host.replace(/^www\./, "");
+  return [...sites.values()]
+    .map(site => ({ ...site, permissions: site.permissions.sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type)) }))
+    .sort((a, b) => bare(a.host).localeCompare(bare(b.host)) || a.origin.localeCompare(b.origin));
+}
+
+/** Sites whose host or permissions match `query` ("notifications", "github", "block"). */
+export function filterSites(sites, query) {
+  const words = String(query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return sites;
+  return sites.filter(site => {
+    const text = `${site.host} ${site.permissions.map(item => `${item.label} ${item.state}`).join(" ")}`.toLowerCase();
+    const aliases = site.permissions.flatMap(item => PERMISSION[item.type]?.words ?? []).join(" ");
+    return words.every(word => text.includes(word) || aliases.includes(word));
+  });
+}
+
+/** The defaults every site starts with, each one Firefox preference. */
+export const SITE_DEFAULTS = [
+  { key: "camera", label: "Camera", pref: "permissions.default.camera", type: "int", fallback: 0,
+    choices: [[0, "Ask"], [2, "Block"]], hint: "Block stops every site from using your camera, calls included." },
+  { key: "microphone", label: "Microphone", pref: "permissions.default.microphone", type: "int", fallback: 0,
+    choices: [[0, "Ask"], [2, "Block"]], hint: "Block stops every site from using your microphone, calls included." },
+  { key: "notifications", label: "Notifications", pref: "permissions.default.desktop-notification", type: "int", fallback: 0,
+    choices: [[0, "Ask"], [2, "Block"]], hint: "Block, and sites can't ask to send you notifications." },
+  { key: "location", label: "Location", pref: "permissions.default.geo", type: "int", fallback: 0,
+    choices: [[0, "Ask"], [2, "Block"]], hint: "" },
+  { key: "autoplay", label: "Autoplay", pref: "media.autoplay.default", type: "int", fallback: 1,
+    choices: [[0, "Allow Audio and Video"], [1, "Block Audio"], [5, "Block Audio and Video"]],
+    hint: "Block Audio lets videos start silently until you click. A site you allow plays as it likes." },
+  { key: "tracking", label: "Tracking Protection", pref: "browser.contentblocking.category", type: "string", fallback: "standard",
+    choices: [["standard", "Standard"], ["strict", "Strict"]],
+    hint: "Standard blocks known trackers and keeps each site's cookies to that site (Total Cookie Protection). Strict also blocks trackers inside pages and fingerprinting, and can break some sites." },
+];
+export const SITE_DEFAULT = Object.fromEntries(SITE_DEFAULTS.map(item => [item.key, item]));
+
+// MARK: Blocked sites
+
+/** The sites a block list names: "example.com", "news.example.org", one
+ * per line or comma-separated; "https://www.x.com/feed" reads as "x.com". */
+export function parseBlockList(text) {
+  const out = [];
+  for (const part of String(text ?? "").split(/[\s,]+/)) {
+    const host = part.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^\*\./, "").replace(/^www\./, "")
+      .replace(/[/?#].*$/, "").replace(/:\d+$/, "").replace(/\.$/, "");
+    if (/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) && !out.includes(host)) out.push(host);
+  }
+  return out.slice(0, 500);
+}
+
+/** The rule in `rules` that blocks `host` (the host itself or a parent), or null. */
+export function blockingRule(host, rules) {
+  const name = String(host ?? "").toLowerCase().replace(/\.$/, "").replace(/^www\./, "");
+  if (!name) return null;
+  return (rules ?? []).find(rule => name === rule || name.endsWith(`.${rule}`)) ?? null;
+}
+
+/** Whether a temporary exception (rule → until, in ms) still lets `rule` through at `now`. */
+export function excepted(exceptions, rule, now = Date.now()) {
+  const until = exceptions instanceof Map ? exceptions.get(rule) : exceptions?.[rule];
+  return Number.isFinite(until) && until > now;
+}
+
+/** When "Allow for Today" ends: the coming midnight after `now`. */
+export function endOfDay(now = Date.now()) {
+  const date = new Date(now);
+  return +new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
+}

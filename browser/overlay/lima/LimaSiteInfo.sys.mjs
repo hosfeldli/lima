@@ -84,11 +84,51 @@ function section(doc) {
   return node;
 }
 
+/** A quiet link under the panel's permissions to every site's, in Settings,
+ * and Forget This Site for the one you're on. */
+function overviewLinks(win, footer) {
+  const doc = win.document;
+  let node = doc.getElementById("lima-site-overview");
+  if (!node) {
+    node = doc.createXULElement("hbox");
+    node.id = "lima-site-overview";
+    node.className = "zen-site-data-section lima-site-overview";
+    node.setAttribute("align", "center");
+    const link = (id, label, run) => {
+      const button = doc.createXULElement("toolbarbutton");
+      button.id = id;
+      button.className = "lima-site-overview-link";
+      button.setAttribute("label", label);
+      button.addEventListener("command", () => { doc.getElementById(PANEL)?.hidePopup?.(); run(); });
+      return button;
+    };
+    const { LimaTabs } = ChromeUtils.importESModule("resource://lima/LimaTabs.sys.mjs");
+    node.append(
+      link("lima-site-all-permissions", "All Site Permissions…", () => LimaTabs.openOrFocus(win, "about:lima?view=integrations&section=permissions")),
+      link("lima-site-forget", "Forget This Site…", async () => {
+        const host = win.gBrowser.selectedBrowser.currentURI?.host;
+        if (!host) return;
+        const { ask, showToast } = ChromeUtils.importESModule("resource://lima/LimaToast.sys.mjs");
+        const { LimaPrivacy } = ChromeUtils.importESModule("resource://lima/LimaPrivacy.sys.mjs");
+        if (!await ask(win, { title: `Forget ${host}?`, detail: "Its cookies, storage and caches are deleted, so you'll be signed out there. History and permissions stay.",
+          confirm: "Forget" })) return;
+        await LimaPrivacy.forgetSite(host);
+        showToast(win, { title: `Forgot ${host}`, detail: "Reload the page to start fresh." });
+      }));
+  }
+  if (node.parentNode !== footer.parentNode) footer.before(node);
+  const web = /^https?:/.test(win.gBrowser.selectedBrowser.currentURI?.spec ?? "");
+  const isPrivate = ChromeUtils.importESModule("resource://gre/modules/PrivateBrowsingUtils.sys.mjs").PrivateBrowsingUtils.isWindowPrivate(win);
+  node.hidden = isPrivate;
+  node.querySelector("#lima-site-forget").hidden = !web;
+}
+
 async function paint(win) {
   const doc = win.document;
   const panel = doc.getElementById(PANEL);
   const footer = panel?.querySelector("#zen-site-data-footer");
   if (!footer) return;
+  try { overviewLinks(win, footer); } catch (error) { Cu.reportError(error); }
   const node = section(doc);
   if (node.nextSibling !== footer) footer.before(node);
   const browser = win.gBrowser.selectedBrowser;

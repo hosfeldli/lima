@@ -417,7 +417,7 @@ const compiled = COMPILED;
       return !intro || (!tucked && window.gZenCompactModeManager?.preference !== true)
         || { intro, tucked, compact: window.gZenCompactModeManager?.preference };
     })(),
-    pageActions: ["lima-page-save", "lima-page-append-note", "lima-tabctx-save-tabs"].every(id => document.getElementById(id)) &&
+    pageActions: ["lima-page-save", "lima-page-send", "lima-tabctx-save-tabs"].every(id => document.getElementById(id)) &&
       ["lima-tabctx-ask", "lima-tabctx-send", "lima-page-summarize", "lima-page-ask", "lima-create-workspace"].every(id => !document.getElementById(id)),
     rightEdgeClear: rightEdge.length ? rightEdge.join(",") : true,
     // The agent stack, activity recording, dictation, Image Studio and the

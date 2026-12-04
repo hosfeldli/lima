@@ -358,9 +358,15 @@ extension Runtime {
             let stamp = DateFormatter.snapshotStamp.string(from: Date())
             let root = params.optionalString("path").map { URL(fileURLWithPath: $0) }
                 ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads/Lima Export \(stamp)")
-            let count = try await self.exportData(to: root)
+            // Each note's Notebook folder ("Work/Clients"), from the browser, keeps its place.
+            var folders: [String: String] = [:]
+            if case .object(let given)? = params?["folders"] {
+                for (id, value) in given { if let path = value.stringValue { folders[id] = path } }
+            }
+            let count = try await self.exportData(to: root, folders: folders)
             if params?["reveal"]?.boolValue != false { await MainActor.run { NSWorkspace.shared.activateFileViewerSelecting([root]) } }
-            return .object(["path": .string(root.path), "notes": .number(Double(count.notes)), "workspaces": .number(Double(count.workspaces))])
+            return .object(["path": .string(root.path), "notes": .number(Double(count.notes)), "workspaces": .number(Double(count.workspaces)),
+                            "automations": .number(Double(count.automations))])
         }
         register("data.exportConversations") { [unowned self] params, context in
             try userOnly(context)
@@ -391,8 +397,19 @@ extension Runtime {
         }
     }
 
-    /// Notes as Markdown (images beside them), and workspaces as JSON without their tokens.
-    func exportData(to root: URL) async throws -> (notes: Int, workspaces: Int) {
+    /// A file or folder name from a title: no path characters, never empty.
+    static func exportName(_ title: String, fallback: String = "Untitled") -> String {
+        var clean = title.replacingOccurrences(of: #"[/:\\\\?%*|"<>]"#, with: "-", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+        if clean.hasPrefix(".") { clean = "-" + clean.dropFirst() }
+        return clean.isEmpty ? fallback : String(clean.prefix(120))
+    }
+
+    /// Notes as Markdown in their Notebook folders (`folders`: note id →
+    /// "Work/Clients"), images beside them; automations as JSON without
+    /// their run history; workspaces as JSON without their tokens; and a
+    /// README saying what's where.
+    func exportData(to root: URL, folders: [String: String] = [:]) async throws -> (notes: Int, workspaces: Int, automations: Int) {
         let fm = FileManager.default
         let notesFolder = root.appendingPathComponent("Notes", isDirectory: true)
         let images = notesFolder.appendingPathComponent("images", isDirectory: true)
@@ -400,22 +417,35 @@ extension Runtime {
         var used = Set<String>()
         var count = 0
         for note in await notes.all() where note.trashedAt == nil {
+            // "Notes/Work/Clients" or "Work/Clients": each part a safe folder name.
+            let parts = Array((folders[note.id] ?? "").split(separator: "/").map(String.init)
+                .drop { $0 == "Notes" }.map { Self.exportName($0, fallback: "Folder") }.filter { $0 != "images" }.prefix(8))
+            let folder = parts.reduce(notesFolder) { $0.appendingPathComponent($1, isDirectory: true) }
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            let up = String(repeating: "../", count: parts.count)
             var markdown = note.markdown
             for match in markdown.matches(of: /lima-attachment:([A-Za-z0-9_\-]+)(?:\.pdf)?/).reversed() {
                 let id = String(match.1)
                 guard let data = try? await store.attachment(id: id) else { continue }
                 let name = "\(id).\(ImageKind.extensionFor(data))"
                 try data.write(to: images.appendingPathComponent(name))
-                markdown.replaceSubrange(match.range, with: "images/\(name)")
+                markdown.replaceSubrange(match.range, with: "\(up)images/\(name)")
             }
-            var base = note.title.replacingOccurrences(of: #"[/:\\\\?%*|"<>]"#, with: "-", options: .regularExpression)
-                .trimmingCharacters(in: .whitespaces)
-            if base.isEmpty { base = "Untitled" }
+            let base = Self.exportName(note.title)
+            let place = parts.joined(separator: "/").lowercased()
             var name = base, n = 2
-            while used.contains(name.lowercased()) { name = "\(base) \(n)"; n += 1 }
-            used.insert(name.lowercased())
-            try Data("# \(note.title)\n\n\(markdown)\n".utf8).write(to: notesFolder.appendingPathComponent("\(name).md"))
+            while used.contains("\(place)/\(name.lowercased())") { name = "\(base) \(n)"; n += 1 }
+            used.insert("\(place)/\(name.lowercased())")
+            try Data("# \(note.title)\n\n\(markdown)\n".utf8).write(to: folder.appendingPathComponent("\(name).md"))
             count += 1
+        }
+        // Automations, as each one's Export saves it (no run history).
+        let saved = await automations()
+        if !saved.isEmpty {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let plain = saved.map { automation -> Automation in var copy = automation; copy.runs = nil; return copy }
+            try encoder.encode(plain).write(to: root.appendingPathComponent("automations.json"))
         }
         // Lima 5 AI workspaces, as saved, without their access tokens.
         var workspaces: [JSONValue] = []
@@ -429,7 +459,18 @@ extension Runtime {
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             try encoder.encode(JSONValue.array(workspaces)).write(to: root.appendingPathComponent("workspaces.json"))
         }
-        return (count, workspaces.count)
+        let readme = [
+            "Lima export, \(ISO8601DateFormatter().string(from: Date()))",
+            "",
+            "Notes/             \(count) \(count == 1 ? "note" : "notes") as Markdown, in their Notebook folders. Images and PDFs are in Notes/images.",
+            saved.isEmpty ? nil : "automations.json   \(saved.count) \(saved.count == 1 ? "automation" : "automations"), without their run history.",
+            workspaces.isEmpty ? nil : "workspaces.json    Lima 5 AI workspaces, without their access tokens.",
+            "",
+            "Not included: clipboard history, Browsing Rewind and connected apps' access, which stay on this Mac.",
+            "Bookmarks and passwords: export them from the browser (Bookmarks → Manage Bookmarks, and Passwords).",
+        ].compactMap { $0 }.joined(separator: "\n")
+        try Data((readme + "\n").utf8).write(to: root.appendingPathComponent("README.txt"))
+        return (count, workspaces.count, saved.count)
     }
 }
 

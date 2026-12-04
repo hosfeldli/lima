@@ -22,6 +22,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaReading: "resource://lima/LimaReading.sys.mjs",
   LimaDownloads: "resource://lima/LimaDownloads.sys.mjs",
   LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
+  LimaSendTo: "resource://lima/LimaSendTo.sys.mjs",
   LimaRecipes: "resource://lima/LimaRecipes.sys.mjs",
   LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
   LimaPasteTab: "resource://lima/LimaPasteTab.sys.mjs",
@@ -193,7 +194,18 @@ function installMenus(win) {
         popup.append(divider);
       }
       const label = typeof action.label === "function" ? action.label(win, target) : action.label;
-      const node = item(`lima-action-${action.id}`, label, action.icon, () => action.run(win, target));
+      let node;
+      if (action.submenu) {
+        // A short list of choices (Remind Me ▸ In an Hour, Tomorrow Morning…).
+        node = doc.createElementNS(XUL, "menu");
+        node.id = `lima-action-${action.id}`;
+        node.setAttribute("label", label);
+        if (action.icon) node.setAttribute("image", MENU_ICON(action.icon));
+        node.classList.add("menu-iconic", "lima-menuitem");
+        const list = doc.createElementNS(XUL, "menupopup");
+        action.submenu(win, target).forEach((choice, index) => list.append(item(`lima-action-${action.id}-${index}`, choice.label, null, choice.run)));
+        node.append(list);
+      } else node = item(`lima-action-${action.id}`, label, action.icon, () => action.run(win, target));
       node.setAttribute("lima-sidebar-action", "");
       popup.append(node);
     }
@@ -406,8 +418,22 @@ function installMenus(win) {
         const result = await lazy.LimaRecipes.importFrom(win, browser());
         if (result?.error) showSidebarNotice(win, { title: "No recipe saved", detail: result.error, tone: "bad" });
       }),
-      item("lima-page-append-note", "Append to Note…", "note", () => lazy.LimaNotebook.captureFromMenu(win,
-        { browser: browser(), selection: selection(), image: image(), pdf: pdf(), append: true })),
+      // Send To ▸: a note, Reminders, Calendar, a QR code, the calculator… (LimaSendTo).
+      (() => {
+        const menu = doc.createElementNS(XUL, "menu");
+        menu.id = "lima-page-send";
+        menu.setAttribute("label", "Send To");
+        menu.setAttribute("image", MENU_ICON("send"));
+        menu.classList.add("menu-iconic", "lima-menuitem");
+        const list = doc.createElementNS(XUL, "menupopup");
+        list.id = "lima-page-send-list";
+        list.addEventListener("popupshowing", event => {
+          if (event.target !== list) return;
+          lazy.LimaSendTo.fillMenu(win, list, { text: selection(), url: page().url, title: page().title, browser: browser(), image: image(), pdf: pdf() });
+        });
+        menu.append(list);
+        return menu;
+      })(),
     ];
     content.append(...items);
     content.addEventListener("popupshowing", event => {
@@ -415,6 +441,8 @@ function installMenus(win) {
       content.append(...items);
       const allowed = /^https?:/.test(page().url) && !lazy.PrivateBrowsingUtils.isWindowPrivate(win);
       for (const node of items) node.hidden = !allowed;
+      // In a private window Send To still offers the QR code, calculator and copies.
+      doc.getElementById("lima-page-send").hidden = !/^https?:/.test(page().url) && !selection();
       const save = doc.getElementById("lima-page-save");
       save.setAttribute("label", image() ? "Save Image to Notebook" : pdf() && !selection() ? "Save PDF to Notebook"
         : selection() ? "Save Selection to Notebook" : "Save to Notebook");
@@ -434,8 +462,21 @@ function markdownURL(url) {
   return `<${url.replace(/[<>\s]/g, encodeURIComponent)}>`;
 }
 
-export function saveFolderToNotebook(win, folder) {
-  return saveTabsToNotebook(win, folder.tabs, folder.label);
+/** A folder as it is in the sidebar: its own pages, then each folder inside. */
+export function folderOutline(win, folder) {
+  const { childFolders } = ChromeUtils.importESModule("resource://lima/LimaFolderMenu.sys.mjs");
+  return { title: folder.label,
+    links: (folder.tabs ?? []).filter(tab => tab.group === folder && !tab.hasAttribute("zen-empty-tab"))
+      .map(tab => ({ title: String(tab.label ?? ""), url: lazy.tabURL(tab) })),
+    folders: childFolders(win, folder).map(child => folderOutline(win, child)) };
+}
+
+/** Save to Notebook on a folder: one note, nested as the folder is. */
+export async function saveFolderToNotebook(win, folder) {
+  if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return;
+  const { folderMarkdown } = ChromeUtils.importESModule("resource://lima/ui/send-to.sys.mjs");
+  const markdown = folderMarkdown(folderOutline(win, folder));
+  if (markdown) await lazy.LimaNotebook.saveCapture(win, null, folder.label || "Saved tabs", markdown);
 }
 
 export async function saveTabsToNotebook(win, tabs, title) {

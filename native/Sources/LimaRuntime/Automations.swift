@@ -54,6 +54,18 @@ struct Automation: Codable, Equatable, Sendable {
         var arguments: JSONValue?
         /// How long a wait step waits (1 to 600).
         var seconds: Int?
+        /// The ⌘K command a command step runs ("cleanup", "today-note"),
+        /// from the one registry menus and ⌘K share.
+        var command: String?
+    }
+
+    /// Only when…: an automation that's due skips its run when these
+    /// don't hold (and says so in its history).
+    struct Conditions: Codable, Equatable, Sendable {
+        /// 1 = Sunday … 7 = Saturday; any trigger.
+        var days: [Int]?
+        /// A sidebar folder that must have tabs open.
+        var folderHasTabs: String?
     }
 
     struct Run: Codable, Equatable, Sendable {
@@ -63,8 +75,10 @@ struct Automation: Codable, Equatable, Sendable {
         /// 1-based, the step that failed.
         var failedStep: Int?
         var error: String?
-        /// command, shortcut, time, launch, preview
+        /// command, shortcut, time, launch, preview, shortcuts (Apple Shortcuts), retry
         var trigger: String
+        /// Why a due run didn't happen ("Only on weekdays"); nothing ran.
+        var skipped: String?
     }
 
     var id: String
@@ -79,6 +93,7 @@ struct Automation: Codable, Equatable, Sendable {
     var createdAt: Double
     var updatedAt: Double
     var runs: [Run]?
+    var conditions: Conditions?
 }
 
 /// A Teach Lima recording, as Lima 5 saved it.
@@ -110,7 +125,7 @@ extension Runtime {
     static let recordingsCollection = "automations"
 
     static let automationStepTypes: Set<String> = ["openURLs", "openFolder", "archiveFolder", "saveTabs", "dailyNote", "cleanup", "clearAll",
-                                                   "mcpTool", "notify", "wait", "copy", "openToday"]
+                                                   "mcpTool", "notify", "wait", "copy", "openToday", "command"]
     static let automationTriggers: Set<String> = ["command", "shortcut", "time", "interval", "date", "launch", "wake", "site"]
 
     /// "https://www.Example.com/team/" → "example.com/team"; nil when it isn't a site.
@@ -238,15 +253,55 @@ extension Runtime {
                 if let arguments = step.arguments, let data = try? JSONEncoder().encode(arguments), data.count > 64_000 {
                     throw BridgeError(.badRequest, "The tool's inputs are too large.")
                 }
+            case "command":
+                guard let command = step.command?.trimmingCharacters(in: .whitespaces), !command.isEmpty, command.count <= 200 else {
+                    throw BridgeError(.badRequest, "Choose a command.")
+                }
+                step.command = command
             default:
                 break
             }
+            if step.type != "command" { step.command = nil }
             step.title = step.title.map { String($0.prefix(200)) }
             step.template = step.template.map { String($0.prefix(20_000)) }
             return step
         }
+        if let conditions = automation.conditions {
+            let days = (conditions.days ?? []).filter { (1...7).contains($0) }
+            let folder = conditions.folderHasTabs?.trimmingCharacters(in: .whitespaces).prefix(120).description
+            automation.conditions = days.isEmpty && (folder ?? "").isEmpty ? nil
+                : Automation.Conditions(days: days.isEmpty ? nil : Array(Set(days)).sorted(), folderHasTabs: (folder ?? "").isEmpty ? nil : folder)
+        }
         automation.runs = Array((automation.runs ?? []).suffix(20))
         return automation
+    }
+
+    /// Runs an automation from outside the browser (Apple Shortcuts, App
+    /// Intents): the browser runs it in its front regular window, as ⌘K
+    /// would, and answers. Lima must be open; nothing runs in the background.
+    /// `idOrTitle` is an automation's id or its name (any case).
+    ///
+    /// Answers { ok, steps: [{ index, title, ok, detail }], failedStep?, error?, result }.
+    func runAutomationFromShortcuts(_ idOrTitle: String, timeout: Double = 120) async throws -> JSONValue {
+        let automation = try await automationNamed(idOrTitle)
+        return try await browserCalls.call(self, kind: "automation.run", payload: ["id": .string(automation.id), "trigger": .string("shortcuts")], timeout: timeout)
+    }
+
+    /// The runnable automation with this id or name (any case).
+    func automationNamed(_ idOrTitle: String) async throws -> Automation {
+        let all = await automations()
+        let wanted = idOrTitle.trimmingCharacters(in: .whitespaces)
+        guard let automation = all.first(where: { $0.id == wanted }) ?? all.first(where: { $0.title.caseInsensitiveCompare(wanted) == .orderedSame }) else {
+            throw BridgeError(.badRequest, "There's no automation called \(wanted.prefix(80)).")
+        }
+        guard automation.cantRun == nil else { throw BridgeError(.badRequest, automation.cantRun ?? "That automation can't run.") }
+        guard automation.enabled != false else { throw BridgeError(.badRequest, "“\(automation.title)” is turned off.") }
+        return automation
+    }
+
+    /// Automations Shortcuts can offer: [{ id, title }], runnable ones only.
+    func automationsForShortcuts() async -> [(id: String, title: String)] {
+        await automations().filter { $0.cantRun == nil && $0.enabled != false && !$0.steps.isEmpty }.map { ($0.id, $0.title) }
     }
 
     func registerAutomations() {

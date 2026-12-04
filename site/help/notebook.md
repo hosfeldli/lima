@@ -9,7 +9,25 @@ The Notebook keeps your notes on your Mac, encrypted, with no account. Notes ope
 - Or open the Notebook from **Notes** in the sidebar's utility bar, or run **Open Notebook** or **New Note** from ⌘K.
 
 ## Save a page or selection
-Press **⌥⌘S** on any web page. Lima saves the page's title and address to the Notebook, or, if you've selected text, the text with a link back to where it came from. You can also right-click a page, a selection, an image or a PDF and choose **Save to Notebook**. The same menu offers **Save Readable Article** on article pages and **Append to Note…** to add to a note you already have. To save a whole folder of links, right-click the folder and choose **Save to Notebook**.
+Press **⌥⌘S** on any web page. Lima saves the page's title and address to the Notebook, or, if you've selected text, the text with a link back to where it came from. You can also right-click a page, a selection, an image or a PDF and choose **Save to Notebook**. The same menu offers **Save Readable Article** on article pages, and **Send To ▸** with **Append to Note…** to add to a note you already have. To save a whole folder of links, right-click the folder and choose **Save to Notebook**; folders inside it stay nested in the note.
+
+## Send To
+Right-click a page or a selection and choose **Send To ▸**:
+
+- **New Note** or **Append to Note…**
+- **Reminders**, now or in an hour, this evening or tomorrow morning
+- **Calendar**: an event named after the selection; a time in it, like "Fri 3pm" or "Dec 9 2pm", sets when
+- **QR Code**, to open the page on your phone
+- **Calculator** for a sum, **Format JSON and Copy** for JSON, and **Copy as Markdown Link** for a page
+
+Right-click a tab for **Remind Me ▸**. macOS asks once before Lima can add to Reminders or Calendar. In ⌘K: **Send to Reminders**, **Send to Calendar** and **Show QR Code**.
+
+## More ways in
+- **A note's links**: right-click a note's tab, or run **Open This Note's Links** in ⌘K, to open every link in it as one temporary tab group.
+- **Downloads**: in the Downloads panel, an image or PDF has **Save to Notebook**.
+- **Browsing Rewind**: **Save as Note** on a session makes a research note of its pages, grouped by site.
+- **Calculations**: in Search, press → on an answer and choose **Save to Notebook**; the note keeps the expression.
+- **Clipboard history**: press → on an item and choose **Save to note**.
 
 Private windows never save to the Notebook.
 

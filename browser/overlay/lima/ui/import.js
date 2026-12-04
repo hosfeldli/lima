@@ -33,8 +33,31 @@ export function importChooser({ onImported = () => {} } = {}) {
     undo);
   };
 
+  /** Before importing: how many are new, how many you have already, and where they go. */
+  const confirmImport = async (browser, profile, label) => {
+    let preview;
+    try { preview = await bridge.browser("importPreview", { browser: browser.id, profile: profile.id }); }
+    catch (error) { outcome.replaceChildren(el("p", { class: "error", text: errorText(error) })); return false; }
+    if (!preview.add) {
+      outcome.replaceChildren(el("p", { text: preview.skip ? `Everything from ${label} is already in your bookmarks.` : `${label} has no bookmarks to import.` }));
+      return false;
+    }
+    return new Promise(resolve => {
+      const go = el("button", { type: "button", class: "primary", onclick: () => { outcome.replaceChildren(); resolve(true); } }, `Import ${plural(preview.add, "Bookmark")}`);
+      const cancel = el("button", { type: "button", class: "ghost", onclick: () => { outcome.replaceChildren(); resolve(false); } }, "Cancel");
+      outcome.replaceChildren(el("div", { class: "import-preview" },
+        el("p", {}, el("strong", { text: `${plural(preview.add, "new bookmark")} from ${label}` }),
+          el("span", { class: "muted", text: ` ${preview.merges ? `join the “${preview.folder}” folder already` : `go into a new “${preview.folder}” folder`} in your bookmarks toolbar.` })),
+        preview.skip ? el("p", { class: "muted", text: `${plural(preview.skip, "bookmark")} you already have ${preview.skip === 1 ? "is" : "are"} skipped. Nothing is replaced or removed.` })
+          : el("p", { class: "muted", text: "Nothing you have is replaced or removed." }),
+        el("div", { class: "row" }, go, cancel)));
+      go.focus();
+    });
+  };
+
   const importButton = (browser, profile, label) => {
     const button = el("button", { type: "button", class: "import-go", onclick: async () => {
+      if (!await confirmImport(browser, profile, label)) return;
       for (const other of list.querySelectorAll("button")) other.disabled = true;
       button.textContent = "Importing…";
       outcome.replaceChildren();

@@ -187,6 +187,26 @@ export const LimaBookmarkImport = {
     return found;
   },
 
+  /** What importing one profile would do, before anything changes:
+   * { add, skip, folder, merges } (merges: the toolbar already has that folder,
+   * so new bookmarks join it). */
+  async preview(browserId, profileId) {
+    const browser = browserById(browserId);
+    const profile = (await profilesOf(browser)).find(entry => entry.id === profileId);
+    if (!profile) throw new Error(`${browser.name} isn't on this Mac any more.`);
+    let tree;
+    try { tree = await profile.read(); } catch (error) {
+      if (isPermissionError(error)) throw new Error(`Lima needs Full Disk Access to read ${browser.name}'s bookmarks.`);
+      throw new Error(`Lima couldn't read ${browser.name}'s bookmarks.`);
+    }
+    const title = folderTitle(profileId === ARC_SIDEBAR ? `${browser.name} Sidebar` : browser.name);
+    const { PlacesUtils } = lazy;
+    const existing = (await PlacesUtils.promiseBookmarksTree(PlacesUtils.bookmarks.toolbarGuid, { includeItemIds: false }))?.children ?? [];
+    const plan = planMerge(PlacesUtils.bookmarks.toolbarGuid, existing, [{ title, children: tree }]);
+    return { add: countBookmarks(plan.batches.flatMap(batch => batch.children)), skip: plan.skipped, folder: title,
+      merges: existing.some(node => node.title === title && Array.isArray(node.children)) };
+  },
+
   /** Imports one profile; returns { added, skipped, folder }. */
   async import(win, browserId, profileId) {
     const browser = browserById(browserId);

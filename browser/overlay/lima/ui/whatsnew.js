@@ -2,6 +2,7 @@ import { bridge, el, errorText, limaMark, markdown, setPage } from "./lib.js";
 import { companion } from "./companion.js";
 import { react } from "./mascot.js";
 import { releaseSections, sectionArt, TOPICS } from "./whatsnew-art.sys.mjs";
+import { upgradeGuide } from "./upgrade-guide.sys.mjs";
 
 /* What's New: opens once after an update. Each change in the release (from
  * its commit messages) gets a card with an illustration drawn for it, and
@@ -33,6 +34,13 @@ export async function renderWhatsNew(app) {
         section.body.length ? markdown(section.body.map(line => (/^[-*]\s/.test(line) ? line : `- ${line}`)).join("\n")) : null));
     return card;
   });
+  // A release that moves things around says so first, in a few lines.
+  const guide = upgradeGuide(version);
+  const guideCard = guide ? el("section", { class: "whats-new-guide", "aria-label": guide.title },
+    el("h2", { text: guide.title }),
+    el("div", { class: "whats-new-guide-cols" },
+      el("div", {}, el("h3", { text: "New" }), el("ul", {}, guide.added.map(([name, text]) => el("li", {}, el("strong", { text: name }), ` ${text}`)))),
+      el("div", {}, el("h3", { text: "Moved or retired" }), el("ul", {}, guide.moved.map(([name, text]) => el("li", {}, el("strong", { text: name }), ` ${text}`)))))) : null;
   const main = el("main", { class: "whats-new" },
     el("header", { class: "whats-new-hero" }, confetti, pip,
       el("div", {},
@@ -41,6 +49,7 @@ export async function renderWhatsNew(app) {
         el("p", { class: "whats-new-lede", text: sections.length
           ? `${sections.length} change${sections.length === 1 ? "" : "s"} in this update. Here’s what they mean for you.`
           : "This update brings small improvements and fixes." }))),
+    guideCard,
     el("section", { class: "whats-new-grid", "aria-label": "Changes in this update" }, cards),
     el("footer", { class: "whats-new-foot" },
       el("p", { class: "muted", text: "These notes are written from the changes that went into this release. Lima checks for updates on its own; you can see them in Settings → General." }),

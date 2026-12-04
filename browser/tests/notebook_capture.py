@@ -43,7 +43,8 @@ const done = arguments[arguments.length - 1];
     const page = await find(title + "\n\n<" + url + ">");
     const target = await LimaBridge.request("notes.create", { title: "Append target", markdown: "Existing text" });
     window.gContextMenu.selectionInfo = { fullText: "Appended selection" };
-    command("lima-page-append-note");
+    // Send To ▸ Append to Note… (the page menu's submenu).
+    ChromeUtils.importESModule("resource://lima/LimaSendTo.sys.mjs").sendTo(window, "append", { text: "Appended selection", url, title, browser: window.gContextMenu.browser }).catch(() => {});
     // A small searchable list: type part of the name, then Return.
     const field = () => document.querySelector("#lima-toasts input[aria-label='Find a note']");
     for (let i = 0; i < 40 && !field(); i++) await wait(100);

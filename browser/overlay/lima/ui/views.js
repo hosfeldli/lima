@@ -1,6 +1,7 @@
 import { appAccessSettings, appGrantSettings } from "./mcp-access.js";
-import { automationSettings } from "./automations.js";
+import { automationSettings, downloadRuleSettings } from "./automations.js";
 import { googleSettings, todaySettings } from "./today.js";
+import { blockedSiteSettings, dataDeletionSettings, siteDataSettings, siteDefaultSettings, sitePermissionSettings } from "./privacy.js";
 import { SETTINGS_SECTIONS } from "./settings-sections.sys.mjs";
 import { UTILITY_SHORTCUTS, utilityLayout } from "./sidebar-appearance.sys.mjs";
 /* Smaller Lima surfaces, each its own tab. */
@@ -118,20 +119,24 @@ export async function renderIntegrations(app, section) {
       extractionSettings(),
     ],
     integrations: () => [card("Apps that connect to Lima", appAccessSettings()),
-      card("Google Mail & Calendar", googleSettings()), card("Today", todaySettings()), card("Automations", automationSettings())],
+      card("Google Mail & Calendar", googleSettings()), card("Today", todaySettings()), card("Automations", automationSettings()), card("Download rules", downloadRuleSettings())],
     privacy: () => [
-      card("Your privacy in Lima", privacySummary(), el("div", { class: "row" }, browserPreferences("Cookies, site data and permissions…", "privacy"),
-        policyLinks([["Privacy Policy", "privacy"]]))),
+      card("Your privacy in Lima", privacySummary(), el("div", { class: "row" }, policyLinks([["Privacy Policy", "privacy"]]))),
+      card("Site permissions", sitePermissionSettings()),
+      card("New sites", siteDefaultSettings()),
       appLockSettings(),
       card("App access", appGrantSettings()),
       clipboardSettings(),
-      advanced("Advanced", card("Browsing Rewind", rewindPictureSettings())),
+      advanced("Advanced", card("Sites storing data", siteDataSettings()), card("Blocked sites", blockedSiteSettings()),
+        card("Browsing Rewind", rewindPictureSettings()),
+        card("Firefox's privacy settings", el("p", { class: "muted", text: "Every cookie, history and certificate setting Lima's engine has." }),
+          browserPreferences("Open…", "privacy"))),
     ],
     data: () => {
       drawStorage().catch(error => fail(storage, error));
       return [card("Import", el("p", { class: "muted", text: "Bring your bookmarks from Safari, Chrome, Arc, Firefox and other browsers." }),
         link("Import Bookmarks…", "about:lima?view=import")),
-      card("Backups & export", backupSettings()), card("Encrypted storage", storage,
+      card("Backups & export", backupSettings()), card("Delete data", dataDeletionSettings()), card("Encrypted storage", storage,
         policyLinks([["Data Retention", "retention"], ["Security Policy", "security"], ["Incident Response", "incident-response"]]))];
     },
     about: () => [
@@ -140,30 +145,46 @@ export async function renderIntegrations(app, section) {
         card("Camera & microphone", deviceSettings()), card("Report a problem", supportSettings())),
     ],
   };
-  const aliases = { sidebar: "appearance", search: "browsing", connections: "integrations", google: "integrations", today: "integrations",
+  const aliases = { permissions: "privacy", blocked: "privacy", sidebar: "appearance", search: "browsing", connections: "integrations", google: "integrations", today: "integrations",
     agents: "integrations", automations: "integrations", grammar: "notes", writing: "notes", help: "about", updates: "general" };
   let active = aliases[section] ?? (Object.hasOwn(sections, section) ? section : "general");
   const search = el("input", { type: "search", placeholder: "Search settings", "aria-label": "Search settings" });
   const nav = el("nav", { class: "settings-nav", "aria-label": "Settings categories" });
   const empty = el("p", { class: "muted", hidden: true, text: "No settings match your search." });
+  // Each pane links to its help page on the website instead of a panel of its own.
+  const HELP = { general: "getting-started", appearance: "tabs-and-folders", browsing: "getting-started", organization: "clear-all-and-cleanup",
+    notes: "notebook", shortcuts: "command-palette", integrations: "automations", privacy: "privacy", data: "privacy", about: "camera-and-microphone" };
   const panes = SETTINGS_SECTIONS.map(([id, label, words]) => {
     const build = sections[id];
-    const pane = el("section", { class: "settings-pane", "aria-label": label }, el("h1", { text: label }));
+    const help = HELP[id] ? el("button", { type: "button", class: "ghost settings-help", title: `Help with ${label} settings, on Lima's website`,
+      onclick: () => bridge.openTab(`https://lima.liamhosfeld.com/help/${HELP[id]}.html`) }, icon("help"), "Help") : null;
+    const pane = el("section", { class: "settings-pane", "aria-label": label }, el("div", { class: "settings-pane-head" }, el("h1", { text: label }), help));
     const button = el("button", { class: "ghost", onclick: () => { active = id; search.value = ""; paint(); } }, label);
     nav.append(button);
     return { id, label, words, pane, button, build, loaded: false };
   });
+  // What a pane says, including the names of controls that show no text.
+  const paneText = pane => `${pane.textContent} ${[...pane.querySelectorAll("[aria-label], [title], [placeholder]")]
+    .map(node => `${node.getAttribute("aria-label") ?? ""} ${node.getAttribute("title") ?? ""} ${node.getAttribute("placeholder") ?? ""}`).join(" ")}`;
   function paint() {
     const terms = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    // Every setting is searchable: a search builds the panes you haven't opened yet.
+    if (terms.length) for (const item of panes) if (!item.loaded) { item.pane.append(...item.build()); item.loaded = true; }
     for (const item of panes) {
       const { id, label, words, pane, button, build } = item;
-      const index = `${label} ${words} ${pane.textContent}`.toLowerCase();
+      const index = `${label} ${words} ${paneText(pane)}`.toLowerCase();
       pane.hidden = terms.length ? !terms.every(term => index.includes(term)) : id !== active;
       if (!pane.hidden && !item.loaded) {
         pane.append(...build());
         item.loaded = true;
       }
       button.setAttribute("aria-current", String(id === active && !terms.length));
+      // A match inside Advanced opens it.
+      if (terms.length && !pane.hidden) {
+        for (const details of pane.querySelectorAll("details:not([open])")) {
+          if (terms.every(term => paneText(details).toLowerCase().includes(term))) details.open = true;
+        }
+      }
     }
     empty.hidden = panes.some(item => !item.pane.hidden);
   }
@@ -171,6 +192,14 @@ export async function renderIntegrations(app, section) {
   app.replaceChildren(el("header", { class: "settings-header" }, el("strong", { text: "Settings" }), search),
     el("div", { class: "settings-layout" }, nav, el("div", { class: "settings-content" }, ...panes.map(item => item.pane), empty)));
   paint();
+  // ⌘K's Site Permissions or Blocked Sites lands on that card, opened.
+  const cardTitle = { permissions: "Site permissions", blocked: "Blocked sites" }[section];
+  const heading = cardTitle && [...app.querySelectorAll(".settings-pane:not([hidden]) h2")].find(node => node.textContent === cardTitle);
+  if (heading) {
+    const details = heading.closest("details");
+    if (details) details.open = true;
+    requestAnimationFrame(() => heading.scrollIntoView({ block: "start" }));
+  }
 
   async function drawStorage() {
     const s = await call("storage.status");
@@ -739,6 +768,18 @@ function backupSettings() {
     list.replaceChildren(...(snapshots.length ? snapshots : []).map(snapshot => el("li", { class: "row" },
       el("span", { text: snapshot.name.endsWith("-before-restore") ? `${when(snapshot.createdAt)} (before a restore)` : when(snapshot.createdAt) }),
       el("span", { class: "spacer" }),
+      el("button", { class: "ghost", title: "Check this backup opens with this Mac's key, without restoring it", onclick: async event => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+          const result = await call("storage.verifySnapshot", { name: snapshot.name });
+          const items = `${result.records} records${result.attachments ? ` and ${result.attachments} attachments` : ""}`;
+          status.textContent = result.ok ? `${when(snapshot.createdAt)}: all ${items} read back. It's good to restore.`
+            : `${when(snapshot.createdAt)} is damaged: ${result.databaseOK ? "" : "the database failed its check. "}${result.unreadableRecords + result.unreadableAttachments} of ${items} can't be read. Restore a different backup.`;
+          button.textContent = result.ok ? "Verified" : "Damaged";
+        } catch (error) { status.textContent = errorText(error); }
+        button.disabled = false;
+      } }, "Verify"),
       el("button", { class: "ghost", onclick: async () => {
         if (!confirm(`Restore Lima's notes and settings to ${when(snapshot.createdAt)}? It takes effect when Lima restarts; what you have now is kept as a backup.`)) return;
         try { await call("storage.restoreSnapshot", { name: snapshot.name }); status.textContent = "Restart Lima to finish restoring."; }
@@ -751,10 +792,10 @@ function backupSettings() {
   } }, "Back up now");
   const exporter = el("button", { class: "ghost", onclick: async () => {
     try {
-      const result = await call("data.export", {});
-      status.textContent = `Exported ${result.notes} note${result.notes === 1 ? "" : "s"} to ${result.path.replace(/^\/Users\/[^/]+/, "~")}.`;
+      const result = await bridge.browser("browserData", { action: "export" });
+      status.textContent = `Exported ${result.notes} note${result.notes === 1 ? "" : "s"}${result.automations ? ` and ${result.automations} automation${result.automations === 1 ? "" : "s"}` : ""} to ${result.path.replace(/^\/Users\/[^/]+/, "~")}.`;
     } catch (error) { status.textContent = errorText(error); }
-  } }, "Export notes…");
+  } }, "Export…");
   const conversations = el("button", { class: "ghost", onclick: async () => {
     try {
       const result = await bridge.browser("exportConversations", {});
@@ -764,7 +805,7 @@ function backupSettings() {
   } }, "Export AI conversations to Markdown…");
   draw().catch(error => { status.textContent = errorText(error); });
   return el("div", {},
-    el("p", { class: "muted", text: "Lima backs up its encrypted store once a day and keeps a week of backups on this Mac. Export saves your notes as Markdown files with their images. Conversations with the AI that earlier versions of Lima included can be saved as Markdown too." }),
+    el("p", { class: "muted", text: "Lima backs up its encrypted store once a day and keeps a week of backups on this Mac. Verify checks a backup opens with this Mac's key before you restore it. Export saves your notes as Markdown in their folders, with their images, and your automations. Conversations with the AI that earlier versions of Lima included can be saved as Markdown too." }),
     list, el("div", { class: "row" }, now, exporter, conversations), status);
 }
 
