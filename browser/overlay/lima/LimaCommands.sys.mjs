@@ -140,7 +140,7 @@ const BUILTINS = [
   { id: "private", title: "New Private Window", description: "Browse without saving history", icon: "key", shortcut: "⇧⌘P", group: "Window", private: true, order: 3,
     aliases: ["incognito", "private browsing"], run: ctx => { ctx.win.OpenBrowserWindow({ private: true }); } },
   { id: "reopen", title: "Reopen Closed Tab", description: "Bring back the last tab you closed", icon: "undo", shortcut: "⇧⌘T", group: "Tabs", private: true,
-    aliases: ["undo close tab", "restore tab", "bring back tab"], run: ctx => { ctx.win.undoCloseTab(); } },
+    aliases: ["undo close tab", "restore tab", "bring back tab"], run: ctx => { ctx.win.SessionWindowUI ? ctx.win.SessionWindowUI.undoCloseTab(ctx.win) : ctx.win.undoCloseTab(); } },
   { id: "clear-all", title: "Clear All Tabs", description: "Close temporary tabs in this window; Undo brings them back", icon: "broom", group: "Tabs", private: true, order: 1,
     aliases: ["close temporary tabs", "clear temporary tabs", "close all tabs", "clear tabs"],
     run: ctx => {

@@ -19,6 +19,7 @@
  * that only appears with more than one. */
 
 import { AppConstants } from "resource://gre/modules/AppConstants.sys.mjs";
+import { placeMini } from "resource://lima/ui/window-geometry.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -44,7 +45,6 @@ export const PREFS = {
   lastClosed: "lima.mini.lastClosed",
 };
 const STORE_ID = "lima-mini";
-const DEFAULT = { width: 960, height: 720, minWidth: 420, minHeight: 320 };
 const START = "about:lima?view=mini";
 const HTML = "http://www.w3.org/1999/xhtml";
 const ICON = name => `resource://lima-ui/icons/${name}.svg`;
@@ -119,15 +119,7 @@ async function geometry(opener) {
   const area = screen ?? { left: opener.screenX, top: opener.screenY, width: opener.outerWidth, height: opener.outerHeight, layout: "" };
   const key = `size:${area.layout || "default"}`;
   const stored = bool(PREFS.rememberSize, true) ? Services.xulStore.getValue(AppConstants.BROWSER_CHROME_URL, STORE_ID, key) : "";
-  const [savedWidth, savedHeight] = stored.split("x").map(Number);
-  // About 70% of the display's width and 78% of its height, at most 960 × 720.
-  let width = savedWidth || Math.min(DEFAULT.width, Math.round(area.width * 0.72));
-  let height = savedHeight || Math.min(DEFAULT.height, Math.round(area.height * 0.78));
-  width = Math.max(DEFAULT.minWidth, Math.min(width, area.width - 40));
-  height = Math.max(DEFAULT.minHeight, Math.min(height, area.height - 40));
-  const left = Math.round(area.left + (area.width - width) / 2);
-  const top = Math.round(area.top + Math.max(12, (area.height - height) * 0.42));
-  return { width, height, left, top, key };
+  return { ...placeMini(area, stored), key };
 }
 
 function openWindow(opener, url, { width, height, left, top, pinned, principal }) {
