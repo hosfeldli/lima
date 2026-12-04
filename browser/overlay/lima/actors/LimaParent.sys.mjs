@@ -439,6 +439,16 @@ export class LimaParent extends JSWindowActorParent {
         const { LimaPrivacy } = ChromeUtils.importESModule("resource://lima/LimaPrivacy.sys.mjs");
         return LimaPrivacy.handle(payload);
       }
+      // A document viewer (about:lima?view=document&path=…) acts only on its
+      // own file: the path in its address, never one the page names.
+      case "document": {
+        const spec = browser?.currentURI?.spec ?? "";
+        if (!spec.startsWith("about:lima?view=document&")) throw new Error("Open the file in Lima first.");
+        const path = new URL(spec).searchParams.get("path") ?? "";
+        if (!path.startsWith("/") || String(payload?.path ?? "") !== path) throw new Error("This page can only open its own file.");
+        const { LimaDocuments } = ChromeUtils.importESModule("resource://lima/LimaDocuments.sys.mjs");
+        return LimaDocuments.handle(win, browser, path, payload ?? {});
+      }
       // Settings → Privacy & Security → Ad blocking (LimaAdBlock).
       case "adBlock": {
         if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open Lima Settings → Privacy & Security.");

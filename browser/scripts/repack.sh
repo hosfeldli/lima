@@ -324,6 +324,10 @@ else
   plutil -remove LimaUpdateFeedURL "$PLIST" 2>/dev/null || true
   plutil -remove LimaUpdatePublicKey "$PLIST" 2>/dev/null || true
 fi
+# Finder's Open With → Lima for the files its viewers show (as a Viewer and
+# an Alternate handler: never the default app). Development builds get them
+# too; they don't make a build a candidate default browser.
+python3 "$BROWSER/scripts/document_types.py" "$PLIST"
 
 # Zen's provisioning profile and signature belong to Zen's team.
 rm -f "$C/embedded.provisionprofile"

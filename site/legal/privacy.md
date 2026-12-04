@@ -39,6 +39,9 @@ Screenshots you take in Lima stay in memory until you copy or save one, and are 
 ## Send To Reminders and Calendar
 When you choose Send To ▸ Reminders or Calendar (or Remind Me on a tab), macOS asks you once, and Lima then adds that one reminder or event, with the title, the text you selected and the page's address, to the Reminders or Calendar app on your Mac. Lima doesn't read your other reminders for this, keeps no copy, and sends nothing anywhere; your Mac's own sync (for example iCloud) carries it as it would any reminder you make. A QR code is drawn on your Mac.
 
+## Documents you open in Lima
+When you open a document in Lima (a Word, Excel, PowerPoint, Keynote, Pages, Numbers, Markdown, EPUB, code, ZIP or photo file), Lima reads it on your Mac and converts it there with macOS's own tools (textutil, Quick Look and ImageIO) to show it. A converted copy lives in a temporary folder only while it's made, and a file you open from inside a ZIP is unpacked to a private temporary folder. Nothing is uploaded, and Lima keeps no copy unless you choose Save or Save to Notebook.
+
 ## Ad blocking
 Lima blocks ads and trackers with uBlock Origin, built in and on until you turn it off (Settings → Privacy & Security → Ad blocking). It runs entirely on your Mac: it looks at each request a page makes and stops the ones its filter lists name, and hides the empty space they leave. Your choices (whether it's on, which lists, and the sites where ads aren't blocked) live in your browser profile, and uBlock Origin keeps its compiled lists and a count of what it blocked on each open page, on your Mac. Nothing about your browsing is sent anywhere for it. The filter lists (EasyList, EasyPrivacy and the others it ships with) come inside Lima and are updated only with Lima's own signed updates: uBlock Origin's own updater is off, and Lima refuses any request it makes for itself, so it never downloads lists from anyone.
 
@@ -112,6 +115,7 @@ Local data is encrypted at rest, and updates are signature-checked before they i
 
 ## Changes to this policy
 We announce material changes in the release notes and on this website before they take effect.
+- **December 4, 2026 (Lima 6.1).** Documents you open in Lima (Word, Excel, slides, Markdown, EPUB, code, ZIP and photos) are read and converted on your Mac, and nothing is uploaded.
 - **December 4, 2026 (Lima 6.1).** Added built-in ad blocking (uBlock Origin, on by default): it runs on your Mac, keeps your choices in your browser profile, and gets new filter lists only inside Lima's signed updates, never from anyone else.
 - **December 3, 2026 (Lima 6.1).** Added Save to Lima from other apps' Share menus (encrypted on your Mac until Lima opens it into a note), Show in Spotlight for notes you choose (their title and text go into your Mac's Spotlight index), optional Handoff of the page you're on to your other Apple devices, and Shortcuts actions that find and add to notes.
 - **December 4, 2026 (Lima 6.1).** Added optional on-device learning (off until you turn it on): what it learns from, what it stores, and that it stays on your Mac. Search can find notes by meaning, on your Mac.

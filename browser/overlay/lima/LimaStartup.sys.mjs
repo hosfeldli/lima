@@ -165,6 +165,13 @@ export const LimaStartup = {
       }
     });
 
+    // Document viewers: file: addresses Gecko would download (a .docx, .md,
+    // .zip…) open in Lima's viewer. Before the window shows, so a file opened
+    // from Finder at launch is caught too.
+    Services.obs.addObserver(win => {
+      step("document viewers", () => ChromeUtils.importESModule("resource://lima/LimaDocuments.sys.mjs").install(win));
+    }, "browser-window-before-show");
+
     Services.obs.addObserver(win => {
       try {
         lazy.LimaWindow.attach(win);

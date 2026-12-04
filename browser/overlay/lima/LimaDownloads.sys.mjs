@@ -226,6 +226,12 @@ export const LimaDownloads = {
 
     async function open(download) {
       if (!download.succeeded) return;
+      // A file Lima can show (a document, sheet, slides, EPUB, ZIP…) opens
+      // in its viewer, as from Finder; anything else in its own app.
+      try {
+        const { LimaDocuments } = ChromeUtils.importESModule("resource://lima/LimaDocuments.sys.mjs");
+        if (download.target?.path && await IOUtils.exists(download.target.path) && LimaDocuments.openDownload(win, download.target.path)) return;
+      } catch (error) { Cu.reportError(error); }
       try { await download.launch(); } catch { download.showContainingDirectory().catch(() => {}); }
     }
 
