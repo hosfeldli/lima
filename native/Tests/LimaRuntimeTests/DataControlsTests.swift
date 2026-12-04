@@ -21,7 +21,8 @@ import Testing
     #expect(sqlite3_open(folder.appendingPathComponent("lima.db").path, &db) == SQLITE_OK)
     #expect(sqlite3_exec(db, "UPDATE records SET body = X'00112233445566778899AABBCCDDEEFF00112233445566778899' WHERE rowid = (SELECT MIN(rowid) FROM records)", nil, nil, nil) == SQLITE_OK)
     sqlite3_close(db)
-    try Data("not sealed".utf8).write(to: folder.appendingPathComponent("blobs/pic"))
+    let picture = try #require(try FileManager.default.contentsOfDirectory(atPath: folder.appendingPathComponent("blobs/cas").path).first)
+    try Data("not sealed".utf8).write(to: folder.appendingPathComponent("blobs/cas/\(picture)"))
     let bad = try #require((await call(runtime, "storage.verifySnapshot", ["name": .string(name)])).result)
     #expect(bad["ok"] == .bool(false))
     #expect(bad["unreadableRecords"] == .number(1) && bad["unreadableAttachments"] == .number(1))
@@ -88,4 +89,56 @@ import Testing
     #expect(readme.contains("2 notes") && readme.contains("1 automation"))
     #expect(Runtime.exportName("../secret") == "..-secret" || !Runtime.exportName("../secret").contains("/"))
     #expect(Runtime.exportName("") == "Untitled")
+}
+
+@Test(.timeLimit(.minutes(1))) func incrementalBackupsVerifyAndRestoreAsAWholeStore() async throws {
+    let dir = TestEnvironment.freshDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let storeDir = dir.appendingPathComponent("store")
+    let key = FileKeyProvider(url: URL(fileURLWithPath: ProcessInfo.processInfo.environment["LIMA_KEY_FILE"]!))
+    var second = ""
+    do {
+        let store = try EncryptedStore(directory: storeDir, keyProvider: key)
+        try await store.put("first", collection: "t", id: "a")
+        try await store.putAttachment(Data("image".utf8), id: "pic")
+        let first = try #require(try await Snapshots.take(store: store, data: dir, force: true))
+        #expect(SnapshotChain.isFull(first))
+        try await store.put("second", collection: "t", id: "b")
+        try await store.putAttachment(Data("image".utf8), id: "copy")
+        let next = try #require(try await Snapshots.take(store: store, data: dir, force: true))
+        #expect(SnapshotChain.isIncremental(next), "the second backup only holds what changed")
+        #expect(!FileManager.default.fileExists(atPath: next.appendingPathComponent("blobs/cas").path), "an identical picture adds no file")
+        second = next.lastPathComponent
+        try await store.put("later", collection: "t", id: "c")
+    }
+    try Snapshots.scheduleRestore(second, data: dir)
+    Snapshots.applyPendingRestore(data: dir)
+    let restored = try EncryptedStore(directory: storeDir, keyProvider: key)
+    #expect(try await restored.get(String.self, collection: "t", id: "a") == "first")
+    #expect(try await restored.get(String.self, collection: "t", id: "b") == "second")
+    #expect(try await restored.get(String.self, collection: "t", id: "c") == nil)
+    #expect(try await restored.attachment(id: "copy") == Data("image".utf8))
+    let check = try restored.verify(database: storeDir.appendingPathComponent("lima.db"), attachments: storeDir.appendingPathComponent("blobs"))
+    #expect(check.ok && check.records == 2)
+}
+
+@Test(.timeLimit(.minutes(1))) func verifyingAnIncrementalBackupRebuildsIt() async throws {
+    let (runtime, dir) = try await openRuntime()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    _ = await call(runtime, "notes.create", ["title": .string("One"), "markdown": .string("a")])
+    _ = try #require((await call(runtime, "storage.snapshotNow")).result?["name"]?.stringValue)
+    _ = await call(runtime, "notes.create", ["title": .string("Two"), "markdown": .string("b")])
+    let name = try #require((await call(runtime, "storage.snapshotNow")).result?["name"]?.stringValue)
+    let good = try #require((await call(runtime, "storage.verifySnapshot", ["name": .string(name)])).result)
+    #expect(good["ok"] == .bool(true) && good["incremental"] == .bool(true))
+    // Damage a changed record inside the increment: found.
+    let delta = Snapshots.folder(dir).appendingPathComponent(name).appendingPathComponent("delta.db")
+    var db: OpaquePointer?
+    #expect(sqlite3_open(delta.path, &db) == SQLITE_OK)
+    #expect(sqlite3_exec(db, "UPDATE records SET body = X'00112233445566778899AABBCCDDEEFF00112233445566778899' WHERE rowid = (SELECT MIN(rowid) FROM records)", nil, nil, nil) == SQLITE_OK)
+    sqlite3_close(db)
+    let bad = try #require((await call(runtime, "storage.verifySnapshot", ["name": .string(name)])).result)
+    #expect(bad["ok"] == .bool(false) && bad["unreadableRecords"] == .number(1))
+    let listed = try #require((await call(runtime, "storage.snapshots")).result?.arrayValue)
+    #expect(listed.first?["incremental"] == .bool(true))
 }

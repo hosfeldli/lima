@@ -79,13 +79,28 @@ extension Runtime {
         guard Snapshots.isSnapshotName(name), let folder = Snapshots.list(paths.data).first(where: { $0.lastPathComponent == name }) else {
             throw BridgeError(.badRequest, "That backup no longer exists.")
         }
-        let database = folder.appendingPathComponent("lima.db")
-        guard FileManager.default.fileExists(atPath: database.path) else { throw BridgeError(.badRequest, "That backup is missing its database.") }
-        let blobs = folder.appendingPathComponent("blobs")
-        let result = try store.verify(database: database, attachments: FileManager.default.fileExists(atPath: blobs.path) ? blobs : nil)
+        // An incremental backup is checked as the complete store it rebuilds.
+        let fm = FileManager.default
+        var checked = folder
+        let rebuilt = Snapshots.folder(paths.data).appendingPathComponent(".verify-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: rebuilt) }
+        if !SnapshotChain.isFull(folder) {
+            guard SnapshotChain.isIncremental(folder) else { throw BridgeError(.badRequest, "That backup is missing its database.") }
+            do { try SnapshotChain.materialize(folder, into: rebuilt) } catch {
+                return .object(["ok": .bool(false), "databaseOK": .bool(false), "records": .number(0), "unreadableRecords": .number(0),
+                                "attachments": .number(0), "unreadableAttachments": .number(0), "incremental": .bool(true),
+                                "problem": .string(String(describing: error))])
+            }
+            checked = rebuilt
+        }
+        let database = checked.appendingPathComponent("lima.db")
+        guard fm.fileExists(atPath: database.path) else { throw BridgeError(.badRequest, "That backup is missing its database.") }
+        let blobs = checked.appendingPathComponent("blobs")
+        let result = try store.verify(database: database, attachments: fm.fileExists(atPath: blobs.path) ? blobs : nil)
         return .object(["ok": .bool(result.ok), "databaseOK": .bool(result.databaseOK), "records": .number(Double(result.records)),
                         "unreadableRecords": .number(Double(result.unreadableRecords)), "attachments": .number(Double(result.attachments)),
-                        "unreadableAttachments": .number(Double(result.unreadableAttachments))])
+                        "unreadableAttachments": .number(Double(result.unreadableAttachments)),
+                        "incremental": .bool(checked != folder)])
     }
 
     func registerDataControls() {
