@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import time
 import threading
 
 from lima_fixture import Lima, run_script
@@ -94,6 +95,17 @@ done(tracks.map(track => [track.kind, track.readyState]).sort());
 """
 
 
+
+def find_when_loaded(send, selector, tries=300):
+    """The element once the page has it: a slow Mac, or ad blocking holding
+    loads while its lists start, can take a while after Navigate returns."""
+    for _ in range(tries):
+        try:
+            return send("WebDriver:FindElement", {"using": "css selector", "value": selector})["value"]
+        except RuntimeError:
+            time.sleep(.1)
+    raise RuntimeError(f"{selector} never appeared")
+
 def request_media(lima, origin, allow):
     send = lima.send
     send("Marionette:SetContext", {"value": "content"})
@@ -101,7 +113,7 @@ def request_media(lima, origin, allow):
     secure = send("WebDriver:ExecuteScript", {"script": "return window.isSecureContext", "args": []})["value"]
     if not secure:
         raise RuntimeError("Expected a trustworthy loopback web origin")
-    button = send("WebDriver:FindElement", {"using": "css selector", "value": "#request"})["value"]
+    button = find_when_loaded(send, "#request")
     send("WebDriver:ElementClick", {"id": next(iter(button.values()))})
 
     prompt = run_script(send, "chrome", PROMPT, [allow])

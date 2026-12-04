@@ -86,9 +86,12 @@ jobs:
         run: browser/scripts/release/release.sh build --tag "$TAG"
       - name: Check site media on the signed package
         run: |
-          python3 browser/tests/site_media.py build/release/Lima.app
-          python3 browser/tests/call_protection.py build/release/Lima.app
-          python3 browser/tests/browser_parity.py build/release/Lima.app
+          # Every check runs, so one release attempt shows every failure.
+          failed=()
+          for test in site_media call_protection browser_parity; do
+            python3 "browser/tests/$test.py" build/release/Lima.app || failed+=("$test")
+          done
+          if (( ${#failed[@]} )); then echo "::error::Failed: ${failed[*]}"; exit 1; fi
       - name: Regression tests on the signed package
         run: |
           # Every check runs, so one release attempt shows every failure.

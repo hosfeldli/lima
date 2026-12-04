@@ -20,6 +20,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import time
 import threading
 
 from lima_fixture import Lima, run_script
@@ -361,6 +362,17 @@ run(async () => {
 """
 
 
+
+def find_when_loaded(send, selector, tries=300):
+    """The element once the page has it: a slow Mac, or ad blocking holding
+    loads while its lists start, can take a while after Navigate returns."""
+    for _ in range(tries):
+        try:
+            return send("WebDriver:FindElement", {"using": "css selector", "value": selector})["value"]
+        except RuntimeError:
+            time.sleep(.1)
+    raise RuntimeError(f"{selector} never appeared")
+
 def check_menu(ids, name):
     if not isinstance(ids, list):
         raise RuntimeError(f"{name}: {ids}")
@@ -407,7 +419,7 @@ def main(app):
                 for path, selector in (("/a", "#text"), ("/image", "#picture")):
                     send("Marionette:SetContext", {"value": "content"})
                     send("WebDriver:Navigate", {"url": origin + path})
-                    element = send("WebDriver:FindElement", {"using": "css selector", "value": selector})["value"]
+                    element = find_when_loaded(send, selector)
                     right_click(send, element)
                     ids = run_script(send, "chrome", MENU_STATE, ["contentAreaContextMenu"])
                     counts[path] = check_menu(ids, f"page menu on {path}")

@@ -10,6 +10,7 @@ from pathlib import Path
 import sys
 import tempfile
 import threading
+import time
 
 from lima_fixture import Lima, run_script
 from site_media import CHECK_RESULT, MediaPage, PROMPT, SETUP, STOP
@@ -154,7 +155,17 @@ def main(app):
                 send("Marionette:SetContext", {"value": "content"})
                 origin = f"http://127.0.0.1:{server.server_port}"
                 send("WebDriver:Navigate", {"url": origin})
-                button = send("WebDriver:FindElement", {"using": "css selector", "value": "#request"})["value"]
+                # Right after uBO starts it holds loads until its lists are
+                # ready, so on a slow Mac the page can take a while.
+                button = None
+                for _ in range(300):
+                    try:
+                        button = send("WebDriver:FindElement", {"using": "css selector", "value": "#request"})["value"]
+                        break
+                    except RuntimeError:
+                        time.sleep(.1)
+                if button is None:
+                    raise RuntimeError(f"The call page never loaded at {origin}")
                 send("WebDriver:ElementClick", {"id": next(iter(button.values()))})
                 prompt = run_script(send, "chrome", PROMPT, [True])
                 if prompt != {"origin": origin}:
