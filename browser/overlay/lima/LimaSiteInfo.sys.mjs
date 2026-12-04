@@ -123,12 +123,59 @@ function overviewLinks(win, footer) {
   node.querySelector("#lima-site-forget").hidden = !web;
 }
 
+/** "Forget when closed": clears this site's cookies and history when its
+ * last tab closes (LimaForgetOnClose). Web pages in regular windows only. */
+function forgetOnClose(win, footer) {
+  const doc = win.document;
+  let node = doc.getElementById("lima-site-forget-close");
+  if (!node) {
+    node = doc.createXULElement("vbox");
+    node.id = "lima-site-forget-close";
+    node.className = "zen-site-data-section";
+    const row = doc.createXULElement("hbox");
+    row.setAttribute("align", "center");
+    row.className = "lima-site-forget-row";
+    const text = doc.createXULElement("vbox");
+    text.setAttribute("flex", "1");
+    const label = doc.createXULElement("label");
+    label.className = "lima-site-forget-label";
+    label.textContent = "Forget when closed";
+    const detail = doc.createXULElement("label");
+    detail.className = "lima-site-forget-detail";
+    text.append(label, detail);
+    const toggle = doc.createElementNS(HTML, "moz-toggle");
+    toggle.className = "lima-site-forget-toggle";
+    toggle.setAttribute("aria-label", "Forget this site when its last tab closes");
+    toggle.addEventListener("toggle", () => node.onToggle?.());
+    row.append(text, toggle);
+    node.append(row);
+  }
+  const overview = doc.getElementById("lima-site-overview");
+  const before = overview?.parentNode === footer.parentNode ? overview : footer;
+  if (node.nextSibling !== before) before.before(node);
+  const { LimaForgetOnClose, siteOf } = ChromeUtils.importESModule("resource://lima/LimaForgetOnClose.sys.mjs");
+  const { PrivateBrowsingUtils } = ChromeUtils.importESModule("resource://gre/modules/PrivateBrowsingUtils.sys.mjs");
+  const url = win.gBrowser.selectedBrowser.currentURI?.spec ?? "";
+  const site = siteOf(url);
+  node.hidden = !site || PrivateBrowsingUtils.isWindowPrivate(win);
+  if (node.hidden) return;
+  const toggle = node.querySelector(".lima-site-forget-toggle");
+  const detail = node.querySelector(".lima-site-forget-detail");
+  const paintState = on => {
+    toggle.pressed = on;
+    detail.textContent = on ? `When the last ${site} tab closes, its cookies and history are cleared.` : "Clear this site's cookies and history when its last tab closes.";
+  };
+  paintState(LimaForgetOnClose.forgets(url));
+  node.onToggle = () => paintState(LimaForgetOnClose.set(url, toggle.pressed).on);
+}
+
 async function paint(win) {
   const doc = win.document;
   const panel = doc.getElementById(PANEL);
   const footer = panel?.querySelector("#zen-site-data-footer");
   if (!footer) return;
   try { overviewLinks(win, footer); } catch (error) { Cu.reportError(error); }
+  try { forgetOnClose(win, footer); } catch (error) { Cu.reportError(error); }
   const node = section(doc);
   if (node.nextSibling !== footer) footer.before(node);
   const browser = win.gBrowser.selectedBrowser;
