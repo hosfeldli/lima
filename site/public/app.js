@@ -1,10 +1,9 @@
 // lima.liamhosfeld.com: the live release details from the signed update
-// feed, a "send to my Mac" fallback off the Mac, and the story: one Lima
-// window and one drawing of what Lima has learned. On wide screens they stay
-// pinned while the chapters scroll past; on narrow screens and under Reduce
-// Motion every chapter gets its own copy, drawn at that chapter's state.
-// The drawing follows the shape of Lima's learning.snapshot: contexts joined
-// to labels, each with a strength of 1 − e^(−weight/2); one action adds 1.
+// feed, a "send to my Mac" fallback off the Mac, and Try Lima: a small Lima
+// sidebar with sample tabs and a drawing of what Lima learned, driven one
+// prompt at a time. The drawing follows Lima's learning.snapshot: a tab you
+// file by hand joins its site and title words to the folder; Cleanup filing
+// for you uses those connections and adds none.
 (() => {
   "use strict";
   const FEED = "https://storage.googleapis.com/lima-updates-940267100054/stable/latest.json";
@@ -57,622 +56,109 @@
     mark();
   }
 
-  const story = $("[data-story]");
-  const stageEl = $("[data-stage]");
-  if (!story || !stageEl) return;
+  /* ── Try Lima: five prompts, one action each ───────────────────────── */
+  const demo = $("[data-demo]");
+  if (!demo) return;
 
   const reducedQuery = matchMedia("(prefers-reduced-motion: reduce)");
-  const wideQuery = matchMedia("(min-width: 1240px) and (min-height: 600px)");
   let reduced = reducedQuery.matches;
+  reducedQuery.addEventListener?.("change", () => { reduced = reducedQuery.matches; });
+  const EASE = "cubic-bezier(.2, .8, .25, 1)";
+  const wait = ms => new Promise(resolve => setTimeout(resolve, reduced ? Math.min(ms, 60) : ms));
 
-  /* ── Sample data ──────────────────────────────────────────────────── */
-  // id: [title, favicon class, letter or #icon]
+  // Sample tabs. Every site is invented and ends in .example.
   const TABS = {
-    fares: ["Three fares to Lisbon · Flyaway", "f-fly", "F"],
-    guide: ["Four days in Lisbon · Lisbon Guide", "f-guide", "L"],
-    lofi: ["lo-fi beats to study to", "f-yt", "#i-play"],
-    lofi2: ["lo-fi beats to study to", "f-yt", "#i-play"],
-    stay: ["Alfama flat with a view · Stays", "f-stay", "S"],
-    stay2: ["Alfama flat with a view · Stays", "f-stay", "S"],
-    pr: ["Pull request #214 · lima", "f-gh", "G"],
-    issue: ["Issue #198: sidebar scroll", "f-gh", "G"],
-    natayt: ["How to make pastéis de nata", "f-yt", "#i-play"],
-    wx: ["Weather · Lisbon", "f-wx", "#i-sun"],
-    pasta: ["Chicken pasta bake · Weekday Baker", "f-wkb", "W"],
-    news: ["Markets close higher · The Ledger", "f-ledger", "L"],
-    blank1: ["New Tab", "f-blank", "#i-plus"],
-    blank2: ["New Tab", "f-blank", "#i-plus"],
-    sheetpan: ["Sheet-pan chicken thighs · Weekday Baker", "f-wkb", "W"],
-    creamy: ["Creamy chicken pasta · Bake Book", "f-bake", "B"],
-    tiles: ["Terracotta floor tiles · Tile House", "f-tile", "T"],
-    quotes: ["Cabinet quotes · Joinery Co.", "f-join", "J"],
-    meet: ["Design review · Meet", "f-meet", "M"],
-    nb: ["Lisbon fares · Notebook", "f-lima", "#i-note"],
-    rw: ["Browsing Rewind", "f-lima", "#i-history"],
-    set: ["Settings", "f-lima", "#i-gear"],
+    guide: ["Four days in Lisbon", "c-guide", "L"],
+    pasta: ["Chicken pasta bake", "c-baker", "W"],
+    flat: ["Alfama flat with a view", "c-stay", "S"],
+    flat2: ["Alfama flat with a view", "c-stay", "S"],
+    blank1: ["New Tab", "c-blank", "+"],
+    blank2: ["New Tab", "c-blank", "+"],
+    pr: ["Fix sidebar scroll #214", "c-forge", "F"],
+    issue: ["Sidebar jumps on scroll #198", "c-forge", "F"],
+    sheet: ["Sheet-pan chicken thighs", "c-baker", "W"],
+    creamy: ["Creamy chicken pasta", "c-bake", "B"],
+    news: ["Markets close higher", "c-daily", "D"],
   };
-  const FOLDERS = { cooking: { label: "Cooking" }, kitchen: { label: "Kitchen", rule: true } };
+  const LISBON = ["g:lisbon", "Lisbon", ["guide", "flat"]];
+  const FORGE = ["g:forge", "Sidebar scroll", ["pr", "issue"]];
+  const TAUGHT = ["wb", "chicken", "pasta", "bake"];
 
-  // The drawing: one band per kind of thing Lima learns, in the order the
-  // snapshot lists them, as the story reaches each.
-  const BANDS = [
-    { title: "Where you file tabs", ins: ["wb", "chicken", "pasta", "bake", "tile"], outs: ["cooking", "kitchen"] },
-    { title: "What you pick in Search", ins: ["nata"], outs: ["tarts"] },
-    { title: "Commands you run", ins: ["cam"], outs: ["camera"] },
-    { title: "Where notes go", ins: ["lisbon", "fares"], outs: ["travel", "tag"] },
-    { title: "Pages you bring back", ins: ["flyaway", "guide"], outs: ["back"] },
-    { title: "Tabs you come back to", ins: ["github", "ledger"], outs: ["revisit"] },
-  ];
-  const LABELS = {
-    wb: "weekdaybaker", chicken: "chicken", pasta: "pasta", bake: "bake", tile: "tilehouse",
-    cooking: "Cooking", kitchen: "Kitchen", nata: "nata", tarts: "Custard tarts",
-    cam: "cam", camera: "Camera", lisbon: "lisbon", fares: "fares", travel: "Travel", tag: "#lisbon",
-    flyaway: "flyaway", guide: "lisbonguide", back: "brought back", github: "github.com", ledger: "theledger",
-    revisit: "come back to", claude: "Claude", priv: "Private window",
-  };
-  const RULES = new Set(["tile>kitchen"]);
-  // Kinds the story hasn't reached yet: drawn faint, as pencil.
-  const FAINT = .34;
-  const SMALL = .6;
+  // Each state is what the sidebar and the drawing show.
+  const S0 = { cooking: [], temp: ["guide", "pasta", "flat", "blank1", "pr", "flat2", "issue", "blank2"], taught: false };
+  const S1 = { cooking: [], temp: [LISBON, FORGE, "pasta"], taught: false };
+  const S2 = { cooking: ["pasta"], temp: [LISBON, FORGE], taught: true };
+  const S3pre = { cooking: ["pasta"], temp: [LISBON, FORGE, "sheet", "news", "creamy"], taught: true };
+  const S3 = { cooking: ["pasta", "sheet", "creamy"], temp: [LISBON, FORGE, "news"], taught: true };
+  const S4 = { cooking: ["pasta", "sheet", "creamy"], temp: ["guide"], taught: true };
+  const S5 = { cooking: ["pasta", "sheet", "creamy"], temp: ["guide"], taught: false };
 
-  /* ── The chapters ─────────────────────────────────────────────────── */
-  const K0 = [["cooking", []], ["kitchen", ["quotes"]]];
-  const K2 = [["cooking", ["pasta"]], ["kitchen", ["quotes"]]];
-  const K3 = [["cooking", ["pasta", "sheetpan", "creamy"]], ["kitchen", ["quotes", "tiles"]]];
-  const GROUPS = [["Lisbon trip", ["guide", "stay", "wx"]], ["YouTube", ["lofi", "natayt"]], ["GitHub", ["pr", "issue"]]];
-  const W2 = { "wb>cooking": .39, "chicken>cooking": .39, "pasta>cooking": .39, "bake>cooking": .39 };
-  const W5 = { ...W2, "nata>tarts": .63 };
-  const W6 = { ...W5, "cam>camera": .78 };
-  const W7 = { ...W6, "lisbon>travel": .63, "fares>travel": .39, "lisbon>tag": .63 };
-  const W8 = { ...W7, "flyaway>back": .63, "guide>back": .39 };
-  const W9 = { ...W8, "github>revisit": .78 };
-  const LATE = ["meet", "pr", "set"];
-
-  const S3pre = {
-    scene: ["fares"], focus: "sidebar",
-    sb: { kept: K2, temp: ["fares", "news", "sheetpan", "creamy", "tiles", ...GROUPS], current: "fares" },
-    net: { bands: 1, w: W2 },
-  };
+  const LEARNED = "Four connections, from the one tab you filed by hand.";
   const STEPS = [
-    { scene: ["fares"], focus: "sidebar", broomCall: true,
-      sb: { kept: K0, temp: ["fares", "guide", "lofi", "stay", "lofi2", "pr", "blank1", "pasta", "natayt", "issue", "wx", "stay2", "blank2", "news"], current: "fares" },
-      net: { bands: 1, w: {} } },
-    { scene: ["fares"], focus: "sidebar", working: true,
-      sb: { kept: K0, temp: ["fares", "pasta", "news", ...GROUPS], current: "fares", drag: "pasta" },
-      toast: { title: "7 tabs in 3 groups", detail: "4 tabs closed", undo: 0 },
-      net: { bands: 1, w: {} } },
-    { scene: ["fares"], focus: "sidebar",
-      sb: { kept: K2, temp: ["fares", "news", ...GROUPS], current: "fares", flash: ["pasta"] },
-      net: { bands: 1, w: W2, learn: Object.keys(W2) } },
-    { scene: ["fares"], focus: "sidebar", working: true, via: S3pre,
-      sb: { kept: K3, temp: ["fares", "news", ...GROUPS], current: "fares", flash: ["sheetpan", "creamy", "tiles"], ruleFired: true },
-      toast: { title: "1 filed by rules", detail: "2 filed the way you do", undo: "3u" },
-      net: { bands: 1, w: W2, fire: ["tile>kitchen", "wb>cooking", "chicken>cooking", "chicken>cooking", "pasta>cooking"] } },
-    { scene: ["fares"], focus: "sidebar",
-      sb: { kept: K3, temp: ["fares"], current: "fares", lock: ["fares"] },
-      toast: { title: "8 tabs cleared", detail: "", undo: 3 },
-      net: { bands: 1, w: W2 } },
-    { scene: ["fares", "search"], focus: "page",
-      sb: { kept: K3, temp: ["fares"], fold: true, current: "fares" },
-      net: { bands: 2, w: W5, learn: ["nata>tarts"] } },
-    { scene: ["fares", "cmd"], focus: "page",
-      sb: { kept: K3, temp: ["fares"], fold: true, current: "fares" },
-      net: { bands: 3, w: W6, learn: ["cam>camera"] } },
-    { scene: ["note"], focus: "page",
-      sb: { kept: K3, temp: ["fares", "nb"], fold: true, current: "nb" },
-      net: { bands: 4, w: W7, learn: ["lisbon>travel", "fares>travel", "lisbon>tag"] } },
-    { scene: ["rewind"], focus: "page",
-      sb: { kept: K3, temp: ["fares", "nb", "rw"], fold: true, current: "rw" },
-      net: { bands: 5, w: W8, learn: ["flyaway>back", "guide>back"] } },
-    { scene: ["call"], focus: "sidebar", call: true,
-      sb: { kept: K3, temp: ["meet", "fares", "guide", "pr", "news"], fold: true, current: "meet", lock: ["meet"], unloaded: ["fares", "guide", "news"] },
-      net: { bands: 6, w: W9, learn: ["github>revisit"] } },
-    { scene: ["apps"], focus: "page", call: true,
-      sb: { kept: K3, temp: LATE, fold: true, current: "set" },
-      net: { bands: 6, w: W9, boundary: true, out: ["claude"] } },
-    { scene: ["privacy"], focus: "page", call: true,
-      sb: { kept: K3, temp: LATE, fold: true, current: "set" },
-      net: { bands: 6, w: W9, boundary: true, out: ["claude", "priv"] } },
+    { act: "cleanup", from: S0, to: S1, motion: "gather",
+      text: "Press the broom to tidy these tabs.",
+      sub: "It's the broom at the top of your tabs.",
+      toast: ["3 tabs closed", "2 groups"],
+      payoff: "Duplicates and blank tabs closed, and related tabs gathered into named groups. Undo puts it all back.",
+      capBefore: "Nothing learned yet.",
+      capAfter: "Still nothing. Tidying up doesn't teach Lima anything." },
+    { act: "file", from: S1, to: S2, motion: "gather", alt: "Move it for me",
+      text: "Drag “Chicken pasta bake” into Cooking.",
+      sub: "Filing a tab by hand is how Lima learns.",
+      toast: ["Moved to Cooking"],
+      payoff: "Lima joined the tab's site and title words to Cooking. That's all it learned.",
+      capBefore: "Nothing learned yet.",
+      capAfter: LEARNED },
+    { act: "cleanup", from: S3pre, to: S3, motion: "gather",
+      text: "Two more recipes opened. Press the broom again.",
+      sub: "One is from the same site. One shares the words.",
+      toast: ["2 filed the way you do"],
+      payoff: "Both went into Cooking, the way you filed the first. The news tab stayed put: Lima files only what it's sure of.",
+      capBefore: LEARNED,
+      capAfter: "The lit lines filed your new tabs. Filing for you adds nothing new." },
+    { act: "clear", from: S3, to: S4, motion: "sweep",
+      text: "Done for the day? Press Clear All.",
+      sub: "It closes loose tabs and keeps the one you're on.",
+      toast: ["4 tabs cleared"],
+      payoff: "Your folder stays. Undo brings the tabs back, and Browsing Rewind keeps them for 30 days.",
+      capBefore: LEARNED,
+      capAfter: "Clearing teaches nothing, and learning never closes a tab." },
+    { act: "reset", from: S4, to: S5, motion: "none",
+      text: "It's yours to forget. Press Reset.",
+      sub: "What Lima learns stays on your Mac.",
+      toast: null,
+      payoff: "All forgotten, in one press. It never left this Mac, and it never closed or deleted a thing.",
+      capBefore: LEARNED,
+      capAfter: "Nothing learned. Turn learning off and it stops; Reset deletes it." },
   ];
-  // What a toast's Undo or a button in a scene leads to. Undoing a Cleanup
-  // that filed tabs the way you do is a correction: their lines lose what
-  // those tabs gave them (−1 each), so only "bake" is left.
-  const EXTRA = {
-    "3u": { ...S3pre, toast: null, net: { bands: 1, w: { "bake>cooking": .39 } } },
-    restored: { scene: ["rewind"], focus: "sidebar",
-      sb: { kept: K3, temp: ["fares", "nb", "rw", "guide", "stay", "pr", "natayt"], fold: true, current: "rw", flash: ["guide", "stay", "pr", "natayt"] },
-      net: { bands: 5, w: { ...W8, "flyaway>back": .78, "guide>back": .63 }, fire: ["flyaway>back", "guide>back"] } },
+
+  const el = {
+    count: $("[data-count]", demo), dots: $$("[data-dots] i", demo),
+    prompt: $("[data-prompt]", demo), text: $("[data-prompt-text]", demo), sub: $("[data-prompt-sub]", demo),
+    payoff: $("[data-payoff]", demo), payoffText: $("[data-payoff-text]", demo), alt: $("[data-alt]", demo),
+    stage: $("[data-stage]", demo), finale: $("[data-finale]", demo),
+    kept: $('[data-zone="kept"]', demo), temp: $('[data-zone="temp"]', demo), head: $(".sb-head", demo), sb: $(".sb", demo),
+    toast: $("[data-toast]", demo), toastText: $("[data-toast-text]", demo),
+    svg: $("[data-net-svg]", demo), cap: $("[data-net-cap]", demo),
+    next: $("[data-next]", demo), nextLabel: $("[data-next-label]", demo), back: $("[data-back]", demo),
+    skip: $("[data-skip]", demo), restartFoot: $(".demo-foot [data-restart]", demo), foot: $("[data-foot]", demo),
+    live: $("[data-live]", demo),
   };
+  const tools = { cleanup: $('[data-act="cleanup"]', demo), clear: $('[data-act="clear"]', demo), reset: $('[data-act="reset"]', demo) };
 
-  /* ── The drawing ──────────────────────────────────────────────────── */
-  const palette = {};
-  const readPalette = () => {
-    const css = getComputedStyle(document.documentElement);
-    for (const name of ["fg", "secondary", "muted", "signal", "signal-ink", "border", "paper", "surface", "bg"]) palette[name] = css.getPropertyValue(`--${name}`).trim() || "#888";
-  };
-  readPalette();
-  const FONT = '-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
-  const nets = new Set();
+  let step = 0;
+  let done = false;
+  let busy = false;
+  let shown = null;
 
-  const bezier = (p, t) => {
-    const u = 1 - t;
-    return [u * u * u * p[0] + 3 * u * u * t * p[2] + 3 * u * t * t * p[4] + t * t * t * p[6],
-      u * u * u * p[1] + 3 * u * u * t * p[3] + 3 * u * t * t * p[5] + t * t * t * p[7]];
-  };
-  const ease = t => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
-
-  class Net {
-    constructor(canvas, countEl, wordEl) {
-      this.canvas = canvas;
-      this.ctx = canvas.getContext("2d");
-      this.countEl = countEl;
-      this.wordEl = wordEl;
-      this.nodes = new Map();
-      this.edges = new Map();
-      this.bands = BANDS.map(() => ({ a: 0, ta: 1, o: 0, to: 0, y: 0, ty: 0, h: 0, th: 0, x: 0, tx: 0, w: 0, tw: 0 }));
-      this.box = { a: 0, ta: 0 };
-      this.pulses = [];
-      this.spec = { bands: 1, w: {} };
-      this.weights = {};
-      this.W = 0; this.H = 0;
-      for (const id of Object.keys(LABELS)) this.nodes.set(id, { id, x: 0, y: 0, tx: 0, ty: 0, a: 0, ta: 0, lit: 0 });
-      BANDS.forEach((band, b) => {
-        for (const from of band.ins) for (const to of band.outs) {
-          const id = `${from}>${to}`;
-          this.edges.set(id, { id, from, to, band: b, rule: RULES.has(id), s: 0, ts: 0, drawn: 1, a: 0, ta: 0 });
-        }
-      });
-      for (const id of ["claude>", "priv>"]) this.edges.set(id, { id, from: id.slice(0, -1), to: null, blocked: true, s: 0, ts: 0, drawn: 1, a: 0, ta: 0 });
-      new ResizeObserver(() => this.resize()).observe(canvas);
-      nets.add(this);
-    }
-
-    resize() {
-      const rect = this.canvas.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      const dpr = Math.min(2, devicePixelRatio || 1);
-      this.W = rect.width; this.H = rect.height; this.dpr = dpr;
-      this.canvas.width = Math.round(rect.width * dpr);
-      this.canvas.height = Math.round(rect.height * dpr);
-      this.layout(true);
-      this.draw();
-    }
-
-    set(spec, animate) {
-      this.spec = spec;
-      this.weights = { ...spec.w };
-      const now = performance.now();
-      BANDS.forEach((band, b) => {
-        const on = b < spec.bands;
-        this.bands[b].to = on ? 1 : 0;
-        for (const id of [...band.ins, ...band.outs]) this.nodes.get(id).ta = on ? 1 : FAINT;
-      });
-      for (const id of ["claude", "priv"]) this.nodes.get(id).ta = spec.out?.includes(id) ? 1 : 0;
-      this.box.ta = spec.boundary ? 1 : 0;
-      for (const edge of this.edges.values()) {
-        const on = edge.blocked ? spec.out?.includes(edge.from) : edge.band < spec.bands;
-        edge.ta = on ? 1 : edge.blocked ? 0 : FAINT;
-        edge.ts = edge.blocked ? (on ? 1 : 0) : edge.rule ? 1 : (this.weights[edge.id] ?? 0);
-      }
-      this.pulses = [];
-      // Under Reduce Motion (or a still board) the lines a chapter used or
-      // taught keep a fixed mark instead of a pulse.
-      this.marked = new Set(animate && !reduced ? [] : [...(spec.fire ?? []), ...(spec.learn ?? [])]);
-      if (animate && !reduced) {
-        (spec.learn ?? []).forEach((id, i) => {
-          const edge = this.edges.get(id);
-          edge.s = 0; edge.drawn = 0; edge.delay = now + i * 150;
-          this.pulses.push({ edge, start: now + i * 150, dur: 700 });
-        });
-        (spec.fire ?? []).forEach((id, i) => {
-          const edge = this.edges.get(id);
-          this.pulses.push({ edge, start: now + (edge.rule ? 0 : 220 + i * 100), dur: 650 });
-        });
-      }
-      this.count();
-      this.layout(!animate || reduced);
-      if (!animate || reduced) this.settle();
-      this.kick();
-    }
-
-    forget(id) {
-      if (id === "*") for (const key of Object.keys(this.weights)) this.weights[key] = 0;
-      else this.weights[id] = 0;
-      for (const edge of this.edges.values()) if (!edge.rule && !edge.blocked) edge.ts = this.weights[edge.id] ?? 0;
-      this.count();
-      if (reduced) this.settle();
-      this.kick();
-    }
-
-    count() {
-      let n = 0;
-      for (const edge of this.edges.values()) if (!edge.rule && !edge.blocked && edge.drawn >= 1 && (edge.ts > 0 || edge.s > .12)) n++;
-      if (n === this.shownCount) return;
-      this.shownCount = n;
-      if (this.countEl) this.countEl.textContent = String(n);
-      if (this.wordEl) this.wordEl.textContent = n === 1 ? "association" : "associations";
-    }
-
-    settle() {
-      for (const node of this.nodes.values()) { node.a = node.ta; node.x = node.tx; node.y = node.ty; node.lit = 0; }
-      for (const edge of this.edges.values()) { edge.a = edge.ta; edge.s = edge.ts; edge.drawn = 1; }
-      for (const band of this.bands) { band.a = band.ta; band.o = band.to; band.y = band.ty; band.h = band.th; band.x = band.tx; band.w = band.tw; }
-      this.box.a = this.box.ta;
-      this.pulses = [];
-    }
-
-    /* Where everything sits: bands stacked down a tall sheet, or side by
-     * side along a wide one (phones), contexts on one side, labels on the other. */
-    layout(snap) {
-      const { W, H } = this;
-      if (!W || !H) return;
-      const shown = BANDS.map((band, b) => b < this.spec.bands);
-      const outs = this.spec.out ?? [];
-      this.wide = W > H * 1.25;
-      if (!this.wide) {
-        const pad = 10, reserve = outs.length ? 66 : 0;
-        let title = 24, gap = -3;
-        const rows = BANDS.reduce((sum, band, b) => sum + Math.max(band.ins.length, band.outs.length) * (shown[b] ? 1 : SMALL), 0);
-        let room = H - pad * 2 - BANDS.length * (title + 6) - (BANDS.length - 1) * gap - reserve - 6;
-        let rowH = room / Math.max(rows, 1);
-        if (rowH < 18) { title = 19; gap = -3; room = H - pad * 2 - BANDS.length * (title + 6) - (BANDS.length - 1) * gap - reserve - 6; rowH = room / Math.max(rows, 1); }
-        rowH = Math.max(13, Math.min(34, rowH));
-        const xIn = Math.round(W * .4), xOut = Math.round(W * .64);
-        let y = pad;
-        BANDS.forEach((band, b) => {
-          const record = this.bands[b];
-          const n = Math.max(band.ins.length, band.outs.length);
-          const r = shown[b] ? rowH : rowH * SMALL;
-          const h = title + n * r + 6;
-          record.tx = 2; record.tw = W - 4; record.ty = y; record.th = h;
-          const place = (ids, x) => ids.forEach((id, i) => {
-            const node = this.nodes.get(id);
-            node.tx = x; node.ty = y + title + (n - ids.length) * r / 2 + (i + .5) * r;
-          });
-          place(band.ins, xIn); place(band.outs, xOut);
-          y += h + gap;
-        });
-        this.boxRect = [1, pad - 6, W - 2, y - gap - pad + 12];
-        const oy = this.boxRect[1] + this.boxRect[3] + 40;
-        const claude = this.nodes.get("claude"), priv = this.nodes.get("priv");
-        claude.tx = Math.round(W * .26); claude.ty = oy;
-        priv.tx = Math.round(W * .72); priv.ty = oy;
-      } else {
-        const pad = 8, reserve = outs.length ? 74 : 0, gap = 8;
-        const slots = BANDS.map(band => Math.max(band.ins.length, band.outs.length));
-        const total = slots.reduce((sum, n, b) => sum + (shown[b] ? n : .45), 0);
-        const unit = Math.min(64, (W - pad * 2 - reserve - (BANDS.length - 1) * gap) / Math.max(total, 1));
-        const yIn = Math.round(H * .44), yOut = Math.round(H * .74);
-        let x = pad;
-        BANDS.forEach((band, b) => {
-          const record = this.bands[b];
-          const w = (shown[b] ? slots[b] : .45) * unit;
-          record.tx = x; record.tw = w; record.ty = 4; record.th = H - 8;
-          const place = (ids, y) => ids.forEach((id, i) => {
-            const node = this.nodes.get(id);
-            node.tx = x + (slots[b] - ids.length) * unit / 2 + (i + .5) * unit - 4; node.ty = y;
-          });
-          place(band.ins, yIn); place(band.outs, yOut);
-          x += w + gap;
-        });
-        this.boxRect = [2, 2, x - gap - 2 + 6, H - 4];
-        const claude = this.nodes.get("claude"), priv = this.nodes.get("priv");
-        claude.tx = W - 34; claude.ty = yIn;
-        priv.tx = W - 34; priv.ty = yOut;
-      }
-      for (const node of this.nodes.values()) if (snap || node.a < .02) { node.x = node.tx; node.y = node.ty; }
-      for (const band of this.bands) if (snap || band.a < .02 || band.h === 0) { band.x = band.tx; band.w = band.tw; band.h = band.th; band.y = band.ty; }
-    }
-
-    kick() {
-      if (this.running) return;
-      this.running = true;
-      this.last = performance.now();
-      const tick = now => {
-        const dt = Math.min(64, now - this.last);
-        this.last = now;
-        const busy = this.step(now, dt);
-        this.draw(now);
-        if (busy) requestAnimationFrame(tick);
-        else this.running = false;
-      };
-      requestAnimationFrame(tick);
-    }
-
-    step(now, dt) {
-      const fast = 1 - Math.exp(-dt / 120), slow = 1 - Math.exp(-dt / 320);
-      let busy = false;
-      const near = (a, b) => Math.abs(a - b) < .003;
-      for (const node of this.nodes.values()) {
-        node.a += (node.ta - node.a) * fast;
-        node.x += (node.tx - node.x) * fast;
-        node.y += (node.ty - node.y) * fast;
-        node.lit *= Math.exp(-dt / 700);
-        if (!near(node.a, node.ta) || Math.abs(node.x - node.tx) > .2 || Math.abs(node.y - node.ty) > .2 || node.lit > .01) busy = true;
-      }
-      for (const band of this.bands) {
-        band.a += (band.ta - band.a) * fast;
-        band.o += (band.to - band.o) * fast;
-        if (!near(band.o, band.to)) busy = true;
-        for (const k of ["x", "y", "w", "h"]) band[k] += (band[`t${k}`] - band[k]) * fast;
-        if (!near(band.a, band.ta) || Math.abs(band.y - band.ty) > .2 || Math.abs(band.h - band.th) > .2) busy = true;
-      }
-      this.box.a += (this.box.ta - this.box.a) * fast;
-      if (!near(this.box.a, this.box.ta)) busy = true;
-      for (const edge of this.edges.values()) {
-        edge.a += (edge.ta - edge.a) * fast;
-        if (edge.drawn < 1) {
-          if (now >= (edge.delay ?? 0)) edge.drawn = Math.min(1, edge.drawn + dt / 700);
-          busy = true;
-        }
-        if (edge.drawn > .05 || edge.ts < edge.s) edge.s += (edge.ts - edge.s) * slow;
-        if (!near(edge.a, edge.ta) || !near(edge.s, edge.ts)) busy = true;
-      }
-      this.pulses = this.pulses.filter(pulse => {
-        if (now < pulse.start + pulse.dur) return true;
-        const target = this.nodes.get(pulse.edge.to);
-        if (target) target.lit = 1;
-        return false;
-      });
-      if (this.pulses.length) busy = true;
-      return busy;
-    }
-
-    path(edge) {
-      const a = this.nodes.get(edge.from), b = edge.to ? this.nodes.get(edge.to) : null;
-      if (edge.blocked) {
-        const [bx, by, bw, bh] = this.boxRect;
-        if (this.wide) return [a.x - 6, a.y, a.x - 16, a.y, bx + bw + 14, a.y, bx + bw + 3, a.y];
-        return [a.x, a.y - 6, a.x, a.y - 16, a.x, by + bh + 14, a.x, by + bh + 3];
-      }
-      if (this.wide) {
-        const dy = (b.y - a.y) * .5;
-        return [a.x, a.y + 5, a.x, a.y + 5 + dy, b.x, b.y - 5 - dy, b.x, b.y - 5];
-      }
-      const dx = (b.x - a.x) * .5;
-      return [a.x + 5, a.y, a.x + 5 + dx, a.y, b.x - 5 - dx, b.y, b.x - 5, b.y];
-    }
-
-    stroke(points, upTo) {
-      const { ctx } = this;
-      ctx.beginPath();
-      const n = 28;
-      for (let i = 0; i <= n; i++) {
-        const t = (i / n) * upTo;
-        const [x, y] = bezier(points, t);
-        if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
-      }
-      ctx.stroke();
-    }
-
-    fit(text, max) {
-      const { ctx } = this;
-      if (ctx.measureText(text).width <= max) return text;
-      let cut = text;
-      while (cut.length > 3 && ctx.measureText(`${cut}…`).width > max) cut = cut.slice(0, -1);
-      return `${cut}…`;
-    }
-
-    draw(now = performance.now()) {
-      const { ctx, W, H } = this;
-      if (!W || !H) return;
-      const P = palette;
-      this.count();
-      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-      ctx.clearRect(0, 0, W, H);
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-
-      // Each kind of learning is a sheet of tracing vellum laid on the drawing,
-      // square-cornered, with registration ticks; kinds not reached yet are
-      // pencilled in faintly beneath.
-      this.bands.forEach((band, b) => {
-        if (band.a < .01) return;
-        const x = band.x + (b % 2 ? 5 : 0) + .5, y = band.y + .5, w = band.w - 6, h = band.h - 1;
-        ctx.globalAlpha = band.a * (.25 + .4 * band.o);
-        ctx.fillStyle = P.surface;
-        ctx.fillRect(x, y, w, h);
-        ctx.globalAlpha = band.a * (.45 + .55 * band.o);
-        ctx.strokeStyle = band.o > .5 ? P.border : P.muted;
-        ctx.lineWidth = 1;
-        if (band.o < .5) ctx.setLineDash([3, 4]);
-        ctx.strokeRect(x, y, w, h);
-        ctx.setLineDash([]);
-        ctx.strokeStyle = P.muted;
-        ctx.beginPath();
-        for (const [cx, cy] of [[x, y], [x + w, y + h]]) { ctx.moveTo(cx - 5, cy); ctx.lineTo(cx + 5, cy); ctx.moveTo(cx, cy - 5); ctx.lineTo(cx, cy + 5); }
-        ctx.stroke();
-        if (!this.wide) {
-          ctx.globalAlpha = band.a * (.6 + .4 * band.o);
-          ctx.fillStyle = band.o > .5 ? P.secondary : P.muted;
-          ctx.font = `600 10.5px ${FONT}`;
-          ctx.textAlign = "left";
-          ctx.textBaseline = "middle";
-          ctx.fillText(BANDS[b].title, x + 9, y + 12);
-        }
-      });
-
-      // The line around this Mac: what's outside it can't reach in.
-      if (this.box.a > .01 && this.boxRect) {
-        const [x, y, w, h] = this.boxRect;
-        ctx.globalAlpha = this.box.a;
-        ctx.strokeStyle = P.fg;
-        ctx.lineWidth = 1.2;
-        ctx.setLineDash([5, 4]);
-        ctx.beginPath();
-        ctx.roundRect(x + .5, y + .5, w - 1, h - 1, 10);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.font = `650 10.5px ${FONT}`;
-        const label = "This Mac";
-        const tw = ctx.measureText(label).width;
-        const lx = this.wide ? x + w - tw - 14 : x + w - tw - 16, ly = this.wide ? y + h : y + h;
-        ctx.fillStyle = P.paper;
-        ctx.fillRect(lx - 5, ly - 7, tw + 10, 14);
-        ctx.fillStyle = P.fg;
-        ctx.textAlign = "left";
-        ctx.textBaseline = "middle";
-        ctx.fillText(label, lx, ly);
-      }
-
-      const visible = edge => edge.a > .01 && this.nodes.get(edge.from).a > .01 && (!edge.to || this.nodes.get(edge.to).a > .01);
-
-      // Ghost lines: associations that don't exist (yet), drawn on purpose.
-      ctx.setLineDash([2, 4]);
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = P.muted;
-      for (const edge of this.edges.values()) {
-        if (edge.rule || edge.blocked || !visible(edge)) continue;
-        const alpha = edge.a * .7 * Math.max(0, 1 - edge.s * 3);
-        if (alpha < .01) continue;
-        ctx.globalAlpha = alpha;
-        this.stroke(this.path(edge), 1);
-      }
-      ctx.setLineDash([]);
-
-      // Folder Rules: straight ink, above anything learned.
-      for (const edge of this.edges.values()) {
-        if (!edge.rule || !visible(edge)) continue;
-        ctx.globalAlpha = edge.a;
-        ctx.strokeStyle = P.fg;
-        ctx.lineWidth = 1.6;
-        const a = this.nodes.get(edge.from), b = this.nodes.get(edge.to);
-        ctx.beginPath();
-        if (this.wide) { ctx.moveTo(a.x, a.y + 5); ctx.lineTo(b.x, b.y - 5); } else { ctx.moveTo(a.x + 5, a.y); ctx.lineTo(b.x - 5, b.y); }
-        ctx.stroke();
-        ctx.fillStyle = P.fg;
-        ctx.font = `600 9.5px ${FONT}`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "bottom";
-        const mx = a.x + (b.x - a.x) * .55, my = a.y + (b.y - a.y) * .55;
-        ctx.fillStyle = P.fg;
-        ctx.textAlign = "left";
-        ctx.textBaseline = "middle";
-        ctx.fillText("rule", mx + 4, my + 9);
-      }
-
-      // Blocked: a connected app or a private window, stopped at the line.
-      for (const edge of this.edges.values()) {
-        if (!edge.blocked || !visible(edge) || !this.boxRect) continue;
-        const p = this.path(edge);
-        ctx.globalAlpha = edge.a * this.box.a;
-        ctx.strokeStyle = P.muted;
-        ctx.lineWidth = 1.2;
-        ctx.setLineDash([3, 3]);
-        this.stroke(p, 1);
-        ctx.setLineDash([]);
-        ctx.strokeStyle = P.fg;
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        if (this.wide) { ctx.moveTo(p[6] + 2, p[7] - 6); ctx.lineTo(p[6] + 2, p[7] + 6); } else { ctx.moveTo(p[6] - 6, p[7] + 2); ctx.lineTo(p[6] + 6, p[7] + 2); }
-        ctx.stroke();
-      }
-
-      // What Lima learned: lime lines, as heavy as they are strong.
-      ctx.strokeStyle = P.signal;
-      for (const edge of this.edges.values()) {
-        if (edge.rule || edge.blocked || !visible(edge) || edge.s < .004) continue;
-        ctx.globalAlpha = edge.a * (.4 + .6 * Math.min(1, edge.s * 1.3));
-        ctx.lineWidth = 1 + 5 * edge.s;
-        this.stroke(this.path(edge), ease(edge.drawn));
-      }
-
-      // A pulse runs along each line as it's taught or used.
-      for (const pulse of this.pulses) {
-        const t = (now - pulse.start) / pulse.dur;
-        if (t < 0 || t > 1) continue;
-        const p = this.path(pulse.edge);
-        const k = ease(t);
-        ctx.globalAlpha = .45;
-        ctx.strokeStyle = pulse.edge.rule ? P.fg : P.signal;
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        for (let i = 0; i <= 8; i++) {
-          const [x, y] = bezier(p, Math.max(0, k - .16 + (i / 8) * .16));
-          if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
-        }
-        ctx.stroke();
-        const [x, y] = bezier(p, k);
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = pulse.edge.rule ? P.fg : P["signal-ink"];
-        ctx.beginPath();
-        ctx.arc(x, y, 3.4, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Still marks for the lines this chapter used or taught (Reduce Motion).
-      for (const id of this.marked ?? []) {
-        const edge = this.edges.get(id);
-        if (!edge || !visible(edge)) continue;
-        const p = this.path(edge);
-        ctx.globalAlpha = edge.a;
-        ctx.strokeStyle = edge.rule ? P.fg : P.signal;
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.arc(p[6] + (this.wide ? 0 : 5), p[7] + (this.wide ? 5 : 0), 8, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-
-      // Nodes and their labels.
-      const learnedFrom = new Set(), learnedTo = new Set();
-      for (const edge of this.edges.values()) if (!edge.rule && !edge.blocked && edge.s > .05 && edge.drawn > .95) { learnedFrom.add(edge.from); learnedTo.add(edge.to); }
-      const inputs = new Set(BANDS.flatMap(band => band.ins));
-      for (const node of this.nodes.values()) {
-        if (node.a < .01) continue;
-        const outsider = node.id === "claude" || node.id === "priv";
-        const isIn = inputs.has(node.id) || outsider;
-        const on = learnedFrom.has(node.id) || learnedTo.has(node.id);
-        ctx.globalAlpha = node.a;
-        if (node.lit > .02) {
-          ctx.strokeStyle = P.signal;
-          ctx.globalAlpha = node.a * node.lit;
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.arc(node.x, node.y, 5 + 8 * (1 - node.lit), 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.globalAlpha = node.a;
-        }
-        ctx.lineWidth = 1.3;
-        ctx.strokeStyle = outsider ? P.muted : on ? P["signal-ink"] : P.fg;
-        ctx.fillStyle = on ? P.signal : P.paper;
-        ctx.beginPath();
-        if (isIn) ctx.arc(node.x, node.y, 3.8, 0, Math.PI * 2);
-        else ctx.roundRect(node.x - 4.2, node.y - 4.2, 8.4, 8.4, 2);
-        ctx.fill();
-        ctx.stroke();
-
-        const pencil = node.ta < 1 && !outsider;
-        ctx.fillStyle = outsider || pencil ? P.muted : on ? P.fg : P.secondary;
-        if (pencil) ctx.globalAlpha = Math.max(node.a, .85 * Math.min(1, node.a / FAINT));
-        ctx.font = `${on && !isIn ? 650 : 550} ${this.wide || W < 250 ? 10 : 11}px ${FONT}`;
-        ctx.textBaseline = "middle";
-        if (outsider) {
-          ctx.textAlign = "center";
-          ctx.fillText(LABELS[node.id], node.x, node.y + (this.wide ? 16 : 15));
-        } else if (!this.wide) {
-          if (isIn) { ctx.textAlign = "right"; ctx.fillText(this.fit(LABELS[node.id], node.x - 14), node.x - 9, node.y); }
-          else { ctx.textAlign = "left"; ctx.fillText(this.fit(LABELS[node.id], W - node.x - 14), node.x + 9, node.y); }
-        } else {
-          ctx.save();
-          ctx.translate(node.x, node.y);
-          ctx.rotate(isIn ? -.75 : .75);
-          ctx.textAlign = "left";
-          ctx.fillText(this.fit(LABELS[node.id], isIn ? node.y / .7 - 12 : (H - node.y) / .7 - 10), 8, 0);
-          ctx.restore();
-        }
-      }
-      ctx.globalAlpha = 1;
-    }
-  }
-
-  /* ── The window ───────────────────────────────────────────────────── */
+  /* ── The sidebar ──────────────────────────────────────────────────── */
   const NS = "http://www.w3.org/2000/svg";
-  const icon = (href, cls = "icon") => {
+  const icon = name => {
     const svg = document.createElementNS(NS, "svg");
-    svg.setAttribute("class", cls);
+    svg.setAttribute("class", "icon");
     svg.setAttribute("aria-hidden", "true");
     const use = document.createElementNS(NS, "use");
-    use.setAttribute("href", href);
+    use.setAttribute("href", `#i-${name}`);
     svg.append(use);
     return svg;
   };
@@ -683,388 +169,391 @@
     return node;
   };
 
-  const rowsFor = sb => {
-    const kept = [], temp = [];
-    for (const [id, kids] of sb.kept) {
-      kept.push({ key: `f:${id}`, type: "folder", id, count: kids.length, folded: sb.fold });
-      if (!sb.fold) for (const kid of kids) kept.push({ key: `t:${kid}`, type: "tab", id: kid, in: true });
-    }
-    for (const item of sb.temp) {
-      if (typeof item === "string") temp.push({ key: `t:${item}`, type: "tab", id: item });
+  // A flat list of rows per zone: a folder or group header, then its tabs.
+  const rowsFor = state => {
+    const kept = [{ key: "f:cooking", kind: "folder", label: "Cooking", n: state.cooking.length }];
+    for (const id of state.cooking) kept.push({ key: id, kind: "tab", child: true });
+    const temp = [];
+    for (const item of state.temp) {
+      if (typeof item === "string") temp.push({ key: item, kind: "tab" });
       else {
-        temp.push({ key: `g:${item[0]}`, type: "grp", label: item[0], count: item[1].length });
-        for (const kid of item[1]) temp.push({ key: `t:${kid}`, type: "tab", id: kid, in: true });
+        temp.push({ key: item[0], kind: "group", label: item[1], n: item[2].length });
+        for (const id of item[2]) temp.push({ key: id, kind: "tab", child: true });
       }
     }
     return { kept, temp };
   };
 
-  const paint = (el, row, sb) => {
-    el.replaceChildren();
-    el.className = `row${row.in ? " in" : ""}${row.type === "folder" ? " folder" : ""}${row.type === "grp" ? " grp" : ""}${row.id && row.id === sb.current ? " current" : ""}`;
-    el.dataset.key = row.key;
-    for (const flag of ["unloaded", "lock", "drag", "target", "folded", "flash", "filed"]) el.removeAttribute(`data-${flag}`);
-    if (row.type === "tab") {
-      const [title, fav, mark] = TABS[row.id];
-      const favicon = span(`fav ${fav}`);
-      if (mark.startsWith("#")) favicon.append(icon(mark)); else favicon.textContent = mark;
-      favicon.setAttribute("aria-hidden", "true");
-      el.append(favicon, span("title", title));
-      if (sb.lock?.includes(row.id)) { el.append(icon("#i-lock", "icon lock")); el.dataset.lock = ""; }
-      if (sb.unloaded?.includes(row.id)) el.dataset.unloaded = "";
-      if (sb.drag === row.id) el.dataset.drag = "";
+  const paint = (node, row) => {
+    node.className = `row ${row.kind}${row.child ? " child" : ""}${row.key === "guide" ? " current" : ""}`;
+    node.dataset.key = row.key;
+    if (node.dataset.painted === `${row.kind}:${row.label || ""}:${row.n ?? ""}`) return;
+    node.dataset.painted = `${row.kind}:${row.label || ""}:${row.n ?? ""}`;
+    node.replaceChildren();
+    if (row.kind === "tab") {
+      const [title, color, letter] = TABS[row.key];
+      node.append(span(`fav ${color}`, letter), span("title", title));
+      node.setAttribute("aria-label", title);
     } else {
-      const folder = row.type === "folder" ? FOLDERS[row.id] : null;
-      el.append(icon("#i-chevron", "icon chev"), icon("#i-folder"), span("title", folder ? folder.label : row.label));
-      if (folder?.rule) { const dot = span("rule-dot"); dot.title = "Has a Folder Rule"; el.append(dot); }
-      if (row.count) el.append(span("count", String(row.count)));
-      if (row.folded) el.dataset.folded = "";
+      node.append(icon(row.kind === "folder" ? "folder" : "group"), span("title", row.label), span("n", row.n ? String(row.n) : ""));
+      node.setAttribute("aria-label", `${row.kind === "folder" ? "Folder" : "Group"} ${row.label}, ${row.n || "no"} tab${row.n === 1 ? "" : "s"}`);
     }
   };
 
-  class Board {
-    constructor(root, index) {
-      this.root = root;
-      this.index = index;
-      this.win = $(".win", root);
-      this.zones = { kept: $('[data-zone="kept"]', root), temp: $('[data-zone="temp"]', root) };
-      this.toast = $(".toast", root);
-      this.call = $("[data-call]", root);
-      this.broom = $(".tool.broom", root);
-      this.annot = $(".annot", root);
-      this.scenes = $$("[data-scene]", root);
-      this.net = new Net($(".net", root), $("[data-count]", root), $("[data-count-word]", root));
-      this.spec = null;
-      this.step = -1;
-      root.addEventListener("click", event => {
-        const button = event.target.closest("[data-act]");
-        if (button && root.contains(button)) act(this, button.dataset.act, button);
+  const allRows = () => $$(".row", el.sb).filter(node => !node.classList.contains("leaving"));
+
+  // Gather, sweep and return: every row that stays travels from where it
+  // was to where it belongs (FLIP), so nothing jumps.
+  const renderSidebar = (state, motion = "gather") => {
+    const first = new Map(allRows().map(node => [node.dataset.key, node.getBoundingClientRect()]));
+    const headFirst = el.head.getBoundingClientRect();
+    const sbRect = el.sb.getBoundingClientRect();
+    const existing = new Map(allRows().map(node => [node.dataset.key, node]));
+    for (const node of [...existing.values(), el.head]) node.getAnimations().forEach(a => a.cancel());
+    for (const node of existing.values()) { node.style.transform = ""; node.classList.remove("lifted"); }
+    $$(".row.leaving", el.sb).forEach(node => node.remove());
+
+    const { kept, temp } = rowsFor(state);
+    const wanted = new Set([...kept, ...temp].map(row => row.key));
+    const entering = [];
+    for (const [zone, rows] of [[el.kept, kept], [el.temp, temp]]) {
+      rows.forEach((row, i) => {
+        let node = existing.get(row.key);
+        if (!node) { node = document.createElement("li"); entering.push(node); }
+        paint(node, row);
+        if (zone.children[i] !== node) zone.insertBefore(node, zone.children[i] || null);
       });
-      this.drag();
-      new ResizeObserver(() => this.leader()).observe(this.win);
     }
 
-    show(spec, { animate = false, enter = true } = {}) {
-      const motion = animate && !reduced;
-      const head = $(".sb-head", this.win);
-      const before = motion ? new Map($$(".row", this.win).map(el => [el.dataset.key, el.getBoundingClientRect()])) : null;
-      const zoneOf = motion ? new Map($$(".row", this.win).map(el => [el.dataset.key, el.parentElement])) : null;
-      const headWas = motion ? head.getBoundingClientRect() : null;
-      const winRect = this.win.getBoundingClientRect();
-      const want = rowsFor(spec.sb);
-      const existing = new Map($$(".row", this.win).filter(el => !el.classList.contains("ghost-row")).map(el => [el.dataset.key, el]));
-      const used = new Set();
-      for (const zone of ["kept", "temp"]) {
-        for (const row of want[zone]) {
-          const el = existing.get(row.key) ?? document.createElement("li");
-          paint(el, row, spec.sb);
-          this.zones[zone].append(el);
-          used.add(row.key);
-        }
-      }
-      for (const [key, el] of existing) {
-        if (used.has(key)) continue;
-        const was = before?.get(key);
-        if (was && motion) {
-          const ghost = el.cloneNode(true);
-          ghost.classList.add("ghost-row");
-          Object.assign(ghost.style, { position: "absolute", left: `${was.left - winRect.left}px`, top: `${was.top - winRect.top}px`, width: `${was.width}px`, margin: "0", pointerEvents: "none", fontSize: "13px" });
-          this.win.append(ghost);
-          ghost.animate([{ opacity: 1, translate: "0 0" }, { opacity: 0, translate: "0 -8px" }], { duration: 170, easing: "cubic-bezier(.5, 0, .75, .2)", fill: "forwards" }).finished.then(() => ghost.remove(), () => ghost.remove());
-        }
-        el.remove();
-      }
-      if (motion) {
-        for (const el of $$(".row", this.win)) {
-          if (el.classList.contains("ghost-row")) continue;
-          const was = before.get(el.dataset.key);
-          if (!was) {
-            el.animate([{ opacity: 0, translate: "0 6px" }, { opacity: 1, translate: "0 0" }], { duration: 200, delay: 180, easing: "cubic-bezier(.2, .8, .25, 1)", fill: "backwards" });
-            continue;
-          }
-          const now = el.getBoundingClientRect();
-          const dx = was.left - now.left, dy = was.top - now.top;
-          if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
-          el.classList.add("moving");
-          if (zoneOf.get(el.dataset.key) !== el.parentElement) el.classList.add("crossing");
-          this.win.dataset.moving = "";
-          clearTimeout(this.movingTimer);
-          this.movingTimer = setTimeout(() => this.win.removeAttribute("data-moving"), 300);
-          el.animate([{ translate: `${dx}px ${dy}px` }, { translate: "0 0" }], { duration: 260, easing: "cubic-bezier(.2, .8, .25, 1)" })
-            .finished.then(() => el.classList.remove("moving", "crossing"), () => el.classList.remove("moving", "crossing"));
-        }
-        const headNow = head.getBoundingClientRect();
-        const hy = headWas.top - headNow.top;
-        if (Math.abs(hy) >= 1) head.animate([{ translate: `0 ${hy}px` }, { translate: "0 0" }], { duration: 260, easing: "cubic-bezier(.2, .8, .25, 1)" });
-      }
-      if (enter) {
-        for (const key of spec.sb.flash ?? []) {
-          const el = $(`.row[data-key="t:${key}"]`, this.win);
-          if (el) { el.removeAttribute("data-flash"); void el.offsetWidth; el.dataset.flash = ""; if (!motion) el.dataset.filed = ""; }
-        }
-        const kitchen = $('.row[data-key="f:kitchen"]', this.win);
-        if (kitchen && spec.sb.ruleFired && motion) { kitchen.removeAttribute("data-rule-fired"); void kitchen.offsetWidth; kitchen.dataset.ruleFired = ""; }
-        if (spec.working && motion) {
-          this.broom.removeAttribute("data-working"); void this.broom.offsetWidth; this.broom.dataset.working = "";
-          clearTimeout(this.workTimer);
-          this.workTimer = setTimeout(() => this.broom.removeAttribute("data-working"), 900);
-        }
-      }
-
-      // The page: one scene on, with the one it covers dimmed beneath.
-      const on = spec.scene[spec.scene.length - 1];
-      for (const scene of this.scenes) {
-        const name = scene.dataset.scene;
-        scene.toggleAttribute("data-on", name === on);
-        scene.toggleAttribute("data-under", name !== on && spec.scene.includes(name));
-        scene.inert = name !== on;
-      }
-      this.win.dataset.focus = spec.focus;
-      this.win.toggleAttribute("data-call-broom", Boolean(spec.broomCall) && !reduced);
-      this.call.hidden = !spec.call;
-
-      // Lima's one toast.
-      if (spec.toast) {
-        $("strong", this.toast).textContent = spec.toast.title;
-        $(".toast-text > span", this.toast).textContent = spec.toast.detail ?? "";
-        $(".toast-undo", this.toast).hidden = spec.toast.undo == null;
-        if (enter) { this.toast.hidden = true; void this.toast.offsetWidth; }
-        this.toast.hidden = false;
-      } else if (!this.toast.hidden && motion) {
-        const toast = this.toast;
-        toast.animate([{ opacity: 1, translate: "0 0" }, { opacity: 0, translate: "0 6px" }], { duration: 160, easing: "cubic-bezier(.5, 0, .75, .2)", fill: "forwards" })
-          .finished.then(anim => { if (!this.spec?.toast) toast.hidden = true; anim.cancel(); }, () => {});
-      } else this.toast.hidden = true;
-
-      if (enter) for (const li of $$("[data-forget] li", this.root)) li.removeAttribute("data-gone");
-      this.spec = spec;
-      this.leader();
-      this.net.set(spec.net, motion);
+    const animate = motion !== "none" && motion !== "instant";
+    let leaving = 0;
+    for (const [key, node] of existing) {
+      if (wanted.has(key)) continue;
+      const rect = first.get(key);
+      node.classList.add("leaving");
+      node.style.top = `${rect.top - sbRect.top}px`;
+      node.style.left = `${rect.left - sbRect.left}px`;
+      node.style.width = `${rect.width}px`;
+      el.sb.append(node);
+      if (!animate) { node.remove(); continue; }
+      const out = reduced ? [{ opacity: 1 }, { opacity: 0 }]
+        : motion === "sweep" ? [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-18px)" }]
+        : [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(.94)" }];
+      node.animate(out, { duration: reduced ? 160 : motion === "sweep" ? 260 : 200, delay: motion === "sweep" && !reduced ? leaving * 30 : 0, easing: EASE, fill: "both" })
+        .finished.then(() => node.remove(), () => node.remove());
+      leaving += 1;
     }
 
-    /* A dashed leader from the tab to drag to its folder. */
-    leader() {
-      const from = this.spec?.sb.drag && $(`.row[data-key="t:${this.spec.sb.drag}"]`, this.win);
-      const to = $('.row[data-key="f:cooking"]', this.win);
-      const visible = Boolean(from && to && from.offsetParent);
-      this.win.toggleAttribute("data-annot", Boolean(visible));
-      if (!visible) return;
-      const box = el => {
-        let x = 0, y = 0, node = el;
-        while (node && node !== this.win) { x += node.offsetLeft; y += node.offsetTop; node = node.offsetParent; }
-        return { x, y, w: el.offsetWidth, h: el.offsetHeight };
-      };
-      const a = box(from), b = box(to);
-      const x0 = a.x + a.w + 4, y0 = a.y + a.h / 2;
-      const x1 = b.x + b.w + 4, y1 = b.y + b.h / 2;
-      const out = 46;
-      $(".annot-line", this.annot).setAttribute("d", `M${x0} ${y0} C${x0 + out} ${y0}, ${x1 + out} ${y1}, ${x1} ${y1} m7 -5 l-7 5 l7 5`);
-      const text = $(".annot-text", this.annot);
-      text.setAttribute("x", String(Math.max(x0, x1) + out * .75 + 6));
-      text.setAttribute("y", String((y0 + y1) / 2 + 4));
+    if (!animate) return;
+    const moves = [...allRows().filter(node => first.has(node.dataset.key)).map(node => [node, first.get(node.dataset.key)]), [el.head, headFirst]];
+    for (const [node, from] of moves) {
+      const to = node.getBoundingClientRect();
+      const dx = from.left - to.left;
+      const dy = from.top - to.top;
+      if (Math.abs(dx) < .5 && Math.abs(dy) < .5) continue;
+      if (reduced) { node.animate([{ opacity: .35 }, { opacity: 1 }], { duration: 180, easing: EASE }); continue; }
+      const lift = node === held?.node;
+      // A tab that crosses other rows travels above them, like a dragged tab.
+      const crossing = node !== el.head && Math.abs(dy) > 40;
+      if (crossing) node.classList.add("moving");
+      node.animate([{ transform: `translate(${dx}px, ${dy}px)${lift ? " scale(1.02)" : ""}` }, { transform: "none" }],
+        { duration: motion === "return" ? 220 : crossing ? 340 : 280, easing: EASE })
+        .finished.then(() => node.classList.remove("moving"), () => node.classList.remove("moving"));
     }
+    entering.forEach((node, i) => {
+      node.animate(reduced ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }],
+        { duration: reduced ? 160 : 260, delay: reduced ? 0 : 60 + i * 70, easing: EASE, fill: "backwards" });
+    });
+  };
 
-    /* Drag the dashed tab onto Cooking (or just click it). */
-    drag() {
-      let held = null;
-      this.win.addEventListener("pointerdown", event => {
-        const row = event.target.closest(".row[data-drag]");
-        if (!row || event.button !== 0) return;
-        held = { row, x: event.clientX, y: event.clientY, moved: false };
-        row.setPointerCapture(event.pointerId);
-      });
-      this.win.addEventListener("pointermove", event => {
-        if (!held) return;
-        const dx = event.clientX - held.x, dy = event.clientY - held.y;
-        if (!held.moved && Math.hypot(dx, dy) < 4) return;
-        held.moved = true;
-        held.row.classList.add("lifted");
-        held.row.style.translate = `${dx}px ${dy}px`;
-        const target = document.elementsFromPoint(event.clientX, event.clientY).find(el => el.matches?.('.row[data-key="f:cooking"]'));
-        const folder = $('.row[data-key="f:cooking"]', this.win);
-        folder?.toggleAttribute("data-target", Boolean(target));
-      });
-      const drop = event => {
-        if (!held) return;
-        const { row, moved } = held;
-        held = null;
-        const folder = $('.row[data-key="f:cooking"]', this.win);
-        const over = !moved || folder?.hasAttribute("data-target");
-        folder?.removeAttribute("data-target");
-        row.classList.remove("lifted");
-        if (over && event.type === "pointerup") { row.style.translate = ""; act(this, "move"); return; }
-        const back = row.style.translate;
-        row.style.translate = "";
-        if (back && !reduced) row.animate([{ translate: back }, { translate: "0 0" }], { duration: 200, easing: "cubic-bezier(.2, .8, .25, 1)" });
-      };
-      this.win.addEventListener("pointerup", drop);
-      this.win.addEventListener("pointercancel", drop);
-    }
+  /* ── The drawing of what Lima learned ─────────────────────────────── */
+  // Left: the site and the words of the tab you filed. Right: the folder.
+  // A line's width is its strength: one filing gives 1 − e^(−1/2) ≈ 0.39.
+  const NODES = [["wb", "weekdaybaker.example", 44], ["chicken", "chicken", 92], ["pasta", "pasta", 140], ["bake", "bake", 188]];
+  const DOT = 150, FOLDER_X = 248;
+  const FOLDER_Y = 116;
+  const svgEl = (tag, attrs, parent) => {
+    const node = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    parent?.append(node);
+    return node;
+  };
+  const net = { edges: {}, comets: {}, dots: {}, labels: {} };
+  {
+    const ghosts = svgEl("g", { class: "ghosts" }, el.svg);
+    const g = svgEl("g", { class: "edges" }, el.svg);
+    const c = svgEl("g", { class: "comets" }, el.svg);
+    const n = svgEl("g", { class: "nodes" }, el.svg);
+    NODES.forEach(([id, label, y], i) => {
+      const d = `M${DOT + 6} ${y} C ${DOT + 56} ${y}, ${FOLDER_X - 46} ${FOLDER_Y}, ${FOLDER_X} ${FOLDER_Y}`;
+      svgEl("circle", { cx: DOT, cy: y, r: 5.5, class: "ghost" }, ghosts);
+      net.edges[id] = svgEl("path", { d, class: "edge", pathLength: "1" }, g);
+      net.edges[id].style.transitionDelay = `${i * 90}ms`;
+      net.comets[id] = svgEl("path", { d, class: "comet", pathLength: "1" }, c);
+      const dot = svgEl("g", { class: "node in" }, n);
+      dot.style.transitionDelay = `${i * 90}ms`;
+      svgEl("circle", { cx: DOT, cy: y, r: 5.5 }, dot);
+      svgEl("text", { x: DOT - 13, y: y + 4.5, "text-anchor": "end" }, dot).textContent = label;
+      net.dots[id] = dot;
+    });
+    const folder = svgEl("g", { class: "node out" }, n);
+    svgEl("rect", { x: FOLDER_X, y: FOLDER_Y - 13, width: 26, height: 26, rx: 7 }, folder);
+    svgEl("path", { d: `M${FOLDER_X + 7} ${FOLDER_Y - 3.5}h4l1.6 1.8h6.4v7.2h-12z`, class: "glyph" }, folder);
+    svgEl("text", { x: FOLDER_X + 34, y: FOLDER_Y + 5 }, folder).textContent = "Cooking";
+    net.folder = folder;
   }
 
-  /* ── The story ────────────────────────────────────────────────────── */
-  const steps = $$("[data-step]", story);
-  const stage = new Board(stageEl, -1);
-  let boards = null;
-  let mode = "";
-  let active = -1;
-  let token = 0;
-
-  const play = (board, from, to, animate) => {
-    const mine = ++token;
-    board.step = to;
-    const spec = STEPS[to];
-    if (animate && !reduced && to === from + 1 && spec.via) {
-      board.show(spec.via, { animate: true });
-      setTimeout(() => { if (board.step === to && (board !== stage || mine === token)) board.show(spec, { animate: true }); }, 1000);
-    } else board.show(spec, { animate: animate && Math.abs(to - from) === 1 });
-    // Readouts count up when their chapter plays in order; otherwise they
-    // (and every chapter before) simply show their values.
-    steps.slice(0, to).forEach(settleReadouts);
-    if (animate && !reduced && to === from + 1 && spec.net.learn) countUp(steps[to]);
-    else settleReadouts(steps[to]);
+  const renderNet = (taught, caption) => {
+    for (const id of TAUGHT) {
+      net.edges[id].classList.toggle("on", taught);
+      net.dots[id].classList.toggle("on", taught);
+    }
+    net.folder.classList.toggle("on", taught);
+    el.svg.setAttribute("aria-label", taught
+      ? "What Lima learned: weekdaybaker.example, chicken, pasta and bake each connected to Cooking."
+      : "Nothing learned. Only the Cooking folder is shown.");
+    if (caption && el.cap.textContent !== caption) {
+      el.cap.textContent = caption;
+      if (!reduced) el.cap.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: 240, easing: EASE });
+    }
   };
 
-  const zeroReadouts = () => {
+  const clearLit = () => $$(".lit", el.svg).forEach(node => node.classList.remove("lit"));
+  // A line in use: a lime spark runs from the word to the folder.
+  const light = (ids, delay = 0) => {
+    for (const id of ids) {
+      net.edges[id].classList.add("lit");
+      net.dots[id].classList.add("lit");
+      net.folder.classList.add("lit");
+      if (reduced) continue;
+      net.comets[id].animate(
+        [{ strokeDashoffset: .22, opacity: 0 }, { opacity: 1, offset: .15 }, { opacity: 1, offset: .8 }, { strokeDashoffset: -1, opacity: 0 }],
+        { duration: 720, delay, easing: "cubic-bezier(.45, 0, .25, 1)" });
+    }
+  };
+
+  /* ── Steps ────────────────────────────────────────────────────────── */
+  // On a phone the drawing sits below the sidebar: bring it into view when
+  // the step's payoff happens there.
+  const narrowQuery = matchMedia("(max-width: 760px)");
+  const netPanel = $("[data-net]", demo);
+  const reveal = async () => {
+    if (!narrowQuery.matches) return;
+    const r = netPanel.getBoundingClientRect();
+    if (r.top >= 120 && r.bottom <= innerHeight - 60) return;
+    netPanel.scrollIntoView({ block: "end", behavior: reduced ? "auto" : "smooth" });
+    await wait(420);
+  };
+  const say = text => { el.live.textContent = ""; requestAnimationFrame(() => { el.live.textContent = text; }); };
+
+  const showToast = parts => {
+    if (!parts) { el.toast.hidden = true; return; }
+    el.toastText.replaceChildren(span("", parts[0]), ...(parts[1] ? [span("toast-more", ` · ${parts[1]}`)] : []));
+    el.toast.hidden = false;
+    if (!reduced) el.toast.animate([{ opacity: 0, transform: "translateY(8px) scale(.98)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: EASE });
+  };
+
+  const setTargets = () => {
+    $$(".is-target", demo).forEach(node => node.classList.remove("is-target"));
+    $$(".drop-hint", demo).forEach(node => node.classList.remove("drop-hint"));
+    $$(".row.draggable", demo).forEach(node => node.classList.remove("draggable"));
+    if (shown === "end" || done) return;
+    const s = STEPS[step];
+    if (s.act === "file") {
+      $('.row[data-key="pasta"]', demo)?.classList.add("is-target", "draggable");
+      $('.row[data-key="f:cooking"]', demo)?.classList.add("drop-hint");
+    } else tools[s.act]?.classList.add("is-target");
+  };
+
+  const updateChrome = () => {
+    const s = STEPS[step];
+    el.count.textContent = `Step ${step + 1} of ${STEPS.length}`;
+    el.dots.forEach((dot, i) => { dot.classList.toggle("done", i < step || (i === step && done)); dot.classList.toggle("now", i === step); });
+    el.back.hidden = step === 0;
+    el.restartFoot.hidden = step === 0 && !done;
+    el.nextLabel.textContent = step === STEPS.length - 1 ? "Finish" : "Next";
+    el.next.classList.toggle("primary", done);
+    el.next.classList.toggle("ghost", !done);
+    el.alt.hidden = done || !s.alt;
+    if (s.alt) el.alt.textContent = s.alt;
+    el.sub.hidden = done;
+    el.payoff.hidden = !done;
+    if (done) el.payoffText.textContent = s.payoff;
+    for (const [name, tool] of Object.entries(tools)) tool.setAttribute("aria-disabled", String(done || s.act !== name));
+    setTargets();
+  };
+
+  const enter = (index, { motion = "gather", announce = true } = {}) => {
+    step = index;
+    done = false;
+    const s = STEPS[step];
+    shown = step;
+    el.text.textContent = s.text;
+    el.sub.textContent = s.sub;
+    clearLit();
+    showToast(null);
+    renderSidebar(s.from, motion);
+    renderNet(s.from.taught, s.capBefore);
+    updateChrome();
+    if (!reduced && announce) el.prompt.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: EASE });
+    if (announce) say(`Step ${step + 1} of ${STEPS.length}. ${s.text} ${s.sub}${s.alt ? ` Or press ${s.alt}.` : ""}`);
+    if (announce && s.act === "reset") reveal();
+  };
+
+  const perform = async () => {
+    if (busy || done || shown === "end") return;
+    busy = true;
+    const s = STEPS[step];
+    const keepFocus = document.activeElement === el.alt;
+    if (s.act === "cleanup") {
+      tools.cleanup.classList.add("working");
+      if (s.to.taught && narrowQuery.matches) {
+        // A phone shows the filing first, then the lines that did it.
+        renderSidebar(s.to, s.motion);
+        await wait(520);
+        await reveal();
+        light(["wb", "chicken"], 0);
+        light(["chicken", "pasta"], 380);
+      } else if (s.to.taught) {
+        light(["wb", "chicken"], 0);
+        light(["chicken", "pasta"], 380);
+        await wait(520);
+        renderSidebar(s.to, s.motion);
+      } else {
+        await wait(160);
+        renderSidebar(s.to, s.motion);
+      }
+      setTimeout(() => tools.cleanup.classList.remove("working"), reduced ? 200 : 700);
+    } else if (s.act === "file") {
+      renderSidebar(s.to, "gather");
+      await wait(260);
+      await reveal();
+      renderNet(true);
+    } else if (s.act === "clear") {
+      renderSidebar(s.to, "sweep");
+    } else if (s.act === "reset") {
+      renderNet(false);
+    }
+    done = true;
+    showToast(s.toast);
+    renderNet(s.to.taught, s.capAfter);
+    updateChrome();
+    if (!reduced) el.payoff.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: EASE });
+    say(s.payoff);
+    if (keepFocus || !document.activeElement || document.activeElement === document.body || document.activeElement.getAttribute("aria-disabled") === "true") el.next.focus();
+    busy = false;
+  };
+
+  const undo = () => {
+    if (!done || busy) return;
+    const s = STEPS[step];
+    done = false;
+    clearLit();
+    showToast(null);
+    renderSidebar(s.from, "return");
+    renderNet(s.from.taught, s.capBefore);
+    updateChrome();
+    say(`Undone. ${s.text}`);
+    (s.alt ? el.alt : tools[s.act])?.focus();
+  };
+
+  const finish = () => {
+    shown = "end";
+    done = true;
+    demo.classList.add("ended");
+    el.finale.hidden = false;
+    el.count.textContent = "All done";
+    el.dots.forEach(dot => { dot.classList.add("done"); dot.classList.remove("now"); });
+    el.foot.hidden = true;
+    setTargets();
+    if (!reduced) el.finale.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: EASE });
+    el.finale.focus({ preventScroll: true });
+    if (demo.getBoundingClientRect().top < 0) demo.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
+    say("That's Lima. Download it for your Mac, or try the demo again.");
+  };
+
+  const restart = () => {
+    demo.classList.remove("ended");
+    el.finale.hidden = true;
+    el.foot.hidden = false;
+    renderSidebar(S0, "instant");
+    enter(0, { motion: "instant" });
+    el.prompt.focus({ preventScroll: true });
+  };
+
+  const next = () => {
+    if (busy) return;
+    if (step === STEPS.length - 1) { finish(); return; }
+    enter(step + 1);
+  };
+  const back = () => { if (!busy && step > 0) enter(step - 1, { motion: "return" }); };
+
+  /* ── Input ────────────────────────────────────────────────────────── */
+  // Pressing a sidebar control that isn't this step's nudges the prompt.
+  const nudge = () => {
     if (reduced) return;
-    for (const cell of $$(".learned b", story)) { cell.dataset.value ??= cell.textContent; cell.textContent = "0.00"; }
+    el.text.animate([{ transform: "none" }, { transform: "translateX(-3px)" }, { transform: "translateX(3px)" }, { transform: "none" }], { duration: 260, easing: "ease-in-out" });
   };
-  const settleReadouts = step => {
-    for (const cell of $$(".learned b", step)) if (cell.dataset.value != null && !cell.dataset.counting) cell.textContent = cell.dataset.value;
-  };
-  const countUp = step => {
-    if (reduced || !step) return;
-    $$(".learned b", step).forEach((cell, i) => {
-      const target = Number(cell.dataset.value ?? (cell.dataset.value = cell.textContent));
-      const start = performance.now() + i * 150;
-      cell.dataset.counting = "";
-      const tick = now => {
-        const k = ease((now - start) / 700);
-        cell.textContent = (target * k).toFixed(2);
-        if (k < 1) requestAnimationFrame(tick); else delete cell.dataset.counting;
-      };
-      cell.textContent = "0.00";
-      requestAnimationFrame(tick);
-    });
-  };
+  demo.addEventListener("click", event => {
+    const target = event.target.closest("[data-act], [data-next], [data-back], [data-skip], [data-restart], [data-alt]");
+    if (!target) return;
+    if (target.matches("[data-next]")) next();
+    else if (target.matches("[data-back]")) back();
+    else if (target.matches("[data-skip]")) finish();
+    else if (target.matches("[data-restart]")) restart();
+    else if (target.matches("[data-alt]")) perform();
+    else if (target.dataset.act === "undo") undo();
+    else if (shown !== "end" && !done && STEPS[step].act === target.dataset.act) perform();
+    else nudge();
+  });
 
-  const goTo = n => {
-    const target = mode === "stage" ? $(".step-copy", steps[n]) : ($(".board", steps[n]) ?? steps[n]);
-    const offset = mode === "stage" ? innerHeight * .4 - Math.min(target.offsetHeight, innerHeight * .5) / 2 : 84;
-    scrollTo({ top: target.getBoundingClientRect().top + scrollY - offset, behavior: reduced ? "auto" : "smooth" });
+  // Drag "Chicken pasta bake" onto Cooking. A tap does the same on touch.
+  let held = null;
+  el.sb.addEventListener("pointerdown", event => {
+    const node = event.target.closest(".row.draggable");
+    if (!node || busy || done || event.button > 0) return;
+    held = { node, x: event.clientX, y: event.clientY, moved: false, id: event.pointerId };
+    try { node.setPointerCapture(event.pointerId); } catch {}
+    event.preventDefault();
+  });
+  const overCooking = (x, y) => {
+    const r = $('.row[data-key="f:cooking"]', demo).getBoundingClientRect();
+    return x >= r.left - 8 && x <= r.right + 8 && y >= r.top - 10 && y <= r.bottom + 10;
   };
-
-  // What the window's own controls do.
-  function act(board, name, el) {
-    const at = board.step;
-    if (name === "cleanup") {
-      if (at === 0 || at === 2) goTo(at + 1);
-      else board.show({ ...board.spec, working: false, sb: { ...board.spec.sb, flash: [] }, toast: { title: "Already tidy" } }, { enter: true });
-    } else if (name === "clear") {
-      if (at < 4) goTo(4);
-      else board.show({ ...board.spec, working: false, sb: { ...board.spec.sb, flash: [] }, toast: { title: "No temporary tabs to clear" } }, { enter: true });
-    } else if (name === "move") {
-      goTo(2);
-    } else if (name === "undo") {
-      const back = board.spec?.toast?.undo;
-      if (back == null) return;
-      board.show(typeof back === "number" ? { ...STEPS[back], toast: null } : EXTRA[back], { animate: true });
-    } else if (name === "restore") {
-      board.show(EXTRA.restored, { animate: true });
-    } else if (name === "forget") {
-      const li = el.closest("li");
-      li.dataset.gone = "";
-      board.net.forget(li.dataset.edge);
-    } else if (name === "reset") {
-      for (const li of $$("[data-forget] li", board.root)) li.dataset.gone = "";
-      board.net.forget("*");
+  el.sb.addEventListener("pointermove", event => {
+    if (!held || event.pointerId !== held.id) return;
+    const dx = event.clientX - held.x;
+    const dy = event.clientY - held.y;
+    if (!held.moved && Math.hypot(dx, dy) < 4) return;
+    if (!held.moved) { held.moved = true; held.node.classList.add("lifted"); }
+    held.node.style.transform = `translate(${dx}px, ${dy}px) scale(1.02)`;
+    $('.row[data-key="f:cooking"]', demo).classList.toggle("drop-over", overCooking(event.clientX, event.clientY));
+  });
+  const drop = event => {
+    if (!held || event.pointerId !== held.id) return;
+    const { node, moved } = held;
+    const hit = !moved || (event.type === "pointerup" && overCooking(event.clientX, event.clientY));
+    $('.row[data-key="f:cooking"]', demo).classList.remove("drop-over");
+    if (hit) {
+      // The sidebar reads the lifted position before it lets go, so the tab
+      // glides from under the pointer into Cooking.
+      perform().then(() => { held = null; });
+      return;
     }
-  }
-
-  for (const button of $$("[data-go]", story)) button.addEventListener("click", () => goTo(Number(button.dataset.go)));
-
-  // Pinned: the chapter whose top has passed the middle of the screen is on.
-  const pick = () => {
-    if (mode !== "stage") return;
-    const line = innerHeight * .62;
-    let index = 0;
-    steps.forEach((step, i) => {
-      const copy = $(".step-copy", step).getBoundingClientRect();
-      if (copy.top + Math.min(copy.height, innerHeight * .5) / 2 <= line) index = i;
-    });
-    if (index === active) return;
-    for (const step of steps) step.toggleAttribute("data-active", Number(step.dataset.step) === index);
-    const from = active;
-    active = index;
-    play(stage, from, index, from >= 0);
+    const from = node.style.transform;
+    node.style.transform = "";
+    node.classList.remove("lifted");
+    if (!reduced) node.animate([{ transform: from }, { transform: "none" }], { duration: 220, easing: EASE });
+    held = null;
   };
-  let queued = false;
-  addEventListener("scroll", () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; pick(); }); } }, { passive: true });
+  el.sb.addEventListener("pointerup", drop);
+  el.sb.addEventListener("pointercancel", drop);
 
-  // Storyboard: every chapter gets its own window and drawing. With motion,
-  // each plays from the chapter before when it scrolls into view.
-  const buildBoards = () => {
-    boards = steps.map((step, i) => {
-      const slot = $("[data-board]", step);
-      const copy = stageEl.cloneNode(true);
-      copy.removeAttribute("data-stage");
-      copy.setAttribute("aria-hidden", "true");
-      for (const control of $$("button", copy)) control.tabIndex = -1;
-      slot.append(copy);
-      const board = new Board(copy, i);
-      return board;
-    });
-    const seen = new IntersectionObserver(entries => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        const i = boards.findIndex(board => board.root.parentElement === entry.target);
-        const board = boards[i];
-        seen.unobserve(entry.target);
-        if (!reduced && i > 0) play(board, i - 1, i, true);
-      }
-    }, { threshold: .45 });
-    boards.forEach((board, i) => {
-      board.step = reduced || i === 0 ? i : i - 1;
-      board.show(STEPS[board.step], { animate: false });
-      if (!reduced && i > 0) seen.observe(board.root.parentElement);
-    });
-  };
+  // Undo with ⌘Z / Ctrl+Z while the demo has focus, like Lima's toast.
+  demo.addEventListener("keydown", event => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z" && done && shown !== "end") { event.preventDefault(); undo(); }
+  });
 
-  const choose = () => {
-    const next = wideQuery.matches && !reduced ? "stage" : "board";
-    if (next === mode) return;
-    mode = next;
-    document.documentElement.dataset.mode = mode;
-    if (mode === "board") {
-      if (!boards) buildBoards();
-      else boards.forEach((board, i) => board.show(STEPS[i], { animate: false }));
-    } else {
-      active = -1;
-      requestAnimationFrame(pick);
-    }
-  };
-
-  const finale = $("[data-finale]");
-  if (finale) {
-    const net = new Net($(".net", finale), $("[data-count]", finale), $("[data-count-word]", finale));
-    const whole = STEPS[STEPS.length - 1].net;
-    if (reduced) net.set({ ...whole }, false);
-    else {
-      net.set({ ...whole, w: {}, boundary: false, out: [] }, false);
-      const seen = new IntersectionObserver(entries => {
-        if (!entries.some(entry => entry.isIntersecting)) return;
-        seen.disconnect();
-        net.set({ ...whole, learn: Object.keys(whole.w) }, true);
-      }, { threshold: .5 });
-      seen.observe(finale);
-    }
-  }
-
-  zeroReadouts();
-  stage.step = 0;
-  stage.show(STEPS[0], { animate: false });
-  choose();
-  wideQuery.addEventListener("change", choose);
-  reducedQuery.addEventListener("change", () => { reduced = reducedQuery.matches; choose(); });
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { readPalette(); for (const net of nets) net.draw(); });
+  renderSidebar(S0, "instant");
+  enter(0, { motion: "instant", announce: false });
 })();

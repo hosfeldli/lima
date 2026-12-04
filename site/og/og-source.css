@@ -1,28 +1,18 @@
-/* The 1200 × 630 share image (site/public/og.png): the hero's headline and
-   the drawing after one tab was filed. Rendered with Lima's engine. */
+/* The 1200 × 630 share image (site/public/og.png): the home page's promise
+   beside the end of Try Lima's step 3, the Cooking folder and the lines
+   that filed it. Rendered with Lima's engine (light). */
 body.og { margin: 0; width: 1200px; background: #ffffff; color-scheme: light; }
-.og-card { display: grid; grid-template-columns: 1fr 520px; gap: 48px; align-items: center; box-sizing: border-box; width: 1200px; height: 630px; padding: 0 64px 0 72px; background: #fff; }
+.og-card { display: grid; grid-template-columns: 1fr 560px; gap: 40px; align-items: center; box-sizing: border-box; width: 1200px; height: 630px; padding: 0 56px 0 72px; background: #fff; }
 .og-brand { display: flex; align-items: center; gap: 12px; margin: 0 0 30px; font: 700 28px/1 var(--display); color: #222428; }
-.og h1 { margin: 0; font-size: 132px; line-height: .88; font-weight: 800; letter-spacing: -.045em; color: #222428; }
-.og-sub { margin: 30px 0 0; font-size: 27px; line-height: 1.35; color: #4f545c; max-width: 24ch; }
-.og-side.sheet { display: grid; gap: 14px; padding: 26px 26px 24px; grid-template-rows: auto auto; }
-.og-net { width: 100%; height: auto; display: block; font-family: var(--sans); }
-.og-net .band { fill: #f7f8fa; stroke: #e2e4e8; }
-.og-net .band.dash { fill: none; stroke: #666b73; stroke-dasharray: 3 4; opacity: .55; }
-.og-net .band-t { font-size: 14px; font-weight: 600; fill: #4f545c; }
-.og-net .band-t.m { fill: #666b73; opacity: .7; }
-.og-net .ghost path { fill: none; stroke: #666b73; stroke-dasharray: 2 5; opacity: .55; }
-.og-net .lime path { fill: none; stroke: #7c9a2e; stroke-width: 4; stroke-linecap: round; opacity: .8; }
-.og-net .rule { stroke: #222428; stroke-width: 2; }
-.og-net .rule-bg { fill: #fbfbfc; }
-.og-net .rule-t { font-size: 12px; font-weight: 600; fill: #222428; text-anchor: middle; }
-.og-net .in circle { fill: #fbfbfc; stroke: #222428; stroke-width: 1.6; }
-.og-net .in.on circle { fill: #7c9a2e; stroke: #4a601a; }
-.og-net .out { fill: #fbfbfc; stroke: #222428; stroke-width: 1.6; }
-.og-net .out.on { fill: #7c9a2e; stroke: #4a601a; }
-.og-net .lab text { font-size: 15px; font-weight: 550; fill: #222428; text-anchor: end; }
-.og-net .lab text.m { fill: #4f545c; }
-.og-net .lab.r text { text-anchor: start; fill: #4f545c; }
-.og-net .lab.r text.b { font-weight: 700; fill: #222428; }
-.og-side .toast { justify-self: start; min-width: 280px; font-size: 15px; }
-.og-undo { display: inline-flex; align-items: center; }
+.og h1 { margin: 0; font-size: 70px; line-height: 1; font-weight: 800; letter-spacing: -.04em; color: #222428; }
+.og-sub { margin: 28px 0 0; font-size: 25px; line-height: 1.35; color: #4f545c; max-width: 26ch; }
+.og-demo { display: grid; grid-template-columns: 236px 1fr; align-items: center; height: 420px; border: 1px solid #e2e4e8; border-radius: 16px; overflow: hidden; box-shadow: 0 12px 32px rgb(20 24 30 / .1), 0 1px 3px rgb(20 24 30 / .06); }
+.og .og-sb { height: 420px; padding: 14px 8px 60px; }
+.og .og-sb .sb-head { margin-top: 8px; }
+.og .og-net { width: 100%; height: auto; max-height: none; padding: 0 10px 0 6px; }
+.og .og-toast { bottom: 12px; }
+.og .og-toast .toast-undo { display: inline-grid; place-items: center; }
+.og .net-svg .edge { stroke-dashoffset: 0; transition: none; }
+.og .net-svg .node.in { opacity: 1; transform: none; }
+.og .net-svg .node text { font-size: 12.5px; }
+.og .net-svg .node.out text { font-size: 14px; }
