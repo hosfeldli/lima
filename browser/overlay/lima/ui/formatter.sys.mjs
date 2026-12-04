@@ -697,8 +697,9 @@ export function diffLines(before, after) {
   let i = 0, j = 0;
   while (i < n || j < m) {
     if (i < n && j < m && a[start + i] === b[start + j]) { out.push({ op: "same", text: a[start + i] }); i++; j++; }
-    else if (j < m && (i >= n || table[i * width + j + 1] >= table[(i + 1) * width + j])) { out.push({ op: "add", text: b[start + j] }); j++; }
-    else { out.push({ op: "remove", text: a[start + i] }); i++; }
+    // Removed lines come before what replaced them, as in a unified diff.
+    else if (i < n && (j >= m || table[(i + 1) * width + j] >= table[i * width + j + 1])) { out.push({ op: "remove", text: a[start + i] }); i++; }
+    else { out.push({ op: "add", text: b[start + j] }); j++; }
   }
   out.push(...a.slice(endA).map(text => ({ op: "same", text })));
   return out;

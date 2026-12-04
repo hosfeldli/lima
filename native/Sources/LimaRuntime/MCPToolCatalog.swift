@@ -747,10 +747,18 @@ extension MCPTools {
 
     static let transformTool = MCPToolDefinition(
         name: "utils_transform_text", title: "Transform text",
-        description: "Lima's formatter, offline: format or validate JSON, XML, HTML or SQL (never run), convert JSON and YAML, read CSV as a table, compare two texts, change case (camel, snake, kebab, title…), clean whitespace, sort or dedupe lines, test a regular expression, Base64 and URL encoding, inspect or clean a link, SHA-256/SHA-1/MD5 hashes, a QR code (as SVG), text statistics, and Unix timestamps. Needs a Lima window open.",
+        description: "Lima's offline text tools: format or validate JSON, XML, HTML or SQL (never run), JSON and YAML, CSV as a table, diffs, case, whitespace, sorting, duplicates, regular expressions, Base64, URLs and links, hashes, QR codes (SVG), word counts and Unix timestamps. Needs a Lima window open.",
         properties: ["transform": string("Which transform to run.", transforms),
                      "input": string("The text to transform.", maxLength: 2_000_000),
-                     "options": .object(["type": .string("object"), "description": .string("Options for the transform: diff takes \"other\" (the changed text); case takes \"style\" (camel, pascal, snake, kebab, constant, dot, title, sentence, upper, lower); regex takes \"pattern\", \"flags\" and optional \"replace\"; sort-lines takes \"order\" (az, za, length, reverse) and \"unique\"; json-format takes \"sortKeys\" and \"indent\"; csv-table takes \"header\".")])],
+                     "other": string("diff only: the changed text to compare the input with.", maxLength: 2_000_000),
+                     "style": string("case only: the case to convert to.", ["camel", "pascal", "snake", "kebab", "constant", "dot", "title", "sentence", "upper", "lower"]),
+                     "pattern": string("regex only: the regular expression, without slashes.", maxLength: 2_000),
+                     "flags": string("regex only: flags such as i, m, s or u.", maxLength: 6),
+                     "replace": string("regex only: replace each match with this ($1 for a group) and return the new text.", maxLength: 10_000),
+                     "order": string("sort-lines only: the order.", ["az", "za", "length", "reverse"]),
+                     "unique": boolean("sort-lines only: also remove duplicate lines.", default: false),
+                     "ignore_case": boolean("dedupe-lines only: treat lines differing only in case as duplicates.", default: false),
+                     "header": boolean("csv-table only: the first row holds column names.", default: true)],
         required: ["transform", "input"], hints: .read,
         output: out(["title": type("string", nullable: true), "text": type("string"),
                      "table": .object(["type": .array([.string("object"), .string("null")])]), "svg": type("string", nullable: true)], required: ["text"])
@@ -759,8 +767,13 @@ extension MCPTools {
         guard transforms.contains(transform) else { throw BridgeError(.badRequest, "Unknown transform “\(transform)”. Use one of: \(transforms.joined(separator: ", ")).") }
         call.target = transform
         try await call.require(.utilities, "use a utility")
+        // Options go to the engine under its own names.
+        let names = ["other": "other", "style": "style", "pattern": "pattern", "flags": "flags", "replace": "replace", "order": "order",
+                     "unique": "unique", "ignore_case": "ignoreCase", "header": "header"]
+        var options: [String: JSONValue] = [:]
+        for (key, name) in names { if let value = call.arguments[key] { options[name] = value } }
         let result = try await call.browser("utils.transform", ["transform": .string(transform), "input": call.arguments["input"] ?? .string(""),
-                                                                "options": call.arguments["options"] ?? .object([:])])
+                                                                "options": .object(options)])
         var structured: [String: JSONValue] = ["title": result["title"] ?? .null, "text": result["text"] ?? .string("")]
         if let table = result["table"] { structured["table"] = table }
         if let svg = result["svg"] { structured["svg"] = svg }

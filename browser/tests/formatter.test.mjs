@@ -86,8 +86,8 @@ test("CSV reads quotes, newlines in fields and other delimiters", () => {
 
 test("diffs mark added and removed lines", () => {
   const lines = diffLines("a\nb\nc\nd", "a\nB\nc\nd\ne");
-  assert.deepEqual(lines.map(line => line.op), ["same", "add", "remove", "same", "same", "add"]);
-  assert.equal(unifiedDiff(lines, 0), "+ B\n- b\n⋯\n+ e");
+  assert.deepEqual(lines.map(line => line.op), ["same", "remove", "add", "same", "same", "add"]);
+  assert.equal(unifiedDiff(lines, 0), "- b\n+ B\n⋯\n+ e");
   assert.equal(runTransform("diff", "same", { other: "same" }).title, "No differences");
   assert.equal(runTransform("diff", "a\nb", { other: "a\nc" }).title, "1 added · 1 removed");
 });

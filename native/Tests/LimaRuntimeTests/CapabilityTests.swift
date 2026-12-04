@@ -168,7 +168,7 @@ private final class SeenKinds: @unchecked Sendable {
     }
     let app = try await TestApp.connect(runtime)
     let (formatted, sheet) = try await app.quiet("utils_transform_text", ["transform": .string("case"), "input": .string("Hello world"),
-                                                                       "options": .object(["style": .string("snake")])])
+                                                                       "style": .string("snake")])
     #expect(sheet == nil, "utilities are allowed by default")
     #expect(TestApp.text(formatted).hasSuffix("hello_world"))
     #expect(formatted.result?["structuredContent"]?["text"]?.stringValue == "hello_world")
