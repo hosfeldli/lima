@@ -216,7 +216,7 @@
       if (!animate) { node.remove(); continue; }
       const out = reduced ? [{ opacity: 1 }, { opacity: 0 }] : motion === "sweep" ? [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-18px)" }]
         : [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(.94)" }];
-      node.animate(out, { duration: reduced ? 160 : motion === "sweep" ? 240 : 160, easing: EASE, fill: "both" })
+      node.animate(out, { duration: reduced ? 110 : motion === "sweep" ? 240 : 160, easing: EASE, fill: "both" })
         .finished.then(() => node.remove(), () => node.remove());
     }
 
@@ -227,16 +227,19 @@
     const staying = after.filter(key => first.has(key));
     const oldRank = new Map(firstOrder.filter(key => wanted.has(key)).map((key, i) => [key, i]));
     const newRank = new Map(staying.map((key, i) => [key, i]));
-    const passes = key => staying.reduce((n, other) => n + (other !== key
-      && Math.sign(oldRank.get(other) - oldRank.get(key)) !== Math.sign(newRank.get(other) - newRank.get(key)) ? 1 : 0), 0);
-    const crosses = key => passes(key) > 1;
+    const flips = (key, other) => other !== key
+      && Math.sign(oldRank.get(other) - oldRank.get(key)) !== Math.sign(newRank.get(other) - newRank.get(key));
     const moves = [...allRows().filter(node => first.has(node.dataset.key)).map(node => [node, first.get(node.dataset.key)]), [el.head, headFirst]]
       .map(([node, from]) => { const to = node.getBoundingClientRect(); return [node, from.left - to.left, from.top - to.top]; })
       .filter(([, dx, dy]) => Math.abs(dx) >= .5 || Math.abs(dy) >= .5);
     const css = getComputedStyle(document.documentElement);
     const raised = { bg: css.getPropertyValue("--bg").trim(), soft: css.getPropertyValue("--shadow-soft").trim(), lifted: css.getPropertyValue("--shadow").trim() };
+    // Of two rows that swap places, only the one that travels farther rises.
+    const travel = new Map(moves.map(([node, , dy]) => [node.dataset.key, Math.abs(dy)]));
+    const crosses = key => staying.some(other => flips(key, other) && (travel.get(other) || 0) < (travel.get(key) || 0));
     for (const [node, dx, dy] of moves) {
-      if (reduced) { node.animate([{ opacity: .4 }, { opacity: 1 }], { duration: 180, easing: EASE }); continue; }
+      // Reduce Motion: closing rows fade first, then moved rows appear in place.
+      if (reduced) { node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, delay: 100, easing: EASE, fill: "backwards" }); continue; }
       const lift = node === held?.node;
       const crossing = node !== el.head && (lift || crosses(node.dataset.key));
       const from = { transform: `translate(${dx}px, ${dy}px)${lift ? " scale(1.02)" : ""}`, easing: EASE };
@@ -405,6 +408,9 @@
     if (!parts) { el.toast.hidden = true; return; }
     el.toastText.replaceChildren(span("", parts[0]), ...(parts[1] ? [span("toast-more", ` · ${parts[1]}`)] : []));
     el.toast.hidden = false;
+    // On a phone the toast sits over the Tabs header, so it covers neither
+    // tabs nor the text you're reading.
+    el.toast.style.top = wideQuery.matches ? "" : `${el.head.offsetTop + 1}px`;
     if (!reduced) el.toast.animate([{ opacity: 0, transform: "translateY(8px) scale(.98)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: EASE });
   };
 
@@ -519,7 +525,7 @@
     }
     rewound = true;
     clearLit();
-    renderSidebar({ cooking: S4.cooking, temp: [LISBON, FORGE, "news"], taught: learnedNow() }, "gather");
+    renderSidebar({ cooking: S4.cooking, temp: [LISBON, FORGE, "news"], taught: learnedNow() }, "return");
     showToast(["5 tabs back from Rewind"]);
     lastToast = "rewind";
     $("[data-rewind-payoff]").classList.add("shown");
@@ -584,15 +590,16 @@
     ticking = true;
     requestAnimationFrame(() => {
       ticking = false;
-      drawThreads();
-      placeHint();
-      // On a phone the sidebar sticks above the text, so a chapter counts as
-      // passed once it slides up under the sidebar.
+      // Read everything first, then write. On a phone the sidebar sticks
+      // above the text, so a chapter counts as passed once it slides up
+      // under the sidebar.
       const sbBox = el.sb.getBoundingClientRect();
       const stuck = sbBox.top <= parseFloat(getComputedStyle(el.sb).top) + 1;
       const line = wideQuery.matches ? innerHeight * .5 : stuck ? sbBox.bottom + 24 : -Infinity;
       let reached = 0;
       chapters.forEach((ch, i) => { if (ch.getBoundingClientRect().top < line) reached = i; });
+      drawThreads();
+      placeHint();
       if (restarting && (scrollY < 8 || performance.now() > restarting)) restarting = 0;
       if (reached > stage && !restarting) catchUp(reached);
     });

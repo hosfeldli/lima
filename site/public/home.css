@@ -132,6 +132,7 @@
   opacity: 0; transform: translateX(6px); transition: opacity 360ms var(--ease), transform 360ms var(--ease), border-color 240ms var(--ease), background-color 240ms var(--ease);
 }
 .chips li.on { opacity: 1; transform: none; }
+.chips li:not(.on) { transition-delay: 0s !important; transition-duration: 240ms; }
 .chips li.lit { border-color: var(--signal-ink); background: var(--signal-fill); }
 /* The words and "Nothing yet." share one place, so nothing jumps. */
 .chips, .l-empty { grid-row: 3; grid-column: 1; }
@@ -256,7 +257,7 @@
   }
   .sb-top, .pinned, .sb-note { display: none; }
   .sb-head { margin-top: 4px; }
-  .sb .toast { top: calc(100% + 8px); bottom: auto; left: 12px; right: 12px; }
+  .sb .toast { top: 0; bottom: auto; left: 6px; right: 6px; min-height: 34px; }
   .sb-learned.on { display: flex; flex-wrap: wrap; gap: 5px; margin: 2px 0 4px 30px; }
   .sb-learned span { padding: 3px 6px; border-radius: 5px; border: 1px solid var(--border); background: var(--bg); font-size: 11.5px; line-height: 1.2; opacity: 0; transition: opacity 300ms var(--ease), border-color 240ms var(--ease), background-color 240ms var(--ease); }
   .sb-learned span.on { opacity: 1; }
