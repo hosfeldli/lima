@@ -16,7 +16,7 @@ struct SeededRandom: RandomNumberGenerator {
 
 /// An expression and the value it must have, built together.
 private func expression(_ random: inout SeededRandom, depth: Int = 0) -> (String, Double) {
-    if depth > 3 || Int.random(in: 0..<10, using: &random) < 3 {
+    if depth > 3 || (depth > 0 && Int.random(in: 0..<10, using: &random) < 3) {
         let value = Double(Int.random(in: 0...999, using: &random)) / [1.0, 1, 10, 100].randomElement(using: &random)!
         return (String(value), value)
     }
@@ -34,7 +34,8 @@ private func expression(_ random: inout SeededRandom, depth: Int = 0) -> (String
     var random = SeededRandom(state: 2026)
     for _ in 0..<2000 {
         let (text, expected) = expression(&random)
-        guard expected.isFinite, abs(expected) < 1e12 else { continue }
+        // The shared calculator answers sums, not a bare number, and reads up to 200 characters.
+        guard expected.isFinite, abs(expected) < 1e12, text.count <= 200 else { continue }
         let value = Calculator.evaluate(text)
         #expect(value != nil, "\(text)")
         if let value { #expect(abs(value - expected) <= 1e-9 * max(1, abs(expected)), "\(text) = \(value), expected \(expected)") }
