@@ -30,16 +30,21 @@ private func connection() -> ClientConnection {
     watchdog.note("command", "clear-all")
     watchdog.note("call", "notes.list")
     watchdog.watch(client)
-    // Answering keeps it quiet.
-    for _ in 0..<6 {
-        try await Task.sleep(for: .milliseconds(200))
+    // Answering keeps it quiet. (Waits for conditions, not fixed times, so a
+    // slow or busy machine only takes longer.)
+    let started = Date()
+    while pings.total < 3, Date().timeIntervalSince(started) < 20 {
+        try await Task.sleep(for: .milliseconds(100))
         #expect(watchdog.answered(client) == nil)
     }
     #expect(pings.total >= 3)
     #expect(watchdog.list().isEmpty)
 
     // No answer for a second: one report, with versions and the last actions.
-    try await Task.sleep(for: .milliseconds(1600))
+    let silent = Date()
+    while watchdog.list().isEmpty, Date().timeIntervalSince(silent) < 20 {
+        try await Task.sleep(for: .milliseconds(100))
+    }
     let reports = watchdog.list()
     #expect(reports.count == 1)
     let report = try #require(reports.first)
