@@ -397,7 +397,7 @@ class Panel {
     this.input.setAttribute("aria-expanded", "false");
     this.setContext(null);
     this.suggester?.stop();
-    // Opened with a global shortcut (⌘Space, ⌥⌘V) from another app: Escape goes back there.
+    // Opened with a global shortcut (⌘Space, ⌃⌘V) from another app: Escape goes back there.
     if (this.summoned && restoreFocus) { this.summoned = false; lazy.LimaBridge.request("system.activatePrevious").catch(() => {}); return; }
     this.summoned = false;
     // Back to where Search was opened from.
@@ -735,7 +735,7 @@ class Panel {
 
   // MARK: Clipboard
 
-  /** @clipboard (⌥⌘V): what you copied, newest first, pinned on top. */
+  /** @clipboard (⌃⌘V): what you copied, newest first, pinned on top. */
   async clipboardQuery(text, generation) {
     const kinds = [[null, "All"], ["text", "Text"], ["link", "Links"], ["image", "Images"], ["code", "Code"]];
     this.scopeHint.hidden = false;
@@ -775,7 +775,7 @@ class Panel {
     this.paint();
   }
 
-  /** ↩ on a clipboard item: pasted into the app you came from (⌥⌘V), or
+  /** ↩ on a clipboard item: pasted into the app you came from (⌃⌘V), or
    * copied (inside Lima). */
   async useClip(entry, { plain = false } = {}) {
     if (this.summoned) {
@@ -1664,20 +1664,6 @@ function summonWindow() {
   return usable(front) ? front : [...Services.wm.getEnumerator("navigator:browser")].find(usable);
 }
 
-/** Runs the browser's own <key> for these keys (Zen's, or yours from
- * about:keyboard), as if the global shortcut hadn't taken them. */
-export function runZenKey(win, letter, modifiers) {
-  const wanted = modifiers.split(",").sort().join(",");
-  const key = [...win.document.querySelectorAll("key")].find(node => (node.getAttribute("key") ?? "").toUpperCase() === letter &&
-    (node.getAttribute("modifiers") ?? "").split(/[,\s]+/).filter(Boolean).sort().join(",") === wanted && !node.hasAttribute("disabled"));
-  const command = key?.getAttribute("command");
-  const target = command ? win.document.getElementById(command) : key;
-  if (!target) return false;
-  if (command) target.doCommand();
-  else key.dispatchEvent(new win.Event("command"));
-  return true;
-}
-
 /** ⌘K → Scan Text on Screen, the sidebar's More menu and ⇧⌘2 anywhere:
  * you drag over part of the screen and Lima reads the text there, on this
  * Mac. The first time, it explains Screen Recording before macOS asks. */
@@ -1839,8 +1825,6 @@ export const LimaSearchPanel = {
 
   /** A global shortcut you pressed (the runtime's `ui.*Open` events). */
   summon(win, { event, data } = {}) {
-    // ⌥⌘V pressed in Lima itself: the keys stay Zen's (split view).
-    if (event === "ui.clipboardOpen" && data?.limaFront && runZenKey(win, "V", "accel,alt")) return "zen";
     lazy.LimaFocusGuard.permit();
     win.focus();
     if (event === "ui.extractOpen") {
@@ -1883,7 +1867,7 @@ export const LimaSearchPanel = {
       }
     }
     // Lima's global shortcuts (the runtime's shortcut helper), handled in
-    // the front Lima window: ⌘Space opens Lima Search, ⌥⌘V clipboard
+    // the front Lima window: ⌘Space opens Lima Search, ⌃⌘V clipboard
     // history and ⇧⌘2 reads text from the screen. You pressed a Lima
     // shortcut, so its window may come forward (LimaFocusGuard).
     if (!win.limaClipboardListener && !lazy.PrivateBrowsingUtils.isWindowPrivate(win)) {

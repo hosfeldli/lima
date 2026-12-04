@@ -84,7 +84,7 @@ condensed to its items.
 - [ ] Icon: show the four candidates (and "l.") side by side and let Liam choose before 6.1
 - [ ] MCP: tie each app's sign-off to the calling program's code signature (genuine Claude, Codex, OpenCode, Cursor); unsigned callers ask once per session
 - [ ] Google sign-in (OAuth) with a client Liam registers, so badges and Today work without Gmail/Calendar tabs open; keep tab reading as the fallback
-- [ ] Clipboard history on ⌃⌘V everywhere (Lima and other apps); help, ⌘K and Settings updated
+- [x] Clipboard history on ⌃⌘V everywhere (Lima and other apps); help, ⌘K and Settings updated: helper hotkey and `lima-key-clipboard`; ⌥⌘V is Zen's again
 - [ ] Work through every area of the roadmap review, in rounds
 - [x] Remove or rewrite the stale `browser/tests/sidebar-bench.py` (calls the retired workspace.create): rewritten as `startup_bench.py` (cold start, restored session with N tabs and folders, idle CPU); nothing else measured these
 - [ ] Physical-Mac checks: calls, ⌘Space bringing Lima forward, Screen Recording and Touch ID prompts, Dock animation, real Spotify/Apple Music tempo

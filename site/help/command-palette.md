@@ -28,7 +28,7 @@ macOS uses ⌘Space for Spotlight. While it does, macOS keeps the shortcut for S
 ## Paste as plain text (⇧⌘V)
 Press **⇧⌘V** to paste what you copied as plain text, on any page and in Lima's own fields. Lima removes formatting, Markdown (`**bold**`, `# headings`, `[links](…)`, list markers), invisible characters such as zero-width spaces, and odd spacing, and joins lines that were wrapped in the middle of a sentence. In a one-line field, everything goes on one line. Undo takes it back. A site with its own ⇧⌘V keeps it.
 
-Clipboard history, when it's on, opens with **⌥⌘V** in any app. In Lima itself, ⌥⌘V stays Zen's vertical split; open clipboard history with `@clipboard` in Search or **Clipboard History** in ⌘K.
+Clipboard history opens with **⌃⌘V**: in Lima, and in any app while it's on. You can also type `@clipboard` in Search or choose **Clipboard History** in ⌘K. **⇧⌘V** pastes as plain text, and **⌥⌘V** is Zen's vertical split view.
 
 ## Scan text on screen (⇧⌘2)
 Choose **Scan Text on Screen** in ⌘K or the sidebar's **More** menu, or press **⇧⌘2** in any app, then drag over any part of the screen. Lima reads the text there, on your Mac, and shows it in a small card with **Copy** and **Save to Notebook**. **More…** shows tables, links, QR codes and numbers it found.
