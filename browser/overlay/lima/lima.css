@@ -1809,8 +1809,8 @@
 @media (prefers-reduced-motion: reduce) {
   :root[lima-window] :is(#navigator-toolbox, #lima-dock, #lima-toasts, #lima-search, #lima-copied, #lima-emoji, #lima-lock,
     #lima-mini-hint, #lima-censor-indicator, .zen-glance-sidebar-container) :is(*, *::before, *::after) {
+    /* Delays stay: the loading ring still waits 400 ms so fast loads don't flash. */
     animation-duration: 1ms !important;
-    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-property: opacity, color, background-color, border-color, box-shadow, outline-color !important;
   }

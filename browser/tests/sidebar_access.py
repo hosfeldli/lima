@@ -79,6 +79,15 @@ run(async () => {
   await wait(200);
   const style = getComputedStyle(button);
   out.ring = (style.boxShadow !== "none" || (style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0)) ? button.className || button.id : null;
+  button.blur();
+  // Empty state: with no temporary tabs, the Tabs header takes no space.
+  const header = () => [...document.querySelectorAll(".pinned-tabs-container-separator[lima-tabs-bar]")].find(node => node.closest("zen-workspace[active]")) ?? document.querySelector(".pinned-tabs-container-separator[lima-tabs-bar]");
+  out.headerWithTabs = Math.round(header()?.getBoundingClientRect().height ?? 0);
+  const keep = gBrowser.tabs.find(tab => tab.group === folder);
+  gBrowser.selectedTab = keep;
+  gBrowser.removeTabs(gBrowser.tabs.filter(tab => !tab.group?.isZenFolder && !tab.hasAttribute("zen-empty-tab") && !tab.pinned), { animate: false });
+  await wait(800);
+  out.headerEmpty = Math.round(header()?.getBoundingClientRect().height ?? 0);
   return out;
 });
 """
@@ -104,6 +113,8 @@ def main(app):
                 problems.append(f"arrow keys didn't move through the rows: {visited}")
             if not (result.get("arrowOpens") and result.get("returnToggles")):
                 problems.append("an arrow didn't open the next tab, or Return didn't open or close a folder")
+            if not (result.get("headerWithTabs", 0) > 0 and result.get("headerEmpty") == 0):
+                problems.append(f"the Tabs header should take no space with no temporary tabs: {result}")
             if not result.get("ring"):
                 problems.append("no focus ring on a keyboard-focused control")
             if problems:
