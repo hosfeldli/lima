@@ -35,7 +35,7 @@ Notes, the timeline and clipboard history are encrypted with a key that only you
 - **Open-Meteo** gets the place you chose for Today's weather, rounded to about a kilometre, when Today shows it (see [Today, Gmail and Calendar](/help/today-and-google)). No place, no request.
 - **Google** gets nothing from Lima. With the Google connection on, Lima only reads what your open Gmail and Calendar tabs already show.
 - **The European Central Bank** is asked for its public exchange rates only when you type something that looks like money.
-- **Update checks** download Lima's signed updates without sending anything that identifies you.
+- **Update checks** download Lima's signed updates, including new ad-blocking lists, without sending anything that identifies you.
 - **Apps you connect** get only what you allowed when you signed off for them: they read, and create or edit notes, canvases and research boards, but never control the browser (see [Connect an AI app](/help/connect-an-ai-app)).
 
 ## Lock Lima with a PIN
@@ -60,6 +60,14 @@ Settings → **Privacy & Security** → **Site permissions** lists every site yo
 **New sites** sets what every site gets until you choose: camera, microphone, notifications and location (Ask or Block), autoplay, and tracking protection (Standard or Strict). Standard blocks known trackers and keeps each site's cookies to that site; Strict blocks more and can break some sites.
 
 The site panel, at the end of the address field, has **All Site Permissions…** and **Forget This Site…**. Forget clears that site's cookies, storage and caches, so you're signed out there; History and permissions stay. Under **Advanced**, **Sites storing data** lists them all, largest first, each with **Forget…**.
+
+## Ad blocking
+Lima blocks ads and trackers before they load, and hides the empty space they leave. It's on from the start. It uses uBlock Origin, built into Lima, with EasyList, EasyPrivacy and its other standard lists; everything runs on your Mac.
+
+- **One site:** click the site panel at the end of the address field. It says how many ads it blocked on the page, like **Ads blocked: 14**. Turn the switch off if something on that site doesn't work; the page reloads with its ads, and the site joins the allow list.
+- **Settings:** Settings → **Privacy & Security** → **Ad blocking** has the switch for everything, which lists to use (ads, trackers, malware and scam sites, ad servers), and **Sites where ads aren't blocked**, one per line.
+- **Calls, sign-in and payment pages** keep working: Lima checks Google, Apple and Microsoft sign-in, Stripe, PayPal, Apple Pay, Google Pay, Meet, Zoom, Teams, Slack and more with it on before every release.
+- **Updates:** new lists come with Lima's own updates. uBlock Origin never downloads anything by itself.
 
 ## Blocked sites
 Add sites to **Blocked sites** (Privacy & Security → Advanced), one per line. Lima shows a Blocked page instead of them and their subdomains, with **Allow for 15 Minutes** and **Allow for Today**. Those exceptions end when you quit Lima. The list is empty until you add a site.

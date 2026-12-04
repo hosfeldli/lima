@@ -439,6 +439,13 @@ export class LimaParent extends JSWindowActorParent {
         const { LimaPrivacy } = ChromeUtils.importESModule("resource://lima/LimaPrivacy.sys.mjs");
         return LimaPrivacy.handle(payload);
       }
+      // Settings → Privacy & Security → Ad blocking (LimaAdBlock).
+      case "adBlock": {
+        if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open Lima Settings → Privacy & Security.");
+        const { LimaAdBlock } = ChromeUtils.importESModule("resource://lima/LimaAdBlock.sys.mjs");
+        const change = payload && typeof payload === "object" ? payload : {};
+        return Object.keys(change).length ? LimaAdBlock.update(change) : LimaAdBlock.status();
+      }
       // Settings → Data & Backup: what each kind of data holds, and deleting
       // one kind (the browser's own caches here; the runtime's in data.*).
       case "browserData": {

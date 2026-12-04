@@ -7,7 +7,9 @@ the binding and that no Lima keydown listener swallows it. Commands are caught
 in the capture phase, so nothing actually prints, saves or opens a window.
 Then ⌘L, Esc, Return, ⌥Return and ⌘T are exercised for real against a
 loopback page, the menu bar is checked, and both context menus must keep
-Lima's items together at the bottom, at most three.
+Lima's items together at the bottom, at most three. Last, with ad blocking
+on (uBlock Origin, built in and on by default), sign-in and payment pages
+load every script and frame they need (adblock_pages).
 """
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -17,6 +19,8 @@ import tempfile
 import threading
 
 from lima_fixture import Lima, run_script
+import adblock_pages
+from adblock_pages import ProviderPages, check_pages
 
 
 PAGES = {
@@ -304,8 +308,9 @@ def main(app):
     with tempfile.TemporaryDirectory(prefix="lima-parity-", dir="/tmp") as directory:
         root = Path(directory)
         lima = Lima(app, root)
-        with ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
+        with ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server, ThreadingHTTPServer(("127.0.0.1", 0), ProviderPages) as providers:
             threading.Thread(target=server.serve_forever, daemon=True).start()
+            threading.Thread(target=providers.serve_forever, daemon=True).start()
             origin = f"http://127.0.0.1:{server.server_port}"
             try:
                 lima.start()
@@ -343,15 +348,23 @@ def main(app):
                     raise RuntimeError(f"tab menu on a web page lacks Save to Notebook ({tab_ids})")
                 if "context_closeTab" not in tab_ids:
                     raise RuntimeError(f"tab menu lost Close Tab ({tab_ids})")
+                # Sign-in and payment keep working with ad blocking on.
+                if run_script(send, "chrome", adblock_pages.SETUP, [adblock_pages.hosts("signin", "payment")]) is not True:
+                    raise RuntimeError("Could not map sign-in and payment hosts to loopback")
+                ready = lima.run(adblock_pages.READY)
+                if not isinstance(ready, dict) or "error" in ready:
+                    raise RuntimeError(f"Ad blocking didn't start: {ready}")
+                pages = check_pages(lima, providers.server_port, "signin", "payment")
                 print(f"{len(BINDINGS)} shortcuts reach Zen's commands and Lima's; ⌃Tab cycles; menu bar complete; "
                       f"⌘L, Esc, Return, ⌥Return and ⌘T behave (⌘T focus {urlbar['focusMs']} ms); "
-                      f"Lima context-menu items last: {counts}.")
+                      f"Lima context-menu items last: {counts}; with ad blocking on, {len(pages)} sign-in and payment pages load everything.")
             except Exception:
                 if (root / "browser.log").exists():
                     sys.stderr.write((root / "browser.log").read_text(errors="replace")[-6000:])
                 raise
             finally:
                 server.shutdown()
+                providers.shutdown()
                 if getattr(lima, "process", None) is not None:
                     lima.shut_down()
 

@@ -3,7 +3,10 @@
  * quiet accent tick says what ("Lima hid 3 AI answers and 2 ads on this
  * page") with a switch that turns cleanup off for this site. The page
  * itself never shows a badge. Turning it off shows what was hidden at once;
- * turning it back on hides it again, without a reload. */
+ * turning it back on hides it again, without a reload.
+ *
+ * Above it, ad blocking's line: "Ads blocked: 14" with a switch for the
+ * site (LimaAdBlock); changing it reloads the page. */
 
 import { cleanupSummary, withSite } from "resource://lima-ui/site-info.sys.mjs";
 
@@ -56,11 +59,11 @@ export function setCleanup(browser, on) {
   actorFor(browser)?.sendAsyncMessage(on ? "on" : "off");
 }
 
-function section(doc) {
-  let node = doc.getElementById("lima-site-cleanup");
+function section(doc, id = "lima-site-cleanup", name = "Search-page cleanup on this site") {
+  let node = doc.getElementById(id);
   if (node) return node;
   node = doc.createXULElement("vbox");
-  node.id = "lima-site-cleanup";
+  node.id = id;
   node.className = "zen-site-data-section";
   const row = doc.createXULElement("hbox");
   row.setAttribute("align", "center");
@@ -76,7 +79,7 @@ function section(doc) {
   text.append(label, detail);
   const toggle = doc.createElementNS(HTML, "moz-toggle");
   toggle.className = "lima-site-cleanup-toggle";
-  toggle.setAttribute("aria-label", "Search-page cleanup on this site");
+  toggle.setAttribute("aria-label", name);
   // moz-toggle reports a change with a "toggle" event; the current page's handler runs.
   toggle.addEventListener("toggle", () => node.onToggle?.());
   row.append(tick, text, toggle);
@@ -123,12 +126,45 @@ function overviewLinks(win, footer) {
   node.querySelector("#lima-site-forget").hidden = !web;
 }
 
+/** "Ads blocked: 14" with a switch that turns ad blocking off for this
+ * site (it joins the allow list in Settings) and reloads the page. */
+function paintAdBlock(win, footer) {
+  const doc = win.document;
+  const node = section(doc, "lima-site-adblock", "Block ads on this site");
+  if (node.nextSibling !== footer) footer.before(node);
+  const browser = win.gBrowser.selectedBrowser;
+  const { LimaAdBlock } = ChromeUtils.importESModule("resource://lima/LimaAdBlock.sys.mjs");
+  const state = LimaAdBlock.siteState(win, browser);
+  node.hidden = !state.applies;
+  if (!state.applies) return;
+  const label = node.querySelector(".lima-site-cleanup-label");
+  const detail = node.querySelector(".lima-site-cleanup-detail");
+  const toggle = node.querySelector(".lima-site-cleanup-toggle");
+  const show = blocking => {
+    node.toggleAttribute("off", !blocking);
+    // The accent only when it did something here.
+    node.toggleAttribute("idle", blocking && !state.count);
+    label.textContent = blocking ? `Ads blocked: ${state.countText}` : `Ads aren't blocked on ${state.host}`;
+    detail.textContent = blocking ? "Turn off for this site if something doesn't work." : "Turn on to block ads here again.";
+  };
+  toggle.pressed = !state.allowed;
+  show(!state.allowed);
+  node.onToggle = () => {
+    const blocking = toggle.pressed;
+    show(blocking);
+    LimaAdBlock.setSite(state.host, blocking)
+      .then(() => { if (browser.currentURI?.host === state.host) browser.reload(); })
+      .catch(error => Cu.reportError(error));
+  };
+}
+
 async function paint(win) {
   const doc = win.document;
   const panel = doc.getElementById(PANEL);
   const footer = panel?.querySelector("#zen-site-data-footer");
   if (!footer) return;
   try { overviewLinks(win, footer); } catch (error) { Cu.reportError(error); }
+  try { paintAdBlock(win, doc.getElementById("lima-site-overview") ?? footer); } catch (error) { Cu.reportError(error); }
   const node = section(doc);
   if (node.nextSibling !== footer) footer.before(node);
   const browser = win.gBrowser.selectedBrowser;

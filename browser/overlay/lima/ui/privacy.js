@@ -4,6 +4,7 @@
 import { bridge, call, el, errorText, icon, relativeTime, setPage } from "./lib.js";
 import { learnedSections, recentActions } from "./learning.sys.mjs";
 import { filterSites } from "./site-permissions.sys.mjs";
+import { LIST_CHOICES } from "./adblock.sys.mjs";
 
 const privacy = (action, data = {}) => bridge.browser("privacy", { action, ...data });
 
@@ -196,6 +197,47 @@ export function learningSettings() {
     el("label", { class: "toggle" }, box, "Learn from how I organize"),
     el("p", { class: "muted", text: "Lima learns on this Mac, from where you file tabs and notes and what you choose in Search, ⌘K and Rewind, to place and rank things your way. No generative AI or cloud: Folder Rules always win, it never closes or deletes anything, and private windows never teach it." }),
     details, el("div", { class: "row" }, reset), status);
+}
+
+/** Settings → Privacy → Ad blocking: the switch (on by default), which
+ * lists, and the sites where ads aren't blocked. uBlock Origin does the
+ * blocking (LimaAdBlock); its lists come only with Lima's updates. */
+export function adBlockSettings() {
+  const adBlock = change => bridge.browser("adBlock", change ?? {});
+  const status = el("p", { class: "muted", role: "status" });
+  const box = el("input", { type: "checkbox", id: "lima-adblock-enabled" });
+  const lists = el("fieldset", { class: "adblock-lists" }, el("legend", { class: "muted", text: "Block" }));
+  const area = el("textarea", { rows: 3, placeholder: "One site per line, like news.example.com", "aria-label": "Sites where ads aren't blocked" });
+  const about = el("p", { class: "muted" });
+  const boxes = new Map();
+  for (const list of LIST_CHOICES) {
+    const check = el("input", { type: "checkbox", value: list.id, "data-list": list.id });
+    boxes.set(list.id, check);
+    lists.append(el("label", { class: "toggle adblock-list" }, check, el("span", {}, list.label, el("small", { class: "muted", text: ` · ${list.detail}` }))));
+  }
+  const paint = state => {
+    box.checked = state.enabled;
+    for (const [id, check] of boxes) { check.checked = state.lists.includes(id); check.disabled = !state.enabled; }
+    area.value = state.allow.join("\n");
+    area.disabled = save.disabled = !state.enabled;
+    about.textContent = `${state.available ? `uBlock Origin ${state.version ?? ""}, built in.` : "This build doesn't include the ad blocker."} Its lists update only with Lima's own signed updates; it never downloads lists on its own.`;
+  };
+  const run = async (change, done) => {
+    status.textContent = "Applying…";
+    try { paint(await adBlock(change)); status.textContent = done; } catch (error) { status.textContent = errorText(error); adBlock().then(paint).catch(() => {}); }
+  };
+  box.addEventListener("change", () => run({ enabled: box.checked }, box.checked ? "Ads and trackers are blocked." : "Off. Pages load their ads again."));
+  for (const check of boxes.values()) {
+    check.addEventListener("change", () => run({ lists: [...boxes].filter(([, item]) => item.checked).map(([id]) => id) }, "Lists updated."));
+  }
+  const save = el("button", { type: "button", class: "ghost", onclick: () => run({ allow: area.value }, "Saved. Reload a page to see its ads.") }, "Save");
+  adBlock().then(paint).catch(error => { status.textContent = errorText(error); });
+  return el("div", { class: "adblock-settings" },
+    el("label", { class: "toggle" }, box, "Block ads and trackers"),
+    el("p", { class: "muted", text: "Blocks ads and trackers before they load and hides the empty space they leave. Calls, sign-in and payment pages keep working. Turn it off for one site from the site panel, beside the address." }),
+    lists,
+    el("label", { class: "muted", text: "Sites where ads aren't blocked" }), area, el("div", { class: "row" }, save),
+    about, status);
 }
 
 /** The page shown in place of a site you blocked. */

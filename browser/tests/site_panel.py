@@ -48,6 +48,9 @@ class Pages(BaseHTTPRequestHandler):
         pass
 
 
+# Search-page cleanup is checked on its own: with ad blocking on, uBlock
+# Origin would hide the results page's ads whatever cleanup does
+# (ad_blocking.py checks the two together in the site panel).
 SETUP = """
 const done = arguments[arguments.length - 1];
 Services.prefs.setStringPref("network.dns.localDomains", "www.google.com");
@@ -55,7 +58,7 @@ Services.prefs.setBoolPref("dom.security.https_first", false);
 Services.prefs.setBoolPref("dom.security.https_first_schemeless", false);
 Services.prefs.setBoolPref("network.stricttransportsecurity.preloadlist", false);
 Services.prefs.setStringPref("zen.glance.activation-method", "shift");
-done(true);
+ChromeUtils.importESModule("resource://lima/LimaAdBlock.sys.mjs").LimaAdBlock.update({ enabled: false }).then(() => done(true), error => done(String(error)));
 """
 
 COMMON = """
