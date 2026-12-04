@@ -693,6 +693,8 @@
       meter({ tab: title, rule: "Folder Rules: none match", verdict: `${num1(s.evidence)} ÷ (${num1(s.evidence)} + 0.5 doubt) = ${pct(s.confidence)} → ${FOLDER_NAME[s.best]}`, state: "win" });
       await wait(first ? 420 : 280);
       move(state, key, s.best);
+      // Its clue lights go out as it leaves; the folder takes the light.
+      clearLit();
       renderSidebar(state, "gather", { spring: new Set([key]), trail: true });
       rowEl(`f:${s.best}`)?.classList.add("lit");
       await wait(first ? 560 : 420);
@@ -753,12 +755,13 @@
       const sx = from.left + from.width / 2 - w.width / 2, sy = from.top + from.height / 2 - w.height / 2;
       const ex = to.left, ey = to.top + (to.height - w.height) / 2;
       // An arc: up and over, landing in the chip's place.
-      const lift = Math.min(60, Math.abs(ey - sy) * .3 + 24);
+      // Each word takes its own, higher arc, so none land on another.
+      const lift = Math.min(90, Math.abs(ey - sy) * .3 + 24 + i * 14);
       return word.animate([
         { transform: `translate(${sx}px, ${sy}px) scale(.8)`, opacity: 0 },
         { transform: `translate(${sx + (ex - sx) * .3}px, ${sy + (ey - sy) * .3 - lift}px) scale(1)`, opacity: 1, offset: .35 },
         { transform: `translate(${ex}px, ${ey}px) scale(1)`, opacity: 1 },
-      ], { duration: 620, delay: i * 150, easing: "cubic-bezier(.3, .7, .3, 1)", fill: "both" }).finished
+      ], { duration: 620, delay: i * 240, easing: "cubic-bezier(.3, .7, .3, 1)", fill: "both" }).finished
         .then(() => { chips.get(ctx)?.classList.add("on"); word.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: "forwards" }).finished.then(() => word.remove()); },
           () => word.remove());
     });
@@ -1104,7 +1107,7 @@
         if (!next) return;
         const top = next.getBoundingClientRect().top;
         if (top > innerHeight * .62) bringUp(next);
-      }, reduced ? 300 : stage === 2 ? 2400 : c.drag ? 1800 : 1300);
+      }, reduced ? 300 : stage === 2 ? 2000 : c.drag ? 1300 : 1300);
     }
     // The Glance stays open until you close it; then the page moves on.
     if (stage === 7 && openPanel === "glance" && !auto) {
@@ -1420,7 +1423,8 @@
       unsure: () => decided("unsure"),
       blocked: () => ["sheet"],
     };
-    const STEP = 420;
+    const STEP = 340;
+    let lit = [];
     cells.forEach((cell, i) => {
       const goal = values[cell.dataset.n] ?? 0;
       const key = cell.dataset.n;
@@ -1437,14 +1441,16 @@
         };
         requestAnimationFrame(tick);
         line.animate([{ opacity: .3, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: 300, easing: OUT });
+        // One line's evidence at a time: the last line's lights go out first.
+        lit.forEach(node => node.classList.remove("flash", "pulse", "ruled"));
+        lit = [];
         for (const ref of EVIDENCE[key]?.() || []) {
           const node = typeof ref === "string" ? rowEl(ref) : ref;
           if (!node) continue;
-          const cls = key === "unsure" ? "pulse" : "flash";
-          node.classList.add(cls);
-          setTimeout(() => node.classList.remove(cls), 900);
+          node.classList.add(key === "unsure" ? "pulse" : "flash");
+          lit.push(node);
         }
-        if (key === "rule") { const r = rowEl("f:shopping"); r?.classList.add("ruled"); setTimeout(() => r?.classList.remove("ruled"), 900); }
+        if (key === "rule") { const r = rowEl("f:shopping"); r?.classList.add("ruled"); if (r) lit.push(r); }
         if (key === "kept") {
           el.threads.classList.add("whole");
           for (const edge of edges.values()) run(edge, 0, 760);
@@ -1456,6 +1462,7 @@
             if (mine !== finaleId) return;
             el.threads.classList.remove("whole");
             line.classList.remove("now");
+            lit.forEach(node => node.classList.remove("flash", "pulse", "ruled"));
             $$(".lit").forEach(node => node.classList.remove("lit"));
           }, 1500);
         }

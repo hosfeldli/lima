@@ -318,7 +318,9 @@
 .ledger dt { color: var(--secondary); }
 .ledger dd { margin: 0; font-weight: 650; color: var(--fg); font-variant-numeric: tabular-nums; }
 .ledger div { margin: 0 -8px; padding-left: 8px; padding-right: 8px; transition: background-color 200ms var(--ease); border-radius: 4px; }
-.ledger div.now { background: var(--signal-fill); }
+.ledger div.now { background: var(--accent-fill); }
+/* The decision list carries its own verdicts, so it needs no check. */
+[data-payoff="2"] > .icon { display: none; }
 .row.pulse { animation: pulse 900ms var(--ease); }
 @keyframes pulse { 0%, 100% { background-color: transparent; } 30%, 70% { background-color: color-mix(in srgb, var(--fg) 8%, transparent); } }
 
