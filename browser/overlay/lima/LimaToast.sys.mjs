@@ -93,14 +93,18 @@ function add(win, toast) {
 }
 
 /** The time a card has left: a thin lime line along its foot that shrinks
- * over `ms`, stops while the pointer or focus is on the card, and calls
- * `done` when it runs out (or as soon as you leave it, if it ran out while
- * you were there). Toasts and Scan Text's card share it. */
+ * over `ms` (with Reduce Motion on, it stays still and fades instead),
+ * stops while the pointer or focus is on the card, and calls `done` when
+ * it runs out (or as soon as you leave it, if it ran out while you were
+ * there). Toasts and Scan Text's card share it. */
 export function timeLine(win, card, ms, done) {
   const doc = win.document;
   const line = el(doc, "span", { class: "lima-time-line", "aria-hidden": "true" });
   card.append(line);
-  const clock = line.animate([{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }], { duration: ms, easing: "linear", fill: "forwards" });
+  // With Reduce Motion on the line stays still and fades instead of shrinking.
+  const still = win.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  const frames = still ? [{ opacity: .85 }, { opacity: .15 }] : [{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }];
+  const clock = line.animate(frames, { duration: ms, easing: "linear", fill: "forwards" });
   card.limaClock = clock;
   let due = false;
   const held = () => card.matches(":hover, :focus-within");
