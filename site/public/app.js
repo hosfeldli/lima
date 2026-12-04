@@ -369,6 +369,8 @@
     el.nextLabel.textContent = step === STEPS.length - 1 ? "Finish" : "Next";
     el.next.classList.toggle("primary", done);
     el.next.classList.toggle("ghost", !done);
+    el.next.classList.toggle("waiting", !done);
+    el.next.setAttribute("aria-disabled", String(!done));
     el.alt.hidden = done;
     el.alt.textContent = s.alt || "Do it for me";
     el.sub.hidden = done;
@@ -476,9 +478,9 @@
 
   const next = () => {
     if (busy) return;
-    // Before the step's action, Next does it in front of you: nothing on
-    // the drawing grows from an action nobody saw.
-    if (!done) { perform(); return; }
+    // Before the step's action, Next points back at the prompt: the step's
+    // control or Do it for me. Nothing grows from an action nobody saw.
+    if (!done) { nudge(); return; }
     if (step === STEPS.length - 1) { finish(); return; }
     enter(step + 1);
   };
@@ -490,7 +492,8 @@
     if (shown === "end") return;
     el.text.animate(reduced ? [{ opacity: 1 }, { opacity: .45 }, { opacity: 1 }]
       : [{ transform: "none" }, { transform: "translateX(-3px)" }, { transform: "translateX(3px)" }, { transform: "none" }], { duration: 260, easing: "ease-in-out" });
-    say(done ? "Done. Press Next." : `Not yet. ${STEPS[step].text}`);
+    say(done ? "Done. Press Next." : `First, ${STEPS[step].text.charAt(0).toLowerCase()}${STEPS[step].text.slice(1)} Or press ${STEPS[step].alt || "Do it for me"}.`);
+    if (!done) el.alt.animate(reduced ? [{ opacity: 1 }, { opacity: .5 }, { opacity: 1 }] : [{ transform: "none" }, { transform: "scale(1.06)" }, { transform: "none" }], { duration: 320, easing: EASE });
   };
   demo.addEventListener("click", event => {
     const target = event.target.closest("[data-act], [data-next], [data-back], [data-skip], [data-restart], [data-alt]");

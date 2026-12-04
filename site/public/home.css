@@ -181,14 +181,16 @@
 
 .demo-foot { display: flex; align-items: center; gap: 8px; padding: 10px 14px 10px 18px; border-top: 1px solid var(--hairline); background: var(--bg); }
 .foot-gap { flex: 1; }
+.demo-foot .button.waiting { color: var(--muted); border-color: var(--hairline); cursor: default; }
+.demo-foot .button.waiting:hover { background: transparent; }
 .link-btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 8px; border: 0; border-radius: var(--radius); background: none; color: var(--secondary); font: 500 13.5px/1 var(--sans); cursor: pointer; }
 .link-btn:hover { color: var(--fg); background: var(--hover); }
 .demo-foot .button { min-height: 34px; padding: 0 14px; font-size: 14px; transition: transform 160ms var(--ease); }
 .demo-foot .button .icon { width: 16px; height: 16px; }
 
 /* ── The rest of Lima ───────────────────────────────────────────────── */
-.more { max-width: 1240px; margin: 0 auto; padding: clamp(40px, 7vh, 72px) var(--gutter) 0; }
-.more > h2 { margin-bottom: 28px; font-size: clamp(30px, 3.6vw, 46px); }
+.rest { max-width: 1240px; margin: 0 auto; padding: clamp(40px, 7vh, 72px) var(--gutter) 0; }
+.rest > h2 { margin-bottom: 28px; font-size: clamp(30px, 3.6vw, 46px); }
 .feature { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 480px); gap: clamp(28px, 5vw, 72px); align-items: center; padding: 36px 0; border-top: 1px solid var(--hairline); scroll-margin-top: 72px; }
 .feature h3 { margin: 0 0 10px; font-size: clamp(23px, 2.2vw, 28px); line-height: 1.15; font-weight: 750; letter-spacing: -.025em; }
 .feature p { margin: 0; max-width: 46ch; font-size: 17px; line-height: 1.55; color: var(--secondary); }
