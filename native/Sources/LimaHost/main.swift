@@ -18,8 +18,12 @@ case "color-pick":
     ColorPicker.run()
 case "shortcut":
     await ShortcutsHost.runCommand(Array(arguments.dropFirst()))
+case "spotlight":
+    // The runtime's changes to the notes you show in Spotlight.
+    await SpotlightHost.runCommand()
 case nil where Bundle.main.bundleIdentifier?.hasSuffix(".helper") == true:
-    // macOS started the helper app to run an Apple Shortcuts action.
+    // macOS started the helper app to run an Apple Shortcuts action or to
+    // open a Spotlight result.
     ShortcutsHost.runApp()
 case "chunk-manifest":
     // Release tooling: lima-host chunk-manifest <Lima.app> <out-directory>

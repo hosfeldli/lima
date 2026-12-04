@@ -76,6 +76,10 @@ public final class Runtime: @unchecked Sendable {
     let appLock = AppLock()
     /// Locked notes' key and the addresses notes mention (NotebookHandlers).
     let notebookState = NotebookState()
+    /// Notes you chose to show in Spotlight (Spotlight.swift).
+    lazy var spotlightNotes = SpotlightNotes(store: store)
+    /// Items shared to Lima from other apps, waiting for the Notebook (ShareInbox.swift).
+    lazy var shareInbox = ShareInbox(directory: ShareInbox.defaultDirectory(paths))
     /// Browsing Rewind's records and thumbnails.
     let browsingTimeline: BrowsingTimeline
     public let startedAt = Date()
@@ -138,6 +142,8 @@ public final class Runtime: @unchecked Sendable {
         registerShortcutActions()
         registerDataControls()
         registerSendTo()
+        registerSpotlight()
+        registerShareInbox()
         registerCalendar()
         registerLiveValues()
         registerSystemSettings()

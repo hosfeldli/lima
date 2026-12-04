@@ -21,10 +21,14 @@ let package = Package(
         // Apple Shortcuts actions (App Intents). Imports nothing of Lima's so the
         // repack can extract its metadata on its own (browser/scripts/repack.sh).
         .target(name: "LimaShortcuts"),
+        // What the Share extension (native/Extensions/LimaShare) leaves for the
+        // runtime. Imports nothing of Lima's so the repack can build the
+        // extension from it with swiftc (browser/scripts/share_extension.sh).
+        .target(name: "LimaShareDrop"),
         .target(
             name: "LimaRuntime",
             dependencies: ["LimaProtocol", "LimaAuthorization", "LimaStorage",
-                           "LimaNotes", "LimaSearch", "LimaContext"],
+                           "LimaNotes", "LimaSearch", "LimaContext", "LimaShareDrop"],
             resources: [.copy("Resources/emoji-test.txt")]
         ),
         .executableTarget(
@@ -39,7 +43,7 @@ let package = Package(
         .testTarget(name: "LimaStorageTests", dependencies: ["LimaStorage"]),
         .testTarget(name: "LimaNotesTests", dependencies: ["LimaNotes", "LimaStorage"]),
         .testTarget(name: "LimaSearchTests", dependencies: ["LimaSearch"]),
-        .testTarget(name: "LimaRuntimeTests", dependencies: ["LimaRuntime", "LimaProtocol", "LimaAuthorization", "LimaSearch", "LimaContext", "LimaStorage"])
+        .testTarget(name: "LimaRuntimeTests", dependencies: ["LimaRuntime", "LimaProtocol", "LimaAuthorization", "LimaSearch", "LimaContext", "LimaStorage", "LimaShareDrop"])
     ],
     swiftLanguageModes: [.v6]
 )

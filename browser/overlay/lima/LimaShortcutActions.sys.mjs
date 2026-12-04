@@ -6,6 +6,8 @@
  * (LimaFocusGuard.permit); Cleanup, Clear All and Save Page work without
  * bringing Lima forward. */
 
+import { noteURL } from "resource://lima/LimaNotesBookmarks.sys.mjs";
+
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaAutomations: "resource://lima/LimaAutomations.sys.mjs",
@@ -52,6 +54,15 @@ export const shortcutActions = {
     if (first) win.gBrowser.selectedTab = first;
     win.focus();
     return `Opened ${folder.label}`;
+  },
+  /** Opens a note (a Spotlight result you chose, via Lima's helper). */
+  openNote(win, { id }) {
+    const noteId = String(id ?? "");
+    if (!/^[A-Za-z0-9._:-]{1,120}$/.test(noteId)) throw new Error("That isn't a Lima note.");
+    lazy.LimaFocusGuard.permit();
+    lazy.LimaTabs.openOrFocus(win, noteURL(noteId));
+    win.focus();
+    return "Opened the note";
   },
   folders(win) {
     return [...lazy.LimaZen.activeSpace(win)?.querySelectorAll("zen-folder") ?? []].map(folder => String(folder.label ?? "")).filter(Boolean);

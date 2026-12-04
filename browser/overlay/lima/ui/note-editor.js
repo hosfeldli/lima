@@ -958,6 +958,7 @@ export async function renderStructured(app, note, shared) {
     "-",
     { label: "Pin to Sidebar", icon: "pin", run: () => notebook("pin") },
     { label: pinned ? "Unpin from Top of Notebook" : "Pin to Top of Notebook", icon: "pin", run: () => setPinned(!pinned) },
+    { label: inSpotlight ? "Remove from Spotlight" : "Show in Spotlight", icon: "search", disabled: !!note.secured, run: () => setSpotlight(!inSpotlight) },
     { label: "Open Links as a Group", icon: "tab", run: async () => { status.textContent = await openLinksAsGroup(noteLinks(draft().markdown), title.value.trim() || "Note links").catch(errorText); } },
     { label: "Save as Template", icon: "note", run: saveAsTemplate },
     { label: "Merge into Another Note…", icon: "note", disabled: !!note.secured, run: mergeInto, keepFocus: true },
@@ -1466,6 +1467,16 @@ export async function renderStructured(app, note, shared) {
   }
   document.addEventListener("keydown", event => { if (focusOn && event.key === "Escape" && picker.hidden && findBar.hidden) setFocus(false); });
 
+  // "Show in Spotlight": only notes you choose, never locked ones.
+  let inSpotlight = false;
+  if (!note.secured) call("notes.spotlight", { id: note.id }).then(result => { inSpotlight = !!result?.on; }, () => {});
+  async function setSpotlight(value) {
+    try {
+      inSpotlight = !!(await call("notes.spotlight", { id: note.id, on: value }))?.on;
+      status.textContent = inSpotlight ? "Shown in Spotlight. Its title and text are in your Mac's search index." : "Removed from Spotlight";
+    } catch (error) { status.textContent = errorText(error); }
+  }
+
   let pinned = !!note.pinned;
   async function setPinned(value) {
     await saving;
@@ -1552,6 +1563,7 @@ export async function renderStructured(app, note, shared) {
       await save.flush(true);
       await saving;
       note = await call("notes.secure", { id: note.id });
+      inSpotlight = false;
       dropDraft();
       status.textContent = "Locked. It locks again when you close it or Lima.";
       renderNote(app, note.id);
