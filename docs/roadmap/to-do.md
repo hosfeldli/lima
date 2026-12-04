@@ -86,5 +86,5 @@ condensed to its items.
 - [ ] Google sign-in (OAuth) with a client Liam registers, so badges and Today work without Gmail/Calendar tabs open; keep tab reading as the fallback
 - [ ] Clipboard history on ⌃⌘V everywhere (Lima and other apps); help, ⌘K and Settings updated
 - [ ] Work through every area of the roadmap review, in rounds
-- [ ] Remove or rewrite the stale `browser/tests/sidebar-bench.py` (calls the retired workspace.create)
+- [x] Remove or rewrite the stale `browser/tests/sidebar-bench.py` (calls the retired workspace.create): rewritten as `startup_bench.py` (cold start, restored session with N tabs and folders, idle CPU); nothing else measured these
 - [ ] Physical-Mac checks: calls, ⌘Space bringing Lima forward, Screen Recording and Touch ID prompts, Dock animation, real Spotify/Apple Music tempo
