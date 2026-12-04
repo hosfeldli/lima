@@ -1,6 +1,6 @@
-/* Loudness readings from a tab's music (LimaAudioPulseChild) for the
- * sidebar's notes. `watchTabAudio` starts the readings in every frame of a
- * tab and returns a function that stops them. */
+/* Beats from a tab's music (LimaAudioPulseChild) for the sidebar's notes.
+ * `watchTabAudio` starts listening in every frame of a tab and returns a
+ * function that stops it. */
 
 const watchers = new Map();
 
@@ -18,26 +18,29 @@ function send(browser, name) {
   }
 }
 
-/** Calls `onLevels({ rms, interval })` with the tab's loudness until the
- * returned function is called. Asking again renews the readings (they stop by
+/** Calls `onAudio.beat({ strength, level, pulse })` the moment the tab's
+ * music beats, and `onAudio.status({ readable, pulse, intensity })` a few
+ * times a second, until the returned function is called. `readable` is null
+ * while nothing plays, false when the sound can't be read. Asking again renews the readings (they stop by
  * themselves after a few seconds without), so a page that navigates or adds
  * a player is picked up. */
-export function watchTabAudio(win, browser, onLevels) {
-  watchers.set(browser, onLevels);
+export function watchTabAudio(win, browser, onAudio) {
+  watchers.set(browser, onAudio);
   send(browser, "LimaAudioPulse:Start");
   const renew = win.setInterval(() => send(browser, "LimaAudioPulse:Start"), 3000);
   return () => {
     win.clearInterval(renew);
-    if (watchers.get(browser) === onLevels) watchers.delete(browser);
+    if (watchers.get(browser) === onAudio) watchers.delete(browser);
     send(browser, "LimaAudioPulse:Stop");
   };
 }
 
 export class LimaAudioPulseParent extends JSWindowActorParent {
   receiveMessage({ name, data }) {
-    if (name !== "LimaAudioPulse:Levels") return;
     const browser = this.browsingContext.top?.embedderElement;
     const watcher = browser && watchers.get(browser);
-    if (watcher && Array.isArray(data?.rms)) watcher({ rms: data.rms.filter(Number.isFinite), interval: Number(data.interval) || 50 });
+    if (!watcher || !data?.pulse) return;
+    if (name === "LimaAudioPulse:Beat") watcher.beat?.(data);
+    else if (name === "LimaAudioPulse:Status") watcher.status?.(data, this.browsingContext);
   }
 }

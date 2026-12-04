@@ -6,6 +6,12 @@ loud ones at 150 BPM. Lima should send calm notes through the quiet part and
 wild ones (with the icon jumping) through the loud part, leave the page's own
 sound playing, go still when paused, when the sidebar is tucked away in
 compact mode and under Reduce Motion.
+
+The notes fly in a layer over the sidebar: they rise well clear of the 26 px
+button (up to about 120 px), stay inside the sidebar so they never cover the
+page, and a click pops one with a small burst. A song from another site
+without CORS can't be heard: the notes follow the tempo instead and the sound
+popover says "Following the tempo".
 """
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
@@ -48,11 +54,21 @@ SONG = song()
 PAGE = b"""<!doctype html><meta charset="utf-8"><title>Loud and quiet</title>
 <audio id="song" src="/song.wav" loop></audio>
 <button id="play" onclick="document.getElementById('song').play()">Play</button>"""
+# The same song from another origin (another port) with no CORS: Lima can't hear it.
+FOREIGN = """<!doctype html><meta charset="utf-8"><title>Somebody else's song</title>
+<audio id="song" src="http://127.0.0.1:{port}/song.wav" loop></audio>"""
 
 
 class Server(BaseHTTPRequestHandler):
+    other_port = 0
+
     def do_GET(self):
-        body, kind = (SONG, "audio/wav") if self.path == "/song.wav" else (PAGE, "text/html; charset=utf-8")
+        if self.path == "/song.wav":
+            body, kind = SONG, "audio/wav"
+        elif self.path == "/foreign":
+            body, kind = FOREIGN.format(port=Server.other_port).encode(), "text/html; charset=utf-8"
+        else:
+            body, kind = PAGE, "text/html; charset=utf-8"
         self.send_response(200)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
@@ -70,33 +86,74 @@ Services.prefs.setStringPref("lima.personality", "full");
 done(true);
 """
 
-# Watches the bar for `ms` and reports notes, jumps and whether it went wild.
+# Watches the notes layer for `ms` and reports notes, jumps, whether it went
+# wild, how far notes rose above the button and whether any left the sidebar.
 WATCH = """
 const [ms, done] = arguments;
 (async () => {
   const music = document.getElementById("lima-music");
   const sources = music.querySelector(".lima-music-sources");
-  let notes = 0, wild = 0, jumps = 0;
+  const toolbox = document.getElementById("navigator-toolbox").getBoundingClientRect();
+  let notes = 0, wild = 0, jumps = 0, rise = 0, outside = 0;
   const seen = new WeakSet();
+  const flying = new Set();
   const observer = new MutationObserver(records => {
-    for (const record of records) for (const node of record.addedNodes) if (node.classList?.contains("lima-music-note")) notes++;
+    for (const record of records) for (const node of record.addedNodes) {
+      if (node.classList?.contains("lima-music-note")) { notes++; flying.add(node); }
+    }
   });
-  observer.observe(sources, { childList: true, subtree: true });
+  observer.observe(document.documentElement, { childList: true, subtree: true });
   const started = Date.now();
   while (Date.now() - started < ms) {
     if (music.hasAttribute("data-wild")) wild++;
+    const button = sources.firstElementChild?.getBoundingClientRect();
+    for (const note of flying) {
+      if (!note.isConnected) { flying.delete(note); continue; }
+      const box = note.getBoundingClientRect();
+      if (!box.width || getComputedStyle(note).opacity < 0.05) continue;
+      if (button) rise = Math.max(rise, button.top - box.top);
+      const layer = note.parentNode.getBoundingClientRect();
+      if (layer.left < toolbox.left - 1 || layer.right > toolbox.right + 1) outside++;
+    }
     for (const animation of sources.getAnimations({ subtree: true })) {
       // Script animations only (CSS ones carry a name or property).
       if (animation.animationName || animation.transitionProperty || seen.has(animation)) continue;
-      if (!animation.effect?.target?.classList?.contains("lima-music-note")) { seen.add(animation); jumps++; }
+      seen.add(animation);
+      jumps++;
     }
     await new Promise(resolve => setTimeout(resolve, 50));
   }
   observer.disconnect();
   const tab = gBrowser.selectedTab;
-  done({ notes, wild: wild > 0, jumps, hidden: music.hidden, soundplaying: tab.hasAttribute("soundplaying"),
-         source: music.dataset.source });
+  done({ notes, wild: wild > 0, jumps, rise: Math.round(rise), outside, hidden: music.hidden, soundplaying: tab.hasAttribute("soundplaying"),
+         source: music.dataset.source, following: music.dataset.following ?? null });
 })().catch(error => done({ error: String(error) }));
+"""
+
+# Clicks the first note in the air: it pops with a burst of sparks.
+POP = """
+const done = arguments[arguments.length - 1];
+(async () => {
+  for (let i = 0; i < 80; i++) {
+    const note = [...document.querySelectorAll(".lima-music-notes-layer .lima-music-note")].find(node => !node.dataset.popped && getComputedStyle(node).opacity > 0.3);
+    if (note) {
+      const box = note.getBoundingClientRect();
+      note.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 }));
+      const sparks = document.querySelectorAll(".lima-music-notes-layer .lima-music-spark").length;
+      await new Promise(resolve => setTimeout(resolve, 450));
+      return done({ popped: note.dataset.popped === "true", sparks, gone: !note.isConnected });
+    }
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  done({ error: "no note to click" });
+})();
+"""
+
+# The sound popover's line about following the tempo.
+POPOVER = """
+const done = arguments[arguments.length - 1];
+const line = document.querySelector(".lima-volume-pop .lima-sound-mode");
+done({ text: line?.textContent ?? null, hidden: line ? line.hidden : null });
 """
 
 WAIT_PLAYING = """
@@ -142,9 +199,11 @@ def watch(lima, ms):
 def main(app):
     with tempfile.TemporaryDirectory(prefix="lima-music-notes-", dir="/tmp") as folder:
         lima = Lima(app, Path(folder))
-        with ThreadingHTTPServer(("127.0.0.1", 0), Server) as server:
+        with ThreadingHTTPServer(("127.0.0.1", 0), Server) as server, ThreadingHTTPServer(("127.0.0.1", 0), Server) as other:
+            Server.other_port = other.server_address[1]
             serving = threading.Thread(target=server.serve_forever, daemon=True)
             serving.start()
+            threading.Thread(target=other.serve_forever, daemon=True).start()
             try:
                 lima.start()
                 lima.run(SETUP)
@@ -185,6 +244,36 @@ def main(app):
                 # A note or two may already be on its way when the pause lands.
                 if results["paused"]["notes"] > 1:
                     raise RuntimeError(f"Notes kept coming after the pause: {results}")
+                # They fly clear of the 26 px button, up to about 120 px, and
+                # never leave the sidebar.
+                if loud["rise"] < 40 or loud["rise"] > 140:
+                    raise RuntimeError(f"Notes didn't rise out of the button into the layer: {results}")
+                if loud["outside"] or quiet["outside"]:
+                    raise RuntimeError(f"Notes left the sidebar: {results}")
+                if loud["following"] != "beat":
+                    raise RuntimeError(f"A readable tab should be followed by its beats: {results}")
+
+                # A click pops a note.
+                run_script(send, "content", CONTENT, ["play"])
+                popped = run_script(send, "chrome", POP)
+                results["pop"] = popped
+                if not popped.get("popped") or popped.get("sparks", 0) < 3 or not popped.get("gone"):
+                    raise RuntimeError(f"Clicking a note didn't pop it: {results}")
+
+                # Another site's song without CORS can't be heard: the notes
+                # follow the tempo and the popover says so.
+                run_script(send, "content", CONTENT, ["pause"])
+                send("WebDriver:Navigate", {"url": f"http://127.0.0.1:{server.server_address[1]}/foreign"})
+                assert run_script(send, "content", CONTENT, ["play"]) is True
+                ready = run_script(send, "chrome", WAIT_PLAYING)
+                if "error" in ready:
+                    raise RuntimeError(ready)
+                results["foreign"] = watch(lima, 4000)
+                results["popover"] = run_script(send, "chrome", POPOVER)
+                if results["foreign"]["following"] != "tempo" or results["foreign"]["notes"] < 2:
+                    raise RuntimeError(f"Unreadable audio didn't follow the tempo: {results}")
+                if results["popover"]["text"] != "Following the tempo" or results["popover"]["hidden"]:
+                    raise RuntimeError(f"The sound popover doesn't say it follows the tempo: {results}")
                 print(json.dumps(results, indent=2))
             except Exception:
                 if (Path(folder) / "browser.log").exists():
@@ -192,6 +281,7 @@ def main(app):
                 raise
             finally:
                 server.shutdown()
+                other.shutdown()
                 serving.join()
                 if getattr(lima, "process", None) is not None:
                     lima.shut_down()

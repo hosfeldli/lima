@@ -5,7 +5,8 @@
  * smoothed over about half a second) and a tempo (from the gaps between
  * beats it hears). Spotify and Music share no audio, only a tempo when the
  * track has one (Music's BPM field), so `trackPulse` derives a gentle energy
- * from that. `notePlan` then says how often notes leave the icon, how far and
+ * from that. A tab whose sound can't be read (DRM or another site's
+ * audio) follows the tempo the same way. `notePlan` then says how often notes leave the icon, how far and
  * how fast they fly, and whether the icon jumps. Pure, so it's tested in Node. */
 
 export const DEFAULT_BPM = 96;
@@ -43,15 +44,20 @@ export class PulseTracker {
     this.lastOnset = -Infinity;
     this.gaps = [];
     this.lastSample = -Infinity;
+    this.strength = 0;
   }
 
   /** One loudness reading at `time` (ms). Returns true on a beat. */
   feed(rms, time) {
     // A long silence in the readings (paused, or a new song) starts over.
     if (time - this.lastSample > 2000) this.reset();
+    // The smoothing is tuned for a reading every 50 ms; faster readings (the
+    // tab sends one every 25 ms so a beat lands within a frame) ease the same.
+    const step = Number.isFinite(this.lastSample) ? Math.min(4, Math.max(0.1, (time - this.lastSample) / 50)) : 1;
+    const ease = rate => 1 - (1 - rate) ** step;
     this.lastSample = time;
     const level = loudness(rms);
-    this.energy += (level - this.energy) * 0.12;
+    this.energy += (level - this.energy) * ease(0.12);
     // The song's usual loudness: the average so far, then over about ten seconds.
     this.samples = (this.samples ?? 0) + 1;
     this.baseline = (this.baseline ?? 0) + (this.energy - (this.baseline ?? 0)) * Math.max(0.005, 1 / this.samples);
@@ -59,13 +65,15 @@ export class PulseTracker {
     // in a loud song counts as much as one in a quiet song).
     const db = 20 * Math.log10(Math.max(rms, 1e-5));
     if (this.samples === 1) this.fast = this.slow = db;
-    this.fast += (db - this.fast) * 0.6;
-    this.slow += (db - this.slow) * 0.08;
+    this.fast += (db - this.fast) * ease(0.6);
+    this.slow += (db - this.slow) * ease(0.08);
     const beat = level > 0.12 && this.fast > this.slow + 2.5 && time - this.lastOnset > 280;
     if (!beat) return false;
     const gap = time - this.lastOnset;
     if (gap < 2000) this.gaps = [...this.gaps.slice(-11), gap];
     this.lastOnset = time;
+    // How hard the beat hit, 0…1: louder beats make bigger notes.
+    this.strength = clamp(0.35 * level + 0.65 * clamp((this.fast - this.slow - 2.5) / 9));
     return true;
   }
 
@@ -110,10 +118,17 @@ export function notePlan({ bpm = DEFAULT_BPM, energy = 0.35, playing = true } = 
     beat: Math.round(beat),
     interval: Math.round(beat / perBeat),
     duration: Math.round(clamp(2600 - e * 1500, 1000, 2600)),
-    rise: Math.round(12 + e * 12),
-    spread: Math.round(7 + e * 15),
+    // Notes fly in a layer above the sidebar, up to about 120 px.
+    rise: Math.round(56 + e * 64),
+    spread: Math.round(10 + e * 26),
     spin: Math.round(wild ? 80 : 12 + e * 36),
     scale: Math.round((0.9 + e * 0.5) * 100) / 100,
     wild,
   };
+}
+
+/** A note's size for a beat's strength (0…1): louder beats, bigger notes. */
+export function noteScale(strength = 0.5, plan = notePlan()) {
+  const base = plan?.scale ?? 1;
+  return Math.round(base * (0.75 + clamp(strength) * 0.7) * 100) / 100;
 }
