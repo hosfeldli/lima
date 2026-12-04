@@ -99,6 +99,7 @@ SCENES = {
     "cleanup": "about:lima?view=cleanup",
     "welcome": "about:lima?view=welcome",
     "import": "about:lima?view=import",
+    "design-system": "about:lima?page=design",
     # Last, so its tab doesn't change the sidebar in the screens above.
     "recipe": "about:lima?note={recipe}",
 }
@@ -198,8 +199,11 @@ def capture(app: Path, theme: str, out: Path):
             time.sleep(6)
             pages = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
             threading.Thread(target=pages.serve_forever, daemon=True).start()
-            ids = json.loads(chrome(FIXTURE.replace("{{PAGES}}", f"http://127.0.0.1:{pages.server_address[1]}")
-                                    .replace("{{RECIPES}}", str(ROOT / "browser/tests/fixtures/recipes"))))
+            fixture = chrome(FIXTURE.replace("{{PAGES}}", f"http://127.0.0.1:{pages.server_address[1]}")
+                                    .replace("{{RECIPES}}", str(ROOT / "browser/tests/fixtures/recipes")))
+            if not str(fixture).startswith("{"):
+                raise RuntimeError(f"The {theme} fixture failed: {fixture}")
+            ids = json.loads(fixture)
             steady = json.dumps(STEADY)
             for name, template in SCENES.items():
                 url = template.format(**ids)

@@ -18,6 +18,7 @@ import { renderAudio, renderIntegrations } from "./views.js";
 import { renderBlocked } from "./privacy.js";
 import { renderQR } from "./qr.js";
 import { renderToday } from "./today.js";
+import { renderDesignSystem } from "./design-system.js";
 
 document.documentElement.style.setProperty("--lima-motion-settle", SETTLE);
 const params = new URLSearchParams(location.search);
@@ -76,6 +77,7 @@ function renderStart(root) {
 }
 
 const routes = [
+  [() => params.get("page") === "design", () => renderDesignSystem(app)],
   [() => params.get("view") === "welcome", () => renderWelcome(app)],
   [() => params.get("view") === "blocked", () => renderBlocked(app)],
   [() => params.get("view") === "qr", () => renderQR(app)],
