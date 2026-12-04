@@ -1,6 +1,6 @@
 # Lima's MCP server
 
-Lima can serve your tabs, pages, notes and canvases to AI apps such as Claude Desktop, Claude Code, Codex, OpenCode and Cursor over the [Model Context Protocol](https://modelcontextprotocol.io). This page lists everything the server offers, for people setting it up and for developers building on it. The wire contract is in [bridge-v1.md](../../protocols/ipc/bridge-v1.md) ("Apps that connect to Lima").
+Lima can serve your tabs, pages, notes and canvases to AI apps such as Claude Desktop, Claude Code, Codex, OpenCode and Cursor over the [Model Context Protocol](https://modelcontextprotocol.io). Apps **read** and **create**, nothing more (decided 2026-12-04): they read tabs, pages, notes, bookmarks, history and Browsing Rewind, and create or edit notes, canvases and research boards. They never control the browser: no opening, closing, moving, switching, reloading or clicking tabs, no organizing folders, no Cleanup, Clear All, automation runs or settings changes, and no files on the Mac. This page lists everything the server offers, for people setting it up and for developers building on it. The wire contract is in [bridge-v1.md](../../protocols/ipc/bridge-v1.md) ("Apps that connect to Lima").
 
 ## Turning it on
 
@@ -34,23 +34,23 @@ Every tool call and resource read passes one gate in Lima's runtime (`MCPTools.s
 - **The sign-off belongs to the signed app** (`MCPCaller.swift`). When `lima-host mcp` connects, the runtime takes its process from the socket's audit token, checks that it is lima-host from this installation, and reads the code signature of its direct parent: the program the MCP client ran it from. Only a valid signature on a certificate Apple issued to a team counts (`anchor apple generic and certificate leaf[subject.OU] = <team>`). The lasting sign-off applies to a session when that team is the app's developer (Claude Desktop and Claude Code: Anthropic `Q6L2SF6YDW`; Codex: OpenAI `2DC432GLL2`; OpenCode `5NZ4Q7NXJ4`; Cursor: Anysphere `VDXQ22DGB9`; any team for an app Lima doesn't know) and the team Lima recorded when you allowed it. Lima records it at the sign-off sheet, or, after Connect in Settings, from the first verified session. Anything else (an ad-hoc or unsigned program such as Homebrew's node running a CLI, a shell in between, a raw socket, another developer's copy) gets the same sheet with **Allow This Session**: every capability, as session grants, until the session ends; the next session asks again. The sheet waits until you're in Lima, so it never interrupts another app. Only the direct parent counts, so a script an app runs through a shell can't borrow the app's identity. A session is tied to the process that opened it; another process can't join it. Turning an app off forgets its signer. The teams were read with `codesign -dv` from installed copies in December 2026 (Cursor's from its published signature).
 - **Hard denials** can never be granted: passwords, cookies, private windows, shell commands, Lima's settings and updates. Lima's own pages, `about:`, `file:`, `javascript:` and `data:` addresses are refused.
 - **Private windows are invisible.** Tools see only the most recent regular window.
-- **Nobody needs to watch.** No tool focuses a window or raises Lima. Reading or picturing a tab never selects it; a tab Lima unloaded is loaded in the background first. Only `tabs_switch` and `tabs_open` with `background: false` change the selected tab. A sheet (the sign-off, a bulk preview) waits until you come back to Lima.
-- **Bulk closes preview first**, even after sign-off: closing more than 5 tabs within two minutes. Note and canvas edits never preview: each is one undoable step.
-- **Every call is logged** per app for 30 days in Settings → Integrations, with Undo for reversible changes. One switch per app revokes it and ends its live sessions.
+- **Read and create only.** Every tool is one entry in a typed capability registry (`MCPToolDefinition`: name, grant, kind, schemas, handler). A tool's kind comes from its grant: `notes.write` is **create**, every other grant **read**. A read tool can't ask for `notes.write`, and every tool reaches the browser only through `MCPCall.browser`, which allows the read requests in `MCPTools.browserReads` and, for create tools, the Notebook's own note moves (`browserNoteEdits`); anything else is refused before it leaves the runtime. Runtime methods are allow-listed the same way (`methodReads`, `methodNoteEdits`). The browser half (`LimaMCPTools.sys.mjs`) has no handler that changes tabs, folders or bookmarks.
+- **Removed tools are refused cleanly.** `tabs_open`, `tabs_close`, `tabs_switch`, `tabs_move`, `tabs_navigate`, `folders_create`, `folders_rename`, `cleanup_apply`, `bookmarks_add`, `timeline_reopen` and Lima 5's browser and Mac controls (`automation_run`, `lima_media_*`, `lima_audio_*`, `lima_screenshot_*`, …) answer JSON-RPC `-32602` with `data: { removed: true, reason: "read-and-create-only" }` and a message that says what apps can do. Each try is logged as refused. Stored grants for the retired kinds `tabs.manage`, `navigation` and `organize` are dropped when Lima loads them (`MCPAccess.migrate`).
+- **Presets.** Settings → Integrations → **What it may do** sets exactly which kinds an app may use: Lima's presets (Read and create, Read only, Notes only, Research) or your own, saved by name (`mcp.access.presets`, `savePreset`, `deletePreset`, `applyKinds`). A kind left out is refused without asking; an unverified session gets the app's chosen kinds too.
+- **Nobody needs to watch.** No tool focuses a window, raises Lima or changes the selected tab. Reading or picturing a tab never selects it; a tab Lima unloaded is loaded in the background first. The sign-off sheet waits until you come back to Lima.
+- **Every call is logged** per app for 30 days in Settings → Integrations, filtered by app, tool, kind (reads, creates and edits, not allowed) and date, with Undo for note and canvas changes. One switch per app revokes it and ends its live sessions.
+- **Guards** (`MCPGuards`): per-app rate limits (120 burst, 600 a minute; create calls 40 and 120), idempotency keys for retries (`_meta` `dev.lima/idempotencyKey` or `idempotencyKey`: the same key and arguments within 10 minutes get the first answer; the same key with other arguments is an error), and a circuit breaker: 12 failures in a row (unknown or removed tools, invalid arguments, rate-limit refusals, bad ids) pause the app for 30 s, doubling to 15 minutes, then one trial call decides. Refusals you chose and a closed window don't count. Settings shows "paused until"; turning the app off and on clears it.
 
-| Capability | Covers | Scope |
-|---|---|---|
-| `tabs.read` | `browser_context`, `tabs_list`, `tabs_search`, `lima://tabs` | All |
-| `tabs.manage` | `tabs_open`, `tabs_close`, `tabs_switch`, `tabs_move` | All |
-| `navigation` | `tabs_navigate` | All |
-| `page.read` | `page_read`, `page_find`, `page_screenshot`, the selection in `browser_context`, `lima://page/current` | Site |
-| `organize` | `folders_*`, `cleanup_*`, `lima://folders` | All |
-| `notes.read` | `notes_search`, `notes_list`, `notes_folders`, `notes_get`, `notes_related`, `canvas_read`, `lima://notes/{id}` | Note folder |
-| `notes.write` | `notes_create`, `notes_append`, `notes_update`, `notes_organize`, `notes_archive`, `notes_unarchive`, `notes_link`, `canvas_create`, `canvas_add`, `canvas_update`, `canvas_delete`, `canvas_arrange`, `canvas_order` | Note folder |
-| `bookmarks` | `bookmarks_search`, `bookmarks_add` | All |
-| `history` | `history_search`, `timeline_search`, `timeline_reopen` | All |
-| `clipboard.read` | `clipboard_search` | All |
-| `utilities` | `utils_*` | Allowed by default |
+| Capability | Kind | Covers | Scope |
+|---|---|---|---|
+| `tabs.read` | read | `browser_context`, `tabs_list`, `tabs_search`, `folders_list`, `cleanup_preview`, `lima://tabs`, `lima://folders` | All |
+| `page.read` | read | `page_read`, `page_find`, `page_screenshot`, the selection in `browser_context`, `lima://page/current` | Site |
+| `notes.read` | read | `notes_search`, `notes_list`, `notes_folders`, `notes_get`, `notes_related`, `canvas_read`, `lima://notes/{id}` | Note folder |
+| `notes.write` | create | `notes_create`, `notes_append`, `notes_update`, `notes_organize`, `notes_archive`, `notes_unarchive`, `notes_link`, `canvas_create`, `canvas_add`, `canvas_update`, `canvas_delete`, `canvas_arrange`, `canvas_order` | Note folder |
+| `bookmarks` | read | `bookmarks_search` | All |
+| `history` | read | `history_search`, `timeline_search` (Browsing Rewind) | All |
+| `clipboard.read` | read | `clipboard_search` | All |
+| `utilities` | read | `utils_*` | Allowed by default |
 
 ## Results and errors
 
@@ -72,11 +72,6 @@ Annotations: **R** read-only, **D** destructive (the user can still undo it), **
 | `browser_context` | R I W | Start here. The active tab, any text you selected on it, how many tabs are open, and the tab folders. | — |
 | `tabs_list` | R I | Open tabs in the current window, in sidebar order. | `cursor`, `limit` (100) |
 | `tabs_search` | R I | Open tabs whose title or address contains every word. | `query`, `cursor`, `limit` |
-| `tabs_open` | W | Open an http(s) address in a new tab. Returns its id. | `url`, `background` (true) |
-| `tabs_close` | D I | Close tabs by id. Pinned, active and in-call tabs stay open. | `ids` |
-| `tabs_switch` | I | Show a tab. | `tab` |
-| `tabs_move` | I | Move a tab into a folder. | `tab`, `folder` |
-| `tabs_navigate` | W | Go to an address, or back, forward or reload. | `tab`, `action` (go), `url` |
 
 ### Pages
 
@@ -86,15 +81,12 @@ Annotations: **R** read-only, **D** destructive (the user can still undo it), **
 | `page_find` | R I W | Where text appears on a page: offsets for `page_read` and the words around each match. | `tab`, `query`, `max_results` (20) |
 | `page_screenshot` | R I W | A PNG of the visible page, at most 1280 px wide. | `tab` |
 
-### Folders and Cleanup
+### Folders and Cleanup (read-only)
 
 | Tool | | What it does | Arguments |
 |---|---|---|---|
 | `folders_list` | R I | Tab folders with ids, parents and tab counts. | — |
-| `folders_create` | | Make a folder, optionally with tabs. | `name`, `tabs` |
-| `folders_rename` | I | Rename a folder. | `folder`, `name` |
-| `cleanup_preview` | R I | Cleanup's suggestions (duplicates, idle tabs, groups), each change with a key. | — |
-| `cleanup_apply` | D I | Apply chosen changes by key. | `keys` |
+| `cleanup_preview` | R I | What Cleanup suggests (duplicates, idle tabs, groups). It changes nothing; only you apply Cleanup, in Lima. | — |
 
 ### Notes
 
@@ -135,17 +127,30 @@ Colours are names from Lima's palette, drawn in light and dark from the Notebook
 | Tool | | What it does | Arguments |
 |---|---|---|---|
 | `bookmarks_search` | R I | Bookmarks by title or address. | `query`, `cursor`, `limit` |
-| `bookmarks_add` | | Bookmark an address. | `url`, `title` |
 | `history_search` | R I | Visited pages, newest first, by words and/or time range (at most 500). | `query`, `since`, `until`, `cursor`, `limit` |
 | `timeline_search` | R I | Tabs you closed, or cleared with Clear All or Cleanup, by words, time and reason. | `query`, `since`, `until`, `reason`, `cursor`, `limit` |
-| `timeline_reopen` | | Reopen closed tabs, back in their folder. | `ids` |
 | `clipboard_search` | R I | Text, links, code and colors you copied, if clipboard history is on. | `query`, `kind`, `limit` |
 
 Times are ISO 8601 dates or date-times, such as `2026-12-01` or `2026-12-01T09:00:00Z`.
 
 ### Utilities
 
-`utils_calculate`, `utils_format_json`, `utils_generate_uuid` and `utils_world_time` take one `input` and return plain text.
+`utils_calculate`, `utils_format_json`, `utils_generate_uuid` and `utils_world_time` take one `input` and return plain text. `utils_calculate` runs Search's own calculator (`ui/calculator.sys.mjs`, its `answer()`) in JavaScriptCore inside the runtime (`Calculator` in `Tools.swift`), so ⌘K's Calculator command, Search's instant answer, note formulas and apps get one engine, with or without a window open. `utils_transform_text` runs the formatter in the browser.
+
+## The typed capability registry
+
+`MCPTools.catalog` is the one list of read and create capabilities. Lima's own windows read it too:
+
+- `capabilities.typed` (browser only) lists each entry's `name`, `title`, `description`, `kind`, `grant` and schemas.
+- `capabilities.read` (browser only) runs one **read** entry for you, with your click as the permission; create entries never run this way.
+- ⌘K registers `history_search`, `timeline_search` and `bookmarks_search` from it as "Lima data" commands with schema forms (`LimaCommands.syncLimaData`), shown as tables.
+- **Lima data blocks** in notes (a fenced `lima` block, `ui/live-data.sys.mjs`): open tabs, tabs in a folder, notes matching a search, history for a site, bookmarks or tabs you closed. A block runs only `capabilities.read` with a registry entry whose kind is `read`, only when you press **Refresh** (or once when you insert it), and keeps the last result in page storage on this Mac, not in the note. Insert → Open tabs / Tabs in a folder… / History for a site… / Notes matching… / Tabs you closed today.
+
+Apple Shortcuts' actions are App Intents compiled into the helper, so they can't be generated from a runtime list; Search Notes and New Note stay as they are.
+
+## Signing in to older remote connections
+
+Lima still connects out to remote MCP servers saved before 6.1 (⌘K and Automations). **Sign In…** in Settings uses OAuth 2.1 with PKCE (`MCPOAuth.swift`): protected-resource metadata (RFC 9728, from `WWW-Authenticate` or the well-known path), authorization-server metadata (RFC 8414, then OpenID discovery), dynamic client registration (RFC 7591) when offered, an S256 challenge, `state`, the `resource` indicator (RFC 8707) and a one-time 127.0.0.1 redirect listener (RFC 8252) open only while you sign in (10 minutes at most). Only HTTPS metadata and endpoints are trusted, and a server without S256 is refused. Tokens live in the Keychain (`dev.lima.browser.mcp.oauth`) and are refreshed when a tool runs. Trusted discovery and config import for **new** servers are not applicable: Lima no longer adds connections.
 
 ## Resources
 
@@ -165,7 +170,7 @@ An unknown URI is error `-32002`. A refused read is a JSON-RPC error whose messa
 | Name | Title | Arguments |
 |---|---|---|
 | `summarize_page_to_note` | Summarize this page into a note | `folder`, `focus` |
-| `organize_tabs` | Organize my tabs | `goal` |
+| `organize_tabs` | Plan how to organize my tabs (a plan saved as a note; apps can't move tabs) | `goal` |
 | `find_closed_page` | Find that page I closed | `description` (required), `when` |
 
 Prompts only describe which tools to use. Anything they read still needs the sign-off.
@@ -175,5 +180,6 @@ Prompts only describe which tools to use. Anything they read still needs the sig
 - `swift test --package-path native --filter MCP` covers schemas, annotations, pagination, chunking, refusals, the sign-off and the gate, the caller's code signature (a fake process table: signed apps, node, a shell in between, another developer, session-only sign-offs, the session's process), and building, editing and undoing canvases and research boards (`MCPAccessTests.swift`, `MCPCallerTests.swift`, `MCPServerTests.swift`, `MCPCanvasTests.swift`).
 - `node --test browser/tests/mcp-config.test.mjs` checks the Connect writers for every app against fixture files.
 - `python3 browser/tests/mcp_server.py build/Lima.app` drives the real stdio server with a scripted client: versions, every tool's schema, structured results, pagination, chunked reading, find, the sign-off, refusals and hard denials, resources, prompts, the timeline, tools working with the window minimized (an unloaded background tab read and pictured without being selected), a 16-item canvas built in one call and checked in the Notebook, and one-click Connect and Disconnect in a scratch home folder. With `LIMA_SCREENSHOTS=<folder>` it also saves the Integrations settings and the canvas in light and dark mode.
-- `python3 browser/tests/mcp_access.py build/Lima.app` covers the opt-in switch, the sign-off sheet, bulk previews, private windows, the activity log with Undo, and revocation.
+- `python3 browser/tests/mcp_access.py build/Lima.app` covers the opt-in switch, the sign-off sheet, private windows, removed tools, the activity log with Undo, and revocation.
+- `swift test --filter "noToolCanChangeTheBrowser|removedToolsAreRefusedCleanly|storedGrantsForRemovedKinds|presets|activityFilters|misbehaving|aClientThatKeepsFailing|oneCalculator|OAuth|SignIn|Loopback"` covers read-and-create only, migration, presets, filters, the circuit breaker, the shared calculator and OAuth sign-in. `node --test browser/tests/mcp-reach.test.mjs browser/tests/live-data.test.mjs` checks the browser half only reads and Lima data blocks.
 - `python3 browser/tests/mcp_client.py build/Lima.app` checks that connections to other MCP servers made before Lima 6.1 keep working from ⌘K and are listed in Integrations.

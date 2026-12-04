@@ -725,3 +725,25 @@ export function rememberCalculation(history, entry, limit = HISTORY_LIMIT) {
   return [{ expression, answer: String(entry.answer).slice(0, 200), copy: String(entry.copy ?? entry.answer).slice(0, 200), at: entry.at ?? Date.now() },
     ...list.filter(item => item.expression.toLowerCase() !== expression.toLowerCase())].slice(0, limit);
 }
+
+// MARK: One answer
+
+/** The calculator's answer as one line of text: { text, value } or null.
+ * Lima's runtime runs this same file in JavaScriptCore for ⌘K's Calculator
+ * capability, apps connected to Lima (utils_calculate) and Search's instant
+ * answer, so every surface gets one engine, with or without a window open. */
+export function answer(text, now = new Date(), localZone = null) {
+  const query = String(text ?? "").trim();
+  if (!query || query.length > 2000) return null;
+  const conversion = convertUnits(query);
+  if (conversion) return { text: `${conversion.to} (${conversion.from})`, value: conversion.value };
+  const time = zoneTime(query, now, localZone);
+  if (time) return { text: time.detail ? `${time.title} (${time.detail})` : time.title, value: null };
+  const date = dateMath(query, now);
+  if (date) return { text: date.detail ? `${date.title} (${String(date.detail).replace(/\s*=$/, "")})` : date.title, value: null };
+  const swatch = colorValue(query);
+  if (swatch) return { text: `${swatch.hex.toUpperCase()} (${swatch.rgb} · ${swatch.hsl})`, value: null };
+  const result = evaluate(query);
+  if (!result) return null;
+  return { text: calculation(query).copy, value: result.value };
+}

@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import JavaScriptCore
 import LimaAuthorization
 import LimaProtocol
 import LimaSearch
@@ -17,100 +18,72 @@ enum InstantAnswers {
     }
 }
 
-/// Recursive-descent arithmetic (no NSExpression: it can raise ObjC exceptions).
-///
-/// Accepts + − × ÷ * / % ^ and parentheses, in ASCII or the Unicode signs.
-/// Precedence follows math notation: ^ binds tighter than a leading minus
-/// (−2^2 = −4) and is right-associative; spaces never join numbers ("1 2" is
-/// an error, not 12). Anything it can't read exactly returns nil.
+/// Lima's one calculator. The runtime doesn't keep a second engine: it runs
+/// the same file Search, ⌘K and note formulas use
+/// (`browser/overlay/lima/ui/calculator.sys.mjs`) in JavaScriptCore, so
+/// apps connected to Lima (`utils_calculate`), ⌘K's Calculator capability
+/// and Search's instant answer give the same answer, with or without a
+/// window open. The file is pure functions with no imports.
 enum Calculator {
-    enum Token: Equatable { case number(Double), op(Character), open, close }
-
-    static let signs: [Character: Character] = ["−": "-", "–": "-", "—": "-", "×": "*", "·": "*", "∗": "*", "÷": "/", "⁄": "/", "∕": "/"]
-
-    static func tokens(_ text: String) -> [Token]? {
-        var result: [Token] = []
-        let chars = Array(text.map { signs[$0] ?? $0 })
-        var index = 0
-        while index < chars.count {
-            let c = chars[index]
-            if c.isWhitespace { index += 1; continue }
-            if "+-*/%^".contains(c) { result.append(.op(c)); index += 1; continue }
-            if c == "(" { result.append(.open); index += 1; continue }
-            if c == ")" { result.append(.close); index += 1; continue }
-            guard c.isASCII, c.isNumber || c == "." else { return nil }
-            let start = index
-            while index < chars.count, chars[index].isASCII, chars[index].isNumber || chars[index] == "." { index += 1 }
-            guard let value = Double(String(chars[start..<index])) else { return nil } // "1.2.3", "."
-            // Two numbers in a row ("1 2") don't mean anything.
-            if case .number = result.last { return nil }
-            result.append(.number(value))
-        }
-        return result
+    /// Inside Lima.app the overlay is at Contents/Resources/lima; in
+    /// development and tests, in the source tree.
+    static func sourceURL(executable: String = CommandLine.arguments.first ?? "") -> URL? {
+        let binary = URL(fileURLWithPath: (executable as NSString).resolvingSymlinksInPath)
+        let packaged = binary.deletingLastPathComponent().appendingPathComponent("../Resources/lima/ui/calculator.sys.mjs").standardizedFileURL
+        if FileManager.default.fileExists(atPath: packaged.path) { return packaged }
+        let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../browser/overlay/lima/ui/calculator.sys.mjs").standardizedFileURL
+        return FileManager.default.fileExists(atPath: source.path) ? source : nil
     }
 
+    /// One JavaScriptCore context, made on first use and used one call at a time.
+    final class Engine: @unchecked Sendable {
+        private let lock = NSLock()
+        private var context: JSContext?
+        private var tried = false
+
+        func call(_ function: String, _ text: String) -> JSValue? {
+            lock.lock(); defer { lock.unlock() }
+            if !tried {
+                tried = true
+                context = Self.load()
+            }
+            guard let context, let entry = context.objectForKeyedSubscript("__limaCalculator")?.objectForKeyedSubscript(function),
+                  !entry.isUndefined else { return nil }
+            let result = entry.call(withArguments: [text])
+            context.exception = nil
+            return result
+        }
+
+        var available: Bool { call("answer", "1+1") != nil }
+
+        private static func load() -> JSContext? {
+            guard let url = Calculator.sourceURL(), let module = try? String(contentsOf: url, encoding: .utf8),
+                  let context = JSContext() else { return nil }
+            // The module as a script: its exports become plain declarations.
+            let script = module.replacingOccurrences(of: #"(?m)^export (function|const|let|class) "#, with: "$1 ", options: .regularExpression)
+            context.evaluateScript(script + "\n;globalThis.__limaCalculator = { answer, evaluate };")
+            guard context.exception == nil else { return nil }
+            return context
+        }
+    }
+
+    static let engine = Engine()
+
+    /// Arithmetic only (Search's instant answer): the number, or nil.
     static func evaluate(_ text: String) -> Double? {
-        guard let tokens = tokens(text), !tokens.isEmpty else { return nil }
-        var parser = Parser(tokens: tokens)
-        guard let value = parser.expression(), parser.index == tokens.count, value.isFinite else { return nil }
-        return value
+        guard let result = engine.call("evaluate", text), result.isObject,
+              let value = result.objectForKeyedSubscript("value"), value.isNumber else { return nil }
+        let number = value.toDouble()
+        return number.isFinite ? number : nil
     }
 
-    struct Parser {
-        let tokens: [Token]
-        var index = 0
-        var depth = 0
-        func peek() -> Token? { index < tokens.count ? tokens[index] : nil }
-        mutating func expression() -> Double? {
-            guard var value = term() else { return nil }
-            while case .op(let op) = peek(), op == "+" || op == "-" {
-                index += 1
-                guard let rhs = term() else { return nil }
-                value = op == "+" ? value + rhs : value - rhs
-            }
-            return value
-        }
-        mutating func term() -> Double? {
-            guard var value = unary() else { return nil }
-            while case .op(let op) = peek(), op == "*" || op == "/" || op == "%" {
-                index += 1
-                guard let rhs = unary(), op == "*" || rhs != 0 else { return nil } // no division by zero
-                value = op == "*" ? value * rhs : op == "/" ? value / rhs : value.truncatingRemainder(dividingBy: rhs)
-            }
-            return value
-        }
-        /// A leading sign applies to the whole power: −2^2 = −(2^2).
-        mutating func unary() -> Double? {
-            if case .op(let op) = peek(), op == "-" || op == "+" {
-                index += 1
-                guard depth < 64 else { return nil }
-                depth += 1; defer { depth -= 1 }
-                return unary().map { op == "-" ? -$0 : $0 }
-            }
-            return power()
-        }
-        mutating func power() -> Double? {
-            guard let base = primary() else { return nil }
-            guard case .op("^") = peek() else { return base }
-            index += 1
-            guard depth < 64 else { return nil }
-            depth += 1; defer { depth -= 1 }
-            guard let exponent = unary() else { return nil } // right-associative; 2^-1 allowed
-            return pow(base, exponent)
-        }
-        mutating func primary() -> Double? {
-            switch peek() {
-            case .number(let value): index += 1; return value
-            case .open:
-                index += 1
-                guard depth < 64 else { return nil }
-                depth += 1; defer { depth -= 1 }
-                guard let value = expression(), peek() == .close else { return nil }
-                index += 1
-                return value
-            default: return nil
-            }
-        }
+    /// Everything the calculator answers (sums, percentages, units, dates,
+    /// time zones, colours, bases) as one line of text, or nil.
+    static func answer(_ text: String) -> String? {
+        guard let result = engine.call("answer", text), result.isObject,
+              let line = result.objectForKeyedSubscript("text"), line.isString else { return nil }
+        return line.toString()
     }
 }
 

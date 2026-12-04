@@ -54,7 +54,7 @@ extension MCPTools {
 
     static let canvasTools: [MCPToolDefinition] = [
         MCPToolDefinition(
-            name: "canvas_create", title: "Create a canvas or research board",
+            name: "canvas_create", grant: .notesWrite, title: "Create a canvas or research board",
             description: "Create an empty canvas (a freeform board for diagrams, designs and plans) or a research board (a canvas of research cards with a Document view) in the user's Notebook. Then add everything with canvas_add in as few calls as you can. The user can undo it.",
             properties: ["title": string("The canvas title.", maxLength: 200),
                          "kind": string("canvas for a freeform design; research for a research board.", ["canvas", "research"], default: "canvas"),
@@ -85,7 +85,7 @@ extension MCPTools {
                               "folder": .string(folderPath), "revision": .number(Double(note.revision))])
         },
         MCPToolDefinition(
-            name: "canvas_read", title: "Read a canvas",
+            name: "canvas_read", grant: .notesRead, title: "Read a canvas",
             description: "Every item on a canvas or research board (id, type, position, size, stacking order, text, colour, shape, frame, research card) and every connector, plus the bounds of the content. Use it to check a board you built, or to find ids before canvas_update, canvas_delete, canvas_arrange or canvas_order. format=document returns a research board as a Markdown report.",
             properties: ["id": string("A canvas note id from canvas_create, notes_list or notes_search."),
                          "format": string("structure (items and connectors) or document (Markdown, research boards).", ["structure", "document"], default: "structure")],
@@ -107,7 +107,7 @@ extension MCPTools {
             return MCPResult(summary, fields, body: document)
         },
         MCPToolDefinition(
-            name: "canvas_add", title: "Add to a canvas",
+            name: "canvas_add", grant: .notesWrite, title: "Add to a canvas",
             description: "Add up to 200 items to a canvas or research board in one undoable step: text, sticky notes, shapes, frames, images, research cards, code and connectors. Give items a ref so later connectors and frame fields in the same call can point at them; leave out x and y to place items automatically (inside their frame, if any). Colours come from Lima's palette.",
             properties: ["id": string("The canvas note id."),
                          "items": .object(["type": .string("array"), "minItems": .number(1), "maxItems": .number(200),
@@ -147,7 +147,7 @@ extension MCPTools {
                              ["id": .string(note.id), "revision": .number(Double(updated.revision)), "created": .array(created)])
         },
         MCPToolDefinition(
-            name: "canvas_update", title: "Change canvas items",
+            name: "canvas_update", grant: .notesWrite, title: "Change canvas items",
             description: "Change items or connectors on a canvas in one undoable step: text, position, size, colour, shape, text style, frame, or a research card. Only the fields you pass change. On a research board, a card the user edited keeps their version and shows yours as a suggestion.",
             properties: ["id": string("The canvas note id."),
                          "items": .object(["type": .string("array"), "minItems": .number(1), "maxItems": .number(200),
@@ -221,7 +221,7 @@ extension MCPTools {
                                        "proposed": .array(proposed.map(JSONValue.string))])
         },
         MCPToolDefinition(
-            name: "canvas_delete", title: "Delete canvas items",
+            name: "canvas_delete", grant: .notesWrite, title: "Delete canvas items",
             description: "Delete items or connectors from a canvas in one undoable step. Connectors attached to a deleted item go with it. Deleting a frame keeps what's in it unless with_contents is true.",
             properties: ["id": string("The canvas note id."), "ids": list("Item or connector ids from canvas_read.", maxItems: 500),
                          "with_contents": boolean("Also delete the items inside deleted frames.", default: false)],
@@ -249,7 +249,7 @@ extension MCPTools {
                              ["id": .string(note.id), "revision": .number(Double(updated.revision)), "deleted": .number(Double(seen.count))])
         },
         MCPToolDefinition(
-            name: "canvas_arrange", title: "Arrange a canvas",
+            name: "canvas_arrange", grant: .notesWrite, title: "Arrange a canvas",
             description: "Lay items out in one undoable step. grid: rows and columns; row or column: in a line; flow: left to right along the connectors (for diagrams); research: research cards in columns by kind; tidy: snap to the grid and pull overlapping items apart. Pass ids to arrange only those, or frame to arrange what's in a frame (the frame grows to fit).",
             properties: ["id": string("The canvas note id."),
                          "layout": string("How to lay them out.", ["grid", "row", "column", "flow", "research", "tidy"], default: "grid"),
@@ -267,7 +267,7 @@ extension MCPTools {
                              ["id": .string(note.id), "revision": .number(Double(updated.revision)), "moved": .number(Double(edits.count))])
         },
         MCPToolDefinition(
-            name: "canvas_order", title: "Restack canvas items",
+            name: "canvas_order", grant: .notesWrite, title: "Restack canvas items",
             description: "Bring items to the front or send them to the back (z-order), in one undoable step. Frames normally sit behind what's in them.",
             properties: ["id": string("The canvas note id."), "ids": list("Item ids, in the order to stack them.", maxItems: 500),
                          "to": string("Where they go.", ["front", "back", "forward", "backward"])],

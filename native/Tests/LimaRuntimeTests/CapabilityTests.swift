@@ -161,8 +161,6 @@ private final class SeenKinds: @unchecked Sendable {
         case "utils.transform":
             guard payload["transform"]?.stringValue == "case", payload["options"]?["style"]?.stringValue == "snake" else { throw BridgeError(.badRequest, "wrong payload") }
             return .object(["title": .string("snake_case"), "text": .string("hello_world")])
-        case "utils.calculate":
-            return .object(["text": .string("22.2222 °C (72 °F)")])
         default: throw BridgeError(.badRequest, "unexpected \(kind)")
         }
     }
@@ -174,8 +172,29 @@ private final class SeenKinds: @unchecked Sendable {
     #expect(formatted.result?["structuredContent"]?["text"]?.stringValue == "hello_world")
     let unknown = try await app.quiet("utils_transform_text", ["transform": .string("rm -rf"), "input": .string("x")]).0
     #expect(unknown.result?["isError"]?.boolValue == true || unknown.error != nil)
+    // The calculator never asks the browser: the runtime runs Search's own
+    // calculator.sys.mjs in JavaScriptCore.
     let converted = try await app.quiet("utils_calculate", ["input": .string("72 F to C")]).0
-    #expect(TestApp.text(converted) == "22.2222 °C (72 °F)")
-    #expect(seen.value == ["utils.transform", "utils.calculate"])
+    #expect(TestApp.text(converted).hasPrefix("22.2222") && TestApp.text(converted).contains("°C"))
+    #expect(seen.value == ["utils.transform"])
+}
+
+// One calculator: ⌘K's Calculator capability, utils_calculate and Search's
+// instant answer all run browser/overlay/lima/ui/calculator.sys.mjs.
+@Test(.timeLimit(.minutes(1))) func oneCalculatorEngineAnswersEverySurface() async throws {
+    let (runtime, dir) = try await openRuntime()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let source = try #require(Calculator.sourceURL())
+    #expect(source.path.hasSuffix("browser/overlay/lima/ui/calculator.sys.mjs"))
+    #expect(Calculator.answer("15% of 80") == "12")
+    #expect(Calculator.answer("255 in hex") == "0xFF")
+    #expect(Calculator.answer("5 km to mi")?.hasPrefix("3.106856 mi") == true)
+    #expect(Calculator.answer("#ff8800")?.hasPrefix("#FF8800") == true)
+    #expect(Calculator.answer("hello") == nil)
+    let viaCommand = try await runtime.capabilities.run("calc", input: "15% of 80", runtime: runtime, context: CallContext(client: nil, origin: .browser))
+    #expect(viaCommand["text"]?.stringValue == "12")
+    let app = try await TestApp.connect(runtime)
+    #expect(TestApp.text(try await app.quiet("utils_calculate", ["input": .string("15% of 80")]).0) == "12")
+    #expect(InstantAnswers.answer(for: "12*(3+4)")?.title == "= 84")
 }
 

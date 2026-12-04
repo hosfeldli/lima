@@ -669,10 +669,40 @@ function registerConnectionTools(connection, tools) {
   }
 }
 
+/* Lima's own read capabilities, from the typed registry the MCP server
+ * serves (`capabilities.typed`): one description per capability, so ⌘K and
+ * apps connected to Lima never keep separate lists. Only reads come here;
+ * creating notes and canvases keeps its own commands. */
+const LIMA_DATA = ["history_search", "timeline_search", "bookmarks_search"];
+let limaDataLoaded = null;
+const forYou = text => String(text ?? "").replace(/\bthe user's\b/g, "your").replace(/\bthe user\b/g, "you");
+
+function syncLimaData() {
+  limaDataLoaded ??= lazy.LimaBridge.request("capabilities.typed").then(registry => {
+    for (const entry of registry ?? []) {
+      if (entry?.kind !== "read" || !LIMA_DATA.includes(entry.name)) continue;
+      const properties = { ...(entry.inputSchema?.properties ?? {}) };
+      delete properties.cursor;
+      const schema = { ...entry.inputSchema, properties };
+      registerCommand({
+        id: `lima-data:${entry.name}`, title: entry.title, suffix: "Lima data", description: oneLine(forYou(entry.description)),
+        icon: "history", group: "Lima data", aliases: [entry.name.replace(/_/g, " ")],
+        form: Object.keys(properties).length ? schema : null, quick: !(schema.required ?? []).length,
+        run: async (_ctx, values) => {
+          const result = await lazy.LimaBridge.request("capabilities.read", { name: entry.name, arguments: values });
+          return mcpResult({ content: [{ type: "text", text: result?.summary ?? "" }], structuredContent: result?.data ?? null });
+        },
+      });
+    }
+  }).catch(() => { limaDataLoaded = null; });
+  return limaDataLoaded;
+}
+
 /** Refreshes connected tools. Uses saved catalogs at once; inspects a
  * connection only when it has none (or `refresh`), once per session.
  * Resolves when everything that was started has finished. */
 async function syncMCP({ refresh = false } = {}) {
+  syncLimaData();
   await loadCatalog();
   const connections = await lazy.LimaBridge.request("mcp.connection.list").catch(() => []);
   const live = new Set(connections.map(connection => connection.id));

@@ -945,6 +945,15 @@ button.attachment-chip:hover { border-color: var(--line-2); background: var(--pa
 @media (hover: none) { .artifact-actions { opacity: 1; transform: none; pointer-events: auto; } }
 .artifact-actions > button { min-height: 0; height: 24px; margin: 0; padding: 0 8px; border-radius: 6px; font-size: var(--t-xs); }
 .artifact-actions .artifact-edit { display: none; }
+/* Lima data: Refresh stays in view; nothing updates until you press it. */
+.rich-artifact.live-data > .artifact-actions {
+  position: static; opacity: 1; transform: none; pointer-events: auto; justify-content: space-between; align-items: center;
+  margin: -4px 0 6px; padding: 0; border: 0; background: none; box-shadow: none;
+}
+.live-data-when { margin-inline-end: auto; font-size: var(--t-xs); }
+.rich-artifact .live-data-rows { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.rich-artifact .live-data-rows li { min-width: 0; margin: 0; padding: 0; list-style: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-data-rows a { color: var(--ink); }
 .page-body .artifact-actions .artifact-edit { display: inline-flex; align-items: center; }
 .value-picker {
   position: fixed; z-index: 8; display: grid; width: 232px; max-height: 220px; overflow-y: auto; padding: 4px;
@@ -1797,6 +1806,16 @@ a.note-link:hover { border-bottom-style: solid; }
 .mcp-older-row { flex-wrap: wrap; }
 .mcp-diagnosis { flex-basis: 100%; margin: 4px 0 0; padding-left: 18px; font-size: 12px; }
 .mcp-diagnosis .bad { color: var(--danger); }
+/* What an app may read and create: a preset, then the kinds. */
+.mcp-kinds-panel > .row { flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; font-size: 12.5px; }
+.mcp-kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 2px 18px; margin: 4px 0 8px; padding: 0; border: 0; font-size: 12.5px; }
+.mcp-kinds legend { padding: 0; margin-bottom: 4px; font-weight: 600; color: var(--ink-2); }
+.mcp-activity-filters { flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+.mcp-activity-filters select { max-width: 100%; }
+.mcp-activity-list .list li { flex-wrap: wrap; row-gap: 2px; }
+.mcp-activity-list code { font-size: 11px; }
+.mcp-all-activity { margin-top: var(--s2); }
+.mcp-older-signin { flex-basis: 100%; font-size: 12px; }
 /* Tools: the map of what Lima can do. */
 .tools-page { max-width: 1080px; margin: 0 auto; padding: 8px 24px 48px; }
 .tools-intro { margin: 4px 0 18px; }

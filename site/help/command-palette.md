@@ -106,6 +106,8 @@ Commands that need something from you, such as a password length, open a small f
 When the palette is empty, it shows your recent and pinned commands first. Press **→** on a command and choose **Pin to the Top** to keep it there. Every item in the sidebar's menus has a command too, so anything you can click you can also type.
 
 ## Tools from connected apps
+Type **search history**, **search closed tabs** or **search bookmarks** for Lima's own data as a table, the same read-only searches connected AI apps use.
+
 If you added MCP servers in an earlier version of Lima (see [Connect an AI app](/help/connect-an-ai-app)), their tools still appear in ⌘K as plain forms, with the server's name after them. Lima checks what you enter against the tool's own description before sending it, shows lists and tables as tables, and offers **Save to Notebook** for the result.
 
 ## Apple Shortcuts

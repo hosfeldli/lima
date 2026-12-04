@@ -14,7 +14,7 @@
  * original text and spacing, so an edit rewrites only the blocks it touched. */
 import { markdownCells, markdownTableAt, widthDashes } from "./rich-content.js";
 
-export const ARTIFACT_KINDS = ["chart", "checklist", "quiz", "details", "map", "calculator", "when", "recipe", "form", "color", "timeline", "diagram", "document", "compare", "toc"];
+export const ARTIFACT_KINDS = ["chart", "checklist", "quiz", "details", "map", "calculator", "when", "recipe", "form", "color", "timeline", "diagram", "document", "compare", "toc", "lima"];
 
 /** Whether a fence opens as a live block. The editor passes the real check
  * (rich-content.js `artifactFromBlock`); this is its shape. */

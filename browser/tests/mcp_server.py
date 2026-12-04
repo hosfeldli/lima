@@ -23,6 +23,25 @@ import time
 from lima_fixture import Lima, run_script
 from mcp_access import answer_next_sheet, bridge, last_sheet, open_pages
 
+# What the user does in Lima (apps can't): open a page in a new selected tab,
+# or close the tab showing an address, in the regular window.
+AS_USER = r"""
+const done = arguments[arguments.length - 1];
+const [action, url] = arguments;
+(async () => {
+  const { BrowserWindowTracker } = ChromeUtils.importESModule("resource:///modules/BrowserWindowTracker.sys.mjs");
+  const win = BrowserWindowTracker.getOrderedWindows({ private: false })[0];
+  const system = Services.scriptSecurityManager.getSystemPrincipal();
+  if (action === "open") {
+    win.gBrowser.selectedTab = win.gBrowser.addTab(url, { triggeringPrincipal: system });
+  } else {
+    const tab = [...win.gBrowser.tabs].find(item => item.linkedBrowser.currentURI?.spec === url);
+    win.gBrowser.removeTab(tab);
+  }
+  return true;
+})().then(done, error => done(String(error)));
+"""
+
 APP = "Fixture Server App"
 NEEDLES = 9  # three paragraphs, each repeating the sentence three times
 PREFIXES = {"browser", "tabs", "page", "folders", "cleanup", "notes", "canvas", "bookmarks", "history", "timeline", "clipboard", "utils"}
@@ -440,9 +459,9 @@ def main(app):
             context = structured(client, catalog, "browser_context")
             assert context["activeTab"]["url"] == base + "page0" and context["tabCount"] == total, context
 
-            # Open a long article, then read it in chunks with its outline.
-            opened = structured(client, catalog, "tabs_open", url=base + "article", background=False)
-            article_tab = opened["id"]
+            # You open a long article; the app reads it in chunks with its outline.
+            assert run_script(lima.send, "chrome", AS_USER, ["open", base + "article"]) is True
+            article_tab = until(lambda: next(iter(structured(client, catalog, "tabs_search", query="article")["tabs"]), None))["id"]
             first = until(lambda: (lambda result: not result.get("isError") and "Lighthouses" in result["structuredContent"]["text"] and result)(
                 client.call("page_read", tab=article_tab, max_chars=2000)))
             assert first, "the article loaded"
@@ -471,12 +490,15 @@ def main(app):
 
             # Hard denials hold, whatever is granted.
             assert "Lima settings" in error_text(client.call("page_read", tab=by_url["about:preferences"]))
-            assert "passwords" in error_text(client.call("tabs_open", url="about:logins"))
-            assert "shell commands" in error_text(client.call("tabs_navigate", url="javascript:alert(1)"))
+            # Apps never control the browser: tools that did are refused as removed.
+            for name in ("tabs_open", "tabs_close", "tabs_switch", "tabs_navigate", "cleanup_apply", "timeline_reopen"):
+                removed = client.request("tools/call", {"name": name, "arguments": {}})["error"]
+                assert removed["code"] == -32602 and removed["data"]["removed"] is True, removed
+                assert "can't control the browser" in removed["message"], removed
             # Bad arguments say what's wrong; an unknown tool is a protocol error.
-            assert "missing required argument 'url'" in error_text(client.call("tabs_open"))
+            assert "missing required argument 'query'" in error_text(client.call("tabs_search"))
             assert "must be one of" in error_text(client.call("page_read", part="everything"))
-            assert "No tab with id nope" in error_text(client.call("tabs_switch", tab="nope"))
+            assert "No tab with id nope" in error_text(client.call("page_read", tab="nope"))
             assert client.request("tools/call", {"name": "passwords_list", "arguments": {}})["error"]["code"] == -32602
 
             # Resources read through the same gate.
@@ -504,11 +526,10 @@ def main(app):
             got = structured(client, catalog, "notes_get", id=note["id"])
             assert got["markdown"].endswith("- [ ] Visit") and got["nextOffset"] is None, got
 
-            # The timeline finds a closed tab, and reopens it.
-            assert structured(client, catalog, "tabs_close", ids=[by_url[base + "page7"]])["closed"] == 1
+            # The timeline finds a tab you closed (apps can't reopen it).
+            assert run_script(lima.send, "chrome", AS_USER, ["close", base + "page7"]) is True
             closed = until(lambda: structured(client, catalog, "timeline_search", query="page7")["pages"])
             assert closed and closed[0]["url"] == base + "page7", closed
-            assert structured(client, catalog, "timeline_reopen", ids=[closed[0]["id"]])["restored"] == 1
             today = datetime.date.today().isoformat()
             visits = structured(client, catalog, "history_search", query="page", since=today, limit=5)
             assert visits["visits"] and visits["total"] >= 5 and all(base in visit["url"] for visit in visits["visits"]), visits
@@ -517,7 +538,7 @@ def main(app):
             # Prompts.
             prompts = {item["name"]: item for item in client.request("prompts/list")["result"]["prompts"]}
             assert [prompts[name]["title"] for name in ("summarize_page_to_note", "organize_tabs", "find_closed_page")] == [
-                "Summarize this page into a note", "Organize my tabs", "Find that page I closed"]
+                "Summarize this page into a note", "Plan how to organize my tabs", "Find that page I closed"]
             message = client.request("prompts/get", {"name": "summarize_page_to_note", "arguments": {"folder": "Reading"}})["result"]["messages"][0]
             assert message["role"] == "user" and "page_read" in message["content"]["text"] and "Reading" in message["content"]["text"]
             assert client.request("prompts/get", {"name": "find_closed_page", "arguments": {}})["error"]["code"] == -32602

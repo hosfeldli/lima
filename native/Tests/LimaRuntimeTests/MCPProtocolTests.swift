@@ -139,6 +139,56 @@ final class TestBundleMarker {}
     #expect(try await guards.replay("app", key: "k1", fingerprint: first, now: Date().addingTimeInterval(601)) == nil)
 }
 
+@Test func aClientThatKeepsFailingIsPausedThenTriedAgain() async throws {
+    let guards = MCPGuards(limits: .init(tripAfter: 3, firstPause: 30, longestPause: 120))
+    let start = Date(timeIntervalSince1970: 1_000)
+    for _ in 0..<2 { await guards.record("app", ok: false, now: start) }
+    try await guards.check("app", name: "Claude", now: start)
+    // A success in between starts the count again.
+    await guards.record("app", ok: true, now: start)
+    for _ in 0..<2 { await guards.record("app", ok: false, now: start) }
+    try await guards.check("app", name: "Claude", now: start)
+    // The third failure in a row opens the circuit for 30 s, with a clear message.
+    await guards.record("app", ok: false, now: start)
+    do { try await guards.check("app", name: "Claude", now: start.addingTimeInterval(1)); Issue.record("should be paused") }
+    catch let error as BridgeError { #expect(error.message.hasPrefix("Lima paused calls from Claude for 29 s")) }
+    #expect(await guards.pausedUntil("app", now: start) == start.addingTimeInterval(30))
+    // Other apps aren't affected.
+    try await guards.check("other", name: "Cursor", now: start)
+    // After the pause one trial call goes through; failing it pauses twice as long.
+    try await guards.check("app", name: "Claude", now: start.addingTimeInterval(31))
+    await guards.record("app", ok: false, now: start.addingTimeInterval(31))
+    #expect(await guards.pausedUntil("app", now: start.addingTimeInterval(31)) == start.addingTimeInterval(91))
+    // …up to the longest pause. A trial that works closes the circuit.
+    try await guards.check("app", name: "Claude", now: start.addingTimeInterval(92))
+    await guards.record("app", ok: true, now: start.addingTimeInterval(92))
+    try await guards.check("app", name: "Claude", now: start.addingTimeInterval(93))
+    #expect(await guards.pausedUntil("app", now: start.addingTimeInterval(93)) == nil)
+    // Turning the app off and on forgets it all.
+    for _ in 0..<3 { await guards.record("app", ok: false, now: start.addingTimeInterval(100)) }
+    await guards.forget("app")
+    try await guards.check("app", name: "Claude", now: start.addingTimeInterval(101))
+}
+
+@Test(.timeLimit(.minutes(1))) func misbehavingAppsArePausedAtTheGate() async throws {
+    let (runtime, dir) = try await openRuntime()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    FakeBrowser().install(on: runtime)
+    let app = try await TestApp.connect(runtime)
+    // Twelve calls in a row with arguments the schema refuses…
+    for _ in 0..<12 { _ = try await app.quiet("notes_get", ["nope": .bool(true)]) }
+    // …and even a good call waits, saying why and for how long.
+    let (paused, sheet) = try await app.quiet("utils_calculate", ["input": .string("1+1")])
+    #expect(sheet == nil && paused.error?.message.contains("Lima paused calls from Test Client") == true)
+    let listed = try #require(await call(runtime, "mcp.access.connections").result?.arrayValue?.first { $0["id"]?.stringValue == "test-client" })
+    #expect(listed["pausedUntil"]?.doubleValue != nil)
+    // Off and on in Settings clears it.
+    _ = await call(runtime, "mcp.access.setEnabled", ["id": .string("test-client"), "enabled": .bool(false)])
+    _ = await call(runtime, "mcp.access.setEnabled", ["id": .string("test-client"), "enabled": .bool(true)])
+    let fresh = try await TestApp.connect(runtime)
+    #expect(try await fresh.quiet("utils_calculate", ["input": .string("1+1")]).0.ok)
+}
+
 @Test(.timeLimit(.minutes(1))) func repeatedCallsWithOneKeyActOnce() async throws {
     let (runtime, dir) = try await openRuntime()
     defer { try? FileManager.default.removeItem(at: dir) }

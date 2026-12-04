@@ -11,6 +11,8 @@ struct MCPConnection: Sendable, Codable {
     let arguments: [String]?
     let authenticated: Bool
     var pinned: [String]? = nil
+    /// Signed in with OAuth (MCPOAuth): its tokens are in the Keychain.
+    var oauth: Bool? = nil
 
     static func endpoint(_ text: String) throws -> URL {
         guard let parts = URLComponents(string: text), let url = parts.url,
@@ -251,7 +253,7 @@ actor MCPClient {
         let (bytes, response) = try await transport.bytes(for: request)
         guard let http = response as? HTTPURLResponse else { throw BridgeError(.badRequest, "The endpoint did not return an HTTP response.") }
         guard (200...299).contains(http.statusCode) else {
-            let message = http.statusCode == 401 || http.statusCode == 403 ? "Check the MCP credential." : "Check the endpoint and server diagnostics."
+            let message = http.statusCode == 401 || http.statusCode == 403 ? "Sign in to it in Settings → Integrations, or check its token." : "Check the endpoint and server diagnostics."
             throw BridgeError(.badRequest, "The MCP server returned HTTP \(http.statusCode). \(message)")
         }
         if method == "initialize", let session = http.value(forHTTPHeaderField: "MCP-Session-Id") {
@@ -303,14 +305,127 @@ actor MCPClient {
     }
 }
 
-private actor MCPConnections {
+actor MCPConnections {
     let store: EncryptedStore
-    private static let collection = "mcp-http-connections"
+    static let collection = "mcp-http-connections"
     private var calls: [String: (connection: String, task: Task<JSONValue, Error>)] = [:]
     private var revoking: Set<String> = []
     private var circuits: [String: MCPCircuit] = [:]
+    private let tokens: MCPTokenStore
+    private let fetch: MCPOAuth.Fetch
+    /// Sign-ins waiting for their answer, by `state`.
+    private var pending: [String: (sign: MCPOAuth.Pending, listener: MCPOAuthListener?)] = [:]
+    /// Told when a sign-in finishes: the connection, and why it failed (or nil).
+    private let onSignIn: (@Sendable (String, String?) -> Void)?
 
-    init(store: EncryptedStore) { self.store = store }
+    init(store: EncryptedStore, tokens: MCPTokenStore = KeychainTokenStore(), fetch: @escaping MCPOAuth.Fetch = MCPOAuth.urlSessionFetch,
+         onSignIn: (@Sendable (String, String?) -> Void)? = nil) {
+        self.store = store
+        self.tokens = tokens
+        self.fetch = fetch
+        self.onSignIn = onSignIn
+    }
+
+    // MARK: OAuth sign-in
+
+    /// Starts signing in to a remote connection: finds its sign-in service,
+    /// registers Lima if needed, and returns the page to open. The answer
+    /// arrives at a one-time 127.0.0.1 listener (or `finishSignIn`).
+    func signIn(_ id: String, clientID: String? = nil, listen: Bool = true) async throws -> JSONValue {
+        guard let connection = try await store.get(MCPConnection.self, collection: Self.collection, id: id) else {
+            throw BridgeError(.badRequest, "This MCP connection has been removed.")
+        }
+        guard let endpoint = connection.endpoint, endpoint.scheme == "https" else {
+            throw BridgeError(.badRequest, "Only connections to HTTPS servers sign in. Local servers don't need it.")
+        }
+        for (state, waiting) in pending where waiting.sign.connection == id || Date().timeIntervalSince(waiting.sign.started) > MCPOAuth.pendingFor {
+            waiting.listener?.close()
+            pending[state] = nil
+        }
+        let (metadata, resource) = try await MCPOAuth.discover(endpoint: endpoint, fetch: fetch)
+        let listener = listen ? try MCPOAuthListener() : nil
+        let redirect = listener?.redirect ?? "http://127.0.0.1/callback"
+        do {
+            let client: String
+            if let clientID = clientID?.trimmingCharacters(in: .whitespacesAndNewlines), !clientID.isEmpty { client = String(clientID.prefix(200)) }
+            else { client = try await MCPOAuth.register(metadata, redirect: redirect, fetch: fetch) }
+            let sign = MCPOAuth.Pending(connection: id, verifier: MCPOAuth.randomToken(bytes: 48), state: MCPOAuth.randomToken(),
+                                        clientID: client, redirect: redirect, metadata: metadata, resource: resource, started: Date())
+            pending[sign.state] = (sign, listener)
+            if let listener {
+                Task { [weak self] in
+                    let answer = await withTaskGroup(of: [String: String]?.self) { group in
+                        group.addTask { await listener.next() }
+                        group.addTask { try? await Task.sleep(for: .seconds(MCPOAuth.pendingFor)); listener.close(); return nil }
+                        let first = await group.next() ?? nil
+                        group.cancelAll()
+                        listener.close()
+                        return first
+                    }
+                    guard let self, let answer else { return }
+                    _ = try? await self.finishSignIn(state: answer["state"] ?? "", code: answer["code"], error: answer["error"])
+                }
+            }
+            return .object(["authorizationURL": .string(MCPOAuth.authorizationURL(sign).absoluteString), "state": .string(sign.state),
+                            "redirect": .string(redirect), "issuer": .string(metadata.issuer)])
+        } catch {
+            listener?.close()
+            throw error
+        }
+    }
+
+    /// The sign-in page's answer: exchanges the code (with the PKCE verifier)
+    /// for tokens and keeps them in the Keychain.
+    @discardableResult
+    func finishSignIn(state: String, code: String?, error: String? = nil) async throws -> JSONValue {
+        guard let waiting = pending.removeValue(forKey: state) else {
+            throw BridgeError(.badRequest, "That sign-in isn't waiting any more. Start it again from Settings → Integrations.")
+        }
+        waiting.listener?.close()
+        let id = waiting.sign.connection
+        do {
+            guard Date().timeIntervalSince(waiting.sign.started) <= MCPOAuth.pendingFor else {
+                throw BridgeError(.badRequest, "The sign-in took too long. Start it again.")
+            }
+            if let error { throw BridgeError(.notAuthorized, "The server didn't sign you in: \(error.prefix(120)).") }
+            guard let code, !code.isEmpty else { throw BridgeError(.badRequest, "The sign-in page didn't send a code.") }
+            let signed = try await MCPOAuth.exchange(waiting.sign, code: code, fetch: fetch)
+            try tokens.write(signed, id: id)
+            if var connection = try await store.get(MCPConnection.self, collection: Self.collection, id: id) {
+                connection.oauth = true
+                try await store.put(connection, collection: Self.collection, id: id)
+            }
+            circuits[id] = nil
+            onSignIn?(id, nil)
+            return .object(["signedIn": .bool(true), "id": .string(id)])
+        } catch {
+            onSignIn?(id, (error as? BridgeError)?.message ?? String(describing: error))
+            throw error
+        }
+    }
+
+    func signOut(_ id: String) async throws {
+        tokens.remove(id)
+        if var connection = try await store.get(MCPConnection.self, collection: Self.collection, id: id) {
+            connection.oauth = false
+            try await store.put(connection, collection: Self.collection, id: id)
+        }
+    }
+
+    /// A current access token for a signed-in connection, refreshed when
+    /// it's about to expire.
+    func accessToken(_ id: String) async throws -> String {
+        guard var signed = tokens.read(id) else {
+            throw BridgeError(.notAuthorized, "Sign in to this server again in Settings → Integrations.")
+        }
+        if !signed.fresh() {
+            signed = try await MCPOAuth.refresh(signed, fetch: fetch)
+            try tokens.write(signed, id: id)
+        }
+        return signed.accessToken
+    }
+
+    func pendingSignIn(_ state: String) -> MCPOAuth.Pending? { pending[state]?.sign }
 
     func list() async throws -> JSONValue {
         let connections = try await store.all(MCPConnection.self, collection: Self.collection)
@@ -373,6 +488,7 @@ private actor MCPConnections {
         do {
             guard let connection = try await store.get(MCPConnection.self, collection: Self.collection, id: id) else { return }
             if connection.authenticated { try MCPCredential.remove(id) }
+            if connection.oauth == true { tokens.remove(id) }
             try await store.delete(collection: Self.collection, id: id)
         } catch {
             revoking.remove(id)
@@ -398,7 +514,8 @@ private actor MCPConnections {
         if method != "diagnose" { try circuits[connectionID, default: MCPCircuit()].check(name: connection.name) }
         // 5 s to 5 min; 75 s unless the caller asks.
         let timeout = min(max(params?["timeout"]?.doubleValue ?? 75, 5), 300)
-        let token = try connection.authenticated ? MCPCredential.read(connection.id) : nil
+        let token = connection.oauth == true ? try await accessToken(connection.id)
+            : try connection.authenticated ? MCPCredential.read(connection.id) : nil
         let client: MCPClient
         if let endpoint = connection.endpoint {
             client = MCPClient(endpoint: endpoint, token: token, timeout: timeout)
@@ -575,7 +692,9 @@ struct MCPCircuit: Sendable {
 
 extension Runtime {
     func registerMCPConnections() {
-        let connections = MCPConnections(store: store)
+        let connections = MCPConnections(store: store, onSignIn: { [weak self] id, failure in
+            self?.broadcast("mcp.connection.signedIn", .object(["id": .string(id), "error": failure.map(JSONValue.string) ?? .null]))
+        })
         register("mcp.connection.list") { _, context in
             try Self.requireLocalSettings(context)
             return try await connections.list()
@@ -598,6 +717,20 @@ extension Runtime {
                 try Self.requireLocalSettings(context)
                 return try await connections.run(method, params: params)
             }
+        }
+        // OAuth 2.1 sign-in for older connections to remote servers.
+        register("mcp.connection.signIn") { params, context in
+            try Self.requireLocalSettings(context)
+            return try await connections.signIn(try params.string("id"), clientID: params.optionalString("clientId"))
+        }
+        register("mcp.connection.finishSignIn") { params, context in
+            try Self.requireLocalSettings(context)
+            return try await connections.finishSignIn(state: try params.string("state"), code: params.optionalString("code"), error: params.optionalString("error"))
+        }
+        register("mcp.connection.signOut") { params, context in
+            try Self.requireLocalSettings(context)
+            try await connections.signOut(try params.string("id"))
+            return .null
         }
         register("mcp.connection.cancel") { params, context in
             try Self.requireLocalSettings(context)
