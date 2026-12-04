@@ -125,15 +125,16 @@
           <li><a class="row pin" href="/legal/privacy"><span class="fav c-lock"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg></span><span class="title">Privacy</span></a></li>
         </ul>
         <ul class="rows kept" data-zone="kept" aria-label="Folders"></ul>
+        <p class="sb-learned" aria-hidden="true"><span data-chip-mini="wb">weekdaybaker.example</span><span data-chip-mini="chicken">chicken</span><span data-chip-mini="pasta">pasta</span><span data-chip-mini="bake">bake</span></p>
         <div class="sb-head">
-          <span class="sb-label">Tabs</span>
+          <span class="sb-label">Sample tabs</span>
           <span class="sb-tools">
             <button type="button" class="tool broom" data-act="cleanup" aria-label="Clean Up (the broom)"><svg class="icon" aria-hidden="true"><use href="#i-broom"/></svg><span>Clean Up</span></button>
             <button type="button" class="tool" data-act="clear"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg><span>Clear All</span></button>
           </span>
         </div>
         <ul class="rows temp" data-zone="temp" aria-label="Tabs"></ul>
-        <p class="sb-note">Sample tabs. Nothing here leaves this page.</p>
+        <p class="sb-note">Sample tabs on this page only. The pinned tabs are real links.</p>
         <div class="toast" data-toast hidden>
           <span class="toast-text" data-toast-text></span>
           <button type="button" class="toast-undo" data-act="undo">Undo</button>
@@ -175,7 +176,7 @@
       <section class="ch" data-ch="4" aria-labelledby="ch4-title">
         <h2 id="ch4-title">It stays on your Mac.</h2>
         <p>Settings lists everything Lima learned, one line at a time, and you can forget any of it. Or all of it. <button type="button" class="act" data-do="4"><svg class="icon" aria-hidden="true"><use href="#i-restart"/></svg>Reset</button></p>
-        <p class="payoff" data-payoff="4"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>Forgotten. It never left this Mac, and it never closed or deleted anything on its own.</span></p>
+        <p class="payoff" data-payoff="4"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>Forgotten. What it learned never left this Mac, and learning never closes anything: the closing was your broom and Clear All.</span></p>
       </section>
 
       <section class="ch end" data-ch="5" aria-labelledby="ch5-title">
@@ -195,81 +196,57 @@
 
     <section class="rest" id="more" aria-labelledby="more-title">
       <h2 id="more-title">What else is in there</h2>
-      <article class="feature" id="notebook" aria-labelledby="f-notebook">
-        <div class="feature-copy">
-          <h3 id="f-notebook">A notebook beside your tabs.</h3>
-          <p><kbd>⌥⌘S</kbd> saves the page or what you selected, with a link back. <kbd>⌥⌘N</kbd> opens a quick note. Share from Safari, Finder or Notes and it lands in your Inbox.</p>
-        </div>
-        <div class="feature-art" aria-hidden="true">
-          <div class="art-note">
-            <p class="an-path"><svg class="icon"><use href="#i-note"/></svg>Notebook · Inbox</p>
-            <p class="an-title">Lisbon fares</p>
-            <p class="an-quote">12:15 → 14:40 · Direct · €96</p>
-            <p class="an-src">Saved from <span>Three fares to Lisbon</span></p>
-          </div>
+
+      <article class="feature" id="rewind" aria-labelledby="f-rewind">
+        <h3 id="f-rewind">Closed it? Rewind.</h3>
+        <div class="feature-body">
+          <p>Browsing Rewind keeps the pages you closed and cleared, with a picture of each, for 30 days. The five tabs you cleared up there are in it now. <button type="button" class="act" data-rewind><svg class="icon" aria-hidden="true"><use href="#i-history"/></svg>Bring them back</button></p>
+          <p class="payoff" data-rewind-payoff><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>Back in the sidebar, in their groups. In Lima you'd pick them from a timeline of this morning.</span></p>
         </div>
       </article>
 
-      <article class="feature" id="rewind" aria-labelledby="f-rewind">
-        <div class="feature-copy">
-          <h3 id="f-rewind">Closed it? Rewind.</h3>
-          <p>Browsing Rewind keeps the pages you closed and cleared, with a picture of each, for 30 days. Put a whole morning back in one click.</p>
-        </div>
-        <div class="feature-art" aria-hidden="true">
-          <ul class="art-rewind">
-            <li><span class="thumb t-a"><span class="th-pic"><i class="sun"></i><i class="roof"></i></span><span class="th-h">Four days in Lisbon</span><span class="th-p">Day one: Alfama, the castle, a long lunch</span></span><b>Four days in Lisbon</b><small>Cleared 11:40</small></li>
-            <li><span class="thumb t-b"><span class="th-h">Fix sidebar scroll #214</span><span class="th-diff add">+ keepInPlace(row)</span><span class="th-diff del">− row.scrollIntoView()</span><span class="th-diff add">+ return row</span></span><b>Fix sidebar scroll</b><small>Cleared 11:40</small></li>
-            <li><span class="thumb t-c"><span class="th-h big">Markets close higher</span><span class="th-p">Shares rose for a third day as</span><span class="th-chart"><i></i><i></i><i></i><i></i><i></i></span></span><b>Markets close higher</b><small>Closed 9:58</small></li>
-          </ul>
+      <article class="feature" id="notebook" aria-labelledby="f-notebook">
+        <h3 id="f-notebook">A notebook beside your tabs.</h3>
+        <div class="feature-body">
+          <p><kbd>⌥⌘S</kbd> saves the page or what you selected, with a link back to it. <kbd>⌥⌘N</kbd> opens a quick note. Share from Safari, Finder or Notes and it lands in your Inbox.</p>
+          <figure class="ui-note" aria-hidden="true">
+            <p class="un-path"><svg class="icon"><use href="#i-note"/></svg>Notebook <span>›</span> Inbox</p>
+            <p class="un-title">Lisbon fares</p>
+            <blockquote>12:15 → 14:40 · Direct · €96</blockquote>
+            <p class="un-src">Saved from <u>Three fares to Lisbon</u> with ⌥⌘S</p>
+          </figure>
         </div>
       </article>
 
       <article class="feature" id="calls" aria-labelledby="f-calls">
-        <div class="feature-copy">
-          <h3 id="f-calls">Calls just work.</h3>
-          <p>Camera, microphone and screen sharing work the first time. A tab in a call is never unloaded, and Clear All never closes it.</p>
-        </div>
-        <div class="feature-art" aria-hidden="true">
-          <div class="art-call">
-            <span class="live"></span>
-            <span class="call-who"><b>Design review</b><small>12:04 · meet.example</small></span>
-            <span class="call-btn"><svg class="icon"><use href="#i-mic"/></svg></span>
-            <span class="call-btn"><svg class="icon"><use href="#i-camera"/></svg></span>
-          </div>
-          <p class="art-caption">6 tabs cleared · 1 call kept</p>
+        <h3 id="f-calls">Calls just work.</h3>
+        <div class="feature-body">
+          <p>Camera, microphone and screen sharing work the first time, because Lima is one signed app macOS remembers. A tab in a call is never unloaded, and Clear All leaves it alone.</p>
+          <p class="ui-call" aria-hidden="true"><span class="live"></span><b>Design review</b><small>12:04 · meet.example</small><svg class="icon"><use href="#i-mic"/></svg><svg class="icon"><use href="#i-camera"/></svg></p>
         </div>
       </article>
 
       <article class="feature" id="ai" aria-labelledby="f-ai">
-        <div class="feature-copy">
-          <h3 id="f-ai">Bring your own AI app, on a short leash.</h3>
-          <p>Lima has no generative AI built in. Connect Claude, Codex, OpenCode or Cursor in one click and sign off once. Every action is logged for 30 days, with Undo.</p>
-        </div>
-        <div class="feature-art" aria-hidden="true">
-          <dl class="art-can">
-            <div><dt><svg class="icon"><use href="#i-check"/></svg>Can</dt><dd>Read your tabs, pages, notes and history. Create notes, canvases and research boards.</dd></div>
-            <div><dt><svg class="icon"><use href="#i-x"/></svg>Can't</dt><dd>Open, close or move tabs, run Cleanup, organize folders or reach your files.</dd></div>
-          </dl>
+        <h3 id="f-ai">Your AI app, on a short leash.</h3>
+        <div class="feature-body">
+          <p>Lima has no generative AI of its own. If you use Claude, Codex, OpenCode or Cursor, connect it in one click and sign off once. It can read your tabs, pages, notes and history, and create notes, canvases and research boards. It can't open, close or move tabs, run Cleanup, organize folders or reach your files. Everything it does is logged for 30 days, with Undo.</p>
         </div>
       </article>
 
       <article class="feature" id="privacy" aria-labelledby="f-privacy">
-        <div class="feature-copy">
-          <h3 id="f-privacy">Yours, on your Mac.</h3>
+        <h3 id="f-privacy">Yours, on your Mac.</h3>
+        <div class="feature-body">
           <p>No generative AI, cloud models or agents; optional on-device learning. No telemetry and no account. Notes and the timeline are encrypted with a key only your Mac's Secure Enclave can unlock.</p>
           <p class="more-links"><a href="/help/privacy">Privacy help</a><a href="/legal/privacy">Privacy Policy</a></p>
         </div>
-        <div class="feature-art" aria-hidden="true">
-          <ul class="art-facts">
-            <li><svg class="icon"><use href="#i-lock"/></svg>Learning is off until you turn it on</li>
-            <li><svg class="icon"><use href="#i-chip"/></svg>It runs only on this Mac</li>
-            <li><svg class="icon"><use href="#i-folder"/></svg>Folder Rules always win</li>
-            <li><svg class="icon"><use href="#i-restart"/></svg>Forget one line, or Reset it all</li>
-          </ul>
-        </div>
       </article>
 
-      <p class="zen-line"><strong>Still Zen underneath.</strong> Essentials, split view, Glance and compact mode work as they do in Zen, Firefox add-ons install as usual, Apple Passwords and passkeys fill in, and you can bring your bookmarks from Safari, Chrome, Arc, Brave, Edge, Firefox or Zen.</p>
+      <article class="feature" id="zen" aria-labelledby="f-zen">
+        <h3 id="f-zen">Still Zen underneath.</h3>
+        <div class="feature-body">
+          <p>Essentials, split view, Glance and compact mode work as they do in Zen. Firefox add-ons install as usual, Apple Passwords and passkeys fill in, and your bookmarks come over from Safari, Chrome, Arc, Brave, Edge, Firefox or Zen.</p>
+        </div>
+      </article>
     </section>
 
     <section class="faq-band" id="faq" aria-labelledby="faq-title">

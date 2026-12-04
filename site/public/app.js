@@ -90,7 +90,7 @@
   const TAUGHT = ["wb", "chicken", "pasta", "bake"];
   // Sheet-pan chicken thighs uses the site and "chicken"; Creamy chicken
   // pasta uses "chicken" and "pasta". Each line runs once.
-  const USED = [["wb", 0], ["chicken", 120], ["pasta", 380]];
+  const USED = [["wb", 0], ["chicken", 70], ["pasta", 140]];
 
   const S0 = { cooking: [], temp: ["guide", "pasta", "flat", "blank1", "pr", "flat2", "issue", "blank2"], taught: false };
   const S1 = { cooking: [], temp: [LISBON, FORGE, "pasta"], taught: false };
@@ -108,6 +108,9 @@
   };
   const tools = { cleanup: $('[data-act="cleanup"]'), clear: $('[data-act="clear"]'), reset: $('[data-act="reset"]') };
   const chips = Object.fromEntries($$("[data-chip]").map(node => [node.dataset.chip, node]));
+  // On a phone the same words sit under Cooking in the sidebar itself.
+  const minis = Object.fromEntries($$("[data-chip-mini]").map(node => [node.dataset.chipMini, node]));
+  const sbLearned = $(".sb-learned");
   const chapters = $$("[data-ch]", story);
   const rowEl = key => $(`.rows > .row[data-key="${key}"]`, el.sb);
 
@@ -210,10 +213,10 @@
       node.style.left = `${rect.left - sbRect.left}px`;
       node.style.width = `${rect.width}px`;
       el.sb.append(node);
-      if (!animate || reduced) { node.remove(); continue; }
-      const out = motion === "sweep" ? [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-18px)" }]
+      if (!animate) { node.remove(); continue; }
+      const out = reduced ? [{ opacity: 1 }, { opacity: 0 }] : motion === "sweep" ? [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-18px)" }]
         : [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(.94)" }];
-      node.animate(out, { duration: motion === "sweep" ? 240 : 160, easing: EASE, fill: "both" })
+      node.animate(out, { duration: reduced ? 160 : motion === "sweep" ? 240 : 160, easing: EASE, fill: "both" })
         .finished.then(() => node.remove(), () => node.remove());
     }
 
@@ -223,7 +226,10 @@
     const after = allRows().map(node => node.dataset.key);
     const staying = after.filter(key => first.has(key));
     const oldRank = new Map(firstOrder.filter(key => wanted.has(key)).map((key, i) => [key, i]));
-    const crosses = key => staying.indexOf(key) !== oldRank.get(key);
+    const newRank = new Map(staying.map((key, i) => [key, i]));
+    const passes = key => staying.reduce((n, other) => n + (other !== key
+      && Math.sign(oldRank.get(other) - oldRank.get(key)) !== Math.sign(newRank.get(other) - newRank.get(key)) ? 1 : 0), 0);
+    const crosses = key => passes(key) > 1;
     const moves = [...allRows().filter(node => first.has(node.dataset.key)).map(node => [node, first.get(node.dataset.key)]), [el.head, headFirst]]
       .map(([node, from]) => { const to = node.getBoundingClientRect(); return [node, from.left - to.left, from.top - to.top]; })
       .filter(([, dx, dy]) => Math.abs(dx) >= .5 || Math.abs(dy) >= .5);
@@ -269,7 +275,7 @@
 
   const drawThreads = () => {
     const folder = rowEl("f:cooking");
-    if (!folder || !wideQuery.matches) return;
+    if (!folder || !wideQuery.matches || !TAUGHT.some(id => edges[id].classList.contains("on"))) return;
     const f = folder.getBoundingClientRect();
     const fx = el.sb.getBoundingClientRect().right + 1, fy = f.top + f.height / 2;
     for (const id of TAUGHT) {
@@ -277,6 +283,7 @@
       const cx = c.left - 4, cy = c.top + c.height / 2;
       const mid = fx + (cx - fx) * .55;
       const d = `M${cx.toFixed(1)} ${cy.toFixed(1)} C ${mid.toFixed(1)} ${cy.toFixed(1)}, ${mid.toFixed(1)} ${fy.toFixed(1)}, ${fx.toFixed(1)} ${fy.toFixed(1)}`;
+      if (!edges[id].classList.contains("on") || edges[id].getAttribute("d") === d) continue;
       edges[id].setAttribute("d", d);
       comets[id].setAttribute("d", d);
     }
@@ -285,9 +292,11 @@
   const renderLearned = taught => {
     for (const id of TAUGHT) {
       chips[id].classList.toggle("on", taught);
+      minis[id]?.classList.toggle("on", taught);
       edges[id].classList.toggle("on", taught);
     }
     el.empty.classList.toggle("on", !taught);
+    sbLearned?.classList.toggle("on", taught);
     el.learned.classList.toggle("taught", taught);
     drawThreads();
   };
@@ -301,10 +310,11 @@
     for (const [id, delay] of runs) {
       edges[id].classList.add("lit");
       chips[id].classList.add("lit");
+      minis[id]?.classList.add("lit");
       if (reduced) continue;
       comets[id].animate(
         [{ strokeDashoffset: .22, opacity: 0 }, { opacity: 1, offset: .15 }, { opacity: 1, offset: .8 }, { strokeDashoffset: -1, opacity: 0 }],
-        { duration: 720, delay, easing: "cubic-bezier(.45, 0, .25, 1)" });
+        { duration: 560, delay, easing: "cubic-bezier(.45, 0, .25, 1)" });
     }
     rowEl("f:cooking")?.classList.add("lit");
   };
@@ -391,6 +401,7 @@
   const say = text => { el.live.textContent = ""; requestAnimationFrame(() => { el.live.textContent = text; }); };
 
   const showToast = parts => {
+    el.sb.classList.toggle("toasting", Boolean(parts));
     if (!parts) { el.toast.hidden = true; return; }
     el.toastText.replaceChildren(span("", parts[0]), ...(parts[1] ? [span("toast-more", ` · ${parts[1]}`)] : []));
     el.toast.hidden = false;
@@ -429,7 +440,9 @@
     showToast(null);
     const c = CH[stage];
     if (c) {
-      renderSidebar(c.from, motion);
+      const showing = allRows().map(node => node.dataset.key).join();
+      const { kept, temp } = rowsFor(c.from);
+      if (showing !== [...kept, ...temp].map(row => row.key).join()) renderSidebar(c.from, motion);
       renderLearned(c.from.taught);
     }
     updatePage();
@@ -453,7 +466,7 @@
       tools.cleanup.classList.add("working");
       if (c.to.taught) {
         light(USED);
-        await wait(520);
+        await wait(590);
       } else await wait(140);
       renderSidebar(c.to, c.motion);
       setTimeout(() => tools.cleanup.classList.remove("working"), reduced ? 200 : 700);
@@ -472,6 +485,7 @@
     done = true;
     busy = false;
     showToast(c.toast);
+    lastToast = "step";
     renderLearned(c.to.taught);
     updatePage();
     settle(900);
@@ -490,12 +504,43 @@
         if (!next) return;
         const top = next.getBoundingClientRect().top;
         if (top > innerHeight * .62) scrollBy({ top: top - innerHeight * .3, behavior: reduced ? "auto" : "smooth" });
-      }, reduced ? 300 : 1300);
+      }, reduced ? 300 : c.act === "file" ? 1800 : 1300);
     }
     return true;
   };
 
+  let rewound = false;
+  const learnedNow = () => (stage < 4 || (stage === 4 && !done)) && stage >= 2 || (stage === 1 && done);
+  const rewind = async () => {
+    if (busy || rewound) return;
+    if (stage < 3 || (stage === 3 && !done)) {
+      await catchUp(3);
+      if (stage === 3 && !done) await perform("skip");
+    }
+    rewound = true;
+    clearLit();
+    renderSidebar({ cooking: S4.cooking, temp: [LISBON, FORGE, "news"], taught: learnedNow() }, "gather");
+    showToast(["5 tabs back from Rewind"]);
+    lastToast = "rewind";
+    $("[data-rewind-payoff]").classList.add("shown");
+    $("[data-rewind]").setAttribute("aria-disabled", "true");
+    settle(700);
+    say($("[data-rewind-payoff]").textContent.trim());
+  };
+  let lastToast = "";
+  const unrewind = () => {
+    rewound = false;
+    lastToast = "";
+    showToast(null);
+    renderSidebar({ cooking: S4.cooking, temp: [], taught: learnedNow() }, "sweep");
+    $("[data-rewind-payoff]").classList.remove("shown");
+    $("[data-rewind]").setAttribute("aria-disabled", "false");
+    settle(500);
+    say("Cleared again.");
+  };
+
   const undo = () => {
+    if (lastToast === "rewind") return unrewind();
     if (!done || busy || stage >= END) return;
     const c = CH[stage];
     done = false;
@@ -565,10 +610,15 @@
 
   /* ── Input ────────────────────────────────────────────────────────── */
   document.addEventListener("click", event => {
-    const target = event.target.closest("[data-act], [data-do], [data-restart]");
+    const target = event.target.closest("[data-act], [data-do], [data-restart], [data-rewind]");
     if (!target) return;
     viaKeyboard = event.detail === 0;
+    if (target.matches("[data-rewind]")) { if (!rewound) rewind(); return; }
     if (target.matches("[data-restart]")) {
+      rewound = false;
+      lastToast = "";
+      $("[data-rewind-payoff]")?.classList.remove("shown");
+      $("[data-rewind]")?.setAttribute("aria-disabled", "false");
       epoch += 1;
       goal = 0;
       busy = false;
