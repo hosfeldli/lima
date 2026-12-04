@@ -158,6 +158,7 @@ public final class Runtime: @unchecked Sendable {
         registerLiveValues()
         registerSystemSettings()
         registerFrontApps()
+        registerPower()
         registerTabSimilarity()
         registerLearning()
         registerUpdates()
