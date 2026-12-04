@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { SESSION_GAP, buildSessions, countsLabel, focusOrder, layout, moveFocus, restorePlan, summary, visibleRows } from "../overlay/lima/ui/rewind-timeline.sys.mjs";
+import { SESSION_GAP, buildSessions, comingBack, countsLabel, focusOrder, layout, moveFocus, restorePlan, summary, visibleRows } from "../overlay/lima/ui/rewind-timeline.sys.mjs";
 
 const NOON = new Date(2026, 11, 2, 12).getTime();
 const MIN = 60_000;
@@ -123,4 +123,18 @@ test("saved sessions have their own shelf, one session each, named", () => {
   assert.equal(shelf[0].items.length, 2);
   assert.equal(countsLabel(shelf[0]), "2 pages");
   assert.deepEqual(restorePlan(shelf[0].items), { batches: [], ids: ["https://x.test/2", "https://x.test/1"], urls: [] });
+});
+
+test("the Coming back shelf: snoozed tabs by when they wake, saved sessions newest first", () => {
+  const now = Date.UTC(2026, 11, 4, 12);
+  const shelf = comingBack({ now,
+    snoozed: [{ id: "b", url: "https://www.b.example/x", title: "", until: now + 86_400_000, label: "Tomorrow, 9:00 AM" },
+      { id: "a", url: "https://a.example/", title: "Read later", until: now + 20 * 60_000, label: "12:20 PM" }, { id: "bad" }],
+    entries: [{ kind: "saved", group: "1", name: "Trip", url: "https://x/1", at: 5 }, { kind: "saved", group: "1", name: "Trip", url: "https://x/1", at: 6 },
+      { kind: "saved", group: "1", name: "Trip", url: "https://x/2", at: 7 }, { kind: "saved", group: "2", name: "", url: "https://y/", at: 9 },
+      { kind: "closed", url: "https://z/", at: 10 }] });
+  assert.deepEqual(shelf.snoozed.map(item => [item.id, item.title, item.soon]), [["a", "Read later", true], ["b", "b.example", false]]);
+  assert.equal(shelf.snoozed[1].label, "Tomorrow, 9:00 AM");
+  assert.deepEqual(shelf.saved.map(item => [item.name, item.count, item.key]), [["Saved session", 1, "g2"], ["Trip", 2, "g1"]]);
+  assert.deepEqual(comingBack(), { snoozed: [], saved: [] });
 });

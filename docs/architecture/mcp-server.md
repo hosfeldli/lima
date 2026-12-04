@@ -112,7 +112,7 @@ A canvas is a note of positioned items; a research board is a canvas of research
 
 | Tool | | What it does | Arguments |
 |---|---|---|---|
-| `canvas_create` | | Create a canvas or research board, optionally in a folder. | `title`, `kind` (`canvas` or `research`), `objective`, `folder` |
+| `canvas_create` | | Create a canvas or research board, optionally in a folder. | `title`, `kind` (`canvas` or `research`), `objective`, `template` (a research board's layout: `explore`, `compare`, `decide`, `review` or `plan`, which names its four columns; `canvas_read` returns `template` and `lanes`), `folder` |
 | `canvas_read` | R I | Every item (id, type, position, size, z, text, colour, shape, frame, card) and connector, and the content's bounds; or, with `format: document`, a research board as Markdown. | `id`, `format` |
 | `canvas_add` | | Add items: `text` (Markdown), `sticky`, `shape` (`rectangle`, `rounded`, `ellipse`, `diamond`, `pill`), `frame`, `image` (`image_url` over https, or base64 `image_data` up to 2 MB, kept as an encrypted attachment), `card` (a research card), `code` and `connector` (`from`, `to`, `label`, `dashed`, `arrow`: `end`, `both` or `none`). `ref` names an item so later connectors and `frame` fields in the same call can point at it. Items without `x` and `y` are placed automatically: in their frame, in their research column, or left to right below what's there. | `id`, `items` |
 | `canvas_update` | I | Change text, position, size, colour, shape, text style (`font_size`, `align`, `bold`), frame, a research card, or a connector's label, colour, dashes and arrows. A card the user edited keeps their version; the change waits as a suggestion. | `id`, `items` |

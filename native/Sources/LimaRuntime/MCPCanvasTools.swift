@@ -59,6 +59,9 @@ extension MCPTools {
             properties: ["title": string("The canvas title.", maxLength: 200),
                          "kind": string("canvas for a freeform design; research for a research board.", ["canvas", "research"], default: "canvas"),
                          "objective": string("For a research board: what the research is for. Becomes its first card."),
+                         "template": string("For a research board: Lima's layout, which names its four columns so boards look the same whoever built them. "
+                                            + ResearchBoard.Template.allCases.map { "\($0.rawValue): \($0.purpose) (\($0.lanes.joined(separator: " · ")))" }.joined(separator: "; ") + ".",
+                                            ResearchBoard.Template.allCases.map(\.rawValue), default: "explore"),
                          "folder": string("Folder path inside Notes.", examples: ["Research", "Work/Clients"])],
             required: ["title"], hints: .change,
             output: out(["id": type("string"), "title": type("string"), "kind": type("string"), "folder": type("string"), "revision": type("integer")],
@@ -72,7 +75,8 @@ extension MCPTools {
             try await call.require(.notesWrite, scope: MCPScope.folder(folderPath), "add the canvas \(quoted(title))")
             var note = try await call.runtime.notes.create(title: title, kind: .canvas)
             if research {
-                var edits: [NoteEdit] = [.setTags([ResearchBoard.tag])]
+                let template = call.string("template").flatMap(ResearchBoard.Template.init(rawValue:)) ?? .explore
+                var edits: [NoteEdit] = [.setTags([ResearchBoard.tag, template.tag])]
                 if let objective = call.string("objective") {
                     edits += ResearchBoard.add(.init(kind: .objective, title: title, body: String(objective.prefix(4000))), to: note, author: "agent")
                 }
@@ -93,7 +97,9 @@ extension MCPTools {
             output: out(["id": type("string"), "title": type("string"), "kind": type("string"), "revision": type("integer"),
                          "bounds": out(["x": type("number"), "y": type("number"), "width": type("number"), "height": type("number")], required: ["x", "y", "width", "height"]),
                          "items": array(canvasItemOutput), "connectors": array(connectorOutput),
-                         "document": type("string", nullable: true)],
+                         "document": type("string", nullable: true),
+                         "template": type("string"),
+                         "lanes": array(out(["name": type("string"), "x": type("number"), "width": type("number")], required: ["name", "x", "width"]))],
                         required: ["id", "title", "kind", "revision", "bounds", "items", "connectors"])
         ) { call in
             let note = try await canvas(call, .notesRead)
@@ -344,10 +350,19 @@ extension MCPTools {
         }
         let minX = note.blocks.map(\.x).min() ?? 0, minY = note.blocks.map(\.y).min() ?? 0
         let maxX = note.blocks.map { $0.x + $0.width }.max() ?? 0, maxY = note.blocks.map { $0.y + $0.height }.max() ?? 0
-        return ["id": .string(note.id), "title": .string(note.title), "kind": .string(ResearchBoard.isBoard(note) ? "research" : "canvas"),
+        var snapshot: [String: JSONValue] = ["id": .string(note.id), "title": .string(note.title), "kind": .string(ResearchBoard.isBoard(note) ? "research" : "canvas"),
                 "revision": .number(Double(note.revision)),
                 "bounds": .object(["x": .number(minX), "y": .number(minY), "width": .number(maxX - minX), "height": .number(maxY - minY)]),
                 "items": .array(items), "connectors": .array(connectors)]
+        // A research board's layout: its template and column headings, left to right.
+        if ResearchBoard.isBoard(note) {
+            let template = ResearchBoard.template(of: note)
+            snapshot["template"] = .string(template.rawValue)
+            snapshot["lanes"] = .array(template.lanes.enumerated().map { index, name in
+                .object(["name": .string(name), "x": .number(ResearchBoard.lane(index).x), "width": .number(ResearchBoard.lane(index).width)])
+            })
+        }
+        return snapshot
     }
 
     /// The style `item` asks for, on top of `current`.

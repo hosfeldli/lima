@@ -274,3 +274,23 @@ export function sessionMarkdown(session, when = "") {
   parts.push("## Notes", "");
   return parts.join("\n\n");
 }
+
+/** Rewind's "Coming back" shelf: snoozed tabs in the order they wake (each
+ * with when, as `label` from the browser, and `soon` within the hour), and
+ * saved sessions, newest first, with their page counts. Saved sessions stay
+ * until you forget them. */
+export function comingBack({ snoozed = [], entries = [], now = Date.now() } = {}) {
+  const tabs = [...snoozed].filter(item => Number.isFinite(item?.until)).sort((a, b) => a.until - b.until)
+    .map(item => ({ id: item.id, title: item.title || hostOf(item.url) || "Untitled", host: hostOf(item.url), url: item.url,
+      until: item.until, label: item.label ?? "", soon: item.until - now <= 60 * 60_000 }));
+  const groups = new Map();
+  for (const entry of entries) {
+    if (entry.kind !== "saved" || !entry.group) continue;
+    const group = groups.get(entry.group) ?? { group: entry.group, key: `g${entry.group}`, name: entry.name || "Saved session", urls: new Set(), at: 0 };
+    group.urls.add(entry.url);
+    group.at = Math.max(group.at, entry.at ?? 0);
+    groups.set(entry.group, group);
+  }
+  const saved = [...groups.values()].sort((a, b) => b.at - a.at).map(({ urls, ...group }) => ({ ...group, count: urls.size }));
+  return { snoozed: tabs, saved };
+}

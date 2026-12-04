@@ -6,7 +6,7 @@ import { SETTINGS_SECTIONS } from "./settings-sections.sys.mjs";
 import { UTILITY_SHORTCUTS, utilityLayout } from "./sidebar-appearance.sys.mjs";
 /* Smaller Lima surfaces, each its own tab. */
 import { deviceFailure } from "./device-check.sys.mjs";
-import { bar, bridge, call, el, errorText, icon, limaMark, markdown, onEvent, prefs, relativeTime, setPage, keepDraft } from "./lib.js";
+import { bar, bridge, call, el, errorText, icon, limaMark, markdown, onEvent, prefs, relativeTime, setPage, keepDraft, viewTransition } from "./lib.js";
 import { notesSettings } from "./notes.js";
 import { resultView } from "./components.js";
 import { sidebarFeatureCards } from "./sidebar-settings.js";
@@ -164,7 +164,7 @@ export async function renderIntegrations(app, section) {
     const help = HELP[id] ? el("button", { type: "button", class: "ghost settings-help", title: `Help with ${label} settings, on Lima's website`,
       onclick: () => bridge.openTab(`https://lima.liamhosfeld.com/help/${HELP[id]}.html`) }, icon("help"), "Help") : null;
     const pane = el("section", { class: "settings-pane", "aria-label": label }, el("div", { class: "settings-pane-head" }, el("h1", { text: label }), help));
-    const button = el("button", { class: "ghost", onclick: () => { active = id; search.value = ""; paint(); } }, label);
+    const button = el("button", { class: "ghost", onclick: () => viewTransition(() => { active = id; search.value = ""; paint(); }) }, label);
     nav.append(button);
     return { id, label, words, pane, button, build, loaded: false };
   });

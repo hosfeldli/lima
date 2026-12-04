@@ -146,4 +146,20 @@ private func item(_ fields: [String: JSONValue]) -> JSONValue { .object(fields) 
     let text = data(document)["document"]?.stringValue ?? ""
     #expect(text.contains("## Objective") && text.contains("## Conclusions") && text.contains("https://example.com/review"))
     _ = data(try await app.quiet("canvas_arrange", ["id": .string(id), "layout": .string("research")]).0)
+    // Without a template a board is laid out as Explore; reading it says so.
+    let structure = data(try await app.quiet("canvas_read", ["id": .string(id)]).0)
+    #expect(structure["template"]?.stringValue == "explore")
+    #expect(structure["lanes"]?.arrayValue?.compactMap { $0.objectValue?["name"]?.stringValue } == ["Question", "Sources", "Evidence", "Answer"])
+}
+
+@Test(.timeLimit(.minutes(1))) func aBoardFromATemplateNamesItsColumnsWhoeverBuildsIt() async throws {
+    let (runtime, app, dir) = try await signedOffApp()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let made = data(try await app.quiet("canvas_create", ["title": .string("Sofas"), "kind": .string("research"), "template": .string("compare")]).0)
+    let id = try #require(made["id"]?.stringValue)
+    let note = try await runtime.notes.get(id)
+    #expect(ResearchBoard.template(of: note) == .compare && note.tags.contains("board:compare"))
+    let structure = data(try await app.quiet("canvas_read", ["id": .string(id)]).0)
+    #expect(structure["lanes"]?.arrayValue?.compactMap { $0.objectValue?["name"]?.stringValue } == ["Brief", "Sources", "Options", "Verdict"])
+    #expect(ResearchBoard.Template.allCases.allSatisfy { $0.lanes.count == 4 })
 }
