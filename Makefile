@@ -70,6 +70,11 @@ ui-test: browser
 	python3 browser/tests/google_today.py build/Lima.app
 	python3 browser/tests/google_signin.py build/Lima.app
 	python3 browser/tests/glance_popups.py build/Lima.app
+	python3 browser/tests/browsing_extras.py build/Lima.app
+	python3 browser/tests/context_menus.py build/Lima.app
+	python3 browser/tests/browser_checks.py build/Lima.app
+	python3 browser/tests/reduced_motion.py build/Lima.app
+	python3 browser/tests/sidebar_access.py build/Lima.app
 	python3 browser/tests/sidebar_popups.py build/Lima.app
 	python3 browser/tests/app_lock.py build/Lima.app
 	python3 browser/tests/censor_mode.py build/Lima.app

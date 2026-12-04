@@ -26,6 +26,11 @@ export const SETTINGS = [
   { id: "lazy-rows", title: "Render Large Tab Lists on Demand", description: "Draw rows outside the sidebar only when needed at 80+ tabs",
     section: "appearance", pref: "lima.sidebar.lazyRows", type: "bool", default: true, aliases: ["lazy rows", "performance"] },
 
+  // General
+  { id: "continue-where-left-off", title: "Open on the Tab You Were On", description: "When Lima opens, go back to your last tab instead of a new one",
+    section: "general", pref: "zen.workspaces.continue-where-left-off", type: "bool", default: false,
+    aliases: ["continue where you left off", "restore selected tab", "startup tab", "session restore"] },
+
   // Browsing
   { id: "unload-after", title: "Unload Background Tabs After", description: "Minutes before an unused tab sleeps (0 never)", section: "browsing",
     pref: "lima.tabs.unloadAfterMinutes", type: "int", default: 0, min: 0, max: 1440, unit: "minutes", aliases: ["sleep tabs", "unload tabs", "discard tabs", "memory"] },

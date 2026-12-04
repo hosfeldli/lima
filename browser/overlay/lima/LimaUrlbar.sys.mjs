@@ -6,9 +6,14 @@
  * Switch to Tab: when what you type means a tab that's already open (its
  * address, its site, or its title; ui/search-ranking.sys.mjs openTabMatch),
  * that tab is the first result, so Return switches to it instead of opening
- * a duplicate. ⌥Return (Firefox's action override) still opens a new tab. */
+ * a duplicate. ⌥Return (Firefox's action override) still opens a new tab.
+ *
+ * Website shortcuts: when the whole entry is a shortcut you saved ("gh"),
+ * Return opens its site, or switches to a tab already on it
+ * (ui/site-shortcuts.sys.mjs; Settings → Browsing, or ⌘K). */
 
 import { openTabMatch } from "resource://lima/ui/search-ranking.sys.mjs";
+import { SHORTCUTS_PREF, shortAddress, shortcutURL } from "resource://lima/ui/site-shortcuts.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -47,6 +52,12 @@ function toolInput(query) {
 let UrlbarProviderBase = null;
 let providerInstance = null;
 let switchProvider = null;
+let shortcutProvider = null;
+
+/** The address a whole entry opens as a website shortcut, or null. */
+export function siteShortcut(text) {
+  return shortcutURL(text, Services.prefs.getStringPref(SHORTCUTS_PREF, "{}"));
+}
 
 /** Open tabs in windows of the same kind (private or not), without the
  * tab you're on. */
@@ -78,7 +89,8 @@ function makeSwitchProvider() {
 
     async isActive(queryContext) {
       return !queryContext.searchMode && (queryContext.trimmedSearchString?.length ?? 0) >= 3 && !queryContext.restrictSource
-        && lazy.UrlbarPrefs.get("suggest.openpage") && Services.prefs.getBoolPref("lima.search.switchToTab", true);
+        && lazy.UrlbarPrefs.get("suggest.openpage") && Services.prefs.getBoolPref("lima.search.switchToTab", true)
+        && !siteShortcut(queryContext.trimmedSearchString);
     }
 
     async startQuery(queryContext, addCallback) {
@@ -93,6 +105,43 @@ function makeSwitchProvider() {
         group: Shared.RESULT_GROUP.HEURISTIC_TEST,
         payload: { url, title, icon: Shared.getIconForUrl?.(url) ?? `page-icon:${url}`, userContext: UrlbarUtils.getUserContextData(userContextId) },
         highlights: { url: Shared.HIGHLIGHT.TYPED, title: Shared.HIGHLIGHT.TYPED },
+      }));
+    }
+  })();
+}
+
+function makeShortcutProvider() {
+  const { UrlbarProvider, UrlbarUtils } = ChromeUtils.importESModule("moz-src:///browser/components/urlbar/UrlbarUtils.sys.mjs");
+  const Shared = lazy.UrlbarShared;
+  return new (class LimaSiteShortcutProvider extends UrlbarProvider {
+    get name() { return "LimaSiteShortcut"; }
+
+    // Heuristic, like Switch to Tab: one pref read, nothing awaited.
+    get type() { return Shared.PROVIDER_TYPE.HEURISTIC; }
+
+    async isActive(queryContext) {
+      return !queryContext.searchMode && !queryContext.restrictSource && !!siteShortcut(queryContext.trimmedSearchString);
+    }
+
+    async startQuery(queryContext, addCallback) {
+      const word = queryContext.trimmedSearchString.toLowerCase();
+      const url = siteShortcut(word);
+      if (!url) return;
+      // A tab already on that site is where you're going.
+      const open = lazy.UrlbarPrefs.get("suggest.openpage") ? openTabMatch(url, openTabs({ isPrivate: queryContext.isPrivate })) : null;
+      const title = `${word} → ${shortAddress(url)}`;
+      if (open && open.tab.url !== queryContext.currentPage) {
+        addCallback(this, new lazy.UrlbarResult({
+          type: Shared.RESULT_TYPE.TAB_SWITCH, source: Shared.RESULT_SOURCE.TABS, heuristic: true, group: Shared.RESULT_GROUP.HEURISTIC_TEST,
+          payload: { url: open.tab.url, title: open.tab.title || title, icon: `page-icon:${open.tab.url}`,
+            userContext: UrlbarUtils.getUserContextData(open.tab.userContextId) },
+        }));
+        return;
+      }
+      addCallback(this, new lazy.UrlbarResult({
+        type: Shared.RESULT_TYPE.URL, source: Shared.RESULT_SOURCE.OTHER_LOCAL, heuristic: true, group: Shared.RESULT_GROUP.HEURISTIC_TEST,
+        payload: { url, title, icon: `page-icon:${url}` },
+        highlights: { title: Shared.HIGHLIGHT.TYPED },
       }));
     }
   })();
@@ -157,6 +206,10 @@ export const LimaUrlbar = {
         switchProvider = makeSwitchProvider();
         ProvidersManager.getInstanceForSap("urlbar").registerProvider(switchProvider);
       } catch (error) { dump(`[lima] switch-to-tab provider unavailable: ${error}\n`); }
+      try {
+        shortcutProvider = makeShortcutProvider();
+        ProvidersManager.getInstanceForSap("urlbar").registerProvider(shortcutProvider);
+      } catch (error) { dump(`[lima] website shortcut provider unavailable: ${error}\n`); }
       lazy.LimaBridge.request("capabilities.list")
         .then(manifest => { capabilityIcons = new Map(manifest.map(c => [c.id, c.icon])); })
         .catch(() => {});

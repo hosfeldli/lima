@@ -232,7 +232,7 @@ function installMenus(win) {
       item("lima-sidebar-new-folder", "New Folder", "folder", () => win.gZenFolders.createFolder([], { renameFolder: true })),
       item("lima-sidebar-new-note", "New Note", "note", () => LimaCreate.note(win)),
       separator("lima-sidebar-menu-sep"),
-      item("lima-sidebar-reopen", "Reopen Closed Tab", "undo", () => win.undoCloseTab()),
+      item("lima-sidebar-reopen", "Reopen Closed Tab", "undo", () => win.SessionWindowUI ? win.SessionWindowUI.undoCloseTab(win) : win.undoCloseTab()),
       item("lima-sidebar-rewind", "Browsing Rewind…", "history", () => lazy.LimaTabs.openOrFocus(win, "about:lima?view=rewind")),
       item("lima-sidebar-cleanup", "Clean Up Tabs…", "check", () => lazy.LimaTabs.openOrFocus(win, "about:lima?view=cleanup")),
       separator("lima-sidebar-menu-sep2"),

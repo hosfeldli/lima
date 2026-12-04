@@ -74,6 +74,47 @@ function installPopups(win) {
   };
 }
 
+/** Glance from the keyboard. Zen closes a Glance with Esc while the page has
+ * focus and opens it as a tab with ⌘O; Lima adds Esc while focus is in the
+ * sidebar or toolbar (not while you type in a field or a menu is open),
+ * and names Zen's three Glance buttons with their keys, for the pointer
+ * and VoiceOver alike. */
+const GLANCE_BUTTONS = [
+  [".zen-glance-sidebar-close", "Close Glance (Esc)"],
+  [".zen-glance-sidebar-open", "Open as Tab (⌘O)"],
+  [".zen-glance-sidebar-split", "Open in Split View"],
+];
+
+export function glanceKeyCloses(event, { glanceOpen, editable, menuOpen }) {
+  return event.key === "Escape" && glanceOpen && !editable && !menuOpen && !event.defaultPrevented
+    && !event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey;
+}
+
+function installGlanceKeys(win) {
+  if (win.limaGlanceKeys) return;
+  win.limaGlanceKeys = true;
+  const doc = win.document;
+  const template = doc.getElementById("zen-glance-sidebar-template");
+  for (const [selector, label] of GLANCE_BUTTONS) {
+    const button = template?.content?.querySelector(selector);
+    if (!button) continue;
+    button.setAttribute("tooltiptext", label);
+    button.setAttribute("aria-label", label);
+  }
+  win.addEventListener("keydown", event => {
+    const target = event.composedTarget ?? event.target;
+    // A page's own Esc is Zen's (ZenContentHandlerChild), which asks first if you typed.
+    const editable = !!target?.closest?.("input, textarea, [contenteditable], #urlbar, findbar, moz-input-search, browser")
+      || target?.isContentEditable;
+    const menuOpen = !!doc.querySelector("menupopup[open], panel[panelopen='true']:not(#tab-preview-panel)");
+    const glanceOpen = !!win.gBrowser?.selectedTab?.hasAttribute("zen-glance-tab");
+    if (!glanceKeyCloses(event, { glanceOpen, editable, menuOpen })) return;
+    // Zen's own Glance close (with its "unsaved?" check).
+    doc.getElementById("cmd_zenGlanceClose")?.doCommand();
+    event.preventDefault();
+  });
+}
+
 /** A tab a page opened never stays an Essential, however it got there. */
 function guardEssential(win, tab) {
   if (!tab) return;
@@ -109,6 +150,7 @@ export const LimaGlanceLinks = {
       syncPopups();
     }
     installPopups(win);
+    try { installGlanceKeys(win); } catch (error) { Services.console.logStringMessage(`[lima] glance keys: ${error}`); }
     const splitter = win?.gZenViewSplitter;
     if (!splitter?.splitLink || win.limaGlanceLinks) return;
     win.limaGlanceLinks = true;

@@ -64,3 +64,21 @@ Copied a link? Press ⌘V when nothing you can type in is selected (for example 
 
 ## Switch tabs
 Use ⌘1 to ⌘8 for the first tabs, ⌘9 for the last, and ⌃Tab or ⌃⇧Tab to cycle. To jump to any open tab, press ⌘T and type part of its title or address.
+
+## When you restart
+Your Essentials, pinned tabs, folders, temporary tabs and split views come back when you quit and open Lima again. Lima opens on a new tab, as Zen does; to open on the tab you were on, turn on **Open on the tab you were on, instead of a new tab** in Settings → General.
+
+## Glance
+Glance shows a link over the page you're on. Press Esc to close it, or ⌘O to keep it as an ordinary tab; both work while the page or the sidebar has focus, and both are in ⌘K (**Close Glance**, **Open Glance as Tab**). The buttons beside a Glance close it, keep it as a tab, or open it in a split view.
+
+## Website shortcuts
+Give a site a short word, such as `gh` for github.com, and type just that word in the address field or Lima Search to go there. If the site is already open, Return switches to its tab. Add shortcuts in Settings → Browsing → Website shortcuts, or with **Add Website Shortcut…** in ⌘K, which suggests the site you're on. A shortcut only works on its own, so `gh issues` is still an ordinary search.
+
+## Split view: scroll together
+To compare two pages side by side, right-click a tab in a split view and choose **Scroll Together**, or use **Scroll Split View Together** in ⌘K. Scrolling one page then scrolls the other by the same distance. Choose **Stop Scrolling Together** to scroll them separately again. It lasts as long as the split.
+
+## Tab previews
+Turn on **Tab Previews** (Settings → Appearance, or "tab previews" in ⌘K) to see a picture of a tab when the pointer rests on it. An unloaded tab shows the picture Lima kept the last time you saw it, so it stays unloaded. Private windows don't show pictures of unloaded tabs.
+
+## Site settings
+The site controls at the end of the address field show the site's permissions. Its ⋯ menu has **Reset Site Settings**, which puts this site's permissions, zoom and search-page cleanup back to their defaults, with Undo. Cookies and site data stay; **Clear Cookies and Site Data** in the same menu removes them. **Reset Site Settings** is in ⌘K too.

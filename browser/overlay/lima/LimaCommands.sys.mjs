@@ -38,7 +38,10 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaPastePlain: "resource://lima/LimaPastePlain.sys.mjs",
   LimaRecipes: "resource://lima/LimaRecipes.sys.mjs",
   LimaSnooze: "resource://lima/LimaSnooze.sys.mjs",
+  LimaSiteSettings: "resource://lima/LimaSiteSettings.sys.mjs",
+  LimaSplitScroll: "resource://lima/LimaSplitScroll.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
+  tabURL: "resource://lima/LimaTabs.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   scanScreenText: "resource://lima/LimaSearchPanel.sys.mjs",
   showSidebarNotice: "resource://lima/LimaSidebar.sys.mjs",
@@ -200,7 +203,7 @@ const BUILTINS = [
   { id: "private", title: "New Private Window", description: "Browse without saving history", icon: "key", shortcut: "⇧⌘P", group: "Window", private: true, order: 3,
     aliases: ["incognito", "private browsing"], run: ctx => { ctx.win.OpenBrowserWindow({ private: true }); } },
   { id: "reopen", title: "Reopen Closed Tab", description: "Bring back the last tab you closed", icon: "undo", shortcut: "⇧⌘T", group: "Tabs", private: true,
-    aliases: ["undo close tab", "restore tab", "bring back tab"], run: ctx => { ctx.win.undoCloseTab(); } },
+    aliases: ["undo close tab", "restore tab", "bring back tab"], run: ctx => { ctx.win.SessionWindowUI ? ctx.win.SessionWindowUI.undoCloseTab(ctx.win) : ctx.win.undoCloseTab(); } },
   { id: "clear-all", title: "Clear All Tabs", description: "Close temporary tabs in this window; Undo brings them back", icon: "broom", group: "Tabs", private: true, order: 1,
     aliases: ["close temporary tabs", "clear temporary tabs", "close all tabs", "clear tabs"],
     run: ctx => {
@@ -264,6 +267,45 @@ const BUILTINS = [
     aliases: ["downloads", "downloaded files"], run: open("about:downloads") },
   { id: "mini", title: "Open Mini Lima", description: "A small floating browser window", icon: "web", group: "Window",
     aliases: ["mini window", "quick view", "floating window"], run: () => { lazy.LimaMini.open(); } },
+  { id: "glance-tab", title: "Open Glance as Tab", description: "Keep the page you're previewing as an ordinary tab", icon: "tab", shortcut: "⌘O",
+    group: "Window", private: true, aliases: ["glance", "promote glance", "expand glance", "keep preview"],
+    available: ctx => !!ctx?.win?.gBrowser?.selectedTab?.hasAttribute("zen-glance-tab"),
+    run: ctx => { ctx.win.document.getElementById("cmd_zenExpand")?.doCommand(); } },
+  { id: "glance-close", title: "Close Glance", description: "Go back to the page underneath", icon: "close", shortcut: "Esc",
+    group: "Window", private: true, aliases: ["glance", "close preview"],
+    available: ctx => !!ctx?.win?.gBrowser?.selectedTab?.hasAttribute("zen-glance-tab"),
+    run: ctx => { ctx.win.document.getElementById("cmd_zenGlanceClose")?.doCommand(); } },
+  { id: "scroll-together", title: "Scroll Split View Together", description: "The pages side by side scroll as one, or separately again",
+    icon: "split", group: "Window", private: true, aliases: ["sync scroll", "synchronized scrolling", "scroll sync", "split view", "compare"],
+    available: ctx => !!lazy.LimaSplitScroll.splitOf(ctx?.win?.gBrowser?.selectedTab),
+    run: ctx => {
+      const on = lazy.LimaSplitScroll.toggle(ctx.win.gBrowser.selectedTab);
+      return { notice: on ? "Split view scrolls together" : "Split view scrolls separately" };
+    } },
+  { id: "site-shortcut", title: "Add Website Shortcut…", description: "A word you type in the address field to open a site, like gh for github.com",
+    icon: "link", group: "Window", aliases: ["alias", "keyword", "website alias", "site shortcut", "quick address"],
+    form: { type: "object", required: ["word", "address"], properties: {
+      word: { type: "string", title: "Shortcut", examples: ["gh"] },
+      address: { type: "string", title: "Website", examples: ["github.com"] },
+    } },
+    defaults: ctx => {
+      const url = ctx?.context?.url ?? lazy.tabURL(ctx?.win?.gBrowser?.selectedTab) ?? "";
+      let host = "";
+      try { host = /^https?:/.test(url) ? new URL(url).host.replace(/^www\./, "") : ""; } catch {}
+      return host ? { address: host, word: host.split(".")[0].slice(0, 24) } : {};
+    },
+    run: (_ctx, values) => {
+      const { SHORTCUTS_PREF, shortAddress, withShortcut } = ChromeUtils.importESModule("resource://lima/ui/site-shortcuts.sys.mjs");
+      const before = Services.prefs.getStringPref(SHORTCUTS_PREF, "{}");
+      const next = withShortcut(before, values.word, values.address);
+      Services.prefs.setStringPref(SHORTCUTS_PREF, JSON.stringify(next));
+      const word = String(values.word).trim().toLowerCase();
+      return { notice: `Type ${word} to open ${shortAddress(next[word])}`, undo: async () => Services.prefs.setStringPref(SHORTCUTS_PREF, before) };
+    } },
+  { id: "reset-site", title: "Reset Site Settings", description: "This site's permissions, zoom and page cleanup back to their defaults",
+    icon: "undo", group: "Settings", contexts: ["page"], aliases: ["site permissions", "forget site settings", "reset permissions", "reset zoom"],
+    available: ctx => /^https?:/.test(lazy.tabURL(ctx?.win?.gBrowser?.selectedTab) ?? ""),
+    run: async ctx => { await lazy.LimaSiteSettings.resetWithToast(ctx.win, ctx.win.gBrowser.selectedTab); } },
   { id: "settings", title: "Open Settings", description: "All of Lima's settings", icon: "sliders", shortcut: "⌘,", group: "Settings", private: true,
     aliases: ["preferences", "options"], run: open("about:lima?view=integrations") },
   { id: "censor-mode", title: "Censor Mode", description: "Turn every character on screen into random ones, or back", icon: "eye-off", shortcut: "⌃⌘H",

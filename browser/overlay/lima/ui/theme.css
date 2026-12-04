@@ -7,7 +7,7 @@
   --lima-border: #e2e4e8;
   --lima-fg: #222428;
   --lima-secondary: #4f545c;
-  --lima-muted: #6b7078;
+  --lima-muted: #666b73; /* 4.5:1 on every light surface */
   /* Primary actions stay ink; colour is kept for meaning. */
   --lima-accent: #2c2f34;
   --lima-accent-hover: #1d1f23;
@@ -110,3 +110,9 @@
 .personal-field textarea { resize: vertical; }
 .personal-check { display: flex; align-items: flex-start; gap: 8px; line-height: 1.4; }
 .personal-check > input { flex: none; width: 15px; height: 15px; margin: 2px 0 0; accent-color: var(--lima-accent); }
+
+/* Website shortcuts (Settings → Browsing). */
+.site-shortcuts { list-style: none; margin: 4px 0 10px; padding: 0; display: grid; gap: 2px; }
+.site-shortcuts > li { display: flex; align-items: center; gap: 10px; min-block-size: 30px; }
+.site-shortcuts kbd { min-inline-size: 44px; text-align: center; }
+.site-shortcuts .grow { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

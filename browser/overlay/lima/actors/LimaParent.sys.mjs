@@ -372,7 +372,9 @@ export class LimaParent extends JSWindowActorParent {
           // Appearance → Advanced and Browsing → Advanced.
           tintToolbar: ["lima.toolbar.tint", true], glanceLinks: ["lima.glance.linkLists", false],
           glancePopups: ["lima.glance.popups", true], cleanupSimilar: ["lima.cleanup.similar", true],
-          clearAllKeepTyped: ["lima.clearAll.keepTyped", false] };
+          clearAllKeepTyped: ["lima.clearAll.keepTyped", false],
+          // General: Zen's own "continue where you left off" (off in Zen, so Lima opens on a new tab).
+          continueWhereLeftOff: ["zen.workspaces.continue-where-left-off", false] };
         const { key, value } = payload ?? {};
         if (key === "searchDefaults") {
           for (const name of ["searchWebSuggestions", "searchDimming"]) Services.prefs.clearUserPref(ints[name][0]);
@@ -390,6 +392,14 @@ export class LimaParent extends JSWindowActorParent {
         if (key === "cleanEngines" && Array.isArray(value)) {
           Services.prefs.setStringPref("lima.search.cleanEngines", ENGINES.filter(name => value.includes(name)).join(","));
         }
+        // Website shortcuts ("gh" → github.com), checked like ⌘K's form.
+        if (key === "siteShortcuts" && value && typeof value === "object") {
+          if (!isSettingsPage(browser)) throw new Error("Change website shortcuts in Lima Settings.");
+          const shortcuts = ChromeUtils.importESModule("resource://lima/ui/site-shortcuts.sys.mjs");
+          const saved = Services.prefs.getStringPref(shortcuts.SHORTCUTS_PREF, "{}");
+          const next = value.remove ? shortcuts.withoutShortcut(saved, value.remove) : shortcuts.withShortcut(saved, value.word, value.address);
+          Services.prefs.setStringPref(shortcuts.SHORTCUTS_PREF, JSON.stringify(next));
+        }
         if (ints[key] && Number.isInteger(value)) {
           const [pref, min, max] = ints[key];
           Services.prefs.setIntPref(pref, Math.max(min, Math.min(max, value)));
@@ -400,6 +410,8 @@ export class LimaParent extends JSWindowActorParent {
           ["cleanEngines", Services.prefs.getStringPref("lima.search.cleanEngines", ENGINES.join(",")).split(",").filter(Boolean)],
           ["rewindExclusions", Services.prefs.getStringPref("lima.rewind.thumbnailExclusions", "")],
           ["searchShortcuts", Services.prefs.getStringPref("lima.search.shortcuts", "")],
+          ["siteShortcuts", ChromeUtils.importESModule("resource://lima/ui/site-shortcuts.sys.mjs")
+            .parseShortcuts(Services.prefs.getStringPref("lima.sites.shortcuts", "{}"))],
         ]);
       }
       // Settings → Privacy & Security: site permissions, defaults, site

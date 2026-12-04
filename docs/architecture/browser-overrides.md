@@ -11,6 +11,7 @@ Zen is the baseline. Lima runs on Zen, so Zen's behaviour applies unless a Lima 
 | ⌘N, ⇧⌘P, ⌘T, ⌘W, ⇧⌘T, ⌘1–⌘9, ⌃Tab, ⌘L, ⌘R, ⇧⌘R, ⌘., ⌘[ ⌘], ⌘+ ⌘− ⌘0, ⌘F, ⌘G, ⇧⌘G, ⌘E, ⌘Y, ⌘D, ⌘P, ⇧⌘S, ⇧⌘H | Firefox commands | Unchanged | Kept as Zen has them. The parity test checks each one. |
 | ⌘S | Compact mode | Unchanged | Kept as Zen has it. Save Page As stays on Zen's ⌥⇧⌘S. |
 | Esc while loading | Does not stop loading (Zen removes it from Stop) | Unchanged in main windows | Kept as Zen has it. ⌘. stops loading. Mini Lima (opt-in) adds Esc back so it can close its window. |
+| Esc with a Glance open (`LimaGlanceLinks`) | Closes the Glance only while its page has focus | — | **Added** while focus is in the sidebar or toolbar (not a text field or an open menu): Esc runs Zen's own `cmd_zenGlanceClose`. Inside the page Zen's handler is unchanged. Zen's ⌘O still keeps a Glance as a tab, and its three buttons are now named with their keys. `browsing_extras.py` checks it. |
 | ⇧⌘C, ⌥⌘G/V/H/U, ⌘O, ⇧⌘D and other Zen keys | Zen commands | Unchanged | Kept as Zen has them. |
 | ⇧⌘H | History sidebar | Lima opened Browsing Rewind | **Removed.** Browsing Rewind moved into the History menu without a shortcut. |
 | ⌥⇧⌘N | Not assigned | Quick Note | **Moved** to ⌥⌘N. |
@@ -36,6 +37,7 @@ Zen is the baseline. Lima runs on Zen, so Zen's behaviour applies unless a Lima 
 | ⌘T (`gZenUIManager.handleNewTab` wrapper) | Zen's new-tab address flow | Lima Search when `lima.search.replaceNewTab` is on | **Kept as opt-in.** The setting is off by default. The parity test checks Zen's flow: the address field is focused and a typed address opens a new tab. |
 | Address-field results (`LimaUrlbar` provider) | Firefox results | Adds notes and tools | Kept. The provider adds results and never changes navigation or typed text. |
 | Switch to Tab first (`LimaSwitchToTab` heuristic provider in `LimaUrlbar`) | Zen lists open tabs as "Switch to Tab" rows below the address or search, so Return opens a duplicate | — | **Added.** When what you type is an open tab's address, its site ("git" → github.com, at least three letters) or the start of its title (at least four), that tab is the first result and Return switches to it. ⌥Return (Firefox's action override) still opens a new tab. Off with `browser.urlbar.suggest.openpage` or `lima.search.switchToTab`. Lima Search does the same. `search_automations.py` checks both. |
+| Website shortcuts (`LimaSiteShortcut` heuristic provider in `LimaUrlbar`) | Keyword bookmarks need a bookmark each; search aliases are for engines | — | **Added.** A word you saved (Settings → Browsing, or ⌘K **Add Website Shortcut…**) typed on its own is the first result: Return opens its site, or switches to a tab already on it. Nothing is saved by default, so the address field is unchanged until you add one. Lima Search does the same. `browsing_extras.py` checks it. |
 | Zen's ⇧⌘C copy (`copyCurrentURLToClipboard`) | Copies with a toast | Copies with a card | Kept. The copy is the same. The card adds Markdown and Share. |
 
 ## Tabs and memory
