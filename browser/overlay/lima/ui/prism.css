@@ -1782,25 +1782,8 @@ a.note-link:hover { border-bottom-style: solid; }
 .companion-autonomous[hidden] { display: none; }
 .companion-autonomous ul { list-style: none; margin: 0; padding: 0; }
 /* MCP setup: one tab per AI client. */
-.mcp-clients { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
-.mcp-client { height: 28px; padding: 0 11px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--ink-2); font-size: 12.5px; font-weight: 600; cursor: pointer; }
-.mcp-client:hover { color: var(--ink); background: var(--panel); }
-.mcp-client[aria-selected="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
-.mcp-client-panel { display: grid; gap: 10px; margin-bottom: 12px; }
-.list li.mcp-client-panel { display: grid; align-items: stretch; padding-block: 8px; }
-.list li.mcp-client-panel[hidden] { display: none; }
-.list li.mcp-app { flex-wrap: wrap; }
-.mcp-app > details { flex-basis: 100%; }
 .mcp-app-actions { flex: none; gap: 6px; }
-.mcp-signoff { display: grid; gap: 4px; }
-.mcp-signoff p { margin: 0; }
-.mcp-signoff ul { margin: 0 0 6px; padding-inline-start: 18px; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); column-gap: 24px; row-gap: 2px; font-size: 12.5px; }
-.list .mcp-signoff li { display: list-item; min-height: 0; padding: 0; border: 0; list-style: disc; }
-.mcp-signoff .mcp-never li::marker { color: var(--lima-error); }
 .mcp-older { margin-top: var(--s2); }
-.mcp-other { margin-top: var(--s2); }
-.mcp-step { display: grid; gap: 4px; }
-.mcp-step .row { align-items: center; font-size: 12.5px; }
 .mcp-code { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); font-family: var(--mono); font-size: 12px; white-space: pre-wrap; word-break: break-all; overflow-x: auto; }
 .mcp-note { margin: 0; font-size: 12px; }
 .mcp-older-row { flex-wrap: wrap; }
@@ -1810,8 +1793,6 @@ a.note-link:hover { border-bottom-style: solid; }
 .mcp-kinds-panel > .row { flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; font-size: 12.5px; }
 .mcp-kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 2px 18px; margin: 4px 0 8px; padding: 0; border: 0; font-size: 12.5px; }
 .mcp-kinds legend { padding: 0; margin-bottom: 4px; font-weight: 600; color: var(--ink-2); }
-.mcp-activity-filters { flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
-.mcp-activity-filters select { max-width: 100%; }
 .mcp-activity-list .list li { flex-wrap: wrap; row-gap: 2px; }
 .mcp-activity-list code { font-size: 11px; }
 .mcp-all-activity { margin-top: var(--s2); }
