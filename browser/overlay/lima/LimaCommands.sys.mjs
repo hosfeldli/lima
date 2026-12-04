@@ -310,9 +310,9 @@ const BUILTINS = [
     run: async ctx => { await lazy.LimaSiteSettings.resetWithToast(ctx.win, ctx.win.gBrowser.selectedTab); } },
   { id: "settings", title: "Open Settings", description: "All of Lima's settings", icon: "sliders", shortcut: "⌘,", group: "Settings", private: true,
     aliases: ["preferences", "options"], run: open("about:lima?view=integrations") },
-  { id: "censor-mode", title: "Censor Mode", description: "Turn every character on screen into random ones, or back", icon: "eye-off", shortcut: "⌃⌘H",
+  { id: "censor-mode", title: "Censor Mode", description: "Turn every character on screen into random ones; unlock to turn it off", icon: "eye-off", shortcut: "⌃⌘H",
     group: "Window", private: true, aliases: ["hide text", "scramble text", "screen share", "privacy screen", "presentation mode"],
-    run: () => { lazy.LimaCensor.toggle(); } },
+    run: ctx => { lazy.LimaCensor.toggle({ win: ctx?.win }); } },
   { id: "lock-lima", title: "Lock Lima", description: "Show the lock screen until you enter your PIN", icon: "lock", group: "Window", private: true,
     aliases: ["lock", "pin", "lock browser"], available: () => Services.prefs.getBoolPref("lima.lock.enabled", false),
     run: () => { lazy.LimaAppLock.lockAll(); } },
@@ -532,6 +532,15 @@ const BUILTINS = [
       const host = ctx.win.gBrowser.selectedBrowser.currentURI.host;
       await LimaPrivacy.forgetSite(host);
       return { notice: `Forgot ${host}` };
+    } },
+  { id: "forget-on-close", title: "Forget This Site When Closed", description: "Clear this site's cookies and history when its last tab closes, or stop",
+    icon: "trash", group: "Settings", contexts: ["page"], aliases: ["forget on close", "auto delete cookies", "one-time sign in", "shopping site"],
+    available: ctx => /^https?:/.test(ctx?.win?.gBrowser?.selectedBrowser?.currentURI?.spec ?? "") && !ctx?.isPrivate,
+    run: async ctx => {
+      const { LimaForgetOnClose } = ChromeUtils.importESModule("resource://lima/LimaForgetOnClose.sys.mjs");
+      const url = ctx.win.gBrowser.selectedBrowser.currentURI.spec;
+      const { site, on } = LimaForgetOnClose.set(url, !LimaForgetOnClose.forgets(url));
+      return { notice: on ? `Lima forgets ${site} when you close it` : `Lima keeps ${site} when you close it` };
     } },
   { id: "delete-data", title: "Delete Data…", description: "Delete one kind of data Lima keeps: notes, Rewind, clipboard, histories, caches",
     icon: "trash", group: "Settings", aliases: ["delete clipboard history", "clear rewind", "erase data", "clear caches"],

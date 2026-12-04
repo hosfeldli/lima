@@ -40,13 +40,14 @@ extension Runtime {
     func relockIfPINSet() async {
         // Locked notes you opened close too.
         await notes.relock()
-        if await pinRecord() != nil { appLock.set(true) }
+        if let record = await pinRecord(), record.locksOnOpen { appLock.set(true) }
     }
 
     func lockStatus(_ record: PINRecord?, _ lockout: PINLockout) -> JSONValue {
         .object([
-            "enabled": .bool(record != nil),
-            "locked": .bool(record != nil && appLock.isLocked),
+            "enabled": .bool(record?.locksOnOpen == true),
+            "pinSet": .bool(record != nil),
+            "locked": .bool(record?.locksOnOpen == true && appLock.isLocked),
             "biometrics": .bool(AppLock.biometricsAvailable),
             "wait": .number(lockout.wait().rounded(.up)),
             "failures": .number(Double(lockout.failures)),
@@ -85,6 +86,37 @@ extension Runtime {
             await relockIfPINSet()
             return lockStatus(await pinRecord(), await pinLockout())
         }
+        // Checks the PIN without unlocking anything: turning Censor Mode off.
+        // Wrong PINs count, and wait, the same as on the lock screen.
+        register("security.lock.check") { [unowned self] params, context in
+            try Runtime.requireLocalSettings(context)
+            if params.bool("deviceOwner", default: false) {
+                try await store.put(PINLockout(), collection: "settings", id: AppLock.lockoutID)
+                return .object(["ok": .bool(true)])
+            }
+            guard let record = await pinRecord() else { throw BridgeError(.badRequest, "No PIN is set.") }
+            let matched = try await attempt(try params.string("pin"), record: record)
+            let lockout = await pinLockout()
+            return .object(["ok": .bool(matched), "wait": .number(lockout.wait().rounded(.up)),
+                            "attemptsBeforeWait": .number(Double(lockout.attemptsBeforeWait))])
+        }
+        // Ask for the PIN when Lima opens, using a PIN already set for
+        // Censor Mode (it has to be entered again), or stop asking while
+        // keeping the PIN for Censor Mode.
+        register("security.lock.requireOnOpen") { [unowned self] params, context in
+            try Runtime.requireLocalSettings(context)
+            guard var record = await pinRecord() else { throw BridgeError(.badRequest, "No PIN is set.") }
+            let on = params.bool("on", default: true)
+            if !params.bool("deviceOwner", default: false) {
+                guard try await attempt(params.optionalString("pin") ?? "", record: record) else {
+                    throw BridgeError(.notAuthorized, "That isn't your PIN.")
+                }
+            }
+            record.lockOnOpen = on ? nil : false
+            try await store.put(record, collection: "settings", id: AppLock.pinID)
+            appLock.set(false)
+            return lockStatus(record, await pinLockout())
+        }
         register("security.lock.verify") { [unowned self] params, context in
             try Runtime.requireLocalSettings(context)
             guard let record = await pinRecord() else {
@@ -110,12 +142,16 @@ extension Runtime {
             try Runtime.requireLocalSettings(context)
             let pin = try params.string("pin")
             guard AppLockPIN.isAcceptable(pin) else { throw BridgeError(.badRequest, "Use 4 to 12 digits.") }
-            if let record = await pinRecord() {
-                guard try await attempt(params.optionalString("current") ?? "", record: record) else {
+            let existing = await pinRecord()
+            if let existing {
+                guard try await attempt(params.optionalString("current") ?? "", record: existing) else {
                     throw BridgeError(.notAuthorized, "That isn't your current PIN.")
                 }
             }
-            try await store.put(try AppLockPIN.make(pin), collection: "settings", id: AppLock.pinID)
+            // A PIN set from Censor Mode's sheet doesn't lock Lima when it
+            // opens; changing the PIN keeps whichever it was.
+            let lockOnOpen = params?["lockOnOpen"]?.boolValue ?? (existing?.locksOnOpen ?? true)
+            try await store.put(try AppLockPIN.make(pin, lockOnOpen: lockOnOpen), collection: "settings", id: AppLock.pinID)
             try await store.put(PINLockout(), collection: "settings", id: AppLock.lockoutID)
             appLock.set(false)
             return lockStatus(await pinRecord(), PINLockout())

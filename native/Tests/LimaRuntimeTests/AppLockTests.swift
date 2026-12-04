@@ -76,3 +76,32 @@ private func openRuntime(_ dir: URL) async throws -> Runtime {
     #expect(sheet != nil)
     #expect(allowed.error?.message.contains("locked") != true)
 }
+
+@Test(.timeLimit(.minutes(2))) func aCensorModePINChecksWithoutLockingLimaWhenItOpens() async throws {
+    let dir = TestEnvironment.freshDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let runtime = try await openRuntime(dir)
+    // Set from Censor Mode's sheet: a PIN, but Lima still opens without one.
+    #expect(await call(runtime, "security.lock.setPIN", ["pin": .string("4321"), "lockOnOpen": .bool(false)]).ok)
+    let status = await call(runtime, "security.lock.status")
+    #expect(status.result?["pinSet"]?.boolValue == true && status.result?["enabled"]?.boolValue == false)
+    let reopened = try await openRuntime(dir)
+    #expect(await call(reopened, "security.lock.status").result?["locked"]?.boolValue == false)
+
+    // Checking the PIN counts wrong tries but never unlocks or locks Lima.
+    #expect(await call(reopened, "security.lock.check", ["pin": .string("4321")]).result?["ok"]?.boolValue == true)
+    let wrong = await call(reopened, "security.lock.check", ["pin": .string("0000")])
+    #expect(wrong.result?["ok"]?.boolValue == false && wrong.result?["attemptsBeforeWait"]?.doubleValue == 3)
+    #expect(await call(reopened, "security.lock.check", ["pin": .string("4321")], origin: .mcp).error?.code == .notAuthorized)
+    for _ in 0..<4 { _ = await call(reopened, "security.lock.check", ["pin": .string("0000")]) }
+    #expect(await call(reopened, "security.lock.check", ["pin": .string("4321")]).error?.message.contains("Try again in") == true)
+    // macOS confirmed it's you: the wait is over.
+    #expect(await call(reopened, "security.lock.check", ["deviceOwner": .bool(true)]).ok)
+    #expect(await call(reopened, "security.lock.check", ["pin": .string("4321")]).result?["ok"]?.boolValue == true)
+
+    // Turning on "Require a PIN to open Lima" reuses it, after entering it.
+    #expect(await call(reopened, "security.lock.requireOnOpen", ["pin": .string("9999")]).error?.code == .notAuthorized)
+    #expect(await call(reopened, "security.lock.requireOnOpen", ["pin": .string("4321")]).result?["enabled"]?.boolValue == true)
+    let third = try await openRuntime(dir)
+    #expect(await call(third, "security.lock.status").result?["locked"]?.boolValue == true)
+}

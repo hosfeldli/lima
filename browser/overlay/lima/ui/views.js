@@ -129,6 +129,7 @@ export async function renderIntegrations(app, section) {
       card("Site permissions", sitePermissionSettings()),
       card("New sites", siteDefaultSettings()),
       appLockSettings(),
+      censorSettings(),
       card("On-device learning", learningSettings()),
       card("App access", appGrantSettings()),
       clipboardSettings(),
@@ -146,6 +147,7 @@ export async function renderIntegrations(app, section) {
     },
     about: () => [
       card("About Lima", el("div", { class: "about-lima" }, limaMark("about-mark", 64), el("p", { text: "Your browser, organized." })), legalNotices()),
+      card("Freezes", freezeSettings()),
       advanced("Diagnostics and support", card("Diagnostics", diagnosticsSettings()),
         card("Camera & microphone", deviceSettings()), card("Report a problem", supportSettings())),
     ],
@@ -754,6 +756,44 @@ function supportSettings() {
     el("div", { class: "row" }, read, send), status, preview);
 }
 
+/** Freeze reports (HangWatchdog): when Lima stopped answering for 10 seconds,
+ * what it was doing. Kept on this Mac; problem reports include the latest. */
+function freezeSettings() {
+  const list = el("ul", { class: "freeze-list" });
+  const status = el("p", { class: "muted", role: "status" });
+  const sample = el("input", { type: "checkbox" });
+  const ask = (action, data = {}) => bridge.browser("hangReports", { action, ...data });
+  const when = text => new Date(text).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const summary = report => report.state === "recovered"
+    ? `Lima didn't respond for ${Math.round(report.recoveredAfter ?? report.unansweredFor)} seconds, then recovered.`
+    : `Lima stopped responding (no answer for ${Math.round(report.unansweredFor)} seconds).`;
+  const paint = state => {
+    sample.checked = !!state?.sampling;
+    const reports = state?.reports ?? [];
+    list.replaceChildren(...reports.map(report => {
+      const text = JSON.stringify(report, null, 2);
+      const body = el("pre", { class: "support-preview", hidden: true, tabindex: "0", "aria-label": "Freeze report", text });
+      return el("li", {},
+        el("div", { class: "row" },
+          el("span", { class: "grow" }, el("strong", { text: when(report.createdAt) }), " ", el("span", { class: "muted", text: summary(report) })),
+          el("button", { class: "ghost", onclick: () => { body.hidden = !body.hidden; } }, "Show"),
+          el("button", { class: "ghost", onclick: () => navigator.clipboard.writeText(text).then(() => { status.textContent = "Copied the report."; }, error => { status.textContent = errorText(error); }) }, "Copy"),
+          el("button", { class: "ghost", "aria-label": `Delete the report from ${when(report.createdAt)}`,
+            onclick: () => ask("delete", { id: report.id }).then(paint, error => { status.textContent = errorText(error); }) }, "Delete")),
+        body);
+    }));
+    if (!reports.length) list.replaceChildren(el("li", { class: "muted", text: "No freezes recorded." }));
+  };
+  sample.addEventListener("change", () => ask("sample", { on: sample.checked }).then(paint, error => { status.textContent = errorText(error); }));
+  ask("list").then(paint, error => { status.textContent = errorText(error); });
+  return el("div", {},
+    el("p", { class: "muted", text: "If Lima stops responding for 10 seconds, it saves a report here: what it was doing, the Lima versions, and how busy it was. Reports stay on this Mac and are never uploaded; problem reports include the latest one." }),
+    list,
+    el("label", { class: "row appearance-checkbox setting-check" }, sample, el("span", {}, el("strong", { text: "Sample the main thread during freezes" }),
+      el("small", { class: "muted", text: "Reports then show the code Lima was running. Uses a little more energy while it's on." }))),
+    status);
+}
+
 /* Daily encrypted backups of Lima's store, kept for a week; restoring one
  * takes effect when Lima next starts. Export writes notes as Markdown. */
 function backupSettings() {
@@ -854,6 +894,8 @@ function appLockSettings() {
     onSleep.checked = !!state?.onSleep;
   }
   function showForm(kind) {
+    // A PIN already set for Censor Mode is reused: enter it once to turn this on.
+    if (kind === "on" && current?.pinSet) kind = "reuse";
     const fields = kind === "on" ? [pin("New PIN (4–12 digits)"), pin("Confirm PIN")]
       : kind === "change" ? [pin("Current PIN"), pin("New PIN (4–12 digits)"), pin("Confirm PIN")]
       : [pin("Your PIN")];
@@ -861,11 +903,12 @@ function appLockSettings() {
     const submit = async () => {
       const values = fields.map(field => field.value);
       try {
-        if (kind !== "off" && values.at(-1) !== values.at(-2)) throw new Error("The PINs don't match.");
+        if (kind !== "off" && kind !== "reuse" && values.at(-1) !== values.at(-2)) throw new Error("The PINs don't match.");
         if (kind === "on") paint(await lock("setPIN", { pin: values[0] }));
+        else if (kind === "reuse") paint(await lock("requireOnOpen", { pin: values[0] }));
         else if (kind === "change") paint(await lock("setPIN", { current: values[0], pin: values[1] }));
         else paint(await lock("disable", { pin: values[0] }));
-        status.textContent = kind === "on" ? "Lima will ask for your PIN when it opens." : kind === "change" ? "PIN changed." : "Lima opens without a PIN.";
+        status.textContent = kind === "on" || kind === "reuse" ? "Lima will ask for your PIN when it opens." : kind === "change" ? "PIN changed." : "Lima opens without a PIN.";
         done();
       } catch (error) {
         status.textContent = message(error);
@@ -876,7 +919,7 @@ function appLockSettings() {
     for (const field of fields) field.addEventListener("keydown", event => { if (event.key === "Enter") submit(); });
     form.replaceChildren(el("div", { class: "row" }, ...fields),
       el("div", { class: "row" },
-        el("button", { class: "primary", onclick: submit }, kind === "on" ? "Turn On" : kind === "change" ? "Change PIN" : "Turn Off"),
+        el("button", { class: "primary", onclick: submit }, kind === "on" || kind === "reuse" ? "Turn On" : kind === "change" ? "Change PIN" : "Turn Off"),
         kind === "off" ? el("button", { class: "ghost", onclick: async () => {
           try { paint(await lock("disableWithMac")); status.textContent = "Lima opens without a PIN."; done(); }
           catch (error) { status.textContent = message(error); }
@@ -897,6 +940,31 @@ function appLockSettings() {
     el("label", { class: "row appearance-checkbox setting-check" }, enabled, el("span", {}, el("strong", { text: "Require a PIN to open Lima" }),
       el("small", { class: "muted", text: "Lima shows a lock screen when it opens, and hides your pages until you enter the PIN. Touch ID or your Mac's password also unlock it. Apps connected to Lima wait while it's locked." }))),
     form, options, status);
+}
+
+/** Censor Mode (LimaCensor): on at once; off only after you unlock, here
+ * as everywhere else. */
+function censorSettings() {
+  const toggle = el("input", { type: "checkbox" });
+  const status = el("p", { class: "muted", role: "status" });
+  const names = { touchid: "Touch ID", password: "your Mac's password", pin: "your PIN" };
+  const paint = state => {
+    toggle.checked = !!state?.on;
+    status.textContent = state?.on ? `Turning it off asks you to unlock${names[state.method] ? `, with ${names[state.method]} first` : ""}.` : "";
+  };
+  toggle.addEventListener("change", async () => {
+    const want = toggle.checked;
+    toggle.checked = !want;
+    toggle.disabled = true;
+    try { paint(await bridge.browser("censor", { on: want })); }
+    catch (error) { status.textContent = errorText(error); }
+    finally { toggle.disabled = false; }
+  });
+  bridge.browser("censor", {}).then(paint).catch(() => {});
+  return card("Censor Mode",
+    el("label", { class: "row appearance-checkbox setting-check" }, toggle, el("span", {}, el("strong", { text: "Censor Mode" }),
+      el("small", { class: "muted", text: "Every character on screen becomes a random one, so you can show your screen without showing what's on it. It stays on after Lima restarts, and turning it off asks for your PIN, Touch ID or your Mac's password. Also ⌃⌘H." }))),
+    status);
 }
 
 /** How much room Browsing Rewind's page pictures may use, and sites they skip. */

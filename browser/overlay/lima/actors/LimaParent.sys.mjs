@@ -275,6 +275,28 @@ export class LimaParent extends JSWindowActorParent {
         const data = payload && typeof payload === "object" ? payload : {};
         return LimaAppLock.manage(win, String(data.action ?? "status"), data);
       }
+      // Freeze reports in Settings → Help (HangWatchdog): list, delete, and
+      // whether the main thread is sampled so a freeze shows its stack.
+      case "hangReports": {
+        if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open freeze reports in Lima Settings → Help.");
+        const { SAMPLE_PREF } = ChromeUtils.importESModule("resource://lima/LimaHangWatch.sys.mjs");
+        const action = String(payload?.action ?? "list");
+        if (action === "sample") Services.prefs.setBoolPref(SAMPLE_PREF, !!payload?.on);
+        const reports = action === "delete"
+          ? await lazy.LimaBridge.request("diagnostics.deleteHangs", payload?.id ? { id: String(payload.id) } : {})
+          : await lazy.LimaBridge.request("diagnostics.hangs");
+        return { reports, sampling: Services.prefs.getBoolPref(SAMPLE_PREF, false) };
+      }
+      // Censor Mode's switch in Settings → Privacy & Security. Turning it off
+      // asks to unlock there, like every other way.
+      case "censor": {
+        if (!isSettingsPage(browser) || win.gBrowser.selectedBrowser !== browser) {
+          throw new Error("Turn Censor Mode on or off in Settings → Privacy & Security.");
+        }
+        const { LimaCensor, CENSOR_PREFS } = ChromeUtils.importESModule("resource://lima/LimaCensor.sys.mjs");
+        if (typeof payload?.on === "boolean") await LimaCensor.set(payload.on, { win });
+        return { on: LimaCensor.on, method: Services.prefs.getStringPref(CENSOR_PREFS.method, "") };
+      }
       case "updateStatus":
       case "checkForUpdate":
       case "installUpdate": {
@@ -738,6 +760,7 @@ export class LimaParent extends JSWindowActorParent {
       case "googleClient":
       case "googleSignIn":
       case "googleSignOut":
+      case "googleCLI":
       case "todayStatus": {
         const view = browser?.currentURI?.spec?.startsWith("about:lima?") ? new URL(browser.currentURI.spec).searchParams.get("view") : null;
         if (!["today", "integrations"].includes(view) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open Today or Settings.");

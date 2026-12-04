@@ -100,7 +100,8 @@ TOGGLE = r"""
 const [on, done] = [arguments[0], arguments[arguments.length - 1]];
 (async () => {
   const { LimaCensor } = ChromeUtils.importESModule("resource://lima/LimaCensor.sys.mjs");
-  LimaCensor.set(on);
+  // Off without the unlock: censor_locked.py checks the unlock itself.
+  if (on) await LimaCensor.set(true); else LimaCensor.setUnchecked(false);
   await new Promise(resolve => setTimeout(resolve, 600));
   const tab = gBrowser.selectedTab;
   const label = tab.querySelector(".tab-label");

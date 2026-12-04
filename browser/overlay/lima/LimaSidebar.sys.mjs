@@ -1119,8 +1119,8 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
   const more = control("More", "more", () => openUtilities(more, [...Object.keys(extra).filter(id => !privateMode || id === "bookmarks")
     .map(id => [UTILITY_SHORTCUTS[id], extra[id][0], extra[id][1]]),
   // Censor Mode (LimaCensor); also ⌘K and ⌃⌘H.
-  lazy.LimaCensor.on ? ["Turn Off Censor Mode", "eye", () => lazy.LimaCensor.set(false)]
-    : ["Censor Mode", "eye-off", () => lazy.LimaCensor.set(true)]]));
+  lazy.LimaCensor.on ? ["Turn Off Censor Mode…", "eye", () => lazy.LimaCensor.set(false, { win })]
+    : ["Censor Mode", "eye-off", () => lazy.LimaCensor.set(true, { win })]]));
   history.setAttribute("aria-haspopup", "menu");
   more.setAttribute("aria-haspopup", "menu");
   const extra = {
