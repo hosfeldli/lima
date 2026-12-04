@@ -8,6 +8,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaBrowsingRewind: "resource://lima/LimaBrowsingRewind.sys.mjs",
   LimaAutomations: "resource://lima/LimaAutomations.sys.mjs",
   LimaWebNotes: "resource://lima/LimaWebNotes.sys.mjs",
+  LimaRecipes: "resource://lima/LimaRecipes.sys.mjs",
   LimaToday: "resource://lima/LimaToday.sys.mjs",
   LimaBookmarkImport: "resource://lima/LimaBookmarkImport.sys.mjs",
   LimaTips: "resource://lima/LimaTips.sys.mjs",
@@ -76,6 +77,7 @@ export const LimaWindow = {
     try { lazy.LimaWebSurface.install(win); } catch (error) { Services.console.logStringMessage(`[lima] web surface: ${error}`); }
     try { lazy.LimaAutomations.install(win); } catch (error) { Services.console.logStringMessage(`[lima] automations: ${error}`); }
     try { lazy.LimaWebNotes.install(win); } catch (error) { Services.console.logStringMessage(`[lima] web notes: ${error}`); }
+    try { lazy.LimaRecipes.install(win); } catch (error) { Services.console.logStringMessage(`[lima] recipe chip: ${error}`); }
     try { lazy.LimaToday.install(win); } catch (error) { Services.console.logStringMessage(`[lima] today: ${error}`); }
     try { lazy.LimaBookmarkImport.installMenu(win); } catch (error) { Services.console.logStringMessage(`[lima] import menu: ${error}`); }
     try { lazy.LimaTips.install(win); } catch (error) { Services.console.logStringMessage(`[lima] tips: ${error}`); }

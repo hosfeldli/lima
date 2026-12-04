@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { convertIngredient, formatQuantity, ingredientLine, minutes, parseIngredient, recipeFrom, recipeTimeline, scaleIngredient, shoppingList, stepMinutes, stepTimers, substitution } from "../overlay/lima/ui/recipe.sys.mjs";
+import { announceOnce, convertIngredient, formatQuantity, ingredientLine, minutes, parseIngredient, recipeFrom, recipeTimeline, scaleIngredient, shoppingList, stepMinutes, stepTimers, substitution, timelineSegments } from "../overlay/lima/ui/recipe.sys.mjs";
 import { detectRecipe, findRecipes, parseJSONLD } from "../overlay/lima/ui/recipe-detect.sys.mjs";
 import { parseHTML } from "./mini-dom.mjs";
 
@@ -176,4 +176,30 @@ test("the timeline overlaps what can happen meanwhile", () => {
   assert.equal(plates.start, 95, "a lead step finishes as the step before does");
   assert.equal(timeline.total, 105);
   assert.ok(timeline.handsOff >= 90);
+});
+
+test("the timeline is one line of steps in order, each sized to its time", () => {
+  const timeline = recipeTimeline({ totalMinutes: null, steps: [
+    { text: "Salt the chicken and let it sit for 1 hour." },
+    { text: "Meanwhile, cut the squash into wedges and toss with butter." },
+    { text: "Roast for 45 minutes." },
+    { text: "About 10 minutes before the chicken is done, warm the plates." },
+  ] });
+  const segments = timelineSegments(timeline);
+  assert.deepEqual(segments.map(segment => segment.index), [0, 1, 2, 3], "in step order, no lanes");
+  assert.ok(Math.abs(segments.reduce((sum, segment) => sum + segment.share, 0) - 1) < 1e-9, "together they fill the line");
+  assert.equal(segments[0].kind, "passive");
+  assert.ok(segments[2].share > segments[1].share, "a 45-minute roast is longer than a few minutes' prep");
+  assert.ok(segments[0].share < 0.6, "a long hands-off stretch doesn't squeeze the rest away");
+  assert.deepEqual(timelineSegments({ entries: [] }), []);
+});
+
+test("a site announces a recipe at most once a day", () => {
+  const first = announceOnce({ "old.example": "2026-12-03" }, "food.example", "2026-12-04");
+  assert.equal(first.allowed, true);
+  assert.deepEqual(first.record, { "food.example": "2026-12-04" }, "yesterday's sites are forgotten");
+  assert.equal(announceOnce(first.record, "food.example", "2026-12-04").allowed, false);
+  assert.equal(announceOnce(first.record, "other.example", "2026-12-04").allowed, true);
+  assert.equal(announceOnce(first.record, "food.example", "2026-12-05").allowed, true);
+  assert.equal(announceOnce({}, "", "2026-12-04").allowed, false);
 });

@@ -232,6 +232,35 @@ export function recipeTimeline(recipe) {
   return { entries: plan.entries, total: Math.round(plan.total), active: Math.round(active), handsOff: Math.max(0, Math.round(plan.total - active)) };
 }
 
+const today = (now = new Date()) => `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+
+/** Whether `host` may announce a recipe (the address field's chip) today,
+ * given the record of the days each site last did (`{ host: "YYYY-MM-DD" }`).
+ * Returns the record to keep: this site marked, and earlier days dropped. */
+export function announceOnce(record, host, day = today()) {
+  const kept = Object.fromEntries(Object.entries(record ?? {}).filter(([, when]) => when === day));
+  if (!host || kept[host]) return { allowed: false, record: kept };
+  return { allowed: true, record: { ...kept, [host]: day } };
+}
+
+/** The timeline as one line of steps in order: each step a segment sized to
+ * its time (`share` of the line, 0…1). Long hands-off stretches count for
+ * less, so a two-hour rise doesn't squeeze every hands-on step to a sliver;
+ * the label still says the real time. */
+export function timelineSegments(timeline) {
+  const entries = [...(timeline?.entries ?? [])].sort((a, b) => a.index - b.index);
+  const weight = minutes => {
+    const m = Math.max(1, Number(minutes) || 0);
+    return m > 60 ? 60 + Math.min(60, (m - 60) * 0.25) : m;
+  };
+  const total = entries.reduce((sum, entry) => sum + weight(entry.duration), 0) || 1;
+  return entries.map(entry => ({
+    index: entry.index, duration: entry.duration, passive: !!entry.passive, estimated: !!entry.estimated,
+    kind: entry.passive ? "passive" : entry.estimated ? "estimated" : "active",
+    share: weight(entry.duration) / total,
+  }));
+}
+
 /* ---------- Text ---------- */
 
 const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: " ", ndash: "–", mdash: "—", hellip: "…", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“",
