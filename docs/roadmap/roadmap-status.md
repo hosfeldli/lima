@@ -65,28 +65,33 @@ Mac can finish or confirm it; **not done** = left for a later round, with why.
 Sections 10, 11, 12, 13 and 16, and the MCP architecture proposals.
 
 ### 10. MCP
-- Server coverage of retained features — verified: tabs, pages, folders, Cleanup, notes, canvases, bookmarks, history, Rewind, clipboard and utilities (`everyToolIsDescribedForModels`). Not done: automations and Clear All tools (would need a new grant kind in MCPAccess, owned by the sign-off stream this round).
-- Client (older outbound connections from ⌘K/Automations) — done: stateless 2026-07-28 servers via `server/discover`, legacy handshake fallback, `input_required` reported plainly (`statelessServersAreReachedWithoutAHandshake`, `otherServersAreCheckedDiagnosedAndPaused`).
-- Setup for more apps — verified by the existing one-click setup for Claude Desktop, Claude Code, Codex, OpenCode and Cursor (`mcp_server.py`); the sign-off stream owns changes.
-- Diagnostics — done: `mcp.connection.diagnose` (connect, version, tools, resources, prompts, each timed) and a Diagnose button on older connections.
-- Protocol compatibility — done: checked against modelcontextprotocol.io (latest 2026-07-28). Server is dual-era: `server/discover`, per-request `_meta` version, `-32022` unsupported-version error, `resultType`, `ttlMs`/`cacheScope`, serverInfo in `_meta`, resource-not-found `-32602` for modern clients; `initialize` still answers 2025-11-25 down to 2024-11-05 (`serverSpeaksBothProtocolEras`, `modernClientNeedsNoHandshake`).
-- Recovery — done: circuit breaker per outbound connection (3 failures → paused 1 min, doubling to 15 min; one trial call; Diagnose bypasses it) (`circuitPausesAFailingServerThenTriesAgain`).
-- Forms — done: schema forms write out local `$ref`/`$defs` and show multi-select enums as checkboxes; nested objects, arrays, enums, anyOf/oneOf were already there (`schema-form.test.mjs`).
-- Discovery by connection, resources, pinned tools — verified: tools register per connection with the server's name, pinned tools persist (`mcp.connection.pin`), inspect lists resources and now prompts, partial catalogs show tools with warnings.
-- Results (tables, images), save results to notes — verified: `mcpResult` renders tables and images; the palette result has Save to Notebook (`command_palette.py`).
-- History, organization tools with undo, notebook and canvas access — verified: 30-day activity with Undo, canvas_* tools (`MCPCanvasTests`, `mcp_access.py`).
-- Browser access, screenshot privacy — verified: only `page_screenshot` of a page the app may read; no screen capture tool for apps.
-- Utilities — verified: utils_calculate, utils_format_json, utils_generate_uuid, utils_world_time.
-- Permissions, private-window isolation, hard denials, revocation, Keychain credentials — verified (preserved; `SecurityHardeningTests`). Code-signature sign-off belongs to the other stream.
-- Previews — verified: bulk changes over five items still preview.
-- Isolation of misbehaving servers — done: circuit breaker, per-call timeout (5–300 s, default 75, reported as a timeout, not a cancellation), 1 MB response cap (existing).
-- OAuth — not done: Settings no longer adds connections, so there is nowhere to start a sign-in; existing bearer tokens stay in the Keychain. Needs a decision on whether older connections should ever gain OAuth.
-- Trusted discovery, config import — not done (no new connections are added in 6.1).
-- Cancellation, timeouts, partial results — done: modern servers are cancelled by closing the stream, legacy ones get `notifications/cancelled`; timeouts are distinct; partial catalogs.
-- File access with authorized directories — not done: "files" is one of the preserved hard denials for connected apps; needs Liam's decision before it can be built.
-- Live MCP note blocks — not done this round (Notebook editor work; blocks would refresh only on an explicit Refresh).
-- Presets, execution history filters — not done.
-- Architecture: JSON Schema validation — done (`MCPSchema`, 2020-12 subset, before the call and for `structuredContent` after); idempotency keys — done (`_meta` `dev.lima/idempotencyKey` or `idempotencyKey`, 10-minute replay, mismatch refused) (`repeatedCallsWithOneKeyActOnce`); rate limiting — done (per app, 120 burst/600 a minute, writes 40/120) (`rateLimitsSlowARunawayAppAndRefill`); circuit breakers — done; protocol negotiation — done; versioned tool contracts — verified: output schemas on every structured tool, fields stripped per negotiated version.
+Updated in round 5 (MCP stream) for the 2026-12-04 decision: apps read and create, never control the browser.
+- Scope: read and create only — **done**: removed `tabs_open`, `tabs_close`, `tabs_switch`, `tabs_move`, `tabs_navigate`, `folders_create`, `folders_rename`, `cleanup_apply`, `bookmarks_add`, `timeline_reopen` and the `tabs.manage`, `navigation` and `organize` grant kinds; removed and Lima 5 names answer `-32602` with `data.removed` and are logged as refused; stored grants for retired kinds are dropped on load; `folders_list` and `cleanup_preview` stay as read-only under `tabs.read`; prompts rewritten to plan, not act; browser handlers that changed tabs, folders or bookmarks deleted (`noToolCanChangeTheBrowser`, `removedToolsAreRefusedCleanly`, `storedGrantsForRemovedKindsAreDropped`, `mcp-reach.test.mjs`, `mcp_access.py`, `mcp_server.py`).
+- Server coverage of retained features — verified: tabs, pages, folders (read), Cleanup (preview), notes, canvases, bookmarks (search), history, Rewind (search), clipboard and utilities (`everyToolIsDescribedForModels`). Automations and Clear All stay out of reach by the decision.
+- Client (older outbound connections from ⌘K/Automations) — done (round 4): stateless 2026-07-28 servers via `server/discover`, legacy handshake fallback (`mcp_client.py`).
+- Setup for more apps — verified by the one-click setup for Claude Desktop, Claude Code, Codex, OpenCode and Cursor (`mcp_server.py`).
+- Diagnostics — done (round 4): `mcp.connection.diagnose` with a Diagnose button on older connections.
+- Protocol compatibility — done (round 4): dual-era server, 2026-07-28 down to 2024-11-05.
+- Recovery — done: outbound circuit breaker (round 4); **round 5** adds an inbound one: 12 failures in a row (unknown/removed tools, invalid arguments, rate-limit refusals, bad ids) pause the app 30 s, doubling to 15 min, then one trial call; Settings shows "paused until"; off and on clears it (`aClientThatKeepsFailingIsPausedThenTriedAgain`, `misbehavingAppsArePausedAtTheGate`).
+- Forms — done (round 4).
+- Discovery by connection, resources, pinned tools — verified (round 4).
+- Results (tables, images), save results to notes — verified (`command_palette.py`).
+- History — done: activity filters by app, tool, kind (reads, creates and edits, not allowed) and date, per app and in "All activity"; tool titles from the registry; removed tools labelled "No longer offered" (`activityFiltersByAppToolKindAndDate`, `mcp_access.py`).
+- Organization tools with undo — n/a by decision (apps can't organize); note and canvas edits keep Undo; a 6.0 Cleanup run in the log keeps its Undo (your click).
+- Notebook and canvas access — verified (`MCPCanvasTests`, `mcp_server.py` 16-item board while minimized).
+- Browser access, screenshot privacy — verified: only `page_screenshot` of a page the app may read; no screen capture of other apps.
+- Utilities — done: `utils_calculate` now runs Search's `calculator.sys.mjs` (`answer()`) in JavaScriptCore inside the runtime, so ⌘K's Calculator command, Search's instant answer, notes and apps share one engine, window or not (`oneCalculatorEngineAnswersEverySurface`, `calculator.test.mjs`).
+- Permissions, private-window isolation, hard denials, revocation, Keychain credentials — verified (preserved; `SecurityHardeningTests`, `privateWindowsAreInvisibleToApps`, `mcp_access.py`).
+- Previews — n/a now: no tool closes tabs, so the bulk-close preview has nothing left to guard; removed with the tools.
+- Isolation of misbehaving servers and clients — done: outbound breaker, timeouts and caps (round 4), inbound breaker (round 5).
+- OAuth — done: Lima still connects out to remote servers saved before 6.1 (`MCPConnections`, used by ⌘K and Automations), so older HTTPS connections get **Sign In…**: OAuth 2.1 with S256 PKCE, RFC 9728/8414 discovery, dynamic registration, `resource` indicator and a one-time 127.0.0.1 listener; Keychain tokens refreshed on use; Sign Out (`MCPOAuth.swift`, `remoteServersSignInWithOAuthAndPKCE`, `signInRefusesServersWithoutPKCEOrHTTPS`, `theSignInAnswerArrivesOnLoopbackOnce`). Needs a person: signing in to a real OAuth-protected MCP server in a browser tab.
+- Trusted discovery, config import — not applicable: Lima no longer adds outbound connections (Settings has no Add, `mcp.connection.add` is only reached by the test fixture), so there is nothing to discover or import into; discovery for sign-in only trusts HTTPS metadata.
+- Cancellation, timeouts, partial results — done (round 4).
+- File access with authorized directories — n/a by decision: "no files on the Mac" stays a hard denial.
+- Live MCP note blocks — done: fenced `lima` blocks (open tabs, tabs in a folder, notes matching, history for a site, bookmarks, tabs you closed) from Insert and the / menu; they run one **read** capability from the registry via `capabilities.read`, only on Refresh (and once on insert), and keep the last result on this Mac, not in the note (`live-data.test.mjs`, `mcp_presets_live.py`; screenshots `mcp-live-block-{light,dark}.png`).
+- Presets — done: Read and create, Read only, Notes only, Research, and your own (Save as Preset…), in Settings → Integrations → What it may do; a left-out kind is refused without asking, unverified sessions get the same kinds (`presetsSetWhatAnAppMayReadAndCreate`, `mcp_presets_live.py`; screenshots `mcp-presets-{light,dark}.png`).
+- Architecture: typed capability registry — done: every `MCPToolDefinition` declares its grant, so its kind (read/create) and schemas are one description; read tools can't ask for `notes.write`, and every tool reaches the browser only through allow-listed read requests (`browserReads`) or, for create tools, note moves; `capabilities.typed` lists it for Lima's windows; ⌘K registers `history_search`, `timeline_search` and `bookmarks_search` from it ("Lima data"), live blocks run from it. `LimaCommands` unchanged otherwise (`commands.test.mjs`, `command_palette.py`). Apple Shortcuts can't read it: App Intents are compiled into the helper at build time.
+- Architecture: idempotency keys — done (round 4) and now documented in the server instructions for create/edit retries (`repeatedCallsWithOneKeyActOnce`); rate limits — done (writes counted by kind `create`); circuit breakers — done (both directions); JSON Schema validation, protocol negotiation, versioned contracts — done/verified (round 4).
 
 ### 11. Native macOS
 - Apple Shortcuts (App Intents) — done: 8 actions (Open Address, Open Folder, New Note, Search Notes, Save Page, Clean Up, Clear All, Run Automation) and 4 Siri phrases, in `lima-helper.app` (Lima's name and icon), metadata extracted by `browser/scripts/app_intents.sh`, a narrow `shortcuts` runtime origin, opening Lima only when a window is needed (`shortcuts_actions.py`, `shortcutsSaveAndFindNotesButNothingElse`). Needs a person: running the actions from Shortcuts.app/Siri (the CLI can't import a shortcut without a click), and confirming macOS indexes the nested helper (the runtime calls `LSRegisterURL` on start).
@@ -228,7 +233,7 @@ Each stream appends its own section: every item in its review sections as
 - Colours, copy — **verified** (existing tests).
 - History — **verified** (existing); chained results — **done**: `+ 5`, `× 2`, `ans` in the calculator.
 - Save to note with expression — **done**: → on an answer or recent calculation.
-- Shared engine with Notes/MCP — **done**: `utils_calculate` uses the browser calculator when a window is open (units, dates, zones), arithmetic otherwise.
+- Shared engine with Notes/MCP — **done**: one engine; the runtime runs `calculator.sys.mjs` in JavaScriptCore for `utils_calculate`, ⌘K's Calculator and Search's instant answer (round 5, MCP stream).
 - Reusable calculators (Expand) — **verified**: Notebook calculator blocks (existing).
 # Roadmap review status
 
@@ -270,14 +275,14 @@ Packaged checks: `browser/tests/privacy_controls.py`, `browser/tests/settings_se
 - **Schedules need Lima open** — verified: said in the list, the editor's Next line and help.
 
 ### 19. Integration between features
-- **One shared action registry** — done where practical: automations run any ⌘K command (new command step from LimaCommands); the empty sidebar action registry now carries Lima's own menu actions (Remind Me, Open Links as Tabs) with submenus; Send To targets are one implementation shared by the page menu, tab menu and ⌘K. The native capability manifest already feeds Search, the rail and MCP (CapabilityTests). Folding MCP tools into LimaCommands is left; they stay separate for their authorization path.
+- **One shared action registry** — done where practical: automations run any ⌘K command (new command step from LimaCommands); the empty sidebar action registry now carries Lima's own menu actions (Remind Me, Open Links as Tabs) with submenus; Send To targets are one implementation shared by the page menu, tab menu and ⌘K. The native capability manifest already feeds Search, the rail and MCP (CapabilityTests). Round 5: the MCP catalog is now a typed registry (`capabilities.typed`) that ⌘K and note blocks read for read capabilities; the MCP authorization path stays in the runtime.
 - **Universal Send To** — done: page/selection menu Send To ▸ (note, append, Reminders, Calendar, QR code, calculator, Format JSON, Markdown link) (send-to.test.mjs, privacy_controls.py). Reminders/Calendar writes need a person (macOS permission prompt).
 - **Selection → calculator / formatter / calendar** — done via Send To and ⌘K.
 - **Clipboard → note** — verified: clipboard item → Save to note (LimaSearchPanel clipActions).
 - **Folder → note preserving nesting** — done: Save to Notebook on a folder writes nested lists (send-to.test.mjs).
 - **Note links → temporary tab group** — done: Open This Note's Links (⌘K, note tab menu) (privacy_controls.py).
 - **Tab → reminder** — done: Remind Me ▸ in the tab menu; needs a person for the Reminders prompt.
-- **MCP → note** — verified: every ⌘K result, MCP tools included, has Save to Notebook. Live MCP note blocks belong to the MCP stream.
+- **MCP → note** — verified: every ⌘K result, MCP tools included, has Save to Notebook. Live MCP note blocks — done in round 5 (Lima data blocks).
 - **Calculation → note with expression** — done: → on an answer → Save to Notebook keeps `expression = answer` (privacy_controls.py).
 - **PDF → note** — verified: Save PDF to Notebook (notebook_capture.py).
 - **Download → Notebook attachment** — done: Downloads panel Save to Notebook for images and PDFs ≤ 3 MB (privacy_controls.py).
@@ -396,7 +401,7 @@ Tests: `notebook_round4.py` (packaged, all checks below marked with it),
 - **Interactive templates (Add)** — done: Budget, Comparison, Planning (`notebook-organize`).
 - **Formula builder** — not built beyond the existing value forms and the names hint; listed as remaining.
 - **Dependency errors (missing, circular)** — done: "Circular: a → b → a" and missing names in words (`notebook-tools`, `notebook_round4.py`).
-- **Shared calculator engine** — done: anything note formulas don't read goes to Search's `calculator.sys.mjs` (units, percentages, dates, bases). MCP's `lima_calc` is the native InstantAnswers engine and is not yet shared.
+- **Shared calculator engine** — done: anything note formulas don't read goes to Search's `calculator.sys.mjs` (units, percentages, dates, bases). MCP's calculator now runs the same file in JavaScriptCore (round 5).
 - **Export preserves values** — done: HTML/PDF/print/plain text export computed values (table formulas included); Markdown keeps formulas.
 - **Undo (Complete)** — verified: block changes are one transaction each (`notes_editor.py`); new block moves and restores are single ⌘Z steps (`notebook_round4.py`).
 
@@ -440,4 +445,4 @@ Tests: `notebook_round4.py` (packaged, all checks below marked with it),
 - **Capture deduplication (Add)** — done: the same capture from the same page asks "Already in your Notebook" with Save Again (`notebook_capture.py`).
 - **Page snapshots (Expand)** — done: Save Page Snapshot to Notebook keeps the page as a PDF attachment that opens offline (`notebook_round4.py`).
 
-Remaining: visual formula builder, `[[` disambiguation by folder, inline PDF previews, sharing note formulas with MCP's native calculator.
+Remaining: visual formula builder, `[[` disambiguation by folder, inline PDF previews.
