@@ -24,6 +24,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
   LimaCensor: "resource://lima/LimaCensor.sys.mjs",
   LimaHangWatch: "resource://lima/LimaHangWatch.sys.mjs",
+  LimaOps: "resource://lima/LimaOps.sys.mjs",
   LimaPastePlain: "resource://lima/LimaPastePlain.sys.mjs",
   LimaSearchPanel: "resource://lima/LimaSearchPanel.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
@@ -100,7 +101,11 @@ function addLimaKeys(win) {
       node.id = command;
       if (isPrivate && !["cmd_limaCommands", "cmd_limaCensor", "cmd_limaPastePlain"].includes(command)) node.setAttribute("disabled", "true");
       // Named in hang reports (LimaHangWatch), never what it acted on.
-      node.addEventListener("command", event => { lazy.LimaHangWatch.note("shortcut", command); return run[command](event); });
+      node.addEventListener("command", event => {
+        lazy.LimaHangWatch.note("shortcut", command);
+        lazy.LimaOps.note("shortcut", command, { win: doc.defaultView });
+        return run[command](event);
+      });
       commands.append(node);
     }
     const element = doc.createXULElement("key");

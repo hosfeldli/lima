@@ -9,7 +9,8 @@ import { appearancePreview } from "./settings-preview.js";
 import { UTILITY_SHORTCUTS, utilityLayout } from "./sidebar-appearance.sys.mjs";
 /* Smaller Lima surfaces, each its own tab. */
 import { deviceFailure } from "./device-check.sys.mjs";
-import { bar, bridge, call, el, errorText, icon, limaMark, markdown, onEvent, prefs, relativeTime, setPage, keepDraft, viewTransition } from "./lib.js";
+import { openReportIssue, reportIssueButton } from "./report-issue.js";
+import { bar, bridge, call, el, errorText, icon, limaMark, markdown, onEvent, prefs, relativeTime, setPage, viewTransition } from "./lib.js";
 import { notesSettings } from "./notes.js";
 import { resultView } from "./components.js";
 import { sidebarFeatureCards } from "./sidebar-settings.js";
@@ -160,14 +161,16 @@ export async function renderIntegrations(app, section) {
         policyLinks([["Data Retention", "retention"], ["Security Policy", "security"], ["Incident Response", "incident-response"]]))];
     },
     about: () => [
-      card("About Lima", el("div", { class: "about-lima" }, limaMark("about-mark", 64), el("p", { text: "Your browser, organized." })), legalNotices()),
+      card("About Lima", el("div", { class: "about-lima" }, limaMark("about-mark", 64), el("p", { text: "Your browser, organized." })), legalNotices(),
+        el("div", { class: "row about-report" }, reportIssueButton(),
+          el("small", { class: "muted", text: "Tell us what went wrong. You see every line before anything is sent." }))),
       card("Freezes", freezeSettings()),
       card("Help", el("p", { class: "muted", text: "A short tour of Lima Search, the sidebar, the broom and the Notebook, on the real controls. It changes no settings. Search for “tutorial” to find it any time." }),
         el("div", { class: "row" },
           el("button", { class: "primary", onclick: () => bridge.browser("showTour", {}).catch(error => alert(errorText(error))) }, "Show the Welcome Tour"),
           link("Help on the Website", "https://lima.liamhosfeld.com/help/"))),
       advanced("Diagnostics and support", card("Diagnostics", diagnosticsSettings()),
-        card("Camera & microphone", deviceSettings()), card("Report a problem", supportSettings())),
+        card("Camera & microphone", deviceSettings())),
     ],
   };
   const aliases = { permissions: "privacy", blocked: "privacy", sidebar: "appearance", search: "browsing", connections: "integrations", google: "integrations", today: "integrations",
@@ -238,6 +241,8 @@ export async function renderIntegrations(app, section) {
   // pulse it once in lime.
   const settingId = new URLSearchParams(location.search).get("setting");
   if (settingId) setTimeout(() => jumpToSetting(content, settingId), 120);
+  // Lima Search's and the Help menu's Report Issue land with the sheet open.
+  if (new URLSearchParams(location.search).get("report") === "1") requestAnimationFrame(() => openReportIssue());
 
   async function drawStorage() {
     const s = await call("storage.status");
@@ -646,9 +651,8 @@ function passwordSettings() {
   return el("div", {}, el("div", { class: "row" }, button), status);
 }
 
-/* Report a problem: Lima writes a report on this Mac (recent logs with
- * personal details removed) and opens an email draft; nothing is sent until
- * you send it. */
+/* Diagnostics: the browser's and the runtime's checks. Report Issue
+ * (report-issue.js) can include them. */
 const DIAGNOSTIC_STATES = { ok: ["OK", "ok"], warn: ["Check", "warn"], bad: ["Problem", "bad"], unknown: ["Unknown", ""] };
 
 /** Every check, from the browser and the runtime. One side failing to answer
@@ -817,46 +821,6 @@ function deviceSettings() {
       el("div", { class: "row" }, screen, reset), permissionStatus));
 }
 
-function supportSettings() {
-  const description = el("textarea", { rows: "4", placeholder: "What happened, and what did you expect?", "aria-label": "What happened" });
-  const settled = keepDraft(description);
-  const logs = el("input", { type: "checkbox", checked: true });
-  const checks = el("input", { type: "checkbox", checked: true });
-  const status = el("p", { class: "muted", role: "status" });
-  const preview = el("pre", { class: "support-preview", hidden: true, tabindex: "0", "aria-label": "Report preview" });
-  // What you read is what's saved: the preview's text, until something changes.
-  let reviewed = null;
-  const changed = () => { reviewed = null; preview.hidden = true; };
-  for (const input of [description, logs, checks]) input.addEventListener("input", changed);
-  const options = async () => ({ description: description.value, includeLogs: logs.checked,
-    diagnostics: checks.checked ? (await collectDiagnostics()).map(({ name, state, detail }) => ({ name, state, detail })) : [] });
-  const run = async (message, work) => {
-    read.disabled = send.disabled = true;
-    status.textContent = message;
-    try { await work(); } catch (error) { status.textContent = errorText(error); }
-    read.disabled = send.disabled = false;
-  };
-  const read = el("button", { class: "ghost", onclick: () => run("Preparing the report…", async () => {
-    const { text } = await call("support.report", { ...(await options()), preview: true });
-    reviewed = text;
-    preview.textContent = text;
-    preview.hidden = false;
-    status.textContent = "This is exactly what Create report saves.";
-  }) }, "Preview");
-  const send = el("button", { class: "primary", onclick: () => run("Writing the report…", async () => {
-    const report = await call("support.report", reviewed === null ? await options() : { description: description.value, text: reviewed });
-    status.textContent = `Saved ${report.path.split("/").pop()} and opened an email draft. Attach the report (it's selected in Finder) and send when you're ready.`;
-    settled();
-  }) }, "Create report");
-  return el("div", { class: "support-form" },
-    el("p", { class: "muted", text: "Lima doesn't send anything about you automatically. This writes a report on your Mac and opens an email to lima.issues@gmail.com for you to review and send." }),
-    description,
-    el("label", { class: "row appearance-checkbox" }, logs, "Include recent logs and crash notes"),
-    el("label", { class: "row appearance-checkbox" }, checks, "Include diagnostics"),
-    el("p", { class: "muted", text: "Lima removes email addresses, tokens and your home folder from logs, crash notes and diagnostics. What you write above is included as it is." }),
-    el("div", { class: "row" }, read, send), status, preview);
-}
-
 /** Freeze reports (HangWatchdog): when Lima stopped answering for 10 seconds,
  * what it was doing. Kept on this Mac; problem reports include the latest. */
 function freezeSettings() {
@@ -865,9 +829,10 @@ function freezeSettings() {
   const sample = el("input", { type: "checkbox" });
   const ask = (action, data = {}) => bridge.browser("hangReports", { action, ...data });
   const when = text => new Date(text).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-  const summary = report => report.state === "recovered"
-    ? `Lima didn't respond for ${Math.round(report.recoveredAfter ?? report.unansweredFor)} seconds, then recovered.`
-    : `Lima stopped responding (no answer for ${Math.round(report.unansweredFor)} seconds).`;
+  const summary = report => report.state === "ended" ? "Lima quit unexpectedly."
+    : report.state === "recovered"
+      ? `Lima didn't respond for ${Math.round(report.recoveredAfter ?? report.unansweredFor)} seconds, then recovered.`
+      : `Lima stopped responding (no answer for ${Math.round(report.unansweredFor)} seconds).`;
   const paint = state => {
     sample.checked = !!state?.sampling;
     const reports = state?.reports ?? [];
@@ -888,7 +853,7 @@ function freezeSettings() {
   sample.addEventListener("change", () => ask("sample", { on: sample.checked }).then(paint, error => { status.textContent = errorText(error); }));
   ask("list").then(paint, error => { status.textContent = errorText(error); });
   return el("div", {},
-    el("p", { class: "muted", text: "If Lima stops responding for 10 seconds, it saves a report here: what it was doing, the Lima versions, and how busy it was. Reports stay on this Mac and are never uploaded; problem reports include the latest one." }),
+    el("p", { class: "muted", text: "If Lima stops responding for 10 seconds, or quits unexpectedly, it saves a report here: what it was doing in the last 30 minutes, the Lima versions, and how busy it was. Reports stay on this Mac. Report Issue can include the latest two if you choose." }),
     list,
     el("label", { class: "row appearance-checkbox setting-check" }, sample, el("span", {}, el("strong", { text: "Sample the main thread during freezes" }),
       el("small", { class: "muted", text: "Reports then show the code Lima was running. Uses a little more energy while it's on." }))),
@@ -950,7 +915,7 @@ function backupSettings() {
 function legalNotices() {
   const notices = [
     ["Website terms.", "Websites and services you use through Lima have their own terms and privacy policies."],
-    ["No tracking.", "Lima collects no usage statistics, analytics or telemetry."],
+    ["No tracking.", "Lima collects no usage statistics, analytics or telemetry, and sends nothing unless you send a report yourself."],
     ["No built-in AI.", "Apps reach Lima only if you connect them, and only with the access you grant."],
     ["Google is the default search engine.", "For new installs. Change it in Settings → Browsing; Lima never changes your choice."],
     ["Provided as is.", "Lima is free software provided without warranties of any kind, to the extent the law allows."],

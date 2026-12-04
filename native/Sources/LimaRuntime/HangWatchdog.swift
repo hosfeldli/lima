@@ -30,7 +30,12 @@ final class HangWatchdog: @unchecked Sendable {
         var lastAnswer = Date()
         var report: String?
         var sequence = 0
-        init(client: ClientConnection) { self.client = client }
+        /// The browser process, to tell a crash from a relay restart.
+        let browser: Int32?
+        init(client: ClientConnection) {
+            self.client = client
+            browser = client.peerPID.flatMap(HangWatchdog.parentPID)
+        }
     }
 
     private let lock = NSLock()
@@ -42,6 +47,8 @@ final class HangWatchdog: @unchecked Sendable {
     let folder: URL
     /// Called with each ping; the runtime sends it to that browser.
     var send: (@Sendable (ClientConnection, JSONValue) -> Void)?
+    /// The last 30 minutes of what Lima did, flushed into each report.
+    var journal: OperationsJournal?
 
     /// Every 2 seconds; a report after 10 without an answer (LIMA_HANG_SECONDS for tests).
     init(folder: URL = Support.logs.appendingPathComponent("Hangs", isDirectory: true), interval: TimeInterval = 2,
@@ -70,10 +77,46 @@ final class HangWatchdog: @unchecked Sendable {
     }
 
     func unwatch(_ client: ClientConnection) {
-        lock.withLock {
-            watches[client.id] = nil
+        let watch = lock.withLock { () -> Watch? in
+            let watch = watches.removeValue(forKey: client.id)
             // Nothing to watch: no timer runs (the runtime never polls in the background).
             if watches.isEmpty { timer?.cancel(); timer = nil }
+            return watch
+        }
+        // The browser went away without saying it was quitting. If its
+        // process is gone a moment later, Lima ended unexpectedly: the last
+        // 30 minutes of what it did go into a report (nothing else is kept).
+        guard let watch, let journal, !journal.saidClosing(client.id), let browser = watch.browser else { return }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self, kill(browser, 0) != 0 else { return }
+            _ = self.saveEnded()
+        }
+    }
+
+    /// A report for a browser that ended without quitting (a crash).
+    @discardableResult
+    func saveEnded() -> String? {
+        let id = "hang-\(DateFormatter.snapshotStamp.string(from: Date()))"
+        let crumbs = lock.withLock { breadcrumbs }
+        let report: [String: JSONValue] = [
+            "id": .string(id),
+            "createdAt": .string(ISO8601DateFormatter().string(from: Date())),
+            "state": .string("ended"),
+            "lima": .string(limaRuntimeVersion),
+            "build": .string(RuntimeBuild.id),
+            "macOS": .string(ProcessInfo.processInfo.operatingSystemVersionString),
+            "mac": .string(Self.model()),
+            "lastActions": Self.encode(crumbs.suffix(30)),
+            "operations": journal?.encoded() ?? .array([]),
+        ]
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            try write(id, report)
+            prune()
+            Support.record("crash: the browser ended without quitting; saved \(id)")
+            return id
+        } catch {
+            return nil
         }
     }
 
@@ -89,10 +132,12 @@ final class HangWatchdog: @unchecked Sendable {
             // What arrived once the browser could send again (a command
             // started just before the freeze) belongs in the report too.
             let actions = Self.encode(breadcrumbs.suffix(30))
+            let operations = journal?.encoded()
             update(id) {
                 $0["recoveredAfter"] = .number((hung * 10).rounded() / 10)
                 $0["state"] = .string("recovered")
                 $0["lastActions"] = actions
+                if let operations { $0["operations"] = operations }
             }
             return id
         }
@@ -150,6 +195,8 @@ final class HangWatchdog: @unchecked Sendable {
             "windowsConnectedLast10Minutes": .number(Double(reconnects)),
             "lastActions": Self.encode(crumbs.suffix(30)),
         ]
+        journal?.add("freeze", "the browser didn't answer for \(Int(threshold)) s")
+        if let operations = journal?.encoded() { report["operations"] = operations }
         if let browser { report["browserProcess"] = Self.processSnapshot(browser) }
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -252,6 +299,7 @@ final class HangWatchdog: @unchecked Sendable {
 
 extension Runtime {
     func registerHangWatchdog() {
+        hangWatch.journal = journal
         hangWatch.send = { client, data in
             guard let payload = try? JSONEncoder().encode(BridgeEvent(event: "host.ping", data: data)) else { return }
             client.send(payload)

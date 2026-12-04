@@ -39,7 +39,7 @@ run: browser
 
 lint:
 	actionlint .github/workflows/*.yml
-	shellcheck --severity=warning browser/scripts/*.sh browser/scripts/release/*.sh browser/scripts/hardware/*.sh
+	shellcheck --severity=warning browser/scripts/*.sh browser/scripts/release/*.sh browser/scripts/hardware/*.sh services/report-intake/*.sh
 	python3 -m py_compile browser/scripts/*.py
 	browser/scripts/release/release.sh check
 
@@ -89,6 +89,8 @@ ui-test: browser
 	python3 browser/tests/location_access.py build/Lima.app
 	python3 browser/tests/forget_on_close.py build/Lima.app
 	python3 browser/tests/hang_watchdog.py build/Lima.app
+	python3 browser/tests/report_issue.py build/Lima.app
+	python3 -m unittest services/report-intake/test_app.py
 	python3 browser/tests/recipe_import.py build/Lima.app
 	python3 browser/tests/keyboard_focus.py build/Lima.app
 	python3 browser/tests/settings_controls.py build/Lima.app

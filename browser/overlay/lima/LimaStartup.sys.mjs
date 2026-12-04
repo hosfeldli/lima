@@ -20,6 +20,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaAppLock: "resource://lima/LimaAppLock.sys.mjs",
   LimaCensor: "resource://lima/LimaCensor.sys.mjs",
   LimaHangWatch: "resource://lima/LimaHangWatch.sys.mjs",
+  LimaOps: "resource://lima/LimaOps.sys.mjs",
   LimaFirstPaint: "resource://lima/LimaFirstPaint.sys.mjs",
 });
 
@@ -164,6 +165,8 @@ export const LimaStartup = {
     step("censor", () => lazy.LimaCensor.on);
     // Answers the runtime's pings, so a stuck main thread leaves a report (Settings → Help).
     step("hang watch", () => lazy.LimaHangWatch.start());
+    // The last 30 minutes of what Lima did, in memory, for Report Issue.
+    step("operations journal", () => lazy.LimaOps.start());
     step("styles", () => {
       const sss = Cc["@mozilla.org/content/style-sheet-service;1"].getService(Ci.nsIStyleSheetService);
       // lima.css first; each sidebar feature keeps its rules in its own sheet.
@@ -194,6 +197,8 @@ export const LimaStartup = {
       step("focus session", () => ChromeUtils.importESModule("resource://lima/LimaFocus.sys.mjs").LimaFocus.resume());
       try {
         lazy.LimaWindow.attach(win);
+        step("operations journal window", () => lazy.LimaOps.install(win));
+        step("report issue menu", () => lazy.LimaOps.helpMenu(win));
         if (win.limaMini) return; // Mini Lima has no sidebar to set up
         if (!lazy.PrivateBrowsingUtils.isWindowPrivate(win)) {
           lazy.flattenSidebar(win)

@@ -69,7 +69,7 @@ class Bridge {
           // These wait for you: picking an area, a window or a colour.
           : ["capture.take", "capabilities.run"].includes(method) ? 130000
           // These check the whole app's signature or write many files.
-          : ["support.diagnostics", "data.export", "data.exportConversations", "legacy.exportActivity"].includes(method) ? 90000
+          : ["support.diagnostics", "support.send", "data.export", "data.exportConversations", "legacy.exportActivity"].includes(method) ? 90000
           : REQUEST_TIMEOUT_MS,
         Ci.nsITimer.TYPE_ONE_SHOT
       );
