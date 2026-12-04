@@ -60,8 +60,10 @@ function folders(win) {
   }));
 }
 
+// A tab that has just started loading can still hold its blank first
+// document under the new address; it isn't loaded until the page is there.
 const loaded = tab => !!tab.linkedPanel && !tab.hasAttribute("pending") && !tab.hasAttribute("busy")
-  && !!tab.linkedBrowser?.browsingContext?.currentWindowGlobal;
+  && /^https?:/.test(tab.linkedBrowser?.browsingContext?.currentWindowGlobal?.documentURI?.spec ?? "");
 
 /** Loads a tab Lima unloaded (or hasn't restored yet) without selecting it. */
 async function ensureLoaded(tab) {
@@ -78,7 +80,9 @@ async function pageActor(tab, url) {
   if (tabURL(tab) !== url) throw new Error("The page changed before it could be read.");
   await ensureLoaded(tab);
   if (tabURL(tab) !== url) throw new Error("The page changed before it could be read.");
-  const actor = tab.linkedBrowser?.browsingContext?.currentWindowGlobal?.getActor("LimaPage");
+  // getActor throws while the tab still shows its blank first document.
+  let actor = null;
+  try { actor = tab.linkedBrowser?.browsingContext?.currentWindowGlobal?.getActor("LimaPage"); } catch {}
   if (!actor) throw new Error("That tab hasn't loaded yet. Try again in a moment.");
   return actor;
 }
