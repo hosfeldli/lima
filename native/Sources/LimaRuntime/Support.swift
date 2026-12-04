@@ -15,12 +15,12 @@ enum Support {
     }
 
     /// Removes what a log line shouldn't carry out of the Mac: the home path,
-    /// email addresses, long tokens and URL query strings.
+    /// web addresses' paths and queries (only the site stays), email
+    /// addresses, long tokens and secrets.
     static func redact(_ text: String) -> String {
-        var out = text.replacingOccurrences(of: NSHomeDirectory(), with: "~")
+        var out = sitesOnly(text.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
         let rules: [(String, String)] = [
             (#"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#, "<email>"),
-            (#"(https?://[^\s?#"']+)\?[^\s"']*"#, "$1?<query>"),
             (#"\b[A-Za-z0-9_\-+/=]{32,}\b"#, "<token>"),
             (#"(?i)(token|secret|password|authorization|api[_-]?key)(["'=: ]+)[^\s,"']+"#, "$1$2<hidden>"),
         ]
@@ -150,41 +150,72 @@ enum Support {
             : result("bad", problems.joined(separator: " "))
     }
 
-    static func report(description: String, includeLogs: Bool, updates: JSONValue, diagnostics: [Check] = []) -> String {
+    /// One part of a problem report: a title and its lines, each line
+    /// shown in the preview (where you can delete it) and sent as shown.
+    struct Section: Codable, Equatable, Sendable {
+        var id: String
+        var title: String
+        var lines: [String]
+    }
+
+    /// Splits text into report lines, dropping trailing blank ones.
+    static func lines(_ text: String) -> [String] {
+        var out = text.split(separator: "\n", omittingEmptySubsequences: false).map { String($0.prefix(4000)) }
+        while out.last?.trimmingCharacters(in: .whitespaces).isEmpty == true { out.removeLast() }
+        return out
+    }
+
+    /// The report, part by part. `operations` is the last 30 minutes of
+    /// what Lima did (OperationsJournal), already reduced to site names.
+    static func reportSections(description: String, replyTo: String? = nil, includeLogs: Bool, updates: JSONValue,
+                               diagnostics: [Check] = [], operations: [String]? = nil, hangs: HangWatchdog = HangWatchdog()) -> [Section] {
         let info = ProcessInfo.processInfo
-        var model = [CChar](repeating: 0, count: 256)
-        var size = model.count
-        sysctlbyname("hw.model", &model, &size, nil, 0)
+        let described = description.trimmingCharacters(in: .whitespacesAndNewlines)
         var sections = [
-            "Lima problem report",
-            "Created \(ISO8601DateFormatter().string(from: Date()))",
-            "",
-            "What happened",
-            description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "(not described)" : description,
-            "",
-            "Lima \(limaRuntimeVersion) · macOS \(info.operatingSystemVersionString) · \(String(cString: model)) · \(info.processorCount) cores, \(info.physicalMemory / 1_073_741_824) GB",
-            "Updates: \(updates.compactDescription)",
+            Section(id: "summary", title: "What happened",
+                    lines: (described.isEmpty ? ["(not described)"] : lines(described)) + (replyTo.map { ["Reply to: \($0)"] } ?? [])),
+            Section(id: "system", title: "This Mac", lines: [
+                "Created \(ISO8601DateFormatter().string(from: Date()))",
+                "Lima \(limaRuntimeVersion) · macOS \(info.operatingSystemVersionString) · \(HangWatchdog.model()) · \(info.processorCount) cores, \(info.physicalMemory / 1_073_741_824) GB",
+                "Updates: \(updates.compactDescription)",
+            ]),
         ]
+        if let operations {
+            sections.append(Section(id: "operations", title: "Lima's activity, last 30 minutes",
+                                    lines: operations.isEmpty ? ["Nothing recorded."] : operations))
+        }
         if !diagnostics.isEmpty {
-            sections += ["", "— Diagnostics —"] + diagnostics.prefix(40).map {
+            sections.append(Section(id: "diagnostics", title: "Diagnostics", lines: diagnostics.prefix(40).map {
                 redact("[\($0.state.prefix(10))] \($0.name.prefix(80)): \($0.detail.prefix(600))")
-            }
+            }))
         }
         if includeLogs {
             for name in ["runtime.log", "update.log"] {
-                if let text = tail(logs.appendingPathComponent(name), lines: 200) { sections += ["", "— \(name) (last 200 lines) —", redact(text)] }
+                if let text = tail(logs.appendingPathComponent(name), lines: 200), !text.isEmpty {
+                    sections.append(Section(id: name, title: "\(name) (last 200 lines)", lines: lines(redact(text))))
+                }
             }
             let crashes = crashNotes()
-            sections += ["", "— Crash notes (last 7 days) —", crashes.isEmpty ? "None" : crashes.joined(separator: "\n\n")]
+            sections.append(Section(id: "crashes", title: "Crash notes (last 7 days)",
+                                    lines: crashes.isEmpty ? ["None"] : lines(crashes.joined(separator: "\n\n"))))
             // The latest freeze reports (HangWatchdog), as saved on this Mac.
-            let hangs = HangWatchdog().list().prefix(2).compactMap { report -> String? in
+            let saved = hangs.list().prefix(2).compactMap { report -> String? in
                 let encoder = JSONEncoder()
                 encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
                 return (try? encoder.encode(JSONValue.object(report))).map { redact(String(decoding: $0, as: UTF8.self)) }
             }
-            sections += ["", "— Freezes —", hangs.isEmpty ? "None" : hangs.joined(separator: "\n\n")]
+            sections.append(Section(id: "freezes", title: "Freezes", lines: saved.isEmpty ? ["None"] : lines(saved.joined(separator: "\n\n"))))
         }
-        return sections.joined(separator: "\n")
+        return sections
+    }
+
+    /// The report as a text file (Save Report and the email draft).
+    static func text(_ sections: [Section]) -> String {
+        (["Lima problem report"] + sections.flatMap { ["", "— \($0.title) —"] + $0.lines }).joined(separator: "\n")
+    }
+
+    static func report(description: String, includeLogs: Bool, updates: JSONValue, diagnostics: [Check] = [], operations: [String]? = nil) -> String {
+        text(reportSections(description: description, includeLogs: includeLogs, updates: updates, diagnostics: diagnostics, operations: operations))
     }
 }
 
@@ -364,7 +395,8 @@ extension Runtime {
                 let checks = params?["diagnostics"] == nil ? [] : try params.decode("diagnostics", as: [ReportedCheck].self)
                 text = Support.report(description: String((params.optionalString("description") ?? "").prefix(4000)),
                                       includeLogs: params?["includeLogs"]?.boolValue != false, updates: self.updates.status,
-                                      diagnostics: checks.map { Support.Check(name: $0.name, state: $0.state, detail: $0.detail) })
+                                      diagnostics: checks.map { Support.Check(name: $0.name, state: $0.state, detail: $0.detail) },
+                                      operations: params?["includeOperations"]?.boolValue == true ? self.journal.lines() : nil)
             }
             if params?["preview"]?.boolValue == true { return .object(["text": .string(text)]) }
             let folder = Support.logs.appendingPathComponent("Reports", isDirectory: true)
@@ -372,7 +404,10 @@ extension Runtime {
             let file = folder.appendingPathComponent("Lima report \(DateFormatter.snapshotStamp.string(from: Date())).txt")
             try Data(text.utf8).write(to: file, options: .atomic)
             try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
-            if params?["open"]?.boolValue != false {
+            if params?["open"]?.boolValue != false, params?["mail"]?.boolValue == false {
+                // Save Report: the file, shown in Finder, and no email.
+                await MainActor.run { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+            } else if params?["open"]?.boolValue != false {
                 let body = "Hi Lima team,\n\nWhat happened:\n\(params.optionalString("description") ?? "")\n\n(I attached \(file.lastPathComponent), which Lima saved on my Mac.)"
                 var mail = URLComponents()
                 mail.scheme = "mailto"

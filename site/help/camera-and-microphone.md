@@ -43,4 +43,4 @@ If camera or microphone stopped working after an update, macOS may be holding an
 ### 5. Still stuck?
 - Close other apps that might be using the camera, such as another video call. The test says "Another app may be using it" when that's the case.
 - Unplug and replug a USB camera or headset, then choose it again in the site's own settings.
-- Run **Run checks** in Diagnostics and send a report from **Report a problem**. Nothing is sent until you send the email yourself.
+- Run **Run checks** in Diagnostics, then send a report from Settings → About Lima → **Report Issue…** with **Include diagnostics** ticked. You see every line first, and nothing is sent until you press Send.

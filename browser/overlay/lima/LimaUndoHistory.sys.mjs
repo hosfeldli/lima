@@ -22,6 +22,7 @@
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
+  LimaOps: "resource://lima/LimaOps.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   SessionStore: "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
   showToast: "resource://lima/LimaToast.sys.mjs",
@@ -236,6 +237,9 @@ export const LimaUndoHistory = {
     const entry = entries.find(item => item.id === id);
     if (!entry) throw new Error("That action is no longer in the undo history.");
     if (entry.done) return false;
+    // The operations journal (Report Issue): the kind of thing undone, never its title.
+    if (!entry.running) lazy.LimaOps.note("undo", `undid ${entry.kind === "tabs" ? "closed tabs" : entry.kind === "window" ? "a closed window" : "an action"}`,
+      { isPrivate: entry.isPrivate });
     entry.running ??= Promise.resolve().then(() => entry.undo()).then(message => {
       entry.done = true;
       entry.message = typeof message === "string" ? message : null;

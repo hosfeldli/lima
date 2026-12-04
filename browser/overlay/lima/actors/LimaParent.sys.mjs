@@ -24,7 +24,7 @@ const PERSONAL_METHODS = new Set(["mcp.external", "mcp.access.connections", "mcp
   "mcp.access.presets", "mcp.access.savePreset", "mcp.access.deletePreset", "mcp.access.applyKinds", "mcp.connection.signIn", "mcp.connection.finishSignIn", "mcp.connection.signOut",
   "mcp.connection.list", "mcp.connection.add", "mcp.connection.remove", "mcp.connection.inspect", "mcp.connection.tool",
   "mcp.connection.resource", "mcp.connection.cancel", "mcp.connection.pin", "mcp.connection.diagnose", "clipboard.settings", "clipboard.clear", "shortcuts.extract", "shortcuts.search", "shortcuts.quickNote", "shortcuts.status",
-  "system.permissions", "system.openSettings", "system.previousApp", "support.report", "support.diagnostics", "data.export", "data.exportConversations", "storage.restoreSnapshot",
+  "system.permissions", "system.openSettings", "system.previousApp", "support.report", "support.compose", "support.send", "support.diagnostics", "data.export", "data.exportConversations", "storage.restoreSnapshot",
   "storage.exportRecoveryKey", "storage.snapshotNow", "storage.verifySnapshot", "storage.snapshots",
 ]);
 
@@ -287,6 +287,25 @@ export class LimaParent extends JSWindowActorParent {
         const { LimaAppLock } = ChromeUtils.importESModule("resource://lima/LimaAppLock.sys.mjs");
         const data = payload && typeof payload === "object" ? payload : {};
         return LimaAppLock.manage(win, String(data.action ?? "status"), data);
+      }
+      // Report Issue's optional screenshot: this window as you see it,
+      // drawn by Gecko the way Capture Full Page is (no Screen Recording
+      // permission), as a JPEG at most 1600 pixels wide. Only from Settings
+      // in a normal window, and only when you tick the box.
+      case "reportScreenshot": {
+        if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Take the screenshot from Report Issue in Lima Settings.");
+        const global = win.browsingContext?.currentWindowGlobal;
+        if (!global) throw new Error("This window can't be captured.");
+        const width = win.innerWidth, height = win.innerHeight;
+        const scale = Math.min(1600 / width, win.devicePixelRatio || 1, 2);
+        const bitmap = await global.drawSnapshot(new win.DOMRect(0, 0, width, height), scale, "white");
+        const canvas = win.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+        canvas.getContext("2d").drawImage(bitmap, 0, 0);
+        bitmap.close?.();
+        const url = canvas.toDataURL("image/jpeg", 0.72);
+        return { type: "image/jpeg", data: url.slice(url.indexOf(",") + 1), width: canvas.width, height: canvas.height };
       }
       // Freeze reports in Settings → Help (HangWatchdog): list, delete, and
       // whether the main thread is sampled so a freeze shows its stack.

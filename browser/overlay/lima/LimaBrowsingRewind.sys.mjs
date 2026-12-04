@@ -31,6 +31,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   matchingRules: "resource://lima/LimaFolderRules.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaLearning: "resource://lima/LimaLearning.sys.mjs",
+  LimaOps: "resource://lima/LimaOps.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
@@ -1716,3 +1717,27 @@ export const LimaTabCleanup = {
     return { restored, kept };
   },
 };
+
+// The operations journal (Report Issue): each Cleanup, Clear All, move and
+// Undo, with its counts, how it went and how long it took. Counts only:
+// what moved is named by site, never by title or address.
+const countWords = done => {
+  const counts = Object.entries(done ?? {}).filter(([key, value]) => typeof value === "number" && value > 0 && /^[a-z]+$/i.test(key));
+  return counts.length ? ` (${counts.slice(0, 6).map(([key, value]) => `${key} ${value}`).join(", ")})` : "";
+};
+for (const [name, label] of [["tidy", "Cleanup"], ["clear", "Clear All"], ["applySuggestions", "Review Cleanup"], ["undo", "Undo"],
+  ["closeFolder", "Close Folder"], ["moveRows", "Move to Folder"]]) {
+  const run = LimaTabCleanup[name];
+  LimaTabCleanup[name] = async function (win, ...rest) {
+    const at = Date.now();
+    const what = name === "moveRows" ? ` ${lazy.LimaOps.describeTabs(rest[0])}` : "";
+    try {
+      const done = await run.call(this, win, ...rest);
+      lazy.LimaOps.note("cleanup", `${label}${what}${countWords(done)}`, { win, outcome: "ok", ms: Date.now() - at });
+      return done;
+    } catch (error) {
+      lazy.LimaOps.note("cleanup", `${label}${what}`, { win, outcome: "failed", ms: Date.now() - at });
+      throw error;
+    }
+  };
+}

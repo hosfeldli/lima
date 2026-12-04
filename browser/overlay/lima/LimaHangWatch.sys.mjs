@@ -15,6 +15,7 @@
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  LimaOps: "resource://lima/LimaOps.sys.mjs",
 });
 
 export const SAMPLE_PREF = "lima.diagnostics.sampleFreezes";
@@ -121,15 +122,22 @@ export const LimaHangWatch = {
   },
 
   /** Runs `work` and, while it runs, lists it as running with its stack. */
-  async track(name, work) {
+  async track(name, work, { win = null } = {}) {
     const id = ++next;
     running.set(id, { name: String(name).slice(0, 80), at: Date.now(), stack: frames(Components.stack.caller) });
     this.note("command", name);
-    try { return await work(); } finally {
+    let outcome = "failed";
+    try {
+      const result = await work();
+      outcome = "ok";
+      return result;
+    } finally {
       const entry = running.get(id);
       running.delete(id);
       const took = Date.now() - entry.at;
       if (took > SLOW_MS) recent = [...recent.slice(-4), { ...entry, ended: Date.now(), forSeconds: Math.round(took / 100) / 10 }];
+      // The operations journal (Report Issue): the command, how it went, how long.
+      lazy.LimaOps.note("command", entry.name, { win, outcome, ms: took });
     }
   },
 

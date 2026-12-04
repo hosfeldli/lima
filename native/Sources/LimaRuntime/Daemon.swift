@@ -58,7 +58,11 @@ public enum Daemon {
         // Daily backup: checked when a Lima window connects and when the Mac
         // wakes, never on a timer.
         @Sendable func backUpIfDue() {
-            Task { _ = try? await Snapshots.take(store: runtime.store, data: paths.data) }
+            Task {
+                do {
+                    if try await Snapshots.take(store: runtime.store, data: paths.data) != nil { runtime.journal.add("backup", "daily backup taken") }
+                } catch { runtime.journal.add("backup", "daily backup", outcome: "failed") }
+            }
         }
 
         let origins = OriginTable()
@@ -93,6 +97,7 @@ public enum Daemon {
             if requested == .browser {
                 runtime.connect(client)
                 runtime.hangWatch.watch(client)
+                runtime.journal.add("window", "Lima's browser connected to the runtime")
                 backUpIfDue()
             } else { runtime.disconnect(client) }
             return .object(["origin": .string(requested.rawValue), "connection": name.map(JSONValue.string) ?? .null])
@@ -100,9 +105,10 @@ public enum Daemon {
         let server = SocketServer(path: paths.socket,
             onConnect: { _ in usage.opened() },
             onDisconnect: { client in
-                if runtime.disconnect(client), !runtime.hasBrowserClients {
+                if runtime.disconnect(client) {
+                    runtime.journal.add("window", "Lima's browser disconnected from the runtime")
                     // The last window closed: lock again if a PIN is set.
-                    Task { await runtime.relockIfPINSet() }
+                    if !runtime.hasBrowserClients { Task { await runtime.relockIfPINSet() } }
                 }
                 origins.remove(client)
                 runtime.hangWatch.unwatch(client)

@@ -745,8 +745,8 @@ return problems.slice(0, 12);
 """
 
 
-# Settings → Help, with Firefox's simulated camera and microphone. "Create
-# report" isn't clicked: it opens an email draft.
+# Settings → Help, with Firefox's simulated camera and microphone. "Send"
+# isn't clicked in Report Issue: it would upload the report.
 HELP = """
 const done = arguments[arguments.length - 1];
 (async () => {
@@ -772,19 +772,23 @@ const done = arguments[arguments.length - 1];
   filter.click();
   result.filter = rows().length === issues && rows().every(node => node.dataset.state !== "ok") && issues < all;
   filter.click();
-  const note = document.querySelector('textarea[aria-label="What happened"]');
+  // Report Issue: Preview shows every line it would send (nothing is sent).
+  button("Report Issue…").click();
+  const sheet = () => document.querySelector("dialog.report-sheet[open]");
+  await until(sheet);
+  const note = sheet().querySelector('textarea[aria-label="What happened"]');
   note.value = "Smoke report text";
   note.dispatchEvent(new Event("input", { bubbles: true }));
-  button("Preview").click();
-  const preview = document.querySelector(".support-preview");
-  await until(() => !preview.hidden, 300);
-  result.preview = /Smoke report text/.test(preview.textContent) && /— Diagnostics —/.test(preview.textContent) &&
-    /Links from other apps/.test(preview.textContent);
-  note.value = "Changed";
-  note.dispatchEvent(new Event("input", { bubbles: true }));
-  result.stalePreviewHidden = preview.hidden;
+  sheet().querySelector(".report-next").click();
+  await until(() => sheet()?.dataset.step === "preview", 300);
+  const preview = sheet().querySelector(".report-lines");
+  result.preview = /Smoke report text/.test(preview.textContent) && !!preview.querySelector('[data-part="diagnostics"]') &&
+    /Links from other apps/.test(preview.textContent) && !!preview.querySelector('[data-part="operations"]');
+  button("Back").click();
+  result.stalePreviewHidden = sheet().querySelector('[data-step="preview"]').hidden;
   note.value = "";
   note.dispatchEvent(new Event("input", { bubbles: true }));
+  sheet().close();
   return result;
 })().then(done, error => done({ error: String(error) }));
 """

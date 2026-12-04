@@ -1,0 +1,118 @@
+/* Report Issue's logic, shared by the sheet (views.js), the operations
+ * journal (LimaOps) and the node tests:
+ *
+ * - siteName / scrubDetail: what the journal may say about a page (its site,
+ *   never its address, title or what you typed);
+ * - the preview: every line that will be sent, which you can delete;
+ * - the payload: exactly the lines left in the preview. */
+
+/** "https://www.github.com/a/b?q" → "github.com"; nothing for local pages. */
+export function siteName(url) {
+  let parsed;
+  try { parsed = new URL(String(url ?? "")); } catch { return ""; }
+  if (!["http:", "https:", "ws:", "wss:", "ftp:"].includes(parsed.protocol)) return "";
+  return parsed.hostname.toLowerCase().replace(/^www\./, "");
+}
+
+/** "a tab on github.com", or "a tab" when the page has no site. */
+export function onSite(what, url) {
+  const site = siteName(url);
+  return site ? `${what} on ${site}` : what;
+}
+
+const LIMA_FILE = /(?:resource|chrome):\/\/lima(?:-ui)?\/(?:[\w.-]+\/)*/g;
+const WEB = /\b(?:https?|wss?|ftp):\/\/([^\s/?#"'<>]+)[^\s"'<>)]*/gi;
+const LOCAL = /\b(?:file|data|blob|javascript|moz-extension|view-source):[^\s"'<>)]+/gi;
+const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+const TOKEN = /\b[A-Za-z0-9_\-+/=]{32,}\b/g;
+const SECRET = /(token|secret|password|authorization|api[_-]?key)(["'=: ]+)[^\s,"']+/gi;
+const HOME = /\/Users\/[^/\s"']+/g;
+
+/** A journal line as it may leave the Mac: Lima's own file:line kept,
+ * web addresses reduced to their site, local addresses, emails, tokens and
+ * home folders removed. Short. */
+export function scrubDetail(text, limit = 240) {
+  return String(text ?? "")
+    .slice(0, 400)
+    .replace(LIMA_FILE, "")
+    .replace(WEB, (_, authority) => {
+      const host = authority.split("@").pop().replace(/:\d+$/, "").toLowerCase().replace(/^www\./, "");
+      return host || "<site>";
+    })
+    .replace(LOCAL, "<local>")
+    .replace(EMAIL, "<email>")
+    .replace(TOKEN, "<token>")
+    .replace(SECRET, "$1$2<hidden>")
+    .replace(HOME, "~")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, limit);
+}
+
+/** A Lima-file error's place: "LimaSidebar.sys.mjs:412", or "" for anything else. */
+export function limaSource(file, line) {
+  const name = String(file ?? "");
+  if (!/^(?:resource|chrome):\/\/lima(?:-ui)?\//.test(name) && !/^about:lima/.test(name)) return "";
+  const short = name.replace(LIMA_FILE, "").replace(/^about:lima.*$/, "about:lima").replace(/[?#].*$/, "");
+  return line ? `${short}:${line}` : short;
+}
+
+// MARK: The preview
+
+/** The runtime's sections → the preview: each line can be deleted. */
+export function makePreview(sections) {
+  return {
+    sections: (sections ?? []).map(section => ({
+      id: String(section.id),
+      title: String(section.title),
+      lines: (section.lines ?? []).map(text => ({ text: String(text), removed: false })),
+    })),
+  };
+}
+
+export function removeLine(preview, sectionIndex, lineIndex) {
+  const line = preview.sections[sectionIndex]?.lines[lineIndex];
+  if (line) line.removed = true;
+  return preview;
+}
+
+export function restoreAll(preview) {
+  for (const section of preview.sections) for (const line of section.lines) line.removed = false;
+  return preview;
+}
+
+export function removedCount(preview) {
+  return preview.sections.reduce((sum, section) => sum + section.lines.filter(line => line.removed).length, 0);
+}
+
+/** The parts still in the preview, with the lines you didn't delete. A part
+ * whose every line you deleted isn't sent at all. */
+export function keptSections(preview) {
+  return preview.sections
+    .map(section => ({ id: section.id, title: section.title, lines: section.lines.filter(line => !line.removed).map(line => line.text) }))
+    .filter(section => section.lines.length);
+}
+
+/** What Send uploads: exactly the preview's kept lines, the reply address
+ * and the screenshot when you chose them. No install ID, nothing else. */
+export function payload(preview, { replyTo = "", screenshot = null } = {}) {
+  const out = { sections: keptSections(preview) };
+  const reply = String(replyTo ?? "").trim();
+  if (reply) out.replyTo = reply;
+  if (screenshot?.data) out.screenshot = { type: screenshot.type, data: screenshot.data };
+  return out;
+}
+
+/** The same report as a text file (Save Report, the email fallback). */
+export function asText(preview) {
+  return ["Lima problem report", ...keptSections(preview).flatMap(section => ["", `— ${section.title} —`, ...section.lines])].join("\n");
+}
+
+/** About how large the report is, for the sheet's footer. */
+export function sizeLabel(preview, screenshot = null) {
+  const bytes = new TextEncoder().encode(JSON.stringify(keptSections(preview))).length + (screenshot?.data?.length ?? 0);
+  return bytes < 1024 ? `${bytes} bytes` : bytes < 1_048_576 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1_048_576).toFixed(1)} MB`;
+}
+
+export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const REFERENCE_PATTERN = /^LIMA-[0-9A-Z]{6}$/;

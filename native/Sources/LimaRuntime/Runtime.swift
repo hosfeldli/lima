@@ -79,6 +79,9 @@ public final class Runtime: @unchecked Sendable {
     /// Pings the browser while a window is connected and saves a report
     /// when it stops answering (HangWatchdog.swift).
     let hangWatch = HangWatchdog()
+    /// The last 30 minutes of what Lima did, in memory only, for Report
+    /// Issue and freeze reports (OperationsJournal.swift).
+    let journal = OperationsJournal()
     /// Google through `gws`, run by Lima (GoogleCLI.swift).
     let googleCLI: GoogleCLI
     /// Locked notes' key and the addresses notes mention (NotebookHandlers).
@@ -171,6 +174,7 @@ public final class Runtime: @unchecked Sendable {
         registerUpdates()
         registerAppLock()
         registerHangWatchdog()
+        registerReportIssue()
         registerGoogleCLI()
         await relockIfPINSet()
         await buildSearchIndex()
@@ -192,13 +196,26 @@ public final class Runtime: @unchecked Sendable {
         guard let handler = handlers[request.method] else {
             return .failure(id: request.id, BridgeError(.unknownMethod, request.method))
         }
+        let started = DispatchTime.now()
+        // The operations journal: update checks, apps' calls, sync and
+        // backups, and anything that failed or was slow (names only).
+        let journal = { (error: BridgeError?) async in
+            let ms = Int((DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000)
+            let app = context.origin == .mcp && request.method == "mcp.tool" ? await self.mcpAccess.connection(session: context.session)?.name : nil
+            self.journal.request(request.method, origin: context.origin, ms: ms, error: error, app: app)
+        }
         do {
             try await SecurityPolicy.check(request.method, context: context, runtime: self)
-            return .success(id: request.id, try await handler(request.params, context))
+            let result = try await handler(request.params, context)
+            await journal(nil)
+            return .success(id: request.id, result)
         } catch let error as BridgeError {
+            await journal(error)
             return .failure(id: request.id, error)
         } catch {
-            return .failure(id: request.id, BridgeError(.internalError, String(describing: error)))
+            let wrapped = BridgeError(.internalError, String(describing: error))
+            await journal(wrapped)
+            return .failure(id: request.id, wrapped)
         }
     }
 

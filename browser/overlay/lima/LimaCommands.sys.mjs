@@ -22,6 +22,7 @@ import { readingCommands } from "resource://lima/LimaReading.sys.mjs";
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  LimaOps: "resource://lima/LimaOps.sys.mjs",
   LimaLearning: "resource://lima/LimaLearning.sys.mjs",
   LimaAppLock: "resource://lima/LimaAppLock.sys.mjs",
   LimaCensor: "resource://lima/LimaCensor.sys.mjs",
@@ -332,6 +333,10 @@ const BUILTINS = [
     aliases: ["lock", "pin", "lock browser"], available: () => Services.prefs.getBoolPref("lima.lock.enabled", false),
     run: () => { lazy.LimaAppLock.lockAll(); } },
   // Help: the Welcome Tour, coach marks on the real controls (LimaTour).
+  { id: "report-issue", title: "Report Issue", description: "Tell Lima's maker what went wrong. You see every line before you send it",
+    icon: "send", group: "Window", order: 31, aliases: ["report a bug", "bug report", "report a problem", "send feedback", "feedback", "something went wrong"],
+    leadsFor: ["report", "bug", "report a bug", "report issue"],
+    run: ctx => { ctx.close?.(); lazy.LimaOps.openReportIssue(ctx.win); } },
   { id: "welcome-tour", title: "Show the Welcome Tour", description: "A short tour of Lima Search, the sidebar, the broom and the Notebook",
     icon: "help", group: "Window", order: 30, private: true, aliases: ["tutorial", "tour", "onboarding", "welcome", "help", "getting started", "how to use lima"],
     leadsFor: ["tutorial", "tour", "onboarding", "welcome", "help"],
