@@ -47,6 +47,11 @@ extension Runtime {
         .object([
             "enabled": .bool(record?.locksOnOpen == true),
             "pinSet": .bool(record != nil),
+            // How many dots to show (nil: a PIN from before 6.2 whose length
+            // Lima learns the next time it's entered), and whether to ask
+            // once for a new 4-digit PIN.
+            "pinLength": record?.length.map { .number(Double($0)) } ?? .null,
+            "pinNeedsUpdate": .bool(record?.needsNewPIN == true),
             "locked": .bool(record?.locksOnOpen == true && appLock.isLocked),
             "biometrics": .bool(AppLock.biometricsAvailable),
             "wait": .number(lockout.wait().rounded(.up)),
@@ -55,7 +60,9 @@ extension Runtime {
         ])
     }
 
-    /// One PIN attempt, rate limited. Returns whether it matched.
+    /// One PIN attempt, rate limited. Returns whether it matched. A PIN from
+    /// before 6.2 has its length noted the first time it matches, so the
+    /// lock screen can check it as soon as its last digit is typed.
     private func attempt(_ pin: String, record: PINRecord) async throws -> Bool {
         var lockout = await pinLockout()
         let wait = lockout.wait()
@@ -65,7 +72,21 @@ extension Runtime {
         let matched = AppLockPIN.verify(pin, against: record)
         if matched { lockout.succeed() } else { lockout.fail() }
         try await store.put(lockout, collection: "settings", id: AppLock.lockoutID)
+        if matched, record.length == nil {
+            var learned = record
+            learned.length = pin.count
+            try await store.put(learned, collection: "settings", id: AppLock.pinID)
+        }
         return matched
+    }
+
+    /// After a PIN try: whether it matched, any wait, and (once it matched)
+    /// whether it's an older PIN that isn't 4 digits.
+    private func attemptResult(_ matched: Bool, record: PINRecord) async -> JSONValue {
+        let lockout = await pinLockout()
+        return .object(["ok": .bool(matched), "wait": .number(lockout.wait().rounded(.up)),
+                        "attemptsBeforeWait": .number(Double(lockout.attemptsBeforeWait)),
+                        "pinNeedsUpdate": .bool(matched && record.needsNewPIN)])
     }
 
     static func waitText(_ seconds: TimeInterval) -> String {
@@ -96,22 +117,22 @@ extension Runtime {
             }
             guard let record = await pinRecord() else { throw BridgeError(.badRequest, "No PIN is set.") }
             let matched = try await attempt(try params.string("pin"), record: record)
-            let lockout = await pinLockout()
-            return .object(["ok": .bool(matched), "wait": .number(lockout.wait().rounded(.up)),
-                            "attemptsBeforeWait": .number(Double(lockout.attemptsBeforeWait))])
+            return await attemptResult(matched, record: record)
         }
         // Ask for the PIN when Lima opens, using a PIN already set for
         // Censor Mode (it has to be entered again), or stop asking while
         // keeping the PIN for Censor Mode.
         register("security.lock.requireOnOpen") { [unowned self] params, context in
             try Runtime.requireLocalSettings(context)
-            guard var record = await pinRecord() else { throw BridgeError(.badRequest, "No PIN is set.") }
+            guard let found = await pinRecord() else { throw BridgeError(.badRequest, "No PIN is set.") }
             let on = params.bool("on", default: true)
             if !params.bool("deviceOwner", default: false) {
-                guard try await attempt(params.optionalString("pin") ?? "", record: record) else {
+                guard try await attempt(params.optionalString("pin") ?? "", record: found) else {
                     throw BridgeError(.notAuthorized, "That isn't your PIN.")
                 }
             }
+            // Read again: a matching older PIN just had its length noted.
+            var record = await pinRecord() ?? found
             record.lockOnOpen = on ? nil : false
             try await store.put(record, collection: "settings", id: AppLock.pinID)
             appLock.set(false)
@@ -125,9 +146,7 @@ extension Runtime {
             }
             let matched = try await attempt(try params.string("pin"), record: record)
             if matched { appLock.set(false) }
-            let lockout = await pinLockout()
-            return .object(["ok": .bool(matched), "wait": .number(lockout.wait().rounded(.up)),
-                            "attemptsBeforeWait": .number(Double(lockout.attemptsBeforeWait))])
+            return await attemptResult(matched, record: record)
         }
         // The browser confirmed it's you with Touch ID or your Mac's
         // password (macOS's own prompt): unlock and forget wrong PINs.
@@ -141,7 +160,7 @@ extension Runtime {
         register("security.lock.setPIN") { [unowned self] params, context in
             try Runtime.requireLocalSettings(context)
             let pin = try params.string("pin")
-            guard AppLockPIN.isAcceptable(pin) else { throw BridgeError(.badRequest, "Use 4 to 12 digits.") }
+            guard AppLockPIN.isAcceptable(pin) else { throw BridgeError(.badRequest, "A PIN is 4 digits (0–9).") }
             let existing = await pinRecord()
             if let existing {
                 guard try await attempt(params.optionalString("current") ?? "", record: existing) else {

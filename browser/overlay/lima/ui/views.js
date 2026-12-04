@@ -15,6 +15,7 @@ import { notesSettings } from "./notes.js";
 import { resultView } from "./components.js";
 import { sidebarFeatureCards } from "./sidebar-settings.js";
 import { companion, setCompanionState } from "./companion.js";
+import { lengthFromStatus, newPINSteps, pinDots } from "./pin-entry.sys.mjs";
 
 const page = (...children) => el("div", { class: "page narrow" }, ...children);
 const card = (title, ...children) => el("section", { class: "card" }, title ? el("h2", { text: title }) : null, ...children);
@@ -933,67 +934,99 @@ function legalNotices() {
 }
 
 /** Require a PIN to open Lima (LimaAppLock). Off by default. Only a salted
- * hash of the PIN is kept; Touch ID or the Mac's password also unlock. */
+ * hash of the PIN is kept; Touch ID or the Mac's password also unlock.
+ * Every PIN is entered as four dots and checked on its last digit. */
 function appLockSettings() {
   const lock = (action, data = {}) => bridge.browser("appLock", { action, ...data });
   const message = error => errorText(error).replace(/^(Error: )+/, "");
-  const status = el("p", { class: "muted", role: "status" });
+  const status = el("p", { class: "muted", role: "status", "aria-live": "polite" });
   const enabled = el("input", { type: "checkbox" });
-  const pin = placeholder => el("input", { type: "password", inputmode: "numeric", autocomplete: "off", maxlength: "12",
-    placeholder, "aria-label": placeholder, class: "lock-pin", oninput: event => { event.target.value = event.target.value.replace(/\D/g, ""); } });
   const away = el("select", { "aria-label": "Lock after you're away for" },
     [[0, "Never"], [1, "1 minute"], [5, "5 minutes"], [15, "15 minutes"], [60, "1 hour"]].map(([value, text]) => el("option", { value: String(value), text })));
   const onSleep = el("input", { type: "checkbox" });
   const form = el("div", { class: "lock-form", hidden: true });
+  const change = el("button", { class: "ghost lock-change", onclick: () => showForm("change") }, "Change PIN…");
+  const upgrade = el("p", { class: "muted lock-upgrade", hidden: true, text: "PINs are now 4 digits. Yours still works; change it to a 4-digit PIN when you're ready." });
   const options = el("div", { class: "lock-options", hidden: true },
     el("label", { class: "row" }, "Lock after you're away for", away),
     el("label", { class: "row appearance-checkbox" }, onSleep, "Lock when your Mac sleeps"),
     el("div", { class: "row" },
-      el("button", { class: "ghost", onclick: () => showForm("change") }, "Change PIN…"),
       el("button", { class: "ghost", onclick: () => lock("lockNow").catch(error => { status.textContent = message(error); }) }, "Lock Now")));
+  const changeRow = el("div", { class: "row", hidden: true }, change);
   let current = null;
   function paint(state) {
     current = state;
     enabled.checked = !!state?.enabled;
     options.hidden = !state?.enabled;
+    // A PIN set for Censor Mode alone can be changed here too.
+    changeRow.hidden = !state?.pinSet || !form.hidden;
+    upgrade.hidden = !state?.pinNeedsUpdate;
     away.value = String(state?.awayMinutes ?? 0);
     onSleep.checked = !!state?.onSleep;
   }
   function showForm(kind) {
     // A PIN already set for Censor Mode is reused: enter it once to turn this on.
     if (kind === "on" && current?.pinSet) kind = "reuse";
-    const fields = kind === "on" ? [pin("New PIN (4–12 digits)"), pin("Confirm PIN")]
-      : kind === "change" ? [pin("Current PIN"), pin("New PIN (4–12 digits)"), pin("Confirm PIN")]
-      : [pin("Your PIN")];
-    const done = () => { form.hidden = true; form.replaceChildren(); paint(current); };
-    const submit = async () => {
-      const values = fields.map(field => field.value);
-      try {
-        if (kind !== "off" && kind !== "reuse" && values.at(-1) !== values.at(-2)) throw new Error("The PINs don't match.");
-        if (kind === "on") paint(await lock("setPIN", { pin: values[0] }));
-        else if (kind === "reuse") paint(await lock("requireOnOpen", { pin: values[0] }));
-        else if (kind === "change") paint(await lock("setPIN", { current: values[0], pin: values[1] }));
-        else paint(await lock("disable", { pin: values[0] }));
-        status.textContent = kind === "on" || kind === "reuse" ? "Lima will ask for your PIN when it opens." : kind === "change" ? "PIN changed." : "Lima opens without a PIN.";
-        done();
-      } catch (error) {
-        status.textContent = message(error);
-        fields.forEach(field => { field.value = ""; });
-        fields[0].focus();
+    const steps = newPINSteps();
+    const needsCurrent = kind !== "on";
+    let currentPIN = null;
+    const prompt = el("p", { class: "lima-pin-prompt" });
+    const hint = el("small", { class: "muted", hidden: true, text: "Press Return when you're done." });
+    const dots = pinDots(document, { onComplete: pin => enter(pin), onRefused: text => { status.textContent = text; } });
+    dots.input.classList.add("lock-pin");
+    const stage = () => (needsCurrent && currentPIN == null ? "current" : "new");
+    const paintStep = () => {
+      if (stage() === "current") {
+        prompt.textContent = kind === "change" ? "Enter your current PIN" : "Enter your PIN";
+        dots.length = lengthFromStatus(current);
+      } else {
+        prompt.textContent = steps.prompt;
+        dots.length = 4;
       }
+      hint.hidden = dots.length != null;
+      dots.clear();
+      dots.focus();
     };
-    for (const field of fields) field.addEventListener("keydown", event => { if (event.key === "Enter") submit(); });
-    form.replaceChildren(el("div", { class: "row" }, ...fields),
+    const done = () => { currentPIN = null; form.hidden = true; form.replaceChildren(); paint(current); };
+    const finish = (state, text) => { paint(state); status.textContent = text; done(); };
+    const refuse = async text => {
+      await dots.wrong();
+      status.textContent = text;
+      paintStep();
+    };
+    async function enter(pin) {
+      status.textContent = "";
+      try {
+        if (stage() === "current") {
+          if (kind === "reuse") return finish(await lock("requireOnOpen", { pin }), "Lima will ask for your PIN when it opens.");
+          if (kind === "off") return finish(await lock("disable", { pin }), "Lima opens without a PIN.");
+          // Changing: check the current PIN first, then the new one twice.
+          const result = await lock("check", { pin });
+          if (!result?.ok) return refuse(result?.message ?? "Wrong PIN. Try again.");
+          currentPIN = pin;
+          return paintStep();
+        }
+        const next = steps.enter(pin);
+        if (next.step === "again") return paintStep();
+        if (next.step === "first") return refuse(next.error);
+        const state = await lock("setPIN", kind === "change" ? { current: currentPIN, pin: next.pin } : { pin: next.pin });
+        return finish(state, kind === "change" ? "PIN changed." : "Lima will ask for your PIN when it opens.");
+      } catch (error) {
+        steps.reset();
+        return refuse(message(error));
+      }
+    }
+    form.replaceChildren(prompt, el("div", { class: "lock-dots" }, dots.element), hint,
       el("div", { class: "row" },
-        el("button", { class: "primary", onclick: submit }, kind === "on" || kind === "reuse" ? "Turn On" : kind === "change" ? "Change PIN" : "Turn Off"),
         kind === "off" ? el("button", { class: "ghost", onclick: async () => {
-          try { paint(await lock("disableWithMac")); status.textContent = "Lima opens without a PIN."; done(); }
+          try { finish(await lock("disableWithMac"), "Lima opens without a PIN."); }
           catch (error) { status.textContent = message(error); }
         } }, "Use Mac Password…") : null,
         el("button", { class: "ghost", onclick: done }, "Cancel")));
     form.hidden = false;
+    changeRow.hidden = true;
     status.textContent = "";
-    fields[0].focus();
+    paintStep();
   }
   enabled.addEventListener("change", () => {
     enabled.checked = !!current?.enabled;
@@ -1001,11 +1034,18 @@ function appLockSettings() {
   });
   away.addEventListener("change", () => lock("prefs", { awayMinutes: Number(away.value) }).then(paint).catch(error => { status.textContent = message(error); }));
   onSleep.addEventListener("change", () => lock("prefs", { onSleep: onSleep.checked }).then(paint).catch(error => { status.textContent = message(error); }));
-  lock("status").then(paint).catch(error => { status.textContent = message(error); });
+  lock("status").then(state => {
+    paint(state);
+    // "Set New PIN" from the notice after an older PIN unlocked Lima.
+    if (state?.pinSet && new URLSearchParams(location.search).get("pin") === "change") {
+      showForm("change");
+      form.scrollIntoView?.({ block: "center" });
+    }
+  }).catch(error => { status.textContent = message(error); });
   return card("Lock Lima",
     el("label", { class: "row appearance-checkbox setting-check" }, enabled, el("span", {}, el("strong", { text: "Require a PIN to open Lima" }),
-      el("small", { class: "muted", text: "Lima shows a lock screen when it opens, and hides your pages until you enter the PIN. Touch ID or your Mac's password also unlock it. Apps connected to Lima wait while it's locked." }))),
-    form, options, status);
+      el("small", { class: "muted", text: "Lima shows a lock screen when it opens, and hides your pages until you enter your 4-digit PIN. Touch ID or your Mac's password also unlock it. Apps connected to Lima wait while it's locked." }))),
+    upgrade, form, options, changeRow, status);
 }
 
 /** Censor Mode (LimaCensor): on at once; off only after you unlock, here

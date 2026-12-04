@@ -16,11 +16,13 @@
  * scrambled copy over it), form values and the clipboard are untouched. It
  * is saved (`lima.censor.on`), so a relaunched Lima opens censored. */
 import { firstCheck, scrambleText } from "resource://lima/ui/censor.sys.mjs";
+import { lengthFromStatus, newPINSteps, pinDots } from "resource://lima/ui/pin-entry.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   lockMessage: "resource://lima/LimaAppLock.sys.mjs",
+  offerNewPIN: "resource://lima/LimaAppLock.sys.mjs",
   openSheet: "resource://lima/LimaToast.sys.mjs",
 });
 
@@ -173,13 +175,6 @@ function node(doc, tag, props = {}, ...children) {
   return element;
 }
 
-function pinField(doc, placeholder) {
-  const input = node(doc, "input", { type: "password", inputmode: "numeric", autocomplete: "off", maxlength: "12",
-    placeholder, "aria-label": placeholder, class: "lima-censor-pin", spellcheck: "false" });
-  input.addEventListener("input", () => { input.value = input.value.replace(/\D/g, "").slice(0, 12); });
-  return input;
-}
-
 async function lockStatus() {
   try { return await lazy.LimaBridge.request("security.lock.status"); } catch { return null; }
 }
@@ -198,17 +193,23 @@ async function unlock(win) {
     return true;
   };
   const method = Services.prefs.getStringPref(CENSOR_PREFS.method, "");
-  if (firstCheck({ pinSet, biometrics, method }) === "mac") {
-    try { if (await mac()) return true; } catch {}
-    // You cancelled macOS's prompt: the PIN is the other way, if there is one.
-    if (!pinSet) return false;
+  const first = firstCheck({ pinSet, biometrics, method });
+  // No PIN: macOS's prompt is the only way.
+  if (!pinSet) {
+    try { return await mac(); } catch { return false; }
   }
-  return pinSheet(win, { biometrics, mac, remember, waitFor: Number(status?.wait) || 0 });
+  return pinSheet(win, { biometrics, mac, remember, first: first === "mac" && biometrics ? "touchid" : first === "mac" ? "mac" : "pin",
+    length: lengthFromStatus(status), waitFor: Number(status?.wait) || 0 });
 }
 
-/** The PIN field in a small sheet, with a quiet link to macOS's prompt. */
-function pinSheet(win, { biometrics, mac, remember, waitFor = 0 }) {
+/** The sheet that unlocks Censor Mode: four dots checked on the last digit,
+ * or (Touch ID used last) macOS's Touch ID prompt with "Use PIN Instead". */
+function pinSheet(win, { biometrics, mac, remember, first = "pin", length, waitFor = 0 }) {
   const doc = win.document;
+  // Your Mac's password used last: its prompt first, then the PIN if you cancel.
+  if (first === "mac") {
+    return mac().catch(() => false).then(ok => ok || pinSheet(win, { biometrics, mac, remember, length, waitFor }));
+  }
   const sheet = lazy.openSheet(win, { tone: "ask", label: "Turn off Censor Mode" });
   if (!sheet) return mac().catch(() => false);
   sheet.notice.classList.add("lima-censor-unlock");
@@ -216,17 +217,42 @@ function pinSheet(win, { biometrics, mac, remember, waitFor = 0 }) {
     let answered = false;
     const answer = value => { if (answered) return; answered = true; resolve(value); sheet.close(); };
     sheet.closed.then(() => { if (!answered) { answered = true; resolve(false); } });
-    const input = pinField(doc, "PIN");
     const message = node(doc, "span", { class: "lima-censor-message", role: "status", "aria-live": "polite" });
-    const go = node(doc, "button", { type: "button", class: "primary" }, "Unlock");
-    const other = node(doc, "button", { type: "button", class: "lima-censor-other" }, biometrics ? "Use Touch ID" : "Use Mac Password");
+    const dots = pinDots(doc, { length, onComplete: pin => submit(pin), onRefused: text => { message.textContent = text; } });
+    dots.input.classList.add("lima-censor-pin");
+    const hint = node(doc, "span", { class: "lima-censor-hint", hidden: length != null, text: "Press Return when you're done." });
+    const title = node(doc, "strong", { text: "Unlock to turn off Censor Mode" });
+    const pinPane = node(doc, "div", { class: "lima-censor-entry" }, dots.element, hint);
+    const touch = node(doc, "button", { type: "button", class: "primary lima-censor-touch" }, "Use Touch ID");
+    const touchPane = node(doc, "div", { class: "lima-action-buttons lima-censor-entry" }, touch);
+    const other = node(doc, "button", { type: "button", class: "lima-censor-other" });
+    let mode = "pin";
+    let asking = false;
+    const askMac = async () => {
+      if (asking) return;
+      asking = true;
+      try { if (await mac()) answer(true); }
+      catch (error) { message.textContent = error?.message ?? "macOS couldn't confirm it's you."; }
+      finally { asking = false; }
+    };
+    /** "pin": the dots. "touchid": macOS's prompt, and no dots. */
+    const setMode = next => {
+      mode = next === "touchid" && biometrics ? "touchid" : "pin";
+      sheet.notice.setAttribute("mode", mode);
+      pinPane.hidden = mode !== "pin";
+      touchPane.hidden = mode !== "touchid";
+      other.textContent = mode === "touchid" ? "Use PIN Instead" : biometrics ? "Use Touch ID" : "Use Mac Password";
+      message.textContent = "";
+      if (mode === "pin") dots.focus();
+      else askMac();
+    };
     let timer = 0;
     const wait = seconds => {
       win.clearInterval(timer);
       let left = Math.ceil(seconds);
       const tick = () => {
-        if (left <= 0) { win.clearInterval(timer); input.disabled = go.disabled = false; message.textContent = ""; input.focus(); return; }
-        input.disabled = go.disabled = true;
+        if (left <= 0) { win.clearInterval(timer); dots.disabled = false; message.textContent = ""; dots.focus(); return; }
+        dots.disabled = true;
         message.textContent = pinMessage({ wait: left });
         left--;
       };
@@ -234,39 +260,40 @@ function pinSheet(win, { biometrics, mac, remember, waitFor = 0 }) {
       timer = win.setInterval(tick, 1000);
     };
     sheet.closed.then(() => win.clearInterval(timer));
-    const submit = async () => {
-      if (!input.value) { input.focus(); return; }
-      go.disabled = true;
+    async function submit(pin) {
+      message.textContent = "";
       try {
-        const result = await lazy.LimaBridge.request("security.lock.check", { pin: input.value });
-        input.value = "";
-        if (result?.ok) { remember("pin"); answer(true); return; }
+        const result = await lazy.LimaBridge.request("security.lock.check", { pin });
+        if (result?.ok) {
+          remember("pin");
+          answer(true);
+          if (result.pinNeedsUpdate) lazy.offerNewPIN(win);
+          return;
+        }
+        await dots.wrong();
         if (result?.wait > 0) wait(result.wait);
         else message.textContent = pinMessage(result);
-        sheet.notice.animate?.([{ transform: "translateX(0)" }, { transform: "translateX(-4px)" },
-          { transform: "translateX(4px)" }, { transform: "translateX(0)" }], { duration: 180, easing: "ease-out" });
       } catch (error) {
-        input.value = "";
+        dots.clear();
         const match = /Try again in (\d+) (second|minute)/.exec(error?.message ?? "");
         if (match) wait(Number(match[1]) * (match[2] === "minute" ? 60 : 1));
         else message.textContent = "Lima can't check your PIN right now. Use your Mac's password instead.";
       } finally {
-        if (!input.disabled) { go.disabled = false; input.focus(); }
+        if (!dots.disabled && mode === "pin") dots.focus();
       }
-    };
-    go.addEventListener("click", submit);
-    input.addEventListener("keydown", event => {
-      if (event.key === "Enter") { event.preventDefault(); submit(); }
+    }
+    dots.input.addEventListener("keydown", event => {
       if (event.key === "Escape") { event.preventDefault(); answer(false); }
     });
-    other.addEventListener("click", async () => {
-      try { if (await mac()) answer(true); } catch (error) { message.textContent = error?.message ?? "macOS couldn't confirm it's you."; }
+    touch.addEventListener("click", askMac);
+    other.addEventListener("click", () => {
+      if (mode === "touchid") setMode("pin");
+      else if (biometrics) setMode("touchid");
+      else askMac();
     });
-    sheet.paint(node(doc, "strong", { text: "Unlock to turn off Censor Mode" }),
-      node(doc, "div", { class: "lima-censor-row" }, input, node(doc, "div", { class: "lima-action-buttons" }, go)),
-      message, other);
+    sheet.paint(title, pinPane, touchPane, message, other);
     sheet.popIn();
-    input.focus();
+    setMode(first);
     if (waitFor > 0) wait(waitFor);
   });
 }
@@ -289,30 +316,43 @@ function offerSetup(win, biometrics) {
         } }, "Use Touch ID") : null,
         node(doc, "button", { type: "button", onclick: () => sheet.close() }, "Not Now")));
   }
+  // Four dots, twice: "Enter a 4-digit PIN", then "Enter it again".
   function setPIN() {
-    const first = pinField(doc, "New PIN (4–12 digits)");
-    const second = pinField(doc, "Confirm PIN");
-    const message = node(doc, "span", { class: "lima-censor-message", role: "status" });
-    const save = async () => {
-      if (first.value !== second.value) { message.textContent = "The PINs don't match."; second.value = ""; second.focus(); return; }
+    const steps = newPINSteps();
+    const prompt = node(doc, "span", { class: "lima-pin-prompt lima-censor-prompt", text: steps.prompt });
+    const message = node(doc, "span", { class: "lima-censor-message", role: "status", "aria-live": "polite" });
+    const dots = pinDots(doc, { label: "New PIN", onRefused: text => { message.textContent = text; }, onComplete: async pin => {
+      const next = steps.enter(pin);
+      if (next.step === "again") {
+        dots.clear();
+        message.textContent = "";
+        prompt.textContent = steps.prompt;
+        return;
+      }
+      if (next.step === "first") {
+        await dots.wrong();
+        prompt.textContent = steps.prompt;
+        message.textContent = next.error;
+        return;
+      }
       try {
-        await lazy.LimaBridge.request("security.lock.setPIN", { pin: first.value, lockOnOpen: false });
+        await lazy.LimaBridge.request("security.lock.setPIN", { pin: next.pin, lockOnOpen: false });
         Services.prefs.setStringPref(CENSOR_PREFS.method, "pin");
         sheet.close();
       } catch (error) {
+        await dots.wrong();
+        steps.reset();
+        prompt.textContent = steps.prompt;
         message.textContent = String(error?.message ?? error).replace(/^(Error: )+/, "");
-        first.value = second.value = "";
-        first.focus();
       }
-    };
-    for (const field of [first, second]) field.addEventListener("keydown", event => { if (event.key === "Enter") save(); });
+    } });
+    dots.input.classList.add("lima-censor-pin");
     sheet.paint(node(doc, "strong", { text: "Set a PIN for Censor Mode" }),
       node(doc, "span", { text: "Lima still opens without it." }),
-      first, second, message,
+      prompt, node(doc, "div", { class: "lima-censor-entry" }, dots.element), message,
       node(doc, "div", { class: "lima-action-buttons" },
-        node(doc, "button", { type: "button", class: "primary", onclick: save }, "Set PIN"),
         node(doc, "button", { type: "button", onclick: choices }, "Back")));
-    first.focus();
+    dots.focus();
   }
   choices();
   sheet.popIn();

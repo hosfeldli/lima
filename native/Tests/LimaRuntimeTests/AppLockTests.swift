@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import LimaProtocol
 @testable import LimaRuntime
+@testable import LimaStorage
 
 private func openRuntime(_ dir: URL) async throws -> Runtime {
     try await Runtime.open(paths: RuntimePaths(data: dir, socket: dir.appendingPathComponent("s").path, lock: dir.appendingPathComponent("l").path))
@@ -15,7 +16,13 @@ private func openRuntime(_ dir: URL) async throws -> Runtime {
     let off = await call(runtime, "security.lock.status")
     #expect(off.result?["enabled"]?.boolValue == false && off.result?["locked"]?.boolValue == false)
     #expect(await call(runtime, "security.lock.setPIN", ["pin": .string("12a")]).error?.code == .badRequest)
-    #expect(await call(runtime, "security.lock.setPIN", ["pin": .string("2468")]).ok)
+    // A new PIN is exactly 4 digits.
+    for bad in ["123", "12345", "123456789012", "12a4", " 1234"] {
+        let refused = await call(runtime, "security.lock.setPIN", ["pin": .string(bad)])
+        #expect(refused.error?.code == .badRequest && refused.error?.message == "A PIN is 4 digits (0–9).", "\(bad)")
+    }
+    let set = await call(runtime, "security.lock.setPIN", ["pin": .string("2468")])
+    #expect(set.ok && set.result?["pinLength"]?.doubleValue == 4 && set.result?["pinNeedsUpdate"]?.boolValue == false)
 
     // Only Lima's own interface manages the lock.
     #expect(await call(runtime, "security.lock.verify", ["pin": .string("2468")], origin: .mcp).error?.code == .notAuthorized)
@@ -44,15 +51,15 @@ private func openRuntime(_ dir: URL) async throws -> Runtime {
     let dir = TestEnvironment.freshDirectory()
     defer { try? FileManager.default.removeItem(at: dir) }
     let runtime = try await openRuntime(dir)
-    #expect(await call(runtime, "security.lock.setPIN", ["pin": .string("97531")]).ok)
+    #expect(await call(runtime, "security.lock.setPIN", ["pin": .string("9753")]).ok)
     _ = await call(runtime, "security.lock.lock")
-    for _ in 0..<5 { _ = await call(runtime, "security.lock.verify", ["pin": .string("00000")]) }
+    for _ in 0..<5 { _ = await call(runtime, "security.lock.verify", ["pin": .string("0000")]) }
     // Now even the right PIN has to wait.
-    let waiting = await call(runtime, "security.lock.verify", ["pin": .string("97531")])
+    let waiting = await call(runtime, "security.lock.verify", ["pin": .string("9753")])
     #expect(waiting.error?.code == .notAuthorized && waiting.error?.message.contains("Try again in") == true)
     #expect(await call(runtime, "security.lock.status").result?["wait"]?.doubleValue ?? 0 > 0)
     // Changing or removing the PIN is refused too.
-    #expect(!(await call(runtime, "security.lock.setPIN", ["pin": .string("1234"), "current": .string("97531")]).ok))
+    #expect(!(await call(runtime, "security.lock.setPIN", ["pin": .string("1234"), "current": .string("9753")]).ok))
     // macOS confirmed it's you: unlocked, and the count starts over.
     let released = await call(runtime, "security.lock.release")
     #expect(released.result?["locked"]?.boolValue == false && released.result?["wait"]?.doubleValue == 0)
@@ -103,4 +110,37 @@ private func openRuntime(_ dir: URL) async throws -> Runtime {
     #expect(await call(reopened, "security.lock.requireOnOpen", ["pin": .string("4321")]).result?["enabled"]?.boolValue == true)
     let third = try await openRuntime(dir)
     #expect(await call(third, "security.lock.status").result?["locked"]?.boolValue == true)
+}
+
+@Test(.timeLimit(.minutes(2))) func aLongerPINFromBeforeKeepsWorkingAndAsksForFourDigits() async throws {
+    let dir = TestEnvironment.freshDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let runtime = try await openRuntime(dir)
+    // Saved by an earlier Lima: six digits and no length on the record.
+    let old = try AppLockPIN.seal("482916", rounds: 1_000, lockOnOpen: true, length: nil)
+    try await runtime.store.put(old, collection: "settings", id: AppLock.pinID)
+    _ = await call(runtime, "security.lock.lock")
+    let before = await call(runtime, "security.lock.status")
+    #expect(before.result?["locked"]?.boolValue == true && before.result?["pinNeedsUpdate"]?.boolValue == true)
+    #expect(before.result?["pinLength"] == .null, "unknown until it's entered")
+
+    // A wrong try learns nothing.
+    #expect(await call(runtime, "security.lock.verify", ["pin": .string("4829")]).result?["ok"]?.boolValue == false)
+    #expect(try #require(await runtime.pinRecord()).length == nil)
+
+    // The old PIN unlocks, says it's due for 4 digits, and its length is noted.
+    let right = await call(runtime, "security.lock.verify", ["pin": .string("482916")])
+    #expect(right.result?["ok"]?.boolValue == true && right.result?["pinNeedsUpdate"]?.boolValue == true)
+    let after = await call(runtime, "security.lock.status")
+    #expect(after.result?["pinLength"]?.doubleValue == 6 && after.result?["pinNeedsUpdate"]?.boolValue == true)
+    let record = try #require(await runtime.pinRecord())
+    #expect(record.length == 6 && record.hash == old.hash, "only the length is new")
+    let encoded = String(decoding: try JSONEncoder().encode(record), as: UTF8.self)
+    #expect(!encoded.contains("482916"))
+
+    // Changing it needs a 4-digit PIN; the old one is the current PIN.
+    #expect(await call(runtime, "security.lock.setPIN", ["pin": .string("135790"), "current": .string("482916")]).error?.code == .badRequest)
+    let changed = await call(runtime, "security.lock.setPIN", ["pin": .string("1357"), "current": .string("482916")])
+    #expect(changed.result?["pinLength"]?.doubleValue == 4 && changed.result?["pinNeedsUpdate"]?.boolValue == false)
+    #expect(await call(runtime, "security.lock.verify", ["pin": .string("1357")]).result?["pinNeedsUpdate"]?.boolValue == false)
 }
