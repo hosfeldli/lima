@@ -2643,3 +2643,7 @@ body.note-focus .pm-note > .focus-current { opacity: 1; }
 .ds-specimen .settings-pane label.setting-check { display: flex; }
 .ds-specimen input[type="text"] { min-inline-size: 0; }
 @media (max-width: 640px) { .ds-page { padding: var(--s4); } .ds-track { display: none; } }
+
+/* Settings → Data → Notebook sync. */
+.notebook-sync-code { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block: 4px 8px; }
+.notebook-sync-code code { font: 600 var(--t-md)/1.4 var(--mono); letter-spacing: .04em; user-select: all; }

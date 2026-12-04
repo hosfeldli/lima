@@ -9,6 +9,7 @@ import { artifactFromBlock, CALCULATOR_TEMPLATE, evaluateFormula, evaluateTable,
 import { countWords, embedURL, noteOutline, openableHref, parseNote, pastedMarkdown, SCHEMA_SPEC, serializeBlock, serializeNote } from "./note-format.sys.mjs";
 import { csvToTable, fillTemplate, noteLinkChoices, noteLinks, noteLinkTargets, rankItems, rememberItem, TEMPLATES } from "./notebook.sys.mjs";
 import { editorExtras, moveBlock, openLinksAsGroup, outlinePanel, versionsPanel } from "./note-extras.js";
+import { changedRange, keepUntouched, NoteCRDT, toBase64 } from "./note-crdt.sys.mjs";
 
 export const EDITOR_PREF = "notesEditor";
 /** "classic" is the only value that keeps the old editor; anything else,
@@ -652,6 +653,130 @@ export async function renderStructured(app, note, shared) {
   viewRef = view;
   wireValues(view.dom);
 
+  // MARK: The CRDT under the editor (note-crdt.sys.mjs)
+
+  /* The editor keeps its own ProseMirror state; this records each change
+   * into the note's Yjs document a moment after you stop typing and
+   * journals it, sealed, as pending (notes.crdt.*), so an edit that reached
+   * the journal survives a crash before its save. A save that lands commits
+   * what it carried. One owner, LimaNotebookSync in the browser, keeps the
+   * journal's saved state in step with the stored note (seeding it, and
+   * recording changes made elsewhere), so no change is ever recorded twice;
+   * the editor asks it to (noteHistory) and reads the result. A save that
+   * crossed another one merges both. Locked notes keep no journal. Anything
+   * unexpected turns the journal off for this note until it's opened again,
+   * and the editor saves exactly as before. */
+  const crdtLog = (() => {
+    let crdt = null;
+    // Pending updates this editor sent since its last save.
+    let sent = [];
+    let ready = Promise.resolve();
+    const adopt = () => bridge.browser("noteHistory", { action: "adopt", id: note.id });
+    const record = () => {
+      if (!crdt || sourceMode) return null;
+      const update = crdt.record(view.state.doc);
+      if (!update) return null;
+      const encoded = toBase64(update);
+      sent.push(encoded);
+      return call("notes.crdt.append", { id: note.id, update: encoded, pending: true }).catch(() => { crdt = null; });
+    };
+    const recordSoon = debounce(() => (globalThis.requestIdleCallback ?? (fn => setTimeout(fn, 1)))(record, { timeout: 400 }), 150);
+    /** The journal's saved state, read into a fresh CRDT. */
+    const load = async () => {
+      // Never holds up a save: past a few seconds the journal sits this one out.
+      await Promise.race([adopt(), new Promise((_, reject) => setTimeout(() => reject(new Error("The journal didn't answer.")), 4000))]);
+      const journal = await call("notes.crdt.get", { id: note.id });
+      const made = new NoteCRDT(PM, schema);
+      made.apply(journal?.updates ?? []);
+      return { journal, made };
+    };
+    if (!note.secured) {
+      ready = load().then(({ journal, made }) => {
+        if (!made.toDoc().eq(opened.doc)) throw new Error("The journal doesn't match the note.");
+        crdt = made;
+        // Edits that never reached a save (Lima quit or crashed mid-edit).
+        if (journal?.pending?.length) {
+          const kept = new NoteCRDT(PM, schema);
+          kept.apply([crdt.state(), ...journal.pending]);
+          const doc = kept.toDoc();
+          if (doc.eq(opened.doc)) call("notes.crdt.discard", { id: note.id }).catch(() => {});
+          else setTimeout(() => offerUnsaved(doc, journal.pending), 0);
+        }
+        // Edits you made while it loaded.
+        if (!view.state.doc.eq(opened.doc)) record();
+      }).catch(() => { crdt = null; });
+    }
+    return {
+      changed() { if (crdt) recordSoon(); },
+      /** Before a save: every change is in the journal; returns what it carries. */
+      async carried() {
+        await ready;
+        await record();
+        return sent.slice();
+      },
+      /** A save landed: what it carried is saved. */
+      saved(carried, revision) {
+        if (!crdt) return;
+        sent = sent.filter(update => !carried.includes(update));
+        call("notes.crdt.commit", { id: note.id, updates: carried, revision }).catch(() => {});
+      },
+      /** The note was replaced from elsewhere while you weren't editing. */
+      reloaded() {
+        if (!crdt) return;
+        const mine = crdt;
+        ready = load().then(({ made }) => {
+          if (crdt !== mine) return;
+          if (!made.toDoc().eq(view.state.doc)) throw new Error("The journal doesn't match the note.");
+          crdt = made;
+          sent = [];
+        }).catch(() => { crdt = null; });
+      },
+      /** You kept edits a crash left pending: they join yours. */
+      keep(pending) {
+        if (!crdt) return null;
+        crdt.apply(pending);
+        sent.push(...pending);
+        return crdt.toDoc();
+      },
+      /** Merges the latest saved note into yours. False when it can't. */
+      async merge() {
+        await ready;
+        if (!crdt || sourceMode) return false;
+        await record();
+        const [latest, { journal }] = await Promise.all([call("notes.get", { id: note.id }), load()]);
+        if (latest.secured || journal?.revision !== latest.revision) return false;
+        // Yours (the CRDT holds them) plus everything saved since.
+        crdt.apply(journal.updates);
+        const theirs = openDocument(PM, latest.markdown);
+        const target = keepUntouched(crdt.toDoc(), theirs.nodes);
+        const range = changedRange(view.state.doc, target);
+        if (range) view.dispatch(view.state.tr.replaceWith(range.from, range.to, range.nodes).setMeta("addToHistory", false));
+        note = latest;
+        opened = { ...theirs, merged: true };
+        return true;
+      },
+    };
+  })();
+
+  /** What the journal held beyond the last save, offered back once. */
+  function offerUnsaved(doc, pending) {
+    recoveredNotice.hidden = false;
+    recoveredNotice.replaceChildren("This note has edits that weren't saved before Lima closed. ",
+      el("button", { type: "button", onclick: () => {
+        // Into the CRDT as they were made (with anything typed since), so
+        // they're saved once and never recorded twice.
+        const target = crdtLog.keep(pending) ?? doc;
+        const range = changedRange(view.state.doc, target);
+        if (range) view.dispatch(view.state.tr.replaceWith(range.from, range.to, range.nodes));
+        recoveredNotice.hidden = true;
+        recalc();
+      } }, "Keep Them"),
+      el("button", { type: "button", class: "ghost", onclick: () => {
+        call("notes.crdt.discard", { id: note.id }).catch(() => {});
+        recoveredNotice.hidden = true;
+      } }, "Discard"));
+  }
+
   /** Site styling goes; a cell or quote keeps its words, lines as breaks. */
   function cleanPastedHTML(html) {
     const doc = new DOMParser().parseFromString(html, "text/html");
@@ -685,7 +810,7 @@ export async function renderStructured(app, note, shared) {
     call("notes.draft.clear", { id: note.id }).catch(() => {});
   };
   const draft = () => ({
-    markdown: sourceMode ? source.value : serializeNote(view.state.doc, opened.parsed, opened.nodes),
+    markdown: sourceMode ? source.value : serializeNote(opened.merged ? keepUntouched(view.state.doc, opened.nodes) : view.state.doc, opened.parsed, opened.nodes),
     title: title.value.trim() || "Untitled", editedTitle,
   });
   const idle = () => new Promise(resolve => (globalThis.requestIdleCallback ?? (fn => setTimeout(fn, 1)))(resolve, { timeout: 250 }));
@@ -695,6 +820,7 @@ export async function renderStructured(app, note, shared) {
     saving = saving.then(async () => {
       if (!immediate) await idle();
       if (!dirty || conflicted) return;
+      const carried = await crdtLog.carried();
       const current = draft();
       const edits = [];
       if (current.markdown.trim() !== note.markdown.trim()) edits.push({ setMarkdown: { _0: current.markdown } });
@@ -707,6 +833,7 @@ export async function renderStructured(app, note, shared) {
       status.textContent = "Saving…";
       try {
         note = await call("notes.apply", { id: note.id, edits, baseRevision: note.revision, author: "user" });
+        crdtLog.saved(carried, note.revision);
         dirty = generation !== editGeneration;
         if (!dirty) dropDraft();
         if (!dirty) editedTitle = false;
@@ -714,8 +841,16 @@ export async function renderStructured(app, note, shared) {
         status.textContent = dirty ? "Saving…" : "Saved";
         setPage(note.title, "note");
       } catch (error) {
+        const crossed = /changed \(expected revision/.test(errorText(error));
+        // Changed elsewhere since you opened it: both sets of edits merge
+        // (note-crdt.sys.mjs) and the merged note saves.
+        if (crossed && await crdtLog.merge().catch(() => false)) {
+          status.textContent = "Merged with changes made elsewhere";
+          setTimeout(() => save(true), 0);
+          return;
+        }
         keepDraft(current);
-        conflicted = /changed \(expected revision/.test(errorText(error));
+        conflicted = crossed;
         recover.hidden = !conflicted;
         status.textContent = conflicted
           ? "This note changed elsewhere. Your edits are here. Save a copy to keep them."
@@ -746,6 +881,7 @@ export async function renderStructured(app, note, shared) {
   }
 
   function edited(tr, before) {
+    crdtLog.changed();
     if (!tr.getMeta("lima-load")) markDirty();
     recalc();
     if (find.key.getState(view.state).stale) refind();
@@ -1887,6 +2023,7 @@ export async function renderStructured(app, note, shared) {
       setPage(note.title, "note");
       opened = openDocument(PM, note.markdown);
       view.updateState(stateFor(opened.doc));
+      crdtLog.reloaded();
       recalc();
     }
   });

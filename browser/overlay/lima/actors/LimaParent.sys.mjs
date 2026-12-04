@@ -9,6 +9,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
   LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
+  LimaNotebookSync: "resource://lima/LimaNotebookSync.sys.mjs",
+  Downloads: "resource://gre/modules/Downloads.sys.mjs",
   LimaAppearance: "resource://lima/LimaAppearance.sys.mjs",
 });
 
@@ -753,6 +755,32 @@ export class LimaParent extends JSWindowActorParent {
         const list = key => [...new Set((Array.isArray(payload?.[key]) ? payload[key] : []).filter(value => ids.includes(value)))];
         Services.prefs.setStringPref("lima.sidebar.shortcuts", JSON.stringify({ order: list("order"), hidden: list("hidden") }));
         return null;
+      }
+      case "noteHistory": {
+        // The Notebook's CRDT history and sync between Macs (LimaNotebookSync).
+        const sync = lazy.LimaNotebookSync;
+        const action = payload?.action;
+        if (action === "adopt") return sync.adopt(String(payload.id ?? ""));
+        const window = this.browsingContext.topChromeWindow;
+        if (!window || lazy.PrivateBrowsingUtils.isWindowPrivate(window)) throw new Error("Notebook sync isn't available in a private window.");
+        if (action === "pull") return sync.pull();
+        if (action === "status") return sync.status();
+        if (action === "enable") return sync.enable(typeof payload.code === "string" ? payload.code : "");
+        if (action === "disable") return sync.disable({ forget: !!payload.forget });
+        if (action === "code") return sync.code();
+        if (action === "export") {
+          const folder = await lazy.Downloads.getPreferredDownloadsDirectory();
+          const day = new Date().toISOString().slice(0, 10);
+          return sync.exportTo(PathUtils.join(folder, `Lima Notebook ${day}.limanotebook`));
+        }
+        if (action === "import") {
+          const picker = Cc["@mozilla.org/filepicker;1"].createInstance(Ci.nsIFilePicker);
+          picker.init(window.browsingContext, "Import a Notebook", Ci.nsIFilePicker.modeOpen);
+          picker.appendFilter("Lima Notebook", "*.limanotebook");
+          const path = await new Promise(resolve => picker.open(result => resolve(result === Ci.nsIFilePicker.returnOK ? picker.file.path : null)));
+          return path ? sync.importFrom(path, String(payload.code ?? "")) : null;
+        }
+        throw new Error("Lima doesn't know that Notebook history action.");
       }
       case "noteFolders":
         return lazy.LimaNotesBookmarks.folderTree();

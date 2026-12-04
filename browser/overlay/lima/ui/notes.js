@@ -50,6 +50,8 @@ async function savedTemplates() {
 }
 
 export async function renderIndex(app) {
+  // Notebook sync (if on): what your other Macs changed, merged as the Notebook opens.
+  bridge.browser("noteHistory", { action: "pull" }).catch(() => {});
   setPage("Notebook", "note");
   let collection = "all";
   let smart = null;

@@ -152,5 +152,9 @@ Items:
 - [ ] Today: the What Lima learned card with the living network.
 - [ ] Calmer Tabs header.
 - [ ] Advanced techniques 1.1–1.9 (the Mac runner and hardware checks need Liam's hardware).
+  - [x] 1.5 Evaluation harness: Cleanup F1 and Search nDCG floors in CI; meaning floor and words-only Cleanup tuned.
+  - [x] 1.6 Notebook CRDT (Yjs) with crash recovery and merging saves; encrypted sync through iCloud Drive, off by default (Settings → Data); export/import.
+  - [x] 1.1 and 1.9 Mac runner: hardware.yml, TCC resets, AX tree, VoiceOver, dark-mode menus, focus and ⌘Space checks, ready for the Mac mini.
 - [ ] Visuals 2.1, 2.3–2.9.
+  - [x] 2.9 Design System reference: about:lima?page=design and design-system.md.
 - [ ] Suggested additions (visual improvements and functions).

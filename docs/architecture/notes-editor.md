@@ -42,13 +42,20 @@ ProseMirror fits the existing note format for these reasons:
 | orderedmap | 2.1.1 | MIT |
 | rope-sequence | 1.3.4 | MIT |
 | w3c-keyname | 2.2.8 | MIT |
+| yjs | 13.6.33 | MIT |
+| y-prosemirror | 1.3.7 | MIT |
+| y-protocols | 1.0.7 | MIT |
+| lib0 | 0.2.120 | MIT |
+| isomorphic.js | 0.2.5 | MIT |
+
+Yjs and y-prosemirror are the Notebook's CRDT ([notebook-sync.md](notebook-sync.md)); they're in the same file so they share ProseMirror's model.
 
 Each version is the newest release published at least two weeks before the build. `browser/vendor/prosemirror/package.json` pins the versions with overrides, and `package-lock.json` records their integrity hashes. Copyright © Marijn Haverbeke and others; the full MIT notices head the vendored file.
 
 - Rebuild the file with `browser/scripts/vendor_prosemirror.sh`, which a developer runs when updating ProseMirror. It runs `npm ci --ignore-scripts` against the lockfile and fails if any package is not MIT licensed. It writes the bundle unminified so changes can be reviewed.
 - The repack never fetches anything. It copies the file with the overlay and checks its SHA-256 against `browser/vendor-assets.json`, which must be updated after every rebuild.
 
-The app grows by 613 KB for the vendored file (136 KB gzipped), plus about 86 KB of Lima source in `bundle.js` (`note-format.sys.mjs` and `note-editor.js`, 25 KB gzipped).
+The app grows by 935 KB for the vendored file (197 KB gzipped; 613 KB and 136 KB before Yjs), plus about 86 KB of Lima source in `bundle.js` (`note-format.sys.mjs` and `note-editor.js`, 25 KB gzipped).
 
 ## Format mapping
 

@@ -70,6 +70,8 @@ export const LimaStartup = {
     step("sidebar routing", () => lazy.disableSpaceRouting());
     // Send To… in the page and tab menus and ⌘K (LimaSendTo).
     step("send to", () => ChromeUtils.importESModule("resource://lima/LimaSendTo.sys.mjs").registerSendTo());
+    // The Notebook's CRDT history and sync between Macs (LimaNotebookSync).
+    step("notebook history", () => ChromeUtils.importESModule("resource://lima/LimaNotebookSync.sys.mjs").LimaNotebookSync.start());
     // Handoff of the page you're on, once you turn it on (LimaHandoff).
     step("handoff", () => ChromeUtils.importESModule("resource://lima/LimaHandoff.sys.mjs").LimaHandoff.start());
     // Download rules move finished downloads only once you've made one.

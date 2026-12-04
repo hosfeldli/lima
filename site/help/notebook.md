@@ -99,5 +99,12 @@ Select text on a page and choose **Highlight** from the right-click menu or ⌘K
 ## Quick Note
 **⌥⌘N** opens a Quick Note in split view next to the page you're reading; **⌘W** closes just the note. In Settings → Notes you can have it open in its own tab or in a small floating window that stays above other apps. **Quick Note from any app** there gives it a shortcut that works everywhere; it's off until you choose one, and Lima comes forward only when you press it.
 
+## On all your Macs
+Settings → Data & Backup → **Sync the Notebook between your Macs** keeps your notes the same on every Mac you use, through iCloud Drive. It's off until you turn it on. The first Mac shows a code; type it on your next Mac to join. Your notes are encrypted on your Mac with that code before they reach iCloud, so Apple sees only encrypted files. Notes you change on two Macs at once keep both sets of edits, and so does a note an AI app changes while you're writing in it. Locked notes don't sync. Lima catches up when you open the Notebook or a note; nothing runs while Lima is closed.
+
+Without iCloud, **Move a Notebook by hand** exports every note's history to one encrypted file for AirDrop or a disk; import it on the other Mac with its code. Importing merges and never replaces a note.
+
+If Lima closes in the middle of an edit, the note offers the edits back the next time you open it: **Keep Them** or **Discard**.
+
 ## Export and back up
 Open a note's menu to export it as Markdown, PDF, HTML or plain text. Settings → Data & Backup exports every note as Markdown files with their images, and lists the daily encrypted backups Lima keeps for a week. **Check** confirms a backup opens with your Mac's key and has the pictures its notes use, without changing anything.

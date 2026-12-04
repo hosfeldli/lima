@@ -14,7 +14,8 @@ corpus["empty.md"] = "";
 corpus["blank.md"] = "\n\n  \n";
 
 // The vendored ProseMirror, as the page loads it (a classic script).
-const sandbox = vm.createContext({ console, navigator: undefined, document: undefined });
+// Pages have Web Crypto; Yjs (in the same bundle) reads it as it loads.
+const sandbox = vm.createContext({ console, crypto: globalThis.crypto, navigator: undefined, document: undefined });
 vm.runInContext(readFileSync(new URL("../overlay/lima/ui/vendor/prosemirror.js", import.meta.url), "utf8"), sandbox);
 const PM = vm.runInContext("LimaProseMirror", sandbox);
 const schema = new PM.Schema(SCHEMA_SPEC);

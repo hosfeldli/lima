@@ -141,6 +141,7 @@ export async function renderIntegrations(app, section) {
       drawStorage().catch(error => fail(storage, error));
       return [card("Import", el("p", { class: "muted", text: "Bring your bookmarks from Safari, Chrome, Arc, Firefox and other browsers." }),
         link("Import Bookmarks…", "about:lima?view=import")),
+      card("Notebook sync", notebookSyncSettings()),
       card("Backups & export", backupSettings()), card("Delete data", dataDeletionSettings()), card("Encrypted storage", storage,
         policyLinks([["Data Retention", "retention"], ["Security Policy", "security"], ["Incident Response", "incident-response"]]))];
     },
@@ -363,6 +364,75 @@ function clipboardSettings() {
     el("div", { class: "row" },
       el("button", { class: "danger", onclick: async () => { if (confirm("Clear your clipboard history? Pinned items are cleared too.")) { await call("clipboard.clear", {}); status.textContent = "Cleared."; } } }, "Clear history")),
     status);
+}
+
+/** Settings → Data → Notebook sync: your notes on every Mac you use, through
+ * iCloud Drive, sealed with a code only your Macs know (LimaNotebookSync).
+ * Off until you turn it on. */
+function notebookSyncSettings() {
+  const ask = (action, details = {}) => bridge.browser("noteHistory", { action, ...details });
+  const toggle = el("input", { type: "checkbox", "aria-describedby": "notebook-sync-detail" });
+  const status = el("p", { class: "muted", role: "status" });
+  const codeRow = el("div", { class: "notebook-sync-code", hidden: true });
+  const join = el("input", { type: "text", placeholder: "Code from your other Mac", "aria-label": "Sync code from your other Mac", autocomplete: "off", spellcheck: "false" });
+  const joinRow = el("div", { class: "row", hidden: true }, join, el("button", { type: "button", onclick: () => turnOn(join.value) }, "Join"));
+  const importCode = el("input", { type: "text", placeholder: "The export's code", "aria-label": "The export's code", autocomplete: "off", spellcheck: "false" });
+  const showCode = code => {
+    codeRow.hidden = !code;
+    codeRow.replaceChildren(el("span", { class: "muted", text: "Code for your other Macs: " }), el("code", { text: code ?? "" }),
+      el("button", { type: "button", class: "ghost", onclick: () => navigator.clipboard.writeText(code).then(() => { status.textContent = "Code copied."; }) }, "Copy"));
+  };
+  async function paint() {
+    try {
+      const state = await ask("status");
+      toggle.checked = !!state.enabled;
+      toggle.disabled = !state.available && !state.enabled;
+      if (!state.available) status.textContent = "Turn on iCloud Drive in System Settings → Apple Account → iCloud to sync your Notebook.";
+      else if (state.enabled) status.textContent = state.otherMacs ? `Syncing with ${state.otherMacs} other ${state.otherMacs === 1 ? "Mac" : "Macs"}.` : "On. Turn it on on your other Mac with the code below.";
+      else status.textContent = "";
+      showCode(state.enabled ? await ask("code") : null);
+      joinRow.hidden = state.enabled || !state.configured;
+      if (joinRow.hidden === false) status.textContent = "Your Notebook already syncs from another Mac. Enter the code shown there.";
+    } catch (error) { status.textContent = errorText(error); }
+  }
+  async function turnOn(code = "") {
+    status.textContent = "Turning on…";
+    try {
+      const result = await ask("enable", { code: code.trim() });
+      join.value = "";
+      status.textContent = result.changed ? `On. ${result.changed} ${result.changed === 1 ? "note" : "notes"} updated from your other Macs.` : "On.";
+      await paint();
+    } catch (error) {
+      toggle.checked = false;
+      status.textContent = errorText(error);
+      if (/another Mac/.test(errorText(error))) joinRow.hidden = false;
+    }
+  }
+  toggle.addEventListener("change", async () => {
+    if (toggle.checked) return turnOn();
+    await ask("disable").catch(error => { status.textContent = errorText(error); });
+    await paint();
+  });
+  paint();
+  return [
+    el("label", { class: "row appearance-checkbox setting-check" }, toggle, el("span", {}, el("strong", { text: "Sync the Notebook between your Macs" }),
+      el("small", { id: "notebook-sync-detail", class: "muted", text: "Through iCloud Drive, sealed with a code only your Macs know: Apple sees only encrypted data. Edits made on two Macs at once both stay. Locked notes don't sync." }))),
+    status, codeRow, joinRow,
+    el("details", {}, el("summary", { text: "Move a Notebook by hand" }),
+      el("p", { class: "muted", text: "Export every note's full history to one sealed file for AirDrop or a disk, and import it on another Mac with its code. Importing merges; it never replaces a note." }),
+      el("div", { class: "row" },
+        el("button", { type: "button", onclick: async () => {
+          try { const result = await ask("export"); status.textContent = `${result.notes} notes saved to ${result.path}. Its code: ${result.code}`; }
+          catch (error) { status.textContent = errorText(error); }
+        } }, "Export Notebook…"),
+        importCode,
+        el("button", { type: "button", onclick: async () => {
+          try {
+            const result = await ask("import", { code: importCode.value });
+            if (result) status.textContent = `${result.notes} notes imported; ${result.changed} changed.`;
+          } catch (error) { status.textContent = errorText(error); }
+        } }, "Import Notebook…"))),
+  ];
 }
 
 /** Settings → Search: Lima Search, result-page filters per engine, YouTube. */
@@ -814,7 +884,7 @@ function legalNotices() {
     ["Google is the default search engine.", "For new installs. Change it in Settings → Browsing; Lima never changes your choice."],
     ["Provided as is.", "Lima is free software provided without warranties of any kind, to the extent the law allows."],
     ["Not affiliated.", "Lima isn't affiliated with or endorsed by Mozilla, Zen, Apple or Google. Their names and logos are trademarks of their owners."],
-    ["Open source.", "Lima is open source under the Mozilla Public License 2.0, built on Zen and Firefox under the same license. The Notebook's editor uses ProseMirror (MIT). Bundled components keep their own licenses."],
+    ["Open source.", "Lima is open source under the Mozilla Public License 2.0, built on Zen and Firefox under the same license. The Notebook's editor uses ProseMirror and Yjs (MIT). Bundled components keep their own licenses."],
   ];
   const link = (label, url) => el("button", { class: "ghost", onclick: () => bridge.openTab(url) }, label);
   return el("div", { class: "legal-notices" },
