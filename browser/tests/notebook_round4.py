@@ -244,7 +244,7 @@ def notebook(session, failures, results):
       return await LimaBridge.request("storage.verifySnapshot", { name: made.name });
     """)
     results["backup"] = backup
-    check(backup.get("ok") and backup.get("notes", 0) >= 5, f"a backup checks out: {backup}", failures)
+    check(backup.get("ok") and backup.get("databaseOK") and backup.get("records", 0) >= 5 and backup.get("unreadableRecords") == 0, f"a backup checks out: {backup}", failures)
 
 
 def canvas(session, failures, results):

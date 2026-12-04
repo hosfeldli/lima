@@ -26,19 +26,51 @@ enum TabSimilarity {
         "Modern furniture for the living room", "Podcast episode about history",
     ]
 
-    /// The models, loaded on first use and kept while the runtime runs.
-    /// NaturalLanguage's models aren't safe to share across threads, so one
-    /// comparison runs at a time.
+    /// The models, loaded when Cleanup needs them and let go two minutes
+    /// after it last did, with the vectors they made, so an idle Lima holds
+    /// none of it. NaturalLanguage's models aren't safe to share across
+    /// threads, so one comparison runs at a time.
     private static let lock = NSLock()
-    nonisolated(unsafe) private static let models: (word: NLEmbedding, sentence: NLEmbedding)? = {
+    nonisolated(unsafe) private static var loaded: (word: NLEmbedding, sentence: NLEmbedding)?
+    nonisolated(unsafe) private static var unavailable = false
+    nonisolated(unsafe) private static var lastUse = Date.distantPast
+    static let releaseAfter: TimeInterval = 120
+
+    /// Call with `lock` held.
+    private static var models: (word: NLEmbedding, sentence: NLEmbedding)? {
+        lastUse = Date()
+        if let loaded { return loaded }
+        if unavailable { return nil }
         guard let word = NLEmbedding.wordEmbedding(for: .english),
-              let sentence = NLEmbedding.sentenceEmbedding(for: .english) else { return nil }
-        return (word, sentence)
-    }()
+              let sentence = NLEmbedding.sentenceEmbedding(for: .english) else { unavailable = true; return nil }
+        loaded = (word, sentence)
+        scheduleRelease()
+        return loaded
+    }
+
+    private static func scheduleRelease() {
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + releaseAfter) {
+            let again = lock.withLock { () -> Bool in
+                guard loaded != nil else { return false }
+                if Date().timeIntervalSince(lastUse) >= releaseAfter {
+                    loaded = nil
+                    cache.removeAll()
+                    return false
+                }
+                return true
+            }
+            if again { scheduleRelease() }
+        }
+    }
+
+    /// Lets go of the models and vectors now (tests, memory pressure).
+    static func release() { lock.withLock { loaded = nil; cache.removeAll() } }
+
+    static var isLoaded: Bool { lock.withLock { loaded != nil } }
 
     static var available: Bool { lock.withLock { models != nil } }
 
-    /// Each text's two vectors, kept while the runtime runs so the broom's
+    /// Each text's two vectors, kept while the models are, so the broom's
     /// next click reads only new tabs. Titles stay in memory only.
     nonisolated(unsafe) private static var cache: [String: (word: [Double], sentence: [Double])] = [:]
     private static let cacheLimit = 2000

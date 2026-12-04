@@ -309,9 +309,9 @@ RENDERED = r"""
 const done = arguments[arguments.length - 1];
 (async () => {
   for (let i = 0; i < 100; i++) {
-    const blocks = document.querySelectorAll(".canvas-surface .block");
+    const blocks = document.querySelectorAll(".canvas-world .block");
     const links = document.querySelectorAll(".canvas-svg line[marker-end]");
-    const img = document.querySelector(".canvas-surface .block.image img");
+    const img = document.querySelector(".canvas-world .block.image img");
     if (blocks.length >= 13 && links.length === 3 && img?.naturalWidth > 0) {
       return {
         blocks: blocks.length, links: links.length,
@@ -325,7 +325,7 @@ const done = arguments[arguments.length - 1];
     }
     await new Promise(resolve => setTimeout(resolve, 100));
   }
-  return "the canvas didn't render: " + document.querySelectorAll(".canvas-surface .block").length;
+  return "the canvas didn't render: " + document.querySelectorAll(".canvas-world .block").length;
 })().then(done, error => done(String(error)));
 """
 

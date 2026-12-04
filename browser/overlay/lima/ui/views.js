@@ -427,9 +427,6 @@ function searchSettings() {
       el("label", { class: "row" }, "Search suggestions to show", webCount),
       el("label", { class: "row" }, "Background dimming", dimming, dimValue),
       el("p", { class: "muted", text: "Type > for commands, or @tabs, @notes, @history, @bookmarks, @files, @clipboard, @web or @page to search one place. Add a time to search history and notes then: “github yesterday”, “recipes last week”." }),
-      el("label", { class: "row column" }, el("strong", { text: "Website shortcuts" }),
-        el("small", { class: "muted", text: "One per line: a keyword, then a site. Typing the keyword opens the site; with %s in the address, the words after it fill it in. Search engine keywords (like @wikipedia) and bookmark keywords work too." }),
-        shortcuts),
       el("div", { class: "row" }, restore)),
     card("Lima Search", addressRow, policyLinks([["Search and Commercial Data", "commercial-data"]]),
       el("div", { class: "row" },
@@ -922,7 +919,7 @@ function siteShortcutSettings() {
   };
   bridge.browser("browsingPrefs", {}).then(paint).catch(() => {});
   return el("div", {},
-    el("p", { class: "muted", text: "Type a shortcut in the address field or Lima Search and press Return to open its site." }),
+    el("p", { class: "muted", text: "Type a shortcut in the address field or Lima Search and press Return to open its site. Put %s in the address (en.wikipedia.org/wiki/%s) and the words you type after the shortcut fill it in." }),
     list,
     el("form", { class: "row", onsubmit: add }, word, address, el("button", { type: "submit" }, "Add")),
     message);

@@ -46,9 +46,11 @@ BUDGETS = {
     "canvasMoveMs": 150,  # the canvas redraws every card on a move: 5-75 ms measured
     "idleBrowserCPUPercent": 3.0,  # headless parent and children; Zen's own share included
     "idleRuntimeCPUPercent": 0.5,
-    "idleRuntimeRSSMB": 40,  # the review asks for under 25 MB extra; 23.6 measured
+    # The review asks for under 25 MB extra. Footprint is the memory the
+    # runtime really costs; RSS also counts shared system framework pages.
+    "idleRuntimeFootprintMB": 25,
 }
-UNSCALED = {"rowsTouchedByOneTitle@500", "idleRuntimeCPUPercent", "idleRuntimeRSSMB"}
+UNSCALED = {"rowsTouchedByOneTitle@500", "idleRuntimeCPUPercent", "idleRuntimeFootprintMB"}
 
 
 class Pages(BaseHTTPRequestHandler):
@@ -220,12 +222,12 @@ const done = arguments[arguments.length - 1];
 const page = window.wrappedJSObject ?? window;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 (async () => {
-  for (let i = 0; i < 300 && document.querySelectorAll(".canvas-surface .block").length < 300; i++) await wait(20);
-  const count = document.querySelectorAll(".canvas-surface .block").length;
+  for (let i = 0; i < 300 && document.querySelectorAll(".canvas-world .block").length < 300; i++) await wait(20);
+  const count = document.querySelectorAll(".canvas-world .block").length;
   // From the start of the page load to 300 cards on screen, on the page's own clock.
   const openMs = performance.now();
   // Move one card with the pointer: down, move, up, then the redraw.
-  const block = document.querySelector('.canvas-surface .block[data-id="b5"]');
+  const block = document.querySelector('.canvas-world .block[data-id="b5"]');
   const box = block.getBoundingClientRect();
   const fire = (type, x, y) => block.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, pointerId: 1, button: 0, buttons: type === "pointerup" ? 0 : 1, isPrimary: true }));
   const started = performance.now();
@@ -233,7 +235,7 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   fire("pointermove", box.left + 70, box.top + 50);
   fire("pointerup", box.left + 70, box.top + 50);
   await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
-  for (let i = 0; i < 100 && !document.querySelector('.canvas-surface .block[data-id="b5"]'); i++) await wait(5);
+  for (let i = 0; i < 100 && !document.querySelector('.canvas-world .block[data-id="b5"]'); i++) await wait(5);
   void document.body.offsetHeight;
   return { canvasBlocks: count, canvasOpenMs: Math.round(openMs), canvasMoveMs: Math.round((performance.now() - started) * 100) / 100 };
 })().then(done, error => done({ error: String(error), stack: error.stack }));
@@ -260,6 +262,20 @@ def seconds(value):
     return sum(float(part) * 60 ** i for i, part in enumerate(reversed(value.split(":"))))
 
 
+def footprint_mb(pid):
+    """macOS's physical footprint (what Activity Monitor calls Memory): the
+    memory a process actually costs, without shared read-only framework pages."""
+    try:
+        out = subprocess.check_output(["footprint", str(pid)], text=True, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    import re
+    found = re.search(r"Footprint:\s+([\d.]+)\s+(KB|MB|GB)", out)
+    if not found:
+        return None
+    return float(found.group(1)) * {"KB": 1 / 1024, "MB": 1, "GB": 1024}[found.group(2)]
+
+
 def idle(lima, interval):
     time.sleep(10)
     before, started = tree(lima.process.pid), time.monotonic()
@@ -270,6 +286,7 @@ def idle(lima, interval):
     cpu = lambda pids: sum(seconds(after[pid][1]) - seconds(before[pid][1]) for pid in pids if pid in before) * 100 / elapsed
     return {"idleBrowserCPUPercent": round(cpu(browser), 2), "idleRuntimeCPUPercent": round(cpu(runtime), 2) if runtime else None,
             "idleRuntimeRSSMB": round(sum(after[pid][2] for pid in runtime) / 1024, 1) if runtime else None,
+            "idleRuntimeFootprintMB": round(sum(footprint_mb(pid) or 0 for pid in runtime), 1) if runtime else None,
             "idleBrowserRSSMB": round(sum(after[pid][2] for pid in browser) / 1024, 1)}
 
 

@@ -268,8 +268,8 @@ export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, 
     keepers.add(keep.id);
     return rest.map(tab => take(tab, { action: "close", keepTabId: keep.id, reason: "The copy you used last stays open" }));
   }).map(change => {
-    // A web app that keeps its own state in this copy (where you were in
-    // it) is offered here, never closed by the broom's one click.
+    // A web app that kept its own state in this copy (where you were in
+    // it) says so in Review.
     const tab = tabs.find(item => item.id === change.tabId);
     return tab?.applicationState?.[0] ? { ...change, stateful: true, reason: `${change.reason}. This copy has its own place in the app` } : change;
   });
@@ -395,7 +395,9 @@ export function automaticChanges(tabs, options) {
   return analyze(tabs, { ...options, archive: false }).suggestions
     .filter(suggestion => ONE_CLICK.includes(suggestion.id))
     .flatMap(suggestion => suggestion.changes.map(change => ({ ...change, kind: suggestion.id })))
-    .filter(change => loose.has(change.tabId) && !change.stateful);
+    // A copy that kept its own place in a web app still closes: real sites
+    // keep per-tab state all the time, and Undo or Rewind brings it back.
+    .filter(change => loose.has(change.tabId));
 }
 
 /** Temporary groups left with nothing in them. `groups` are { id, label, size }. */

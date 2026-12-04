@@ -39,7 +39,7 @@ test("copies are the same page across anchors, redirect links and share paramete
   assert.equal(unwrapRedirect("https://example.com/url?q=https://a.com"), "https://example.com/url?q=https://a.com");
 });
 
-test("the broom closes copies in other containers never, and app copies with their own place only from Review", () => {
+test("the broom never closes a copy in another container, and closes app copies with their own place too", () => {
   const loose = (id, url, extra = {}) => tab(id, url, { temporary: true, ...extra });
   const tabs = [
     loose("work", "https://mail.google.com/mail/u/0/#inbox", { containerId: 1, lastAccessed: NOW - 1000 }),
@@ -49,7 +49,7 @@ test("the broom closes copies in other containers never, and app copies with the
     loose("doc-new", "https://docs.example.com/a#intro", { lastAccessed: NOW - 1000 }),
     loose("doc-old", "https://docs.example.com/a#usage"),
   ];
-  assert.deepEqual(automaticChanges(tabs, { now: NOW }).map(change => change.tabId), ["doc-old"]);
+  assert.deepEqual(automaticChanges(tabs, { now: NOW }).map(change => change.tabId).sort(), ["app-old", "doc-old"]);
   const review = analyze(tabs, { now: NOW }).suggestions.find(entry => entry.id === "duplicates").changes;
   assert.deepEqual(review.map(change => change.tabId).sort(), ["app-old", "doc-old"]);
   assert.match(review.find(change => change.tabId === "app-old").reason, /own place in the app/);
