@@ -40,6 +40,12 @@ public struct SearchDocument: Codable, Equatable, Sendable {
     var noteID: String? { source == "note" ? id : action.payload["noteId"] }
 }
 
+/// Why a result matched: your words, or only what they mean.
+public enum SearchMatch: String, Codable, Equatable, Sendable {
+    case words
+    case meaning
+}
+
 public struct SearchResult: Codable, Equatable, Sendable {
     public var key: String
     public var source: String
@@ -47,6 +53,8 @@ public struct SearchResult: Codable, Equatable, Sendable {
     public var subtitle: String
     public var score: Double
     public var learned: Double? = nil
+    /// Set for indexed results (notes, apps, files): words or meaning.
+    public var matched: SearchMatch? = nil
     public var action: SearchAction
 
     public init(key: String, source: String, title: String, subtitle: String, score: Double, action: SearchAction) {
@@ -146,6 +154,14 @@ public final class SearchIndex: @unchecked Sendable {
     /// reciprocal rank fusion, so a document both find comes first, and those
     /// only the fallbacks find score below every BM25 hit.
     public func query(_ text: String, sources: Set<String>? = nil, notes: Set<String>? = nil, limit: Int = 40) -> [(SearchDocument, Double)] {
+        queryMatches(text, sources: sources, notes: notes, limit: limit).map { ($0.0, $0.1) }
+    }
+
+    /// The same results as `query`, each with why it matched: `.words` when
+    /// your words (or their starts, or one slip) are in it, `.meaning` when
+    /// only the Mac's sentence model found it. Search shows the second as a
+    /// quiet "by meaning".
+    public func queryMatches(_ text: String, sources: Set<String>? = nil, notes: Set<String>? = nil, limit: Int = 40) -> [(SearchDocument, Double, SearchMatch)] {
         let terms = text.lowercased()
             .components(separatedBy: CharacterSet.alphanumerics.inverted)
             .filter { !$0.isEmpty }
@@ -183,17 +199,18 @@ public final class SearchIndex: @unchecked Sendable {
                 }
             }
         }
-        guard !inside.isEmpty || !slipped.isEmpty || !meaning.isEmpty else { return ranked }
+        guard !inside.isEmpty || !slipped.isEmpty || !meaning.isEmpty else { return ranked.map { ($0.0, $0.1, .words) } }
         let fused = Self.fuse([ranked.map(\.0), inside, slipped, meaning], k: 60)
         let floor = ranked.map(\.1).min() ?? 1
         let known = Dictionary(ranked.map { ($0.0.key, $0.1) }, uniquingKeysWith: { first, _ in first })
         let alike = Set(meaning.map(\.key))
+        let worded = Set((inside + slipped).map(\.key))
         return fused.prefix(limit * 3).map { document, score in
             // A word match keeps its BM25 relevance, a little higher when it
             // also means what you typed. Documents only the fallbacks or
             // meaning find rank below every word match, in fused order.
-            if let relevance = known[document.key] { return (document, alike.contains(document.key) ? relevance * 1.15 : relevance) }
-            return (document, min(floor, 1) * 0.5 * score * 60)
+            if let relevance = known[document.key] { return (document, alike.contains(document.key) ? relevance * 1.15 : relevance, .words) }
+            return (document, min(floor, 1) * 0.5 * score * 60, worded.contains(document.key) ? .words : .meaning)
         }
     }
 
