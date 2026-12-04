@@ -219,7 +219,7 @@ const BUILTINS = [
       }
     } },
   { id: "undo-cleanup", title: "Undo Last Cleanup or Clear All", description: "Bring back what the last Cleanup or Clear All changed, even after a restart",
-    icon: "undo", group: "Tabs", order: 2.5, aliases: ["restore cleared tabs", "undo clear all", "bring back cleared tabs"],
+    icon: "undo", group: "Tabs", order: 2.5, aliases: ["restore last clear all", "restore cleared tabs", "undo clear all", "bring back cleared tabs"],
     available: ctx => !ctx?.isPrivate,
     run: ctx => ctx.win.limaUndoLastCleanup ? void ctx.win.limaUndoLastCleanup() : { notice: "Open a Lima window first." } },
   { id: "cleanup", title: "Clean Up Tabs", description: "Close duplicates and group related temporary tabs", icon: "broom", group: "Tabs", order: 3,
