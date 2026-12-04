@@ -2,10 +2,10 @@
 """Apple Shortcuts actions run through Lima's helper like a Shortcut would.
 
 Checks the packaged helper carries the App Intents metadata Shortcuts reads
-(eight actions, Lima's name and icon), then runs each action through
+(ten actions, Lima's name and icon), then runs each action through
 `lima-helper.app/.../lima-host shortcut`, the same code path the App Intents
 use (runtime origin `shortcuts`), against a running Lima: open an address,
-list and open a folder, save a note and find it, save the page, Clean Up,
+list and open a folder, save a note, find it, add to it and open it, save the page, Clean Up,
 Clear All and run an automation. Running a real Shortcut needs a person
 (Shortcuts.app has to import it); see docs/roadmap/roadmap-status.md.
 
@@ -61,7 +61,7 @@ def main(app):
         problems.append(f"the helper should carry Lima's name and icon: {info}")
     metadata = helper / "Contents/Resources/Metadata.appintents/extract.actionsdata"
     actions = sorted(json.loads(metadata.read_text())["actions"]) if metadata.exists() else []
-    expected = ["CleanUpTabsIntent", "ClearAllTabsIntent", "NewNoteIntent", "OpenAddressIntent", "OpenFolderIntent",
+    expected = ["AppendToNoteIntent", "CleanUpTabsIntent", "ClearAllTabsIntent", "FindNotesIntent", "NewNoteIntent", "OpenAddressIntent", "OpenFolderIntent",
                 "RunAutomationIntent", "SavePageIntent", "SearchNotesIntent"]
     if actions != expected:
         problems.append(f"App Intents metadata: {actions}")
@@ -89,6 +89,11 @@ def main(app):
             state = lima.run(STATE)
             results["newNote"] = shortcut("newNote", {"text": "Shortcut note body\nwith a second line", "title": "From Shortcuts"})
             results["searchNotes"] = shortcut("searchNotes", {"query": "Shortcut note body"})
+            results["findNotes"] = shortcut("notes", {"query": "From Shortcuts"})
+            note_id = results["findNotes"][1].split("\t")[0] if "\t" in results["findNotes"][1] else ""
+            results["appendNote"] = shortcut("appendNote", {"id": note_id, "text": "Added by a Shortcut"})
+            results["openNote"] = shortcut("openNote", {"id": note_id})
+            opened = lima.run(STATE)
             results["automations"] = shortcut("automations")
             results["runAutomation"] = shortcut("runAutomation", {"name": "open example"})
             results["savePage"] = shortcut("savePage")
@@ -111,6 +116,12 @@ def main(app):
                 problems.append(f"newNote: {results['newNote']}")
             if results["searchNotes"][0] or "# From Shortcuts" not in results["searchNotes"][1]:
                 problems.append(f"searchNotes: {results['searchNotes']}")
+            if results["findNotes"][0] or not note_id or "From Shortcuts" not in results["findNotes"][1]:
+                problems.append(f"findNotes: {results['findNotes']}")
+            if results["appendNote"][0] or "Added to “From Shortcuts”" not in results["appendNote"][1]:
+                problems.append(f"appendNote: {results['appendNote']}")
+            if results["openNote"][0] or opened["selected"] != f"about:lima?note={note_id}":
+                problems.append(f"openNote: {results['openNote']} {opened['selected']}")
             if results["automations"][0] or "Open Example" not in results["automations"][1]:
                 problems.append(f"automations: {results['automations']}")
             if results["runAutomation"][0] or "https://example.org/automation" not in after["urls"] and "https://example.org/automation" not in json.dumps(after):
@@ -127,7 +138,7 @@ def main(app):
                 lima.shut_down()
     if problems:
         raise RuntimeError("\n".join(problems))
-    print("Shortcuts: the helper carries 8 actions with Lima's name and icon, and each ran in Lima through the shortcuts origin.")
+    print("Shortcuts: the helper carries 10 actions with Lima's name and icon, and each ran in Lima through the shortcuts origin.")
 
 
 if __name__ == "__main__":
