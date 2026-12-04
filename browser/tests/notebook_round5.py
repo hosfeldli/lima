@@ -5,7 +5,8 @@ A PDF attachment shows its pages inline (Gecko's PDF viewer in a frame,
 nothing downloaded); [[ suggestions show the folder of a title several
 notes share and link to that one; the table formula builder writes a cell's
 formula from buttons and previews it; editing one cell recalculates only
-the cells that use it.
+the cells that use it. A Notebook of 2,000 notes opens within budget, rows
+off screen skip layout, and a note saved elsewhere changes only its own row.
 
   python3 browser/tests/notebook_round5.py build/Lima.app [screenshot-dir]
 """
@@ -146,6 +147,56 @@ def table_builder(session, failures, results):
     check(sorted(built["shown"]) == ["3", "3"], f"both totals show: {built['shown']}", failures)
 
 
+def long_list(session, failures, results):
+    print("Long Notebook list")
+    made = session.chrome("""
+      const start = Date.now();
+      for (let i = 0; i < 2000; i += 50) {
+        await Promise.all(Array.from({ length: 50 }, (_, j) => LimaBridge.request("notes.create", { title: `Bulk ${i + j}`, markdown: `Body of note ${i + j}` })));
+      }
+      const one = await LimaBridge.request("notes.create", { title: "Watched", markdown: "before" });
+      return { id: one.id, ms: Date.now() - start };
+    """)
+    session.send("Marionette:SetContext", {"value": "content"})
+    session.send("WebDriver:Navigate", {"url": "about:lima?view=notes"})
+    shown = session.content("""
+      const start = performance.now();
+      for (let i = 0; i < 300 && document.querySelectorAll(".notes-index .folder .list > li[data-note-id]").length < 2000; i++) await wait(50);
+      const rows = document.querySelectorAll(".notes-index .folder .list > li[data-note-id]");
+      const ready = performance.now() - start;
+      // Scrolling to the end and back stays smooth: off-screen rows skip layout.
+      const t = performance.now();
+      document.scrollingElement.scrollTop = 1e9; document.body.getBoundingClientRect();
+      document.scrollingElement.scrollTop = 0; document.body.getBoundingClientRect();
+      return { rows: rows.length, readyMs: Math.round(ready), scrollMs: Math.round(performance.now() - t),
+        skipped: getComputedStyle(rows[rows.length - 1]).contentVisibility };
+    """)
+    # Opened again, once the new notes have settled: the time you'd see.
+    session.send("WebDriver:Navigate", {"url": "about:lima?view=notes"})
+    again = session.content("""
+      const start = performance.now();
+      for (let i = 0; i < 300 && document.querySelectorAll(".notes-index .folder .list > li[data-note-id]").length < 2000; i++) await wait(20);
+      return Math.round(performance.now() - start);
+    """)
+    shown["reopenMs"] = again
+    results["long_list"] = {"created": made["ms"], **shown}
+    check(again < 1500, f"2,000 notes list within 1.5 s: {again} ms", failures)
+    check(shown["rows"] >= 2001, f"all the notes are listed: {shown}", failures)
+    check(shown["skipped"] == "auto", f"rows off screen skip layout: {shown}", failures)
+    check(shown["scrollMs"] < 500, f"scrolling the whole list is quick: {shown}", failures)
+    session.content("const row = document.querySelector(`li[data-note-id='${args.id}']`); row.limaMarker = 1; window.__listMarker = document.querySelector('.notes-index .folder'); return true;", id=made["id"])
+    session.chrome('await LimaBridge.request("notes.apply", { id: args.id, edits: [{ setMarkdown: { _0: "after the change" } }], author: "user" }); return true;', id=made["id"])
+    patched = session.content("""
+      await wait(600);
+      const row = document.querySelector(`li[data-note-id='${args.id}']`);
+      return { same: row?.limaMarker === 1, sameList: document.querySelector('.notes-index .folder') === window.__listMarker,
+        title: row?.querySelector("strong")?.textContent, excerpt: row?.querySelector(".grow > .muted")?.textContent };
+    """, id=made["id"])
+    results["row_update"] = patched
+    check(patched["same"] and patched["sameList"], f"a saved note updates its own row, not the whole list: {patched}", failures)
+    check(patched["title"] == "Watched" and patched["excerpt"] == "after the change", f"the row shows the change: {patched}", failures)
+
+
 def main(app, shots=None):
     failures, results = [], {}
     with tempfile.TemporaryDirectory(prefix="lima-round5-", dir="/tmp") as folder:
@@ -153,7 +204,7 @@ def main(app, shots=None):
         try:
             lima.start()
             session = Session(lima)
-            for step in (lambda s, f, r: pdf_preview(s, f, r, shots), duplicate_links, table_builder):
+            for step in (lambda s, f, r: pdf_preview(s, f, r, shots), duplicate_links, table_builder, long_list):
                 try:
                     step(session, failures, results)
                 except Exception as error:
@@ -167,7 +218,7 @@ def main(app, shots=None):
         for failure in failures:
             print("FAIL", failure)
         raise SystemExit(f"{len(failures)} check(s) failed")
-    print("Notebook round 5: PDF previews, [[ folders, the table formula builder and recalculation passed.")
+    print("Notebook round 5: PDF previews, [[ folders, the table formula builder, recalculation and the long list passed.")
 
 
 if __name__ == "__main__":
