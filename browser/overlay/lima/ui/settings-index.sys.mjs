@@ -42,6 +42,8 @@ export const SETTINGS = [
     pref: "lima.youtube.hideShorts", type: "bool", default: true, aliases: ["shorts", "youtube"] },
   { id: "glance-links", title: "Preview Links with ⌥-Click", description: "⌥-click links from search results and link lists to preview them",
     section: "browsing", pref: "lima.glance.linkLists", type: "bool", default: false, aliases: ["glance", "option click", "alt click", "link preview", "peek"] },
+  { id: "handoff", title: "Handoff", description: "Let your iPhone and iPad pick up the page you're on",
+    section: "browsing", pref: "lima.handoff.enabled", type: "bool", default: false, aliases: ["continuity", "iphone", "ipad", "continue on", "other devices"] },
   { id: "cleanup-similar", title: "Group Tabs by Meaning", description: "Cleanup uses your Mac's on-device language model to group related tabs",
     section: "organization", pref: "lima.cleanup.similar", type: "bool", default: true, aliases: ["cleanup", "broom", "group tabs", "machine learning", "on-device"] },
   { id: "clear-all-keep-typed", title: "Keep Typed Pages When Clearing", description: "Clear All leaves pages you've typed into open",

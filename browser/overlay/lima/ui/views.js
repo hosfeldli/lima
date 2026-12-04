@@ -98,7 +98,9 @@ export async function renderIntegrations(app, section) {
       card("Links from other apps", miniSettings()),
       card("Passwords", passwordSettings(), browserPreferences("Browser passwords and autofill", "privacy")),
       advanced("Advanced", card("Links", browsingToggle("glanceLinks", "⌥-click links from search results and link lists to preview them", false),
-        browsingToggle("glancePopups", "Open pop-ups and new-window links in Glance", true))),
+        browsingToggle("glancePopups", "Open pop-ups and new-window links in Glance", true)),
+        card("Handoff", browsingToggle("handoff", "Let your iPhone and iPad pick up the page you're on", false),
+          el("p", { class: "muted", text: "While you're in Lima, your other Apple devices can open the page in Safari from their app switcher. Never for private windows. Needs Handoff on in System Settings → General → AirDrop & Handoff." }))),
     ],
     organization: () => [
       card("Tab organization", link("Review Cleanup", "about:lima?view=cleanup"),

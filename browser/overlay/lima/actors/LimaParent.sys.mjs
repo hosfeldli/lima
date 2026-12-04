@@ -372,7 +372,7 @@ export class LimaParent extends JSWindowActorParent {
           // Appearance → Advanced and Browsing → Advanced.
           tintToolbar: ["lima.toolbar.tint", true], glanceLinks: ["lima.glance.linkLists", false],
           glancePopups: ["lima.glance.popups", true], cleanupSimilar: ["lima.cleanup.similar", true],
-          clearAllKeepTyped: ["lima.clearAll.keepTyped", false],
+          clearAllKeepTyped: ["lima.clearAll.keepTyped", false], handoff: ["lima.handoff.enabled", false],
           // General: Zen's own "continue where you left off" (off in Zen, so Lima opens on a new tab).
           continueWhereLeftOff: ["zen.workspaces.continue-where-left-off", false] };
         const { key, value } = payload ?? {};
