@@ -286,21 +286,26 @@ SETTINGS = r"""
 const done = arguments[arguments.length - 1];
 (async () => {
   for (let i = 0; i < 80; i++) {
-    const other = document.querySelector(".mcp-access details.mcp-other");
-    if (other) {
-      if (document.querySelector(".mcp-access").textContent.includes("[object")) return "a list rendered as text";
+    const installs = [...document.querySelectorAll("[data-install]")];
+    if (installs.length === 5) {
+      const pane = document.querySelector(".settings-pane:not([hidden])");
+      if (pane.textContent.includes("[object")) return "a list rendered as text";
       if ([...document.querySelectorAll(".mcp-apps > *")].some(node => node.localName !== "li")) return "the app list holds only rows";
       if (document.querySelector(".mcp-connections, select[aria-label='Transport']")) return "the form for other MCP servers is gone";
-      const buttons = [...document.querySelectorAll(".mcp-apps button[data-client]")].map(button => button.textContent);
-      const copy = [...other.querySelectorAll("button")].some(button => button.textContent === "Copy Configuration");
-      const config = JSON.parse(other.querySelector("pre").textContent);
+      // Apps on this (scratch) Mac get Install; the others say they're missing.
+      const state = Object.fromEntries(installs.map(node => [node.dataset.install, node.localName === "button" ? "install" : node.classList.contains("installed") ? "installed" : "missing"]));
       const app = [...document.querySelectorAll(".mcp-app")].find(row => row.textContent.includes(arguments[0]));
-      if (!app || !/Connected/.test(app.textContent)) return "the signed-off app shows as connected: " + app?.textContent;
-      return copy && config.mcpServers.lima.args[0] === "mcp" && buttons.every(text => /^(Connect…|Disconnect)$/.test(text)) ? { buttons } : "setup";
+      if (!app || !/Connected now|Last used/.test(app.textContent)) return "the app shows as connected: " + app?.textContent;
+      // Copy setup for another app shows the configuration.
+      [...document.querySelectorAll("button.link")].find(button => button.textContent === "Copy setup for another app").click();
+      await new Promise(resolve => setTimeout(resolve, 100));
+      const config = JSON.parse(document.querySelector(".mcp-install-result pre").textContent);
+      if (config.mcpServers.lima.args[0] !== "mcp") return "setup";
+      return { installs: state };
     }
     await new Promise(resolve => setTimeout(resolve, 100));
   }
-  return "no setup section";
+  return "no install row";
 })().then(done, error => done(String(error)));
 """
 
@@ -383,11 +388,10 @@ def screenshots(lima, folder, board=None):
         run_script(lima.send, "content", """
           const done = arguments[arguments.length - 1];
           (async () => {
-            for (let i = 0; i < 80 && !document.querySelector(".mcp-other"); i++) await new Promise(r => setTimeout(r, 100));
-            const first = [...document.querySelectorAll(".mcp-apps button[data-client]")].find(button => button.textContent === "Connect…");
-            first?.click();
+            for (let i = 0; i < 80 && !document.querySelector(".mcp-app"); i++) await new Promise(r => setTimeout(r, 100));
+            document.querySelector(".mcp-app .mcp-app-main")?.click();
             await new Promise(r => setTimeout(r, 600));
-            (document.querySelector(".mcp-client-panel:not([hidden])") ?? document.querySelector(".mcp-access"))?.scrollIntoView({ block: "center" });
+            document.querySelector(".settings-content").scrollTop = 0;
             done(true);
           })();
         """)
@@ -430,16 +434,10 @@ def main(app):
             # Utilities need no sheet.
             assert client.ok("utils_calculate", input="6*7")["content"][0]["text"] == "42"
 
-            # One sign-off for the app, listing what it can and can never do.
-            answer_next_sheet(lima, "confirm")
+            # The switch covers every app: nothing asks, whoever started lima-host.
+            answer_next_sheet(lima, "deny")
             listed = structured(client, catalog, "tabs_list", limit=4)
-            sheet = last_sheet(lima)
-            assert sheet["text"].startswith(f"{APP} wants to use Lima.") and "It will be able to:" in sheet["text"], sheet
-            assert "passwords" in sheet["text"] and "private windows" in sheet["text"], sheet
-            # The test's Python started lima-host mcp: Allow when it carries a
-            # Developer ID (any team counts for an app Lima doesn't know), else
-            # for this session only (MCPCaller).
-            assert sheet["buttons"] in (["Allow", "Don’t Allow"], ["Allow This Session", "Don’t Allow"]), sheet
+            assert last_sheet(lima) is None, "a sheet appeared"
             # Lists page with a cursor; ids are stable and complete.
             total, seen, cursor = listed["total"], [tab["id"] for tab in listed["tabs"]], listed["nextCursor"]
             assert total >= 11 and len(seen) == 4 and cursor, listed
@@ -455,7 +453,7 @@ def main(app):
             assert [tab["id"] for tab in found] == [by_url[base + "page3"]], found
             assert "without a cursor" in error_text(client.call("tabs_list", cursor="9999"))
 
-            # After the sign-off nothing asks: the active page, other sites, notes.
+            # Nothing asks: the active page, other sites, notes.
             context = structured(client, catalog, "browser_context")
             assert context["activeTab"]["url"] == base + "page0" and context["tabCount"] == total, context
 
@@ -481,12 +479,13 @@ def main(app):
             found = structured(client, catalog, "page_find", tab=article_tab, query="NEEDLE of the compass")
             assert found["total"] == NEEDLES and all("needle" in match["snippet"].lower() for match in found["matches"]), found
 
-            # Another app hasn't been signed off. A refusal is a readable tool
-            # error, not a protocol error.
+            # Another app works at once too. Limited under Advanced, a refusal is
+            # a readable tool error, not a protocol error.
             other = Client(lima, title="Other App")
-            answer_next_sheet(lima, "deny")
+            assert structured(other, catalog, "folders_list") is not None
+            bridge(lima, "mcp.access.applyKinds", {"id": "other-app", "preset": "notes"})
             refused = error_text(other.call("folders_list"))
-            assert refused.startswith("Not allowed: The user didn't allow you to use Lima."), refused
+            assert refused.startswith("Not allowed: The user limited what Other App may do in Lima"), refused
 
             # Hard denials hold, whatever is granted.
             assert "Lima settings" in error_text(client.call("page_read", tab=by_url["about:preferences"]))
@@ -510,7 +509,6 @@ def main(app):
             assert content["mimeType"] == "application/json" and json.loads(content["text"])["total"] == total + 1
             page = client.request("resources/read", {"uri": "lima://page/current"})["result"]["contents"][0]
             assert page["mimeType"] == "text/markdown" and "## Chapter 2" in page["text"], page["text"][:200]
-            answer_next_sheet(lima, "deny")
             denied = other.request("resources/read", {"uri": "lima://folders"})
             assert "Not allowed" in denied["error"]["message"], denied
             other.close()
@@ -607,8 +605,8 @@ def main(app):
             client.close()
             client = None
             print("MCP server: initialize and versions, tool schemas and annotations, structured results, pagination, "
-                  "chunked page reading, find, one sign-off, refusals and hard denials, resources, prompts, timeline, "
-                  "working minimized, a 16-item canvas rendered in the Notebook, and one-click Connect passed.")
+                  "chunked page reading, find, no sheets, limits and hard denials, resources, prompts, timeline, "
+                  "working minimized, a 16-item canvas rendered in the Notebook, and one-click Install passed.")
         finally:
             if client:
                 client.process.kill()

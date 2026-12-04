@@ -72,7 +72,6 @@ private func openRuntime(_ dir: URL) async throws -> Runtime {
     let refused = await app.tool("notes_search", ["query": .string("anything")])
     #expect(refused.error?.code == .notAuthorized && refused.error?.message.contains("locked") == true)
     _ = await call(runtime, "security.lock.verify", ["pin": .string("8080")])
-    let (allowed, sheet) = try await answering(runtime, "once") { await app.tool("notes_search", ["query": .string("anything")]) }
-    #expect(sheet != nil)
-    #expect(allowed.error?.message.contains("locked") != true)
+    let allowed = await app.tool("notes_search", ["query": .string("anything")])
+    #expect(allowed.ok, "unlocked, the app goes on without asking")
 }

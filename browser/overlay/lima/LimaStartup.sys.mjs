@@ -15,7 +15,6 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
   migrateWorkspaceFolders: "resource://lima/LimaWorkspaceMigration.sys.mjs",
   startBrowserRequests: "resource://lima/LimaBrowserRequests.sys.mjs",
-  LimaMCPApprovals: "resource://lima/LimaMCPApprovals.sys.mjs",
   LimaUpdates: "resource://lima/LimaUpdates.sys.mjs",
   LimaRetiredFeatures: "resource://lima/LimaRetiredFeatures.sys.mjs",
   LimaAppLock: "resource://lima/LimaAppLock.sys.mjs",
@@ -209,7 +208,6 @@ export const LimaStartup = {
         await lazy.LimaAppLock.sync().catch(error => log(`app lock: ${error.message ?? error}`));
         await lazy.LimaNotesBookmarks.start();
         lazy.startBrowserRequests();
-        lazy.LimaMCPApprovals.start();
         lazy.LimaUpdates.start().catch(error => log(`updates unavailable: ${error}`));
         lazy.LimaRetiredFeatures.start(win).catch(error => log(`retired feature notices: ${error}`));
       } catch (error) {

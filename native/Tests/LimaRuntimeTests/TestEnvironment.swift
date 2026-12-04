@@ -31,26 +31,12 @@ func call(_ runtime: Runtime, _ method: String, _ params: [String: JSONValue] = 
                          context: CallContext(client: nil, origin: origin, session: session))
 }
 
-/// Runs a call that may stop at a permission sheet, answers the first sheet
-/// with `choice` (once, scope or deny), and returns the call's result with
-/// the sheet that was shown (nil if none was).
+/// Runs an app's call. Since the one switch nothing asks, so there is never
+/// a sheet: the second value is always nil, and tests that expected one now
+/// check that none appeared. `choice` and `remember` are ignored.
 func answering(_ runtime: Runtime, _ choice: String, remember: Bool = false,
                _ body: @escaping @Sendable () async -> BridgeResponse) async throws -> (BridgeResponse, JSONValue?) {
-    let finished = MCPServer.Locked(false)
-    let task = Task {
-        let response = await body()
-        finished.value = true
-        return response
-    }
-    var prompt: JSONValue?
-    for _ in 0..<100 where !finished.value {
-        if let first = await runtime.mcpApprovals.list().first { prompt = first; break }
-        try await Task.sleep(for: .milliseconds(20))
-    }
-    if let id = prompt?["id"]?.stringValue {
-        await runtime.mcpApprovals.reply(runtime, id: id, choice: choice, remember: remember)
-    }
-    return (await task.value, prompt)
+    (await body(), nil)
 }
 
 /// An app connected to Lima: its session is attached and its calls go
@@ -64,8 +50,8 @@ struct TestApp: Sendable {
         MCPCallerIdentity(path: path, identifier: "com.example.test", team: team)
     }
 
-    /// `caller` is the program that started `lima-host mcp`: by default one
-    /// Lima verifies, so the app's lasting sign-off applies.
+    /// `caller` is the program that started `lima-host mcp`, shown under
+    /// Advanced; it no longer decides anything.
     static func connect(_ runtime: Runtime, name: String = "Test Client", caller: MCPCallerIdentity? = signed()) async throws -> TestApp {
         let session = UUID().uuidString
         try await runtime.mcpAccess.attach(nil, session: session, name: name, caller: { caller })
@@ -76,7 +62,7 @@ struct TestApp: Sendable {
         await call(runtime, "mcp.tool", ["name": .string(name), "arguments": .object(arguments)], origin: .mcp, session: session)
     }
 
-    /// A call that must not ask: fails the test if a sheet appears.
+    /// A call; nothing asks since the one switch.
     func quiet(_ name: String, _ arguments: [String: JSONValue] = [:]) async throws -> (BridgeResponse, JSONValue?) {
         try await answering(runtime, "deny") { await tool(name, arguments) }
     }

@@ -69,8 +69,7 @@ public final class Runtime: @unchecked Sendable {
     public let learning: LearningEngine
     public let capabilities: CapabilityRegistry
     let browserCalls = BrowserCalls()
-    let mcpApprovals = MCPApprovals()
-    /// Apps connected to Lima: connections, grants and their activity.
+    /// Apps connected to Lima: connections, limits and their activity.
     let mcpAccess: MCPAccess
     /// Rate limits and idempotent replays for connected apps' calls.
     let mcpGuards = MCPGuards()
@@ -138,7 +137,6 @@ public final class Runtime: @unchecked Sendable {
         registerSearch()
         registerSystem()
         registerMCPConnections()
-        registerMCPApprovals()
         registerMCPTools()
         registerMCPAccess()
         registerGoogleTokens()

@@ -1,5 +1,6 @@
 /* Settings → Sidebar cards. The browser validates and persists the values. */
 import { bridge, el } from "./lib.js";
+import { appearanceChanged } from "./settings-preview.js";
 
 export function sidebarFeatureCards() {
   const status = el("p", { class: "muted", role: "status", hidden: true });
@@ -25,6 +26,9 @@ export function sidebarFeatureCards() {
   const writeValue = (control, value) => {
     if (control.type === "checkbox") control.checked = value === true;
     else control.value = value;
+    // The preview at the top of Appearance follows along.
+    const key = Object.keys(controls).find(name => controls[name] === control);
+    if (key) appearanceChanged({ [key]: control.type === "checkbox" ? control.checked : control.value });
   };
   for (const [key, control] of Object.entries(controls)) {
     control.addEventListener("change", async () => {

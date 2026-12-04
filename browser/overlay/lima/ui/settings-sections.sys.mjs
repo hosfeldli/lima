@@ -10,3 +10,9 @@ export const SETTINGS_SECTIONS = [
   ["data", "Data & Backup", "import export data backup verify restore delete data recovery recovery key storage encrypted notes bookmarks clipboard history automation history caches"],
   ["about", "About Lima", "version license release help support diagnostics camera microphone crash report"],
 ];
+
+/* The left rail's icon for each group, from icons.json. */
+export const SETTINGS_ICONS = {
+  general: "sliders", appearance: "sun", browsing: "globe", organization: "broom", notes: "notebook", shortcuts: "keyboard",
+  integrations: "integrations", privacy: "lock", data: "archive", about: "lima",
+};

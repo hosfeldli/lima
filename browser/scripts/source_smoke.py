@@ -1288,7 +1288,7 @@ def verify_settings(send):
         search.dispatchEvent(new Event("input", { bubbles: true }));
         const results = [...document.querySelectorAll(".settings-pane:not([hidden])")].map(pane => pane.getAttribute("aria-label"));
         nav().find(button => button.textContent === "Integrations").click();
-        const mcp = () => [...document.querySelectorAll(".settings-pane:not([hidden]) label")].find(label => label.textContent.includes("Let apps connect to Lima"));
+        const mcp = () => [...document.querySelectorAll(".settings-pane:not([hidden]) label")].find(label => label.textContent.includes("Let AI apps use Lima"));
         for (let i = 0; i < 50 && !mcp(); i++) await wait(100);
         const off = mcp()?.querySelector("input")?.checked === false;
         return JSON.stringify(names) === JSON.stringify(expected) && active === "Appearance" &&

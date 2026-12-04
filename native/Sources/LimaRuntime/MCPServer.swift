@@ -93,8 +93,8 @@ public enum MCPServer {
     """
 
     /// Apps Lima connects with one click run `lima-host mcp --app <id>`, so
-    /// the sign-off given in Settings belongs to that app whatever name its
-    /// MCP client reports.
+    /// Settings lists (and blocks or limits) that app whatever name its MCP
+    /// client reports.
     static let knownApps = ["claude-desktop": "Claude Desktop", "claude-code": "Claude Code", "codex": "Codex",
                             "opencode": "OpenCode", "cursor": "Cursor"]
 

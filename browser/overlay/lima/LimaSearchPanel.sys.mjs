@@ -1244,7 +1244,7 @@ class Panel {
     const ctx = this.commandContext();
     if (command.setting) {
       this.close({ restoreFocus: false });
-      return lazy.LimaTabs.openOrFocus(this.win, `about:lima?view=integrations&section=${command.setting.section}`);
+      return lazy.LimaTabs.openOrFocus(this.win, `about:lima?view=integrations&section=${command.setting.section}&setting=${encodeURIComponent(command.setting.id)}`);
     }
     if (!command.openFull) return command.form ? this.runCommand(command) : null;
     this.close({ restoreFocus: false });

@@ -17,8 +17,8 @@ const ALLOWED_PREFIXES = [
   "storage.", "capabilities.", "pages.",
 ];
 const ALLOWED_METHODS = new Set(["auth.approve", "auth.evaluate", "system.openApp", "host.hello", "legacy.revealStudio"]);
-const PERSONAL_METHODS = new Set(["mcp.external", "mcp.access.connections", "mcp.access.setEnabled", "mcp.access.grants",
-  "mcp.access.revokeGrant", "mcp.access.activity", "mcp.access.undo", "mcp.access.signOff", "mcp.access.signOffText",
+const PERSONAL_METHODS = new Set(["mcp.external", "mcp.access.connections", "mcp.access.setEnabled", "mcp.access.disconnect",
+  "mcp.access.activity", "mcp.access.undo", "mcp.access.disclaimer",
   "mcp.access.presets", "mcp.access.savePreset", "mcp.access.deletePreset", "mcp.access.applyKinds", "mcp.connection.signIn", "mcp.connection.finishSignIn", "mcp.connection.signOut",
   "mcp.connection.list", "mcp.connection.add", "mcp.connection.remove", "mcp.connection.inspect", "mcp.connection.tool",
   "mcp.connection.resource", "mcp.connection.cancel", "mcp.connection.pin", "mcp.connection.diagnose", "clipboard.settings", "clipboard.clear", "shortcuts.extract", "shortcuts.search", "shortcuts.quickNote", "shortcuts.status",
@@ -211,8 +211,8 @@ export class LimaParent extends JSWindowActorParent {
         const { LimaMCPSetup } = ChromeUtils.importESModule("resource://lima/LimaMCPSetup.sys.mjs");
         return LimaMCPSetup.hostPath();
       }
-      // Connecting an AI app to Lima, from Settings → Integrations only:
-      // what's installed, what would change, Connect and Disconnect.
+      // Installing Lima in an AI app, from Settings → Integrations only:
+      // what's installed, what would change, Install and Disconnect.
       case "mcpSetupDetect":
       case "mcpSetupPreview":
       case "mcpSetupInstall":

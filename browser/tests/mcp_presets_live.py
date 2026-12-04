@@ -19,7 +19,7 @@ import threading
 import time
 
 from lima_fixture import Lima, run_script
-from mcp_access import Pages, bridge, open_pages
+from mcp_access import Pages, Socket, bridge, open_pages
 
 APP = "Preset App"
 
@@ -54,10 +54,13 @@ const [name, choose] = arguments;
     for (let i = 0; i < 100; i++) { const value = query(); if (value) return value; await new Promise(r => setTimeout(r, 100)); }
     return null;
   };
-  const row = () => [...document.querySelectorAll(".mcp-app")].find(item => item.textContent.includes(name));
-  if (!await until(row)) return "no app row";
-  const panel = await until(() => row().querySelector(".mcp-kinds-panel"));
-  if (!panel) return "no What it may do panel";
+  // Limits live under Advanced, one panel per connected app.
+  const advanced = await until(() => document.querySelector("details.mcp-advanced"));
+  if (!advanced) return "no Advanced";
+  advanced.open = true;
+  const row = () => [...document.querySelectorAll(".mcp-advanced .mcp-kinds-panel")].find(item => item.querySelector("summary")?.textContent === name);
+  const panel = await until(row);
+  if (!panel) return "no limits panel";
   panel.open = true;
   const select = panel.querySelector("select");
   if (choose) {
@@ -65,11 +68,11 @@ const [name, choose] = arguments;
     select.dispatchEvent(new Event("change"));
     // Settings redraws the row once the preset is saved.
     const applied = await until(() => {
-      const now = row()?.querySelector(".mcp-kinds-panel");
+      const now = row();
       return now && now !== panel && now.querySelector("select").value === choose && now;
     });
     if (!applied) return "preset didn't apply";
-    const fresh = row().querySelector(".mcp-kinds-panel");
+    const fresh = row();
     fresh.open = true;
     fresh.scrollIntoView({ block: "center" });
     const boxes = [...fresh.querySelectorAll("input[type=checkbox]")];
@@ -147,10 +150,11 @@ def main(app):
                     shoot(lima, shots, f"mcp-live-block-{value}")
                 theme(lima, "light")
 
-            # Presets: sign off an app, then make it read-only from Settings.
+            # Presets: an app connects, then is limited to read-only under Advanced.
             lima.send("Marionette:SetContext", {"value": "chrome"})
             assert bridge(lima, "mcp.external", {"enabled": True}) is True
-            bridge(lima, "mcp.access.signOff", {"id": "preset-app", "name": APP})
+            sock = Socket(str(Path(folder) / "runtime/run/runtime.sock"))
+            assert sock.send("host.identify", origin="mcp", client=APP)["ok"]
             lima.send("Marionette:SetContext", {"value": "content"})
             lima.send("WebDriver:Navigate", {"url": "about:lima?view=integrations&section=integrations"})
             shown = run_script(lima.send, "content", PANEL, [APP, None])
@@ -169,6 +173,7 @@ def main(app):
                     run_script(lima.send, "content", PANEL, [APP, "read-only"])
                     shoot(lima, shots, f"mcp-presets-{value}")
                 theme(lima, "light")
+            sock.close()
             print("Lima data blocks refresh only on Refresh, read-only capabilities, and app presets in Settings passed.")
         finally:
             if getattr(lima, "process", None) is not None:

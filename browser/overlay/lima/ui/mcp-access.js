@@ -1,266 +1,337 @@
-import { bridge, call, el, errorText, onEvent, relativeTime } from "./lib.js";
-/* Apps that connect to Lima (Lima as an MCP server): the one place for
- * connected apps. The switch that lets apps in; every AI app found on this
- * Mac with Connect (one sign-off, then Lima adds itself to the app's MCP
- * settings) and Disconnect; each app's on/off switch, what it may read and
- * create (a preset or your own choice) and 30-day activity with filters and
- * Undo; and, in Privacy & Security, everything apps were allowed.
+import { bridge, call, el, errorText, icon, onEvent } from "./lib.js";
+import { expand, reconcile, refresh } from "./settings-motion.js";
+import { appLine, CHANGES, groupByDay, INSTALLABLE, monogram } from "./mcp-activity.sys.mjs";
+/* Settings → Integrations, for AI apps (Lima as an MCP server). Three parts,
+ * top to bottom, and Advanced below them:
  *
- * Apps only read and create: they never open, close or move tabs, organize
- * folders, run Cleanup, Clear All or automations, or change settings. */
+ * 1. The switch, "Let AI apps use Lima", off by default. Turning it on shows
+ *    one disclaimer (what any app can do, what none can ever do) with one
+ *    button, Turn On. "What apps can do" opens it again.
+ * 2. Connected apps: one row each (icon, name, "Last used 2 min ago",
+ *    Disconnect); clicking a row expands its last 10 actions in place, with
+ *    Block. Below them, one-click Install for Claude Desktop, Claude Code,
+ *    Codex, OpenCode and Cursor, and "Copy setup for another app".
+ * 3. Activity: every app's calls for 30 days, grouped by day, with filter
+ *    chips (an app, Read, Created, Edited) and Undo on each change.
+ *
+ * Advanced holds per-app limits and presets, who signed each app's program,
+ * and connections Lima made to other MCP servers before 6.1.
+ *
+ * Apps only read and create: they never control the browser, reach files,
+ * passwords, cookies or private windows, whatever is chosen here. */
 
-const RESULTS = { done: "Done", denied: "Not allowed", failed: "Failed" };
-const KINDS = { read: "Read", create: "Create", removed: "No longer offered" };
-const DAY = 86_400_000;
-const DURATIONS = { session: "Until it disconnects", always: "Until you turn it off" };
+const RESULTS = { denied: "Not allowed", failed: "Failed" };
 const home = path => String(path ?? "").replace(/^\/Users\/[^/]+/, "~");
+const fileName = path => String(path).split("/").pop();
+const section = (title, ...children) => el("section", { class: "card mcp-part" }, el("h2", { text: title }), ...children);
 
-/** Settings → Integrations: "Apps that connect to Lima". */
-export function appAccessSettings() {
-  const root = el("div", { class: "mcp-access" });
-  const status = el("p", { class: "muted", role: "status" });
-  const apps = el("ul", { class: "list mcp-apps" });
-  const extra = el("div");
-  const access = el("input", { type: "checkbox", "aria-label": "Let apps connect to Lima" });
-  let summary = null;
-  let choices = { kinds: [], presets: [] };
-  let titles = null;
-  access.addEventListener("change", async () => {
-    access.disabled = true;
-    const desired = access.checked;
-    try {
-      await call("mcp.external", { enabled: desired });
-      await draw();
-    } catch (error) {
-      access.checked = !desired;
-      status.textContent = errorText(error);
-    } finally { access.disabled = false; }
+/** The disclaimer: what any connected app can do and what none can ever do.
+ * With `turnOn` it ends in Turn On (and Cancel); otherwise in Done. Resolves
+ * true when you chose Turn On. */
+export async function disclaimerSheet({ turnOn = false } = {}) {
+  const text = await call("mcp.access.disclaimer").catch(() => ({ can: [], never: [] }));
+  return new Promise(resolve => {
+    const done = value => { dialog.close(); resolve(value); };
+    const confirm = el("button", { type: "button", class: "primary", onclick: () => done(true) }, turnOn ? "Turn On" : "Done");
+    const dialog = el("dialog", { class: "mcp-disclaimer", "aria-labelledby": "mcp-disclaimer-title" },
+      el("h2", { id: "mcp-disclaimer-title", text: turnOn ? "Let AI apps use Lima?" : "What AI apps can do" }),
+      el("p", { class: "muted", text: "Any app you connect over MCP, such as Claude, Codex, OpenCode or Cursor, gets the same access. Nothing asks again." }),
+      el("div", { class: "mcp-disclaimer-lists" },
+        el("div", { class: "mcp-can" }, el("h3", { text: "Any connected app can" }),
+          el("ul", {}, (text.can ?? []).map(line => el("li", {}, icon("check"), el("span", { text: line }))))),
+        el("div", { class: "mcp-never" }, el("h3", { text: "No app can ever" }),
+          el("ul", {}, (text.never ?? []).map(line => el("li", {}, icon("close"), el("span", { text: line })))))),
+      el("p", { class: "muted mcp-disclaimer-foot", text: "Every call is listed under Activity, and changes have Undo. Apps wait while Lima is locked. Turn this off to end every session at once." }),
+      el("div", { class: "row mcp-disclaimer-buttons" }, turnOn ? el("button", { type: "button", class: "ghost", onclick: () => done(false) }, "Cancel") : null, confirm));
+    dialog.addEventListener("cancel", event => { event.preventDefault(); done(false); });
+    dialog.addEventListener("close", () => dialog.remove());
+    document.body.append(dialog);
+    dialog.showModal();
+    confirm.focus();
   });
-  root.append(el("label", { class: "toggle" }, access, "Let apps connect to Lima"),
-    el("p", { class: "muted", text: "AI apps such as Claude, Codex and OpenCode can read your tabs, pages, notes, bookmarks and history, and create or edit notes, canvases and research boards, over MCP. They can't open, close or move tabs, organize folders, run Cleanup or Clear All, or change your settings. You sign off once per app; after that it works without asking, even while Lima is in the background. Apps never see passwords, cookies or private windows." }),
-    status, apps, extra);
+}
 
-  // Redraws can overlap (a change and its broadcast): only the newest one paints.
+/** Settings → Integrations: the three parts and Advanced, as cards. */
+export function appAccessSettings() {
+  const status = el("p", { class: "muted mcp-status", role: "status" });
+  const access = el("input", { type: "checkbox", id: "mcp-switch", "aria-label": "Let AI apps use Lima", "data-no-saved-check": "" });
+  const apps = el("ul", { class: "list mcp-apps" });
+  const installs = el("div", { class: "mcp-installs" });
+  const chips = el("div", { class: "row mcp-activity-chips", role: "group", "aria-label": "Filter activity" });
+  const days = el("div", { class: "mcp-days" });
+  const advanced = el("div", { class: "mcp-advanced-body" });
+  let state = { enabled: false, connections: [], detected: [], host: "lima-host", choices: { kinds: [], presets: [] }, titles: {} };
+  const filters = { connection: "", change: "" };
+  const open = new Set();
+
+  access.addEventListener("change", async () => {
+    const wanted = access.checked;
+    access.checked = !wanted;
+    access.disabled = true;
+    try {
+      if (wanted && !(await disclaimerSheet({ turnOn: true }))) return;
+      await call("mcp.external", { enabled: wanted });
+      access.checked = wanted;
+      status.textContent = wanted ? "On. Apps you connect can read and create, and nothing asks again." : "Off. Every app's session ended, and none can connect.";
+      await draw();
+    } catch (error) { status.textContent = errorText(error); }
+    finally { access.disabled = false; }
+  });
+
+  const switchPart = section("AI apps",
+    el("label", { class: "row appearance-checkbox setting-check mcp-switch" }, access,
+      el("span", {}, el("strong", { text: "Let AI apps use Lima" }),
+        el("small", { class: "muted", text: "Apps can read and create. They can't control your browser." }))),
+    el("div", { class: "row mcp-switch-links" },
+      el("button", { type: "button", class: "link", onclick: () => disclaimerSheet() }, "What apps can do"), status));
+  const appsPart = section("Connected apps", apps, installs);
+  const activityPart = section("Activity", chips, days);
+  const advancedPart = el("details", { class: "mcp-advanced" }, el("summary", { text: "Advanced" }), advanced);
+  // Rows that are open refill their last 10 actions as calls come in.
+  const fillers = new Map();
+
+  // Redraws can overlap (a change and its broadcast): only the newest paints.
   let drawing = 0;
   async function draw() {
     const run = ++drawing;
-    const enabled = await call("mcp.external");
-    if (run !== drawing) return;
-    access.checked = enabled;
-    if (!enabled) { apps.replaceChildren(); extra.replaceChildren(); return; }
-    summary ??= await call("mcp.access.signOffText").catch(() => ({ can: [], never: [] }));
-    const fresh = await call("mcp.access.presets").catch(() => ({ kinds: [], presets: [] }));
-    titles ??= await toolTitles();
-    const [connections, detected, host] = await Promise.all([call("mcp.access.connections"),
-      bridge.browser("mcpSetupDetect", {}).catch(() => []), bridge.browser("hostPath", {}).catch(() => "lima-host")]);
+    const [enabled, connections, detected, host, choices] = await Promise.all([call("mcp.external"), call("mcp.access.connections"),
+      bridge.browser("mcpSetupDetect", {}).catch(() => []), bridge.browser("hostPath", {}).catch(() => "lima-host"),
+      call("mcp.access.presets").catch(() => ({ kinds: [], presets: [] }))]);
+    const titles = Object.keys(state.titles).length ? state.titles : await toolTitles();
     const outbound = await call("mcp.connection.list").catch(() => []);
     if (run !== drawing) return;
-    choices = fresh;
-    apps.replaceChildren();
-    extra.replaceChildren();
-    const known = new Set(detected.map(app => app.id));
-    for (const app of detected) apps.append(...appRow(app, connections.find(item => item.id === app.id)));
-    for (const connection of connections.filter(item => !known.has(item.id))) apps.append(...appRow(null, connection));
-    if (!apps.children.length) apps.append(el("li", { class: "muted", text: "No AI app found on this Mac yet. Use the configuration below in any app that supports MCP." }));
-    const config = JSON.stringify({ mcpServers: { lima: { command: host, args: ["mcp"] } } }, null, 2);
-    extra.append(el("details", { class: "mcp-other" }, el("summary", { text: "Other apps" }),
-      el("p", { class: "muted mcp-note", text: "Add this to the app's MCP settings. Lima asks you to sign off the first time it connects." }),
-      el("pre", { class: "mcp-code", text: config }),
-      el("button", { class: "ghost", onclick: () => bridge.copy(config) }, "Copy Configuration")));
-    if (connections.length) {
-      const log = el("div", { class: "mcp-activity" });
-      const all = el("details", { class: "mcp-all-activity" }, el("summary", { text: "All activity" }), log);
-      all.addEventListener("toggle", () => { if (all.open) activityView(log, { apps: connections, titles }).catch(error => fail(log, error)); });
-      extra.append(all);
+    state = { enabled, connections, detected, host, choices, titles, outbound };
+    access.checked = enabled;
+    drawApps();
+    drawInstalls();
+    drawAdvanced();
+    await drawActivity();
+  }
+
+  /** Part 2: one row per app that connected, or that Lima installed itself in. */
+  function drawApps() {
+    const rows = [];
+    const listed = new Set();
+    for (const connection of state.connections) {
+      listed.add(connection.id);
+      rows.push(appRow(connection, state.detected.find(item => item.id === connection.id)));
     }
-    if (outbound.length) extra.append(olderConnections(outbound));
+    for (const found of state.detected.filter(item => item.connected && !listed.has(item.id))) {
+      rows.push(appRow(null, found));
+    }
+    if (!rows.length) {
+      rows.push(el("li", { class: "muted mcp-empty", "data-key": "empty",
+        text: state.enabled ? "No app has connected yet. Install Lima in one below, or copy the setup into any app that supports MCP."
+          : "Turn on Let AI apps use Lima, then install Lima in an app below." }));
+    }
+    reconcile(apps, rows);
   }
 
-  /** What the app can and can never do: the sign-off, in words. */
-  function signOffText(name) {
-    return el("div", { class: "mcp-signoff" },
-      el("p", {}, el("strong", { text: `${name} will be able to:` })),
-      el("ul", { class: "mcp-can" }, (summary?.can ?? []).map(text => el("li", { text }))),
-      el("p", {}, el("strong", { text: "It can never:" })),
-      el("ul", { class: "mcp-never" }, (summary?.never ?? []).map(text => el("li", { text }))),
-      el("p", { class: "muted mcp-note", text: "It won't ask again. Every change to a note, canvas or research board is listed under Activity with Undo, and you can choose what it may do or turn it off here at any time." }));
-  }
-
-  /** One app: found on this Mac (`found`), connected to Lima (`connection`), or both. */
-  function appRow(found, connection) {
-    const id = found?.id ?? connection.id;
-    const name = found?.name ?? connection.name;
+  function appRow(connection, found) {
+    const id = connection?.id ?? found.id;
+    const name = connection?.name ?? found.name;
+    const blocked = connection && !connection.enabled;
+    let line = appLine(connection);
+    if (connection?.pausedUntil) line += ` · paused until ${new Date(connection.pausedUntil).toLocaleTimeString([], { timeStyle: "short" })}`;
+    const detail = el("div", { class: "mcp-app-detail", hidden: true });
     const note = el("span", { class: "muted", role: "status" });
-    const panel = el("li", { class: "mcp-client-panel", hidden: true });
-    const actions = el("span", { class: "row mcp-app-actions" });
-    const row = el("li", { class: "mcp-app", "data-app": id });
-    const close = () => { panel.hidden = true; panel.replaceChildren(); };
-    const signedOff = !!connection?.signedOff && connection.enabled;
-    let state;
-    if (connection && !connection.enabled) state = "Turned off";
-    else if (found?.connected && signedOff) state = connection.live ? "Connected now" : connection.lastSeen > connection.signedOff ? `Connected · last used ${relativeTime(connection.lastSeen)}` : "Connected";
-    else if (connection?.sessionOnly) state = "Connected now · this session only";
-    else if (found?.connected) state = "Added, waiting for your OK";
-    else if (connection && signedOff) state = connection.live ? "Connected now" : `Last used ${relativeTime(connection.lastSeen)}`;
-    else if (connection) state = "Asked to connect";
-    else state = "Not connected";
-    // Who signed the program Lima allowed; unsigned callers are asked each session.
-    if (signedOff && connection.signer) state += ` · signed by ${connection.signer}`;
-    // A client whose calls kept failing waits a little (its circuit is open).
-    if (connection?.pausedUntil) state += ` · paused until ${new Date(connection.pausedUntil).toLocaleTimeString([], { timeStyle: "short" })}`;
+    const toggle = el("button", { type: "button", class: "mcp-app-main", "aria-expanded": "false", disabled: !connection },
+      el("span", { class: "mcp-avatar", "aria-hidden": "true", text: monogram(name) }),
+      el("span", { class: "mcp-app-words" }, el("strong", { text: name }), el("small", { class: "muted", text: line })),
+      connection ? icon("chevron", "icon mcp-app-chevron") : null);
+    const actions = el("span", { class: "row mcp-app-actions" }, note,
+      blocked ? el("button", { type: "button", onclick: () => setBlocked(false) }, "Unblock")
+        : el("button", { type: "button", "data-disconnect": id, onclick: event => disconnect(event.target) }, "Disconnect"));
+    const row = el("li", { class: "mcp-app", "data-key": id, "data-app": id }, el("div", { class: "mcp-app-head" }, toggle, actions), detail);
+    toggle.addEventListener("click", () => {
+      const opening = detail.hidden;
+      toggle.setAttribute("aria-expanded", String(opening));
+      if (opening) { open.add(id); fillDetail(); } else open.delete(id);
+      expand(detail, opening);
+    });
+    if (open.has(id) && connection) { detail.hidden = false; toggle.setAttribute("aria-expanded", "true"); fillDetail(); }
+    fillers.set(id, () => { if (open.has(id) && connection) fillDetail(); });
 
-    if (connection) {
-      const allowed = el("input", { type: "checkbox", checked: connection.enabled, "aria-label": `Allow ${name}` });
-      allowed.addEventListener("change", async () => {
-        allowed.disabled = true;
-        try { await call("mcp.access.setEnabled", { id, enabled: allowed.checked }); await draw(); }
-        catch (error) { allowed.checked = !allowed.checked; status.textContent = errorText(error); }
-        finally { allowed.disabled = false; }
-      });
-      row.append(el("label", { class: "toggle grow" }, allowed, el("span", {}, el("strong", { text: name }), " ", el("span", { class: "muted", text: state }), " ", note)));
-    } else {
-      row.append(el("span", { class: "grow" }, el("strong", { text: name }), " ", el("span", { class: "muted", text: state }), " ", note));
+    async function fillDetail() {
+      const recent = await call("mcp.access.activity", { connection: id, limit: 10 }).catch(() => []);
+      detail.replaceChildren(
+        recent.length ? el("ul", { class: "mcp-recent" }, recent.map(entry => activityRow(entry, { app: false })))
+          : el("p", { class: "muted", text: "Nothing in the last 30 days." }),
+        el("div", { class: "row mcp-app-more" },
+          blocked ? null : el("button", { type: "button", class: "ghost danger", onclick: () => setBlocked(true) }, `Block ${name}`),
+          el("small", { class: "muted", text: blocked ? "" : "Blocking ends its session and stops it connecting until you unblock it." })));
     }
-    row.append(actions);
-
-    if (found && !found.connected) actions.append(el("button", { class: "primary", "data-client": id, onclick: () => connect() }, "Connect…"));
-    if (found?.connected) actions.append(el("button", { class: "ghost", "data-client": id, onclick: event => disconnect(event.target) }, "Disconnect"));
-    if (connection && connection.enabled && !signedOff && !connection.sessionOnly && (!found || found.connected)) {
-      actions.append(el("button", { class: "primary", onclick: () => allow() }, "Allow…"));
+    async function setBlocked(value) {
+      try { await call("mcp.access.setEnabled", { id, enabled: !value }); status.textContent = value ? `${name} is blocked.` : `${name} can connect again.`; await draw(); }
+      catch (error) { note.textContent = errorText(error); }
     }
-    if (connection && signedOff) row.append(kindsPanel(connection));
-    if (connection) {
-      const log = el("div", { class: "mcp-activity" });
-      const activity = el("details", {}, el("summary", { text: "Activity" }), log);
-      activity.addEventListener("toggle", () => { if (activity.open) activityView(log, { connection: id, titles }).catch(error => fail(log, error)); });
-      row.append(activity);
-    }
-
-    /** Sign-off for an app that asked to connect on its own. */
-    function allow() {
-      panel.hidden = false;
-      const confirm = el("button", { class: "primary" }, `Allow ${name}`);
-      confirm.addEventListener("click", async () => {
-        confirm.disabled = true;
-        try { await call("mcp.access.signOff", { id, name }); await draw(); }
-        catch (error) { confirm.disabled = false; note.textContent = errorText(error); }
-      });
-      panel.replaceChildren(signOffText(name), el("div", { class: "row" }, confirm, el("button", { class: "ghost", onclick: close }, "Cancel")));
-    }
-
-    /** The sign-off and exactly what Lima will add, then one Connect. */
-    async function connect() {
-      panel.hidden = false;
-      panel.replaceChildren(el("p", { class: "muted", text: "Checking…" }));
-      try {
-        const plan = await bridge.browser("mcpSetupPreview", { id });
-        const where = home(plan.path);
-        if (plan.manual) {
-          const copy = el("button", { class: "primary" }, "Allow and Copy");
-          copy.addEventListener("click", async () => {
-            copy.disabled = true;
-            try { await call("mcp.access.signOff", { id, name }); bridge.copy(plan.added); note.textContent = `Copied. Add it to ${where}, then: ${plan.restart.toLowerCase()}.`; close(); }
-            catch (error) { copy.disabled = false; note.textContent = errorText(error); }
-          });
-          panel.replaceChildren(signOffText(name), el("p", { class: "muted mcp-note", text: plan.reason }),
-            el("pre", { class: "mcp-code", text: plan.added }), el("div", { class: "row" }, copy, el("button", { class: "ghost", onclick: close }, "Cancel")));
-          return;
-        }
-        const keeps = plan.others ? ` Your other ${plan.others === 1 ? "server stays" : `${plan.others} servers stay`} as they are.` : "";
-        const action = plan.exists ? `Lima will ${plan.replacing ? "update its entry in" : "add this to"} ${where} and save a backup next to it first.${keeps}`
-          : `Lima will create ${where} with this.`;
-        const confirm = el("button", { class: "primary" }, "Connect");
-        confirm.addEventListener("click", async () => {
-          confirm.disabled = true;
-          try {
-            await call("mcp.access.signOff", { id, name });
-            const result = await bridge.browser("mcpSetupInstall", { id, expect: plan.after });
-            await draw();
-            const after = apps.querySelector(`.mcp-app[data-app="${CSS.escape(id)}"]`);
-            after?.after(el("li", { class: "mcp-client-panel mcp-added" },
-              el("p", { class: "muted mcp-note", text: `Added to ${where}${result.backup ? ` (backup: ${fileName(result.backup)})` : ""}. ${plan.restart} to start using Lima.` }),
-              el("pre", { class: "mcp-code", text: plan.added })));
-          } catch (error) { confirm.disabled = false; note.textContent = errorText(error); }
-        });
-        panel.replaceChildren(signOffText(name), el("p", { class: "muted mcp-note", text: action }),
-          el("pre", { class: "mcp-code", text: plan.added }),
-          el("div", { class: "row" }, confirm, el("button", { class: "ghost", onclick: close }, "Cancel")));
-      } catch (error) {
-        panel.replaceChildren(el("p", { class: "error", text: errorText(error) }), el("button", { class: "ghost", onclick: close }, "Close"));
-      }
-    }
-
-    /** What this app may read and create: a preset, or your own choice. */
-    function kindsPanel(app) {
-      const held = new Set(app.kinds ?? []);
-      const preset = el("select", { "aria-label": `What ${name} may do` },
-        choices.presets.map(item => el("option", { value: item.id, text: item.name, selected: item.id === app.preset })),
-        el("option", { value: "", text: "Custom", selected: !app.preset }));
-      const boxes = choices.kinds.map(kind => {
-        const box = el("input", { type: "checkbox", checked: held.has(kind.id), value: kind.id });
-        box.addEventListener("change", () => apply({ kinds: boxes.filter(item => item.checked).map(item => item.value) }));
-        return box;
-      });
-      const saveAs = el("button", { class: "ghost" }, "Save as Preset…");
-      const remove = el("button", { class: "ghost", hidden: !choices.presets.some(item => item.id === app.preset && !item.builtIn) }, "Delete Preset");
-      const message = el("span", { class: "muted", role: "status" });
-      async function apply(change) {
-        try { await call("mcp.access.applyKinds", { id, ...change }); await draw(); }
-        catch (error) { message.textContent = errorText(error); }
-      }
-      preset.addEventListener("change", () => { if (preset.value) apply({ preset: preset.value }); });
-      saveAs.addEventListener("click", async () => {
-        const title = prompt("Name this preset", "");
-        if (!title?.trim()) return;
-        try {
-          const saved = await call("mcp.access.savePreset", { name: title.trim(), kinds: boxes.filter(item => item.checked).map(item => item.value) });
-          await apply({ preset: saved.id });
-        } catch (error) { message.textContent = errorText(error); }
-      });
-      remove.addEventListener("click", async () => {
-        try { await call("mcp.access.deletePreset", { id: app.preset }); await draw(); }
-        catch (error) { message.textContent = errorText(error); }
-      });
-      const group = kind => el("fieldset", { class: "mcp-kinds" }, el("legend", { text: kind === "read" ? "Read" : "Create and edit" }),
-        choices.kinds.map((item, index) => item.kind === kind ? el("label", { class: "toggle" }, boxes[index], item.label) : null).filter(Boolean));
-      return el("details", { class: "mcp-kinds-panel" }, el("summary", { text: "What it may do" }),
-        el("div", { class: "row" }, el("label", { class: "row" }, "Preset", preset), saveAs, remove, message),
-        group("read"), group("create"),
-        el("p", { class: "muted mcp-note", text: "Apps never open, close or move tabs, organize folders, run Cleanup or Clear All, or change Lima's settings, whatever you choose here." }));
-    }
-
     async function disconnect(button) {
       button.disabled = true;
       try {
-        const result = await bridge.browser("mcpSetupRemove", { id });
-        if (connection?.enabled) await call("mcp.access.setEnabled", { id, enabled: false });
+        const removed = found?.connected ? await bridge.browser("mcpSetupRemove", { id }) : null;
+        if (connection) await call("mcp.access.disconnect", { id });
+        open.delete(id);
+        status.textContent = removed?.removed ? `${name} disconnected. Lima took itself out of ${home(removed.path)} and kept a backup next to it.`
+          : `${name} disconnected. It can connect again while AI apps are on; block it to stop that.`;
         await draw();
-        status.textContent = result.removed ? `${name} disconnected. Lima took its entry out of ${home(result.path)} and kept a backup next to it.` : `${name} disconnected.`;
       } catch (error) { button.disabled = false; note.textContent = errorText(error); }
     }
-    return [row, panel];
+    return row;
   }
 
-  draw().catch(error => fail(status, error));
+  /** One-click Install for the five apps, and the setup for any other. */
+  function drawInstalls() {
+    const config = JSON.stringify({ mcpServers: { lima: { command: state.host, args: ["mcp"] } } }, null, 2);
+    const result = el("div", { class: "mcp-install-result", role: "status" });
+    const buttons = INSTALLABLE.map(([id, name]) => {
+      const found = state.detected.find(item => item.id === id);
+      if (found?.connected) return el("span", { class: "mcp-install installed", "data-install": id }, icon("check"), name);
+      if (!found) return el("span", { class: "mcp-install missing", "data-install": id, title: `${name} isn't on this Mac` }, name);
+      return el("button", { type: "button", class: "mcp-install", "data-install": id, onclick: event => install(event.currentTarget, id, name) }, icon("plus"), name);
+    });
+    const copy = el("button", { type: "button", class: "link", onclick: () => {
+      bridge.copy(config);
+      result.replaceChildren(el("p", { class: "muted mcp-note", text: "Copied. Add it to the app's MCP settings, then restart the app." }), el("pre", { class: "mcp-code", text: config }));
+    } }, "Copy setup for another app");
+    installs.replaceChildren(el("p", { class: "mcp-install-label", text: "Install Lima in" }), el("div", { class: "mcp-install-row" }, buttons), copy, result);
+
+    async function install(button, id, name) {
+      button.disabled = true;
+      result.replaceChildren();
+      try {
+        const plan = await bridge.browser("mcpSetupPreview", { id });
+        if (plan.manual) {
+          bridge.copy(plan.added);
+          result.replaceChildren(el("p", { class: "muted mcp-note", text: `${plan.reason} Lima copied the lines to add to ${home(plan.path)}.` }),
+            el("pre", { class: "mcp-code", text: plan.added }));
+          button.disabled = false;
+          return;
+        }
+        const done = await bridge.browser("mcpSetupInstall", { id, expect: plan.after });
+        await draw();
+        installs.querySelector(".mcp-install-result")?.replaceChildren(el("p", { class: "muted mcp-note",
+          text: `Added to ${home(plan.path)}${done.backup ? ` (backup: ${fileName(done.backup)})` : ""}. ${plan.restart} to start using Lima.${state.enabled ? "" : " Turn on Let AI apps use Lima first."}` }),
+          el("details", { class: "mcp-added" }, el("summary", { text: "What Lima added" }), el("pre", { class: "mcp-code", text: plan.added })));
+      } catch (error) {
+        button.disabled = false;
+        result.replaceChildren(el("p", { class: "error", text: `${name}: ${errorText(error)}` }));
+      }
+    }
+  }
+
+  /** Part 3: every app's activity, by day, with chips and Undo. */
+  async function drawActivity() {
+    const names = Object.fromEntries(state.connections.map(app => [app.id, app.name]));
+    const params = {};
+    if (filters.connection) params.connection = filters.connection;
+    if (filters.change) params.kind = filters.change;
+    const [entries, all] = await Promise.all([call("mcp.access.activity", params).catch(() => []),
+      chips.childElementCount ? Promise.resolve(null) : call("mcp.access.activity", { limit: 300 }).catch(() => [])]);
+    const seen = new Set([...state.connections.map(app => app.id), ...(all ?? []).map(entry => entry.connection)]);
+    const chip = (label, key, value) => {
+      const pressed = filters[key] === value;
+      return el("button", { type: "button", class: "mcp-chip", "aria-pressed": String(pressed), onclick: () => {
+        filters[key] = pressed ? "" : value;
+        drawActivity().then(() => refresh(days));
+      } }, label);
+    };
+    chips.replaceChildren(...[...seen].filter(id => names[id] || filters.connection === id).map(id => chip(names[id] ?? id, "connection", id)),
+      el("span", { class: "mcp-chip-gap", "aria-hidden": "true" }),
+      ...Object.entries(CHANGES).map(([value, label]) => chip(label, "change", value)));
+    if (!entries.length) {
+      days.replaceChildren(el("p", { class: "muted", text: filters.connection || filters.change ? "Nothing matches these filters." : "Nothing in the last 30 days." }));
+      return;
+    }
+    days.replaceChildren(...groupByDay(entries).map(([label, items]) => el("div", { class: "mcp-day" }, el("h3", { text: label }),
+      el("ul", { class: "mcp-activity-list" }, items.map(entry => activityRow(entry, { app: !filters.connection, names }))))));
+  }
+
+  /** One call: when, which app, what and to what, and Undo for a change. */
+  function activityRow(entry, { app = true, names = {} } = {}) {
+    const undo = entry.canUndo || entry.undoneAt ? el("button", { type: "button", class: "ghost mcp-undo", disabled: !!entry.undoneAt }, entry.undoneAt ? "Undone" : "Undo") : null;
+    undo?.addEventListener("click", async () => {
+      undo.disabled = true;
+      try { await call("mcp.access.undo", { id: entry.id }); undo.textContent = "Undone"; }
+      catch (error) { undo.disabled = false; undo.title = errorText(error); status.textContent = errorText(error); }
+    });
+    const who = app ? (names[entry.connection] ?? state.connections.find(item => item.id === entry.connection)?.name ?? entry.connection) : "";
+    return el("li", { class: "mcp-activity-row", "data-change": entry.change ?? "", title: entry.detail ?? "" },
+      el("time", { class: "muted", text: new Date(entry.at).toLocaleTimeString([], { timeStyle: "short" }) }),
+      el("span", { class: "mcp-activity-what" }, who ? el("strong", { text: `${who} ` }) : null,
+        el("span", { text: state.titles?.[entry.tool] ?? entry.tool }), entry.target ? el("span", { class: "muted", text: ` · ${entry.target}` }) : null),
+      CHANGES[entry.change] && entry.result === "done" ? el("span", { class: "badge", text: CHANGES[entry.change] }) : null,
+      RESULTS[entry.result] ? el("span", { class: "badge warn", text: RESULTS[entry.result] }) : null, undo);
+  }
+
+  /** Advanced: limits and presets per app, who signed it, older connections. */
+  function drawAdvanced() {
+    const parts = [];
+    const live = state.connections.filter(app => app.enabled);
+    if (live.length) {
+      parts.push(el("div", { class: "card mcp-limits" }, el("h2", { text: "What each app may do" }),
+        el("p", { class: "muted", text: "Every app may read and create unless you limit it here. Apps never control your browser, whatever you choose." }),
+        ...live.map(app => limitsPanel(app))));
+    }
+    if (state.outbound?.length) parts.push(olderConnections(state.outbound));
+    if (!parts.length) parts.push(el("p", { class: "muted", text: "Limits and presets appear here once an app has connected." }));
+    advanced.replaceChildren(...parts);
+  }
+
+  function limitsPanel(app) {
+    const message = el("span", { class: "muted", role: "status" });
+    const held = new Set(app.kinds ?? []);
+    const { kinds, presets } = state.choices;
+    const preset = el("select", { "aria-label": `What ${app.name} may do` },
+      presets.map(item => el("option", { value: item.id, text: item.name, selected: item.id === app.preset })),
+      el("option", { value: "", text: "Custom", selected: !app.preset }));
+    const boxes = kinds.map(kind => el("input", { type: "checkbox", checked: held.has(kind.id), value: kind.id }));
+    const apply = async change => {
+      try { await call("mcp.access.applyKinds", { id: app.id, ...change }); await draw(); }
+      catch (error) { message.textContent = errorText(error); }
+    };
+    for (const box of boxes) box.addEventListener("change", () => apply({ kinds: boxes.filter(item => item.checked).map(item => item.value) }));
+    preset.addEventListener("change", () => { if (preset.value) apply({ preset: preset.value }); });
+    const saveAs = el("button", { type: "button", class: "ghost", onclick: async () => {
+      const title = prompt("Name this preset", "");
+      if (!title?.trim()) return;
+      try {
+        const saved = await call("mcp.access.savePreset", { name: title.trim(), kinds: boxes.filter(item => item.checked).map(item => item.value) });
+        await apply({ preset: saved.id });
+      } catch (error) { message.textContent = errorText(error); }
+    } }, "Save as Preset…");
+    const custom = presets.find(item => item.id === app.preset && !item.builtIn);
+    const remove = custom ? el("button", { type: "button", class: "ghost", onclick: async () => {
+      try { await call("mcp.access.deletePreset", { id: app.preset }); await draw(); } catch (error) { message.textContent = errorText(error); }
+    } }, "Delete Preset") : null;
+    const group = kind => el("fieldset", { class: "mcp-kinds" }, el("legend", { text: kind === "read" ? "Read" : "Create and edit" }),
+      kinds.map((item, index) => item.kind === kind ? el("label", { class: "toggle" }, boxes[index], item.label) : null).filter(Boolean));
+    const signer = app.signer ? (app.signer.verified ? `Last connected through ${app.signer.program}, signed by ${app.signer.developer}.`
+      : `${app.signer.note ?? `Last connected through ${app.signer.program}`}. It works the same; Lima only shows who signed it.`) : "Lima hasn't seen which program it connects through yet.";
+    return el("details", { class: "mcp-kinds-panel", "data-app": app.id }, el("summary", { text: app.name }),
+      el("div", { class: "row" }, el("label", { class: "row" }, "Preset", preset), saveAs, remove, message),
+      group("read"), group("create"),
+      el("p", { class: "muted mcp-note mcp-signer", text: signer }));
+  }
+
+  draw().catch(error => { status.textContent = errorText(error); });
   onEvent(message => {
     if (message.event === "mcp.access.changed") draw().catch(() => {});
     if (message.event === "mcp.activity") {
-      for (const open of root.querySelectorAll(`.mcp-app[data-app="${CSS.escape(message.data?.connection ?? "")}"] details[open] .mcp-activity`)) {
-        activityView(open, { connection: message.data.connection, titles }).catch(() => {});
-      }
+      drawActivity().catch(() => {});
+      fillers.get(message.data?.connection ?? "")?.();
+      // A new app connected: its row slides in.
+      if (message.data?.connection && !state.connections.some(app => app.id === message.data.connection)) draw().catch(() => {});
     }
   });
-  return root;
+  return [switchPart, appsPart, activityPart, advancedPart];
 }
 
-const fileName = path => String(path).split("/").pop();
-
 /** Connections Lima 5 and 6.0 made to other MCP servers. Lima no longer adds
- * them; existing ones keep working in ⌘K and Automations until removed. */
+ * them; existing ones keep working in Lima Search and Automations until removed. */
 function olderConnections(connections) {
   const list = el("ul", { class: "list" });
-  const node = el("details", { class: "mcp-older" }, el("summary", { text: "Older connections to other MCP servers" }),
-    el("p", { class: "muted mcp-note", text: "Lima no longer adds connections to other MCP servers. These keep working in ⌘K and Automations until you remove them." }),
+  const node = el("div", { class: "card mcp-older" }, el("h2", { text: "Older connections to other MCP servers" }),
+    el("p", { class: "muted mcp-note", text: "Lima no longer adds connections to other MCP servers. These keep working in Lima Search and Automations until you remove them." }),
     list);
   for (const connection of connections) {
     const report = el("ol", { class: "mcp-diagnosis muted", hidden: true, "aria-live": "polite" });
@@ -323,77 +394,20 @@ async function toolTitles() {
   return Object.fromEntries(registry.map(entry => [entry.name, entry.title]));
 }
 
-/** The last 30 days of calls, newest first, filtered by app (when `apps`
- * lists them), tool, kind and date. Each row: time, what was done, to what,
- * the result and Undo for reversible changes. */
-async function activityView(node, { connection = null, apps = null, titles = {} }) {
-  const filters = { connection, tool: "", kind: "", days: "" };
-  const list = el("div", { class: "mcp-activity-list" });
-  const select = (label, options, key) => {
-    const control = el("select", { "aria-label": label }, options.map(([value, text]) => el("option", { value, text })));
-    control.addEventListener("change", () => { filters[key] = control.value; draw().catch(error => fail(list, error)); });
-    return control;
-  };
-  const everything = await call("mcp.access.activity", connection ? { connection } : {});
-  const tools = [...new Set(everything.map(entry => entry.tool))].sort();
-  const bar = el("div", { class: "row mcp-activity-filters" },
-    apps ? select("App", [["", "All apps"], ...apps.map(app => [app.id, app.name])], "connection") : null,
-    select("Tool", [["", "All tools"], ...tools.map(tool => [tool, titles?.[tool] ?? tool])], "tool"),
-    select("Kind", [["", "Everything"], ["read", "Reads"], ["create", "Creates and edits"], ["denied", "Not allowed"]], "kind"),
-    select("When", [["", "Last 30 days"], ["1", "Today"], ["7", "Last 7 days"]], "days"));
-  node.replaceChildren(...[bar, list].filter(Boolean));
-  async function draw() {
-    const params = {};
-    if (filters.connection) params.connection = filters.connection;
-    if (filters.tool) params.tool = filters.tool;
-    if (filters.kind) params.kind = filters.kind;
-    if (filters.days) params.since = filters.days === "1" ? new Date().setHours(0, 0, 0, 0) : Date.now() - Number(filters.days) * DAY;
-    const entries = await call("mcp.access.activity", params);
-    const names = Object.fromEntries((apps ?? []).map(app => [app.id, app.name]));
-    if (!entries.length) {
-      list.replaceChildren(el("p", { class: "muted", text: everything.length ? "Nothing matches these filters." : "Nothing in the last 30 days." }));
-      return;
-    }
-    list.replaceChildren(el("ul", { class: "list" }, entries.map(entry => {
-      const undo = el("button", { class: "ghost", text: entry.undoneAt ? "Undone" : "Undo", disabled: !!entry.undoneAt,
-        hidden: !entry.canUndo && !entry.undoneAt });
-      undo.addEventListener("click", async () => {
-        undo.disabled = true;
-        try { await call("mcp.access.undo", { id: entry.id }); undo.textContent = "Undone"; }
-        catch (error) { undo.disabled = false; undo.title = errorText(error); alert(errorText(error)); }
-      });
-      const title = titles?.[entry.tool] ?? entry.tool;
-      return el("li", { title: entry.detail ?? "", "data-kind": entry.kind ?? "" },
-        el("span", { class: "muted", text: new Date(entry.at).toLocaleString([], { dateStyle: "short", timeStyle: "short" }) }),
-        el("span", { class: "grow" }, apps && !filters.connection ? el("strong", { text: `${names[entry.connection] ?? entry.connection} ` }) : "",
-          el("span", { text: title }), entry.target ? ` · ${entry.target}` : "", " ", el("code", { class: "muted", text: entry.tool })),
-        el("span", { class: "badge", text: KINDS[entry.kind] ?? "" , hidden: !KINDS[entry.kind] }),
-        el("span", { class: "badge", text: RESULTS[entry.result] ?? entry.result }), undo);
-    })));
-  }
-  await draw();
-}
-
-/** Settings → Privacy & Security: every grant, across apps, with Revoke. */
+/** Settings → Privacy & Security: a short line about AI apps, with the way
+ * to Integrations, where the switch and everything else lives. */
 export function appGrantSettings() {
-  const root = el("div", { class: "mcp-grants" });
+  const line = el("p", { class: "muted" });
+  const node = el("div", { class: "settings-link-row mcp-privacy-line" },
+    el("span", {}, el("strong", { text: "Let AI apps use Lima" }), line),
+    el("button", { type: "button", onclick: () => bridge.openTab("about:lima?view=integrations&section=integrations") }, "Open Integrations…"));
   async function draw() {
-    const grants = await call("mcp.access.grants");
-    root.replaceChildren(grants.length ? el("ul", { class: "list" }, grants.map(grant => el("li", {},
-      el("span", { class: "grow" }, el("strong", { text: grant.app }), ` ${grant.label}`,
-        grant.scope === "Everywhere" ? "" : ` · ${grant.scope}`),
-      el("span", { class: "muted", text: DURATIONS[grant.duration] ?? grant.duration }),
-      el("button", { class: "ghost", onclick: async () => {
-        try { await call("mcp.access.revokeGrant", { id: grant.id }); await draw(); }
-        catch (error) { alert(errorText(error)); }
-      } }, "Revoke"))))
-      : el("p", { class: "muted", text: "No app has access to your tabs, pages or notes." }));
+    const [enabled, connections] = await Promise.all([call("mcp.external"), call("mcp.access.connections").catch(() => [])]);
+    const count = connections.filter(app => app.enabled).length;
+    line.textContent = enabled ? `On. ${count ? `${count} ${count === 1 ? "app" : "apps"} connected. ` : ""}Apps can read and create; they can't control your browser or see passwords, cookies or private windows.`
+      : "Off. No AI app can use Lima.";
   }
-  draw().catch(error => fail(root, error));
+  draw().catch(error => { line.textContent = errorText(error); });
   onEvent(message => { if (message.event === "mcp.access.changed") draw().catch(() => {}); });
-  return root;
-}
-
-function fail(node, error) {
-  node.replaceChildren(el("p", { class: "error", text: errorText(error) }));
+  return node;
 }
