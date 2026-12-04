@@ -39,6 +39,30 @@ function renderRemovedStudio(root) {
     status));
 }
 
+/* Pages earlier versions had. A saved tab, bookmark or link to one says
+ * where that work lives now, with the one button that goes there. */
+const RETIRED = {
+  workspaces: ["Workspaces are folders now", "Your workspaces became folders in the sidebar, with their tabs. Connect an AI app in Settings → Integrations to work with them.",
+    ["Open Integrations", "about:lima?view=integrations&section=connections"]],
+  agents: ["Lima no longer runs AI agents", "Connect Claude, Codex or another AI app in Settings → Integrations. Earlier conversations can be saved as Markdown in Data & Backup.",
+    ["Open Integrations", "about:lima?view=integrations&section=connections"]],
+  terminal: ["The terminal is no longer part of Lima", "Use Terminal or your own terminal app. Files and projects from earlier versions are where you left them.",
+    ["Lima tools", "about:lima?view=tools"]],
+  studio: ["Screenshot Studio is no longer part of Lima", "Capture a region, a window or the screen from ⌘K or Lima tools. Screenshots go to the clipboard or the Notebook.",
+    ["Lima tools", "about:lima?view=tools"]],
+};
+
+function renderRetired(root, kind) {
+  const [heading, text, [label, url]] = RETIRED[kind];
+  setPage(heading, "lima");
+  root.replaceChildren(el("main", { class: "page narrow" },
+    el("h1", { text: heading }),
+    el("p", { class: "muted", text }),
+    el("div", { class: "row" },
+      el("button", { class: "primary", onclick: () => bridge.openTab(url) }, label),
+      el("button", { class: "ghost", onclick: () => bridge.openTab("about:lima?view=notes") }, "Open Notebook"))));
+}
+
 function renderStart(root) {
   setPage("Lima");
   root.replaceChildren(el("main", { class: "page narrow" },
@@ -64,18 +88,21 @@ const routes = [
   [() => params.get("view") === "extract" && params.has("capture"), () => renderExtract(app, params.get("capture"))],
   [() => params.get("view") === "graph" && params.has("note"), () => renderNoteGraph(app, params.get("note"))],
   [() => params.get("view") === "image", () => renderRemovedStudio(app)],
-  [() => ["workspaces", "agents", "schedules"].includes(params.get("view")), () => renderStart(app)],
+  [() => params.get("view") === "workspaces", () => renderRetired(app, "workspaces")],
+  [() => params.get("view") === "agents", () => renderRetired(app, "agents")],
+  // Scheduled tasks became scheduled Automations.
+  [() => params.get("view") === "schedules", () => renderIntegrations(app, "automations")],
   [() => params.has("note"), () => renderNote(app, params.get("note"))],
   [() => params.get("view") === "notes", () => renderIndex(app)],
-  // Old tool URLs open the ordinary start page.
-  [() => params.has("terminal") || params.get("view") === "terminal", () => renderStart(app)],
+  // Old tool URLs say where that work lives now.
+  [() => params.has("terminal") || params.get("view") === "terminal", () => renderRetired(app, "terminal")],
   [() => params.has("chat") || ["chat", "attachment", "media"].includes(params.get("view")),
     () => renderIntegrations(app, "data")],
   [() => params.has("run"), () => renderRun(app, params.get("run"), params.get("input"), params.get("execution"))],
   [() => params.has("tool"), () => renderRun(app, params.get("tool"), params.get("input"))],
   [() => ["activity", "context"].includes(params.get("view")), () => renderActivity(app)],
   // Screenshot Studio was removed; capture runs from search and Tools.
-  [() => params.get("view") === "studio", () => renderStart(app)],
+  [() => params.get("view") === "studio", () => renderRetired(app, "studio")],
   [() => params.get("view") === "audio", () => renderAudio(app)],
   [() => params.get("view") === "integrations", () => renderIntegrations(app, params.get("section"))],
 ];

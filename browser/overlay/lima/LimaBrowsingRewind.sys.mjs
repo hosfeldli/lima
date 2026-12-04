@@ -471,7 +471,7 @@ export const LimaBrowsingRewind = {
       const cleanup = cleanupClosures.get(tab);
       // The same tab closing in Zen's other windows was already recorded.
       if (!cleanup && closingNow.has(lazy.SessionStore.getCustomTabValue(tab, CLOSED_BY))) return;
-      const reason = cleanup ? cleanup.reason : tab.hasAttribute("lima-ai") ? "agent" : mini ? "dismissed" : closingFolder ? "folder" : "closed";
+      const reason = cleanup ? cleanup.reason : mini ? "dismissed" : closingFolder ? "folder" : "closed";
       const group = cleanup?.id ?? (closingFolder ? `${folder.id}:${Math.floor(Date.now() / 5000)}` : null);
       const entry = record(win, tab, reason, group);
       if (entry && cleanup) cleanup.entries.set(tab, entry);
