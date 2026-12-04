@@ -43,6 +43,10 @@ class Lima:
     def run(self, script):
         return run_script(self.send, "chrome", script)
 
+    def run_args(self, script, args):
+        """A chrome script that reads its arguments as `arguments[0]`."""
+        return run_script(self.send, "chrome", script, [args])
+
     def quit(self):
         self.run("const done = arguments[arguments.length - 1]; window.setTimeout(() => Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit), 300); done(true);")
         self.process.wait(timeout=60)
