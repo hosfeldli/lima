@@ -529,7 +529,7 @@ def main(app):
             assert "structuredContent" not in old.ok("utils_calculate", input="1+1")
             old.close()
             future = Client(lima, version="2099-01-01", title=APP)
-            assert future.init["protocolVersion"] == "2025-06-18"
+            assert future.init["protocolVersion"] == "2025-11-25"
             future.close()
 
             # Nobody watching: with the window minimized, reading a page in a
