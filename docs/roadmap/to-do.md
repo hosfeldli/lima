@@ -156,4 +156,5 @@ Items:
 - [ ] Visuals 2.1, 2.3–2.9.
   - [x] 2.1 What Lima has learned (Settings → Privacy: four promises, each habit in plain words with its evidence and Forget, Undo on each action, Reset)
 - [ ] Suggested additions (visual improvements and functions).
+- [ ] ⌘Z undoes the last browser action when you're not typing: reopens a closed tab where it was, and undoes Clear All, Cleanup and moves. It shares one stack with Undo history in Lima Search. (Liam, Dec 4)
   - [x] Settings with a left rail and live previews (an icon per group, animated transitions, a small Lima window previewing theme, width, tab size, domains, guides and close buttons)
