@@ -5,6 +5,7 @@ import { SPRING, SINK } from "./motion.sys.mjs";
 import { ICONS } from "./icons.js";
 import { artifactFromBlock, markdownCells, markdownTableAt, renderers, valueChip, wireValues } from "./rich-content.js";
 import { parseIngredient, shoppingList } from "./recipe.sys.mjs";
+import { liveRequest } from "./live-data.sys.mjs";
 
 function requestBridge() {
   // Ask the LimaChild actor to install window.lima (dispatch is synchronous).
@@ -459,6 +460,12 @@ export function markdown(source, { onTaskToggle, attachments, embeds = false, br
 }
 renderers.markdown = source => markdown(source, { values: false });
 renderers.live = async (url, path) => (await call("notes.liveValue", { url, path }))?.value;
+// Lima data blocks run one read capability from the typed registry, only on Refresh.
+renderers.limaData = async spec => {
+  const request = liveRequest(spec, await call("capabilities.typed"));
+  if (!request) throw new Error("Lima can't show this here");
+  return call("capabilities.read", request);
+};
 
 /* A recipe's "Add to shopping list": one Shopping list note for every
  * recipe, where the same ingredient adds up and ticked items stay ticked. */

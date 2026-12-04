@@ -1,5 +1,6 @@
 import { pageStorage } from "./page-prefs.sys.mjs";
 import { calculate, convertUnits, dateMath } from "./calculator.sys.mjs";
+import { liveKey, liveRows, liveSpec, liveTitle } from "./live-data.sys.mjs";
 export function markdownCells(line) {
   const row = line.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "");
   const cells = [];
@@ -50,14 +51,22 @@ export function widthDashes(widths) {
 }
 
 export function artifactFromBlock(kind, source, el) {
-  if (!["chart", "checklist", "quiz", "details", "map", "calculator", "when", "recipe", "form", "color", "timeline", "diagram", "document", "compare", "toc"].includes(kind) || source.length > 60000) return null;
+  if (!["chart", "checklist", "quiz", "details", "map", "calculator", "when", "recipe", "form", "color", "timeline", "diagram", "document", "compare", "toc", "lima"].includes(kind) || source.length > 60000) return null;
   let spec;
   try { spec = JSON.parse(source); } catch { return null; }
   if (!spec || typeof spec !== "object") return null;
   const title = typeof spec.title === "string" ? spec.title.slice(0, 120) : "";
   const article = el("figure", { class: "rich-artifact", contenteditable: "false", "data-artifact": kind, "data-artifact-source": source });
   if (title) article.append(el("figcaption", { text: title }));
-  if (kind === "toc") {
+  if (kind === "lima") {
+    // Lima data (open tabs, a search, history for a site): read-only, and
+    // fetched only when you press Refresh.
+    const parts = limaData(spec, el);
+    if (!parts) return null;
+    article.classList.add("has-actions", "live-data");
+    if (!title) article.append(el("figcaption", { text: liveTitle(spec) }));
+    article.append(...parts);
+  } else if (kind === "toc") {
     // Table of contents: the note's headings, kept current as you write.
     const list = el("ol", { class: "note-toc" });
     article.classList.add("toc-block");
@@ -327,7 +336,53 @@ function interactiveComponent(kind, spec, el, article) {
 }
 
 /** Renderers set by lib.js (which imports this module). */
-export const renderers = { markdown: null, attachment: null, live: null, recipe: null };
+export const renderers = { markdown: null, attachment: null, live: null, recipe: null, limaData: null };
+
+/** A Lima data block's toolbar and rows. What it showed last is kept on this
+ * Mac (never in the note), and nothing updates until you press Refresh. */
+function limaData(spec, el) {
+  const checked = liveSpec(spec);
+  if (!checked) return null;
+  const key = liveKey(checked);
+  const list = el("ul", { class: "live-data-rows" });
+  const stamp = el("span", { class: "muted live-data-when", role: "status" });
+  const when = iso => {
+    const date = new Date(iso);
+    return Number.isNaN(date.getTime()) ? "" : date.toLocaleString([], { dateStyle: "short", timeStyle: "short" });
+  };
+  const paint = saved => {
+    if (!saved) {
+      list.replaceChildren(el("li", { class: "muted", text: "Press Refresh to show this. It changes only when you do." }));
+      stamp.textContent = "Not loaded yet";
+      return;
+    }
+    const rows = liveRows(checked, saved.data);
+    list.replaceChildren(...(rows.length ? rows.map(row => el("li", {},
+      row.url ? el("a", { href: row.url, text: row.title, target: "_blank", rel: "noopener noreferrer" }) : el("span", { text: row.title }),
+      row.detail ? el("span", { class: "muted", text: ` · ${row.detail}` }) : null,
+      row.at ? el("span", { class: "muted", text: ` · ${when(row.at)}` }) : null))
+      : [el("li", { class: "muted", text: saved.summary || "Nothing to show." })]));
+    stamp.textContent = `Updated ${when(saved.at)}`;
+  };
+  let saved = null;
+  try { saved = JSON.parse(pageStorage.getItem(key) ?? "null"); } catch {}
+  paint(saved);
+  const refresh = el("button", { type: "button", class: "ghost live-data-refresh", onclick: async event => {
+    event.preventDefault();
+    event.stopPropagation();
+    refresh.disabled = true;
+    stamp.textContent = "Refreshing…";
+    try {
+      if (!renderers.limaData) throw new Error("Lima data refreshes in Notes");
+      const result = await renderers.limaData(checked);
+      saved = { at: new Date().toISOString(), data: result?.data ?? null, summary: result?.summary ?? "" };
+      try { pageStorage.setItem(key, JSON.stringify(saved)); } catch {}
+      paint(saved);
+    } catch (error) { stamp.textContent = `Couldn't refresh: ${error?.message ?? error}`; }
+    refresh.disabled = false;
+  } }, "Refresh");
+  return [el("div", { class: "artifact-actions", role: "toolbar", "aria-label": "Lima data" }, stamp, refresh), list];
+}
 
 function editWhen(article, spec, el) {
   const original = [...article.childNodes];

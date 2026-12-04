@@ -789,8 +789,17 @@ export async function renderStructured(app, note, shared) {
     const at = insertBlock(schema.nodes.artifact.create({ kind, source: JSON.stringify(spec) }));
     recalc();
     if (edit) view.nodeDOM(at)?.querySelector(".artifact-edit")?.click();
+    return at;
   }
   const insertCalculator = () => insertArtifact("calculator", JSON.parse(CALCULATOR_TEMPLATE));
+  // Lima data a note can show (each one a read capability in Lima's registry).
+  const LIMA_DATA = [
+    { source: "tabs", label: "Open tabs (Lima data)", detail: "updates when you press Refresh", icon: "tab" },
+    { source: "folder", label: "Tabs in a folder…", detail: "Lima data", icon: "folder", ask: "Which tab folder?" },
+    { source: "history", label: "History for a site…", detail: "the last 7 days", icon: "history", ask: "Which site? (such as github.com)", spec: { days: 7 } },
+    { source: "notes", label: "Notes matching…", detail: "a saved search", icon: "search", ask: "Notes matching which words?" },
+    { source: "rewind", label: "Tabs you closed today", detail: "Browsing Rewind", icon: "history", spec: { days: 1 } },
+  ];
   const insertChart = () => insertArtifact("chart", { title: "Chart", values: [{ label: "A", value: 3 }, { label: "B", formula: "tasks" }] });
   function insertEmbed() {
     const value = window.prompt("Paste an HTTPS or local preview URL");
@@ -937,6 +946,8 @@ export async function renderStructured(app, note, shared) {
     { label: "Table of contents", icon: "outline", run: insertContents },
     { label: "Table from a CSV file…", icon: "table", run: () => csvFile.click(), keepFocus: true },
     "-",
+    ...LIMA_DATA.map(item => ({ label: item.label, icon: item.icon, run: () => insertLimaData(item.source) })),
+    "-",
     ...TEMPLATES.map(template => ({ label: `${template.name} template`, icon: template.interactive ? "calc" : "note", run: () => insertTemplate(template) })),
   ]);
   const moreMenu = menu(icon("more"), "More", () => [
@@ -1055,13 +1066,15 @@ export async function renderStructured(app, note, shared) {
     { label: "Pie chart", detail: "shares of a whole", run: () => insertArtifact("chart", { title: "Chart", type: "pie", values: [{ label: "A", value: 3 }, { label: "B", value: 2 }] }) },
     { label: "Line chart", detail: "values over time", run: () => insertArtifact("chart", { title: "Chart", type: "line", values: [{ label: "Jan", value: 3 }, { label: "Feb", value: 5 }, { label: "Mar", value: 4 }] }) },
     { label: "Table from CSV…", detail: "a CSV or TSV file", run: () => csvFile.click() },
+    ...LIMA_DATA.map(item => ({ label: item.label, detail: item.detail, run: () => insertLimaData(item.source) })),
     ...TEMPLATES.map(template => ({ label: `${template.name} template`, detail: template.interactive ? "interactive" : "", run: () => insertTemplate(template) })),
   ];
   // Other words each item answers to when you type after the /.
   const SLASH_ALIASES = { Heading: "h1 title", Subheading: "h2", "Small heading": "h3", Checklist: "todo task checkbox",
     "Bulleted list": "ul bullet", "Numbered list": "ol ordered", Divider: "hr rule line separator", Code: "pre snippet fence",
     Quote: "blockquote", "Link to Note": "[[ wiki note", Image: "picture photo img", Calculator: "calc math", Chart: "graph bar",
-    "Table of contents": "toc contents index", "Pie chart": "graph donut", "Line chart": "graph trend", "Table from CSV…": "import spreadsheet tsv" };
+    "Table of contents": "toc contents index", "Open tabs (Lima data)": "live data tabs", "History for a site…": "live data visits",
+    "Notes matching…": "live saved search", "Tabs you closed today": "live rewind closed", "Tabs in a folder…": "live data folder", "Pie chart": "graph donut", "Line chart": "graph trend", "Table from CSV…": "import spreadsheet tsv" };
   const SLASH_RECENT = "notesSlashRecent";
   const recentSlash = () => { try { const list = JSON.parse(prefs.get(SLASH_RECENT, "[]")); return Array.isArray(list) ? list : []; } catch { return []; } };
   function closePicker() {
@@ -1503,6 +1516,19 @@ export async function renderStructured(app, note, shared) {
   }
 
   function insertContents() { insertArtifact("toc", { title: "Contents" }); }
+  /** A Lima data block: read-only, and it changes only when you press Refresh. */
+  function insertLimaData(source) {
+    const item = LIMA_DATA.find(entry => entry.source === source);
+    const spec = { source: source === "folder" ? "tabs" : source, ...(item?.spec ?? {}) };
+    if (item?.ask) {
+      const answer = window.prompt(item.ask);
+      if (!answer?.trim()) return;
+      spec[source === "folder" ? "folder" : "query"] = answer.trim().slice(0, 200);
+    }
+    // You asked for it, so it loads once now; after that only Refresh does.
+    const at = insertArtifact("lima", spec);
+    view.nodeDOM(at)?.querySelector?.(".live-data-refresh")?.click();
+  }
   const csvFile = el("input", { type: "file", accept: ".csv,.tsv,text/csv,text/tab-separated-values,text/plain", hidden: true, onchange: async () => {
     const file = csvFile.files[0];
     csvFile.value = "";
