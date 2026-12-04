@@ -28,8 +28,53 @@ It's on for everyone, and your notes keep exactly the same format. For one relea
 
 Type `[[` to link another note; notes that link here are listed under **Linked from** at the bottom. **⌥⌘F** finds and replaces within a note, and the outline button lists its headings. **Open Today's Note** in ⌘K opens a daily note from a template you can edit in Notes settings.
 
-## Notes beside the page
-**⌥⌘N** opens a Quick Note in split view next to the page you're reading. **⌘W** closes just the note. You can turn this off in Settings → Notes.
+## Writing tools
+- **Code blocks** have a language menu, a **Copy** button and quiet highlighting.
+- **Tables**: drag a column's edge to size it, **Tab** moves between cells, the toolbar adds rows and columns above, below or beside, and cells you copy paste into a spreadsheet. Paste cells from a spreadsheet, or choose **Table from a CSV file…** in the Insert menu, to make a table.
+- **Checklists** can nest; an item with to-dos under it shows how many are done.
+- **Bold and italic** combine, and a link's words can be bold or italic.
+- **Move a block** by dragging the handle at its left, or with **⇧⌘↑** and **⇧⌘↓**.
+- **Fold a section**: the arrow beside a heading hides what's under it. The **Outline** button (⌃⌘O) lists the headings with a filter, and folds or unfolds them all.
+- **Table of contents**: type `/contents` for a list of the note's headings that stays current.
+- **Focus Mode** (⇧⌘F, or the note's ⋯ menu) hides everything but your writing and dims all but the paragraph you're in. Escape leaves it.
+- **Templates**: start a note from **From Template…** in the Notebook or **New Note from Template…** in ⌘K: Meeting, Project plan, Reading notes, and three that calculate as you type (Budget, Comparison and Planning). **Save as Template** in a note's ⋯ menu adds your own.
+- **Daily notes** have **Previous Day**, **Today** and **Next Day** under their title.
+
+## Values, formulas and tables that calculate
+Type **@** to add a value, slider, switch, choice or date, or a result computed from them. Inputs can carry a currency, percent or unit (`{{price := 12 as $}}`), and results can change colour with a rule (`{{balance as $ | red < 0 | green >= goal}}`). Units, percentages and dates use the same calculator as Search: `{{5 km in mi}}`, `{{15% of 80}}`, `{{days until dec 25}}`. In a table, a cell that starts with `=` calculates: `=qty * price` uses the row's cells by column name, `=A2*B2` by column letter and row, and `=sum(C2:C9)` a range. A result that can't be worked out says why, and names a loop when two results need each other. Charts can be bars, lines or a pie. Everything you change in a note undoes with ⌘Z, and exports and printing keep the computed values.
+
+## Version history
+**Version History…** in a note's ⋯ menu lists earlier versions: one before each burst of writing, and one before an app or a restore changes the note. Choose one to compare it with the note now, then **Restore This Version** (⌘Z takes it back). If Lima couldn't save your last edits, for example because the note changed in another window, the note offers them back the next time you open it.
+
+## Lock a note
+**Lock Note…** in a note's ⋯ menu encrypts its text with its own key, which only opens with Touch ID or your Mac's password. The title stays visible in the Notebook; the text stays out of search, links and apps you've connected, and its earlier versions are deleted. A locked note locks again when you close it or Lima. **Remove Lock** puts it back to normal.
+
+## Organize
+- The Notebook has an **Inbox** for notes not in a folder yet, plus Favorites, Recent, Folders and Trash.
+- Drag notes onto a folder, and folders onto each other to nest them. Tick notes (or ⌘-click them) to move, pin, archive or delete several at once; one Undo puts them back.
+- **Pin** keeps a note at the top of its folder.
+- Add **tags** under a note's title. Filter the Notebook with words, `#tag`, `in:Folder`, `edited:7d`, `is:pinned` or `is:favorite`, and **Save Filter** keeps a filter as a collection.
+- **Check Links** lists `[[links]]` to notes that don't exist, with the closest match to link to or a button to create the note. **Graph** shows how your notes link.
+- **Merge into Another Note…** moves a note's text into another under its title, points links at the note it joined, and moves it to the trash, with Undo.
+- **Empty Trash** deletes everything in the trash for good.
+
+## Canvases
+A canvas is an open board. The toolbar adds text, sticky notes, shapes, frames, connectors and drawings (V, H, T, S, R, F, C and P). Drag the background or scroll to move around, and ⌘-scroll or pinch to zoom; **Fit** shows everything. Blocks snap to a grid and line up with their neighbours (hold ⌥ to move freely). Drag around blocks to select several, **⌘G** puts them in a frame, and moving a frame moves what's in it. Select a block and press **Tab** to add a connected idea (a mind map) or **⇧Return** for a sibling. **Export** saves the canvas as an SVG or PNG picture, or prints it.
+
+## Highlights on web pages
+Select text on a page and choose **Highlight** from the right-click menu or ⌘K. The highlight comes back whenever you return to the page, even after it changes a little. Click a highlight to write a note on it, change its colour, add it to a note or remove it. **Save Highlights to Notebook** makes a note of a page's highlights, each with a link that opens the page at that passage. Highlights are kept only on your Mac, and private windows never have them.
+
+## More ways to capture
+- Saved pages and selections keep where they came from: the site, the author and publication date when the page says, and when you saved it. Code you select keeps its language, and a passage from a PDF keeps its page number.
+- **Save Screenshot to Notebook** saves what you see of the page as a picture; **Save Page Snapshot to Notebook** keeps the whole page as a PDF that opens offline.
+- **Append to Note…** lists the notes you added to lately first, and finds notes by title or text.
+- Saving something that's already in your Notebook says so and offers **Save Again**.
+- A note icon appears in the address field when one of your notes mentions the page you're on. Click it to open the note.
+- In a note, **Open Links as a Group** opens its web links together as a tab group.
+- Saving a folder keeps its folders as nested lists.
+
+## Quick Note
+**⌥⌘N** opens a Quick Note in split view next to the page you're reading; **⌘W** closes just the note. In Settings → Notes you can have it open in its own tab or in a small floating window that stays above other apps. **Quick Note from any app** there gives it a shortcut that works everywhere; it's off until you choose one, and Lima comes forward only when you press it.
 
 ## Export and back up
-Open a note's menu to export it as Markdown, HTML or plain text. Settings → Data & Backup exports every note as Markdown files with their images, and lists the daily encrypted backups Lima keeps for a week.
+Open a note's menu to export it as Markdown, PDF, HTML or plain text. Settings → Data & Backup exports every note as Markdown files with their images, and lists the daily encrypted backups Lima keeps for a week. **Check** confirms a backup opens with your Mac's key and has the pictures its notes use, without changing anything.

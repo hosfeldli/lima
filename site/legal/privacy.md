@@ -8,7 +8,8 @@ Liam Hosfeld publishes Lima, a Mac browser. We never see your browsing, notes or
 Your notes are kept in an encrypted store whose key is sealed to your Mac's Secure Enclave, so it can't be used on another computer. There is no cloud copy. Lima backs up that store once a day and keeps a week of backups on your Mac, still encrypted. An export you make goes only where you save it.
 
 The same encrypted store keeps, all on your Mac:
-- **Notebook**: your notes, canvases, their revisions and attachments, and pages and selections you save with Save to Notebook.
+- **Notebook**: your notes, canvases, their earlier versions and attachments, edits that couldn't be saved (until you open the note again), and pages, selections, screenshots and page snapshots you save to the Notebook. A note you lock is also encrypted with its own key, which opens only after Touch ID or your Mac's password (checked by macOS); its text stays out of search and connected apps.
+- **Web highlights**: the passages you highlight on web pages, with a little text around each, the page's address and title, and any note you write on them. Lima checks for them only on pages that have some, and never in private windows.
 - **Browsing Rewind (the timeline)**: pages you closed, cleared or archived, with the folder they were in, for 30 days (up to 10,000 entries), and a small encrypted picture of pages you looked at or closed, within the space you choose (200 MB to start, oldest first). Pictures are never taken of pages that look like sign-in, payment, bank, mail or health pages, or of sites you exclude. You can turn them off under Privacy & Security → Advanced, and clearing History deletes them. Private windows are never recorded.
 - **Clipboard history**, only if you turn it on: what you copy, for 7 days by default. Password managers, apps you exclude, items apps mark as passwords or one-time codes, and text that looks like a key or token are never kept.
 - **Automations** you create, with their last 20 runs and why any stopped, and the grants and 30-day activity log of apps you connect over MCP.
@@ -85,6 +86,7 @@ Local data is encrypted at rest, and updates are signature-checked before they i
 
 ## Changes to this policy
 We announce material changes in the release notes and on this website before they take effect.
+- **December 3, 2026 (Lima 6.1).** Added web highlights, earlier versions of notes, locked notes, screenshots and page snapshots in notes, and the note icon for pages your notes mention. All of them stay on your Mac in the encrypted store; finding the notes that mention a page happens on your Mac.
 - **December 3, 2026 (Lima 6.1).** Apps you connect over MCP are allowed once, when you sign off for them, instead of asking for each kind of access. Connect edits the app's own settings file on your Mac, with a backup. Lima no longer adds new connections to other MCP servers.
 - **December 3, 2026 (Lima 6.1).** Explained that the music player reads how loud a playing tab is, on your Mac, so its notes keep time, and keeps nothing.
 - **December 3, 2026 (Lima 6.1).** Added the Google Mail and Calendar connection (off until you turn it on; it reads your open Gmail and Calendar tabs on your Mac and contacts no one), the Calendar app (only after macOS asks you), and Today, whose weather comes from Open-Meteo for a place you choose, rounded to about a kilometre.

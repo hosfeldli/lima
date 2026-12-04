@@ -5,7 +5,7 @@
  * parallel with reading the note. */
 import { bridge, call, debounce, el, errorText, hydrateEmbeds, icon, noteEmbed, onEvent, prefs, setPage } from "./lib.js";
 import { confetti } from "./mascot.js";
-import { artifactFromBlock, CALCULATOR_TEMPLATE, noteFacts, noteScope, parseValueSource, valueChip, wireValues } from "./rich-content.js";
+import { artifactFromBlock, CALCULATOR_TEMPLATE, evaluateFormula, formatValue, noteFacts, noteScope, parseValueSource, sharedCalculation, valueChip, wireValues } from "./rich-content.js";
 import { countWords, embedURL, noteOutline, openableHref, parseNote, pastedMarkdown, SCHEMA_SPEC, serializeBlock, serializeNote } from "./note-format.sys.mjs";
 import { csvToTable, fillTemplate, noteLinks, rankItems, rememberItem, TEMPLATES } from "./notebook.sys.mjs";
 import { editorExtras, moveBlock, openLinksAsGroup, outlinePanel, versionsPanel } from "./note-extras.js";
@@ -1236,7 +1236,7 @@ export async function renderStructured(app, note, shared) {
           : { type: "text", placeholder, autocomplete: "off", spellcheck: "false" });
         return el("label", { class: `value-form-field${type === "checkbox" ? " inline" : ""}` }, el("span", { text: label }), inputs[key]);
       }),
-      kind === "formula" && names.length ? el("p", { class: "value-form-hint", text: `Values here: ${names.slice(0, 10).join(", ")}${names.length > 10 ? "…" : ""}` }) : null,
+      kind === "formula" ? formulaBuilder(inputs.formula, names) : null,
       error,
       el("div", { class: "value-form-actions" },
         el("button", { type: "button", class: "ghost", onclick: back }, "Cancel"),
@@ -1248,6 +1248,41 @@ export async function renderStructured(app, note, shared) {
     placePicker(from ?? view.state.selection.from);
     Object.values(inputs)[0]?.focus();
   }
+  /* The formula builder: the note's values, operators and functions as
+   * buttons that type into the formula, and its result as you build it. */
+  function formulaBuilder(field, names) {
+    const preview = el("p", { class: "value-form-hint formula-preview", role: "status" });
+    const put = text => {
+      const start = field.selectionStart ?? field.value.length, end = field.selectionEnd ?? start;
+      const before = field.value.slice(0, start), after = field.value.slice(end);
+      const spaced = /^[a-z_]/i.test(text) && /[\w)]$/.test(before) ? ` ${text}` : text;
+      field.value = before + spaced + after;
+      const caret = (before + spaced).length - (text.endsWith("()") ? 1 : 0);
+      field.focus();
+      field.setSelectionRange(caret, caret);
+      show();
+    };
+    const chip = (label, text = label, title = null) => el("button", { type: "button", class: "formula-chip", title, onmousedown: event => event.preventDefault(), onclick: () => put(text) }, label);
+    const show = () => {
+      const source = field.value.trim();
+      if (!source) { preview.textContent = "Build a formula from the buttons, or type it."; return; }
+      try { preview.textContent = `= ${formatValue(evaluateFormula(source, noteScope(view.dom)))}`; preview.removeAttribute("data-error"); }
+      catch (error) {
+        const shared = sharedCalculation(source, noteScope(view.dom));
+        if (shared) { preview.textContent = `= ${formatValue(shared.value, shared.date ? "date" : shared.unit ?? "")}`; preview.removeAttribute("data-error"); }
+        else { preview.textContent = error.message; preview.dataset.error = "true"; }
+      }
+    };
+    field.addEventListener("input", show);
+    show();
+    return el("div", { class: "formula-builder" },
+      names.length ? el("div", { class: "formula-chips", "aria-label": "Values in this note" }, names.slice(0, 16).map(name => chip(name))) : null,
+      el("div", { class: "formula-chips", "aria-label": "Operators" }, [["+", " + "], ["−", " - "], ["×", " * "], ["÷", " / "], ["(", "("], [")", ")"], ["%", "%"], ["^", "^"]].map(([label, text]) => chip(label, text))),
+      el("div", { class: "formula-chips", "aria-label": "Functions" }, [["sum", "Add up"], ["avg", "Average"], ["round", "Round"], ["min", "Smallest"], ["max", "Largest"], ["if", "If (test, then, else)"], ["pct", "Percent of a whole"]]
+        .map(([name, title]) => chip(`${name}()`, `${name}()`, title))),
+      preview);
+  }
+
   /** Link to Note: pick a note by name (or name one that doesn't exist yet). */
   async function noteLinkForm(from) {
     const at = view.state.selection.from;
@@ -1596,7 +1631,7 @@ export async function renderStructured(app, note, shared) {
   app.replaceChildren(el("div", { class: "page-wrap" },
     trashedNotice(note, () => renderNote(app, note.id)) ?? "", archivedNotice, recoveredNotice,
     toolbar, findBar, sizeBar, picker,
-    el("article", { class: "page-sheet" }, title, el("div", { class: "page-date", text: dateLine(note.createdAt) }), dailyNav(), organization.node, tagsRow,
+    el("article", { class: "page-sheet" }, title, el("div", { class: "page-date", text: dateLine(note.createdAt) }), dailyNav(), el("div", { class: "note-meta" }, organization.node, tagsRow),
       el("div", { class: "pm-host" }, handleNode, view.dom), source, words, backlinksSection?.(note) ?? "", relatedSection(note))));
   paintToolbar();
   recalc();

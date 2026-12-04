@@ -2243,6 +2243,14 @@ button.import-undo:hover { background: color-mix(in srgb, var(--lima-signal) 26%
 
 /* MARK: Notebook, round 4 (note-extras.js, canvas.js, notes.js) */
 
+/* The formula builder in the value form. */
+.formula-builder { display: grid; gap: 6px; margin-top: 4px; }
+.formula-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.formula-chip { height: 22px; min-height: 0; padding: 0 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); font: 550 var(--t-xs)/1 var(--mono); color: var(--ink-2); }
+.formula-chip:hover { background: var(--panel); color: var(--ink); }
+.formula-preview { font-variant-numeric: tabular-nums; }
+.formula-preview[data-error] { color: var(--danger); }
+
 /* Code blocks: language, Copy, and quiet highlighting from the page's inks. */
 .code-host { position: relative; margin: 12px 0; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); }
 .code-host pre { margin: 0; padding: 10px 12px 12px; overflow-x: auto; background: transparent; border: 0; }
@@ -2319,7 +2327,11 @@ body.note-focus .pm-note > .focus-current { opacity: 1; }
 .fold-mini.folded .icon { transform: rotate(-90deg); }
 
 /* Tags under the title. */
-.note-tags { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 2px 0 10px; }
+/* Tags sit on the folder's line, so they take no room of their own. */
+.note-meta { display: flex; align-items: flex-start; flex-wrap: wrap; column-gap: 12px; }
+.note-tags { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; height: 22px; }
+.note-tags input.note-tag-input { border: 0; box-shadow: none; background: transparent; height: 22px; min-height: 0; padding: 0 4px; font-size: var(--t-xs); width: 72px; color: var(--ink-3); }
+.note-tags input.note-tag-input:focus { width: 140px; color: var(--ink); outline: none; }
 .note-tag, .note-tag-chip { display: inline-flex; align-items: center; gap: 2px; height: 20px; padding: 0 7px; border-radius: 10px; border: 0;
   background: var(--panel); color: var(--ink-2); font: 550 var(--t-xs)/1 var(--font); }
 .note-tag-remove { border: 0; background: transparent; color: var(--ink-3); padding: 0 0 0 2px; height: 18px; }

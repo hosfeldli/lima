@@ -110,6 +110,28 @@ def interactive(session, failures, results):
     check(state["toc"] == ["One", "Two"], f"the table of contents lists the headings: {state['toc']}", failures)
     check(state["pie"], "pie charts draw", failures)
 
+    opened(session, "Guests {{guests := 4}}\n\n")
+    session.content("""
+      const view = page.limaNoteEditor.view;
+      const { TextSelection } = page.LimaProseMirror;
+      view.dispatch(view.state.tr.setSelection(TextSelection.atEnd(view.state.doc)));
+      view.focus();
+      return true;
+    """)
+    session.keys("@")
+    built = session.content("""
+      await wait(200);
+      [...document.querySelectorAll(".value-picker-item")].find(item => item.textContent.startsWith("Formula…")).click();
+      await wait(100);
+      const chip = label => [...document.querySelectorAll(".formula-chip")].find(button => button.textContent === label);
+      chip("guests").click(); chip("×").click();
+      const field = document.querySelector(".value-form input");
+      field.value += "3"; field.dispatchEvent(new Event("input", { bubbles: true }));
+      return { formula: field.value, preview: document.querySelector(".formula-preview")?.textContent };
+    """)
+    results["formula_builder"] = built
+    check(built["formula"] == "guests * 3" and built["preview"] == "= 12", f"the formula builder types names and operators and previews the result: {built}", failures)
+
 
 def versions_and_drafts(session, failures, results):
     print("Version history, drafts, locked notes")
