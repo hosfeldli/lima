@@ -18,7 +18,7 @@ import tempfile
 import time
 
 from lima_fixture import Lima
-from perf_budgets import CALIBRATE, REFERENCE_CALIBRATION_MS
+from perf_budgets import CALIBRATE, CHROME_REFERENCE_CALIBRATION_MS
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "notes"
 CANONICAL = sorted(path.name for path in FIXTURES.glob("*.md") if path.name != "legacy.md")
@@ -306,7 +306,7 @@ def latency(session, failures, results):
     # One frame on an Apple silicon Mac, scaled like perf_budgets.py on a
     # slower machine (a shared CI runner) by the same calibration workload.
     calibration = session.chrome(CALIBRATE)
-    scale = max(1.0, calibration / REFERENCE_CALIBRATION_MS)
+    scale = max(1.0, calibration / CHROME_REFERENCE_CALIBRATION_MS)
     print("Typing at 50,000 words")
     words = "the quick brown fox jumps over a lazy dog while notes keep every idea close at hand today".split()
     paragraphs = []

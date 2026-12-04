@@ -15,7 +15,7 @@ import threading
 
 from lima_fixture import Lima
 from source_smoke import run_script
-from perf_budgets import CALIBRATE, REFERENCE_CALIBRATION_MS
+from perf_budgets import CALIBRATE, CHROME_REFERENCE_CALIBRATION_MS
 
 ROOT = Path(__file__).resolve().parents[2]
 SHOTS = ROOT / "build" / "palette"
@@ -257,7 +257,7 @@ def main(app):
                 assert lima.run(SETUP) is True
                 # Budgets are for an Apple silicon Mac; a slower machine (a CI
                 # runner) scales them by the same calibration as perf_budgets.py.
-                scale = max(1.0, run_script(lima.send, "chrome", "const done = arguments[arguments.length - 1]; done((() => {" + CALIBRATE + "})());", []) / REFERENCE_CALIBRATION_MS)
+                scale = max(1.0, run_script(lima.send, "chrome", "const done = arguments[arguments.length - 1]; done((() => {" + CALIBRATE + "})());", []) / CHROME_REFERENCE_CALIBRATION_MS)
                 visible, first = 50 * scale, 75 * scale
                 out = chrome(PALETTE)
                 if isinstance(out, str):

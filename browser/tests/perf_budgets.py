@@ -31,6 +31,9 @@ import time
 from lima_fixture import Lima
 
 REFERENCE_CALIBRATION_MS = 17  # search-bench's workload on an M-series Mac
+# CALIBRATE run in the browser's chrome on the Apple silicon Mac the typing
+# and palette budgets were set on (the browser's JIT runs it faster than Node).
+CHROME_REFERENCE_CALIBRATION_MS = 7.5
 # name: (budget in ms on the reference Mac, how to read the result)
 BUDGETS = {
     "tabSwitchMedianMs@500": 100,  # headless frames are 50 ms apart
