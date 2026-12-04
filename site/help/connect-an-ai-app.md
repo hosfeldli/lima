@@ -2,7 +2,7 @@
 title: Connect an AI app over MCP
 summary: Connect Claude, Codex, OpenCode or Cursor with one click and one sign-off, then let it use your tabs, pages and notes and build canvases.
 ---
-Lima has no built-in AI. If you use an AI app such as Claude, Codex, OpenCode or Cursor, you can let it work with your browser over MCP (the Model Context Protocol). Nothing connects until you turn it on and sign off for that app.
+Lima has no generative AI, cloud models or agents of its own (its optional on-device learning only files and ranks things). If you use an AI app such as Claude, Codex, OpenCode or Cursor, you can let it work with your browser over MCP (the Model Context Protocol). Nothing connects until you turn it on and sign off for that app.
 
 ## Connect an app with one click
 1. Open Settings → **Integrations**.

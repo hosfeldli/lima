@@ -38,6 +38,11 @@ public enum NoteRelations {
         public var linksHere: Bool = false
         /// For a note that links here: the line that holds the link.
         public var context: String? = nil
+
+        /// A suggestion found outside this file (notes alike in meaning).
+        public static func suggestion(_ noteId: String, title: String, kind: Kind, reason: String) -> Related {
+            Related(noteId: noteId, title: title, kind: kind, reason: reason, suggested: true, outgoing: true, relationId: nil)
+        }
     }
 
     /// The line of `markdown` that links to `title` (`[[title]]`, any case),

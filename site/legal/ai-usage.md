@@ -2,7 +2,7 @@
 title: Connected Apps Policy
 summary: How AI apps connect to Lima, what they can and can never reach after you sign off, and what you're responsible for.
 ---
-Lima has no built-in AI. It doesn't run models or agents, and nothing in Lima sends your content to an AI provider. If you want an AI app to work with your browser, you can connect it to Lima over the Model Context Protocol (MCP), and you decide what it may do.
+Lima has no generative AI, cloud models or agents; on-device learning is optional. Nothing in Lima sends your content to an AI provider. The optional on-device learning (off until you turn it on) keeps small, non-generative models on your Mac that learn where you file tabs and notes and what you choose, to place and rank things; it never writes text, decides anything destructive or leaves your Mac (see the Privacy Policy). If you want an AI app to work with your browser, you can connect it to Lima over the Model Context Protocol (MCP), and you decide what it may do.
 
 ## Apps that connect to Lima
 Connecting apps is off until you turn on "Let apps connect to Lima" in Settings → Integrations. An app such as Claude, Codex, OpenCode or Cursor then connects on your Mac. Lima can add itself to the app's MCP settings for you (Connect), after backing the file up.

@@ -1,6 +1,6 @@
 # Lima
 
-Lima is a calm Mac browser built on [Zen](https://zen-browser.app) and Firefox. It behaves like Zen, and adds a tidy sidebar, a local Notebook and a timeline of what you closed. Camera and microphone work on the first try. There is no built-in AI and no telemetry.
+Lima is a calm Mac browser built on [Zen](https://zen-browser.app) and Firefox. It behaves like Zen, and adds a tidy sidebar, a local Notebook and a timeline of what you closed. Camera and microphone work on the first try. There is no generative AI, no cloud model, no agent and no telemetry; on-device learning is optional.
 
 - **Tabs that stay in order.** Essentials, pinned tabs, folders (with optional Folder Rules), and temporary tabs and groups. Clear All closes every temporary tab, with Undo. The Cleanup broom closes duplicates and groups related tabs, with Review and Undo.
 - **⌘K for everything.** Every command and setting in one palette, and search with instant answers and a calculator.

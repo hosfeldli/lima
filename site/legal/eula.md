@@ -17,7 +17,7 @@ The Lima name, app icon and Pip, Lima's mascot, are our marks. The open-source l
 The app is signed with our Apple Developer ID and notarized by Apple. Its updater installs only releases signed with our update key, and never an older version. Turning updates off is at your own risk.
 
 ## 5. Connected apps
-Lima has no built-in AI. Apps and MCP servers you choose to connect work under their own terms, and the Connected Apps Policy applies to how you use them with Lima.
+Lima has no generative AI, cloud models or agents; on-device learning is optional and stays on your Mac. Apps and MCP servers you choose to connect work under their own terms, and the Connected Apps Policy applies to how you use them with Lima.
 
 ## 6. Restrictions
 You may not use the app in violation of law or of the Acceptable Use Policy, or remove or alter license notices.

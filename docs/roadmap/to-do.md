@@ -101,7 +101,7 @@ condensed to its items.
 - Clear All keeps the tab you're on, its split view and live calls; everything else temporary closes.
 - Today appears the first time you open Lima each day; Lima never launches itself.
 - Scheduled Automations run only while Lima is open.
-- Public wording: "No generative AI; Cleanup can use your Mac's on-device language model."
+- Public wording (updated 2026-12-04): "No generative AI, cloud models or agents; optional on-device learning". Cleanup can use your Mac's on-device language model.
 - The whole roadmap review (`roadmap-review-2026-12-03.md`) is in scope, worked in rounds.
 - 6.1 ships only after all development is complete.
 - Connected AI apps (MCP): read tabs, pages, notes and history, and create or edit notes, canvases and research boards. They never control the browser: no opening, closing, moving, switching or clicking tabs, no organizing folders, Cleanup or Clear All. No access to files on the Mac. (Decided 2026-12-04.)
@@ -118,6 +118,7 @@ condensed to its items.
   - [x] Round 4: Search and commands, Reading, Formatter, Calculator (sections 8, 9, 14, 15; status in `roadmap-status.md`)
   - [x] Round 4: Notes and Browser to Notes (sections 6 and 7; status in `roadmap-status.md`)
   - [x] Round 4, §10–13 and 16 (MCP, native macOS, screenshots, clipboard, utilities): Apple Shortcuts, MCP 2026-07-28 with rate limits, idempotency, schema checks and circuit breakers, screenshot markup and full-page capture, colour picker, reminders and calendar, Copy as…; what's left is in roadmap-status.md
+  - [x] Round 5: on-device learning (LimaLearning: opt-in, explicit actions only, decay, rollback, Forget and Reset; Cleanup files the way you do, Search, ⌘K, unloading, note folders and tags, Rewind) and hybrid search (BM25 + trigrams + meaning, fused); snapshot shape in `docs/architecture/learning.md`
 - [x] Remove or rewrite the stale `browser/tests/sidebar-bench.py` (calls the retired workspace.create): rewritten as `startup_bench.py` (cold start, restored session with N tabs and folders, idle CPU); nothing else measured these
 - [ ] Physical-Mac checks: calls, ⌘Space bringing Lima forward, Screen Recording and Touch ID prompts, Dock animation, real Spotify/Apple Music tempo (all listed in `hardware_session.py`, which records the results)
 - [ ] Website: the whole site tells one woven story of Lima learning, not a separate section. From the first messy window to the download, the visitor watches a neural network grow and strengthen as tabs get organized: a corrected filing teaches it, the next Cleanup gets it right, and every later part of the page (folders, Search, Notebook, Rewind, calls, privacy) shows Lima a little smarter and the network a little richer. Show, don't tell: live visuals and interactions carry it, text only where it earns its place. Sell the power and the convenience, on-brand. Honest to what LimaLearning does (on-device, opt-in, no generative AI). Build after LimaLearning ships, as a redesign: new impeccable direction contract, then the finish review.
