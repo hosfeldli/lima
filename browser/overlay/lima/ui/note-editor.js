@@ -7,6 +7,8 @@ import { bridge, call, debounce, el, errorText, hydrateEmbeds, icon, noteEmbed, 
 import { confetti } from "./mascot.js";
 import { artifactFromBlock, CALCULATOR_TEMPLATE, noteFacts, noteScope, parseValueSource, valueChip, wireValues } from "./rich-content.js";
 import { countWords, embedURL, noteOutline, openableHref, parseNote, pastedMarkdown, SCHEMA_SPEC, serializeBlock, serializeNote } from "./note-format.sys.mjs";
+import { csvToTable, fillTemplate, noteLinks, rankItems, rememberItem, TEMPLATES } from "./notebook.sys.mjs";
+import { editorExtras, moveBlock, openLinksAsGroup, outlinePanel, versionsPanel } from "./note-extras.js";
 
 export const EDITOR_PREF = "notesEditor";
 /** "classic" is the only value that keeps the old editor; anything else,
@@ -148,6 +150,39 @@ function nodeViews(PM, schema, { attachments, recalc, onBlockError }) {
       const handle = el("span", { class: "note-image-handle", "aria-hidden": "true", title: "Drag to resize" });
       const dom = el("span", { class: "note-image", draggable: "false" }, image, handle);
       if (width) { image.dataset.width = width; dom.style.width = width.endsWith("%") ? width : `${width}px`; }
+      // A picture that's gone (a restored backup without it, say) says so
+      // and offers to replace or remove it.
+      if (src.startsWith("lima-attachment:")) {
+        image.addEventListener("error", () => missing());
+        attachments(src.slice("lima-attachment:".length)).catch(() => missing());
+      }
+      function missing() {
+        if (dom.classList.contains("missing")) return;
+        dom.classList.add("missing");
+        const file = el("input", { type: "file", accept: "image/*", hidden: true });
+        const replace = el("button", { type: "button", class: "ghost", onclick: () => file.click() }, "Replace…");
+        const remove = el("button", { type: "button", class: "ghost", onclick: () => {
+          const pos = at(getPos);
+          if (pos !== null) view.dispatch(view.state.tr.delete(pos, pos + node.nodeSize));
+        } }, "Remove");
+        file.addEventListener("change", async () => {
+          const chosen = file.files[0];
+          if (!chosen) return;
+          try {
+            const data = await new Promise((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
+              reader.onerror = () => reject(reader.error);
+              reader.readAsDataURL(chosen);
+            });
+            const { id } = await call("notes.attachment.put", { data });
+            const pos = at(getPos);
+            if (pos !== null) view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, src: `lima-attachment:${id}` }));
+          } catch (error) { notice.textContent = `Couldn't replace it: ${errorText(error)}`; }
+        });
+        const notice = el("span", { class: "note-image-missing-text", text: `This picture is missing${alt ? ` (${alt})` : ""}.` });
+        dom.replaceChildren(el("span", { class: "note-image-missing", contenteditable: "false" }, icon("image"), notice, replace, remove, file));
+      }
       handle.addEventListener("pointerdown", event => {
         event.preventDefault();
         event.stopPropagation();
@@ -177,7 +212,7 @@ function nodeViews(PM, schema, { attachments, recalc, onBlockError }) {
         update: next => next.type === node.type && next.attrs.src === src && next.attrs.alt === alt && next.attrs.width === width,
         selectNode: () => dom.classList.add("selected-image"),
         deselectNode: () => dom.classList.remove("selected-image"),
-        stopEvent: event => event.target === handle,
+        stopEvent: event => event.target === handle || !!event.target.closest?.(".note-image-missing button, .note-image-missing input"),
         ignoreMutation: () => true,
       };
     },
@@ -407,7 +442,17 @@ export async function renderStructured(app, note, shared) {
   const title = el("input", { class: "page-title", value: note.title === "Untitled" ? "" : note.title, placeholder: "Untitled", "aria-label": "Title" });
   const source = el("textarea", { class: "page-source", hidden: true, spellcheck: "false", "aria-label": "Markdown source" });
 
-  const recalc = debounce(() => view?.dom.limaRecalc?.(), 150);
+  const recalc = debounce(() => viewRef?.dom.limaRecalc?.(), 150);
+  // The editor's own view, once it exists (plugins can ask before then).
+  let viewRef = null;
+  // Note titles, for links to notes that don't exist.
+  let knownTitles = null;
+  const extras = editorExtras(PM, { scope: () => viewRef ? noteScope(viewRef.dom) : {}, titles: () => knownTitles });
+  const loadTitles = () => call("notes.list").then(list => {
+    knownTitles = new Set(list.filter(entry => !entry.trashed).map(entry => (entry.title ?? "").trim().toLowerCase()));
+    if (viewRef) extras.refreshLinks(viewRef);
+  }).catch(() => {});
+  loadTitles();
   const find = findPlugin(PM);
   let typed = null;
   let timing = null;
@@ -426,18 +471,21 @@ export async function renderStructured(app, note, shared) {
       "Mod-Alt-1": PM.setBlockType(schema.nodes.heading, { level: 1 }), "Mod-Alt-2": PM.setBlockType(schema.nodes.heading, { level: 2 }),
       "Mod-Alt-3": PM.setBlockType(schema.nodes.heading, { level: 3 }),
       "Shift-Mod-8": run.list(schema.nodes.bullet_list), "Shift-Mod-7": run.list(schema.nodes.ordered_list), "Shift-Mod-9": run.task(),
+      // ⇧⌘↑ and ⇧⌘↓ move the block you're in.
+      "Shift-Mod-ArrowUp": moveBlock(PM, -1), "Shift-Mod-ArrowDown": moveBlock(PM, 1),
     }),
     PM.keymap(PM.baseKeymap),
     PM.history({ depth: 500, newGroupDelay: 1000 }),
-    PM.dropCursor(), PM.gapCursor(), PM.tableEditing(),
+    PM.dropCursor(), PM.gapCursor(), PM.columnResizing({ cellMinWidth: 48 }), PM.tableEditing(),
     find.plugin,
+    ...extras.plugins,
     new PM.Plugin({ props: { attributes: state => ({ class: isEmptyDoc(state.doc) ? "page-body pm-note empty" : "page-body pm-note" }) } }),
   ];
   const stateFor = doc => PM.EditorState.create({ doc, plugins: plugins() });
 
   const view = new PM.EditorView(null, {
     state: stateFor(opened.doc),
-    nodeViews: nodeViews(PM, schema, { attachments, recalc: () => recalc(), onBlockError: null }),
+    nodeViews: { ...nodeViews(PM, schema, { attachments, recalc: () => recalc(), onBlockError: null }), ...extras.nodeViews },
     attributes: { spellcheck: "true", lang: document.documentElement.lang || navigator.language || "en", role: "textbox", "aria-multiline": "true",
       "aria-label": "Note", "aria-describedby": "note-word-count", "data-placeholder": "Start writing…" },
     dispatchTransaction(tr) {
@@ -475,12 +523,24 @@ export async function renderStructured(app, note, shared) {
     // text, and so does a paste into code.
     clipboardTextParser(text, $context, plain) {
       if (plain || $context.parent.type.spec.code) return null;
-      const parsed = pastedMarkdown(text, { artifact: (kind, source) => !!artifactFromBlock(kind, source, el) });
+      // Cells copied from a spreadsheet (tab-separated) become a table.
+      const sheet = text.includes("\t") && !$context.node($context.depth)?.type.spec.tableRole ? csvToTable(text) : null;
+      const parsed = pastedMarkdown(sheet ?? text, { artifact: (kind, source) => !!artifactFromBlock(kind, source, el) });
       if (!parsed) return null;
       const content = PM.Fragment.fromArray(parsed.blocks.map(block => schema.nodeFromJSON(block.json)));
       return PM.Slice.maxOpen(content);
     },
     clipboardTextSerializer: slice => {
+      // Cells copied from a table go out tab-separated, for spreadsheets.
+      if (view.state.selection instanceof PM.CellSelection) {
+        const rows = [];
+        slice.content.descendants(node => {
+          if (node.type === schema.nodes.table_row) { rows.push([]); return true; }
+          if (node.type.spec.tableRole === "cell" || node.type.spec.tableRole === "header_cell") { rows.at(-1)?.push(node.textContent.replace(/\t|\n/g, " ")); return false; }
+          return true;
+        });
+        if (rows.length) return rows.map(row => row.join("\t")).join("\n");
+      }
       const blocks = [];
       slice.content.forEach(child => blocks.push(serializeBlock(child)));
       return blocks.filter(Boolean).join("\n\n") || slice.content.textBetween(0, slice.content.size, "\n\n");
@@ -496,6 +556,7 @@ export async function renderStructured(app, note, shared) {
       return true;
     },
   });
+  viewRef = view;
   wireValues(view.dom);
 
   /** Site styling goes; a cell or quote keeps its words, lines as breaks. */
@@ -516,6 +577,20 @@ export async function renderStructured(app, note, shared) {
 
   // MARK: Saving
 
+  // Edits that couldn't be saved (a conflict, a failed save, the tab
+  // closing mid-save) are kept, encrypted, and offered when the note opens
+  // again. Locked notes never leave one.
+  let draftKept = false;
+  const keepDraft = current => {
+    if (note.secured) return;
+    draftKept = true;
+    call("notes.draft.put", { id: note.id, revision: note.revision, markdown: current.markdown, title: current.title }).catch(() => {});
+  };
+  const dropDraft = () => {
+    if (!draftKept) return;
+    draftKept = false;
+    call("notes.draft.clear", { id: note.id }).catch(() => {});
+  };
   const draft = () => ({
     markdown: sourceMode ? source.value : serializeNote(view.state.doc, opened.parsed, opened.nodes),
     title: title.value.trim() || "Untitled", editedTitle,
@@ -540,11 +615,13 @@ export async function renderStructured(app, note, shared) {
       try {
         note = await call("notes.apply", { id: note.id, edits, baseRevision: note.revision, author: "user" });
         dirty = generation !== editGeneration;
+        if (!dirty) dropDraft();
         if (!dirty) editedTitle = false;
         if (!editedTitle && document.activeElement !== title) title.value = note.title === "Untitled" ? "" : note.title;
         status.textContent = dirty ? "Saving…" : "Saved";
         setPage(note.title, "note");
       } catch (error) {
+        keepDraft(current);
         conflicted = /changed \(expected revision/.test(errorText(error));
         recover.hidden = !conflicted;
         status.textContent = conflicted
@@ -789,7 +866,8 @@ export async function renderStructured(app, note, shared) {
     onmousedown: event => event.preventDefault(), onclick: () => fn() },
   typeof iconOrText === "string" && iconOrText.length < 3 ? el("span", { text: iconOrText }) : iconOrText);
   const tableTools = [
-    tool("+ Row", "Add row below", exec(PM.addRowAfter)), tool("+ Column", "Add column after", exec(PM.addColumnAfter)),
+    tool("↑ Row", "Add row above", exec(PM.addRowBefore)), tool("+ Row", "Add row below", exec(PM.addRowAfter)),
+    tool("← Column", "Add column before", exec(PM.addColumnBefore)), tool("+ Column", "Add column after", exec(PM.addColumnAfter)),
     tool("− Row", "Delete this row", exec(PM.deleteRow)), tool("− Column", "Delete this column", exec(PM.deleteColumn)),
     tool(icon("trash"), "Delete table", exec(PM.deleteTable)),
   ];
@@ -853,6 +931,10 @@ export async function renderStructured(app, note, shared) {
     { label: "Link to a note…", icon: "note", run: () => noteLinkForm(null) },
     { label: "Values & formulas help", icon: "calc", run: () => bridge.openTab("about:lima?view=notes-help") },
     { label: "Embed a page…", icon: "link", run: insertEmbed },
+    { label: "Table of contents", icon: "outline", run: insertContents },
+    { label: "Table from a CSV file…", icon: "table", run: () => csvFile.click(), keepFocus: true },
+    "-",
+    ...TEMPLATES.map(template => ({ label: `${template.name} template`, icon: template.interactive ? "calc" : "note", run: () => insertTemplate(template) })),
   ]);
   const moreMenu = menu(icon("more"), "More", () => [
     { label: "Strikethrough", hint: "⇧⌘X", run: exec(run.mark("strike")) },
@@ -868,8 +950,16 @@ export async function renderStructured(app, note, shared) {
     { label: "Find in note", hint: "⌘F", run: openFind, keepFocus: true },
     { label: "Find and replace", hint: "⌥⌘F", run: openReplace, keepFocus: true },
     { label: sourceMode ? "Back to the page" : "Markdown source", hint: "⌘/", run: toggleSource, keepFocus: true },
+    { label: focusOn ? "Leave Focus Mode" : "Focus Mode", hint: "⇧⌘F", run: () => setFocus(!focusOn) },
+    { label: "Version History…", icon: "history", disabled: !!note.secured, run: () => versionsPanel(note, () => draft().markdown, restoreVersion), keepFocus: true },
     "-",
     { label: "Pin to Sidebar", icon: "pin", run: () => notebook("pin") },
+    { label: pinned ? "Unpin from Top of Notebook" : "Pin to Top of Notebook", icon: "pin", run: () => setPinned(!pinned) },
+    { label: "Open Links as a Group", icon: "tab", run: async () => { status.textContent = await openLinksAsGroup(noteLinks(draft().markdown), title.value.trim() || "Note links").catch(errorText); } },
+    { label: "Save as Template", icon: "note", run: saveAsTemplate },
+    { label: "Merge into Another Note…", icon: "note", disabled: !!note.secured, run: mergeInto, keepFocus: true },
+    note.secured ? { label: "Lock Now", icon: "lock", run: () => relockNote() } : { label: "Lock Note…", icon: "lock", run: () => lockNote() },
+    ...(note.secured ? [{ label: "Remove Lock", icon: "lock", run: () => unlockForGood() }] : []),
     { label: "Copy share link", icon: "link", run: () => shareNote(draft(), status) },
     "-",
     { label: "Export as Markdown", icon: "download", run: () => exportNote("md") },
@@ -888,13 +978,9 @@ export async function renderStructured(app, note, shared) {
       status.textContent = action === "pdf" ? `Exported ${result?.name ?? "PDF"} to Downloads` : action === "pin" ? "Pinned to the sidebar" : "";
     } catch (error) { status.textContent = errorText(error); }
   }
-  // The note's headings; choosing one moves there.
-  const outlineMenu = menu(icon("outline"), "Outline", () => {
-    const entries = noteOutline(view.state.doc);
-    if (!entries.length) return [{ label: "Headings you add appear here", disabled: true, run: () => {} }];
-    const top = Math.min(...entries.map(entry => entry.level));
-    return entries.slice(0, 80).map(entry => ({ label: entry.text, indent: entry.level - top, run: () => goToBlock(entry.index) }));
-  });
+  // The note's headings, with a filter and folding; choosing one moves there.
+  const outlineMenu = tool(icon("outline"), "Outline", () => outlinePanel(view, PM, extras.fold, goToBlock));
+  outlineMenu.title = "Outline (⌃⌘O)";
   function goToBlock(index) {
     let pos = 0;
     for (let i = 0; i < index; i++) pos += view.state.doc.child(i).nodeSize;
@@ -903,9 +989,11 @@ export async function renderStructured(app, note, shared) {
     view.nodeDOM(pos)?.scrollIntoView?.({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     view.focus();
   }
+  const boldButton = tool("B", "Bold (⌘B)", exec(run.mark("strong")));
+  const italicButton = tool("I", "Italic (⌘I)", exec(run.mark("em")));
   const toolbar = el("div", { class: "page-tools", role: "toolbar", "aria-label": "Formatting" },
     styleSelect, el("i", { class: "sep" }),
-    tool("B", "Bold (⌘B)", exec(run.mark("strong"))), tool("I", "Italic (⌘I)", exec(run.mark("em"))), tool(icon("link"), "Link (⌘K)", insertLink),
+    boldButton, italicButton, tool(icon("link"), "Link (⌘K)", insertLink),
     el("i", { class: "sep" }),
     tool(icon("list"), "Bulleted list", exec(run.list(schema.nodes.bullet_list))), tool(icon("checkbox"), "To-do", exec(run.task())),
     ...tableTools,
@@ -914,10 +1002,17 @@ export async function renderStructured(app, note, shared) {
     el("span", { class: "spacer" }), status, recover);
 
   let toolbarFrame = 0;
+  const marksActive = () => {
+    const { from, $from, to, empty } = view.state.selection;
+    const has = type => empty ? !!type.isInSet(view.state.storedMarks || $from.marks()) : view.state.doc.rangeHasMark(from, to, type);
+    boldButton.setAttribute("aria-pressed", String(has(schema.marks.strong)));
+    italicButton.setAttribute("aria-pressed", String(has(schema.marks.em)));
+  };
   function paintToolbar() {
     toolbarFrame = 0;
     const { $from } = view.state.selection;
     const inTable = PM.isInTable(view.state);
+    marksActive();
     for (const button of tableTools) button.hidden = button.disabled = !inTable;
     const level = $from.parent.type === schema.nodes.heading ? $from.parent.attrs.level : 0;
     if (document.activeElement !== styleSelect) styleSelect.value = level && level <= 3 ? `h${level}` : "p";
@@ -953,11 +1048,19 @@ export async function renderStructured(app, note, shared) {
     { label: "Show when…", detail: "a section that appears on a condition", run: () => insertArtifact("when", { when: Object.keys(noteScope(view.dom))[0] ?? "yes", markdown: "Shown when the condition holds." }, true) },
     { label: "Image from an address…", run: imageFromAddress },
     { label: "Embed a page…", run: insertEmbed },
+    { label: "Table of contents", detail: "the note's headings, kept current", run: insertContents },
+    { label: "Pie chart", detail: "shares of a whole", run: () => insertArtifact("chart", { title: "Chart", type: "pie", values: [{ label: "A", value: 3 }, { label: "B", value: 2 }] }) },
+    { label: "Line chart", detail: "values over time", run: () => insertArtifact("chart", { title: "Chart", type: "line", values: [{ label: "Jan", value: 3 }, { label: "Feb", value: 5 }, { label: "Mar", value: 4 }] }) },
+    { label: "Table from CSV…", detail: "a CSV or TSV file", run: () => csvFile.click() },
+    ...TEMPLATES.map(template => ({ label: `${template.name} template`, detail: template.interactive ? "interactive" : "", run: () => insertTemplate(template) })),
   ];
   // Other words each item answers to when you type after the /.
   const SLASH_ALIASES = { Heading: "h1 title", Subheading: "h2", "Small heading": "h3", Checklist: "todo task checkbox",
     "Bulleted list": "ul bullet", "Numbered list": "ol ordered", Divider: "hr rule line separator", Code: "pre snippet fence",
-    Quote: "blockquote", "Link to Note": "[[ wiki note", Image: "picture photo img", Calculator: "calc math", Chart: "graph bar" };
+    Quote: "blockquote", "Link to Note": "[[ wiki note", Image: "picture photo img", Calculator: "calc math", Chart: "graph bar",
+    "Table of contents": "toc contents index", "Pie chart": "graph donut", "Line chart": "graph trend", "Table from CSV…": "import spreadsheet tsv" };
+  const SLASH_RECENT = "notesSlashRecent";
+  const recentSlash = () => { try { const list = JSON.parse(prefs.get(SLASH_RECENT, "[]")); return Array.isArray(list) ? list : []; } catch { return []; } };
   function closePicker() {
     picker.hidden = true;
     menuState = null;
@@ -994,15 +1097,7 @@ export async function renderStructured(app, note, shared) {
   /** Items whose name starts with the query first, then a word in the name
    * or an alias, then anywhere in the name or detail. */
   function rank(items, query) {
-    const scored = [];
-    for (const item of items) {
-      const label = item.label.toLowerCase();
-      const words = `${label} ${SLASH_ALIASES[item.label] ?? ""}`;
-      const score = label.startsWith(query) ? 0 : new RegExp(`(?:^|\\s)${query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(words) ? 1
-        : label.includes(query) || (item.detail ?? "").toLowerCase().includes(query) ? 2 : -1;
-      if (score >= 0) scored.push([score, item]);
-    }
-    return scored.sort((a, b) => a[0] - b[0]).map(([, item]) => item);
+    return rankItems(items, query, { aliases: SLASH_ALIASES, recent: recentSlash() });
   }
   function filterSlash() {
     const { state } = view;
@@ -1011,7 +1106,12 @@ export async function renderStructured(app, note, shared) {
     const typed = state.doc.textBetween(menuState.from, to, "\n", "￼");
     const query = typed.slice(1).toLowerCase();
     if (!typed.startsWith("/") || query.length > 24 || /\n|\s\s/.test(query)) return closePicker();
-    const items = query ? rank([...SLASH_FIRST(), ...SLASH_MORE()], query.trim()) : [...SLASH_FIRST(), "-", ...SLASH_MORE()];
+    // The items you used lately come first, then the usual order.
+    const recent = recentSlash();
+    const all = [...SLASH_FIRST(), ...SLASH_MORE()];
+    const lately = recent.map(label => all.find(item => item.label === label)).filter(Boolean).slice(0, 3);
+    const items = query ? rank(all, query.trim())
+      : [...(lately.length ? [...lately, "-"] : []), ...SLASH_FIRST().filter(item => !lately.includes(item)), "-", ...SLASH_MORE().filter(item => !lately.some(entry => entry.label === item.label))];
     if (!items.length) return closePicker();
     menuState.items = items;
     menuState.index = 0;
@@ -1067,6 +1167,7 @@ export async function renderStructured(app, note, shared) {
       // Remove the "/…" that opened the menu, then insert the block there.
       view.dispatch(view.state.tr.delete(from, view.state.selection.from));
       closePicker();
+      prefs.set(SLASH_RECENT, JSON.stringify(rememberItem(recentSlash(), item.label)));
       if (item.form) return valueForm(item.form, null);
       return item.run();
     }
@@ -1315,20 +1416,198 @@ export async function renderStructured(app, note, shared) {
   const countWordsSoon = debounce(() => (globalThis.requestIdleCallback ?? setTimeout)(paintWords, { timeout: 1000 }), 400);
   wordCounter = countWordsSoon;
 
+  // MARK: Round 4: focus, versions, templates, tags, locking, daily notes
+
+  let focusOn = false;
+  function setFocus(on) {
+    focusOn = on;
+    document.body.classList.toggle("note-focus", on);
+    view.dispatch(view.state.tr.setMeta(extras.fold.key, { focus: on }));
+    status.textContent = on ? "Focus Mode · ⇧⌘F or Escape to leave" : "";
+    view.focus();
+  }
+  document.addEventListener("keydown", event => { if (focusOn && event.key === "Escape" && picker.hidden && findBar.hidden) setFocus(false); });
+
+  let pinned = !!note.pinned;
+  async function setPinned(value) {
+    await saving;
+    try {
+      note = await call("notes.apply", { id: note.id, edits: [{ setPinned: { _0: value } }], baseRevision: note.revision, author: "user" });
+      pinned = value;
+      status.textContent = value ? "Pinned to the top of the Notebook" : "Unpinned";
+    } catch (error) { status.textContent = errorText(error); }
+  }
+
+  /** Restores a version in the runtime (keeping what the note says now as
+   * a version), then shows it here as one change ⌘Z takes back. */
+  async function restoreVersion(version) {
+    await save.flush(true);
+    await saving;
+    note = await call("notes.restoreVersion", { id: note.id, revision: version.revision });
+    const next = openDocument(PM, note.markdown);
+    opened = next;
+    view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, next.doc.content).setMeta("lima-load", true));
+    recalc();
+    status.textContent = `Restored the version from ${new Date(version.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
+  }
+
+  function insertTemplate(template) {
+    handle.insertMarkdown(fillTemplate(template.markdown, { title: title.value.trim() }));
+    recalc();
+  }
+  async function saveAsTemplate() {
+    try {
+      const made = await bridge.browser("createNote", { kind: "classic", title: `${title.value.trim() || "Untitled"} template`, markdown: draft().markdown });
+      const saved = await call("notes.get", { id: made.id });
+      await call("notes.apply", { id: made.id, baseRevision: saved.revision, author: "user", edits: [{ setTags: { _0: [...new Set([...(saved.tags ?? []), "template"])] } }] });
+      status.textContent = "Saved as a template. Find it under From Template… in the Notebook.";
+    } catch (error) { status.textContent = errorText(error); }
+  }
+
+  function insertContents() { insertArtifact("toc", { title: "Contents" }); }
+  const csvFile = el("input", { type: "file", accept: ".csv,.tsv,text/csv,text/tab-separated-values,text/plain", hidden: true, onchange: async () => {
+    const file = csvFile.files[0];
+    csvFile.value = "";
+    if (!file) return;
+    if (file.size > 2_000_000) { status.textContent = "That file is larger than 2 MB."; return; }
+    const table = csvToTable(await file.text());
+    if (!table) { status.textContent = "That file doesn't read as a table (every row needs the same number of columns)."; return; }
+    handle.insertMarkdown(table);
+    status.textContent = `Imported ${file.name}`;
+  } });
+  toolbar.append(csvFile);
+
+  async function mergeInto() {
+    const notes = (await call("notes.list").catch(() => [])).filter(entry => !entry.trashed && entry.id !== note.id && entry.kind === "classic" && !entry.secured);
+    const choice = el("select", { "aria-label": "Note to merge into" }, el("option", { value: "", text: "Choose a note…" }),
+      notes.sort((a, b) => (a.title ?? "").localeCompare(b.title ?? "")).map(entry => el("option", { value: entry.id, text: entry.title || "Untitled" })));
+    const go = el("button", { type: "button", class: "primary" }, "Merge");
+    const panel = el("div", { class: "note-sheet", role: "dialog", "aria-label": "Merge into another note" },
+      el("header", {}, el("strong", { text: "Merge into another note" })),
+      el("p", { class: "muted", text: "This note's text goes at the end of the one you choose, under this note's title. Links to this note will point there, and this note moves to the trash." }),
+      choice, el("div", { class: "row" }, el("button", { type: "button", class: "ghost", onclick: () => panel.remove() }, "Cancel"), go));
+    go.addEventListener("click", async () => {
+      if (!choice.value) return;
+      go.disabled = true;
+      try {
+        await save.flush(true);
+        await saving;
+        const { changed } = await call("notes.merge", { from: note.id, into: choice.value });
+        await bridge.browser("trashNote", { noteId: note.id });
+        panel.remove();
+        const undo = async () => {
+          for (const id of changed) await call("notes.undo", { id, author: "user" }).catch(() => {});
+          await bridge.browser("restoreNote", { noteId: note.id });
+        };
+        bridge.openTab(`about:lima?note=${encodeURIComponent(choice.value)}`);
+        status.textContent = "Merged. ";
+        status.append(el("button", { type: "button", class: "ghost", onclick: () => undo().then(() => { status.textContent = "Merge undone"; }) }, "Undo"));
+      } catch (error) { go.disabled = false; panel.append(el("p", { class: "error", text: errorText(error) })); }
+    });
+    document.body.append(panel);
+    choice.focus();
+  }
+
+  async function lockNote() {
+    if (!confirm("Lock this note? Its text is encrypted with its own key, and opening it asks for Touch ID or your Mac's password. Its title stays visible. Earlier versions of it are deleted, and it stays out of search and connected apps.")) return;
+    try {
+      await save.flush(true);
+      await saving;
+      note = await call("notes.secure", { id: note.id });
+      dropDraft();
+      status.textContent = "Locked. It locks again when you close it or Lima.";
+      renderNote(app, note.id);
+    } catch (error) { status.textContent = errorText(error); }
+  }
+  async function relockNote() {
+    await save.flush(true);
+    await saving;
+    await call("notes.relock", { id: note.id }).catch(() => {});
+    renderNote(app, note.id);
+  }
+  async function unlockForGood() {
+    if (!confirm("Remove the lock? The text is stored like your other notes again: encrypted on this Mac, searchable, and readable by apps you've connected.")) return;
+    try {
+      await save.flush(true);
+      await saving;
+      note = await call("notes.unsecure", { id: note.id });
+      renderNote(app, note.id);
+    } catch (error) { status.textContent = errorText(error); }
+  }
+
+  // Tags: chips under the title; add one with the field (Return or comma).
+  const tagsRow = el("div", { class: "note-tags", "aria-label": "Tags" });
+  const tagInput = el("input", { type: "text", class: "note-tag-input", placeholder: "Add tag", "aria-label": "Add a tag", autocomplete: "off", spellcheck: "false" });
+  const visibleTags = () => (note.tags ?? []).filter(tag => !["daily", "research"].includes(tag));
+  function paintTags() {
+    tagsRow.replaceChildren(...visibleTags().map(tag => el("span", { class: "note-tag" }, `#${tag}`,
+      el("button", { type: "button", class: "note-tag-remove", "aria-label": `Remove tag ${tag}`, onclick: () => setTags((note.tags ?? []).filter(entry => entry !== tag)) }, "×"))), tagInput);
+  }
+  async function setTags(tags) {
+    await saving;
+    try {
+      note = await call("notes.apply", { id: note.id, edits: [{ setTags: { _0: [...new Set(tags)].slice(0, 30) } }], baseRevision: note.revision, author: "user" });
+      paintTags();
+      tagInput.focus();
+    } catch (error) { status.textContent = errorText(error); }
+  }
+  tagInput.addEventListener("keydown", event => {
+    if (event.isComposing) return;
+    if ((event.key === "Enter" || event.key === ",") && tagInput.value.trim()) {
+      event.preventDefault();
+      const tag = tagInput.value.trim().replace(/^#/, "").replace(/\s+/g, "-").slice(0, 40);
+      tagInput.value = "";
+      setTags([...(note.tags ?? []), tag]);
+    } else if (event.key === "Backspace" && !tagInput.value && visibleTags().length) setTags((note.tags ?? []).filter(entry => entry !== visibleTags().at(-1)));
+    else if (event.key === "Enter") { event.preventDefault(); view.focus(); }
+  });
+  paintTags();
+
+  // A daily note steps to the day before or after.
+  function dailyNav() {
+    if (!(note.tags ?? []).includes("daily")) return "";
+    const step = offset => bridge.browser("notebook", { action: "daily", title: note.title, offset }).catch(error => { status.textContent = errorText(error); });
+    return el("nav", { class: "daily-nav", "aria-label": "Daily notes" },
+      el("button", { type: "button", class: "ghost", onclick: () => step(-1) }, "← Previous Day"),
+      el("button", { type: "button", class: "ghost", onclick: () => step(0) }, "Today"),
+      el("button", { type: "button", class: "ghost", onclick: () => step(1) }, "Next Day →"));
+  }
+
+  // Edits that weren't saved last time, offered back once.
+  const recoveredNotice = el("div", { class: "notice warn", role: "status", hidden: true });
+  if (!note.secured) call("notes.draft.get", { id: note.id }).then(saved => {
+    if (!saved) return;
+    draftKept = true;
+    if (saved.markdown === note.markdown) return dropDraft();
+    recoveredNotice.hidden = false;
+    recoveredNotice.append(saved.revision === note.revision ? "This note has changes that weren't saved. "
+      : "This note has changes that weren't saved, and it changed elsewhere since. ",
+      el("button", { type: "button", onclick: () => {
+        const next = openDocument(PM, saved.markdown);
+        view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, next.doc.content));
+        recoveredNotice.hidden = true;
+        recalc();
+      } }, "Keep Them"),
+      el("button", { type: "button", class: "ghost", onclick: () => { dropDraft(); recoveredNotice.hidden = true; } }, "Discard"));
+  }).catch(() => {});
+
   setPage(note.title || "Untitled", "note");
+  const handleNode = extras.handle(view);
   app.replaceChildren(el("div", { class: "page-wrap" },
-    trashedNotice(note, () => renderNote(app, note.id)) ?? "", archivedNotice,
+    trashedNotice(note, () => renderNote(app, note.id)) ?? "", archivedNotice, recoveredNotice,
     toolbar, findBar, sizeBar, picker,
-    el("article", { class: "page-sheet" }, title, el("div", { class: "page-date", text: dateLine(note.createdAt) }), organization.node,
-      view.dom, source, words, backlinksSection?.(note) ?? "", relatedSection(note))));
+    el("article", { class: "page-sheet" }, title, el("div", { class: "page-date", text: dateLine(note.createdAt) }), dailyNav(), organization.node, tagsRow,
+      el("div", { class: "pm-host" }, handleNode, view.dom), source, words, backlinksSection?.(note) ?? "", relatedSection(note))));
   paintToolbar();
   recalc();
   countWordsSoon();
 
   // Remote edits (an agent, another window) show while you're not editing.
+  // A locked note's event carries no text, so it never replaces yours.
   const unsubscribe = onEvent(message => {
+    if (message.event === "notes.changed" && message.data.id !== note.id) loadTitles();
     if (message.event === "notes.changed" && message.data.id === note.id && message.data.revision > note.revision &&
-        !dirty && !sourceMode && !view.hasFocus()) {
+        !dirty && !sourceMode && !view.hasFocus() && !message.data.secured) {
       note = message.data;
       if (document.activeElement !== title) title.value = note.title === "Untitled" ? "" : note.title;
       setPage(note.title, "note");
@@ -1342,7 +1621,12 @@ export async function renderStructured(app, note, shared) {
   title.addEventListener("keydown", event => {
     if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); view.focus(); }
   });
-  const flush = () => { if (dirty) save.flush(true); };
+  const flush = () => {
+    if (!dirty) return;
+    // Closing mid-save: keep a draft too, in case the save doesn't land.
+    if (document.visibilityState === "hidden" || !view.dom.isConnected) keepDraft(draft());
+    save.flush(true);
+  };
   view.dom.addEventListener("keydown", event => { if (timing) keyStamp = event.timeStamp; }, true);
   // ⌘K in the page is Link, not the command palette.
   view.dom.addEventListener("keydown", event => {
@@ -1364,6 +1648,8 @@ export async function renderStructured(app, note, shared) {
     else if (key === "g" && !findBar.hidden) { event.preventDefault(); stepFind(event.shiftKey ? -1 : 1); }
     else if (key === "/" && !event.shiftKey) { event.preventDefault(); toggleSource(); }
     else if (key === "s" && !event.shiftKey) { event.preventDefault(); flush(); }
+    else if (key === "f" && event.shiftKey) { event.preventDefault(); setFocus(!focusOn); }
+    else if (key === "o" && event.ctrlKey && event.metaKey) { event.preventDefault(); outlinePanel(view, PM, extras.fold, goToBlock); }
     else if (key === "z" && !event.shiftKey && !event.defaultPrevented && !view.hasFocus() &&
         !event.target.closest?.("input, textarea, select") && organization.undo(true)) event.preventDefault();
   };
@@ -1407,6 +1693,8 @@ export async function renderStructured(app, note, shared) {
   window.limaNoteEditor = handle;
   window.addEventListener("pagehide", () => {
     flush();
+    // A locked note closes when you leave it.
+    if (note.secured) saving.then(() => call("notes.relock", { id: note.id })).catch(() => {});
     document.removeEventListener("keydown", onKey);
     document.removeEventListener("mousedown", closeMenus);
     unsubscribe();

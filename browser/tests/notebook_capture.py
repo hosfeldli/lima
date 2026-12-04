@@ -25,7 +25,8 @@ const done = arguments[arguments.length - 1];
   const find = async markdown => {
     for (let i = 0; i < 60; i++) {
       const notes = await LimaBridge.request("notes.list");
-      if (notes.some(note => note.excerpt === markdown)) return true;
+      // The source line (site · saved date) follows the link.
+      if (notes.some(note => note.excerpt === markdown || note.excerpt.startsWith(markdown + "\n\n*"))) return true;
       await wait(100);
     }
     return false;
@@ -166,7 +167,15 @@ const done = arguments[arguments.length - 1];
     await LimaNotebook.capturePage(window);
     const plainNote = await noteWith("Plain page", body => body.includes("short description"));
     await show("/article", "Garden notes");
-    await LimaNotebook.capturePage(window);
+    // The readable article was saved from the menu already: Lima says so and
+    // offers Save Again, which saves it once more.
+    const capturing = LimaNotebook.capturePage(window);
+    let asked = false;
+    for (let i = 0; i < 50 && !asked; i++) {
+      const again = [...document.querySelectorAll("#lima-toasts button")].find(node => node.textContent === "Save Again");
+      if (again) { asked = true; again.click(); } else await wait(100);
+    }
+    await capturing;
     const articleNote = await noteWith("Garden notes", body => body.includes("Week 9.") && body.includes(root + "/article") && !body.includes("lima-attachment"));
     const imageTab = gBrowser.addTab(imageURL, { triggeringPrincipal: principal });
     gBrowser.selectedTab = imageTab;
@@ -180,7 +189,8 @@ const done = arguments[arguments.length - 1];
     const formatted = formattedNote?.markdown ?? "";
     return { article: !!readable, image: !!imageData?.startsWith("iVBORw0K"), pdf: pdfData === expectedPDF,
       formatted: formatted.startsWith("## Soil care\n\nAdd **compost** and read [the guide](" + guide + ").\n\n- Water `daily`\n- Mulch\n\n<" + root + "/formatted>"),
-      plain: plainNote?.markdown === "Plain page\n\nJust a short description.\n\n<" + root + "/plain>",
+      plain: /^Plain page\n\nJust a short description\.\n\n<[^>]+\/plain>\n\n\*127\.0\.0\.1 · saved [^*]+\*$/.test(plainNote?.markdown ?? ""),
+      plainMarkdown: plainNote?.markdown, dedupAsked: asked,
       readerArticle: !!articleNote, imageTab: images, openNote, pulsed: pulsed >= 4, travelled,
       ...(formatted ? { formattedMarkdown: formatted } : {}),
       ...(pdf ? { noteId: pdf.id } : {}), notice: document.getElementById("lima-action-notice")?.textContent };
@@ -245,7 +255,7 @@ def main(app):
                 root = json.dumps(f"http://127.0.0.1:{server.server_port}")
                 pdf = json.dumps(base64.b64encode(PDF).decode())
                 rich = lima.run(f"const root = {root}; const expectedPDF = {pdf};\n" + RICH_CAPTURE)
-                if not all(rich.get(key) is True for key in ("article", "image", "pdf", "formatted", "plain", "readerArticle", "imageTab", "openNote", "pulsed")):
+                if not all(rich.get(key) is True for key in ("article", "image", "pdf", "formatted", "plain", "readerArticle", "imageTab", "openNote", "pulsed", "dedupAsked")):
                     raise RuntimeError(rich)
                 send = lima.send
                 send("Marionette:SetContext", {"value": "content"})

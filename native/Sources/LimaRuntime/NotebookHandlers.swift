@@ -59,8 +59,17 @@ struct WebHighlight: Codable, Equatable, Sendable {
     var modifiedAt: Double
 }
 
+struct NoteDraft: Codable, Equatable, Sendable {
+    var id: String
+    var revision: Int
+    var markdown: String
+    var title: String
+    var at: Double
+}
+
 extension Runtime {
     static let highlightsCollection = "webHighlights"
+    static let draftsCollection = "noteDrafts"
 
     func registerNotebook() {
         let state = notebookState
@@ -114,6 +123,31 @@ extension Runtime {
         register("notes.unsecure") { [unowned self] params, context in
             try userOnly(context)
             return try await noteError { try JSONValue.from(try await self.notes.unsecure(try params.string("id"))) }
+        }
+
+        // MARK: Unsaved drafts
+
+        // What the editor couldn't save (a conflict, a failed save, the tab
+        // closing mid-save), kept encrypted until the note opens again.
+        register("notes.draft.put") { [unowned self] params, context in
+            try userOnly(context)
+            let id = try params.string("id")
+            guard await !self.notes.isSecured(id) else { throw BridgeError(.badRequest, "Locked notes keep no drafts.") }
+            let markdown = try params.string("markdown")
+            guard markdown.utf8.count <= 4_000_000 else { throw BridgeError(.badRequest, "That draft is too long.") }
+            let draft = NoteDraft(id: id, revision: params?["revision"]?.intValue ?? 0, markdown: markdown,
+                                  title: String((params.optionalString("title") ?? "").prefix(300)), at: Note.now())
+            try await self.store.put(draft, collection: Self.draftsCollection, id: id)
+            return .null
+        }
+        register("notes.draft.get") { [unowned self] params, context in
+            try userOnly(context)
+            return try await self.store.get(NoteDraft.self, collection: Self.draftsCollection, id: try params.string("id")).map { try JSONValue.from($0) } ?? .null
+        }
+        register("notes.draft.clear") { [unowned self] params, context in
+            try userOnly(context)
+            try await self.store.delete(collection: Self.draftsCollection, id: try params.string("id"))
+            return .null
         }
 
         // MARK: Links

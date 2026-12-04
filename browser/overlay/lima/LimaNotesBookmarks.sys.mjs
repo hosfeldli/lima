@@ -166,17 +166,26 @@ class NotesBookmarks {
     }
     const defaultGuid = await this.defaultFolderGuid();
     if (!folders.has(defaultGuid)) folders.set(defaultGuid, { guid: defaultGuid, title: "Notes", notes: [] });
-    // Include empty child folders of the default folder so they can receive notes.
-    await lazy.PlacesUtils.bookmarks.fetch({ parentGuid: defaultGuid }, child => {
-      if (child.type === lazy.PlacesUtils.bookmarks.TYPE_FOLDER && !folders.has(child.guid)) {
-        folders.set(child.guid, { guid: child.guid, title: child.title, notes: [] });
+    // Include empty folders inside Notes (four levels deep) so they can
+    // receive notes and folders.
+    let level = [defaultGuid];
+    for (let depth = 0; depth < 4 && level.length; depth++) {
+      const next = [];
+      for (const parentGuid of level) {
+        await lazy.PlacesUtils.bookmarks.fetch({ parentGuid }, child => {
+          if (child.type !== lazy.PlacesUtils.bookmarks.TYPE_FOLDER) return;
+          next.push(child.guid);
+          if (!folders.has(child.guid)) folders.set(child.guid, { guid: child.guid, title: child.title, notes: [] });
+        });
       }
-    });
+      level = next;
+    }
     const seen = new Set();
     const archive = await this.#archiveFolders();
     for (const [guid, folder] of folders) {
       folder.archived = archive.has(guid);
       folder.path = await this.#path(guid);
+      folder.parentGuid = guid === defaultGuid ? null : (await lazy.PlacesUtils.bookmarks.fetch(guid))?.parentGuid ?? null;
       folder.notes = folder.notes.filter(note => {
         if (seen.has(note.id)) return false;
         seen.add(note.id);
@@ -210,6 +219,34 @@ class NotesBookmarks {
       title: title || "New Folder",
     });
     return { guid: folder.guid, title: folder.title };
+  }
+
+  /** Puts a folder inside another one in Notes (or at the top of Notes),
+   * never inside itself. Returns the folder it was in, for Undo. */
+  async moveFolder(guid, parentGuid) {
+    const notesRoot = await this.defaultFolderGuid();
+    const target = parentGuid || notesRoot;
+    const folder = await lazy.PlacesUtils.bookmarks.fetch(guid);
+    if (!folder || folder.type !== lazy.PlacesUtils.bookmarks.TYPE_FOLDER || guid === notesRoot) throw new Error("That folder can't move.");
+    if (guid === Services.prefs.getStringPref(ARCHIVE_PREF, "")) throw new Error("The Archive stays where it is.");
+    // The destination mustn't be the folder or anything inside it, and must be inside Notes.
+    let depth = 0;
+    let insideNotes = target === notesRoot;
+    for (let at = target; at && !insideNotes; depth++) {
+      if (at === guid) throw new Error("A folder can't go inside itself.");
+      const parent = await lazy.PlacesUtils.bookmarks.fetch(at);
+      if (!parent) break;
+      at = parent.parentGuid;
+      if (at === notesRoot) insideNotes = true;
+      if (depth > 8) break;
+    }
+    if (target === guid) throw new Error("A folder can't go inside itself.");
+    if (!insideNotes) throw new Error("Folders stay inside Notes.");
+    const before = folder.parentGuid;
+    if (before === target) return { parentGuid: before };
+    await lazy.PlacesUtils.bookmarks.update({ guid, parentGuid: target, index: lazy.PlacesUtils.bookmarks.DEFAULT_INDEX });
+    lazy.broadcastToLimaPages("notes.bookmarks");
+    return { parentGuid: before };
   }
 
   async moveNote(noteId, folderGuid) {

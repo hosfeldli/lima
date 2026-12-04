@@ -14,22 +14,28 @@
 import { tabURL } from "resource://lima/LimaTabs.sys.mjs";
 import { MOTION } from "resource://lima/LimaSidebarMotion.sys.mjs";
 import { SETTLE } from "resource://lima/LimaMotion.sys.mjs";
-import { dailyNote } from "resource://lima/ui/notebook.sys.mjs";
+import { dailyDate, dailyNote, shiftDay } from "resource://lima/ui/notebook.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   Downloads: "resource://gre/modules/Downloads.sys.mjs",
+  BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  LimaMini: "resource://lima/LimaMini.sys.mjs",
   LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   showSidebarNotice: "resource://lima/LimaSidebar.sys.mjs",
   sidebarCard: "resource://lima/LimaSidebar.sys.mjs",
+  ask: "resource://lima/LimaToast.sys.mjs",
 });
 
 const HTML = "http://www.w3.org/1999/xhtml";
 const NOTE_PREFIX = "about:lima?note=";
 const QUICK_NOTE_BESIDE = "notesQuickNoteBeside";
+/** Where ⌥⌘N's note opens: "beside" the page, a floating "window", or a "tab". */
+const QUICK_NOTE_PLACE = "notesQuickNotePlace";
+const APPEND_RECENT = "lima.notebook.appendRecent";
 const DAILY_TEMPLATE = "notesDailyTemplate";
 const system = () => Services.scriptSecurityManager.getSystemPrincipal();
 const noteURL = id => `${NOTE_PREFIX}${encodeURIComponent(id)}`;
@@ -171,13 +177,30 @@ function parseHTML(win, html) {
   return new win.DOMParser().parseFromString(`<body>${html}</body>`, "text/html").body;
 }
 
+/** Where a capture came from, in one quiet line under its link: the site,
+ * who wrote it, when it was published and when you saved it. */
+export function sourceLine(facts, now = new Date()) {
+  const day = value => {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  };
+  const site = String(facts.site || "").trim() || hostOf(facts.url);
+  const parts = [site, facts.author ? `by ${String(facts.author).replace(/^@/, "")}` : null,
+    facts.published && day(facts.published) ? `published ${day(facts.published)}` : null, `saved ${day(now)}`]
+    .filter(Boolean).map(part => part.replace(/[*_`[\]]/g, ""));
+  return `*${parts.join(" · ")}*`;
+}
+
 /** The note a capture makes: { title, markdown }. */
 export function captureMarkdown(win, facts, selectionText = "") {
-  const source = markdownURL(facts.url);
+  const pages = facts.pdfPages ? `#page=${String(facts.pdfPages).split("–")[0]}` : "";
+  const source = `${markdownURL(facts.url + (pages && !facts.url.includes("#") ? pages : ""))}\n\n${sourceLine(facts)}`;
   const text = String(selectionText || facts.selectionText || "").trim().slice(0, 40000);
   if (text) {
-    const rich = facts.selectionHTML ? htmlToMarkdown(parseHTML(win, facts.selectionHTML)) : "";
-    const body = rich && formatted(rich) ? rich : text.split("\n").map(part => `> ${part}`).join("\n");
+    const rich = facts.selectionHTML && !facts.pdfPages ? htmlToMarkdown(parseHTML(win, facts.selectionHTML)) : "";
+    const quote = text.split("\n").map(part => `> ${part}`).join("\n");
+    // A PDF's passage says which page it's on.
+    const body = rich && formatted(rich) ? rich : facts.pdfPages ? `${quote}\n>\n> — p. ${facts.pdfPages}` : quote;
     return { title: facts.title || "Selection", markdown: `${body}\n\n${source}` };
   }
   if (facts.article?.html) {
@@ -201,7 +224,15 @@ export async function capturePage(win, { append = false } = {}) {
   }
   const type = browser.documentContentType ?? "";
   const title = String(browser.contentTitle || hostOf(url)).slice(0, 200);
-  if (type === "application/pdf" || /\.pdf(?:[?#]|$)/i.test(url) && !type.startsWith("text/")) return capturePDF(win, browser, { url, title }, { append });
+  if (type === "application/pdf" || /\.pdf(?:[?#]|$)/i.test(url) && !type.startsWith("text/")) {
+    // A passage selected in the PDF is saved with its page number.
+    const facts = await pageFacts(browser);
+    if (String(facts.selectionText ?? "").trim()) {
+      const note = captureMarkdown(win, { ...facts, title: facts.title || title });
+      return saveCapture(win, browser, note.title, note.markdown, { append });
+    }
+    return capturePDF(win, browser, { url, title }, { append });
+  }
   if (type.startsWith("image/")) return captureImage(win, browser, { url, title }, url, { append });
   // Reader mode decides what reads as an article (the reader-view button).
   const facts = await pageFacts(browser, { article: !!browser.isArticle });
@@ -217,6 +248,11 @@ export async function captureFromMenu(win, { browser, selection = "", image = nu
   const page = { url, title: String(browser?.contentTitle || browser?.currentURI?.host || "").slice(0, 200) };
   if (image) return captureImage(win, browser, page, image, { append });
   if (pdf && !selection) return capturePDF(win, browser, page, { append });
+  if (pdf && selection) {
+    const facts = await pageFacts(browser);
+    const note = captureMarkdown(win, { ...page, ...facts, title: facts.title || page.title }, selection);
+    return saveCapture(win, browser, note.title, note.markdown, { append });
+  }
   const facts = selection || article ? await pageFacts(browser, { article: article && !selection }) : page;
   if (article && !selection && !facts.article) throw new Error("This page has no readable article.");
   const note = captureMarkdown(win, { ...page, ...facts, title: facts.title || page.title }, selection);
@@ -236,13 +272,45 @@ async function capturePDF(win, browser, page, options) {
   return saveCapture(win, browser, label, `[${label}](lima-attachment:${file.id}.pdf)\n\n${markdownURL(page.url)}`, options);
 }
 
+/** The words of a capture, without its source lines, for spotting one
+ * that's already saved. */
+export function captureBody(markdown) {
+  return String(markdown ?? "").split("\n")
+    .filter(line => !/^<https?:[^>]*>$/.test(line.trim()) && !/^\*[^*]+· saved [^*]+\*$/.test(line.trim()))
+    .join("\n").replace(/\s+/g, " ").trim();
+}
+
+/** A note that already holds this capture (same page, same words), or null. */
+async function alreadySaved(browser, markdown) {
+  const url = browser?.currentURI?.spec ?? "";
+  const body = captureBody(markdown);
+  if (!/^https?:/.test(url) || body.length < 8) return null;
+  const candidates = await lazy.LimaBridge.request("notes.forURL", { url }).catch(() => []);
+  for (const candidate of candidates ?? []) {
+    const note = await lazy.LimaBridge.request("notes.get", { id: candidate.id }).catch(() => null);
+    if (note && !note.trashedAt && captureBody(note.markdown).includes(body)) return note;
+  }
+  return null;
+}
+
 /** Saves into a new note in the Notebook, or appends to one you pick. */
 export async function saveCapture(win, browser, title, markdown, { append = false } = {}) {
+  // The same thing saved from the same page before: say so instead of a copy.
+  const existing = await alreadySaved(browser, markdown);
+  if (existing) {
+    const again = await lazy.ask(win, { title: "Already in your Notebook", detail: `It's in “${existing.title}”.`, confirm: "Save Again" });
+    if (!again) {
+      lazy.showSidebarNotice(win, { title: "Kept the one you have", detail: existing.title,
+        actions: [["Open Note", () => lazy.LimaTabs.openOrFocus(win, noteURL(existing.id))]] });
+      return existing;
+    }
+  }
   if (append) {
-    const notes = (await lazy.LimaBridge.request("notes.list")).filter(note => note.kind === "classic" && !note.trashed && !note.archived);
+    const notes = (await lazy.LimaBridge.request("notes.list")).filter(note => note.kind === "classic" && !note.trashed && !note.archived && !note.secured);
     if (!notes.length) { lazy.showSidebarNotice(win, { title: "No notes to append to" }); return null; }
     const id = await chooseNote(win, notes);
     if (!id) return null;
+    rememberAppend(id);
     const note = await lazy.LimaBridge.request("notes.get", { id });
     const updated = [note.markdown.replace(/\s+$/, ""), markdown].filter(Boolean).join("\n\n");
     const saved = await lazy.LimaBridge.request("notes.apply", { id: note.id, baseRevision: note.revision, author: "user",
@@ -326,7 +394,10 @@ export function chooseNote(win, notes) {
   const input = el("input", { type: "search", placeholder: "Find a note", "aria-label": "Find a note", autocomplete: "off",
     "aria-controls": "lima-note-choices", "aria-autocomplete": "list" });
   const list = el("div", { class: "lima-note-choices", id: "lima-note-choices", role: "listbox", "aria-label": "Notes" });
-  const sorted = [...notes].sort((a, b) => (b.modifiedAt ?? 0) - (a.modifiedAt ?? 0));
+  // Notes you added to lately come first, then the latest edited.
+  const recent = appendRecent();
+  const rank = note => { const at = recent.indexOf(note.id); return at === -1 ? Infinity : at; };
+  const sorted = [...notes].sort((a, b) => rank(a) - rank(b) || (b.modifiedAt ?? 0) - (a.modifiedAt ?? 0));
   let shown = [];
   let index = 0;
   return new Promise(resolve => {
@@ -339,10 +410,15 @@ export function chooseNote(win, notes) {
     };
     const paint = () => {
       const query = input.value.trim().toLowerCase();
-      shown = sorted.filter(note => !query || (note.title ?? "").toLowerCase().includes(query)).slice(0, 8);
+      // Titles that start with what you type, then titles and text that contain it.
+      const score = note => {
+        const title = (note.title ?? "").toLowerCase();
+        return title.startsWith(query) ? 0 : title.includes(query) ? 1 : (note.excerpt ?? "").toLowerCase().includes(query) ? 2 : -1;
+      };
+      shown = (query ? sorted.map(note => [score(note), note]).filter(([value]) => value >= 0).sort((a, b) => a[0] - b[0]).map(([, note]) => note) : sorted).slice(0, 8);
       list.replaceChildren(...shown.map((note, at) => {
         const row = el("button", { type: "button", role: "option", id: `lima-note-choice-${at}`, class: "lima-note-choice", title: note.excerpt ?? "" },
-          el("span", { text: note.title || "Untitled" }));
+          el("span", { text: note.title || "Untitled" }), !query && recent.includes(note.id) ? el("small", { class: "lima-note-choice-recent", text: "Recent" }) : null);
         row.addEventListener("click", () => pick(note.id));
         return row;
       }));
@@ -364,9 +440,31 @@ export function chooseNote(win, notes) {
   });
 }
 
+function appendRecent() {
+  try { const list = JSON.parse(Services.prefs.getStringPref(APPEND_RECENT, "[]")); return Array.isArray(list) ? list.filter(id => typeof id === "string") : []; } catch { return []; }
+}
+function rememberAppend(id) {
+  Services.prefs.setStringPref(APPEND_RECENT, JSON.stringify([id, ...appendRecent().filter(entry => entry !== id)].slice(0, 5)));
+}
+
+let summonsHeard = false;
+/** Quick Note from any app (Settings → Shortcuts, off until you pick
+ * keys): you pressed it, so Lima has come forward; the note opens in the
+ * front window. */
+export function listenForQuickNoteShortcut() {
+  if (summonsHeard) return;
+  summonsHeard = true;
+  lazy.LimaBridge.onEvent(message => {
+    if (message?.event !== "ui.quickNote") return;
+    const win = lazy.BrowserWindowTracker.getTopWindow({ private: false });
+    if (win) LimaNotebook.quickNote(win, { summoned: true }).catch(error => log(`quick note: ${error}`));
+  });
+}
+
 // MARK: Quick Note and Today's Note
 
 export const LimaNotebook = {
+  listenForQuickNoteShortcut,
   splitBeside,
   capturePage,
   captureFromMenu,
@@ -376,11 +474,19 @@ export const LimaNotebook = {
   /** ⌥⌘N: a blank note with the cursor ready. Beside the web page you're
    * reading when the setting is on; in a tab of its own when the current
    * tab is a note or already split. */
-  async quickNote(win) {
+  async quickNote(win, { summoned = false } = {}) {
     if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return null;
     const current = win.gBrowser.selectedTab;
-    const beside = isWeb(tabURL(current)) && !inSplit(current) && !current.pinned && !current.hasAttribute("zen-essential") &&
-      (await pagePref(QUICK_NOTE_BESIDE, "on")) !== "off";
+    const place = await pagePref(QUICK_NOTE_PLACE, "") || ((await pagePref(QUICK_NOTE_BESIDE, "on")) === "off" ? "tab" : "beside");
+    // A small floating window (Mini Lima, pinned above other apps).
+    if (place === "window" || (summoned && place !== "tab")) {
+      const note = await lazy.LimaNotesBookmarks.createNote({ kind: "classic" });
+      const mini = await lazy.LimaMini.open(noteURL(note.id), { triggeringPrincipal: system(), pinned: place === "window" });
+      if (mini) return note;
+      win.gBrowser.selectedTab = win.gBrowser.addTab(noteURL(note.id), { triggeringPrincipal: system() });
+      return note;
+    }
+    const beside = place === "beside" && isWeb(tabURL(current)) && !inSplit(current) && !current.pinned && !current.hasAttribute("zen-essential");
     const note = await lazy.LimaNotesBookmarks.createNote({ kind: "classic" });
     const tab = win.gBrowser.addTab(noteURL(note.id), { triggeringPrincipal: system(), inBackground: beside });
     if (current.group?.isZenFolder && beside) { try { current.group.addTabs([tab]); } catch {} }
@@ -391,7 +497,7 @@ export const LimaNotebook = {
   },
 
   /** Today's note: opened if it exists, otherwise made from the template. */
-  async openToday(win, now = new Date()) {
+  async openToday(win, now = new Date(), { replace = null } = {}) {
     const template = await pagePref(DAILY_TEMPLATE, "");
     const { title, markdown } = dailyNote(template, now);
     // A note with today's title that Lima made as a daily note (tagged so).
@@ -409,12 +515,15 @@ export const LimaNotebook = {
           edits: [{ setTags: { _0: [...new Set([...(saved.tags ?? []), "daily"])] } }] });
       } catch (error) { log(`daily tag: ${error}`); }
     }
-    lazy.LimaTabs.openOrFocus(win, noteURL(id));
+    // Stepping from a daily note reuses its tab.
+    if (replace && !replace.closing) replace.linkedBrowser.fixupAndLoadURIString(noteURL(id), { triggeringPrincipal: system() });
+    else lazy.LimaTabs.openOrFocus(win, noteURL(id));
     return id;
   },
 
   /** A note page asked for something done to its own tab. */
-  async fromPage(win, browser, { action, title } = {}) {
+  async fromPage(win, browser, details = {}) {
+    const { action, title } = details;
     const tab = browser && win.gBrowser.getTabForBrowser(browser);
     if (!tab || !tabURL(tab).startsWith(NOTE_PREFIX)) throw new Error("This only works in a note.");
     if (action === "pin") {
@@ -422,6 +531,23 @@ export const LimaNotebook = {
       return { pinned: true };
     }
     if (action === "pdf") return exportPDF(browser, title);
+    // A daily note steps a day back or forward (0 is today).
+    if (action === "daily") {
+      const offset = Math.max(-366, Math.min(366, Number(details.offset) || 0));
+      const from = offset ? dailyDate(String(title ?? "")) ?? new Date() : new Date();
+      const id = await this.openToday(win, offset ? shiftDay(from, offset) : new Date(), { replace: tab });
+      return { id };
+    }
+    // The note's web links, opened together as a temporary group.
+    if (action === "openLinks") {
+      const urls = (Array.isArray(details.urls) ? details.urls : []).filter(url => /^https?:\/\//.test(url)).slice(0, 40);
+      if (!urls.length) return { opened: 0 };
+      const principal = Services.scriptSecurityManager.createNullPrincipal({});
+      const tabs = urls.map(url => win.gBrowser.addTab(url, { triggeringPrincipal: principal, inBackground: true }));
+      try { win.gBrowser.addTabGroup(tabs, { label: String(details.title || "Note links").slice(0, 60), color: "gray", insertBefore: tabs[0] }); } catch (error) { log(`link group: ${error}`); }
+      win.gBrowser.selectedTab = tabs[0];
+      return { opened: tabs.length };
+    }
     throw new Error("Unknown Notebook request.");
   },
 

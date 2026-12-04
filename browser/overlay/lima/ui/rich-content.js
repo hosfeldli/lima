@@ -1208,6 +1208,64 @@ const cellNumber = text => {
   return /^-?\d+(?:\.\d+)?$/.test(clean) ? Number(clean) : null;
 };
 
+/** Table formulas: a cell that starts with = computes from other cells.
+ * `=B2*C2` uses cells by column letter and row (row 1 is the header),
+ * `=qty * price` uses this row's cells by column name, `=sum(B2:B9)` (or
+ * avg, min, max, count) a range, and any value in the note works too.
+ * Returns { values, errors }: numbers (null for text) and, for each formula
+ * that can't be worked out, why. */
+export function evaluateTable(rows, scope = {}) {
+  const headers = (rows[0] ?? []).map(columnName);
+  const letter = index => String.fromCharCode(65 + index);
+  const values = rows.map(row => row.map(text => String(text).trim().startsWith("=") ? undefined : cellNumber(text)));
+  const errors = rows.map(row => row.map(() => null));
+  const formulas = [];
+  rows.forEach((row, r) => row.forEach((text, c) => { if (String(text).trim().startsWith("=")) formulas.push({ r, c, source: String(text).trim().slice(1) }); }));
+  const at = (column, row) => values[row - 1]?.[column.charCodeAt(0) - 65];
+  let pending = formulas;
+  for (let pass = 0; pending.length && pass <= formulas.length; pass++) {
+    const next = [];
+    for (const item of pending) {
+      let waiting = false;
+      // Ranges inside sum/avg/min/max/count become their result.
+      let source = item.source.replace(/\b(sum|avg|min|max|count)\(\s*([A-Z])(\d{1,4})\s*:\s*([A-Z])(\d{1,4})\s*\)/gi, (_, fn, c1, r1, c2, r2) => {
+        const cells = [];
+        for (let row = Math.min(r1, r2); row <= Math.max(r1, r2); row++) {
+          for (let code = Math.min(c1.charCodeAt(0), c2.charCodeAt(0)); code <= Math.max(c1.charCodeAt(0), c2.charCodeAt(0)); code++) {
+            const value = at(String.fromCharCode(code), row);
+            if (value === undefined && !(row - 1 === item.r && code - 65 === item.c)) waiting = true;
+            if (Number.isFinite(value)) cells.push(value);
+          }
+        }
+        const name = fn.toLowerCase();
+        const result = name === "count" ? cells.length : !cells.length ? 0 : name === "sum" ? cells.reduce((a, b) => a + b, 0)
+          : name === "avg" ? cells.reduce((a, b) => a + b, 0) / cells.length : name === "min" ? Math.min(...cells) : Math.max(...cells);
+        return `(${result})`;
+      });
+      const local = { ...scope };
+      headers.forEach((name, column) => {
+        if (!name || column === item.c) return;
+        const value = values[item.r][column];
+        if (value === undefined) { if (new RegExp(`\\b${name}\\b`).test(source)) waiting = true; }
+        else local[name] = value ?? 0;
+      });
+      for (const [ref, column, row] of source.matchAll(/\b([A-Z])(\d{1,4})\b/g)) {
+        const value = at(column, Number(row));
+        if (value === undefined) waiting = true; else local[ref] = value ?? 0;
+      }
+      if (waiting) { next.push(item); continue; }
+      try { values[item.r][item.c] = evaluateFormula(source, local); }
+      catch (error) { values[item.r][item.c] = null; errors[item.r][item.c] = error.message; }
+    }
+    if (next.length === pending.length) {
+      for (const item of next) { values[item.r][item.c] = null; errors[item.r][item.c] = `Circular: ${letter(item.c)}${item.r + 1} needs a cell that needs it`; }
+      break;
+    }
+    pending = next;
+  }
+  return { values, errors };
+}
+
 /** Facts about the note itself: its checklist and its tables' number columns. */
 export function noteFacts(root) {
   const facts = {};
@@ -1220,7 +1278,9 @@ export function noteFacts(root) {
     const headers = [...(rows.shift()?.cells ?? [])].map(cell => columnName(cell.textContent));
     headers.forEach((name, column) => {
       if (!/^[a-z_]/.test(name)) return;
-      const values = rows.map(row => cellNumber(row.cells[column]?.textContent ?? "")).filter(value => value !== null);
+      // A formula cell counts with its result (the editor puts it on the cell).
+      const values = rows.map(row => { const cell = row.cells[column]; return cell?.dataset?.value !== undefined ? cellNumber(cell.dataset.value) : cellNumber(cell?.textContent ?? ""); })
+        .filter(value => value !== null);
       if (!values.length) return;
       const total = values.reduce((sum, value) => sum + value, 0);
       Object.assign(facts, { [`${name}_sum`]: total, [`${name}_avg`]: total / values.length, [`${name}_min`]: Math.min(...values),

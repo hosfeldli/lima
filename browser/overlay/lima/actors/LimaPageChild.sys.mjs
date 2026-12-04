@@ -1,4 +1,58 @@
 const recipes = () => ChromeUtils.importESModule("resource://lima/ui/recipe-detect.sys.mjs");
+const anchors = () => ChromeUtils.importESModule("resource://lima/ui/web-anchor.sys.mjs");
+
+/* Web highlights: the page's text as one string (text nodes in order,
+ * outside scripts and styles), so a passage has stable offsets to anchor. */
+const SKIP_TEXT = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "TEXTAREA"]);
+function textModel(doc) {
+  const nodes = [];
+  let text = "";
+  if (!doc.body) return { text, nodes };
+  const walker = doc.createTreeWalker(doc.body, 4 /* SHOW_TEXT */, {
+    acceptNode: node => SKIP_TEXT.has(node.parentNode?.nodeName) ? 2 /* REJECT */ : 1,
+  });
+  for (let node = walker.nextNode(); node && text.length < 3_000_000; node = walker.nextNode()) {
+    nodes.push({ node, start: text.length });
+    text += node.data;
+  }
+  return { text, nodes };
+}
+function offsetIn(model, container, offset) {
+  if (container.nodeType === 3) {
+    const entry = model.nodes.find(item => item.node === container);
+    return entry ? entry.start + offset : null;
+  }
+  // A boundary between elements: the first text after it.
+  const after = container.childNodes[offset] ?? null;
+  for (const item of model.nodes) {
+    if (!after) { if (container.contains(item.node) || container.compareDocumentPosition(item.node) & 4) return item.start; continue; }
+    if (after === item.node || after.contains(item.node) || after.compareDocumentPosition(item.node) & 4) return item.start;
+  }
+  return model.text.length;
+}
+function rangeIn(doc, model, start, end) {
+  const locate = at => {
+    let low = 0, high = model.nodes.length - 1;
+    while (low < high) {
+      const mid = (low + high + 1) >> 1;
+      if (model.nodes[mid].start <= at) low = mid; else high = mid - 1;
+    }
+    const entry = model.nodes[low];
+    return entry ? [entry.node, Math.min(entry.node.data.length, at - entry.start)] : null;
+  };
+  const a = locate(start), b = locate(end);
+  if (!a || !b) return null;
+  const range = doc.createRange();
+  range.setStart(...a);
+  range.setEnd(...b);
+  return range;
+}
+const HIGHLIGHT_STYLE = "data:text/css," + encodeURIComponent(
+  "::highlight(lima-highlight){background-color:rgba(203,224,110,.55);color:inherit}" +
+  "::highlight(lima-highlight-note){background-color:rgba(203,224,110,.55);color:inherit;text-decoration:underline dotted rgba(110,140,30,.9);text-decoration-thickness:2px}" +
+  "::highlight(lima-highlight-yellow){background-color:rgba(255,224,102,.55);color:inherit}" +
+  "::highlight(lima-highlight-blue){background-color:rgba(130,190,255,.45);color:inherit}" +
+  "::highlight(lima-highlight-pink){background-color:rgba(255,150,200,.45);color:inherit}");
 
 /* The recipe on the page (its structured data, or its own Ingredients and
  * Method sections), read only when you ask to save it. */
@@ -14,6 +68,12 @@ export class LimaPageChild extends JSWindowActorChild {
     // A site with separate light and dark icons: the tab shows the one for Lima's theme.
     if (event.type === "pageshow") {
       if (!this.browsingContext.parent) {
+        // Highlights you made on this page come back (asked only when there are some).
+        try {
+          const key = anchors().pageKey(this.document.location.href);
+          const pages = Services.cpmm.sharedData.get("lima.highlightPages");
+          if (key && !this.browsingContext.usePrivateBrowsing && pages?.includes?.(key)) this.sendAsyncMessage("highlights:want", { page: key });
+        } catch {}
         // A recipe page offers Save Recipe in its menu (a quick look, no parsing).
         try { if (recipes().recipeHint(this.document)) this.sendAsyncMessage("recipe:found", { url: this.document.location.href }); } catch {}
         const icons = pageIcons(this.document);
@@ -37,6 +97,8 @@ export class LimaPageChild extends JSWindowActorChild {
     if (name === "notebook:article") return this.#article(data.url);
     if (name === "notebook:selection") return String(this.contentWindow?.getSelection?.() ?? "").slice(0, 40000);
     if (name === "notebook:capture") return this.#capture(data);
+    if (name === "highlights:create") return this.#createHighlight();
+    if (name === "highlights:apply") return this.#paintHighlights(data?.highlights ?? []);
     if (name === "palette:context") return paletteContext(this.contentWindow);
     if (name === "mcp:read") return this.#read(data);
     throw new Error("Unknown page request.");
@@ -66,6 +128,61 @@ export class LimaPageChild extends JSWindowActorChild {
     return { url, title: doc.title, part: "text", headings: headingsOf(doc), text: (doc.body?.innerText ?? "").trim().slice(0, MAX_READ) };
   }
 
+  /** The selection as a highlight's selector, or null. */
+  #createHighlight() {
+    const doc = this.document;
+    const selection = this.contentWindow?.getSelection?.();
+    if (!selection || selection.isCollapsed || !selection.rangeCount) return null;
+    const range = selection.getRangeAt(0);
+    const model = textModel(doc);
+    const start = offsetIn(model, range.startContainer, range.startOffset);
+    const end = offsetIn(model, range.endContainer, range.endOffset);
+    if (start === null || end === null || end <= start || end - start > 10000) return null;
+    const selector = anchors().describe(model.text, start, end);
+    if (!selector.exact.trim()) return null;
+    selection.removeAllRanges();
+    return { page: anchors().pageKey(doc.location.href), title: doc.title, ...selector };
+  }
+
+  /** Paints highlights with the CSS Highlight API (the page's DOM is left
+   * alone) and reports the ones that couldn't be found. A click on one
+   * asks the browser to show its note. */
+  #paintHighlights(highlights) {
+    const doc = this.document;
+    const win = this.contentWindow;
+    if (!win?.CSS?.highlights) return { found: [], missing: highlights.map(item => item.id) };
+    if (!this.styled) {
+      try { win.windowUtils.loadSheetUsingURIString(HIGHLIGHT_STYLE, win.windowUtils.AUTHOR_SHEET); this.styled = true; } catch {}
+    }
+    const model = textModel(doc);
+    const groups = new Map();
+    const found = [], missing = [], painted = [];
+    for (const item of highlights) {
+      const spot = anchors().anchor(model.text, item);
+      const range = spot && rangeIn(doc, model, spot.start, spot.end);
+      if (!range) { missing.push(item.id); continue; }
+      const name = item.note ? "lima-highlight-note" : item.color && item.color !== "lime" ? `lima-highlight-${item.color}` : "lima-highlight";
+      if (!groups.has(name)) groups.set(name, []);
+      groups.get(name).push(range);
+      painted.push({ id: item.id, range });
+      found.push({ id: item.id, how: spot.how, start: spot.start, end: spot.end });
+    }
+    for (const name of ["lima-highlight", "lima-highlight-note", "lima-highlight-yellow", "lima-highlight-blue", "lima-highlight-pink"]) win.CSS.highlights.delete(name);
+    for (const [name, ranges] of groups) win.CSS.highlights.set(name, new win.Highlight(...ranges));
+    this.painted = painted;
+    if (painted.length && !this.listening) {
+      this.listening = true;
+      win.addEventListener("click", event => {
+        if (!this.painted?.length || event.button !== 0 || !win.getSelection()?.isCollapsed) return;
+        const caret = doc.caretPositionFromPoint?.(event.clientX, event.clientY);
+        if (!caret) return;
+        const hit = this.painted.find(({ range }) => range.isPointInRange(caret.offsetNode, caret.offset));
+        if (hit) { try { this.sendAsyncMessage("highlights:clicked", { id: hit.id }); } catch {} }
+      }, { mozSystemGroup: true });
+    }
+    return { found, missing };
+  }
+
   /** Save to Notebook: the selection as text and as HTML (links made
    * absolute), the page's description, and its article as HTML when the
    * page reads as one and nothing is selected. */
@@ -79,11 +196,38 @@ export class LimaPageChild extends JSWindowActorChild {
       const holder = doc.createElement("div");
       for (let i = 0; i < selection.rangeCount; i++) holder.append(selection.getRangeAt(i).cloneContents());
       for (const link of holder.querySelectorAll("a[href]")) link.setAttribute("href", new URL(link.getAttribute("href"), doc.baseURI).href);
+      // Code selected inside a code block keeps being code, with its language.
+      const start = selection.getRangeAt(0).commonAncestorContainer;
+      const pre = (start.nodeType === 1 ? start : start.parentElement)?.closest?.("pre");
+      if (pre && !holder.querySelector("pre")) {
+        const wrapper = doc.createElement("pre");
+        const owner = pre.closest("[class*='language-'], [class*='lang-'], [data-lang], [data-language], [class*='highlight-source-']");
+        const language = codeLanguage(pre) || codeLanguage(owner);
+        if (language) wrapper.className = `language-${language}`;
+        wrapper.textContent = holder.textContent;
+        holder.replaceChildren(wrapper);
+      } else {
+        for (const block of holder.querySelectorAll("pre")) {
+          const language = codeLanguage(block) || codeLanguage(block.closest("[class*='highlight-source-'], [data-lang]"));
+          if (language && !/language-/.test(block.className)) block.className += ` language-${language}`;
+        }
+      }
       selectionHTML = holder.innerHTML.slice(0, 400000);
     }
     const meta = name => doc.querySelector(`meta[name="${name}"], meta[property="${name}"]`)?.getAttribute("content")?.trim() ?? "";
     const result = { title: doc.title, selectionText: String(selection ?? "").slice(0, 40000), selectionHTML,
-      description: (meta("description") || meta("og:description")).replace(/\s+/g, " ").slice(0, 600) };
+      description: (meta("description") || meta("og:description")).replace(/\s+/g, " ").slice(0, 600),
+      // Where it came from: the site, who wrote it and when.
+      site: (meta("og:site_name") || meta("application-name")).slice(0, 120),
+      author: (meta("author") || meta("article:author") || meta("twitter:creator") || doc.querySelector("[rel=author], [itemprop=author]")?.textContent?.trim() || "").replace(/\s+/g, " ").slice(0, 120),
+      published: (meta("article:published_time") || meta("date") || meta("pubdate") || doc.querySelector("time[datetime]")?.getAttribute("datetime") || "").slice(0, 40) };
+    // A PDF in Lima's viewer: the pages the selection is on.
+    if (selection && !selection.isCollapsed && doc.getElementById("viewerContainer")) {
+      const page = node => (node?.nodeType === 1 ? node : node?.parentElement)?.closest?.(".page[data-page-number]")?.dataset.pageNumber;
+      const range = selection.getRangeAt(0);
+      const first = page(range.startContainer), last = page(range.endContainer);
+      if (first) result.pdfPages = last && last !== first ? `${first}–${last}` : first;
+    }
     if (article && !selectionHTML && doc.contentType === "text/html") {
       try {
         const { ReaderMode } = ChromeUtils.importESModule("moz-src:///toolkit/components/reader/ReaderMode.sys.mjs");
@@ -105,6 +249,14 @@ export class LimaPageChild extends JSWindowActorChild {
     if (!article?.textContent?.trim()) return null;
     return { title: article.title || doc.title, text: article.textContent.trim().slice(0, 40000) };
   }
+}
+
+/** A code block's language from its classes or data attributes. */
+function codeLanguage(node) {
+  if (!node) return "";
+  const text = `${node.className ?? ""} ${node.querySelector?.("code")?.className ?? ""}`;
+  const match = /(?:^|\s)(?:language|lang|highlight-source)-([\w+#-]{1,30})/.exec(text);
+  return (match?.[1] ?? node.dataset?.lang ?? node.dataset?.language ?? "").toLowerCase().replace(/^(javascript)$/, "js");
 }
 
 /** The page's icon links: address, media query and type (for Lima's theme). */

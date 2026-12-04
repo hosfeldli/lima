@@ -1718,6 +1718,32 @@
   -moz-context-properties: stroke; stroke: currentColor;
 }
 #lima-automation-button[lima-acting] > .urlbar-icon { stroke: var(--lima-signal, #7c9a2e); }
+/* MARK: Notes about this page (LimaWebNotes): a note among the page
+   actions while a note mentions the page. */
+#lima-page-notes-button > .urlbar-icon {
+  list-style-image: url("resource://lima-ui/icons/note.svg");
+  -moz-context-properties: stroke; stroke: currentColor;
+}
+/* A highlight's card: the passage, your note, colour swatches. */
+.lima-highlight-quote {
+  margin: 6px 0; padding: 2px 0 2px 10px; border-inline-start: 3px solid var(--lima-signal, #a4c043);
+  color: var(--lima-fg, #222428); font-size: 12px; line-height: 1.45; max-height: 9em; overflow: auto;
+}
+.lima-highlight-note {
+  width: 100%; box-sizing: border-box; resize: vertical; min-height: 54px; font: inherit; font-size: 12px;
+  border: 1px solid var(--lima-border, #dedede); border-radius: var(--lima-radius, 8px); padding: 6px 8px;
+  background: var(--lima-bg, #fff); color: var(--lima-fg, #222428);
+}
+.lima-highlight-colors { display: flex; gap: 6px; margin: 8px 0; }
+.lima-highlight-swatch {
+  width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--lima-border, #dedede); padding: 0; cursor: default;
+}
+.lima-highlight-swatch[aria-checked="true"] { outline: 2px solid var(--lima-fg, #222428); outline-offset: 1px; }
+.lima-highlight-swatch.swatch-lime { background: rgb(203, 224, 110); }
+.lima-highlight-swatch.swatch-yellow { background: rgb(255, 224, 102); }
+.lima-highlight-swatch.swatch-blue { background: rgb(130, 190, 255); }
+.lima-highlight-swatch.swatch-pink { background: rgb(255, 150, 200); }
+.lima-sheet-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 /* MARK: Lock screen (LimaAppLock). While Lima is locked nothing behind the
    lock is drawn, clickable or focusable, so Mission Control's previews show
    only the lock. */

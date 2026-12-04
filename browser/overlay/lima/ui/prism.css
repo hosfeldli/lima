@@ -2240,3 +2240,165 @@ button.import-undo:hover { background: color-mix(in srgb, var(--lima-signal) 26%
 /* Settings → Shortcuts: whether a global shortcut works, under its card. */
 .settings-pane .shortcut-status > p { margin-block: 2px 0; }
 .settings-pane .shortcut-status .row { margin-block-start: 6px; }
+
+/* MARK: Notebook, round 4 (note-extras.js, canvas.js, notes.js) */
+
+/* Code blocks: language, Copy, and quiet highlighting from the page's inks. */
+.code-host { position: relative; margin: 12px 0; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); }
+.code-host pre { margin: 0; padding: 10px 12px 12px; overflow-x: auto; background: transparent; border: 0; }
+.code-host code { font: 12.5px/1.55 var(--mono); white-space: pre; }
+.code-tools { display: flex; justify-content: flex-end; gap: 4px; padding: 4px 6px 0; opacity: .55; transition: opacity 120ms ease; }
+.code-host:hover .code-tools, .code-host:focus-within .code-tools { opacity: 1; }
+.code-tools select, .code-tools button { height: 22px; font-size: var(--t-xs); padding: 0 6px; }
+.tok-comment { color: var(--ink-3); font-style: italic; }
+.tok-string { color: var(--canvas-green-ink); }
+.tok-number { color: var(--canvas-orange-ink); }
+.tok-keyword { color: var(--canvas-blue-ink); font-weight: 600; }
+
+/* Checklist progress beside an item with to-dos under it. */
+.task-progress { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: 8px; padding: 0 6px; height: 18px; border-radius: 9px;
+  background: var(--panel); color: var(--ink-3); font: 600 11px/1 var(--font); vertical-align: 1px; user-select: none; }
+.task-progress i { width: 28px; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; position: relative; }
+.task-progress i::after { content: ""; position: absolute; inset: 0 auto 0 0; width: calc(var(--progress) * 100%); background: var(--ink-3); }
+.task-progress.complete { color: var(--ok); }
+.task-progress.complete i::after { background: var(--ok); }
+
+/* Folding sections: a chevron beside each heading, shown on hover. */
+.pm-note :is(h1, h2, h3, h4, h5, h6) { position: relative; }
+.fold-toggle { position: absolute; left: -24px; top: .2em; width: 18px; height: 18px; padding: 0; border: 0; background: transparent; color: var(--ink-3);
+  opacity: 0; transition: opacity 120ms ease; cursor: default; }
+.fold-toggle .icon { width: 12px; height: 12px; transition: transform 160ms ease; }
+.fold-toggle.folded .icon { transform: rotate(-90deg); }
+.pm-note :is(h1, h2, h3, h4, h5, h6):hover .fold-toggle, .fold-toggle.folded, .fold-toggle:focus-visible { opacity: 1; }
+.folded-heading::after { content: " …"; color: var(--ink-3); font-weight: 400; }
+.folded-away { display: none !important; }
+
+/* Focus mode: the page alone, the block you're in at full strength. */
+body.note-focus .page-tools, body.note-focus .note-placement, body.note-focus .note-tags, body.note-focus .page-date,
+body.note-focus .note-related, body.note-focus .note-backlinks, body.note-focus .note-footer, body.note-focus .daily-nav { opacity: 0; transition: opacity 200ms ease; }
+body.note-focus .page-tools:hover { opacity: 1; }
+body.note-focus .pm-note > * { opacity: .38; transition: opacity 200ms ease; }
+body.note-focus .pm-note > .focus-current { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { body.note-focus .pm-note > *, body.note-focus .page-tools { transition: none; } }
+
+/* Table formulas: the result shows; the formula shows while you edit the cell. */
+.cell-formula-source { display: none; }
+.cell-formula-value { font-variant-numeric: tabular-nums; font-weight: 600; }
+.formula-cell { background: color-mix(in srgb, var(--panel) 70%, transparent); }
+.formula-error .cell-formula-value { color: var(--danger); }
+
+/* A link to a note that doesn't exist. */
+.note-link.note-link-missing, .note-link-missing .note-link { color: var(--ink-3); text-decoration: underline dashed; text-underline-offset: 3px; }
+
+/* The handle that drags a block. */
+.pm-host { position: relative; }
+.block-handle { position: absolute; left: -26px; width: 18px; height: 22px; display: grid; place-items: center; color: var(--ink-3); font: 600 10px/1 var(--font);
+  letter-spacing: -2px; border-radius: 4px; cursor: grab; opacity: .0; transition: opacity 120ms ease; user-select: none; }
+.pm-host:hover .block-handle { opacity: .8; }
+.block-handle:hover { background: var(--panel); opacity: 1; }
+
+/* Sheets over a note: version history, outline, merging. */
+.note-sheet { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 20; width: min(720px, calc(100vw - 32px)); max-height: calc(100vh - 96px);
+  overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; background: var(--paper); color: var(--ink);
+  border: 1px solid var(--line); border-radius: var(--lima-panel-radius, 14px); box-shadow: 0 18px 48px -18px rgb(0 0 0 / .35); }
+.note-sheet > header { display: flex; align-items: center; justify-content: space-between; }
+.note-sheet .row { display: flex; gap: 8px; align-items: center; }
+.note-sheet .spacer { flex: 1; }
+.version-columns { display: grid; grid-template-columns: 220px 1fr; gap: 12px; min-height: 240px; }
+.version-list, .outline-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; overflow: auto; max-height: 60vh; }
+.version-entry { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--r); background: transparent; text-align: start; }
+.version-entry[aria-pressed="true"] { background: var(--panel); }
+.version-diff pre.diff { margin: 0; max-height: 52vh; overflow: auto; font: 12px/1.5 var(--mono); white-space: pre-wrap; }
+.diff-added { display: block; background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.diff-removed { display: block; background: color-mix(in srgb, var(--danger) 12%, transparent); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--danger) 40%, transparent); }
+.outline-list li { display: flex; align-items: center; gap: 2px; }
+.outline-entry { flex: 1; text-align: start; border: 0; background: transparent; padding: 4px 6px; border-radius: var(--r); }
+.outline-entry:hover { background: var(--panel); }
+.fold-mini { width: 22px; height: 22px; padding: 0; }
+.fold-mini .icon { width: 12px; height: 12px; }
+.fold-mini.folded .icon { transform: rotate(-90deg); }
+
+/* Tags under the title. */
+.note-tags { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 2px 0 10px; }
+.note-tag, .note-tag-chip { display: inline-flex; align-items: center; gap: 2px; height: 20px; padding: 0 7px; border-radius: 10px; border: 0;
+  background: var(--panel); color: var(--ink-2); font: 550 var(--t-xs)/1 var(--font); }
+.note-tag-remove { border: 0; background: transparent; color: var(--ink-3); padding: 0 0 0 2px; height: 18px; }
+.note-tag-input { border: 0; background: transparent; font-size: var(--t-xs); width: 80px; color: var(--ink-2); }
+.note-tag-input:focus { outline: none; width: 140px; }
+.daily-nav { display: flex; gap: 4px; margin: -2px 0 8px; }
+.daily-nav button { height: 24px; font-size: var(--t-xs); }
+
+/* A locked note. */
+.note-locked { display: grid; place-items: center; min-height: 60vh; }
+.note-locked-card { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; max-width: 420px; }
+.note-locked-card > .icon { width: 28px; height: 28px; color: var(--ink-3); }
+
+/* A picture that's gone. */
+.note-image.missing { display: block; width: auto !important; }
+.note-image-missing { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: var(--r); color: var(--ink-2); font-size: var(--t-sm); }
+.note-image-missing .icon { width: 16px; height: 16px; color: var(--ink-3); }
+
+/* Values: units beside inputs, and colours from rules. */
+.note-value-unit { color: var(--ink-3); font-weight: 600; }
+.note-value[data-tone="red"] .note-value-out { color: var(--canvas-red-ink); }
+.note-value[data-tone="amber"] .note-value-out { color: var(--canvas-orange-ink); }
+.note-value[data-tone="green"] .note-value-out { color: var(--canvas-green-ink); }
+.note-value[data-tone="blue"] .note-value-out { color: var(--canvas-blue-ink); }
+.note-value[data-tone="grey"] .note-value-out { color: var(--ink-3); }
+.note-value[data-tone="bold"] .note-value-out { font-weight: 750; }
+.note-value[data-tone="red"] { background: color-mix(in srgb, var(--canvas-red) 70%, var(--panel)); }
+.note-value[data-tone="green"] { background: color-mix(in srgb, var(--canvas-green) 70%, var(--panel)); }
+.note-value[data-tone="amber"] { background: color-mix(in srgb, var(--canvas-orange) 70%, var(--panel)); }
+
+/* Pie charts and the table of contents. */
+.pie-wrap { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.pie-chart { width: 140px; height: 140px; flex: none; }
+.pie-slice { stroke: var(--paper); stroke-width: 1.5; }
+.pie-legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: var(--t-sm); }
+.pie-legend li { display: flex; align-items: center; gap: 6px; }
+.pie-legend i { width: 10px; height: 10px; border-radius: 3px; }
+.pie-legend strong { margin-inline-start: auto; padding-inline-start: 12px; font-variant-numeric: tabular-nums; }
+.pie-0 { fill: var(--canvas-blue-ink); background: var(--canvas-blue-ink); } .pie-1 { fill: var(--canvas-green-ink); background: var(--canvas-green-ink); }
+.pie-2 { fill: var(--canvas-orange-ink); background: var(--canvas-orange-ink); } .pie-3 { fill: var(--canvas-purple-ink); background: var(--canvas-purple-ink); }
+.pie-4 { fill: var(--canvas-teal-ink); background: var(--canvas-teal-ink); } .pie-5 { fill: var(--canvas-red-ink); background: var(--canvas-red-ink); }
+.pie-6 { fill: var(--canvas-yellow-ink); background: var(--canvas-yellow-ink); } .pie-7 { fill: var(--canvas-grey-ink); background: var(--canvas-grey-ink); }
+.note-toc { margin: 4px 0 0; padding-inline-start: 18px; display: grid; gap: 2px; font-size: var(--t-sm); }
+.note-toc a { color: var(--ink); text-decoration: none; }
+.note-toc a:hover { text-decoration: underline; }
+
+/* The Notebook: bulk actions, ticks, pins, links to missing notes, the graph. */
+.notebook-bulk { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 6px; margin: 0 auto; max-width: 860px; padding: 6px 12px;
+  background: var(--paper); border-bottom: 1px solid var(--line); }
+.list .note-select { opacity: 0; margin: 0; transition: opacity 120ms ease; }
+.list li:hover .note-select, .list .note-select:checked, .list li.selected .note-select { opacity: 1; }
+.list li.selected { background: var(--panel); }
+.list [aria-pressed="true"] .icon { color: var(--ink); }
+.list [aria-pressed="false"] .icon { color: var(--ink-3); }
+.folder h3[draggable="true"] { cursor: grab; }
+.broken-links .list li { gap: 6px; }
+.note-graph-node.dimmed, .note-graph-edge.dimmed { opacity: .18; }
+
+/* Canvas: an infinite board with tools. */
+.canvas-board { overflow: hidden; touch-action: none; outline: none; min-height: calc(100vh - 140px); }
+.canvas-board[data-tool="hand"], .canvas-board.can-pan { cursor: grab; }
+.canvas-board.panning { cursor: grabbing; }
+.canvas-board:is([data-tool="text"], [data-tool="sticky"], [data-tool="shape"], [data-tool="frame"], [data-tool="pen"]) { cursor: crosshair; }
+.canvas-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+.canvas-world > .canvas-svg { position: absolute; overflow: visible; pointer-events: none; }
+.canvas-tool[aria-pressed="true"] { background: var(--panel-2); color: var(--ink); }
+.canvas-guide { stroke: var(--lima-signal); stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+.canvas-link.pending { stroke-dasharray: 5 4; opacity: .7; }
+.canvas-stroke-live { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.canvas-marquee { position: absolute; border: 1px solid var(--action); background: color-mix(in srgb, var(--action) 8%, transparent); pointer-events: none; }
+.block.drawing { background: transparent; border-color: transparent; padding: 0; overflow: visible; }
+.block.drawing.selected { border-color: var(--action); border-style: dashed; }
+.canvas-drawing { width: 100%; height: 100%; overflow: visible; }
+.canvas-drawing path { fill: none; stroke: var(--ink); stroke-linecap: round; stroke-linejoin: round; }
+.canvas-edit { width: 100%; height: 100%; resize: none; border: 0; background: transparent; font: inherit; color: inherit; outline: none; padding: 0; }
+.canvas-zoom { min-width: 52px; font-variant-numeric: tabular-nums; }
+.canvas-print-sheet { display: none; }
+@media print {
+  body.printing-canvas > :not(.canvas-print-sheet) { display: none !important; }
+  body.printing-canvas .canvas-print-sheet { display: block; }
+  body.printing-canvas .canvas-print-sheet svg { width: 100%; height: auto; }
+}

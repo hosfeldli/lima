@@ -8,7 +8,7 @@ import { LIMA_PAGES, limaPage, pageURL } from "./lima-pages.sys.mjs";
 import { renderActivity, renderRun, renderTools } from "./home.js";
 import { renderBrowsingRewind } from "./rewind.js";
 import { renderCleanup } from "./cleanup.js";
-import { renderIndex, renderNote, renderNoteGraph, renderNotesHelp } from "./notes.js";
+import { renderIndex, renderNote, renderNoteGraph, renderNotebookGraph, renderNotesHelp } from "./notes.js";
 import { renderExtract } from "./extract.js";
 import { renderWelcome } from "./welcome.js";
 import { renderImport } from "./import.js";
@@ -63,6 +63,7 @@ const routes = [
   [() => params.get("view") === "cleanup", () => renderCleanup(app, params.get("scope"))],
   [() => params.get("view") === "extract" && params.has("capture"), () => renderExtract(app, params.get("capture"))],
   [() => params.get("view") === "graph" && params.has("note"), () => renderNoteGraph(app, params.get("note"))],
+  [() => params.get("view") === "graph", () => renderNotebookGraph(app)],
   [() => params.get("view") === "image", () => renderRemovedStudio(app)],
   [() => ["workspaces", "agents", "schedules"].includes(params.get("view")), () => renderStart(app)],
   [() => params.has("note"), () => renderNote(app, params.get("note"))],

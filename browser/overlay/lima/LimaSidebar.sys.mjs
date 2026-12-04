@@ -21,6 +21,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaCensor: "resource://lima/LimaCensor.sys.mjs",
   LimaDownloads: "resource://lima/LimaDownloads.sys.mjs",
   LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
+  LimaWebNotes: "resource://lima/LimaWebNotes.sys.mjs",
   LimaRecipes: "resource://lima/LimaRecipes.sys.mjs",
   LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
   LimaPasteTab: "resource://lima/LimaPasteTab.sys.mjs",
@@ -299,6 +300,8 @@ function installMenus(win) {
       "lima-tabctx-save-tabs": item("lima-tabctx-save-tabs", "Save Tabs to Notebook", "note", () => {
         const target = contextTab();
         if (!target) return;
+        // A folder keeps its folders as nested lists.
+        if (!target.multiselected && target.group?.isZenFolder) return saveFolderToNotebook(win, target.group);
         const tabs = target.multiselected ? win.gBrowser.selectedTabs : target.group?.tabs ?? [target];
         return saveTabsToNotebook(win, tabs, target.multiselected ? "Selected tabs" : target.group?.label ?? target.label);
       }),
@@ -373,6 +376,8 @@ function installMenus(win) {
       }),
       item("lima-page-append-note", "Append to Note…", "note", () => lazy.LimaNotebook.captureFromMenu(win,
         { browser: browser(), selection: selection(), image: image(), pdf: pdf(), append: true })),
+      // A selection: keep it highlighted on the page, there when you come back.
+      item("lima-page-highlight", "Highlight", "rule", () => lazy.LimaWebNotes.highlightSelection(win)),
     ];
     content.append(...items);
     content.addEventListener("popupshowing", event => {
@@ -386,6 +391,7 @@ function installMenus(win) {
       const recipe = allowed && !image() && !selection() && lazy.LimaRecipes.isRecipePage(browser());
       doc.getElementById("lima-page-save-recipe").hidden = !recipe;
       doc.getElementById("lima-page-save-article").hidden = !allowed || recipe || !!image() || !!selection() || !browser()?.isArticle;
+      doc.getElementById("lima-page-highlight").hidden = !allowed || !selection() || pdf();
     });
   }
 }
@@ -399,8 +405,36 @@ function markdownURL(url) {
   return `<${url.replace(/[<>\s]/g, encodeURIComponent)}>`;
 }
 
+/** A folder's tabs as a list, its folders nested under their names. */
 export function saveFolderToNotebook(win, folder) {
-  return saveTabsToNotebook(win, folder.tabs, folder.label);
+  if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return null;
+  const tree = { children: new Map(), links: [] };
+  const items = folder.allItemsRecursive ?? folder.tabs ?? [];
+  for (const tab of items) {
+    if (tab.localName !== "tab" || tab.hasAttribute("zen-empty-tab")) continue;
+    const url = lazy.tabURL(tab);
+    if (!/^https?:/.test(url)) continue;
+    // The folders between this tab and the one being saved, outermost first.
+    const chain = [];
+    for (let group = tab.group; group && group !== folder && chain.length < 6; group = group.group) chain.unshift(group);
+    let node = tree;
+    for (const group of chain) {
+      if (!node.children.has(group)) node.children.set(group, { label: group.label || "Folder", children: new Map(), links: [] });
+      node = node.children.get(group);
+    }
+    node.links.push(`[${tab.label.replace(/[\r\n]+/g, " ").replace(/[\[\]\\]/g, "\\$&")}](${markdownURL(url)})`);
+  }
+  const lines = [];
+  const write = (node, depth) => {
+    for (const link of node.links) lines.push(`${"  ".repeat(depth)}- ${link}`);
+    for (const child of node.children.values()) {
+      lines.push(`${"  ".repeat(depth)}- ${child.label.replace(/[\r\n]+/g, " ")}`);
+      write(child, depth + 1);
+    }
+  };
+  write(tree, 0);
+  if (!lines.length) return null;
+  return lazy.LimaNotebook.saveCapture(win, null, folder.label || "Saved tabs", lines.join("\n"));
 }
 
 async function saveTabsToNotebook(win, tabs, title) {

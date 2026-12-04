@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { circularResults, conditionTone, parseValueSource, sharedCalculation, valueSource } from "../overlay/lima/ui/rich-content.js";
+import { circularResults, conditionTone, evaluateTable, parseValueSource, sharedCalculation, valueSource } from "../overlay/lima/ui/rich-content.js";
 
 test("inputs keep a currency, percent or unit with their value", () => {
   const price = parseValueSource("price := 12.5 as $");
@@ -33,6 +33,25 @@ test("units, percentages and dates use Search's calculator", () => {
   assert.equal(sharedCalculation("days until dec 25", {}, now).value, 22);
   assert.equal(sharedCalculation("today + 45 days", {}, now).date, true);
   assert.equal(sharedCalculation("hello there"), null);
+});
+
+test("table formulas use cells, ranges, column names and the note's values", () => {
+  const rows = [
+    ["Item", "Qty", "Price", "Total"],
+    ["Flour", "2", "1.50", "=qty * price"],
+    ["Eggs", "12", "0.25", "=B3*C3"],
+    ["Sum", "", "", "=sum(D2:D3)"],
+    ["Taxed", "", "", "=D4 * (1 + tax)"],
+  ];
+  const { values, errors } = evaluateTable(rows, { tax: 0.1 });
+  assert.equal(values[1][3], 3);
+  assert.equal(values[2][3], 3);
+  assert.equal(values[3][3], 6);
+  assert.ok(Math.abs(values[4][3] - 6.6) < 1e-9);
+  assert.equal(errors.flat().filter(Boolean).length, 0);
+  const loop = evaluateTable([["A", "B"], ["=B2", "=A2"]]);
+  assert.match(loop.errors[1][0], /^Circular/);
+  assert.match(evaluateTable([["A"], ["=nothing + 1"]]).errors[1][0], /Nothing is named/);
 });
 
 test("results that need each other say which loop it is", () => {

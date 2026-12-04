@@ -491,6 +491,12 @@ document.addEventListener("click", async event => {
     const notes = await call("notes.list");
     const match = notes.find(note => !note.trashed && (note.title ?? "").trim().toLowerCase() === title.trim().toLowerCase());
     if (match) return bridge.openTab(`about:lima?note=${encodeURIComponent(match.id)}`);
+    // A broken link: offer the closest note there is, then to create one.
+    const broken = await call("notes.brokenLinks", {}).catch(() => []);
+    const near = broken.find(item => item.target.toLowerCase() === title.trim().toLowerCase() && item.suggestionId);
+    if (near && confirm(`There's no note called “${title}”. Open “${near.suggestion}”, the closest one?`)) {
+      return bridge.openTab(`about:lima?note=${encodeURIComponent(near.suggestionId)}`);
+    }
     if (!confirm(`There's no note called “${title}”. Create it?`)) return;
     const created = await bridge.browser("createNote", { kind: "classic", title });
     bridge.openTab(`about:lima?note=${encodeURIComponent(created.id)}`);

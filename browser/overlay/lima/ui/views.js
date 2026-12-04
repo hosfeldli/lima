@@ -729,6 +729,20 @@ function backupSettings() {
     list.replaceChildren(...(snapshots.length ? snapshots : []).map(snapshot => el("li", { class: "row" },
       el("span", { text: snapshot.name.endsWith("-before-restore") ? `${when(snapshot.createdAt)} (before a restore)` : when(snapshot.createdAt) }),
       el("span", { class: "spacer" }),
+      // Check a backup opens with this Mac's key, without changing anything.
+      el("button", { class: "ghost", onclick: async event => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        status.textContent = "Checking…";
+        try {
+          const check = await call("storage.verifySnapshot", { name: snapshot.name });
+          const pictures = check.attachments || check.missingAttachments ? `, ${check.attachments} pictures and files` : "";
+          status.textContent = check.ok
+            ? `That backup is good: ${check.notes} ${check.notes === 1 ? "note" : "notes"}${pictures}, ${check.records} records in all.${check.missingAttachments ? ` ${check.missingAttachments} pictures its notes mention aren't in it.` : ""}`
+            : `That backup has problems: ${check.unreadable} of ${check.records} records couldn't be read. Restore a different one.`;
+        } catch (error) { status.textContent = errorText(error); }
+        button.disabled = false;
+      } }, "Check"),
       el("button", { class: "ghost", onclick: async () => {
         if (!confirm(`Restore Lima's notes and settings to ${when(snapshot.createdAt)}? It takes effect when Lima restarts; what you have now is kept as a backup.`)) return;
         try { await call("storage.restoreSnapshot", { name: snapshot.name }); status.textContent = "Restart Lima to finish restoring."; }

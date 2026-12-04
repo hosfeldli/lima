@@ -20,7 +20,7 @@ const ALLOWED_METHODS = new Set(["auth.approve", "auth.evaluate", "system.openAp
 const PERSONAL_METHODS = new Set(["mcp.external", "mcp.access.connections", "mcp.access.setEnabled", "mcp.access.grants",
   "mcp.access.revokeGrant", "mcp.access.activity", "mcp.access.undo", "mcp.access.signOff", "mcp.access.signOffText",
   "mcp.connection.list", "mcp.connection.add", "mcp.connection.remove", "mcp.connection.inspect", "mcp.connection.tool",
-  "mcp.connection.resource", "mcp.connection.cancel", "mcp.connection.pin", "clipboard.settings", "clipboard.clear", "shortcuts.extract", "shortcuts.search", "shortcuts.status",
+  "mcp.connection.resource", "mcp.connection.cancel", "mcp.connection.pin", "clipboard.settings", "clipboard.clear", "shortcuts.extract", "shortcuts.search", "shortcuts.quickNote", "shortcuts.status",
   "system.permissions", "system.openSettings", "system.previousApp", "support.report", "support.diagnostics", "data.export", "data.exportConversations", "storage.restoreSnapshot",
   "storage.exportRecoveryKey", "storage.snapshotNow",
 ]);
@@ -650,6 +650,8 @@ export class LimaParent extends JSWindowActorParent {
         return lazy.LimaNotesBookmarks.relocate(payload.noteId, payload.folderGuid, payload.expectedGuid);
       case "createFolder":
         return lazy.LimaNotesBookmarks.createFolder(payload.title, payload.parentGuid);
+      case "moveFolder":
+        return lazy.LimaNotesBookmarks.moveFolder(String(payload?.guid ?? ""), payload?.parentGuid ? String(payload.parentGuid) : null);
       case "trashNote":
         return lazy.LimaNotesBookmarks.trashNote(payload.noteId);
       case "restoreNote":
