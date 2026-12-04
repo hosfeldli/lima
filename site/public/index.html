@@ -123,7 +123,7 @@
               <a class="button primary large" data-download href="/download"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Download for Mac</a>
               <p class="cta-meta" id="release" data-platform-note>Free and open source · Apple Silicon · macOS 14 or later</p>
             </div>
-            <p class="act-line"><button type="button" class="act" data-go="1"><svg class="icon" aria-hidden="true"><use href="#i-broom"/></svg>Press the broom</button><span>or scroll, and watch the window and the drawing beside it.</span></p>
+            <p class="act-line"><button type="button" class="act" data-go="1"><svg class="icon" aria-hidden="true"><use href="#i-broom"/></svg>Press the broom</button><span>or scroll, and watch the window and the drawing of what it learns.</span></p>
           </div>
           <div class="board" data-board></div>
         </section>
@@ -176,7 +176,7 @@
         <section class="step" id="search" data-step="5" aria-labelledby="s5-title">
           <div class="step-copy">
             <h2 id="s5-title">⌘T goes somewhere.</h2>
-            <p>Search switches to a tab you already have before it opens another, and answers sums, units and currencies as you type. Pick the same result for “nata” twice, and it comes first.</p>
+            <p>Search switches to a tab you already have before it opens another, and answers sums, units and currencies as you type. Pick the same result for “nata” twice, and it ranks higher next time.</p>
             <ul class="learned" aria-label="What Lima learned">
               <li><span>nata</span><span>Custard tarts, explained</span><b>0.63</b></li>
             </ul>
@@ -187,7 +187,7 @@
         <section class="step" data-step="6" aria-labelledby="s6-title">
           <div class="step-copy">
             <h2 id="s6-title">⌘K does something.</h2>
-            <p>Every command, setting and small tool lives in ⌘K. Type “cam”, and the camera setting you always choose is already selected.</p>
+            <p>Every command, setting and small tool lives in ⌘K. Type “cam”, and the camera setting you always choose moves up.</p>
             <ul class="learned" aria-label="What Lima learned">
               <li><span>cam</span><span>Camera for meet.google.com</span><b>0.78</b></li>
             </ul>
@@ -258,7 +258,7 @@
                 <li><span class="fav f-mail">M</span></li>
                 <li><span class="fav f-cal">3</span></li>
                 <li><span class="fav f-docs">D</span></li>
-                <li><span class="fav f-music">♪</span></li>
+                <li><span class="fav f-music"><svg class="icon"><use href="#i-play"/></svg></span></li>
               </ul>
               <ul class="sb-list" data-zone="kept" aria-label="Folders"></ul>
               <div class="sb-head">
@@ -434,10 +434,17 @@
     </section>
 
     <section class="closing" aria-labelledby="closing-title">
-      <img class="app-icon" src="/app-icon.png" alt="" width="112" height="112">
-      <h2 id="closing-title">Try Lima beside your current browser.</h2>
-      <a class="button primary large" data-download href="/download"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Download for Mac</a>
-      <p class="cta-meta" data-platform-note><span data-version>Free</span> · Apple Silicon · macOS 14 or later</p>
+      <div class="closing-copy">
+        <img class="app-icon" src="/app-icon.png" alt="" width="96" height="96">
+        <h2 id="closing-title">Show it once. Try Lima beside your current browser.</h2>
+        <a class="button primary large" data-download href="/download"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Download for Mac</a>
+        <p class="cta-meta" data-platform-note><span data-version>Free</span> · Apple Silicon · macOS 14 or later</p>
+      </div>
+      <figure class="sheet finale" data-finale>
+        <canvas class="net" aria-hidden="true"></canvas>
+        <p class="sheet-count" aria-hidden="true"><b data-count>0</b> <span data-count-word>associations</span><span class="sheet-where">on this Mac</span></p>
+        <figcaption class="sheet-cap">Everything this page taught Lima, laid on one sheet. Sample data.</figcaption>
+      </figure>
     </section>
   </main>
 

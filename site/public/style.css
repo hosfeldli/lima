@@ -92,7 +92,7 @@ html { scrollbar-color: color-mix(in srgb, var(--fg) 22%, transparent) transpare
 .button.large { min-height: 44px; padding: 0 20px; font-size: 15.5px; border-radius: 10px; }
 
 /* Top bar */
-.topbar { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 94%, transparent); border-bottom: 1px solid transparent; transition: border-color 200ms var(--ease); }
+.topbar { position: sticky; top: 0; z-index: 20; background: var(--bg); border-bottom: 1px solid transparent; transition: border-color 200ms var(--ease); }
 .topbar[data-scrolled] { border-bottom-color: var(--hairline); }
 .topbar-inner { max-width: var(--page); margin: 0 auto; height: 60px; padding: 0 clamp(16px, 4vw, 32px); display: flex; align-items: center; gap: 28px; }
 .brand { display: inline-flex; align-items: center; gap: 9px; font: 700 17px/1 var(--display); letter-spacing: -.01em; text-decoration: none; }

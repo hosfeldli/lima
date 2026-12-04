@@ -111,6 +111,9 @@
     revisit: "come back to", claude: "Claude", priv: "Private window",
   };
   const RULES = new Set(["tile>kitchen"]);
+  // Kinds the story hasn't reached yet: drawn faint, as pencil.
+  const FAINT = .34;
+  const SMALL = .6;
 
   /* ── The chapters ─────────────────────────────────────────────────── */
   const K0 = [["cooking", []], ["kitchen", ["quotes"]]];
@@ -242,16 +245,19 @@
       BANDS.forEach((band, b) => {
         const on = b < spec.bands;
         this.bands[b].to = on ? 1 : 0;
-        for (const id of [...band.ins, ...band.outs]) this.nodes.get(id).ta = on ? 1 : 0;
+        for (const id of [...band.ins, ...band.outs]) this.nodes.get(id).ta = on ? 1 : FAINT;
       });
       for (const id of ["claude", "priv"]) this.nodes.get(id).ta = spec.out?.includes(id) ? 1 : 0;
       this.box.ta = spec.boundary ? 1 : 0;
       for (const edge of this.edges.values()) {
         const on = edge.blocked ? spec.out?.includes(edge.from) : edge.band < spec.bands;
-        edge.ta = on ? 1 : 0;
+        edge.ta = on ? 1 : edge.blocked ? 0 : FAINT;
         edge.ts = edge.blocked ? (on ? 1 : 0) : edge.rule ? 1 : (this.weights[edge.id] ?? 0);
       }
       this.pulses = [];
+      // Under Reduce Motion (or a still board) the lines a chapter used or
+      // taught keep a fixed mark instead of a pulse.
+      this.marked = new Set(animate && !reduced ? [] : [...(spec.fire ?? []), ...(spec.learn ?? [])]);
       if (animate && !reduced) {
         (spec.learn ?? []).forEach((id, i) => {
           const edge = this.edges.get(id);
@@ -260,7 +266,7 @@
         });
         (spec.fire ?? []).forEach((id, i) => {
           const edge = this.edges.get(id);
-          this.pulses.push({ edge, start: now + (edge.rule ? 0 : 520 + i * 160), dur: 650 });
+          this.pulses.push({ edge, start: now + (edge.rule ? 0 : 220 + i * 100), dur: 650 });
         });
       }
       this.count();
@@ -279,7 +285,10 @@
     }
 
     count() {
-      const n = Object.values(this.weights).filter(value => value > 0).length;
+      let n = 0;
+      for (const edge of this.edges.values()) if (!edge.rule && !edge.blocked && edge.ts > 0 && edge.drawn >= 1) n++;
+      if (n === this.shownCount) return;
+      this.shownCount = n;
       if (this.countEl) this.countEl.textContent = String(n);
       if (this.wordEl) this.wordEl.textContent = n === 1 ? "association" : "associations";
     }
@@ -303,22 +312,22 @@
       if (!this.wide) {
         const pad = 10, reserve = outs.length ? 66 : 0;
         let title = 24, gap = 10;
-        const rows = BANDS.reduce((sum, band, b) => sum + (shown[b] ? Math.max(band.ins.length, band.outs.length) : 0), 0);
-        const count = shown.filter(Boolean).length;
-        let room = H - pad * 2 - BANDS.length * (title + 4) - count * 2 - (BANDS.length - 1) * gap - reserve - 6;
+        const rows = BANDS.reduce((sum, band, b) => sum + Math.max(band.ins.length, band.outs.length) * (shown[b] ? 1 : SMALL), 0);
+        let room = H - pad * 2 - BANDS.length * (title + 6) - (BANDS.length - 1) * gap - reserve - 6;
         let rowH = room / Math.max(rows, 1);
-        if (rowH < 18) { title = 19; gap = 6; room = H - pad * 2 - BANDS.length * (title + 4) - count * 2 - (BANDS.length - 1) * gap - reserve - 6; rowH = room / Math.max(rows, 1); }
-        rowH = Math.max(13, Math.min(36, rowH));
+        if (rowH < 18) { title = 19; gap = 6; room = H - pad * 2 - BANDS.length * (title + 6) - (BANDS.length - 1) * gap - reserve - 6; rowH = room / Math.max(rows, 1); }
+        rowH = Math.max(13, Math.min(34, rowH));
         const xIn = Math.round(W * .4), xOut = Math.round(W * .64);
         let y = pad;
         BANDS.forEach((band, b) => {
           const record = this.bands[b];
           const n = Math.max(band.ins.length, band.outs.length);
-          const h = shown[b] ? title + n * rowH + 6 : title + 4;
+          const r = shown[b] ? rowH : rowH * SMALL;
+          const h = title + n * r + 6;
           record.tx = 2; record.tw = W - 4; record.ty = y; record.th = h;
           const place = (ids, x) => ids.forEach((id, i) => {
             const node = this.nodes.get(id);
-            node.tx = x; node.ty = y + title + (n - ids.length) * rowH / 2 + (i + .5) * rowH;
+            node.tx = x; node.ty = y + title + (n - ids.length) * r / 2 + (i + .5) * r;
           });
           place(band.ins, xIn); place(band.outs, xOut);
           y += h + gap;
@@ -448,33 +457,38 @@
       const { ctx, W, H } = this;
       if (!W || !H) return;
       const P = palette;
+      this.count();
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       ctx.clearRect(0, 0, W, H);
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
 
-      // Each kind of learning is a sheet of tracing paper laid on the drawing.
-      // Kinds it hasn't learned yet wait as empty dashed frames.
+      // Each kind of learning is a sheet of tracing vellum laid on the drawing,
+      // square-cornered, with registration ticks; kinds not reached yet are
+      // pencilled in faintly beneath.
       this.bands.forEach((band, b) => {
         if (band.a < .01) return;
-        ctx.strokeStyle = P.border;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.roundRect(band.x + .5, band.y + .5, band.w - 1, band.h - 1, 8);
-        ctx.globalAlpha = band.a * .72 * band.o;
+        const x = band.x + (b % 2 ? 5 : 0) + .5, y = band.y + .5, w = band.w - 6, h = band.h - 1;
+        ctx.globalAlpha = band.a * (.25 + .4 * band.o);
         ctx.fillStyle = P.surface;
-        ctx.fill();
-        ctx.globalAlpha = band.a;
-        if (band.o < .5) { ctx.setLineDash([3, 4]); ctx.strokeStyle = P.muted; ctx.globalAlpha = band.a * .55; }
-        ctx.stroke();
+        ctx.fillRect(x, y, w, h);
+        ctx.globalAlpha = band.a * (.45 + .55 * band.o);
+        ctx.strokeStyle = band.o > .5 ? P.border : P.muted;
+        ctx.lineWidth = 1;
+        if (band.o < .5) ctx.setLineDash([3, 4]);
+        ctx.strokeRect(x, y, w, h);
         ctx.setLineDash([]);
+        ctx.strokeStyle = P.muted;
+        ctx.beginPath();
+        for (const [cx, cy] of [[x, y], [x + w, y + h]]) { ctx.moveTo(cx - 5, cy); ctx.lineTo(cx + 5, cy); ctx.moveTo(cx, cy - 5); ctx.lineTo(cx, cy + 5); }
+        ctx.stroke();
         if (!this.wide) {
-          ctx.globalAlpha = band.a * (.62 + .38 * band.o);
+          ctx.globalAlpha = band.a * (.6 + .4 * band.o);
           ctx.fillStyle = band.o > .5 ? P.secondary : P.muted;
           ctx.font = `600 10.5px ${FONT}`;
           ctx.textAlign = "left";
           ctx.textBaseline = "middle";
-          ctx.fillText(BANDS[b].title, band.x + 10, band.y + (band.h < 60 && band.o > .5 ? 10 : 13));
+          ctx.fillText(BANDS[b].title, x + 9, y + 12);
         }
       });
 
@@ -530,12 +544,11 @@
         ctx.font = `600 9.5px ${FONT}`;
         ctx.textAlign = "center";
         ctx.textBaseline = "bottom";
-        const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-        ctx.fillStyle = P.paper;
-        ctx.fillRect(mx - 11, my - 6, 22, 11);
+        const mx = a.x + (b.x - a.x) * .55, my = a.y + (b.y - a.y) * .55;
         ctx.fillStyle = P.fg;
+        ctx.textAlign = "left";
         ctx.textBaseline = "middle";
-        ctx.fillText("rule", mx, my);
+        ctx.fillText("rule", mx + 4, my + 9);
       }
 
       // Blocked: a connected app or a private window, stopped at the line.
@@ -587,9 +600,22 @@
         ctx.fill();
       }
 
+      // Still marks for the lines this chapter used or taught (Reduce Motion).
+      for (const id of this.marked ?? []) {
+        const edge = this.edges.get(id);
+        if (!edge || !visible(edge)) continue;
+        const p = this.path(edge);
+        ctx.globalAlpha = edge.a;
+        ctx.strokeStyle = edge.rule ? P.fg : P.signal;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(p[6] + (this.wide ? 0 : 5), p[7] + (this.wide ? 5 : 0), 8, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
       // Nodes and their labels.
       const learnedFrom = new Set(), learnedTo = new Set();
-      for (const edge of this.edges.values()) if (!edge.rule && !edge.blocked && edge.s > .05) { learnedFrom.add(edge.from); learnedTo.add(edge.to); }
+      for (const edge of this.edges.values()) if (!edge.rule && !edge.blocked && edge.s > .05 && edge.drawn > .95) { learnedFrom.add(edge.from); learnedTo.add(edge.to); }
       const inputs = new Set(BANDS.flatMap(band => band.ins));
       for (const node of this.nodes.values()) {
         if (node.a < .01) continue;
@@ -675,7 +701,7 @@
     el.replaceChildren();
     el.className = `row${row.in ? " in" : ""}${row.type === "folder" ? " folder" : ""}${row.type === "grp" ? " grp" : ""}${row.id && row.id === sb.current ? " current" : ""}`;
     el.dataset.key = row.key;
-    for (const flag of ["unloaded", "lock", "drag", "target", "folded"]) el.removeAttribute(`data-${flag}`);
+    for (const flag of ["unloaded", "lock", "drag", "target", "folded", "flash", "filed"]) el.removeAttribute(`data-${flag}`);
     if (row.type === "tab") {
       const [title, fav, mark] = TABS[row.id];
       const favicon = span(`fav ${fav}`);
@@ -739,7 +765,7 @@
           ghost.classList.add("ghost-row");
           Object.assign(ghost.style, { position: "absolute", left: `${was.left - winRect.left}px`, top: `${was.top - winRect.top}px`, width: `${was.width}px`, margin: "0", pointerEvents: "none", fontSize: "13px" });
           this.win.append(ghost);
-          ghost.animate([{ opacity: 1, translate: "0 0" }, { opacity: 0, translate: "0 -8px" }], { duration: 220, easing: "cubic-bezier(.5, 0, .75, .2)", fill: "forwards" }).finished.then(() => ghost.remove(), () => ghost.remove());
+          ghost.animate([{ opacity: 1, translate: "0 0" }, { opacity: 0, translate: "0 -8px" }], { duration: 170, easing: "cubic-bezier(.5, 0, .75, .2)", fill: "forwards" }).finished.then(() => ghost.remove(), () => ghost.remove());
         }
         el.remove();
       }
@@ -748,19 +774,21 @@
           if (el.classList.contains("ghost-row")) continue;
           const was = before.get(el.dataset.key);
           if (!was) {
-            el.animate([{ opacity: 0, translate: "0 6px" }, { opacity: 1, translate: "0 0" }], { duration: 200, delay: 90, easing: "cubic-bezier(.2, .8, .25, 1)", fill: "backwards" });
+            el.animate([{ opacity: 0, translate: "0 6px" }, { opacity: 1, translate: "0 0" }], { duration: 200, delay: 180, easing: "cubic-bezier(.2, .8, .25, 1)", fill: "backwards" });
             continue;
           }
           const now = el.getBoundingClientRect();
           const dx = was.left - now.left, dy = was.top - now.top;
           if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
-          el.animate([{ translate: `${dx}px ${dy}px` }, { translate: "0 0" }], { duration: 260, easing: "cubic-bezier(.2, .8, .25, 1)" });
+          el.classList.add("moving");
+          el.animate([{ translate: `${dx}px ${dy}px` }, { translate: "0 0" }], { duration: 260, easing: "cubic-bezier(.2, .8, .25, 1)" })
+            .finished.then(() => el.classList.remove("moving"), () => el.classList.remove("moving"));
         }
       }
       if (enter) {
         for (const key of spec.sb.flash ?? []) {
           const el = $(`.row[data-key="t:${key}"]`, this.win);
-          if (el) { el.removeAttribute("data-flash"); void el.offsetWidth; el.dataset.flash = ""; }
+          if (el) { el.removeAttribute("data-flash"); void el.offsetWidth; el.dataset.flash = ""; if (!motion) el.dataset.filed = ""; }
         }
         const kitchen = $('.row[data-key="f:kitchen"]', this.win);
         if (kitchen && spec.sb.ruleFired && motion) { kitchen.removeAttribute("data-rule-fired"); void kitchen.offsetWidth; kitchen.dataset.ruleFired = ""; }
@@ -790,6 +818,10 @@
         $(".toast-undo", this.toast).hidden = spec.toast.undo == null;
         if (enter) { this.toast.hidden = true; void this.toast.offsetWidth; }
         this.toast.hidden = false;
+      } else if (!this.toast.hidden && motion) {
+        const toast = this.toast;
+        toast.animate([{ opacity: 1, translate: "0 0" }, { opacity: 0, translate: "0 6px" }], { duration: 160, easing: "cubic-bezier(.5, 0, .75, .2)", fill: "forwards" })
+          .finished.then(anim => { if (!this.spec?.toast) toast.hidden = true; anim.cancel(); }, () => {});
       } else this.toast.hidden = true;
 
       if (enter) for (const li of $$("[data-forget] li", this.root)) li.removeAttribute("data-gone");
@@ -874,6 +906,22 @@
       board.show(spec.via, { animate: true });
       setTimeout(() => { if (board.step === to && (board !== stage || mine === token)) board.show(spec, { animate: true }); }, 1000);
     } else board.show(spec, { animate: animate && Math.abs(to - from) === 1 });
+    if (animate && to === from + 1 && spec.net.learn) countUp(steps[to]);
+  };
+
+  const countUp = step => {
+    if (reduced || !step) return;
+    $$(".learned b", step).forEach((cell, i) => {
+      const target = Number(cell.dataset.value ?? (cell.dataset.value = cell.textContent));
+      const start = performance.now() + i * 150;
+      const tick = now => {
+        const k = ease((now - start) / 700);
+        cell.textContent = (target * k).toFixed(2);
+        if (k < 1) requestAnimationFrame(tick);
+      };
+      cell.textContent = "0.00";
+      requestAnimationFrame(tick);
+    });
   };
 
   const goTo = n => {
@@ -971,6 +1019,12 @@
       requestAnimationFrame(pick);
     }
   };
+
+  const finale = $("[data-finale]");
+  if (finale) {
+    const net = new Net($(".net", finale), $("[data-count]", finale), $("[data-count-word]", finale));
+    net.set({ ...STEPS[STEPS.length - 1].net }, false);
+  }
 
   stage.step = 0;
   stage.show(STEPS[0], { animate: false });

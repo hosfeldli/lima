@@ -101,8 +101,11 @@ html[data-mode="board"] .story-copy { padding-bottom: 0; }
 .row .lock { margin-left: auto; width: 13px; height: 13px; color: var(--signal-ink); }
 .row[data-unloaded] .fav { opacity: .45; }
 .row[data-unloaded] .title { color: var(--muted); }
-.row[data-flash] { animation: row-flash 1.8s var(--ease) both; }
-@keyframes row-flash { 0%, 30% { background: color-mix(in srgb, var(--signal) 30%, transparent); } 100% { background: transparent; } }
+.row.moving { z-index: 1; background: var(--sidebar); }
+.row.current.moving { background: var(--bg); }
+.row[data-flash] { animation: row-flash 850ms var(--ease) both; }
+@keyframes row-flash { 0%, 15% { background: color-mix(in srgb, var(--signal) 30%, var(--sidebar)); } 100% { background: var(--sidebar); } }
+.row[data-filed] { background: color-mix(in srgb, var(--signal) 22%, var(--sidebar)); }
 .row[data-drag] { cursor: grab; outline: 1.5px dashed color-mix(in srgb, var(--signal) 70%, transparent); outline-offset: -2px; touch-action: none; }
 .row.lifted { z-index: 5; cursor: grabbing; background: var(--bg); box-shadow: var(--shadow); }
 .row[data-target] { background: var(--signal-fill); }
@@ -313,16 +316,18 @@ html[data-mode="board"] .board { display: block; min-width: 0; }
 html[data-mode="board"] .board .stage { position: relative; top: 0; height: 700px; grid-template-columns: minmax(0, 1fr) 280px; }
 @media (max-width: 1279px) {
   html[data-mode="board"] .step { grid-template-columns: minmax(0, 1fr); }
-  html[data-mode="board"] .step-copy { max-width: 640px; }
+  html[data-mode="board"] .step-copy { max-width: 680px; }
+  html[data-mode="board"] .step-copy p, html[data-mode="board"] .step-copy .lede { max-width: 52ch; }
+  html[data-mode="board"] .hero h1 { font-size: clamp(54px, 11vw, 96px); }
 }
 @media (max-width: 760px) {
   html[data-mode="board"] .step { padding: 44px 0; }
-  html[data-mode="board"] .board .stage { height: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: 460px 480px; gap: 12px; }
+  html[data-mode="board"] .board .stage { height: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: 460px 640px; gap: 12px; }
   html[data-mode="board"] .board .annot { display: none; }
   html[data-mode="board"] .board .win { grid-template-columns: minmax(0, 1fr); }
   html[data-mode="board"] .board .win[data-focus="sidebar"] .pg, html[data-mode="board"] .board .win[data-focus="page"] .sb { display: none; }
 }
-@media (max-width: 400px) { html[data-mode="board"] .board .stage { grid-template-rows: 440px 470px; } }
+@media (max-width: 400px) { html[data-mode="board"] .board .stage { grid-template-rows: 440px 640px; } }
 
 /* No script: the copy reads on its own. */
 html:not([data-mode]) .stage-col { display: none; }
@@ -345,9 +350,12 @@ html:not([data-mode]) .act-line { display: none; }
 .faq summary::after { content: ""; flex: none; width: 8px; height: 8px; border: solid var(--muted); border-width: 0 1.6px 1.6px 0; rotate: 45deg; translate: 0 -3px; transition: rotate 180ms var(--ease); }
 .faq details[open] summary::after { rotate: 225deg; translate: 0 2px; }
 .faq details p { margin: -4px 0 20px; color: var(--secondary); max-width: 68ch; }
-.closing { display: grid; justify-items: center; gap: 18px; text-align: center; padding: clamp(96px, 15vh, 160px) 16px clamp(72px, 10vh, 112px); }
-.closing .app-icon { width: 112px; height: 112px; }
-.closing h2 { margin: 0; max-width: 16ch; }
+.closing { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 560px); gap: 40px clamp(32px, 6vw, 88px); align-items: center; padding: clamp(96px, 15vh, 160px) clamp(16px, 4vw, 32px) clamp(72px, 10vh, 112px); }
+.closing-copy { display: grid; justify-items: start; gap: 18px; }
+.closing .app-icon { width: 96px; height: 96px; }
+.closing h2 { margin: 0; max-width: 14ch; font-size: clamp(34px, 4vw, 52px); }
+.finale { height: 600px; margin: 0; }
+@media (max-width: 860px) { .closing { grid-template-columns: minmax(0, 1fr); } .finale { height: 560px; } }
 
 @media (max-width: 1239px) { .stage-col { display: none; } }
 @media (max-width: 1399px) { :root { --sb-width: 218px; } .sb-head { padding-left: 6px; } .tool { padding: 0 6px; } .stage { grid-template-columns: minmax(0, 1fr) 260px; } }
