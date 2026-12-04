@@ -718,7 +718,10 @@ export async function readIdentities(win, { timeout = 400 } = {}) {
     const browser = tab.linkedBrowser;
     const url = browser?.currentURI?.spec ?? "";
     if (!isLoaded(tab) || !/^https?:/.test(url) || tab.limaIdentity?.url === url) continue;
-    const actor = browser.browsingContext?.currentWindowGlobal?.getActor?.("LimaPage");
+    // A tab still loading can show its new address over the old blank
+    // document, where getActor throws; it's read next time.
+    let actor = null;
+    try { actor = browser.browsingContext?.currentWindowGlobal?.getActor?.("LimaPage"); } catch {}
     if (!actor) continue;
     asks.push(actor.sendQuery("page:identity").then(identity => {
       if (identity?.url === url) tab.limaIdentity = identity;
