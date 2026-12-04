@@ -854,7 +854,34 @@ function startRun(nodes) {
     start: new Map(rows.map(row => [rowKey(row), whereabouts(row)])), moved: new Map(), shifted: new Map(),
     groups: new Map([...around].map(group => [group.id, describeGroup(group)])), open: new Map(),
     removed: [], created: [], closed: [], unloaded: [], renamed: [], closures: null,
+    // Every change attempted, in order, and whether it took: what Undo and
+    // diagnostics read after a run that stopped part way.
+    log: [],
   };
+}
+
+/** Test hook: the change after `after` more succeed fails, as a Zen call
+ * that throws would. Cleared once it fires. */
+const fault = { after: null };
+
+/** Makes one change in a run and writes it to the run's log. Throws what
+ * the change threw, after logging it. */
+function step(run, action, node, change) {
+  const entry = { seq: run.log.length + 1, action, key: node ? rowKey(node) : null, ok: false };
+  run.log.push(entry);
+  if (fault.after !== null && fault.after-- <= 0) {
+    fault.after = null;
+    entry.error = "injected failure";
+    throw new Error("injected failure");
+  }
+  try {
+    const result = change();
+    entry.ok = result !== false;
+    return result;
+  } catch (error) {
+    entry.error = String(error?.message ?? error);
+    throw error;
+  }
 }
 
 /** A folder or group that's there, not one Zen is still animating away. */
@@ -1204,21 +1231,25 @@ export const LimaTabCleanup = {
     const run = startRun([...rows, ...ready.flatMap(({ tab, folder }) => tab ? [tab] : [folder, ...contents(folder)])]);
     const done = nothingDone();
     const did = (action, count = 1) => { done[SUMMARY[action]] += count; };
-    const attempt = (action, change) => {
-      try { if (change() !== false) did(action); } catch (error) { Services.console.logStringMessage(`[lima] cleanup ${action}: ${error}`); }
+    const attempt = (action, change, node = null) => {
+      try { if (step(run, action, node, change) !== false) did(action); } catch (error) { done.failed = (done.failed ?? 0) + 1; Services.console.logStringMessage(`[lima] cleanup ${action}: ${error}`); }
     };
     const play = captureSidebar(win, { motion: closeReason === "clear" ? "sweep" : "gather" });
     const emptied = [];
     const grouped = new Map();
+    // One transaction: whatever happens below, the run is recorded with its
+    // log, so Undo puts back exactly what changed even if a step fails.
+    let recorded = false;
+    try {
     for (const { action, tab, folder, target, destination } of ready) {
-      if (action === "unload") attempt(action, () => win.gBrowser.discardBrowser(tab) ? void run.unloaded.push({ key: rowKey(tab), url: lazy.tabURL(tab) }) : false);
+      if (action === "unload") attempt(action, () => win.gBrowser.discardBrowser(tab) ? void run.unloaded.push({ key: rowKey(tab), url: lazy.tabURL(tab) }) : false, tab);
       else if (action === "rename" && destination) {
         attempt(action, () => {
           run.renamed.push({ key: rowKey(tab), label: tab.label, after: destination });
           tab.zenStaticLabel = destination;
           win.gBrowser._setTabLabel(tab, destination, { _zenChangeLabelFlag: true });
-        });
-      } else if (action === "file") attempt(action, () => putAt(win, tab, { ...placeOf(tab), parent: target.id, pinned: true, before: [], after: [] }));
+        }, tab);
+      } else if (action === "file") attempt(action, () => putAt(win, tab, { ...placeOf(tab), parent: target.id, pinned: true, before: [], after: [] }), tab);
       else if (action === "group" && destination) {
         // A new folder inside the folder you reviewed, or a group of temporary tabs.
         const at = JSON.stringify([ready.find(change => change.tab === tab)?.parent ?? null, destination]);
@@ -1236,7 +1267,7 @@ export const LimaTabCleanup = {
           }
           emptied.push(folder);
           return true;
-        });
+        }, folder);
       }
     }
     for (const [at, tabs] of grouped) {
@@ -1245,12 +1276,12 @@ export const LimaTabCleanup = {
         const home = parent && doc.getElementById(parent);
         if (parent && (!home?.isZenFolder || isKept(home))) continue;
         const place = parent ? { ...placeOf(tabs[0]), key: null } : null;
-        const folder = win.gZenFolders.createFolder(tabs, { label, collapsed: true });
+        const folder = step(run, "group", tabs[0], () => win.gZenFolders.createFolder(tabs, { label, collapsed: true }));
         if (!folder) continue;
         if (place) putAt(win, folder, { ...place, parent, pinned: true });
         run.created.push({ id: folder.id, label });
         did("group", tabs.filter(tab => tab.group === folder).length);
-      } catch (error) { Services.console.logStringMessage(`[lima] cleanup folder: ${error}`); }
+      } catch (error) { done.failed = (done.failed ?? 0) + 1; Services.console.logStringMessage(`[lima] cleanup folder: ${error}`); }
     }
     const tabsFor = action => ready.filter(change => change.action === action).map(change => change.tab);
     did("close", closeTabs(win, run, tabsFor("close"), closeReason, { force: closeReason === "clear" }));
@@ -1263,6 +1294,14 @@ export const LimaTabCleanup = {
     play();
     // Recorded before waiting, so Undo is there even if what's left fails.
     finishRun(win, run);
+    recorded = true;
+    } finally {
+      if (!recorded) {
+        try { play(); } catch {}
+        finishRun(win, run);
+        run.done = done;
+      }
+    }
     for (const folder of emptied) await removeEmptyFolder(win, folder).catch(error => Services.console.logStringMessage(`[lima] cleanup folder: ${error}`));
     if (emptied.length) win.limaRelayoutFolders?.();
     if (run.closed.length) await flush();
@@ -1396,15 +1435,33 @@ export const LimaTabCleanup = {
 
   /** Moves folders or tabs somewhere else (`place` as in LimaSidebarPlaces),
    * as one Undo. Used by Move to Folder. */
-  moveRows(win, rows, place) {
+  async moveRows(win, rows, place) {
     const run = startRun(rows);
     const play = captureSidebar(win, { motion: "move" });
-    for (const row of rows) putAt(win, row, { ...placeOf(row), ...place, before: [], after: [] });
+    try {
+      for (const row of rows) step(run, "file", row, () => putAt(win, row, { ...placeOf(row), ...place, before: [], after: [] }));
+    } catch (error) {
+      // All or nothing: put back the rows already moved, then say so.
+      finishRun(win, run);
+      run.done = nothingDone();
+      try { await this.undoRun(win, run); } catch {}
+      cleanups.get(win)?.delete(run.id);
+      play();
+      throw new Error(`Nothing was moved: ${error.message ?? error}`);
+    }
     play();
     finishRun(win, run);
     run.done = { ...nothingDone(), filed: rows.length };
     return { id: run.id };
   },
+
+  /** A run's log: each change it tried, in order, and whether it took. */
+  runLog(win, id) {
+    return (cleanups.get(win)?.get(id)?.log ?? []).map(entry => ({ ...entry }));
+  },
+
+  /** Test hook: the change after `after` more succeed throws. */
+  failAfter(after) { fault.after = after; },
 
   /** Merge Into and Flatten, as reviewed changes made now. */
   mergeFolder(win, folder, into) {
