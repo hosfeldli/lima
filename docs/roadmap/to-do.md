@@ -86,5 +86,6 @@ condensed to its items.
 - [ ] Google sign-in (OAuth) with a client Liam registers, so badges and Today work without Gmail/Calendar tabs open; keep tab reading as the fallback
 - [ ] Clipboard history on ⌃⌘V everywhere (Lima and other apps); help, ⌘K and Settings updated
 - [ ] Work through every area of the roadmap review, in rounds
+  - [x] Sections 2 and 5, browser and sidebar (round 4: website shortcuts, Scroll Together, cached tab previews, Glance keys, Reset Site Settings, Reduce Motion everywhere, tokens and contrast; see roadmap-status.md)
 - [ ] Remove or rewrite the stale `browser/tests/sidebar-bench.py` (calls the retired workspace.create)
 - [ ] Physical-Mac checks: calls, ⌘Space bringing Lima forward, Screen Recording and Touch ID prompts, Dock animation, real Spotify/Apple Music tempo
