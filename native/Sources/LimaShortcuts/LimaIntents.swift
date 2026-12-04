@@ -16,9 +16,21 @@ public struct ShortcutRequest: Sendable {
 public struct ShortcutReply: Sendable {
     public var message: String
     public var items: [String]
-    public init(message: String, items: [String] = []) {
+    /// Notes as (id, title), for actions that hand notes to the next action.
+    public var notes: [ShortcutNote]
+    public init(message: String, items: [String] = [], notes: [ShortcutNote] = []) {
         self.message = message
         self.items = items
+        self.notes = notes
+    }
+}
+
+public struct ShortcutNote: Sendable {
+    public var id: String
+    public var title: String
+    public init(id: String, title: String) {
+        self.id = id
+        self.title = title
     }
 }
 
@@ -101,6 +113,63 @@ struct SearchNotesIntent: AppIntent {
     }
 }
 
+/// A note in Lima's Notebook, as Shortcuts passes it between actions.
+/// Locked notes and notes in the trash are never offered.
+struct NoteEntity: AppEntity {
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Lima Note"
+    static let defaultQuery = NoteQuery()
+    var id: String
+    @Property(title: "Title") var title: String
+
+    init(id: String, title: String) {
+        self.id = id
+        self.title = title
+    }
+
+    init(_ note: ShortcutNote) { self.init(id: note.id, title: note.title) }
+
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(title)") }
+}
+
+struct NoteQuery: EntityStringQuery {
+    func entities(for identifiers: [NoteEntity.ID]) async throws -> [NoteEntity] {
+        try await LimaShortcutsBridge.run("notes", ["ids": identifiers.joined(separator: "\n")]).notes.map(NoteEntity.init)
+    }
+
+    func entities(matching string: String) async throws -> [NoteEntity] {
+        try await LimaShortcutsBridge.run("notes", ["query": string]).notes.map(NoteEntity.init)
+    }
+
+    func suggestedEntities() async throws -> [NoteEntity] {
+        try await LimaShortcutsBridge.run("notes").notes.map(NoteEntity.init)
+    }
+}
+
+struct FindNotesIntent: AppIntent {
+    static let title: LocalizedStringResource = "Find Lima Notes"
+    static let description = IntentDescription("Finds notes in Lima's Notebook whose title or text matches, to pass to other actions such as Append to Lima Note.")
+    @Parameter(title: "Search For") var query: String
+
+    static var parameterSummary: some ParameterSummary { Summary("Find Lima notes matching \(\.$query)") }
+
+    func perform() async throws -> some IntentResult & ReturnsValue<[NoteEntity]> {
+        .result(value: try await LimaShortcutsBridge.run("notes", ["query": query]).notes.map(NoteEntity.init))
+    }
+}
+
+struct AppendToNoteIntent: AppIntent {
+    static let title: LocalizedStringResource = "Append to Lima Note"
+    static let description = IntentDescription("Adds text to the end of a note in Lima's Notebook. You can undo it in the note.")
+    @Parameter(title: "Text", inputOptions: String.IntentInputOptions(multiline: true)) var text: String
+    @Parameter(title: "Note") var note: NoteEntity
+
+    static var parameterSummary: some ParameterSummary { Summary("Append \(\.$text) to \(\.$note)") }
+
+    func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        .result(value: try await LimaShortcutsBridge.run("appendNote", ["id": note.id, "text": text]).message)
+    }
+}
+
 struct SavePageIntent: AppIntent {
     static let title: LocalizedStringResource = "Save Lima Page to Notebook"
     static let description = IntentDescription("Saves the page you're looking at in Lima to the Notebook.")
@@ -145,6 +214,8 @@ struct LimaAppShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: NewNoteIntent(), phrases: ["New \(.applicationName) note", "Save to \(.applicationName) Notebook"],
                     shortTitle: "New Note", systemImageName: "square.and.pencil")
+        AppShortcut(intent: AppendToNoteIntent(), phrases: ["Add to a \(.applicationName) note", "Append to \(.applicationName) note"],
+                    shortTitle: "Append to Note", systemImageName: "text.append")
         AppShortcut(intent: CleanUpTabsIntent(), phrases: ["Clean up \(.applicationName) tabs"], shortTitle: "Clean Up Tabs", systemImageName: "sparkles")
         AppShortcut(intent: ClearAllTabsIntent(), phrases: ["Clear all \(.applicationName) tabs"], shortTitle: "Clear All Tabs", systemImageName: "xmark.circle")
         AppShortcut(intent: SavePageIntent(), phrases: ["Save \(.applicationName) page"], shortTitle: "Save Page", systemImageName: "bookmark")

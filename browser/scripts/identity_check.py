@@ -16,6 +16,7 @@ import sys
 
 BUNDLE = "dev.lima.browser"
 HELPER = "dev.lima.browser.helper"
+SHARE = "dev.lima.browser.share"
 RUNTIME = "dev.lima.runtime"
 KEY_ACCOUNT = "data-encryption-key"
 TEAM = "575W282638"
@@ -66,7 +67,8 @@ def app_problems(app):
         path = app / relative
         return plistlib.loads(path.read_bytes()).get("CFBundleIdentifier") if path.exists() else None
 
-    for relative, wanted in (("Contents/Info.plist", BUNDLE), ("Contents/MacOS/lima-helper.app/Contents/Info.plist", HELPER)):
+    for relative, wanted in (("Contents/Info.plist", BUNDLE), ("Contents/MacOS/lima-helper.app/Contents/Info.plist", HELPER),
+                           ("Contents/PlugIns/LimaShare.appex/Contents/Info.plist", SHARE)):
         if identifier(relative) != wanted:
             problems.append(f"{relative} is {identifier(relative)!r}, not {wanted!r}")
     for relative, wanted in UPSTREAM.items():
@@ -87,7 +89,7 @@ def main(arguments):
     if problems:
         sys.exit("error: Lima's identity changed:\n  " + "\n  ".join(problems)
                  + "\nPeople would lose permissions, or the key to their data. See browser/scripts/identity_check.py.")
-    print("Identity unchanged: " + ", ".join((BUNDLE, HELPER, RUNTIME, TEAM)))
+    print("Identity unchanged: " + ", ".join((BUNDLE, HELPER, SHARE, RUNTIME, TEAM)))
 
 
 if __name__ == "__main__":

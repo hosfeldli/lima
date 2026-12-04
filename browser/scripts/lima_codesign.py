@@ -57,7 +57,17 @@ LIMA_ENTITLEMENTS = {
     },
     # lima-host again, as a background-only app for the hotkey helpers.
     "Contents/MacOS/lima-helper.app/Contents/MacOS/lima-host": {},
+    # "Save to Lima" in other apps' Share menus. macOS loads only sandboxed
+    # extensions; this one may write exactly one folder, where Lima's runtime
+    # picks up what you shared (native/Sources/LimaShareDrop).
+    "Contents/PlugIns/LimaShare.appex/Contents/MacOS/LimaShare": {
+        "com.apple.security.app-sandbox": True,
+        "com.apple.security.temporary-exception.files.home-relative-path.read-write": [
+            "/Library/Application Support/Lima Browser/Shared Items/",
+        ],
+    },
 }
+SHARE_EXTENSION = "Contents/PlugIns/LimaShare.appex"
 # The engine is the responsible process for permission prompts raised by its children.
 ENGINE_EXTRAS = {
     **MEDIA_ENTITLEMENTS,
@@ -314,6 +324,36 @@ def verify_browser_executable(path, relative, browser_id):
                 yield f"{relative} ({architecture}): missing enabled {key} entitlement"
 
 
+def verify_share_extension(app, browser_id):
+    """The Share extension is present, signed on its own, and says what it is."""
+    appex = os.path.join(app, SHARE_EXTENSION)
+    info_path = os.path.join(appex, "Contents", "Info.plist")
+    if not os.path.isfile(info_path):
+        yield f"{SHARE_EXTENSION} is missing (browser/scripts/share_extension.sh)"
+        return
+    with open(info_path, "rb") as handle:
+        info = plistlib.load(handle)
+    wanted = {"CFBundleIdentifier": browser_id + ".share", "CFBundlePackageType": "XPC!", "CFBundleExecutable": "LimaShare"}
+    for key, value in wanted.items():
+        if info.get(key) != value:
+            yield f"{SHARE_EXTENSION}: {key} is {info.get(key)!r}, expected {value!r}"
+    extension = info.get("NSExtension", {})
+    if extension.get("NSExtensionPointIdentifier") != "com.apple.share-services":
+        yield f"{SHARE_EXTENSION}: NSExtensionPointIdentifier must be com.apple.share-services"
+    if extension.get("NSExtensionPrincipalClass") != "ShareViewController":
+        yield f"{SHARE_EXTENSION}: NSExtensionPrincipalClass must be ShareViewController"
+    rule = extension.get("NSExtensionAttributes", {}).get("NSExtensionActivationRule", {})
+    if not isinstance(rule, dict) or not rule.get("NSExtensionActivationSupportsWebURLWithMaxCount"):
+        yield f"{SHARE_EXTENSION}: the activation rule must accept web pages"
+    result = run("codesign", "--verify", "--strict", appex, check=False)
+    if result.returncode != 0:
+        yield f"{SHARE_EXTENSION}: signature doesn't verify ({result.stderr.strip()})"
+    details = run("codesign", "-dvvv", appex, check=False).stderr
+    identifier = re.search(r"^Identifier=(.+)$", details, re.MULTILINE)
+    if not identifier or identifier.group(1) != browser_id + ".share":
+        yield f"{SHARE_EXTENSION}: signature identifier must be {browser_id}.share"
+
+
 def verify(app, capture_path, certificate):
     failures = []
     run("codesign", "--verify", "--deep", "--strict", "--verbose=2", app)
@@ -324,6 +364,7 @@ def verify(app, capture_path, certificate):
     info = browser_info(app)
     browser_id = info["CFBundleIdentifier"]
     failures.extend(verify_media_usage(app, info))
+    failures.extend(verify_share_extension(app, browser_id))
     for relative in ENGINE_PATHS:
         path = os.path.join(app, relative)
         if os.path.lexists(path) and relative not in plan:
@@ -348,7 +389,7 @@ def verify(app, capture_path, certificate):
                 failures.append(f"{relative}: signed by {fingerprint}, expected {certificate.lower()}")
     if failures:
         sys.exit("error: Lima.app failed verification:\n  " + "\n  ".join(failures))
-    print(f"verified {len(plan)} binaries: hardened runtime, entitlement policy, browser media access"
+    print(f"verified {len(plan)} binaries: hardened runtime, entitlement policy, browser media access, Share extension"
           + (", pinned certificate" if certificate else ""))
 
 

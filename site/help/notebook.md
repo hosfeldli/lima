@@ -28,6 +28,8 @@ Right-click a tab for **Remind Me ▸**. macOS asks once before Lima can add to 
 - **Browsing Rewind**: **Save as Note** on a session makes a research note of its pages, grouped by site.
 - **Calculations**: in Search, press → on an answer and choose **Save to Notebook**; the note keeps the expression.
 - **Clipboard history**: press → on an item and choose **Save to note**.
+- **Other apps**: choose **Share → Lima** in Safari, Finder, Notes, Photos and other apps to save a page, text, an image, a PDF or a text file (up to 25 MB) to your Notebook's Inbox. It works while Lima is closed: what you share waits, encrypted, and appears in the Inbox the next time you open Lima (straight away if Lima is open). If Lima isn't in the Share menu, turn it on under **Edit Extensions…** at the bottom of the menu, or in System Settings → General → Login Items & Extensions → Sharing.
+- **Apple Shortcuts**: **New Lima Note**, **Find Lima Notes**, **Append to Lima Note** and **Search Lima Notes** (see [Search and ⌘K](/help/command-palette)).
 
 Private windows never save to the Notebook.
 
@@ -38,6 +40,8 @@ A saved recipe shows the key facts, ingredients you can tick off and rescale (Me
 
 ## Find a note
 Press **⌘T** and type any word from the note. Type `@notes` first to search only notes.
+
+To find a note from Spotlight too, choose **Show in Spotlight** in its ⋯ menu. Only notes you choose are added, with their title and text, to your Mac's Spotlight index (it stays on your Mac); opening the result opens the note in Lima. **Remove from Spotlight** takes it out, and so do locking or deleting the note. Locked notes and canvases can't be shown in Spotlight.
 
 ## The new editor
 Lima 6 brings a new note editor with Markdown shortcuts as you type (`#` for a heading, `-` for a list, `[]` for a checklist, `>` for a quote, three backticks for code), a **/** menu for blocks, **⌘F** to find within a note and **⌘/** to see and edit the note as Markdown.

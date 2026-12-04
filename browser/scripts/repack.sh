@@ -235,6 +235,10 @@ mkdir -p "$HELPER/Contents/Resources"
 cp "$R/lima.icns" "$HELPER/Contents/Resources/lima.icns"
 "$BROWSER/scripts/app_intents.sh" "$ROOT/native/Sources/LimaShortcuts" "$HELPER/Contents/MacOS/lima-host" "$HELPER/Contents/Resources" \
   || echo "warning: Lima's Apple Shortcuts actions weren't added (App Intents metadata failed)" >&2
+# "Save to Lima" in other apps' Share menus: a sandboxed app extension,
+# signed before the app by lima_codesign.py.
+"$BROWSER/scripts/share_extension.sh" "$ROOT/native" "$APP" "$BUNDLE_ID" "$VERSION" "$BUILD_NUMBER" \
+  || fail "the Share extension didn't build"
 mkdir -p "$R/lima-runtime"
 cp "$ROOT/native/Sources/LimaRuntime/Resources/emoji-test.txt" "$R/lima-runtime/"
 

@@ -109,6 +109,8 @@ When the palette is empty, it shows your recent and pinned commands first. Press
 If you added MCP servers in an earlier version of Lima (see [Connect an AI app](/help/connect-an-ai-app)), their tools still appear in ⌘K as plain forms, with the server's name after them. Lima checks what you enter against the tool's own description before sending it, shows lists and tables as tables, and offers **Save to Notebook** for the result.
 
 ## Apple Shortcuts
-Lima's actions are in the Shortcuts app under **Lima**: **Open Address in Lima**, **Open Folder in Lima**, **New Lima Note**, **Search Lima Notes**, **Save Lima Page to Notebook**, **Clean Up Lima Tabs**, **Clear All Lima Tabs** and **Run Lima Automation**. You can also ask Siri, for example "New Lima note" or "Clean up Lima tabs".
+Lima's actions are in the Shortcuts app under **Lima**: **Open Address in Lima**, **Open Folder in Lima**, **New Lima Note**, **Find Lima Notes**, **Append to Lima Note**, **Search Lima Notes**, **Save Lima Page to Notebook**, **Clean Up Lima Tabs**, **Clear All Lima Tabs** and **Run Lima Automation**. You can also ask Siri, for example "New Lima note" or "Clean up Lima tabs".
+
+**Find Lima Notes** hands the notes it finds to the next action, so you can pass one to **Append to Lima Note**, which adds text to the end of the note (⌘Z in the note takes it back). Locked notes are never offered.
 
 Actions that need a window open Lima if it isn't open. Only **Open Address** and **Open Folder** bring Lima forward; the others work while you stay in your app. Clean Up and Clear All keep their Undo in Lima's toast. Shortcuts can't reach anything else in Lima, and they wait while Lima is locked.

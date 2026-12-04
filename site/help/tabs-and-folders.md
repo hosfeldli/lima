@@ -68,6 +68,9 @@ Use ⌘1 to ⌘8 for the first tabs, ⌘9 for the last, and ⌃Tab or ⌃⇧Tab 
 ## When you restart
 Your Essentials, pinned tabs, folders, temporary tabs and split views come back when you quit and open Lima again. Lima opens on a new tab, as Zen does; to open on the tab you were on, turn on **Open on the tab you were on, instead of a new tab** in Settings → General.
 
+## Handoff to your iPhone or iPad
+Turn on **Let your iPhone and iPad pick up the page you're on** in Settings → Browsing → Advanced. While you're using Lima, the page in your front window then appears in the app switcher (or Dock) of your iPhone and iPad signed in to the same Apple Account, and opens there in Safari. Private windows and Lima's own pages are never offered. Handoff must be on in System Settings → General → AirDrop & Handoff on both devices. Pages handed off from your iPhone or iPad open in Lima when it's your default browser.
+
 ## Glance
 Glance shows a link over the page you're on. Press Esc to close it, or ⌘O to keep it as an ordinary tab; both work while the page or the sidebar has focus, and both are in ⌘K (**Close Glance**, **Open Glance as Tab**). The buttons beside a Glance close it, keep it as a tab, or open it in a split view.
 

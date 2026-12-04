@@ -13,7 +13,9 @@ import LimaShortcuts
 /// asked for. The helper never shows a window or a Dock icon.
 enum ShortcutsHost {
     /// Actions where Lima comes forward, because they open something.
-    static let opening: Set<String> = ["openURL", "openFolder"]
+    static let opening: Set<String> = ["openURL", "openFolder", "openNote"]
+    /// Opens Spotlight results (NSApplication keeps its delegate weakly).
+    @MainActor static let delegate = HelperAppDelegate()
 
     static let activity = Activity()
 
@@ -91,6 +93,12 @@ enum ShortcutsHost {
             let notes = result["notes"]?.arrayValue ?? []
             return ShortcutReply(message: result["message"]?.stringValue ?? "",
                                  items: notes.map { "# \($0["title"]?.stringValue ?? "")\n\n\($0["text"]?.stringValue ?? "")" })
+        case "notes":
+            let notes = (result["notes"]?.arrayValue ?? []).compactMap { note -> ShortcutNote? in
+                guard let id = note["id"]?.stringValue else { return nil }
+                return ShortcutNote(id: id, title: note["title"]?.stringValue ?? "Untitled")
+            }
+            return ShortcutReply(message: result["message"]?.stringValue ?? "", notes: notes)
         default: return ShortcutReply(message: result["message"]?.stringValue ?? "Done")
         }
     }
@@ -105,6 +113,7 @@ enum ShortcutsHost {
     static func runApp() -> Never {
         install()
         let app = NSApplication.shared
+        MainActor.assumeIsolated { app.delegate = delegate }
         Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { _ in
             if activity.idle > 120 { exit(0) }
         }
@@ -122,7 +131,11 @@ enum ShortcutsHost {
         if arguments.count > 1, let object = try? JSONDecoder().decode([String: String].self, from: Data(arguments[1].utf8)) { values = object }
         do {
             let answer = try await perform(action, values)
-            print(answer.items.isEmpty ? answer.message : answer.items.joined(separator: "\n"))
+            if !answer.notes.isEmpty {
+                print(answer.notes.map { "\($0.id)\t\($0.title)" }.joined(separator: "\n"))
+            } else {
+                print(answer.items.isEmpty ? answer.message : answer.items.joined(separator: "\n"))
+            }
             exit(0)
         } catch {
             FileHandle.standardError.write(Data("\(failure(error).message)\n".utf8))

@@ -100,6 +100,20 @@ checks they match `dev.lima.browser`, and verifies them after signing).
 Ad-hoc development builds skip the profile, since it only fits a Developer ID
 signature. `LIMA_PROVISIONING_PROFILE` points at a different file for testing.
 
+### The Share extension
+
+`repack.sh` builds "Save to Lima" (`Contents/PlugIns/LimaShare.appex`,
+`dev.lima.browser.share`) with `browser/scripts/share_extension.sh` (swiftc, no
+Xcode project) and `lima_codesign.py` signs it with the same identity before
+the app, sandboxed with one temporary exception (read-write to
+`~/Library/Application Support/Lima Browser/Shared Items/`). It needs no App ID
+or provisioning profile: it uses no App Group and no restricted entitlement,
+and notarization accepts temporary exceptions outside the App Store. `verify`
+fails the build if the extension is missing, unsigned, or its `NSExtension`
+plist is wrong. To try it on a development build:
+`pluginkit -a build/Lima.app/Contents/PlugIns/LimaShare.appex` then
+`pluginkit -e use -i dev.lima.browser.share` (undo with `pluginkit -r`).
+
 ## How a release flows
 
 ```
