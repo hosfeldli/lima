@@ -153,19 +153,19 @@ Items:
 - [x] Note share sheet. (Link with live preview and small images, PDF/Markdown/HTML with images, macOS Share as a PDF, rich-text Copy; says what's left out; locked notes blocked)
 - [x] Today: the What Lima learned card with the living network. (from the real snapshot, now with learnedAt/confirmedAt; Forget and Undo per line; network animates a few seconds, then rests)
 - [x] Calmer Tabs header. One 24 px Cleanup button with a hairline, 11 px semibold muted weights, a count pill, aligned edges, 28 px tall, 8 px gaps; the arrow's four-item menu.
-- [ ] Advanced techniques 1.1–1.9 (the Mac runner and hardware checks need Liam's hardware).
+- [ ] Advanced techniques 1.1–1.9. All built; only 1.1 and 1.9 stay open until the Mac mini runner is registered and runs (needs Liam's hardware). 1.8 View Transitions: built by the features stream.
   - [x] 1.5 Evaluation harness: Cleanup F1 and Search nDCG floors in CI; meaning floor and words-only Cleanup tuned.
   - [x] 1.6 Notebook CRDT (Yjs) with crash recovery and merging saves; encrypted sync through iCloud Drive, off by default (Settings → Data); export/import.
   - [x] 1.1 and 1.9 Mac runner: hardware.yml, TCC resets, AX tree, VoiceOver, dark-mode menus, focus and ⌘Space checks, ready for the Mac mini.
   - [x] Sidebar stream: 1.2 speculative loading (hover and highlighted result pre-connect; Back from the back-forward cache checked), 1.3 content-aware duplicates (canonical, og:url, SimHash), 1.4 energy-aware tabs (requestProcInfo; heaviest unload first; energy in the preview), 1.7 instant first paint on restore (`startup_bench.py` reports `firstRowsMs`).
-- [ ] Visuals 2.1, 2.3–2.9.
+- [x] Visuals 2.1, 2.3–2.9. (2.3 Today, 2.5 Notebook graph, 2.6 research board templates and 2.8 Rewind's Coming back: features stream; 2.7 "by meaning" label: Lima Search stream.)
   - [x] 2.1 What Lima has learned (Settings → Privacy: four promises, each habit in plain words with its evidence and Forget, Undo on each action, Reset)
   - [x] 2.9 Design System reference: about:lima?page=design and design-system.md.
   - [x] Sidebar stream: 2.4 tab hover previews (last visited, energy and snooze in the preview's one line).
-- [ ] Suggested additions (visual improvements and functions).
+- [x] Suggested additions (visual improvements and functions). (Also: coach marks and Translate by the Lima Search stream; Settings rail by the Settings stream; one document-viewer bar, Save for offline and Focus sessions by the documents stream; Forget on close by the fix-first stream.)
   - [x] Sidebar stream: one signal light, one set of tab-row states, folder colour strips, trackpad feedback (needs a person to feel it), find in the sidebar, the recent-tabs switcher (hold ⌃Tab), low-power awareness, learned folder suggestions on new tabs.
   - [x] Lima Search: richer rows (type badges, keycaps, answer cards, open-tab pictures), result actions in the footer (⌘↩ Glance, ⇧↩ Split, ⌥↩ New tab), the undo history (last 20, each with Undo) and ⌘Z for browser actions (a closed tab comes back in its folder), coach marks instead of tour pages, Translate in Lima Search and the site panel (Firefox's on-device translation)
-- [ ] ⌘Z undoes the last browser action when you're not typing: reopens a closed tab where it was, and undoes Clear All, Cleanup and moves. It shares one stack with Undo history in Lima Search. (Liam, Dec 4)
+- [x] ⌘Z undoes the last browser action when you're not typing: reopens a closed tab where it was, and undoes Clear All, Cleanup and moves. It shares one stack with Undo history in Lima Search. (Liam, Dec 4)
   - [x] Settings with a left rail and live previews (an icon per group, animated transitions, a small Lima window previewing theme, width, tab size, domains, guides and close buttons)
   - [x] 2.7 Search results by meaning: a quiet "by meaning" label on a result found only by meaning (the runtime says which); your words marked in a place's name
   - [x] One document-viewer bar, Save for offline (Read Later keeps a readable copy) and Focus sessions (⌘K, lime ring): done in the documents stream (`reading_focus.py`).
