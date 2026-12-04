@@ -345,3 +345,99 @@ Each stream appends its own section: every item in the review sections it owns, 
 | Dark-mode menu icons | needs a person | Menu icons use `context-stroke` with the menu's text colour; macOS draws context menus natively, which headless runs can't screenshot. Check the tab, folder and sidebar menus in dark mode on a Mac. |
 | Animations on physical Macs | needs a person | Timing and smoothness on an M1 Air with ProMotion off and on. |
 | Right side clear; Pip only in Welcome, About, What's New | verified | Nothing added on the right; tab previews and Glance buttons sit by the sidebar. |
+
+## Notes and Browser to Notes (review sections 6 and 7)
+
+Tests: `notebook_round4.py` (packaged, all checks below marked with it),
+`notes_editor.py`, `notes_writing.py`, `notebook_capture.py`; node
+`notebook-tools`, `notebook-organize`, `web-anchor`, `canvas-geometry`,
+`note-format`; Swift `NotebookRound4Tests`, `EncryptedStoreTests`.
+
+### 6. Notes: core
+
+- **Instant creation** — verified: a new empty note has the cursor in the editor on open (`notebook_round4.py`); 39 ms to a laid-out editor was measured in round 2.
+- **Quick Notes (optional floating window)** — done: Settings → Notes → "Quick Note opens": beside the page, in a small floating window (Mini Lima, pinned above other apps) or in its own tab (`notebook_round4.py`).
+- **Global Quick Note (Add)** — done: Settings → Notes → "Quick Note from any app" (off; ⌃⌥⌘N, ⌃⌘N or ⌥⇧⌘N) registered by the existing shortcuts helper; Lima comes forward only when pressed (`ClipboardTests`). Needs a person: pressing it from another app on a real Mac.
+- **Inbox** — done: Inbox collection for notes not in a folder (`notebook-organize`, `notebook_round4.py`).
+- **Nested folders, drag and bulk** — done: folders nest by dragging a folder heading onto another (no cycles, inside Notes only, Undo); tick or ⌘-click notes to move, pin, archive or trash several with one Undo (`notebook_round4.py`).
+- **Pinned notes** — done: pin button on each row and "Pin to Top of Notebook" in the note's menu; pinned notes lead (`notebook.test.mjs`).
+- **Autosave (Complete)** — done: concurrent saves can no longer both land (a real race in `NotesService.apply` fixed: the cache now updates before the write is awaited); failed, conflicting or interrupted saves keep an encrypted draft offered on next open (`notes.draft.*`); rapid typing, racing writers and restart tested (`NotebookRound4Tests`, `notebook_round4.py`).
+- **Rich text / nested formatting** — done within the format's limits: bold+italic (`***`) and bold or italic link words (`[**x**](…)`) round-trip; code and strikethrough stay alone (`note-format.test.mjs`).
+- **Markdown transitions** — verified: input rules and Backspace-undo unchanged (`notes_editor.py`).
+- **Toolbar** — done: Bold/Italic show their state, table tools add rows above/below and columns before/after, Outline opens a panel.
+- **Slash commands ordering** — done: items you used lately lead (top three on an empty `/`, then within each match tier); new items: Table of contents, Pie and Line chart, Table from CSV, templates (`notebook-organize`, `notes_writing.py`).
+- **Block drag** — done: a handle at the left of each block drags it; ⇧⌘↑/↓ move a block as one undo (`notebook_round4.py`).
+- **Tables** — done: column resize stored in the rule row (dash shares adding up to 100, ignored by other readers), Tab/⇧Tab, copy cells as TSV, paste spreadsheet cells as a table, rows/columns before and after (`note-format.test.mjs`).
+- **Checklists (nested, progress)** — done: an item with to-dos under it shows "done/total" with a bar (`notebook_round4.py`).
+- **Code blocks** — done: language menu, Copy, highlighting (comments, strings, numbers, keywords); not spell-checked (`notebook_round4.py`).
+- **Attachments (previews, missing recovery)** — done: a missing picture says so with Replace… and Remove. PDF attachments keep their download link; no inline PDF preview (not built).
+- **Find** — verified: ⌘F/⌥⌘F unchanged (`notes_writing.py`).
+- **Outline (collapsible, searchable)** — done: Outline panel (⌃⌘O) with filter, fold per heading, Fold All/Unfold All; chevrons beside headings fold sections in the note (`notebook_round4.py`, `notes_writing.py`).
+- **Table of contents (Add)** — done: `toc` block listing headings, kept current, click to jump (`notebook_round4.py`).
+- **Version history** — done: versions before each burst of writing (10 min gap) and before another author or a restore; compare (line diff) and Restore as one ⌘Z-able change; 50 per note, 4 MB cap (`NotebookRound4Tests`, `notebook_round4.py`).
+- **Trash** — done: Empty Trash and when each was trashed; Restore and Delete forever verified.
+- **Templates (Add)** — done: Meeting, Project plan, Reading notes, and interactive Budget, Comparison, Planning; Save as Template; From Template… in the Notebook and ⌘K (`notebook-organize`, `notebook_round4.py`).
+- **Daily notes** — done: Previous Day / Today / Next Day under a daily note's title (`notebook-organize`).
+- **Secure notes (Add)** — done: Lock Note… seals the text with a per-note AES-GCM key wrapped for a Secure Enclave key with user-presence access control; the title stays; excerpt, search, links and MCP see nothing; versions and drafts deleted; relocks on close, app lock and quit (`NotebookRound4Tests`, `notebook_round4.py`). Needs a person: the Touch ID / password prompt on a real Mac (LocalAuthentication can't run headless).
+- **PDF export (Complete)** — verified: Export as PDF prints silently to Downloads (`notes_writing.py`); folded sections and controls are left out of exports.
+- **Focus mode (Add)** — done: ⇧⌘F or the ⋯ menu; chrome fades, all but the current block dims, Escape leaves; Reduce Motion drops the fade.
+- **Optional sync (later)** — not in scope (no cloud, by the product rules).
+- **Backups (restore, verify)** — done: Check beside each backup opens it read-only and authenticates every record and the attachments its notes use (`EncryptedStoreTests`, `notebook_round4.py`); Restore verified unchanged.
+
+### 6. Interactive notes
+
+- **Calculations, variables, sliders, dropdowns, toggles** — verified (`living-notes.test.mjs`, `notes_editor.py`).
+- **Inputs with units, currency, percent** — done: `{{price := 12 as $}}`, sliders too, unit shown beside the control (`notebook-tools`).
+- **Table formulas (cells, columns)** — done: `=A2*B2`, `=qty * price`, `=sum(C2:C9)` (avg/min/max/count), note values; results feed column sums; loops named (`notebook-tools`, `notebook_round4.py`).
+- **Outputs formatting** — verified (`formatValue` tests); units from Search's calculator carry over ("3.11 mi").
+- **Charts (line, bar, pie)** — done: pie added (`notebook_round4.py`).
+- **Conditional formatting (Add)** — done: `{{x as $ | red < 0 | green >= goal}}` on results (`notebook-tools`, `notebook_round4.py`).
+- **Dates** — done: date math from Search's calculator (`days until dec 25`, `today + 45 days`) inside notes (`notebook-tools`).
+- **Interactive templates (Add)** — done: Budget, Comparison, Planning (`notebook-organize`).
+- **Formula builder** — not built beyond the existing value forms and the names hint; listed as remaining.
+- **Dependency errors (missing, circular)** — done: "Circular: a → b → a" and missing names in words (`notebook-tools`, `notebook_round4.py`).
+- **Shared calculator engine** — done: anything note formulas don't read goes to Search's `calculator.sys.mjs` (units, percentages, dates, bases). MCP's `lima_calc` is the native InstantAnswers engine and is not yet shared.
+- **Export preserves values** — done: HTML/PDF/print/plain text export computed values (table formulas included); Markdown keeps formulas.
+- **Undo (Complete)** — verified: block changes are one transaction each (`notes_editor.py`); new block moves and restores are single ⌘Z steps (`notebook_round4.py`).
+
+### 6. Canvas
+
+- **Navigation** — done: pan (drag background with Pan tool or Space, scroll), zoom at the pointer (⌘-scroll, pinch, ⌘±, 100%, Fit).
+- **Connected cards, flowcharts** — done: Connector tool drags between blocks; shapes, diamonds and labels; Diagram from Text kept.
+- **Mind maps** — done: Tab adds a connected child to the right, ⇧Return a sibling, typing starts in the new idea (`canvas-geometry`, `notebook_round4.py`).
+- **Alignment and snapping** — done: 8 px grid plus edge/centre guides to neighbours, ⌥ for free movement (`canvas-geometry`).
+- **Grouping** — done: marquee select, ⌘G frames the selection, ⇧⌘G ungroups, frames move their contents, dropping into a frame joins it (`notebook_round4.py`).
+- **Drawing** — done: Pen tool stores smoothed, thinned strokes as `drawing` blocks (`canvas-geometry`).
+- **Blocks / toolbar** — done: Select, Pan, Text, Sticky, Shape (5 kinds), Frame, Connector, Draw, Embed, Duplicate (⌘D), nudge with arrows.
+- **Export (Complete)** — done: SVG, PNG (up to 2×) and Print/PDF (`canvas-geometry`).
+- **Large-canvas performance (Complete)** — done: only blocks near the screen are drawn; 2,000 blocks draw 36, pan p95 2 ms (headless dev Mac); 20,000-block culling under 8 ms a frame in Node (`notebook_round4.py`, `canvas-geometry`). Needs a person: painting on the M1 Air.
+
+### 6. Relationships
+
+- **[[links]] suggestions** — verified fast (titles cached once per note); disambiguation by folder was not added.
+- **Backlinks** — verified ("Linked from", `notes_writing.py`).
+- **Tags** — done: tag chips beside the folder line, #tag filter, tags in `notes.list` (`notebook_round4.py`).
+- **Related notes (deterministic)** — done: fixed nondeterministic ordering (ties now break by title, then id) (`NotebookRound4Tests`).
+- **Relationship graph (Add)** — done: Notebook Graph (whole notebook, deterministic layout, filter) beside the per-note graph (`notebook_round4.py`).
+- **Broken links (Add)** — done: missing links are dashed in the editor; Check Links lists them with the closest title to link to, or Create Note; clicking one offers the closest note (`NotebookRound4Tests`, `notebook_round4.py`).
+- **Note merging (Add)** — done: Merge into Another Note… moves text and tags, retargets links in other notes, trashes the source, one Undo (`NotebookRound4Tests`, `notebook_round4.py`).
+- **Smart collections** — done: filters (`#tag in:Folder edited:7d is:pinned is:favorite words`) saved as collections (`notebook-organize`).
+
+### 7. Browser to Notes
+
+- **Clipping and source data** — done: a source line under the link: site, author and publication date when the page says, saved date (`notebook_capture.py`).
+- **Quick capture** — verified: ⌥⌘S and the page menu (`notebook_capture.py`).
+- **Append to Note** — done: notes you appended to lately first, matches by title then text (`notebook_capture.py`).
+- **Screenshot capture** — done: Save / Append Screenshot to Notebook (⌘K) (`notebook_round4.py`).
+- **PDF clipping** — done: a selection in Lima's PDF viewer is quoted with "— p. N" and links to `#page=N`. Needs a person: selecting text in pdf.js by hand (the page-number lookup isn't exercised headless).
+- **Code capture** — done: selected code keeps its language from the page's classes (`notebook_round4.py`).
+- **Tab collections** — done: saving a folder keeps nested folders as nested lists.
+- **Note split view** — verified: Quick Note beside the page (`notes_writing.py`).
+- **Web highlights, annotations, persistent highlights (Add)** — done: Highlight (page menu, ⌘K) stores W3C quote + position selectors, repaints with the CSS Highlight API on revisit and survives page changes (fuzzy anchoring); click to annotate, recolour, add to a note or remove; Save Highlights to Notebook with text-fragment links (`web-anchor`, `notebook_round4.py`).
+- **Open note links as a group (Add)** — done: Open Links as a Group in a note's menu.
+- **CSV import (Add)** — done: Table from a CSV file…, and spreadsheet paste (`notebook-organize`).
+- **Linked website notes (Add)** — done: a note icon in the address field when notes mention the page (`notebook_round4.py`).
+- **Capture deduplication (Add)** — done: the same capture from the same page asks "Already in your Notebook" with Save Again (`notebook_capture.py`).
+- **Page snapshots (Expand)** — done: Save Page Snapshot to Notebook keeps the page as a PDF attachment that opens offline (`notebook_round4.py`).
+
+Remaining: visual formula builder, `[[` disambiguation by folder, inline PDF previews, sharing note formulas with MCP's native calculator.

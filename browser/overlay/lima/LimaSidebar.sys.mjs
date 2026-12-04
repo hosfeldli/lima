@@ -23,6 +23,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaDownloads: "resource://lima/LimaDownloads.sys.mjs",
   LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
   LimaSendTo: "resource://lima/LimaSendTo.sys.mjs",
+  LimaWebNotes: "resource://lima/LimaWebNotes.sys.mjs",
   LimaRecipes: "resource://lima/LimaRecipes.sys.mjs",
   LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
   LimaPasteTab: "resource://lima/LimaPasteTab.sys.mjs",
@@ -341,6 +342,8 @@ function installMenus(win) {
       "lima-tabctx-save-tabs": item("lima-tabctx-save-tabs", "Save Tabs to Notebook", "note", () => {
         const target = contextTab();
         if (!target) return;
+        // A folder keeps its folders as nested lists.
+        if (!target.multiselected && target.group?.isZenFolder) return saveFolderToNotebook(win, target.group);
         const tabs = target.multiselected ? win.gBrowser.selectedTabs : target.group?.tabs ?? [target];
         return saveTabsToNotebook(win, tabs, target.multiselected ? "Selected tabs" : target.group?.label ?? target.label);
       }),
@@ -434,6 +437,8 @@ function installMenus(win) {
         menu.append(list);
         return menu;
       })(),
+      // A selection: keep it highlighted on the page, there when you come back.
+      item("lima-page-highlight", "Highlight", "rule", () => lazy.LimaWebNotes.highlightSelection(win)),
     ];
     content.append(...items);
     content.addEventListener("popupshowing", event => {
@@ -449,6 +454,7 @@ function installMenus(win) {
       const recipe = allowed && !image() && !selection() && lazy.LimaRecipes.isRecipePage(browser());
       doc.getElementById("lima-page-save-recipe").hidden = !recipe;
       doc.getElementById("lima-page-save-article").hidden = !allowed || recipe || !!image() || !!selection() || !browser()?.isArticle;
+      doc.getElementById("lima-page-highlight").hidden = !allowed || !selection() || pdf();
     });
   }
 }

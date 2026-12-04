@@ -76,7 +76,7 @@ def slash(session, failures, results):
     home = session.content(read)
     check(opened["open"] and opened["active"] == "note-picker-0" and opened["expanded"] == "true", f"slash menu opened: {opened}", failures)
     check(down["active"] == "note-picker-1" and down["first"] == "Checklist", f"↓ moved to {down}", failures)
-    check(end["first"] == "Embed a page…" and home["first"] == "Heading", f"End {end}, Home {home}", failures)
+    check(end["first"] == "Planning template" and home["first"] == "Heading", f"End {end}, Home {home}", failures)
     # Aliases and prefixes rank first.
     session.keys("todo")
     todo = session.content(read)
@@ -248,9 +248,10 @@ def links_outline_words(session, failures, results):
     check(suggestions[:1] == ["Garden plan"], f"[[gar suggested {suggestions}", failures)
     check(linked.endswith("See [[Garden plan]] and [[Grocery list]] too\n"), f"[[ links gave {linked!r}", failures)
     outline = session.content("""
+      // The outline is a panel with a filter and folding (note-extras.js).
       document.querySelector("button[aria-label='Outline']").click();
       await wait(50);
-      const items = [...document.querySelectorAll(".fmt-menu:not([hidden]) .fmt-menu-item")];
+      const items = [...document.querySelectorAll(".note-sheet .outline-entry")];
       const texts = items.map(item => item.textContent);
       items[1].click();
       await wait(50);

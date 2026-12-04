@@ -29,6 +29,12 @@ public struct Note: Codable, Equatable, Sendable {
     /// encrypted content and can be restored; only an explicit purge
     /// removes them.
     public var trashedAt: Double?
+    /// A locked note (SecureNotes.swift): `markdown` is empty and `sealed`
+    /// holds the text under the note's own key, which `wrappedKey` holds
+    /// for the Secure Enclave key that needs Touch ID or your password.
+    public var secured: Bool?
+    public var sealed: Data?
+    public var wrappedKey: Data?
 
     public init(id: String = UUID().uuidString, title: String, kind: Kind, markdown: String = "", now: Double = Note.now()) {
         self.id = id

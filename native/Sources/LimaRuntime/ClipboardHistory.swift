@@ -283,7 +283,7 @@ public final class ClipboardShortcut: NSObject {
     }
 
     /// Hotkey IDs and the runtime method each one calls.
-    nonisolated static let methods: [UInt32: String] = [2: "clipboard.summon", 3: "extract.summon", 4: "search.summon"]
+    nonisolated static let methods: [UInt32: String] = [2: "clipboard.summon", 3: "extract.summon", 4: "search.summon", 5: "note.summon"]
 
     /// "cmd+shift+2" → (key code, Carbon modifiers).
     nonisolated static func parse(_ spec: String) -> (UInt32, UInt32)? {
@@ -376,6 +376,7 @@ public final class ClipboardShortcut: NSObject {
         }
         if let spec = value("--extract"), let (key, modifiers) = parse(spec) { add(key, modifiers, 3, "extract") }
         if let spec = value("--search"), let (key, modifiers) = parse(spec) { add(key, modifiers, 4, "search") }
+        if let spec = value("--note"), let (key, modifiers) = parse(spec) { add(key, modifiers, 5, "note") }
         DispatchQueue.global().async { [failed] in
             guard let client = try? RuntimeClient.connect(origin: .browser) else { return }
             defer { Darwin.close(client.fd) }
@@ -394,25 +395,28 @@ actor ClipboardShortcutProcess {
     private var clipboard = false
     private var extract: String?
     private var search: String?
+    private var note: String?
     private var running: [String] = []
     /// Shortcuts macOS refused in the running helper.
     private(set) var failed: Set<String> = []
 
     func report(failed: [String]) { self.failed = Set(failed) }
 
-    static func arguments(clipboard: Bool, extract: String?, search: String?) -> [String] {
+    static func arguments(clipboard: Bool, extract: String?, search: String?, note: String? = nil) -> [String] {
         var arguments = ["clipboard-shortcut"]
         if clipboard { arguments.append("--clipboard") }
         if let spec = extract, ClipboardShortcut.parse(spec) != nil { arguments += ["--extract", spec] }
         if let spec = search, ClipboardShortcut.parse(spec) != nil { arguments += ["--search", spec] }
+        if let spec = note, ClipboardShortcut.parse(spec) != nil { arguments += ["--note", spec] }
         return arguments
     }
 
-    func configure(clipboard: Bool? = nil, extract: String?? = nil, search: String?? = nil) {
+    func configure(clipboard: Bool? = nil, extract: String?? = nil, search: String?? = nil, note: String?? = nil) {
         if let clipboard { self.clipboard = clipboard }
         if let extract { self.extract = extract }
         if let search { self.search = search }
-        let arguments = Self.arguments(clipboard: self.clipboard, extract: self.extract, search: self.search)
+        if let note { self.note = note }
+        let arguments = Self.arguments(clipboard: self.clipboard, extract: self.extract, search: self.search, note: self.note)
         if task?.isRunning == true, arguments == running { return }
         if task?.isRunning == true { task?.terminate(); task?.waitUntilExit() }
         task = nil
@@ -441,8 +445,9 @@ extension Runtime {
             let settings = await history.current()
             let extract = (try? await self?.store.get(String.self, collection: "settings", id: "shortcuts.extract")) ?? Self.defaultExtractShortcut
             let search = (try? await self?.store.get(String.self, collection: "settings", id: "shortcuts.search")) ?? Self.defaultSearchShortcut
+            let note = (try? await self?.store.get(String.self, collection: "settings", id: "shortcuts.quickNote")) ?? ""
             await shortcut.configure(clipboard: settings.enabled && !settings.paused, extract: .some(extract.isEmpty ? nil : extract),
-                                     search: .some(search.isEmpty ? nil : search))
+                                     search: .some(search.isEmpty ? nil : search), note: .some(note.isEmpty ? nil : note))
         }
         let owner = Self.clipboardOwner
         register("clipboard.settings") { params, context in
@@ -548,7 +553,8 @@ extension Runtime {
                 .object(["shortcut": .string(spec), "registered": .bool(!spec.isEmpty && !failed.contains(name)),
                          "spotlight": .bool(!spec.isEmpty && ClipboardShortcut.spotlightOwns(spec, hotKeys: hotKeys))])
             }
-            return .object(["search": entry(search, "search"), "extract": entry(extract, "extract"),
+            let note = (try? await self.store.get(String.self, collection: "settings", id: "shortcuts.quickNote")) ?? ""
+            return .object(["search": entry(search, "search"), "extract": entry(extract, "extract"), "quickNote": entry(note, "note"),
                             "clipboard": .object(["shortcut": .string("alt+cmd+v"), "registered": .bool(!failed.contains("clipboard"))])])
         }
         register("shortcuts.report") { params, context in
@@ -579,6 +585,24 @@ extension Runtime {
         }
         // ⌘Space (or your search shortcut) anywhere: Lima Search in the
         // front Lima window.
+        // Quick Note from any app (off until you choose a shortcut). You
+        // pressed it, so Lima comes forward with a new note ready.
+        register("shortcuts.quickNote") { [unowned self] params, context in
+            try owner(context)
+            if let value = params.optionalString("value") {
+                guard value.isEmpty || ClipboardShortcut.parse(value) != nil else { throw BridgeError(.badRequest, "A shortcut needs ⌘ or ⌃ and one letter or number.") }
+                try await self.store.put(value, collection: "settings", id: "shortcuts.quickNote")
+                await shortcut.configure(note: .some(value.isEmpty ? nil : value))
+            }
+            return .string((try? await self.store.get(String.self, collection: "settings", id: "shortcuts.quickNote")) ?? "")
+        }
+        register("note.summon") { [unowned self] _, context in
+            try owner(context)
+            let front = await Self.limaIsFrontmost()
+            if !front { await Self.bringLimaForward() }
+            self.broadcast("ui.quickNote", .object(["limaFront": .bool(front)]))
+            return .null
+        }
         register("search.summon") { [unowned self] _, context in
             try owner(context)
             let front = await Self.limaIsFrontmost()

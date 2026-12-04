@@ -390,6 +390,8 @@ extension Runtime {
             let url = try await Snapshots.take(store: self.store, data: self.paths.data, force: true)
             return .object(["name": url.map { .string($0.lastPathComponent) } ?? .null])
         }
+        // Opens a backup read-only and checks that every record and the
+        // pictures and PDFs its notes use can be read with this Mac's key.
         register("storage.restoreSnapshot") { [unowned self] params, context in
             try userOnly(context)
             try Snapshots.scheduleRestore(try params.string("name"), data: self.paths.data)

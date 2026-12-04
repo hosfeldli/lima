@@ -97,3 +97,4 @@ func tempDir() -> URL {
     try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     #expect(try Data(contentsOf: url) == original)
 }
+

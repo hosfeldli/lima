@@ -12,9 +12,9 @@
  * block's source text; `serializeNote` writes a block that is still the same
  * node object (ProseMirror shares unchanged nodes between versions) with its
  * original text and spacing, so an edit rewrites only the blocks it touched. */
-import { markdownCells, markdownTableAt } from "./rich-content.js";
+import { markdownCells, markdownTableAt, widthDashes } from "./rich-content.js";
 
-export const ARTIFACT_KINDS = ["chart", "checklist", "quiz", "details", "map", "calculator", "when", "recipe", "form", "color", "timeline", "diagram", "document", "compare"];
+export const ARTIFACT_KINDS = ["chart", "checklist", "quiz", "details", "map", "calculator", "when", "recipe", "form", "color", "timeline", "diagram", "document", "compare", "toc"];
 
 /** Whether a fence opens as a live block. The editor passes the real check
  * (rich-content.js `artifactFromBlock`); this is its shape. */
@@ -126,19 +126,21 @@ export const SCHEMA_SPEC = {
     },
   },
   marks: {
-    link: exclusive({
+    link: ({
+      excludes: "link code strike",
       attrs: { href: {} }, inclusive: false,
       parseDOM: [{ tag: "a[href]", getAttrs: dom => dom.classList.contains("note-link") ? false : { href: dom.getAttribute("href") } }],
       toDOM: mark => mark.attrs.href.startsWith("lima-attachment:") && openableHref(mark.attrs.href)
         ? ["a", { href: mark.attrs.href, class: "note-attachment", title: "Download PDF" }, 0]
         : openableHref(mark.attrs.href) ? ["a", { href: mark.attrs.href, title: mark.attrs.href }, 0] : ["span", { class: "note-link-unsupported", title: mark.attrs.href }, 0],
     }),
-    strong: exclusive({
+    strong: ({
+      excludes: "strong code strike",
       parseDOM: [{ tag: "strong" }, { tag: "b", getAttrs: dom => dom.style.fontWeight !== "normal" && null },
         { style: "font-weight", getAttrs: value => /^(bold(er)?|[6-9]\d{2})$/.test(value) && null }],
       toDOM: () => ["strong", 0],
     }),
-    em: exclusive({ parseDOM: [{ tag: "em" }, { tag: "i" }, { style: "font-style=italic" }], toDOM: () => ["em", 0] }),
+    em: ({ excludes: "em code strike", parseDOM: [{ tag: "em" }, { tag: "i" }, { style: "font-style=italic" }], toDOM: () => ["em", 0] }),
     strike: exclusive({ parseDOM: [{ tag: "s" }, { tag: "del" }, { tag: "strike" }], toDOM: () => ["s", 0] }),
     code: exclusive({ code: true, parseDOM: [{ tag: "code" }], toDOM: () => ["code", 0] }),
   },
@@ -167,7 +169,7 @@ export function parseInline(source) {
 }
 
 function inlineText(value, push) {
-  const pattern = /(!\[([^\]]*)\]\(([^)\s]+)\))|(\[([^\]]+)\]\(([^)\s]+)\))|(`([^`]+)`)|(\*\*([^*]+)\*\*)|(\*([^*]+)\*)|(~~([^~]+)~~)|(\[\[([^\[\]\n]{1,120})\]\])/g;
+  const pattern = /(!\[([^\]]*)\]\(([^)\s]+)\))|(\[([^\]]+)\]\(([^)\s]+)\))|(`([^`]+)`)|(\*{2,3}([^*]+)\*{2,3})|(\*([^*]+)\*)|(~~([^~]+)~~)|(\[\[([^\[\]\n]{1,120})\]\])/g;
   let last = 0;
   for (const match of value.matchAll(pattern)) {
     if (match.index > last) push(text(value.slice(last, match.index)));
@@ -175,14 +177,26 @@ function inlineText(value, push) {
     else if (match[1]) {
       const [alt, size] = match[2].split("|");
       push(node("image", { src: match[3], alt, width: WIDTH.test(size ?? "") ? size : null }));
-    } else if (match[4]) push(text(match[5], [{ type: "link", attrs: { href: match[6] } }]));
+    } else if (match[4]) {
+      // A link's words can be bold, italic or both: [**words**](…).
+      const { words, marks } = emphasis(match[5]);
+      push(text(words, [{ type: "link", attrs: { href: match[6] } }, ...marks]));
+    }
     else if (match[7]) push(text(match[8], [{ type: "code" }]));
-    else if (match[9]) push(text(match[10], [{ type: "strong" }]));
+    else if (match[9]) push(text(match[10], match[9].startsWith("***") && match[9].endsWith("***") ? [{ type: "strong" }, { type: "em" }] : [{ type: "strong" }]));
     else if (match[11]) push(text(match[12], [{ type: "em" }]));
     else if (match[13]) push(text(match[14], [{ type: "strike" }]));
     last = match.index + match[0].length;
   }
   if (last < value.length) push(text(value.slice(last)));
+}
+
+/** `***words***`, `**words**` or `*words*` as the words and their marks. */
+export function emphasis(label) {
+  const match = /^(\*{1,3})([^*]+)\1$/.exec(label);
+  if (!match) return { words: label, marks: [] };
+  const stars = match[1].length;
+  return { words: match[2], marks: stars === 3 ? [{ type: "strong" }, { type: "em" }] : [{ type: stars === 2 ? "strong" : "em" }] };
 }
 
 const PARAGRAPH_END = /^(#{1,6}\s|\s*```|\s*[-*+]\s|\s*\d+\.\s|\s*>|\s*::embed\s|\s*:::|\s*<iframe\s)/i;
@@ -266,7 +280,7 @@ function parseBlocks(lines, { artifact = artifactShape } = {}) {
     if (tableSpec) {
       closeList();
       const row = (cells, type) => node("table_row", null, tableSpec.headers.map((_, column) =>
-        node(type, { colspan: 1, rowspan: 1, colwidth: null, align: tableSpec.alignment[column] }, parseInline(cells[column] ?? ""))));
+        node(type, { colspan: 1, rowspan: 1, colwidth: tableSpec.widths ? [tableSpec.widths[column]] : null, align: tableSpec.alignment[column] }, parseInline(cells[column] ?? ""))));
       const rows = [row(tableSpec.headers, "table_header")];
       i += 2;
       while (i < lines.length && lines[i].includes("|") && !markdownTableAt(lines, i)) rows.push(row(markdownCells(lines[i++]), "table_cell"));
@@ -343,6 +357,7 @@ const childrenOf = item => {
   return out;
 };
 const markOf = item => item.marks?.[0] ? { type: typeOf(item.marks[0]), attrs: item.marks[0].attrs ?? {} } : null;
+const marksOf = item => (item.marks ?? []).map(mark => ({ type: typeOf(mark), attrs: mark.attrs ?? {} }));
 
 /** Inline content as Markdown. Follows notes.js `toMarkdown` `inline`. */
 export function serializeInline(parent) {
@@ -352,14 +367,17 @@ export function serializeInline(parent) {
     const attrs = child.attrs ?? {};
     if (type === "text") {
       const value = child.text.replace(/ /g, " ").replace(/​/g, "");
-      const mark = markOf(child);
-      if (!mark) out += value;
-      else if (mark.type === "strong") out += value.trim() ? `**${value}**` : value;
-      else if (mark.type === "em") out += value.trim() ? `*${value}*` : value;
-      else if (mark.type === "code") out += `\`${value}\``;
-      else if (mark.type === "strike") out += `~~${value}~~`;
-      else if (mark.type === "link") out += value ? `[${value}](${mark.attrs.href})` : "";
-      else out += value;
+      // What the format can store: bold and italic together (***), and a
+      // link whose words are bold or italic. Code and strikethrough stand alone.
+      const marks = marksOf(child);
+      const has = type => marks.find(mark => mark.type === type);
+      const link = has("link");
+      let words = value;
+      if (has("code")) words = `\`${value}\``;
+      else if (has("strike")) words = `~~${value}~~`;
+      else if (value.trim() && (has("strong") || has("em"))) words = `${"*".repeat((has("strong") ? 2 : 0) + (has("em") ? 1 : 0))}${value}${"*".repeat((has("strong") ? 2 : 0) + (has("em") ? 1 : 0))}`;
+      if (link) out += value ? `[${words}](${link.attrs.href})` : "";
+      else out += words;
     } else if (type === "hard_break") out += "\n";
     else if (type === "note_link") out += `[[${attrs.title}]]`;
     else if (type === "value") out += `{{${attrs.source}}}`;
@@ -406,7 +424,12 @@ export function serializeBlock(block) {
     case "table": {
       const rows = childrenOf(block).map(row => childrenOf(row).map(cell => serializeInline(cell).trim().replace(/\n+/g, " ").replace(/\|/g, "\\|")));
       if (!rows.length) return "";
-      const rules = childrenOf(childrenOf(block)[0]).map(cell => ALIGN_RULE[cell.attrs?.align] ?? "---");
+      const header = childrenOf(childrenOf(block)[0]);
+      const dashes = widthDashes(header.map(cell => cell.attrs?.colwidth?.[0] ?? null));
+      const rules = header.map((cell, column) => {
+        const rule = ALIGN_RULE[cell.attrs?.align] ?? "---";
+        return dashes ? rule.replace("---", "-".repeat(dashes[column])) : rule;
+      });
       return [`| ${rows[0].join(" | ")} |`, `| ${rules.join(" | ")} |`, ...rows.slice(1).map(row => `| ${row.join(" | ")} |`)].join("\n");
     }
     case "columns": {

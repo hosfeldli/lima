@@ -84,6 +84,17 @@ condensed to its items.
 - [x] Rewind pictures: stronger sensitive-page exclusions
 - [ ] Physical Mac: drag a folder between windows; crash and update between Clear All and restore on a signed build
 
+### Notebook and capture (roadmap review §6–7, round 4)
+- [x] Notes: code blocks (language, Copy, highlighting), folding and a searchable outline, Focus Mode (⇧⌘F), block moves (handle, ⇧⌘↑↓), table widths, CSV tables, nested checklist progress, bold+italic, table of contents
+- [x] Version history (compare, Restore with ⌘Z), unsaved drafts offered back, a save race fixed, Empty Trash, backups checked
+- [x] Locked notes: per-note key wrapped for a Secure Enclave key that needs Touch ID or the Mac's password
+- [x] Notebook: Inbox, nested folders by drag, bulk actions, pins, tags and saved filters, templates (Budget, Comparison and Planning calculate), daily note steps, Check Links, merging, the Notebook graph
+- [x] Interactive notes: units and currency on inputs, colour rules, table formulas, pie charts, Search's calculator for units and dates, loops named, a formula builder
+- [x] Canvas: tools for text, stickies, shapes, frames, connectors and drawing; pan and zoom; snapping and guides; frames and ⌘G; mind maps with Tab; SVG/PNG/print; only on-screen blocks drawn
+- [x] Capture: web highlights that come back (W3C selectors, fuzzy anchoring) with notes on them, notes-about-this-page icon, screenshots and page snapshots into notes, source lines, code with its language, PDF page numbers, nested folders saved, duplicates caught, Append picker with recents
+- [x] Quick Note in a floating window, and an opt-in shortcut from any app
+- [ ] Physical Mac: the Touch ID prompt for a locked note; the global Quick Note shortcut from another app; selecting text in a PDF for its page number; canvas painting on the M1 Air
+
 ## Decisions (2026-12-03)
 
 - ⌘Space: both, as built — inside Lima it's ⌘T; from any app it opens Lima Search (you move Spotlight off ⌘Space).
@@ -104,6 +115,7 @@ condensed to its items.
   - [x] Sections 2 and 5, browser and sidebar (round 4: website shortcuts, Scroll Together, cached tab previews, Glance keys, Reset Site Settings, Reduce Motion everywhere, tokens and contrast; see roadmap-status.md)
   - [x] Round 4: privacy and site controls, Automations, connecting features, onboarding (sections 17, 18, 19, 21; see roadmap-status.md)
   - [x] Round 4: Search and commands, Reading, Formatter, Calculator (sections 8, 9, 14, 15; status in `roadmap-status.md`)
+  - [x] Round 4: Notes and Browser to Notes (sections 6 and 7; status in `roadmap-status.md`)
   - [x] Round 4, §10–13 and 16 (MCP, native macOS, screenshots, clipboard, utilities): Apple Shortcuts, MCP 2026-07-28 with rate limits, idempotency, schema checks and circuit breakers, screenshot markup and full-page capture, colour picker, reminders and calendar, Copy as…; what's left is in roadmap-status.md
 - [x] Remove or rewrite the stale `browser/tests/sidebar-bench.py` (calls the retired workspace.create): rewritten as `startup_bench.py` (cold start, restored session with N tabs and folders, idle CPU); nothing else measured these
 - [ ] Physical-Mac checks: calls, ⌘Space bringing Lima forward, Screen Recording and Touch ID prompts, Dock animation, real Spotify/Apple Music tempo (all listed in `hardware_session.py`, which records the results)

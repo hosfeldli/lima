@@ -1,4 +1,5 @@
 import { pageStorage } from "./page-prefs.sys.mjs";
+import { calculate, convertUnits, dateMath } from "./calculator.sys.mjs";
 export function markdownCells(line) {
   const row = line.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "");
   const cells = [];
@@ -20,18 +21,67 @@ export function markdownTableAt(lines, index) {
   const headers = markdownCells(lines[index]);
   const alignment = markdownCells(lines[index + 1]);
   if (headers.length !== alignment.length || !alignment.every(cell => /^:?-{2,}:?$/.test(cell))) return null;
-  return { headers, alignment: alignment.map(cell => cell.endsWith(":") ? (cell.startsWith(":") ? "center" : "right") : "left") };
+  return { headers, alignment: alignment.map(cell => cell.endsWith(":") ? (cell.startsWith(":") ? "center" : "right") : "left"),
+    widths: tableWidths(alignment) };
+}
+
+/* Column widths you set by dragging are kept in the rule row: each column's
+ * dashes are its share of the table, and Lima writes them so they add up to
+ * exactly 100. Any other rule row (what people type) leaves widths automatic. */
+export const TABLE_WIDTH = 7;
+export function tableWidths(rules) {
+  const dashes = rules.map(cell => (cell.match(/-/g) ?? []).length);
+  if (dashes.length < 2 || dashes.reduce((sum, count) => sum + count, 0) !== 100) return null;
+  return dashes.map(count => count * TABLE_WIDTH);
+}
+
+/** The rule row's dash counts for these widths (null = automatic). */
+export function widthDashes(widths) {
+  if (!widths.some(Boolean)) return null;
+  const known = widths.filter(Boolean);
+  const fallback = known.reduce((sum, width) => sum + width, 0) / known.length;
+  const filled = widths.map(width => width || fallback);
+  const total = filled.reduce((sum, width) => sum + width, 0);
+  const shares = filled.map(width => Math.max(3, Math.round(width / total * 100)));
+  // Rounding: the widest column takes up the difference so the sum is 100.
+  const widest = shares.indexOf(Math.max(...shares));
+  shares[widest] += 100 - shares.reduce((sum, share) => sum + share, 0);
+  return shares.every(share => share >= 3) ? shares : null;
 }
 
 export function artifactFromBlock(kind, source, el) {
-  if (!["chart", "checklist", "quiz", "details", "map", "calculator", "when", "recipe", "form", "color", "timeline", "diagram", "document", "compare"].includes(kind) || source.length > 60000) return null;
+  if (!["chart", "checklist", "quiz", "details", "map", "calculator", "when", "recipe", "form", "color", "timeline", "diagram", "document", "compare", "toc"].includes(kind) || source.length > 60000) return null;
   let spec;
   try { spec = JSON.parse(source); } catch { return null; }
   if (!spec || typeof spec !== "object") return null;
   const title = typeof spec.title === "string" ? spec.title.slice(0, 120) : "";
   const article = el("figure", { class: "rich-artifact", contenteditable: "false", "data-artifact": kind, "data-artifact-source": source });
   if (title) article.append(el("figcaption", { text: title }));
-  if (kind === "calculator") {
+  if (kind === "toc") {
+    // Table of contents: the note's headings, kept current as you write.
+    const list = el("ol", { class: "note-toc" });
+    article.classList.add("toc-block");
+    if (!title) article.append(el("figcaption", { text: "Contents" }));
+    article.append(list);
+    const depth = Math.max(1, Math.min(6, Number.isInteger(spec.depth) ? spec.depth : 3));
+    let painted = null;
+    article.limaCompute = () => {
+      const root = article.closest(".page-body, .notes-help-body") ?? article.parentElement;
+      const headings = root ? [...root.querySelectorAll("h1, h2, h3, h4, h5, h6")].filter(heading =>
+        !heading.closest(".rich-artifact") && Number(heading.tagName[1]) <= depth && heading.textContent.trim()) : [];
+      const key = headings.map(heading => heading.tagName + heading.textContent).join("\n");
+      if (key === painted) return;
+      painted = key;
+      const top = Math.min(...headings.map(heading => Number(heading.tagName[1])));
+      list.replaceChildren(...headings.map(heading => el("li", { style: { marginInlineStart: `${(Number(heading.tagName[1]) - top) * 16}px` } },
+        el("a", { href: "#", text: heading.textContent.trim(), onclick: event => {
+          event.preventDefault();
+          heading.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+        } }))));
+      if (!headings.length) list.append(el("li", { class: "muted", text: "Headings you add appear here." }));
+    };
+    queueMicrotask(() => article.limaCompute());
+  } else if (kind === "calculator") {
     const node = calculator(spec, el);
     if (!node) return null;
     article.classList.add("has-actions");
@@ -74,7 +124,8 @@ export function artifactFromBlock(kind, source, el) {
       ((Number.isFinite(row.value) && Math.abs(row.value) < 1e100) || (typeof row.formula === "string" && row.formula.length <= 300))) : [];
     if (!rows.length) return null;
     const values = rows.map(row => ({ label: row.label, value: Number.isFinite(row.value) ? row.value : 0 }));
-    let chart = spec.type === "line" ? lineChart(values, title) : barChart(values, el);
+    const draw = rows => spec.type === "line" ? lineChart(rows, title) : spec.type === "pie" ? pieChart(rows, title, el) : barChart(rows, el);
+    let chart = draw(values);
     article.append(chart);
     if (rows.some(row => typeof row.formula === "string")) {
       // A value that can't be computed says why, in words, under the chart.
@@ -87,7 +138,7 @@ export function artifactFromBlock(kind, source, el) {
           try { return { label: row.label, value: evaluateFormula(row.formula, scope) }; }
           catch (error) { reasons.push(`${row.label}: ${error.message} in “${row.formula}”`); return { label: row.label, value: 0, error: error.message }; }
         });
-        const fresh = spec.type === "line" ? lineChart(next, title) : barChart(next, el);
+        const fresh = draw(next);
         chart.replaceWith(fresh);
         chart = fresh;
         problems.textContent = reasons.join(". ");
@@ -410,6 +461,38 @@ function barChart(values, el) {
     el("span", { class: "chart-bars", "aria-hidden": "true", "data-negative": row.value < 0 ? "true" : "false" },
       el("i", { style: { width: (Math.abs(row.value) / scale * 50) + "%" } })),
     el("strong", { text: row.error ? "?" : String(row.value), title: row.error ?? null }))));
+}
+
+/** A pie of the positive values, each slice in a palette colour with its
+ * share in the legend. */
+function pieChart(values, title, el) {
+  const SVG = "http://www.w3.org/2000/svg";
+  const slices = values.filter(row => row.value > 0);
+  const total = slices.reduce((sum, row) => sum + row.value, 0);
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", "0 0 160 160");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", title || "Pie chart");
+  svg.classList.add("pie-chart");
+  let angle = -Math.PI / 2;
+  slices.forEach((row, index) => {
+    const share = row.value / total;
+    const end = angle + share * Math.PI * 2;
+    const path = document.createElementNS(SVG, share >= 0.9999 ? "circle" : "path");
+    if (share >= 0.9999) { path.setAttribute("cx", 80); path.setAttribute("cy", 80); path.setAttribute("r", 72); }
+    else {
+      const [x1, y1, x2, y2] = [80 + 72 * Math.cos(angle), 80 + 72 * Math.sin(angle), 80 + 72 * Math.cos(end), 80 + 72 * Math.sin(end)];
+      path.setAttribute("d", `M80,80 L${x1},${y1} A72,72 0 ${share > 0.5 ? 1 : 0} 1 ${x2},${y2} z`);
+    }
+    path.setAttribute("class", `pie-slice pie-${index % 8}`);
+    const label = document.createElementNS(SVG, "title");
+    label.textContent = `${row.label} · ${row.value} (${Math.round(share * 100)}%)`;
+    path.append(label);
+    svg.append(path);
+    angle = end;
+  });
+  return el("div", { class: "pie-wrap" }, svg, el("ul", { class: "pie-legend" }, slices.map((row, index) =>
+    el("li", {}, el("i", { class: `pie-${index % 8}` }), el("span", { text: row.label }), el("strong", { text: `${Math.round(row.value / total * 100)}%` })))));
 }
 
 function lineChart(values, title) {
@@ -833,10 +916,62 @@ export const CALCULATOR_TEMPLATE = JSON.stringify({
 const NAME = "[A-Za-z_][A-Za-z0-9_]{0,39}";
 const NUMBER = "-?\\d+(?:\\.\\d+)?";
 const FORMAT = /^(?:([$€£%])|(0(?:\.0{1,6})?|int))?\s*([A-Za-zµ°%/²³]{1,12})?$/;
+export const TONES = ["red", "amber", "green", "blue", "grey", "bold"];
+const CONDITION = /^(red|amber|green|blue|grey|bold)\s+(?:if\s+|when\s+)?(<=|>=|==|!=|<|>)\s*(\S[^|]{0,120})$/;
+
+/** The tone of the first rule that holds for `value` ({{x | red < 0}}), or
+ * "" when none does. A rule's right side can use the note's names. */
+export function conditionTone(value, rules = [], scope = {}) {
+  for (const rule of rules) {
+    let limit;
+    try { limit = evaluateFormula(rule.formula, scope); } catch { continue; }
+    const holds = { "<": value < limit, "<=": value <= limit, ">": value > limit, ">=": value >= limit,
+      "==": Math.abs(value - limit) < 1e-9, "!=": Math.abs(value - limit) >= 1e-9 }[rule.op];
+    if (holds) return rule.tone;
+  }
+  return "";
+}
+
+/** Search's calculator for what note formulas don't read themselves:
+ * units ("5 km in mi"), percentages ("15% of 80"), dates ("days until dec
+ * 25", "today + 45 days") and number bases. The note's names are put in
+ * first, so "distance km in mi" works. Returns { value, date? } or null. */
+export function sharedCalculation(source, scope = {}, now = new Date()) {
+  const text = String(source ?? "").replace(/[A-Za-z_][A-Za-z0-9_]*/g, word => Object.hasOwn(scope, word) && Number.isFinite(scope[word]) ? String(scope[word]) : word);
+  const units = convertUnits(text);
+  if (units) return { value: units.value, unit: units.unit };
+  const dates = dateMath(text, now);
+  if (dates) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dates.copy)) return { value: isoDay(dates.copy), date: true };
+    const number = Number(dates.copy);
+    if (Number.isFinite(number)) return { value: number };
+  }
+  const value = calculate(text);
+  return Number.isFinite(value) ? { value } : null;
+}
 
 /** What a {{…}} block holds, or { kind: "result" } for anything else. */
 export function parseValueSource(source) {
-  const text = String(source ?? "").trim().slice(0, 300);
+  const raw = String(source ?? "").trim().slice(0, 300);
+  // {{price := 12 as $}}, {{rate := 5 in 0..20 as %}}: an input shown with
+  // a currency, percent or unit. The format is kept with the value.
+  const inputFormat = /^([A-Za-z_][A-Za-z0-9_]{0,39}\s*:=\s*-?[\d.]+(?:\s+in\s+-?[\d.]+\s*\.\.\s*-?[\d.]+(?:\s+step\s+[\d.]+)?)?)\s+as\s+(\S[^]*)$/.exec(raw);
+  if (inputFormat && FORMAT.test(inputFormat[2].trim())) {
+    const spec = parseValueSource(inputFormat[1]);
+    if (spec.kind === "number" || spec.kind === "slider") return { ...spec, format: inputFormat[2].trim() };
+  }
+  // {{balance as $ | red < 0 | green >= 1000}}: a result whose colour
+  // follows its value. Each rule is a colour and a comparison.
+  const parts = raw.split(/\s+\|\s+/);
+  if (parts.length > 1 && !raw.includes(":=")) {
+    const rules = parts.slice(1).map(part => CONDITION.exec(part.trim())).filter(Boolean)
+      .map(([, tone, op, formula]) => ({ tone, op, formula: formula.trim() }));
+    if (rules.length === parts.length - 1 && rules.length <= 6) {
+      const spec = parseValueSource(parts[0]);
+      if (spec.kind === "result") return { ...spec, rules };
+    }
+  }
+  const text = raw;
   // {{trip := 2026-12-24}}: a date you can change (a day number in formulas).
   let match = new RegExp(`^(${NAME})\\s*:=\\s*(\\d{4}-\\d{2}-\\d{2})$`).exec(text);
   if (match && isoDay(match[2]) !== null) return { kind: "date", name: match[1], value: isoDay(match[2]) };
@@ -878,6 +1013,7 @@ export function parseValueSource(source) {
 
 /** The Markdown source for an input block holding `value`. */
 export function valueSource(spec, value) {
+  if (spec.format && (spec.kind === "number" || spec.kind === "slider")) return `${valueSource({ ...spec, format: "" }, value)} as ${spec.format}`;
   if (spec.kind === "date") return `${spec.name} := ${dayISO(value)}`;
   if (spec.kind === "slider") return `${spec.name} := ${value} in ${spec.min}..${spec.max}${spec.step !== 1 ? ` step ${spec.step}` : ""}`;
   if (spec.kind === "toggle") return `${spec.name} := ${value ? "yes" : "no"}`;
@@ -1013,15 +1149,22 @@ export function valueChip(source, el) {
       control = el("select", { class: "note-value-select", "aria-label": spec.name, onchange: () => changed(control.value) },
         spec.options.map(option => el("option", { value: option.label, selected: option.label === spec.choice, text: option.label })));
     } else if (spec.kind === "slider") {
-      const readout = el("output", { class: "note-value-readout", text: String(spec.value) });
+      const shown = number => spec.format ? formatValue(number, spec.format) : String(number);
+      const readout = el("output", { class: "note-value-readout", text: shown(spec.value) });
       control = el("input", { type: "range", class: "note-value-range", min: String(spec.min), max: String(spec.max), step: String(spec.step),
-        value: String(spec.value), "aria-label": spec.name, oninput: () => { readout.textContent = control.value; changed(Number(control.value)); } });
+        value: String(spec.value), "aria-label": spec.name, oninput: () => { readout.textContent = shown(Number(control.value)); changed(Number(control.value)); } });
       chip.append(el("span", { class: "note-value-name", text: spec.name }), control, readout);
     } else {
       control = el("input", { type: "number", value: String(spec.value), step: "any", "aria-label": spec.name, class: "note-value-input",
         oninput: () => { if (control.value !== "" && Number.isFinite(Number(control.value))) changed(Number(control.value)); } });
     }
-    if (!chip.firstChild) chip.append(el("span", { class: "note-value-name", text: spec.name }), control);
+    if (!chip.firstChild) {
+      // A currency sits before the number, a percent or unit after it.
+      const [, money, , unit] = spec.format ? FORMAT.exec(spec.format) ?? [] : [];
+      chip.append(el("span", { class: "note-value-name", text: spec.name }),
+        money && money !== "%" ? el("span", { class: "note-value-unit", text: money }) : null, control,
+        money === "%" || unit ? el("span", { class: "note-value-unit", text: [money === "%" ? "%" : "", unit].filter(Boolean).join(" ") }) : null);
+    }
     // A button sets this value (and the note's source with it).
     chip.limaSet = value => {
       if (!Number.isFinite(value)) return;
@@ -1065,6 +1208,64 @@ const cellNumber = text => {
   return /^-?\d+(?:\.\d+)?$/.test(clean) ? Number(clean) : null;
 };
 
+/** Table formulas: a cell that starts with = computes from other cells.
+ * `=B2*C2` uses cells by column letter and row (row 1 is the header),
+ * `=qty * price` uses this row's cells by column name, `=sum(B2:B9)` (or
+ * avg, min, max, count) a range, and any value in the note works too.
+ * Returns { values, errors }: numbers (null for text) and, for each formula
+ * that can't be worked out, why. */
+export function evaluateTable(rows, scope = {}) {
+  const headers = (rows[0] ?? []).map(columnName);
+  const letter = index => String.fromCharCode(65 + index);
+  const values = rows.map(row => row.map(text => String(text).trim().startsWith("=") ? undefined : cellNumber(text)));
+  const errors = rows.map(row => row.map(() => null));
+  const formulas = [];
+  rows.forEach((row, r) => row.forEach((text, c) => { if (String(text).trim().startsWith("=")) formulas.push({ r, c, source: String(text).trim().slice(1) }); }));
+  const at = (column, row) => values[row - 1]?.[column.charCodeAt(0) - 65];
+  let pending = formulas;
+  for (let pass = 0; pending.length && pass <= formulas.length; pass++) {
+    const next = [];
+    for (const item of pending) {
+      let waiting = false;
+      // Ranges inside sum/avg/min/max/count become their result.
+      let source = item.source.replace(/\b(sum|avg|min|max|count)\(\s*([A-Z])(\d{1,4})\s*:\s*([A-Z])(\d{1,4})\s*\)/gi, (_, fn, c1, r1, c2, r2) => {
+        const cells = [];
+        for (let row = Math.min(r1, r2); row <= Math.max(r1, r2); row++) {
+          for (let code = Math.min(c1.charCodeAt(0), c2.charCodeAt(0)); code <= Math.max(c1.charCodeAt(0), c2.charCodeAt(0)); code++) {
+            const value = at(String.fromCharCode(code), row);
+            if (value === undefined && !(row - 1 === item.r && code - 65 === item.c)) waiting = true;
+            if (Number.isFinite(value)) cells.push(value);
+          }
+        }
+        const name = fn.toLowerCase();
+        const result = name === "count" ? cells.length : !cells.length ? 0 : name === "sum" ? cells.reduce((a, b) => a + b, 0)
+          : name === "avg" ? cells.reduce((a, b) => a + b, 0) / cells.length : name === "min" ? Math.min(...cells) : Math.max(...cells);
+        return `(${result})`;
+      });
+      const local = { ...scope };
+      headers.forEach((name, column) => {
+        if (!name || column === item.c) return;
+        const value = values[item.r][column];
+        if (value === undefined) { if (new RegExp(`\\b${name}\\b`).test(source)) waiting = true; }
+        else local[name] = value ?? 0;
+      });
+      for (const [ref, column, row] of source.matchAll(/\b([A-Z])(\d{1,4})\b/g)) {
+        const value = at(column, Number(row));
+        if (value === undefined) waiting = true; else local[ref] = value ?? 0;
+      }
+      if (waiting) { next.push(item); continue; }
+      try { values[item.r][item.c] = evaluateFormula(source, local); }
+      catch (error) { values[item.r][item.c] = null; errors[item.r][item.c] = error.message; }
+    }
+    if (next.length === pending.length) {
+      for (const item of next) { values[item.r][item.c] = null; errors[item.r][item.c] = `Circular: ${letter(item.c)}${item.r + 1} needs a cell that needs it`; }
+      break;
+    }
+    pending = next;
+  }
+  return { values, errors };
+}
+
 /** Facts about the note itself: its checklist and its tables' number columns. */
 export function noteFacts(root) {
   const facts = {};
@@ -1077,7 +1278,9 @@ export function noteFacts(root) {
     const headers = [...(rows.shift()?.cells ?? [])].map(cell => columnName(cell.textContent));
     headers.forEach((name, column) => {
       if (!/^[a-z_]/.test(name)) return;
-      const values = rows.map(row => cellNumber(row.cells[column]?.textContent ?? "")).filter(value => value !== null);
+      // A formula cell counts with its result (the editor puts it on the cell).
+      const values = rows.map(row => { const cell = row.cells[column]; return cell?.dataset?.value !== undefined ? cellNumber(cell.dataset.value) : cellNumber(cell?.textContent ?? ""); })
+        .filter(value => value !== null);
       if (!values.length) return;
       const total = values.reduce((sum, value) => sum + value, 0);
       Object.assign(facts, { [`${name}_sum`]: total, [`${name}_avg`]: total / values.length, [`${name}_min`]: Math.min(...values),
@@ -1101,6 +1304,33 @@ export function noteScope(root) {
   return scope;
 }
 
+/** Results that can't be computed because they need each other: each one
+ * mapped to "Circular: a → b → a". `items` are { spec } with names. */
+export function circularResults(items) {
+  const byName = new Map(items.filter(item => item.spec.name).map(item => [item.spec.name, item]));
+  const uses = item => [...new Set((item.spec.formula.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? []).filter(word => byName.has(word)))];
+  const found = new Map();
+  for (const start of items) {
+    if (!start.spec.name) continue;
+    // Depth-first along names still pending, looking for the way back.
+    const path = [start.spec.name];
+    const seen = new Set();
+    const walk = item => {
+      for (const name of uses(item)) {
+        if (name === start.spec.name) return true;
+        if (seen.has(name)) continue;
+        seen.add(name);
+        path.push(name);
+        if (walk(byName.get(name))) return true;
+        path.pop();
+      }
+      return false;
+    };
+    if (walk(start)) found.set(start, `Circular: ${[...path, start.spec.name].join(" → ")}`);
+  }
+  return found;
+}
+
 /** Recomputes every result block in `root`. Named results feed later ones,
  * in whatever order they appear; a loop or a missing name shows why. */
 export function evaluateValues(root) {
@@ -1116,9 +1346,22 @@ export function evaluateValues(root) {
         const value = evaluateFormula(item.spec.formula, scope);
         item.value = value;
         if (item.spec.name) scope[item.spec.name] = value;
-      } catch (error) { errors.set(item, error.message); next.push(item); }
+      } catch (error) {
+        // Units, percentages and dates go to Search's calculator.
+        const shared = /^Can't read|^Unexpected/.test(error.message) ? sharedCalculation(item.spec.formula, scope) : null;
+        if (shared) {
+          item.value = shared.value;
+          if (shared.date && !item.spec.format) item.spec = { ...item.spec, format: "date" };
+          else if (shared.unit && !item.spec.format && FORMAT.test(shared.unit)) item.spec = { ...item.spec, format: shared.unit };
+          if (item.spec.name) scope[item.spec.name] = shared.value;
+        } else { errors.set(item, error.message); next.push(item); }
+      }
     }
-    if (next.length === pending.length) break;
+    if (next.length === pending.length) {
+      // What's left may wait on each other: say which loop it is.
+      for (const [item, message] of circularResults(next)) errors.set(item, message);
+      break;
+    }
     pending = next;
   }
   for (const item of results) {
@@ -1134,6 +1377,8 @@ export function evaluateValues(root) {
         out.prepend(bar);
       }
       chip.removeAttribute("data-error");
+      const tone = spec.rules ? conditionTone(item.value, spec.rules, scope) : "";
+      if (tone) chip.dataset.tone = tone; else chip.removeAttribute("data-tone");
       chip.title = `${spec.formula} — click to copy`;
       chip.setAttribute("aria-label", `${spec.name ? `${spec.name}: ` : ""}${out.textContent}. Copy`);
     } else {
@@ -1141,7 +1386,8 @@ export function evaluateValues(root) {
       out.textContent = "?";
       chip.dataset.error = "true";
       const reason = errors.get(item) ?? "Can't compute";
-      chip.title = /Nothing is named/.test(reason) && spec.name && reason.includes(`“${spec.name}”`) ? "This result uses itself" : `${reason} in “${spec.formula}”`;
+      chip.removeAttribute("data-tone");
+      chip.title = reason.startsWith("Circular") ? `${reason}. Each of these needs the other.` : /Nothing is named/.test(reason) && spec.name && reason.includes(`“${spec.name}”`) ? "This result uses itself" : `${reason} in “${spec.formula}”`;
       chip.setAttribute("aria-label", `${spec.name ? `${spec.name}: ` : ""}${chip.title}`);
     }
   }
@@ -1165,7 +1411,7 @@ export function wireValues(root) {
         evaluateValues(root);
       }
       // Charts and conditional sections follow the values.
-      const figures = root.querySelectorAll("figure[data-artifact='chart'], figure[data-artifact='when']");
+      const figures = root.querySelectorAll("figure[data-artifact='chart'], figure[data-artifact='when'], figure[data-artifact='toc']");
       if (figures.length) { const scope = noteScope(root); for (const figure of figures) figure.limaCompute?.(scope); }
     } finally { root.limaRecalculating = false; }
   };

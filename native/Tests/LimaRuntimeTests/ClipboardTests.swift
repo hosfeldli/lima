@@ -78,6 +78,8 @@ struct ClipboardTests {
         #expect(ClipboardShortcutProcess.arguments(clipboard: true, extract: "cmd+shift+2", search: "cmd+space")
                 == ["clipboard-shortcut", "--clipboard", "--extract", "cmd+shift+2", "--search", "cmd+space"])
         #expect(ClipboardShortcutProcess.arguments(clipboard: false, extract: nil, search: "bogus") == ["clipboard-shortcut"])
+        #expect(ClipboardShortcutProcess.arguments(clipboard: false, extract: nil, search: nil, note: "ctrl+alt+cmd+n")
+                == ["clipboard-shortcut", "--note", "ctrl+alt+cmd+n"])
     }
 
     @Test func spotlightConflictFollowsSymbolicHotKeys() {

@@ -1,8 +1,9 @@
 /* Notes: index (organized by the bookmark tree), classic editor and canvas. */
 import { bar, bridge, call, debounce, el, errorText, hydrateEmbeds, imageCache, icon, installEmbedActions, markdown, noteEmbed, onEvent, prefs, relativeTime, setPage } from "./lib.js";
-import { COLLECTIONS, DAILY_TEMPLATE, showsNote, sortNotes } from "./notebook.sys.mjs";
+import { COLLECTIONS, DAILY_TEMPLATE, fillTemplate, lineDiff, matchesSmart, parseFilter, showsNote, sortNotes, TEMPLATES } from "./notebook.sys.mjs";
 import { confetti } from "./mascot.js";
 import { EDITOR_PREF, loadProseMirror, renderStructured, structuredEditorOn } from "./note-editor.js";
+import { renderCanvasBoard } from "./canvas.js";
 import { artifactFromBlock, CALCULATOR_TEMPLATE, evaluateFormula, linkedValues, renderers, noteFacts, noteScope, parseValueSource, valueChip, valuesInMarkdown, wireValues } from "./rich-content.js";
 
 installEmbedActions();
@@ -30,38 +31,114 @@ export function renderNotesHelp(app) {
 
 const NOTES_HELP = "Light grey blocks make a note live: change a value and everything that uses it updates. Type **@** in a note to add one, or write them yourself between double braces. Try the examples below; they're live.\n\n## Values you can change\n\n| Write | You get |\n| --- | --- |\n| `{{budget := 120}}` | A number: {{budget := 120}} |\n| `{{guests := 4 in 1..12}}` | A slider: {{guests := 4 in 1..12}} |\n| `{{vegan := yes}}` | A switch (1 on, 0 off): {{vegan := yes}} |\n| `{{size := medium in small=1, medium=1.5, large=2}}` | A choice: {{size := medium in small=1, medium=1.5, large=2}} |\n\n## Results\n\n| Write | You get |\n| --- | --- |\n| `{{budget / guests}}` | {{budget / guests}} |\n| `{{each = budget / guests as $}}` | A named result: {{each = budget / guests as $}} |\n| `{{each * size as $}}` | Uses the result above: {{each * size as $}} |\n| `{{if(vegan, 0, guests * 2) as int}}` | {{if(vegan, 0, guests * 2) as int}} eggs |\n\nAfter **as**, show a result as money (`$`, `\u20ac`, `\u00a3`), a percent (`%`), with set decimals (`0`, `0.0`, `0.00`) or with a unit (`kg`, `min`).\n\n## Formulas\n\nUse `+ - * / % ^` and parentheses, comparisons `< <= > >= == !=` (1 when true, 0 when false), `and`, `or`, `not(x)`, and `if(test, then, else)`. Functions: `round(x, digits)`, `ceil`, `floor`, `min`, `max`, `sum`, `avg`, `abs`, `sqrt`, `pow`, `clamp(x, low, high)`, `pct(part, whole)`, `log`, `ln` and `exp`, plus `pi`, `yes` and `no`.\n\n## Facts about the note\n\nEvery note offers these without writing anything:\n\n- `tasks` and `done` count its checklist: {{done}} of {{tasks}} done, {{done / tasks * 100 as %}}.\n- Each table column of numbers gives `<column>_sum`, `_avg`, `_min`, `_max` and `_count`.\n\n- [x] Try a slider\n- [ ] Add a value with @\n\n| Item | Cost |\n| --- | --- |\n| Flour | 4.50 |\n| Berries | 12.25 |\n\nThe table above adds up to {{cost_sum as $}}.\n\n## Calculators\n\nFor a block of inputs and rows, choose **Insert \u2192 Calculator**, then **Edit** it. Inputs can be numbers, sliders or switches, and rows can use any value in the note.\n\n```calculator\n{\"title\": \"Pancakes\", \"inputs\": [{\"id\": \"servings\", \"label\": \"Servings\", \"type\": \"slider\", \"value\": 4, \"min\": 1, \"max\": 12}], \"rows\": [{\"label\": \"Flour\", \"value\": \"servings * 50\", \"unit\": \"g\", \"decimals\": 0}, {\"label\": \"Eggs\", \"value\": \"ceil(servings / 2)\", \"decimals\": 0}]}\n```\n\nIf a block shows **?**, point at it to see why, for example a name that isn't defined yet.";
 
+const SMART_PREF = "notesSmartCollections";
+const smartCollections = () => { try { const list = JSON.parse(prefs.get(SMART_PREF, "[]")); return Array.isArray(list) ? list.slice(0, 12) : []; } catch { return []; } };
+
+/** Makes a note from a template (built in, or a note tagged `template`). */
+export async function noteFromTemplate(template) {
+  const markdown = fillTemplate(template.markdown, { title: template.name });
+  const note = await bridge.browser("createNote", { kind: "classic", title: template.title ?? "", markdown });
+  bridge.openTab(`about:lima?note=${encodeURIComponent(note.id)}`);
+  return note;
+}
+
+/** Your own templates: notes tagged `template`, by name. */
+async function savedTemplates() {
+  const notes = await call("notes.list").catch(() => []);
+  return notes.filter(note => !note.trashed && note.kind === "classic" && (note.tags ?? []).includes("template"))
+    .sort((a, b) => (a.title ?? "").localeCompare(b.title ?? ""));
+}
+
 export async function renderIndex(app) {
   setPage("Notebook", "note");
   let collection = "all";
+  let smart = null;
   let redraws = 0;
-  const collections = el("div", { class: "segmented notebook-collections", role: "group", "aria-label": "Notes to show" },
-    COLLECTIONS.map(([id, label]) => el("button", { type: "button", "data-collection": id, "aria-pressed": String(id === collection), onclick: () => {
-      collection = id;
-      for (const button of collections.children) button.setAttribute("aria-pressed", String(button.dataset.collection === id));
-      load();
-    } }, label)));
-  const archive = el("button", { type: "button", hidden: true, "data-collection": "archive", onclick: () => {
-    collection = "archive";
-    for (const button of collections.children) button.setAttribute("aria-pressed", String(button === archive));
+  const selected = new Set();
+  const segment = (id, label, extra = {}) => el("button", { type: "button", "data-collection": id, "aria-pressed": String(id === collection), onclick: () => choose(id, extra.rule ?? null) }, label);
+  const collections = el("div", { class: "segmented notebook-collections", role: "group", "aria-label": "Notes to show" });
+  const archive = segment("archive", "Archive");
+  archive.hidden = true;
+  function paintCollections() {
+    collections.replaceChildren(...COLLECTIONS.map(([id, label]) => segment(id, label)), archive,
+      ...smartCollections().map((entry, index) => {
+        const button = segment(`smart:${index}`, entry.name, { rule: entry.filter });
+        button.title = `${entry.filter} — right-click to remove`;
+        button.addEventListener("contextmenu", event => {
+          event.preventDefault();
+          if (!confirm(`Remove the “${entry.name}” collection? Its notes stay.`)) return;
+          prefs.set(SMART_PREF, JSON.stringify(smartCollections().filter((_, at) => at !== index)));
+          if (collection === `smart:${index}`) collection = "all";
+          paintCollections();
+          load();
+        });
+        return button;
+      }));
+    for (const button of collections.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.collection === collection));
+  }
+  function choose(id, rule) {
+    collection = id;
+    smart = rule;
+    selected.clear();
+    paintCollections();
     load();
-  } }, "Archive");
-  collections.append(archive);
+  }
   const body = el("div", { class: "page narrow" });
-  const filter = el("input", { type: "search", placeholder: "Filter notes", style: { minWidth: "220px" } });
+  const filter = el("input", { type: "search", placeholder: "Filter notes (#tag, in:Folder, edited:7d)", "aria-label": "Filter notes", style: { minWidth: "260px" } });
+  const saveFilter = el("button", { type: "button", class: "ghost", hidden: true, title: "Keep this filter as a collection", onclick: () => {
+    const name = prompt("Name this collection", filter.value.trim().slice(0, 40));
+    if (!name?.trim()) return;
+    prefs.set(SMART_PREF, JSON.stringify([...smartCollections(), { name: name.trim().slice(0, 40), filter: filter.value.trim() }]));
+    filter.value = "";
+    saveFilter.hidden = true;
+    choose(`smart:${smartCollections().length - 1}`, smartCollections().at(-1).filter);
+  } }, "Save Filter");
   const moveStatus = el("span", { class: "muted", role: "status" });
   let lastMove = null;
   let moving = false;
-  const undoMove = el("button", { type: "button", class: "ghost", hidden: true, onclick: () => undoIndexMove() }, "Undo move");
+  const undoMove = el("button", { type: "button", class: "ghost", hidden: true, onclick: () => undoIndexMove() }, "Undo");
+  const templates = el("select", { class: "ghost", "aria-label": "New note from a template", onchange: async () => {
+    const value = templates.value;
+    templates.value = "";
+    if (!value) return;
+    if (value.startsWith("note:")) {
+      const source = await call("notes.get", { id: value.slice(5) });
+      return noteFromTemplate({ name: source.title, markdown: source.markdown });
+    }
+    const template = TEMPLATES.find(entry => entry.id === value);
+    if (template) noteFromTemplate(template);
+  } }, el("option", { value: "", text: "From Template…" }));
+  savedTemplates().then(list => {
+    templates.append(...TEMPLATES.map(template => el("option", { value: template.id, text: template.interactive ? `${template.name} (interactive)` : template.name })));
+    if (list.length) templates.append(el("optgroup", { label: "Yours" }, list.map(note => el("option", { value: `note:${note.id}`, text: note.title }))));
+  });
+  // Bulk actions for the notes you ticked.
+  const bulkCount = el("span", { class: "muted" });
+  const bulkFolder = el("select", { "aria-label": "Move the selected notes to a folder", onchange: () => bulk("move", bulkFolder.value) });
+  const bulkBar = el("div", { class: "notebook-bulk", role: "toolbar", "aria-label": "Selected notes", hidden: true },
+    bulkCount, bulkFolder,
+    el("button", { type: "button", class: "ghost", onclick: () => bulk("pin") }, "Pin"),
+    el("button", { type: "button", class: "ghost", onclick: () => bulk("archive") }, "Archive"),
+    el("button", { type: "button", class: "ghost danger", onclick: () => bulk("trash") }, "Move to Trash"),
+    el("button", { type: "button", class: "ghost", onclick: () => { selected.clear(); load(); } }, "Done"));
+  // ⌘K → New Note from Template… opens here with the templates ready.
+  if (new URLSearchParams(location.search).get("templates")) requestAnimationFrame(() => { templates.focus(); try { templates.showPicker(); } catch {} });
   app.replaceChildren(
     bar("Notebook",
-      filter,
+      filter, saveFilter,
       el("button", { onclick: () => createNote("classic") }, "New Note"),
+      templates,
       el("button", { class: "ghost", onclick: () => createNote("canvas") }, "New Canvas"),
-      el("button", { class: "ghost", onclick: newFolder }, "New Folder"), moveStatus, undoMove),
+      el("button", { class: "ghost", onclick: newFolder }, "New Folder"),
+      el("button", { class: "ghost", title: "How your notes link to each other", onclick: () => bridge.openTab("about:lima?view=graph") }, "Graph"),
+      el("button", { class: "ghost", title: "Links to notes that don't exist", onclick: () => checkLinks() }, "Check Links"),
+      moveStatus, undoMove),
     el("div", { class: "prism-rule" }),
     el("div", { class: "notebook-views" }, collections),
+    bulkBar,
     body
   );
+  paintCollections();
 
   async function createNote(kind) {
     const note = await bridge.browser("createNote", { kind, title: kind === "canvas" ? "Untitled Canvas" : "" });
@@ -73,6 +150,13 @@ export async function renderIndex(app) {
     if (title) { await bridge.browser("createFolder", { title }); load(); }
   }
 
+  /** One undo for the last change made here: a move, a bulk action. */
+  function remember(label, undo) {
+    lastMove = { undo };
+    undoMove.hidden = false;
+    moveStatus.textContent = label;
+  }
+
   async function moveInIndex(noteId, destination) {
     if (moving) return;
     moving = true;
@@ -80,32 +164,93 @@ export async function renderIndex(app) {
       const before = await bridge.browser("noteLocation", { noteId });
       if (!before || before.guid === destination) return;
       await bridge.browser("moveNote", { noteId, folderGuid: destination, expectedGuid: before.guid });
-      lastMove = { noteId, before: before.guid, after: destination };
-      undoMove.hidden = false;
-      moveStatus.textContent = "Note moved";
+      remember("Note moved", () => bridge.browser("moveNote", { noteId, folderGuid: before.guid, expectedGuid: destination }));
       load();
     } catch (error) { moveStatus.textContent = errorText(error); }
     finally { moving = false; }
+  }
+
+  async function moveFolder(guid, parentGuid) {
+    try {
+      const before = await bridge.browser("moveFolder", { guid, parentGuid });
+      remember("Folder moved", () => bridge.browser("moveFolder", { guid, parentGuid: before.parentGuid }));
+      load();
+    } catch (error) { moveStatus.textContent = errorText(error); }
   }
 
   async function undoIndexMove() {
     if (!lastMove || moving) return;
     moving = true;
     try {
-      const { noteId, before, after } = lastMove;
-      await bridge.browser("moveNote", { noteId, folderGuid: before, expectedGuid: after });
+      await lastMove.undo();
       lastMove = null;
       undoMove.hidden = true;
-      moveStatus.textContent = "Note move undone";
+      moveStatus.textContent = "Undone";
       load();
     } catch (error) { moveStatus.textContent = errorText(error); }
     finally { moving = false; }
+  }
+
+  async function bulk(action, value) {
+    const ids = [...selected];
+    if (!ids.length) return;
+    const undo = [];
+    try {
+      for (const noteId of ids) {
+        if (action === "move" && value) {
+          const before = await bridge.browser("noteLocation", { noteId });
+          if (!before || before.guid === value) continue;
+          await bridge.browser("moveNote", { noteId, folderGuid: value, expectedGuid: before.guid });
+          undo.push(() => bridge.browser("moveNote", { noteId, folderGuid: before.guid, expectedGuid: value }));
+        } else if (action === "archive") {
+          await bridge.browser("archiveNote", { noteId });
+          undo.push(() => bridge.browser("unarchiveNote", { noteId }));
+        } else if (action === "trash") {
+          await bridge.browser("trashNote", { noteId });
+          undo.push(() => bridge.browser("restoreNote", { noteId }));
+        } else if (action === "pin") {
+          await call("notes.apply", { id: noteId, edits: [{ setPinned: { _0: true } }], author: "user" });
+          undo.push(() => call("notes.apply", { id: noteId, edits: [{ setPinned: { _0: false } }], author: "user" }));
+        }
+      }
+      const words = { move: "moved", archive: "archived", trash: "moved to the trash", pin: "pinned" }[action];
+      remember(`${undo.length} ${undo.length === 1 ? "note" : "notes"} ${words}`, async () => { for (const step of undo.reverse()) await step(); });
+    } catch (error) { moveStatus.textContent = errorText(error); }
+    selected.clear();
+    load();
   }
 
   /** A change to one note, then a redraw; a failure is said, not lost. */
   async function change(run) {
     try { await run(); moveStatus.textContent = ""; } catch (error) { moveStatus.textContent = errorText(error); }
     load();
+  }
+
+  async function checkLinks() {
+    let broken = [];
+    try { broken = await call("notes.brokenLinks", {}); } catch (error) { moveStatus.textContent = errorText(error); return; }
+    const list = el("ul", { class: "list" });
+    const section = el("section", { class: "folder broken-links" }, el("h3", {}, "Links to missing notes", el("span", { class: "count", text: String(broken.length) })), list);
+    if (!broken.length) list.append(el("li", { class: "muted", text: "Every [[link]] names a note that exists." }));
+    for (const item of broken) {
+      list.append(el("li", {},
+        el("span", { class: "grow" }, el("strong", { text: `[[${item.target}]]` }), " in ",
+          el("a", { href: "#", text: item.noteTitle || "Untitled", onclick: event => { event.preventDefault(); bridge.openTab(`about:lima?note=${encodeURIComponent(item.noteId)}`); } })),
+        item.suggestion ? el("button", { type: "button", class: "ghost", onclick: async () => {
+          const note = await call("notes.get", { id: item.noteId });
+          const markdown = retargetLink(note.markdown, item.target, item.suggestion);
+          await call("notes.apply", { id: note.id, baseRevision: note.revision, author: "user", edits: [{ setMarkdown: { _0: markdown } }] });
+          moveStatus.textContent = `Now links to “${item.suggestion}”`;
+          checkLinks();
+        } }, `Link to “${item.suggestion}”`) : null,
+        el("button", { type: "button", class: "ghost", onclick: async () => {
+          const made = await bridge.browser("createNote", { kind: "classic", title: item.target });
+          bridge.openTab(`about:lima?note=${encodeURIComponent(made.id)}`);
+          checkLinks();
+        } }, "Create Note")));
+    }
+    body.querySelector(".broken-links")?.remove();
+    body.prepend(section);
   }
 
   async function load() {
@@ -115,37 +260,69 @@ export async function renderIndex(app) {
       if (redraw !== redraws) return;
       archive.hidden = collection !== "archive" && !notes.some(note => note.archived) && !tree.folders.some(folder => folder.archived && folder.notes.length);
       const byId = new Map(notes.map(n => [n.id, n]));
-      const q = filter.value.trim().toLowerCase();
+      const typed = parseFilter(filter.value);
+      const rule = smart ? { ...parseFilter(smart), ...typed, query: [parseFilter(smart).query, typed.query].filter(Boolean).join(" ") || undefined } : typed;
+      const q = (rule.query ?? "").toLowerCase();
+      saveFilter.hidden = !filter.value.trim();
       // Full text: notes whose content matches, from Lima's search index.
       const found = q ? new Set((await call("search.query", { query: q, limit: 200 }).catch(() => ({ results: [] }))).results
         .filter(result => result.source === "note").map(result => result.action?.payload?.id)) : null;
       if (redraw !== redraws) return;
-      const match = n => !q || n.title.toLowerCase().includes(q) || (byId.get(n.id)?.excerpt ?? "").toLowerCase().includes(q) || found.has(n.id);
+      const structured = rule.tag || rule.folder || rule.days || rule.pinned || rule.favorite;
+      const match = (n, folderPath) => {
+        const summary = byId.get(n.id);
+        if (structured && !matchesSmart({ ...rule, query: "" }, { summary, folderPath, tags: summary?.tags ?? [] })) return false;
+        return !q || n.title.toLowerCase().includes(q) || (summary?.excerpt ?? "").toLowerCase().includes(q) || found.has(n.id);
+      };
       const content = [];
       const narrowed = collection !== "all" && collection !== "folders";
-      for (const folder of tree.folders) {
-        if (collection === "folders" && folder.guid === tree.defaultGuid) continue;
-        if (q && folder.archived && collection !== "archive") continue;
+      const listCollection = collection.startsWith("smart:") ? "all" : collection;
+      const folderChoices = tree.folders.filter(folder => !folder.archived).sort((a, b) => (a.path ?? "").localeCompare(b.path ?? ""));
+      bulkFolder.replaceChildren(el("option", { value: "", text: "Move to…" }), ...folderChoices.map(folder => el("option", { value: folder.guid, text: folder.path ?? folder.title })));
+      // Folders in path order, so a folder's folders sit under it.
+      const ordered = [...tree.folders].sort((a, b) => (a.guid === tree.defaultGuid ? -1 : b.guid === tree.defaultGuid ? 1 : (a.path ?? "").localeCompare(b.path ?? "")));
+      for (const folder of ordered) {
+        if (listCollection === "folders" && folder.guid === tree.defaultGuid) continue;
+        if (listCollection === "inbox" && folder.guid !== tree.defaultGuid) continue;
+        if ((q || structured) && folder.archived && collection !== "archive") continue;
+        const folderPath = (folder.path ?? "").replace(/^Notes \/ ?/, "").replace(/ \/ /g, "/");
         // A folder whose name matches shows all of its notes.
-        const named = q && folder.title.toLowerCase().includes(q) ? folder.notes : folder.notes.filter(match);
-        const rows = sortNotes(named.filter(entry => showsNote({ collection, summary: byId.get(entry.id),
+        const named = q && !structured && folder.title.toLowerCase().includes(q) ? folder.notes : folder.notes.filter(entry => match(entry, folderPath));
+        const rows = sortNotes(named.filter(entry => showsNote({ collection: listCollection, summary: byId.get(entry.id),
           folder: { archived: folder.archived, isDefault: folder.guid === tree.defaultGuid } }))
-          .map(entry => ({ ...entry, modifiedAt: byId.get(entry.id)?.modifiedAt, pinned: byId.get(entry.id)?.pinned })), { collection });
+          .map(entry => ({ ...entry, modifiedAt: byId.get(entry.id)?.modifiedAt, pinned: byId.get(entry.id)?.pinned })), { collection: listCollection });
         // An empty folder is somewhere to put notes, except in a narrower view.
-        if (!rows.length && (q || narrowed || folder.archived)) continue;
+        if (!rows.length && (q || structured || narrowed || folder.archived)) continue;
         const list = el("ul", { class: "list" });
         for (const entry of rows) {
           const summary = byId.get(entry.id);
+          const tick = el("input", { type: "checkbox", class: "note-select", "aria-label": `Select ${entry.title || "Untitled"}`, checked: selected.has(entry.id),
+            onclick: event => event.stopPropagation(),
+            onchange: () => { if (tick.checked) selected.add(entry.id); else selected.delete(entry.id); paintBulk(); } });
           list.append(el("li", {
-            class: "clickable", draggable: "true",
-            ondragstart: e => e.dataTransfer.setData("text/lima-note", entry.id),
-            onclick: () => bridge.openTab(`about:lima?note=${encodeURIComponent(entry.id)}`),
+            class: `clickable${selected.has(entry.id) ? " selected" : ""}`, draggable: "true",
+            ondragstart: e => {
+              const ids = selected.has(entry.id) ? [...selected] : [entry.id];
+              e.dataTransfer.setData("text/lima-note", ids.join(","));
+            },
+            onclick: event => {
+              // ⌘-click picks notes for a bulk action.
+              if (event.metaKey || event.shiftKey) { event.preventDefault(); tick.checked = !tick.checked; tick.dispatchEvent(new Event("change")); return; }
+              bridge.openTab(`about:lima?note=${encodeURIComponent(entry.id)}`);
+            },
           },
-            el("img", { src: "resource://lima-ui/icons/note.svg", width: 16, height: 16, alt: "" }),
+            tick,
+            el("img", { src: `resource://lima-ui/icons/${summary?.secured ? "lock" : "note"}.svg`, width: 16, height: 16, alt: summary?.secured ? "Locked" : "" }),
             el("span", { class: "grow" }, el("strong", { text: entry.title || "Untitled" }), " ",
-              el("span", { class: "muted", text: summary ? plain(summary.excerpt).slice(0, 90) : "(content unavailable)" })),
+              el("span", { class: "muted", text: summary?.secured ? "Locked" : summary ? plain(summary.excerpt).slice(0, 90) : "(content unavailable)" }),
+              ...(summary?.tags ?? []).filter(tag => !["daily", "research"].includes(tag)).slice(0, 4).map(tag => el("button", { type: "button", class: "note-tag-chip",
+                onclick: event => { event.stopPropagation(); filter.value = `#${tag}`; load(); } }, `#${tag}`))),
             summary?.kind === "canvas" ? el("span", { class: "badge", text: "canvas" }) : null,
             summary ? el("span", { class: "muted", text: relativeTime(summary.modifiedAt) }) : null,
+            el("button", { class: "ghost icon-only", "aria-pressed": String(!!summary?.pinned), title: summary?.pinned ? "Unpin" : "Pin to the top", "aria-label": summary?.pinned ? "Unpin" : "Pin to the top", onclick: e => {
+              e.stopPropagation();
+              change(() => call("notes.apply", { id: entry.id, edits: [{ setPinned: { _0: !summary?.pinned } }], author: "user" }));
+            } }, icon("pin")),
             el("button", { class: "ghost", "aria-pressed": String(!!summary?.favorite), title: "Favorite", onclick: e => {
               e.stopPropagation();
               change(() => call("notes.apply", { id: entry.id, edits: [{ setFavorite: { _0: !summary?.favorite } }], author: "user" }));
@@ -153,35 +330,58 @@ export async function renderIndex(app) {
             el("button", { class: "ghost danger icon-only", title: "Move to trash", "aria-label": "Move to trash", onclick: async e => {
               e.stopPropagation();
               await bridge.browser("trashNote", { noteId: entry.id });
+              remember("Moved to the trash", () => bridge.browser("restoreNote", { noteId: entry.id }));
               load();
             } }, icon("trash"))));
         }
         if (!rows.length) list.append(el("li", { class: "muted", text: "No notes. Drag a note here." }));
+        const depth = folder.guid === tree.defaultGuid ? 0 : Math.max(0, (folder.path ?? "").split(" / ").length - 2);
+        const heading = el("h3", { draggable: folder.guid === tree.defaultGuid || folder.archived ? null : "true",
+          ondragstart: event => event.dataTransfer.setData("text/lima-folder", folder.guid) },
+          folder.guid === tree.defaultGuid ? "Inbox" : folder.title, el("span", { class: "count", text: String(rows.length) }));
         content.push(el("section", {
-          class: "folder",
+          class: "folder", style: depth ? { marginInlineStart: `${depth * 20}px` } : null,
           ondragover: e => e.preventDefault(),
           ondrop: async e => {
-            const id = e.dataTransfer.getData("text/lima-note");
-            if (id) { e.preventDefault(); moveInIndex(id, folder.guid); }
+            const ids = e.dataTransfer.getData("text/lima-note");
+            const moved = e.dataTransfer.getData("text/lima-folder");
+            if (ids) {
+              e.preventDefault();
+              const list = ids.split(",").filter(Boolean);
+              if (list.length === 1) moveInIndex(list[0], folder.guid);
+              else { selected.clear(); list.forEach(id => selected.add(id)); bulk("move", folder.guid); }
+            } else if (moved && moved !== folder.guid) { e.preventDefault(); moveFolder(moved, folder.guid); }
           },
-        }, el("h3", {}, folder.title, el("span", { class: "count", text: String(rows.length) })), list));
+        }, heading, list));
       }
-      const trashed = collection === "trash" ? notes.filter(n => n.trashed && match(n)) : [];
-      if (trashed.length) {
-        content.push(el("section", { class: "folder" }, el("h3", { text: "Trash" }), el("ul", { class: "list" },
-          trashed.map(n => el("li", {},
+      const trashed = collection === "trash" ? notes.filter(n => n.trashed && match(n, "")) : [];
+      if (collection === "trash") {
+        content.push(el("section", { class: "folder" }, el("h3", {}, "Trash",
+          trashed.length ? el("button", { type: "button", class: "ghost danger", style: { marginInlineStart: "auto" }, onclick: async () => {
+            if (!confirm(`Permanently delete ${trashed.length} ${trashed.length === 1 ? "note" : "notes"} in the trash? This can't be undone.`)) return;
+            for (const n of trashed) await call("notes.purge", { id: n.id }).catch(() => {});
+            load();
+          } }, "Empty Trash") : null),
+          el("ul", { class: "list" }, trashed.length ? trashed.map(n => el("li", {},
             el("span", { class: "grow muted", text: n.title }),
+            el("span", { class: "muted", text: `trashed ${relativeTime(n.modifiedAt)}` }),
             el("button", { onclick: async () => { await bridge.browser("restoreNote", { noteId: n.id }); load(); } }, "Restore"),
             el("button", { class: "danger", onclick: async () => {
               if (confirm(`Permanently delete “${n.title}”? This cannot be undone.`)) { await call("notes.purge", { id: n.id }); load(); }
-            } }, "Delete forever"))))));
+            } }, "Delete forever"))) : [el("li", { class: "muted", text: "The trash is empty." })])));
       }
-      if (!content.length) content.push(el("p", { class: "muted", text: q ? "No notes match." : "No notes here yet." }));
-      body.replaceChildren(...content);
+      if (!content.length) content.push(el("p", { class: "muted", text: q || structured ? "No notes match." : "No notes here yet." }));
+      const broken = body.querySelector(".broken-links");
+      body.replaceChildren(...(broken ? [broken] : []), ...content);
+      paintBulk();
     } catch (error) {
       if (redraw !== redraws) return;
       body.replaceChildren(el("p", { class: "error", text: errorText(error) }));
     }
+  }
+  function paintBulk() {
+    bulkBar.hidden = !selected.size;
+    bulkCount.textContent = `${selected.size} selected`;
   }
 
   let filterTimer;
@@ -192,11 +392,22 @@ export async function renderIndex(app) {
       event.preventDefault();
       undoIndexMove();
     }
+    if (event.key === "Escape" && selected.size) { selected.clear(); load(); }
   };
   document.addEventListener("keydown", keydown);
   const off = onEvent(m => { if (["notes.changed", "notes.deleted", "notes.bookmarks"].includes(m.event)) load(); });
   window.addEventListener("pagehide", () => { off(); document.removeEventListener("keydown", keydown); }, { once: true });
   load();
+}
+
+/** `[[old]]` → `[[new]]` outside code (the runtime's NoteRelations.retarget). */
+export function retargetLink(markdown, from, to) {
+  const pattern = new RegExp(`\\[\\[\\s*${from.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\]\\]`, "gi");
+  let fence = false;
+  return String(markdown).split("\n").map(line => {
+    if (/^\s*```/.test(line)) { fence = !fence; return line; }
+    return fence ? line : line.replace(pattern, () => `[[${to}]]`);
+  }).join("\n");
 }
 
 // MARK: Note tab
@@ -227,6 +438,15 @@ export async function renderNote(app, id) {
     return;
   }
   if (note.kind === "canvas") return (note.tags ?? []).includes("research") ? renderResearch(app, note) : renderCanvas(app, note);
+  // A locked note opens with Touch ID or your Mac's password.
+  if (note.secured) {
+    const opened = await lockedNote(app, note);
+    if (!opened) return;
+    note = opened;
+    await loadProseMirror();
+    return renderStructured(app, note, { placement, trashedNotice, relatedSection, backlinksSection, attachments: attachmentURL, dateLine, KINDS,
+      valueProblem, encodeImage, downloadExport, shareNote, renderNote });
+  }
   if (structured) {
     try {
       return await renderStructured(app, note, { placement, trashedNotice, relatedSection, backlinksSection, attachments: attachmentURL, dateLine, KINDS,
@@ -241,6 +461,25 @@ export async function renderNote(app, id) {
     }
   }
   return renderClassic(app, note);
+}
+
+/** The lock screen of a locked note; resolves with the note once opened. */
+function lockedNote(app, note) {
+  setPage(note.title || "Locked note", "lock");
+  return new Promise(resolve => {
+    const status = el("p", { class: "muted", role: "status" });
+    const open = el("button", { class: "primary", onclick: async () => {
+      open.disabled = true;
+      status.textContent = "Waiting for Touch ID or your password…";
+      try { resolve(await call("notes.open", { id: note.id })); }
+      catch (error) { status.textContent = /stayed locked/.test(errorText(error)) ? "The note stayed locked." : errorText(error); open.disabled = false; }
+    } }, "Open with Touch ID or Password");
+    app.replaceChildren(el("div", { class: "page narrow note-locked" },
+      el("div", { class: "note-locked-card" }, icon("lock"), el("h1", { text: note.title || "Locked note" }),
+        el("p", { class: "muted", text: "This note is locked. Its text is encrypted with its own key and stays out of search and connected apps." }),
+        open, status)));
+    open.focus();
+  });
 }
 
 function trashedNotice(note, rerender) {
@@ -390,7 +629,9 @@ function downloadExport(heading, format, { markdown, body }) {
   else if (format === "txt") blob = new Blob([`${heading || "Untitled"}\n\n${body.innerText}\n`], { type: "text/plain" });
   else {
     const copy = body.cloneNode(true);
-    for (const node of copy.querySelectorAll(".artifact-actions, .artifact-menu, button.note-value-button, .resize")) node.remove();
+    // Controls stay behind; table formulas export their results.
+    for (const node of copy.querySelectorAll(".artifact-actions, .artifact-menu, button.note-value-button, .resize, .fold-toggle, .code-tools, .cell-formula-source, .block-handle")) node.remove();
+    for (const node of copy.querySelectorAll(".folded-away")) node.classList.remove("folded-away");
     for (const input of copy.querySelectorAll("input, select, textarea")) {
       const value = input.type === "checkbox" ? (input.checked ? "☑" : "☐") : input.localName === "select" ? input.selectedOptions?.[0]?.textContent ?? "" : input.value;
       input.replaceWith(document.createTextNode(value));
@@ -1451,214 +1692,8 @@ function styleConnector(line, connection) {
   if (arrow === "both") line.setAttribute("marker-start", "url(#lima-arrow-start)");
 }
 
-async function renderCanvas(app, note) {
-  let selected = null;
-  let connectFrom = null;
-  const status = el("span", { class: "muted", text: "" });
-  const surface = el("div", { class: "canvas-surface" });
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("class", "canvas-svg");
-  const wrap = el("div", { class: "canvas-wrap", tabindex: "0" }, surface);
-  const title = el("input", { class: "note-title", value: note.title, style: { padding: "10px 16px 4px", fontSize: "18px" } });
-
-  let archived = false;
-  const archive = el("button", { class: "ghost", onclick: () =>
-    organization.change(() => bridge.browser(archived ? "unarchiveNote" : "archiveNote", { noteId: note.id })) }, "Archive");
-  const organization = placement(note.id, status, location => {
-    archived = location.archived;
-    archive.textContent = archived ? "Restore from archive" : "Archive";
-  });
-  if (!note.trashedAt) organization.node.append(archive);
-
-  setPage(note.title || "Untitled Canvas", "canvas");
-  app.replaceChildren(
-    bar("",
-      el("button", { onclick: () => add("text") }, "+ Text"),
-      el("button", { onclick: () => add("code") }, "+ Code"),
-      el("button", { onclick: () => add("flow") }, "+ Node"),
-      el("button", { onclick: addEmbed }, "+ Embed"),
-      el("button", { onclick: () => { connectFrom = selected; status.textContent = selected ? "Click another block to connect" : "Select a block first"; } }, "Connect"),
-      el("button", { onclick: diagram }, "Diagram from text"),
-      el("button", { onclick: cleanup }, "Clean up layout"),
-      status,
-      el("button", { class: "ghost", onclick: () => history("notes.undo") }, "Undo"),
-      el("button", { class: "ghost", onclick: () => history("notes.redo") }, "Redo")),
-    trashedNotice(note, () => renderNote(app, note.id)) ?? "",
-    title,
-    organization.node,
-    wrap
-  );
-
-  async function apply(edits, label) {
-    if (!edits.length) return;
-    try {
-      note = await call("notes.apply", { id: note.id, edits, author: "user" });
-      organization.noteEdited();
-      status.textContent = label ?? "";
-      draw();
-    } catch (error) {
-      status.textContent = errorText(error);
-    }
-  }
-
-  async function history(method) {
-    try { note = await call(method, { id: note.id, author: "user" }); draw(); status.textContent = ""; }
-    catch (error) { status.textContent = errorText(error); }
-  }
-
-  function nextPosition() {
-    const bottom = note.blocks.reduce((max, b) => Math.max(max, b.y + b.height), 0);
-    return { x: 48 + wrap.scrollLeft, y: Math.max(48, bottom + 24) };
-  }
-
-  function add(type) {
-    const { x, y } = nextPosition();
-    const block = {
-      id: crypto.randomUUID(), type, x, y, width: type === "flow" ? 200 : 260, height: type === "flow" ? 72 : 140, z: note.blocks.length,
-      content: type === "code" ? "// code" : type === "flow" ? "Step" : "Text",
-    };
-    apply([{ addBlock: { _0: block } }]);
-  }
-
-  function addEmbed() {
-    const value = window.prompt("Paste an HTTPS or local preview URL");
-    if (!value) return;
-    const card = noteEmbed(value.trim());
-    if (!card) { status.textContent = "Enter an HTTPS or local preview URL."; return; }
-    const { x, y } = nextPosition();
-    const block = { id: crypto.randomUUID(), type: "text", x, y, width: 520, height: 420, z: note.blocks.length,
-      content: "::embed " + card.dataset.noteEmbed };
-    apply([{ addBlock: { _0: block } }]);
-  }
-
-  async function diagram() {
-    const spec = prompt("Describe the flow, one chain per line (e.g. Idea -> Plan -> Ship)");
-    if (!spec) return;
-    const edits = await call("notes.generateDiagram", { id: note.id, spec });
-    apply(edits, `Added ${edits.filter(e => e.addBlock).length} nodes`);
-  }
-
-  async function cleanup() {
-    const report = await call("notes.cleanupLayout", { id: note.id });
-    const summary = `${report.overlaps.length} overlaps, ${report.duplicates.length} duplicates, ${report.misaligned.length} off-grid, ${report.disconnected.length} disconnected`;
-    if (!report.edits.length) { status.textContent = `Layout is clean (${summary})`; return; }
-    if (confirm(`Clean up: ${summary}.\nMove ${report.edits.length} blocks? (Undo restores the layout.)`)) apply(report.edits, "Cleaned up");
-  }
-
-  function draw() {
-    surface.replaceChildren(svg);
-    svg.replaceChildren();
-    connectorMarkers(svg);
-    const byId = new Map(note.blocks.map(b => [b.id, b]));
-    for (const c of note.connections) {
-      const a = byId.get(c.from), b = byId.get(c.to);
-      if (!a || !b) continue;
-      const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
-      const [[x1, y1], [x2, y2]] = [edgePoint(a, b), edgePoint(b, a)];
-      line.setAttribute("x1", x1); line.setAttribute("y1", y1);
-      line.setAttribute("x2", x2); line.setAttribute("y2", y2);
-      line.setAttribute("class", "canvas-link");
-      styleConnector(line, c);
-      svg.append(line);
-      if (c.label) {
-        const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
-        text.setAttribute("x", (a.x + b.x + a.width / 2 + b.width / 2) / 2);
-        text.setAttribute("y", (a.y + b.y + a.height / 2 + b.height / 2) / 2 - 6);
-        text.setAttribute("fill", "currentColor"); text.setAttribute("font-size", "12"); text.setAttribute("text-anchor", "middle");
-        text.textContent = c.label;
-        svg.append(text);
-      }
-    }
-    for (const block of [...note.blocks].sort((a, b) => a.z - b.z)) surface.append(blockNode(block));
-  }
-
-  function blockNode(block) {
-    const node = el("div", {
-      class: `block ${block.type}${selected === block.id ? " selected" : ""}`,
-      style: { left: `${block.x}px`, top: `${block.y}px`, width: `${block.width}px`, height: `${block.height}px` },
-      tabindex: "0", "data-id": block.id,
-    });
-    styleBlock(node, block);
-    node.append(...blockContent(block));
-    const handle = el("div", { class: "resize" });
-    node.append(handle);
-    node.addEventListener("lima-embed-remove", () => {
-      apply([{ removeBlock: { id: block.id } }], "Deleted");
-      if (selected === block.id) selected = null;
-    });
-
-    node.addEventListener("pointerdown", event => {
-      // The embed's own controls and player stay usable; the rest of the card drags and selects the block.
-      if (event.button !== 0 || node.isContentEditable || event.target.closest(".note-embed button, .note-embed iframe")) return;
-      if (connectFrom && connectFrom !== block.id) {
-        apply([{ connect: { _0: { id: crypto.randomUUID(), from: connectFrom, to: block.id } } }], "Connected");
-        connectFrom = null;
-        return;
-      }
-      selected = block.id;
-      for (const other of surface.querySelectorAll(".block.selected")) other.classList.remove("selected");
-      node.classList.add("selected");
-      const resizing = event.target === handle;
-      const start = { x: event.clientX, y: event.clientY, bx: block.x, by: block.y, bw: block.width, bh: block.height };
-      node.setPointerCapture(event.pointerId);
-      const move = e => {
-        const dx = e.clientX - start.x, dy = e.clientY - start.y;
-        if (resizing) { node.style.width = `${Math.max(40, start.bw + dx)}px`; node.style.height = `${Math.max(30, start.bh + dy)}px`; }
-        else { node.style.left = `${Math.max(0, start.bx + dx)}px`; node.style.top = `${Math.max(0, start.by + dy)}px`; }
-      };
-      const clear = () => {
-        node.removeEventListener("pointermove", move);
-        node.removeEventListener("pointerup", up);
-        node.removeEventListener("pointercancel", cancel);
-      };
-      const cancel = () => { clear(); draw(); };
-      const up = e => {
-        clear();
-        const dx = e.clientX - start.x, dy = e.clientY - start.y;
-        if (Math.abs(dx) + Math.abs(dy) < 2) return;
-        const x = resizing ? block.x : Math.max(0, start.bx + dx), y = resizing ? block.y : Math.max(0, start.by + dy);
-        const w = resizing ? Math.max(40, start.bw + dx) : block.width, h = resizing ? Math.max(30, start.bh + dy) : block.height;
-        apply([{ moveBlock: { id: block.id, x, y, width: w, height: h } }]);
-      };
-      node.addEventListener("pointermove", move);
-      node.addEventListener("pointerup", up);
-      node.addEventListener("pointercancel", cancel);
-    });
-    node.addEventListener("dblclick", event => {
-      if (block.type === "image" || block.type === "card" || event.target.closest(".note-embed")) return;
-      node.contentEditable = "true";
-      node.textContent = block.content;
-      node.focus();
-      node.addEventListener("blur", () => {
-        node.contentEditable = "false";
-        const content = node.innerText;
-        if (content !== block.content) apply([{ updateBlockContent: { id: block.id, content } }]);
-        else draw();
-      }, { once: true });
-    });
-    return node;
-  }
-
-  wrap.addEventListener("keydown", e => {
-    if (document.activeElement?.isContentEditable || e.target === title) return;
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
-      e.preventDefault();
-      if (e.shiftKey || !organization.undo(true)) history(e.shiftKey ? "notes.redo" : "notes.undo");
-    }
-    if ((e.key === "Backspace" || e.key === "Delete") && selected) { e.preventDefault(); apply([{ removeBlock: { id: selected } }], "Deleted"); selected = null; }
-  });
-  const saveTitle = debounce(() => apply([{ setTitle: { _0: title.value || "Untitled Canvas" } }]), 500);
-  title.addEventListener("input", saveTitle);
-  const unsubscribe = onEvent(message => {
-    if (message.event === "notes.changed" && message.data.id === note.id && message.data.revision > note.revision) {
-      note = message.data;
-      setPage(note.title, "canvas");
-      if (document.activeElement !== title) title.value = note.title;
-      if (!document.activeElement?.isContentEditable) draw();
-    }
-  });
-  window.addEventListener("pagehide", unsubscribe, { once: true });
-  draw();
+function renderCanvas(app, note) {
+  return renderCanvasBoard(app, note, { placement, trashedNotice, renderNote, styleBlock, blockContent, connectorMarkers, edgePoint, styleConnector });
 }
 
 // MARK: Research board
@@ -2026,11 +2061,26 @@ export function notesSettings({ advancedOpen = false } = {}) {
     placeholder: DAILY_TEMPLATE });
   template.value = prefs.get(DAILY_TEMPLATE_PREF, "") || DAILY_TEMPLATE;
   template.addEventListener("input", debounce(() => prefs.set(DAILY_TEMPLATE_PREF, template.value === DAILY_TEMPLATE ? "" : template.value), 300));
+  // Where ⌥⌘N's note opens. Older profiles keep what the beside-the-page switch said.
+  const place = el("select", { "aria-label": "Quick Note opens", onchange: () => prefs.set("notesQuickNotePlace", place.value) },
+    [["beside", "Beside the page"], ["window", "In a small floating window"], ["tab", "In its own tab"]].map(([value, text]) => el("option", { value, text })));
+  place.value = prefs.get("notesQuickNotePlace", "") || (prefs.get(QUICK_NOTE_BESIDE_PREF, "on") === "off" ? "tab" : "beside");
+  // Quick Note from any app: off until you choose keys.
+  const anywhere = el("select", { "aria-label": "Quick Note shortcut in any app" },
+    [["", "Off"], ["ctrl+alt+cmd+n", "⌃⌥⌘N"], ["ctrl+cmd+n", "⌃⌘N"], ["alt+shift+cmd+n", "⌥⇧⌘N"]].map(([value, text]) => el("option", { value, text })));
+  const anywhereStatus = el("p", { class: "muted", role: "status" });
+  const paintAnywhere = () => call("shortcuts.status", {}).then(state => {
+    const entry = state?.quickNote;
+    anywhereStatus.textContent = !entry?.shortcut ? "Off. Lima never takes you away from another app unless you press a Lima shortcut."
+      : entry.registered ? "Press it in any app: Lima comes forward with a new note ready." : "macOS didn't let Lima use those keys. Another app may use them; choose others.";
+  }).catch(() => {});
+  anywhere.addEventListener("change", () => call("shortcuts.quickNote", { value: anywhere.value }).then(paintAnywhere).catch(error => { anywhereStatus.textContent = errorText(error); }));
+  call("shortcuts.quickNote", {}).then(value => { anywhere.value = typeof value === "string" ? value : ""; paintAnywhere(); }).catch(() => {});
   return [
     card("Notebook", link("Open Notebook", "about:lima?view=notes"), link("Note editing help", "about:lima?view=notes-help"),
-      toggle("Open Quick Notes beside the page", prefs.get(QUICK_NOTE_BESIDE_PREF, "on") !== "off",
-        value => prefs.set(QUICK_NOTE_BESIDE_PREF, value ? "on" : "off")),
-      el("p", { class: "muted", text: "⌥⌘N opens a new note in a split next to the web page you're reading. ⌘W closes just the note." })),
+      el("label", { class: "row" }, "Quick Note (⌥⌘N) opens", place),
+      el("p", { class: "muted", text: "Beside the page opens the note in a split next to the web page you're reading; ⌘W closes just the note. The floating window stays above other apps until you close it." }),
+      el("label", { class: "row" }, "Quick Note from any app", anywhere), anywhereStatus),
     el("details", { open: advancedOpen }, el("summary", { text: "Advanced" }),
       card("Today's note",
         el("p", { class: "muted", text: "“Open Today's Note” in ⌘K starts each day's note from this. {date}, {weekday} and {time} are filled in." }),
@@ -2111,6 +2161,96 @@ function relatedSection(note) {
   const off = onEvent(message => { if (message.event === "notes.relationsChanged" || (message.event === "notes.changed" && message.data?.id !== note.id)) load(); });
   window.addEventListener("pagehide", off, { once: true });
   return section;
+}
+
+/** The whole Notebook's links: notes as dots sized by their links, laid
+ * out the same way every time (a few hundred steps of a seeded force
+ * layout), and a filter that dims the rest. */
+export async function renderNotebookGraph(app) {
+  setPage("Notebook Graph", "note");
+  let graph;
+  try { graph = await call("notes.graph", {}); } catch (error) { app.replaceChildren(el("p", { class: "error", text: errorText(error) })); return; }
+  const width = Math.max(720, innerWidth - 48), height = Math.max(480, innerHeight - 160);
+  const positions = graphLayout(graph.nodes, graph.edges, width, height);
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.setAttribute("class", "note-graph notebook-graph");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", `${graph.nodes.length} linked notes`);
+  const lines = graph.edges.map(edge => {
+    const a = positions.get(edge.from), b = positions.get(edge.to);
+    const line = document.createElementNS(NS, "line");
+    for (const [key, value] of Object.entries({ x1: a.x, y1: a.y, x2: b.x, y2: b.y })) line.setAttribute(key, value);
+    line.setAttribute("class", "note-graph-edge");
+    line.dataset.from = edge.from;
+    line.dataset.to = edge.to;
+    svg.append(line);
+    return line;
+  });
+  const nodes = el("div", { class: "note-graph-nodes" });
+  const buttons = graph.nodes.map(node => {
+    const at = positions.get(node.id);
+    const button = el("button", { type: "button", class: "note-graph-node", "data-id": node.id,
+      style: { left: `${(at.x / width) * 100}%`, top: `${(at.y / height) * 100}%`, fontSize: `${Math.min(15, 11 + node.links)}px` },
+      title: `${node.title} · ${node.links} ${node.links === 1 ? "link" : "links"}`,
+      onclick: () => bridge.openTab(`about:lima?note=${encodeURIComponent(node.id)}`) }, node.title || "Untitled");
+    nodes.append(button);
+    return button;
+  });
+  const filter = el("input", { type: "search", placeholder: "Find a note", "aria-label": "Find a note in the graph" });
+  filter.addEventListener("input", () => {
+    const query = filter.value.trim().toLowerCase();
+    const hits = new Set(graph.nodes.filter(node => query && (node.title ?? "").toLowerCase().includes(query)).map(node => node.id));
+    for (const button of buttons) button.classList.toggle("dimmed", !!query && !hits.has(button.dataset.id));
+    for (const line of lines) line.classList.toggle("dimmed", !!query && !hits.has(line.dataset.from) && !hits.has(line.dataset.to));
+  });
+  app.replaceChildren(bar("Notebook Graph", filter,
+      el("span", { class: "muted", text: graph.nodes.length ? `${graph.nodes.length} linked notes · ${graph.edges.length} links` : "" })),
+    graph.nodes.length ? el("div", { class: "note-graph-wrap", style: { aspectRatio: `${width} / ${height}` } }, svg, nodes)
+      : el("div", { class: "page narrow" }, el("p", { class: "muted", text: "Link notes with [[their title]] and they appear here, joined by their links." })));
+}
+
+/** A deterministic force layout: same notes and links, same picture. */
+export function graphLayout(nodes, edges, width, height) {
+  const positions = new Map();
+  const count = Math.max(1, nodes.length);
+  nodes.forEach((node, index) => {
+    const angle = index * 2.399963; // the golden angle, so nothing starts on top of anything
+    const radius = Math.sqrt((index + 0.5) / count) * Math.min(width, height) * 0.45;
+    positions.set(node.id, { x: width / 2 + Math.cos(angle) * radius, y: height / 2 + Math.sin(angle) * radius, dx: 0, dy: 0 });
+  });
+  // A few notes stay close together; many spread over the page.
+  const ideal = Math.min(170, Math.sqrt((width * height) / count) * 0.6);
+  for (let step = 0; step < 220 && nodes.length > 1 && nodes.length <= 400; step++) {
+    const heat = ideal * (1 - step / 220) * 0.1;
+    for (const a of positions.values()) { a.dx = 0; a.dy = 0; }
+    const list = [...positions.values()];
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        const a = list[i], b = list[j];
+        let dx = a.x - b.x, dy = a.y - b.y;
+        const distance = Math.max(1, Math.hypot(dx, dy));
+        const push = (ideal * ideal) / distance / distance;
+        dx *= push; dy *= push;
+        a.dx += dx; a.dy += dy; b.dx -= dx; b.dy -= dy;
+      }
+    }
+    for (const edge of edges) {
+      const a = positions.get(edge.from), b = positions.get(edge.to);
+      if (!a || !b) continue;
+      const dx = a.x - b.x, dy = a.y - b.y;
+      const distance = Math.max(1, Math.hypot(dx, dy));
+      const pull = distance / ideal;
+      a.dx -= dx * pull * 0.5; a.dy -= dy * pull * 0.5; b.dx += dx * pull * 0.5; b.dy += dy * pull * 0.5;
+    }
+    for (const point of list) {
+      const length = Math.max(1, Math.hypot(point.dx, point.dy));
+      point.x = Math.min(width - 40, Math.max(40, point.x + (point.dx / length) * Math.min(length, heat)));
+      point.y = Math.min(height - 20, Math.max(20, point.y + (point.dy / length) * Math.min(length, heat)));
+    }
+  }
+  return positions;
 }
 
 /** A full-width graph of a note and what it connects to. */

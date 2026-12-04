@@ -116,6 +116,16 @@ On the first launch with stored activity, browser chrome shows one notification 
 
 `notes.attachment.capturePDF { url }` is a browser-only capture method for public HTTPS documents and loopback previews. It validates a PDF signature, stores the file in the encrypted Notebook attachment store and returns `{ id }`. The size limit accounts for base64 expansion in subsequent attachment replies.
 
+Notebook methods added in 6.1, all browser only:
+
+- Versions: `notes.history { id }` → `[{ at, revision, title, characters, words, replacedBy }]` newest first; `notes.version { id, revision }` → `{ …, markdown }`; `notes.restoreVersion { id, revision }` → the note, after keeping its current text as a version. A version is kept before a burst of edits that starts 10 minutes after the last one, and before another author or a restore.
+- Drafts: `notes.draft.put { id, revision, markdown, title }`, `notes.draft.get { id }` (or null), `notes.draft.clear { id }`. Locked notes refuse drafts.
+- Locked notes: `notes.secure { id }` (wraps a new per-note key for the Secure Enclave key in `settings/notes.secureKey`), `notes.open { id }` (asks for Touch ID or the Mac's password; returns the note with its text), `notes.relock { id? }`, `notes.unsecure { id }`. A locked note's `markdown` is empty in `notes.get`, `notes.list` (`secured: true`, empty excerpt), `notes.changed` and search; `notes.apply` refuses it while closed and always for apps (`agent:` authors).
+- Links: `notes.brokenLinks { id? }` → `[{ noteId, noteTitle, target, suggestionId?, suggestion? }]`; `notes.merge { from, into }` → `{ changed: [id] }` (each undoable with `notes.undo`; the browser trashes `from`); `notes.forURL { url }` → `[{ id, title, modifiedAt }]` from an in-memory index of the addresses notes mention; `notes.graph {}` without an id → `{ nodes: [{ id, title, links }], edges: [{ from, to, kind }] }` for the whole Notebook.
+- Web highlights: `highlights.pages` → addresses with highlights; `highlights.list { page? }`; `highlights.put { highlight: { id, page, title, exact, prefix, suffix, start, end, color, note, createdAt, modifiedAt } }` (http(s) pages only, passages up to 10,000 characters); `highlights.delete { id }`. Each change broadcasts `highlights.changed { page }`.
+- `storage.verifySnapshot { name }` → `{ ok, records, unreadable, notes, attachments, missingAttachments }`, read-only.
+- `shortcuts.quickNote { value? }` reads or sets the global Quick Note shortcut ("" is off, the default); pressing it calls `note.summon`, which brings Lima forward and broadcasts `ui.quickNote`.
+
 ### Global shortcuts and screen text
 
 Google sign-in keeps its tokens through `google.tokens.get` (returns the saved JSON string or `null`), `google.tokens.set { value }` (at most 16 KB) and `google.tokens.delete`. They're browser-origin only and a hard denial (`passwords`) for apps connected over MCP. The runtime keeps the value in the Keychain (service `dev.lima.browser.google`), or in the encrypted store when the profile brings its own data key (`LIMA_KEY_FILE`, tests). The browser does the OAuth exchange and the API calls (`LimaGoogleAccount.sys.mjs`).
