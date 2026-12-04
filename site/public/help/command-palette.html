@@ -41,6 +41,15 @@
 <h2 id="scan-text-on-screen-2">Scan text on screen (⇧⌘2)</h2>
 <p>Choose <strong>Scan Text on Screen</strong> in ⌘K or the sidebar's <strong>More</strong> menu, or press <strong>⇧⌘2</strong> in any app, then drag over any part of the screen. Lima reads the text there, on your Mac, and shows it in a small card with <strong>Copy</strong> and <strong>Save to Notebook</strong>. <strong>More…</strong> shows tables, links, QR codes and numbers it found.</p>
 <p>The first time, Lima explains that macOS needs <strong>Screen Recording</strong> for Lima to read other apps' windows. Turn it on in System Settings → Privacy &amp; Security → Screen Recording, then quit and reopen Lima. You can change or turn off the shortcut in Settings → Shortcuts.</p>
+<h2 id="screenshots">Screenshots</h2>
+<p>In ⌘K, choose <strong>Take Screenshot of an Area</strong>, <strong>of a Window</strong> or <strong>of the Screen</strong> (pick the display when you have several), or <strong>Capture Full Page</strong> for the whole page you're on, top to bottom. The picture opens in a Lima tab where you can mark it up before you use it:</p>
+<ul><li><strong>Crop</strong>, <strong>Arrow</strong>, <strong>Rectangle</strong>, <strong>Highlight</strong>, <strong>Text</strong> and <strong>Numbered callout</strong> (each click adds the next number).</li><li><strong>Redact</strong> blacks out anything private. It's permanent: what you copy or save has no trace of what was underneath.</li><li><strong>Undo</strong> takes back the last mark.</li></ul>
+<p>Then <strong>Copy</strong> (the usual next step), <strong>Save PNG</strong>, <strong>Save to Notebook</strong> or <strong>Copy text…</strong>. Screenshots stay in memory until you save one, and they're gone when Lima closes. Screen captures need <strong>Screen Recording</strong> in System Settings → Privacy &amp; Security; Capture Full Page doesn't.</p>
+<h2 id="pick-a-colour-reminders-and-calendar">Pick a colour, reminders and calendar</h2>
+<ul><li><strong>Pick Colour from Screen</strong> shows macOS's magnifier. Point at any pixel on any display; Lima shows its hex, RGB and HSL, ready to copy.</li><li><strong>Remind Me About This Tab</strong> adds a reminder to the Reminders app with a link back to the page (or the text you selected), with an optional time.</li><li><strong>Add Selection to Calendar</strong> reads the date and time in the text you selected ("lunch Friday at 1pm") and adds an event to your default calendar.</li></ul>
+<p>macOS asks the first time Lima uses Reminders or Calendar.</p>
+<h2 id="clipboard-history-copy-as">Clipboard history: Copy as…</h2>
+<p>In clipboard history, <strong>Copy as…</strong> offers the item changed the way you need: UPPERCASE, lowercase, Title Case, camelCase and snake_case, one line, lines sorted or without repeats, formatted or compact JSON, URL-decoded or encoded, a link without tracking, and Base64. Only the changes that make a difference are listed, each with a preview.</p>
 <h2 id="lima-stays-in-the-background">Lima stays in the background</h2>
 <p>Lima never takes you away from the app you're using. Updates, tips, downloads, automations and requests from connected apps wait until you come back to Lima. Lima comes forward only when you ask: a Lima shortcut such as ⌘Space, or a link you open from another app.</p>
 <h2 id="the-command-palette-k">The command palette (⌘K)</h2>
@@ -50,7 +59,10 @@
 <p>Commands that need something from you, such as a password length, open a small form right in the palette. Press Return to run it with the defaults. Results offer <strong>Copy</strong> and <strong>Save to Notebook</strong>.</p>
 <p>When the palette is empty, it shows your recent and pinned commands first.</p>
 <h2 id="tools-from-connected-apps">Tools from connected apps</h2>
-<p>If you added MCP servers in an earlier version of Lima (see <a href="/help/connect-an-ai-app">Connect an AI app</a>), their tools still appear in ⌘K as plain forms, with the server's name after them.</p>
+<p>If you added MCP servers in an earlier version of Lima (see <a href="/help/connect-an-ai-app">Connect an AI app</a>), their tools still appear in ⌘K as plain forms, with the server's name after them. Lima checks what you enter against the tool's own description before sending it, shows lists and tables as tables, and offers <strong>Save to Notebook</strong> for the result.</p>
+<h2 id="apple-shortcuts">Apple Shortcuts</h2>
+<p>Lima's actions are in the Shortcuts app under <strong>Lima</strong>: <strong>Open Address in Lima</strong>, <strong>Open Folder in Lima</strong>, <strong>New Lima Note</strong>, <strong>Search Lima Notes</strong>, <strong>Save Lima Page to Notebook</strong>, <strong>Clean Up Lima Tabs</strong>, <strong>Clear All Lima Tabs</strong> and <strong>Run Lima Automation</strong>. You can also ask Siri, for example "New Lima note" or "Clean up Lima tabs".</p>
+<p>Actions that need a window open Lima if it isn't open. Only <strong>Open Address</strong> and <strong>Open Folder</strong> bring Lima forward; the others work while you stay in your app. Clean Up and Clear All keep their Undo in Lima's toast. Shortcuts can't reach anything else in Lima, and they wait while Lima is locked.</p>
       <p class="help-next">Next: <a href="/help/notebook">The Notebook</a></p>
     </article>
   </main>

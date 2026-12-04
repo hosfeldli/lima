@@ -19,7 +19,9 @@ Your Today settings (whether it opens each day, and the city or rounded location
 ## Google Mail and Calendar, and Today
 The Google connection is off until you turn it on in Settings → Integrations. Lima doesn't sign in to Google or hold any Google account access. It reads your inbox's unread count, the newest unread messages (sender, subject and a line of preview) and your next two days of meetings from the Gmail and Google Calendar tabs you already have open, on your Mac, in the page's own process. Lima keeps the latest reading in memory only, to show the count on your Mail Essential, meeting reminders with a Join button and the Today page, and forgets it when you turn the connection off or quit Lima. Nothing Lima reads there is sent anywhere.
 
-If you also turn on "Use the Calendar app", macOS asks you first; Lima then reads today's and tomorrow's events from the calendars on your Mac each time it shows them, and never changes them or keeps a copy.
+If you also turn on "Use the Calendar app", macOS asks you first; Lima then reads today's and tomorrow's events from the calendars on your Mac each time it shows them, and never changes them or keeps a copy. Lima adds an event or a reminder only when you choose Add Selection to Calendar or Remind Me About This Tab, and macOS asks you the first time.
+
+Screenshots you take in Lima stay in memory until you copy or save one, and are gone when Lima closes. Apple Shortcuts can run Lima's actions (open an address or folder, save or search notes, save the page, Clean Up, Clear All, run an automation) and nothing else in Lima.
 
 Today shows your notes, tabs and meetings from your Mac. Its weather comes from Open-Meteo (see below). To use your location, Lima asks macOS once, through the browser's location service, and keeps only the place rounded to about a kilometre.
 
@@ -86,6 +88,7 @@ Local data is encrypted at rest, and updates are signature-checked before they i
 ## Changes to this policy
 We announce material changes in the release notes and on this website before they take effect.
 - **December 3, 2026 (Lima 6.1).** Apps you connect over MCP are allowed once, when you sign off for them, instead of asking for each kind of access. Connect edits the app's own settings file on your Mac, with a backup. Lima no longer adds new connections to other MCP servers.
+- **December 3, 2026 (Lima 6.1).** Lima adds Calendar events and Reminders only when you ask, keeps screenshots in memory until you save one, and lets Apple Shortcuts run only its Shortcuts actions.
 - **December 3, 2026 (Lima 6.1).** Explained that the music player reads how loud a playing tab is, on your Mac, so its notes keep time, and keeps nothing.
 - **December 3, 2026 (Lima 6.1).** Added the Google Mail and Calendar connection (off until you turn it on; it reads your open Gmail and Calendar tabs on your Mac and contacts no one), the Calendar app (only after macOS asks you), and Today, whose weather comes from Open-Meteo for a place you choose, rounded to about a kilometre.
 - **December 3, 2026 (Lima 6.1).** Added the optional PIN that opens Lima, which is kept only as a salted hash in the encrypted store, and Censor Mode, which changes only what's drawn on your screen and keeps and sends nothing.

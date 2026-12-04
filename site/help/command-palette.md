@@ -35,6 +35,24 @@ Choose **Scan Text on Screen** in ⌘K or the sidebar's **More** menu, or press 
 
 The first time, Lima explains that macOS needs **Screen Recording** for Lima to read other apps' windows. Turn it on in System Settings → Privacy & Security → Screen Recording, then quit and reopen Lima. You can change or turn off the shortcut in Settings → Shortcuts.
 
+## Screenshots
+In ⌘K, choose **Take Screenshot of an Area**, **of a Window** or **of the Screen** (pick the display when you have several), or **Capture Full Page** for the whole page you're on, top to bottom. The picture opens in a Lima tab where you can mark it up before you use it:
+- **Crop**, **Arrow**, **Rectangle**, **Highlight**, **Text** and **Numbered callout** (each click adds the next number).
+- **Redact** blacks out anything private. It's permanent: what you copy or save has no trace of what was underneath.
+- **Undo** takes back the last mark.
+
+Then **Copy** (the usual next step), **Save PNG**, **Save to Notebook** or **Copy text…**. Screenshots stay in memory until you save one, and they're gone when Lima closes. Screen captures need **Screen Recording** in System Settings → Privacy & Security; Capture Full Page doesn't.
+
+## Pick a colour, reminders and calendar
+- **Pick Colour from Screen** shows macOS's magnifier. Point at any pixel on any display; Lima shows its hex, RGB and HSL, ready to copy.
+- **Remind Me About This Tab** adds a reminder to the Reminders app with a link back to the page (or the text you selected), with an optional time.
+- **Add Selection to Calendar** reads the date and time in the text you selected ("lunch Friday at 1pm") and adds an event to your default calendar.
+
+macOS asks the first time Lima uses Reminders or Calendar.
+
+## Clipboard history: Copy as…
+In clipboard history, **Copy as…** offers the item changed the way you need: UPPERCASE, lowercase, Title Case, camelCase and snake_case, one line, lines sorted or without repeats, formatted or compact JSON, URL-decoded or encoded, a link without tracking, and Base64. Only the changes that make a difference are listed, each with a preview.
+
 ## Lima stays in the background
 Lima never takes you away from the app you're using. Updates, tips, downloads, automations and requests from connected apps wait until you come back to Lima. Lima comes forward only when you ask: a Lima shortcut such as ⌘Space, or a link you open from another app.
 
@@ -53,4 +71,9 @@ Commands that need something from you, such as a password length, open a small f
 When the palette is empty, it shows your recent and pinned commands first.
 
 ## Tools from connected apps
-If you added MCP servers in an earlier version of Lima (see [Connect an AI app](/help/connect-an-ai-app)), their tools still appear in ⌘K as plain forms, with the server's name after them.
+If you added MCP servers in an earlier version of Lima (see [Connect an AI app](/help/connect-an-ai-app)), their tools still appear in ⌘K as plain forms, with the server's name after them. Lima checks what you enter against the tool's own description before sending it, shows lists and tables as tables, and offers **Save to Notebook** for the result.
+
+## Apple Shortcuts
+Lima's actions are in the Shortcuts app under **Lima**: **Open Address in Lima**, **Open Folder in Lima**, **New Lima Note**, **Search Lima Notes**, **Save Lima Page to Notebook**, **Clean Up Lima Tabs**, **Clear All Lima Tabs** and **Run Lima Automation**. You can also ask Siri, for example "New Lima note" or "Clean up Lima tabs".
+
+Actions that need a window open Lima if it isn't open. Only **Open Address** and **Open Folder** bring Lima forward; the others work while you stay in your app. Clean Up and Clear All keep their Undo in Lima's toast. Shortcuts can't reach anything else in Lima, and they wait while Lima is locked.
