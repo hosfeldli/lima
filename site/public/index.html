@@ -18,7 +18,7 @@
   <meta property="og:image" content="https://lima.liamhosfeld.com/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Lima's sidebar with a Cooking folder holding three recipes; threads join weekdaybaker.example, chicken, pasta and bake to the folder, beside the headline This is Lima. Those are your tabs.">
+  <meta property="og:image:alt" content="Lima's sidebar with a Cooking folder holding three recipes; threads join weekdaybaker.example, chicken, pasta and bake to the folder, and a meter scores Sheet-pan chicken thighs 76% for Cooking against a 60% line, beside the headline This is Lima. Those are your tabs.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="/lima.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -93,6 +93,7 @@
     <symbol id="i-drag" viewBox="0 0 20 20"><path d="M7.5 5.5h.01M12.5 5.5h.01M7.5 10h.01M12.5 10h.01M7.5 14.5h.01M12.5 14.5h.01"/></symbol>
     <symbol id="i-share" viewBox="0 0 20 20"><path d="M10 12.5V3.2M6.8 6.2 10 3l3.2 3.2"/><path d="M6.5 9H5.2a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h9.6a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1h-1.3"/></symbol>
     <symbol id="i-plug" viewBox="0 0 20 20"><path d="M7 3v4m6-4v4M5 7h10v2.5a5 5 0 0 1-10 0Z"/><path d="M10 14.5V17"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 20 20"><path d="M10 2.8 4.2 5v4.6c0 3.6 2.5 6.4 5.8 7.6 3.3-1.2 5.8-4 5.8-7.6V5Z"/><path d="m7.4 10 1.9 1.9 3.4-3.6"/></symbol>
     <symbol id="i-chip" viewBox="0 0 20 20"><rect x="5" y="5" width="10" height="10" rx="2"/><path d="M8 2.5V5m4-2.5V5M8 15v2.5m4-2.5v2.5M2.5 8H5m-2.5 4H5m10-4h2.5M15 12h2.5"/></symbol>
   </svg>
 
@@ -110,7 +111,7 @@
       <section class="ch hero" data-ch="0" aria-labelledby="hero-title">
         <h1 id="hero-title">This is Lima. Those are your tabs.</h1>
         <p class="lede">Lima is a calm Mac browser, built on Zen. Right now it has eight tabs open: two of them twice, two of them blank. <span class="wide-only">The broom at the top of the list</span><span class="narrow-only">The broom just below</span> sorts that out. <button type="button" class="act" data-do="0"><svg class="icon" aria-hidden="true"><use href="#i-broom"/></svg>Clean Up</button></p>
-        <p class="payoff" data-payoff="0"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>Duplicates and blank tabs closed, the rest grouped by what they're about. Tidying doesn't teach Lima anything; the next part does.</span></p>
+        <p class="payoff" data-payoff="0"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>Eight tabs down to five: duplicates and blank tabs closed, the rest grouped by what they're about. Tidying doesn't teach Lima anything; the next part does.</span></p>
         <div class="cta">
           <a class="button primary large" data-download href="/download"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Download for Mac</a>
           <p class="cta-meta" id="release" data-platform-note>Free and open source · Apple Silicon · macOS 14 or later</p>
@@ -119,22 +120,27 @@
 
       <aside class="sb" data-sb aria-label="Lima's sidebar, with sample tabs">
         <div class="sb-top" aria-hidden="true"><span class="traffic"><i></i><i></i><i></i></span></div>
+        <button type="button" class="sb-search" data-act="search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span>Search</span><kbd>⌘K</kbd></button>
         <ul class="pinned" aria-label="Pinned">
           <li><a class="row pin current" href="/" aria-current="page"><img src="/lima.svg" alt="" width="16" height="16"><span class="title">Lima</span></a></li>
           <li><a class="row pin" href="/help/"><span class="fav c-help">?</span><span class="title">Help</span></a></li>
           <li><a class="row pin" href="/legal/privacy"><span class="fav c-lock"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg></span><span class="title">Privacy</span></a></li>
         </ul>
         <ul class="rows kept" data-zone="kept" aria-label="Folders"></ul>
-        <p class="sb-learned" aria-hidden="true"><span data-chip-mini="wb">weekdaybaker.example</span><span data-chip-mini="chicken">chicken</span><span data-chip-mini="pasta">pasta</span><span data-chip-mini="bake">bake</span></p>
+        <p class="sb-learned" data-mini aria-hidden="true"></p>
         <div class="sb-head">
-          <span class="sb-label">Tabs</span>
+          <span class="sb-label">Tabs <span class="count" data-count aria-hidden="true"><span>8</span></span></span>
           <span class="sb-tools">
             <button type="button" class="tool broom" data-act="cleanup" aria-label="Clean Up (the broom)"><svg class="icon" aria-hidden="true"><use href="#i-broom"/></svg><span>Clean Up</span></button>
             <button type="button" class="tool" data-act="clear"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg><span>Clear All</span></button>
           </span>
         </div>
-        <ul class="rows temp" data-zone="temp" aria-label="Tabs"></ul>
+        <div class="rows-wrap"><ul class="rows temp" data-zone="temp" aria-label="Tabs"></ul><i class="sweep" data-sweep aria-hidden="true"></i></div>
         <p class="sb-note">Sample tabs on this page only. The pinned tabs are real links.</p>
+        <div class="sb-meter" data-meter-mini aria-hidden="true" hidden>
+          <p class="mm-tab" data-mm-tab></p>
+          <p class="mm-line"><span class="m-track"><i class="m-fill" data-mm-fill></i></span><span class="mm-verdict" data-mm-verdict></span></p>
+        </div>
         <div class="toast" data-toast hidden>
           <span class="toast-text" data-toast-text></span>
           <button type="button" class="toast-undo" data-act="undo">Undo</button>
@@ -142,15 +148,15 @@
       </aside>
 
       <aside class="learned" data-learned aria-labelledby="learned-title">
-        <p class="l-title" id="learned-title">What Lima learned</p>
-        <p class="l-where"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>On this Mac</p>
-        <ul class="chips" data-chips aria-label="Connections to Cooking">
-          <li data-chip="wb">weekdaybaker.example</li>
-          <li data-chip="chicken">chicken</li>
-          <li data-chip="pasta">pasta</li>
-          <li data-chip="bake">bake</li>
-        </ul>
-        <p class="l-empty" data-l-empty>Nothing yet.</p>
+        <div class="l-head">
+          <p class="l-title" id="learned-title">What Lima learned</p>
+          <button type="button" class="l-switch" role="switch" aria-checked="true" data-switch aria-label="Learn from how I organize"><i></i></button>
+        </div>
+        <p class="l-where"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg><span data-l-where>On this Mac</span></p>
+        <div class="l-body">
+          <ul class="chips" data-chips aria-label="Connections Lima learned"></ul>
+          <p class="l-empty" data-l-empty>Nothing yet.</p>
+        </div>
         <button type="button" class="tool reset" data-act="reset">Reset</button>
         <p class="l-note">Off until you turn it on in Settings. On for this page.</p>
       </aside>
@@ -158,30 +164,85 @@
       <section class="ch" data-ch="1" aria-labelledby="ch1-title">
         <h2 id="ch1-title">Now show it where one goes.</h2>
         <p>Drag Chicken pasta bake into Cooking. Lima learns only from things you do on purpose, like filing a tab by hand. <button type="button" class="act" data-do="1"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg>Move it for me</button></p>
-        <p class="payoff" data-payoff="1"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>That's the whole lesson: the site and three words from the title, each joined to Cooking. No page content, nothing sent anywhere.</span></p>
+        <p class="payoff" data-payoff="1"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>That's the whole lesson: the tab's site and three words from its title, each joined to Cooking. No page content, nothing sent anywhere.</span></p>
       </section>
 
       <section class="ch" data-ch="2" aria-labelledby="ch2-title">
-        <h2 id="ch2-title">Two more recipes, same as last week.</h2>
-        <p>Sheet-pan chicken thighs is from the same site. Creamy chicken pasta just shares the words. Press the broom again. <button type="button" class="act" data-do="2"><svg class="icon" aria-hidden="true"><use href="#i-broom"/></svg>Clean Up</button></p>
-        <p class="payoff" data-payoff="2"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>Both went into Cooking along the lines you drew. The market news stayed where it was: Lima files only what it's sure of, and your Folder Rules always go first.</span></p>
+        <h2 id="ch2-title">Five more tabs. Watch it decide.</h2>
+        <p>The broom checks your Folder Rules first. Then it weighs each tab's site and words against what you taught it, and files a tab only when one folder has at least 60% of the evidence. <button type="button" class="act" data-do="2"><svg class="icon" aria-hidden="true"><use href="#i-broom"/></svg>Clean Up</button></p>
+        <div class="meter" data-meter aria-hidden="true">
+          <p class="m-tab" data-m-tab></p>
+          <p class="m-rule" data-m-rule></p>
+          <ul class="m-parts" data-m-parts></ul>
+          <div class="m-bars">
+            <p class="m-row" data-m-row="cooking"><span class="m-name">Cooking</span><span class="m-track"><i class="m-fill"></i></span><span class="m-pct">0%</span></p>
+            <p class="m-row" data-m-row="travel"><span class="m-name">Travel</span><span class="m-track"><i class="m-fill"></i></span><span class="m-pct">0%</span></p>
+            <p class="m-row" data-m-row="shopping"><span class="m-name">Shopping</span><span class="m-track"><i class="m-fill"></i></span><span class="m-pct">0%</span></p>
+          </div>
+          <p class="m-verdict" data-m-verdict></p>
+        </div>
+        <div class="payoff" data-payoff="2"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><div>
+          <ul class="decisions" data-decisions>
+            <li><span>Sheet-pan chicken thighs</span><b>Cooking</b><small>76% sure</small></li>
+            <li><span>Creamy chicken pasta</span><b>Cooking</b><small>71% sure</small></li>
+            <li><span>Pasta bake dish, 26&nbsp;cm</span><b>Shopping</b><small>Folder Rule</small></li>
+            <li class="stayed"><span>Bake sale on Saturday</span><b>Stayed</b><small>55%, not sure</small></li>
+            <li><span>Pasta bake at Taberna, Alfama</span><b>Cooking</b><small>71% sure</small></li>
+          </ul>
+          <span data-decided>Rules first, then what you taught it, and only when it's sure. Whatever it isn't sure of stays where it is.</span>
+        </div></div>
       </section>
 
       <section class="ch" data-ch="3" aria-labelledby="ch3-title">
-        <h2 id="ch3-title">Done for the day?</h2>
-        <p>Clear All closes the loose tabs. Folders, pinned tabs and a tab in a call stay put. <button type="button" class="act" data-do="3"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>Clear All</button></p>
-        <p class="payoff" data-payoff="3"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>Five tabs gone, one Undo away, and in Browsing Rewind for 30 days in case tomorrow you want them after all.</span></p>
+        <h2 id="ch3-title">One of those is wrong.</h2>
+        <p>Pasta bake at Taberna is a restaurant in Lisbon, not a recipe. Drag it into Travel, and Lima learns from the correction. <button type="button" class="act" data-do="3"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg>Move it for me</button></p>
+        <p class="payoff" data-payoff="3"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>Corrected. Cooking lost what that tab gave it, so pasta and bake now point at Travel, while chicken and weekdaybaker.example still mean Cooking. Undoing a Cleanup teaches it the same way.</span></p>
       </section>
 
       <section class="ch" data-ch="4" aria-labelledby="ch4-title">
-        <h2 id="ch4-title">It stays on your Mac.</h2>
-        <p>Settings lists everything Lima learned, one line at a time, and you can forget any of it. Or all of it. <button type="button" class="act" data-do="4"><svg class="icon" aria-hidden="true"><use href="#i-restart"/></svg>Reset</button></p>
-        <p class="payoff" data-payoff="4"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>Forgotten. What it learned never left this Mac, and learning never closes anything: the closing was your broom and Clear All.</span></p>
+        <h2 id="ch4-title">Done for the day?</h2>
+        <p>Clear All closes the loose tabs. Folders, pinned tabs and a tab in a call stay put. <button type="button" class="act" data-do="4"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>Clear All</button></p>
+        <p class="payoff" data-payoff="4"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>Five tabs gone. Browsing Rewind keeps them, with a picture of each, for 30 days.</span></p>
       </section>
 
-      <section class="ch end" data-ch="5" aria-labelledby="ch5-title">
-        <h2 id="ch5-title">That's Lima.</h2>
+      <section class="ch" data-ch="5" aria-labelledby="ch5-title">
+        <h2 id="ch5-title">Changed your mind?</h2>
+        <p>Press <kbd>⌘Z</kbd>, or Undo in the toast. <button type="button" class="act" data-do="5"><svg class="icon" aria-hidden="true"><use href="#i-restart"/></svg>Undo</button></p>
+        <p class="payoff" data-payoff="5"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>All five back, in their groups. Cleanup, Clear All and moves each have one Undo, even after a restart.</span></p>
+      </section>
+
+      <section class="ch" data-ch="6" aria-labelledby="ch6-title">
+        <h2 id="ch6-title">One place to go.</h2>
+        <p><kbd data-key="t">⌘T</kbd> <kbd data-key="k">⌘K</kbd> and <kbd data-key="l">⌘L</kbd> open the same Lima Search, with your tabs, notes, commands, settings and the web in one list. <button type="button" class="act" data-do="6"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>Search</button></p>
+        <p class="payoff" data-payoff="6"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>Found among your tabs and switched to. ⌘L opens what you pick in this tab; ⌘T and ⌘K open a new one.</span></p>
+      </section>
+
+      <section class="ch" data-ch="7" aria-labelledby="ch7-title">
+        <h2 id="ch7-title">Ads stay out.</h2>
+        <p>Ad and tracker blocking (uBlock Origin) is built in and on from the start. Open the recipe in Glance. <button type="button" class="act" data-do="7"><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg>Open it</button></p>
+        <p class="payoff" data-payoff="7"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>Three ads and five trackers on that sample page never loaded. Glance opened it over this page, so you never left.</span></p>
+      </section>
+
+      <section class="ch" data-ch="8" aria-labelledby="ch8-title">
+        <h2 id="ch8-title">It stays on your Mac, and it's yours.</h2>
+        <p>Settings lists what Lima learned, one line at a time. Forget any line, turn learning off, or Reset all of it. <button type="button" class="act" data-do="8"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>Forget “pasta”</button></p>
+        <p class="payoff" data-payoff="8"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>Forgotten, and only that. None of it ever left this Mac, and learning never closes anything: the closing was your broom and Clear All.</span></p>
+      </section>
+
+      <section class="ch end" data-ch="9" aria-labelledby="ch9-title">
+        <h2 id="ch9-title">That's Lima.</h2>
         <p>A browser that behaves the way you expect, keeps your tabs in order and, if you let it, learns where they go. Everything else is Zen.</p>
+        <dl class="ledger" data-ledger aria-label="What you did on this page">
+          <div><dt>Duplicates and blank tabs closed</dt><dd data-n="closed">3</dd></div>
+          <div><dt>Filed by you</dt><dd data-n="hand">1</dd></div>
+          <div><dt>Filed by Lima, the way you do</dt><dd data-n="learned">3</dd></div>
+          <div><dt>Corrected by you</dt><dd data-n="corrected">1</dd></div>
+          <div><dt>Filed by a Folder Rule</dt><dd data-n="rule">1</dd></div>
+          <div><dt>Left alone, not sure enough</dt><dd data-n="unsure">1</dd></div>
+          <div><dt>Ads and trackers blocked</dt><dd data-n="blocked">8</dd></div>
+          <div><dt>Connections kept, on this Mac</dt><dd data-n="kept">6</dd></div>
+          <div><dt>Sent anywhere</dt><dd>Nothing</dd></div>
+        </dl>
         <div class="cta">
           <a class="button primary large" data-download href="/download"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Download for Mac</a>
           <button type="button" class="link-btn" data-restart><svg class="icon" aria-hidden="true"><use href="#i-restart"/></svg>Put the tabs back</button>
@@ -194,14 +255,40 @@
     <p class="hint" data-hint aria-hidden="true"></p>
     <div class="ghost" data-ghost aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M4.5 2.5v13.6l3.4-3.2 2.3 5 2.3-1-2.3-4.9h4.6Z"/></svg></div>
 
+    <div class="search" data-search role="dialog" aria-label="Lima Search, a sample" hidden>
+      <div class="s-field"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="text" data-s-input aria-label="Search your tabs, commands and the web" aria-controls="s-list" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Search or enter address"><span class="s-mode" data-s-mode>New tab</span></div>
+      <ul class="s-list" id="s-list" role="listbox" aria-label="Results" data-s-list></ul>
+      <p class="s-foot"><span><kbd>↩</kbd> Open</span><span><kbd>⌘↩</kbd> Glance</span><span><kbd>esc</kbd> Close</span></p>
+    </div>
+
+    <div class="glance" data-glance role="dialog" aria-label="Glance: Sheet-pan chicken thighs, a sample page" hidden>
+      <div class="g-card" data-g-card>
+        <div class="g-bar">
+          <span class="g-addr"><span class="fav c-baker">W</span><span>weekdaybaker.example/sheet-pan-chicken-thighs</span></span>
+          <span class="g-shield" data-g-shield><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg><b data-g-count>0</b><span>blocked</span></span>
+          <button type="button" class="g-close" data-g-close aria-label="Close Glance"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+        </div>
+        <div class="g-page" data-g-page>
+          <p class="g-site">Weekday Baker</p>
+          <p class="g-title">Sheet-pan chicken thighs</p>
+          <p class="g-meta">35 minutes · serves 4 · one pan</p>
+          <p class="g-ad" data-ad><span class="g-ad-tag">Sample ad</span><span class="g-ad-copy">Cast-iron skillets, 30% off</span><span class="g-ad-cta">Shop now</span></p>
+          <p class="g-lede">Crisp skin, soft potatoes and a lemon you squeeze over at the end. Everything cooks together, so there's one pan to wash.</p>
+          <p class="g-ad" data-ad><span class="g-ad-tag">Sample ad</span><span class="g-ad-copy">Meal kits from $4.99 a plate</span><span class="g-ad-cta">Try it</span></p>
+          <ul class="g-list"><li>6 chicken thighs, skin on</li><li>500 g small potatoes, halved</li><li>1 lemon, 4 garlic cloves, thyme</li><li>2 tbsp olive oil, salt</li></ul>
+          <p class="g-ad wide" data-ad><span class="g-ad-tag">Sample ad</span><span class="g-ad-copy">The only knife you need</span><span class="g-ad-cta">See more</span></p>
+          <p class="g-step">Heat the oven to 220 °C. Toss everything with the oil, lay the thighs skin up and roast for 35 minutes.</p>
+        </div>
+      </div>
+    </div>
+
     <section class="rest" id="more" aria-labelledby="more-title">
       <h2 id="more-title">What else is in there</h2>
 
       <article class="feature" id="rewind" aria-labelledby="f-rewind">
         <h3 id="f-rewind">Closed it? Rewind.</h3>
         <div class="feature-body">
-          <p>Browsing Rewind keeps the pages you closed and cleared, with a picture of each, for 30 days. The five tabs you cleared up there are in it now. <button type="button" class="act" data-rewind><svg class="icon" aria-hidden="true"><use href="#i-history"/></svg>Bring them back</button></p>
-          <p class="payoff" data-rewind-payoff><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>Back in the sidebar, in their groups. In Lima you'd pick them from a timeline of this morning.</span></p>
+          <p>Browsing Rewind keeps the pages you closed and cleared, with a picture of each, for 30 days, grouped by when they left. Pick one, or a whole morning, and bring it back.</p>
         </div>
       </article>
 
