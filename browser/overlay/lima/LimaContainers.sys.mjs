@@ -19,7 +19,7 @@
  *
  * Private windows have no containers. Nothing here runs in the background:
  * it reacts to tabs moving and to the menus. */
-import { CONTAINER_ICON, containerColor, containerName, DEFAULT_NAME, movesIntoContainer, nextColor, parseContainers } from "resource://lima-ui/containers.sys.mjs";
+import { CONTAINER_ICON, containerColor, containerName, DEFAULT_NAME, movesIntoContainer, nextColor, parseContainers, uniqueName } from "resource://lima-ui/containers.sys.mjs";
 import { setFolderColor } from "resource://lima/LimaFolderIcons.sys.mjs";
 import { callProtection } from "resource://lima/LimaCallProtection.sys.mjs";
 import { LimaZen } from "resource://lima/LimaZenAdapter.sys.mjs";
@@ -132,8 +132,9 @@ export const LimaContainers = {
     if (!win.gZenFolders) throw new Error("Open a Lima window first.");
     const used = Object.values(saved()).map(id => identity(id)?.color).filter(Boolean);
     const color = nextColor(used);
-    const made = lazy.ContextualIdentityService.create(containerName(label), CONTAINER_ICON, color);
-    const folder = win.gZenFolders.createFolder([], { label: containerName(label), renameFolder: rename });
+    const name = uniqueName(label, Object.values(saved()).map(id => identity(id)?.name).filter(Boolean));
+    const made = lazy.ContextualIdentityService.create(name, CONTAINER_ICON, color);
+    const folder = win.gZenFolders.createFolder([], { label: name, renameFolder: rename });
     save({ ...saved(), [folder.id]: made.userContextId });
     setFolderColor(folder, color);
     this.paintAll(win);

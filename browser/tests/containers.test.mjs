@@ -54,3 +54,11 @@ test("Forget on Close clears one container, and history once none has the site",
   // A site that merely starts the same isn't the same site.
   assert.deepEqual(forgetPlan("shop.com", 1, ["shop.com.au|1"]), { userContextId: 1, history: true });
 });
+
+test("a new container's name is never one another container has", async () => {
+  const { uniqueName } = await import("../overlay/lima/ui/containers.sys.mjs");
+  assert.equal(uniqueName("New Container", []), "New Container");
+  assert.equal(uniqueName("New Container", ["New Container"]), "New Container 2");
+  assert.equal(uniqueName("New Container", ["new container", "New Container 2"]), "New Container 3");
+  assert.equal(uniqueName("Work", ["New Container"]), "Work");
+});

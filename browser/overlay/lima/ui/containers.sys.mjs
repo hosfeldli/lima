@@ -42,6 +42,18 @@ export function containerColor(color) {
   return CONTAINER_COLORS.includes(color) ? color : CONTAINER_COLORS[0];
 }
 
+/** A name no other container has: "New Container", then "New Container 2"
+ * and on, so Open in Container never lists two the same. */
+export function uniqueName(label, taken = []) {
+  const names = new Set(taken.map(name => String(name).toLowerCase()));
+  const base = containerName(label);
+  if (!names.has(base.toLowerCase())) return base;
+  for (let count = 2; ; count++) {
+    const name = `${base} ${count}`;
+    if (!names.has(name.toLowerCase())) return name;
+  }
+}
+
 /** A container's name from its folder's label. */
 export function containerName(label) {
   const name = String(label ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
