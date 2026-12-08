@@ -1499,6 +1499,14 @@
 .lima-mini-tab-close { appearance: none; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: inherit; opacity: .6; }
 .lima-mini-tab-close:hover { opacity: 1; background: var(--lima-state-hover); }
 .lima-mini-tab-close .lima-mini-glyph { width: 9px; height: 9px; }
+/* A page that just joined this Mini Lima: a brief accent ring on its tab. */
+.lima-mini-tab[data-arrived] { animation: lima-mini-arrived 1.3s var(--lima-ease) both; }
+@keyframes lima-mini-arrived {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--lima-signal) 0%, transparent); }
+  20% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--lima-signal) 70%, transparent); }
+  100% { box-shadow: 0 0 0 1px var(--lima-hairline); }
+}
+@media (prefers-reduced-motion: reduce) { .lima-mini-tab[data-arrived] { animation: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--lima-signal) 60%, transparent); } }
 /* A short note at the bottom: shortcuts on open, or why it stayed open. A
    toast's sheet, centred. */
 #lima-mini-hint {

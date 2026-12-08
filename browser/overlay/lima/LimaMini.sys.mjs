@@ -20,6 +20,7 @@
 
 import { AppConstants } from "resource://gre/modules/AppConstants.sys.mjs";
 import { placeMini } from "resource://lima/ui/window-geometry.sys.mjs";
+import { arrivalCue, arrivalHint } from "resource://lima/ui/mini-attention.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -154,6 +155,42 @@ export function bringToFront(win) {
   try { win.gBrowser?.selectedBrowser?.focus(); } catch {}
 }
 
+/** A moment after a page arrives (once macOS has settled which app is in
+ * front): raise Mini Lima if another Lima window covered it, or, when
+ * another app is in front, bounce the Dock icon once and come forward when
+ * you switch to Lima (ui/mini-attention). Then the in-window cue. */
+function settleAttention(win, { joined = false, app = "" } = {}) {
+  lazy.setTimeout(() => {
+    if (!win || win.closed || win.limaMiniState?.closing) return;
+    const active = Services.focus.activeWindow;
+    const cue = arrivalCue({ appActive: !!active, miniActive: active === win });
+    win.limaMiniState.lastCue = cue;
+    if (cue === "raise") bringToFront(win);
+    if (cue === "bounce") {
+      // The note waits until you're looking.
+      win.limaMiniState.unseen = { joined, app };
+      try { win.getAttention(); } catch {}
+      return;
+    }
+    win.limaMiniControls?.arrived?.({ joined, app });
+  }, 400);
+}
+
+/** Lima came to the front with a Mini Lima you haven't seen yet: that's
+ * what you came for, so it comes forward. */
+function raiseUnseen() {
+  const mini = miniWindows().find(win => win.limaMiniState?.unseen && !win.limaMiniState.closing);
+  if (!mini) return;
+  bringToFront(mini);
+}
+
+/** The app a link came from ("Slack"), for Mini Lima's note; "" when unknown. */
+async function sourceApp(external) {
+  if (!external) return "";
+  const app = await lazy.LimaBridge.request("system.previousApp").catch(() => null);
+  return String(app?.name ?? "").slice(0, 40);
+}
+
 /** Links that arrive together open one at a time, in order, so they share
  * one Mini Lima instead of each opening its own. */
 let externalLinks = Promise.resolve();
@@ -200,9 +237,11 @@ export const LimaMini = {
       } else {
         reusable.gBrowser.selectedBrowser.fixupAndLoadURIString(url, { triggeringPrincipal });
       }
+      const joined = state.hasPage || reusable.gBrowser.tabs.length > 1;
       state.hasPage = true;
       if (external) state.external = true;
       bringToFront(reusable);
+      sourceApp(external).then(app => settleAttention(reusable, { joined, app }));
       return reusable;
     }
     const opener = mainWindow() ?? lazy.BrowserWindowTracker.getTopWindow({ private: false });
@@ -214,6 +253,7 @@ export const LimaMini = {
     // its first page is in (Zen settles focus as the window starts).
     started(win).then(() => {
       bringToFront(win);
+      sourceApp(external).then(app => settleAttention(win, { joined: false, app }));
       // Only while it's still in front: never pulled back over another app.
       lazy.setTimeout(() => {
         if (!win.closed && Services.focus.activeWindow === win) {
@@ -257,6 +297,8 @@ export const LimaMini = {
       event.stopPropagation();
       LimaMini.open();
     }, true);
+    // Switching to Lima after its Dock icon bounced for a Mini Lima page.
+    win.addEventListener("activate", () => raiseUnseen());
   },
 
   /** A mini window: hide the sidebar, add the toolbar, wire its behaviour. */
@@ -587,7 +629,28 @@ export const LimaMini = {
     root.setAttribute("lima-mini-mode", state.mode);
     pin.setAttribute("aria-pressed", String(!!state.pinned));
     root.toggleAttribute("lima-mini-pinned", !!state.pinned);
-    if (bool(PREFS.hints, true)) win.setTimeout(() => showHint("Esc closes · ⌘O opens in Lima"), 500);
+    // Seen: no need to come forward later.
+    win.addEventListener("activate", () => {
+      const waiting = state.unseen;
+      state.unseen = null;
+      if (waiting) arrived(waiting);
+    });
+    // A page arrived (settleAttention): where it came from, and a brief ring
+    // on its tab when it joined pages already here. The shortcuts the first time.
+    let hinted = false;
+    function arrived({ joined = false, app = "" } = {}) {
+      const text = arrivalHint({ app, joined, first: !hinted && bool(PREFS.hints, true) });
+      hinted = true;
+      if (text) showHint(text);
+      if (!joined) return;
+      const tab = strip.querySelector('.lima-mini-tab[aria-selected="true"]');
+      if (!tab) return;
+      tab.removeAttribute("data-arrived");
+      // (Read layout so the ring starts over for a second page in a row.)
+      void tab.offsetWidth;
+      tab.setAttribute("data-arrived", "");
+      win.setTimeout(() => tab.removeAttribute("data-arrived"), 1400);
+    }
 
     // New tabs (target=_blank, sign-in pop-ups' follow-ups) stay here as
     // temporary tabs; nothing is pushed into your main window on its own.
@@ -615,7 +678,7 @@ export const LimaMini = {
         Services.xulStore.setValue(AppConstants.BROWSER_CHROME_URL, STORE_ID, state.sizeKey, `${Math.round(win.outerWidth)}x${Math.round(win.outerHeight)}`);
       }, 400);
     });
-    win.limaMiniControls = { close, dismiss, togglePin, moveToMain, editAddress, state };
+    win.limaMiniControls = { close, dismiss, togglePin, moveToMain, editAddress, arrived, state };
   },
 
   /** For the quick-search page: what to load for typed text. */

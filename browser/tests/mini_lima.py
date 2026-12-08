@@ -62,8 +62,22 @@ const done = arguments[arguments.length - 1];
   await wait(300);
   const mini = await LimaMini.open("data:text/html,<title>Plan</title><p>Hello</p>");
   await wait(1200);
-  return { same: all().filter(win => win.limaMini).length === 1, active: Services.focus.activeWindow === mini,
-    pageFocused: mini.document.activeElement === mini.gBrowser.selectedBrowser };
+  const out = { same: all().filter(win => win.limaMini).length === 1, active: Services.focus.activeWindow === mini,
+    pageFocused: mini.document.activeElement === mini.gBrowser.selectedBrowser, cue: mini.limaMiniState.lastCue };
+  // A second page joins it: its tab gets a brief ring and the note says so.
+  await LimaMini.open("data:text/html,<title>Notes</title><p>Second</p>");
+  await wait(700);
+  const hint = mini.document.getElementById("lima-mini-hint");
+  out.joined = { ring: !!mini.document.querySelector('.lima-mini-tab[aria-selected="true"][data-arrived]'), hint: hint.hidden ? "" : hint.textContent };
+  // A page that arrived while another app was in front (the Dock bounced):
+  // switching to Lima brings Mini Lima forward with its note.
+  out.bounce = typeof mini.getAttention === "function";
+  mini.limaMiniState.unseen = { joined: false, app: "Slack" };
+  hint.hidden = true;
+  all().find(win => !win.limaMini)?.focus();
+  await wait(900);
+  out.unseen = { active: Services.focus.activeWindow === mini, hint: hint.hidden ? "" : hint.textContent, cleared: !mini.limaMiniState.unseen };
+  return out;
 })().then(done, error => done({ error: `${error}\n${error.stack}` }));
 """
 
@@ -121,6 +135,15 @@ def main(app, shots=None):
                 problems.append(f"the quick search box should have the keyboard: {box}")
             if "error" in site or not (site["same"] and site["active"] and site["pageFocused"]):
                 problems.append(f"opening a site brings Mini Lima back to the front: {site}")
+            if "error" not in site:
+                if site.get("cue") != "front":
+                    problems.append(f"a page arriving with Lima in front needs nothing more: {site}")
+                if not site["joined"]["ring"] or site["joined"]["hint"] != "New page":
+                    problems.append(f"a page joining Mini Lima should ring its tab and say so: {site}")
+                if not site["bounce"]:
+                    problems.append("Mini Lima should be able to bounce the Dock icon (getAttention)")
+                if not (site["unseen"]["active"] and site["unseen"]["hint"] == "From Slack" and site["unseen"]["cleared"]):
+                    problems.append(f"switching to Lima should bring an unseen Mini Lima forward with its note: {site}")
             bar = opened.get("bar", {})
             if bar.get("radius") != "8px" or bar.get("addressRadius") != "8px" or bar.get("background") in ("", "rgba(0, 0, 0, 0)"):
                 problems.append(f"the toolbar should use Lima's tokens: {bar}")
