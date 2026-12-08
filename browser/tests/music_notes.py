@@ -15,6 +15,12 @@ rise just clear of the 26 px button, at most about 40 px (a third of the old
 120 px), stay inside the sidebar so they never cover the page, and a click
 pops one with a small burst.
 
+A streaming player (YouTube's kind) feeds the same song to its element
+through Media Source Extensions, a WebM of Opus appended in uneven chunks cut
+mid-cluster, as YouTube does. Lima cuts the chunks back into clusters,
+decodes each apart from playback and follows the song's own kicks, with no
+timer, while the page keeps playing.
+
 Songs Lima can't read follow the tempo, kept in step with the song's position,
 and the sound popover says "Following the tempo":
 - another site's file without CORS;
@@ -69,6 +75,29 @@ PAGE = b"""<!doctype html><meta charset="utf-8"><title>Loud and quiet</title>
 # The same song from another origin (another port) with no CORS: Lima can't read it.
 FOREIGN = """<!doctype html><meta charset="utf-8"><title>Somebody else's song</title>
 <audio id="song" src="http://127.0.0.1:{port}/song.wav" loop></audio>"""
+# Like YouTube: the song streamed through Media Source Extensions, in chunks
+# that don't line up with its clusters.
+STREAM = b"""<!doctype html><meta charset="utf-8"><title>Streaming player</title>
+<audio id="song" loop></audio>
+<script>
+  const song = document.getElementById("song");
+  window.songElement = song;
+  const source = new MediaSource();
+  song.src = URL.createObjectURL(source);
+  source.addEventListener("sourceopen", async () => {
+    const buffer = source.addSourceBuffer('audio/webm; codecs="opus"');
+    const bytes = new Uint8Array(await (await fetch("/kicks.webm")).arrayBuffer());
+    const sizes = [259, 7000, 1234, 16384];
+    for (let at = 0, index = 0; at < bytes.length; index++) {
+      const size = sizes[index % sizes.length];
+      buffer.appendBuffer(bytes.subarray(at, at + size));
+      at += size;
+      await new Promise(resolve => buffer.addEventListener("updateend", resolve, { once: true }));
+    }
+    source.endOfStream();
+  }, { once: true });
+</script>"""
+KICKS = (Path(__file__).parent / "fixtures" / "music" / "kicks.webm").read_bytes()
 # Like Spotify's web player: the element is never in the page, and the page
 # tells the browser what plays through Media Session.
 SPOTIFY = b"""<!doctype html><meta charset="utf-8"><title>Spotify-like player</title>
@@ -102,6 +131,10 @@ class Server(BaseHTTPRequestHandler):
             body, kind = FOREIGN.format(port=Server.other_port).encode(), "text/html; charset=utf-8"
         elif self.path == "/spotify":
             body, kind = SPOTIFY, "text/html; charset=utf-8"
+        elif self.path == "/stream":
+            body, kind = STREAM, "text/html; charset=utf-8"
+        elif self.path == "/kicks.webm":
+            body, kind = KICKS, "audio/webm"
         else:
             body, kind = PAGE, "text/html; charset=utf-8"
         self.send_response(200)
@@ -358,6 +391,27 @@ def main(app):
                 results["pop"] = popped
                 if not popped.get("popped") or popped.get("sparks", 0) < 3 or not popped.get("gone"):
                     raise RuntimeError(f"Clicking a note didn't pop it: {results}")
+
+                # A streaming player: its appended chunks are read, and the
+                # notes follow the song's own kicks, not a timer.
+                run_script(send, "content", CONTENT, ["pause"])
+                send("WebDriver:Navigate", {"url": f"{base}/stream"})
+                assert run_script(send, "content", CONTENT, ["play"]) is True
+                ready = run_script(send, "chrome", WAIT_PLAYING)
+                if "error" in ready:
+                    raise RuntimeError(f"The streaming player never showed in the music bar: {ready}")
+                mode = run_script(send, "chrome", WAIT_MODE, ["beat"])
+                if "error" in mode:
+                    raise RuntimeError(f"Lima never read the streaming player's beats: {mode}")
+                run_script(send, "content", CONTENT, ["seek-loud"])
+                results["stream"] = watch(lima, 5000)
+                stream = results["stream"]
+                if not stream["soundplaying"] or stream["following"] != "beat" or stream["kinds"].get("tempo"):
+                    raise RuntimeError(f"The streaming player's notes should follow its beats while it plays: {stream}")
+                share, beats = on_kicks(stream)
+                stream["on_kicks"] = round(share, 2)
+                if stream["notes"] < 8 or share < 0.85:
+                    raise RuntimeError(f"The streaming player's notes aren't on its kicks ({share:.0%}): {beats}")
 
                 # A Spotify-like player: nothing to read, so the notes follow
                 # the tempo, on a grid from the song's start.

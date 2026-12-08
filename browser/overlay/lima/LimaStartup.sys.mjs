@@ -124,7 +124,8 @@ export const LimaStartup = {
       // the sidebar asks (LimaSidebar, ui/music-pulse.sys.mjs).
       ChromeUtils.registerWindowActor("LimaAudioPulse", {
         parent: { esModuleURI: "resource://lima/actors/LimaAudioPulseParent.sys.mjs" },
-        child: { esModuleURI: "resource://lima/actors/LimaAudioPulseChild.sys.mjs" },
+        // Made with each window, so a streaming player's audio is followed from its first chunk.
+        child: { esModuleURI: "resource://lima/actors/LimaAudioPulseChild.sys.mjs", events: { DOMWindowCreated: {} } },
         matches: ["http://*/*", "https://*/*", "file:///*"],
         allFrames: true,
         messageManagerGroups: ["browsers"],

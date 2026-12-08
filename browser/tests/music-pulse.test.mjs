@@ -154,3 +154,28 @@ test("the tempo grid stays in step with the song through pauses and seeks", () =
   assert.equal(gridDelay(1200, 500, 2), 150, "faster playback, sooner tick");
   assert.equal(gridDelay(NaN, 500), 500);
 });
+
+test("a song that turns loud gets notes on its kicks, not a burst while it settles", () => {
+  // Six quiet seconds of 90 BPM kicks, then six loud ones at 150 BPM (the
+  // packaged-browser check's song).
+  const rate = 8000;
+  const samples = new Float32Array(rate * 12);
+  for (let index = 0; index < samples.length; index++) {
+    const t = index / rate;
+    const loud = t >= 6;
+    const beat = 60 / (loud ? 150 : 90);
+    const since = (loud ? t - 6 : t) % beat;
+    const kick = Math.sin(2 * Math.PI * 70 * since) * Math.exp(-since * 28);
+    const pad = 0.18 * Math.sin(2 * Math.PI * 220 * t) * (loud ? 0.4 : 0.15);
+    samples[index] = Math.max(-1, Math.min(1, (loud ? 0.85 : 0.08) * (kick + pad)));
+  }
+  const beats = beatMap(samples, rate);
+  const off = beats.filter(({ time }) => {
+    const loud = time >= 6;
+    const beat = 60 / (loud ? 150 : 90);
+    const phase = ((loud ? time - 6 : time) % beat + beat) % beat;
+    return Math.min(phase, beat - phase) > 0.06;
+  });
+  assert.deepEqual(off.map(beat => beat.time), []);
+  assert.ok(beats.filter(beat => beat.time >= 6).length >= 13, "most loud kicks are heard");
+});

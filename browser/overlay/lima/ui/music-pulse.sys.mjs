@@ -23,6 +23,11 @@ const MAX_BPM = 180;
 // Above this the song is "going crazy": notes go wild and the icon jumps.
 export const WILD = 0.72;
 
+// A beat is a jump of at least this much (dB) over the quietest reading in
+// the last this many ms.
+const RISE_DB = 3;
+const RISE_MS = 110;
+
 const clamp = (value, low = 0, high = 1) => Math.min(high, Math.max(low, value));
 
 /** A tempo folded into the range people tap along to (halving or doubling). */
@@ -53,6 +58,7 @@ export class PulseTracker {
     this.gaps = [];
     this.lastSample = -Infinity;
     this.strength = 0;
+    this.recent = [];
   }
 
   /** One loudness reading at `time` (ms). Returns true on a beat. */
@@ -75,7 +81,14 @@ export class PulseTracker {
     if (this.samples === 1) this.fast = this.slow = db;
     this.fast += (db - this.fast) * ease(0.6);
     this.slow += (db - this.slow) * ease(0.08);
-    const beat = level > 0.12 && this.fast > this.slow + 2.5 && time - this.lastOnset > 280;
+    // ...and rises sharply right now: a song that turns loud (a drop after a
+    // quiet verse) stays above its recent level for a second or so, and
+    // that's not a beat every 280 ms.
+    this.recent = this.recent.filter(reading => time - reading.time <= RISE_MS);
+    const floor = this.recent.reduce((low, reading) => Math.min(low, reading.db), Infinity);
+    this.recent.push({ time, db });
+    const rising = !Number.isFinite(floor) || db - floor >= RISE_DB;
+    const beat = level > 0.12 && this.fast > this.slow + 2.5 && rising && time - this.lastOnset > 280;
     if (!beat) return false;
     const gap = time - this.lastOnset;
     if (gap < 2000) this.gaps = [...this.gaps.slice(-11), gap];
@@ -146,18 +159,42 @@ export function noteScale(strength = 0.5, plan = notePlan()) {
  * playing (an RMS reading every `step` ms). Each beat is { time (seconds
  * into the song), strength, bpm, energy, heard }. */
 export function beatMap(samples, rate, step = 25) {
-  const tracker = new PulseTracker();
+  return beatsFrom(samples, rate, { step });
+}
+
+/** The beats in one piece of a song that starts `start` seconds in (a
+ * streaming player's cluster). Give the same `tracker` to the pieces that
+ * follow one another, so it keeps the song's loudness and tempo across them;
+ * a piece that doesn't follow on (a seek) starts it over. */
+export function beatsFrom(samples, rate, { start = 0, tracker = new PulseTracker(), step = 25 } = {}) {
   const size = Math.max(1, Math.round(rate * step / 1000));
   const beats = [];
-  for (let start = 0, index = 0; start + size <= samples.length; start += size, index++) {
+  const offset = start * 1000;
+  if (offset < tracker.lastSample) tracker.reset();
+  for (let first = 0, index = 0; first + size <= samples.length; first += size, index++) {
     let sum = 0;
-    for (let at = start; at < start + size; at++) sum += samples[at] * samples[at];
-    const time = index * step;
+    for (let at = first; at < first + size; at++) sum += samples[at] * samples[at];
+    const time = offset + index * step;
     if (tracker.feed(Math.sqrt(sum / size), time)) {
-      beats.push({ time: time / 1000, strength: Math.round(tracker.strength * 100) / 100, ...tracker.pulse });
+      beats.push({ time: Math.round(time) / 1000, strength: Math.round(tracker.strength * 100) / 100, ...tracker.pulse });
     }
   }
   return beats;
+}
+
+/** `beats` with a piece's beats in place of whatever was between `from` and
+ * `to` seconds (a piece the page appended again), kept in time order. */
+export function mergeBeats(beats, piece, from, to) {
+  const kept = beats.filter(beat => beat.time < from || beat.time >= to);
+  if (!piece.length) return kept;
+  const merged = [];
+  let index = 0;
+  for (const beat of kept) {
+    while (index < piece.length && piece[index].time <= beat.time) merged.push(piece[index++]);
+    merged.push(beat);
+  }
+  while (index < piece.length) merged.push(piece[index++]);
+  return merged;
 }
 
 /** The beats the song's clock passed going from `from` to `to` seconds
