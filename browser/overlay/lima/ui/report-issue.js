@@ -5,7 +5,7 @@
  * Save Report and Email Instead do what they did before. Nothing is sent
  * until you press Send. */
 import { bridge, call, el, errorText, icon, keepDraft } from "./lib.js";
-import { asText, EMAIL_PATTERN, makePreview, payload, removeLine, removedCount, restoreAll, sizeLabel } from "./report-issue.sys.mjs";
+import { asText, EMAIL_PATTERN, makePreview, payload, removeLine, removedCount, restoreAll, sizeLabel, withPage } from "./report-issue.sys.mjs";
 
 /** Every check, from the browser and the runtime (as Settings → Diagnostics runs them). */
 async function diagnostics() {
@@ -29,6 +29,18 @@ export function openReportIssue() {
   const logs = el("input", { type: "checkbox", checked: true, name: "logs" });
   const checks = el("input", { type: "checkbox", checked: true, name: "diagnostics" });
   const screenshot = el("input", { type: "checkbox", name: "screenshot" });
+  // The page you reported from, when it was a website: how it answered, its
+  // failed requests and the settings that differ from Chrome.
+  const pageBox = el("input", { type: "checkbox", checked: true, name: "page" });
+  const pageCheck = check(pageBox, "This page", "How it answered, its failed requests by site, and the protections on it.");
+  pageCheck.hidden = true;
+  let page = null;
+  bridge.browser("reportPage").then(found => {
+    if (!found?.lines?.length) return;
+    page = found;
+    pageCheck.querySelector("strong").textContent = `This page (${found.site})`;
+    pageCheck.hidden = false;
+  }).catch(() => {});
   const status = el("p", { class: "muted report-status", role: "status" });
 
   let preview = null;
@@ -42,6 +54,7 @@ export function openReportIssue() {
       check(activity, "The last 30 minutes of Lima's activity", "Commands, Cleanup, tabs and errors. Sites by name only, never addresses, titles or what you typed."),
       check(logs, "Logs and crash notes", "Lima's recent logs, crash notes and freeze reports, with personal details removed."),
       check(checks, "Diagnostics", "Lima's signature and permission checks."),
+      pageCheck,
       check(screenshot, "A screenshot of this window", "It may show page content. You'll see it before sending.")));
 
   // Step 2: every line that will be sent.
@@ -137,7 +150,9 @@ export function openReportIssue() {
       const rows = checks.checked ? await diagnostics() : null;
       const { sections } = await call("support.compose", { description: description.value, replyTo: reply,
         includeOperations: activity.checked, includeLogs: logs.checked, ...(rows ? { diagnostics: rows } : {}) });
-      preview = makePreview(sections);
+      // Read again now, so the preview has what happened since the sheet opened.
+      const pageNow = pageBox.checked && page ? (await bridge.browser("reportPage").catch(() => null)) ?? page : null;
+      preview = makePreview(withPage(sections, pageNow));
       picture = image?.data ? { type: image.type, data: image.data } : null;
       paintPreview();
       busy(false);
@@ -185,7 +200,7 @@ export function openReportIssue() {
     }
   });
 
-  for (const input of [activity, logs, checks, screenshot]) input.addEventListener("change", () => { preview = null; });
+  for (const input of [activity, logs, checks, screenshot, pageBox]) input.addEventListener("change", () => { preview = null; });
   dialog.addEventListener("close", () => dialog.remove());
   document.body.append(dialog);
   show("compose");

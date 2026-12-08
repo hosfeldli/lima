@@ -19,6 +19,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   Downloads: "resource://gre/modules/Downloads.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaSearchPanel: "resource://lima/LimaSearchPanel.sys.mjs",
+  LimaSiteHealth: "resource://lima/LimaSiteHealth.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
@@ -169,6 +170,8 @@ export const LimaOps = {
   openReportIssue(win) {
     const target = isPrivate(win) ? lazy.BrowserWindowTracker.getTopWindow({ private: false }) : win;
     if (!target) return;
+    // The page you were on, for the report's "This page" (never a private window's).
+    try { lazy.LimaSiteHealth.noteReportTarget(isPrivate(win) ? null : win.gBrowser?.selectedBrowser); } catch {}
     target.focus();
     // The sheet opens over Settings, not under Lima Search.
     try { lazy.LimaSearchPanel.panelFor(target)?.close({ restoreFocus: false }); } catch {}

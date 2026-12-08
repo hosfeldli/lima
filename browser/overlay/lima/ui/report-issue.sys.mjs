@@ -70,6 +70,17 @@ export function makePreview(sections) {
   };
 }
 
+/** The runtime's sections with the page you reported from ({ site, lines }
+ * from the browser) after "This Mac", as "This page (site)". */
+export function withPage(sections, page) {
+  const list = [...(sections ?? [])];
+  if (!page?.lines?.length) return list;
+  const part = { id: "page", title: `This page (${page.site})`, lines: page.lines.map(String) };
+  const after = list.findIndex(section => section.id === "system");
+  list.splice(after >= 0 ? after + 1 : list.length, 0, part);
+  return list;
+}
+
 export function removeLine(preview, sectionIndex, lineIndex) {
   const line = preview.sections[sectionIndex]?.lines[lineIndex];
   if (line) line.removed = true;

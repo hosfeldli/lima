@@ -43,11 +43,19 @@ Notes, the timeline and clipboard history are encrypted with a key that only you
 When something goes wrong, open **Settings → About Lima → Report Issue…** (or type "report a bug" in Lima Search, or choose **Help → Report Issue…**).
 
 1. Say what happened. Add your email if you'd like a reply.
-2. Choose what to include: **the last 30 minutes of Lima's activity**, **logs and crash notes**, **diagnostics**, and, if it helps, **a screenshot of this window** (off unless you tick it; it can show what's on the page).
+2. Choose what to include: **the last 30 minutes of Lima's activity**, **logs and crash notes**, **diagnostics**, **this page** (when you reported from a website: how it answered, its failed requests by site, and the protections on it, such as the ad blocker and DNS over HTTPS), and, if it helps, **a screenshot of this window** (off unless you tick it; it can show what's on the page).
 3. **Preview** shows every line that would be sent. Web addresses are cut to the site's name ("switched to a tab on github.com"), and email addresses, tokens and your home folder are removed. Hover over a line and click **×** to delete it.
 4. **Send** uploads exactly that and shows a reference like **LIMA-7K3QFM**, with **Copy**. Quote it if you write to us.
 
 Lima's activity is kept in memory only, for 30 minutes, and never from private windows: commands and how they went, Cleanup, Clear All and Undo, tabs by site name, downloads, and errors in Lima itself. It isn't saved when Lima quits, except inside a freeze or crash report on your Mac (Settings → About Lima → Freezes). Reports you send are kept privately for 90 days, then deleted. If sending doesn't work, **Save Report** keeps the same text on your Mac and **Email Instead** opens a draft to lima.issues@gmail.com.
+
+## A site that won't load
+When a page answers with an error like 503, or the same site fails twice in a row, Lima offers **Try Again with Fewer Protections** above the page (or type "site not working" in Lima Search). For that site only, it pauses the ad blocker, turns tracking and cookie protection off and uses your Mac's normal DNS instead of DNS over HTTPS, then reloads.
+
+- If the site loads, Lima keeps those changes for that site and says so. The site panel (the controls at the end of the address field) lists them, with a switch that restores them.
+- If it still fails, Lima puts its protections back at once. Report Issue's **This page** then says what was tried, which helps us find the cause.
+
+To keep a few facts for that report, Lima remembers each open tab's recent failures in memory: the site's name, the error, the protocol and the server's name, never the address or the page's contents. They go when the tab closes.
 
 ## Lock Lima with a PIN
 Turn on **Require a PIN to open Lima** in Settings → Privacy & Security → Lock Lima. Type a 4-digit PIN, then type it again. From then on Lima opens to a lock screen, and your pages, tabs and menus stay hidden until you enter the PIN. You can also have Lima lock after you've been away for a while or when your Mac sleeps, and lock it yourself with **Lock Lima** in Lima Search.

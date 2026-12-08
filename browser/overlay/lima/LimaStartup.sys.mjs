@@ -54,6 +54,7 @@ export const LimaStartup = {
     // Ad blocking (uBlock Origin, built in): its settings and network guard
     // before add-ons start; the install itself waits for the first window.
     step("ad blocking", () => ChromeUtils.importESModule("resource://lima/LimaAdBlock.sys.mjs").LimaAdBlock.start());
+    step("site health", () => ChromeUtils.importESModule("resource://lima/LimaSiteHealth.sys.mjs").LimaSiteHealth.start());
     // Gecko builds its accessibility tree only once a client asks, so the
     // first ⌘G (or VoiceOver read) in a note or Lima page could find nothing.
     // Keeping the service on exposes Lima's pages and notes from the start.

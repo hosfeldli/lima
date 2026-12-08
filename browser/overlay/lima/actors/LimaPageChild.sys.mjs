@@ -1,6 +1,16 @@
 const recipes = () => ChromeUtils.importESModule("resource://lima/ui/recipe-detect.sys.mjs");
 const anchors = () => ChromeUtils.importESModule("resource://lima/ui/web-anchor.sys.mjs");
 
+/* Report Issue's "This page": how the page was fetched and how it
+ * answered; the start of its text only when that answer was an error
+ * (a proxy's "no healthy upstream", a challenge page's "Just a moment…"). */
+function pageHealth(win) {
+  const entry = win?.performance?.getEntriesByType?.("navigation")?.[0];
+  const status = entry?.responseStatus ?? 0;
+  const text = status >= 400 ? `${win.document?.title ?? ""} ${win.document?.body?.innerText?.slice(0, 200) ?? ""}`.trim() : "";
+  return { protocol: entry?.nextHopProtocol ?? "", status, text };
+}
+
 /* Web highlights: the page's text as one string (text nodes in order,
  * outside scripts and styles), so a passage has stable offsets to anchor. */
 const SKIP_TEXT = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "TEXTAREA"]);
@@ -115,6 +125,7 @@ export class LimaPageChild extends JSWindowActorChild {
     }
     // Cleanup's duplicates: the address the page names for itself and a
     // fingerprint of its article's words, worked out only when asked.
+    if (name === "page:health") return pageHealth(this.contentWindow);
     if (name === "page:identity") return this.#identity();
     if (name === "reading:position") return this.#position();
     if (name === "reading:outline") return headingsOf(this.document).map((heading, index) => ({ ...heading, index }));

@@ -292,6 +292,14 @@ export class LimaParent extends JSWindowActorParent {
       // drawn by Gecko the way Capture Full Page is (no Screen Recording
       // permission), as a JPEG at most 1600 pixels wide. Only from Settings
       // in a normal window, and only when you tick the box.
+      // Report Issue's "This page": the tab you reported from, if it was a
+      // website (LimaOps.openReportIssue notes it), as lines you preview.
+      case "reportPage": {
+        if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return null;
+        const { LimaSiteHealth } = ChromeUtils.importESModule("resource://lima/LimaSiteHealth.sys.mjs");
+        const target = LimaSiteHealth.reportTarget();
+        return target ? LimaSiteHealth.reportFor(target) : null;
+      }
       case "reportScreenshot": {
         if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Take the screenshot from Report Issue in Lima Settings.");
         const global = win.browsingContext?.currentWindowGlobal;

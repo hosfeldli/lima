@@ -6,7 +6,9 @@
  * turning it back on hides it again, without a reload.
  *
  * Above it, ad blocking's line: "Ads blocked: 14" with a switch for the
- * site (LimaAdBlock); changing it reloads the page. */
+ * site (LimaAdBlock); changing it reloads the page. Above that, after Try
+ * Again with Fewer Protections made a site load (LimaSiteHealth), what it
+ * turned off there, with a switch that restores it. */
 
 import { cleanupSummary, withSite } from "resource://lima-ui/site-info.sys.mjs";
 
@@ -229,6 +231,37 @@ function paintAdBlock(win, footer) {
   };
 }
 
+/** "Fewer protections on this site", when Try Again with Fewer Protections
+ * made it load (LimaSiteHealth): what's off, and a switch that puts it back. */
+function paintSiteFix(win, before) {
+  const doc = win.document;
+  const node = section(doc, "lima-site-fix", "Lima's protections on this site");
+  if (node.nextSibling !== before) before.before(node);
+  const browser = win.gBrowser.selectedBrowser;
+  const { LimaSiteHealth } = ChromeUtils.importESModule("resource://lima/LimaSiteHealth.sys.mjs");
+  const { changeLabel } = ChromeUtils.importESModule("resource://lima/ui/site-health.sys.mjs");
+  let host = "";
+  try { host = browser.currentURI?.host ?? ""; } catch {}
+  const fix = host ? LimaSiteHealth.fixFor(host) : null;
+  node.hidden = !fix;
+  if (!fix) return;
+  const label = node.querySelector(".lima-site-cleanup-label");
+  const detail = node.querySelector(".lima-site-cleanup-detail");
+  const toggle = node.querySelector(".lima-site-cleanup-toggle");
+  const changes = fix.changes.filter(id => id !== "connections").map(changeLabel);
+  node.toggleAttribute("off", true);
+  label.textContent = "Fewer protections on this site";
+  detail.textContent = changes.length ? `So it loads: ${changes.join(", ")}. Turn on to restore them.` : "Turn on to restore them.";
+  toggle.pressed = false;
+  node.onToggle = () => {
+    if (!toggle.pressed) return;
+    node.toggleAttribute("off", false);
+    label.textContent = "Protections restored";
+    detail.textContent = "The page reloads with them on.";
+    LimaSiteHealth.restore(fix.host, browser).catch(error => Cu.reportError(error));
+  };
+}
+
 async function paint(win) {
   const doc = win.document;
   const panel = doc.getElementById(PANEL);
@@ -237,6 +270,7 @@ async function paint(win) {
   try { overviewLinks(win, footer); } catch (error) { Cu.reportError(error); }
   try { forgetOnClose(win, footer); } catch (error) { Cu.reportError(error); }
   try { paintAdBlock(win, doc.getElementById("lima-site-overview") ?? footer); } catch (error) { Cu.reportError(error); }
+  try { paintSiteFix(win, doc.getElementById("lima-site-adblock") ?? footer); } catch (error) { Cu.reportError(error); }
   const node = section(doc);
   if (node.nextSibling !== footer) footer.before(node);
   const browser = win.gBrowser.selectedBrowser;
