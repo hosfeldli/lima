@@ -518,3 +518,63 @@
   background-repeat: no-repeat;
 }
 :root[lima-folder-strips] #navigator-toolbox zen-folder[lima-color] > .tab-group-label-container { box-shadow: none; }
+
+/* MARK: Clean Up This Folder… (LimaCleanupPanel). A small panel that slides
+   out beside the sidebar, level with the folder: a row per suggestion with
+   Approve (✓) and Dismiss (✕), Review… and Approve All at its foot. */
+#lima-cleanup-panel {
+  position: fixed; z-index: 2147482050; inline-size: 320px; max-block-size: min(480px, calc(100vh - 16px));
+  display: flex; flex-direction: column; box-sizing: border-box; overflow: clip;
+  border: 1px solid var(--lima-hairline); border-radius: var(--lima-panel-radius);
+  background: var(--lima-toast-bg, var(--lima-bg)); color: var(--lima-ink); box-shadow: var(--lima-overlay-shadow);
+  font: var(--lima-text-meta)/1.35 var(--lima-font);
+}
+#lima-cleanup-panel:focus-visible { outline: none; box-shadow: var(--lima-overlay-shadow), var(--lima-focus-ring); }
+#lima-cleanup-panel .lima-glyph { inline-size: 14px; block-size: 14px; flex: none; background-color: currentColor; mask-size: contain; mask-repeat: no-repeat; mask-position: center; }
+.lima-cleanup-panel-head { display: flex; align-items: center; gap: 8px; padding: 10px 6px 8px 12px; border-block-end: 1px solid var(--lima-hairline); }
+.lima-cleanup-panel-head > .lima-glyph { color: var(--lima-signal-ink); }
+.lima-cleanup-panel-heading { display: grid; flex: 1; min-inline-size: 0; }
+.lima-cleanup-panel-heading > strong { font: 600 var(--lima-text-label)/1.3 var(--lima-font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lima-cleanup-panel-count { color: var(--lima-ink-3); font-size: var(--lima-text-section); }
+.lima-cleanup-panel-list { list-style: none; margin: 0; padding: 4px; overflow-y: auto; flex: 1 1 auto; }
+.lima-cleanup-panel-row {
+  display: flex; align-items: center; gap: 8px; min-block-size: var(--lima-row); box-sizing: border-box; padding: 4px 4px 4px 8px;
+  border-radius: var(--lima-radius-row); overflow: clip;
+}
+.lima-cleanup-panel-row:hover, .lima-cleanup-panel-row:focus-within { background: var(--lima-state-hover); }
+.lima-cleanup-panel-row[data-working] { opacity: var(--lima-state-disabled); pointer-events: none; }
+.lima-cleanup-panel-icon { inline-size: 16px; block-size: 16px; flex: none; border-radius: 3px; }
+.lima-cleanup-panel-copy { display: grid; flex: 1; min-inline-size: 0; }
+.lima-cleanup-panel-title, .lima-cleanup-panel-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lima-cleanup-panel-detail { color: var(--lima-ink-3); font-size: var(--lima-text-section); }
+.lima-cleanup-panel-row > button, .lima-cleanup-panel-close {
+  appearance: none; display: grid; place-items: center; flex: none; inline-size: 24px; block-size: 24px; padding: 0; border: 0;
+  border-radius: var(--lima-radius); background: transparent; color: var(--lima-ink-3);
+  transition: background-color 120ms var(--lima-ease), color 120ms var(--lima-ease), transform 120ms var(--lima-ease);
+}
+.lima-cleanup-panel-row > button .lima-glyph, .lima-cleanup-panel-close .lima-glyph { inline-size: 12px; block-size: 12px; }
+.lima-cleanup-panel-row > button:hover, .lima-cleanup-panel-close:hover { background: var(--lima-state-pressed); color: var(--lima-ink); }
+/* Approving is Lima acting: the check takes the signal accent. */
+.lima-cleanup-panel-row > .lima-cleanup-panel-approve:hover { background: var(--lima-signal-fill); color: var(--lima-signal-ink); }
+.lima-cleanup-panel-row > button:active, .lima-cleanup-panel-foot > button:active { transform: scale(.96); }
+#lima-cleanup-panel button:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
+.lima-cleanup-panel-tidy { display: flex; align-items: center; gap: 8px; padding: 10px 8px; color: var(--lima-ink-2); }
+.lima-cleanup-panel-tidy > .lima-glyph { color: var(--lima-signal-ink); }
+.lima-cleanup-panel-more { margin: 0; padding: 2px 12px 6px; color: var(--lima-ink-3); font-size: var(--lima-text-section); }
+.lima-cleanup-panel-more[hidden] { display: none; }
+.lima-cleanup-panel-foot { display: flex; justify-content: flex-end; gap: 6px; padding: 8px; border-block-start: 1px solid var(--lima-hairline); }
+.lima-cleanup-panel-foot > button {
+  appearance: none; block-size: 26px; padding: 0 10px; border: 0; border-radius: var(--lima-radius);
+  background: transparent; color: var(--lima-ink); font: 500 var(--lima-text-meta)/1 var(--lima-font);
+  transition: background-color 120ms var(--lima-ease), transform 120ms var(--lima-ease);
+}
+.lima-cleanup-panel-foot > button:hover { background: var(--lima-state-hover); }
+.lima-cleanup-panel-foot > .lima-cleanup-panel-all { background: var(--lima-accent); color: var(--lima-accent-contrast); font-weight: 600; }
+.lima-cleanup-panel-foot > .lima-cleanup-panel-all:hover { background: var(--lima-accent-hover); }
+.lima-cleanup-panel-foot > button:disabled { opacity: var(--lima-state-disabled); pointer-events: none; }
+
+/* MARK: Live tabs (LimaLiveTabs). Items you've opened from a live folder
+   dim (Settings → Organization → Advanced → Live folders); a new one glows until you open it. */
+:root[lima-window][lima-live-dim-read] .tabbrowser-tab[zen-live-folder-item-id][lima-live-read]:not([selected]) :is(.tab-label-container, .tab-icon-image) {
+  opacity: .55 !important; /* Zen sets the label's opacity to 1 */
+}

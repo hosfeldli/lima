@@ -4,6 +4,7 @@ import { googleSettings, todaySettings } from "./today.js";
 import { adBlockSettings, blockedSiteSettings, dataDeletionSettings, learningSettings, siteDataSettings, siteDefaultSettings, sitePermissionSettings } from "./privacy.js";
 import { SETTINGS_SECTIONS, SETTINGS_ICONS } from "./settings-sections.sys.mjs";
 import { settingById } from "./settings-index.sys.mjs";
+import { INTERVAL_CHOICES, MAX_ITEM_CHOICES, UNLOAD_CHOICES } from "./live-tabs.sys.mjs";
 import { animateDisclosures, pulse, slideIn, watchSaves } from "./settings-motion.js";
 import { appearancePreview } from "./settings-preview.js";
 import { UTILITY_SHORTCUTS, utilityLayout } from "./sidebar-appearance.sys.mjs";
@@ -32,6 +33,29 @@ function browsingToggle(key, label, fallback) {
   const node = toggle(label, fallback, value => bridge.browser("browsingPrefs", { key, value }).catch(() => {}));
   bridge.browser("browsingPrefs", {}).then(prefs => { node.querySelector("input").checked = prefs?.[key] ?? fallback; }).catch(() => {});
   return node;
+}
+
+/** A choice backed by a whole-number browser preference (LimaParent `browsingPrefs`). */
+function browsingChoice(key, label, choices, fallback) {
+  const select = el("select", { "aria-label": label, onchange: () => bridge.browser("browsingPrefs", { key, value: Number(select.value) }).catch(() => {}) },
+    choices.map(([value, text]) => el("option", { value: String(value), text })));
+  select.value = String(fallback);
+  bridge.browser("browsingPrefs", {}).then(prefs => { select.value = String(prefs?.[key] ?? fallback); }).catch(() => {});
+  return el("label", { class: "row" }, label, select);
+}
+
+/** Settings → Organization → Advanced → Live folders: Lima's options for the items Zen's live
+ * folders (a feed, GitHub pull requests or issues) keep up to date. */
+function liveTabSettings() {
+  return [
+    browsingChoice("liveInterval", "Check for new items every", INTERVAL_CHOICES, 30),
+    browsingChoice("liveMaxItems", "Show in each live folder", MAX_ITEM_CHOICES, 0),
+    browsingToggle("liveMarkNew", "Light up new items until you open them", true),
+    browsingToggle("liveDimRead", "Dim items you've opened", true),
+    browsingChoice("liveUnloadAfter", "Unload an item you've left after", UNLOAD_CHOICES, 0),
+    browsingToggle("livePauseOnBattery", "Pause checking on battery or in Low Power Mode", true),
+    el("p", { class: "muted", text: "Make a live folder from the sidebar's + menu. Right-click one for its own options; ⌘K → Refresh Live Folders checks them all now. An item playing sound or in a call never unloads." }),
+  ];
 }
 
 // MARK: Audio (spec v2 §10): compact output switching, one volume control.
@@ -120,6 +144,7 @@ export async function renderIntegrations(app, section) {
       card("Tab organization", link("Review Cleanup", "about:lima?view=cleanup"),
         link("Recently Cleared", "about:lima?view=rewind")),
       advanced("Advanced", card("Cleanup", browsingToggle("cleanupSimilar", "Group tabs by meaning with your Mac's on-device language model", true)),
+        card("Live folders", ...liveTabSettings()),
         card("Clear All", browsingToggle("clearAllKeepTyped", "Keep pages you've typed into", false),
           el("p", { class: "muted", text: "Clear All always keeps the tab you're on, its split view and calls. Undo brings back everything else, with what you typed." }))),
     ],

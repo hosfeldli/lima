@@ -106,3 +106,15 @@ Turn on **Tab Previews** (Settings → Appearance, or "tab previews" in Lima Sea
 
 ## Site settings
 The site controls at the end of the address field show the site's permissions. Its ⋯ menu has **Reset Site Settings**, which puts this site's permissions, zoom and search-page cleanup back to their defaults, with Undo. Cookies and site data stay; **Clear Cookies and Site Data** in the same menu removes them. **Reset Site Settings** is in Lima Search too.
+
+## Live folders
+A live folder fills itself: Zen's live folders show the latest items from an RSS feed, or your GitHub pull requests or issues, as tabs that load when you open them. Make one from Zen's **Live Folder** menu (right-click an empty part of the sidebar); right-click the folder for its own options (the feed, how many items, which pull requests). Lima adds options for every live folder in Settings → Organization → Advanced → **Live folders**:
+
+- **Check for new items every** 15 minutes to 6 hours (30 minutes to start). Changing it changes every live folder; a folder's own **Fetch Interval** can still change that one.
+- **Show in each live folder** all items, or the newest 5, 10 or 20.
+- **Light up new items until you open them** (on to start): an item that arrives glows lime, like a tab back from snooze.
+- **Dim items you've opened** (on to start), even after a restart.
+- **Unload an item you've left after** 5, 15 or 60 minutes (Never to start). An item playing sound or in a call stays loaded.
+- **Pause checking on battery or in Low Power Mode** (on to start, while Lima saves energy on battery, Settings → Browsing → Advanced). Live folders catch up when you plug in.
+
+**Refresh Live Folders** in Lima Search checks them all now.

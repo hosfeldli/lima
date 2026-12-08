@@ -2,7 +2,7 @@ export const SETTINGS_SECTIONS = [
   ["general", "General", "startup home new tab default browser import update"],
   ["appearance", "Appearance", "theme dark light macos sidebar width tab density preview animations utility shortcuts toolbar tint color"],
   ["browsing", "Browsing", "navigation tabs unload memory passwords passkeys apple keychain search suggestions history files results ranking youtube mini lima links other apps glance preview option click"],
-  ["organization", "Organization", "cleanup grouping folders temporary tabs clear all recently cleared history archive recovery undo"],
+  ["organization", "Organization", "cleanup grouping folders temporary tabs clear all recently cleared history archive recovery undo live folders live tabs feeds rss"],
   ["notes", "Notes", "notebook editor new editor advanced folders storage defaults formatting revisions markdown"],
   ["shortcuts", "Shortcuts", "keyboard commands quick note save notebook capture screenshot text clipboard mini lima scan ocr screen recording paste plain spotlight space search anywhere global"],
   ["integrations", "Integrations", "mcp ai apps let ai apps use lima switch install connect disconnect block claude codex opencode cursor permission local server connection activity automation automations shortcut schedule download rules move downloads folder google gmail calendar mail meetings today weather location briefing gws sign in with sign-off"],
