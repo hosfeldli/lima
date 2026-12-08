@@ -175,6 +175,14 @@ const done = arguments[arguments.length - 1];
   result.folderRow = titles.some(title => title.startsWith("New folder: ")) || titles;
   result.approveAllLabel = panel.querySelector(".lima-cleanup-panel-all").textContent;
 
+  // Pointing at a row outlines the tabs it would change, and only those.
+  const pointed = visibleRows()[0];
+  pointed.dispatchEvent(new MouseEvent("mouseenter"));
+  const outlined = () => gBrowser.tabs.filter(tab => tab.hasAttribute("lima-cleanup-preview")).map(tab => tab.limaId).sort();
+  result.preview = outlined().length > 0 || { outlined: outlined(), id: pointed.dataset.id };
+  pointed.dispatchEvent(new MouseEvent("mouseleave"));
+  result.previewCleared = outlined().length === 0 || outlined();
+
   // Dismiss one: it folds away and isn't offered again this session.
   const startCount = visibleRows().length;
   const dismissedId = visibleRows().at(-1).dataset.id;
@@ -216,6 +224,7 @@ const done = arguments[arguments.length - 1];
   key("Escape", "Escape", 27);
   await until(() => !again.isConnected, 2000);
   result.escape = !again.isConnected;
+  result.noPreviewLeft = !gBrowser.tabs.some(tab => tab.hasAttribute("lima-cleanup-preview"));
   gBrowser.removeTabs(inWork(), { animate: false });
   done(result);
 })().catch(error => done({ error: `${error}\n${error.stack}` }));
@@ -268,7 +277,10 @@ def main(app):
                                         ("folderRow", "tabs for a new folder are one row"), ("dismiss", "Dismiss removes a row"),
                                         ("approveOne", "Approve makes one change, with Undo"), ("approveAll", "Approve All makes the rest and closes"),
                                         ("commandZ", "⌘Z undoes Approve All"), ("dismissRemembered", "a dismissed row stays dismissed"),
-                                        ("escape", "Escape closes the panel")]:
+                                        ("escape", "Escape closes the panel"),
+                                        ("preview", "pointing at a suggestion outlines its tabs"),
+                                        ("previewCleared", "moving away clears the outline"),
+                                        ("noPreviewLeft", "no outline is left once the panel closes")]:
                         check(panel.get(name) is True, label, panel.get(name))
             finally:
                 lima.send("Marionette:SetContext", {"value": "chrome"})

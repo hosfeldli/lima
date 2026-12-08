@@ -6,7 +6,9 @@
  * titles, addresses and folders; budget 300 ms from the click, checked in
  * cleanup_panel.py). More fill in afterwards, once Lima has read the loaded
  * pages' own addresses for copies of one article. Each row can be approved
- * (✓) or dismissed (✕), and Approve All applies the rest. Each approval is
+ * (✓) or dismissed (✕), and Approve All applies the rest. Pointing at a row
+ * (or moving to it with the keyboard) outlines the tabs it would change in
+ * the sidebar, so you can see what you're approving. Each approval is
  * one Cleanup run with its toast and Undo, so ⌘Z undoes it too; Review…
  * opens the full Review Cleanup page with Before and After.
  *
@@ -83,6 +85,13 @@ export const LimaCleanupPanel = {
     let busy = false;
 
     const tabFor = id => win.gBrowser.tabs.find(tab => tab.limaId === id && tab.isConnected && !tab.closing) ?? null;
+    // The tabs the row under the pointer or keyboard would change.
+    let previewed = [];
+    const preview = item => {
+      for (const tab of previewed) tab.removeAttribute("lima-cleanup-preview");
+      previewed = item ? item.tabIds.map(tabFor).filter(Boolean) : [];
+      for (const tab of previewed) tab.setAttribute("lima-cleanup-preview", "");
+    };
     const status = el(doc, "span", { class: "lima-cleanup-panel-count", role: "status" });
     const list = el(doc, "ul", { class: "lima-cleanup-panel-list", "aria-label": `Suggestions for ${folder.label}` });
     const more = el(doc, "p", { class: "lima-cleanup-panel-more", text: "Looking for more…" });
@@ -128,6 +137,7 @@ export const LimaCleanupPanel = {
     /** A row leaves: it folds away (or fades, under Reduce Motion). */
     const leave = entry => {
       shown.delete(entry.item.id);
+      if (previewed.length && entry.row.matches(":hover, :focus-within")) preview(null);
       const row = entry.row;
       const height = row.getBoundingClientRect().height;
       const motion = reduced(win)
@@ -144,7 +154,8 @@ export const LimaCleanupPanel = {
         onclick: () => approve([item]) }, glyph(doc, "check"));
       const dismissButton = el(doc, "button", { type: "button", class: "lima-cleanup-panel-dismiss", title: "Dismiss", "aria-label": `Dismiss: ${item.title}`,
         onclick: () => dismiss(item) }, glyph(doc, "close"));
-      const node = el(doc, "li", { class: "lima-cleanup-panel-row", "data-group": item.group, "data-id": item.id, "data-fresh": fresh || null },
+      const node = el(doc, "li", { class: "lima-cleanup-panel-row", "data-group": item.group, "data-id": item.id, "data-fresh": fresh || null,
+        onmouseenter: () => preview(item), onmouseleave: () => preview(null), onfocusin: () => preview(item) },
         favicon(item),
         el(doc, "span", { class: "lima-cleanup-panel-copy" }, el(doc, "span", { class: "lima-cleanup-panel-title", title: item.title, text: item.title }),
           el(doc, "span", { class: "lima-cleanup-panel-detail", text: [item.action, item.detail].filter(Boolean).join(" · ") })),
@@ -217,6 +228,7 @@ export const LimaCleanupPanel = {
     function close({ instant = false } = {}) {
       if (closed) return;
       closed = true;
+      preview(null);
       doc.removeEventListener("keydown", onKey, true);
       doc.removeEventListener("mousedown", onPointer, true);
       win.removeEventListener("resize", place);
