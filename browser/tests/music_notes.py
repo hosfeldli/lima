@@ -118,6 +118,9 @@ SETUP = """
 const done = arguments[arguments.length - 1];
 Services.prefs.setIntPref("media.autoplay.default", 0);
 Services.prefs.setStringPref("lima.personality", "full");
+// Notes pause on battery (LimaPower); this check is about the notes,
+// whatever the Mac running it is plugged into.
+Services.prefs.setBoolPref("lima.power.saveOnBattery", false);
 done(true);
 """
 
