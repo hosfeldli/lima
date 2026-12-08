@@ -178,6 +178,23 @@ export function changeKey({ action, tabId = null, folderId = null, into = null, 
   return JSON.stringify(key);
 }
 
+/** Every action a Cleanup suggestion can take. */
+const ACTIONS = new Set(["close", "archive", "unload", "group", "file", "rename", "removeFolder", "mergeFolder", "unwrapFolder", "flattenFolder"]);
+
+/** The change a key names, as Review showed it (changeKey's inverse), or
+ * null for anything that isn't one. Applying acts on what you reviewed, not
+ * on a fresh look that can differ in ways that don't matter (a page's own
+ * address read since, a title's unread count). */
+export function changeFromKey(key) {
+  let parts;
+  try { parts = JSON.parse(String(key)); } catch { return null; }
+  if (!Array.isArray(parts) || parts.length < 7 || parts.length > 8) return null;
+  const [action, tabId, folderId, into, url, keepTabId, destination, parent = null] = parts;
+  if (!ACTIONS.has(action) || ![tabId, folderId, into, url, keepTabId, destination, parent].every(part => part === null || typeof part === "string")) return null;
+  if (!tabId && !folderId) return null;
+  return { action, tabId, folderId, into, url, keepTabId, destination, parent };
+}
+
 const plural = (count, noun) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 /** Empty folders, folders that repeat a neighbour's name, and folders that
@@ -496,4 +513,40 @@ export function cleanupSummary(done = {}) {
     ["filed", "filed", "tab"], ["renamed", "renamed", "tab"], ["removed", "removed", "folder"], ["combined", "combined", "folder"]]
     .filter(([name]) => done[name] > 0).map(([name, verb, noun]) => `${verb} ${plural(done[name], noun)}`).join(", ");
   return parts && parts[0].toUpperCase() + parts.slice(1);
+}
+
+/** The order suggestions are listed in, the brief's offers first (Review
+ * Cleanup and the folder panel share it). */
+export const SUGGESTION_ORDER = ["archive", "temporary", "titles", "folders", "inactive", "duplicates", "blank", "related", "file", "empty"];
+
+/** The folder panel's rows, from a review's suggestions: one per change,
+ * except that tabs gathered into one new folder are one row ("New folder:
+ * GitHub", 3 tabs from github.com), so approving it never makes a folder of
+ * one. Each row is { id, group, title, detail, action, keys, tabIds }. */
+export function panelItems(suggestions = []) {
+  const sorted = [...suggestions].sort((a, b) => SUGGESTION_ORDER.indexOf(a.id) - SUGGESTION_ORDER.indexOf(b.id));
+  const items = [];
+  for (const suggestion of sorted) {
+    const folders = new Map();
+    for (const change of suggestion.changes) {
+      const key = change.key ?? changeKey(change);
+      if (change.action !== "group") {
+        items.push({ id: key, group: suggestion.id, title: change.title || "New Tab", detail: change.reason ?? "", action: actionLabel(change),
+          keys: [key], tabIds: change.tabId ? [change.tabId] : [] });
+        continue;
+      }
+      const id = `group:${JSON.stringify([change.destination, change.parent ?? null])}`;
+      if (!folders.has(id)) {
+        const item = { id, group: suggestion.id, title: `New folder: ${change.destination}`, detail: "", action: "Make folder", keys: [], tabIds: [] };
+        folders.set(id, item);
+        items.push(item);
+      }
+      const item = folders.get(id);
+      item.keys.push(key);
+      item.tabIds.push(change.tabId);
+      const site = /are from (.+)$/.exec(change.reason ?? "")?.[1];
+      item.detail = site ? `${plural(item.keys.length, "tab")} from ${site}` : plural(item.keys.length, "tab");
+    }
+  }
+  return items.filter(item => !item.id.startsWith("group:") || item.keys.length >= 2);
 }

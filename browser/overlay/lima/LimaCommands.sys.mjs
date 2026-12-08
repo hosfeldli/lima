@@ -46,6 +46,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaSiteSettings: "resource://lima/LimaSiteSettings.sys.mjs",
   LimaSplitScroll: "resource://lima/LimaSplitScroll.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
+  LimaCleanupPanel: "resource://lima/LimaCleanupPanel.sys.mjs",
+  LimaLiveTabs: "resource://lima/LimaLiveTabs.sys.mjs",
   LimaTour: "resource://lima/LimaTour.sys.mjs",
   LimaTranslate: "resource://lima/LimaTranslate.sys.mjs",
   tabURL: "resource://lima/LimaTabs.sys.mjs",
@@ -247,6 +249,13 @@ const BUILTINS = [
       : { notice: "Open a Lima window first." } },
   { id: "review-cleanup", title: "Review Cleanup", description: "See every Cleanup change before it happens", icon: "check", group: "Tabs", order: 4,
     aliases: ["preview cleanup", "archive old tabs", "unload tabs"], run: open("about:lima?view=cleanup") },
+  { id: "refresh-live-folders", title: "Refresh Live Folders", description: "Check every live folder (feeds, pull requests, issues) for new items now",
+    icon: "redo", group: "Tabs", order: 4.3, aliases: ["live folders", "live tabs", "rss", "feeds", "check for new items", "update feeds"],
+    available: ctx => !ctx?.isPrivate && lazy.LimaLiveTabs.liveFolders().length > 0,
+    run: async () => {
+      const count = await lazy.LimaLiveTabs.refreshAll();
+      return { notice: count ? `Checked ${count} live folder${count === 1 ? "" : "s"}` : "No live folders yet" };
+    } },
   { id: "group-temporary", title: "Group Temporary Tabs", description: "Gather related temporary tabs into named groups, closing nothing", icon: "gather",
     group: "Tabs", order: 4.1, aliases: ["group tabs", "group by topic", "sort tabs"], available: ctx => !ctx?.isPrivate,
     run: ctx => ctx.win.limaGroupTemporaryTabs ? void ctx.win.limaGroupTemporaryTabs() : { notice: "Open a Lima window first." } },
@@ -634,7 +643,7 @@ const BUILTINS = [
     run: ctx => { lazy.openFolderRules(ctx.win, currentFolder(ctx.win)); } },
   { id: "cleanup-folder", title: "Clean Up This Folder…", description: "Copies and finished tabs in the folder this tab is in", icon: "broom", group: "Tabs", order: 3.5,
     aliases: ["clean folder", "tidy folder"], available: ctx => !!ctx?.win && !!currentFolder(ctx.win),
-    run: ctx => { lazy.LimaTabs.openOrFocus(ctx.win, `about:lima?view=cleanup&scope=${encodeURIComponent(currentFolder(ctx.win).id)}`); } },
+    run: ctx => { lazy.LimaCleanupPanel.open(ctx.win, currentFolder(ctx.win)); } },
   { id: "undo-cleanup", title: "Undo Last Cleanup", description: "Put back what the last Cleanup or Clear All changed", icon: "undo", group: "Tabs", order: 4.5,
     aliases: ["undo clear all", "restore cleanup", "bring tabs back"], available: ctx => !!ctx?.win && cleanupModule().recent(ctx.win).length > 0,
     run: async ctx => { const [last] = cleanupModule().recent(ctx.win); if (last) await lazy.undoCleanup(ctx.win, last.id); } },

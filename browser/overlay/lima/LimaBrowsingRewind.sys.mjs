@@ -9,7 +9,7 @@ import { matchesFolderRule, pickRule } from "resource://lima-ui/folder-rules.sys
  * recorded. Smart Tab Cleanup records what it closes here too, so a cleanup
  * can be undone. */
 
-import { analyze, automaticChanges, changeKey, isBlankTab, protection } from "resource://lima/ui/tab-cleanup.sys.mjs";
+import { analyze, automaticChanges, changeFromKey, changeKey, isBlankTab, pageKey, protection } from "resource://lima/ui/tab-cleanup.sys.mjs";
 import { canonicalFor } from "resource://lima/ui/page-identity.sys.mjs";
 import { categorize, movable } from "resource://lima/ui/tab-categories.sys.mjs";
 import { learnedFilings } from "resource://lima/ui/learning.sys.mjs";
@@ -773,7 +773,9 @@ function plainTab(win, tab, includeState = false) {
     arranged: isArranged(tab),
     // What the page says it is, and its words' fingerprint (identities()).
     ...identityOf(tab, url),
-    blank: !tab.selected && isBlankTab({ url, historyLength: url && !/^about:(blank|newtab|home|privatebrowsing)$/.test(url) ? 2 : historyLength(tab) }),
+    // A tab still loading isn't a new tab you never used, even while it
+    // shows a blank page: it's on its way somewhere.
+    blank: !tab.selected && !has("busy") && isBlankTab({ url, historyLength: url && !/^about:(blank|newtab|home|privatebrowsing)$/.test(url) ? 2 : historyLength(tab) }),
   };
 }
 
@@ -864,6 +866,28 @@ function analyzeScope(win, id, includeState = false) {
   return { tabs, result: analyze(tabs.map(tab => plainTab(win, tab, includeState)),
     { folders: folders.map(plainFolder), revisit: lazy.LimaLearning.cachedRevisits(),
       ...folder ? { scope: folder.id, scopeLabel: String(folder.label ?? "") } : {} }) };
+}
+
+/** The reviewed `changes` that still apply in `scope`, for applySuggestions. */
+function stillApplies(win, scope, changes, reviewedAt = 0) {
+  const folder = scope && win.document.getElementById(scope);
+  if (scope && !folder?.isZenFolder) throw new Error("That folder is gone.");
+  const open = new Map(spaceTabs(win).map(tab => [tabId(tab), tab]));
+  const inScope = new Map((folder ? folderTabs(win, folder) : [...open.values()]).map(tab => [tabId(tab), tab]));
+  const live = tab => tab?.isConnected && !tab.closing;
+  return changes.filter(change => {
+    if (!change.tabId) return true;
+    const tab = inScope.get(change.tabId);
+    if (!live(tab)) return false;
+    // A tab that went to another page since isn't the one you reviewed.
+    if (change.url !== null && pageKey(lazy.tabURL(tab) ?? "") !== pageKey(change.url)) return false;
+    // A copy closes only while the one that stays is still open.
+    if (change.keepTabId && !live(open.get(change.keepTabId))) return false;
+    // Used since you looked: it isn't idle, or an unused new tab, any more.
+    const idle = ["archive", "unload"].includes(change.action) || change.action === "close" && !change.keepTabId && !/^https?:/.test(change.url ?? "");
+    if (idle && reviewedAt && (tab.lastAccessed || 0) > reviewedAt) return false;
+    return true;
+  });
 }
 
 function notPrivate(win) {
@@ -1102,7 +1126,7 @@ export const LimaTabCleanup = {
     // Pages read now count as the same article next time Review looks.
     readIdentities(win).catch(() => {});
     for (const change of result.suggestions.flatMap(suggestion => suggestion.changes)) change.key = changeKey(change);
-    return { ...result, recent: this.recent(win), scope: chosen, scopes, scopeTitle: scopes.find(item => item.id === chosen)?.label ?? scopes[0].label,
+    return { ...result, reviewedAt: Date.now(), recent: this.recent(win), scope: chosen, scopes, scopeTitle: scopes.find(item => item.id === chosen)?.label ?? scopes[0].label,
       ...layout ? { layout: sidebarLayout(win, chosen ? win.document.getElementById(chosen) : null) } : {} };
   },
 
@@ -1275,15 +1299,24 @@ export const LimaTabCleanup = {
     return { ...done, kept: total - done.closed };
   },
 
-  /** Applies the suggestions you chose, by key, and only ones Lima would
-   * still make now. `skipped` counts the rest. */
-  async applySuggestions(win, scope, keys) {
+  /** Applies the suggestions you chose, by key: the changes as you
+   * reviewed them, each checked again just before it's made (still the same
+   * page, the copy that stays still open, not in use now, not used since
+   * `reviewedAt` when it would archive, unload or close an unused tab).
+   * `skipped` counts the ones that no longer apply.
+   *
+   * It used to look at the tabs afresh and make only changes that came out
+   * exactly the same. Reviewing reads each page's own address afterwards,
+   * and pages finish loading and retitle themselves, so in a window of
+   * loaded tabs most changes came out slightly different and every one was
+   * skipped: "Nothing changed. 6 changes no longer applied". */
+  async applySuggestions(win, scope, keys, { reviewedAt = 0 } = {}) {
     notPrivate(win);
     await refreshDownloads();
-    const chosen = new Set(keys);
-    const suggested = () => analyzeScope(win, scope, true).result.suggestions.flatMap(suggestion => suggestion.changes).filter(change => chosen.has(changeKey(change)));
-    const done = await this.apply(win, suggested);
-    return { ...done, skipped: chosen.size - Object.keys(nothingDone()).reduce((sum, name) => sum + done[name], 0) };
+    const chosen = [...new Set(keys)];
+    const reviewed = chosen.map(changeFromKey).filter(Boolean);
+    const done = await this.apply(win, () => stillApplies(win, scope, reviewed, reviewedAt));
+    return { ...done, skipped: Math.max(0, chosen.length - Object.keys(nothingDone()).reduce((sum, name) => sum + done[name], 0)) };
   },
 
   /** Applies changes and returns an ID that undoes them. `changes` can be a
@@ -1362,6 +1395,8 @@ export const LimaTabCleanup = {
     }
     for (const [at, tabs] of grouped) {
       const [parent, label] = JSON.parse(at);
+      // A folder is for two or more tabs; one left on its own stays put.
+      if (tabs.length < 2) continue;
       try {
         const home = parent && doc.getElementById(parent);
         if (parent && (!home?.isZenFolder || isKept(home))) continue;

@@ -42,6 +42,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaPower: "resource://lima/LimaPower.sys.mjs",
   LimaHaptics: "resource://lima/LimaHaptics.sys.mjs",
   LimaFolderSuggest: "resource://lima/LimaFolderSuggest.sys.mjs",
+  LimaLiveTabs: "resource://lima/LimaLiveTabs.sys.mjs",
 });
 
 export const LimaWindow = {
@@ -100,7 +101,7 @@ export const LimaWindow = {
     for (const [name, install] of [["row states", () => lazy.LimaTabStates.install(win)], ["sidebar find", () => lazy.LimaSidebarFind.install(win)],
       ["tab switcher", () => lazy.LimaTabSwitcher.install(win)], ["speculative", () => lazy.LimaSpeculative.install(win)],
       ["power", () => lazy.LimaPower.install(win)], ["haptics", () => lazy.LimaHaptics.install(win)],
-      ["folder suggestions", () => lazy.LimaFolderSuggest.install(win)]]) {
+      ["folder suggestions", () => lazy.LimaFolderSuggest.install(win)], ["live tabs", () => lazy.LimaLiveTabs.install(win)]]) {
       try { install(); } catch (error) { Services.console.logStringMessage(`[lima] ${name}: ${error}`); }
     }
     // Tab size (Settings → General → Tabs): row height, with the label scaled to match.

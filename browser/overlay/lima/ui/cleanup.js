@@ -4,13 +4,13 @@
  * it, and the whole set is one Undo. Clear Tabs and recent runs sit below. */
 import { bar, bridge, el, errorText, icon, relativeTime, setPage } from "./lib.js";
 import { skeleton } from "./components.js";
-import { actionLabel, cleanupSummary, previewLayout } from "./tab-cleanup.sys.mjs";
+import { SUGGESTION_ORDER, actionLabel, cleanupSummary, previewLayout } from "./tab-cleanup.sys.mjs";
 
 const count = (number, noun) => `${number} ${noun}${number === 1 ? "" : "s"}`;
 /** Rows shown per column before "and N more". */
 const COMPARE_ROWS = 48;
 /** The order Review lists suggestions in: the brief's offers first. */
-const ORDER = ["archive", "temporary", "titles", "folders", "inactive", "duplicates", "blank", "related", "file", "empty"];
+const ORDER = SUGGESTION_ORDER;
 
 export async function renderCleanup(app, start) {
   setPage("Review Cleanup", "broom");
@@ -218,10 +218,10 @@ export async function renderCleanup(app, start) {
   apply.addEventListener("click", async () => {
     apply.disabled = true;
     try {
-      const done = await bridge.browser("cleanupApply", { scope, keys: [...chosen] });
+      const done = await bridge.browser("cleanupApply", { scope, keys: [...chosen], reviewedAt: result.reviewedAt });
       await analyze();
       const text = cleanupSummary(done);
-      say(`${text || "Nothing changed"}.${done.skipped ? ` ${count(done.skipped, "change")} no longer applied, so Lima skipped ${done.skipped === 1 ? "it" : "them"}.` : ""}`, text ? done.id : null);
+      say(`${text || "Nothing changed"}.${done.skipped ? ` Lima left ${count(done.skipped, "tab")} as ${done.skipped === 1 ? "it was" : "they were"}: in use now, or changed since you looked.` : ""}`, text ? done.id : null);
     } catch (error) { await analyze(); say(errorText(error), null, "bad"); }
   });
   // Your tabs may have changed while you were elsewhere. What you've ticked stays.

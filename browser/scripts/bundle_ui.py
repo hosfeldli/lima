@@ -11,7 +11,7 @@ import re
 import sys
 from pathlib import Path
 
-ORDER = ["page-prefs.sys.mjs", "calculator.sys.mjs", "live-data.sys.mjs", "icons.js", "motion.sys.mjs", "signal.sys.mjs", "lima-pages.sys.mjs", "recipe.sys.mjs", "calc-graph.sys.mjs", "rich-content.js", "recipe-view.js", "note-format.sys.mjs", "notebook.sys.mjs", "lib.js", "mascot-look.sys.mjs", "mascot.js", "companion.js", "markup.js", "components.js", "note-extras.js", "documents.sys.mjs", "viewer.js", "note-crdt.sys.mjs", "note-share.sys.mjs", "note-share.js", "note-editor.js", "canvas-geometry.sys.mjs", "canvas-input.sys.mjs", "canvas-menu.js", "canvas.js", "notes.js", "extract.js", "sidebar-appearance.sys.mjs", "settings-motion.js", "settings-preview.js", "sidebar-settings.js", "settings-sections.sys.mjs", "settings-index.sys.mjs", "device-check.sys.mjs", "report-issue.sys.mjs", "report-issue.js", "schema-form.sys.mjs", "mcp-activity.sys.mjs", "mcp-access.js", "site-permissions.sys.mjs", "learning.sys.mjs", "adblock.sys.mjs", "privacy.js", "qr.js", "automations.sys.mjs", "download-rules.sys.mjs", "automations.js", "today.sys.mjs", "today.js", "pin-entry.sys.mjs", "views.js", "home.js", "page-identity.sys.mjs", "tab-cleanup.sys.mjs", "cleanup.js", "import.js", "welcome.js", "whatsnew-art.sys.mjs", "upgrade-guide.sys.mjs", "whatsnew.js", "mini.js", "rewind-timeline.sys.mjs", "rewind.js", "theme-tokens.js", "design-system.js", "app.js"]
+ORDER = ["page-prefs.sys.mjs", "calculator.sys.mjs", "live-data.sys.mjs", "icons.js", "motion.sys.mjs", "signal.sys.mjs", "lima-pages.sys.mjs", "recipe.sys.mjs", "calc-graph.sys.mjs", "rich-content.js", "recipe-view.js", "note-format.sys.mjs", "notebook.sys.mjs", "lib.js", "mascot-look.sys.mjs", "mascot.js", "companion.js", "markup.js", "components.js", "note-extras.js", "documents.sys.mjs", "viewer.js", "note-crdt.sys.mjs", "note-share.sys.mjs", "note-share.js", "note-editor.js", "canvas-geometry.sys.mjs", "canvas-input.sys.mjs", "canvas-menu.js", "canvas.js", "notes.js", "extract.js", "sidebar-appearance.sys.mjs", "settings-motion.js", "settings-preview.js", "sidebar-settings.js", "settings-sections.sys.mjs", "settings-index.sys.mjs", "device-check.sys.mjs", "report-issue.sys.mjs", "report-issue.js", "schema-form.sys.mjs", "mcp-activity.sys.mjs", "mcp-access.js", "site-permissions.sys.mjs", "learning.sys.mjs", "adblock.sys.mjs", "privacy.js", "qr.js", "automations.sys.mjs", "download-rules.sys.mjs", "automations.js", "today.sys.mjs", "today.js", "pin-entry.sys.mjs", "live-tabs.sys.mjs", "views.js", "home.js", "page-identity.sys.mjs", "tab-cleanup.sys.mjs", "cleanup.js", "import.js", "welcome.js", "whatsnew-art.sys.mjs", "upgrade-guide.sys.mjs", "whatsnew.js", "mini.js", "rewind-timeline.sys.mjs", "rewind.js", "theme-tokens.js", "design-system.js", "app.js"]
 
 # One icon set in one colour token: chrome passes its text colour in with
 # -moz-context-properties, so light and dark need no separate files. Without
@@ -41,6 +41,7 @@ def main(src: Path, out: Path) -> None:
     # Each module keeps its own scope: it becomes a closure returning its
     # exports, and `import { a } from "./x.js"` becomes destructuring.
     parts = []
+    done = set()
     for name in ORDER:
         text = (src / name).read_text()
         var = "__" + re.sub(r"\W", "_", Path(name).stem)
@@ -50,12 +51,17 @@ def main(src: Path, out: Path) -> None:
             if re.search(r"\bas\b", names):
                 sys.exit(f"{name}: renamed imports aren't supported: {match.group(0)}")
             module = "__" + re.sub(r"\W", "_", Path(match.group(2)).stem)
+            # A module bundled later (or not at all) would be undefined here,
+            # and the one script every page shares would fail to load.
+            if match.group(2) not in done:
+                sys.exit(f"{name}: imports {match.group(2)}, which isn't in ORDER before it")
             return f"const {{{names}}} = {module};"
         text = re.sub(r'^import\s+\{([^}]*)\}\s+from\s+"\./([^"]+)";\s*$', rewrite_import, text, flags=re.M)
         if re.search(r"^\s*import\b|\bimport\(", text, flags=re.M):
             sys.exit(f"{name}: unsupported import form")
         exports = re.findall(r"^export\s+(?:async\s+)?(?:function\*?|const|let|class)\s+(\w+)", text, flags=re.M)
         text = re.sub(r"^export\s+", "", text, flags=re.M)
+        done.add(name)
         parts.append(f"// ---- {name}\nconst {var} = (() => {{\n{text}\nreturn {{ {', '.join(exports)} }};\n}})();")
     out.write_text('"use strict";\n(() => {\n' + "\n".join(parts) + "\n})();\n")
 
