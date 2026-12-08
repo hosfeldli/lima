@@ -19,8 +19,6 @@ final class FakeBrowser: @unchecked Sendable {
         .object(["id": .string("p1"), "title": .string("Private page"), "url": .string("https://bank.example/"), "private": .bool(true)]),
     ]
     var noteFolders: [String: String] = [:]
-    /// What `mcp.page.read` returns as the page's text.
-    var pageText = "Page text"
 
     var requests: [String] { lock.withLock { _requests } }
 
@@ -39,9 +37,6 @@ final class FakeBrowser: @unchecked Sendable {
             let found = ids.map { id in tabs.first { $0["id"]?.stringValue == id }
                 ?? (id.hasPrefix("t") ? .object(["id": .string(id), "title": .string("Page \(id)"), "url": .string("https://\(id).example/")]) : nil) }
             return .object(["tabs": .array(ids.isEmpty ? [tabs[0]] : found.compactMap { $0 })])
-        case "mcp.page.read":
-            return .object(["url": payload["url"] ?? .null, "title": .string("A page"), "part": payload["part"] ?? .string("text"),
-                            "headings": .array([.object(["level": .number(1), "text": .string("A page")])]), "text": .string(pageText)])
         case "mcp.context":
             return .object(["tab": tabs[0], "tabCount": .number(Double(tabs.count - 1)),
                             "folders": .array([.object(["id": .string("f1"), "name": .string("Work"), "parent": .null, "live": .bool(false), "tabs": .number(2)])])])
@@ -82,21 +77,14 @@ private func message(_ response: BridgeResponse) -> String { response.error?.mes
 
     // Even an app with everything the switch allows…
     let app = try await TestApp.connect(runtime)
-    #expect(await runtime.mcpAccess.allows("test-client", .pageRead))
+    #expect(await runtime.mcpAccess.allows("test-client", .tabsRead))
     #expect(try await runtime.store.get([JSONValue].self, collection: MCPAccess.collection, id: "grants") == nil, "the planted grant is gone")
-    // …can't read the password manager or Lima's settings, or open browser
-    // internals or scripts, and is never asked about it.
-    let attempts: [(String, [String: JSONValue], MCPHardDenial)] = [
-        ("page_read", ["tab": .string("t4")], .passwords),
-        ("page_read", ["tab": .string("t3")], .settings),
-        ("page_screenshot", ["tab": .string("t3")], .settings),
-    ]
-    for (tool, arguments, denial) in attempts {
-        let (refused, sheet) = try await app.quiet(tool, arguments)
-        #expect(sheet == nil, "\(tool) asked")
-        #expect(refused.error?.code == .notAuthorized && message(refused) == denial.message, "\(tool) \(arguments)")
+    // …can't read any page, the password manager's and Lima's settings included.
+    for tool in ["page_read", "page_screenshot", "page_find"] {
+        let (refused, sheet) = try await app.quiet(tool, ["tab": .string("t4"), "query": .string("x")])
+        #expect(sheet == nil && refused.error?.code == .badRequest && message(refused).hasPrefix("removed tool \(tool)"), "\(tool)")
     }
-    #expect(!browser.requests.contains("mcp.page.read"))
+    #expect(!browser.requests.contains { $0.hasPrefix("mcp.page") })
     // Lima's settings, updates, the recovery key and shell-like system
     // methods are out of reach, from an app or an automation.
     let methods: [(String, MCPHardDenial)] = [("update.check", .updates), ("update.install", .updates), ("storage.exportRecoveryKey", .passwords),
@@ -123,7 +111,7 @@ private func message(_ response: BridgeResponse) -> String { response.error?.mes
     let disclaimer = try #require(await call(runtime, "mcp.access.disclaimer").result)
     let can = disclaimer["can"]?.arrayValue?.compactMap(\.stringValue) ?? []
     let never = (disclaimer["never"]?.arrayValue?.compactMap(\.stringValue) ?? []).joined(separator: " ")
-    #expect(can.contains("Read the pages in your tabs") && can.contains("Create and edit notes, canvases and research boards"))
+    #expect(can.contains("See your open tabs and tab folders") && !can.contains("Read the pages in your tabs") && can.contains("Create and edit notes, canvases and research boards"))
     #expect(never.contains("Control your browser") && never.contains("files") && never.contains("passwords") && never.contains("cookies")
             && never.contains("private windows"))
     #expect(await call(runtime, "mcp.access.disclaimer", origin: .mcp).error?.code == .notAuthorized)
@@ -136,7 +124,7 @@ private func message(_ response: BridgeResponse) -> String { response.error?.mes
     let node = MCPCallerIdentity(path: "/opt/homebrew/bin/node", identifier: "node", team: nil)
     for app in [try await TestApp.connect(runtime, name: "Claude"), try await TestApp.connect(runtime, name: "Zed", caller: node),
                 try await TestApp.connect(runtime, name: "Raw Socket", caller: nil)] {
-        for (tool, arguments) in [("page_read", ["tab": JSONValue.string("t2")]), ("tabs_list", [:]), ("notes_get", ["id": .string(note.id)]),
+        for (tool, arguments) in [("tabs_search", ["query": JSONValue.string("example")]), ("tabs_list", [:]), ("notes_get", ["id": .string(note.id)]),
                                   ("notes_append", ["id": .string(note.id), "markdown": .string("More")])] {
             let (result, asked) = try await app.quiet(tool, arguments)
             #expect(result.ok && asked == nil, "\(tool)")
@@ -225,7 +213,7 @@ private func message(_ response: BridgeResponse) -> String { response.error?.mes
         let refused = await app.tool(tool, arguments)
         #expect(refused.error?.code == .badRequest, "\(tool)")
     }
-    #expect(!browser.requests.contains("mcp.page.read") && !browser.requests.contains("mcp.page.screenshot"))
+    #expect(!browser.requests.contains { $0.hasPrefix("mcp.page") })
 }
 
 /// Kinds a browser request may have when a tool changes nothing in the
@@ -237,7 +225,7 @@ private let browserReadKinds: Set<String> = MCPTools.browserReads
     defer { try? FileManager.default.removeItem(at: dir) }
     let app = try await TestApp.connect(runtime, name: "Claude")
     // Every kind is read or create, and only create kinds change anything.
-    #expect(Set(MCPCapability.allCases.map(\.rawValue)) == ["tabs.read", "page.read", "notes.read", "notes.write", "bookmarks", "history", "clipboard.read", "utilities"])
+    #expect(Set(MCPCapability.allCases.map(\.rawValue)) == ["tabs.read", "notes.read", "notes.write", "bookmarks", "history", "clipboard.read", "utilities"])
     #expect(MCPCapability.allCases.filter { $0.kind == .create } == [.notesWrite])
     for tool in MCPTools.catalog {
         // What a tool says about itself matches its kind.
@@ -258,8 +246,8 @@ private let browserReadKinds: Set<String> = MCPTools.browserReads
         if tool.name.hasPrefix("canvas_") { arguments["id"] = .string(canvas.id) }
         _ = await app.tool(tool.name, arguments)
     }
-    // The tools really ran: pages were read and a note was moved.
-    #expect(browser.requests.contains("mcp.page.read") && browser.requests.contains("notesOrganize") && browser.requests.contains("mcp.history.search"))
+    // The tools really ran: tabs were listed and a note was moved.
+    #expect(browser.requests.contains("mcp.context") && browser.requests.contains("notesOrganize") && browser.requests.contains("mcp.history.search"))
     let notReads = Set(browser.requests).subtracting(browserReadKinds).subtracting(MCPTools.browserNoteEdits)
     #expect(notReads.isEmpty, "browser requests that change it: \(notReads)")
     // A read tool can't reach note moves or note writes, whatever it tries.
@@ -373,12 +361,12 @@ private let browserReadKinds: Set<String> = MCPTools.browserReads
                                                                            "kinds": .array([.string("tabs.read"), .string("notes.read"), .string("tabs.manage")])]).result)
     #expect(saved["kinds"]?.arrayValue == [.string("tabs.read"), .string("notes.read")], "kinds Lima doesn't offer are left out")
     #expect(await call(runtime, "mcp.access.applyKinds", ["id": .string("claude"), "preset": saved["id"] ?? .null]).ok)
-    #expect(try await app.quiet("page_read", ["tab": .string("t1")]).0.error?.code == .notAuthorized)
+    #expect(try await app.quiet("bookmarks_search", ["query": .string("x")]).0.error?.code == .notAuthorized)
     #expect(await call(runtime, "mcp.access.deletePreset", ["id": .string("read-only")]).error?.code == .badRequest)
     #expect(await call(runtime, "mcp.access.deletePreset", ["id": saved["id"] ?? .null]).ok)
     // Everything again is the same as no limit.
     #expect(await call(runtime, "mcp.access.applyKinds", ["id": .string("claude"), "preset": .string("everything")]).ok)
-    #expect(try await app.quiet("page_read", ["tab": .string("t1")]).0.ok)
+    #expect(try await app.quiet("bookmarks_search", ["query": .string("x")]).0.ok)
     #expect(await call(runtime, "mcp.access.applyKinds", ["id": .string("claude"), "kinds": .array([])]).error?.code == .badRequest)
     // Only Lima's own windows change presets.
     #expect(await call(runtime, "mcp.access.applyKinds", ["id": .string("claude"), "preset": .string("everything")], origin: .mcp, session: app.session).error?.code == .notAuthorized)
@@ -493,6 +481,6 @@ private let browserReadKinds: Set<String> = MCPTools.browserReads
     // shell, settings or image tools.
     let names = Set(MCPTools.catalog.map(\.name))
     #expect(names.isDisjoint(with: ["lima_screenshot_region", "lima_canvas_new", "automation_run", "image_convert", "files_read", "lima_github_inbox"]))
-    #expect(names.isSuperset(of: ["tabs_list", "page_read", "cleanup_preview", "notes_get", "bookmarks_search", "history_search"]))
-    #expect(names.isDisjoint(with: MCPTools.removed))
+    #expect(names.isSuperset(of: ["tabs_list", "browser_context", "cleanup_preview", "notes_get", "bookmarks_search", "history_search"]))
+    #expect(names.isDisjoint(with: MCPTools.removed) && names.isDisjoint(with: MCPTools.removedPageTools))
 }

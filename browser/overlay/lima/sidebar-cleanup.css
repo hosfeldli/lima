@@ -359,7 +359,7 @@
   background: var(--lima-ink-3);
   mask: center / contain no-repeat;
 }
-#navigator-toolbox .tabbrowser-tab:is([lima-row-state="call"], [lima-row-state="snoozed"], [lima-row-state="learned"]):not([lima-kept]) .lima-row-badge {
+#navigator-toolbox .tabbrowser-tab:is([lima-row-state="call"], [lima-row-state="snoozed"]):not([lima-kept]) .lima-row-badge {
   display: block;
 }
 /* A call reads at a glance: the badge takes the live-call green. */

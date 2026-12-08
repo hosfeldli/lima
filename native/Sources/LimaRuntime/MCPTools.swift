@@ -11,7 +11,6 @@ struct MCPToolHints: Sendable, Equatable {
     var openWorld = false
 
     static let read = MCPToolHints(readOnly: true, idempotent: true)
-    static let readWeb = MCPToolHints(readOnly: true, idempotent: true, openWorld: true)
     static let change = MCPToolHints()
     static let changeAgain = MCPToolHints(idempotent: true)
     static let remove = MCPToolHints(destructive: true, idempotent: true)
@@ -222,7 +221,7 @@ extension Runtime {
             }
             if let removed = MCPTools.removedMessage(name) {
                 await self.mcpAccess.log(MCPActivityEntry(id: UUID().uuidString, connection: connection.id, at: MCPAccess.now(), tool: String(name.prefix(80)),
-                                                          target: "", result: "denied", detail: "Lima doesn't let apps control the browser."))
+                                                          target: "", result: "denied", detail: MCPTools.removedPageTools.contains(name) ? "Lima doesn't share what a page holds." : "Lima doesn't let apps control the browser."))
                 self.broadcast("mcp.activity", .object(["connection": .string(connection.id)]))
                 throw await misbehaved(BridgeError(.badRequest, removed))
             }
@@ -289,17 +288,26 @@ enum MCPTools {
         "tabs_propose_cleanup", "history_propose_restore", "tabs_analyze",
     ]
 
-    static let readOnlyPromise = "Apps connected to Lima can read your tabs, pages, notes, bookmarks, history and Browsing Rewind, "
-        + "and create or edit notes, canvases and research boards. They can't control the browser or your Mac."
+    /// Tools that returned what a page holds (its text or a picture of it),
+    /// removed on 2026-12-08.
+    static let removedPageTools: Set<String> = ["page_read", "page_find", "page_screenshot"]
+
+    static let readOnlyPromise = "Apps connected to Lima can read your tab, history and bookmark titles and addresses, notes and Browsing Rewind, "
+        + "and create or edit notes, canvases and research boards. They can't control the browser or your Mac, or see what a page holds."
 
     static func removedMessage(_ name: String) -> String? {
+        if removedPageTools.contains(name) {
+            return "removed tool \(name.prefix(80)): Lima doesn't share what a page holds with apps, only tab titles and addresses. "
+                + "Ask the user to copy the text they want you to see. Call tools/list for the tools Lima offers."
+        }
         guard removed.contains(name) else { return nil }
         return "removed tool \(name.prefix(80)): \(readOnlyPromise) Tell the user what to do in Lima instead. Call tools/list for the tools Lima offers."
     }
 
-    /// Everything a tool can ask the browser for: reads only.
+    /// Everything a tool can ask the browser for: reads of titles, addresses,
+    /// folders, bookmarks and history. Never a page's contents.
     static let browserReads: Set<String> = [
-        "mcp.context", "mcp.tabs.list", "mcp.tabs.describe", "mcp.page.read", "mcp.page.screenshot", "mcp.folders.list",
+        "mcp.context", "mcp.tabs.list", "mcp.tabs.describe", "mcp.folders.list",
         "mcp.cleanup.preview", "mcp.bookmarks.search", "mcp.history.search", "notesOutline", "utils.transform",
     ]
     /// The Notebook's own note moves, for create tools (each one undoable).
@@ -420,7 +428,6 @@ enum MCPTools {
         if !examples.isEmpty { schema["examples"] = .array(examples.map { .array($0.map(JSONValue.string)) }) }
         return .object(schema)
     }
-    static let tabArgument = string("A tab id from tabs_list, tabs_search or browser_context. Leave it out for the tab the user is looking at.")
     static func since(_ what: String) -> JSONValue {
         string("Only \(what) at or after this time: an ISO 8601 date or date-time.", examples: ["2026-12-01", "2026-12-01T09:00:00Z"], format: "date-time")
     }
@@ -485,8 +492,8 @@ enum MCPTools {
         "nextOffset": .object(["type": .array([.string("integer"), .string("null")]), "description": .string("Pass as offset to read on; null at the end.")]),
     ]
 
-    /// Up to `limit` places where `query` appears (case-insensitive), each
-    /// with its character offset and the words around it.
+    /// Up to `limit` places where `query` appears in a note (case-insensitive),
+    /// each with its character offset and the words around it.
     static func find(_ query: String, in text: String, limit: Int, context: Int = 80) -> (total: Int, matches: [JSONValue]) {
         var total = 0
         var matches: [JSONValue] = []
@@ -573,17 +580,6 @@ enum MCPTools {
                               ?? "The user isn't looking at a tab. Call tabs_list and pass a tab id.")
         }
         return tab
-    }
-
-    /// A page the app may read: on the web, and its site granted.
-    static func readablePage(_ call: MCPCall, _ verb: String) async throws -> (tab: JSONValue, url: String) {
-        let tab = try await describeTab(call, call.string("tab"))
-        let address = tab["url"]?.stringValue ?? ""
-        call.target = short(address)
-        let url = try webURL(address)
-        try await call.require(.pageRead, scope: MCPScope.site(url.host ?? ""), "\(verb) \(short(address))",
-                               scopeButton: "Allow for This Site")
-        return (tab, address)
     }
 
     // MARK: Notes

@@ -13,7 +13,7 @@ private func runtimeWithBrowser() async throws -> (Runtime, FakeBrowser, URL) {
 private func structured(_ response: BridgeResponse) -> JSONValue { response.result?["structuredContent"] ?? .null }
 
 @Test func everyToolIsDescribedForModels() throws {
-    let prefixes = ["browser", "tabs", "page", "folders", "cleanup", "notes", "canvas", "bookmarks", "history", "timeline", "clipboard", "utils"]
+    let prefixes = ["browser", "tabs", "folders", "cleanup", "notes", "canvas", "bookmarks", "history", "timeline", "clipboard", "utils"]
     let names = MCPTools.catalog.map(\.name)
     #expect(Set(names).count == names.count, "tool names are unique")
     for tool in MCPTools.catalog {
@@ -52,17 +52,20 @@ private func structured(_ response: BridgeResponse) -> JSONValue { response.resu
             let properties = output["properties"]?.objectValue ?? [:]
             for key in output["required"]?.arrayValue?.compactMap(\.stringValue) ?? [] { #expect(properties[key] != nil, "\(tool.name) output \(key)") }
         } else {
-            #expect(tool.name == "page_screenshot" || tool.name.hasPrefix("utils_"), "\(tool.name) has an output schema")
+            #expect(tool.name.hasPrefix("utils_"), "\(tool.name) has an output schema")
         }
     }
     // What changes nothing says so; what closes says it's destructive.
     let readOnly = Set(MCPTools.catalog.filter(\.hints.readOnly).map(\.name))
-    #expect(readOnly.isSuperset(of: ["browser_context", "tabs_list", "tabs_search", "page_read", "page_find", "folders_list", "cleanup_preview",
+    #expect(readOnly.isSuperset(of: ["browser_context", "tabs_list", "tabs_search", "folders_list", "cleanup_preview",
                                      "notes_search", "notes_get", "history_search", "timeline_search", "bookmarks_search"]))
     #expect(readOnly.isDisjoint(with: ["notes_create", "notes_update", "canvas_add"]))
     #expect(Set(MCPTools.catalog.filter(\.hints.destructive).map(\.name)) == ["canvas_delete"])
-    #expect(MCPTools.tool("page_read")?.hints.openWorld == true && MCPTools.tool("notes_get")?.hints.openWorld == false)
-    #expect(Set(names).isSuperset(of: ["browser_context", "tabs_search", "page_find", "timeline_search", "cleanup_preview"]))
+    #expect(MCPTools.tool("notes_get")?.hints.openWorld == false)
+    #expect(Set(names).isSuperset(of: ["browser_context", "tabs_search", "timeline_search", "cleanup_preview"]))
+    // No tool returns what a page holds.
+    #expect(Set(names).isDisjoint(with: ["page_read", "page_find", "page_screenshot"]) && !names.contains { $0.hasPrefix("page_") })
+    #expect(!MCPTools.browserReads.contains { $0.hasPrefix("mcp.page") })
 }
 
 @Test func datesAndEnumsAreChecked() throws {
@@ -97,26 +100,16 @@ private func structured(_ response: BridgeResponse) -> JSONValue { response.resu
     // Searching tabs by words in the title or address.
     let (found, _) = try await app.quiet("tabs_search", ["query": .string("github lima")])
     #expect(structured(found)["tabs"]?.arrayValue?.map { $0["id"] } == [.string("t1")])
-    // A missing tab says how to get current ids.
-    let (missing, _) = try await app.quiet("page_read", ["tab": .string("gone_1")])
-    #expect(missing.error?.message == "No tab with id gone_1 in the user's regular Lima windows. Call tabs_list to get current ids.")
-    // Page text comes in chunks with the total length.
-    browser.pageText = String(repeating: "abcdefghij", count: 3000) + " needle " + String(repeating: "z", count: 100)
-    let (chunk, _) = try await app.quiet("page_read", ["tab": .string("t1"), "max_chars": .number(1000)])
-    let page = structured(chunk)
-    #expect(page["text"]?.stringValue?.count == 1000 && page["length"]?.intValue == 30_108 && page["nextOffset"]?.intValue == 1000)
-    #expect(page["url"]?.stringValue == "https://github.com/lima/lima" && page["headings"]?.arrayValue?.count == 1 && page["tab"] == .string("t1"))
-    #expect(TestApp.text(chunk).contains("Call page_read with offset 1000"))
-    let (end, _) = try await app.quiet("page_read", ["tab": .string("t1"), "offset": .number(30_000), "max_chars": .number(1000)])
-    #expect(structured(end)["text"]?.stringValue?.count == 108 && structured(end)["nextOffset"] == .null)
-    // Finding text gives offsets page_read accepts.
-    let (search, _) = try await app.quiet("page_find", ["tab": .string("t1"), "query": .string("NEEDLE")])
-    let match = try #require(structured(search)["matches"]?.arrayValue?.first)
-    #expect(structured(search)["total"]?.intValue == 1 && match["offset"]?.intValue == 30_001 && match["snippet"]?.stringValue?.contains("needle") == true)
-    // browser_context: one call, the active tab, its selection and folders.
-    browser.pageText = "the chosen words"
+    // The page tools are gone: asking says why, and nothing asks the browser for a page.
+    for tool in ["page_read", "page_find", "page_screenshot"] {
+        let (gone, _) = try await app.quiet(tool, ["tab": .string("t1"), "query": .string("x")])
+        #expect(gone.error?.code == .badRequest && gone.error?.message.contains("doesn't share what a page holds") == true, "\(tool)")
+    }
+    // browser_context: one call, the active tab's title and address, and folders. Never a selection.
     let (context, _) = try await app.quiet("browser_context")
-    #expect(structured(context)["activeTab"]?["id"] == .string("t1") && structured(context)["selection"] == .string("the chosen words"))
+    #expect(structured(context)["activeTab"]?["id"] == .string("t1") && structured(context)["selection"] == nil)
+    #expect(TestApp.text(context).contains("Active tab"))
+    #expect(!browser.requests.contains { $0.hasPrefix("mcp.page") })
     #expect(structured(context)["tabCount"]?.intValue == 4 && structured(context)["folders"]?.arrayValue?.first?["parentId"] == .null)
     // Utilities stay plain text.
     #expect(TestApp.text(try await app.quiet("utils_calculate", ["input": .string("6*7")]).0) == "42")
@@ -136,10 +129,10 @@ private func structured(_ response: BridgeResponse) -> JSONValue { response.resu
     #expect(refused.error?.code == .notAuthorized)
     #expect(message.hasPrefix("The user limited what Claude may do in Lima (“See your open tabs and tab folders” is off)")
             && message.contains("Settings → Integrations → Advanced"), "\(message)")
-    // Tabs allowed but not pages: the context comes back without the selection.
+    // Tabs allowed: the context comes back (titles and addresses only).
     try await runtime.mcpAccess.setKinds("claude", [.tabsRead])
     let partial = await app.tool("browser_context")
-    #expect(partial.ok && structured(partial)["selection"] == .null && TestApp.text(partial).contains("didn't allow reading this page"))
+    #expect(partial.ok && structured(partial)["selection"] == nil)
     // The MCP server turns refusals into readable tool errors.
     let text = MCPServer.errorText(BridgeError(.notAuthorized, message))
     #expect(text.hasPrefix("Not allowed: The user limited what Claude may do"))
@@ -191,7 +184,7 @@ private func structured(_ response: BridgeResponse) -> JSONValue { response.resu
 }
 
 @Test func resourcesAndPromptsGoThroughTheCatalog() throws {
-    #expect(Set(MCPResources.fixed.map(\.uri)) == ["lima://tabs", "lima://page/current", "lima://folders"])
+    #expect(Set(MCPResources.fixed.map(\.uri)) == ["lima://tabs", "lima://folders"])
     for resource in MCPResources.fixed { #expect(MCPTools.tool(resource.tool) != nil, "\(resource.uri) reads through a gated tool") }
     let note = try #require(MCPResources.resolve("lima://notes/abc-123"))
     #expect(note.tool == "notes_get" && note.arguments["id"] == .string("abc-123") && note.field == "markdown")
@@ -201,10 +194,7 @@ private func structured(_ response: BridgeResponse) -> JSONValue { response.resu
     let contents = MCPResources.contents(note, result: .object(["structuredContent": .object(["markdown": .string("# Hi")])]))
     #expect(contents["contents"]?.arrayValue?.first?["text"] == .string("# Hi"))
 
-    #expect(MCPPrompts.all.map(\.title) == ["Summarize this page into a note", "Plan how to organize my tabs", "Find that page I closed"])
-    let summary = try MCPPrompts.get("summarize_page_to_note", arguments: ["folder": .string("Reading")])
-    let text = summary["messages"]?.arrayValue?.first?["content"]?["text"]?.stringValue ?? ""
-    #expect(text.contains("page_read") && text.contains("notes_create") && text.contains("\"Reading\""))
+    #expect(MCPPrompts.all.map(\.title) == ["Plan how to organize my tabs", "Find that page I closed"])
     // Every tool a prompt names exists.
     for prompt in MCPPrompts.all {
         let body = prompt.text(["description": "x"])
@@ -231,7 +221,7 @@ private func structured(_ response: BridgeResponse) -> JSONValue { response.resu
     #expect(MCPServer.capabilities()["resources"] != nil && MCPServer.capabilities()["prompts"] != nil)
     // Unknown tools are protocol errors; everything else is a tool error the model can read.
     #expect(MCPServer.toolError(BridgeError(.badRequest, "unknown tool x")).error?["code"] == .number(-32602))
-    let invalid = MCPServer.toolError(BridgeError(.badRequest, "invalid arguments for page_read: unknown argument 'x'"))
+    let invalid = MCPServer.toolError(BridgeError(.badRequest, "invalid arguments for tabs_list: unknown argument 'x'"))
     // A tool Lima removed (it controlled the browser) is a protocol error that says so.
     let removed = MCPServer.toolError(BridgeError(.badRequest, MCPTools.removedMessage("tabs_open")!))
     #expect(removed.error?["code"] == .number(-32602) && removed.error?["data"]?["removed"] == .bool(true))
@@ -239,7 +229,7 @@ private func structured(_ response: BridgeResponse) -> JSONValue { response.resu
     #expect(invalid.result?["isError"] == .bool(true) && invalid.error == nil)
     let denied = MCPServer.toolError(MCPHardDenial.passwords.error)
     #expect(denied.result?["content"]?.arrayValue?.first?["text"]?.stringValue == "Not allowed: " + MCPHardDenial.passwords.message)
-    #expect(MCPServer.local("prompts/list", nil)?.result?["prompts"]?.arrayValue?.count == 3)
+    #expect(MCPServer.local("prompts/list", nil)?.result?["prompts"]?.arrayValue?.count == 2)
     #expect(MCPServer.local("prompts/get", .object(["name": .string("nope")]))?.error?["code"] == .number(-32602))
     #expect(MCPServer.local("tools/list", nil) == nil, "tools are listed by the runtime")
 }

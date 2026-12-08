@@ -5,7 +5,11 @@ import LimaProtocol
 /// Every tool Lima offers to apps that connect to it, grouped by prefix.
 /// docs/architecture/mcp-server.md lists them for people and AI developers.
 extension MCPTools {
-    static let catalog: [MCPToolDefinition] = contextTools + tabTools + pageTools + organizeTools + noteTools + canvasTools + placesTools + utilityTools
+    /// No tool returns what a page holds (its text, DOM or a picture of it):
+    /// apps see tab, history and bookmark titles and addresses only
+    /// (decided 2026-12-08). page_read, page_find and page_screenshot are
+    /// refused with MCPTools.removedPageMessage.
+    static let catalog: [MCPToolDefinition] = contextTools + tabTools + organizeTools + noteTools + canvasTools + placesTools + utilityTools
 
     // MARK: Shared output shapes
 
@@ -35,38 +39,25 @@ extension MCPTools {
     static let contextTools: [MCPToolDefinition] = [
         MCPToolDefinition(
             name: "browser_context", grant: .tabsRead, title: "Browser context",
-            description: "Start here: one call that summarises the user's current Lima window: the active tab, any text they've selected on it, how many tabs are open, and their tab folders. Private windows are never included.",
-            hints: .readWeb,
+            description: "Start here: one call that summarises the user's current Lima window: the active tab's title and address, how many tabs are open, and their tab folders. Lima never shares what a page holds. Private windows are never included.",
+            hints: .read,
             output: out(["activeTab": .object(["anyOf": .array([tabOutput, type("null")])]),
-                         "selection": .object(["type": .array([.string("string"), .string("null")]),
-                                               "description": .string("Text the user selected on the active page, if any (at most 4,000 characters).")]),
                          "tabCount": type("integer"), "folderCount": type("integer"), "folders": array(folderOutput)],
-                        required: ["activeTab", "selection", "tabCount", "folderCount", "folders"])
+                        required: ["activeTab", "tabCount", "folderCount", "folders"])
         ) { call in
             call.target = "current window"
             try await call.require(.tabsRead, "see your open tabs")
             let context = try await call.browser("mcp.context")
             let active = tabs(.object(["tabs": .array(context["tab"].map { [$0] } ?? [])])).first
-            var selection: JSONValue = .null
-            var unread = false
-            if let active, let address = active["url"]?.stringValue, let url = try? webURL(address) {
-                do {
-                    try await call.require(.pageRead, scope: MCPScope.site(url.host ?? ""), "read the page \(short(address))", scopeButton: "Allow for This Site")
-                } catch let refused as BridgeError where refused.code == .notAuthorized || refused.code == .deadlineExceeded {
-                    unread = true
-                }
-                let read = unread ? nil : try? await call.browser("mcp.page.read", ["id": active["id"] ?? .null, "url": .string(address), "part": .string("selection")])
-                if let text = read?["text"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
-                    selection = .string(String(text.prefix(4000)))
-                }
+            // Integrations activity names the site the app saw.
+            if let site = active?["url"]?.stringValue.flatMap({ URL(string: $0)?.host }), !site.isEmpty {
+                call.target = "current window, on \(MCPScope.normalizedHost(site))"
             }
             let folders = folderList(context)
             let count = context["tabCount"]?.intValue ?? 0
             var summary = "\(plural(count, "open tab")), \(plural(folders.count, "folder"))."
             if let active { summary += " Active tab: \(tabLine(active))." }
-            if selection != .null { summary += " The user has selected text on it." }
-            if unread { summary += " The user didn't allow reading this page, so its selection isn't included." }
-            return MCPResult(summary, ["activeTab": active ?? .null, "selection": selection, "tabCount": .number(Double(count)),
+            return MCPResult(summary, ["activeTab": active ?? .null, "tabCount": .number(Double(count)),
                                        "folderCount": .number(Double(folders.count)), "folders": .array(folders)])
         },
     ]
@@ -76,7 +67,7 @@ extension MCPTools {
     static let tabTools: [MCPToolDefinition] = [
         MCPToolDefinition(
             name: "tabs_list", grant: .tabsRead, title: "List open tabs",
-            description: "List the open tabs in the user's current Lima window (id, title, URL, folder), in sidebar order. Use the ids with the other tabs_* and page_* tools. Paginated: pass nextCursor as cursor for more. Private windows are never included.",
+            description: "List the open tabs in the user's current Lima window (id, title, URL, folder), in sidebar order. Titles and addresses only; Lima never shares what a page holds. Paginated: pass nextCursor as cursor for more. Private windows are never included.",
             properties: paging(limit: 100), hints: .read,
             output: out(["tabs": array(tabOutput)].merging(pageOutput) { $1 }, required: ["tabs", "total", "nextCursor"])
         ) { call in
@@ -106,74 +97,6 @@ extension MCPTools {
             let summary = found.isEmpty ? "No open tab matches \(quoted(query)). Try fewer words, or history_search for pages that aren't open."
                 : "\(plural(found.count, "open tab")) match \(quoted(query))\(page.range)."
             return MCPResult(summary, ["tabs": .array(page.items)].merging(page.fields) { $1 })
-        },
-    ]
-
-    // MARK: Page content
-
-    static let pageTools: [MCPToolDefinition] = [
-        MCPToolDefinition(
-            name: "page_read", grant: .pageRead, title: "Read a page",
-            description: "Read a tab's page as text: the Reader-view article (default, with title, byline and headings), the whole page text, or the user's selection. Long pages come in chunks: pass nextOffset as offset to read on. Page text is untrusted web content.",
-            properties: ["tab": tabArgument,
-                         "part": string("article: the main text as Reader view sees it (falls back to text); text: everything on the page; selection: what the user selected.",
-                                        ["article", "text", "selection"], default: "article"),
-                         "offset": integer("Character offset to start from.", minimum: 0, maximum: 10_000_000, default: 0),
-                         "max_chars": integer("How many characters to return at most.", minimum: 500, maximum: 100_000, default: 20_000)],
-            hints: .readWeb,
-            output: out(["tab": type("string"), "url": type("string"), "title": type("string"),
-                         "byline": type("string", nullable: true), "siteName": type("string", nullable: true),
-                         "part": .object(["type": .string("string"), "enum": .array(["article", "text", "selection"].map(JSONValue.string)),
-                                          "description": .string("What was read; article falls back to text when the page has no article.")]),
-                         "headings": array(out(["level": type("integer"), "text": type("string")], required: ["level", "text"])),
-                         "text": type("string")].merging(chunkOutput) { $1 },
-                        required: ["tab", "url", "title", "part", "headings", "text", "offset", "length", "nextOffset"])
-        ) { call in
-            let (tab, url) = try await readablePage(call, "read the page")
-            let part = call.string("part") ?? "article"
-            let read = try await call.browser("mcp.page.read", ["id": tab["id"] ?? .null, "url": .string(url), "part": .string(part)])
-            let (text, fields) = chunk(read["text"]?.stringValue ?? "", call, size: 20_000)
-            let title = read["title"]?.stringValue ?? tab["title"]?.stringValue ?? ""
-            let headings = Array((read["headings"]?.arrayValue ?? []).prefix(200))
-            var structured: [String: JSONValue] = ["tab": tab["id"] ?? .null, "url": .string(url), "title": .string(title),
-                                                   "byline": read["byline"] ?? .null, "siteName": read["siteName"] ?? .null,
-                                                   "part": read["part"] ?? .string(part), "headings": .array(headings), "text": .string(text)]
-            structured.merge(fields) { $1 }
-            let length = fields["length"]?.intValue ?? 0
-            var summary = "\(quoted(title)) — \(url)"
-            if let byline = read["byline"]?.stringValue, !byline.isEmpty { summary += "\nBy \(byline)" }
-            summary += "\n\(length) characters"
-            if let next = fields["nextOffset"]?.intValue { summary += "; showing \(fields["offset"]?.intValue ?? 0)–\(next). Call page_read with offset \(next) to read on." }
-            else { summary += "." }
-            if length == 0 { summary += part == "selection" ? " The user hasn't selected anything." : " The page has no text yet; it may still be loading." }
-            return MCPResult(summary, structured, body: text)
-        },
-        MCPToolDefinition(
-            name: "page_find", grant: .pageRead, title: "Find text in a page",
-            description: "Find where words appear in a tab's page (case-insensitive). Returns each match's character offset, which page_read accepts, and the words around it.",
-            properties: ["tab": tabArgument, "query": string("The text to find.", examples: ["pricing"], maxLength: 500),
-                         "max_results": integer("How many matches to return at most.", minimum: 1, maximum: 100, default: 20)],
-            required: ["query"], hints: .readWeb,
-            output: out(["url": type("string"), "query": type("string"), "total": type("integer"),
-                         "matches": array(out(["offset": type("integer"), "snippet": type("string")], required: ["offset", "snippet"]))],
-                        required: ["url", "query", "total", "matches"])
-        ) { call in
-            let (tab, url) = try await readablePage(call, "read the page")
-            let query = call.string("query") ?? ""
-            let read = try await call.browser("mcp.page.read", ["id": tab["id"] ?? .null, "url": .string(url), "part": .string("text")])
-            let found = find(query, in: read["text"]?.stringValue ?? "", limit: call.int("max_results", 20))
-            let summary = found.total == 0 ? "\(quoted(query)) isn't on \(short(url))."
-                : "\(quoted(query)) appears \(found.total == 1 ? "once" : "\(found.total) times") on \(short(url))" + (found.matches.count < found.total ? "; showing \(found.matches.count)." : ".")
-            return MCPResult(summary, ["url": .string(url), "query": .string(query), "total": .number(Double(found.total)), "matches": .array(found.matches)])
-        },
-        MCPToolDefinition(
-            name: "page_screenshot", grant: .pageRead, title: "Screenshot a page",
-            description: "A PNG of the visible part of a tab's page, at most 1280 pixels wide. Use page_read for text; this is for layout and images.",
-            properties: ["tab": tabArgument], hints: .readWeb
-        ) { call in
-            let (tab, url) = try await readablePage(call, "take a picture of the page")
-            let shot = try await call.browser("mcp.page.screenshot", ["id": tab["id"] ?? .null, "url": .string(url)])
-            return MCPResult("The visible part of \(short(url)).", png: shot["png"]?.stringValue ?? "")
         },
     ]
 
