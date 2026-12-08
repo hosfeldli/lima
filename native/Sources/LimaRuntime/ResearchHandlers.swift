@@ -28,7 +28,14 @@ extension Runtime {
             let card = try params.decode("card", as: ResearchBoard.Card.self)
             let id = UUID().uuidString
             let author = self.researchAuthor(params, context)
-            let updated = try await self.notes.apply(ResearchBoard.add(card, to: note, id: id, author: author.label), to: note.id, author: author)
+            var edits = ResearchBoard.add(card, to: note, id: id, author: author.label)
+            // Dropped or double-clicked at a spot on the board: the card goes there, in the same undoable step.
+            if let x = params?["x"]?.doubleValue, let y = params?["y"]?.doubleValue, case .addBlock(var block) = edits.first {
+                block.x = max(0, (x / 8).rounded() * 8)
+                block.y = max(0, (y / 8).rounded() * 8)
+                edits[0] = .addBlock(block)
+            }
+            let updated = try await self.notes.apply(edits, to: note.id, author: author)
             return .object(["id": .string(id), "revision": .number(Double(updated.revision))])
         }
         register("research.updateCard") { [unowned self] params, context in

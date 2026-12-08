@@ -81,7 +81,24 @@ Type **@** to add a value, slider, switch, choice or date, or a result computed 
 - **Empty Trash** deletes everything in the trash for good.
 
 ## Canvases
-A canvas is an open board. The toolbar adds text, sticky notes, shapes, frames, connectors and drawings (V, H, T, S, R, F, C and P). Drag the background or scroll to move around, and ⌘-scroll or pinch to zoom; **Fit** shows everything. Blocks snap to a grid and line up with their neighbours (hold ⌥ to move freely). Drag around blocks to select several, **⌘G** puts them in a frame, and moving a frame moves what's in it. Select a block and press **Tab** to add a connected idea (a mind map) or **⇧Return** for a sibling. **Export** saves the canvas as an SVG or PNG picture, or prints it.
+A canvas is an open board. Choose **New Canvas** in the Notebook, then:
+
+- **Write**: double-click anywhere and type. Return with nothing selected starts a text in the middle. Double-click a block (or select it and press Return) to change its words.
+- **Add**: the toolbar adds text, sticky notes, shapes, frames, connectors and drawings (V, H, T, S, R, F, C and P). **Insert** adds a picture, a link, a note, code, a web page preview or a diagram from a few lines of text.
+- **Paste and drop**: paste (⌘V) or drop a picture, an address, text, a tab from the sidebar or notes from the Notebook. A link shows its page's title; a note becomes a link that opens it.
+- **Connect**: point at a block and drag one of the dots on its edges to another block. Let go on empty space and a new connected block appears there. Click a connector to select it, double-click it to label it.
+- **Select and move**: click a block, ⇧-click to add more, or drag a box around blocks (it takes everything it touches); ⌘A selects all. Drag to move, drag the corner to resize (⇧ keeps the shape). Blocks snap to a grid and line up with their neighbours (hold ⌥ to move freely); the arrow keys nudge.
+- **Change**: right-click a block for its colour, shape, text size, bold and alignment, Bring to Front, Send to Back, Group in a Frame and Delete. Right-click a connector for its label, colour, dashes and arrows.
+- **Arrange**: **Arrange** tidies up or lays out everything (or what you've selected) in a grid, a row, a column or along the arrows, and restacks and groups. **⌘G** puts the selection in a frame; moving a frame moves what's in it.
+- **Copy, delete and undo**: ⌘C, ⌘X, ⌘V and ⌘D copy, cut, paste and duplicate. ⌫ deletes, and the note that says so has **Undo**; ⌘Z and ⇧⌘Z work too.
+- **Mind maps**: select a block and press **Tab** to add a connected idea, or **⇧Return** for a sibling.
+- **Move around**: scroll with two fingers to pan, pinch or ⌘-scroll to zoom; **Fit** (⇧1) shows everything.
+- **Keyboard**: ⇧F10 opens the same menu as a right-click; the arrow keys and Return choose.
+
+**Export** saves the canvas as an SVG or PNG picture, or prints it.
+
+## Research boards
+A research board is a canvas of cards: sources, products, comparisons, charts, questions, tasks and conclusions, with a **Document** view that reads them as a report. Choose **New Board** in the Notebook. Double-click empty space for a note card, or right-click for any kind of card where you clicked. Paste or drop an address or a tab for a source card, text for a note card, a note from the Notebook, or a picture. Drag the dot on a card's right edge to another card to connect them. Double-click a card to edit it; ⌫ deletes it, with **Undo**. **Arrange** puts cards in their columns. An AI app you connect can build the same boards; a card you changed keeps your version and shows the app's as a suggestion.
 
 ## Highlights on web pages
 Select text on a page and choose **Highlight** from the right-click menu or Lima Search. The highlight comes back whenever you return to the page, even after it changes a little. Click a highlight to write a note on it, change its colour, add it to a note or remove it. **Save Highlights to Notebook** makes a note of a page's highlights, each with a link that opens the page at that passage. Highlights are kept only on your Mac, and private windows never have them.

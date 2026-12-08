@@ -283,18 +283,7 @@ extension MCPTools {
             let note = try await canvas(call, .notesWrite)
             let ids = call.strings("ids").filter { id in note.blocks.contains { $0.id == id } }
             guard !ids.isEmpty else { throw BridgeError(.badRequest, "None of those ids are items on this canvas. Call canvas_read for current ids.") }
-            let top = note.blocks.map(\.z).max() ?? 0, bottom = note.blocks.map(\.z).min() ?? 0
-            var edits: [NoteEdit] = []
-            for (index, id) in ids.enumerated() {
-                let z = note.blocks.first { $0.id == id }!.z
-                let next = switch call.string("to") {
-                case "front": top + 1 + index
-                case "back": bottom - ids.count + index
-                case "forward": z + 1
-                default: z - 1
-                }
-                edits.append(.setBlockZ(id: id, z: next))
-            }
+            let edits = CanvasTools.restack(note, ids: ids, to: call.string("to") ?? "front")
             let updated = try await commit(call, note: note, edits: edits)
             return MCPResult("Restacked \(plural(ids.count, "item")).", ["id": .string(note.id), "revision": .number(Double(updated.revision))])
         },
@@ -559,81 +548,9 @@ extension MCPTools {
     }
 
     static func arrangeEdits(_ call: MCPCall, note: Note) throws -> [NoteEdit] {
-        let layout = call.string("layout") ?? "grid"
-        if layout == "research" { return ResearchBoard.arrange(note) }
-        if layout == "tidy" { return CanvasTools.cleanupLayout(note).edits }
-        let gap = Double(call.int("gap", 32))
-        var frame: CanvasBlock?
-        var targets: [CanvasBlock]
-        if let frameID = call.string("frame") {
-            guard let found = note.blocks.first(where: { $0.id == frameID && $0.type == .frame }) else {
-                throw BridgeError(.badRequest, "No frame with id \(frameID.prefix(80)). Call canvas_read for frame ids.")
-            }
-            frame = found
-            targets = note.blocks.filter { $0.groupID == frameID }
-        } else if !call.strings("ids").isEmpty {
-            let ids = Set(call.strings("ids"))
-            targets = note.blocks.filter { ids.contains($0.id) }
-        } else {
-            targets = note.blocks.filter { $0.groupID == nil }
-        }
-        guard !targets.isEmpty else { return [] }
-        targets.sort { ($0.y, $0.x) < ($1.y, $1.x) }
-        let originX = frame.map { $0.x + 24 } ?? targets.map(\.x).min()!
-        let originY = frame.map { $0.y + 56 } ?? targets.map(\.y).min()!
-        var spots: [String: (Double, Double)] = [:]
-        switch layout {
-        case "row":
-            var x = originX
-            for block in targets { spots[block.id] = (x, originY); x += block.width + gap }
-        case "column":
-            var y = originY
-            for block in targets { spots[block.id] = (originX, y); y += block.height + gap }
-        case "flow":
-            let ids = Set(targets.map(\.id))
-            var depth = Dictionary(uniqueKeysWithValues: targets.map { ($0.id, 0) })
-            let edges = note.connections.filter { ids.contains($0.from) && ids.contains($0.to) && $0.from != $0.to }
-            for _ in targets { for edge in edges where depth[edge.to]! <= depth[edge.from]! { depth[edge.to] = min(targets.count, depth[edge.from]! + 1) } }
-            var x = originX
-            for column in 0...(depth.values.max() ?? 0) {
-                let blocks = targets.filter { depth[$0.id] == column }
-                guard !blocks.isEmpty else { continue }
-                var y = originY
-                for block in blocks { spots[block.id] = (x, y); y += block.height + gap }
-                x += (blocks.map(\.width).max() ?? 0) + gap * 2
-            }
-        default:
-            let columns = max(1, min(call.int("columns", Int(Double(targets.count).squareRoot().rounded(.up))), targets.count))
-            let cellWidth = targets.map(\.width).max()!
-            // Columns as wide as the widest item; rows as tall as their tallest.
-            var y = originY
-            for start in stride(from: 0, to: targets.count, by: columns) {
-                let chunk = Array(targets[start..<min(start + columns, targets.count)])
-                for (column, block) in chunk.enumerated() { spots[block.id] = (originX + Double(column) * (cellWidth + gap), y) }
-                y += (chunk.map(\.height).max() ?? 0) + gap
-            }
-        }
-        var edits: [NoteEdit] = []
-        // Frames carry what's in them.
-        for block in targets {
-            guard let spot = spots[block.id] else { continue }
-            let (dx, dy) = (snap(spot.0) - block.x, snap(spot.1) - block.y)
-            guard dx != 0 || dy != 0 else { continue }
-            edits.append(.moveBlock(id: block.id, x: block.x + dx, y: block.y + dy, width: block.width, height: block.height))
-            if block.type == .frame {
-                for inside in note.blocks where inside.groupID == block.id {
-                    edits.append(.moveBlock(id: inside.id, x: inside.x + dx, y: inside.y + dy, width: inside.width, height: inside.height))
-                }
-            }
-        }
-        if let frame {
-            let moved = targets.map { block -> (Double, Double) in
-                let spot = spots[block.id].map { (snap($0.0), snap($0.1)) } ?? (block.x, block.y)
-                return (spot.0 + block.width, spot.1 + block.height)
-            }
-            let width = max(frame.width, (moved.map(\.0).max() ?? 0) + 24 - frame.x), height = max(frame.height, (moved.map(\.1).max() ?? 0) + 24 - frame.y)
-            if width != frame.width || height != frame.height { edits.append(.moveBlock(id: frame.id, x: frame.x, y: frame.y, width: width, height: height)) }
-        }
-        return edits
+        do {
+            return try CanvasTools.arrange(note, layout: call.string("layout") ?? "grid", ids: call.strings("ids"), frame: call.string("frame"),
+                                           columns: call.arguments["columns"] == nil ? nil : call.int("columns", 4), gap: Double(call.int("gap", 32)))
+        } catch let error as CanvasTools.ArrangeError { throw BridgeError(.badRequest, error.description) }
     }
 }

@@ -161,6 +161,21 @@ extension Runtime {
         register("notes.cleanupLayout") { [unowned self] params, _ in
             try JSONValue.from(CanvasTools.cleanupLayout(try await self.notes.get(try params.string("id"))))
         }
+        // A canvas's Arrange and stacking menus: the same edits canvas_arrange
+        // and canvas_order make, returned for the page to apply (one Undo).
+        register("notes.canvasArrange") { [unowned self] params, _ in
+            let note = try await self.notes.get(try params.string("id"))
+            let ids = params?["ids"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            do {
+                return try JSONValue.from(try CanvasTools.arrange(note, layout: params.optionalString("layout") ?? "grid", ids: ids, frame: params.optionalString("frame"),
+                                                                  columns: params?["columns"]?.intValue, gap: params?["gap"]?.doubleValue ?? 32))
+            } catch let error as CanvasTools.ArrangeError { throw BridgeError(.badRequest, error.description) }
+        }
+        register("notes.canvasOrder") { [unowned self] params, _ in
+            let note = try await self.notes.get(try params.string("id"))
+            let ids = params?["ids"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            return try JSONValue.from(CanvasTools.restack(note, ids: ids, to: params.optionalString("to") ?? "front"))
+        }
         register("notes.generateDiagram") { [unowned self] params, _ in
             try JSONValue.from(CanvasTools.generateDiagram(try params.string("spec"), below: try await self.notes.get(try params.string("id"))))
         }
