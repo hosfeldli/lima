@@ -412,12 +412,23 @@ export class LimaParent extends JSWindowActorParent {
       case "appearanceTheme":
         if (!isSettingsPage(browser)) throw new Error("Open Lima Settings.");
         return Services.prefs.getStringPref("lima.theme", "system");
-      case "openBrowserPreferences": {
-        if (!isSettingsPage(browser)) throw new Error("Open browser preferences from Lima Settings.");
-        const pane = payload?.pane;
-        if (pane !== "general" && pane !== "privacy") throw new Error("Unknown browser preference page.");
-        win.openPreferences(pane === "general" ? "paneGeneral" : "panePrivacy");
+      // Settings → About Lima → Diagnostics and support: Firefox's or Zen's
+      // own settings, for support. Everywhere else they open Lima's
+      // (LimaSettingsRoute).
+      case "openOriginalSettings": {
+        if (!isSettingsPage(browser)) throw new Error("Open them from Lima Settings.");
+        const which = payload?.which;
+        if (which !== "firefox" && which !== "zen") throw new Error("Unknown settings page.");
+        const { LimaSettingsRoute } = ChromeUtils.importESModule("resource://lima/LimaSettingsRoute.sys.mjs");
+        LimaSettingsRoute.openOriginal(win, which);
         return null;
+      }
+      // Every Firefox and Zen setting, in Lima's Settings (browser-settings.sys.mjs).
+      case "browserSetting":
+      case "browserSettingAction": {
+        if (!isSettingsPage(browser)) throw new Error("Change browser settings in Lima Settings.");
+        const { LimaBrowserSettings } = ChromeUtils.importESModule("resource://lima/LimaBrowserSettings.sys.mjs");
+        return kind === "browserSetting" ? LimaBrowserSettings.handle(payload) : LimaBrowserSettings.action(win, payload);
       }
       case "sidebarPrefs": {
         if (!isSettingsPage(browser)) throw new Error("Change sidebar settings from Settings.");
@@ -781,7 +792,7 @@ export class LimaParent extends JSWindowActorParent {
         if (kind === "cleanupClearable") return LimaTabCleanup.clearable(win, folder, { pinned });
         return LimaTabCleanup.clearFolder(win, folder, { pinned, only: strings(payload.tabIds) });
       }
-      // Automations, from their editor in Settings: run once to preview
+      // Automations, from their editor (about:lima?view=automations): run once to preview
       // (each step really runs), the folders a step can open, and whether
       // a shortcut is taken.
       case "automationRun":
@@ -789,7 +800,7 @@ export class LimaParent extends JSWindowActorParent {
       case "automationCommands":
       case "automationFolders":
       case "automationShortcut": {
-        if (!/^about:lima\?view=integrations(&|$)/.test(browser?.currentURI?.spec ?? "")) throw new Error("Use Settings → Integrations → Automations.");
+        if (!/^about:lima\?view=automations(&|$)/.test(browser?.currentURI?.spec ?? "")) throw new Error("Use Automations (Lima Search → Automations).");
         const { LimaAutomations } = ChromeUtils.importESModule("resource://lima/LimaAutomations.sys.mjs");
         if (kind === "automationFolders") {
           return [...new Set([...(win.gBrowser.tabGroups ?? [])].filter(group => group.isZenFolder && group.label).map(group => String(group.label)))].sort();

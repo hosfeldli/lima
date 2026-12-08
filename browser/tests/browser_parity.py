@@ -111,9 +111,6 @@ BINDINGS = [
     ("⌘G", "g", ["meta"], "cmd_findAgain"),
     ("⇧⌘G", "g", ["meta", "shift"], "cmd_findPrevious"),
     ("⌘E", "e", ["meta"], "cmd_findSelection"),
-    ("⌘Y", "y", ["meta"], "Browser:ShowAllHistory"),
-    ("⇧⌘H", "h", ["meta", "shift"], "key_gotoHistory"),
-    ("⌘D", "d", ["meta"], "Browser:AddBookmarkAs"),
     ("⌘P", "p", ["meta"], "cmd_print"),
     # Zen: ⌘S toggles compact mode and Save Page As is ⌥⇧⌘S.
     ("⌘S (Zen compact mode)", "s", ["meta"], "cmd_toggleCompactModeIgnoreHover"),
@@ -126,6 +123,16 @@ BINDINGS = [
     ("⌥⌘N", "n", ["meta", "alt"], "cmd_limaQuickNote"),
     ("⌥⌘S", "s", ["meta", "alt"], "cmd_limaSaveToNotebook"),
     ("⌘Space", " ", ["meta"], "cmd_newNavigatorTabNoEvent"),
+    # ⌘J: Lima's Downloads panel instead of the Library window.
+    ("⌘J", "j", ["meta"], "cmd_limaDownloads"),
+    # No key opens Firefox's bookmark dialogs, sidebar, toolbar or Library
+    # window (Liam, round 7): these run nothing.
+    ("⌘D (no bookmark dialog)", "d", ["meta"], None),
+    ("⌘B (no bookmarks sidebar)", "b", ["meta"], None),
+    ("⇧⌘B (no bookmarks toolbar)", "b", ["meta", "shift"], None),
+    ("⇧⌘O (no Library)", "o", ["meta", "shift"], None),
+    ("⌘Y (no Library history)", "y", ["meta"], None),
+    ("⇧⌘H (no history sidebar)", "h", ["meta", "shift"], None),
 ]
 
 KEYS = COMMON + r"""
@@ -149,13 +156,13 @@ run(async () => {
       // Back, Reload, Stop and Reset Zoom are disabled on a fresh tab; a
       // disabled command never fires, so enable it for the press (the trap
       // keeps it from running).
-      const command = document.getElementById(expected);
+      const command = expected && document.getElementById(expected);
       const disabled = command?.localName === "command" && command.getAttribute("disabled") === "true";
       if (disabled) command.removeAttribute("disabled");
       press(key, modifiers);
       await wait(30);
       if (disabled) command.setAttribute("disabled", "true");
-      if (seen[0] !== expected) failures.push(`${label}: expected ${expected}, got ${JSON.stringify(seen)}`);
+      if (expected === null ? seen.length : seen[0] !== expected) failures.push(`${label}: expected ${expected ?? "nothing"}, got ${JSON.stringify(seen)}`);
     }
   } finally {
     window.removeEventListener("command", trap, true);

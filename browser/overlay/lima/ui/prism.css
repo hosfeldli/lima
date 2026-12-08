@@ -2247,6 +2247,45 @@ button.import-undo:hover { background: color-mix(in srgb, var(--lima-signal) 26%
 .automation-coming-list li:last-child { border-bottom: 1px solid var(--line); }
 .automation-coming-list time { min-width: 9.5em; font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 550; }
 .automation-coming-list .grow { flex: 1; min-width: 0; }
+/* Automations' walkthrough: When → Then → Review, one page at a time. */
+.automation-sheet-head { display: grid; gap: var(--s2); }
+.automation-progress { display: flex; gap: 2px; margin: 0; padding: 0; list-style: none; counter-reset: walk; }
+.automation-progress li { counter-increment: walk; }
+.automation-progress button { height: 24px; padding: 0 8px; border-radius: var(--lima-radius); color: var(--ink-3); font-size: var(--t-sm); }
+.automation-progress button::before { content: counter(walk) " "; font-variant-numeric: tabular-nums; }
+.automation-progress li[data-done] button { color: var(--ink-2); }
+.automation-progress button[aria-current="true"] { background: var(--lima-state-selected, var(--lima-state-hover)); color: var(--ink); font-weight: 600; }
+.automation-page-title { margin: 0; font-size: 17px; font-weight: 650; }
+.automation-page { display: grid; gap: var(--s3); }
+.automation-page[hidden] { display: none; }
+.automation-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; }
+.automation-choices.compact { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+@media (max-width: 520px) { .automation-choices { grid-template-columns: minmax(0, 1fr); } }
+.automation-choice { display: flex; align-items: flex-start; gap: var(--s2); height: auto; padding: 7px 8px; border: 0; border-radius: var(--lima-radius);
+  background: transparent; color: var(--ink); text-align: start; font-weight: normal; white-space: normal; }
+.automation-choice:hover { background: var(--lima-state-hover); }
+.automation-choice:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
+.automation-choice[aria-checked="true"] { background: var(--lima-state-selected, var(--lima-state-hover)); box-shadow: inset 0 0 0 1px var(--line); }
+.automation-choice > .icon { width: 15px; height: 15px; margin-top: 2px; flex: none; color: var(--ink-2); }
+.automation-choice > span { display: grid; gap: 1px; min-width: 0; }
+.automation-choice strong { font-weight: 600; }
+.automation-choice small { font-size: var(--t-sm); }
+.automation-trigger-detail { display: grid; gap: var(--s2); padding: var(--s2) 0 0; border-top: 1px solid var(--line); }
+.automation-name-row { display: grid; gap: 4px; }
+.automation-sentence { margin: 0; font-size: 14px; line-height: 1.45; color: var(--ink); }
+.automation-review-links { gap: var(--s1); }
+.automation-review-links .icon { width: 13px; height: 13px; }
+/* Firefox's and Zen's settings in Lima's Settings (browser-settings-view.js). */
+.browser-setting { gap: var(--s3); }
+.browser-setting-text { display: grid; gap: 1px; min-width: 0; }
+.browser-setting-text small { font-size: 12px; }
+label.toggle.browser-setting { align-items: flex-start; }
+label.toggle.browser-setting > input { margin-top: 2px; }
+.browser-setting-number { width: 84px; }
+.browser-setting input[type=text] { width: min(260px, 45%); }
+.browser-setting input[type=color] { width: 44px; height: 26px; padding: 2px; }
+.browser-setting[title]:not([title=""]) { opacity: .6; }
+.browser-settings-status:empty { display: none; }
 .automation-when { margin: 0; font-size: var(--t-sm); }
 .automation-when:empty { display: none; }
 .automation-seconds { width: 80px; }

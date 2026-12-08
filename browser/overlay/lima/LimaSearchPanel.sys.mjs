@@ -3,6 +3,7 @@ import { scanCardPlace } from "resource://lima/ui/window-geometry.sys.mjs";
 import { contextKinds, emptyRows, emptySections, leadingCommand, rankCommands } from "resource://lima/ui/commands.sys.mjs";
 import { buildSchemaForm, defaultValues, pruneValues } from "resource://lima/ui/schema-form.sys.mjs";
 import { SETTINGS, settingLabel, settingSchema } from "resource://lima/ui/settings-index.sys.mjs";
+import { readBrowserSetting, writeBrowserSetting } from "resource://lima/ui/browser-settings.sys.mjs";
 import {
   INITIAL_LIMIT, ResultSet, SCOPES, TARGETS, WEB_LIMIT, classifyIntent, fuseRanks, likeTerms, navigationURL, openTabMatch, parseShortcuts, parseTimeFilter, shortcutMatch,
   parseQuery, partialScopes, recentDestinations, scopeLabel, suggestionParts,
@@ -1138,12 +1139,15 @@ class Panel {
 
   settingValue(setting) {
     const prefs = Services.prefs;
+    // Firefox's and Zen's settings say their preference's type (browser-settings.sys.mjs).
+    if (setting.prefType) return readBrowserSetting(prefs, setting);
     if (setting.type === "bool") return prefs.getBoolPref(setting.pref, setting.default);
     if (typeof setting.default === "number") return prefs.getIntPref(setting.pref, setting.default);
     return prefs.getStringPref(setting.pref, setting.default);
   }
 
   writeSetting(setting, value) {
+    if (setting.prefType) { writeBrowserSetting(Services.prefs, setting, value); return; }
     if (setting.type === "bool") Services.prefs.setBoolPref(setting.pref, value === true);
     else if (typeof setting.default === "number") {
       const number = Math.round(Number(value));
@@ -2353,7 +2357,7 @@ export const LimaSearchPanel = {
       lazy.LimaCommands.list({ win, isPrivate: lazy.PrivateBrowsingUtils.isWindowPrivate(win) });
     }, { timeout: 4000 });
     // Browsing Rewind in the History menu, after Firefox's recently closed
-    // tabs and windows. ⇧⌘H stays Firefox's History sidebar.
+    // tabs and windows. ⇧⌘H no longer opens Firefox's History sidebar (LimaShortcuts).
     if (!win.limaRewindMenu && !lazy.PrivateBrowsingUtils.isWindowPrivate(win)) {
       win.limaRewindMenu = true;
       const doc = win.document;

@@ -1,5 +1,5 @@
 import { appAccessSettings, appGrantSettings } from "./mcp-access.js";
-import { automationSettings, downloadRuleSettings } from "./automations.js";
+import { automationsLink, downloadRuleSettings } from "./automations.js";
 import { googleSettings, todaySettings } from "./today.js";
 import { adBlockSettings, blockedSiteSettings, dataDeletionSettings, learningSettings, siteDataSettings, siteDefaultSettings, sitePermissionSettings } from "./privacy.js";
 import { SETTINGS_SECTIONS, SETTINGS_ICONS } from "./settings-sections.sys.mjs";
@@ -14,6 +14,7 @@ import { bar, bridge, call, el, errorText, icon, limaMark, markdown, onEvent, pr
 import { notesSettings } from "./notes.js";
 import { resultView } from "./components.js";
 import { sidebarFeatureCards } from "./sidebar-settings.js";
+import { browserSettingCards } from "./browser-settings-view.js";
 import { companion, setCompanionState } from "./companion.js";
 import { lengthFromStatus, newPINSteps, pinDots } from "./pin-entry.sys.mjs";
 
@@ -73,18 +74,24 @@ export function renderAudioOutputs(node, items) {
 // MARK: Integrations & settings
 
 export async function renderIntegrations(app, section) {
+  // Automations became a tool of their own: old links go there, with what they asked for.
+  if (section === "automations") {
+    const params = new URLSearchParams(location.search);
+    const next = new URLSearchParams({ view: "automations" });
+    for (const key of ["automation", "site"]) if (params.has(key)) next.set(key, params.get(key));
+    location.replace(`about:lima?${next}`);
+    return;
+  }
   setPage("Settings", "integrations");
   const storage = el("div");
   const link = (label, url) => el("button", { class: "ghost", onclick: () => bridge.openTab(url) }, label);
-  const browserPreferences = (label, pane) => el("button", { class: "ghost", onclick: () =>
-    bridge.browser("openBrowserPreferences", { pane }).catch(error => alert(errorText(error))) }, label);
+  // Support's way to Firefox's and Zen's own settings; everything else opens Lima's.
+  const originalSettings = (label, which) => el("button", { class: "ghost", onclick: () =>
+    bridge.browser("openOriginalSettings", { which }).catch(error => alert(errorText(error))) }, label);
   const advanced = (title, ...children) => el("details", { open: section === "help" && title === "Diagnostics and support" }, el("summary", { text: title }), ...children);
   const sections = {
     general: () => [
-      card("Browser defaults", el("div", { class: "settings-link-row" }, el("span", {}, el("strong", { text: "Startup and default browser" }),
-        el("small", { class: "muted", text: "What opens when Lima starts, and whether Lima opens your links." })),
-        browserPreferences("Open…", "general")),
-        browsingToggle("continueWhereLeftOff", "Open on the tab you were on, instead of a new tab", false)),
+      card("Startup", browsingToggle("continueWhereLeftOff", "Open on the tab you were on, instead of a new tab", false)),
       card("Updates", updateSettings()),
     ],
     appearance: () => {
@@ -106,7 +113,7 @@ export async function renderIntegrations(app, section) {
       card("Search", ...searchSettings()),
       card("Website shortcuts", siteShortcutSettings()),
       card("Links from other apps", miniSettings()),
-      card("Passwords", passwordSettings(), browserPreferences("Browser passwords and autofill", "privacy")),
+      card("Passwords", passwordSettings()),
       advanced("Advanced", card("Address field", browsingToggle("zenAddressBar", "Use Zen's address field for ⌘T and ⌘L instead of Lima Search", false)),
         card("Links", browsingToggle("glanceShiftClick", "Shift-click opens links in Glance", true),
         browsingToggle("glanceLinks", "⌥-click links from search results and link lists to preview them", false),
@@ -130,14 +137,15 @@ export async function renderIntegrations(app, section) {
         ["Lima Search, in a new tab", "⌘T"], ["Lima Search, in this tab", "⌘L"], ["Lima Search", "⌘K"], ["Find", "⌘F"],
         ["Find next", "⌘G"], ["Find previous", "⇧⌘G"], ["Close tab", "⌘W"], ["Restore closed tab", "⇧⌘T"],
         ["Back", "⌘["], ["Forward", "⌘]"], ["Reload", "⌘R"], ["Quick Note", "⌥⌘N"], ["Save to Notebook", "⌥⌘S"], ["Censor Mode", "⌃⌘H"],
-        ["Paste as plain text", "⇧⌘V"], ["Clipboard history, in Lima or any app", "⌃⌘V"],
+        ["Paste as plain text", "⇧⌘V"], ["Clipboard history, in Lima or any app", "⌃⌘V"], ["Downloads", "⌘J"],
       ].flatMap(([label, key]) => [el("dt", { text: label }), el("dd", {}, el("kbd", { text: key }))])),
         el("p", { class: "muted", text: "⇧⌘V pastes without formatting, Markdown or hidden characters, on any page. ⌃⌘V opens clipboard history in Lima and, while it's on (Settings → Privacy), from any app. ⌥⌘V is Zen's vertical split." }),
+        el("p", { class: "muted", text: "No shortcut opens Firefox's bookmark or Library windows: ⌘D, ⌘B, ⇧⌘B, ⇧⌘O, ⌘Y and ⇧⌘H do nothing. Bookmark a page from the Bookmarks menu or Lima Search, and find bookmarks and history by typing in Lima Search." }),
         el("button", { class: "ghost", onclick: () => bridge.openTab("about:keyboard") }, "Change shortcuts…")),
       extractionSettings(),
     ],
     integrations: () => [...appAccessSettings(),
-      card("Google Mail & Calendar", googleSettings()), card("Today", todaySettings()), card("Automations", automationSettings()), card("Download rules", downloadRuleSettings())],
+      card("Google Mail & Calendar", googleSettings()), card("Today", todaySettings()), card("Automations", automationsLink()), card("Download rules", downloadRuleSettings())],
     privacy: () => [
       card("Your privacy in Lima", privacySummary(), el("div", { class: "row" }, policyLinks([["Privacy Policy", "privacy"]]))),
       card("Ad blocking", adBlockSettings()),
@@ -149,9 +157,7 @@ export async function renderIntegrations(app, section) {
       card("AI apps", appGrantSettings()),
       clipboardSettings(),
       advanced("Advanced", card("Sites storing data", siteDataSettings()), card("Blocked sites", blockedSiteSettings()),
-        card("Browsing Rewind", rewindPictureSettings()),
-        card("Firefox's privacy settings", el("p", { class: "muted", text: "Every cookie, history and certificate setting Lima's engine has." }),
-          browserPreferences("Open…", "privacy"))),
+        card("Browsing Rewind", rewindPictureSettings())),
     ],
     data: () => {
       drawStorage().catch(error => fail(storage, error));
@@ -171,11 +177,13 @@ export async function renderIntegrations(app, section) {
           el("button", { class: "primary", onclick: () => bridge.browser("showTour", {}).catch(error => alert(errorText(error))) }, "Show the Welcome Tour"),
           link("Help on the Website", "https://lima.liamhosfeld.com/help/"))),
       advanced("Diagnostics and support", card("Diagnostics", diagnosticsSettings()),
-        card("Camera & microphone", deviceSettings())),
+        card("Camera & microphone", deviceSettings()),
+        card("Firefox and Zen settings", el("p", { class: "muted", text: "Every Firefox and Zen setting is in these Settings, and their settings pages open here. For support, these open the originals once." }),
+          el("div", { class: "row" }, originalSettings("Open Firefox Settings", "firefox"), originalSettings("Open Zen Settings", "zen")))),
     ],
   };
   const aliases = { permissions: "privacy", blocked: "privacy", sidebar: "appearance", search: "browsing", connections: "integrations", google: "integrations", today: "integrations",
-    agents: "integrations", automations: "integrations", grammar: "notes", writing: "notes", help: "about", updates: "general" };
+    agents: "integrations", grammar: "notes", writing: "notes", help: "about", updates: "general" };
   let active = aliases[section] ?? (Object.hasOwn(sections, section) ? section : "general");
   const search = el("input", { type: "search", placeholder: "Search settings", "aria-label": "Search settings" });
   const nav = el("nav", { class: "settings-nav", "aria-label": "Settings categories" });
@@ -183,8 +191,30 @@ export async function renderIntegrations(app, section) {
   // Each pane links to its help page on the website instead of a panel of its own.
   const HELP = { general: "getting-started", appearance: "tabs-and-folders", browsing: "getting-started", organization: "clear-all-and-cleanup",
     notes: "notebook", shortcuts: "command-palette", integrations: "automations", privacy: "privacy", data: "privacy", about: "camera-and-microphone" };
+  // Each group's Firefox and Zen settings (browser-settings.sys.mjs): a card
+  // with the same title takes them in, the rest go before Advanced, and the
+  // power-user ones inside it.
+  const withBrowserSettings = (id, nodes) => {
+    const list = [...nodes].filter(Boolean);
+    const { cards, advanced: more } = browserSettingCards(id);
+    const titled = (within, title) => [...within].find(node => node?.localName === "section" && node.classList.contains("card") && node.querySelector(":scope > h2")?.textContent === title);
+    let disclosure = list.find(node => node?.localName === "details" && node.querySelector(":scope > summary")?.textContent === "Advanced");
+    const at = disclosure ? list.indexOf(disclosure) : list.length;
+    const added = [];
+    for (const [title, children] of cards) {
+      const existing = titled(list, title);
+      if (existing) existing.append(...children); else added.push(card(title, ...children));
+    }
+    list.splice(at, 0, ...added);
+    if (more.length && !disclosure) { disclosure = advanced("Advanced"); list.push(disclosure); }
+    for (const [title, children] of more) {
+      const existing = titled(disclosure.children, title);
+      if (existing) existing.append(...children); else disclosure.append(card(title, ...children));
+    }
+    return list;
+  };
   const panes = SETTINGS_SECTIONS.map(([id, label, words]) => {
-    const build = sections[id];
+    const build = () => withBrowserSettings(id, [sections[id]()].flat());
     const help = HELP[id] ? el("button", { type: "button", class: "ghost settings-help", title: `Help with ${label} settings, on Lima's website`,
       onclick: () => bridge.openTab(`https://lima.liamhosfeld.com/help/${HELP[id]}.html`) }, icon("help"), "Help") : null;
     const pane = el("section", { class: "settings-pane", "aria-label": label }, el("div", { class: "settings-pane-head" }, el("h1", { text: label }), help));

@@ -20,6 +20,12 @@ search-page cleanup, Mini Lima, the global shortcuts, clipboard history,
 Browsing Rewind pictures and the Notebook's options. Buttons that only open
 another page or System Settings aren't flipped here.
 
+Firefox's and Zen's settings (round 7) are in the same groups: a switch on a
+number preference, an inverted one, a menu, a number and a text field each
+write the right value, Lima Search finds and reads them, and every way into
+Firefox's or Zen's settings (openPreferences, Zen's settings window, an
+about:preferences tab) opens Lima's, except the support escape hatch.
+
   python3 browser/tests/settings_controls.py build/Lima.app
 """
 import base64
@@ -413,6 +419,94 @@ def notes(run):
     run.set("Use the classic editor", False)
 
 
+ROUTES = r"""
+const done = arguments[arguments.length - 1];
+(async () => {
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const url = () => gBrowser.selectedBrowser.currentURI.spec;
+  const until = async (test, ms = 6000) => { for (let waited = 0; waited < ms; waited += 100) { if (test()) return true; await wait(100); } return false; };
+  const out = {};
+  // The app menu's and toolbar's Settings… call openPreferences().
+  window.openPreferences("panePrivacy");
+  await until(() => url().startsWith("about:lima?view=integrations&section=privacy"));
+  out.openPreferences = url();
+  document.getElementById("menu_preferences")?.doCommand();
+  await until(() => url() === "about:lima?view=integrations&section=general" || url() === "about:lima?view=integrations");
+  out.menu = url();
+  const { ZenSettings } = ChromeUtils.importESModule("resource:///modules/zen/settings/ZenSettings.sys.mjs");
+  ZenSettings.open("tabs");
+  await until(() => url().includes("section=browsing"));
+  await wait(300);
+  out.zen = url();
+  out.zenWindow = [...Services.wm.getEnumerator("Zen:Settings")].length;
+  // A typed or restored about:preferences address.
+  const principal = Services.scriptSecurityManager.getSystemPrincipal();
+  const tab = gBrowser.addTab("about:preferences#search", { triggeringPrincipal: principal });
+  gBrowser.selectedTab = tab;
+  await until(() => tab.linkedBrowser.currentURI.spec.startsWith("about:lima"));
+  out.typed = tab.linkedBrowser.currentURI.spec;
+  // Support's escape hatch lets Firefox's page through, once.
+  const { LimaSettingsRoute } = ChromeUtils.importESModule("resource://lima/LimaSettingsRoute.sys.mjs");
+  LimaSettingsRoute.openOriginal(window, "firefox");
+  await until(() => url().startsWith("about:preferences"));
+  await wait(1500);
+  out.escape = url();
+  // Lima Search finds a Firefox setting and reads it.
+  const { LimaSearchPanel } = ChromeUtils.importESModule("resource://lima/LimaSearchPanel.sys.mjs");
+  const { SETTINGS } = ChromeUtils.importESModule("resource://lima/ui/settings-index.sys.mjs");
+  LimaSearchPanel.open(window, "");
+  const panel = LimaSearchPanel.panelFor(window);
+  out.searchValue = panel.settingValue(SETTINGS.find(setting => setting.id === "spellcheck"));
+  const input = document.getElementById("lima-search-input");
+  input.value = "check spelling as you type";
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  await wait(1200);
+  out.searchRows = [...document.querySelectorAll("#lima-search-results [role=option]")].map(row => `${row.dataset.kind}:${row.textContent.slice(0, 40)}`).slice(0, 4);
+  panel.close({ restoreFocus: false });
+  done(out);
+})().catch(error => done({ error: String(error) }));
+"""
+
+
+def browser_settings(run):
+    """Firefox's and Zen's settings, in Lima's Settings."""
+    run.open("general", "Reopen Windows and Tabs")
+    for value, pref in ((False, 1), (True, 3)):
+        run.set("Reopen Windows and Tabs", value)
+        run.check(run.pref("browser.startup.page") == pref, f"Reopen Windows and Tabs {value} → browser.startup.page = {pref}")
+    for value, pref in ((False, 0), (True, 1)):
+        run.set("Check Spelling as You Type", value)
+        run.check(run.pref("layout.spellcheckDefault") == pref, f"Check Spelling as You Type {value} → layout.spellcheckDefault = {pref}")
+    run.set("Website Languages", "fr, en-US, en")
+    run.check(run.pref("intl.accept_languages") == "fr, en-US, en", "Website Languages → intl.accept_languages")
+    run.set("Website Languages", "en-US, en")
+    run.open("browsing", "Switch to Tabs You Open from Links")
+    for value in (True, False):
+        run.set("Switch to Tabs You Open from Links", value)
+        run.check(run.pref("browser.tabs.loadInBackground") is (not value), f"Switch to Tabs You Open from Links {value} → loadInBackground {not value}")
+    run.set("Content Process Limit", 4)
+    run.check(run.pref("dom.ipc.processCount") == 4, "Content Process Limit → 4")
+    run.set("Content Process Limit", 8)
+    engines = run.content('return document.querySelector(\'[aria-label="Search Engine"]\')?.options.length ?? 0;')
+    run.check(engines > 0, f"Search Engine lists the installed engines ({engines})")
+    run.open("privacy", "Cookies")
+    run.set("Cookies", 4)
+    run.check(run.pref("network.cookie.cookieBehavior") == 4, "Cookies → block cross-site trackers (4)")
+    run.set("Cookies", 5)
+    run.check(run.pref("network.cookie.cookieBehavior") == 5, "Cookies → keep each site's cookies to itself (5)")
+    run.flip("HTTPS-Only Mode", "dom.security.https_only_mode", on=True, off=False)
+    run.set("HTTPS-Only Mode", False)
+    routes = run.chrome(ROUTES)
+    run.results["routes"] = routes
+    run.check(routes["openPreferences"].startswith("about:lima?view=integrations&section=privacy"), f"openPreferences opens Lima's Settings ({routes['openPreferences']})")
+    run.check(routes["menu"].startswith("about:lima?view=integrations"), f"Settings… in the app menu opens Lima's Settings ({routes['menu']})")
+    run.check("section=browsing" in routes["zen"] and routes["zenWindow"] == 0, f"Zen's settings open Lima's Settings ({routes['zen']}, {routes['zenWindow']} Zen windows)")
+    run.check(routes["typed"].startswith("about:lima?view=integrations&section=browsing"), f"about:preferences#search becomes Lima's Browsing ({routes['typed']})")
+    run.check(routes["escape"].startswith("about:preferences"), f"Open Firefox Settings still reaches Firefox's page for support ({routes['escape']})")
+    run.check(routes["searchValue"] is True and any(row.startswith("setting:") for row in routes["searchRows"]),
+              f"Lima Search finds and reads Check Spelling as You Type ({routes['searchValue']}, {routes['searchRows']})")
+
+
 def screenshot(run, name):
     SHOTS.mkdir(parents=True, exist_ok=True)
     run.lima.send("Marionette:SetContext", {"value": "chrome"})
@@ -432,7 +526,7 @@ def main(app):
                 setup = run_script(lima.send, "chrome", SETUP, [base])
                 if setup is not True:
                     raise RuntimeError(f"setup: {setup}")
-                for section in (search, appearance, shortcuts, privacy, organization, notes):
+                for section in (search, appearance, shortcuts, privacy, organization, notes, browser_settings):
                     section(run)
                     screenshot(run, section.__name__)
             finally:
