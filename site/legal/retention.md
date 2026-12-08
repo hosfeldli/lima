@@ -12,7 +12,7 @@ Lima's data lives only on your Mac and stays until you delete it or it expires a
 | Snoozed tabs (address, title, history) | Your browser profile on your Mac | Until the tab comes back | Bring Back Snoozed Tabs in ⌘K |
 | Clipboard history (off unless you turn it on) | Encrypted store on your Mac | 7 days and 500 items by default; pinned items until you unpin them | Removed automatically; Clear history or turning it off erases it |
 | Connected apps: grants and activity log | Encrypted store on your Mac | Grants until you revoke them; the activity log for 30 days | Revoke in Settings → Privacy & Security; the log expires on its own |
-| Credentials for MCP servers you add | macOS Keychain | Until you remove the connection | Remove the connection in Settings → Integrations |
+| Credentials for MCP servers you add, and sign-ins | Lima's encrypted secrets file on your Mac (never the Keychain) | Until you remove the connection | Remove the connection in Settings → Integrations |
 | Daily backups of the encrypted store | Your Mac, in Lima's data folder (snapshots) | One week | Replaced automatically |
 | Bookmarks, history, open tabs, site permissions | Your browser profile on your Mac | As in Firefox | Clear them in History or Settings, as in Firefox |
 | AI conversations from earlier versions | Encrypted store on your Mac, unchanged | Until you delete Lima's data | Export them first in Settings → Data & Backup if you want a copy |
@@ -22,7 +22,7 @@ Lima's data lives only on your Mac and stays until you delete it or it expires a
 | Data held by your search engine, websites, apps you connect or MCP servers you add | Their systems | Under their own policies | Through each provider |
 
 ## Removing everything
-Delete Lima.app, ~/Library/Application Support/Lima, ~/Library/Application Support/Lima Browser and ~/Library/Logs/Lima, then remove Lima's items from your Keychain. Lima doesn't hold a copy anywhere else.
+Delete Lima.app, ~/Library/Application Support/Lima, ~/Library/Application Support/Lima Browser and ~/Library/Logs/Lima. Lima keeps nothing in your Keychain and doesn't hold a copy anywhere else.
 
 ## Legal holds
 If the law requires us to keep any record longer, we keep only what's required, for as long as it's required.

@@ -73,7 +73,7 @@ Use ⌘1 to ⌘8 for the first tabs, ⌘9 for the last, and ⌃Tab or ⌃⇧Tab 
 **Find in the sidebar:** with a tab in the sidebar focused (press ⌃F6 or click the sidebar's empty space), start typing. Tabs and folders that don't match fade back; ↑ and ↓ move between matches, Return switches, ⌘A selects every match (then Group Tabs, Move to Folder or ⌘W), and Esc stops. **Find in Sidebar** is in ⌘K too.
 
 ## What a tab row shows
-A row shows at most one small sign at its end, the most important first: a camera, microphone or screen in green while the page is in a call, the sound button while it plays, a ring round the icon while it loads, a clock when it's just back from snooze (it glows lime until you look at it), and a spark for a page Lima learned you come back to (only with **Learn from how I organize** on). An unloaded tab is a little dimmer. Point at the row and its close button takes the sign's place.
+A row shows at most one small sign at its end, the most important first: a camera, microphone or screen in green while the page is in a call, the sound button while it plays, a ring round the icon while it loads, and a clock when it's just back from snooze (it glows lime until you look at it). Nothing on a tab says an AI app looked at it; Settings → Integrations lists what each app looked at, by site. An unloaded tab is a little dimmer. Point at the row and its close button takes the sign's place.
 
 **Folder colour strips:** give a folder a colour (right-click → **Folder Color**) and turn on **Show a thin colour strip beside coloured folders and their tabs** in Settings → Appearance → Advanced, and the folder and its tabs carry a thin edge in that colour, so a long sidebar scans at a glance.
 

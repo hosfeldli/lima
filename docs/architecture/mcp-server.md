@@ -1,10 +1,10 @@
 # Lima's MCP server
 
-Lima can serve your tabs, pages, notes and canvases to AI apps such as Claude Desktop, Claude Code, Codex, OpenCode and Cursor over the [Model Context Protocol](https://modelcontextprotocol.io). Apps **read** and **create**, nothing more (decided 2026-12-04): they read tabs, pages, notes, bookmarks, history and Browsing Rewind, and create or edit notes, canvases and research boards. They never control the browser: no opening, closing, moving, switching, reloading or clicking tabs, no organizing folders, no Cleanup, Clear All, automation runs or settings changes, and no files on the Mac. This page lists everything the server offers, for people setting it up and for developers building on it. The wire contract is in [bridge-v1.md](../../protocols/ipc/bridge-v1.md) ("Apps that connect to Lima").
+Lima can serve your tabs' titles and addresses, notes and canvases to AI apps such as Claude Desktop, Claude Code, Codex, OpenCode and Cursor over the [Model Context Protocol](https://modelcontextprotocol.io). Apps **read** and **create**, nothing more (decided 2026-12-04): they read the titles and addresses of tabs, bookmarks, history and Browsing Rewind, and notes, never what a page holds (decided 2026-12-08), and create or edit notes, canvases and research boards. They never control the browser: no opening, closing, moving, switching, reloading or clicking tabs, no organizing folders, no Cleanup, Clear All, automation runs or settings changes, and no files on the Mac. This page lists everything the server offers, for people setting it up and for developers building on it. The wire contract is in [bridge-v1.md](../../protocols/ipc/bridge-v1.md) ("Apps that connect to Lima").
 
 ## Turning it on
 
-One switch decides (decided 2026-12-04, round 6, replacing 6.1.0's sign-off per app): **Settings → Integrations → Let AI apps use Lima**, off by default. Turning it on shows one disclaimer sheet (`disclaimerSheet` in `ui/mcp-access.js`, text from `mcp.access.disclaimer`): what any connected app can do (read tabs, pages, notes and history; create and edit notes, canvases and boards) and what none can ever do (control the browser, reach files, passwords, cookies or private windows), with one button, **Turn On**. Then it's simply available: any app installed anywhere can connect while the switch is on, and nothing asks again. **What apps can do**, under the switch, opens the same sheet with **Done**.
+One switch decides (decided 2026-12-04, round 6, replacing 6.1.0's sign-off per app): **Settings → Integrations → Let AI apps use Lima**, off by default. Turning it on shows one disclaimer sheet (`disclaimerSheet` in `ui/mcp-access.js`, text from `mcp.access.disclaimer`): what any connected app can do (read tab titles and addresses, notes and history; create and edit notes, canvases and boards) and what none can ever do (control the browser, reach files, passwords, cookies or private windows), with one button, **Turn On**. Then it's simply available: any app installed anywhere can connect while the switch is on, and nothing asks again. **What apps can do**, under the switch, opens the same sheet with **Done**.
 
 Moving from 6.1.0 (`MCPAccess.migrate`, once): if the switch was on, or was never set while an app was signed off or held a grant, the switch starts on and its disclaimer counts as accepted; a switch you turned off stays off. An app whose lasting grants were narrower than everything (a preset) keeps that as its limit under Advanced. Grants and code-signature pinning are gone; the program that connected for an app is still read (`MCPCaller.swift`) and shown under Advanced as "signed by Anthropic" or "through node", for information only.
 
@@ -60,7 +60,6 @@ Every tool call and resource read passes one gate in Lima's runtime (`MCPTools.s
 | Capability | Kind | Covers | Scope |
 |---|---|---|---|
 | `tabs.read` | read | `browser_context`, `tabs_list`, `tabs_search`, `folders_list`, `cleanup_preview`, `lima://tabs`, `lima://folders` | All |
-| `page.read` | read | `page_read`, `page_find`, `page_screenshot`, the selection in `browser_context`, `lima://page/current` | Site |
 | `notes.read` | read | `notes_search`, `notes_list`, `notes_folders`, `notes_get`, `notes_related`, `canvas_read`, `lima://notes/{id}` | Note folder |
 | `notes.write` | create | `notes_create`, `notes_append`, `notes_update`, `notes_organize`, `notes_archive`, `notes_unarchive`, `notes_link`, `canvas_create`, `canvas_add`, `canvas_update`, `canvas_delete`, `canvas_arrange`, `canvas_order` | Note folder |
 | `bookmarks` | read | `bookmarks_search` | All |
@@ -73,8 +72,8 @@ Every tool call and resource read passes one gate in Lima's runtime (`MCPTools.s
 - Tools with an `outputSchema` return `structuredContent` that matches it, plus one text block: a one-line summary followed by the same data as JSON (page and note tools put the plain text there instead).
 - Tab, folder, note, bookmark and closed-tab ids are stable. Every tool that takes an id accepts the ids other tools return.
 - Long lists are paginated. Pass `limit`, then pass the returned `nextCursor` as `cursor` until it's `null`. `total` counts every match.
-- Long text is chunked. `page_read` and `notes_get` take `offset` and `max_chars` and return the text's total `length` and a `nextOffset` (`null` at the end).
-- Tool failures come back as results with `isError: true` and a message that says what to do, such as "No tab with id t_123 in the user's regular Lima windows. Call tabs_list to get current ids." A refusal says what was refused and that the user can allow it. For example: "Not allowed: The user limited what Claude may do in Lima (“Read the pages in your tabs” is off), so you can't read the page …". Invalid arguments are tool errors too. Only an unknown tool is a JSON-RPC error (`-32602`).
+- Long text is chunked. `notes_get` takes `offset` and `max_chars` and return the text's total `length` and a `nextOffset` (`null` at the end).
+- Tool failures come back as results with `isError: true` and a message that says what to do, such as "No tab with id t_123 in the user's regular Lima windows. Call tabs_list to get current ids." A refusal says what was refused and that the user can allow it. For example: "Not allowed: The user limited what Claude may do in Lima (“See your open tabs and tab folders” is off), so you can't see your open tabs …". Invalid arguments are tool errors too. Only an unknown tool is a JSON-RPC error (`-32602`).
 - Page text is untrusted web content. Lima says so in its instructions and tool descriptions.
 
 ## Tools
@@ -85,17 +84,13 @@ Annotations: **R** read-only, **D** destructive (the user can still undo it), **
 
 | Tool | | What it does | Arguments |
 |---|---|---|---|
-| `browser_context` | R I W | Start here. The active tab, any text you selected on it, how many tabs are open, and the tab folders. | — |
+| `browser_context` | R I | Start here. The active tab's title and address, how many tabs are open, and the tab folders. Integrations activity names the active tab's site. | — |
 | `tabs_list` | R I | Open tabs in the current window, in sidebar order. | `cursor`, `limit` (100) |
 | `tabs_search` | R I | Open tabs whose title or address contains every word. | `query`, `cursor`, `limit` |
 
-### Pages
+### Pages: not offered
 
-| Tool | | What it does | Arguments |
-|---|---|---|---|
-| `page_read` | R I W | The Reader-view article (title, byline, site, headings outline, text as light Markdown), the whole page text, or the selection, in chunks. | `tab`, `part` (article), `offset`, `max_chars` (20,000) |
-| `page_find` | R I W | Where text appears on a page: offsets for `page_read` and the words around each match. | `tab`, `query`, `max_results` (20) |
-| `page_screenshot` | R I W | A PNG of the visible page, at most 1280 px wide. | `tab` |
+No tool returns what a page holds: its text, your selection, its DOM or a picture of it (decided 2026-12-08). Apps see tab, history and bookmark titles and addresses only. `page_read`, `page_find` and `page_screenshot` were removed; calling one is JSON-RPC `-32602` with `data.removed: true` and the message "Lima doesn't share what a page holds with apps, only tab titles and addresses. Ask the user to copy the text they want you to see." The `lima://page/current` resource and the `summarize_page_to_note` prompt went with them, and `browser_context` no longer carries the selection. Grants and limits naming `page.read` are dropped when Lima loads them.
 
 ### Folders and Cleanup (read-only)
 
@@ -166,7 +161,7 @@ Apple Shortcuts' actions are App Intents compiled into the helper, so they can't
 
 ## Signing in to older remote connections
 
-Lima still connects out to remote MCP servers saved before 6.1 (⌘K and Automations). **Sign In…** in Settings uses OAuth 2.1 with PKCE (`MCPOAuth.swift`): protected-resource metadata (RFC 9728, from `WWW-Authenticate` or the well-known path), authorization-server metadata (RFC 8414, then OpenID discovery), dynamic client registration (RFC 7591) when offered, an S256 challenge, `state`, the `resource` indicator (RFC 8707) and a one-time 127.0.0.1 redirect listener (RFC 8252) open only while you sign in (10 minutes at most). Only HTTPS metadata and endpoints are trusted, and a server without S256 is refused. Tokens live in the Keychain (`dev.lima.browser.mcp.oauth`) and are refreshed when a tool runs. Trusted discovery and config import for **new** servers are not applicable: Lima no longer adds connections.
+Lima still connects out to remote MCP servers saved before 6.1 (⌘K and Automations). **Sign In…** in Settings uses OAuth 2.1 with PKCE (`MCPOAuth.swift`): protected-resource metadata (RFC 9728, from `WWW-Authenticate` or the well-known path), authorization-server metadata (RFC 8414, then OpenID discovery), dynamic client registration (RFC 7591) when offered, an S256 challenge, `state`, the `resource` indicator (RFC 8707) and a one-time 127.0.0.1 redirect listener (RFC 8252) open only while you sign in (10 minutes at most). Only HTTPS metadata and endpoints are trusted, and a server without S256 is refused. Tokens live in the secrets store (`mcp.oauth/<id>`, docs/architecture/secrets.md) and are refreshed when a tool runs. Trusted discovery and config import for **new** servers are not applicable: Lima no longer adds connections.
 
 ## Resources
 
@@ -175,7 +170,6 @@ Each resource is read through the matching tool, so it needs the same grant.
 | URI | Type | Same as |
 |---|---|---|
 | `lima://tabs` | `application/json` | `tabs_list` (up to 200 tabs) |
-| `lima://page/current` | `text/markdown` | `page_read` of the active tab (first 100,000 characters) |
 | `lima://folders` | `application/json` | `folders_list` |
 | `lima://notes/{id}` (template) | `text/markdown` | `notes_get` |
 
@@ -185,7 +179,6 @@ An unknown URI is error `-32002`. A refused read is a JSON-RPC error whose messa
 
 | Name | Title | Arguments |
 |---|---|---|
-| `summarize_page_to_note` | Summarize this page into a note | `folder`, `focus` |
 | `organize_tabs` | Plan how to organize my tabs (a plan saved as a note; apps can't move tabs) | `goal` |
 | `find_closed_page` | Find that page I closed | `description` (required), `when` |
 

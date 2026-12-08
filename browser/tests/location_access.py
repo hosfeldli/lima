@@ -9,7 +9,13 @@ and the "macOS is blocking Lima's location" bar.
    network service that needs an API key.
 3. A site you allowed gets a position, and the site panel lists Location.
    (The position comes from Gecko's test provider: nothing asks macOS.)
-4. When macOS has location off for Lima, allowing a site shows Lima's bar
+4. When Gecko starts its location device and macOS hasn't decided, Lima
+   asks macOS once (requestWhenInUseAuthorization, which Gecko never calls,
+   and macOS 15+ prompts only for), then restarts Gecko's provider when you
+   allow it; once macOS has decided it never asks again. CLLocationManager is
+   reachable from Lima's process. A stand-in answers for macOS here, and a
+   test run never raises the real prompt.
+5. When macOS has location off for Lima, allowing a site shows Lima's bar
    with Open System Settings; coming back offers Try Again.
 
 macOS's own prompt and a real position need a person: hardware_session.py
@@ -65,6 +71,47 @@ run(async () => {
   Services.perms.addFromPrincipal(principal, "geo", Services.perms.ALLOW_ACTION);
   const prompt = ChromeUtils.importESModule("resource:///modules/PermissionUI.sys.mjs").PermissionUI.GeolocationPermissionPrompt.prototype;
   return { corelocation, defaultCorelocation, hooked: !!prompt.limaMacBlocked };
+});
+"""
+
+# macOS 15+ asks only when the app calls requestWhenInUseAuthorization, and
+# Gecko doesn't. LimaLocation does when Gecko starts its device and macOS
+# hasn't decided. A stand-in for macOS answers here: undecided, then allowed.
+ASK = COMMON + """
+run(async () => {
+  const { LimaLocation, STATUS } = ChromeUtils.importESModule("resource://lima/LimaLocation.sys.mjs");
+  const real = LimaLocation.mac;
+  const calls = [];
+  // The real Core Location path loads (class and selectors), without asking.
+  let classFound = false;
+  try {
+    const { ctypes } = ChromeUtils.importESModule("resource://gre/modules/ctypes.sys.mjs");
+    const objc = ctypes.open("/usr/lib/libobjc.A.dylib");
+    const getClass = objc.declare("objc_getClass", ctypes.default_abi, ctypes.voidptr_t, ctypes.char.ptr);
+    classFound = !getClass("CLLocationManager").isNull();
+    objc.close();
+  } catch (error) { classFound = String(error); }
+  let status = STATUS.notDetermined;
+  LimaLocation.mac = {
+    status: () => { calls.push("status"); return status; },
+    request: () => { calls.push("request"); setTimeout(() => { status = STATUS.authorizedWhenInUse; }, 300); },
+  };
+  let restarted = 0;
+  const provider = { QueryInterface: ChromeUtils.generateQI(["nsIGeolocationProvider"]), startup() { restarted++; }, watch() {}, shutdown() {}, setHighAccuracy() {} };
+  // Gecko's own signal, as GeolocationService::StartDevice sends it.
+  const original = LimaLocation.deviceStarting;
+  const done = new Promise(resolve => {
+    LimaLocation.deviceStarting = (subject, options) => original.call(LimaLocation, subject, { ...options, force: true }).then(result => { resolve(result); return result; });
+  });
+  Services.obs.notifyObservers(provider, "geolocation-device-events", "starting");
+  const first = await Promise.race([done, sleep(5000).then(() => "no answer")]);
+  // Decided already: Lima never asks again.
+  LimaLocation.deviceStarting = original;
+  const again = await LimaLocation.deviceStarting(provider, { force: true });
+  LimaLocation.mac = real;
+  // In a test run (Gecko's test provider, headless) Lima doesn't ask for real.
+  const applies = LimaLocation.applies();
+  return { first, again, restarted, requests: calls.filter(call => call === "request").length, classFound, applies };
 });
 """
 
@@ -160,13 +207,23 @@ def main(app, shots=None):
                                   " for (let i = 0; i < 100 && typeof window.wrappedJSObject.locate !== 'function'; i++) await new Promise(r => setTimeout(r, 100));"
                                   " if (typeof window.wrappedJSObject.locate !== 'function') return { error: `no page helper on ${location.href}` };"
                                   " return await window.wrappedJSObject.locate(); })().then(done, error => done({ error: String(error) }));")
+            ask = check(chrome(lima, ASK), "asking macOS")
             panel = check(chrome(lima, PANEL), "site panel")
             blocked = check(chrome(lima, BLOCKED, [None]), "macOS bar")
             if shots:
                 for theme in ("light", "dark"):
                     check(chrome(lima, BLOCKED, [theme]), "bar screenshot")
                     screenshot(lima, shots, f"location-blocked-{theme}")
-            result = {"signed": signed, "setup": setup, "position": position, "panel": panel, "blocked": blocked}
+            result = {"signed": signed, "setup": setup, "position": position, "ask": ask, "panel": panel, "blocked": blocked}
+            first = ask["first"] if isinstance(ask["first"], dict) else {}
+            if not (first.get("asked") and first.get("restarted") and ask["restarted"] == 1 and ask["requests"] == 1):
+                problems.append(f"Lima should ask macOS once when it hasn't decided, then restart Gecko's provider: {ask}")
+            if ask["again"].get("asked"):
+                problems.append(f"once macOS has decided, Lima shouldn't ask again: {ask['again']}")
+            if ask["classFound"] is not True:
+                problems.append(f"Core Location's CLLocationManager isn't reachable from Lima: {ask['classFound']}")
+            if ask["applies"]:
+                problems.append("a test run must never raise macOS's real location prompt")
             if not (setup["corelocation"] and setup["defaultCorelocation"]):
                 problems.append(f"Gecko should use Core Location: {setup}")
             if not setup["hooked"]:

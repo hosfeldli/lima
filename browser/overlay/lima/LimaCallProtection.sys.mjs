@@ -203,6 +203,8 @@ function watchForAccess(win) {
 export function installMacAccessWatch() {
   if (watching) return;
   watching = true;
+  // macOS asks about location only when Lima asks it to (LimaLocation).
+  try { ChromeUtils.importESModule("resource://lima/LimaLocation.sys.mjs").LimaLocation.start(); } catch (error) { Cu.reportError(error); }
   const { WebRTCParent } = ChromeUtils.importESModule("resource:///actors/WebRTCParent.sys.mjs");
   const deny = WebRTCParent.prototype.denyRequestNoPermission;
   // Override: Gecko refuses without a word when macOS blocks Lima; the brief asks Lima to say so (priority 1).
