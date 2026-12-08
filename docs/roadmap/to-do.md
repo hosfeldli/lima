@@ -190,7 +190,7 @@ Items:
 - [ ] The DJ button doesn't take focus.
 - [ ] Music notes follow the actual music on every site (YouTube too, not a timer), Spotify included, and travel much less far up.
 - [x] Notes and canvases are simple and direct to use by hand: everything an AI app can do, a person can do easily. (Parity table in docs/architecture/notes-canvas-parity.md; double-click to write, paste and drop, edge dots to connect, right-click menus with colour, shape, text and stacking, Insert and Arrange menus, ⌘C/X/V/D, ⌘[ ⌘], Undo; research boards with New Board, drop and connect; a person's Arrange and Bring to Front share the MCP tools' code; `canvas_hands.py`. Needs a person: real tab drags, pinch, Finder pictures.)
-- [ ] Containers: create one like a folder; its tabs keep their own cookies, cache and logins, so you can sign in with different accounts.
+- [x] Containers: create one like a folder; its tabs keep their own cookies, cache and logins, so you can sign in with different accounts. (A Zen folder paired with a Firefox contextual identity: New Container in ＋, the sidebar menu and ⌘K; colour strip and cube mark; tabs moved in reopen there with Undo; Open in Container on links and tabs; popups and redirects stay in the opener's container; Cleanup, Rewind and Forget on Close respect containers; `containers.py`. Follow-up in progress: Delete clears the identity's data after the Undo window. Needs a person: real OAuth side by side, camera and mic in a container.)
 - [ ] The toolbar's settings opens Lima's Settings; every Firefox and Zen setting is in Lima's Settings.
 - [ ] No bookmark or Library shortcuts open Firefox's windows.
 - [ ] Automations are a tool, set up as a walkthrough (logic later), not a setting.
