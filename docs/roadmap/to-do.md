@@ -171,3 +171,30 @@ Items:
   - [x] One document-viewer bar, Save for offline (Read Later keeps a readable copy) and Focus sessions (⌘K, lime ring): done in the documents stream (`reading_focus.py`).
 - [x] The PIN is 4 digits, entered as four dots that unlock on the last digit (Liam, Dec 4). (`ui/pin-entry.sys.mjs` on the lock screen, Censor Mode and Settings; set twice; shake or, under Reduce Motion, red; Touch ID first with Use PIN Instead; older PINs keep working and are asked once to change; `security.lock.setPIN` refuses anything but 4 digits; `app_lock.py`, `censor_locked.py`, `pin-entry.test.mjs`.)
 - [x] Report Issue with a 30-minute snapshot (Liam, Dec 4: upload to Lima's server; site names only). (`OperationsJournal` keeps 30 min / 5,000 entries / 1 MB in memory, fed in batches by `LimaOps`, never from private windows, flushed only into freeze and crash reports; Settings → About Lima → Report Issue…, Lima Search "Report Issue", Help menu; preview of every redacted line with delete; gzipped upload with proof of work, reference LIMA-XXXXXX, Save Report and Email Instead on failure; `services/report-intake` with deploy.sh and read.sh, not deployed; `report_issue.py`)
+
+## Round 7 (Liam, December 8; full text in requests-2026-12-08.md)
+
+Decisions:
+- **MCP:** page contents go (page_read, page_find, page_screenshot). Tab, history and bookmark titles and addresses stay.
+- **Secrets:** no Keychain anywhere, gws included; secrets live in Lima's own store, its key sealed by the Secure Enclave where the Mac has one.
+
+Items:
+- [ ] No AI icon on tabs an AI app reads; the read is logged in Integrations activity.
+- [ ] No Keychain: Lima's own secrets store, gws credentials included, existing Keychain items moved over once and deleted.
+- [ ] MCP without page contents.
+- [ ] Location services work.
+- [ ] Folder Cleanup: suggestions appear quickly in a panel on the right with Approve All; the current-window Cleanup works instead of saying things are changing.
+- [ ] More live tab options.
+- [ ] Customize by dragging: the bottom bar is movable, and items drop on the top of the sidebar, the bottom bar or the toolbar, with the places they can go glowing green.
+- [ ] Toolbar blend: no blur, the page's colour carried into the toolbar and following as you scroll.
+- [ ] The DJ button doesn't take focus.
+- [ ] Music notes for Spotify.
+- [ ] Notes and canvases are simple and direct to use by hand: everything an AI app can do, a person can do easily.
+- [ ] Containers: create one like a folder; its tabs keep their own cookies, cache and logins, so you can sign in with different accounts.
+- [ ] The toolbar's settings opens Lima's Settings; every Firefox and Zen setting is in Lima's Settings.
+- [ ] No bookmark or Library shortcuts open Firefox's windows.
+- [ ] Automations are a tool, set up as a walkthrough (logic later), not a setting.
+- [ ] The PIN field is focused straight away; a rare (1%) celebratory effect on unlock.
+- [ ] Censor Mode blurs instead of scrambling, locks sites, stops sideways scrolling, and puts the PIN in the middle as the only thing that takes focus.
+- [ ] Little Lima matches Lima's design and takes focus when it opens.
+- [ ] "Notes seem like…": Liam's last sentence was cut off; ask.
