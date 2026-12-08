@@ -26,6 +26,8 @@ const ROWS = [6, 1];
 const MUTATION_MS = 150;
 /** A colour gives way to the neutral toolbar only after this long. */
 const NONE_MS = 300;
+/** A colour found this soon after a scroll follows the scroll (no fade). */
+const SCROLLING_MS = 250;
 
 const enabled = () => Services.prefs.getBoolPref("lima.toolbar.tint", true);
 
@@ -39,8 +41,11 @@ export class LimaWebSurfaceChild extends JSWindowActorChild {
   }
 
   receiveMessage({ name }) {
+    // How long each look takes, for the performance budget (perf_budgets.py).
+    if (name === "stats") return this.stats();
     if (name !== "refresh") return null;
     this.last = undefined;
+    this.theme = undefined;
     this.watch();
     this.look();
     return null;
@@ -53,13 +58,19 @@ export class LimaWebSurfaceChild extends JSWindowActorChild {
     const win = this.contentWindow;
     if (this.watching || !win || !enabled()) return;
     this.watching = true;
-    this.onScroll = () => this.soon();
+    this.onScroll = event => {
+      // A colour found while the page scrolls shows at once, frame by frame,
+      // so the toolbar moves with the page instead of fading behind it.
+      if (event?.type === "scroll") this.scrolledAt = ChromeUtils.now();
+      this.soon();
+    };
     win.addEventListener("scroll", this.onScroll, { capture: true, passive: true });
     win.addEventListener("resize", this.onScroll, { passive: true });
     this.scheme = win.matchMedia("(prefers-color-scheme: dark)");
-    this.scheme.addEventListener("change", this.onScroll);
+    this.onScheme = () => { this.theme = undefined; this.soon(); };
+    this.scheme.addEventListener("change", this.onScheme);
     // A page that changes its theme-color (or its header) after loading.
-    this.observer = new win.MutationObserver(() => this.soon());
+    this.observer = new win.MutationObserver(() => { this.theme = undefined; this.soon(); });
     if (this.document.head) {
       this.observer.observe(this.document.head, { subtree: true, childList: true, attributeFilter: ["content", "media"] });
     }
@@ -95,7 +106,7 @@ export class LimaWebSurfaceChild extends JSWindowActorChild {
       if (this.noneTimer) win?.clearTimeout(this.noneTimer);
     } catch {}
     this.noneTimer = 0;
-    this.scheme?.removeEventListener("change", this.onScroll);
+    this.scheme?.removeEventListener("change", this.onScheme);
     try {
       win?.removeEventListener("scroll", this.onScroll, { capture: true });
       win?.removeEventListener("resize", this.onScroll);
@@ -115,9 +126,12 @@ export class LimaWebSurfaceChild extends JSWindowActorChild {
   look() {
     const doc = this.document;
     if (!doc?.documentElement || doc.hidden || !enabled()) return;
+    const started = ChromeUtils.now();
     let color = null, source = "none";
     try {
-      color = this.themeColor();
+      // The theme-color only changes with the page's head or colour scheme.
+      if (this.theme === undefined) this.theme = this.themeColor();
+      color = this.theme;
       if (color) source = "theme-color";
       else {
         color = this.sample();
@@ -126,6 +140,7 @@ export class LimaWebSurfaceChild extends JSWindowActorChild {
     } catch {
       color = null;
     }
+    this.measure(ChromeUtils.now() - started);
     const next = `${source}:${key(color)}`;
     if (next === this.last) { this.cancelNone(); return; }
     // From a colour to none: wait, in case it's a picture scrolling past or
@@ -152,7 +167,24 @@ export class LimaWebSurfaceChild extends JSWindowActorChild {
   report({ color, source, next }) {
     if (next === this.last) return;
     this.last = next;
-    this.sendAsyncMessage("tint", { color: color && { r: color.r, g: color.g, b: color.b }, source });
+    this.reports = (this.reports ?? 0) + 1;
+    // Found while scrolling: the toolbar changes with this frame, no fade.
+    const live = ChromeUtils.now() - (this.scrolledAt ?? -Infinity) < SCROLLING_MS;
+    this.sendAsyncMessage("tint", { color: color && { r: color.r, g: color.g, b: color.b }, source, live });
+  }
+
+  /** Keeps the last few looks' costs (ms), for `stats`. */
+  measure(ms) {
+    this.costs ??= [];
+    this.costs.push(ms);
+    if (this.costs.length > 240) this.costs.shift();
+    this.looks = (this.looks ?? 0) + 1;
+  }
+
+  stats() {
+    const sorted = [...(this.costs ?? [])].sort((a, b) => a - b);
+    const at = share => sorted.length ? +sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * share))].toFixed(3) : null;
+    return { looks: this.looks ?? 0, reports: this.reports ?? 0, medianMs: at(0.5), p95Ms: at(0.95), maxMs: sorted.length ? +sorted.at(-1).toFixed(3) : null };
   }
 
   themeColor() {

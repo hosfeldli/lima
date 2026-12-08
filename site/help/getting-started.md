@@ -20,6 +20,12 @@ Lima looks and works like Zen, the browser it's built on. Everything lives in th
 
 See [Tabs and folders](/help/tabs-and-folders) for how they fit together.
 
+### Move buttons where you want them
+Drag any button in the utility bar, at the top of the sidebar or in the toolbar to another of those places; while you drag, the places it can go glow green. Drag the utility bar by its empty space to put it at the top of the sidebar (or back). Without dragging, right-click a button and choose **Move To**, or right-click the bar for **Move Bar to Top of Sidebar**. Lima keeps your layout when it restarts.
+
+### The music player
+When a tab, Spotify or Music plays, a small player sits above the utility bar, and little notes rise a short way from its icon. For a song file playing in a tab, Lima reads the song ahead of time and the notes land on its beats, following you when you pause or skip ahead. Streaming players such as YouTube and Spotify don't let a browser hear their sound without silencing it, so there the notes follow the song's tempo (Music's, or a gentle default) in step with where the song is, starting and stopping with it; the sound button's popover says **Following the tempo**. Clicking the player's buttons, Spotify DJ included, leaves you typing where you were.
+
 ## Five shortcuts worth learning
 | Shortcut | What it does |
 | --- | --- |

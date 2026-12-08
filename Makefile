@@ -96,6 +96,7 @@ ui-test: browser
 	python3 -m unittest services/report-intake/test_app.py
 	python3 browser/tests/recipe_import.py build/Lima.app
 	python3 browser/tests/keyboard_focus.py build/Lima.app
+	python3 browser/tests/customize_drag.py build/Lima.app
 	python3 browser/tests/settings_controls.py build/Lima.app
 	python3 browser/tests/browser_features.py build/Lima.app
 	python3 browser/tests/crash_recovery.py build/Lima.app

@@ -3,8 +3,11 @@
  *
  * Each page reports its colour (LimaWebSurfaceChild: its theme-color, or
  * what is painted under its top edge, sticky headers included) whenever it
- * changes. The toolbar and address bar area fade to it over 180 ms (at once
- * under Reduce Motion), with text and icons picked to read on it (WCAG AA).
+ * changes. While the page scrolls, the toolbar takes each colour with the
+ * same frame, so it moves with the page; other changes (a header that turns
+ * solid, a new page) fade over 180 ms (at once under Reduce Motion). The
+ * colour is solid, never a blur of the page, with text and icons picked to
+ * read on it (WCAG AA).
  * Each tab keeps its last colour, so switching tabs never flashes the
  * neutral toolbar. Photos, gradients, near-white and neon pages, Lima's own
  * pages and private windows keep the neutral toolbar.
@@ -26,6 +29,8 @@ const property = name => `--lima-tint-${name.replace(/[A-Z]/g, letter => `-${let
 /** Each page's last colour, kept with its browser. */
 const colors = new WeakMap();
 const windows = new Set();
+// The last few toolbar updates' costs (ms), for `stats`.
+const applyCosts = [];
 let registered = false;
 
 const enabled = () => Services.prefs.getBoolPref(PREF, true);
@@ -110,12 +115,26 @@ export const LimaWebSurface = {
     onSelect();
   },
 
-  /** From LimaWebSurfaceParent: a page's colour, or null for no tint. */
-  report(browser, color, source) {
+  /** From LimaWebSurfaceParent: a page's colour, or null for no tint.
+   * `live`: found while the page scrolls, so it shows with this frame. */
+  report(browser, color, source, live = false) {
     const entry = { color, source, colors: color && tintable(color) ? toolbarColors(color) : null };
     colors.set(browser, entry);
     const win = browser.ownerDocument?.defaultView;
-    if (win?.limaTint && win.gBrowser.selectedBrowser === browser && isWeb(browser)) apply(win, entry);
+    if (win?.limaTint && win.gBrowser.selectedBrowser === browser && isWeb(browser)) {
+      const started = ChromeUtils.now();
+      apply(win, entry, live);
+      applyCosts.push(ChromeUtils.now() - started);
+      if (applyCosts.length > 240) applyCosts.shift();
+    }
+  },
+
+  /** How long the page's looks and the toolbar's updates take, for the
+   * performance budget: { looks, reports, medianMs, p95Ms, maxMs, applyP95Ms }. */
+  async stats(browser) {
+    const page = await browser.browsingContext?.currentWindowGlobal?.getActor("LimaWebSurface").sendQuery("stats");
+    const sorted = [...applyCosts].sort((a, b) => a - b);
+    return { ...page, applyP95Ms: sorted.length ? +sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))].toFixed(3) : null };
   },
 
   /** What the selected tab's toolbar shows, for tests. */

@@ -192,6 +192,59 @@ const done = arguments[arguments.length - 1];
 """
 
 DIRTY = "# Packing list\n\n- **Passport** and [tickets](https://example.com/t)​\n- `charger` cable"
+# Clicks the music player's DJ, play and volume buttons with real mouse
+# events (Spotify itself stands in as a stub) and reports whether each ran
+# and whether focus stayed in the page; then presses Enter on the DJ button.
+DJ_FOCUS = r"""
+const done = arguments[arguments.length - 1];
+(async () => {
+  const { LimaBridge } = ChromeUtils.importESModule("resource://lima/LimaBridge.sys.mjs");
+  const calls = [];
+  const request = LimaBridge.request;
+  LimaBridge.request = (method, params) => {
+    calls.push([method, params?.action ?? null]);
+    return method === "audio.volume" ? Promise.resolve(0.5) : method === "audio.outputs" ? Promise.resolve([]) : Promise.resolve(null);
+  };
+  const music = document.getElementById("lima-music");
+  const dj = music.querySelector(".lima-music-dj");
+  const play = music.querySelector('.lima-music-btn[title="Play / pause"]');
+  const volume = music.querySelector('.lima-music-bar > .lima-music-btn[aria-expanded]');
+  const browser = gBrowser.selectedBrowser;
+  const pageFocused = () => document.activeElement === browser && Services.focus.focusedElement === browser;
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const results = {};
+  try {
+    const show = () => { music.hidden = false; dj.hidden = false; music.dataset.source = "Spotify"; };
+    for (const [name, button, action] of [["dj", dj, "dj"], ["play", play, "playpause"], ["volume", volume, "audio.volume"]]) {
+      show();
+      await wait(250);
+      const before = pageFocused();
+      const count = calls.length;
+      const box = button.getBoundingClientRect();
+      const x = box.left + box.width / 2, y = box.top + box.height / 2;
+      for (const type of ["mousedown", "mouseup"]) {
+        window.synthesizeMouseEvent(type, x, y, { button: 0, buttons: type === "mousedown" ? 1 : 0, clickCount: 1 }, { toWindow: true, isDOMEventSynthesized: false });
+      }
+      await wait(400);
+      results[name] = { before, ran: calls.slice(count).some(([method, act]) => act === action || method === action),
+        pageFocused: pageFocused(), active: document.activeElement?.className || document.activeElement?.localName };
+    }
+    // The keyboard: Tab reaches the button and activating it plays the DJ.
+    show();
+    await wait(150);
+    dj.focus();
+    const count = calls.length;
+    dj.click();
+    await wait(300);
+    results.keyboard = { ran: calls.slice(count).some(([, act]) => act === "dj") };
+    gBrowser.selectedBrowser.focus();
+  } finally {
+    LimaBridge.request = request;
+  }
+  return results;
+})().then(done, error => done({ error: String(error) }));
+"""
+
 CLEAN = "Packing list\n\nPassport and tickets\ncharger cable"
 LINE = "Packing list Passport and tickets charger cable"
 
@@ -252,6 +305,23 @@ def main(app):
                 paste["searchField"] = chrome_field
                 check(failures, chrome_field.get("value") == LINE, f"⇧⌘V into Lima Search's field: {chrome_field}")
                 results["paste"] = paste
+
+                # The DJ button (and the rest of the player) leaves focus in
+                # the page you're typing in; the keyboard still reaches it.
+                lima.send("Marionette:SetContext", {"value": "content"})
+                lima.send("WebDriver:Navigate", {"url": f"{base}/paste"})
+                content(lima, 'const node = document.getElementById("line"); node.focus(); node.value = "typing"; return true;')
+                dj = run_script(lima.send, "chrome", DJ_FOCUS)
+                results["dj"] = dj
+                if "error" in dj:
+                    check(failures, False, f"DJ focus check ran: {dj}")
+                else:
+                    for name in ("dj", "play", "volume"):
+                        check(failures, dj[name]["ran"] is True, f"clicking the player's {name} button runs it")
+                        check(failures, dj[name]["pageFocused"] is True, f"clicking the player's {name} button leaves focus in the page ({dj[name]})")
+                    check(failures, dj["keyboard"]["ran"] is True, f"the DJ button still works from the keyboard ({dj['keyboard']})")
+                typed = content(lima, 'return [document.activeElement?.id ?? null, document.hasFocus()];')
+                check(failures, typed == ["line", True], f"the page's field still has focus after the DJ ({typed})")
             finally:
                 lima.shut_down()
     print(json.dumps(results, indent=2, ensure_ascii=False))

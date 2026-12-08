@@ -21,6 +21,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaLearning: "resource://lima/LimaLearning.sys.mjs",
   LimaCensor: "resource://lima/LimaCensor.sys.mjs",
   LimaReading: "resource://lima/LimaReading.sys.mjs",
+  LimaCustomizeDrag: "resource://lima/LimaCustomizeDrag.sys.mjs",
   LimaDownloads: "resource://lima/LimaDownloads.sys.mjs",
   LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
   LimaSendTo: "resource://lima/LimaSendTo.sys.mjs",
@@ -569,6 +570,13 @@ function attachDock(win) {
       el(doc, "button", { class: "lima-music-btn big", title: "Play / pause", "aria-label": "Play / pause", onclick: control("playpause") }, glyph(doc, "play")),
       el(doc, "button", { class: "lima-music-btn", title: "Next", "aria-label": "Next", onclick: control("next") }, glyph(doc, "next"))),
     dj, mute);
+  // The player's buttons (the DJ above all) never take focus from the page
+  // with a click: you can start the DJ, skip a song or pause while typing,
+  // and keep typing. Tab still reaches them, and Enter or Space still works.
+  const keepFocus = event => {
+    if (event.button === 0 && event.target.closest?.("button")) event.preventDefault();
+  };
+  bar.addEventListener("mousedown", keepFocus);
   // The volume slider row, above the bar while it's open.
   // The speaker beside the slider mutes: the tab when a tab plays, else the
   // Mac's volume (and a second click brings back the level it had).
@@ -597,8 +605,8 @@ function attachDock(win) {
   expanded.inert = true;
   const music = el(doc, "div", { id: "lima-music", hidden: true, "aria-label": "Now playing" },
     stack, bar);
-  const spotify = el(doc, "button", { id: "lima-spotify", title: "Sound", "aria-label": "Sound", "aria-expanded": "false", onclick: () => toggleMute() },
-    el(doc, "span", { class: "lima-spotify-icon" }));
+  const spotify = el(doc, "button", { id: "lima-spotify", title: "Sound", "aria-label": "Sound", "aria-expanded": "false", onclick: event => toggleMute(event),
+    onmousedown: keepFocus }, el(doc, "span", { class: "lima-spotify-icon" }));
 
   const rail = el(doc, "div", { class: "lima-dock-rail", role: "toolbar", "aria-label": "Sidebar shortcuts" });
 
@@ -638,7 +646,13 @@ function attachDock(win) {
     } else {
       pinned = null;
       const candidates = Object.values(tracks).filter(item => item?.title || item?.player === "browser");
-      const playing = candidates.filter(item => item.state === "Playing").sort((a, b) => b.updatedAt - a.updatedAt)[0];
+      // A tab making sound comes first when the Spotify and Music apps aren't
+      // shown (Audio Controls off): Spotify's app also reports "Playing" while
+      // its web player plays in a tab (Spotify Connect), and picking the
+      // hidden app hid the player, and its notes, for the tab you hear.
+      const shown = item => musicVisible || item.player === "browser";
+      const playing = candidates.filter(item => item.state === "Playing" && shown(item)).sort((a, b) => b.updatedAt - a.updatedAt)[0]
+        ?? candidates.filter(item => item.state === "Playing").sort((a, b) => b.updatedAt - a.updatedAt)[0];
       const next = playing ?? tracks[source] ?? candidates.sort((a, b) => b.updatedAt - a.updatedAt)[0];
       if (next) { source = next.player; track = next; } else track = null;
     }
@@ -769,7 +783,9 @@ function attachDock(win) {
       volumeLabel.textContent = `${volume.value}%`;
       paintSpeaker();
     }).catch(() => {});
-    volume.focus();
+    // Opened from the keyboard, the slider takes focus so arrows change the
+    // volume; a click leaves focus where it was (the page you're typing in).
+    if (event && event.detail === 0) volume.focus();
     keepVolumeOpen();
   }
   const silenced = () => source === "browser" ? !!browserTab?.hasAttribute("muted") : Number(volume.value) === 0;
@@ -858,6 +874,8 @@ function attachDock(win) {
   // The notes that leave the playing source's icon keep time with the song.
   const updateNotes = attachMusicNotes(win, { music, sources, state: () => ({
     source, bpm: track?.bpm ?? null, browser: browserTab?.isConnected ? browserTab.linkedBrowser : null,
+    // Where the song is, so notes that follow the tempo stay in step with it.
+    positionMs: track?.positionMs ?? null, updatedAt: track?.updatedAt ?? null, rate: track?.rate ?? 1,
     // The player's own state: a paused tab keeps "soundplaying" a moment longer.
     playing: track?.state === "Playing" && !!sources.firstElementChild?.hasAttribute("data-playing"),
   }), onMode: mode => { soundMode.hidden = mode !== "tempo"; } });
@@ -970,13 +988,21 @@ function attachDock(win) {
     let host = "";
     try { host = browserTab.linkedBrowser.currentURI.host.replace(/^www\./, ""); } catch {}
     const previous = tracks.browser;
+    const now = Date.now();
+    // The position moves on while it plays; a new reading starts from where it got to.
+    const positionMs = previous?.positionMs == null ? null
+      : previous.positionMs + (previous.state === "Playing" ? (now - previous.updatedAt) * (previous.rate ?? 1) : 0);
     tracks.browser = {
       player: "browser",
       title: metadata.title || browserTab.label || host,
       artist: metadata.artist || host,
-      state: controller.isPlaying ? "Playing" : "Paused",
-      durationMs: previous?.durationMs, positionMs: previous?.positionMs,
-      updatedAt: controller.isPlaying || !previous ? Date.now() : previous.updatedAt,
+      // A player Gecko's media controls don't follow (an element outside the
+      // page or behind DRM can leave the controller inactive) still plays
+      // while the tab makes sound.
+      state: (controller.isActive ? controller.isPlaying : browserTab.hasAttribute("soundplaying")) ? "Playing" : "Paused",
+      durationMs: previous?.durationMs, positionMs: positionMs == null ? previous?.positionMs : Math.min(positionMs, previous?.durationMs ?? Infinity),
+      rate: previous?.rate ?? 1,
+      updatedAt: now,
     };
   }
   function browserControl(action, parameters) {
@@ -992,6 +1018,7 @@ function attachDock(win) {
     if (!tracks.browser || !Number.isFinite(event.duration) || event.duration <= 0) return;
     tracks.browser.durationMs = event.duration * 1000;
     tracks.browser.positionMs = (event.position ?? 0) * 1000;
+    tracks.browser.rate = event.playbackRate > 0 ? event.playbackRate : 1;
     tracks.browser.updatedAt = Date.now();
     if (source === "browser") paintTrack();
   }
@@ -1085,6 +1112,7 @@ function attachDock(win) {
   attachServices(win, dock, rail, spotify, visible => {
     musicVisible = visible;
     if (!visible) music.removeAttribute("data-open");
+    choose();
     paintTrack();
   });
 }
@@ -1173,12 +1201,22 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
 
   function paintRail() {
     const { order, hidden } = layout();
-    const visible = order.filter(id => !hidden.has(id) && (!privateMode || ["downloads", "history", "more", "bookmarks"].includes(id)));
-    hideSpotify(visible.includes("spotify"));
+    const allowed = id => !privateMode || ["downloads", "history", "more", "bookmarks"].includes(id);
+    // A shortcut dragged to the top of the sidebar or the toolbar lives in a
+    // CustomizableUI item there (LimaCustomizeDrag); the bar keeps the rest.
+    const placed = id => lazy.LimaCustomizeDrag.placedShortcut(doc, id);
+    const visible = order.filter(id => !hidden.has(id) && allowed(id) && !placed(id));
     const current = doc.activeElement;
+    for (const [id, button] of Object.entries(buttons)) {
+      button.dataset.limaShortcut = id;
+      const holder = allowed(id) ? placed(id) : null;
+      if (holder) { if (holder.firstElementChild !== button) holder.replaceChildren(button); }
+    }
+    hideSpotify(visible.includes("spotify") || !!placed("spotify"));
     rail.replaceChildren(...visible.map(id => buttons[id]));
-    if (current?.isConnected && rail.contains(current)) current.focus();
+    if (current?.isConnected && (rail.contains(current) || current.closest?.(".lima-shortcut-item"))) current.focus();
   }
+  win.limaPaintRail = paintRail;
 
   // Sinks away, then the next queued email (if any) rises in its place.
   function closeNotice() {
@@ -1774,6 +1812,9 @@ export const LimaSidebar = {
     hideSpaceControls(win);
     try { defaultWidth(win); } catch (error) { log(`width: ${error}`); }
     try { installMenus(win); } catch (error) { log(`menus: ${error}\n${error.stack}`); }
+    // Dragging shortcuts and buttons between the sidebar and the toolbar
+    // (before the dock, so shortcuts placed elsewhere find their items).
+    try { lazy.LimaCustomizeDrag.install(win); } catch (error) { log(`customize: ${error}\n${error.stack}`); }
     try { attachDock(win); } catch (error) { log(`dock: ${error}\n${error.stack}`); }
     try { attachFolderBehaviour(win); } catch (error) { log(`folders: ${error}\n${error.stack}`); }
     try { attachTabsBar(win); } catch (error) { log(`tabs bar: ${error}\n${error.stack}`); }

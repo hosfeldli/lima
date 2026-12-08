@@ -304,27 +304,45 @@ enum MediaControl {
         guard process.terminationStatus == 0 else { throw BridgeError(.notAuthorized, "Allow Lima to control \(target) in System Settings → Privacy & Security → Automation") }
     }
 
-    static func playDJ() throws {
+    /// Starts Spotify DJ without taking you out of what you were doing.
+    ///
+    /// Spotify brings itself forward when AppleScript starts a playlist, a
+    /// moment after the script returns. The DJ button used to minimize
+    /// Spotify's windows straight after the script (before Spotify came
+    /// forward), so Spotify still ended up the active app, often with nothing
+    /// on screen, and your keystrokes went to it instead of the page you were
+    /// typing in. Now Lima waits for Spotify to come forward and hides it,
+    /// which hands the keyboard back to the app you were in; when Spotify
+    /// stays in the background its windows are left alone.
+    static func playDJ() async throws {
         guard let spotify = NSRunningApplication.runningApplications(withBundleIdentifier: "com.spotify.client").first else {
             throw BridgeError(.badRequest, "Start Spotify to use DJ.")
         }
-        defer { minimizeSpotify(spotify) }
+        let (wasActive, previous) = await MainActor.run { (spotify.isActive, NSWorkspace.shared.frontmostApplication?.processIdentifier) }
         try send("play track \"spotify:playlist:37i9dQZF1EYkqdzj48dyYq\"", player: "Spotify")
+        guard !wasActive else { return }
+        await keepFocus(off: spotify, returningTo: previous)
     }
 
-    private static func minimizeSpotify(_ spotify: NSRunningApplication) {
-        if AXIsProcessTrusted() {
-            var value: CFTypeRef?
-            let app = AXUIElementCreateApplication(spotify.processIdentifier)
-            if AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
-               let windows = value as? [AXUIElement], !windows.isEmpty,
-               windows.allSatisfy({ AXUIElementSetAttributeValue($0, kAXMinimizedAttribute as CFString, kCFBooleanTrue) == .success }) {
+    /// Waits up to 1.5 s for `spotify` to come forward; if it does, hides it
+    /// so the app that was in front gets the keyboard back.
+    private static func keepFocus(off spotify: NSRunningApplication, returningTo previous: pid_t?) async {
+        for _ in 0..<30 {
+            let forward = await MainActor.run { spotify.isActive || NSWorkspace.shared.frontmostApplication == spotify }
+            if forward {
+                await MainActor.run {
+                    _ = spotify.hide()
+                    // Hiding hands activation back to the app before; ask for
+                    // it as well in case macOS picked another one.
+                    if let previous, previous != spotify.processIdentifier,
+                       let app = NSRunningApplication(processIdentifier: previous), !app.isActive {
+                        app.activate()
+                    }
+                }
                 return
             }
+            try? await Task.sleep(nanoseconds: 50_000_000)
         }
-        // Hiding keeps playback running when macOS won't let Lima minimize
-        // another application's windows through Accessibility.
-        if !spotify.isHidden { spotify.hide() }
     }
 
     static func openSpotify() throws {
@@ -465,7 +483,7 @@ extension Runtime {
             case "playpause": try MediaControl.send("playpause", player: player)
             case "next": try MediaControl.send("next track", player: player)
             case "previous": try MediaControl.send("previous track", player: player)
-            case "dj": try MediaControl.playDJ()
+            case "dj": try await MediaControl.playDJ()
             case "seek":
                 let target = player == "Music" ? "Music" : "Spotify"
                 guard let seconds = params?["seconds"]?.doubleValue, seconds.isFinite, (0...86400).contains(seconds),
