@@ -37,6 +37,10 @@ MAX_JSON_BYTES = 8_000_000     # the body once unzipped
 PROOF_SKEW = 600               # seconds a proof's time may be off
 ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 EMAIL = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+# Characters that could steer a terminal or reorder what a reader sees: C0 and
+# C1 controls (tab and newline included: Lima sends one line per string), DEL
+# and the bidirectional overrides. Report text is untrusted either way.
+CONTROL = re.compile("[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
 
 log = logging.getLogger("report-intake")
 
@@ -144,8 +148,10 @@ def validate(report):
         lines = section["lines"]
         if not isinstance(lines, list) or len(lines) > 6000 or not all(isinstance(line, str) and len(line.encode()) <= 4000 for line in lines):
             raise Invalid(400, "section lines")
+        if any(CONTROL.search(text) for text in [section["id"], section["title"], *lines]):
+            raise Invalid(400, "control characters")
     reply = report.get("replyTo")
-    if reply is not None and (not isinstance(reply, str) or len(reply) > 254 or not EMAIL.match(reply)):
+    if reply is not None and (not isinstance(reply, str) or len(reply) > 254 or not EMAIL.match(reply) or CONTROL.search(reply)):
         raise Invalid(400, "replyTo")
     shot = report.get("screenshot")
     if shot is not None:

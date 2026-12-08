@@ -105,6 +105,11 @@ class IntakeTests(unittest.TestCase):
             {"schema": 1, "sections": [{"id": "x", "title": "t", "lines": ["a"], "more": 1}]},
             report(screenshot={"type": "image/gif", "data": ""}),
             report(screenshot={"type": "image/png", "data": "<script>"}),
+            {"schema": 1, "sections": [{"id": "x", "title": "t", "lines": ["\x1b]52;c;aGk=\x07"]}]},
+            {"schema": 1, "sections": [{"id": "x", "title": "\x1b[2J", "lines": ["a"]}]},
+            {"schema": 1, "sections": [{"id": "x", "title": "t", "lines": ["\x9b31m"]}]},
+            {"schema": 1, "sections": [{"id": "x", "title": "t", "lines": ["a\u202eb"]}]},
+            {"schema": 1, "sections": [{"id": "x", "title": "t", "lines": ["a\tb"]}]},
             [1, 2],
         ]
         for index, body in enumerate(bad):

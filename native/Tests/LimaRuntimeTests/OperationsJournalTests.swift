@@ -122,6 +122,16 @@ private final class TestClock: @unchecked Sendable {
     #expect(throws: BridgeError.self) { try ReportUpload.payload(.object(["sections": .array([])])) }
 }
 
+@Test func controlCharactersNeverLeaveInAReport() throws {
+    let sections = [Support.Section(id: "summary", title: "What\u{1B}[2J happened", lines: ["a\tb", "\u{1B}]52;c;aGk=\u{07}copied", "x\u{9B}31my\u{202E}z\u{7F}"])]
+    let json = try ReportUpload.payload(.object(["sections": try JSONValue.from(sections)]))
+    let sent = try JSONDecoder().decode(JSONValue.self, from: json)
+    let back = try JSONDecoder().decode([Support.Section].self, from: JSONEncoder().encode(sent["sections"]!))
+    #expect(back[0].title == "What[2J happened")
+    #expect(back[0].lines == ["a b", "]52;c;aGk=copied", "x31myz"])
+    #expect(!String(decoding: json, as: UTF8.self).unicodeScalars.contains(where: ReportUpload.isControl))
+}
+
 @Test func reportsAreGzippedWithAProofOfWork() throws {
     let json = Data(String(repeating: "{\"line\":\"switched to a tab on github.com\"}", count: 200).utf8)
     let gz = try Gzip.compress(json)

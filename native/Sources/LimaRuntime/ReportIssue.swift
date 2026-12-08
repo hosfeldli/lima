@@ -44,11 +44,31 @@ enum ReportUpload {
 
     // MARK: The payload
 
+    /// A character that could steer a terminal or reorder what a reader sees:
+    /// C0 and C1 controls, DEL and the bidirectional overrides. The intake
+    /// refuses reports that contain one.
+    static func isControl(_ scalar: Unicode.Scalar) -> Bool {
+        scalar.value < 0x20 || (0x7F...0x9F).contains(scalar.value)
+            || (0x202A...0x202E).contains(scalar.value) || (0x2066...0x2069).contains(scalar.value)
+    }
+
+    /// A report as plain text: tabs become spaces, other controls go.
+    static func printable(_ section: Support.Section) -> Support.Section {
+        func clean(_ text: String) -> String {
+            var scalars = String.UnicodeScalarView()
+            for scalar in text.unicodeScalars {
+                if scalar == "\t" { scalars.append(" ") } else if !isControl(scalar) { scalars.append(scalar) }
+            }
+            return String(scalars)
+        }
+        return Support.Section(id: clean(section.id), title: clean(section.title), lines: section.lines.map(clean))
+    }
+
     /// What's sent: exactly the preview's sections (after the lines you
     /// deleted), your reply address if you gave one, and the screenshot if
     /// you chose to include it.
     static func payload(_ params: JSONValue?) throws -> Data {
-        let sections = try params.decode("sections", as: [Support.Section].self)
+        let sections = try params.decode("sections", as: [Support.Section].self).map(printable)
         guard !sections.isEmpty, sections.count <= 20 else { throw BridgeError(.badRequest, "A report has 1 to 20 parts.") }
         for section in sections {
             guard section.id.count <= 40, section.title.count <= 120, section.lines.count <= 6000,
