@@ -203,6 +203,11 @@ export async function renderTools(app) {
       { icon: "check", hue: 140, title: "Milestones", text: "Tag a checklist item #milestone and tick it off for a little celebration.",
         how: "Celebration style is in Settings → Appearance." },
     ]],
+    ["Automate", [
+      { icon: "bolt", hue: 95, title: "Automations", text: "Steps Lima runs for you: from ⌘K, a shortcut, a schedule, a site you open, or when you come back to your Mac. A short walkthrough sets one up.",
+        how: "Also in Lima Search (type automations) and the sidebar's More menu.",
+        actions: [["Open", open("about:lima?view=automations")], ["New automation", open("about:lima?view=automations&automation=new")]] },
+    ]],
   ];
   const card = item => el("article", { class: "tool-card", style: `--tool-hue: ${item.hue}` },
     el("div", { class: "tool-top" }, el("span", { class: "tool-chip", "aria-hidden": "true" }, icon(item.icon)),

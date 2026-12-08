@@ -15,6 +15,7 @@ import { renderImport } from "./import.js";
 import { renderWhatsNew } from "./whatsnew.js";
 import { renderMini } from "./mini.js";
 import { renderAudio, renderIntegrations } from "./views.js";
+import { renderAutomations } from "./automations.js";
 import { renderBlocked } from "./privacy.js";
 import { renderQR } from "./qr.js";
 import { renderToday } from "./today.js";
@@ -91,8 +92,8 @@ const routes = [
   [() => params.get("view") === "rewind", () => renderBrowsingRewind(app)],
   [() => params.get("view") === "tools", () => renderTools(app)],
   [() => params.get("view") === "today", () => renderToday(app)],
-  // Automations moved to Settings → Integrations.
-  [() => params.get("view") === "automations", () => renderIntegrations(app, "automations")],
+  // Automations: a tool of their own (round 7), no longer in Settings.
+  [() => params.get("view") === "automations", () => renderAutomations(app)],
   [() => params.get("view") === "cleanup", () => renderCleanup(app, params.get("scope"))],
   [() => params.get("view") === "extract" && params.has("capture"), () => renderExtract(app, params.get("capture"))],
   [() => params.get("view") === "capture" && params.has("capture"), () => renderCapture(app, params.get("capture"))],
@@ -101,7 +102,7 @@ const routes = [
   [() => params.get("view") === "workspaces", () => renderRetired(app, "workspaces")],
   [() => params.get("view") === "agents", () => renderRetired(app, "agents")],
   // Scheduled tasks became scheduled Automations.
-  [() => params.get("view") === "schedules", () => renderIntegrations(app, "automations")],
+  [() => params.get("view") === "schedules", () => renderAutomations(app)],
   [() => params.has("note"), () => renderNote(app, params.get("note"))],
   [() => params.get("view") === "notes", () => renderIndex(app)],
   // Old tool URLs say where that work lives now.

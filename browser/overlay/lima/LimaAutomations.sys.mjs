@@ -318,7 +318,7 @@ export function automationCommands() {
     .sort((a, b) => a.title.localeCompare(b.title));
 }
 
-export const editorURL = id => `about:lima?view=integrations&section=automations${id ? `&automation=${encodeURIComponent(id)}` : ""}`;
+export const editorURL = id => `about:lima?view=automations${id ? `&automation=${encodeURIComponent(id)}` : ""}`;
 
 // MARK: Triggers
 

@@ -1125,6 +1125,8 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
   ]));
   const more = control("More", "more", () => openUtilities(more, [...Object.keys(extra).filter(id => !privateMode || id === "bookmarks")
     .map(id => [UTILITY_SHORTCUTS[id], extra[id][0], extra[id][1]]),
+  // Automations, a tool of its own (round 7).
+  ...(!privateMode ? [["Automations", "bolt", () => launch("about:lima?view=automations")]] : []),
   // Censor Mode (LimaCensor); also ⌘K and ⌃⌘H.
   lazy.LimaCensor.on ? ["Turn Off Censor Mode…", "eye", () => lazy.LimaCensor.set(false, { win })]
     : ["Censor Mode", "eye-off", () => lazy.LimaCensor.set(true, { win })]]));

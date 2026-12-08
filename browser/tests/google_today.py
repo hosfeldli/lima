@@ -256,13 +256,22 @@ const done = arguments[arguments.length - 1];
 SETTINGS = r"""
 const done = arguments[arguments.length - 1];
 (async () => {
-  for (let i = 0; i < 80 && !(document.querySelector(".google-settings .setting-check") && document.querySelector(".automation-list li[data-automation]")); i++) {
+  for (let i = 0; i < 80 && !document.querySelector(".google-settings .setting-check"); i++) {
     await new Promise(resolve => setTimeout(resolve, 150));
   }
   await new Promise(resolve => setTimeout(resolve, 500));
   const cards = [...document.querySelectorAll(".settings-pane:not([hidden]) .card > h2")].map(node => node.textContent);
-  const coming = document.querySelector(".automation-coming:not([hidden])")?.textContent ?? "";
-  done({ cards, coming });
+  done({ cards });
+})().catch(error => done(String(error)));
+"""
+
+# Automations, a tool of their own (round 7): what's coming up.
+COMING = r"""
+const done = arguments[arguments.length - 1];
+(async () => {
+  for (let i = 0; i < 80 && !document.querySelector(".automation-list li[data-automation]"); i++) await new Promise(resolve => setTimeout(resolve, 150));
+  await new Promise(resolve => setTimeout(resolve, 400));
+  done({ coming: document.querySelector(".automation-coming:not([hidden])")?.textContent ?? "" });
 })().catch(error => done(String(error)));
 """
 
@@ -271,9 +280,11 @@ const done = arguments[arguments.length - 1];
 (async () => {
   for (let i = 0; i < 80 && !document.querySelector("dialog.automation-sheet[open]"); i++) await new Promise(resolve => setTimeout(resolve, 150));
   await new Promise(resolve => setTimeout(resolve, 400));
-  done({ when: document.querySelector(".automation-trigger select")?.value ?? null,
+  // A saved automation opens at the walkthrough's review, which links back to When.
+  const page = document.querySelector(".automation-page:not([hidden])")?.dataset.page ?? null;
+  done({ page, when: document.querySelector(".automation-choice[aria-checked=true]")?.dataset.kind ?? null,
     history: document.querySelector(".automation-history summary")?.textContent ?? null,
-    buttons: [...document.querySelectorAll(".automation-sheet-foot button")].map(node => node.textContent) });
+    buttons: [...document.querySelectorAll(".automation-sheet-foot button")].filter(node => !node.hidden).map(node => node.textContent) });
 })().catch(error => done(String(error)));
 """
 
@@ -403,13 +414,15 @@ def main(app):
                     settings = content(chrome(OPEN, ["about:lima?view=integrations&section=google"]), SETTINGS)
                     shoot(f"settings-integrations-{theme}")
                 expect("Settings has the Google and Today cards", "Google Mail & Calendar" in settings["cards"] and "Today" in settings["cards"], settings["cards"])
-                expect("Automations show what's coming up", "Stretch" in settings["coming"], settings["coming"])
+                expect("Settings links to Automations", "Automations" in settings["cards"], settings["cards"])
+                coming = content(chrome(OPEN, ["about:lima?view=automations"]), COMING)
+                expect("Automations show what's coming up", "Stretch" in coming["coming"], coming)
                 for theme in ("light", "dark"):
                     chrome(THEME, [theme])
-                    editor = content(chrome(OPEN, ["about:lima?view=integrations&section=automations&automation=site-bolt"]), EDITOR)
+                    editor = content(chrome(OPEN, ["about:lima?view=automations&automation=site-bolt"]), EDITOR)
                     shoot(f"automation-editor-{theme}")
-                expect("the editor shows the site trigger, history and Try", editor["when"] == "site" and (editor["history"] or "").startswith("History")
-                       and "Try" in editor["buttons"], editor)
+                expect("the editor opens at the review with the site trigger, history and Try", editor["page"] == "review" and editor["when"] == "site"
+                       and (editor["history"] or "").startswith("History") and "Try" in editor["buttons"], editor)
             finally:
                 if getattr(lima, "process", None) is not None:
                     lima.shut_down()

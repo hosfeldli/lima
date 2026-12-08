@@ -1,14 +1,20 @@
-/* Settings → Integrations → Automations: what's coming up, the list (each
- * with an on/off switch and its last run), a few starting points, and an
- * editor sheet for one automation. The sheet picks when it runs, then steps
- * from a menu; Try runs them (for real) and shows what each step did; Save
- * keeps it. ⌘Return saves, ⌥↑ and ⌥↓ move the step you're in, Esc closes.
- * ui/automations.sys.mjs names everything; LimaAutomations runs it. */
-import { bridge, call, el, errorText, icon, onEvent, relativeTime } from "./lib.js";
+/* Automations, a tool of its own (about:lima?view=automations, from Lima
+ * Search, Tools and the sidebar's More menu): what's coming up, the list
+ * (each with an on/off switch and its last run), a few starting points, and
+ * a sheet for one automation.
+ *
+ * Creating one is a walkthrough (WALKTHROUGH in automations.sys.mjs): when it
+ * runs, what it does, then a review where you name it, see what it would do
+ * now, Try it (for real) and Save. Opening a saved one starts at the review,
+ * which links back to each page. ⌘Return goes on (or saves on the review),
+ * ⌥↑ and ⌥↓ move the step you're in, Esc closes. Settings → Integrations
+ * keeps Download rules and a link here. ui/automations.sys.mjs names
+ * everything; LimaAutomations runs it. */
+import { bar, bridge, call, el, errorText, icon, onEvent, relativeTime, setPage } from "./lib.js";
 import { buildSchemaForm } from "./schema-form.sys.mjs";
 import {
-  DAILY_NOTE_TEMPLATE, DAILY_NOTE_TITLE, STEP, STEP_TYPES, TRIGGERS, automationSummary, clockTime, conditionSummary, dateText, exportAutomation, problem,
-  recordedSteps, shortcutFrom, siteKey, triggerSummary, upcoming, webAddress,
+  DAILY_NOTE_TEMPLATE, DAILY_NOTE_TITLE, STEP, STEP_TYPES, TRIGGERS, automationSentence, automationSummary, clockTime, conditionSummary, dateText, exportAutomation,
+  pageProblem, problem, recordedSteps, shortcutFrom, siteKey, triggerSummary, upcoming, walkthroughPages, webAddress,
 } from "./automations.sys.mjs";
 import { FILE_TYPES, ruleSite, ruleSummary } from "./download-rules.sys.mjs";
 
@@ -61,7 +67,7 @@ const TEMPLATES = [
     steps: [{ type: "notify", title: "Time to stand up and stretch" }] },
   { title: "Back at my desk", icon: "bolt", trigger: { kind: "wake" }, steps: [{ type: "cleanup" }] },
   { title: "Archive on Fridays", icon: "archive", trigger: { kind: "time", time: 18 * 60, days: [6] },
-    conditions: { folderHasTabs: "" }, steps: [{ type: "archiveFolder", folder: "" }] },
+    steps: [{ type: "archiveFolder", folder: "" }] },
 ];
 
 function download(name, text) {
@@ -88,7 +94,22 @@ function untilText(at, now = Date.now()) {
 const runWords = run => run.skipped ? `Skipped: ${run.skipped.replace(/^Only/, "only")}` : run.ok ? `Ran ${run.stepsDone === 1 ? "1 step" : `${run.stepsDone} steps`}`
   : `Stopped at step ${run.failedStep ?? "?"}${run.error ? `: ${run.error}` : ""}`;
 
-export function automationSettings() {
+/** about:lima?view=automations: the Automations tool. Old Settings links
+ * (view=integrations&section=automations, view=schedules) land here too. */
+export function renderAutomations(app) {
+  setPage("Automations", "bolt");
+  app.replaceChildren(bar("Automations"), el("main", { class: "page narrow automations-page" }, automationList()));
+}
+
+/** Settings → Integrations: where Automations went. */
+export function automationsLink() {
+  return el("div", { class: "settings-link-row" },
+    el("span", {}, el("strong", { text: "Automations" }),
+      el("small", { class: "muted", text: "Steps Lima runs for you, from ⌘K, a shortcut, a schedule or a site. They're a tool of their own now." })),
+    el("button", { class: "ghost", onclick: () => bridge.openTab("about:lima?view=automations") }, "Open Automations"));
+}
+
+export function automationList() {
   const root = el("div", { class: "automations" });
   const coming = el("section", { class: "automation-coming", "aria-label": "Coming up", hidden: true });
   const list = el("ul", { class: "list automation-list", "aria-label": "Automations" });
@@ -99,7 +120,7 @@ export function automationSettings() {
     coming,
     list,
     el("div", { class: "row automation-new" },
-      el("button", { type: "button", onclick: () => openEditor(null) }, icon("plus"), "New Automation"),
+      el("button", { type: "button", class: "primary", onclick: () => openEditor(null) }, icon("plus"), "New Automation"),
       el("span", { class: "muted", text: "or start from" }),
       TEMPLATES.map(template => el("button", { type: "button", class: "ghost", onclick: () => openEditor(null, template) }, icon(template.icon), template.title))),
     status);
@@ -146,8 +167,8 @@ export function automationSettings() {
     return automations;
   }
 
-  function openEditor(saved, template = null) {
-    const editor = automationEditor(saved, { template, onSaved: () => refresh().catch(() => {}) });
+  function openEditor(saved, template = null, page = null) {
+    const editor = automationEditor(saved, { template, page, onSaved: () => refresh().catch(() => {}) });
     document.body.append(editor);
     editor.showModal();
   }
@@ -161,16 +182,16 @@ export function automationSettings() {
     const params = new URLSearchParams(location.search);
     const wanted = params.get("automation") ?? (params.get("view") === "automations" ? params.get("id") : null);
     const site = params.get("site");
-    if (wanted === "new") openEditor(null, site ? { title: "", trigger: { kind: "site", sites: [site] }, steps: [] } : null);
+    // A site automation from ⌘K already knows when it runs: start at its steps.
+    if (wanted === "new") openEditor(null, site ? { title: "", trigger: { kind: "site", sites: [site] }, steps: [] } : null, site ? "steps" : null);
     else if (wanted) { const found = all.find(item => item.id === wanted); if (found) openEditor(found); }
-    if (wanted) root.closest(".card")?.scrollIntoView({ block: "start" });
   }).catch(error => { status.textContent = errorText(error); });
   return root;
 }
 
 /** The editor sheet: a <dialog> with the name, when it runs, the steps,
  * what the last Try did, its history, and Save. */
-function automationEditor(saved, { template = null, onSaved }) {
+function automationEditor(saved, { template = null, page: startPage = null, onSaved }) {
   const start = template ? { title: template.title, trigger: structuredClone(template.trigger),
     ...(template.conditions ? { conditions: structuredClone(template.conditions) } : {}),
     steps: template.steps.map(step => ({ id: uid(), ...structuredClone(step) })) } : null;
@@ -182,12 +203,19 @@ function automationEditor(saved, { template = null, onSaved }) {
   const close = () => { dialog.close(); dialog.remove(); };
   dialog.addEventListener("cancel", event => { event.preventDefault(); close(); });
   dialog.addEventListener("keydown", event => {
-    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); if (!save.disabled) doSave(); }
+    if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
+    event.preventDefault();
+    if (legacy) return;
+    if (pages[at]?.id !== "review") advance();
+    else if (!save.disabled) doSave();
   });
 
   const title = el("input", { type: "text", class: "automation-name", placeholder: "Name, as it appears in ⌘K", value: automation.title,
-    "aria-label": "Name", maxlength: 120, oninput: () => { automation.title = title.value; check(); } });
+    "aria-label": "Name", maxlength: 120, oninput: () => { automation.title = title.value; named = true; check(); } });
+  // A name you didn't type follows what it does, until you type one.
+  let named = !!automation.title;
   const message = el("p", { class: "automation-message", role: "status" });
+  const sentence = el("p", { class: "automation-sentence" });
   const results = el("ol", { class: "automation-results", hidden: true, "aria-label": "What each step did" });
   const steps = el("ol", { class: "automation-steps", "aria-label": "Steps" });
   const trigger = el("div", { class: "automation-trigger" });
@@ -245,17 +273,32 @@ function automationEditor(saved, { template = null, onSaved }) {
 
   function paintTrigger() {
     const kind = automation.trigger?.kind ?? "command";
-    const choose = el("select", { "aria-label": "When it runs", onchange: () => {
-      const defaults = {
-        time: { kind: "time", time: 9 * 60, days: [] },
-        interval: { kind: "interval", every: 30, days: [] },
-        date: { kind: "date", at: (() => { const next = new Date(); next.setHours(next.getHours() + 1, 0, 0, 0); return +next; })() },
-        site: { kind: "site", sites: [], auto: false },
-      };
-      automation.trigger = defaults[choose.value] ?? { kind: choose.value };
-      paintTrigger();
-      check();
-    } }, TRIGGERS.map(item => el("option", { value: item.kind, text: item.title, selected: item.kind === kind })));
+    const pick = next => {
+      if (next !== automation.trigger?.kind) {
+        const defaults = {
+          time: { kind: "time", time: 9 * 60, days: [] },
+          interval: { kind: "interval", every: 30, days: [] },
+          date: { kind: "date", at: (() => { const soon = new Date(); soon.setHours(soon.getHours() + 1, 0, 0, 0); return +soon; })() },
+          site: { kind: "site", sites: [], auto: false },
+        };
+        automation.trigger = defaults[next] ?? { kind: next };
+        paintTrigger();
+        check();
+      }
+      trigger.querySelector(`[data-kind="${next}"]`)?.focus();
+    };
+    // One choice, as radio buttons: arrows move between them.
+    const choose = el("div", { class: "automation-choices", role: "radiogroup", "aria-label": "When it runs",
+      onkeydown: event => {
+        const delta = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
+        if (!delta) return;
+        event.preventDefault();
+        const index = TRIGGERS.findIndex(item => item.kind === (automation.trigger?.kind ?? "command"));
+        pick(TRIGGERS[(index + delta + TRIGGERS.length) % TRIGGERS.length].kind);
+      } },
+      TRIGGERS.map(item => el("button", { type: "button", role: "radio", class: "automation-choice", "data-kind": item.kind,
+        "aria-checked": String(item.kind === kind), tabindex: item.kind === kind ? "0" : "-1", onclick: () => pick(item.kind) },
+        icon(item.icon), el("span", {}, el("strong", { text: item.title }), el("small", { class: "muted", text: item.description })))));
     const extra = [];
     if (kind === "shortcut") {
       const hint = el("span", { class: "muted" });
@@ -304,7 +347,7 @@ function automationEditor(saved, { template = null, onSaved }) {
         command: "Type its name in ⌘K" };
       extra.push(el("span", { class: "muted", text: words[kind] ?? "" }));
     }
-    trigger.replaceChildren(el("h3", { class: "automation-subhead", text: "When" }), el("label", { class: "row" }, choose), ...extra, when);
+    trigger.replaceChildren(choose, extra.length ? el("div", { class: "automation-trigger-detail" }, ...extra) : null, when);
     paintWhen();
   }
 
@@ -490,28 +533,34 @@ function automationEditor(saved, { template = null, onSaved }) {
         el("button", { type: "button", class: "ghost icon-only", "aria-label": `Remove step ${index + 1}`, onclick: () => { automation.steps.splice(index, 1); paintSteps(); check(); } }, "×")))));
   }
 
-  const add = el("select", { "aria-label": "Add a step", class: "automation-add", onchange: () => {
-    if (!add.value) return;
-    const step = { id: uid(), type: add.value };
+  function addStep(type) {
+    const step = { id: uid(), type };
     if (step.type === "openURLs") step.urls = [];
     if (step.type === "wait") step.seconds = 5;
     automation.steps.push(step);
-    add.value = "";
     paintSteps();
     check();
-    steps.lastElementChild?.querySelector(".automation-step-main :is(textarea, input, select)")?.focus();
-  } }, el("option", { value: "", text: "Add a step…" }), STEP_TYPES.map(item => el("option", { value: item.type, text: item.title })));
+    (steps.lastElementChild?.querySelector(".automation-step-main :is(textarea, input, select)") ?? steps.lastElementChild)?.focus();
+  }
+  const add = el("div", { class: "automation-add", role: "group", "aria-label": "Add a step" },
+    el("h3", { class: "automation-subhead", text: "Add a step" }),
+    el("div", { class: "automation-choices compact" }, STEP_TYPES.map(item => el("button", { type: "button", class: "automation-choice", "data-step": item.type,
+      title: item.description, onclick: () => addStep(item.type) }, icon(item.icon), el("span", {}, el("strong", { text: item.title }),
+      el("small", { class: "muted", text: item.description }))))));
 
   // MARK: Try, save
 
   function check() {
     paintConsequences();
+    if (!named && !legacy) { automation.title = automation.steps.length ? automationSummary(automation).slice(0, 80) : ""; title.value = automation.title; }
     const issue = problem({ ...automation, title: automation.title || "untitled" });
     save.disabled = legacy || running || !!problem(automation);
     tryButton.disabled = legacy || running || !!issue;
+    sentence.textContent = automationSentence(automation);
     if (running) return;
     message.dataset.tone = "";
-    message.textContent = legacy ? automation.cantRun : issue ?? "";
+    // Only the review names what's missing; earlier pages say so when you go on.
+    message.textContent = legacy ? automation.cantRun : pages[at]?.id === "review" ? issue ?? "" : "";
   }
 
   async function preview() {
@@ -583,23 +632,83 @@ function automationEditor(saved, { template = null, onSaved }) {
     check();
   }
 
-  const body = legacy
-    ? [el("p", { class: "muted", text: "Recorded with Teach Lima. These steps are kept so you can read and export them." }),
-      el("ol", { class: "automation-recorded" }, recordedSteps(automation).map(label => el("li", { text: label })))]
-    : [trigger, onlyWhen, el("h3", { class: "automation-subhead", text: "Then" }), steps, add, consequences];
+  if (legacy) {
+    title.readOnly = true;
+    dialog.append(el("header", { class: "automation-sheet-head" }, title),
+      el("p", { class: "muted", text: "Recorded with Teach Lima. These steps are kept so you can read and export them." }),
+      el("ol", { class: "automation-recorded" }, recordedSteps(automation).map(label => el("li", { text: label }))),
+      message, history,
+      el("footer", { class: "automation-sheet-foot" }, remove, exportButton, el("span", { class: "grow" }),
+        el("button", { type: "button", class: "ghost", text: "Cancel", onclick: close })));
+    check();
+    return dialog;
+  }
+
+  // MARK: Walkthrough
+
+  // One section per page of WALKTHROUGH that's built (a "logic" page for
+  // conditions slots in here when it is).
+  const PAGES = {
+    trigger: () => [trigger],
+    steps: () => [steps, add],
+    review: () => [el("label", { class: "automation-name-row" }, el("span", { class: "muted", text: "Name" }), title), sentence,
+      el("div", { class: "row automation-review-links" },
+        el("button", { type: "button", class: "ghost", onclick: () => go(pages.findIndex(page => page.id === "trigger")) }, icon("clock"), "Change when"),
+        el("button", { type: "button", class: "ghost", onclick: () => go(pages.findIndex(page => page.id === "steps")) }, icon("bolt"), "Change steps")),
+      // Conditions saved by earlier versions keep working and stay editable here.
+      automation.conditions ? onlyWhen : null, consequences, results, history],
+  };
+  const pages = walkthroughPages().filter(page => PAGES[page.id]);
+  const sections = pages.map(page => el("section", { class: "automation-page", "data-page": page.id, "aria-label": page.title }, ...PAGES[page.id]()));
+  let at = Math.max(0, saved ? pages.length - 1 : pages.findIndex(page => page.id === (startPage ?? "trigger")));
+  const heading = el("h2", { class: "automation-page-title" });
+  const progress = el("ol", { class: "automation-progress", "aria-label": "Walkthrough" }, pages.map((page, index) => el("li", {},
+    el("button", { type: "button", class: "ghost", text: page.short, onclick: () => go(index) }))));
+  const back = el("button", { type: "button", class: "ghost", text: "Back", onclick: () => go(at - 1) });
+  const next = el("button", { type: "button", class: "primary", text: "Next", title: "⌘Return", onclick: () => advance() });
+
+  /** Moves to a page; going forward needs the pages before it done. */
+  function go(index) {
+    if (index < 0 || index >= pages.length) return;
+    for (let page = at; page < index; page++) {
+      const issue = pageProblem(pages[page].id, automation);
+      if (issue) { at = page; paintPage(); message.dataset.tone = "bad"; message.textContent = issue; return; }
+    }
+    at = index;
+    paintPage();
+    const section = sections[at];
+    (section.querySelector("[aria-checked=true], .automation-name, .automation-step-main :is(input, textarea, select)") ?? section.querySelector("button, input"))?.focus();
+    if (pages[at].id === "review" && !named) title.select();
+  }
+  function advance() { go(at + 1); }
+
+  function paintPage() {
+    const id = pages[at].id;
+    heading.textContent = pages[at].title;
+    sections.forEach((section, index) => { section.hidden = index !== at; });
+    progress.querySelectorAll("li").forEach((item, index) => {
+      item.toggleAttribute("data-done", index < at);
+      item.querySelector("button").setAttribute("aria-current", String(index === at));
+    });
+    back.hidden = at === 0;
+    next.hidden = id === "review";
+    tryButton.hidden = save.hidden = id !== "review";
+    if (remove) remove.hidden = id !== "review";
+    exportButton.hidden = id !== "review";
+    check();
+  }
+
+  save.title = "⌘Return";
   dialog.append(
-    el("header", { class: "automation-sheet-head" }, title),
-    ...body,
-    results,
+    el("header", { class: "automation-sheet-head" }, progress, heading),
+    ...sections,
     message,
-    history,
     el("footer", { class: "automation-sheet-foot" }, remove, exportButton, el("span", { class: "grow" }),
-      el("button", { type: "button", class: "ghost", text: "Cancel", onclick: close }), legacy ? null : tryButton, legacy ? null : save));
-  if (legacy) title.readOnly = true;
+      el("button", { type: "button", class: "ghost", text: "Cancel", onclick: close }), back, next, tryButton, save));
   paintTrigger();
   paintConditions();
   paintSteps();
-  check();
-  queueMicrotask(() => (automation.title ? null : title)?.focus());
+  paintPage();
+  queueMicrotask(() => go(at));
   return dialog;
 }

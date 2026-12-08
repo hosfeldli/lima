@@ -29,15 +29,36 @@ export const STEP_TYPES = [
 export const STEP = Object.fromEntries(STEP_TYPES.map(step => [step.type, step]));
 
 export const TRIGGERS = [
-  { kind: "command", title: "From ⌘K" },
-  { kind: "shortcut", title: "With a shortcut" },
-  { kind: "time", title: "At a time of day" },
-  { kind: "interval", title: "Every few minutes" },
-  { kind: "date", title: "Once, on a date" },
-  { kind: "site", title: "When a site opens" },
-  { kind: "launch", title: "When Lima opens" },
-  { kind: "wake", title: "When you come back to your Mac" },
+  { kind: "command", title: "From ⌘K", icon: "search", description: "Type its name in Lima Search" },
+  { kind: "shortcut", title: "With a shortcut", icon: "keyboard", description: "Press keys you choose, in Lima" },
+  { kind: "time", title: "At a time of day", icon: "clock", description: "On the days you pick, while Lima is open" },
+  { kind: "interval", title: "Every few minutes", icon: "clock", description: "From every 5 minutes to every 12 hours" },
+  { kind: "date", title: "Once, on a date", icon: "calendar", description: "One time, then it's done" },
+  { kind: "site", title: "When a site opens", icon: "web", description: "From a bolt in the address field, or by itself" },
+  { kind: "launch", title: "When Lima opens", icon: "lima", description: "Once, a few seconds after Lima opens" },
+  { kind: "wake", title: "When you come back to your Mac", icon: "sun", description: "After it slept, or you were away 10 minutes" },
 ];
+
+/* Creating an automation is a walkthrough: when it runs, what it does, then
+ * a review with its name before Save. Opening one you saved starts at the
+ * review, which links back to each page.
+ *
+ * Extension point: "logic" is where conditions go ("only on weekdays", "only
+ * if this folder has tabs", later more). It's listed with `later: true`, so
+ * the walkthrough skips it until it's built; the editor (automations.js)
+ * draws a page for each entry that isn't `later`, in this order, and checks
+ * it with pageProblem. To build it: drop `later`, add its case to
+ * pageProblem, and draw it in automations.js's PAGES. Conditions saved by
+ * earlier versions keep running (conditionProblem) and show on the review. */
+export const WALKTHROUGH = [
+  { id: "trigger", title: "When should it run?", short: "When" },
+  { id: "logic", title: "Only when…", short: "Only when", later: true },
+  { id: "steps", title: "What should it do?", short: "Then" },
+  { id: "review", title: "Name it and save", short: "Review" },
+];
+
+/** The walkthrough's pages, in order, without the ones still to come. */
+export const walkthroughPages = () => WALKTHROUGH.filter(page => !page.later);
 
 /** Triggers that run on a clock while Lima is open. */
 export const SCHEDULED = new Set(["time", "interval", "date"]);
@@ -244,7 +265,27 @@ export function siteMatches(trigger, url) {
 /** What's missing before an automation can be saved, in words, or null. */
 export function problem(automation) {
   if (!String(automation?.title ?? "").trim()) return "Give the automation a name.";
-  const trigger = automation.trigger ?? {};
+  return triggerProblem(automation.trigger) ?? stepsProblem(automation);
+}
+
+/** What one page of the walkthrough still needs, or null. */
+export function pageProblem(page, automation) {
+  if (page === "trigger") return triggerProblem(automation?.trigger);
+  if (page === "steps") return stepsProblem(automation);
+  return problem(automation);
+}
+
+/** One sentence for the review: "Weekdays at 9:00 AM, Lima will open Today, then create today's note." */
+export function automationSentence(automation) {
+  const steps = (automation?.steps ?? []).map(step => stepSummary(step).replace(/^\w/, c => c.toLowerCase()));
+  const when = triggerSummary(automation?.trigger);
+  if (!steps.length) return `${when}, Lima does nothing yet.`;
+  const list = steps.length === 1 ? steps[0] : `${steps.slice(0, -1).join(", ")}, then ${steps.at(-1)}`;
+  return `${when}, Lima will ${list}.`;
+}
+
+function triggerProblem(trigger) {
+  trigger ??= {};
   if (trigger.kind === "shortcut" && !parseShortcut(trigger.shortcut)) return "Press the shortcut you want.";
   if (trigger.kind === "time" && !(Number.isInteger(trigger.time) && trigger.time >= 0 && trigger.time < 1440)) return "Choose a time of day.";
   if (trigger.kind === "interval" && !(Number.isInteger(trigger.every) && trigger.every >= 5 && trigger.every <= 720)) {
@@ -258,7 +299,11 @@ export function problem(automation) {
     if (bad) return `“${bad}” isn't a site.`;
   }
   if (!TRIGGERS.some(item => item.kind === (trigger.kind ?? "command"))) return "Choose when it runs.";
-  if (automation.cantRun) return null;
+  return null;
+}
+
+function stepsProblem(automation) {
+  if (automation?.cantRun) return null;
   const steps = automation.steps ?? [];
   if (!steps.length) return "Add at least one step.";
   for (const [index, step] of steps.entries()) {
