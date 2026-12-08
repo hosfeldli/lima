@@ -182,8 +182,6 @@ export const BROWSER_SETTINGS = [
   bool("bar-suggestions-first", "browser.urlbar.showSearchSuggestionsFirst", "Search Suggestions Before History", "Zen's address field lists your engine's suggestions first", addressField, { default: true }),
   bool("bar-search-terms", "browser.urlbar.showSearchTerms.enabled", "Keep the Search Words in the Field", "On a results page, the field shows what you searched for", addressField, { default: true }),
   // Browsing → Containers (Advanced)
-  bool("containers", "privacy.userContext.enabled", "Container Tabs", "Tabs in a container keep their own cookies and sign-ins", containers, { aliases: ["containers", "multi account"] }),
-  bool("containers-ui", "privacy.userContext.ui.enabled", "Container Menus", "Show containers in menus", containers),
   bool("containers-new-tab", "privacy.userContext.newTabContainerOnLeftClick.enabled", "Choose a Container for New Tabs", "Clicking New Tab asks which container", containers),
   bool("containers-external", "browser.link.force_default_user_context_id_for_external_opens", "Links from Other Apps Open Outside Containers", "Even when you're in a container tab", containers),
   bool("containers-hide-default", "zen.workspaces.hide-default-container-indicator", "Hide the Default Container's Mark", "Spaces with a default container don't mark their tabs", { ...containers, from: Z }, { default: true }),
@@ -331,6 +329,8 @@ export const EXISTING = {
 
 /** Preferences Lima leaves out, and why. [pref or /pattern/, reason]. */
 export const NOT_OFFERED = [
+  ["privacy.userContext.enabled", "Lima's containers are built on it; locked on in lima.cfg, since turning it off would close every container tab"],
+  ["privacy.userContext.ui.enabled", "Lima's own Open in Container menus replace Firefox's container menus"],
   [/^browser\.(ai|smartwindow|ml)\./, "Firefox's AI features. Lima has no generative AI (PRODUCT.md)"],
   ["browser.tabs.groups.smart.enabled", "Firefox's AI tab grouping. Lima's Cleanup groups tabs on your Mac"],
   ["browser.tabs.groups.smart.userEnabled", "Firefox's AI tab grouping. Lima's Cleanup groups tabs on your Mac"],
