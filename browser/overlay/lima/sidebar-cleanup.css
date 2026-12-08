@@ -529,7 +529,7 @@
   background: var(--lima-toast-bg, var(--lima-bg)); color: var(--lima-ink); box-shadow: var(--lima-overlay-shadow);
   font: var(--lima-text-meta)/1.35 var(--lima-font);
 }
-#lima-cleanup-panel:focus-visible { outline: none; box-shadow: var(--lima-overlay-shadow), var(--lima-focus-ring); }
+#lima-cleanup-panel:focus { outline: none; }
 #lima-cleanup-panel .lima-glyph { inline-size: 14px; block-size: 14px; flex: none; background-color: currentColor; mask-size: contain; mask-repeat: no-repeat; mask-position: center; }
 .lima-cleanup-panel-head { display: flex; align-items: center; gap: 8px; padding: 10px 6px 8px 12px; border-block-end: 1px solid var(--lima-hairline); }
 .lima-cleanup-panel-head > .lima-glyph { color: var(--lima-signal-ink); }

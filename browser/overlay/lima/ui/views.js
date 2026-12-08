@@ -54,7 +54,7 @@ function liveTabSettings() {
     browsingToggle("liveDimRead", "Dim items you've opened", true),
     browsingChoice("liveUnloadAfter", "Unload an item you've left after", UNLOAD_CHOICES, 0),
     browsingToggle("livePauseOnBattery", "Pause checking on battery or in Low Power Mode", true),
-    el("p", { class: "muted", text: "Make a live folder from the sidebar's + menu. Right-click one for its own options; ⌘K → Refresh Live Folders checks them all now. An item playing sound or in a call never unloads." }),
+    el("p", { class: "muted", text: "Make one from the Live Folder menu: right-click an empty part of the sidebar. Right-click a live folder for its own options; ⌘K → Refresh Live Folders checks them all now. An item playing sound or in a call never unloads." }),
   ];
 }
 
