@@ -179,10 +179,10 @@ Decisions:
 - **Secrets:** no Keychain anywhere, gws included; secrets live in Lima's own store, its key sealed by the Secure Enclave where the Mac has one.
 
 Items:
-- [ ] No AI icon on tabs an AI app reads; the read is logged in Integrations activity.
-- [ ] No Keychain: Lima's own secrets store, gws credentials included, existing Keychain items moved over once and deleted.
-- [ ] MCP without page contents.
-- [ ] Location services work.
+- [x] No AI icon on tabs an AI app reads; the read is logged in Integrations activity. (No MCP tab badge existed; the learning "spark" on often-revisited pages was the only AI-looking mark, so it's gone. Confirm with Liam. Activity entries name the site.)
+- [x] No Keychain: Lima's own secrets store, gws credentials included, existing Keychain items moved over once and deleted. (`SecretStore`, key sealed by the Secure Enclave, separate from the notes key; one-time verified move; gws runs with the file backend in a temporary private folder; Liam signs in to Google once more; `LIMA_GWS_PATH` debug-only; docs/architecture/secrets.md.)
+- [x] MCP without page contents. (page_read, page_find, page_screenshot, the current-page resource, the summarize prompt and the selection are gone; disclaimer, docs and policies updated.)
+- [x] Location services work. (Root cause: on macOS 15+, Gecko never asks macOS for permission, so the prompt never appeared and pages waited forever. `LimaLocation` asks once and restarts Gecko's location service. Needs a person on a signed build.)
 - [x] Folder Cleanup: suggestions appear quickly in a panel on the right with Approve All; the current-window Cleanup works instead of saying things are changing. (A 320 px panel beside the folder, first rows in 22–68 ms, Approve/Dismiss per row, Approve All, Undo and ⌘Z. Root cause of "changes no longer applied": Apply re-derived change keys after page addresses had loaded; now it applies what you reviewed, re-checking each change; loading tabs never count as blank; `cleanup_panel.py`.)
 - [x] More live tab options. (Zen's live folders: check interval, items per folder, light up new, dim opened, unload left items, pause on battery; Refresh Live Folders in ⌘K; `live_tabs.py`.)
 - [ ] Customize by dragging: the bottom bar is movable, and items drop on the top of the sidebar, the bottom bar or the toolbar, with the places they can go glowing green.
