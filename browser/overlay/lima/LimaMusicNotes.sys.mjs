@@ -1,17 +1,20 @@
 /* The music player's notes, in time with the song (LimaSidebar's dock).
  *
  * Notes rise out of the playing source's icon into a window-level layer above
- * the sidebar, drift up to about 120 px and fade. They never leave the
- * sidebar, so they never cover the page.
+ * the sidebar, drift up about 20 to 40 px, staying close to the player, and
+ * fade. They never leave the sidebar, so they never cover the page.
  *
  * Timing (ui/music-pulse.sys.mjs):
- * - A tab's music: the tab hears each beat itself (LimaAudioPulseChild) and
- *   says so at once; the note leaves on the next frame, sized by how hard the
- *   beat hit. No timer sits between the beat and the note.
- * - A tab whose sound can't be read (DRM, another site's audio), Spotify or
- *   Music: the notes follow the track's tempo from Now Playing (or a gentle
- *   default), and the sound popover says "Following the tempo".
- * - Paused: no more notes, and the ones in the air fade at once.
+ * - A tab playing a song file: the tab knows the song's beats ahead of time
+ *   (LimaAudioPulseChild) and says so as the song's clock passes each one;
+ *   the note leaves on the next frame, sized by how hard the beat hit. A
+ *   quiet stretch sends no notes; a seek or pause follows the song.
+ * - A tab whose song can't be read (YouTube's and Spotify's players, DRM,
+ *   another site's file), Spotify or Music: the notes follow the track's
+ *   tempo (Music's BPM, else a gentle default) on a grid kept in step with
+ *   the song's position, and the sound popover says "Following the tempo".
+ * - Paused: no more notes, and the ones in the air fade at once. Playing
+ *   again starts them at once.
  * Clicking a note pops it with a small burst.
  *
  * Nothing runs unless it can be seen: no timers or audio readings while the
@@ -19,7 +22,7 @@
  * hidden, nothing plays, Lima's personality isn't Full, or Reduce Motion is on
  * (CSS then shows one still note on the icon). */
 
-import { DEFAULT_BPM, noteScale, notePlan, trackPulse } from "resource://lima-ui/music-pulse.sys.mjs";
+import { DEFAULT_BPM, gridDelay, noteScale, notePlan, trackPulse } from "resource://lima-ui/music-pulse.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -39,8 +42,9 @@ const STATUS_TTL = 1200;
  * @param win the browser window
  * @param music #lima-music
  * @param sources the bar's source-icon holder (its first child is the button)
- * @param state () => ({ source, playing, bpm, browser })
- * @param onMode (mode) => void: "beat" (hearing the tab), "tempo" (following
+ * @param state () => ({ source, playing, bpm, browser, positionMs, updatedAt, rate }):
+ *   what plays, and where the song was (ms) when last reported, at what rate
+ * @param onMode (mode) => void: "beat" (the song's own beats), "tempo" (following
  *   the tempo because the sound can't be read) or null (nothing moving)
  * @returns update(): call whenever what's playing or the bar's visibility changes
  */
@@ -55,6 +59,9 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
   let stopAudio = null;
   let watched = null;
   let lastBeat = -Infinity;
+  // What each tab last said about its song: true (its beats are known), false
+  // (they can't be). A pause doesn't forget it, so playing again starts on the beat.
+  const known = new WeakMap();
   let lastJump = 0;
   let layer = null;
   let mode = null;
@@ -109,7 +116,7 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
     return { layer, box };
   }
 
-  function emit(current, { burst = 1, strength = 0.5 } = {}) {
+  function emit(current, { burst = 1, strength = 0.5, at = null, kind = "tempo" } = {}) {
     const target = button();
     const holder = target && ensureLayer();
     if (!holder) return;
@@ -125,6 +132,9 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
       note.textContent = GLYPHS[Math.floor(Math.random() * GLYPHS.length)];
       note.style.left = `${x.toFixed(1)}px`;
       note.style.top = `${y.toFixed(1)}px`;
+      // What set it off: a beat of the song (and where in the song), or the tempo.
+      note.dataset.kind = kind;
+      if (at != null) note.dataset.at = at.toFixed(3);
       holder.layer.append(note);
       const side = Math.random() < 0.5 ? -1 : 1;
       const dx = side * current.spread * (0.45 + Math.random() * 0.55);
@@ -187,7 +197,7 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
     ], { duration: Math.min(360, current.beat * 0.8), easing: "ease-out" });
   }
 
-  /** On the next frame: the note for a beat just heard (or a tempo tick). */
+  /** On the next frame: the note for a beat of the song (or a tempo tick). */
   function onFrame() {
     frame = 0;
     const beat = pending;
@@ -195,7 +205,7 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
     if (!beat || !live()) return;
     const current = plan();
     music.toggleAttribute("data-wild", current.wild);
-    emit(current, { burst: current.wild ? 2 : 1, strength: beat.strength });
+    emit(current, { burst: current.wild ? 2 : 1, strength: beat.strength, at: beat.at ?? null, kind: beat.kind ?? "tempo" });
     if (current.wild) jump(current);
   }
 
@@ -205,26 +215,51 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
     if (!frame) frame = win.requestAnimationFrame(onFrame);
   }
 
-  /** Following the tempo: a tick on each note of the beat grid, kept in step
-   * with the clock rather than adding up delays. */
+  /** Where the song is now (ms), from the player's last report, or null. */
+  function songPosition() {
+    const current = state();
+    if (!Number.isFinite(current.positionMs) || !Number.isFinite(current.updatedAt)) return null;
+    const rate = current.rate > 0 ? current.rate : 1;
+    return current.positionMs + Math.max(0, Date.now() - current.updatedAt) * rate;
+  }
+
+  /** Following the tempo: a tick on each note of the beat grid. With the
+   * song's position known, the grid is the song's own (from its start), so
+   * pausing, seeking and resuming land back in step; otherwise it starts
+   * when the song does. Either way it's kept to the clock rather than
+   * adding up delays. */
   function startMetronome() {
     if (metronome) return;
-    const tick = { start: win.performance.now(), count: 0, timer: 0 };
+    const tick = { start: win.performance.now(), count: 0, timer: 0, last: -Infinity };
     metronome = tick;
+    const fire = () => {
+      tick.last = win.performance.now();
+      const at = songPosition();
+      queue({ strength: 0.35 + pulse.energy * 0.4, at: at == null ? null : at / 1000, kind: "tempo" });
+    };
     const next = () => {
       if (metronome !== tick) return;
-      const current = plan();
-      tick.count++;
-      const due = tick.start + tick.count * current.interval;
+      const { interval } = plan();
+      const at = songPosition();
+      let wait;
+      if (at != null) {
+        // From just past now, so the tick that just played isn't played twice.
+        wait = gridDelay(at + 15, interval, state().rate) + 15;
+      } else {
+        tick.count++;
+        wait = tick.start + tick.count * interval - win.performance.now();
+      }
       tick.timer = win.setTimeout(() => {
         if (metronome !== tick) return;
         if (!live()) { update(); return; }
-        // Beats heard from the tab set the time themselves.
-        if (Date.now() - lastBeat > HEARD_MS) queue({ strength: 0.35 + pulse.energy * 0.4 });
+        if (win.performance.now() - tick.last > interval * 0.5) fire();
         next();
-      }, Math.max(0, due - win.performance.now()));
+      }, Math.max(0, wait));
     };
-    queue({ strength: 0.35 + pulse.energy * 0.4 });
+    // Playing starts the notes at once when the song is on a tick (or its
+    // position is unknown); otherwise the first waits for the grid.
+    const at = songPosition();
+    if (at == null || gridDelay(at, plan().interval, state().rate) === 0) fire();
     next();
   }
 
@@ -247,20 +282,19 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
   }
 
   const listener = {
-    beat({ strength, pulse: heard }) {
+    beat({ strength, at, pulse: heard }) {
       if (!live()) return;
       lastBeat = Date.now();
-      pulse = { ...heard, energy: heard.energy };
-      queue({ strength: Number(strength) || 0.5 });
+      pulse = { ...heard };
+      queue({ strength: Number(strength) || 0.5, at: Number.isFinite(at) ? at : null, kind: "beat" });
     },
     status({ readable: value, pulse: heard, intensity }, context) {
       frames.set(context?.id ?? 0, { at: Date.now(), value });
-      if (Date.now() - lastBeat > HEARD_MS) {
-        // Nothing heard lately: quiet music keeps a calm default time; music
-        // that can't be read follows the track's tempo.
-        pulse = readable() === false
-          ? trackPulse(state().bpm)
-          : { bpm: heard.heard ? heard.bpm : DEFAULT_BPM, energy: Math.max(0.2, Number(intensity) || 0), heard: false };
+      if (value !== null && watched) known.set(watched, readable() ?? value);
+      if (known.get(watched) !== true) pulse = trackPulse(state().bpm);
+      else if (Date.now() - lastBeat > HEARD_MS) {
+        // A quiet stretch: no notes, and the song's tempo and energy there.
+        pulse = { bpm: heard.heard ? heard.bpm : DEFAULT_BPM, energy: Number(intensity) || 0, heard: false };
       } else pulse = { ...heard };
       update();
     },
@@ -282,13 +316,14 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
       }
     }
     if (!browser) pulse = trackPulse(current.bpm);
-    const unreadable = !browser || readable() === false;
-    if (!running) setMode(null);
-    else setMode(unreadable ? "tempo" : "beat");
+    // The song's own beats only once the tab knows them; until then, and for
+    // a song it can't read (an element it can't find, a stream, DRM), the tempo.
+    const following = !browser || known.get(browser) !== true ? "tempo" : "beat";
+    setMode(running ? following : null);
     music.toggleAttribute("data-wild", running && plan().wild);
-    // The tempo keeps time while the tab's own beats aren't being heard.
-    if (running) startMetronome();
-    else { stopMetronome(); settle(); }
+    if (running && following === "tempo") startMetronome();
+    else stopMetronome();
+    if (!running) settle();
   }
 
   const observer = new win.MutationObserver(() => update());

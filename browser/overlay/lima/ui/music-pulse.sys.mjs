@@ -1,13 +1,21 @@
 /* How the music player's notes keep time with the song.
  *
- * A tab playing audio sends its loudness a few times a second
- * (LimaAudioPulseChild); PulseTracker turns that into energy (how loud,
- * smoothed over about half a second) and a tempo (from the gaps between
- * beats it hears). Spotify and Music share no audio, only a tempo when the
- * track has one (Music's BPM field), so `trackPulse` derives a gentle energy
- * from that. A tab whose sound can't be read (DRM or another site's
- * audio) follows the tempo the same way. `notePlan` then says how often notes leave the icon, how far and
- * how fast they fly, and whether the icon jumps. Pure, so it's tested in Node. */
+ * A tab's song is read ahead of time, never while it plays (capturing a
+ * playing element silenced YouTube): LimaAudioPulseChild fetches the file
+ * the page plays, decodes it apart from the page, and `beatMap` runs
+ * PulseTracker over it in 25 ms steps, giving each beat's time in the
+ * song, how hard it hit, the tempo and how intense the song is there. As
+ * the song plays, `beatsBetween` finds the beats its clock just passed, so
+ * the notes follow seeking, pausing and the playback rate. PulseTracker
+ * turns loudness into energy (how loud, smoothed over about half a second)
+ * and a tempo (from the gaps between beats).
+ *
+ * Streams that can't be fetched (YouTube's and Spotify's players, DRM,
+ * another site's file without CORS), Spotify and Music share no audio, so
+ * the notes follow a tempo (Music's BPM field, else a gentle default; see
+ * `trackPulse`) kept in step with the song's position (`gridDelay`).
+ * `notePlan` then says how often notes leave the icon, how far and how fast
+ * they fly, and whether the icon jumps. Pure, so it's tested in Node. */
 
 export const DEFAULT_BPM = 96;
 const MIN_BPM = 70;
@@ -117,10 +125,10 @@ export function notePlan({ bpm = DEFAULT_BPM, energy = 0.35, playing = true } = 
   return {
     beat: Math.round(beat),
     interval: Math.round(beat / perBeat),
-    duration: Math.round(clamp(2600 - e * 1500, 1000, 2600)),
-    // Notes fly in a layer above the sidebar, up to about 120 px.
-    rise: Math.round(56 + e * 64),
-    spread: Math.round(10 + e * 26),
+    duration: Math.round(clamp(1500 - e * 700, 800, 1500)),
+    // Notes stay close to the player: up to about 40 px above the icon.
+    rise: Math.round(18 + e * 22),
+    spread: Math.round(8 + e * 18),
     spin: Math.round(wild ? 80 : 12 + e * 36),
     scale: Math.round((0.9 + e * 0.5) * 100) / 100,
     wild,
@@ -131,4 +139,62 @@ export function notePlan({ bpm = DEFAULT_BPM, energy = 0.35, playing = true } = 
 export function noteScale(strength = 0.5, plan = notePlan()) {
   const base = plan?.scale ?? 1;
   return Math.round(base * (0.75 + clamp(strength) * 0.7) * 100) / 100;
+}
+
+/** Where the beats are in a whole song, from its decoded sound: `samples`
+ * (mono, −1…1) at `rate` Hz, read the way PulseTracker would hear it
+ * playing (an RMS reading every `step` ms). Each beat is { time (seconds
+ * into the song), strength, bpm, energy, heard }. */
+export function beatMap(samples, rate, step = 25) {
+  const tracker = new PulseTracker();
+  const size = Math.max(1, Math.round(rate * step / 1000));
+  const beats = [];
+  for (let start = 0, index = 0; start + size <= samples.length; start += size, index++) {
+    let sum = 0;
+    for (let at = start; at < start + size; at++) sum += samples[at] * samples[at];
+    const time = index * step;
+    if (tracker.feed(Math.sqrt(sum / size), time)) {
+      beats.push({ time: time / 1000, strength: Math.round(tracker.strength * 100) / 100, ...tracker.pulse });
+    }
+  }
+  return beats;
+}
+
+/** The beats the song's clock passed going from `from` to `to` seconds
+ * (`beats` sorted by time; a beat exactly at `to` counts, one at `from`
+ * doesn't). */
+export function beatsBetween(beats, from, to) {
+  if (!(to > from) || !beats?.length) return [];
+  let low = 0, high = beats.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (beats[middle].time <= from) low = middle + 1; else high = middle;
+  }
+  const passed = [];
+  for (let index = low; index < beats.length && beats[index].time <= to; index++) passed.push(beats[index]);
+  return passed;
+}
+
+/** The beat at or just before `time`: the song's tempo and energy there. */
+export function beatBefore(beats, time) {
+  let found = null;
+  for (const beat of beats ?? []) {
+    if (beat.time > time) break;
+    found = beat;
+  }
+  return found;
+}
+
+/** Following a tempo in step with the song: how long (ms) until the next
+ * tick of an `interval`-ms grid that starts at the song's beginning, when
+ * the song is at `positionMs` and plays at `rate`. A pause, a seek or a
+ * resume lands back on the same grid. */
+export function gridDelay(positionMs, interval, rate = 1) {
+  if (!(interval > 0)) return 0;
+  if (!Number.isFinite(positionMs)) return interval;
+  const speed = rate > 0 ? rate : 1;
+  const into = ((positionMs % interval) + interval) % interval;
+  // Just past a tick counts as on it, so a resume doesn't skip a beat.
+  const ahead = into < 15 ? 0 : interval - into;
+  return ahead / speed;
 }

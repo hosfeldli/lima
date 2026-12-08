@@ -1,17 +1,28 @@
 #!/usr/bin/env python3
-"""The music player's notes keep time with a tab's song.
+"""The music player's notes follow a tab's song.
 
-A local page loops a generated song: six quiet seconds at 90 BPM, then six
-loud ones at 150 BPM. Lima should send calm notes through the quiet part and
-wild ones (with the icon jumping) through the loud part, leave the page's own
-sound playing, go still when paused, when the sidebar is tucked away in
-compact mode and under Reduce Motion.
+A local page loops a generated song: six quiet seconds of kicks at 90 BPM,
+then six loud ones at 150 BPM. Lima reads the song ahead of time (it never
+taps the playing element, which silenced YouTube) and sends a note as the
+song's clock passes each kick: every note from the song carries the song
+time of its beat, and those must sit on the kicks, not on a timer. The loud
+part goes wild (the icon jumps). The page's own sound keeps playing; notes go
+still when paused (and come back at once on play), when the sidebar is tucked
+away in compact mode and under Reduce Motion.
 
-The notes fly in a layer over the sidebar: they rise well clear of the 26 px
-button (up to about 120 px), stay inside the sidebar so they never cover the
-page, and a click pops one with a small burst. A song from another site
-without CORS can't be heard: the notes follow the tempo instead and the sound
-popover says "Following the tempo".
+The notes fly in a layer over the sidebar and stay close to the player: they
+rise just clear of the 26 px button, at most about 40 px (a third of the old
+120 px), stay inside the sidebar so they never cover the page, and a click
+pops one with a small burst.
+
+Songs Lima can't read follow the tempo, kept in step with the song's position,
+and the sound popover says "Following the tempo":
+- another site's file without CORS;
+- a Spotify-like player: an element that's never in the page (Spotify's web
+  player plays through a detached element, with DRM in real life), with Media
+  Session metadata, playback state and position. Its notes must start when it
+  plays, stop when it pauses and land on the tempo's grid from the song's
+  start, whatever the position.
 """
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
@@ -27,14 +38,15 @@ import wave
 from lima_fixture import Lima, run_script
 
 RATE = 22050
+QUIET_BPM, LOUD_BPM, SECTION_S = 90, 150, 6
 
 
 def song():
     """Quiet 90 BPM kicks for six seconds, then loud 150 BPM kicks for six."""
     frames = bytearray()
-    for section, (bpm, gain) in enumerate(((90, 0.025), (150, 0.85))):
+    for section, (bpm, gain) in enumerate(((QUIET_BPM, 0.08), (LOUD_BPM, 0.85))):
         beat = 60 / bpm
-        for index in range(RATE * 6):
+        for index in range(RATE * SECTION_S):
             t = index / RATE
             since = t % beat
             kick = math.sin(2 * math.pi * 70 * since) * math.exp(-since * 28)
@@ -54,9 +66,30 @@ SONG = song()
 PAGE = b"""<!doctype html><meta charset="utf-8"><title>Loud and quiet</title>
 <audio id="song" src="/song.wav" loop></audio>
 <button id="play" onclick="document.getElementById('song').play()">Play</button>"""
-# The same song from another origin (another port) with no CORS: Lima can't hear it.
+# The same song from another origin (another port) with no CORS: Lima can't read it.
 FOREIGN = """<!doctype html><meta charset="utf-8"><title>Somebody else's song</title>
 <audio id="song" src="http://127.0.0.1:{port}/song.wav" loop></audio>"""
+# Like Spotify's web player: the element is never in the page, and the page
+# tells the browser what plays through Media Session.
+SPOTIFY = b"""<!doctype html><meta charset="utf-8"><title>Spotify-like player</title>
+<div id="app">Now playing</div>
+<script>
+  const song = new Audio();
+  song.loop = true;
+  song.src = "/song.wav";
+  window.songElement = song;
+  navigator.mediaSession.metadata = new MediaMetadata({ title: "Fixture Song", artist: "Lima Tests", album: "Round 7" });
+  const report = () => {
+    if (!Number.isFinite(song.duration)) return;
+    navigator.mediaSession.setPositionState({ duration: song.duration, position: Math.min(song.currentTime, song.duration), playbackRate: song.playbackRate });
+  };
+  for (const name of ["play", "playing", "pause", "seeked", "loadedmetadata", "ratechange"]) song.addEventListener(name, () => {
+    navigator.mediaSession.playbackState = song.paused ? "paused" : "playing";
+    report();
+  });
+  navigator.mediaSession.setActionHandler("play", () => song.play());
+  navigator.mediaSession.setActionHandler("pause", () => song.pause());
+</script>"""
 
 
 class Server(BaseHTTPRequestHandler):
@@ -67,6 +100,8 @@ class Server(BaseHTTPRequestHandler):
             body, kind = SONG, "audio/wav"
         elif self.path == "/foreign":
             body, kind = FOREIGN.format(port=Server.other_port).encode(), "text/html; charset=utf-8"
+        elif self.path == "/spotify":
+            body, kind = SPOTIFY, "text/html; charset=utf-8"
         else:
             body, kind = PAGE, "text/html; charset=utf-8"
         self.send_response(200)
@@ -86,24 +121,31 @@ Services.prefs.setStringPref("lima.personality", "full");
 done(true);
 """
 
-# Watches the notes layer for `ms` and reports notes, jumps, whether it went
-# wild, how far notes rose above the button and whether any left the sidebar.
+# Watches the notes layer for `ms` and reports notes (with what set each off
+# and its song time), jumps, whether it went wild, how far notes rose above
+# the button, whether any left the sidebar and when the first note came.
 WATCH = """
 const [ms, done] = arguments;
 (async () => {
   const music = document.getElementById("lima-music");
   const sources = music.querySelector(".lima-music-sources");
   const toolbox = document.getElementById("navigator-toolbox").getBoundingClientRect();
-  let notes = 0, wild = 0, jumps = 0, rise = 0, outside = 0;
+  let notes = 0, wild = 0, jumps = 0, rise = 0, outside = 0, first = null;
+  const kinds = {}, ats = [];
   const seen = new WeakSet();
   const flying = new Set();
+  const started = Date.now();
   const observer = new MutationObserver(records => {
     for (const record of records) for (const node of record.addedNodes) {
-      if (node.classList?.contains("lima-music-note")) { notes++; flying.add(node); }
+      if (!node.classList?.contains("lima-music-note")) continue;
+      notes++;
+      first ??= Date.now() - started;
+      flying.add(node);
+      kinds[node.dataset.kind] = (kinds[node.dataset.kind] ?? 0) + 1;
+      if (node.dataset.at) ats.push({ kind: node.dataset.kind, at: Number(node.dataset.at) });
     }
   });
   observer.observe(document.documentElement, { childList: true, subtree: true });
-  const started = Date.now();
   while (Date.now() - started < ms) {
     if (music.hasAttribute("data-wild")) wild++;
     const button = sources.firstElementChild?.getBoundingClientRect();
@@ -125,8 +167,8 @@ const [ms, done] = arguments;
   }
   observer.disconnect();
   const tab = gBrowser.selectedTab;
-  done({ notes, wild: wild > 0, jumps, rise: Math.round(rise), outside, hidden: music.hidden, soundplaying: tab.hasAttribute("soundplaying"),
-         source: music.dataset.source, following: music.dataset.following ?? null });
+  done({ notes, kinds, ats, first, wild: wild > 0, jumps, rise: Math.round(rise), outside, hidden: music.hidden,
+         soundplaying: tab.hasAttribute("soundplaying"), source: music.dataset.source, following: music.dataset.following ?? null });
 })().catch(error => done({ error: String(error) }));
 """
 
@@ -169,12 +211,26 @@ const done = arguments[arguments.length - 1];
 })().then(done);
 """
 
+# Waits until the notes follow `mode` ("beat" once the song is read).
+WAIT_MODE = """
+const [mode, done] = arguments;
+(async () => {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (document.getElementById("lima-music")?.dataset.following === mode) return { ok: true };
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  return { error: `the notes never followed "${mode}"`, following: document.getElementById("lima-music")?.dataset.following ?? null };
+})().then(done);
+"""
+
 CONTENT = """
 const [action, done] = arguments;
-const song = document.getElementById("song");
+const song = window.wrappedJSObject?.songElement ?? window.songElement ?? document.getElementById("song");
 if (action === "play") { song.currentTime = 0; song.play().then(() => done(true), error => done(String(error))); }
+else if (action === "resume") { song.play().then(() => done(true), error => done(String(error))); }
 else if (action === "seek-loud") { song.currentTime = 6.2; done(true); }
 else if (action === "seek-quiet") { song.currentTime = 0.2; done(true); }
+else if (action === "seek-odd") { song.currentTime = 3.37; done(true); }
 else if (action === "pause") { song.pause(); done(true); }
 else done(song.paused);
 """
@@ -188,12 +244,34 @@ if (action === "motion") Services.prefs.clearUserPref("ui.prefersReducedMotion")
 setTimeout(() => done(true), 400);
 """
 
+# How far (s) a beat note may be from a kick: a 25 ms reading or two, plus slack
+# (well under what anyone hears as late).
+BEAT_SLACK = 0.08
+
 
 def watch(lima, ms):
     result = run_script(lima.send, "chrome", WATCH, [ms])
     if "error" in result:
         raise RuntimeError(result)
     return result
+
+
+def off_grid(at, start, period):
+    """How far `at` (s) is from the nearest tick of a grid of `period` from `start`."""
+    phase = (at - start) % period
+    return min(phase, period - phase)
+
+
+def on_kicks(result):
+    """The share of beat notes that sit on one of the song's kicks."""
+    beats = [entry["at"] for entry in result["ats"] if entry["kind"] == "beat"]
+    if not beats:
+        return 0, beats
+    def near(at):
+        if at < SECTION_S:
+            return off_grid(at, 0, 60 / QUIET_BPM) <= BEAT_SLACK
+        return off_grid(at, SECTION_S, 60 / LOUD_BPM) <= BEAT_SLACK
+    return sum(1 for at in beats if near(at)) / len(beats), beats
 
 
 def main(app):
@@ -204,16 +282,21 @@ def main(app):
             serving = threading.Thread(target=server.serve_forever, daemon=True)
             serving.start()
             threading.Thread(target=other.serve_forever, daemon=True).start()
+            base = f"http://127.0.0.1:{server.server_address[1]}"
             try:
                 lima.start()
                 lima.run(SETUP)
                 send = lima.send
                 send("Marionette:SetContext", {"value": "content"})
-                send("WebDriver:Navigate", {"url": f"http://127.0.0.1:{server.server_address[1]}/"})
+                send("WebDriver:Navigate", {"url": f"{base}/"})
                 assert run_script(send, "content", CONTENT, ["play"]) is True
                 ready = run_script(send, "chrome", WAIT_PLAYING)
                 if "error" in ready:
                     raise RuntimeError(ready)
+                # The song is read ahead of time; then its own beats drive the notes.
+                mode = run_script(send, "chrome", WAIT_MODE, ["beat"])
+                if "error" in mode:
+                    raise RuntimeError(f"Lima never read the song's beats: {mode}")
                 results = {}
                 # Each section loops back to its start so it's heard long enough.
                 run_script(send, "content", CONTENT, ["seek-quiet"])
@@ -222,13 +305,21 @@ def main(app):
                 results["loud"] = watch(lima, 5000)
                 quiet, loud = results["quiet"], results["loud"]
                 if not (loud["soundplaying"] and quiet["soundplaying"]):
-                    raise RuntimeError(f"Listening silenced the page: {results}")
-                # Lima never taps the page's sound (capturing it silenced
-                # YouTube), so every song is followed by its tempo.
-                if quiet["notes"] < 1 or loud["notes"] < 1:
-                    raise RuntimeError(f"Notes didn't come while the song played: {results}")
-                if quiet["following"] != "tempo" or loud["following"] != "tempo":
-                    raise RuntimeError(f"Notes should follow the tempo, not the page's sound: {results}")
+                    raise RuntimeError(f"Reading the song silenced the page: {results}")
+                if quiet["following"] != "beat" or loud["following"] != "beat":
+                    raise RuntimeError(f"Notes should follow the song's own beats: {results}")
+                if quiet["kinds"].get("tempo") or loud["kinds"].get("tempo"):
+                    raise RuntimeError(f"A timer sent notes while the song's beats were known: {results}")
+                # 150 BPM for five seconds is about twelve kicks; 90 BPM for 4.5 about six.
+                if loud["notes"] < 8 or quiet["notes"] < 3:
+                    raise RuntimeError(f"Notes didn't come on the song's beats: {results}")
+                for name in ("quiet", "loud"):
+                    share, beats = on_kicks(results[name])
+                    results[name]["on_kicks"] = round(share, 2)
+                    if share < 0.85:
+                        raise RuntimeError(f"{name}: notes aren't on the song's kicks ({share:.0%}): {beats}")
+                if not loud["wild"] or quiet["wild"]:
+                    raise RuntimeError(f"The loud part should go wild and the quiet part stay calm: {results}")
 
                 run_script(send, "chrome", CHROME, ["compact"])
                 results["compact"] = watch(lima, 2500)
@@ -241,27 +332,62 @@ def main(app):
                 for still in ("compact", "reduced"):
                     if results[still]["notes"]:
                         raise RuntimeError(f"Notes moved while {still}: {results}")
-                # A note or two may already be on its way when the pause lands.
+                # A note may already be on its way when the pause lands.
                 if results["paused"]["notes"] > 1:
                     raise RuntimeError(f"Notes kept coming after the pause: {results}")
-                # They fly clear of the 26 px button, up to about 120 px, and
-                # never leave the sidebar.
-                if loud["rise"] < 40 or loud["rise"] > 140:
-                    raise RuntimeError(f"Notes didn't rise out of the button into the layer: {results}")
+                # Playing again brings them straight back, on the song's beats.
+                run_script(send, "content", CONTENT, ["seek-loud"])
+                assert run_script(send, "content", CONTENT, ["resume"]) is True
+                results["resumed"] = watch(lima, 2000)
+                if results["resumed"]["first"] is None or results["resumed"]["first"] > 1000:
+                    raise RuntimeError(f"Notes didn't come back when the song played again: {results}")
+                if results["resumed"]["kinds"].get("tempo"):
+                    raise RuntimeError(f"Playing again fell back to a timer, not the song's beats: {results}")
+                # They stay close to the player: clear of the button, at most
+                # about 40 px, and never leave the sidebar.
+                if loud["rise"] < 12 or loud["rise"] > 48:
+                    raise RuntimeError(f"Notes should rise 12 to 48 px out of the button: {results}")
                 if loud["outside"] or quiet["outside"]:
                     raise RuntimeError(f"Notes left the sidebar: {results}")
 
                 # A click pops a note.
-                run_script(send, "content", CONTENT, ["play"])
                 popped = run_script(send, "chrome", POP)
                 results["pop"] = popped
                 if not popped.get("popped") or popped.get("sparks", 0) < 3 or not popped.get("gone"):
                     raise RuntimeError(f"Clicking a note didn't pop it: {results}")
 
-                # Another site's song without CORS can't be heard: the notes
+                # A Spotify-like player: nothing to read, so the notes follow
+                # the tempo, on a grid from the song's start.
+                run_script(send, "content", CONTENT, ["pause"])
+                send("WebDriver:Navigate", {"url": f"{base}/spotify"})
+                assert run_script(send, "content", CONTENT, ["play"]) is True
+                ready = run_script(send, "chrome", WAIT_PLAYING)
+                if "error" in ready:
+                    raise RuntimeError(f"The Spotify-like player never showed in the music bar: {ready}")
+                run_script(send, "content", CONTENT, ["seek-odd"])
+                results["spotify"] = watch(lima, 4000)
+                spotify = results["spotify"]
+                if spotify["following"] != "tempo" or spotify["notes"] < 3 or not spotify["soundplaying"]:
+                    raise RuntimeError(f"No notes for the Spotify-like player: {results}")
+                interval = 60 / 96  # The gentle default tempo, a note a beat.
+                timed = [entry["at"] for entry in spotify["ats"] if entry["kind"] == "tempo"]
+                late = [round(off_grid(at, 0, interval), 3) for at in timed if off_grid(at, 0, interval) > 0.09]
+                if not timed or len(late) > len(timed) // 4:
+                    raise RuntimeError(f"Tempo notes aren't on the song's grid: {timed} (off: {late})")
+                run_script(send, "content", CONTENT, ["pause"])
+                results["spotify_paused"] = watch(lima, 2500)
+                if results["spotify_paused"]["notes"] > 1:
+                    raise RuntimeError(f"Notes kept coming after the Spotify-like player paused: {results}")
+                assert run_script(send, "content", CONTENT, ["resume"]) is True
+                results["spotify_resumed"] = watch(lima, 2000)
+                first = results["spotify_resumed"]["first"]
+                if first is None or first > 900:
+                    raise RuntimeError(f"Notes didn't start when the Spotify-like player played: {results}")
+
+                # Another site's song without CORS can't be read: the notes
                 # follow the tempo and the popover says so.
                 run_script(send, "content", CONTENT, ["pause"])
-                send("WebDriver:Navigate", {"url": f"http://127.0.0.1:{server.server_address[1]}/foreign"})
+                send("WebDriver:Navigate", {"url": f"{base}/foreign"})
                 assert run_script(send, "content", CONTENT, ["play"]) is True
                 ready = run_script(send, "chrome", WAIT_PLAYING)
                 if "error" in ready:
@@ -272,6 +398,9 @@ def main(app):
                     raise RuntimeError(f"Unreadable audio didn't follow the tempo: {results}")
                 if results["popover"]["text"] != "Following the tempo" or results["popover"]["hidden"]:
                     raise RuntimeError(f"The sound popover doesn't say it follows the tempo: {results}")
+                for result in results.values():
+                    if isinstance(result, dict):
+                        result.pop("ats", None)
                 print(json.dumps(results, indent=2))
             except Exception:
                 if (Path(folder) / "browser.log").exists():

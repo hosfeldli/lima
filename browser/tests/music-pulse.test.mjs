@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_BPM, PulseTracker, foldTempo, loudness, noteScale, notePlan, trackPulse } from "../overlay/lima/ui/music-pulse.sys.mjs";
+import { DEFAULT_BPM, PulseTracker, beatBefore, beatMap, beatsBetween, foldTempo, gridDelay, loudness, noteScale, notePlan, trackPulse } from "../overlay/lima/ui/music-pulse.sys.mjs";
 
 // A synthetic song: `bpm` kicks of `peak` RMS over a `floor`, read at 20 Hz.
 function play(tracker, { bpm, peak, floor, seconds, start = 0, step = 50 }) {
@@ -89,14 +89,68 @@ test("readings every 25 ms hear the same tempo, on the beat", () => {
   assert.ok(Math.abs(tracker.pulse.bpm - 120) <= 6, `bpm ${tracker.pulse.bpm}`);
 });
 
-test("louder beats make bigger notes, and notes rise up to about 120 px", () => {
+test("louder beats make bigger notes, and notes stay close: up to about 40 px", () => {
   const plan = notePlan({ bpm: 120, energy: 0.5 });
   assert.ok(noteScale(0.9, plan) > noteScale(0.2, plan));
-  assert.ok(notePlan({ energy: 1 }).rise <= 120 && notePlan({ energy: 1 }).rise >= 100);
-  assert.ok(notePlan({ energy: 0 }).rise > 26, "clear of the 26 px button");
+  assert.ok(notePlan({ energy: 1 }).rise <= 40 && notePlan({ energy: 1 }).rise >= 32);
+  assert.ok(notePlan({ energy: 0 }).rise >= 16, "just clear of the icon");
   const soft = new PulseTracker();
   play(soft, { bpm: 120, peak: 0.08, floor: 0.03, seconds: 2 });
   const hard = new PulseTracker();
   play(hard, { bpm: 120, peak: 0.7, floor: 0.03, seconds: 2 });
   assert.ok(hard.strength > soft.strength, `${hard.strength} > ${soft.strength}`);
+});
+
+// A decoded song: kicks at `bpm` for `seconds`, as mono samples at `rate`.
+function render({ bpm, gain, seconds, rate = 8000 }) {
+  const samples = new Float32Array(Math.round(seconds * rate));
+  const beat = 60 / bpm;
+  for (let index = 0; index < samples.length; index++) {
+    const t = index / rate;
+    const since = t % beat;
+    samples[index] = gain * (Math.sin(2 * Math.PI * 70 * since) * Math.exp(-since * 28) + 0.05 * Math.sin(2 * Math.PI * 220 * t));
+  }
+  return samples;
+}
+
+test("a song's beat map lands on its kicks, with their tempo", () => {
+  const beats = beatMap(render({ bpm: 120, gain: 0.8, seconds: 10 }), 8000);
+  assert.ok(Math.abs(beats.length - 20) <= 2, `beats ${beats.length}`);
+  // Every beat within 50 ms of a kick (one reading is 25 ms).
+  for (const { time } of beats) {
+    const off = Math.min(time % 0.5, 0.5 - (time % 0.5));
+    assert.ok(off <= 0.05, `beat at ${time}`);
+  }
+  assert.ok(Math.abs(beats.at(-1).bpm - 120) <= 6, `bpm ${beats.at(-1).bpm}`);
+  assert.ok(beats.at(-1).heard);
+});
+
+test("a loud fast section maps wilder than a quiet slow one", () => {
+  const quiet = render({ bpm: 90, gain: 0.05, seconds: 6 });
+  const loud = render({ bpm: 150, gain: 0.85, seconds: 6 });
+  const song = new Float32Array(quiet.length + loud.length);
+  song.set(quiet);
+  song.set(loud, quiet.length);
+  const beats = beatMap(song, 8000);
+  const late = beats.filter(beat => beat.time > 8);
+  assert.ok(late.length >= 6, `${late.length} beats in the loud part`);
+  assert.equal(notePlan(late.at(-1)).wild, true);
+  assert.ok(Math.abs(late.at(-1).bpm - 150) <= 8, `bpm ${late.at(-1).bpm}`);
+});
+
+test("the beats a playing song's clock passes, in order", () => {
+  const beats = [0.5, 1, 1.5, 2].map(time => ({ time }));
+  assert.deepEqual(beatsBetween(beats, 0.9, 1.6).map(beat => beat.time), [1, 1.5]);
+  assert.deepEqual(beatsBetween(beats, 1, 1.4), []);
+  assert.deepEqual(beatsBetween(beats, 1.6, 1.2), [], "a seek back passes nothing");
+  assert.equal(beatBefore(beats, 1.7).time, 1.5);
+  assert.equal(beatBefore(beats, 0.2), null);
+});
+
+test("the tempo grid stays in step with the song through pauses and seeks", () => {
+  assert.equal(gridDelay(0, 500), 0);
+  assert.equal(gridDelay(1200, 500), 300);
+  assert.equal(gridDelay(1505, 500), 0, "just past a tick plays it");
+  assert.equal(gridDelay(1200, 500, 2), 150, "faster playback, sooner tick");
+  assert.equal(gridDelay(NaN, 500), 500);
 });
