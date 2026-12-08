@@ -7,15 +7,15 @@ import LimaStorage
 /// A grant is one connection, one capability and one scope, for once, this
 /// session or always (docs/architecture/lima-6-brief.md, "Trust and permissions").
 ///
-/// Apps only read and create (decided 2026-12-04): they read tabs, pages,
-/// notes, bookmarks, history and Rewind, and create or edit notes, canvases
+/// Apps only read and create (decided 2026-12-04): they read tab titles and
+/// addresses, notes, bookmarks, history and Rewind (never what a page holds,
+/// decided 2026-12-08), and create or edit notes, canvases
 /// and research boards. Nothing here opens, closes, moves, switches or
 /// reloads a tab, organizes folders, runs Cleanup, Clear All or an
 /// automation, or changes a setting. Grants for the kinds Lima 6.0 had
 /// (`tabs.manage`, `navigation`, `organize`) are dropped when Lima loads them.
 enum MCPCapability: String, Codable, CaseIterable, Sendable {
     case tabsRead = "tabs.read"
-    case pageRead = "page.read"
     case notesRead = "notes.read"
     case notesWrite = "notes.write"
     case bookmarks
@@ -30,13 +30,13 @@ enum MCPCapability: String, Codable, CaseIterable, Sendable {
     var kind: Kind { self == .notesWrite ? .create : .read }
 
     /// Grant kinds earlier versions stored that Lima no longer offers.
-    static let retired: Set<String> = ["tabs.manage", "navigation", "organize"]
+    /// `page.read` went on 2026-12-08: apps no longer see page contents.
+    static let retired: Set<String> = ["tabs.manage", "navigation", "organize", "page.read"]
 
     /// How Settings names it: "Claude can …".
     var label: String {
         switch self {
         case .tabsRead: "See your open tabs and tab folders"
-        case .pageRead: "Read the pages in your tabs"
         case .notesRead: "Read notes, canvases and research boards"
         case .notesWrite: "Create and edit notes, canvases and research boards"
         case .bookmarks: "Search bookmarks"
@@ -50,13 +50,12 @@ enum MCPCapability: String, Codable, CaseIterable, Sendable {
     var allowedByDefault: Bool { self == .utilities }
 
     /// What the disclaimer and Advanced list, in the order people read it.
-    static let signOffOrder: [MCPCapability] = [.tabsRead, .pageRead, .notesRead, .notesWrite, .bookmarks, .history, .clipboard]
+    static let signOffOrder: [MCPCapability] = [.tabsRead, .notesRead, .notesWrite, .bookmarks, .history, .clipboard]
 
-    /// What "Allow for This …" covers: a site for pages, a folder for notes,
+    /// What "Allow for This …" covers: a folder for notes,
     /// and the whole capability otherwise.
     var scopeKind: MCPScope.Kind {
         switch self {
-        case .pageRead: .site
         case .notesRead, .notesWrite: .folder
         default: .all
         }
@@ -166,6 +165,31 @@ struct MCPAppConnection: Codable, Sendable, Equatable {
     var signer: MCPCallerIdentity? = nil
     /// What you limited it to under Advanced; nil is everything apps may do.
     var limits: [MCPCapability]? = nil
+
+    init(id: String, name: String, enabled: Bool, firstSeen: Double, lastSeen: Double, signedOffAt: Double? = nil,
+         signer: MCPCallerIdentity? = nil, limits: [MCPCapability]? = nil) {
+        self.id = id
+        self.name = name
+        self.enabled = enabled
+        self.firstSeen = firstSeen
+        self.lastSeen = lastSeen
+        self.signedOffAt = signedOffAt
+        self.signer = signer
+        self.limits = limits
+    }
+
+    /// Kinds Lima no longer offers (`page.read`) drop out of saved limits.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        enabled = try container.decode(Bool.self, forKey: .enabled)
+        firstSeen = try container.decode(Double.self, forKey: .firstSeen)
+        lastSeen = try container.decode(Double.self, forKey: .lastSeen)
+        signedOffAt = try container.decodeIfPresent(Double.self, forKey: .signedOffAt)
+        signer = try container.decodeIfPresent(MCPCallerIdentity.self, forKey: .signer)
+        limits = try container.decodeIfPresent([String].self, forKey: .limits)?.compactMap(MCPCapability.init(rawValue:))
+    }
 }
 
 /// A grant from Lima 6.1.0's per-app sign-offs, read once to migrate.
@@ -193,7 +217,7 @@ struct MCPPreset: Codable, Sendable, Equatable {
         MCPPreset(id: "everything", name: "Read and create", kinds: MCPCapability.signOffOrder, builtIn: true),
         MCPPreset(id: "read-only", name: "Read only", kinds: MCPCapability.signOffOrder.filter { $0.kind == .read }, builtIn: true),
         MCPPreset(id: "notes", name: "Notes only", kinds: [.notesRead, .notesWrite], builtIn: true),
-        MCPPreset(id: "research", name: "Research", kinds: [.tabsRead, .pageRead, .notesRead, .notesWrite, .bookmarks, .history], builtIn: true),
+        MCPPreset(id: "research", name: "Research", kinds: [.tabsRead, .notesRead, .notesWrite, .bookmarks, .history], builtIn: true),
     ]
 
     var json: JSONValue {
@@ -562,7 +586,8 @@ extension MCPAccess {
     }
 
     /// What no app can do, however it asks. Lima offers no tool for any of it.
-    static let neverList = ["Control your browser: open, close, move, switch or reload tabs",
+    static let neverList = ["See what a page holds: its text, what you selected or a picture of it",
+                            "Control your browser: open, close, move, switch or reload tabs",
                             "Organize tab folders, run Cleanup, Clear All or automations, or change Lima's settings",
                             "Reach files on your Mac, run commands or install anything",
                             "See passwords, passkeys, cookies or private windows"]

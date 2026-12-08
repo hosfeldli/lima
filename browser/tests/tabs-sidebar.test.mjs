@@ -61,14 +61,15 @@ test("a signal lights a node, replaces the last one and ends", () => {
 });
 
 test("a row shows one state, in order", () => {
-  assert.equal(rowState({ sharing: true, playing: true, busy: true, woke: true, revisit: 1, unloaded: true }), "call");
+  assert.equal(rowState({ sharing: true, playing: true, busy: true, woke: true, unloaded: true }), "call");
   assert.equal(rowState({ playing: true, busy: true }), "playing");
   assert.equal(rowState({ busy: true, woke: true }), "loading");
-  assert.equal(rowState({ woke: true, revisit: 0.9 }), "snoozed");
-  assert.equal(rowState({ revisit: 0.7, unloaded: true }), "learned");
-  assert.equal(rowState({ revisit: 0.2, unloaded: true }), "unloaded");
+  assert.equal(rowState({ woke: true }), "snoozed");
+  // No AI-looking mark: a page Lima learned you come back to looks like any other.
+  assert.equal(rowState({ revisit: 0.9, unloaded: true }), "unloaded");
+  assert.equal(rowState({ revisit: 0.9 }), null);
   assert.equal(rowState({}), null);
-  assert.deepEqual(BADGE_STATES, ["call", "snoozed", "learned"]);
+  assert.deepEqual(BADGE_STATES, ["call", "snoozed"]);
 });
 
 const ARTICLE = "The city council voted on Tuesday to expand the bike lane network across the downtown core, ".repeat(12);

@@ -27,7 +27,7 @@ Settings → **Privacy & Security** → **Learn from how I organize** lets Lima 
 - **What Lima has learned** lists it in words, each with **Forget**; **Undo** takes back the last thing it learned; **Reset…** deletes it all. Turning it off stops it learning and using what it learned.
 - What it learned fades unless you keep doing it: half of it goes in three weeks to six months, depending on the kind.
 
-Notes, the timeline and clipboard history are encrypted with a key that only your Mac's Secure Enclave can unlock. Lima never asks for your Keychain to open them.
+Notes, the timeline and clipboard history are encrypted with a key that only your Mac's Secure Enclave can unlock. Sign-ins (Google, and servers you signed in to) are kept the same way, in a separate secrets file with a key of its own. Lima doesn't use your Keychain for anything; what earlier versions kept there moved into Lima's own files the first time this version opened, and was then removed from the Keychain.
 
 ## What leaves your Mac
 - **Websites** you visit, like any browser.

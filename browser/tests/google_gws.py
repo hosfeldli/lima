@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Sign in with Google through gws, run entirely by Lima, in packaged Lima.
 
-A stand-in gws (LIMA_GWS_PATH) answers like the real one and logs every
-command; accounts.google.com resolves to this Mac, so nothing reaches Google
-and no account is used. Checks:
+A stand-in gws answers like the real one and logs every command;
+accounts.google.com resolves to this Mac, so nothing reaches Google and no
+account is used. Release builds run only the gws inside Lima.app, signed like
+Lima (LIMA_GWS_PATH works only in debug builds), so the test clones the app
+and signs the stand-in into its place. It needs an ad-hoc (development) build.
+Checks:
 
 - Settings → Integrations → Google shows one Sign in with Google button,
   with your own client (OAuth) under Advanced.
@@ -12,13 +15,16 @@ and no account is used. Checks:
   closes.
 - Readings come from gws's fixed, read-only Gmail and Calendar commands.
 - Sign Out runs `gws auth logout`, and Lima reads tabs again.
-- gws was only ever asked for those commands.
+- gws was only ever asked for those commands, always with the file
+  keyring backend and a private config folder inside Lima's data (never the
+  Keychain or ~/.config/gws), and no such folder is left afterwards.
 
     python3 browser/tests/google_gws.py build/Lima.app [screenshot-folder]
 """
 import base64
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import time
@@ -27,6 +33,7 @@ from lima_fixture import Lima, run_script
 
 FAKE = r'''#!/bin/sh
 echo "$*" >> "__DIR__/calls.log"
+echo "$GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND $GOOGLE_WORKSPACE_CLI_CONFIG_DIR" >> "__DIR__/env.log"
 case "$1 $2" in
   "auth status")
     if [ -f "__DIR__/signed-in" ]; then echo '{"token_valid": true, "user": "ana@example.com", "client_config_exists": true}';
@@ -139,11 +146,18 @@ def main(app, shots=None):
     with tempfile.TemporaryDirectory(prefix="lima-gws-", dir="/tmp") as folder:
         fake_dir = Path(folder) / "fake"
         fake_dir.mkdir()
-        fake = fake_dir / "gws"
+        # A clone of the app (instant on APFS) with the stand-in signed in
+        # place of the bundled gws.
+        clone = Path(folder) / "Lima.app"
+        subprocess.run(["cp", "-cR", str(app), str(clone)], check=True)
+        fake = clone / "Contents/Resources/gws/gws"
+        fake.unlink()
         fake.write_text(FAKE.replace("__DIR__", str(fake_dir)))
         fake.chmod(0o755)
-        lima = Lima(app, Path(folder))
-        lima.environment["LIMA_GWS_PATH"] = str(fake)
+        subprocess.run(["codesign", "-f", "-s", "-", str(fake)], check=True, capture_output=True)
+        root = Path(folder) / "root"
+        root.mkdir()
+        lima = Lima(clone, root)
         problems = []
         try:
             lima.start()
@@ -192,6 +206,14 @@ def main(app, shots=None):
             odd = [call for call in calls if not call.startswith(allowed)]
             if odd or "auth logout" not in calls:
                 problems.append(f"gws was asked for something else, or never signed out: {odd}")
+            runs = root / "runtime/gws/run"
+            envs = (fake_dir / "env.log").read_text().splitlines()
+            wrong = [line for line in envs if not line.startswith(f"file {runs}/")]
+            if not envs or wrong:
+                problems.append(f"gws must run with the file backend in a private folder in Lima's data: {wrong[:3]}")
+            left = list(runs.iterdir()) if runs.exists() else []
+            if left:
+                problems.append(f"gws's private folders should be removed after each command: {left}")
             if problems:
                 raise RuntimeError("\n".join(problems))
             print("Sign in with Google ran gws in the background, tracked it in a sheet, read with fixed read-only commands, and signed out.")

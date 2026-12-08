@@ -1,28 +1,22 @@
 /* One set of tab-row states (ui/tab-states.sys.mjs): each of Zen's tab rows
  * carries `lima-row-state` with the one state it shows, and a 12 px badge at
- * its end for the states drawn as one (in a call, back from snooze, one Lima
- * learned you come back to). Loading keeps the thin ring around the icon,
- * playing keeps Firefox's mute button (restyled to match), and an unloaded
- * tab only dims. Never more than one per row.
+ * its end for the states drawn as one (in a call, back from snooze). Loading
+ * keeps the thin ring around the icon, playing keeps Firefox's mute button
+ * (restyled to match), and an unloaded tab only dims. Never more than one
+ * per row.
  *
  * Also here: folder colour strips (Settings → Appearance → Advanced), a
  * thin colour edge beside coloured folders and their tabs. */
 import { rowState, stateLabel, BADGE_STATES } from "resource://lima/ui/tab-states.sys.mjs";
 import { callProtection } from "resource://lima/LimaCallProtection.sys.mjs";
 
-const lazy = {};
-ChromeUtils.defineESModuleGetters(lazy, {
-  LimaLearning: "resource://lima/LimaLearning.sys.mjs",
-  tabURL: "resource://lima/LimaTabs.sys.mjs",
-});
-
 const HTML = "http://www.w3.org/1999/xhtml";
 const STRIPS = "lima.sidebar.folderStrips";
-const ICON = { call: "camera", snoozed: "clock", learned: "spark" };
+const ICON = { call: "camera", snoozed: "clock" };
 const SHARING_ICON = { microphone: "mic", screen: "screen", camera: "camera" };
 
 /** The state `tab` shows now. */
-export function stateOf(tab, revisits = lazy.LimaLearning.cachedRevisits()) {
+export function stateOf(tab) {
   const sharing = !!tab.getAttribute("sharing") || callProtection(tab) === "active";
   return rowState({
     sharing,
@@ -30,7 +24,6 @@ export function stateOf(tab, revisits = lazy.LimaLearning.cachedRevisits()) {
     playing: tab.hasAttribute("soundplaying") || tab.hasAttribute("muted"),
     busy: tab.hasAttribute("busy"),
     woke: tab.hasAttribute("lima-woke"),
-    revisit: revisits[lazy.tabURL(tab) ?? ""] ?? 0,
     unloaded: tab.hasAttribute("pending"),
   });
 }
@@ -50,9 +43,9 @@ function badgeOf(tab) {
 }
 
 /** Applies the state to one row. Returns the state. */
-export function paintRow(tab, revisits) {
+export function paintRow(tab) {
   if (!tab?.isConnected || tab.closing) return null;
-  const state = stateOf(tab, revisits);
+  const state = stateOf(tab);
   if (state) tab.setAttribute("lima-row-state", state);
   else tab.removeAttribute("lima-row-state");
   if (BADGE_STATES.includes(state)) {
@@ -76,8 +69,7 @@ export const LimaTabStates = {
     let frame = 0;
     const flush = () => {
       frame = 0;
-      const revisits = lazy.LimaLearning.cachedRevisits();
-      for (const tab of pending) paintRow(tab, revisits);
+      for (const tab of pending) paintRow(tab);
       pending.clear();
     };
     const queue = tab => {

@@ -40,3 +40,12 @@ test("removed tool names are refused, not unknown", () => {
   for (const name of ["tabs_open", "tabs_close", "tabs_switch", "tabs_move", "tabs_navigate", "folders_create", "folders_rename",
     "cleanup_apply", "bookmarks_add", "timeline_reopen", "automation_run"]) assert.ok(removed.has(name), name);
 });
+
+test("no tool shares what a page holds: titles and addresses only", () => {
+  const reads = swiftSet("browserReads");
+  for (const kind of [...handlers, ...reads]) assert.ok(!kind.startsWith("mcp.page"), `${kind} reads a page`);
+  assert.doesNotMatch(tools, /drawSnapshot|sendQuery\("mcp:read"|getSelection|innerText|textContent/);
+  const catalog = readFileSync(new URL("../../native/Sources/LimaRuntime/MCPToolCatalog.swift", import.meta.url), "utf8");
+  assert.doesNotMatch(catalog, /name: "page_/);
+  assert.deepEqual([...swiftSet("removedPageTools")].sort(), ["page_find", "page_read", "page_screenshot"]);
+});

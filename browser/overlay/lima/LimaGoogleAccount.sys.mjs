@@ -13,7 +13,7 @@
  * OAuth 2.0 for installed apps: PKCE, a loopback redirect to a one-off
  * listener on 127.0.0.1, and Google's page in an ordinary Lima tab, so you
  * sign in where your Google session already is. Read-only scopes
- * (ui/google-account.sys.mjs). Tokens go to the Keychain through the
+ * (ui/google-account.sys.mjs). Tokens go to Lima's secrets store through the
  * runtime (google.tokens.*); nothing else is stored. Lima has no Google
  * client of its own in its source: you create one in Google Cloud and paste
  * its ID (and the non-confidential desktop "secret") in Settings; developers

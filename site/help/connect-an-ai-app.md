@@ -1,6 +1,6 @@
 ---
 title: Connect an AI app over MCP
-summary: Turn on one switch, read what apps can do, and install Lima in Claude, Codex, OpenCode or Cursor with one click. Apps can read your tabs, pages, notes and history and create notes and canvases, but never control the browser.
+summary: Turn on one switch, read what apps can do, and install Lima in Claude, Codex, OpenCode or Cursor with one click. Apps can read your tab titles and addresses, notes and history and create notes and canvases, but never see what a page holds or control the browser.
 ---
 Lima has no generative AI, cloud models or agents of its own (its optional on-device learning only files and ranks things). If you use an AI app such as Claude, Codex, OpenCode or Cursor, you can let it work with your browser over MCP (the Model Context Protocol). Nothing connects until you turn it on.
 
@@ -22,10 +22,12 @@ For any other app that supports MCP, choose **Copy setup for another app** and p
 
 ## What apps can do
 Apps connected to Lima **read** and **create**, nothing more. Any connected app can:
-- **read** your open tabs and tab folders, the pages in your tabs, your notes, canvases and research boards, bookmarks, history, Browsing Rewind (tabs you closed) and, if it's on, clipboard history;
+- **read** the titles and addresses of your open tabs and tab folders, your notes, canvases and research boards, bookmarks, history, Browsing Rewind (tabs you closed) and, if it's on, clipboard history;
 - see what Cleanup suggests, without applying it;
 - **create and edit** notes, canvases and research boards (each change is one step you can undo);
 - use Lima's calculators and formatters.
+
+It **never** sees what a page holds: not its text, what you selected or a picture of it. If you want an app to work with a page, copy the text into the app yourself.
 
 It can **never** control the browser: it can't open, close, move, switch or reload tabs, organize tab folders, run Cleanup, Clear All or automations, add bookmarks, reopen closed tabs or change your settings. When you ask it for one of those, it tells you what to do in Lima instead. An app that tries a tool Lima no longer offers is refused, and the try is listed under Activity.
 
@@ -56,7 +58,7 @@ A connected app can build a whole canvas in your Notebook: frames, sticky notes,
 ## Older connections to MCP servers
 Lima no longer adds connections to other MCP servers. Connections you made in earlier versions keep working: their tools stay in Lima Search and in Automations. Settings → Integrations → Advanced → **Older connections to other MCP servers** lists them, each with **Diagnose** and **Remove**, and **Sign In…** for a server on the web.
 
-- **Sign In…** signs you in to a server that offers it (OAuth 2.1 with PKCE). Lima opens the server's sign-in page in a tab; when you finish, the tab says you can close it. Lima keeps the sign-in in your Keychain and renews it when a tool runs. **Sign Out** forgets it. A server that doesn't support PKCE isn't used for sign-in.
+- **Sign In…** signs you in to a server that offers it (OAuth 2.1 with PKCE). Lima opens the server's sign-in page in a tab; when you finish, the tab says you can close it. Lima keeps the sign-in in its own encrypted secrets file on your Mac (never your Keychain) and renews it when a tool runs. **Sign Out** forgets it. A server that doesn't support PKCE isn't used for sign-in.
 
 - **Diagnose** shows each step of reaching the server, with how long it took and what went wrong: connecting (and the MCP version it speaks), then its tools, resources and prompts.
 - What you enter in a tool's form is checked against the tool's description before Lima sends it, and results that don't match what the server promised arrive with a warning.

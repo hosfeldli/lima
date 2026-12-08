@@ -43,7 +43,7 @@ Censor Mode blurs pages (18 px), the sidebar and the toolbar (7 px) under a ligh
 
 ### Tab rows
 
-Each tab row shows at most one 12 px state ([ui/tab-states.sys.mjs](browser/overlay/lima/ui/tab-states.sys.mjs)), the first that applies: in a call (a camera, microphone or screen badge in the call green), playing (Firefox's mute button at 12 px), loading (the thin ring around the icon), back from snooze (a clock), one Lima learned you come back to (a spark, only with on-device learning on), unloaded (no badge; the row dims). Pointing at the row shows its close button in the badge's place. With Folder colour strips on (Appearance → Advanced), a coloured folder and its tabs carry a thin edge in the folder's colour instead of the outline.
+Each tab row shows at most one 12 px state ([ui/tab-states.sys.mjs](browser/overlay/lima/ui/tab-states.sys.mjs)), the first that applies: in a call (a camera, microphone or screen badge in the call green), playing (Firefox's mute button at 12 px), loading (the thin ring around the icon), back from snooze (a clock), unloaded (no badge; the row dims). No row carries an AI-looking mark: an app's reads are logged in Integrations activity and what learning noticed is in What Lima learned. Pointing at the row shows its close button in the badge's place. With Folder colour strips on (Appearance → Advanced), a coloured folder and its tabs carry a thin edge in the folder's colour instead of the outline.
 
 ## Foundations
 

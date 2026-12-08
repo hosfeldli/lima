@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import LimaProtocol
+import LimaStorage
 
 /// Google through `gws` (Google Workspace CLI, Apache-2.0), run entirely by
 /// Lima: Settings → Integrations → Google → Sign in with Google.
@@ -13,9 +14,14 @@ import LimaProtocol
 ///   listener receives the answer. Sign Out runs `gws auth logout`.
 /// - Only the fixed, read-only commands below ever run, with parameters
 ///   Lima builds itself. Nothing from a page or a connected app reaches them.
-/// - `gws` keeps its credentials where it always does (~/.config/gws,
-///   encrypted with a key in the login keychain), so a Mac where you already
-///   use `gws` is already signed in.
+/// - `gws` never touches the Keychain. Its files (the OAuth client, the
+///   sign-in and the token cache) live in Lima's secrets store
+///   (`SecretStore`, under `gws/`). For each command Lima writes them to a
+///   private folder (0700, files 0600) in its data folder, runs gws there
+///   with `GOOGLE_WORKSPACE_CLI_CONFIG_DIR` pointing at it and
+///   `GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND=file`, keeps what gws changed and
+///   removes the folder. A standalone gws in ~/.config/gws is left alone;
+///   Lima only copies its OAuth client the first time, so you sign in once.
 actor GoogleCLI {
     static let version = "0.22.5"
     static let releases = "https://github.com/googleworkspace/cli/releases/download/v\(version)/"
@@ -59,23 +65,43 @@ actor GoogleCLI {
     private var installing: Task<URL, Error>?
 
     private let override: URL?
+    let secrets: SecretStore
+    /// Where a standalone gws keeps its OAuth client, copied once.
+    private let importFrom: URL?
 
-    init(data: URL, executable: URL? = nil) {
+    /// `executable` is for unit tests only; release builds run the bundled,
+    /// signature-checked gws or the one Lima downloaded and checked.
+    init(data: URL, secrets: SecretStore, executable: URL? = nil, importFrom: URL? = GoogleCLI.standaloneConfig) {
         managedRoot = data.appendingPathComponent("gws", isDirectory: true)
         override = executable
+        self.secrets = secrets
+        self.importFrom = importFrom
+        // Folders a command left behind (Lima quit mid-command) go.
+        try? FileManager.default.removeItem(at: managedRoot.appendingPathComponent("run", isDirectory: true))
+    }
+
+    /// A standalone gws's folder: GOOGLE_WORKSPACE_CLI_CONFIG_DIR, or ~/.config/gws.
+    static var standaloneConfig: URL {
+        if let path = ProcessInfo.processInfo.environment["GOOGLE_WORKSPACE_CLI_CONFIG_DIR"], !path.isEmpty {
+            return URL(fileURLWithPath: path, isDirectory: true)
+        }
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/gws", isDirectory: true)
     }
 
     // MARK: Finding and installing gws
 
-    /// LIMA_GWS_PATH (tests and development), the copy in Lima.app, or the
-    /// one Lima downloaded.
+    /// The copy in Lima.app (signed like Lima), or the one Lima downloaded
+    /// and checked. LIMA_GWS_PATH works only in debug builds.
     nonisolated func executable() -> (url: URL, source: String)? {
         let fm = FileManager.default
         if let override { return (override, "override") }
+        #if DEBUG
         if let path = ProcessInfo.processInfo.environment["LIMA_GWS_PATH"], fm.isExecutableFile(atPath: path) {
             return (URL(fileURLWithPath: path), "override")
         }
-        if let bundled = CodeTrust.bundleContents?.appendingPathComponent("Resources/gws/gws"), fm.isExecutableFile(atPath: bundled.path) {
+        #endif
+        if let bundled = CodeTrust.bundleContents?.appendingPathComponent("Resources/gws/gws"), fm.isExecutableFile(atPath: bundled.path),
+           CodeTrust.isSignedLikeSelf(path: bundled.path) {
             return (bundled, "bundled")
         }
         let managed = managedRoot.appendingPathComponent("\(Self.version)/gws")
@@ -141,7 +167,7 @@ actor GoogleCLI {
     struct Output: Sendable { var status: Int32; var stdout: String; var stderr: String }
 
     /// Runs `executable` with output in files (no pipe to fill), and a timeout.
-    static func run(_ executable: URL, _ arguments: [String], timeout: TimeInterval) async throws -> Output {
+    static func run(_ executable: URL, _ arguments: [String], timeout: TimeInterval, environment: [String: String]? = nil) async throws -> Output {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("lima-gws-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -151,6 +177,7 @@ actor GoogleCLI {
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments
+        if let environment { process.environment = environment }
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = try FileHandle(forWritingTo: out)
         process.standardError = try FileHandle(forWritingTo: err)
@@ -180,7 +207,7 @@ actor GoogleCLI {
     func read(_ command: Command) async throws -> JSONValue {
         guard let gws = executable()?.url else { throw Failure(message: "Google's tool isn't installed.") }
         let params = String(decoding: try JSONEncoder().encode(JSONValue.object(command.params)), as: UTF8.self)
-        let output = try await Self.run(gws, command.arguments + ["--params", params], timeout: 15)
+        let output = try await gwsRun(gws, command.arguments + ["--params", params], timeout: 15)
         guard output.status == 0, let value = try? JSONDecoder().decode(JSONValue.self, from: Data(output.stdout.utf8)) else { throw Self.failure(output) }
         if value["error"] != nil { throw Self.failure(Output(status: 1, stdout: output.stdout, stderr: "")) }
         return value
@@ -211,7 +238,7 @@ actor GoogleCLI {
         guard let found = executable() else { return .object(["installed": .bool(false), "version": .string(Self.version)]) }
         var state: [String: JSONValue] = ["installed": .bool(true), "source": .string(found.source), "version": .string(Self.version),
                                           "signingIn": .bool(login?.isRunning == true)]
-        if let output = try? await Self.run(found.url, ["auth", "status"], timeout: 10),
+        if let output = try? await gwsRun(found.url, ["auth", "status"], timeout: 10),
            let value = try? JSONDecoder().decode(JSONValue.self, from: Data(output.stdout.utf8)) {
             let valid = value["token_valid"]?.boolValue == true || value["has_refresh_token"]?.boolValue == true
             state["signedIn"] = .bool(valid)
@@ -229,15 +256,19 @@ actor GoogleCLI {
     func signIn(finished: @escaping @Sendable (Failure?) -> Void) async throws -> String {
         guard let gws = executable()?.url else { throw Failure(message: "Google's tool isn't installed.") }
         login?.terminate()
+        let files = try prepareFiles()
         let process = Process()
         process.executableURL = gws
         process.arguments = ["auth", "login", "--scopes", Self.scopes]
+        process.environment = files.environment
         process.standardInput = FileHandle.nullDevice
         let out = Pipe(), err = Pipe()
         process.standardOutput = out
         process.standardError = err
         let found = AddressFinder()
+        let secrets = self.secrets
         process.terminationHandler = { process in
+            files.keep(in: secrets)
             let text = found.text
             finished(process.terminationStatus == 0 ? nil : process.terminationReason == .uncaughtSignal
                 ? Failure(message: "Sign-in was cancelled.") : Self.failure(Output(status: process.terminationStatus, stdout: text, stderr: "")))
@@ -250,7 +281,7 @@ actor GoogleCLI {
                 found.append(String(decoding: data, as: UTF8.self))
             }
         }
-        try process.run()
+        do { try process.run() } catch { files.remove(); throw error }
         login = process
         // gws prints "Open this URL in your browser to authenticate:" and the address.
         guard let address = await found.address(timeout: 20) else {
@@ -262,12 +293,117 @@ actor GoogleCLI {
 
     func cancel() { login?.terminate(); login = nil }
 
+    // MARK: gws's files
+
+    /// Runs one gws command with its files from the secrets store.
+    func gwsRun(_ gws: URL, _ arguments: [String], timeout: TimeInterval) async throws -> Output {
+        let files = try prepareFiles()
+        defer { files.keep(in: secrets) }
+        return try await Self.run(gws, arguments, timeout: timeout, environment: files.environment)
+    }
+
+    /// gws's files in a new private folder, for one command.
+    func prepareFiles() throws -> GWSFiles {
+        importClientOnce()
+        return try GWSFiles.write(secrets: secrets, root: managedRoot)
+    }
+
+    /// The OAuth client a standalone gws set up (`gws auth setup`), copied
+    /// once so Sign in with Google works. Its sign-in isn't copied: that
+    /// sits behind gws's own Keychain key, which Lima never reads.
+    private func importClientOnce() {
+        guard let importFrom, (try? secrets.get(GWSFiles.client)) == nil,
+              let data = try? Data(contentsOf: importFrom.appendingPathComponent("client_secret.json")),
+              data.count <= GWSFiles.maximumBytes else { return }
+        try? secrets.set(data, for: GWSFiles.client)
+    }
+
     func signOut() async throws {
         cancel()
         guard let gws = executable()?.url else { return }
-        let output = try await Self.run(gws, ["auth", "logout"], timeout: 15)
+        let output = try await gwsRun(gws, ["auth", "logout"], timeout: 15)
         guard output.status == 0 else { throw Self.failure(output) }
+        // Whatever gws left behind goes; the client stays, so signing in
+        // again is one click.
+        try? secrets.update { values in
+            for name in values.keys where name.hasPrefix(GWSFiles.prefix) && name != GWSFiles.client { values[name] = nil }
+        }
     }
+}
+
+/// gws's config folder for one command: written from the secrets store,
+/// then read back and removed. Only files gws changed are kept, so two
+/// commands at once can't put back an older sign-in.
+struct GWSFiles: Sendable {
+    static let prefix = "gws/"
+    static let client = prefix + "client_secret.json"
+    static let maximumBytes = 262_144
+    /// gws's discovery cache isn't secret and saves a download each command.
+    static let cacheName = "cache"
+
+    let folder: URL
+    /// What each file held when the command started.
+    let written: [String: Data]
+
+    var environment: [String: String] {
+        var environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("GOOGLE_WORKSPACE_CLI_") }
+        environment["GOOGLE_WORKSPACE_CLI_CONFIG_DIR"] = folder.path
+        // gws's file backend: its key file sits in this folder, so it lives
+        // in Lima's secrets store with the rest. Never the Keychain.
+        environment["GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND"] = "file"
+        return environment
+    }
+
+    static func write(secrets: SecretStore, root: URL) throws -> GWSFiles {
+        let fm = FileManager.default
+        let run = root.appendingPathComponent("run", isDirectory: true)
+        let folder = run.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        chmod(run.path, 0o700)
+        chmod(root.path, 0o700)
+        let cache = root.appendingPathComponent(cacheName, isDirectory: true)
+        try? fm.createDirectory(at: cache, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? fm.createSymbolicLink(at: folder.appendingPathComponent(cacheName), withDestinationURL: cache)
+        var written: [String: Data] = [:]
+        do {
+            for name in try secrets.names(prefix: prefix) {
+                let file = String(name.dropFirst(prefix.count))
+                guard safe(file), let data = try secrets.get(name) else { continue }
+                try PrivateFile.write(data, to: folder.appendingPathComponent(file))
+                written[file] = data
+            }
+        } catch {
+            try? fm.removeItem(at: folder)
+            throw error
+        }
+        return GWSFiles(folder: folder, written: written)
+    }
+
+    static func safe(_ name: String) -> Bool {
+        !name.isEmpty && name != cacheName && !name.contains("/") && name != "." && name != ".." && name.utf8.count <= 128
+    }
+
+    /// Keeps what gws wrote, changed or removed, then removes the folder.
+    func keep(in secrets: SecretStore) {
+        defer { remove() }
+        let fm = FileManager.default
+        var now: [String: Data] = [:]
+        for name in (try? fm.contentsOfDirectory(atPath: folder.path)) ?? [] where Self.safe(name) && !name.hasSuffix(".tmp") {
+            let url = folder.appendingPathComponent(name)
+            guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]), values.isRegularFile == true,
+                  (values.fileSize ?? 0) <= Self.maximumBytes, let data = try? Data(contentsOf: url) else { continue }
+            now[name] = data
+        }
+        let changed = now.filter { written[$0.key] != $0.value }
+        let removed = written.keys.filter { now[$0] == nil }
+        guard !changed.isEmpty || !removed.isEmpty else { return }
+        try? secrets.update { values in
+            for (name, data) in changed { values[Self.prefix + name] = data }
+            for name in removed { values[Self.prefix + name] = nil }
+        }
+    }
+
+    func remove() { try? FileManager.default.removeItem(at: folder) }
 }
 
 /// Collects gws's output until Google's sign-in address shows up.

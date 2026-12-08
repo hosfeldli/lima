@@ -5,7 +5,6 @@ import LimaAuthorization
 @testable import LimaRuntime
 
 @Test(.timeLimit(.minutes(1))) func googleTokensAreKeptForTheBrowserOnly() async throws {
-    GoogleTokens.storeForTests = true
     let (runtime, dir) = try await openRuntime()
     defer { try? FileManager.default.removeItem(at: dir) }
     #expect(await call(runtime, "google.tokens.get").result == .null)

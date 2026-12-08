@@ -184,7 +184,7 @@ const done = arguments[arguments.length - 1];
   let sheet = await until(() => document.querySelector("dialog.mcp-disclaimer[open]"));
   if (!sheet) return "no disclaimer";
   const words = sheet.textContent;
-  for (const part of ["Any connected app can", "No app can ever", "Read the pages in your tabs", "Create and edit notes, canvases and research boards",
+  for (const part of ["Any connected app can", "No app can ever", "See your open tabs and tab folders", "See what a page holds", "Create and edit notes, canvases and research boards",
                       "Control your browser", "files on your Mac", "passwords", "cookies", "private windows"]) {
     if (!words.includes(part)) return `disclaimer misses ${part}`;
   }
@@ -345,14 +345,15 @@ def main(app):
             assert sum(tab["url"].startswith(base) for tab in tabs) == 10, tabs
             by_url = {tab["url"]: tab["id"] for tab in tabs}
 
-            # A page can't be read in Lima's settings.
-            reply = sock.tool("page_read", tab=by_url["about:preferences"])
-            assert code(reply) == "not_authorized" and "Lima settings" in reply["error"]["message"], reply
-            # Pages on any site read without asking. The private window is
-            # frontmost, but "the current tab" is the regular window's.
-            page = data(sock.tool("page_read", part="text"))
-            assert "Text of page page0" in page["text"] and "secret" not in page["text"], page
-            assert "page1" in data(sock.tool("page_read", tab=by_url[base + "page1"]))["text"]
+            # No app sees what a page holds: the page tools are gone, and
+            # browser_context gives the active tab's title and address only.
+            for name in ("page_read", "page_find", "page_screenshot"):
+                reply = sock.tool(name, tab=by_url[base + "page1"], query="Text")
+                assert "doesn't share what a page holds" in (reply.get("error") or {}).get("message", ""), reply
+            context = data(sock.tool("browser_context"))
+            assert "selection" not in context and "Text of page" not in json.dumps(context), context
+            # The private window is frontmost, but "the current tab" is the regular window's.
+            assert "secret" not in json.dumps(context) and context["activeTab"]["url"].startswith(base), context
 
             # Another connection for the same app works at once too.
             other = Socket(path)
@@ -377,7 +378,11 @@ def main(app):
             connection = next(item for item in bridge(lima, "mcp.access.connections") if item["name"] == APP)
             log = bridge(lima, "mcp.access.activity", {"connection": connection["id"]})
             assert log[0]["tool"] == "notes_create" and log[0]["kind"] == "create" and log[0]["canUndo"], log[0]
-            assert {"utils_calculate", "tabs_list", "page_read", "tabs_open"} <= {entry["tool"] for entry in log}
+            assert {"utils_calculate", "tabs_list", "page_read", "tabs_open", "browser_context"} <= {entry["tool"] for entry in log}
+            # Integrations activity names the app's access and the site it saw.
+            seen = next(entry for entry in log if entry["tool"] == "browser_context")
+            assert "127.0.0.1" in seen["target"], seen
+            assert all(entry["result"] == "denied" for entry in log if entry["tool"].startswith("page_")), log
             assert all(entry["result"] == "denied" for entry in log if entry["kind"] == "removed"), log
             assert [entry["tool"] for entry in bridge(lima, "mcp.access.activity", {"connection": connection["id"], "kind": "create"})] == ["notes_create"]
             bridge(lima, "mcp.access.undo", {"id": log[0]["id"]})
@@ -386,8 +391,8 @@ def main(app):
 
             # The stdio server names the app; its catalog stays on browsing.
             process, tools = mcp_process(lima)
-            assert {"tabs_list", "page_read", "cleanup_preview", "notes_get", "bookmarks_search", "utils_calculate", "browser_context"} <= tools
-            assert not tools & {"lima_screenshot_region", "automation_run", "briefing_get", "context_recent", "tabs_analyze",
+            assert {"tabs_list", "cleanup_preview", "notes_get", "bookmarks_search", "utils_calculate", "browser_context"} <= tools
+            assert not tools & {"page_read", "page_find", "page_screenshot", "lima_screenshot_region", "automation_run", "briefing_get", "context_recent", "tabs_analyze",
                                 "tabs_open", "tabs_close", "tabs_switch", "tabs_move", "tabs_navigate", "folders_create",
                                 "folders_rename", "cleanup_apply", "bookmarks_add", "timeline_reopen"}
 

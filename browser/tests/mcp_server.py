@@ -3,7 +3,7 @@
 
 A scripted JSON-RPC client initializes, lists tools (checking every schema),
 calls tools end to end, reads resources, gets prompts, pages through lists,
-reads a long page in chunks, and checks that refusals and hard denials come
+checks that no tool shares what a page holds, and that refusals and hard denials come
 back as readable tool errors. It also checks one-click setup for AI apps in
 a scratch home folder. With LIMA_SCREENSHOTS=<folder>, it saves the
 Integrations settings in light and dark mode there."""
@@ -44,7 +44,7 @@ const [action, url] = arguments;
 
 APP = "Fixture Server App"
 NEEDLES = 9  # three paragraphs, each repeating the sentence three times
-PREFIXES = {"browser", "tabs", "page", "folders", "cleanup", "notes", "canvas", "bookmarks", "history", "timeline", "clipboard", "utils"}
+PREFIXES = {"browser", "tabs", "folders", "cleanup", "notes", "canvas", "bookmarks", "history", "timeline", "clipboard", "utils"}
 
 
 def article():
@@ -199,7 +199,7 @@ def check_catalog(tools):
         if "outputSchema" in tool:
             check_schema(tool["outputSchema"], name + " output", input_schema=False)
         else:
-            assert name == "page_screenshot" or name.startswith("utils_"), f"{name} has no outputSchema"
+            assert name.startswith("utils_"), f"{name} has no outputSchema"
     return {tool["name"]: tool for tool in tools}
 
 
@@ -429,7 +429,7 @@ def main(app):
 
             # tools/list: every tool's schemas, descriptions and annotations.
             catalog = check_catalog(client.request("tools/list")["result"]["tools"])
-            assert {"browser_context", "tabs_search", "page_find", "timeline_search", "cleanup_preview", "notes_search"} <= set(catalog)
+            assert {"browser_context", "tabs_search", "timeline_search", "cleanup_preview", "notes_search"} <= set(catalog) and not any(name.startswith("page_") for name in catalog)
 
             # Utilities need no sheet.
             assert client.ok("utils_calculate", input="6*7")["content"][0]["text"] == "42"
@@ -457,27 +457,15 @@ def main(app):
             context = structured(client, catalog, "browser_context")
             assert context["activeTab"]["url"] == base + "page0" and context["tabCount"] == total, context
 
-            # You open a long article; the app reads it in chunks with its outline.
+            # You open a long article; the app sees its title and address, never its text.
             assert run_script(lima.send, "chrome", AS_USER, ["open", base + "article"]) is True
-            article_tab = until(lambda: next(iter(structured(client, catalog, "tabs_search", query="article")["tabs"]), None))["id"]
-            first = until(lambda: (lambda result: not result.get("isError") and "Lighthouses" in result["structuredContent"]["text"] and result)(
-                client.call("page_read", tab=article_tab, max_chars=2000)))
-            assert first, "the article loaded"
-            data = first["structuredContent"]
-            assert not conforms(data, catalog["page_read"]["outputSchema"])
-            assert data["part"] == "article" and data["title"] == "The Keepers' Logs", data["title"]
-            assert any(heading["text"] == "Chapter 2" and heading["level"] == 2 for heading in data["headings"]), data["headings"]
-            assert "Home · About" not in data["text"], "the article leaves out navigation"
-            assert data["length"] > 10_000 and len(data["text"]) == 2000 and data["nextOffset"] == 2000, (data["length"], data["nextOffset"])
-            text, offset = data["text"], data["nextOffset"]
-            while offset is not None:
-                chunk = structured(client, catalog, "page_read", tab=article_tab, offset=offset, max_chars=20_000)
-                text += chunk["text"]
-                offset = chunk["nextOffset"]
-            assert len(text) == data["length"], (len(text), data["length"])
-            assert first["content"][0]["text"].startswith("“The Keepers' Logs”")
-            found = structured(client, catalog, "page_find", tab=article_tab, query="NEEDLE of the compass")
-            assert found["total"] == NEEDLES and all("needle" in match["snippet"].lower() for match in found["matches"]), found
+            article = until(lambda: next((tab for tab in structured(client, catalog, "tabs_search", query="article")["tabs"] if tab["url"] == base + "article"), None))
+            assert article["url"] == base + "article", article
+            for name in ("page_read", "page_find", "page_screenshot"):
+                gone = client.request("tools/call", {"name": name, "arguments": {"tab": article["id"]}})["error"]
+                assert gone["data"]["removed"] is True and "doesn't share what a page holds" in gone["message"], gone
+            context = structured(client, catalog, "browser_context")
+            assert "selection" not in context and "Lighthouses" not in json.dumps(context), context
 
             # Another app works at once too. Limited under Advanced, a refusal is
             # a readable tool error, not a protocol error.
@@ -487,8 +475,6 @@ def main(app):
             refused = error_text(other.call("folders_list"))
             assert refused.startswith("Not allowed: The user limited what Other App may do in Lima"), refused
 
-            # Hard denials hold, whatever is granted.
-            assert "Lima settings" in error_text(client.call("page_read", tab=by_url["about:preferences"]))
             # Apps never control the browser: tools that did are refused as removed.
             for name in ("tabs_open", "tabs_close", "tabs_switch", "tabs_navigate", "cleanup_apply", "timeline_reopen"):
                 removed = client.request("tools/call", {"name": name, "arguments": {}})["error"]
@@ -496,19 +482,17 @@ def main(app):
                 assert "can't control the browser" in removed["message"], removed
             # Bad arguments say what's wrong; an unknown tool is a protocol error.
             assert "missing required argument 'query'" in error_text(client.call("tabs_search"))
-            assert "must be one of" in error_text(client.call("page_read", part="everything"))
-            assert "No tab with id nope" in error_text(client.call("page_read", tab="nope"))
+            assert "must be one of" in error_text(client.call("timeline_search", reason="everything"))
             assert client.request("tools/call", {"name": "passwords_list", "arguments": {}})["error"]["code"] == -32602
 
             # Resources read through the same gate.
             resources = {item["uri"]: item for item in client.request("resources/list")["result"]["resources"]}
-            assert set(resources) == {"lima://tabs", "lima://page/current", "lima://folders"}, resources
+            assert set(resources) == {"lima://tabs", "lima://folders"}, resources
             templates = client.request("resources/templates/list")["result"]["resourceTemplates"]
             assert [item["uriTemplate"] for item in templates] == ["lima://notes/{id}"]
             content = client.request("resources/read", {"uri": "lima://tabs"})["result"]["contents"][0]
             assert content["mimeType"] == "application/json" and json.loads(content["text"])["total"] == total + 1
-            page = client.request("resources/read", {"uri": "lima://page/current"})["result"]["contents"][0]
-            assert page["mimeType"] == "text/markdown" and "## Chapter 2" in page["text"], page["text"][:200]
+            assert client.request("resources/read", {"uri": "lima://page/current"})["error"]["code"] == -32002
             denied = other.request("resources/read", {"uri": "lima://folders"})
             assert "Not allowed" in denied["error"]["message"], denied
             other.close()
@@ -535,10 +519,8 @@ def main(app):
 
             # Prompts.
             prompts = {item["name"]: item for item in client.request("prompts/list")["result"]["prompts"]}
-            assert [prompts[name]["title"] for name in ("summarize_page_to_note", "organize_tabs", "find_closed_page")] == [
-                "Summarize this page into a note", "Plan how to organize my tabs", "Find that page I closed"]
-            message = client.request("prompts/get", {"name": "summarize_page_to_note", "arguments": {"folder": "Reading"}})["result"]["messages"][0]
-            assert message["role"] == "user" and "page_read" in message["content"]["text"] and "Reading" in message["content"]["text"]
+            assert set(prompts) == {"organize_tabs", "find_closed_page"}, prompts
+            assert [prompts[name]["title"] for name in ("organize_tabs", "find_closed_page")] == ["Plan how to organize my tabs", "Find that page I closed"]
             assert client.request("prompts/get", {"name": "find_closed_page", "arguments": {}})["error"]["code"] == -32602
             closed_prompt = client.request("prompts/get", {"name": "find_closed_page", "arguments": {"description": "keepers"}})
             assert "timeline_search" in closed_prompt["result"]["messages"][0]["content"]["text"]
@@ -554,16 +536,12 @@ def main(app):
             assert future.init["protocolVersion"] == "2025-11-25"
             future.close()
 
-            # Nobody watching: with the window minimized, reading a page in a
-            # background tab (one Lima unloaded), picturing it and building a
-            # whole canvas work, and nothing is focused, raised or selected.
+            # Nobody watching: with the window minimized, listing tabs and
+            # building a whole canvas work, and nothing is focused, raised or selected.
             state = run_script(lima.send, "chrome", WINDOW, ["minimize"])
             assert state["minimized"], state
             selected = state["selected"]
-            unloaded = structured(client, catalog, "page_read", tab=by_url[base + "page5"])
-            assert "Text of page page5" in unloaded["text"], unloaded
-            picture = client.call("page_screenshot", tab=by_url[base + "page6"])
-            assert picture["content"][0]["type"] == "image" and len(picture["content"][0]["data"]) > 200, picture["content"][0].get("type")
+            assert structured(client, catalog, "tabs_list", limit=50)["tabs"]
             board = structured(client, catalog, "canvas_create", title="Lighthouse tour")
             added = structured(client, catalog, "canvas_add", id=board["id"], items=BOARD_ITEMS)
             assert len(added["created"]) == 16, added

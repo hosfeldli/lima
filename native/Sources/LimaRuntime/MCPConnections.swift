@@ -1,7 +1,7 @@
 import Foundation
 import LimaProtocol
 import LimaStorage
-import Security
+
 
 struct MCPConnection: Sendable, Codable {
     let id: String
@@ -11,7 +11,7 @@ struct MCPConnection: Sendable, Codable {
     let arguments: [String]?
     let authenticated: Bool
     var pinned: [String]? = nil
-    /// Signed in with OAuth (MCPOAuth): its tokens are in the Keychain.
+    /// Signed in with OAuth (MCPOAuth): its tokens are in the secrets store.
     var oauth: Bool? = nil
 
     static func endpoint(_ text: String) throws -> URL {
@@ -24,46 +24,26 @@ struct MCPConnection: Sendable, Codable {
     }
 }
 
-private enum MCPCredential {
-    private static let service = "dev.lima.browser.mcp.connection"
+/// A connection's bearer token, in Lima's secrets store (`mcp.connection/<id>`).
+struct MCPCredential: Sendable {
+    static let prefix = "mcp.connection/"
+    let secrets: SecretStore
 
-    private static func query(_ id: String) -> [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: id,
-        ]
-    }
-
-    static func read(_ id: String) throws -> String {
-        var options = query(id)
-        options[kSecReturnData as String] = true
-        options[kSecMatchLimit as String] = kSecMatchLimitOne
-        var value: CFTypeRef?
-        guard SecItemCopyMatching(options as CFDictionary, &value) == errSecSuccess,
-              let data = value as? Data, let token = String(data: data, encoding: .utf8)
-        else { throw BridgeError(.notAuthorized, "Lima could not read this connection’s credential from Keychain.") }
+    func read(_ id: String) throws -> String {
+        guard let token = try? secrets.string(Self.prefix + id), !token.isEmpty else {
+            throw BridgeError(.notAuthorized, "Lima couldn't find this connection's token. Remove the connection and add it again.")
+        }
         return token
     }
 
-    static func write(_ token: String, id: String) throws {
-        var entry = query(id)
-        let update = [kSecValueData as String: Data(token.utf8)]
-        let status = SecItemUpdate(entry as CFDictionary, update as CFDictionary)
-        if status == errSecSuccess { return }
-        if status == errSecItemNotFound {
-            entry.merge(update) { _, data in data }
-            entry[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-            if SecItemAdd(entry as CFDictionary, nil) == errSecSuccess { return }
-        }
-        throw BridgeError(.notAuthorized, "Lima could not save the credential to Keychain.")
+    func write(_ token: String, id: String) throws {
+        do { try secrets.set(token, for: Self.prefix + id) }
+        catch { throw BridgeError(.internalError, "Lima could not save the token.") }
     }
 
-    static func remove(_ id: String) throws {
-        let status = SecItemDelete(query(id) as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else {
-            throw BridgeError(.notAuthorized, "Lima could not remove the credential from Keychain.")
-        }
+    func remove(_ id: String) throws {
+        do { try secrets.set(nil as Data?, for: Self.prefix + id) }
+        catch { throw BridgeError(.internalError, "Lima could not remove the token.") }
     }
 }
 
@@ -312,16 +292,18 @@ actor MCPConnections {
     private var revoking: Set<String> = []
     private var circuits: [String: MCPCircuit] = [:]
     private let tokens: MCPTokenStore
+    private let credential: MCPCredential
     private let fetch: MCPOAuth.Fetch
     /// Sign-ins waiting for their answer, by `state`.
     private var pending: [String: (sign: MCPOAuth.Pending, listener: MCPOAuthListener?)] = [:]
     /// Told when a sign-in finishes: the connection, and why it failed (or nil).
     private let onSignIn: (@Sendable (String, String?) -> Void)?
 
-    init(store: EncryptedStore, tokens: MCPTokenStore = KeychainTokenStore(), fetch: @escaping MCPOAuth.Fetch = MCPOAuth.urlSessionFetch,
+    init(store: EncryptedStore, secrets: SecretStore, tokens: MCPTokenStore? = nil, fetch: @escaping MCPOAuth.Fetch = MCPOAuth.urlSessionFetch,
          onSignIn: (@Sendable (String, String?) -> Void)? = nil) {
         self.store = store
-        self.tokens = tokens
+        self.tokens = tokens ?? SecretTokenStore(secrets: secrets)
+        self.credential = MCPCredential(secrets: secrets)
         self.fetch = fetch
         self.onSignIn = onSignIn
     }
@@ -375,7 +357,7 @@ actor MCPConnections {
     }
 
     /// The sign-in page's answer: exchanges the code (with the PKCE verifier)
-    /// for tokens and keeps them in the Keychain.
+    /// for tokens and keeps them in the secrets store.
     @discardableResult
     func finishSignIn(state: String, code: String?, error: String? = nil) async throws -> JSONValue {
         guard let waiting = pending.removeValue(forKey: state) else {
@@ -457,10 +439,10 @@ actor MCPConnections {
             guard token.utf8.count <= 4096, token.utf8.allSatisfy({ (0x21...0x7e).contains($0) }) else {
                 throw BridgeError(.badRequest, "Enter a bearer token without spaces or newlines.")
             }
-            try MCPCredential.write(token, id: id)
+            try credential.write(token, id: id)
         }
         do { try await store.put(connection, collection: Self.collection, id: id) }
-        catch { if hasToken { try? MCPCredential.remove(id) }; throw error }
+        catch { if hasToken { try? credential.remove(id) }; throw error }
         return try JSONValue.from(connection)
     }
 
@@ -487,7 +469,7 @@ actor MCPConnections {
         for run in calls.values where run.connection == id { run.task.cancel() }
         do {
             guard let connection = try await store.get(MCPConnection.self, collection: Self.collection, id: id) else { return }
-            if connection.authenticated { try MCPCredential.remove(id) }
+            if connection.authenticated { try credential.remove(id) }
             if connection.oauth == true { tokens.remove(id) }
             try await store.delete(collection: Self.collection, id: id)
         } catch {
@@ -515,7 +497,7 @@ actor MCPConnections {
         // 5 s to 5 min; 75 s unless the caller asks.
         let timeout = min(max(params?["timeout"]?.doubleValue ?? 75, 5), 300)
         let token = connection.oauth == true ? try await accessToken(connection.id)
-            : try connection.authenticated ? MCPCredential.read(connection.id) : nil
+            : try connection.authenticated ? credential.read(connection.id) : nil
         let client: MCPClient
         if let endpoint = connection.endpoint {
             client = MCPClient(endpoint: endpoint, token: token, timeout: timeout)
@@ -692,7 +674,7 @@ struct MCPCircuit: Sendable {
 
 extension Runtime {
     func registerMCPConnections() {
-        let connections = MCPConnections(store: store, onSignIn: { [weak self] id, failure in
+        let connections = MCPConnections(store: store, secrets: secrets, onSignIn: { [weak self] id, failure in
             self?.broadcast("mcp.connection.signedIn", .object(["id": .string(id), "error": failure.map(JSONValue.string) ?? .null]))
         })
         register("mcp.connection.list") { _, context in
