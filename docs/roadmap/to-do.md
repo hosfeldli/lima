@@ -198,3 +198,11 @@ Items:
 - [x] Censor Mode blurs instead of scrambling, locks sites, stops sideways scrolling, and puts the PIN in the middle as the only thing that takes focus. (18 px page / 7 px chrome blur, a shield over each window, swipes stopped, focus trapped to the card; the runtime now owns the on/off state so editing `lima.censor.on` can't turn it off; `censor_mode.py`, `censor_locked.py`. Needs a person: a real swipe, Touch ID.)
 - [x] Little Lima matches Lima's design and takes focus when it opens. (Lima's tokens, Lima Search's field; raised and focused when opened or reused; `mini_lima.py`.)
 - [ ] "Notes seem like…": Liam's last sentence was cut off; ask.
+
+Follow-up pass (Dec 8, after 6.3.0; Liam: "these agents did not even try", no dramatic visual changes), unreleased on lima6:
+- [x] Music notes follow streaming players' real beats (YouTube WebM, SoundCloud-style MP4), checked on real YouTube music and seeking; no burst of off-beat notes when a song turns loud; MP4 pieces that overlap by a hair no longer hide each other.
+- [x] Review Cleanup… opens the quick panel for the window; pointing at a suggestion outlines its tabs; reasons wrap instead of being cut off.
+- [x] Canvas toolbar on one row (short words, shape picker only for shapes, Export menu, Snap in Arrange, icon Undo/Redo).
+- [x] Customize by dragging: the dragged button stays under the pointer after a quick start (it drifted by the first move's length); soft glow.
+- [x] Mini Lima's Keep on Top shows a pin, not a bookmark; File no longer shows Firefox's dead New Smart Window and New Classic Window; new containers get unique names.
+- Looked at and fine as is: PIN focus and the three 1-in-100 effects, Censor Mode blur and focus, toolbar colour while scrolling, Automations walkthrough, note page, Mini Lima focus.
