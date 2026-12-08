@@ -415,6 +415,12 @@ def main(app):
                 keys = lima.run(KEYS.replace("BINDINGS", json.dumps([list(row) for row in BINDINGS])))
                 if keys is not True:
                     raise RuntimeError(f"Shortcuts: {keys}")
+                # File has no Smart Window (Firefox's AI window), even once opened.
+                smart = lima.run('const done = arguments[arguments.length - 1]; const popup = document.getElementById("menu_FilePopup");'
+                                 ' popup.dispatchEvent(new Event("popupshowing"));'
+                                 ' done(["menu_newAIWindow", "menu_newClassicWindow"].filter(id => { const item = document.getElementById(id); return item && !item.hidden; }));')
+                if smart:
+                    raise RuntimeError(f"File still offers Firefox's Smart Window: {smart}")
                 search = lima.run(SEARCH_FLOW.replace("ORIGIN", json.dumps(origin)))
                 if not isinstance(search, dict) or "focusMs" not in search:
                     raise RuntimeError(f"Lima Search: {search}")

@@ -200,6 +200,16 @@ export const LimaStartup = {
         lazy.LimaWindow.attach(win);
         step("operations journal window", () => lazy.LimaOps.install(win));
         step("report issue menu", () => lazy.LimaOps.helpMenu(win));
+        // Firefox's Smart Window (its AI window) is locked off in lima.cfg, but
+        // File still offered New Smart Window, which did nothing, and New
+        // Classic Window, the same as New Window. Lima has no generative AI.
+        step("no Smart Window menu", () => {
+          const hide = () => {
+            for (const id of ["menu_newAIWindow", "menu_newClassicWindow"]) win.document.getElementById(id)?.setAttribute("hidden", "true");
+          };
+          hide();
+          win.document.getElementById("menu_FilePopup")?.addEventListener("popupshowing", hide);
+        });
         if (win.limaMini) return; // Mini Lima has no sidebar to set up
         if (!lazy.PrivateBrowsingUtils.isWindowPrivate(win)) {
           lazy.flattenSidebar(win)
