@@ -188,3 +188,18 @@ private func item(_ fields: [String: JSONValue]) -> JSONValue { .object(fields) 
     let missing = await call(runtime, "notes.canvasArrange", ["id": .string(id), "frame": .string("nope")])
     #expect(missing.error?.code == .badRequest)
 }
+
+@Test(.timeLimit(.minutes(1))) func aCardDroppedOnABoardLandsWhereItWasDroppedInOneStep() async throws {
+    let (runtime, _, dir) = try await signedOffApp()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let board = await call(runtime, "research.create", ["title": .string("Sofas")])
+    let id = try #require(board.result?["id"]?.stringValue)
+    let before = try await runtime.notes.get(id).revision
+    let added = await call(runtime, "research.addCard", ["boardId": .string(id), "x": .number(403), "y": .number(299),
+                                                         "card": .object(["kind": .string("source"), "title": .string("Review"), "url": .string("https://example.com/review")])])
+    let cardID = try #require(added.result?["id"]?.stringValue)
+    let note = try await runtime.notes.get(id)
+    let card = try #require(note.blocks.first { $0.id == cardID })
+    #expect((card.x, card.y) == (400, 296), "snapped to the grid where it was dropped")
+    #expect(note.revision == before + 1, "one undoable step")
+}
