@@ -29,12 +29,89 @@ actor LinkPreviews {
         return url.scheme == "http" && ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host)
     }
 
+    // MARK: Where a fetch may go
+
+    /// A name for something on this Mac or its network: localhost, .local,
+    /// .internal, .lan, a single-label name, or a private, loopback,
+    /// link-local, shared or multicast address.
+    static func isLocal(_ host: String) -> Bool {
+        let name = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]."))
+        if name.isEmpty || name == "localhost" || !name.contains(".") && !name.contains(":") { return true }
+        for suffix in [".localhost", ".local", ".internal", ".lan", ".home.arpa"] where name.hasSuffix(suffix) { return true }
+        return isLocalAddress(name)
+    }
+
+    /// A numeric address on this Mac or its network (an IPv4-mapped IPv6
+    /// address counts as its IPv4 one).
+    static func isLocalAddress(_ text: String) -> Bool {
+        let address = String(text.split(separator: "%", maxSplits: 1).first ?? "")
+        var v4 = in_addr()
+        if inet_pton(AF_INET, address, &v4) == 1 { return local(ipv4: withUnsafeBytes(of: v4.s_addr) { Array($0) }) }
+        var v6 = in6_addr()
+        guard inet_pton(AF_INET6, address, &v6) == 1 else { return false }
+        let b = withUnsafeBytes(of: v6) { Array($0) }
+        if b[0..<10].allSatisfy({ $0 == 0 }) && b[10] == 0xff && b[11] == 0xff { return local(ipv4: Array(b[12..<16])) }
+        if b[0..<15].allSatisfy({ $0 == 0 }) && (b[15] == 0 || b[15] == 1) { return true }
+        return b[0] & 0xfe == 0xfc || (b[0] == 0xfe && b[1] & 0xc0 == 0x80) || b[0] == 0xff
+    }
+
+    private static func local(ipv4 b: [UInt8]) -> Bool {
+        b[0] == 0 || b[0] == 10 || b[0] == 127 || (b[0] == 169 && b[1] == 254) || (b[0] == 172 && (16...31).contains(b[1]))
+            || (b[0] == 192 && b[1] == 168) || (b[0] == 100 && (64...127).contains(b[1])) || b[0] >= 224
+    }
+
+    /// Whether any address `host` resolves to is local (or it doesn't
+    /// resolve): catches names that point at 127.0.0.1 and the numeric forms
+    /// (2130706433, 0x7f.1) the resolver accepts.
+    static func resolvesLocal(_ host: String) async -> Bool {
+        await Task.detached { () -> Bool in
+            var hints = addrinfo()
+            hints.ai_socktype = SOCK_STREAM
+            var result: UnsafeMutablePointer<addrinfo>?
+            guard getaddrinfo(host, nil, &hints, &result) == 0, let first = result else { return true }
+            defer { freeaddrinfo(first) }
+            var node: UnsafeMutablePointer<addrinfo>? = first
+            while let entry = node {
+                if let address = entry.pointee.ai_addr {
+                    var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                    guard getnameinfo(address, entry.pointee.ai_addrlen, &buffer, socklen_t(buffer.count), nil, 0, NI_NUMERICHOST) == 0 else { return true }
+                    if isLocalAddress(String(cString: buffer)) { return true }
+                }
+                node = entry.pointee.ai_next
+            }
+            return false
+        }.value
+    }
+
+    /// Lima may fetch `url` (the first address, each redirect, a page's
+    /// preview image). Something on this Mac or its network is fetched only
+    /// when you asked for a local address yourself (`localAllowed`), never
+    /// because a remote page or redirect pointed there.
+    static func permits(_ url: URL, localAllowed: Bool) async -> Bool {
+        guard allowed(url), let host = url.host else { return false }
+        if localAllowed { return true }
+        if isLocal(host) { return false }
+        return !(await resolvesLocal(host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))))
+    }
+
+    /// Checks every redirect the way the first address was checked.
+    final class RedirectGuard: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+        let localAllowed: Bool
+        init(localAllowed: Bool) { self.localAllowed = localAllowed }
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest) async -> URLRequest? {
+            guard let url = request.url, await LinkPreviews.permits(url, localAllowed: localAllowed) else { return nil }
+            return request
+        }
+    }
+
     func preview(_ address: String) async throws -> JSONValue {
         guard let url = URL(string: address), Self.allowed(url) else {
             throw BridgeError(.badRequest, "Lima previews HTTPS pages and local previews only.")
         }
         if let hit = cache[url.absoluteString], Date().timeIntervalSince(hit.at) < 1800 { return hit.value }
-        let (data, response) = try await fetch(url, limit: 1_000_000)
+        let localAllowed = Self.isLocal(url.host ?? "")
+        let (data, response) = try await fetch(url, limit: 1_000_000, localAllowed: localAllowed)
         let final = response.url ?? url
         let type = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
         var result: [String: JSONValue] = ["url": .string(url.absoluteString), "site": .string(final.host ?? url.host ?? "")]
@@ -51,7 +128,7 @@ actor LinkPreviews {
             if let site = meta["og:site_name"] { result["site"] = .string(site) }
             if let image = meta["og:image"] ?? meta["og:image:url"] ?? meta["twitter:image"],
                let imageURL = URL(string: image, relativeTo: final)?.absoluteURL, Self.allowed(imageURL),
-               let (bytes, imageResponse) = try? await fetch(imageURL, limit: 1_500_000),
+               let (bytes, imageResponse) = try? await fetch(imageURL, limit: 1_500_000, localAllowed: localAllowed),
                let mime = (imageResponse as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type")?.split(separator: ";").first,
                mime.hasPrefix("image/"), mime != "image/svg+xml" {
                 result["image"] = .string("data:\(mime);base64,\(bytes.base64EncodedString())")
@@ -64,11 +141,18 @@ actor LinkPreviews {
     }
 
     /// The same cookie-less fetch, for note images.
-    func fetchData(_ url: URL, limit: Int) async throws -> (Data, URLResponse) { try await fetch(url, limit: limit) }
+    /// A local address is fetched only when it's the one asked for.
+    func fetchData(_ url: URL, limit: Int) async throws -> (Data, URLResponse) {
+        try await fetch(url, limit: limit, localAllowed: Self.isLocal(url.host ?? ""))
+    }
 
-    private func fetch(_ url: URL, limit: Int) async throws -> (Data, URLResponse) {
-        let (bytes, response) = try await session.bytes(from: url)
-        if let status = (response as? HTTPURLResponse)?.statusCode, !(200..<400).contains(status) {
+    private func fetch(_ url: URL, limit: Int, localAllowed: Bool) async throws -> (Data, URLResponse) {
+        guard await Self.permits(url, localAllowed: localAllowed) else {
+            throw BridgeError(.badRequest, "Lima doesn't fetch addresses on this Mac or its network unless you ask for one.")
+        }
+        let (bytes, response) = try await session.bytes(from: url, delegate: RedirectGuard(localAllowed: localAllowed))
+        // A refused redirect ends here as its own 3xx answer.
+        if let status = (response as? HTTPURLResponse)?.statusCode, !(200..<300).contains(status) {
             throw BridgeError(.badRequest, "The site answered with HTTP \(status).")
         }
         var data = Data()

@@ -142,6 +142,30 @@ func openRuntime() async throws -> (Runtime, URL) {
     #expect(!LinkPreviews.allowed(URL(string: "file:///etc/passwd")!))
 }
 
+@Test func aRemotePageNeverSendsLimaToThisMacOrItsNetwork() async throws {
+    for local in ["localhost", "127.0.0.1", "[::1]", "10.0.0.2", "172.20.1.1", "192.168.1.1", "169.254.169.254", "100.64.0.1",
+                  "0.0.0.0", "[::ffff:127.0.0.1]", "[fe80::1]", "[fd00::1]", "printer.local", "router.lan", "nas", "db.internal"] {
+        #expect(LinkPreviews.isLocal(local), "\(local)")
+        #expect(await !LinkPreviews.permits(URL(string: "https://\(local)/x")!, localAllowed: false), "\(local)")
+    }
+    for numeric in ["2130706433", "0x7f.1", "127.1"] {
+        #expect(await !LinkPreviews.permits(URL(string: "https://\(numeric)/")!, localAllowed: false), "\(numeric)")
+    }
+    for remote in ["8.8.8.8", "[2606:4700::1111]", "172.32.0.1", "example.com"] { #expect(!LinkPreviews.isLocal(remote), "\(remote)") }
+    #expect(await LinkPreviews.permits(URL(string: "https://1.1.1.1/")!, localAllowed: false))
+    // A local preview you asked for may go to localhost; a remote one may not, by any redirect.
+    #expect(await LinkPreviews.permits(URL(string: "http://localhost:3000/a")!, localAllowed: true))
+    let remote = LinkPreviews.RedirectGuard(localAllowed: false)
+    let session = URLSession(configuration: .ephemeral)
+    let task = session.dataTask(with: URL(string: "https://1.1.1.1/")!)
+    let hop = HTTPURLResponse(url: URL(string: "https://1.1.1.1/")!, statusCode: 302, httpVersion: nil, headerFields: nil)!
+    for target in ["http://localhost:8080/admin", "https://127.0.0.1/", "https://192.168.0.1/", "http://example.com/", "file:///etc/passwd"] {
+        #expect(await remote.urlSession(session, task: task, willPerformHTTPRedirection: hop, newRequest: URLRequest(url: URL(string: target)!)) == nil, "\(target)")
+    }
+    #expect(await remote.urlSession(session, task: task, willPerformHTTPRedirection: hop, newRequest: URLRequest(url: URL(string: "https://1.0.0.1/")!)) != nil)
+    task.cancel()
+}
+
 private final class SeenKinds: @unchecked Sendable {
     private let lock = NSLock()
     private var kinds: [String] = []
