@@ -33,11 +33,16 @@ export function skeleton(lines = 3) {
 }
 
 let toastHost = null;
-export function toast(message, tone = "ok", iconName = tone === "bad" ? "warning" : "check") {
+export function toast(message, tone = "ok", iconName = tone === "bad" ? "warning" : "check", { undo = null } = {}) {
   toastHost ??= document.body.appendChild(el("div", { class: "toasts", role: "status" }));
-  const node = el("div", { class: `toast ${tone}` }, icon(iconName), el("span", { text: message }));
+  // Like LimaToast: a few words and, for a change you can take back, Undo in
+  // the accent. It closes when you act on it, otherwise after 10 seconds.
+  const node = el("div", { class: `toast ${tone}` }, icon(iconName), el("span", { text: message }),
+    undo ? el("button", { type: "button", class: "toast-undo", onclick: () => { node.remove(); undo(); } }, "Undo") : null);
+  for (const old of [...toastHost.children].slice(0, -1)) old.remove();
   toastHost.append(node);
-  setTimeout(() => node.remove(), 3200);
+  setTimeout(() => node.remove(), undo ? 10_000 : 3200);
+  return node;
 }
 
 /** Runs a capability through the single runtime entry point. `open` results

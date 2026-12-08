@@ -51,7 +51,7 @@ Each app that has connected has a row: its name, when it was last used, and **Di
 An app that calls Lima many times in a few seconds is slowed down and told when to try again. An app whose calls keep failing (tools that don't exist, wrong arguments again and again) is paused for 30 seconds, then longer if it keeps failing; its row shows "paused until", and blocking and unblocking it clears it. An app that sends the same create or edit twice with the same idempotency key gets the first answer back instead of acting twice. Lima speaks the newest MCP version (2026-07-28) and the earlier ones apps still use.
 
 ## Canvases and research boards
-A connected app can build a whole canvas in your Notebook: frames, sticky notes, shapes, text, images, research cards and arrows between them, in Lima's colours. It can lay them out, restack, edit and delete them, and read the board back. Each change is one step you can undo, in the canvas or under **Activity**.
+A connected app can build a whole canvas in your Notebook: frames, sticky notes, shapes, text, images, research cards and arrows between them, in Lima's colours. It can lay them out, restack, edit and delete them, and read the board back. Each change is one step you can undo, in the canvas or under **Activity**. Everything an app does to a canvas you can do by hand too, with the same result: see [Canvases](notebook.html#canvases).
 
 ## Older connections to MCP servers
 Lima no longer adds connections to other MCP servers. Connections you made in earlier versions keep working: their tools stay in Lima Search and in Automations. Settings → Integrations → Advanced → **Older connections to other MCP servers** lists them, each with **Diagnose** and **Remove**, and **Sign In…** for a server on the web.

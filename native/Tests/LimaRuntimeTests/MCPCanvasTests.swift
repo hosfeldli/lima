@@ -162,3 +162,29 @@ private func item(_ fields: [String: JSONValue]) -> JSONValue { .object(fields) 
     #expect(structure["lanes"]?.arrayValue?.compactMap { $0.objectValue?["name"]?.stringValue } == ["Brief", "Sources", "Options", "Verdict"])
     #expect(ResearchBoard.Template.allCases.allSatisfy { $0.lanes.count == 4 })
 }
+
+@Test(.timeLimit(.minutes(1))) func aPersonsArrangeAndRestackMakeTheSameEditsAsTheAppsTools() async throws {
+    let (runtime, app, dir) = try await signedOffApp()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let made = data(try await app.quiet("canvas_create", ["title": .string("Same by hand")]).0)
+    let id = try #require(made["id"]?.stringValue)
+    let stickies = (0..<5).map { item(["type": .string("sticky"), "text": .string("Idea \($0)"), "x": .number(Double($0 * 37)), "y": .number(Double($0 * 53))]) }
+    let created = try #require(data(try await app.quiet("canvas_add", ["id": .string(id), "items": .array(stickies)]).0)["created"]?.arrayValue)
+    let ids = created.compactMap { $0["id"]?.stringValue }
+    let note = try await runtime.notes.get(id)
+    for layout in ["grid", "row", "column", "flow", "tidy"] {
+        // The page's Arrange menu asks the runtime for the edits; canvas_arrange applies the same ones.
+        let response = await call(runtime, "notes.canvasArrange", ["id": .string(id), "layout": .string(layout)])
+        #expect(response.ok)
+        let edits = try #require(response.result).decode(as: [NoteEdit].self)
+        #expect(edits == (try CanvasTools.arrange(note, layout: layout)), "\(layout)")
+    }
+    let order = await call(runtime, "notes.canvasOrder", ["id": .string(id), "ids": .array([.string(ids[0])]), "to": .string("front")])
+    let restack = try #require(order.result).decode(as: [NoteEdit].self)
+    #expect(restack == CanvasTools.restack(note, ids: [ids[0]], to: "front"))
+    _ = data(try await app.quiet("canvas_order", ["id": .string(id), "ids": .array([.string(ids[0])]), "to": .string("front")]).0)
+    let after = try await runtime.notes.get(id)
+    #expect(try note.applying(restack).blocks.first { $0.id == ids[0] }?.z == after.blocks.first { $0.id == ids[0] }?.z)
+    let missing = await call(runtime, "notes.canvasArrange", ["id": .string(id), "frame": .string("nope")])
+    #expect(missing.error?.code == .badRequest)
+}

@@ -5,6 +5,9 @@ import { BOARD_TEMPLATES, COLLECTIONS, DAILY_TEMPLATE, boardLanes, fillTemplate,
 import { confetti } from "./mascot.js";
 import { EDITOR_PREF, loadProseMirror, renderStructured, structuredEditorOn } from "./note-editor.js";
 import { renderCanvasBoard } from "./canvas.js";
+import { readTransfer } from "./canvas-input.sys.mjs";
+import { closeCanvasMenu, showCanvasMenu } from "./canvas-menu.js";
+import { toast } from "./components.js";
 import { artifactFromBlock, CALCULATOR_TEMPLATE, evaluateFormula, linkedValues, renderers, noteFacts, noteScope, parseValueSource, valueChip, valuesInMarkdown, wireValues } from "./rich-content.js";
 
 installEmbedActions();
@@ -135,6 +138,7 @@ export async function renderIndex(app) {
       el("button", { onclick: () => createNote("classic") }, "New Note"),
       templates,
       el("button", { class: "ghost", onclick: () => createNote("canvas") }, "New Canvas"),
+      el("button", { class: "ghost", title: "A canvas of sources, products and conclusions, with a Document view", onclick: () => createNote("research") }, "New Board"),
       el("button", { class: "ghost", onclick: newFolder }, "New Folder"),
       el("button", { class: "ghost", title: "How your notes link to each other", onclick: () => bridge.openTab("about:lima?view=graph") }, "Graph"),
       el("button", { class: "ghost", title: "Links to notes that don't exist", onclick: () => checkLinks() }, "Check Links"),
@@ -147,7 +151,8 @@ export async function renderIndex(app) {
   paintCollections();
 
   async function createNote(kind) {
-    const note = await bridge.browser("createNote", { kind, title: kind === "canvas" ? "Untitled Canvas" : "" });
+    const note = kind === "research" ? await call("research.create", { title: "Research" })
+      : await bridge.browser("createNote", { kind, title: kind === "canvas" ? "Untitled Canvas" : "" });
     bridge.openTab(`about:lima?note=${encodeURIComponent(note.id)}`);
   }
 
@@ -1789,7 +1794,7 @@ async function renderResearch(app, note) {
   setPage(note.title || "Research", "canvas");
   app.replaceChildren(
     bar("", addMenu,
-      el("button", { onclick: () => { connectFrom = [...selection][0] ?? null; status.textContent = connectFrom ? "Click another card to connect" : "Select a card first"; } }, "Connect"),
+      el("button", { title: "Or drag from the dot on a card's right edge to another card", onclick: () => { connectFrom = [...selection][0] ?? null; status.textContent = connectFrom ? "Click another card to connect" : "Select a card first"; } }, "Connect"),
       el("button", { onclick: arrange, title: "Put cards in columns by kind" }, "Arrange"),
       layoutMenu, viewToggle,
       el("button", { class: "ghost", "aria-label": "Zoom out", onclick: () => setZoom(zoom / 1.2) }, "−"), zoomLabel,
@@ -1809,11 +1814,192 @@ async function renderResearch(app, note) {
   async function history(method) {
     try { await refresh(await call(method, { id: note.id, author: "user" })); status.textContent = ""; } catch (error) { status.textContent = errorText(error); }
   }
-  function addCard(kind) {
+  function addCard(kind, at = null, fields = {}, { edit = true } = {}) {
     const defaults = { comparison: { columns: ["", "Option A", "Option B"], rows: [["Price", "", ""]] }, chart: { values: [{ label: "A", value: 1 }, { label: "B", value: 2 }] } };
-    run("research.addCard", { card: { kind, title: cardLabel(kind), ...(defaults[kind] ?? {}) } }, `Added ${cardLabel(kind).toLowerCase()}`).then(result => {
-      if (result?.id) { selection.clear(); selection.add(result.id); draw(); editCard(result.id); }
+    return run("research.addCard", { card: { kind, title: cardLabel(kind), ...(defaults[kind] ?? {}), ...fields }, ...(at ? { x: at.x, y: at.y } : {}) }, `Added ${cardLabel(kind).toLowerCase()}`).then(result => {
+      if (result?.id) { selection.clear(); selection.add(result.id); selectedLink = null; draw(); if (edit) editCard(result.id); }
+      return result;
     });
+  }
+  // MARK: By hand: paste, drop, double-click, drag to connect, right-click
+  let selectedLink = null;
+  const toBoard = event => { const rect = surface.getBoundingClientRect(); return { x: Math.max(0, (event.clientX - rect.left) / zoom), y: Math.max(0, (event.clientY - rect.top) / zoom) }; };
+  let lastPoint = null;
+  wrap.addEventListener("pointermove", event => { lastPoint = toBoard(event); }, { passive: true });
+  /** Pasted or dropped things become cards: a link a source, text a note, a note a note that links to it, a picture an image. */
+  async function bringCards(items, at) {
+    let offset = 0;
+    for (const item of items.slice(0, 30)) {
+      const spot = at ? { x: at.x + offset, y: at.y + offset } : null;
+      offset += 24;
+      if (item.kind === "link") await addCard("source", spot, { title: item.title || hostOf(item.url), url: item.url }, { edit: false });
+      else if (item.kind === "text") {
+        const [first, ...rest] = item.text.split("\n");
+        await addCard("note", spot, { title: first.slice(0, 120), ...(rest.join("\n").trim() ? { body: rest.join("\n").trim() } : first.length > 120 ? { body: item.text } : {}) }, { edit: false });
+      } else if (item.kind === "note") {
+        const linked = await call("notes.get", { id: item.id }).catch(() => null);
+        if (linked) await addCard("note", spot, { title: linked.title || "Untitled", body: `[[${linked.title || "Untitled"}]]` }, { edit: false });
+      } else if (item.kind === "image") {
+        try {
+          status.textContent = "Adding image…";
+          const { id } = await call("notes.attachment.put", { data: await encodeImage(item.file) });
+          await addCard("image", spot, { title: item.title || "Image", image: id }, { edit: false });
+        } catch (error) { status.textContent = errorText(error); }
+      } else if (item.kind === "unsupported") status.textContent = "Drop pictures, links, tabs, notes or text on a board.";
+    }
+  }
+  const boardFocused = () => wrap.isConnected && !wrap.hidden && !document.activeElement?.closest?.("input, textarea, select, form, [contenteditable='true']")
+    && (wrap.contains(document.activeElement) || document.activeElement === document.body);
+  document.addEventListener("paste", event => {
+    if (!boardFocused()) return;
+    event.preventDefault();
+    bringCards(readTransfer(event.clipboardData), lastPoint);
+  });
+  wrap.addEventListener("dragover", event => {
+    if (![...event.dataTransfer.types].some(type => ["Files", "text/uri-list", "text/x-moz-url", "text/plain", "text/lima-note"].includes(type))) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    wrap.classList.add("dropping");
+  });
+  wrap.addEventListener("dragleave", event => { if (!wrap.contains(event.relatedTarget)) wrap.classList.remove("dropping"); });
+  wrap.addEventListener("drop", event => {
+    wrap.classList.remove("dropping");
+    const items = readTransfer(event.dataTransfer);
+    if (!items.length) return;
+    event.preventDefault();
+    wrap.focus({ preventScroll: true });
+    bringCards(items, toBoard(event));
+  });
+  wrap.addEventListener("dblclick", event => {
+    if (event.target.closest(".research-card, input, textarea, button")) return;
+    const link = event.target.closest(".research-link-hit");
+    if (link) return editLinkLabel(link.dataset.link, event);
+    // Double-click empty space for a note card there.
+    addCard("note", toBoard(event));
+  });
+  function setLink(id) {
+    selectedLink = id;
+    if (id) { selection.clear(); for (const other of surface.querySelectorAll(".research-card")) other.classList.remove("selected"); paintActions(); }
+    for (const line of svg.querySelectorAll(".research-link")) line.classList.toggle("selected", line.dataset.link === id);
+  }
+  wrap.addEventListener("pointerdown", event => {
+    const link = event.target.closest?.(".research-link-hit");
+    if (link) { wrap.focus({ preventScroll: true }); setLink(link.dataset.link); return; }
+    if (!event.target.closest(".research-card") && event.button === 0) {
+      closeCanvasMenu();
+      if (selection.size || selectedLink) { selection.clear(); setLink(null); draw(); }
+      wrap.focus({ preventScroll: true });
+    }
+  });
+  function removeLink(id) {
+    setLink(null);
+    call("notes.apply", { id: note.id, edits: [{ disconnect: { id } }], author: "user" }).then(next => { refresh(next); toast("Connector deleted", "ok", "check", { undo: () => history("notes.undo") }); })
+      .catch(error => { status.textContent = errorText(error); });
+  }
+  function removeCards(ids) {
+    if (!ids.length) return;
+    call("notes.apply", { id: note.id, edits: ids.map(id => ({ removeBlock: { id } })), author: "user" }).then(next => {
+      selection.clear();
+      refresh(next);
+      toast(ids.length === 1 ? "Card deleted" : `${ids.length} cards deleted`, "ok", "check", { undo: () => history("notes.undo") });
+    }).catch(error => { status.textContent = errorText(error); });
+  }
+  function editLinkLabel(id) {
+    const connection = note.connections.find(entry => entry.id === id);
+    const line = svg.querySelector(`.research-link[data-link="${CSS.escape(id)}"]`);
+    if (!connection || !line) return;
+    closeCanvasMenu();
+    const box = line.getBBox();
+    const field = el("input", { type: "text", class: "canvas-label-edit", maxlength: "80", placeholder: "Label", "aria-label": "Connector label",
+      style: { left: `${box.x + box.width / 2 - 70}px`, top: `${box.y + box.height / 2 - 16}px` } });
+    field.value = connection.label ?? "";
+    surface.append(field);
+    field.focus();
+    field.select();
+    let finished = false;
+    const done = commit => {
+      if (finished) return;
+      finished = true;
+      field.remove();
+      const label = field.value.trim();
+      if (commit && label !== (connection.label ?? "")) {
+        const next = { ...connection, label: label || undefined };
+        call("notes.apply", { id: note.id, edits: [{ updateConnection: { _0: next } }], author: "user" }).then(refresh).catch(error => { status.textContent = errorText(error); });
+      }
+      wrap.focus({ preventScroll: true });
+    };
+    field.addEventListener("blur", () => done(true));
+    field.addEventListener("keydown", event => { event.stopPropagation(); if (event.key === "Enter") { event.preventDefault(); done(true); } if (event.key === "Escape") { event.preventDefault(); done(false); } });
+  }
+  function boardMenu(event, at) {
+    const target = event.target.closest?.(".research-card");
+    const link = event.target.closest?.(".research-link-hit");
+    let items;
+    if (link) {
+      setLink(link.dataset.link);
+      items = [{ label: "Edit Label", key: "↩", run: () => editLinkLabel(link.dataset.link) }, "-", { label: "Delete Connector", key: "⌫", run: () => removeLink(link.dataset.link) }];
+    } else if (target) {
+      const id = target.dataset.id;
+      if (!selection.has(id)) { selection.clear(); selection.add(id); setLink(null); draw(); }
+      const block = note.blocks.find(entry => entry.id === id);
+      const card = block && parseCard(block);
+      const ids = [...selection];
+      items = [
+        card ? { label: "Edit Card", key: "↩", run: () => editCard(id) } : null,
+        card && ["task", "question"].includes(card.kind) ? { label: card.done ? "Mark Not Done" : "Mark Done", run: () => run("research.updateCard", { cardId: id, card: { ...card, proposed: undefined, done: !card.done } }) } : null,
+        card?.url ? { label: "Open Source", run: () => openSource(card.url, false) } : null,
+        card?.url ? { label: "Open in New Tab", run: () => bridge.openTab(card.url) } : null,
+        "-",
+        { label: "Connect to…", run: () => { connectFrom = id; status.textContent = "Click another card to connect"; } },
+        ids.length > 1 ? { label: "Compare", run: () => run("research.compare", { cardIds: ids }, "Added a comparison") } : null,
+        "-",
+        { label: ids.length > 1 ? `Delete ${ids.length} Cards` : "Delete Card", key: "⌫", run: () => removeCards(ids) },
+      ];
+    } else {
+      selection.clear(); setLink(null); draw();
+      items = [
+        ...CARD_KINDS.filter(([kind]) => !["image", "file"].includes(kind)).map(([kind, label]) => ({ label: `${label} Card`, run: () => addCard(kind, at) })),
+        "-",
+        { label: "Arrange in Columns", run: arrange },
+        { label: "Fit", run: fit },
+      ];
+    }
+    showCanvasMenu(items, { x: event.clientX, y: event.clientY }, { label: "Research board", restore: wrap });
+  }
+  wrap.addEventListener("contextmenu", event => {
+    if (event.target.closest("input, textarea, select, form")) return;
+    event.preventDefault();
+    boardMenu(event, toBoard(event));
+  });
+  /** Dragging from a card's edge dot: a line follows, and letting go on another card connects them. */
+  function dragConnect(event, from) {
+    event.stopPropagation();
+    event.preventDefault();
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    line.setAttribute("class", "research-link pending");
+    const [x1, y1] = [from.x + from.width, from.y + from.height / 2];
+    for (const [name, value] of Object.entries({ x1, y1, x2: x1, y2: y1 })) line.setAttribute(name, value);
+    svg.append(line);
+    const handle = event.target;
+    handle.setPointerCapture(event.pointerId);
+    const targetAt = e => document.elementsFromPoint(e.clientX, e.clientY).map(node => node.closest?.(".research-card")).find(node => node && node.dataset.id !== from.id);
+    let hover = null;
+    const step = e => {
+      const at = toBoard(e);
+      line.setAttribute("x2", at.x); line.setAttribute("y2", at.y);
+      const over = targetAt(e) ?? null;
+      if (over !== hover) { hover?.classList.remove("connect-target"); hover = over; hover?.classList.add("connect-target"); }
+    };
+    const end = e => {
+      handle.removeEventListener("pointermove", step);
+      line.remove();
+      hover?.classList.remove("connect-target");
+      const to = e.type === "pointerup" ? targetAt(e) : null;
+      if (to) run("research.connect", { from: from.id, to: to.dataset.id }, "Connected");
+    };
+    handle.addEventListener("pointermove", step);
+    handle.addEventListener("pointerup", end, { once: true });
+    handle.addEventListener("pointercancel", end, { once: true });
   }
   function arrange() { run("research.arrange", {}, "Arranged"); }
   function setZoom(value) {
@@ -1880,10 +2066,17 @@ async function renderResearch(app, note) {
       const forward = x2 >= x1;
       const [sx, ex] = forward ? [x1, x2] : [a.x + a.width / 2, b.x + b.width / 2];
       const [sy, ey] = forward ? [y1, y2] : [a.y + a.height, b.y];
-      line.setAttribute("d", forward ? `M${sx},${sy} C${sx + 40},${sy} ${ex - 40},${ey} ${ex},${ey}` : `M${sx},${sy} L${ex},${ey}`);
-      line.setAttribute("class", "research-link");
+      const d = forward ? `M${sx},${sy} C${sx + 40},${sy} ${ex - 40},${ey} ${ex},${ey}` : `M${sx},${sy} L${ex},${ey}`;
+      line.setAttribute("d", d);
+      line.setAttribute("class", `research-link${connection.id === selectedLink ? " selected" : ""}`);
+      line.dataset.link = connection.id;
       styleConnector(line, connection);
-      svg.append(line);
+      // A wide, invisible path under the line, so a connector is easy to click.
+      const hit = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      hit.setAttribute("d", d);
+      hit.setAttribute("class", "research-link-hit");
+      hit.dataset.link = connection.id;
+      svg.append(hit, line);
       if (connection.label) {
         const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
         text.setAttribute("x", (sx + ex) / 2); text.setAttribute("y", (sy + ey) / 2 - 6);
@@ -1980,9 +2173,13 @@ async function renderResearch(app, note) {
       node.append(...blockContent(block));
     }
     const handle = el("div", { class: "resize" });
-    node.append(handle);
+    const connector = el("div", { class: "connect-handle", "data-side": "e", title: "Drag to another card to connect", "aria-hidden": "true",
+      onpointerdown: event => { if (event.button === 0) dragConnect(event, block); } });
+    node.append(handle, connector);
     node.addEventListener("pointerdown", event => {
-      if (event.button !== 0 || event.target.closest("button, input, a, select, textarea, .research-edit")) return;
+      if (event.button !== 0 || event.target.closest("button, input, a, select, textarea, .research-edit, .connect-handle")) return;
+      closeCanvasMenu();
+      if (selectedLink) setLink(null);
       if (connectFrom && connectFrom !== block.id) {
         run("research.connect", { from: connectFrom, to: block.id }, "Connected");
         connectFrom = null;
@@ -2077,10 +2274,15 @@ async function renderResearch(app, note) {
     if (event.target.closest("input, textarea, select, form")) return;
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") { event.preventDefault(); history(event.shiftKey ? "notes.redo" : "notes.undo"); }
     else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "a") { event.preventDefault(); for (const { block } of cards()) selection.add(block.id); draw(); }
-    else if ((event.key === "Backspace" || event.key === "Delete") && selection.size) {
+    else if ((event.key === "Backspace" || event.key === "Delete") && selectedLink) { event.preventDefault(); removeLink(selectedLink); }
+    else if ((event.key === "Backspace" || event.key === "Delete") && selection.size) { event.preventDefault(); removeCards([...selection]); }
+    else if (event.key === "Enter" && selectedLink) { event.preventDefault(); editLinkLabel(selectedLink); }
+    else if ((event.shiftKey && event.key === "F10") || event.key === "ContextMenu") {
       event.preventDefault();
-      call("notes.apply", { id: note.id, edits: [...selection].map(id => ({ removeBlock: { id } })), author: "user" }).then(next => { selection.clear(); refresh(next); });
-    } else if (event.key === "Escape" && selection.size) { selection.clear(); draw(); }
+      const target = selection.size ? surface.querySelector(`[data-id="${CSS.escape([...selection][0])}"]`) : null;
+      const rect = (target ?? wrap).getBoundingClientRect();
+      boardMenu({ target: target ?? wrap, clientX: rect.left + Math.min(rect.width / 2, 200), clientY: rect.top + Math.min(rect.height / 2, 120) }, lastPoint ?? { x: 48, y: 48 });
+    } else if (event.key === "Escape" && (selection.size || selectedLink)) { selection.clear(); setLink(null); draw(); }
   });
   const saveTitle = debounce(() => call("notes.apply", { id: note.id, edits: [{ setTitle: { _0: title.value || "Research" } }], author: "user" }).then(next => { note = next; }), 500);
   title.addEventListener("input", saveTitle);
@@ -2093,8 +2295,10 @@ async function renderResearch(app, note) {
       if (view === "document") setView("document");
     }
   });
-  window.addEventListener("pagehide", unsubscribe, { once: true });
+  window.addEventListener("pagehide", () => { unsubscribe(); closeCanvasMenu(); }, { once: true });
   draw();
+  /* For tests: the board as it stands. */
+  window.limaResearch = { note: () => note, selection: () => [...selection], selectedLink: () => selectedLink };
 }
 
 

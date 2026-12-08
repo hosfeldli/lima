@@ -2882,6 +2882,60 @@ body.note-focus .pm-note > .focus-current { opacity: 1; }
 .canvas-drawing path { fill: none; stroke: var(--ink); stroke-linecap: round; stroke-linejoin: round; }
 .canvas-edit { width: 100%; height: 100%; resize: none; border: 0; background: transparent; font: inherit; color: inherit; outline: none; padding: 0; }
 .canvas-zoom { min-width: 52px; font-variant-numeric: tabular-nums; }
+/* By hand: an empty board says how to start; dots on a block's edges drag
+ * out connectors; connectors take a click; drops glow while they're over. */
+.canvas-empty { position: absolute; inset: 0; display: grid; place-content: center; gap: 4px; text-align: center; pointer-events: none; color: var(--ink-3); font-size: var(--t-sm); }
+.canvas-empty strong { color: var(--ink-2); font-size: 15px; font-weight: 600; }
+.canvas-empty[hidden] { display: none; }
+.canvas-placeholder { color: var(--ink-3); font-weight: 400; pointer-events: none; }
+.block.code .canvas-code { margin: 0; font: inherit; white-space: pre; }
+.block.editing { overflow: visible; }
+.connect-handle { position: absolute; z-index: 2; width: 10px; height: 10px; border-radius: 50%; background: var(--paper); border: 1.5px solid var(--action);
+  opacity: 0; transition: opacity var(--lima-motion-open, 140ms) var(--lima-ease, ease), scale var(--lima-motion-open, 140ms) var(--lima-ease, ease); cursor: crosshair; }
+.connect-handle[data-side="n"] { top: -6px; left: calc(50% - 5px); }
+.connect-handle[data-side="s"] { bottom: -6px; left: calc(50% - 5px); }
+.connect-handle[data-side="e"] { right: -6px; top: calc(50% - 5px); }
+.connect-handle[data-side="w"] { left: -6px; top: calc(50% - 5px); }
+.block:is(:hover, .selected):not(.editing) > .connect-handle, .canvas-board.connecting .block > .connect-handle { opacity: 1; }
+.connect-handle:hover { scale: 1.3; background: var(--action); }
+.block:has(> .connect-handle):not(.frame) { overflow: clip; overflow-clip-margin: 8px; }
+.block.connect-target { outline: 2px solid var(--action); outline-offset: 2px; }
+.canvas-link-hit, .research-link-hit { stroke: transparent; stroke-width: 14; fill: none; pointer-events: stroke; cursor: pointer; }
+.canvas-link-label { pointer-events: auto; cursor: pointer; }
+.canvas-link.selected, .research-link.selected { stroke: var(--action); stroke-opacity: 1; stroke-width: 2.4; }
+.canvas-label-edit { position: absolute; z-index: 60; width: 140px; height: 28px; padding: 0 8px; border: 1px solid var(--action); border-radius: var(--lima-radius, 8px);
+  background: var(--paper); color: var(--ink); font: 12px var(--font); text-align: center; }
+:is(.canvas-board, .research-wrap).dropping { box-shadow: inset 0 0 0 2px var(--action); }
+.canvas-menu { position: fixed; top: auto; z-index: 200; min-width: 220px; max-height: calc(100vh - 16px); overflow-y: auto; }
+.canvas-menu-heading { padding: 6px 9px 2px; color: var(--ink-3); font: 600 11px/1.2 var(--font); }
+.canvas-menu-check { color: var(--ink-2); font-size: 12px; }
+.canvas-menu-row { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 9px 6px 34px; }
+.canvas-menu-chip { min-width: 26px; height: 24px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--ink); font: 600 12px/1 var(--font); }
+.canvas-menu-chip:is(:hover, :focus-visible) { background: var(--panel); outline: none; border-color: var(--ink-3); }
+.canvas-menu-chip[aria-checked="true"] { border-color: var(--action); box-shadow: 0 0 0 1px var(--action); }
+.canvas-menu-chip.swatch { min-width: 18px; width: 18px; height: 18px; padding: 0; border-radius: 50%; background: var(--fill); border-color: var(--ink-c); }
+.canvas-menu-chip.swatch[data-color="grey"] { --fill: var(--canvas-grey); --ink-c: var(--canvas-grey-ink); }
+.canvas-menu-chip.swatch[data-color="red"] { --fill: var(--canvas-red); --ink-c: var(--canvas-red-ink); }
+.canvas-menu-chip.swatch[data-color="orange"] { --fill: var(--canvas-orange); --ink-c: var(--canvas-orange-ink); }
+.canvas-menu-chip.swatch[data-color="yellow"] { --fill: var(--canvas-yellow); --ink-c: var(--canvas-yellow-ink); }
+.canvas-menu-chip.swatch[data-color="green"] { --fill: var(--canvas-green); --ink-c: var(--canvas-green-ink); }
+.canvas-menu-chip.swatch[data-color="teal"] { --fill: var(--canvas-teal); --ink-c: var(--canvas-teal-ink); }
+.canvas-menu-chip.swatch[data-color="blue"] { --fill: var(--canvas-blue); --ink-c: var(--canvas-blue-ink); }
+.canvas-menu-chip.swatch[data-color="purple"] { --fill: var(--canvas-purple); --ink-c: var(--canvas-purple-ink); }
+.canvas-menu-chip.swatch[data-color="pink"] { --fill: var(--canvas-pink); --ink-c: var(--canvas-pink-ink); }
+.canvas-menu-chip.swatch[data-color="lime"] { --fill: var(--canvas-lime); --ink-c: var(--canvas-lime-ink); }
+.canvas-menu-button[aria-expanded="true"] { background: var(--panel); }
+.canvas-note-picker { position: fixed; z-index: 200; top: 120px; left: 50%; translate: -50% 0; width: min(360px, calc(100vw - 32px)); display: grid; gap: 6px; padding: 8px;
+  border: 1px solid var(--line); border-radius: var(--lima-panel-radius, 14px); background: var(--paper); box-shadow: var(--shadow-2, var(--shadow-1)); }
+.canvas-note-search { height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--lima-radius, 8px); background: var(--paper); color: var(--ink); font: var(--t-sm) var(--font); }
+.canvas-note-results { display: grid; }
+.research-card > .connect-handle { right: -6px; }
+.research-card:is(:hover, .selected) > .connect-handle { opacity: 1; }
+.research-link.pending { stroke-dasharray: 5 4; stroke: var(--action); stroke-opacity: .8; fill: none; }
+.research-wrap .canvas-svg { pointer-events: none; }
+.toast .toast-undo { margin-left: auto; padding: 2px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--lima-signal); font: 600 var(--t-sm)/1.2 var(--font); }
+.toast .toast-undo:hover { background: color-mix(in srgb, var(--paper) 14%, transparent); }
+@media (prefers-reduced-motion: reduce) { .connect-handle { transition: none; } }
 .canvas-print-sheet { display: none; }
 @media print {
   body.printing-canvas > :not(.canvas-print-sheet) { display: none !important; }
