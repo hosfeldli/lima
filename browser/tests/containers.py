@@ -14,7 +14,9 @@ signed in to it as a different person, side by side, and the check proves:
   reopened (call protection);
 - Cleanup doesn't count the same page in two containers as a duplicate,
   and Forget on Close clears only the container whose last tab closed;
-- Clear Container Data and Delete Container (with Undo) do what they say;
+- Clear Container Data clears one container; Delete Container's Undo brings
+  it back signed in while its toast is up, and once the toast closes (or at
+  the next launch, if Lima quit first) its identity and cookies are gone;
 - after a restart the folders are still containers and their tabs still run
   in them, signed in.
 
@@ -336,19 +338,73 @@ const [origin, done] = [arguments[0], arguments[arguments.length - 1]];
   out.cleared = [alice.id, bob.id].map(id => Services.cookies.getCookiesFromHost(host, { userContextId: id }).length);
   out.bobProbe = await probe(origin, bob.id);
 
-  // Delete Container: asks, then closes its tabs; Undo brings it back.
-  LimaContainers.confirmDelete(window, bob.folder);
-  out.ask = toasts().find(text => text.startsWith("Delete Bob")) ?? null;
-  const ask = [...document.querySelectorAll("#lima-toasts .lima-toast")].find(node => node.textContent.includes("Delete Bob"));
-  [...ask.querySelectorAll(".lima-toast-actions button")].find(button => button.textContent === "Delete").click();
-  await until(() => !document.getElementById(bob.folder.id) || toasts().some(text => text.startsWith("Couldn't")), 30000);
-  out.deleted = { folder: !!document.getElementById(bob.folder.id), listed: LimaContainers.list(window).map(item => item.name),
-    toast: await until(() => toasts().find(text => text.startsWith("Bob deleted"))), toasts: toasts() };
-  [...document.querySelectorAll("#lima-toasts .lima-toast")].find(node => node.textContent.includes("Bob deleted"))?.querySelector(".lima-toast-undo")?.click();
+  // Bob signs in again, so there's something for Delete to take.
+  const relogin = await load(origin + "/login?as=bob", bob.id);
+  await titled(relogin, "Signed in");
+  gBrowser.removeTab(relogin);
+  const toastNode = text => [...document.querySelectorAll("#lima-toasts .lima-toast")].find(node => node.textContent.includes(text));
+  const cookieOf = id => Services.cookies.getCookiesFromHost(host, { userContextId: id }).length;
+  const { DELETING_PREF } = ChromeUtils.importESModule("resource://lima/LimaContainers.sys.mjs");
+  const pending = () => JSON.parse(Services.prefs.getStringPref(DELETING_PREF, "[]"));
+  const deleteVia = async folder => {
+    LimaContainers.confirmDelete(window, folder);
+    const ask = toastNode(`Delete ${folder.label}`);
+    const text = ask?.textContent ?? null;
+    const buttons = [...ask?.querySelectorAll(".lima-toast-actions button") ?? []].map(button => button.textContent);
+    [...ask.querySelectorAll(".lima-toast-actions button")].find(button => button.textContent === "Delete Container").click();
+    await until(() => !document.getElementById(folder.id) || toasts().some(item => item.startsWith("Couldn't")), 30000);
+    return { text, buttons };
+  };
+
+  // Delete Container: asks once, closes its tabs; Undo while the toast is up
+  // brings it back, still signed in.
+  const bobFolderId = bob.folder.id;
+  out.ask = await deleteVia(bob.folder);
+  out.deleted = { folder: !!document.getElementById(bobFolderId), listed: LimaContainers.list(window).map(item => item.name),
+    toast: await until(() => toasts().find(text => text.startsWith("Bob deleted"))), pending: pending(), identity: !!ContextualIdentityService.getPublicIdentityFromId(bob.id) };
+  toastNode("Bob deleted")?.querySelector(".lima-toast-undo")?.click();
   await until(() => LimaContainers.list(window).some(item => item.name === "Bob"));
+  await wait(500);
   const restored = LimaContainers.list(window).find(item => item.name === "Bob");
-  out.undone = restored ? { id: restored.id, tabs: [...restored.folder.tabs].filter(tab => !tab.hasAttribute("zen-empty-tab")).map(ctx) } : null;
+  out.undone = restored ? { id: restored.id, tabs: [...restored.folder.tabs].filter(tab => !tab.hasAttribute("zen-empty-tab")).map(ctx),
+    cookie: cookieOf(bob.id), pending: pending(), identity: !!ContextualIdentityService.getPublicIdentityFromId(bob.id) } : null;
+
+  // Again, and this time the toast closes: the data and identity go.
+  if (restored) {
+    await deleteVia(restored.folder);
+    await until(() => toastNode("Bob deleted"));
+    toastNode("Bob deleted")?.querySelector(".lima-toast-close")?.click();
+    await until(() => !ContextualIdentityService.getPublicIdentityFromId(bob.id) && !cookieOf(bob.id) && !pending().length, 15000);
+    out.expired = { identity: !!ContextualIdentityService.getPublicIdentityFromId(bob.id), cookie: cookieOf(bob.id), pending: pending() };
+  }
+
+  // Carol is deleted and Lima quits with her toast still up.
+  const carol = LimaContainers.create(window, { label: "Carol", rename: false });
+  const carolId = LimaContainers.containerOfFolder(carol);
+  const signin = await load(origin + "/login?as=carol", carolId);
+  await titled(signin, "Signed in");
+  // (A sign-in page is kept open as "signing in right now", so her tab is another page.)
+  gBrowser.removeTab(signin);
+  carol.addTabs([await load(origin + "/whoami", carolId)]);
+  await wait(500);
+  await deleteVia(carol);
+  out.carol = { id: carolId, cookie: cookieOf(carolId), pending: pending(), identity: !!ContextualIdentityService.getPublicIdentityFromId(carolId) };
   return out;
+})().then(done, error => done({ error: `${error}\n${error.stack}` }));
+"""
+
+NEXT_LAUNCH = COMMON + r"""
+const [origin, id, done] = [arguments[0], arguments[1], arguments[arguments.length - 1]];
+(async () => {
+  await until(() => window.limaAttached, 30000);
+  await gZenWorkspaces.promiseInitialized;
+  const { DELETING_PREF } = ChromeUtils.importESModule("resource://lima/LimaContainers.sys.mjs");
+  const host = new URL(origin).hostname;
+  const state = () => ({ identity: !!ContextualIdentityService.getPublicIdentityFromId(id),
+    cookie: Services.cookies.getCookiesFromHost(host, { userContextId: id }).length,
+    pending: JSON.parse(Services.prefs.getStringPref(DELETING_PREF, "[]")) });
+  await until(() => { const now = state(); return !now.identity && !now.cookie && !now.pending.length; }, 20000);
+  return { ...state(), listed: LimaContainers.list(window).map(item => item.name) };
 })().then(done, error => done({ error: `${error}\n${error.stack}` }));
 """
 
@@ -470,10 +526,29 @@ def main(app, shots=None):
             check(after, problems, after["cleared"][0] >= 1 and after["cleared"][1] == 0 and after["bobProbe"] and not after["bobProbe"]["cookie"]
                   and after["bobProbe"]["local"] is None and after["bobProbe"]["auth"] == 401,
                   "Clear Container Data should clear Bob's cookies, storage and sign-in, and keep Alice's")
-            check(after, problems, after["ask"] and not after["deleted"]["folder"] and "Bob" not in after["deleted"]["listed"] and after["deleted"]["toast"],
-                  "Delete Container should ask, then remove the container and its tabs")
-            check(after, problems, after["undone"] and after["undone"]["id"] == made["b"] and after["undone"]["tabs"] and all(id == made["b"] for id in after["undone"]["tabs"]),
-                  "Undo should bring the container back with its tabs in it")
+            ask, deleted = after["ask"], after["deleted"]
+            check(after, problems, ask["buttons"] == ["Delete Container", "Cancel"] and "sign-ins" in (ask["text"] or ""),
+                  "Delete Container should ask once, saying its sign-ins and data go too")
+            check(after, problems, not deleted["folder"] and "Bob" not in deleted["listed"] and deleted["toast"]
+                  and deleted["pending"] == [made["b"]] and deleted["identity"],
+                  "Delete should close the container's tabs at once and keep its identity, pending, while Undo is offered")
+            undone = after["undone"]
+            check(after, problems, undone and undone["id"] == made["b"] and undone["tabs"] and all(id == made["b"] for id in undone["tabs"])
+                  and undone["cookie"] >= 1 and undone["identity"] and not undone["pending"],
+                  "Undo should bring the container back with its tabs, still signed in")
+            check(after, problems, after.get("expired") == {"identity": False, "cookie": 0, "pending": []},
+                  "once the Undo toast closes, the container's identity and cookies should be gone")
+            carol = after["carol"]
+            check(after, problems, carol["pending"] == [carol["id"]] and carol["identity"] and carol["cookie"] >= 1,
+                  "a container deleted just before quitting should wait, pending, with its data")
+
+            # Quit inside Carol's Undo window: the next launch clears her.
+            lima.quit()
+            lima.start()
+            last = run_script(lima.send, "chrome", NEXT_LAUNCH, [origin, carol["id"]])
+            print(json.dumps(last, indent=1))
+            check(last, problems, last == {"identity": False, "cookie": 0, "pending": [], "listed": ["Alice"]},
+                  "after a quit inside the Undo window, the next launch should remove the container and its data")
             if problems:
                 raise RuntimeError("\n".join(problems))
             print("Containers kept cookies, storage, cache and sign-ins apart, kept popups and restored tabs in their container, and respected calls, Cleanup and Forget on Close.")

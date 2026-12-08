@@ -11,8 +11,9 @@
  *    address (a page can't change containers in place), with Undo. A tab in
  *    a call is never reopened.
  *  - Its menu: New Tab in Container, Rename, Change Icon, Container Color,
- *    Clear Container Data…, Close Tabs, Delete Container… (which asks, and
- *    offers to clear its data too). Links and tabs have Open in Container ▸.
+ *    Clear Container Data…, Close Tabs, Delete Container… (which asks; its
+ *    sign-ins, data and identity go once Undo is no longer offered, or at
+ *    the next launch). Links and tabs have Open in Container ▸.
  *  - The folder ↔ container map is a pref (folder ids are kept across
  *    restarts); the tabs' containers are restored by Firefox's session store.
  *
@@ -36,6 +37,9 @@ ChromeUtils.defineESModuleGetters(lazy, {
 });
 
 export const CONTAINERS_PREF = "lima.containers";
+/** Deleted containers whose Undo window hasn't closed yet (their ids). */
+export const DELETING_PREF = "lima.containers.deleting";
+let swept = false;
 const MENU_ICON = name => `resource://lima-ui/icons/menu/${name}.svg`;
 const system = () => Services.scriptSecurityManager.getSystemPrincipal();
 const plural = (count, noun = "tab") => `${count} ${noun}${count === 1 ? "" : "s"}`;
@@ -342,22 +346,46 @@ export const LimaContainers = {
     toast?.querySelector(".lima-toast-actions button")?.classList.add("lima-toast-primary");
   },
 
-  /** Delete Container…: asks, offering to clear its data too. Its tabs close
-   * and the folder goes; Undo brings them back in the same container (its
-   * sign-ins too, unless you cleared them). */
+  /** Delete Container…: asks once. Its tabs close and the folder goes at
+   * once; its cookies, sign-ins and site data go, with the identity, when
+   * Undo is no longer offered (see remove). */
   async confirmDelete(win, folder) {
-    const id = this.containerOfFolder(folder);
     const name = String(folder.label);
     const count = [...folder.tabs ?? []].filter(tab => !tab.hasAttribute("zen-empty-tab")).length;
     const toast = lazy.showToast(win, { title: `Delete ${name}?`,
-      detail: `${count ? `${plural(count)} close. ` : ""}Clear its cookies and sign-ins too?`, tone: "ask",
-      actions: [["Delete and Clear Data", () => this.remove(win, folder, { clear: true })],
-        ["Delete", () => this.remove(win, folder, { clear: false })], ["Cancel", () => {}]], onError: failure(win) });
+      detail: `${count ? `${plural(count)} close, and its` : "Its"} cookies, sign-ins and site data go too`, tone: "ask",
+      actions: [["Delete Container", () => this.remove(win, folder)], ["Cancel", () => {}]], onError: failure(win) });
     toast?.querySelector(".lima-toast-actions button")?.classList.add("lima-toast-primary");
     return toast;
   },
 
-  async remove(win, folder, { clear = false } = {}) {
+  /** Containers deleted but still undoable, saved so a quit or crash inside
+   * the Undo window still clears them at the next launch. */
+  pendingDeletes() {
+    try { return [...new Set(JSON.parse(Services.prefs.getStringPref(DELETING_PREF, "[]")))].filter(id => Number.isInteger(id) && id > 0); } catch { return []; }
+  },
+  setPending(id, on) {
+    const ids = new Set(this.pendingDeletes());
+    if (on) ids.add(id); else ids.delete(id);
+    if (ids.size) Services.prefs.setStringPref(DELETING_PREF, JSON.stringify([...ids]));
+    else Services.prefs.clearUserPref(DELETING_PREF);
+  },
+
+  /** The end of a deleted container: its data cleared and its identity
+   * removed, unless Undo brought it back. A tab still open in it (one in a
+   * call stays) keeps running until you close it, without its sign-ins. */
+  async finalize(id) {
+    if (Object.values(saved()).includes(id)) { this.setPending(id, false); return; }
+    for (const win of windows()) {
+      const left = LimaZen.allTabs(win).filter(tab => contextOf(tab) === id && !tab.closing && !callProtection(tab));
+      if (left.length) win.gBrowser.removeTabs(left, { animate: false });
+    }
+    await this.clearData(id);
+    try { lazy.ContextualIdentityService.remove(id); } catch (error) { log(`remove ${id}: ${error}`); }
+    this.setPending(id, false);
+  },
+
+  async remove(win, folder) {
     const map = saved();
     const id = map[folder.id];
     const name = String(folder.label);
@@ -391,14 +419,31 @@ export const LimaContainers = {
         undo: done.id && done.closed ? () => lazy.LimaTabCleanup.undo(win, done.id) : null });
       return done;
     }
-    if (clear) await this.clearData(id);
     for (const other of windows()) this.paintAll(other);
-    lazy.showToast(win, { title: `${name} deleted`, detail: [done.closed && plural(done.closed), clear && "data cleared"].filter(Boolean).join(" · "),
-      undo: done.id ? async () => {
-        await lazy.LimaTabCleanup.undo(win, done.id);
-        if (identity(id)) save({ ...saved(), [folderId]: id });
+    // Undo works while the toast is up; when it goes (or this window
+    // closes), the data and identity go too. Saved first, for a quit.
+    this.setPending(id, true);
+    let state = "waiting";
+    const end = () => {
+      if (state !== "waiting") return;
+      state = "gone";
+      this.finalize(id).catch(error => log(`finalize ${id}: ${error}`));
+    };
+    const toast = lazy.showToast(win, { title: `${name} deleted`,
+      detail: [done.closed && plural(done.closed), "its sign-ins and data go when this closes"].filter(Boolean).join(" · "),
+      undo: async () => {
+        if (state === "gone") throw new Error(`${name}'s sign-ins and data are already gone.`);
+        state = "undone";
+        this.setPending(id, false);
+        if (done.id) await lazy.LimaTabCleanup.undo(win, done.id);
+        save({ ...saved(), [folderId]: id });
         for (const other of windows()) this.paintAll(other);
-      } : null });
+      }, onError: failure(win) });
+    // Undo's click closes the toast first, so the end waits a turn for it.
+    if (toast) toast.limaClosed = () => win.setTimeout(end, 0);
+    else end();
+    // Closing this window ends Undo too; quitting leaves it to the next launch.
+    win.addEventListener("unload", () => { if (windows().some(other => other !== win)) end(); }, { once: true });
     return done;
   },
 
@@ -505,6 +550,11 @@ export const LimaContainers = {
     const tabs = win.gBrowser.tabContainer;
     let ready = false;
     Promise.all([LimaZen.ready(win), lazy.SessionStore.promiseAllWindowsRestored]).then(() => {
+      // Containers deleted just before Lima last quit: their Undo has ended.
+      if (!swept) {
+        swept = true;
+        for (const id of this.pendingDeletes()) this.finalize(id).catch(error => log(`finalize ${id}: ${error}`));
+      }
       this.paintAll(win);
       // Restored tabs settle into their folders first.
       win.setTimeout(() => { ready = true; this.paintAll(win); }, 1000);
