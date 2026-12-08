@@ -60,8 +60,13 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
   let watched = null;
   let lastBeat = -Infinity;
   // What each tab last said about its song: true (its beats are known), false
-  // (they can't be). A pause doesn't forget it, so playing again starts on the beat.
-  const known = new WeakMap();
+  // (they can't be), for the page it's on. A pause doesn't forget it, so playing
+  // again starts on the beat; another page starts over.
+  const answers = new WeakMap();
+  const known = browser => {
+    const entry = browser && answers.get(browser);
+    return entry && entry.page === browser.currentURI?.spec ? entry.value : null;
+  };
   let lastJump = 0;
   let layer = null;
   let mode = null;
@@ -290,8 +295,8 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
     },
     status({ readable: value, pulse: heard, intensity }, context) {
       frames.set(context?.id ?? 0, { at: Date.now(), value });
-      if (value !== null && watched) known.set(watched, readable() ?? value);
-      if (known.get(watched) !== true) pulse = trackPulse(state().bpm);
+      if (value !== null && watched) answers.set(watched, { page: watched.currentURI?.spec, value: readable() ?? value });
+      if (known(watched) !== true) pulse = trackPulse(state().bpm);
       else if (Date.now() - lastBeat > HEARD_MS) {
         // A quiet stretch: no notes, and the song's tempo and energy there.
         pulse = { bpm: heard.heard ? heard.bpm : DEFAULT_BPM, energy: Number(intensity) || 0, heard: false };
@@ -318,7 +323,7 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
     if (!browser) pulse = trackPulse(current.bpm);
     // The song's own beats only once the tab knows them; until then, and for
     // a song it can't read (an element it can't find, a stream, DRM), the tempo.
-    const following = !browser || known.get(browser) !== true ? "tempo" : "beat";
+    const following = !browser || known(browser) !== true ? "tempo" : "beat";
     setMode(running ? following : null);
     music.toggleAttribute("data-wild", running && plan().wild);
     if (running && following === "tempo") startMetronome();
