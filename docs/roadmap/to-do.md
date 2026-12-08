@@ -189,7 +189,7 @@ Items:
 - [ ] Toolbar blend: no blur, the page's colour carried into the toolbar and following as you scroll.
 - [ ] The DJ button doesn't take focus.
 - [ ] Music notes follow the actual music on every site (YouTube too, not a timer), Spotify included, and travel much less far up.
-- [ ] Notes and canvases are simple and direct to use by hand: everything an AI app can do, a person can do easily.
+- [x] Notes and canvases are simple and direct to use by hand: everything an AI app can do, a person can do easily. (Parity table in docs/architecture/notes-canvas-parity.md; double-click to write, paste and drop, edge dots to connect, right-click menus with colour, shape, text and stacking, Insert and Arrange menus, ⌘C/X/V/D, ⌘[ ⌘], Undo; research boards with New Board, drop and connect; a person's Arrange and Bring to Front share the MCP tools' code; `canvas_hands.py`. Needs a person: real tab drags, pinch, Finder pictures.)
 - [ ] Containers: create one like a folder; its tabs keep their own cookies, cache and logins, so you can sign in with different accounts.
 - [ ] The toolbar's settings opens Lima's Settings; every Firefox and Zen setting is in Lima's Settings.
 - [ ] No bookmark or Library shortcuts open Firefox's windows.
