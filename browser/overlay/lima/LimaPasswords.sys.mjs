@@ -1,5 +1,6 @@
 /* Apple Passwords: the passwords and passkeys saved on this Mac (iCloud
- * Keychain) fill in Lima through Apple's own iCloud Passwords add-on.
+ * Keychain) fill in Lima through Apple's own iCloud Passwords add-on. Lima
+ * itself never reads or writes the Keychain: the add-on and Apple's helper do.
  * macOS registers its Passwords helper for Firefox-family browsers in
  * /Library/Application Support/Mozilla/NativeMessagingHosts, so the add-on
  * talks to it directly; nothing passes through Lima.

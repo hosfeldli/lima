@@ -57,7 +57,7 @@ final class FakeAuthServer: @unchecked Sendable {
 
 private func connections(_ server: FakeAuthServer, tokens: MemoryTokenStore) async throws -> (MCPConnections, String, URL) {
     let (runtime, dir) = try await openRuntime()
-    let actor = MCPConnections(store: runtime.store, tokens: tokens, fetch: { try await server.fetch($0) })
+    let actor = MCPConnections(store: runtime.store, secrets: runtime.secrets, tokens: tokens, fetch: { try await server.fetch($0) })
     let id = "remote"
     try await runtime.store.put(MCPConnection(id: id, name: "Remote", endpoint: URL(string: "https://mcp.example/mcp"), executable: nil,
                                               arguments: nil, authenticated: false), collection: MCPConnections.collection, id: id)

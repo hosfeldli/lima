@@ -84,6 +84,8 @@ public final class Runtime: @unchecked Sendable {
     let journal = OperationsJournal()
     /// Google through `gws`, run by Lima (GoogleCLI.swift).
     let googleCLI: GoogleCLI
+    /// Sign-ins and credentials: Lima's own sealed file, never the Keychain.
+    public let secrets: SecretStore
     /// Locked notes' key and the addresses notes mention (NotebookHandlers).
     let notebookState = NotebookState()
     /// Notes you chose to show in Spotlight (Spotlight.swift).
@@ -121,10 +123,26 @@ public final class Runtime: @unchecked Sendable {
         await search.setLearning(learning)
         // Lima no longer keeps usage statistics; earlier versions' counts go.
         try? await store.delete(collection: "settings", id: "usage")
-        return try await Runtime(paths: paths, store: store, notes: notes, search: search, learning: learning)
+        let secrets = SecretStore.standard(data: paths.data)
+        await moveSecrets(into: secrets, store: store)
+        return try await Runtime(paths: paths, store: store, notes: notes, search: search, learning: learning, secrets: secrets)
     }
 
-    private init(paths: RuntimePaths, store: EncryptedStore, notes: NotesService, search: SearchService, learning: LearningEngine) async throws {
+    /// Secrets earlier versions kept elsewhere move into the secrets store
+    /// once: the Keychain's (deleted there once they're safely moved) and,
+    /// for test profiles, Google tokens kept in the encrypted store. Test
+    /// and development profiles (`LIMA_KEY_FILE`) never look in your Keychain.
+    static func moveSecrets(into secrets: SecretStore, store: EncryptedStore,
+                            keychain: LegacySecretSource? = ProcessInfo.processInfo.environment["LIMA_KEY_FILE"] == nil ? LoginKeychain() : nil) async {
+        if let keychain { KeychainMigration.run(into: secrets, from: keychain) }
+        if let tokens = try? await store.get(String.self, collection: GoogleTokens.collection, id: GoogleTokens.account) {
+            if (try? secrets.get(GoogleTokens.secret)) == nil { try? secrets.set(tokens, for: GoogleTokens.secret) }
+            if (try? secrets.get(GoogleTokens.secret)) != nil { try? await store.delete(collection: GoogleTokens.collection, id: GoogleTokens.account) }
+        }
+    }
+
+    private init(paths: RuntimePaths, store: EncryptedStore, notes: NotesService, search: SearchService, learning: LearningEngine,
+                 secrets: SecretStore) async throws {
         self.paths = paths
         self.learning = learning
         self.store = store
@@ -133,7 +151,8 @@ public final class Runtime: @unchecked Sendable {
         self.capabilities = CapabilityRegistry()
         self.mcpAccess = MCPAccess(store: store)
         self.browsingTimeline = BrowsingTimeline(store: store, directory: paths.data.appendingPathComponent("rewind-thumbnails"))
-        self.googleCLI = GoogleCLI(data: paths.data)
+        self.secrets = secrets
+        self.googleCLI = GoogleCLI(data: paths.data, secrets: secrets)
 
         registerCore()
         registerBrowserCalls()

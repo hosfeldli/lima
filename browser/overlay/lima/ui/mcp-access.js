@@ -349,7 +349,7 @@ function olderConnections(connections) {
         event.target.disabled = false;
       } }, "Diagnose"),
       // Remote servers that offer OAuth: sign in once (OAuth 2.1 with PKCE);
-      // Lima keeps the tokens in the Keychain and refreshes them.
+      // Lima keeps the tokens in its own secrets store and refreshes them.
       connection.endpoint?.startsWith("https:") ? el("button", { class: "ghost", "data-oauth": connection.oauth ? "signed-in" : "", onclick: async event => {
         const button = event.target;
         button.disabled = true;

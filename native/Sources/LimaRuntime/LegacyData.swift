@@ -201,7 +201,7 @@ enum LegacyWorkspaces {
 /// `lima-host seed-legacy-fixture`: writes records shaped like Lima 5's into
 /// a test store, so packaged-browser tests can exercise the migrations. It
 /// needs the store's key file (`LIMA_KEY_FILE`), which only test and
-/// development profiles have; Lima's own store keeps its key in the Keychain.
+/// development profiles have; Lima's own store keeps its key sealed by the Secure Enclave.
 public enum LegacyFixture {
     public static func seed(data: URL, keyFile: URL, records: JSONValue) async throws {
         guard case .object(let collections) = records else { throw BridgeError(.badRequest, "expected { collection: [ { id, value } ] }") }

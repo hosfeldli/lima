@@ -24,46 +24,16 @@ public enum KeyProviderError: Error, CustomStringConvertible {
     }
 }
 
-/// Stores the 256-bit key in the login Keychain, readable only on this
-/// device after first unlock. Release builds signed with a stable identity
-/// keep Keychain access silent; ad-hoc dev builds may prompt after rebuilds.
-public struct KeychainKeyProvider: KeyProvider {
+/// Where Lima 5 and early Lima 6 kept the data key: the login Keychain.
+/// Lima no longer writes there. `DeviceKeyProvider` reads it once, seals it
+/// to the Secure Enclave and removes it (`existingKey`, `remove` below).
+public struct KeychainKeyProvider: Sendable {
     public let service: String
     public let account: String
 
     public init(service: String = "dev.lima.runtime", account: String = "data-encryption-key") {
         self.service = service
         self.account = account
-    }
-
-    public func loadOrCreateKey() throws -> SymmetricKey {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ]
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
-        if status == errSecSuccess, let data = item as? Data {
-            guard data.count == 32 else { throw KeyProviderError.corruptKey }
-            return SymmetricKey(data: data)
-        }
-        guard status == errSecItemNotFound else { throw KeyProviderError.keychain(status) }
-
-        let key = SymmetricKey(size: .bits256)
-        let add: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecAttrLabel as String: "Lima data encryption key",
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-            kSecValueData as String: key.withUnsafeBytes { Data($0) }
-        ]
-        let addStatus = SecItemAdd(add as CFDictionary, nil)
-        guard addStatus == errSecSuccess else { throw KeyProviderError.keychain(addStatus) }
-        return key
     }
 }
 

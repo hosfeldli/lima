@@ -2,6 +2,7 @@ import CryptoKit
 import Darwin
 import Foundation
 import LimaProtocol
+import LimaStorage
 import Security
 
 /// Signing in to a remote MCP server Lima already connects to (connections
@@ -20,8 +21,8 @@ import Security
 ///    PKCE verifier, `state` and the `resource` indicator (RFC 8707). The
 ///    answer comes back to a one-time listener on 127.0.0.1 (RFC 8252), open
 ///    only while you sign in (at most ten minutes).
-/// 4. **Tokens.** The code is exchanged for tokens, kept in the Keychain
-///    (never in Lima's store), and refreshed when they expire.
+/// 4. **Tokens.** The code is exchanged for tokens, kept in Lima's secrets
+///    store (a sealed file of its own, never the Keychain), and refreshed when they expire.
 enum MCPOAuth {
     typealias Fetch = @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse)
 
@@ -33,7 +34,7 @@ enum MCPOAuth {
         var scopes: [String]
     }
 
-    /// What the Keychain keeps for a signed-in connection.
+    /// What the secrets store keeps for a signed-in connection.
     struct Tokens: Codable, Sendable, Equatable {
         var accessToken: String
         var refreshToken: String?
@@ -241,45 +242,29 @@ enum MCPOAuth {
     }
 }
 
-/// Where signed-in connections' tokens live: the Keychain, beside the bearer
-/// tokens Lima already keeps there. Tests use memory.
+/// Where signed-in connections' tokens live: Lima's secrets store
+/// (`mcp.oauth/<id>`), beside the bearer tokens. Tests use memory.
 protocol MCPTokenStore: Sendable {
     func read(_ id: String) -> MCPOAuth.Tokens?
     func write(_ tokens: MCPOAuth.Tokens, id: String) throws
     func remove(_ id: String)
 }
 
-struct KeychainTokenStore: MCPTokenStore {
-    private static let service = "dev.lima.browser.mcp.oauth"
-
-    private func query(_ id: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Self.service, kSecAttrAccount as String: id]
-    }
+struct SecretTokenStore: MCPTokenStore {
+    static let prefix = "mcp.oauth/"
+    let secrets: SecretStore
 
     func read(_ id: String) -> MCPOAuth.Tokens? {
-        var options = query(id)
-        options[kSecReturnData as String] = true
-        options[kSecMatchLimit as String] = kSecMatchLimitOne
-        var value: CFTypeRef?
-        guard SecItemCopyMatching(options as CFDictionary, &value) == errSecSuccess, let data = value as? Data else { return nil }
+        guard let data = try? secrets.get(Self.prefix + id) else { return nil }
         return try? JSONDecoder().decode(MCPOAuth.Tokens.self, from: data)
     }
 
     func write(_ tokens: MCPOAuth.Tokens, id: String) throws {
-        let data = try JSONEncoder().encode(tokens)
-        var entry = query(id)
-        let update = [kSecValueData as String: data]
-        let status = SecItemUpdate(entry as CFDictionary, update as CFDictionary)
-        if status == errSecSuccess { return }
-        if status == errSecItemNotFound {
-            entry.merge(update) { _, new in new }
-            entry[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-            if SecItemAdd(entry as CFDictionary, nil) == errSecSuccess { return }
-        }
-        throw BridgeError(.notAuthorized, "Lima couldn't save your sign-in to the Keychain.")
+        do { try secrets.set(try JSONEncoder().encode(tokens), for: Self.prefix + id) }
+        catch { throw BridgeError(.internalError, "Lima couldn't save your sign-in.") }
     }
 
-    func remove(_ id: String) { SecItemDelete(query(id) as CFDictionary) }
+    func remove(_ id: String) { try? secrets.set(nil as Data?, for: Self.prefix + id) }
 }
 
 final class MemoryTokenStore: MCPTokenStore, @unchecked Sendable {
