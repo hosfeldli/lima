@@ -36,5 +36,11 @@ export function renderMini(app) {
     el("p", { class: "mini-keys muted" }, el("span", {}, el("kbd", { text: "esc" }), " Close"), el("span", {}, el("kbd", { text: "⌘O" }), " Open in Lima"),
       shortcutHint),
     status));
+  // The box has the keyboard as soon as Mini Lima opens, and again when you
+  // come back to it with nothing else focused.
   requestAnimationFrame(() => input.focus());
+  window.addEventListener("focus", () => {
+    const active = document.activeElement;
+    if (!active || active === document.body || active === document.documentElement) input.focus();
+  });
 }

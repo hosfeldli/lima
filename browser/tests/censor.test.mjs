@@ -1,64 +1,46 @@
-// Censor Mode's scrambler: same length and shape, different characters.
+// Censor Mode's rules: which keys go through, Tab staying in the PIN card,
+// and which check comes first.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { firstCheck, hasLetters, scrambleChar, scrambleText, SKIPPED_ELEMENTS } from "../overlay/lima/ui/censor.sys.mjs";
+import { censorKeyAllowed, CHROME_BLUR_PX, cycleFocus, firstCheck, PAGE_BLUR_PX, SWIPE_EVENTS } from "../overlay/lima/ui/censor.sys.mjs";
 
-const seeded = seed => () => {
-  seed = (seed * 1103515245 + 12345) % 2 ** 31;
-  return seed / 2 ** 31;
-};
+const key = (name, mods = {}) => ({ key: name, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...mods });
 
-test("scrambled text keeps its length, spaces and punctuation", () => {
-  const text = "Meet Ana at 4:30, room 12B — ok?\n\tThanks!";
-  const out = scrambleText(text, seeded(7));
-  assert.equal(out.length, text.length);
-  for (let i = 0; i < text.length; i++) {
-    if (!/[\p{L}\p{N}]/u.test(text[i])) assert.equal(out[i], text[i], `kept ${JSON.stringify(text[i])}`);
-  }
-  assert.notEqual(out, text);
+test("pages blur enough that nothing reads", () => {
+  assert.ok(PAGE_BLUR_PX >= 12);
+  assert.ok(CHROME_BLUR_PX >= 5);
 });
 
-test("letters keep their case, width class and kind", () => {
-  const random = seeded(3);
-  for (let i = 0; i < 200; i++) {
-    assert.match(scrambleChar("e", random), /^[abcdeghknopqsuvxyz]$/);
-    assert.match(scrambleChar("i", random), /^[fijlrt]$/);
-    assert.match(scrambleChar("m", random), /^[mw]$/);
-    assert.match(scrambleChar("Q", random), /^[A-Z]$/);
-    assert.match(scrambleChar("W", random), /^[MW]$/);
-    assert.match(scrambleChar("7", random), /^[0-9]$/);
-    assert.match(scrambleChar("é", random), /^[a-z]$/);
-    assert.match(scrambleChar("É", random), /^[A-Z]$/);
+test("outside the PIN card, only Quit, Hide, Minimize and ⌃⌘H go through", () => {
+  for (const name of ["q", "h", "m"]) assert.ok(censorKeyAllowed(key(name, { metaKey: true })), `⌘${name}`);
+  assert.ok(censorKeyAllowed(key("H", { metaKey: true, ctrlKey: true })), "⌃⌘H");
+  for (const blocked of [key("t", { metaKey: true }), key("l", { metaKey: true }), key("w", { metaKey: true }), key("a"), key("Tab"),
+    key("ArrowLeft"), key("[", { metaKey: true }), key("ArrowLeft", { metaKey: true }), key("v", { metaKey: true }), key(" ")]) {
+    assert.ok(!censorKeyAllowed(blocked), JSON.stringify(blocked));
   }
 });
 
-test("other scripts stay in their own script", () => {
-  const random = seeded(11);
-  const han = scrambleText("你好世界", random);
-  assert.equal(han.length, 4);
-  assert.ok([...han].every(char => char >= "一" && char <= "龥"));
-  const cyrillic = scrambleText("Привет", random);
-  assert.match(cyrillic, /^[А-Я][а-я]{5}$/);
-  const greek = scrambleText("ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ", random);
-  assert.ok(![...greek].includes("΢"), "never the unassigned final-sigma capital");
+test("in the PIN card, typing and editing work, browser shortcuts don't", () => {
+  for (const ok of [key("1"), key("Backspace"), key("Tab"), key("Tab", { shiftKey: true }), key("Enter"), key("Escape"),
+    key("v", { metaKey: true }), key("a", { metaKey: true })]) assert.ok(censorKeyAllowed(ok, true), JSON.stringify(ok));
+  for (const blocked of [key("t", { metaKey: true }), key("l", { metaKey: true }), key("ArrowLeft", { metaKey: true }), key("k", { metaKey: true })]) {
+    assert.ok(!censorKeyAllowed(blocked, true), JSON.stringify(blocked));
+  }
 });
 
-test("emoji and other astral characters stay whole", () => {
-  const text = "ok 👍🏽 done";
-  const out = scrambleText(text, seeded(5));
-  assert.equal(out.length, text.length);
-  assert.equal(out.slice(3, 7), "👍🏽");
+test("Tab goes round the card and never leaves it", () => {
+  assert.equal(cycleFocus(2, 0), 1);
+  assert.equal(cycleFocus(2, 1), 0);
+  assert.equal(cycleFocus(2, 0, true), 1);
+  assert.equal(cycleFocus(3, -1), 0);
+  assert.equal(cycleFocus(3, -1, true), 2);
+  assert.equal(cycleFocus(1, 0), 0);
+  assert.equal(cycleFocus(0, 0), -1);
 });
 
-test("whitespace-only text has nothing to scramble", () => {
-  assert.equal(hasLetters(" \n\t "), false);
-  assert.equal(hasLetters("—…"), false);
-  assert.equal(hasLetters("a"), true);
-  assert.equal(scrambleText(" \n "), " \n ");
-});
-
-test("form values and unseen text are never scrambled in place", () => {
-  for (const name of ["textarea", "option", "script", "style", "title", "template"]) assert.ok(SKIPPED_ELEMENTS.has(name), name);
+test("every sideways swipe is stopped", () => {
+  assert.ok(SWIPE_EVENTS.includes("MozSwipeGestureMayStart"), "the one that lets a history swipe begin");
+  assert.ok(SWIPE_EVENTS.includes("MozSwipeGesture"));
 });
 
 test("turning Censor Mode off offers the method used last first", () => {

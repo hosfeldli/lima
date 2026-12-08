@@ -165,6 +165,8 @@ function cover(win) {
       const result = await lazy.LimaBridge.request("security.lock.verify", { pin });
       if (result?.ok) {
         remember("pin");
+        // Once in a hundred: a celebration over the dots, on its own layer.
+        dots.celebrate();
         dots.clear();
         LimaAppLock.unlockAll();
         if (result.pinNeedsUpdate) offerNewPIN(win);
@@ -193,15 +195,24 @@ function cover(win) {
       return;
     }
     asking = true;
+    let unlocked = false;
     try {
       if (!(await confirmMacUser(win, "unlock Lima"))) return;
       remember(biometrics ? "touchid" : "password");
       await lazy.LimaBridge.request("security.lock.release").catch(() => {});
+      unlocked = true;
       LimaAppLock.unlockAll();
     } catch (error) {
       message.textContent = error.message ?? "macOS couldn't confirm it's you.";
     } finally {
       asking = false;
+      // Cancelled: the PIN, ready to type.
+      if (!unlocked && overlay.isConnected) {
+        const said = message.textContent;
+        if (mode !== "pin") setMode("pin", { prompt: false });
+        message.textContent = said;
+        dots.focus();
+      }
     }
   }
   touch.addEventListener("click", askMac);

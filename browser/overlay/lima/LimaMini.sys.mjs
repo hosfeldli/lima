@@ -143,6 +143,17 @@ function openWindow(opener, url, { width, height, left, top, pinned, principal }
   return win;
 }
 
+/** Mini Lima comes to the front with the keyboard on it: the window raised
+ * and its page focused, so on the quick-search page you type straight into
+ * the box (mini.js focuses it), and on a site the page takes keys. It only
+ * ever opens because you asked (a link you clicked in another app, its
+ * shortcut, ⌘K), so this never takes focus from someone who didn't. */
+export function bringToFront(win) {
+  if (!win || win.closed) return;
+  try { win.focus(); } catch {}
+  try { win.gBrowser?.selectedBrowser?.focus(); } catch {}
+}
+
 /** Links that arrive together open one at a time, in order, so they share
  * one Mini Lima instead of each opening its own. */
 let externalLinks = Promise.resolve();
@@ -191,7 +202,7 @@ export const LimaMini = {
       }
       state.hasPage = true;
       if (external) state.external = true;
-      reusable.focus();
+      bringToFront(reusable);
       return reusable;
     }
     const opener = mainWindow() ?? lazy.BrowserWindowTracker.getTopWindow({ private: false });
@@ -199,6 +210,17 @@ export const LimaMini = {
     const place = await geometry(opener);
     const win = openWindow(opener, url, { ...place, pinned, principal: triggeringPrincipal });
     win.limaMiniState = { mode: "quick", pinned, dirty: false, hasPage: url !== START, external, sizeKey: place.key, closing: false };
+    // Raised and focused as soon as it can take focus, and once more when
+    // its first page is in (Zen settles focus as the window starts).
+    started(win).then(() => {
+      bringToFront(win);
+      // Only while it's still in front: never pulled back over another app.
+      lazy.setTimeout(() => {
+        if (!win.closed && Services.focus.activeWindow === win) {
+          try { win.gBrowser.selectedBrowser.focus(); } catch {}
+        }
+      }, 350);
+    }).catch(() => {});
     return win;
   },
 

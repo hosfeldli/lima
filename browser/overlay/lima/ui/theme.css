@@ -179,6 +179,18 @@
 .lima-pin[disabled] { opacity: var(--lima-state-disabled, .4); }
 .lima-pin-prompt { margin: 0; font-weight: 600; text-align: center; }
 @media (prefers-reduced-motion: reduce) { .lima-pin-dot { transition: none; } }
+/* Once in a hundred unlocks (pickCelebration): lime confetti from the dots,
+   the dots bouncing into a smile, or a lime ripple. A layer of its own over
+   everything, gone within 600 ms; it never takes a click. The one place the
+   signal lime plays for fun rather than to report an action. */
+.lima-pin-party { position: fixed; inset: 0; z-index: 2147483647; pointer-events: none; overflow: hidden; contain: strict; }
+.lima-pin-party > span { position: absolute; display: block; box-sizing: border-box; will-change: transform, opacity; }
+.lima-pin-party-dot { border-radius: 50%; background: var(--lima-signal); }
+.lima-pin-party-bit { border-radius: 1.5px; background: var(--lima-signal); }
+.lima-pin-party-bit:nth-child(3n) { background: var(--lima-signal-ink); }
+.lima-pin-party-bit:nth-child(3n + 1) { background: color-mix(in srgb, var(--lima-signal) 60%, var(--lima-bg)); }
+.lima-pin-party-ring { border-radius: 50%; border: 2px solid var(--lima-signal); background: var(--lima-signal-fill); }
+@media (prefers-reduced-motion: reduce) { .lima-pin-party { display: none; } }
 
 /* Personal Memory. */
 .personal-memory fieldset { display: grid; gap: 12px; padding: 0; margin: 0; border: 0; min-inline-size: 0; }

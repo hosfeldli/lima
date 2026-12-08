@@ -6,6 +6,14 @@
  * field; the digits are never drawn. On the last digit the PIN is checked
  * at once, with no Return or button.
  *
+ * The field takes the keyboard as soon as it shows, and again when its
+ * window comes back to the front (after macOS's Touch ID prompt, say), so
+ * you never click before typing.
+ *
+ * Once in a hundred unlocks the dots celebrate (lime confetti, a smile, a
+ * ripple) on a layer of their own that outlives the lock, so the unlock
+ * itself never waits. Never under Reduce Motion.
+ *
  * Every new PIN is 4 digits. A PIN set before that (4 to 12 digits) still
  * works: the dots match its length once Lima knows it, and until then you
  * press Return when you're done.
@@ -80,12 +88,125 @@ export function newPINSteps() {
 
 const HTML = "http://www.w3.org/1999/xhtml";
 
+/** The rare unlock celebrations, and how rare: one unlock in a hundred. */
+export const CELEBRATIONS = ["confetti", "smile", "ripple"];
+export const CELEBRATION_CHANCE = 0.01;
+/** The longest a celebration may run, delays included. */
+export const CELEBRATION_MS = 600;
+
+/** Which celebration plays for this unlock, or null (99 times in 100).
+ * `random()` returns [0, 1); the first roll decides whether, the second
+ * which. */
+export function pickCelebration(random = Math.random) {
+  if (!(random() < CELEBRATION_CHANCE)) return null;
+  const index = Math.floor(random() * CELEBRATIONS.length);
+  return CELEBRATIONS[Math.min(Math.max(index, 0), CELEBRATIONS.length - 1)];
+}
+
+/** Where the celebrations' randomness comes from. Lima's packaged tests
+ * replace `random` to force each one; nothing else touches it. */
+export const celebrationSource = { random: Math.random };
+
+/** The pieces of a celebration, from the dots' centres ({x, y}, in window
+ * pixels): each a shape ("dot", "bit" or "ring"), its size, where it
+ * starts, its keyframes ({x, y} offsets from there, with opacity, scale and
+ * rotation) and timing. Pure, so it's tested in Node. */
+export function celebrationPieces(kind, centers, random = Math.random) {
+  if (!centers?.length) return [];
+  const mid = {
+    x: centers.reduce((sum, c) => sum + c.x, 0) / centers.length,
+    y: centers.reduce((sum, c) => sum + c.y, 0) / centers.length,
+  };
+  const span = Math.max(24, Math.abs(centers.at(-1).x - centers[0].x));
+  if (kind === "confetti") {
+    // Four bits from each dot, thrown up and out, falling as they fade.
+    return centers.flatMap(center => Array.from({ length: 4 }, () => {
+      const angle = -Math.PI / 2 + (random() - 0.5) * Math.PI * 1.1;
+      const reach = 34 + random() * 40;
+      const dx = Math.cos(angle) * reach;
+      const dy = Math.sin(angle) * reach;
+      const turn = (random() - 0.5) * 540;
+      const duration = Math.round(480 + random() * 120);
+      return {
+        shape: "bit", size: 6, from: center, duration, delay: 0, easing: "cubic-bezier(.2, .7, .3, 1)",
+        frames: [
+          { x: 0, y: 0, opacity: 1, scale: 1, rotate: 0 },
+          { x: dx * 0.75, y: dy, opacity: 1, scale: 1, rotate: turn * 0.6, offset: 0.55 },
+          { x: dx, y: dy + 28, opacity: 0, scale: 0.8, rotate: turn },
+        ],
+      };
+    }));
+  }
+  if (kind === "smile") {
+    // The dots turn lime and bounce into a smile: the ends up, the middle down.
+    const last = Math.max(1, centers.length - 1);
+    return centers.map((center, index) => {
+      const t = (index / last) * 2 - 1;
+      const lift = (1 - t * t) * 9 - 4;
+      return {
+        shape: "dot", size: 16, from: center, duration: 600, delay: 0, easing: "cubic-bezier(.3, 1.4, .5, 1)",
+        frames: [
+          { x: 0, y: 0, opacity: 1, scale: 1, rotate: 0 },
+          { x: -t * 4, y: lift - 10, opacity: 1, scale: 1.15, rotate: 0, offset: 0.3 },
+          { x: -t * 4, y: lift, opacity: 1, scale: 1, rotate: 0, offset: 0.6 },
+          { x: -t * 4, y: lift, opacity: 0, scale: 0.9, rotate: 0 },
+        ],
+      };
+    });
+  }
+  if (kind === "ripple") {
+    // Two lime rings spread from the middle of the dots and fade.
+    return [0, 90].map(delay => ({
+      shape: "ring", size: span, from: mid, duration: CELEBRATION_MS - delay, delay, easing: "cubic-bezier(.2, .8, .25, 1)",
+      frames: [
+        { x: 0, y: 0, opacity: 0.9, scale: 0.35, rotate: 0 },
+        { x: 0, y: 0, opacity: 0, scale: 2.4, rotate: 0 },
+      ],
+    }));
+  }
+  return [];
+}
+
+/** Plays `kind` over the dots at `centers` on a layer of its own in `doc`,
+ * which removes itself within CELEBRATION_MS. Nothing waits for it; it
+ * takes no clicks. Returns the layer, or null under Reduce Motion. */
+export function playCelebration(doc, kind, centers, random = Math.random) {
+  const win = doc?.defaultView;
+  if (!win || win.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return null;
+  const pieces = celebrationPieces(kind, centers, random);
+  if (!pieces.length) return null;
+  const layer = doc.createElementNS(HTML, "div");
+  layer.className = "lima-pin-party";
+  layer.setAttribute("aria-hidden", "true");
+  layer.dataset.kind = kind;
+  for (const piece of pieces) {
+    const node = doc.createElementNS(HTML, "span");
+    node.className = `lima-pin-party-${piece.shape}`;
+    node.style.width = node.style.height = `${piece.size}px`;
+    if (piece.shape === "bit") node.style.height = `${Math.round(piece.size / 2)}px`;
+    node.style.left = `${piece.from.x - piece.size / 2}px`;
+    node.style.top = `${piece.from.y - (piece.shape === "bit" ? piece.size / 4 : piece.size / 2)}px`;
+    layer.append(node);
+    node.animate?.(piece.frames.map(({ x, y, opacity, scale, rotate, offset }) => ({
+      transform: `translate(${x}px, ${y}px) rotate(${rotate}deg) scale(${scale})`, opacity, ...(offset == null ? {} : { offset }),
+    })), { duration: piece.duration, delay: piece.delay, easing: piece.easing, fill: "both" });
+  }
+  (doc.body ?? doc.documentElement).append(layer);
+  win.setTimeout(() => layer.remove(), CELEBRATION_MS + 40);
+  return layer;
+}
+
 /** Four dots over a hidden field. `onComplete(pin)` runs on the last digit
  * (or Return, for a PIN of unknown length); while the promise it returns is
  * pending the field takes no more digits. Returns the element and
  * `focus()`, `clear()`, `wrong()` (shake, or under Reduce Motion a colour
- * change only, then empty), `length` and `disabled`. */
-export function pinDots(doc, { length = PIN_LENGTH, label = "PIN", onComplete = () => {}, onRefused = () => {} } = {}) {
+ * change only, then empty), `celebrate()` (call it on a good unlock),
+ * `length` and `disabled`.
+ *
+ * With `autofocus` (the default) the field takes the keyboard as soon as it
+ * shows, and again whenever its window comes back to the front with nothing
+ * else focused. */
+export function pinDots(doc, { length = PIN_LENGTH, label = "PIN", onComplete = () => {}, onRefused = () => {}, autofocus = true } = {}) {
   const make = (tag, className) => {
     const node = doc.createElementNS(HTML, tag);
     if (className) node.className = className;
@@ -145,6 +266,40 @@ export function pinDots(doc, { length = PIN_LENGTH, label = "PIN", onComplete = 
   });
   paint();
 
+  // Typing straight away: once it shows, and when the window is back.
+  const win = doc.defaultView;
+  // Not while hidden behind something else (App Lock's screen hides Censor
+  // Mode's card with visibility, which keeps its boxes).
+  const showing = () => root.isConnected && !input.disabled && root.getClientRects().length > 0
+    && win?.getComputedStyle(root)?.visibility === "visible";
+  const idle = () => {
+    const active = doc.activeElement;
+    return !active || active === doc.body || active === doc.documentElement || active === input;
+  };
+  const claim = () => {
+    if (!showing()) return false;
+    if (doc.activeElement !== input) input.focus();
+    return true;
+  };
+  if (autofocus && win) {
+    // Up to about a second and a half for it to be put on screen.
+    let frames = 0;
+    const firstShow = () => { if (!claim() && ++frames < 90) win.requestAnimationFrame(firstShow); };
+    win.requestAnimationFrame(firstShow);
+    let seen = false;
+    const back = () => {
+      if (!root.isConnected) {
+        if (seen) { win.removeEventListener("focus", back); win.removeEventListener("activate", back); }
+        return;
+      }
+      seen = true;
+      // The window restores its own focus first; take it if nothing has.
+      win.setTimeout(() => { if (idle()) claim(); }, 0);
+    };
+    win.addEventListener("focus", back);
+    win.addEventListener("activate", back);
+  }
+
   return {
     element: root,
     input,
@@ -161,6 +316,22 @@ export function pinDots(doc, { length = PIN_LENGTH, label = "PIN", onComplete = 
       root.toggleAttribute("disabled", !!value);
     },
     focus() { if (!input.disabled) input.focus(); },
+    /** A good unlock: once in a hundred, a celebration over the dots
+     * (never under Reduce Motion). Never delays anything. Returns its
+     * name, or null. */
+    celebrate({ random = celebrationSource.random } = {}) {
+      try {
+        const kind = pickCelebration(random);
+        if (!kind) return null;
+        const centers = [...dots.children].map(dot => {
+          const box = dot.getBoundingClientRect();
+          return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+        });
+        return playCelebration(doc, kind, centers, random) ? kind : null;
+      } catch {
+        return null;
+      }
+    },
     clear() {
       input.value = "";
       paint();
