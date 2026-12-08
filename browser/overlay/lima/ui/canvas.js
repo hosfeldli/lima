@@ -499,7 +499,13 @@ export async function renderCanvasBoard(app, note, shared) {
   function draw(changed = false) {
     // A block that has the focus may be redrawn: the board keeps the keys.
     if (document.activeElement?.parentNode === world && document.activeElement.classList.contains("block")) wrap.focus({ preventScroll: true });
-    if (changed) for (const [id, entry] of nodes) if (!note.blocks.some(block => block.id === id && JSON.stringify(block) === entry.key)) { entry.node.remove(); nodes.delete(id); }
+    if (changed) {
+      for (const [id, entry] of nodes) if (!note.blocks.some(block => block.id === id && JSON.stringify(block) === entry.key)) { entry.node.remove(); nodes.delete(id); }
+      // What was deleted (here, by Undo or by an app) leaves the selection.
+      const ids = new Set(note.blocks.map(block => block.id));
+      for (const id of selection) if (!ids.has(id)) selection.delete(id);
+      if (selectedLink && !note.connections.some(connection => connection.id === selectedLink)) selectedLink = null;
+    }
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(paint);
   }
@@ -523,8 +529,6 @@ export async function renderCanvasBoard(app, note, shared) {
     const lowest = Math.min(0, ...shown.map(block => block.z));
     for (const block of shown) { const entry = nodes.get(block.id); if (entry) entry.node.style.zIndex = block.type === "frame" ? "0" : String(1 + block.z - lowest); }
     drawConnectors();
-    for (const id of selection) if (!note.blocks.some(block => block.id === id)) selection.delete(id);
-    if (selectedLink && !note.connections.some(connection => connection.id === selectedLink)) selectedLink = null;
     empty.hidden = note.blocks.length > 0;
     wrap.dataset.blocks = String(note.blocks.length);
     wrap.dataset.drawn = String(nodes.size);

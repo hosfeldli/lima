@@ -436,6 +436,17 @@ def notebook(session, failures, results):
     """)
     results["notebook_buttons"] = buttons
     check({"New Note", "New Canvas", "New Board"} <= set(buttons), f"the Notebook makes a note, a canvas or a research board in one click: {buttons}", failures)
+    # One click on New Board makes a research board, as canvas_create kind research does.
+    boards = lambda: sum(1 for entry in session.chrome('return await LimaBridge.request("notes.list", {});') if "research" in (entry.get("tags") or []))
+    before = boards()
+    at = session.content("""
+      const button = [...document.querySelectorAll('.bar button')].find(node => node.textContent.trim() === 'New Board');
+      const rect = button.getBoundingClientRect();
+      return [rect.left + rect.width / 2, rect.top + rect.height / 2];
+    """)
+    click(session, at)
+    made = wait_for(lambda: boards() > before, timeout=6)
+    check(made, "New Board makes a research board", failures)
 
 
 def main(app, shots=None):
