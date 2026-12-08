@@ -24,6 +24,10 @@ const POPUPS = "lima.glance.popups";
 /** Shift-click opens a link in Glance (Settings → Browsing → Advanced). */
 export const SHIFT_CLICK = "lima.glance.shiftClick";
 const ZEN_ACTIVATION = "zen.glance.activation-method";
+/** Zen 1.25.1 renamed it, and its migration sets ⌥ for profiles that never
+ * chose. Lima's switch is the only Glance key setting (Zen's settings open
+ * Lima's), so it sets this one. "none" turns Zen's click trigger off. */
+const ZEN_MODIFIERS = "zen.glance.activation-modifiers";
 /** A tab a page opened can't turn into an Essential in this long. */
 const ESSENTIAL_GUARD_MS = 3000;
 const ACTOR = "LimaGlanceLinks";
@@ -157,7 +161,10 @@ export function glanceActivation(shiftClick) {
 function syncShiftClick() {
   // Override: Zen 1.25 already uses ⇧; Lima keeps it so whatever Zen's
   // default becomes, Shift-click stays Glance, and Settings can turn it off.
-  Services.prefs.getDefaultBranch("").setStringPref(ZEN_ACTIVATION, glanceActivation(Services.prefs.getBoolPref(SHIFT_CLICK, true)));
+  const shiftClick = Services.prefs.getBoolPref(SHIFT_CLICK, true);
+  Services.prefs.getDefaultBranch("").setStringPref(ZEN_ACTIVATION, glanceActivation(shiftClick));
+  const modifiers = shiftClick ? "shift" : "none";
+  if (Services.prefs.getStringPref(ZEN_MODIFIERS, "") !== modifiers) Services.prefs.setStringPref(ZEN_MODIFIERS, modifiers);
 }
 
 export const LimaGlanceLinks = {

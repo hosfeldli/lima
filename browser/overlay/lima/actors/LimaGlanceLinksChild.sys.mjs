@@ -11,7 +11,7 @@ export class LimaGlanceLinksChild extends JSWindowActorChild {
   handleEvent(event) {
     if (!event.altKey || event.defaultPrevented) return;
     // Zen's own ⌥ setting already previews every link.
-    if (isAlt("zen.glance.activation-method")) return;
+    if (isAlt("zen.glance.activation-method") || isAlt("zen.glance.activation-modifiers")) return;
     const link = event.composedPath().find(node => node.localName === "a" && node.href);
     const href = link?.href;
     if (!previewClick(event, href) || !this.listOfLinks()) return;
