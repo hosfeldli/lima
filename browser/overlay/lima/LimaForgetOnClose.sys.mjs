@@ -7,8 +7,13 @@
  * subdomains), as Gecko's cookies are. A site stays while any tab is on it,
  * in any window, unloaded and in folders included. Private windows keep
  * nothing anyway, so they neither count nor trigger it. Permissions and
- * passwords stay. Nothing is sent anywhere. */
-import { forgetSites, lastTabClosed } from "resource://lima-ui/site-info.sys.mjs";
+ * passwords stay. Nothing is sent anywhere.
+ *
+ * Containers (LimaContainers) are separate: closing a site's last tab in one
+ * container clears that container's cookies and site data for it, and the
+ * site's history goes once no container has it open. */
+import { forgetSites } from "resource://lima-ui/site-info.sys.mjs";
+import { forgetPlan, siteKey } from "resource://lima-ui/containers.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -38,21 +43,23 @@ function windows() {
     .filter(win => !win.closed && win.gBrowser && !lazy.PrivateBrowsingUtils.isWindowPrivate(win));
 }
 
-/** Sites of every tab still open, unloaded ones included. */
+const contextOf = tab => Number(tab.getAttribute("usercontextid")) || 0;
+
+/** Sites of every tab still open, unloaded ones included, as siteKey()s
+ * (one per site and container). */
 function openSites(except) {
   const sites = [];
   for (const win of windows()) {
     for (const tab of win.gBrowser.tabs) {
       if (tab === except || tab.closing) continue;
       const site = siteOf(lazy.tabURL(tab));
-      if (site) sites.push(site);
+      if (site) sites.push(siteKey(site, contextOf(tab)));
     }
   }
   return sites;
 }
 
-const FLAGS = () => Ci.nsIClearDataService.CLEAR_COOKIES_AND_SITE_DATA | Ci.nsIClearDataService.CLEAR_ALL_CACHES |
-  Ci.nsIClearDataService.CLEAR_HISTORY;
+const DATA = () => Ci.nsIClearDataService.CLEAR_COOKIES_AND_SITE_DATA | Ci.nsIClearDataService.CLEAR_ALL_CACHES;
 
 export const LimaForgetOnClose = {
   sites() { return forgetSites(Services.prefs.getStringPref(FORGET_PREF, "[]")); },
@@ -73,11 +80,13 @@ export const LimaForgetOnClose = {
     return { site, on: sites.has(site) };
   },
 
-  /** Clears everything the site stored, and its history. */
-  forget(site) {
-    return new Promise(resolve => {
-      Services.clearData.deleteDataFromSite(site, {}, true, FLAGS(), { onDataDeleted: () => resolve(site) });
+  /** Clears everything the site stored in one container (0: none), and
+   * its history too when `history`. */
+  forget(site, { userContextId = 0, history = true } = {}) {
+    const clear = (pattern, flags) => new Promise(resolve => {
+      Services.clearData.deleteDataFromSite(site, pattern, true, flags, { onDataDeleted: () => resolve(site) });
     });
+    return Promise.all([clear({ userContextId }, DATA()), history ? clear({}, Ci.nsIClearDataService.CLEAR_HISTORY) : null]).then(() => site);
   },
 
   install(win) {
@@ -87,15 +96,19 @@ export const LimaForgetOnClose = {
       const tab = event.target;
       const site = siteOf(lazy.tabURL(tab));
       if (!site || !this.sites().includes(site)) return;
+      const userContextId = contextOf(tab);
+      const key = siteKey(site, userContextId);
       // Clear All and closing a folder close many tabs at once: wait for them.
-      lazy.clearTimeout(pending.get(site));
-      pending.set(site, lazy.setTimeout(async () => {
-        pending.delete(site);
-        if (!lastTabClosed(site, openSites(tab))) return;
+      lazy.clearTimeout(pending.get(key));
+      pending.set(key, lazy.setTimeout(async () => {
+        pending.delete(key);
+        const plan = forgetPlan(site, userContextId, openSites(tab));
+        if (!plan) return;
         try {
-          await this.forget(site);
+          await this.forget(site, plan);
           const front = Services.wm.getMostRecentWindow("navigator:browser");
-          if (front && !front.closed) lazy.showToast(front, { title: `Forgot ${site}`, detail: "Cookies and history cleared" });
+          if (front && !front.closed) lazy.showToast(front, { title: `Forgot ${site}`,
+            detail: plan.history ? "Cookies and history cleared" : "Cookies cleared in this container; still open in another" });
         } catch (error) {
           Cu.reportError(error);
         }

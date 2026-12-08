@@ -108,6 +108,7 @@ function visibleActions() {
 const ON_A_TARGET = {
   "Archive": "Archive a folder from its menu; ⌘K → Clean Up Tabs archives what's done",
   "Close Folder": "Folder-only; ⌘K → Clear All Tabs closes temporary tabs",
+  "Delete Container…": "Container-only: asks, from the container's own menu",
   "Flatten": "Folder-only structure edit",
   "Folder Color": "Folder-only appearance",
   "Make Temporary": "Folder-only: turns its tabs temporary",
