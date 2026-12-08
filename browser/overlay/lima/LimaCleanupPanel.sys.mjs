@@ -1,6 +1,7 @@
-/* Clean Up This Folder…: Cleanup's suggestions for one folder in a small
- * panel that slides out beside the sidebar, next to the folder, instead of
- * a page in a new tab.
+/* Clean Up This Folder… and Review Cleanup…: Cleanup's suggestions for one
+ * folder, or for the whole window, in a small panel that slides out beside
+ * the sidebar, next to the folder (or the Tabs heading), instead of a page in
+ * a new tab.
  *
  * The first suggestions show at once (Cleanup's review is a quick look at
  * titles, addresses and folders; budget 300 ms from the click, checked in
@@ -70,15 +71,18 @@ export function panelPlace({ sidebar, row, size, view, right = false, gap = 8 })
 }
 
 export const LimaCleanupPanel = {
-  /** Shows the panel for `folder`. Returns the panel element. */
-  open(win, folder) {
+  /** Shows the panel for `folder`, or for the whole window when `folder` is
+   * null. Returns the panel element. */
+  open(win, folder = null) {
     const started = win.performance.now();
     const doc = win.document;
-    if (!folder?.isZenFolder || !folder.isConnected) throw new Error("That folder is gone.");
+    if (folder && (!folder.isZenFolder || !folder.isConnected)) throw new Error("That folder is gone.");
     this.close(win, { instant: true });
-    const scope = folder.id;
-    const hidden = dismissed.get(scope) ?? new Set();
-    dismissed.set(scope, hidden);
+    const scope = folder?.id ?? null;
+    const label = folder ? folder.label : "This Window";
+    const key = scope ?? `window:${win.gZenWorkspaces?.activeWorkspace ?? ""}`;
+    const hidden = dismissed.get(key) ?? new Set();
+    dismissed.set(key, hidden);
     const shown = new Map();
     let review = null;
     let closed = false;
@@ -93,25 +97,28 @@ export const LimaCleanupPanel = {
       for (const tab of previewed) tab.setAttribute("lima-cleanup-preview", "");
     };
     const status = el(doc, "span", { class: "lima-cleanup-panel-count", role: "status" });
-    const list = el(doc, "ul", { class: "lima-cleanup-panel-list", "aria-label": `Suggestions for ${folder.label}` });
+    const list = el(doc, "ul", { class: "lima-cleanup-panel-list", "aria-label": `Suggestions for ${label}` });
     const more = el(doc, "p", { class: "lima-cleanup-panel-more", text: "Looking for more…" });
     const approveAll = el(doc, "button", { type: "button", class: "lima-cleanup-panel-all", onclick: () => approve([...shown.values()].map(entry => entry.item), { all: true }) },
       "Approve All");
     const reviewButton = el(doc, "button", { type: "button", class: "lima-cleanup-panel-review", onclick: () => {
       close();
-      lazy.LimaTabs.openOrFocus(win, `about:lima?view=cleanup&scope=${encodeURIComponent(scope)}`);
+      lazy.LimaTabs.openOrFocus(win, scope ? `about:lima?view=cleanup&scope=${encodeURIComponent(scope)}` : "about:lima?view=cleanup");
     } }, "Review…");
-    const panel = el(doc, "div", { id: PANEL_ID, class: "lima-cleanup-panel", role: "dialog", tabindex: "-1", "aria-label": `Clean up ${folder.label}`,
+    const panel = el(doc, "div", { id: PANEL_ID, class: "lima-cleanup-panel", role: "dialog", tabindex: "-1", "aria-label": `Clean up ${label}`,
       "data-side": rightSide() ? "right" : "left" },
       el(doc, "header", { class: "lima-cleanup-panel-head" }, glyph(doc, "broom"),
-        el(doc, "div", { class: "lima-cleanup-panel-heading" }, el(doc, "strong", { text: `Clean Up ${folder.label}` }), status),
+        el(doc, "div", { class: "lima-cleanup-panel-heading" }, el(doc, "strong", { text: `Clean Up ${label}` }), status),
         el(doc, "button", { type: "button", class: "lima-cleanup-panel-close", title: "Close", "aria-label": "Close", onclick: () => close() }, glyph(doc, "close"))),
       list, more,
       el(doc, "footer", { class: "lima-cleanup-panel-foot" }, reviewButton, approveAll));
 
     const place = () => {
       const box = doc.getElementById("navigator-toolbox")?.getBoundingClientRect();
-      const row = folder.querySelector(":scope > .tab-group-label-container")?.getBoundingClientRect();
+      // Level with the folder's row, or with the Tabs heading for the window.
+      const anchor = folder ? folder.querySelector(":scope > .tab-group-label-container")
+        : [...doc.querySelectorAll("#navigator-toolbox [lima-tabs-bar]")].find(node => node.checkVisibility?.());
+      const row = anchor?.getBoundingClientRect();
       const where = panelPlace({ sidebar: box ?? { left: 0, right: 0, width: 0 }, row, right: rightSide(),
         size: { width: panel.offsetWidth || 320, height: panel.offsetHeight || 200 }, view: { width: win.innerWidth, height: win.innerHeight } });
       panel.style.left = `${where.left}px`;
@@ -124,7 +131,7 @@ export const LimaCleanupPanel = {
       approveAll.textContent = count > 1 ? `Approve All (${count})` : "Approve All";
       if (!count && more.hidden) {
         list.replaceChildren(el(doc, "li", { class: "lima-cleanup-panel-tidy" }, glyph(doc, "check"),
-          el(doc, "span", { text: `${folder.label} is tidy` })));
+          el(doc, "span", { text: folder ? `${label} is tidy` : "Already tidy" })));
       }
     };
     const favicon = item => {
@@ -191,7 +198,7 @@ export const LimaCleanupPanel = {
         const done = await lazy.LimaTabCleanup.applySuggestions(win, scope, keys, { reviewedAt: review?.reviewedAt ?? 0 });
         const words = cleanupSummary(done);
         if (words) {
-          lazy.showSidebarNotice(win, { title: words, detail: all ? `in ${folder.label}` : "",
+          lazy.showSidebarNotice(win, { title: words, detail: all && folder ? `in ${label}` : "",
             actions: [["Undo", () => lazy.undoCleanup(win, done.id)]] });
         } else lazy.showSidebarNotice(win, { title: "Nothing changed", detail: "Those tabs are in use now, or changed since" });
         for (const item of items) { const entry = shown.get(item.id); if (entry) leave(entry); }
@@ -224,7 +231,7 @@ export const LimaCleanupPanel = {
       if (event.target.closest?.("#lima-toasts, menupopup")) return;
       close();
     };
-    const gone = new win.MutationObserver(() => { if (!folder.isConnected) close(); });
+    const gone = new win.MutationObserver(() => { if (folder && !folder.isConnected) close(); });
     function close({ instant = false } = {}) {
       if (closed) return;
       closed = true;
@@ -261,7 +268,7 @@ export const LimaCleanupPanel = {
     doc.addEventListener("keydown", onKey, true);
     doc.addEventListener("mousedown", onPointer, true);
     win.addEventListener("resize", place);
-    gone.observe(folder.parentNode ?? folder, { childList: true });
+    if (folder) gone.observe(folder.parentNode ?? folder, { childList: true });
     const shift = panel.dataset.side === "right" ? "12px" : "-12px";
     panel.animate(reduced(win) ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, translate: `${shift} 0` }, { opacity: 1, translate: "0 0" }],
       { duration: reduced(win) ? MOTION.open : MOTION.gather, easing: "cubic-bezier(.2, .8, .25, 1)" });
@@ -273,7 +280,7 @@ export const LimaCleanupPanel = {
     // Then more: copies of one article at two addresses need the loaded
     // pages' own addresses, read in the background.
     lazy.readIdentities(win).catch(() => 0).then(() => {
-      if (closed || !folder.isConnected) return;
+      if (closed || (folder && !folder.isConnected)) return;
       let again = null;
       try { again = lazy.LimaTabCleanup.analyze(win, scope); } catch {}
       if (again?.scope !== scope) again = null;

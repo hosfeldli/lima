@@ -17,6 +17,7 @@ import { hideSpaceControls, keepInPlace } from "resource://lima/LimaSidebarLayou
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
+  LimaCleanupPanel: "resource://lima/LimaCleanupPanel.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaLearning: "resource://lima/LimaLearning.sys.mjs",
   LimaCensor: "resource://lima/LimaCensor.sys.mjs",
@@ -247,7 +248,7 @@ function installMenus(win) {
       separator("lima-sidebar-menu-sep"),
       item("lima-sidebar-reopen", "Reopen Closed Tab", "undo", () => win.SessionWindowUI ? win.SessionWindowUI.undoCloseTab(win) : win.undoCloseTab()),
       item("lima-sidebar-rewind", "Browsing Rewind…", "history", () => lazy.LimaTabs.openOrFocus(win, "about:lima?view=rewind")),
-      item("lima-sidebar-cleanup", "Clean Up Tabs…", "check", () => lazy.LimaTabs.openOrFocus(win, "about:lima?view=cleanup")),
+      item("lima-sidebar-cleanup", "Clean Up Tabs…", "check", () => lazy.LimaCleanupPanel.open(win, null)),
       separator("lima-sidebar-menu-sep2"),
       item("lima-sidebar-settings", "Sidebar Settings…", "sliders", () => win.switchToTabHavingURI(settingsURL, true, { triggeringPrincipal: system() })));
     menu.addEventListener("popupshowing", event => {
@@ -1713,7 +1714,9 @@ function attachTabsBar(win) {
   win.limaGroupTemporaryTabs = groupOnly;
   win.limaArchiveInactiveTabs = archive;
   for (const entry of [
-    ["review", "Review Cleanup…", "sliders", () => lazy.LimaTabs.openOrFocus(win, "about:lima?view=cleanup")],
+    // Suggestions for the window beside the sidebar, at once; Review… in it
+    // opens the full page with Before and After.
+    ["review", "Review Cleanup…", "sliders", () => { try { lazy.LimaCleanupPanel.open(win, null); } catch (error) { failed(win, "Review Cleanup", error); } }],
     ["group", "Group Tabs", "gather", groupOnly],
     ["archive", "Archive Inactive Tabs", "archive", archive],
     ["settings", "Cleanup Settings…", "sliders", () => lazy.LimaTabs.openOrFocus(win, "about:lima?view=integrations&section=organization")],

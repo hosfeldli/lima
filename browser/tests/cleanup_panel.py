@@ -9,6 +9,8 @@
     suggestions within its budget, more filling in after; each suggestion can
     be approved or dismissed, Approve All applies the rest as one Undo, and
     ⌘Z undoes it.
+  - Review Cleanup… (the broom's arrow) opens the same panel for the whole
+    window, beside the Tabs heading, and Approve All applies it.
 
   python3 browser/tests/cleanup_panel.py build/Lima.app
 """
@@ -164,7 +166,8 @@ const done = arguments[arguments.length - 1];
   const visibleRows = () => [...panel.querySelectorAll(".lima-cleanup-panel-row")];
   result.firstPaintMs = Math.round(Math.max(firstPaint, 0));
   result.firstRows = visibleRows().length;
-  // Beside the sidebar, never at the window's right edge.
+  // Beside the sidebar, never at the window's right edge (once it has slid in).
+  await Promise.all(panel.getAnimations().map(animation => animation.finished.catch(() => {})));
   const sidebar = document.getElementById("navigator-toolbox").getBoundingClientRect();
   const box = panel.getBoundingClientRect();
   result.placed = (box.left >= sidebar.right - 1 && box.right < window.innerWidth - 8) || { sidebar: [sidebar.left, sidebar.right], panel: [box.left, box.right], width: window.innerWidth };
@@ -230,6 +233,39 @@ const done = arguments[arguments.length - 1];
 })().catch(error => done({ error: `${error}\n${error.stack}` }));
 """
 
+# Review Cleanup… from the broom's arrow: the panel for the whole window.
+WINDOW = r"""
+const [base] = arguments;
+const done = arguments[arguments.length - 1];
+(async () => {
+  const wait = ms => new Promise(resolve => window.setTimeout(resolve, ms));
+  const until = async (test, ms = 8000) => { for (let i = 0; i < ms / 50; i++) { const value = test(); if (value) return value; await wait(50); } return null; };
+  const system = Services.scriptSecurityManager.getSystemPrincipal();
+  const copies = [0, 1].map(() => gBrowser.addTab(`${base}/twin`, { triggeringPrincipal: system, inBackground: true }));
+  await until(() => copies.every(tab => tab.linkedBrowser.currentURI.spec.endsWith("/twin") && !tab.hasAttribute("busy")));
+  await wait(300);
+  const result = {};
+  const reviewPages = () => gBrowser.tabs.filter(tab => tab.linkedBrowser.currentURI.spec.startsWith("about:lima?view=cleanup") && !tab.closing).length;
+  const pagesBefore = reviewPages();
+  document.getElementById("lima-cleanup-review").doCommand();
+  const panel = await until(() => document.getElementById("lima-cleanup-panel"));
+  if (!panel) return done({ error: "Review Cleanup… opened no panel" });
+  await until(() => panel.hasAttribute("data-filled"));
+  result.heading = panel.querySelector("strong").textContent;
+  result.rows = [...panel.querySelectorAll(".lima-cleanup-panel-row .lima-cleanup-panel-title")].map(node => node.textContent);
+  const heading = [...document.querySelectorAll("#navigator-toolbox [lima-tabs-bar]")].find(node => node.checkVisibility()).getBoundingClientRect();
+  result.level = Math.abs(panel.getBoundingClientRect().top - (heading.top - 6)) < 40 || [panel.getBoundingClientRect().top, heading.top];
+  result.newTab = reviewPages() === pagesBefore;
+  document.getElementById("lima-action-notice")?.remove();
+  panel.querySelector(".lima-cleanup-panel-all").click();
+  result.toast = !!(await until(() => document.querySelector("#lima-action-notice .lima-toast-undo")));
+  await until(() => !panel.isConnected);
+  result.closed = !panel.isConnected;
+  result.copiesLeft = copies.filter(tab => tab.isConnected && !tab.closing).length;
+  done(result);
+})().catch(error => done({ error: `${error}\n${error.stack}` }));
+"""
+
 
 def main(app):
     failures = []
@@ -282,6 +318,15 @@ def main(app):
                                         ("previewCleared", "moving away clears the outline"),
                                         ("noPreviewLeft", "no outline is left once the panel closes")]:
                         check(panel.get(name) is True, label, panel.get(name))
+
+                whole = lima.run_args(WINDOW, base)
+                print(json.dumps(whole), flush=True)
+                check(whole.get("heading") == "Clean Up This Window" and any("twin" in row for row in whole.get("rows", [])),
+                      "Review Cleanup… shows the window's suggestions in the panel", whole)
+                check(whole.get("newTab") is True, "no Review page opens in a new tab", whole)
+                check(whole.get("level") is True, "the panel sits level with the Tabs heading", whole)
+                check(whole.get("toast") and whole.get("closed") and whole.get("copiesLeft") == 1,
+                      "Approve All closes one copy, with Undo, and closes the panel", whole)
             finally:
                 lima.send("Marionette:SetContext", {"value": "chrome"})
                 lima.shut_down()

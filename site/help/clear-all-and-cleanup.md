@@ -34,7 +34,7 @@ The broom and its arrow are one button. The arrow opens:
 - **Cleanup Settings…**, which opens Settings → Organization.
 
 ## Review Cleanup
-Choose **Review Cleanup** to see every change before it happens, side by side. Review also offers things the one click doesn't do:
+Choose **Review Cleanup…** from the arrow and the window's suggestions slide out in a panel beside the sidebar, the same panel as [Clean Up This Folder…](#clean-up-one-folder): approve or dismiss each one, or **Approve All**. Its **Review…** button opens the full Review Cleanup page, which shows every change before it happens, side by side. Review also offers things the one click doesn't do:
 - archive tabs you haven't opened for 14 days;
 - close sign-in and confirmation pages you've finished with;
 - shorten long titles;
@@ -50,6 +50,8 @@ Right-click a folder and choose **Clean Up This Folder…** (or run it from Lima
 - **✕** dismisses a suggestion; it isn't offered again until you quit Lima.
 - **Approve All** makes the rest at once and closes the panel.
 - **Review…** opens Review Cleanup for the folder, with Before and After side by side.
+
+Point at a suggestion and the tabs it would change are outlined in the sidebar.
 
 Nothing changes until you approve it. Every approval shows a message with **Undo**, and ⌘Z undoes it too. Esc or a click elsewhere closes the panel.
 
