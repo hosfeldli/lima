@@ -182,6 +182,20 @@ export function beatsFrom(samples, rate, { start = 0, tracker = new PulseTracker
   return beats;
 }
 
+/** The parts of a song read so far (sorted [from, to] seconds) with
+ * `from`…`to` added: overlapping or touching parts become one, since pieces
+ * decode a hair longer or shorter than the gap to the next. */
+export function addRange(ranges, from, to, slack = 0.05) {
+  const all = [...ranges, [from, to]].sort((a, b) => a[0] - b[0]);
+  const merged = [];
+  for (const [start, end] of all) {
+    const last = merged.at(-1);
+    if (last && start <= last[1] + slack) last[1] = Math.max(last[1], end);
+    else merged.push([start, end]);
+  }
+  return merged.slice(-400);
+}
+
 /** `beats` with a piece's beats in place of whatever was between `from` and
  * `to` seconds (a piece the page appended again), kept in time order. */
 export function mergeBeats(beats, piece, from, to) {

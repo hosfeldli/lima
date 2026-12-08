@@ -30,7 +30,7 @@
  * most) until read. Nothing is recorded or sent anywhere but the sidebar.
  */
 
-import { PulseTracker, beatBefore, beatMap, beatsBetween, beatsFrom, mergeBeats } from "resource://lima/ui/music-pulse.sys.mjs";
+import { PulseTracker, addRange, beatBefore, beatMap, beatsBetween, beatsFrom, mergeBeats } from "resource://lima/ui/music-pulse.sys.mjs";
 import { SegmentStream, streamKind } from "resource://lima/ui/media-stream.sys.mjs";
 
 const lazy = {};
@@ -195,7 +195,7 @@ export class LimaAudioPulseChild extends JSWindowActorChild {
         const around = Number.isFinite(this.element?.currentTime) ? this.element.currentTime : start;
         feed.beats = feed.beats.filter(beat => Math.abs(beat.time - around) < 1800).slice(-BEATS_KEPT);
       }
-      feed.ranges = [...feed.ranges.filter(([from, to]) => to <= start || from >= end), [start, end]].sort((a, b) => a[0] - b[0]).slice(-400);
+      feed.ranges = addRange(feed.ranges, start, end);
       feed.failures = 0;
     }, () => {
       feed.failures++;

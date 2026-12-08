@@ -85,8 +85,10 @@ STREAM = b"""<!doctype html><meta charset="utf-8"><title>Streaming player</title
   const source = new MediaSource();
   song.src = URL.createObjectURL(source);
   source.addEventListener("sourceopen", async () => {
-    const buffer = source.addSourceBuffer('audio/webm; codecs="opus"');
-    const bytes = new Uint8Array(await (await fetch("/kicks.webm")).arrayBuffer());
+    // ?mp4: AAC in fragmented MP4, as SoundCloud and other HLS players feed it.
+    const mp4 = location.search === "?mp4";
+    const buffer = source.addSourceBuffer(mp4 ? 'audio/mp4; codecs="mp4a.40.2"' : 'audio/webm; codecs="opus"');
+    const bytes = new Uint8Array(await (await fetch(mp4 ? "/kicks.mp4" : "/kicks.webm")).arrayBuffer());
     const sizes = [259, 7000, 1234, 16384];
     for (let at = 0, index = 0; at < bytes.length; index++) {
       const size = sizes[index % sizes.length];
@@ -98,6 +100,7 @@ STREAM = b"""<!doctype html><meta charset="utf-8"><title>Streaming player</title
   }, { once: true });
 </script>"""
 KICKS = (Path(__file__).parent / "fixtures" / "music" / "kicks.webm").read_bytes()
+KICKS_MP4 = (Path(__file__).parent / "fixtures" / "music" / "kicks.mp4").read_bytes()
 # Like Spotify's web player: the element is never in the page, and the page
 # tells the browser what plays through Media Session.
 SPOTIFY = b"""<!doctype html><meta charset="utf-8"><title>Spotify-like player</title>
@@ -131,7 +134,9 @@ class Server(BaseHTTPRequestHandler):
             body, kind = FOREIGN.format(port=Server.other_port).encode(), "text/html; charset=utf-8"
         elif self.path == "/spotify":
             body, kind = SPOTIFY, "text/html; charset=utf-8"
-        elif self.path == "/stream":
+        elif self.path == "/kicks.mp4":
+            body, kind = KICKS_MP4, "audio/mp4"
+        elif self.path.startswith("/stream"):
             body, kind = STREAM, "text/html; charset=utf-8"
         elif self.path == "/kicks.webm":
             body, kind = KICKS, "audio/webm"
@@ -392,26 +397,28 @@ def main(app):
                 if not popped.get("popped") or popped.get("sparks", 0) < 3 or not popped.get("gone"):
                     raise RuntimeError(f"Clicking a note didn't pop it: {results}")
 
-                # A streaming player: its appended chunks are read, and the
-                # notes follow the song's own kicks, not a timer.
-                run_script(send, "content", CONTENT, ["pause"])
-                send("WebDriver:Navigate", {"url": f"{base}/stream"})
-                assert run_script(send, "content", CONTENT, ["play"]) is True
-                ready = run_script(send, "chrome", WAIT_PLAYING)
-                if "error" in ready:
-                    raise RuntimeError(f"The streaming player never showed in the music bar: {ready}")
-                mode = run_script(send, "chrome", WAIT_MODE, ["beat"])
-                if "error" in mode:
-                    raise RuntimeError(f"Lima never read the streaming player's beats: {mode}")
-                run_script(send, "content", CONTENT, ["seek-loud"])
-                results["stream"] = watch(lima, 5000)
-                stream = results["stream"]
-                if not stream["soundplaying"] or stream["following"] != "beat" or stream["kinds"].get("tempo"):
-                    raise RuntimeError(f"The streaming player's notes should follow its beats while it plays: {stream}")
-                share, beats = on_kicks(stream)
-                stream["on_kicks"] = round(share, 2)
-                if stream["notes"] < 8 or share < 0.85:
-                    raise RuntimeError(f"The streaming player's notes aren't on its kicks ({share:.0%}): {beats}")
+                # Streaming players: their appended chunks are read, and the
+                # notes follow the song's own kicks, not a timer. WebM (YouTube)
+                # and fragmented MP4 (SoundCloud and other HLS players).
+                for name, query in (("stream", ""), ("stream_mp4", "?mp4")):
+                    run_script(send, "content", CONTENT, ["pause"])
+                    send("WebDriver:Navigate", {"url": f"{base}/stream{query}"})
+                    assert run_script(send, "content", CONTENT, ["play"]) is True
+                    ready = run_script(send, "chrome", WAIT_PLAYING)
+                    if "error" in ready:
+                        raise RuntimeError(f"{name}: the streaming player never showed in the music bar: {ready}")
+                    mode = run_script(send, "chrome", WAIT_MODE, ["beat"])
+                    if "error" in mode:
+                        raise RuntimeError(f"{name}: Lima never read the streaming player's beats: {mode}")
+                    run_script(send, "content", CONTENT, ["seek-loud"])
+                    results[name] = watch(lima, 5000)
+                    stream = results[name]
+                    if not stream["soundplaying"] or stream["following"] != "beat" or stream["kinds"].get("tempo"):
+                        raise RuntimeError(f"{name}: the notes should follow its beats while it plays: {stream}")
+                    share, beats = on_kicks(stream)
+                    stream["on_kicks"] = round(share, 2)
+                    if stream["notes"] < 8 or share < 0.85:
+                        raise RuntimeError(f"{name}: the notes aren't on its kicks ({share:.0%}): {beats}")
 
                 # A Spotify-like player: nothing to read, so the notes follow
                 # the tempo, on a grid from the song's start.

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { SegmentStream, readVint, streamKind } from "../overlay/lima/ui/media-stream.sys.mjs";
-import { PulseTracker, beatsFrom, mergeBeats } from "../overlay/lima/ui/music-pulse.sys.mjs";
+import { PulseTracker, addRange, beatsFrom, mergeBeats } from "../overlay/lima/ui/music-pulse.sys.mjs";
 
 // EBML: an element is its ID's bytes, a size (a variable-length integer) and its data.
 const size = length => length < 0x7f ? [0x80 | length] : length < 0x3fff ? [0x40 | (length >> 8), length & 0xff]
@@ -140,4 +140,17 @@ test("a piece appended again replaces its own beats and keeps the rest in order"
   const merged = mergeBeats(beats, [{ time: 2.5 }, { time: 4 }], 2, 5);
   assert.deepEqual(merged.map(beat => beat.time), [1, 2.5, 4, 7, 8]);
   assert.deepEqual(mergeBeats([], [{ time: 1 }], 0, 2).map(beat => beat.time), [1]);
+});
+
+test("pieces read so far join up, even when one decodes a hair past where the next starts", () => {
+  let ranges = [];
+  // AAC pieces of 2.02025 s that start every 2.020136 s (SoundCloud-like).
+  for (let index = 0; index < 5; index++) ranges = addRange(ranges, index * 2.020136, index * 2.020136 + 2.02025);
+  assert.equal(ranges.length, 1);
+  assert.ok(ranges[0][0] === 0 && ranges[0][1] > 10.1);
+  // A piece far ahead (after a seek) stays apart, and filling the gap joins them.
+  ranges = addRange(ranges, 60, 62);
+  assert.equal(ranges.length, 2);
+  ranges = addRange(addRange(ranges, 10, 40), 40, 60);
+  assert.deepEqual(ranges.map(([from, to]) => [from, Math.round(to)]), [[0, 62]]);
 });
