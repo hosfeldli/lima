@@ -184,7 +184,7 @@ const done = arguments[arguments.length - 1];
   let sheet = await until(() => document.querySelector("dialog.mcp-disclaimer[open]"));
   if (!sheet) return "no disclaimer";
   const words = sheet.textContent;
-  for (const part of ["Any connected app can", "No app can ever", "Read the pages in your tabs", "Create and edit notes, canvases and research boards",
+  for (const part of ["Any connected app can", "No app can ever", "See your open tabs and tab folders", "See what a page holds", "Create and edit notes, canvases and research boards",
                       "Control your browser", "files on your Mac", "passwords", "cookies", "private windows"]) {
     if (!words.includes(part)) return `disclaimer misses ${part}`;
   }

@@ -586,7 +586,8 @@ extension MCPAccess {
     }
 
     /// What no app can do, however it asks. Lima offers no tool for any of it.
-    static let neverList = ["Control your browser: open, close, move, switch or reload tabs",
+    static let neverList = ["See what a page holds: its text, what you selected or a picture of it",
+                            "Control your browser: open, close, move, switch or reload tabs",
                             "Organize tab folders, run Cleanup, Clear All or automations, or change Lima's settings",
                             "Reach files on your Mac, run commands or install anything",
                             "See passwords, passkeys, cookies or private windows"]

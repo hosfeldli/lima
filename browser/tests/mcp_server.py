@@ -459,7 +459,7 @@ def main(app):
 
             # You open a long article; the app sees its title and address, never its text.
             assert run_script(lima.send, "chrome", AS_USER, ["open", base + "article"]) is True
-            article = until(lambda: next(iter(structured(client, catalog, "tabs_search", query="article")["tabs"]), None))
+            article = until(lambda: next((tab for tab in structured(client, catalog, "tabs_search", query="article")["tabs"] if tab["url"] == base + "article"), None))
             assert article["url"] == base + "article", article
             for name in ("page_read", "page_find", "page_screenshot"):
                 gone = client.request("tools/call", {"name": name, "arguments": {"tab": article["id"]}})["error"]
