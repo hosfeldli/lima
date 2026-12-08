@@ -120,7 +120,9 @@ extension EncryptedStore {
            let opened = try? AES.GCM.open(AES.GCM.SealedBox(combined: sealed), using: key, authenticating: Self.aad(Self.casLabel, address)),
            opened == data { return }
         let sealed = try AES.GCM.seal(data, using: key, authenticating: Self.aad(Self.casLabel, address)).combined!
-        try sealed.write(to: url, options: [.atomic, .completeFileProtection])
+        // Sealed already (AES-GCM). No .completeFileProtection: macOS 26
+        // refuses it with "Operation not permitted" outside an app sandbox.
+        try sealed.write(to: url, options: [.atomic])
     }
 
     private func removeIfUnused(address: String) throws {
