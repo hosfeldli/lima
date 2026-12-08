@@ -1,4 +1,4 @@
-/* Download rules (Settings → Integrations → Automations → Downloads): when
+/* Download rules (Settings → Integrations → Download rules): when
  * a download from a regular window finishes, the first rule that fits moves
  * the file into the folder you picked for it, and a notice at the foot of
  * the sidebar says so, with Undo (back where it was) and Show. Off until

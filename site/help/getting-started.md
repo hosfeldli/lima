@@ -35,7 +35,7 @@ When a tab, Spotify or Music plays, a small player sits above the utility bar, a
 | ⌥⌘S | Save the page or selection to the Notebook |
 | ⇧⌘T | Reopen the tab you just closed |
 
-Lima adds a few more: ⌘Space opens Lima Search from any app, ⇧⌘V pastes as plain text, and ⇧⌘2 scans text on screen (see [Lima Search](/help/command-palette)). Every other shortcut is the one you know from Safari, Chrome or Firefox. You can change them in Settings → Shortcuts.
+Lima adds a few more: ⌘Space opens Lima Search from any app, ⇧⌘V pastes as plain text, ⇧⌘2 scans text on screen (see [Lima Search](/help/command-palette)) and ⌘J shows your downloads in the sidebar. Every other shortcut is the one you know from Safari, Chrome or Firefox, except that no shortcut opens Firefox's bookmark or Library windows: ⌘D, ⌘B, ⇧⌘B, ⇧⌘O, ⌘Y and ⇧⌘H do nothing in Lima. Bookmark a page from the Bookmarks menu or Lima Search (**Bookmark This Page**), and find bookmarks and history by typing in Lima Search. You can change shortcuts in Settings → Shortcuts.
 
 ## Open documents in Lima
 Lima opens more than web pages. Drag a file onto Lima, choose File → Open, open a download, or right-click a file in Finder and choose **Open With → Lima**. It opens in a tab with a slim bar on top: the file's name, **Open in** the app it belongs to, **Save…** and **Save to Notebook**.
@@ -55,7 +55,10 @@ Lima opens more than web pages. Drag a file onto Lima, choose File → Open, ope
 Everything is read on your Mac; nothing is uploaded. A file Lima can't show says so, with a button to open it in its app. Web pages, plain text, pictures and videos open as they always have.
 
 ## Make Lima your default browser
-Open Settings (⌘,) → General → **Startup and default browser**, then choose **Make Default…**. Lima never asks on its own.
+Open Settings (⌘,) → General → **Startup**, then choose **Make Lima the Default** beside Default Browser. Lima never asks on its own.
+
+## Firefox and Zen settings
+Lima's Settings has every setting Firefox and Zen offer, in the group where you'd look for it: startup, languages, spelling and downloads in General; website appearance, fonts and colours in Appearance; tabs, links, video, the search engine, passwords and containers in Browsing; tracking protection, HTTPS, DNS over HTTPS, history, security and proxies in Privacy & Security; Firefox Sync in Data & Backup. The less common ones are behind **Advanced**. Type a setting's name in Lima Search or in Settings' search to find it. The toolbar's and the menu bar's **Settings…** (⌘,), and any about:preferences address, open Lima's Settings.
 
 ## Get help
 Open Lima Search (⌘T, ⌘K, ⌘L or ⌘Space) and type what you're looking for: pages, tabs, notes, commands and settings all show up in one list. If something isn't working, use Settings → About Lima → **Report Issue…** (you see every line before anything is sent), open an [issue on GitHub](https://github.com/hosfeldli/lima/issues), or email lima.issues@gmail.com.

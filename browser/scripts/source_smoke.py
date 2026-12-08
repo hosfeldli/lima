@@ -117,10 +117,17 @@ const compiled = COMPILED;
   });
   const aboutText = about?.document.getElementById("zen-about-update-text")?.textContent ?? "";
   about?.close();
-  const prefsTab = gBrowser.addTab("about:preferences", { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
-  gBrowser.selectedTab = prefsTab;
+  // about:preferences opens Lima's Settings (LimaSettingsRoute); support's
+  // escape hatch still reaches Firefox's page, whose update section stays hidden.
+  const redirected = gBrowser.addTab("about:preferences", { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+  gBrowser.selectedTab = redirected;
   await new Promise(resolve => window.setTimeout(resolve, 2500));
-  const prefsDoc = prefsTab.linkedBrowser.contentDocument;
+  const settingsRedirect = redirected.linkedBrowser.currentURI.spec.startsWith("about:lima?view=integrations");
+  gBrowser.removeTab(redirected);
+  ChromeUtils.importESModule("resource://lima/LimaSettingsRoute.sys.mjs").LimaSettingsRoute.openOriginal(window, "firefox");
+  await new Promise(resolve => window.setTimeout(resolve, 2500));
+  const prefsTab = gBrowser.selectedTab;
+  const prefsDoc = prefsTab.linkedBrowser.currentURI.spec.startsWith("about:preferences") ? prefsTab.linkedBrowser.contentDocument : null;
   const shown = id => { const node = prefsDoc?.getElementById(id); return !!node && prefsDoc.defaultView.getComputedStyle(node).display !== "none"; };
   const firefoxUpdates = ["updateApp", "policies-container"].filter(shown);
   gBrowser.removeTab(prefsTab);
@@ -432,7 +439,8 @@ const compiled = COMPILED;
       || method.startsWith("integrations.google.")) && runtimeMethods.includes("legacy.exportActivity")
       || runtimeMethods.filter(method => /^(chat|task|schedule|workspace|context|dictation|image|vector)\\./.test(method)).slice(0, 8).join(","),
     limaUpdaterOnly: (/Lima|updates are off/.test(aboutText) && !/organization|Zen/.test(aboutText) && !firefoxUpdates.length && !!prefsDoc)
-      || { aboutText, firefoxUpdates },
+      || { aboutText, firefoxUpdates, prefsDoc: !!prefsDoc },
+    settingsRedirect: settingsRedirect || "about:preferences didn't open Lima's Settings",
     branding: Services.appinfo.name === "Lima" && Services.appinfo.vendor === "Lima",
     profileIdentity: !compiled || (AppConstants.MOZ_APP_NAME === "lima" && AppConstants.MOZ_MACBUNDLE_ID === "dev.lima.browser"),
     noZenServices: !Services.prefs.getStringPref("zen.share.base-url", "") && !/zen-browser\\.app/.test(Services.prefs.getStringPref("zen.injections.match-urls", "")),

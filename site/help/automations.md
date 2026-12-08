@@ -4,16 +4,20 @@ summary: Steps Lima runs for you, from Lima Search, a shortcut, a schedule, a si
 ---
 An automation is a short list of steps you pick from a menu, like "open these three pages, then tidy my tabs". Lima runs them the same way every time. There's no AI and no script.
 
+Automations are a tool of their own, not a setting. Open them from Lima Search (type **Automations**), **Tools**, or the sidebar's **More** menu.
+
 ## Make one
-1. Open Settings → Integrations → **Automations**, or type **New Automation** in Lima Search.
-2. Name it. The name is how you find it in Lima Search.
-3. Choose **when** it runs and add **steps**.
-4. Under the steps, **If it ran now** says what each step would do at this moment: which tabs would close, which folder would archive, which step would stop. Press **Try** to run it and see what each step did. Try really runs the steps, so it asks first when a step closes or changes something.
-5. Press **Save** (⌘Return).
+Press **New Automation** (or type **New Automation** in Lima Search). A short walkthrough asks three things, one page at a time:
+
+1. **When should it run?** Pick one of the choices below; some ask for a time, a shortcut or a site.
+2. **What should it do?** Add steps from the list. Each step shows what it needs, such as the pages to open.
+3. **Name it and save.** Lima suggests a name from what it does; the name is how you find it in Lima Search. One sentence reads the whole automation back to you, and **If it ran now** says what each step would do at this moment: which tabs would close, which folder would archive, which step would stop. Press **Try** to run it and see what each step did. Try really runs the steps, so it asks first when a step closes or changes something. Then press **Save**.
+
+**Next** (⌘Return) checks the page you're on before going on, and **Back** or the numbers at the top go back. Opening an automation you saved starts at its review, with **Change when** and **Change steps**.
 
 To start faster, pick one of the starting points under the list: **Start my day**, **Wrap up**, **Stretch**, **Back at my desk** or **Archive on Fridays**.
 
-In the editor, ⌥↑ and ⌥↓ move the step you're in, and Esc closes without saving.
+⌥↑ and ⌥↓ move the step you're in, and Esc closes without saving.
 
 ## When it runs
 | When | What happens |
@@ -29,10 +33,10 @@ In the editor, ⌥↑ and ⌥↓ move the step you're in, and Esc closes without
 
 **Schedules run only while Lima is open.** A time that passes while Lima is closed is skipped, and runs again at the next one. If your Mac wakes within 15 minutes of a time, it still runs.
 
-The list in Settings shows what's **Coming up** next, and each automation has an on/off switch.
+The Automations list shows what's **Coming up** next, and each automation has an on/off switch.
 
 ## Only when…
-Open **Only when…** to limit an automation to some days (say, weekdays) or to times a folder has tabs open. When it comes due and these don't hold, it skips that run, and its History says why. Running it yourself from Lima Search or the ⚡ ignores them.
+Automations made with earlier versions can be limited to some days (say, weekdays) or to times a folder has tabs open; their review shows **Only when…**, where you can change or remove it. When it comes due and these don't hold, it skips that run, and its History says why. Running it yourself from Lima Search or the ⚡ ignores them. Setting conditions on new automations is coming in a later version.
 
 ## From Apple Shortcuts
 Shortcuts can run an automation by its name while Lima is open, as if you'd chosen it in Lima Search.

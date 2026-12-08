@@ -27,6 +27,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaMemory: "resource://lima/LimaMemory.sys.mjs",
   LimaLearning: "resource://lima/LimaLearning.sys.mjs",
   LimaShortcuts: "resource://lima/LimaShortcuts.sys.mjs",
+  LimaSettingsRoute: "resource://lima/LimaSettingsRoute.sys.mjs",
   LimaSnooze: "resource://lima/LimaSnooze.sys.mjs",
   LimaCensor: "resource://lima/LimaCensor.sys.mjs",
   LimaForgetOnClose: "resource://lima/LimaForgetOnClose.sys.mjs",
@@ -71,6 +72,7 @@ export const LimaWindow = {
     win.limaAttached = true;
     installCallProtection(win);
     try { lazy.LimaShortcuts.install(win); } catch (error) { Services.console.logStringMessage(`[lima] shortcuts: ${error}`); }
+    try { lazy.LimaSettingsRoute.install(win); } catch (error) { Services.console.logStringMessage(`[lima] settings route: ${error}`); }
     try { lazy.LimaTabIcons.install(); } catch (error) { Services.console.logStringMessage(`[lima] tab icons: ${error}`); }
     try { lazy.LimaReloadSpin.install(win); } catch (error) { Services.console.logStringMessage(`[lima] reload spin: ${error}`); }
     lazy.LimaMini.installInMainWindow(win);

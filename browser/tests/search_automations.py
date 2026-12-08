@@ -238,7 +238,7 @@ const done = arguments[arguments.length - 1];
 (async () => {
   Services.prefs.setStringPref("lima.theme", arguments[0]);
   for (const tab of gBrowser.tabs.filter(tab => tab.linkedBrowser.currentURI.spec.startsWith("about:lima"))) gBrowser.removeTab(tab, { animate: false });
-  const tab = gBrowser.addTab("about:lima?view=integrations&section=automations&automation=packaged-test",
+  const tab = gBrowser.addTab("about:lima?view=automations&automation=packaged-test",
     { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
   gBrowser.selectedTab = tab;
   await p.wait(2500);

@@ -146,3 +146,37 @@ test("new steps say what they need", () => {
   assert.equal(stepSummary({ type: "archiveFolder", folder: "Research" }), "Archive the “Research” folder");
   assert.equal(duration(5400), "1 hour 30 minutes");
 });
+
+test("creating an automation is a walkthrough, with logic's place kept for later", async () => {
+  const { WALKTHROUGH, automationSentence, pageProblem, walkthroughPages } = await import("../overlay/lima/ui/automations.sys.mjs");
+  assert.deepEqual(walkthroughPages().map(page => page.id), ["trigger", "steps", "review"]);
+  // The extension point: conditions go between when and what, once built.
+  assert.deepEqual(WALKTHROUGH.map(page => page.id), ["trigger", "logic", "steps", "review"]);
+  assert.equal(WALKTHROUGH.find(page => page.id === "logic").later, true);
+  // Each page checks only its own part; the review checks everything, name included.
+  const draft = { title: "", trigger: { kind: "site", sites: [] }, steps: [] };
+  assert.equal(pageProblem("trigger", draft), "Add a site, like example.com.");
+  draft.trigger.sites = ["github.com"];
+  assert.equal(pageProblem("trigger", draft), null);
+  assert.equal(pageProblem("steps", draft), "Add at least one step.");
+  draft.steps = [{ id: "a", type: "openToday" }, { id: "b", type: "dailyNote" }];
+  assert.equal(pageProblem("steps", draft), null);
+  assert.equal(pageProblem("review", draft), "Give the automation a name.");
+  assert.equal(automationSentence(draft), "On github.com, Lima will open Today, then create today's note.");
+  assert.equal(automationSentence({ trigger: { kind: "command" }, steps: [] }), "From ⌘K, Lima does nothing yet.");
+});
+
+test("Automations are a tool, not a setting, and old links still reach them", async () => {
+  const { readFileSync } = await import("node:fs");
+  const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
+  const app = read("../overlay/lima/ui/app.js");
+  assert.match(app, /view"\) === "automations", \(\) => renderAutomations\(app\)/);
+  assert.match(app, /view"\) === "schedules", \(\) => renderAutomations\(app\)/);
+  const views = read("../overlay/lima/ui/views.js");
+  assert.match(views, /section === "automations"/, "Settings' old Automations link redirects");
+  assert.doesNotMatch(views, /automationSettings\(\)/, "Settings no longer draws the automations list");
+  assert.match(read("../overlay/lima/LimaCommands.sys.mjs"), /id: "automations", title: "Automations".*\n.*view=automations"\)/);
+  assert.match(read("../overlay/lima/LimaAutomations.sys.mjs"), /editorURL = id => `about:lima\?view=automations/);
+  assert.match(read("../overlay/lima/ui/home.js"), /view=automations/);
+  assert.match(read("../overlay/lima/actors/LimaParent.sys.mjs"), /view=automations\(&\|\$\)/);
+});

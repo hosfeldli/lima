@@ -61,7 +61,7 @@ ROUTES = {
     "about:lima?terminal=1": "terminal",
     "about:lima?view=studio": "Screenshot Studio",
     "about:lima?view=image": "Image Studio",
-    "about:lima?view=schedules": "Integrations",  # where Automations live
+    "about:lima?view=schedules": "Automations",  # a tool of their own (round 7)
     "about:lima?view=chat": "Data",
     "about:lima?view=activity": "Command History",
 }

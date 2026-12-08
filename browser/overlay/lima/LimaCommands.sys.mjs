@@ -299,7 +299,7 @@ const BUILTINS = [
     group: "Tabs", order: 6, aliases: ["history", "recently closed", "recently cleared", "closed tabs", "restore tabs", "timeline"], run: open("about:lima?view=rewind") },
   { id: "find", title: "Find in Page", description: "Search the text of this page", icon: "search", shortcut: "⌘F", group: "Window", private: true, contexts: ["page"],
     aliases: ["search page", "find text", "find on page"], run: ctx => { ctx.win.gLazyFindCommand?.("onFindCommand") ?? ctx.win.gBrowser.getFindBar().then(bar => bar.onFindCommand()); } },
-  { id: "bookmark", title: "Bookmark This Page", description: "Add the current page to your bookmarks", icon: "bookmark", shortcut: "⌘D", group: "Window", contexts: ["page"],
+  { id: "bookmark", title: "Bookmark This Page", description: "Add the current page to your bookmarks", icon: "bookmark", group: "Window", contexts: ["page"],
     aliases: ["add bookmark", "save bookmark", "favorite"], available: ctx => /^https?:/.test(ctx?.context?.url ?? "https:"), run: ctx => { ctx.win.PlacesCommandHook?.bookmarkPage(); } },
   { id: "import-bookmarks", title: "Import Bookmarks", description: "Bring bookmarks from Safari, Chrome, Arc, Firefox and others", icon: "bookmark",
     group: "Window", aliases: ["import", "import from chrome", "import from safari", "import from arc", "move from another browser"],
@@ -567,14 +567,14 @@ const BUILTINS = [
   // Automations and connections
   { id: "new-automation", title: "New Automation", description: "Steps Lima runs for you from Lima Search, a shortcut, a schedule or a site", icon: "bolt",
     group: "Automations", order: 1, aliases: ["automate", "macro", "routine", "workflow", "record", "schedule"],
-    run: open("about:lima?view=integrations&section=automations&automation=new") },
+    run: open("about:lima?view=automations&automation=new") },
   { id: "site-automation", title: "New Automation for This Site", description: "Runs from a bolt in the address field on this site", icon: "bolt",
     group: "Automations", order: 3, contexts: ["page"], aliases: ["automate this site", "site automation"],
     available: ctx => !ctx || /^https?:/.test(ctx.context?.url ?? "https:"),
     run: ctx => {
       let host = "";
       try { host = new URL(ctx.context?.url ?? ctx.win.gBrowser.currentURI.spec).host.replace(/^www\./, ""); } catch {}
-      return open(`about:lima?view=integrations&section=automations&automation=new${host ? `&site=${encodeURIComponent(host)}` : ""}`)(ctx);
+      return open(`about:lima?view=automations&automation=new${host ? `&site=${encodeURIComponent(host)}` : ""}`)(ctx);
     } },
   { id: "today", title: "Open Today", description: "Your day: weather, meetings, mail, notes and the tabs you left open", icon: "sun",
     group: "Window", aliases: ["today", "my day", "briefing", "daily briefing", "weather", "agenda", "morning"], run: open("about:lima?view=today") },
@@ -613,8 +613,8 @@ const BUILTINS = [
     run: open("about:lima?view=integrations&section=data") },
   { id: "verify-backups", title: "Back Up and Verify", description: "Lima's backups, each with Verify and Restore", icon: "archive", group: "Settings",
     aliases: ["backups", "restore backup", "check backup"], run: open("about:lima?view=integrations&section=data") },
-  { id: "automations", title: "Edit Automations", description: "Your automations, in Settings", icon: "bolt", group: "Automations", order: 2,
-    aliases: ["automations", "macros", "routines", "recipes"], run: open("about:lima?view=integrations&section=automations") },
+  { id: "automations", title: "Automations", description: "Your automations: what runs when, and new ones", icon: "bolt", group: "Automations", order: 2,
+    aliases: ["edit automations", "automations", "macros", "routines", "recipes", "schedules"], run: open("about:lima?view=automations") },
   { id: "copy-link", title: "Copy Link", description: "The address of this page, or of the selected tabs", icon: "copy", shortcut: "⇧⌘C", group: "Tabs",
     private: true, contexts: ["page", "tabs"], aliases: ["copy url", "copy address", "share link"],
     run: ctx => {

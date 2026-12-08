@@ -13,9 +13,12 @@
  *           or the helper isn't running: the history explains itself)
  *   ⌘Space  the same as ⌘T when it reaches the window (Lima's global
  *           shortcut, Settings → Shortcuts, opens Lima Search instead)
+ *   ⌘J      Downloads: Lima's panel in the sidebar, not the Library window
  *
- * The first three are taken from Zen or Firefox; nothing else is. Shortcuts
- * you changed in about:keyboard are left alone.
+ * ⌘K, ⌥⌘N and ⌥⌘S are taken from Zen or Firefox. The keys that open
+ * Firefox's bookmark dialogs, bookmark sidebar and toolbar, and Library
+ * window (⌘D, ⌘B, ⇧⌘B, ⇧⌘O, ⌘Y, ⇧⌘H) do nothing in Lima; their menu items
+ * stay. Shortcuts you changed in about:keyboard are left alone.
  * See docs/architecture/browser-overrides.md. */
 
 const lazy = {};
@@ -39,7 +42,21 @@ export const YIELDED_KEYS = {
   "zen-new-little-window": { key: null, modifiers: null },
   // Override: ⌥⌘S is Lima's Save to Notebook (the brief reserves it; Zen's compact-mode sidebar peek loses only its shortcut).
   "zen-compact-mode-show-sidebar": { key: null, modifiers: null },
+  // Override: no shortcut opens Firefox's bookmark and Library windows
+  // (Liam, round 7). The menu items stay, without a key.
+  addBookmarkAsKb: { key: null, modifiers: null }, // ⌘D, the Add Bookmark dialog
+  bookmarkAllTabsKb: { key: null, modifiers: null }, // Bookmark All Tabs
+  viewBookmarksSidebarKb: { key: null, modifiers: null }, // ⌘B, the bookmarks sidebar
+  viewBookmarksToolbarKb: { key: null, modifiers: null }, // ⇧⌘B, the bookmarks toolbar
+  manBookmarkKb: { key: null, modifiers: null }, // ⇧⌘O, Library → Bookmarks
+  showAllHistoryKb: { key: null, modifiers: null }, // ⌘Y, Library → History
+  key_gotoHistory: { key: null, modifiers: null }, // ⇧⌘H, the history sidebar
+  // Override: ⌘J opens Lima's Downloads panel (LIMA_KEYS), not Library → Downloads.
+  key_openDownloads: { key: null, modifiers: null },
 };
+
+/** Keys the Lima Settings and the shortcuts help say are gone. */
+export const REMOVED_SHORTCUTS = ["⌘D", "⌘B", "⇧⌘B", "⇧⌘O", "⌘Y", "⇧⌘H"];
 
 /** Lima's own shortcuts. `command: null` means "whatever ⌘T runs". */
 export const LIMA_KEYS = [
@@ -50,7 +67,15 @@ export const LIMA_KEYS = [
   { id: "lima-key-paste-plain", command: "cmd_limaPastePlain", key: "V", modifiers: "accel,shift" },
   { id: "lima-key-clipboard", command: "cmd_limaClipboard", key: "V", modifiers: "accel,control" },
   { id: "lima-key-new-tab", command: null, key: " ", modifiers: "accel" },
+  { id: "lima-key-downloads", command: "cmd_limaDownloads", key: "J", modifiers: "accel" },
 ];
+
+/** ⌘J: the sidebar's Downloads panel; with the sidebar hidden, about:downloads in a tab. */
+function openDownloads(win) {
+  const button = win.document.getElementById("lima-downloads");
+  if (button?.checkVisibility?.()) { button.click(); return; }
+  win.switchToTabHavingURI("about:downloads", true, { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+}
 
 function customized(id) {
   try { return !!lazy.CustomKeys.getDefaultKey(id); } catch { return false; }
@@ -88,6 +113,7 @@ function addLimaKeys(win) {
     cmd_limaClipboard: () => {
       if (!isPrivate) lazy.LimaSearchPanel.open(win, "", { target: "clipboard" });
     },
+    cmd_limaDownloads: () => openDownloads(win),
   };
   const commands = doc.createXULElement("commandset");
   commands.id = "limaCommands";
@@ -99,7 +125,7 @@ function addLimaKeys(win) {
     if (command) {
       const node = doc.createXULElement("command");
       node.id = command;
-      if (isPrivate && !["cmd_limaCommands", "cmd_limaCensor", "cmd_limaPastePlain"].includes(command)) node.setAttribute("disabled", "true");
+      if (isPrivate && !["cmd_limaCommands", "cmd_limaCensor", "cmd_limaPastePlain", "cmd_limaDownloads"].includes(command)) node.setAttribute("disabled", "true");
       // Named in hang reports (LimaHangWatch), never what it acted on.
       node.addEventListener("command", event => {
         lazy.LimaHangWatch.note("shortcut", command);

@@ -1,12 +1,15 @@
+import { BROWSER_SETTINGS } from "./browser-settings.sys.mjs";
 /* Individual settings ⌘K and Search can change in place ("tab previews"
  * offers the switch itself). Pure data; the panel reads and writes the
  * preferences. Each entry names the Settings section it lives in, so
  * "Open in Settings" lands on the right page.
  *
- * type: "bool" (a switch), "choice" ([value, label] pairs), "int" (min, max) or
- * "text" (a few lines, such as website shortcuts). */
+ * type: "bool" (a switch), "choice" ([value, label] pairs), "int" (min, max),
+ * "text" (a few lines, such as website shortcuts), "string" (one line) or
+ * "color". Every Firefox and Zen setting (browser-settings.sys.mjs) is here
+ * too, after Lima's own. */
 
-export const SETTINGS = [
+const LIMA_SETTINGS = [
   // Appearance
   { id: "theme", title: "Appearance", description: "Light, dark, or match macOS", section: "appearance", pref: "lima.theme", type: "choice",
     default: "system", choices: [["system", "Match macOS"], ["light", "Light"], ["dark", "Dark"]], aliases: ["theme", "dark mode", "light mode", "color scheme"] },
@@ -106,12 +109,15 @@ export const SETTINGS = [
     choices: [[100, "100 MB"], [200, "200 MB"], [500, "500 MB"], [1024, "1 GB"]], aliases: ["thumbnail storage", "timeline pictures", "rewind storage"] },
 ];
 
+export const SETTINGS = [...LIMA_SETTINGS, ...BROWSER_SETTINGS];
+
 export const settingById = id => SETTINGS.find(setting => setting.id === id) ?? null;
 
 /** The current value's label ("On", "Dark", "30 minutes"). */
 export function settingLabel(setting, value) {
   if (setting.type === "bool") return value ? "On" : "Off";
   if (setting.type === "choice") return setting.choices.find(([choice]) => choice === value)?.[1] ?? String(value);
+  if (setting.type === "string" || setting.type === "color") return String(value ?? "").trim() || "Not set";
   if (setting.type === "text") { const count = String(value ?? "").split("\n").filter(line => line.trim()).length; return count ? `${count} set` : "None"; }
   return setting.unit ? `${value} ${setting.unit}` : String(value);
 }
@@ -128,6 +134,10 @@ export function settingSchema(setting) {
   }
   if (setting.type === "text") {
     return { type: "object", properties: { value: { type: "string", title: setting.title, format: "textarea", description: setting.description } } };
+  }
+  if (setting.type === "string" || setting.type === "color") {
+    return { type: "object", properties: { value: { type: "string", title: setting.title, description: setting.description, default: setting.default,
+      ...(setting.type === "color" ? { format: "color" } : { maxLength: 200 }) } } };
   }
   return null;
 }
