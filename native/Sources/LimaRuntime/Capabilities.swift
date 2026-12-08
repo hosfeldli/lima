@@ -278,7 +278,7 @@ public final class CapabilityRegistry: @unchecked Sendable {
             }
         }
         add("media.dj", "Spotify DJ", "Start DJ playback in the running Spotify app", category: "media", icon: "spark", keywords: ["music", "spotify"], risk: .systemControl, rank: 35) { _, _, _ in
-            try MediaControl.playDJ()
+            try await MediaControl.playDJ()
             return CapabilityResult.notice("Requested Spotify DJ playback")
         }
         add("display.sleep", "Sleep Displays", "Turn displays off now", category: "system", icon: "moon", risk: .systemControl, rank: 36) { _, _, _ in
