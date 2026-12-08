@@ -290,7 +290,7 @@ export const LimaMini = {
     const field = el("input", { class: "lima-mini-field", type: "text", spellcheck: "false", "aria-label": "Address", hidden: true });
     const address = el("div", { class: "lima-mini-address", role: "group", "aria-label": "Address" }, identity, shown, field);
     const share = button("Share", "external", event => sharePage(event.currentTarget));
-    const pin = button("Keep on top", "bookmark", () => togglePin(), { "aria-pressed": String(!!state.pinned) });
+    const pin = button("Keep on top", "pin", () => togglePin(), { "aria-pressed": String(!!state.pinned) });
     const handoff = el("button", { type: "button", class: "lima-mini-handoff", title: "Open in your Lima window (⌘O)", onclick: () => moveToMain() }, "Open in Lima");
     const handoffMore = el("button", { type: "button", class: "lima-mini-handoff-more", title: "Choose where to open it (⇧⌘O)",
       "aria-label": "Choose where to open it", onclick: event => openHandoffMenu(event.currentTarget) }, glyph("chevron"));
