@@ -24,6 +24,7 @@ const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaTabCleanup: "resource://lima/LimaBrowsingRewind.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
+  LimaZen: "resource://lima/LimaZenAdapter.sys.mjs",
   tabTitle: "resource://lima/LimaTabs.sys.mjs",
   readIdentities: "resource://lima/LimaBrowsingRewind.sys.mjs",
   showSidebarNotice: "resource://lima/LimaSidebar.sys.mjs",
@@ -80,7 +81,7 @@ export const LimaCleanupPanel = {
     this.close(win, { instant: true });
     const scope = folder?.id ?? null;
     const label = folder ? folder.label : "This Window";
-    const key = scope ?? `window:${win.gZenWorkspaces?.activeWorkspace ?? ""}`;
+    const key = scope ?? `window:${lazy.LimaZen.activeSpaceId(win) ?? ""}`;
     const hidden = dismissed.get(key) ?? new Set();
     dismissed.set(key, hidden);
     const shown = new Map();
