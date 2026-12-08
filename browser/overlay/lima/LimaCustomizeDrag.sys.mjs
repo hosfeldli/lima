@@ -243,7 +243,8 @@ function attachDrag(win) {
     if (drag.kind === "bar") copy.className = "lima-drag-bar";
     ghost.append(copy);
     Object.assign(ghost.style, { width: `${box.width}px`, height: `${box.height}px` });
-    drag.offset = { x: event.clientX - box.left, y: event.clientY - box.top };
+    // Held where you pressed it, however far the pointer went before the drag began.
+    drag.offset = { x: drag.x - box.left, y: drag.y - box.top };
     drag.ghost = ghost;
     doc.documentElement.append(ghost);
     follow(event);

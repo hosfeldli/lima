@@ -39,12 +39,19 @@ const glowing = () => ["zen-sidebar-top-buttons", "zen-sidebar-foot-buttons", "n
 async function dragTo(from, to) {
   const [x, y] = Array.isArray(from) ? from : center(from);
   mouse("mousedown", x, y);
+  // A quick flick: the first move is long, past the drag's threshold at once.
   const steps = 12;
   let during = null;
   for (let i = 1; i <= steps; i++) {
     mouse("mousemove", x + (to[0] - x) * i / steps, y + (to[1] - y) * i / steps);
     await wait(16);
-    if (i === Math.round(steps / 2)) during = { glowing: glowing(), dragging: document.documentElement.getAttribute("lima-customize-drag") };
+    if (i === Math.round(steps / 2)) {
+      // What you drag stays where you hold it: under the pointer, at the point you pressed.
+      const ghost = document.getElementById("lima-drag-ghost")?.getBoundingClientRect();
+      const px = x + (to[0] - x) * i / steps, py = y + (to[1] - y) * i / steps;
+      const held = !ghost || (px >= ghost.left - 1 && px <= ghost.right + 1 && py >= ghost.top - 1 && py <= ghost.bottom + 1);
+      during = { glowing: glowing(), dragging: document.documentElement.getAttribute("lima-customize-drag"), held };
+    }
   }
   const over = glowing().filter(id => document.getElementById(id).hasAttribute("lima-drop-over"));
   mouse("mouseup", to[0], to[1], 0);
@@ -183,6 +190,7 @@ def main(app):
             if "error" in first:
                 raise RuntimeError(first)
             notes = first["notes"]
+            check(failures, notes["during"].get("held") is True, f"the button you drag stays under the pointer ({notes['during']})")
             check(failures, set(notes["during"]["glowing"]) == {"zen-sidebar-top-buttons", "zen-sidebar-foot-buttons", "nav-bar"},
                   f"dragging a shortcut lights the top, the bar and the toolbar, and not the tabs ({notes['during']})")
             check(failures, notes["over"] == ["nav-bar"], "the toolbar is the place under the pointer")
