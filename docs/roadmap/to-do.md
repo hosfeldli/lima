@@ -194,7 +194,7 @@ Items:
 - [ ] The toolbar's settings opens Lima's Settings; every Firefox and Zen setting is in Lima's Settings.
 - [ ] No bookmark or Library shortcuts open Firefox's windows.
 - [ ] Automations are a tool, set up as a walkthrough (logic later), not a setting.
-- [ ] The PIN field is focused straight away; a rare (1%) celebratory effect on unlock.
-- [ ] Censor Mode blurs instead of scrambling, locks sites, stops sideways scrolling, and puts the PIN in the middle as the only thing that takes focus.
-- [ ] Little Lima matches Lima's design and takes focus when it opens.
+- [x] The PIN field is focused straight away; a rare (1%) celebratory effect on unlock. (Takes the keyboard on show, on window focus and after Touch ID is cancelled; confetti, smile or ripple one unlock in 100, ≤ 600 ms, never delaying the unlock, off under Reduce Motion; `pin-entry.test.mjs`.)
+- [x] Censor Mode blurs instead of scrambling, locks sites, stops sideways scrolling, and puts the PIN in the middle as the only thing that takes focus. (18 px page / 7 px chrome blur, a shield over each window, swipes stopped, focus trapped to the card; the runtime now owns the on/off state so editing `lima.censor.on` can't turn it off; `censor_mode.py`, `censor_locked.py`. Needs a person: a real swipe, Touch ID.)
+- [x] Little Lima matches Lima's design and takes focus when it opens. (Lima's tokens, Lima Search's field; raised and focused when opened or reused; `mini_lima.py`.)
 - [ ] "Notes seem like…": Liam's last sentence was cut off; ask.
