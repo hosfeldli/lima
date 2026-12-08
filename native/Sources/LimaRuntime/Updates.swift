@@ -259,6 +259,7 @@ final class UpdateService: @unchecked Sendable {
         defer { try? fm.removeItem(at: stagingDirectory) }
         let staging = stagingDirectory.appendingPathComponent("Lima.app")
         try fm.copyItem(at: configuration.app, to: staging)
+        UpdateApplier.releaseFromQuarantine(staging)
         try UpdateVerifier.appSatisfiesInstalledRequirement(staging, installed: configuration.app)
         guard renamex_np(staging.path, target.path, UInt32(RENAME_EXCL)) == 0 else {
             throw BridgeError(.badRequest, "Could not put Lima in Applications. An existing app was preserved.")

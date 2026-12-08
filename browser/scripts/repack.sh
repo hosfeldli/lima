@@ -308,12 +308,11 @@ done
 plutil -replace NSCameraUsageDescription -string "Websites you allow can use your camera." "$PLIST"
 plutil -replace NSMicrophoneUsageDescription -string "Websites you allow can use your microphone." "$PLIST"
 plutil -remove SUFeedURL "$PLIST" 2>/dev/null || true
-# Firefox asks macOS to quarantine every file the app (and anything it
-# launches) writes. Workspace agents build and run code, so their compilers'
-# output (SwiftPM's manifest runner, test binaries, CLIs) was quarantined and
-# Gatekeeper refused to run it. Downloads are still quarantined: Gecko marks
-# each finished download itself (DownloadPlatform).
-plutil -remove LSFileQuarantineEnabled "$PLIST" 2>/dev/null || true
+# macOS quarantines every file Lima (and anything it launches) writes, so a
+# file pulled out of a downloaded archive still gets Gatekeeper's check before
+# it opens. Lima releases quarantine itself only from what it has verified:
+# its own updates (signature) and Google's gws tool (pinned checksum).
+plutil -replace LSFileQuarantineEnabled -bool true "$PLIST"
 if [[ "$RELEASE" == 1 ]]; then
   plutil -replace LimaUpdateFeedURL -string "$FEED_URL" "$PLIST"
   plutil -replace LimaUpdatePublicKey -string "$UPDATE_KEY" "$PLIST"

@@ -258,7 +258,7 @@ export function chapterTitle(html, fallback) {
 export function zipListing(entries) {
   return entries.filter(entry => !entry.name.endsWith("/") && !/(^|\/)(__MACOSX|\.DS_Store)(\/|$)/.test(entry.name))
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
-    .map(entry => ({ name: entry.name, size: entry.size, folder: entry.name.split("/").slice(0, -1).join("/"), file: entry.name.split("/").pop() }));
+    .map(entry => ({ name: entry.name, size: entry.size, folder: entry.name.split("/").slice(0, -1).join("/"), file: entry.name.split("/").pop(), viewable: documentKind(entry.name) !== "unknown" }));
 }
 
 /** A ZIP entry's name is safe to extract (no absolute paths or ".."). */

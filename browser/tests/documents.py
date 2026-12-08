@@ -107,6 +107,10 @@ def make_files(folder):
         z.writestr("a.txt", "alpha")
         z.writestr("notes/b.md", "# B")
         z.writestr("__MACOSX/._a.txt", "junk")
+        # A Terminal settings file runs a command when opened: Lima must
+        # never launch it, and what it extracts carries the quarantine.
+        z.writestr("Invoice.terminal", "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict/></plist>")
+    subprocess.run(["/usr/bin/xattr", "-w", "com.apple.quarantine", "0081;5f000000;LimaTestAgent;", str(archive)], check=True)
     files["zip"] = archive
     (folder / "data.xyz").write_bytes(bytes(range(256)))
     files["unknown"] = folder / "data.xyz"
@@ -198,7 +202,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     out.comment = document.querySelector(".doc-code .tok-comment")?.textContent;
     out.lines = document.querySelector(".doc-gutter")?.textContent.split("\\n").length;
   }
-  if (kind === "zip") out.entries = [...document.querySelectorAll(".doc-zip li")].map(li => li.dataset.entry);
+  if (kind === "zip") {
+    out.entries = [...document.querySelectorAll(".doc-zip li")].map(li => li.dataset.entry);
+    out.buttons = Object.fromEntries([...document.querySelectorAll(".doc-zip li")].map(li => [li.dataset.entry, [...li.querySelectorAll("button")].map(b => b.textContent)]));
+  }
   if (kind === "pdf") out.pdf = !!document.querySelector("iframe.doc-pdf")?.src?.startsWith("blob:");
   return out;
 })().then(done, error => done({ error: String(error) }));
@@ -267,7 +274,23 @@ def main(app, screenshots=None):
             check(r["heic/tab"]["width"] == 120, "HEIC picture", r["heic/tab"])
             check({"def", "return"} <= set(r["code/tab"]["keywords"]) and r["code/tab"]["comment"] == "# A comment" and r["code/tab"]["lines"] == 6,
                   "Code highlighting and line numbers", r["code/tab"])
-            check(r["zip/tab"]["entries"] == ["a.txt", "notes/b.md"], "ZIP listing", r["zip/tab"])
+            check(r["zip/tab"]["entries"] == ["a.txt", "Invoice.terminal", "notes/b.md"], "ZIP listing", r["zip/tab"])
+            check(r["zip/tab"]["buttons"]["a.txt"] == ["Open", "Save…"] and r["zip/tab"]["buttons"]["Invoice.terminal"] == ["Show in Finder", "Save…"],
+                  "A file Lima can't show is only saved or shown in Finder", r["zip/tab"])
+            guarded = run_script(send, "chrome", """
+const [path, done] = arguments;
+(async () => {
+  const { LimaDocuments, extractEntry } = ChromeUtils.importESModule("resource://lima/LimaDocuments.sys.mjs");
+  let refused = null;
+  try { await LimaDocuments.handle(window, gBrowser.selectedBrowser, path, { action: "entryOpen", entry: "Invoice.terminal" }); }
+  catch (error) { refused = String(error.message ?? error); }
+  const extracted = await extractEntry(path, "Invoice.terminal");
+  const flag = new TextDecoder().decode(await IOUtils.getMacXAttr(extracted, "com.apple.quarantine"));
+  return { refused, flag };
+})().then(done, error => done({ error: String(error) }));
+""", [str(files["zip"])])
+            check(guarded.get("refused") and "LimaTestAgent" in (guarded.get("flag") or ""),
+                  "Opening an unknown file from a ZIP is refused, and extracted files keep the archive's quarantine", guarded)
             check(r["unknown/tab"]["cannot"] == "Lima can't show this kind of file", "Unknown file page", r["unknown/tab"])
             check(r["pdf/tab"]["pdf"], "PDF under the bar", r["pdf/tab"])
             # Save to Notebook from the viewer: the Markdown becomes a note.

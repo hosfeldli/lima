@@ -1403,10 +1403,10 @@ def check_bundle(app):
             problems.append(str(path.relative_to(app)))
     if problems:
         raise RuntimeError("Zen identity remains in the bundle: " + ", ".join(problems[:20]))
-    # Agents' build output (SwiftPM manifests, test binaries) must not be
-    # quarantined, or Gatekeeper refuses to run it.
-    if info.get("LSFileQuarantineEnabled"):
-        raise RuntimeError("Info.plist still quarantines every file Lima and its agents write (LSFileQuarantineEnabled)")
+    # Files Lima writes (a file opened from a ZIP, say) must carry macOS's
+    # quarantine, so Gatekeeper checks them before they run.
+    if info.get("LSFileQuarantineEnabled") is not True:
+        raise RuntimeError("Info.plist must quarantine the files Lima writes (LSFileQuarantineEnabled)")
 
 
 def main(app, verify=verify_browser):

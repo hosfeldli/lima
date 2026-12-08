@@ -328,8 +328,22 @@ export function epubChapter(path, href) {
   } finally { reader.close(); }
 }
 
-/** A file from inside a ZIP, written to a private temporary folder. */
-async function extractEntry(path, name) {
+const QUARANTINE = "com.apple.quarantine";
+
+/**
+ * Gives `target` the quarantine of the archive it came from, so macOS checks
+ * it before it runs. An archive without one (made on this Mac) still marks
+ * what Lima pulls out of it.
+ */
+export async function carryQuarantine(source, target) {
+  let value;
+  try { value = await IOUtils.getMacXAttr(source, QUARANTINE); } catch {}
+  if (!value?.length) value = new TextEncoder().encode(`0081;${Math.floor(Date.now() / 1000).toString(16)};Lima;`);
+  await IOUtils.setMacXAttr(target, QUARANTINE, value);
+}
+
+/** A file from inside a ZIP, written to a private temporary folder, quarantined like its archive. */
+export async function extractEntry(path, name) {
   if (!safeEntryName(name)) throw new Error("That file isn't in this archive.");
   const reader = zip(path);
   try {
@@ -337,6 +351,7 @@ async function extractEntry(path, name) {
     const dir = await tempDir();
     const target = PathUtils.join(dir, name.split("/").pop());
     await IOUtils.write(target, entryBytes(reader, name));
+    await carryQuarantine(path, target);
     return target;
   } finally { reader.close(); }
 }
@@ -389,15 +404,23 @@ export const LimaDocuments = {
         return { saved: target.leafName };
       }
       case "entryOpen":
+      case "entryReveal":
       case "entrySave": {
-        const extracted = await extractEntry(path, String(payload.entry ?? ""));
+        const entry = String(payload.entry ?? "");
+        // Lima never launches a file from an archive: it shows the kinds it
+        // can show, and anything else is saved or revealed, quarantined.
+        if (action === "entryOpen" && documentKind(entry) === "unknown") throw new Error("Lima can't show this file. Save it or show it in Finder.");
+        const extracted = await extractEntry(path, entry);
         if (action === "entrySave") {
           const target = await pickSaveTarget(win, PathUtils.filename(extracted));
-          if (target) await IOUtils.copy(extracted, target.path);
+          if (target) {
+            await IOUtils.copy(extracted, target.path);
+            await carryQuarantine(path, target.path);
+          }
           return target ? { saved: target.leafName } : null;
         }
-        if (documentKind(extracted) !== "unknown") openInViewer(win, extracted);
-        else localFile(extracted).launch();
+        if (action === "entryReveal") localFile(extracted).reveal();
+        else openInViewer(win, extracted);
         return null;
       }
       case "saveToNotebook": {

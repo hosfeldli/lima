@@ -161,7 +161,11 @@ function zipView(model, status) {
   return el("ul", { class: "list doc-zip", "aria-label": `Files in ${model.name}` }, entries.map(entry => el("li", { class: "row", "data-entry": entry.name },
     icon("file"), el("span", { class: "grow" }, entry.folder ? el("span", { class: "muted", text: `${entry.folder}/` }) : null, entry.file),
     el("span", { class: "muted", text: formatBytes(entry.size) }),
-    el("button", { type: "button", class: "ghost", onclick: () => act(entry, "entryOpen") }, "Open"),
+    // Only files Lima shows itself open from here; anything else (an app, a
+    // script, a .terminal file) is saved or shown in Finder, where macOS
+    // checks it before it runs.
+    entry.viewable ? el("button", { type: "button", class: "ghost", onclick: () => act(entry, "entryOpen") }, "Open")
+      : el("button", { type: "button", class: "ghost", onclick: () => act(entry, "entryReveal") }, "Show in Finder"),
     el("button", { type: "button", class: "ghost", onclick: () => act(entry, "entrySave") }, "Save…"))));
 }
 

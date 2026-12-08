@@ -122,6 +122,9 @@ actor GoogleCLI {
             let binary = folder.appendingPathComponent("gws")
             guard untar.status == 0, FileManager.default.fileExists(atPath: binary.path) else { throw Failure(message: "Lima couldn't unpack Google's tool.") }
             chmod(binary.path, 0o755)
+            // Lima quarantines what it writes; this one matched its pinned
+            // checksum, so it runs without Gatekeeper's download prompt.
+            UpdateApplier.releaseFromQuarantine(folder)
             // Older versions Lima downloaded go.
             for name in (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? [] where name != Self.version {
                 try? FileManager.default.removeItem(at: root.appendingPathComponent(name))
