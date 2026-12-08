@@ -1,79 +1,15 @@
-/* Censor Mode's text scrambler, shared by pages (LimaCensorChild) and the
- * browser's own chrome (LimaCensor). Pure, so it's tested in Node.
+/* Censor Mode's rules, shared by the browser (LimaCensor) and pages
+ * (LimaCensorChild). Pure, so they're tested in Node.
  *
- * Every letter and digit becomes a random one of about the same width and
- * the same kind (case, script), so lines wrap where they did. Spaces,
- * punctuation and emoji stay, so the page keeps its shape. The result has
- * exactly as many UTF-16 code units as the original, so offsets into it
- * (a selection, a caret) still line up. */
+ * While Censor Mode is on, pages, Lima's own pages and the sidebar are
+ * blurred, nothing behind takes clicks, keys, focus or scrolling (sideways
+ * swipes included, so a swipe can't go back a page), and a PIN in the middle
+ * of the window is the only thing that takes focus. */
 
-const NARROW_LOWER = "fijlrt";
-const WIDE_LOWER = "mw";
-const NORMAL_LOWER = "abcdeghknopqsuvxyz";
-const NARROW_UPPER = "IJ";
-const WIDE_UPPER = "MW";
-const NORMAL_UPPER = "ABCDEFGHKLNOPQRSTUVXYZ";
-const DIGITS = "0123456789";
-
-const classOf = (narrow, wide, normal) => char => (narrow.includes(char) ? narrow : wide.includes(char) ? wide : normal);
-const lowerClass = classOf(NARROW_LOWER, WIDE_LOWER, NORMAL_LOWER);
-const upperClass = classOf(NARROW_UPPER, WIDE_UPPER, NORMAL_UPPER);
-
-/** Ranges of other scripts: a letter from one becomes another from it. */
-const RANGES = [
-  [0x4e00, 0x9fa5], // CJK ideographs
-  [0x3041, 0x3096], // Hiragana
-  [0x30a1, 0x30fa], // Katakana
-  [0xac00, 0xd7a3], // Hangul syllables
-  [0x0430, 0x044f], // Cyrillic lower
-  [0x0410, 0x042f], // Cyrillic upper
-  [0x03b1, 0x03c9], // Greek lower
-  [0x0391, 0x03a9], // Greek upper (0x03a2 is unassigned; see below)
-  [0x05d0, 0x05ea], // Hebrew
-  [0x0627, 0x064a], // Arabic
-];
-
-const LETTER = /\p{L}|\p{N}/u;
-
-/** `random()` returns [0, 1); injectable for tests. */
-export function scrambleChar(char, random = Math.random) {
-  const pick = set => set[Math.floor(random() * set.length)];
-  if (char >= "a" && char <= "z") return pick(lowerClass(char));
-  if (char >= "A" && char <= "Z") return pick(upperClass(char));
-  if (char >= "0" && char <= "9") return pick(DIGITS);
-  const code = char.charCodeAt(0);
-  for (const [start, end] of RANGES) {
-    if (code >= start && code <= end) {
-      const next = start + Math.floor(random() * (end - start + 1));
-      return String.fromCharCode(next === 0x03a2 ? 0x03a3 : next);
-    }
-  }
-  if (!LETTER.test(char)) return char;
-  // Other letters (é, ß, ø, Devanagari…): a Latin letter of the same case.
-  return char.toLowerCase() !== char ? pick(NORMAL_UPPER) : pick(NORMAL_LOWER);
-}
-
-/** The scrambled text: same length, same spaces and punctuation. */
-export function scrambleText(text, random = Math.random) {
-  let out = "";
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i);
-    // A surrogate pair (emoji and other astral characters) stays as it is.
-    if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
-      out += text[i] + text[i + 1];
-      i++;
-      continue;
-    }
-    out += scrambleChar(text[i], random);
-  }
-  return out;
-}
-
-/** Whether there's anything to scramble (skip whitespace-only nodes). */
-export const hasLetters = text => LETTER.test(text);
-
-/** Elements whose text isn't shown, or is the value of a form control. */
-export const SKIPPED_ELEMENTS = new Set(["script", "style", "noscript", "template", "textarea", "title", "option", "iframe", "object"]);
+/** How much pages blur, in CSS pixels: enough that no text or face reads. */
+export const PAGE_BLUR_PX = 18;
+/** How much Lima's own chrome (sidebar, toolbar) blurs. */
+export const CHROME_BLUR_PX = 7;
 
 /** Which check comes first when you turn Censor Mode off, from what's set
  * up and the method you used last (only its name is kept): "mac" for
@@ -84,3 +20,29 @@ export function firstCheck({ pinSet = false, biometrics = false, method = "" } =
   if (method === "password") return "mac";
   return "pin";
 }
+
+/** Whether a key goes through while Censor Mode is on. `inside`: it was
+ * pressed in the PIN card. There, typing, Tab, Return, Escape and editing
+ * (⌘A, ⌘C, ⌘V, ⌘X, ⌘Z) work; anywhere, Quit, Hide, Minimize and ⌃⌘H
+ * (which brings up the unlock) do. Everything else waits. */
+export function censorKeyAllowed(event, inside = false) {
+  const key = String(event?.key ?? "").toLowerCase();
+  const { metaKey = false, ctrlKey = false, altKey = false } = event ?? {};
+  if (metaKey && ctrlKey && !altKey && key === "h") return true;
+  if (metaKey && !ctrlKey && !altKey && ["q", "h", "m"].includes(key)) return true;
+  if (!inside) return false;
+  if (!metaKey && !ctrlKey) return true;
+  return metaKey && !ctrlKey && !altKey && ["a", "c", "v", "x", "z"].includes(key);
+}
+
+/** Tab and ⇧Tab in the card: the next control round the card, never out of
+ * it. `count` controls, `index` the focused one (-1: none). */
+export function cycleFocus(count, index, backwards = false) {
+  if (count <= 0) return -1;
+  if (index < 0) return backwards ? count - 1 : 0;
+  return (index + (backwards ? count - 1 : 1)) % count;
+}
+
+/** The gesture and scroll events that move a page sideways (or back and
+ * forward through history): the browser stops them all while it's on. */
+export const SWIPE_EVENTS = ["MozSwipeGestureMayStart", "MozSwipeGestureStart", "MozSwipeGestureUpdate", "MozSwipeGestureEnd", "MozSwipeGesture"];

@@ -61,6 +61,8 @@ All `security.lock.*` methods are browser-origin only. The browser (`LimaAppLock
 | `security.lock.check` | `{ pin }` or `{ deviceOwner: true }` | `{ ok, wait, attemptsBeforeWait, pinNeedsUpdate }`. Checks the PIN without unlocking or locking anything (turning Censor Mode off); wrong tries count and wait like `verify`. `deviceOwner` (macOS confirmed it's you) clears wrong tries |
 | `security.lock.requireOnOpen` | `{ pin, on? }` or `{ deviceOwner: true, on? }` | status. Turns asking for an existing PIN when Lima opens on or off |
 | `security.lock.disable` | `{ pin }` or `{ deviceOwner: true }` | status. Deletes the PIN (both uses) |
+| `security.censor.status` | — | `{ ok, on, known }`. Whether Censor Mode is on, from the encrypted store; the browser's `lima.censor.on` pref is only a locked mirror reconciled to this at launch, on reconnect and whenever the pref changes. `known: false`: nothing saved yet, so the browser saves its pref's value once |
+| `security.censor.set` | `{ on: true }`, or `{ on: false, pin }` / `{ on: false, deviceOwner: true }` | `{ ok, on, known }`, plus `wait`, `attemptsBeforeWait`, `pinNeedsUpdate` after a PIN try. On needs nothing; off needs the right PIN (wrong tries count and wait like `verify`, `ok: false` and still on) or the browser's Touch ID / Mac password check, the only way when no PIN is set (`not_authorized` for a PIN then) |
 
 The runtime starts locked when a PIN is set and locks again when its last browser connection closes. While it's locked, `mcp.tool` fails with `not_authorized` ("Lima is locked…"), so connected apps wait.
 

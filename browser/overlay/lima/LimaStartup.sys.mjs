@@ -135,7 +135,7 @@ export const LimaStartup = {
         parent: { esModuleURI: "resource://lima/actors/LimaCensorParent.sys.mjs" },
         child: {
           esModuleURI: "resource://lima/actors/LimaCensorChild.sys.mjs",
-          events: { DOMDocElementInserted: { capture: true }, DOMContentLoaded: {}, pageshow: {}, copy: { capture: true } },
+          events: { DOMDocElementInserted: { capture: true }, DOMContentLoaded: {}, pageshow: {} },
         },
         allFrames: true,
         messageManagerGroups: ["browsers"],
@@ -248,6 +248,8 @@ export const LimaStartup = {
         const hello = await lazy.LimaBridge.request("host.hello");
         log(`runtime ${hello.hostVersion} pid ${hello.pid}`);
         await lazy.LimaAppLock.sync().catch(error => log(`app lock: ${error.message ?? error}`));
+        // The runtime, not the pref, says whether Censor Mode is on.
+        await lazy.LimaCensor.reconcile().catch(error => log(`censor: ${error.message ?? error}`));
         await lazy.LimaNotesBookmarks.start();
         lazy.startBrowserRequests();
         lazy.LimaUpdates.start().catch(error => log(`updates unavailable: ${error}`));

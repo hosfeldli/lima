@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Censor Mode is locked: on at once, off only after you unlock, and saved.
 
-Turns Censor Mode on for the first time and checks the setup sheet offers a
-PIN; sets one there by typing 4 digits twice into the dots (Lima still opens
-without a PIN). Then tries every way
-off (⌃⌘H, the ⌘K command, the sidebar menu's handler, the indicator, the
-Settings switch) and checks each one asks for the PIN and leaves Censor Mode
-on. A wrong PIN is refused with App Lock's words and the count; the right PIN
-turns it off and Lima remembers "pin" (never the PIN). Connected apps have no
-tool for it. Finally turns it on, restarts Lima, and checks it opens censored,
-pages included, with the PIN field first.
+Turns Censor Mode on for the first time and checks the card in the middle of
+the window offers a PIN; sets one there by typing 4 digits twice into the
+dots (Lima still opens without a PIN). Then tries every way off (⌃⌘H, the
+⌘K command, the sidebar menu's handler, the Settings switch) and checks each
+one puts the focus in the PIN and leaves Censor Mode on. A wrong PIN is
+refused with App Lock's words and the count; the right PIN turns it off (with
+a celebration forced through the injectable random source, which never holds
+the unlock up) and Lima remembers "pin" (never the PIN). Connected apps have
+no tool for it. Finally turns it on, sets `lima.censor.on` to false in
+prefs.js while Lima is closed, restarts Lima, and checks it still opens
+censored (the runtime's record wins), pages included, with the PIN focused.
 
 macOS's own Touch ID and password prompt can't be driven here; the PIN path
 covers the same code, and `firstCheck` is tested in Node.
@@ -33,13 +35,9 @@ async function until(test, ms = 8000) {
 }
 const { LimaCensor, CENSOR_PREFS } = ChromeUtils.importESModule("resource://lima/LimaCensor.sys.mjs");
 const { LimaBridge } = ChromeUtils.importESModule("resource://lima/LimaBridge.sys.mjs");
-const sheet = name => document.querySelector(`#lima-toasts .${name}`);
+const sheet = name => document.querySelector(`#lima-censor-shield .${name}`);
 const unlockSheet = () => sheet("lima-censor-unlock");
-async function closeUnlock() {
-  unlockSheet()?.querySelector(".lima-toast-close")?.click();
-  await until(() => !unlockSheet());
-  await wait(150);
-}
+const pinFocused = () => document.activeElement?.classList?.contains("lima-censor-pin") ?? false;
 const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
 tip.beginInputTransactionForTests(window);
 // Real key presses into the dots' hidden field: no Return, no button.
@@ -102,15 +100,15 @@ FIRST = COMMON + r"""
   const ways = {
     shortcut: () => document.getElementById("cmd_limaCensor").doCommand(),
     command: () => ChromeUtils.importESModule("resource://lima/ui/commands.sys.mjs").getCommand("censor-mode").run({ win: window }),
-    indicator: () => document.getElementById("lima-censor-indicator").click(),
     sidebar: () => LimaCensor.set(false, { win: window }),
   };
   result.ways = {};
   for (const [name, run] of Object.entries(ways)) {
+    document.activeElement?.blur?.();
     run();
-    const asked = await until(() => unlockSheet());
-    result.ways[name] = { asked, stillOn: LimaCensor.on, pinFirst: document.activeElement?.classList?.contains("lima-censor-pin") ?? false };
-    await closeUnlock();
+    const asked = await until(() => unlockSheet() && pinFocused());
+    result.ways[name] = { asked, stillOn: LimaCensor.on, pinFirst: pinFocused() };
+    await wait(300);
     result.ways[name].onAfterCancel = LimaCensor.on;
   }
   // Settings' switch, from the page itself.
@@ -133,7 +131,17 @@ UNLOCK = COMMON + r"""
   const result = {};
   result.wrong = await enterPIN("1111");
   result.wrongStillOn = LimaCensor.on;
+  // Force the rare celebration (the smile) for this unlock.
+  const { celebrationSource } = ChromeUtils.importESModule("resource://lima/ui/pin-entry.sys.mjs");
+  const random = celebrationSource.random;
+  const forced = [0, 0.5];
+  celebrationSource.random = () => forced.shift() ?? 0.5;
   result.right = await enterPIN("2580");
+  celebrationSource.random = random;
+  const party = document.querySelector(".lima-pin-party");
+  result.celebration = { kind: party?.dataset.kind ?? null, offAlready: !LimaCensor.on, pieces: party?.children.length ?? 0 };
+  await wait(700);
+  result.celebration.goneIn600 = !document.querySelector(".lima-pin-party");
   await until(() => !LimaCensor.on);
   result.off = !LimaCensor.on && !Services.prefs.getBoolPref(CENSOR_PREFS.on, true);
   result.method = Services.prefs.getStringPref(CENSOR_PREFS.method, "");
@@ -155,12 +163,15 @@ UNLOCK = COMMON + r"""
 RESTARTED = COMMON + r"""
 (async () => {
   await until(() => window.limaAttached, 30000);
-  await wait(1500);
+  // prefs.js said off; the runtime's record turns it back on as Lima opens.
+  await until(() => LimaCensor.on, 20000);
+  // The restored session settles before a new tab is opened.
+  await wait(2500);
   const result = {
     on: LimaCensor.on,
     root: document.documentElement.getAttribute("lima-censor"),
     shared: Services.cpmm.sharedData.get("lima.censor"),
-    indicator: !!document.getElementById("lima-censor-indicator"),
+    shield: !!document.getElementById("lima-censor-shield"),
   };
   const tab = gBrowser.addTab("data:text/html,<title>Plan for Ana</title><p id=p>Meet at 4:30 in room 12B</p>",
     { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
@@ -168,14 +179,15 @@ RESTARTED = COMMON + r"""
   await until(() => tab.linkedBrowser.webProgress?.isLoadingDocument === false, 10000);
   await wait(800);
   result.page = await tab.linkedBrowser.browsingContext.currentWindowGlobal.getActor("LimaCensor").sendQuery("set", { on: true });
+  result.prefLocked = Services.prefs.prefIsLocked(CENSOR_PREFS.on) && Services.prefs.getBoolPref(CENSOR_PREFS.on);
   // Without a PIN, turning off would raise macOS's own Touch ID prompt on
   // this Mac: never from a test.
   for (let i = 0; i < 100 && !(await LimaBridge.request("security.lock.status").catch(() => null)); i++) await wait(100);
   result.pinSet = !!(await LimaBridge.request("security.lock.status")).pinSet;
   if (!result.pinSet) return result;
   document.getElementById("cmd_limaCensor").doCommand();
-  result.asked = await until(() => unlockSheet());
-  result.pinFirst = document.activeElement?.classList?.contains("lima-censor-pin") ?? false;
+  result.asked = await until(() => unlockSheet() && pinFocused());
+  result.pinFirst = pinFocused();
   result.stillOn = LimaCensor.on;
   return result;
 })().then(done, error => done({ error: `${error}\n${error.stack}` }));
@@ -210,6 +222,13 @@ def main(app, shots=None):
                 lima.run_args(SHOT, ["system"])
             unlock = lima.run(UNLOCK) if "error" not in first else {"error": "skipped"}
             lima.quit()
+            # Turn it off behind Lima's back, the way a person could.
+            prefs = lima.profile / "prefs.js"
+            text = prefs.read_text()
+            edited = text.replace('user_pref("lima.censor.on", true);', 'user_pref("lima.censor.on", false);')
+            if edited == text:
+                edited = text + '\nuser_pref("lima.censor.on", false);\n'
+            prefs.write_text(edited)
             lima.start()
             restarted = lima.run(RESTARTED)
             tidy = lima.run(TIDY) if restarted.get("asked") else {}
@@ -227,7 +246,7 @@ def main(app, shots=None):
                     problems.append(f"setting a PIN is four dots, twice: {set_pin}")
                 if first["pin"] != {"pinSet": True, "opensWithoutPIN": True, "method": "pin"}:
                     problems.append(f"the PIN set for Censor Mode: {first['pin']}")
-                for name in ("shortcut", "command", "indicator", "sidebar"):
+                for name in ("shortcut", "command", "sidebar"):
                     way = first["ways"][name]
                     if not (way["asked"] and way["stillOn"] and way["pinFirst"] and way["onAfterCancel"]):
                         problems.append(f"{name} should ask for the PIN and stay on: {way}")
@@ -239,18 +258,20 @@ def main(app, shots=None):
                 if not (unlock["right"]["closed"] and unlock["off"] and unlock["method"] == "pin" and unlock["prefsHoldNoPIN"]
                         and unlock["settingsAnswer"].get("on") is False):
                     problems.append(f"the right PIN: {unlock}")
+                if unlock["celebration"] != {"kind": "smile", "offAlready": True, "pieces": 4, "goneIn600": True}:
+                    problems.append(f"a forced celebration plays over an unlock that already happened, and is gone in 600 ms: {unlock['celebration']}")
                 if unlock["mcpTools"] is True:
                     problems.append("a connected app has a Censor Mode tool")
-                if not (restarted["on"] and restarted["root"] == "true" and restarted["shared"] is True and restarted["indicator"]):
+                if not (restarted["on"] and restarted["root"] == "true" and restarted["shared"] is True and restarted["shield"] and restarted.get("prefLocked")):
                     problems.append(f"Lima should reopen censored: {restarted}")
-                if not (restarted["page"] or {}).get("scrambled"):
+                if not (restarted["page"] or {}).get("blurred"):
                     problems.append(f"pages should open censored after a restart: {restarted['page']}")
                 if not (restarted["asked"] and restarted["pinFirst"] and restarted["stillOn"]):
                     problems.append(f"after a restart, turning off still asks, PIN first: {restarted}")
             print(json.dumps(result, indent=1, ensure_ascii=False))
             if problems:
                 raise RuntimeError("\n".join(problems))
-            print("Censor Mode turned on at once, asked to unlock every way off, refused a wrong PIN, remembered the method, and survived a restart.")
+            print("Censor Mode turned on at once, focused the PIN every way off, refused a wrong PIN, celebrated without waiting, remembered the method, and survived a restart and a prefs.js edit.")
         finally:
             if getattr(lima, "process", None) is not None:
                 lima.shut_down()

@@ -1418,9 +1418,12 @@
   display: flex !important; position: fixed !important; inset: 0 auto auto 0 !important; z-index: 11 !important;
   width: 78px !important; min-width: 0 !important; max-width: none !important; height: 44px !important;
   margin: 0 !important; padding: 0 !important; overflow: hidden !important; transform: none !important; opacity: 1 !important;
-  background: var(--lima-bg) !important; box-shadow: none !important; border: 0 !important;
+  background: var(--lima-sidebar) !important; box-shadow: none !important; border: 0 !important;
 }
-:root[lima-mini][lima-window]:not([zen-private-window="true"]) #navigator-toolbox { background-color: var(--lima-bg) !important; }
+:root[lima-mini][lima-window]:not([zen-private-window="true"]) #navigator-toolbox { background-color: var(--lima-sidebar) !important; }
+/* The same material as the sidebar: the toolbar sits on the sidebar grey
+   and the page in its rounded frame below, as in a main window. */
+:root[lima-mini][lima-window]:not([zen-private-window="true"]) { --zen-main-browser-background: var(--lima-sidebar) !important; }
 :root[lima-mini] #navigator-toolbox::before,
 :root[lima-mini] #navigator-toolbox::after,
 :root[lima-mini] #navigator-toolbox > :not(#zen-sidebar-top-buttons),
@@ -1435,64 +1438,73 @@
 #lima-mini-bar {
   position: fixed; inset: 0 0 auto 0; z-index: 10; display: flex; align-items: center; gap: 8px;
   height: 44px; padding: 0 8px 0 78px; -moz-window-dragging: drag;
-  color: var(--lima-ink, currentColor); font: 13px/1.2 -apple-system, system-ui, sans-serif;
+  background: var(--lima-sidebar); color: var(--lima-fg); font: var(--lima-text-label)/1.2 var(--lima-font);
 }
 #lima-mini-bar button { -moz-window-dragging: no-drag; }
 .lima-mini-nav, .lima-mini-actions { display: flex; align-items: center; gap: 2px; flex: none; }
+/* Buttons: the sidebar's 28-point icon buttons and its states. */
 .lima-mini-icon {
-  appearance: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px;
-  background: transparent; color: inherit; cursor: default; transition: background-color 120ms ease;
+  appearance: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--lima-radius);
+  background: transparent; color: var(--lima-secondary); cursor: default;
+  transition: background-color var(--lima-motion-open) var(--lima-ease), color var(--lima-motion-open) var(--lima-ease);
 }
-.lima-mini-icon:hover:not(:disabled), .lima-mini-icon[aria-pressed="true"] { background: var(--lima-hover, color-mix(in srgb, currentColor 9%, transparent)); }
-.lima-mini-icon:disabled { opacity: .35; }
-.lima-mini-glyph { display: block; width: 15px; height: 15px; background: currentColor; mask: center / contain no-repeat; }
+.lima-mini-icon:hover:not(:disabled) { background: var(--lima-state-hover); color: var(--lima-fg); }
+.lima-mini-icon:active:not(:disabled) { background: var(--lima-state-pressed); }
+.lima-mini-icon:disabled { opacity: var(--lima-state-disabled); }
+.lima-mini-glyph { display: block; width: 16px; height: 16px; background: currentColor; mask: center / contain no-repeat; }
 .lima-mini-icon[data-flip] .lima-mini-glyph { transform: scaleX(-1); }
-.lima-mini-icon[aria-pressed="true"] .lima-mini-glyph { color: var(--lima-accent, currentColor); }
-/* The site: domain first and bold, path quieter; the whole URL on click. */
+/* Kept on top: Lima is doing something for you, so the signal light. */
+.lima-mini-icon[aria-pressed="true"] { background: var(--lima-signal-fill); color: var(--lima-signal-ink); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--lima-signal) 60%, transparent); }
+/* The site: a white field like Lima Search's, domain first and bold, the
+   path quieter; the whole URL on click. */
 .lima-mini-address {
-  flex: 1; min-width: 0; max-width: 560px; margin: 0 auto; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px 0 4px;
-  border-radius: 9px; background: var(--lima-hover, color-mix(in srgb, currentColor 7%, transparent)); -moz-window-dragging: no-drag;
+  flex: 1; min-width: 0; max-width: 560px; margin: 0 auto; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px 0 3px;
+  border-radius: var(--lima-radius); background: var(--lima-bg); box-shadow: 0 0 0 1px var(--lima-hairline);
+  -moz-window-dragging: no-drag; transition: box-shadow var(--lima-motion-open) var(--lima-ease);
 }
-.lima-mini-identity { appearance: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--lima-ink-2, GrayText); flex: none; }
-.lima-mini-identity:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+.lima-mini-identity { appearance: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--lima-muted); flex: none; }
+.lima-mini-identity:hover { background: var(--lima-state-hover); color: var(--lima-fg); }
 .lima-mini-identity[data-kind="insecure"] { color: var(--lima-error); }
 .lima-mini-identity .lima-mini-glyph { width: 13px; height: 13px; }
 .lima-mini-shown { display: flex; align-items: baseline; min-width: 0; flex: 1; cursor: text; white-space: nowrap; overflow: hidden; }
-.lima-mini-host { font-weight: 650; flex: none; }
-.lima-mini-path { color: var(--lima-ink-2, GrayText); overflow: hidden; text-overflow: ellipsis; }
+.lima-mini-host { font-weight: 600; flex: none; color: var(--lima-fg); }
+.lima-mini-path { color: var(--lima-muted); overflow: hidden; text-overflow: ellipsis; }
 .lima-mini-shown[hidden], .lima-mini-field[hidden] { display: none; }
-.lima-mini-field { flex: 1; min-width: 0; height: 26px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; outline: none; }
-.lima-mini-address[data-editing] { background: var(--lima-bg, Field); box-shadow: 0 0 0 1px var(--lima-line-strong, GrayText); }
-/* Open in Lima: the primary action, with where-to in its split. */
+.lima-mini-field { flex: 1; min-width: 0; height: 26px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; outline: none; caret-color: var(--lima-accent); }
+.lima-mini-address[data-editing] { box-shadow: var(--lima-focus-ring); }
+/* Open in Lima: the one primary action (graphite, like every primary
+   button), with where-to in its split. */
 .lima-mini-split { display: flex; margin-inline: 4px; }
 .lima-mini-handoff, .lima-mini-handoff-more {
-  appearance: none; height: 28px; border: 0; background: var(--lima-ink); color: var(--lima-bg); font: 600 12.5px/1 inherit; cursor: default;
+  appearance: none; height: 28px; border: 0; background: var(--lima-accent); color: var(--lima-accent-contrast);
+  font: 600 var(--lima-text-meta)/1 var(--lima-font); cursor: default; transition: background-color var(--lima-motion-open) var(--lima-ease);
 }
-.lima-mini-handoff { padding: 0 11px 0 12px; border-radius: 8px 0 0 8px; }
-.lima-mini-handoff-more { display: grid; place-items: center; width: 24px; padding: 0; border-radius: 0 8px 8px 0; box-shadow: inset 1px 0 0 color-mix(in srgb, var(--lima-bg) 25%, transparent); }
+.lima-mini-handoff { padding: 0 11px 0 12px; border-radius: var(--lima-radius) 0 0 var(--lima-radius); }
+.lima-mini-handoff-more { display: grid; place-items: center; width: 24px; padding: 0; border-radius: 0 var(--lima-radius) var(--lima-radius) 0; box-shadow: inset 1px 0 0 color-mix(in srgb, var(--lima-accent-contrast) 22%, transparent); }
 .lima-mini-handoff-more .lima-mini-glyph { width: 11px; height: 11px; transform: rotate(90deg); }
-.lima-mini-handoff:hover:not(:disabled), .lima-mini-handoff-more:hover:not(:disabled) { background: color-mix(in srgb, var(--lima-ink) 86%, transparent); }
-.lima-mini-handoff:disabled, .lima-mini-handoff-more:disabled { opacity: .4; }
-#lima-mini-bar :focus-visible { outline: 2px solid var(--lima-accent, currentColor); outline-offset: 1px; }
-/* Temporary tabs, only with more than one page. */
+.lima-mini-handoff:hover:not(:disabled), .lima-mini-handoff-more:hover:not(:disabled) { background: var(--lima-accent-hover); }
+.lima-mini-handoff:disabled, .lima-mini-handoff-more:disabled { opacity: var(--lima-state-disabled); }
+#lima-mini-bar :focus-visible, #lima-mini-tabs :focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
+/* Temporary tabs, only with more than one page: the sidebar's rows, sideways. */
 #lima-mini-tabs {
   position: fixed; top: 44px; inset-inline: 0; z-index: 10; display: flex; gap: 4px; height: 34px; padding: 2px 8px 4px; overflow-x: auto;
-  scrollbar-width: none; color: var(--lima-ink, currentColor); font: 12px/1.2 -apple-system, system-ui, sans-serif;
+  scrollbar-width: none; background: var(--lima-sidebar); color: var(--lima-fg); font: var(--lima-text-meta)/1.2 var(--lima-font);
 }
 #lima-mini-tabs[hidden] { display: none; }
-.lima-mini-tab { display: flex; align-items: center; gap: 6px; flex: 0 1 200px; min-width: 90px; height: 28px; padding: 0 4px 0 9px; border-radius: 8px; cursor: default; }
-.lima-mini-tab:hover { background: var(--lima-hover, color-mix(in srgb, currentColor 7%, transparent)); }
-.lima-mini-tab[aria-selected="true"] { background: var(--lima-panel, Field); box-shadow: 0 0 0 1px var(--lima-line, transparent); }
+.lima-mini-tab { display: flex; align-items: center; gap: 6px; flex: 0 1 200px; min-width: 90px; height: 28px; padding: 0 4px 0 9px; border-radius: var(--lima-radius-row); cursor: default; color: var(--lima-secondary); }
+.lima-mini-tab:hover { background: var(--lima-state-hover); }
+.lima-mini-tab[aria-selected="true"] { background: var(--lima-state-selected); color: var(--lima-state-selected-ink); box-shadow: 0 0 0 1px var(--lima-hairline); }
 .lima-mini-tab img, .lima-mini-tab > .lima-mini-glyph { width: 14px; height: 14px; flex: none; border-radius: 3px; }
 .lima-mini-tab-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lima-mini-tab-close { appearance: none; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: inherit; opacity: .55; }
-.lima-mini-tab-close:hover { opacity: 1; background: color-mix(in srgb, currentColor 10%, transparent); }
+.lima-mini-tab-close { appearance: none; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: inherit; opacity: .6; }
+.lima-mini-tab-close:hover { opacity: 1; background: var(--lima-state-hover); }
 .lima-mini-tab-close .lima-mini-glyph { width: 9px; height: 9px; }
-/* A short note at the bottom: shortcuts on open, or why it stayed open. */
+/* A short note at the bottom: shortcuts on open, or why it stayed open. A
+   toast's sheet, centred. */
 #lima-mini-hint {
-  position: fixed; bottom: 16px; left: 50%; z-index: 12; transform: translateX(-50%); padding: 6px 12px; border-radius: 9px;
-  background: color-mix(in srgb, var(--lima-ink) 88%, transparent); color: var(--lima-bg);
-  font: 500 12px/1.3 -apple-system, system-ui, sans-serif; pointer-events: none; animation: lima-mini-hint 2.6s ease both;
+  position: fixed; bottom: 16px; left: 50%; z-index: 12; transform: translateX(-50%); padding: 7px 12px; border-radius: var(--lima-radius-sheet);
+  background: var(--lima-bg); color: var(--lima-fg); box-shadow: var(--lima-sheet-shadow); border: 1px solid var(--lima-hairline);
+  font: 500 var(--lima-text-meta)/1.3 var(--lima-font); pointer-events: none; animation: lima-mini-hint 2.6s var(--lima-ease) both;
 }
 #lima-mini-hint[hidden] { display: none; }
 @keyframes lima-mini-hint { 0% { opacity: 0; transform: translate(-50%, 6px); } 8%, 85% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; } }
@@ -1976,47 +1988,67 @@
 :root[lima-locked] #lima-lock .lima-lock-message:empty { min-block-size: 0; }
 @media (prefers-reduced-motion: reduce) { :root[lima-locked] #lima-lock * { transition: none !important; } }
 
-/* MARK: Censor Mode (LimaCensor). Sidebar names show a scrambled copy over
-   the real text, which stays in place for layout and for Zen. The address
-   field blurs, since its text is a value. */
-:root[lima-censor] :is(.tab-label, .tab-group-label, .zen-current-workspace-indicator-name)[lima-censor-text] {
-  position: relative;
-  -webkit-text-fill-color: transparent !important;
+/* MARK: Censor Mode (LimaCensor). Pages blur in their own process
+   (censor-content.css); here the sidebar, the toolbar and Lima's floating
+   chrome blur, and a shield over the window takes every click and scroll,
+   with the PIN card in its middle as the only thing that takes focus. */
+:root[lima-censor] :is(#navigator-toolbox, #zen-appcontent-navbar-wrapper, #lima-toasts, #lima-search-scrim, #lima-mini-bar, #lima-mini-tabs,
+  #lima-call-shelf, .zen-glance-sidebar-container) {
+  filter: blur(7px) !important;
+  pointer-events: none !important;
+  user-select: none !important;
 }
-:root[lima-censor] :is(.tab-label, .tab-group-label, .zen-current-workspace-indicator-name)[lima-censor-text]::after {
-  content: attr(lima-censor-text);
-  position: absolute; inset-block-start: 0; inset-inline-start: 0; inline-size: 100%;
-  overflow: hidden; white-space: nowrap;
-  -webkit-text-fill-color: currentcolor;
-  pointer-events: none;
+:root[lima-window] #lima-censor-shield {
+  position: fixed; inset: 0; z-index: 2147483600;
+  display: grid; place-items: center; padding: 16px;
+  background: color-mix(in srgb, var(--lima-sidebar) 30%, transparent);
+  color: var(--lima-fg);
+  font: var(--lima-text-label)/1.45 var(--lima-font);
+  /* The window still moves by its background. */
+  -moz-window-dragging: drag;
+  animation: lima-censor-in var(--lima-motion-open) var(--lima-ease) both;
 }
-:root[lima-censor] :is(#urlbar .urlbar-input-box, #identity-icon-label, .urlbarView-row, #lima-search input, #lima-search-results) {
-  filter: blur(4px) !important;
+@keyframes lima-censor-in { from { opacity: 0; } }
+:root[lima-window] #lima-censor-shield .lima-censor-card {
+  display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 8px;
+  inline-size: min(320px, calc(100vw - 32px)); padding: 24px 24px 18px; box-sizing: border-box; text-align: center;
+  background: var(--lima-bg); border: 1px solid var(--lima-hairline); border-radius: var(--lima-panel-radius);
+  box-shadow: var(--lima-overlay-shadow);
+  -moz-window-dragging: no-drag;
+  animation: lima-censor-card-in var(--lima-motion-move) var(--lima-ease) both;
 }
-:root[lima-window] #lima-censor-indicator {
-  appearance: none; display: flex; align-items: center; justify-content: center; gap: 6px;
-  block-size: 26px; padding: 0 10px; border: 0; border-radius: var(--lima-radius);
-  background: var(--lima-signal-fill); color: var(--lima-signal-ink);
-  font: 600 var(--lima-text-meta)/1 var(--lima-font);
+@keyframes lima-censor-card-in { from { opacity: 0; transform: translateY(6px) scale(.98); } }
+:root[lima-window] #lima-censor-shield .lima-censor-glyph {
+  inline-size: 32px; block-size: 32px; border-radius: 50%;
+  background: var(--lima-signal-fill) url("resource://lima-ui/icons/eye-off.svg") center / 16px no-repeat;
+  -moz-context-properties: stroke; stroke: var(--lima-signal-ink);
 }
-:root[lima-window] #lima-censor-indicator:hover { background: color-mix(in srgb, var(--lima-signal) 28%, transparent); }
-:root[lima-window] #lima-censor-indicator:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
-:root[lima-window] #lima-censor-indicator[hidden] { display: none; }
-:root[lima-window] #lima-censor-indicator .lima-glyph { inline-size: 13px; block-size: 13px; background: currentColor; mask: center / contain no-repeat; }
-/* Unlocking to turn it off, and the first-time choice (sheets in the toast stack). */
-#lima-toasts .lima-sheet-body .lima-censor-entry { display: grid; justify-items: center; gap: 4px; padding-block: 4px; }
-#lima-toasts .lima-sheet-body .lima-censor-entry[hidden] { display: none; }
-#lima-toasts .lima-sheet-body .lima-censor-prompt { justify-self: center; color: var(--lima-ink); }
-#lima-toasts .lima-sheet-body .lima-censor-hint { color: var(--lima-ink-3); font-size: var(--lima-text-meta); }
-#lima-toasts .lima-sheet-body .lima-censor-hint[hidden] { display: none; }
-#lima-toasts .lima-sheet-body .lima-censor-message { color: var(--lima-error); }
-#lima-toasts .lima-sheet-body .lima-censor-message:empty { display: none; }
-#lima-toasts .lima-sheet-body .lima-censor-other {
-  justify-self: start; block-size: 22px; padding: 0 6px; margin-inline-start: -6px; border-radius: var(--lima-radius);
-  color: var(--lima-ink-3); font: var(--lima-text-meta)/1 var(--lima-font);
+:root[lima-window] #lima-censor-shield h1 { margin: 4px 0 0; font-size: 15px; font-weight: 600; }
+:root[lima-window] #lima-censor-shield .lima-censor-detail { margin: 0; color: var(--lima-secondary); }
+:root[lima-window] #lima-censor-shield .lima-censor-body { display: grid; justify-items: center; gap: 6px; inline-size: 100%; }
+:root[lima-window] #lima-censor-shield .lima-censor-entry { display: grid; justify-items: center; gap: 4px; margin-block: 8px 0; }
+:root[lima-window] #lima-censor-shield .lima-pin { min-block-size: 52px; }
+:root[lima-window] #lima-censor-shield .lima-pin-dots { gap: 22px; }
+:root[lima-window] #lima-censor-shield .lima-pin-dot { inline-size: 16px; block-size: 16px; }
+:root[lima-window] #lima-censor-shield .lima-censor-prompt { margin: 4px 0 0; }
+:root[lima-window] #lima-censor-shield .lima-censor-hint { margin: 0; color: var(--lima-muted); font-size: var(--lima-text-meta); }
+:root[lima-window] #lima-censor-shield .lima-censor-hint[hidden] { display: none; }
+:root[lima-window] #lima-censor-shield .lima-censor-message { min-block-size: 1.45em; margin: 0; color: var(--lima-error); font-size: var(--lima-text-meta); }
+:root[lima-window] #lima-censor-shield .lima-censor-message:empty { min-block-size: 0; }
+:root[lima-window] #lima-censor-shield .lima-action-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-block-start: 8px; }
+:root[lima-window] #lima-censor-shield button {
+  appearance: none; block-size: 30px; padding: 0 12px; border: 0; border-radius: var(--lima-radius);
+  font: 600 var(--lima-text-label)/1 var(--lima-font); color: var(--lima-fg); background: var(--lima-state-hover);
+  transition: background-color 120ms var(--lima-ease), transform 120ms var(--lima-ease);
 }
-#lima-toasts .lima-sheet-body .lima-censor-other:hover { background: var(--lima-state-hover); color: var(--lima-ink); }
-#browser > #lima-censor-indicator, :root > #lima-censor-indicator { position: fixed; inset-block-end: 12px; inset-inline-start: 12px; z-index: 10; }
+:root[lima-window] #lima-censor-shield button:hover:not(:disabled) { background: var(--lima-state-pressed); }
+:root[lima-window] #lima-censor-shield button:active:not(:disabled) { transform: scale(.97); }
+:root[lima-window] #lima-censor-shield button:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
+:root[lima-window] #lima-censor-shield button.primary { background: var(--lima-accent); color: var(--lima-accent-contrast); margin-block-start: 8px; }
+:root[lima-window] #lima-censor-shield button.primary:hover:not(:disabled) { background: var(--lima-accent-hover); }
+:root[lima-window] #lima-censor-shield .lima-action-buttons button.primary { margin-block-start: 0; }
+:root[lima-window] #lima-censor-shield .lima-censor-other { background: transparent; color: var(--lima-secondary); font-weight: 500; }
+:root[lima-window] #lima-censor-shield .lima-censor-other:hover { background: var(--lima-state-hover); color: var(--lima-fg); }
 
 /* Reduce Motion, across Lima's chrome: nothing travels, spins, scales or
    bounces. Colour and opacity changes stay, so things still fade in and out.
@@ -2024,7 +2056,7 @@
    their scripted moves; reduced_motion.py checks it. */
 @media (prefers-reduced-motion: reduce) {
   :root[lima-window] :is(#navigator-toolbox, #lima-dock, #lima-toasts, #lima-search, #lima-copied, #lima-emoji, #lima-lock,
-    #lima-mini-hint, #lima-censor-indicator, .zen-glance-sidebar-container) :is(*, *::before, *::after) {
+    #lima-mini-hint, #lima-censor-shield, .zen-glance-sidebar-container) :is(*, *::before, *::after) {
     /* Delays stay: the loading ring still waits 400 ms so fast loads don't flash. */
     animation-duration: 1ms !important;
     animation-iteration-count: 1 !important;

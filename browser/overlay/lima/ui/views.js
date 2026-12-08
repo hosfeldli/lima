@@ -1069,7 +1069,7 @@ function censorSettings() {
   bridge.browser("censor", {}).then(paint).catch(() => {});
   return card("Censor Mode",
     el("label", { class: "row appearance-checkbox setting-check" }, toggle, el("span", {}, el("strong", { text: "Censor Mode" }),
-      el("small", { class: "muted", text: "Every character on screen becomes a random one, so you can show your screen without showing what's on it. It stays on after Lima restarts, and turning it off asks for your PIN, Touch ID or your Mac's password. Also ⌃⌘H." }))),
+      el("small", { class: "muted", text: "Blurs your pages, tabs and toolbar and locks websites, so you can show your screen or step away without showing what's on it. Your PIN sits in the middle of the window; enter it, or use Touch ID or your Mac's password, to turn it off. It stays on after Lima restarts. Also ⌃⌘H." }))),
     status);
 }
 

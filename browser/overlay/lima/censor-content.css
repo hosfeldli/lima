@@ -1,14 +1,14 @@
 /* Censor Mode in a page (LimaCensorChild loads this as an agent sheet while
- * it's on). Text that is data — form fields, editable text, a select's
- * choice — is blurred here instead of being changed, so values, drafts and
- * editors never see a scrambled character. */
+ * it's on). The whole page blurs, so no text, picture or video reads; the
+ * page keeps running underneath, unchanged (calls included). Nothing in it
+ * can be selected or clicked, and it can't be pulled sideways or swiped back
+ * or forward. The browser also lays a shield over every page, so no click,
+ * key or scroll reaches it. A filter on the root element leaves fixed
+ * headers where they are. */
 
-input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="hidden"]),
-textarea, select, :read-write:not(input, textarea) {
-  filter: blur(0.5em) !important;
-}
-
-/* An editable region inside one already blurred isn't blurred twice. */
-:read-write :read-write:not(input, textarea) {
-  filter: none !important;
+:root {
+  filter: blur(18px) !important;
+  overscroll-behavior-x: none !important;
+  user-select: none !important;
+  pointer-events: none !important;
 }

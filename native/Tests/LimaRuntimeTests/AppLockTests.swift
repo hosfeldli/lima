@@ -144,3 +144,33 @@ private func openRuntime(_ dir: URL) async throws -> Runtime {
     #expect(changed.result?["pinLength"]?.doubleValue == 4 && changed.result?["pinNeedsUpdate"]?.boolValue == false)
     #expect(await call(runtime, "security.lock.verify", ["pin": .string("1357")]).result?["pinNeedsUpdate"]?.boolValue == false)
 }
+
+@Test(.timeLimit(.minutes(2))) func censorModeTurnsOffOnlyWithThePINOrTheMacAndSurvivesReopening() async throws {
+    let dir = TestEnvironment.freshDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let runtime = try await openRuntime(dir)
+    // Nothing saved yet: the browser's pref decides, once.
+    let fresh = await call(runtime, "security.censor.status")
+    #expect(fresh.result?["known"]?.boolValue == false && fresh.result?["on"]?.boolValue == false)
+    #expect(await call(runtime, "security.censor.set", ["on": .bool(true)]).result?["on"]?.boolValue == true)
+
+    // No PIN: only macOS's check (the browser's deviceOwner) turns it off.
+    #expect(await call(runtime, "security.censor.set", ["on": .bool(false), "pin": .string("1234")]).error?.code == .notAuthorized)
+    #expect(await call(runtime, "security.censor.status").result?["on"]?.boolValue == true)
+
+    #expect(await call(runtime, "security.lock.setPIN", ["pin": .string("4321"), "lockOnOpen": .bool(false)]).ok)
+    let wrong = await call(runtime, "security.censor.set", ["on": .bool(false), "pin": .string("0000")])
+    #expect(wrong.result?["ok"]?.boolValue == false && wrong.result?["on"]?.boolValue == true && wrong.result?["attemptsBeforeWait"]?.doubleValue == 3)
+    // Connected apps can't touch it.
+    #expect(await call(runtime, "security.censor.set", ["on": .bool(false), "deviceOwner": .bool(true)], origin: .mcp).error?.code == .notAuthorized)
+
+    // Still on after reopening: it lives in the encrypted store, not a pref.
+    let reopened = try await openRuntime(dir)
+    let saved = await call(reopened, "security.censor.status")
+    #expect(saved.result?["known"]?.boolValue == true && saved.result?["on"]?.boolValue == true)
+    let right = await call(reopened, "security.censor.set", ["on": .bool(false), "pin": .string("4321")])
+    #expect(right.result?["ok"]?.boolValue == true && right.result?["on"]?.boolValue == false)
+    #expect(await call(reopened, "security.censor.set", ["on": .bool(true)]).ok)
+    #expect(await call(reopened, "security.censor.set", ["on": .bool(false), "deviceOwner": .bool(true)]).result?["on"]?.boolValue == false)
+    #expect(await call(reopened, "security.censor.status").result?["on"]?.boolValue == false)
+}

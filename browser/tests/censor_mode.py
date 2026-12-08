@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Censor Mode scrambles what's on screen and changes nothing else.
+"""Censor Mode blurs the screen, locks websites and changes nothing else.
 
-Serves a page with text, form fields, editable text, a shadow root and text
-added later. Turns Censor Mode on and checks the page's text is scrambled
-(same length) while every value and the editable text are untouched, new
-text is scrambled as it arrives, a new tab opens censored, sidebar names
-show a scrambled copy over their real text, the indicator shows, and ⌘C
-copies the real text. Turns it off and checks the text comes back exactly.
+Serves a page with text, form fields and editable text. Turns Censor Mode on
+and checks the page is blurred (and can't be selected or pulled sideways)
+while its text and values are untouched; a new tab and a Lima page open
+blurred; the sidebar and toolbar blur; a shield covers the window with the
+card in its middle, which holds the focus (Tab goes round it; the page, the
+sidebar and the toolbar can't take it); browser shortcuts like ⌘T wait;
+wheel scrolling and sideways swipes are stopped. Turns it off and checks
+everything comes back exactly.
 
     python3 browser/tests/censor_mode.py build/Lima.app [screenshot-folder]
 """
@@ -23,17 +25,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from source_smoke import run_script  # noqa: E402
 
 PAGE = """<!doctype html><meta charset="utf-8"><title>Quarterly plan for Ana</title>
-<style>body { font: 16px -apple-system, sans-serif; margin: 40px; }</style>
+<style>body { font: 16px -apple-system, sans-serif; margin: 40px; width: 3000px; }</style>
 <h1 id="title">Quarterly plan for Ana</h1>
 <p id="body">Meet at 4:30 in room 12B. Budget is $48,000 — keep it quiet.</p>
 <input id="field" value="secret value">
 <textarea id="area">draft reply</textarea>
-<select id="choice"><option>Option one</option><option selected>Option two</option></select>
-<div id="editor" contenteditable="true">Editable words</div>
-<div id="host"></div>
-<script>
-  document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = "<span id='inner'>Shadow words here</span>";
-</script>""".encode()
+<div id="editor" contenteditable="true">Editable words</div>""".encode()
 
 
 class Page(BaseHTTPRequestHandler):
@@ -62,38 +59,17 @@ const [origin, done] = [arguments[0], arguments[arguments.length - 1]];
 
 READ = r"""
 const done = arguments[arguments.length - 1];
-const inner = document.getElementById("host").shadowRoot.getElementById("inner");
+const root = getComputedStyle(document.documentElement);
 done({
   title: document.getElementById("title").textContent,
   body: document.getElementById("body").textContent,
   field: document.getElementById("field").value,
   area: document.getElementById("area").value,
-  areaDefault: document.getElementById("area").defaultValue,
-  choice: document.getElementById("choice").value,
-  options: [...document.getElementById("choice").options].map(option => option.text),
   editor: document.getElementById("editor").textContent,
-  shadow: inner.textContent,
-  later: document.getElementById("later")?.textContent ?? null,
-  fill: getComputedStyle(document.getElementById("field")).filter + " " + getComputedStyle(document.getElementById("editor")).filter,
+  filter: root.filter,
+  select: root.userSelect,
+  sideways: root.overscrollBehaviorX,
 });
-"""
-
-ADD_LATER = r"""
-const done = arguments[arguments.length - 1];
-const node = document.createElement("p");
-node.id = "later";
-node.textContent = "Arrived after Censor Mode";
-document.body.append(node);
-setTimeout(() => done(node.textContent), 200);
-"""
-
-SELECT_BODY = r"""
-const done = arguments[arguments.length - 1];
-const range = document.createRange();
-range.selectNodeContents(document.getElementById("body"));
-getSelection().removeAllRanges();
-getSelection().addRange(range);
-done(getSelection().toString());
 """
 
 TOGGLE = r"""
@@ -101,38 +77,90 @@ const [on, done] = [arguments[0], arguments[arguments.length - 1]];
 (async () => {
   const { LimaCensor } = ChromeUtils.importESModule("resource://lima/LimaCensor.sys.mjs");
   // Off without the unlock: censor_locked.py checks the unlock itself.
-  if (on) await LimaCensor.set(true); else LimaCensor.setUnchecked(false);
+  if (on) await LimaCensor.set(true); else await LimaCensor.setUnchecked(false);
   await new Promise(resolve => setTimeout(resolve, 600));
-  const tab = gBrowser.selectedTab;
-  const label = tab.querySelector(".tab-label");
+  const shield = document.getElementById("lima-censor-shield");
+  const toolbox = getComputedStyle(document.getElementById("navigator-toolbox")).filter;
+  const box = gBrowser.selectedBrowser.getBoundingClientRect();
+  const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
   return {
     on: LimaCensor.on,
     rootAttribute: document.documentElement.getAttribute("lima-censor"),
-    labelText: label?.textContent ?? null,
-    labelCopy: label?.getAttribute("lima-censor-text") ?? null,
-    tabLabel: tab.label,
-    indicator: !!document.getElementById("lima-censor-indicator"),
+    shield: !!shield,
+    pageCovered: !!shield && shield.contains(hit),
+    focusInCard: !!shield && shield.contains(document.activeElement),
+    sidebarBlur: toolbox,
     title: document.title,
     shared: Services.cpmm.sharedData.get("lima.censor") ?? null,
+    prefLocked: Services.prefs.prefIsLocked("lima.censor.on"),
     key: document.getElementById("lima-key-censor")?.getAttribute("modifiers") ?? null,
     command: !!ChromeUtils.importESModule("resource://lima/ui/commands.sys.mjs").getCommand?.("censor-mode"),
   };
 })().then(done, error => done({ error: `${error}\n${error.stack}` }));
 """
 
-COPY = r"""
+# Focus, keys, scrolling and swipes while it's on.
+LOCKED = r"""
 const done = arguments[arguments.length - 1];
 (async () => {
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const shield = document.getElementById("lima-censor-shield");
+  const result = {};
+  // Tab goes round the card and never leaves it.
+  const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+  tip.beginInputTransactionForTests(window);
+  const press = (key, code, keyCode, modifiers = {}) => {
+    const event = new KeyboardEvent("", { key, code, keyCode });
+    for (const [name, value] of Object.entries(modifiers)) if (value) tip.keydown(new KeyboardEvent("", { key: name }));
+    tip.keydown(event);
+    tip.keyup(event);
+    for (const [name, value] of Object.entries(modifiers)) if (value) tip.keyup(new KeyboardEvent("", { key: name }));
+  };
+  result.tabs = [];
+  for (let i = 0; i < 6; i++) {
+    press("Tab", "Tab", 9);
+    await wait(60);
+    result.tabs.push(shield.contains(document.activeElement));
+  }
+  // The page, the address field or the sidebar can't take focus.
   gBrowser.selectedBrowser.focus();
-  goDoCommand("cmd_copy");
-  await new Promise(resolve => setTimeout(resolve, 400));
-  const transfer = Cc["@mozilla.org/widget/transferable;1"].createInstance(Ci.nsITransferable);
-  transfer.init(null);
-  transfer.addDataFlavor("text/plain");
-  Services.clipboard.getData(transfer, Ci.nsIClipboard.kGlobalClipboard, null);
-  const data = {};
-  transfer.getTransferData("text/plain", data);
-  return data.value?.QueryInterface(Ci.nsISupportsString).data ?? null;
+  await wait(100);
+  result.pageFocus = shield.contains(document.activeElement);
+  document.getElementById("urlbar-input")?.focus();
+  await wait(100);
+  result.urlbarFocus = shield.contains(document.activeElement);
+  // ⌘T waits.
+  const tabCount = gBrowser.tabs.length;
+  press("t", "KeyT", 84, { Meta: true });
+  await wait(300);
+  result.newTab = gBrowser.tabs.length - tabCount;
+  // Wheel and sideways scrolling stop at the shield.
+  const wheel = new WheelEvent("wheel", { deltaX: 120, deltaY: 0, bubbles: true, cancelable: true });
+  shield.dispatchEvent(wheel);
+  result.wheelStopped = wheel.defaultPrevented;
+  // A history swipe never reaches Firefox's gesture handler.
+  let reached = false;
+  const seen = () => { reached = true; };
+  gBrowser.tabbox.addEventListener("MozSwipeGestureMayStart", seen, true);
+  try {
+    const swipe = document.createEvent("SimpleGestureEvent");
+    swipe.initSimpleGestureEvent("MozSwipeGestureMayStart", true, true, window, 1, 0, 0, 0, 0, false, false, false, false, 0, null, 0, 2, 0);
+    gBrowser.tabbox.dispatchEvent(swipe);
+    result.swipeReached = reached;
+  } catch (error) {
+    result.swipeReached = `untestable: ${error}`;
+  } finally {
+    gBrowser.tabbox.removeEventListener("MozSwipeGestureMayStart", seen, true);
+  }
+  // A pref changed behind Lima's back snaps back (censor_locked.py does prefs.js).
+  try { Services.prefs.setBoolPref("lima.censor.on", false); } catch {}
+  result.lockedPrefReads = Services.prefs.getBoolPref("lima.censor.on");
+  Services.prefs.unlockPref("lima.censor.on");
+  Services.prefs.setBoolPref("lima.censor.on", false);
+  await wait(800);
+  const { LimaCensor } = ChromeUtils.importESModule("resource://lima/LimaCensor.sys.mjs");
+  result.prefSnappedBack = Services.prefs.getBoolPref("lima.censor.on") && Services.prefs.prefIsLocked("lima.censor.on") && LimaCensor.on;
+  return result;
 })().then(done, error => done({ error: `${error}\n${error.stack}` }));
 """
 
@@ -145,7 +173,7 @@ const [origin, done] = [arguments[0], arguments[arguments.length - 1]];
   await wait(400);
   const reply = await tab.linkedBrowser.browsingContext.currentWindowGlobal.getActor("LimaCensor").sendQuery("set", { on: true });
   gBrowser.removeTab(tab);
-  // An about:lima page is censored too.
+  // An about:lima page is blurred too.
   const page = gBrowser.addTab("about:lima?view=integrations", { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
   for (let i = 0; i < 100 && page.linkedBrowser.webProgress?.isLoadingDocument !== false; i++) await wait(100);
   await wait(1500);
@@ -185,9 +213,7 @@ def main(app, shots=None):
             before = run_script(send, "content", READ)
             on = run_script(send, "chrome", TOGGLE, [True])
             during = run_script(send, "content", READ)
-            later = run_script(send, "content", ADD_LATER)
-            selected = run_script(send, "content", SELECT_BODY)
-            copied = run_script(send, "chrome", COPY)
+            locked = run_script(send, "chrome", LOCKED)
             if shots:
                 for theme in ("light", "dark"):
                     run_script(send, "chrome", THEME, [theme])
@@ -200,44 +226,45 @@ def main(app, shots=None):
             after = run_script(send, "content", READ)
 
             problems = []
-            same_shape = lambda a, b: len(a) == len(b) and a != b and all(x == y for x, y in zip(a, b) if not x.isalnum())
+            text = ["title", "body", "field", "area", "editor"]
             if opened.get("label") != "Quarterly plan for Ana":
                 problems.append(f"page didn't open: {opened}")
-            if not (on.get("on") and on.get("rootAttribute") == "true" and on.get("indicator") and on.get("title") == "Lima" and on.get("shared") is True):
+            if not (on.get("on") and on.get("rootAttribute") == "true" and on.get("shield") and on.get("title") == "Lima"
+                    and on.get("shared") is True and on.get("prefLocked")):
                 problems.append(f"chrome while on: {on}")
             if on.get("key") != "accel,control" or not on.get("command"):
                 problems.append(f"⌃⌘H or ⌘K command missing: {on}")
-            if not (on.get("labelText") == "Quarterly plan for Ana" and on.get("tabLabel") == "Quarterly plan for Ana"
-                    and on.get("labelCopy") and len(on["labelCopy"]) == len(on["labelText"]) and on["labelCopy"] != on["labelText"]):
-                problems.append(f"tab name: real text should stay, with a scrambled copy over it: {on}")
-            for key in ["title", "body", "shadow"]:
-                if not same_shape(before[key], during[key]):
-                    problems.append(f"{key} should be scrambled in the same shape: {before[key]!r} → {during[key]!r}")
-            for key in ["field", "area", "areaDefault", "choice", "options", "editor"]:
+            if not (on.get("pageCovered") and on.get("focusInCard")):
+                problems.append(f"the shield should cover the page and the card hold the focus: {on}")
+            if "blur" not in (on.get("sidebarBlur") or ""):
+                problems.append(f"the sidebar should blur: {on.get('sidebarBlur')}")
+            if "blur" not in during.get("filter", "") or during.get("select") != "none" or during.get("sideways") != "none":
+                problems.append(f"the page should blur, not select and not move sideways: {during}")
+            for key in text:
                 if during[key] != before[key]:
                     problems.append(f"{key} must not change: {before[key]!r} → {during[key]!r}")
-            if during.get("fill", "").count("blur") != 2:
-                problems.append(f"form fields should be blurred: {during.get('fill')}")
-            if later == "Arrived after Censor Mode" or len(later) != len("Arrived after Censor Mode"):
-                problems.append(f"new text should be scrambled: {later!r}")
-            if selected == before["body"]:
-                problems.append("the selection should show scrambled text")
-            if copied != before["body"]:
-                problems.append(f"⌘C should copy the real text: {copied!r}")
-            if not (others.get("newTab", {}).get("scrambled", 0) > 0 and others.get("limaPage", {}).get("scrambled", 0) > 0):
-                problems.append(f"new tabs and Lima pages should open censored: {others}")
-            if off.get("on") or off.get("rootAttribute") or off.get("indicator") or off.get("labelCopy") or off.get("title") == "Lima":
+            if not all(locked.get("tabs", [])) or len(locked.get("tabs", [])) != 6:
+                problems.append(f"Tab should stay in the card: {locked}")
+            if not (locked.get("pageFocus") and locked.get("urlbarFocus")):
+                problems.append(f"the page and the address field shouldn't take focus: {locked}")
+            if locked.get("newTab") != 0:
+                problems.append(f"⌘T should wait while it's on: {locked}")
+            if not locked.get("wheelStopped") or locked.get("swipeReached") is True:
+                problems.append(f"scrolling and sideways swipes should stop: {locked}")
+            if locked.get("lockedPrefReads") is not True or not locked.get("prefSnappedBack"):
+                problems.append(f"lima.censor.on should be locked and snap back: {locked}")
+            if not (others.get("newTab", {}).get("blurred") and others.get("limaPage", {}).get("blurred")):
+                problems.append(f"new tabs and Lima pages should open blurred: {others}")
+            if off.get("on") or off.get("rootAttribute") or off.get("shield") or off.get("title") == "Lima" or "blur" in (off.get("sidebarBlur") or ""):
                 problems.append(f"chrome after turning off: {off}")
-            restored = {key: value for key, value in after.items() if key not in ("later", "fill")}
-            original = {key: value for key, value in before.items() if key not in ("later", "fill")}
-            if restored != original or after.get("later") != "Arrived after Censor Mode":
-                problems.append(f"text should come back exactly: {before} → {after}")
-            result = {"before": before, "during": during, "after": after, "on": on, "off": off, "later": later, "copied": copied, "others": others}
+            if {k: after[k] for k in text} != {k: before[k] for k in text} or "blur" in after.get("filter", ""):
+                problems.append(f"the page should come back exactly: {before} → {after}")
+            result = {"before": before, "during": during, "after": after, "on": on, "off": off, "locked": locked, "others": others}
             if problems:
                 print(json.dumps(result, indent=1, ensure_ascii=False))
                 raise RuntimeError("\n".join(problems))
-            print(json.dumps({"during": during, "label": on.get("labelCopy")}, indent=1, ensure_ascii=False))
-            print("Censor Mode scrambled the page, Lima pages and tab names, left values and editable text alone, copied the real text, and restored everything exactly.")
+            print(json.dumps({"during": during, "locked": locked}, indent=1, ensure_ascii=False))
+            print("Censor Mode blurred pages, Lima pages and the sidebar, kept focus in the PIN card, stopped keys, scrolling and swipes, held its pref, and restored everything exactly.")
         finally:
             server.shutdown()
             if getattr(lima, "process", None) is not None:

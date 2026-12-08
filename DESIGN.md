@@ -37,7 +37,9 @@ Lime always means "Lima just did something". Every Lima action that lights somet
 | `glow` | A steady `--lima-signal-fill` with a 1.5 px lime hairline | Until `until()` is true (checked on tab switches, focus and clicks), or `ms` (2 minutes by default) | Something waiting for you: a snoozed tab back until you look at it |
 | `check` | A 12 px lime check at the row's end that fades | 1.4 s | Saved, learned, done |
 
-`signal()` returns a function that ends the light early; lighting the same node again replaces the last signal and restarts it. Under Reduce Motion nothing pulses: a flash holds a still tint for 1.5 s and fades, a glow is still, a check appears and fades in place. Don't add another lime animation; pick a strength.
+`signal()` returns a function that ends the light early; lighting the same node again replaces the last signal and restarts it. Under Reduce Motion nothing pulses: a flash holds a still tint for 1.5 s and fades, a glow is still, a check appears and fades in place. Don't add another lime animation; pick a strength. The one exception is a rare delight: once in a hundred PIN unlocks (the lock screen, Censor Mode) the dots celebrate with lime confetti, a bouncing smile or a ripple ([ui/pin-entry.sys.mjs](browser/overlay/lima/ui/pin-entry.sys.mjs)), on a layer of their own that's gone within 600 ms, never delays the unlock and never plays under Reduce Motion.
+
+Censor Mode blurs pages (18 px), the sidebar and the toolbar (7 px) under a light sidebar-grey veil, with one 320 px card in the middle of the window (the lock screen's card: panel radius, overlay shadow, an eye-off in the signal fill, the PIN's four dots) as the only thing that takes focus. Mini Lima wears the sidebar's material: its toolbar on the sidebar grey, 28-point icon buttons with the shared states, the address as a white 8 px field, Open in Lima as the graphite primary, Keep on Top lit with the signal light while it holds the window up, and its start page's box is Lima Search's field.
 
 ### Tab rows
 

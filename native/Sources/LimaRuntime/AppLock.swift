@@ -19,6 +19,11 @@ final class AppLock: @unchecked Sendable {
 
     static let pinID = "security.pin"
     static let lockoutID = "security.pinLockout"
+    /// Whether Censor Mode is on. The browser's `lima.censor.on` pref only
+    /// mirrors it; this record turns off only after the right PIN or the
+    /// browser's Touch ID / Mac password check, so editing prefs (about:config
+    /// or prefs.js) can't turn Censor Mode off.
+    static let censorID = "security.censor"
 
     /// Whether this Mac can use Touch ID (no prompt).
     static var biometricsAvailable: Bool {
@@ -27,7 +32,24 @@ final class AppLock: @unchecked Sendable {
     }
 }
 
+/// Censor Mode's saved state (AppLock.censorID).
+struct CensorRecord: Codable, Sendable {
+    var on: Bool
+}
+
 extension Runtime {
+    func censorRecord() async -> CensorRecord? {
+        try? await store.get(CensorRecord.self, collection: "settings", id: AppLock.censorID)
+    }
+
+    /// `known` false: nothing saved yet (Lima before 6.3), so the browser's
+    /// pref decides, once.
+    func censorStatus(_ record: CensorRecord?, ok: Bool = true, extra: [String: JSONValue] = [:]) -> JSONValue {
+        var fields: [String: JSONValue] = ["ok": .bool(ok), "on": .bool(record?.on == true), "known": .bool(record != nil)]
+        fields.merge(extra) { _, new in new }
+        return .object(fields)
+    }
+
     func pinRecord() async -> PINRecord? {
         try? await store.get(PINRecord.self, collection: "settings", id: AppLock.pinID)
     }
@@ -174,6 +196,39 @@ extension Runtime {
             try await store.put(PINLockout(), collection: "settings", id: AppLock.lockoutID)
             appLock.set(false)
             return lockStatus(await pinRecord(), PINLockout())
+        }
+        // Censor Mode: on needs nothing; off needs the PIN (counted like any
+        // other try) or the browser's Touch ID / Mac password check
+        // (`deviceOwner`), the only way when no PIN is set.
+        register("security.censor.status") { [unowned self] _, context in
+            try Runtime.requireLocalSettings(context)
+            return censorStatus(await censorRecord())
+        }
+        register("security.censor.set") { [unowned self] params, context in
+            try Runtime.requireLocalSettings(context)
+            if params.bool("on", default: false) {
+                try await store.put(CensorRecord(on: true), collection: "settings", id: AppLock.censorID)
+                return censorStatus(CensorRecord(on: true))
+            }
+            // Off already, or never saved: nothing to guard.
+            if await censorRecord()?.on != true {
+                try await store.put(CensorRecord(on: false), collection: "settings", id: AppLock.censorID)
+                return censorStatus(CensorRecord(on: false))
+            }
+            var extra: [String: JSONValue] = [:]
+            if params.bool("deviceOwner", default: false) {
+                try await store.put(PINLockout(), collection: "settings", id: AppLock.lockoutID)
+            } else {
+                guard let record = await pinRecord() else {
+                    throw BridgeError(.notAuthorized, "Unlock with Touch ID or your Mac's password.")
+                }
+                let matched = try await attempt(try params.string("pin"), record: record)
+                let tried = await attemptResult(matched, record: record).objectValue ?? [:]
+                if !matched { return censorStatus(CensorRecord(on: true), ok: false, extra: tried) }
+                extra = tried
+            }
+            try await store.put(CensorRecord(on: false), collection: "settings", id: AppLock.censorID)
+            return censorStatus(CensorRecord(on: false), extra: extra.merging(["ok": .bool(true)]) { _, new in new })
         }
         register("security.lock.disable") { [unowned self] params, context in
             try Runtime.requireLocalSettings(context)

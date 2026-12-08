@@ -11,7 +11,7 @@ const GUIDES = {
       ["Stronger Automations", "Schedules, sites and coming back to your Mac start them; a preview says what they'll do, and Retry picks up where one stopped."],
       ["Send To", "Right-click a page, a selection or a tab to send it to a note, Reminders, Calendar or a QR code."],
       ["Site permissions in one place", "Settings → Privacy & Security lists every site's camera, notifications and other permissions, with Remove."],
-      ["Lock and censor", "An optional PIN when Lima opens, and ⌃⌘H turns every character on screen into nonsense."],
+      ["Lock and censor", "An optional PIN when Lima opens, and ⌃⌘H blurs the screen behind a PIN."],
     ],
     moved: [
       ["One Lima Search", "⌘T, ⌘K, ⌘L and ⌘Space open the same panel: pages, commands and settings in one list. ⌘L opens what you choose in this tab."],
