@@ -1111,7 +1111,8 @@ button.story-thing:hover { background: var(--panel); }
 .mini-box .icon { width: 16px; height: 16px; color: var(--ink-2); }
 .mini-input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); caret-color: var(--lima-accent); font: 400 16px/1.2 var(--font); outline: none; }
 .mini-input::placeholder { color: var(--ink-3); }
-.mini-input:focus-visible { outline: none; }
+/* The box shows the focus; the field inside it draws nothing of its own. */
+.mini-box input.mini-input, .mini-box input.mini-input:is(:focus, :focus-visible) { height: auto; padding: 0; border: 0; border-radius: 0; outline: none; box-shadow: none; background: transparent; }
 .mini-enter { padding: 2px 5px; border: 1px solid var(--line); border-radius: 4px; color: var(--ink-2); font: 500 10.5px/1 var(--font); }
 .mini-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s1); }
 .mini-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 0; border-radius: var(--lima-radius-row);
