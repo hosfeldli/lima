@@ -86,3 +86,4 @@ Zen is the baseline. Lima runs on Zen, so Zen's behaviour applies unless a Lima 
 | Search suggestions (`lima.cfg`) | Off | On (Firefox's default) | Kept. It's a default, not a behaviour change, and it can be turned off in Settings → Search. |
 | Mini Lima window keys | n/a | ⌘L edits its address, ⌘T opens a tab in it, ⌘O and ⇧⌘O hand it to a main window, ⇧⌘P pinned it | Mini Lima is opt-in. The keys keep their usual meaning inside its own window. **⇧⌘P was removed** because it belongs to Private Window; the pin button remains. |
 | Emoji picker (double-tap ⌘), web surface (passive scroll listener) | n/a | Listeners that never block a key | Kept. Neither changes any key. |
+| File → New Smart Window, New Classic Window | Firefox's AI window (locked off in `lima.cfg`) and a plain window | Hidden | **Removed** (Dec 8): the first did nothing with Smart Window blocked, the second was New Window again. `browser_parity.py` checks. |
