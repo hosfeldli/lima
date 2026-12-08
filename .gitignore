@@ -13,3 +13,7 @@ browser/overlay/lima/ui/theme-tokens.js
 __pycache__/
 gha-creds-*.json
 site/public/rich-content.js
+
+# Claude Code: local permissions and agent worktrees
+.claude/settings.local.json
+.claude/worktrees/
