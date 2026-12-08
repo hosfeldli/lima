@@ -388,6 +388,8 @@ const [origin, done] = [arguments[0], arguments[arguments.length - 1]];
   carol.addTabs([await load(origin + "/whoami", carolId)]);
   await wait(500);
   await deleteVia(carol);
+  // The folder goes as its tabs close; the deletion is recorded once they have.
+  await until(() => pending().includes(carolId), 10000);
   out.carol = { id: carolId, cookie: cookieOf(carolId), pending: pending(), identity: !!ContextualIdentityService.getPublicIdentityFromId(carolId) };
   return out;
 })().then(done, error => done({ error: `${error}\n${error.stack}` }));
