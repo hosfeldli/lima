@@ -7,15 +7,16 @@
  * zoom with a pinch or ⌘-scroll. Moving snaps to the grid and lines up with
  * other blocks (hold ⌥ to move freely). Only blocks near the screen are
  * drawn, so a board of thousands stays quick (canvas-geometry.sys.mjs). */
-import { bar, bridge, call, debounce, el, errorText, noteEmbed, onEvent, setPage } from "./lib.js";
+import { bar, bridge, call, debounce, el, errorText, icon, noteEmbed, onEvent, setPage } from "./lib.js";
 import { toast } from "./components.js";
 import { alignment, bounds, canvasSVG, childPosition, frameAt, snap, strokeBlock, visibleBlocks } from "./canvas-geometry.sys.mjs";
 import { CANVAS_MIME, copyBlocks, imageSize, linkMarkdown, noteMarkdown, pasteEdits, readTransfer, textSize } from "./canvas-input.sys.mjs";
 import { closeCanvasMenu, menuButton, showCanvasMenu } from "./canvas-menu.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
-const TOOLS = [["select", "Select", "V"], ["hand", "Pan", "H"], ["text", "Text", "T"], ["sticky", "Sticky note", "S"], ["shape", "Shape", "R"],
-  ["frame", "Frame", "F"], ["connect", "Connector", "C"], ["pen", "Draw", "P"]];
+// [id, name, key, what the toolbar shows]: short words keep the toolbar on one row.
+const TOOLS = [["select", "Select", "V"], ["hand", "Pan", "H"], ["text", "Text", "T"], ["sticky", "Sticky note", "S", "Sticky"], ["shape", "Shape", "R"],
+  ["frame", "Frame", "F"], ["connect", "Connector", "C", "Connect"], ["pen", "Draw", "P"]];
 const SHAPES = [["rounded", "Rounded"], ["rectangle", "Rectangle"], ["ellipse", "Ellipse"], ["diamond", "Diamond"], ["pill", "Pill"]];
 const COLORS = ["grey", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "lime"];
 // The sizes and colours canvas_add gives new items, so a board looks the same whoever made it.
@@ -65,34 +66,36 @@ export async function renderCanvasBoard(app, note, shared) {
   organization.node.classList.add("canvas-meta");
 
   // MARK: Toolbar
-  const toolButtons = TOOLS.map(([id, label, key]) => el("button", { type: "button", class: "fmt canvas-tool", "data-tool": id, title: `${label} (${key})`, "aria-label": label,
-    "aria-pressed": String(id === tool), onclick: () => setTool(id) }, el("span", { text: label })));
-  const shapeSelect = el("select", { class: "fmt-select", "aria-label": "Shape", title: "Shape", onchange: () => { shape = shapeSelect.value; setTool("shape"); } },
+  const toolButtons = TOOLS.map(([id, label, key, short = label]) => el("button", { type: "button", class: "fmt canvas-tool", "data-tool": id, title: `${label} (${key})`, "aria-label": label,
+    "aria-pressed": String(id === tool), onclick: () => setTool(id) }, el("span", { text: short })));
+  // Which shape: only while placing shapes.
+  const shapeSelect = el("select", { class: "fmt-select", "aria-label": "Shape", title: "Shape", hidden: tool !== "shape", onchange: () => { shape = shapeSelect.value; setTool("shape"); } },
     SHAPES.map(([value, text]) => el("option", { value, text })));
-  const snapToggle = el("button", { type: "button", class: "fmt", "aria-pressed": "true", title: "Snap to grid and other blocks (hold ⌥ to move freely)", onclick: () => {
-    snapping = !snapping;
-    snapToggle.setAttribute("aria-pressed", String(snapping));
-  } }, "Snap");
-  const exportMenu = el("select", { class: "fmt-select", "aria-label": "Export", title: "Export", onchange: () => { const value = exportMenu.value; exportMenu.value = ""; exportAs(value); } },
-    el("option", { value: "", text: "Export…" }), el("option", { value: "svg", text: "SVG image" }), el("option", { value: "png", text: "PNG image" }), el("option", { value: "print", text: "Print or PDF…" }));
+  const exportMenu = menuButton("Export", () => [
+    { label: "SVG Image", run: () => exportAs("svg") },
+    { label: "PNG Image", run: () => exportAs("png") },
+    { label: "Print or PDF…", run: () => exportAs("print") },
+  ], { title: "Save the canvas as a picture or PDF", label: "Export" });
   const insertMenu = menuButton("Insert", () => insertItems(centre()), { title: "Add an image, link, note, code or a diagram", label: "Insert" });
-  const arrangeMenu = menuButton("Arrange", () => arrangeItems(), { title: "Lay out, restack and group", label: "Arrange" });
+  const arrangeMenu = menuButton("Arrange", () => arrangeItems(), { title: "Lay out, restack, group and snap", label: "Arrange" });
+  const iconButton = (name, title, run) => el("button", { type: "button", class: "ghost icon-only", title, "aria-label": title.replace(/ \(.*\)$/, ""), onclick: run }, icon(name));
   setPage(note.title || "Untitled Canvas", "canvas");
   app.replaceChildren(
     bar("", ...toolButtons, shapeSelect, el("i", { class: "sep" }),
-      insertMenu, arrangeMenu, snapToggle, el("i", { class: "sep" }),
+      insertMenu, arrangeMenu, exportMenu, el("i", { class: "sep" }),
       el("button", { type: "button", class: "ghost", title: "Zoom out (⌘−)", "aria-label": "Zoom out", onclick: () => zoomTo(view.zoom / 1.25) }, "−"), zoomLabel,
       el("button", { type: "button", class: "ghost", title: "Zoom in (⌘+)", "aria-label": "Zoom in", onclick: () => zoomTo(view.zoom * 1.25) }, "+"),
       el("button", { type: "button", class: "ghost", title: "Fit everything (⇧1)", onclick: () => fit() }, "Fit"),
-      exportMenu, status,
-      el("button", { class: "ghost", title: "Undo (⌘Z)", onclick: () => history("notes.undo") }, "Undo"),
-      el("button", { class: "ghost", title: "Redo (⇧⌘Z)", onclick: () => history("notes.redo") }, "Redo")),
+      status,
+      iconButton("undo", "Undo (⌘Z)", () => history("notes.undo")),
+      iconButton("redo", "Redo (⇧⌘Z)", () => history("notes.redo"))),
     trashedNotice(note, () => renderNote(app, note.id)) ?? "",
     title, organization.node, wrap, imagePicker);
 
   function setTool(id) {
     tool = id;
     for (const button of toolButtons) button.setAttribute("aria-pressed", String(button.dataset.tool === id));
+    shapeSelect.hidden = id !== "shape";
     wrap.dataset.tool = id;
     status.textContent = { connect: "Drag from one block to another", pen: "Draw on the canvas", hand: "Drag to move around",
       text: "Click to place text", sticky: "Click to place a sticky note", shape: "Click to place a shape", frame: "Click to place a frame" }[id] ?? "";
@@ -409,6 +412,9 @@ export async function renderCanvasBoard(app, note, shared) {
       "-",
       { label: "Group in a Frame", key: "⌘G", disabled: !selection.size, run: groupSelection },
       { label: "Ungroup", key: "⇧⌘G", disabled: !selectedBlocks().some(block => block.type === "frame" || block.groupID), run: ungroupSelection },
+      "-",
+      // Hold ⌥ while dragging to move freely either way.
+      { label: "Snap to Grid", checked: snapping, run: () => { snapping = !snapping; } },
     ];
   }
   const swatches = (current, run) => ({ label: "Colour", row: COLORS.map(color => ({ color, title: color[0].toUpperCase() + color.slice(1), pressed: current === color, run: () => run(color) })) });

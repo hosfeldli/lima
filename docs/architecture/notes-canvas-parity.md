@@ -60,7 +60,7 @@ Where both paths make something, they make the same thing: the page asks the run
 
 ## Discoverability
 
-An empty canvas says "Double-click to write" and how to paste, drop, connect and find the menu. Every block shows its connection dots when you point at it or select it. Right-click works on the board, a block, a selection and a connector, and ⇧F10 (or the menu key) opens the same menu from the keyboard, where the arrow keys and Return choose. Toolbar buttons name their shortcuts. Insert and Arrange replace the toolbar's Embed, Clean Up and Diagram from Text buttons, which are in them.
+An empty canvas says "Double-click to write" and how to paste, drop, connect and find the menu. Every block shows its connection dots when you point at it or select it. Right-click works on the board, a block, a selection and a connector, and ⇧F10 (or the menu key) opens the same menu from the keyboard, where the arrow keys and Return choose. Toolbar buttons name their shortcuts. The toolbar fits on one row at an ordinary window width (Dec 8): short words (Sticky, Connect), the shape picker only while placing shapes, Insert, Arrange (with Snap to Grid) and Export as menus, and Undo and Redo as icons. Insert and Arrange replace the toolbar's Embed, Clean Up and Diagram from Text buttons, which are in them.
 
 ## What only a person can check
 
