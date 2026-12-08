@@ -188,7 +188,7 @@ Items:
 - [ ] Customize by dragging: the bottom bar is movable, and items drop on the top of the sidebar, the bottom bar or the toolbar, with the places they can go glowing green.
 - [ ] Toolbar blend: no blur, the page's colour carried into the toolbar and following as you scroll.
 - [ ] The DJ button doesn't take focus.
-- [ ] Music notes for Spotify.
+- [ ] Music notes follow the actual music on every site (YouTube too, not a timer), Spotify included, and travel much less far up.
 - [ ] Notes and canvases are simple and direct to use by hand: everything an AI app can do, a person can do easily.
 - [ ] Containers: create one like a folder; its tabs keep their own cookies, cache and logins, so you can sign in with different accounts.
 - [ ] The toolbar's settings opens Lima's Settings; every Firefox and Zen setting is in Lima's Settings.
