@@ -435,7 +435,10 @@ export class LimaParent extends JSWindowActorParent {
       // Browsing preferences set from Settings: tab size and search-result cleanup.
       case "browsingPrefs": {
         const ints = { tabHeight: ["lima.tabs.height", 22, 40, 28], unloadAfter: ["lima.tabs.unloadAfterMinutes", 0, 1440, 0],
-          searchWebSuggestions: ["lima.search.webSuggestions", 0, 8, 3], searchDimming: ["lima.search.dimming", 0, 30, 0] };
+          searchWebSuggestions: ["lima.search.webSuggestions", 0, 8, 3], searchDimming: ["lima.search.dimming", 0, 30, 0],
+          // Settings → Organization → Advanced → Live folders (LimaLiveTabs).
+          liveInterval: ["lima.liveTabs.intervalMinutes", 5, 1440, 30], liveMaxItems: ["lima.liveTabs.maxItems", 0, 100, 0],
+          liveUnloadAfter: ["lima.liveTabs.unloadAfterMinutes", 0, 1440, 0] };
         const bools = { hideSearchAI: ["lima.search.hideAI", true], hideSearchAds: ["lima.search.hideAds", true],
           zenAddressBar: ["lima.search.zenAddressBar", false], hideShorts: ["lima.youtube.hideShorts", true],
           // Universal Search: where it looks and what it shows.
@@ -450,6 +453,8 @@ export class LimaParent extends JSWindowActorParent {
           glanceShiftClick: ["lima.glance.shiftClick", true], recentTabs: ["lima.tabs.recentSwitcher", true],
           saveEnergy: ["lima.power.saveOnBattery", true], folderStrips: ["lima.sidebar.folderStrips", false],
           clearAllKeepTyped: ["lima.clearAll.keepTyped", false], handoff: ["lima.handoff.enabled", false],
+          liveMarkNew: ["lima.liveTabs.markNew", true], liveDimRead: ["lima.liveTabs.dimRead", true],
+          livePauseOnBattery: ["lima.liveTabs.pauseOnBattery", true],
           // Privacy: on-device learning (LimaLearning syncs the runtime).
           learnFromOrganizing: ["lima.learning.enabled", false],
           // General: Zen's own "continue where you left off" (off in Zen, so Lima opens on a new tab).
@@ -774,7 +779,9 @@ export class LimaParent extends JSWindowActorParent {
         if (kind === "cleanupAnalyze") return LimaTabCleanup.analyze(win, scope, { layout: true });
         if (kind === "cleanupUndo") return LimaTabCleanup.undo(win, String(payload?.id ?? ""));
         if (scope === undefined) throw new Error("Choose what to clean up.");
-        if (kind === "cleanupApply") return LimaTabCleanup.applySuggestions(win, scope, strings(payload.keys));
+        if (kind === "cleanupApply") {
+          return LimaTabCleanup.applySuggestions(win, scope, strings(payload.keys), { reviewedAt: Number(payload.reviewedAt) || 0 });
+        }
         const folder = scope && win.document.getElementById(scope);
         if (scope && !folder?.isZenFolder) throw new Error("That folder is gone.");
         const pinned = payload.pinned === true;

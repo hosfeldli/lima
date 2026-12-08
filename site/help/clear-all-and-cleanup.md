@@ -41,10 +41,17 @@ Choose **Review Cleanup** to see every change before it happens, side by side. R
 - merge duplicate folders;
 - unload heavy tabs in the background.
 
-Pick what you want and apply it. You can also run **Clean Up Tabs** or **Review Cleanup** from Lima Search (try typing "tidy").
+Pick what you want and apply it. Lima makes the changes you reviewed, checking each one again first: a tab you've started using, moved to another page or closed since is left as it is, and the message says how many. You can also run **Clean Up Tabs** or **Review Cleanup** from Lima Search (try typing "tidy").
 
 ## Clean up one folder
-Right-click a folder and choose **Clean Up This Folder…**. Review then looks only inside that folder: copies of the same page, tabs from one site that could have a folder of their own inside it, long titles and heavy tabs. Nothing changes until you tick a change and apply it, and **Undo** puts the folder back.
+Right-click a folder and choose **Clean Up This Folder…** (or run it from Lima Search while you're on a tab in the folder). A small panel slides out beside the sidebar, next to the folder, with its suggestions straight away: copies of the same page, tabs from one site that could have a folder of their own inside it, long titles and heavy tabs. A few more can appear a moment later, once Lima has looked at the pages that are open.
+
+- **✓** makes that one change. Tabs that would share a new folder are one row, so a folder is never made for one tab.
+- **✕** dismisses a suggestion; it isn't offered again until you quit Lima.
+- **Approve All** makes the rest at once and closes the panel.
+- **Review…** opens Review Cleanup for the folder, with Before and After side by side.
+
+Nothing changes until you approve it. Every approval shows a message with **Undo**, and ⌘Z undoes it too. Esc or a click elsewhere closes the panel.
 
 ## Grouping by meaning
 To group tabs by what they're about, Cleanup compares their titles and addresses with your Mac's own on-device language model (Apple's), on your Mac only. It isn't generative AI: group names are always words from your tabs' titles or the names of their sites. Nothing is sent anywhere or kept, and private windows are never looked at. To group by sites and shared words only, turn off **Group tabs by meaning** in Settings → Organization → Advanced.

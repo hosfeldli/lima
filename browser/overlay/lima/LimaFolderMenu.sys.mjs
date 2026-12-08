@@ -21,6 +21,7 @@ import { folderLinks } from "resource://lima-ui/folder-links.sys.mjs";
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaTabCleanup: "resource://lima/LimaBrowsingRewind.sys.mjs",
+  LimaCleanupPanel: "resource://lima/LimaCleanupPanel.sys.mjs",
   LimaSearchPanel: "resource://lima/LimaSearchPanel.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
@@ -242,8 +243,8 @@ export const LimaFolderMenu = {
     const duplicate = item("lima-folder-duplicate", "Duplicate", "copy", folder =>
       act(win, "Duplicate", () => lazy.LimaTabCleanup.duplicateFolder(win, folder),
         done => ({ title: `${folder.label} duplicated`, detail: [plural(done.tabs), done.folders > 1 && plural(done.folders - 1, "folder")].filter(Boolean).join(" · ") + " · not loaded" })));
-    const cleanup = item("lima-folder-cleanup", "Clean Up This Folder…", "broom", folder =>
-      lazy.LimaTabs.openOrFocus(win, `about:lima?view=cleanup&scope=${encodeURIComponent(folder.id)}`));
+    // Its suggestions slide out beside the sidebar, to approve one by one or all at once.
+    const cleanup = item("lima-folder-cleanup", "Clean Up This Folder…", "broom", folder => lazy.LimaCleanupPanel.open(win, folder));
     installFolderColors(popup, () => menuFolder(win, popup));
     const color = take("lima-folder-color");
     color?.classList.add("lima-menuitem");

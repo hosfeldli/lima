@@ -1,0 +1,282 @@
+#!/usr/bin/env python3
+"""Cleanup for the current window and for one folder, on real pages.
+
+  - Review Cleanup for the current window applies what you reviewed: a page
+    whose own address Lima reads after the review (rel=canonical) no longer
+    makes every change "no longer apply" (round 7: "the current window
+    doesn't even work, it says stuff is changing").
+  - Clean Up This Folder… opens a panel beside the sidebar with the first
+    suggestions within its budget, more filling in after; each suggestion can
+    be approved or dismissed, Approve All applies the rest as one Undo, and
+    ⌘Z undoes it.
+
+  python3 browser/tests/cleanup_panel.py build/Lima.app
+"""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import sys
+import tempfile
+import threading
+
+from lima_fixture import Lima
+
+# First suggestions visible within this long of the click, on the reference
+# Mac; it scales with the browser's own calibration like perf_budgets.py.
+FIRST_PAINT_BUDGET_MS = 300
+CHROME_REFERENCE_CALIBRATION_MS = 7.5
+
+
+class Pages(BaseHTTPRequestHandler):
+    """Each path is its own article; /story?v=… names /story as its address."""
+
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        canonical = f'<link rel="canonical" href="/story">' if path == "/story" else ""
+        words = " ".join(f"{path}-{index}" for index in range(120))
+        body = f"<!doctype html><title>Page {path}</title>{canonical}<article><p>{words}</p></article>".encode()
+        self.send_response(200)
+        self.send_header("content-type", "text/html; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+SETUP = r"""
+const [base] = arguments;
+const done = arguments[arguments.length - 1];
+(async () => {
+  await gZenWorkspaces.promiseInitialized;
+  const principal = Services.scriptSecurityManager.getSystemPrincipal();
+  const wait = ms => new Promise(resolve => window.setTimeout(resolve, ms));
+  const space = gZenWorkspaces.activeWorkspace;
+  const opened = [];
+  const add = path => {
+    const tab = gBrowser.addTab(base + path, { triggeringPrincipal: principal, inBackground: true });
+    tab.setAttribute("zen-workspace-id", space);
+    opened.push(tab);
+    return tab;
+  };
+  // Two copies of /story, and /story?v=2, which says it is /story too.
+  const older = add("/story"), newer = add("/story"), variant = add("/story?v=2");
+  for (let i = 0; i < 100 && opened.some(tab => tab.hasAttribute("busy") || tab.linkedBrowser.currentURI.spec === "about:blank"); i++) await wait(100);
+  older.updateLastAccessed(Date.now() - 3 * 3_600_000);
+  newer.updateLastAccessed(Date.now() - 2 * 3_600_000);
+  variant.updateLastAccessed(Date.now() - 3_600_000);
+  window.limaTestTabs = { older, newer, variant };
+  done(opened.map(tab => tab.linkedBrowser.currentURI.spec));
+})().catch(error => done({ error: `${error}\n${error.stack}` }));
+"""
+
+# Review Cleanup's page, as a person uses it: the list it shows first (from
+# before it reads the pages' own addresses), every change ticked, a moment
+# to read, then Apply.
+REVIEW = r"""
+const done = arguments[arguments.length - 1];
+(async () => {
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  for (let i = 0; i < 100 && !document.querySelector(".cleanup-group, .cleanup-tidy"); i++) await wait(50);
+  const groups = [...document.querySelectorAll(".cleanup-group")].map(group => group.dataset.group);
+  for (const box of document.querySelectorAll(".cleanup-group header input[type=checkbox]")) {
+    box.checked = true;
+    box.dispatchEvent(new Event("change"));
+  }
+  await wait(1200);
+  const apply = [...document.querySelectorAll("button.primary")].find(button => button.textContent.startsWith("Apply"));
+  const label = apply?.textContent;
+  apply?.click();
+  let message = null;
+  for (let i = 0; i < 100 && !(message = document.querySelector(".cleanup-message:not([hidden])")?.textContent); i++) await wait(50);
+  done({ scope: document.querySelector(".cleanup-scope select")?.value, groups, label, message });
+})().catch(error => done({ error: String(error?.message ?? error) }));
+"""
+
+AFTER_REVIEW = r"""
+const done = arguments[arguments.length - 1];
+const { older, newer, variant } = window.limaTestTabs;
+const open = tab => tab.isConnected && !tab.closing;
+done({ older: open(older), newer: open(newer), variant: open(variant) });
+"""
+
+CALIBRATE = r"""
+const done = arguments[arguments.length - 1];
+const calibrate = () => {
+  const start = performance.now();
+  let sink = 0;
+  for (let round = 0; round < 3; round++) {
+    const words = Array.from({ length: 60000 }, (_, i) => `item-${(i * 2654435761) % 100003}`);
+    words.sort();
+    for (const word of words) sink += word.charCodeAt(word.length - 1);
+  }
+  return (performance.now() - start) / 3 + sink * 0;
+};
+calibrate();
+done(Math.min(calibrate(), calibrate(), calibrate()));
+"""
+
+# Clean Up This Folder…: the folder menu's item opens the panel beside the
+# sidebar; rows are approved, dismissed, and the rest approved at once.
+PANEL = r"""
+const [[base, other]] = arguments;
+const done = arguments[arguments.length - 1];
+(async () => {
+  const wait = ms => new Promise(resolve => window.setTimeout(resolve, ms));
+  const until = async (test, ms = 6000) => { for (const end = Date.now() + ms; Date.now() < end; await wait(25)) { const value = test(); if (value) return value; } return test(); };
+  const principal = Services.scriptSecurityManager.getSystemPrincipal();
+  const space = gZenWorkspaces.activeWorkspace;
+  const { LimaCleanupPanel } = ChromeUtils.importESModule("resource://lima/LimaCleanupPanel.sys.mjs");
+  const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+  tip.beginInputTransactionForTests(window);
+  const key = (name, code, keyCode, meta = false) => {
+    const metaKey = new KeyboardEvent("", { key: "Meta", code: "MetaLeft" });
+    const press = new KeyboardEvent("", { key: name, code, keyCode });
+    if (meta) tip.keydown(metaKey);
+    tip.keydown(press); tip.keyup(press);
+    if (meta) tip.keyup(metaKey);
+  };
+  const add = url => {
+    const tab = gBrowser.addTab(url, { triggeringPrincipal: principal, inBackground: true, createLazyBrowser: true, lazyTabTitle: url });
+    tab.setAttribute("zen-workspace-id", space);
+    tab.updateLastAccessed(Date.now() - 3_600_000);
+    return tab;
+  };
+  // Work: two copies of a page, two pages from another site and one more.
+  const tabs = [add(base + "/dup"), add(base + "/dup"), add(other + "/one"), add(other + "/two"), add(base + "/solo")];
+  const work = gZenFolders.createFolder(tabs, { label: "Work", workspaceId: space });
+  work.collapsed = false;
+  await wait(800);
+  const result = {};
+  const inWork = () => [...work.querySelectorAll(".tabbrowser-tab:not([zen-empty-tab])")].filter(tab => tab.isConnected && !tab.closing);
+  const shape = () => JSON.stringify([inWork().length, [...work.querySelectorAll("zen-folder")].map(folder => folder.label)]);
+  const before = shape();
+
+  // The folder menu's item.
+  const item = document.getElementById("lima-folder-cleanup");
+  result.menuItem = item?.getAttribute("label") === "Clean Up This Folder…" || item?.getAttribute("label") || "missing";
+
+  const clicked = performance.now();
+  const panel = LimaCleanupPanel.open(window, work);
+  await until(() => panel.dataset.firstPaintMs);
+  const firstPaint = Number(panel.dataset.firstPaintMs);
+  const rows = () => [...panel.querySelectorAll(".lima-cleanup-panel-row")].filter(row => !row.getAnimations().length || row.isConnected);
+  const visibleRows = () => [...panel.querySelectorAll(".lima-cleanup-panel-row")];
+  result.firstPaintMs = Math.round(Math.max(firstPaint, 0));
+  result.firstRows = visibleRows().length;
+  // Beside the sidebar, never at the window's right edge.
+  const sidebar = document.getElementById("navigator-toolbox").getBoundingClientRect();
+  const box = panel.getBoundingClientRect();
+  result.placed = (box.left >= sidebar.right - 1 && box.right < window.innerWidth - 8) || { sidebar: [sidebar.left, sidebar.right], panel: [box.left, box.right], width: window.innerWidth };
+  await until(() => panel.hasAttribute("data-filled"));
+  result.filled = panel.hasAttribute("data-filled");
+  const titles = visibleRows().map(row => row.querySelector(".lima-cleanup-panel-title").textContent);
+  result.titles = titles;
+  result.folderRow = titles.some(title => title.startsWith("New folder: ")) || titles;
+  result.approveAllLabel = panel.querySelector(".lima-cleanup-panel-all").textContent;
+
+  // Dismiss one: it folds away and isn't offered again this session.
+  const startCount = visibleRows().length;
+  const dismissedId = visibleRows().at(-1).dataset.id;
+  visibleRows().at(-1).querySelector(".lima-cleanup-panel-dismiss").click();
+  await until(() => !panel.querySelector(`[data-id="${CSS.escape(dismissedId)}"]`));
+  result.dismiss = visibleRows().length === startCount - 1 || { startCount, now: visibleRows().length };
+
+  // Approve one: the change is made, with a toast and Undo.
+  document.getElementById("lima-action-notice")?.remove();
+  const first = visibleRows()[0];
+  const firstId = first.dataset.id;
+  first.querySelector(".lima-cleanup-panel-approve").click();
+  const toast = await until(() => document.querySelector("#lima-action-notice .lima-toast-undo") && document.getElementById("lima-action-notice"));
+  await until(() => !panel.querySelector(`[data-id="${CSS.escape(firstId)}"]`));
+  result.approveOne = (!!toast && shape() !== before) || { toast: toast?.textContent, shape: shape(), before };
+  const afterOne = shape();
+
+  // Approve All: the rest, as one Cleanup, and the panel closes.
+  document.getElementById("lima-action-notice")?.remove();
+  const left = visibleRows().length;
+  panel.querySelector(".lima-cleanup-panel-all").click();
+  const allToast = await until(() => document.querySelector("#lima-action-notice .lima-toast-undo") && document.getElementById("lima-action-notice"));
+  await until(() => !panel.isConnected);
+  await wait(400);
+  result.approveAll = (left === 0 || (!!allToast && shape() !== afterOne)) && !panel.isConnected || { left, toast: allToast?.textContent, shape: shape(), afterOne, open: panel.isConnected };
+  result.allToast = allToast?.querySelector(".lima-toast-copy")?.textContent ?? null;
+
+  // ⌘Z, with nothing to type in focused, undoes Approve All.
+  document.activeElement?.blur?.();
+  gBrowser.selectedTab.focus?.();
+  key("z", "KeyZ", 90, true);
+  await until(() => shape() === afterOne, 4000);
+  result.commandZ = shape() === afterOne || { shape: shape(), afterOne };
+
+  // Reopened, the dismissed row stays dismissed; Escape closes the panel.
+  const again = LimaCleanupPanel.open(window, work);
+  await until(() => again.hasAttribute("data-filled"));
+  result.dismissRemembered = !again.querySelector(`[data-id="${CSS.escape(dismissedId)}"]`);
+  key("Escape", "Escape", 27);
+  await until(() => !again.isConnected, 2000);
+  result.escape = !again.isConnected;
+  gBrowser.removeTabs(inWork(), { animate: false });
+  done(result);
+})().catch(error => done({ error: `${error}\n${error.stack}` }));
+"""
+
+
+def main(app):
+    failures = []
+
+    def check(ok, label, detail=None):
+        print(("ok   " if ok else "FAIL ") + label + ("" if ok else f": {json.dumps(detail)[:2000]}"), flush=True)
+        if not ok:
+            failures.append(label)
+
+    with tempfile.TemporaryDirectory(prefix="lima-cleanup-panel-", dir="/tmp") as folder:
+        lima = Lima(app, Path(folder))
+        with ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            base = f"http://127.0.0.1:{server.server_address[1]}"
+            try:
+                lima.start()
+                loaded = lima.run_args(SETUP, base)
+                check(isinstance(loaded, list) and all(url.startswith("http") for url in loaded), "pages load", loaded)
+
+                # Review Cleanup for the current window, from its own page.
+                lima.send("Marionette:SetContext", {"value": "content"})
+                lima.send("WebDriver:Navigate", {"url": "about:lima?view=cleanup"})
+                review = lima.send("WebDriver:ExecuteAsyncScript", {"script": REVIEW, "args": []})["value"]
+                lima.send("Marionette:SetContext", {"value": "chrome"})
+                check(review.get("scope") == "" and "duplicates" in review.get("groups", []), "the window's review suggests the duplicate", review)
+                check(not str(review.get("message", "")).startswith("Nothing changed") and "left" not in str(review.get("message")),
+                      "Apply makes the reviewed change instead of skipping it", review)
+                tabs = lima.run(AFTER_REVIEW)
+                check(tabs == {"older": False, "newer": True, "variant": True}, "the older copy closed; the rest stayed", tabs)
+
+                # The folder panel.
+                calibration = lima.run(CALIBRATE)
+                scale = max(1.0, calibration / CHROME_REFERENCE_CALIBRATION_MS)
+                other = base.replace("127.0.0.1", "localhost")
+                panel = lima.run_args(PANEL, [base, other])
+                print(json.dumps(panel), flush=True)
+                if panel.get("error"):
+                    check(False, "the panel ran", panel)
+                else:
+                    budget = FIRST_PAINT_BUDGET_MS * scale
+                    check(panel["menuItem"] is True, "the folder menu offers Clean Up This Folder…", panel["menuItem"])
+                    check(panel["firstPaintMs"] <= budget and panel["firstRows"] >= 2,
+                          f"the first suggestions show within {budget:.0f} ms ({panel['firstPaintMs']} ms, {panel['firstRows']} rows)", panel)
+                    for name, label in [("placed", "the panel sits beside the sidebar"), ("filled", "more suggestions fill in after"),
+                                        ("folderRow", "tabs for a new folder are one row"), ("dismiss", "Dismiss removes a row"),
+                                        ("approveOne", "Approve makes one change, with Undo"), ("approveAll", "Approve All makes the rest and closes"),
+                                        ("commandZ", "⌘Z undoes Approve All"), ("dismissRemembered", "a dismissed row stays dismissed"),
+                                        ("escape", "Escape closes the panel")]:
+                        check(panel.get(name) is True, label, panel.get(name))
+            finally:
+                lima.send("Marionette:SetContext", {"value": "chrome"})
+                lima.shut_down()
+    if failures:
+        raise SystemExit(f"{len(failures)} check(s) failed: " + ", ".join(failures))
+    print("Cleanup for the window and the folder panel passed.")
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]).resolve())
