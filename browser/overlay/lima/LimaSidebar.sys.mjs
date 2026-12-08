@@ -21,6 +21,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaLearning: "resource://lima/LimaLearning.sys.mjs",
   LimaCensor: "resource://lima/LimaCensor.sys.mjs",
   LimaReading: "resource://lima/LimaReading.sys.mjs",
+  LimaCustomizeDrag: "resource://lima/LimaCustomizeDrag.sys.mjs",
   LimaDownloads: "resource://lima/LimaDownloads.sys.mjs",
   LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
   LimaSendTo: "resource://lima/LimaSendTo.sys.mjs",
@@ -1190,12 +1191,22 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
 
   function paintRail() {
     const { order, hidden } = layout();
-    const visible = order.filter(id => !hidden.has(id) && (!privateMode || ["downloads", "history", "more", "bookmarks"].includes(id)));
-    hideSpotify(visible.includes("spotify"));
+    const allowed = id => !privateMode || ["downloads", "history", "more", "bookmarks"].includes(id);
+    // A shortcut dragged to the top of the sidebar or the toolbar lives in a
+    // CustomizableUI item there (LimaCustomizeDrag); the bar keeps the rest.
+    const placed = id => lazy.LimaCustomizeDrag.placedShortcut(doc, id);
+    const visible = order.filter(id => !hidden.has(id) && allowed(id) && !placed(id));
     const current = doc.activeElement;
+    for (const [id, button] of Object.entries(buttons)) {
+      button.dataset.limaShortcut = id;
+      const holder = allowed(id) ? placed(id) : null;
+      if (holder) { if (holder.firstElementChild !== button) holder.replaceChildren(button); }
+    }
+    hideSpotify(visible.includes("spotify") || !!placed("spotify"));
     rail.replaceChildren(...visible.map(id => buttons[id]));
-    if (current?.isConnected && rail.contains(current)) current.focus();
+    if (current?.isConnected && (rail.contains(current) || current.closest?.(".lima-shortcut-item"))) current.focus();
   }
+  win.limaPaintRail = paintRail;
 
   // Sinks away, then the next queued email (if any) rises in its place.
   function closeNotice() {
@@ -1791,6 +1802,9 @@ export const LimaSidebar = {
     hideSpaceControls(win);
     try { defaultWidth(win); } catch (error) { log(`width: ${error}`); }
     try { installMenus(win); } catch (error) { log(`menus: ${error}\n${error.stack}`); }
+    // Dragging shortcuts and buttons between the sidebar and the toolbar
+    // (before the dock, so shortcuts placed elsewhere find their items).
+    try { lazy.LimaCustomizeDrag.install(win); } catch (error) { log(`customize: ${error}\n${error.stack}`); }
     try { attachDock(win); } catch (error) { log(`dock: ${error}\n${error.stack}`); }
     try { attachFolderBehaviour(win); } catch (error) { log(`folders: ${error}\n${error.stack}`); }
     try { attachTabsBar(win); } catch (error) { log(`tabs bar: ${error}\n${error.stack}`); }

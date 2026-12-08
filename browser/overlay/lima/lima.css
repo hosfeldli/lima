@@ -2047,3 +2047,45 @@
 #lima-focus-ring .lima-focus-track { stroke: var(--lima-hairline, rgba(0, 0, 0, .12)); }
 #lima-focus-ring .lima-focus-arc { stroke: var(--lima-signal); stroke-linecap: round; transition: stroke-dasharray 600ms var(--lima-ease, ease); }
 @media (prefers-reduced-motion: reduce) { #lima-focus-ring .lima-focus-arc { transition: none; } }
+
+/* MARK: Customize by dragging (LimaCustomizeDrag.sys.mjs). Every place a
+   dragged button (or the bar) can go glows with the signal light; the one
+   under the pointer fills a little more. The bar's empty space is a handle,
+   not a window drag. */
+#zen-sidebar-foot-buttons, .lima-dock-rail { -moz-window-dragging: no-drag; }
+:root[lima-bar-top] #zen-sidebar-foot-buttons { order: -1; }
+#lima-bar-slot { order: 999; min-block-size: 32px; margin: 2px 8px; border-radius: var(--lima-radius); }
+#lima-bar-slot[data-top] { order: -2; }
+#lima-bar-slot[hidden] { display: none; }
+/* Three IDs: the drop places' own backgrounds and shadows are !important. */
+:root[lima-window] :is(#nav-bar#nav-bar#nav-bar, #zen-sidebar-top-buttons, #zen-sidebar-foot-buttons, #lima-bar-slot)[lima-signal="glow"] {
+  border-radius: var(--lima-radius) !important;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--lima-signal) 80%, transparent) !important;
+  background-image: linear-gradient(var(--lima-signal-fill), var(--lima-signal-fill)) !important;
+}
+:root[lima-window] :is(#nav-bar#nav-bar#nav-bar, #zen-sidebar-top-buttons, #zen-sidebar-foot-buttons, #lima-bar-slot)[lima-signal="glow"][lima-drop-over] {
+  background-image: linear-gradient(var(--lima-signal-fill), var(--lima-signal-fill)), linear-gradient(var(--lima-signal-fill), var(--lima-signal-fill)) !important;
+}
+#lima-drag-ghost {
+  position: fixed; inset: 0 auto auto 0; z-index: 2147483647; pointer-events: none; opacity: .92;
+  display: flex; align-items: center; justify-content: center; color: var(--lima-fg);
+}
+#lima-drag-ghost > :not(.lima-drag-bar) {
+  appearance: none; border: none; padding: 0; margin: 0; inline-size: 100%; block-size: 100%; min-inline-size: 28px; min-block-size: 28px;
+  display: grid; place-items: center; color: inherit;
+  background: var(--lima-elevated, var(--lima-bg)); border-radius: 7px; box-shadow: 0 6px 16px -6px rgb(0 0 0 / .35);
+}
+#lima-drag-ghost .lima-glyph { width: 15px; height: 15px; background: currentColor; mask-size: contain; mask-repeat: no-repeat; mask-position: center; }
+.lima-drag-bar {
+  inline-size: 100%; block-size: 100%; border-radius: var(--lima-radius);
+  background: var(--lima-signal-fill); box-shadow: inset 0 0 0 1.5px var(--lima-signal);
+}
+:root[lima-customize-drag] [lima-dragging] { opacity: .35; }
+/* A shortcut placed at the top of the sidebar or in the toolbar keeps the bar's look. */
+.lima-shortcut-item { align-items: center; }
+.lima-shortcut-item > button {
+  appearance: none; color: inherit; padding: 0; border: none; background: transparent; margin: 0 1px;
+  width: 28px; height: 28px; display: grid; place-items: center; position: relative; border-radius: 7px; flex: none;
+}
+.lima-shortcut-item > button:is(:hover, [aria-expanded="true"]) { background: var(--lima-hover); }
+.lima-shortcut-item .lima-glyph { width: 15px; height: 15px; background: currentColor; mask-size: contain; mask-repeat: no-repeat; mask-position: center; }
