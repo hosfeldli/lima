@@ -24,7 +24,7 @@ Right-click a container for **New Tab in Container**, **Rename**, **Change Icon�
 
 - **Clear Container Data…** signs you out of everything in the container: its cookies, saved site data and cache go. It asks first.
 - **Close Tabs** closes the container's tabs and keeps the container.
-- **Delete Container…** asks first. Choose **Delete and Clear Data** to remove its sign-ins too, or **Delete** to keep them. Either way its tabs close, and **Undo** brings the container back with its tabs.
+- **Delete Container…** asks first. Its tabs close, and its cookies, sign-ins and site data go too. Until the message closes you can press **Undo** (or ⌘Z) to bring the container back with its tabs, still signed in. Once it closes, or if Lima quits first, the data is cleared for good.
 
 ## What stays separate
 | | Separate in each container? |
