@@ -7,7 +7,8 @@ top-to-bottom gradient, a picture whose top is one colour, a header that
 changes colour by class without scrolling and one with a thin accent line
 above it, then checks the toolbar's colour, its text contrast, the fade, the
 cached colour on a tab switch, that a passing picture doesn't flicker it,
-and the setting. Pass a folder as the second argument
+that a colour found while scrolling shows with the same frame (no fade, no
+blur), and the setting. Pass a folder as the second argument
 to keep screenshots in light and dark mode.
 """
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -98,6 +99,8 @@ TINTED = COMMON + """
 const [expected] = arguments;
 run(async () => {
   await waitFor(() => { const now = state(); return now.background === expected && now.tint; }, "Expected the toolbar to turn " + expected);
+  // A colour found while scrolling shows at once; other changes fade.
+  await waitFor(() => !root.hasAttribute("lima-tint-instant"), "The toolbar stayed without its fade");
   const now = state();
   if (now.textContrast < 4.5 || now.fieldContrast < 4.5) throw new Error("Toolbar text below 4.5:1 " + JSON.stringify(now));
   if (!now.transition.split(",").some(part => part.trim() === "0.18s")) throw new Error("No 180 ms fade " + now.transition);
@@ -155,6 +158,32 @@ run(async () => {
   if (seen.includes(null)) throw new Error("The toolbar flickered to neutral " + JSON.stringify(seen));
   return { seen, now: state().background };
 });
+"""
+
+SCROLL_LIVE = COMMON + """
+// While the page scrolls, the toolbar takes each colour with the same frame
+// (no fade behind the page), solid (no blur), and stays readable.
+const [expected] = arguments;
+run(async () => {
+  const seen = [];
+  const observer = new MutationObserver(() => seen.push({ background: root.style.getPropertyValue("--lima-tint-background"),
+    instant: root.hasAttribute("lima-tint-instant") }));
+  observer.observe(root, { attributes: true, attributeFilter: ["style"] });
+  await waitFor(() => state().background === expected, "Expected the toolbar to follow the scroll to " + expected);
+  observer.disconnect();
+  const change = seen.find(entry => entry.background === expected);
+  if (!change?.instant) throw new Error("The colour faded in behind the scroll " + JSON.stringify(seen));
+  const blur = [wrapper, document.getElementById("nav-bar"), document.getElementById("urlbar-background")]
+    .map(node => node && getComputedStyle(node).backdropFilter).filter(value => value && value !== "none");
+  if (blur.length) throw new Error("The toolbar blurs the page " + JSON.stringify(blur));
+  const now = state();
+  if (now.textContrast < 4.5) throw new Error("Toolbar text below 4.5:1 " + JSON.stringify(now));
+  return { ...now, change };
+});
+"""
+
+STATS = COMMON + """
+run(async () => LimaWebSurface.stats(gBrowser.selectedBrowser));
 """
 
 SETTING = COMMON + """
@@ -235,8 +264,10 @@ def main(app, shots=None):
                 navigate(lima, f"{base}/sticky")
                 results["sticky"] = check(run_script(lima.send, "chrome", TINTED, ["rgb(46, 125, 50)"]), "sticky header")
                 screenshot(lima, shots, "tint-sticky-top")
-                content(lima, "window.scrollTo(0, 800);")
-                results["scrolled"] = check(run_script(lima.send, "chrome", TINTED, ["rgb(11, 37, 69)"]), "sticky header after scrolling")
+                # The scroll starts once the chrome is watching the toolbar.
+                content(lima, "setTimeout(() => window.scrollTo(0, 800), 400);")
+                results["scrolled"] = check(run_script(lima.send, "chrome", SCROLL_LIVE, ["rgb(11, 37, 69)"]), "sticky header, followed as it scrolls")
+                results["stats"] = run_script(lima.send, "chrome", STATS)
                 screenshot(lima, shots, "tint-sticky-scrolled")
                 content(lima, "window.scrollTo(0, 0);")
                 results["scrolledBack"] = check(run_script(lima.send, "chrome", TINTED, ["rgb(46, 125, 50)"]), "back at the top")

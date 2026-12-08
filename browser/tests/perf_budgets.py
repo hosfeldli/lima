@@ -6,6 +6,8 @@ Measures, in one disposable profile:
     Clear All and its Undo, and how many sidebar rows change when one tab's
     title changes (row-level updates, not a full redraw);
   - Search: opening the panel and its first local results;
+  - the toolbar following a page's colour while it scrolls (each frame's
+    look at the page's top edge, and each toolbar update);
   - the Notebook: pasting 5,000 words and the autosave that follows;
   - a canvas with 300 cards and 150 connections: opening it and moving one;
   - idle: browser and runtime CPU and memory after a quiet minute.
@@ -46,7 +48,11 @@ BUDGETS = {
     "pasteMs": 150,
     "autosaveAfterPasteMs": 2000,
     "canvasOpenMs": 1500,
-    "canvasMoveMs": 150,  # the canvas redraws every card on a move: 5-75 ms measured
+    "canvasMoveMs": 150,
+    # The toolbar's colour while a page scrolls: a look at the page's top
+    # edge each frame, and the toolbar update when the colour changes.
+    "tintScrollLookP95Ms": 3,
+    "tintScrollApplyP95Ms": 2,  # the canvas redraws every card on a move: 5-75 ms measured
     "idleBrowserCPUPercent": 3.0,  # headless parent and children; Zen's own share included
     "idleRuntimeCPUPercent": 0.5,
     # The review asks for under 25 MB extra. Footprint is the memory the
@@ -58,7 +64,7 @@ UNSCALED = {"rowsTouchedByOneTitle@500", "idleRuntimeCPUPercent", "idleRuntimeFo
 
 class Pages(BaseHTTPRequestHandler):
     def do_GET(self):
-        body = f"<title>Page {self.path}</title><p>Plain page {self.path}</p>".encode()
+        body = (SECTIONS if self.path == "/sections" else f"<title>Page {self.path}</title><p>Plain page {self.path}</p>").encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -183,6 +189,36 @@ for (let round = 0; round < 8; round++) {
 }
 return { searchOpenMs: round(percentile(opens, 0.5)), searchFirstResultsMs: locals.length ? round(percentile(locals, 0.5)) : null };
 """
+
+# The toolbar follows a page's colour as it scrolls (LimaWebSurface): the
+# page scrolls itself through coloured sections for 150 frames; the cost of
+# each look at its top edge (in the page's process) and of each toolbar
+# update (in the browser's) is measured.
+TINT = r"""
+const { LimaWebSurface } = ChromeUtils.importESModule("resource://lima/LimaWebSurface.sys.mjs");
+const tab = gBrowser.addTrustedTab(`${args.base}/sections`);
+gBrowser.selectedTab = tab;
+for (let i = 0; i < 400 && tab.linkedBrowser.contentTitle !== "scrolled"; i++) await wait(25);
+const scrolled = tab.linkedBrowser.contentTitle === "scrolled";
+const stats = await LimaWebSurface.stats(tab.linkedBrowser);
+gBrowser.removeTab(tab);
+return { tintScrollLookP95Ms: stats.p95Ms, tintScrollApplyP95Ms: stats.applyP95Ms, tintScrollLooks: stats.looks, tintScrollReports: stats.reports, tintScrolled: scrolled };
+"""
+
+SECTIONS = """<!doctype html><meta charset="utf-8"><title>sections</title>
+<style>body{margin:0;font:16px system-ui} section{height:420px;padding:24px;color:white} section:nth-child(4n+1){background:#1a73e8}
+section:nth-child(4n+2){background:#2e7d32} section:nth-child(4n+3){background:#6a1b9a} section:nth-child(4n){background:#263238}</style>
+""" + "".join(f"<section><h2>Section {i}</h2><p>Text for section {i}.</p></section>" for i in range(30)) + """
+<script>
+addEventListener("load", () => {
+  let frames = 0;
+  const step = () => {
+    window.scrollBy(0, 60);
+    if (++frames < 150) requestAnimationFrame(step); else document.title = "scrolled";
+  };
+  setTimeout(() => requestAnimationFrame(step), 600);
+});
+</script>"""
 
 NOTE = r"""
 const note = await LimaBridge.request("notes.create", { title: "Paste target", markdown: "Start.\n" });
@@ -327,6 +363,10 @@ def main():
             if "error" in search:
                 raise RuntimeError(search)
             results.update(search)
+            tint = chrome(TINT, base=base)
+            if "error" in tint or not tint.get("tintScrolled") or not tint.get("tintScrollReports"):
+                raise RuntimeError(f"toolbar tint while scrolling: {tint}")
+            results.update(tint)
             ids = chrome(NOTE)
             if "error" in ids:
                 raise RuntimeError(ids)
