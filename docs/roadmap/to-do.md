@@ -183,8 +183,8 @@ Items:
 - [ ] No Keychain: Lima's own secrets store, gws credentials included, existing Keychain items moved over once and deleted.
 - [ ] MCP without page contents.
 - [ ] Location services work.
-- [ ] Folder Cleanup: suggestions appear quickly in a panel on the right with Approve All; the current-window Cleanup works instead of saying things are changing.
-- [ ] More live tab options.
+- [x] Folder Cleanup: suggestions appear quickly in a panel on the right with Approve All; the current-window Cleanup works instead of saying things are changing. (A 320 px panel beside the folder, first rows in 22–68 ms, Approve/Dismiss per row, Approve All, Undo and ⌘Z. Root cause of "changes no longer applied": Apply re-derived change keys after page addresses had loaded; now it applies what you reviewed, re-checking each change; loading tabs never count as blank; `cleanup_panel.py`.)
+- [x] More live tab options. (Zen's live folders: check interval, items per folder, light up new, dim opened, unload left items, pause on battery; Refresh Live Folders in ⌘K; `live_tabs.py`.)
 - [ ] Customize by dragging: the bottom bar is movable, and items drop on the top of the sidebar, the bottom bar or the toolbar, with the places they can go glowing green.
 - [ ] Toolbar blend: no blur, the page's colour carried into the toolbar and following as you scroll.
 - [ ] The DJ button doesn't take focus.
