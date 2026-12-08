@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Containers · Lima Help</title>
+  <meta name="description" content="Folders whose tabs keep their own cookies and sign-ins, so you can use two accounts on one site side by side.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="canonical" href="https://lima.liamhosfeld.com/help/containers">
+  <link rel="icon" href="/lima.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/help.css">
+</head>
+<body class="help">
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/" aria-label="Lima home"><img src="/lima.svg" alt="" width="26" height="26"><span>Lima</span></a>
+      <nav class="topnav" aria-label="Site"><a href="/">Try it</a><a href="/#more">Features</a><a href="/#privacy">Privacy</a><a href="/#faq">Questions</a><a href="/help/" aria-current="page">Help</a></nav>
+      <a class="button primary small" href="/download">Download</a>
+    </div>
+  </header>
+  <main class="help-layout" id="content">
+    <nav class="help-nav" aria-label="Help topics"><p><a href="/help/">Help</a></p><ol><li><a href="/help/getting-started">Getting started</a></li><li><a href="/help/tabs-and-folders">Tabs and folders</a></li><li><a href="/help/containers" aria-current="page">Containers</a></li><li><a href="/help/clear-all-and-cleanup">Clear All and Cleanup</a></li><li><a href="/help/command-palette">Lima Search</a></li><li><a href="/help/notebook">The Notebook</a></li><li><a href="/help/timeline">The timeline (Browsing Rewind)</a></li><li><a href="/help/today-and-google">Today, Gmail and Calendar</a></li><li><a href="/help/automations">Automations</a></li><li><a href="/help/import-bookmarks">Import bookmarks</a></li><li><a href="/help/connect-an-ai-app">Connect an AI app over MCP</a></li><li><a href="/help/camera-and-microphone">Camera and microphone</a></li><li><a href="/help/privacy">Privacy</a></li></ol></nav>
+    <article class="help-body">
+      <h1>Containers</h1>
+      <p class="help-summary">Folders whose tabs keep their own cookies and sign-ins, so you can use two accounts on one site side by side.</p>
+<p>A container is a folder whose tabs keep to themselves. Sites in it get their own cookies, saved data, cache and sign-ins, separate from your other tabs and from other containers. Make one called <strong>Work</strong> and you can be signed in to the same site with your work account there and your personal account everywhere else, side by side.</p>
+<h2 id="make-a-container">Make a container</h2>
+<ol><li>Click <strong>＋</strong> at the bottom of the sidebar and choose <strong>New Container</strong>. You can also right-click an empty part of the sidebar, or type <strong>New Container</strong> in Lima Search.</li><li>Type a name. That's all a container needs.</li></ol>
+<p>It sits among your folders with a thin strip in its colour and a small box mark after its name. Each new container takes a colour the others aren't using.</p>
+<h2 id="put-pages-in-it">Put pages in it</h2>
+<ul><li><strong>New Tab in Container:</strong> right-click the container and choose <strong>New Tab in Container</strong>, then type an address or search.</li><li><strong>Drag a tab in</strong>, or right-click a tab and choose <strong>Move to Folder</strong>. A page can't change containers while it's open, so Lima reopens it in the container at the same address and says so, with <strong>Undo</strong> to put the original back where it was. You'll be signed in to the site with the container's account, not the one you had before.</li><li><strong>Open in Container:</strong> right-click a link and choose <strong>Open Link in Container</strong>, or right-click a tab and choose <strong>Open in Container</strong>. The page opens again in the container you pick, and the original stays.</li></ul>
+<p>Links you open from a container tab, sign-in windows and pop-ups, and the pages a site sends you on to all stay in the same container, so signing in with Google, Microsoft or Apple works as usual. Every tab in a container carries its colour strip, wherever it is in the sidebar.</p>
+<p>A tab in a call (camera, microphone or screen sharing) is never reopened, so the call carries on.</p>
+<h2 id="the-container-menu">The container menu</h2>
+<p>Right-click a container for <strong>New Tab in Container</strong>, <strong>Rename</strong>, <strong>Change Icon…</strong>, <strong>Container Color</strong>, <strong>Clear Container Data…</strong>, <strong>Close Tabs</strong> and <strong>Delete Container…</strong>.</p>
+<ul><li><strong>Clear Container Data…</strong> signs you out of everything in the container: its cookies, saved site data and cache go. It asks first.</li><li><strong>Close Tabs</strong> closes the container's tabs and keeps the container.</li><li><strong>Delete Container…</strong> asks first. Choose <strong>Delete and Clear Data</strong> to remove its sign-ins too, or <strong>Delete</strong> to keep them. Either way its tabs close, and <strong>Undo</strong> brings the container back with its tabs.</li></ul>
+<h2 id="what-stays-separate">What stays separate</h2>
+<div class="table"><table><thead><tr><th scope="col"></th><th scope="col">Separate in each container?</th></tr></thead><tbody><tr><td>Cookies and sign-ins</td><td>Yes</td></tr><tr><td>Site data (local storage, databases)</td><td>Yes</td></tr><tr><td>Cache</td><td>Yes</td></tr><tr><td>Passwords you typed into a site's sign-in box (HTTP sign-in)</td><td>Yes</td></tr><tr><td>History, bookmarks and saved passwords</td><td>No, they're shared</td></tr><tr><td>Camera, microphone and location permissions</td><td>No, a site you allowed is allowed everywhere</td></tr></tbody></table></div>
+<h2 id="with-cleanup-clear-all-and-browsing-rewind">With Cleanup, Clear All and Browsing Rewind</h2>
+<ul><li><strong>Cleanup</strong> never moves tabs into or out of a container and never removes one. Duplicates count only within one container, so the same page signed in to two accounts stays open twice.</li><li><strong>Clear All</strong> closes temporary tabs as usual, including ones opened from a container tab; the tabs in a container's folder are kept like any folder's. <strong>Undo</strong> brings cleared tabs back in their containers.</li><li><strong>Browsing Rewind</strong>, <strong>Reopen Closed Tab</strong> and ⌘Z bring a page back in the container it was in.</li><li><strong>Forget on Close</strong> works per container: closing a site's last tab in one container clears that container's cookies for the site, and its history goes once no container has the site open.</li><li>Quitting and reopening Lima keeps every tab in its container.</li></ul>
+<p>Private windows don't have containers.</p>
+      <p class="help-next">Next: <a href="/help/clear-all-and-cleanup">Clear All and Cleanup</a></p>
+    </article>
+  </main>
+  <footer class="foot">
+    <p>Can't find it? Email <a href="mailto:lima.issues@gmail.com">lima.issues@gmail.com</a> or open an <a href="https://github.com/hosfeldli/lima/issues">issue on GitHub</a>.</p>
+    <p><a href="/">Lima</a> · <a href="/help/">Help</a> · <a href="/legal/privacy">Privacy</a> · <a href="/legal">Legal</a></p>
+  </footer>
+</body>
+</html>

@@ -36,6 +36,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaSnooze: "resource://lima/LimaSnooze.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   LimaZen: "resource://lima/LimaZenAdapter.sys.mjs",
+  LimaContainers: "resource://lima/LimaContainers.sys.mjs",
   LimaFolderMenu: "resource://lima/LimaFolderMenu.sys.mjs",
   folderTree: "resource://lima/LimaFolderMenu.sys.mjs",
   suggestedFolders: "resource://lima/LimaFolderMenu.sys.mjs",
@@ -148,7 +149,7 @@ const TAB_MENU = [
     "context_playTab", "context_playSelectedTabs", "context_toggleMuteTab", "context_toggleMuteSelectedTabs", "context_unloadTab",
     "lima-tabctx-snooze"],
   ["context_pinTab", "context_unpinTab", "context_pinSelectedTabs", "context_unpinSelectedTabs",
-    "context_zen-add-essential", "context_zen-remove-essential", "lima-tabctx-move", "lima-tabctx-group",
+    "context_zen-add-essential", "context_zen-remove-essential", "lima-tabctx-move", "lima-tabctx-container", "lima-tabctx-group",
     "context_zenSplitTabs", "context_moveTabToSplitView", "context_separateSplitView", "context_reverseSplitView", "context_openTabInWindow"],
   ["context_zen-edit-pinned-page", "context_zen-reset-pinned-tab", "context_zen-edit-tab-title", "context_zen-edit-tab-icon"],
   ["lima-tabctx-copy", "lima-tabctx-save-tabs", "context_bookmarkTab", "context_bookmarkSelectedTabs"],
@@ -220,6 +221,13 @@ function installMenus(win) {
     create.prepend(
       item("lima-create-note", "New Note", "note", () => LimaCreate.note(win)),
       separator("lima-create-sep"));
+    // A container is made the way a folder is, so it sits beside Create Folder.
+    if (!lazy.PrivateBrowsingUtils.isWindowPrivate(win)) {
+      const container = item("lima-create-container", "New Container", "container", () => lazy.LimaContainers.create(win));
+      const folder = create.querySelector(':scope > [data-l10n-id="zen-panel-ui-folder-create"]');
+      if (folder) folder.after(container);
+      else create.append(container);
+    }
   }
 
   // Right-click on the sidebar's empty area: one short menu of Lima's own,
@@ -233,6 +241,7 @@ function installMenus(win) {
       item("lima-sidebar-new-tab", "New Tab", "plus", () => LimaCreate.tab(win)),
       pasteTab,
       item("lima-sidebar-new-folder", "New Folder", "folder", () => win.gZenFolders.createFolder([], { renameFolder: true })),
+      item("lima-sidebar-new-container", "New Container", "container", () => lazy.LimaContainers.create(win)),
       item("lima-sidebar-new-note", "New Note", "note", () => LimaCreate.note(win)),
       separator("lima-sidebar-menu-sep"),
       item("lima-sidebar-reopen", "Reopen Closed Tab", "undo", () => win.SessionWindowUI ? win.SessionWindowUI.undoCloseTab(win) : win.undoCloseTab()),
@@ -243,6 +252,7 @@ function installMenus(win) {
     menu.addEventListener("popupshowing", event => {
       if (event.target !== menu) return;
       doc.getElementById("lima-sidebar-reopen").disabled = !lazy.SessionStore.getClosedTabCountForWindow?.(win);
+      doc.getElementById("lima-sidebar-new-container").hidden = lazy.PrivateBrowsingUtils.isWindowPrivate(win);
       pasteTab.limaRefresh();
     });
     (doc.getElementById("mainPopupSet") ?? doc.documentElement).append(menu);

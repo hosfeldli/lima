@@ -25,6 +25,8 @@ Temporary tabs are what [Clear All](/help/clear-all-and-cleanup) closes. Essenti
 
 To add tabs to a folder you already have, drag them onto it, or right-click and choose **Move to Folder**. Its list starts with the folders that fit best (one whose rule matches, or ones already holding pages from the same site), then shows your folders nested the way they are in the sidebar, with **New Folder…** at the bottom. **New Folder** in Lima Search makes an empty one. Dragging several tabs shows how many will land.
 
+To sign in to a site with a second account, use a [container](/help/containers): a folder whose tabs keep their own cookies and sign-ins.
+
 To keep a few tabs together without keeping them for good, select them, right-click and choose **Group Tabs**. That makes a temporary group, which Clear All closes with the other tabs.
 
 ## The folder menu

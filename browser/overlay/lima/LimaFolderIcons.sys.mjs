@@ -1,3 +1,6 @@
+const lazy = {};
+ChromeUtils.defineESModuleGetters(lazy, { LimaContainers: "resource://lima/LimaContainers.sys.mjs" });
+
 /** Shows `url` (a Lima or Zen icon, or an emoji drawn as an image) as the
  * folder's icon, or its plain folder for null. Zen keeps it with the
  * folder, so it's still there after a restart. */
@@ -72,7 +75,10 @@ export function installFolderColors(popup, contextFolder) {
     item.setAttribute("value", color);
     item.setAttribute("label", title);
     item.addEventListener("command", () => {
-      if (target?.isConnected) setFolderColor(target, color);
+      if (!target?.isConnected) return;
+      // A container's colour is its identity's too (LimaContainers).
+      if (target.hasAttribute("lima-container")) lazy.LimaContainers.recolor(target, color);
+      else setFolderColor(target, color);
     });
     options.append(item);
   }
@@ -82,7 +88,10 @@ export function installFolderColors(popup, contextFolder) {
     target = contextFolder();
     menu.hidden = !target?.isZenFolder;
     if (menu.hidden) return;
+    const container = target.hasAttribute("lima-container");
+    menu.setAttribute("label", container ? "Container Color" : "Folder Color");
     for (const item of options.children) {
+      item.hidden = container && item.getAttribute("value") === "default";
       if (item.getAttribute("value") === (target.getAttribute("lima-color") || "default")) item.setAttribute("checked", "true");
       else item.removeAttribute("checked");
     }

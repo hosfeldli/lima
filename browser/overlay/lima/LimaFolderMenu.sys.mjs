@@ -10,7 +10,12 @@
  *
  * Move to Folder and Merge Into show your folders as they're nested in the
  * sidebar (folderTree). Every change it makes has one Undo in its toast.
- * Zen's Space items stay hidden; Lima shows one sidebar. */
+ * Zen's Space items stay hidden; Lima shows one sidebar.
+ *
+ * A container (LimaContainers) has New Tab in Container, Container Color,
+ * Clear Container Data…, Close Tabs and Delete Container…, and none of the
+ * items that would move tabs in or out behind your back (Make Temporary,
+ * Folder Rules, Clean Up This Folder, Merge, Flatten). */
 import { installFolderColors } from "resource://lima/LimaFolderIcons.sys.mjs";
 import { allowsFolderRules, matchingRules, openFolderRules } from "resource://lima/LimaFolderRules.sys.mjs";
 import { folderSuggestions } from "resource://lima-ui/tab-cleanup.sys.mjs";
@@ -21,6 +26,7 @@ import { folderLinks } from "resource://lima-ui/folder-links.sys.mjs";
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaTabCleanup: "resource://lima/LimaBrowsingRewind.sys.mjs",
+  LimaContainers: "resource://lima/LimaContainers.sys.mjs",
   LimaSearchPanel: "resource://lima/LimaSearchPanel.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
@@ -208,6 +214,7 @@ export const LimaFolderMenu = {
     const take = id => doc.getElementById(id);
 
     const newTab = item("lima-folder-tab", "New Tab in Folder", "plus", folder => {
+      if (lazy.LimaContainers.containerOfFolder(folder)) return lazy.LimaContainers.newTab(win, folder);
       const tab = win.gBrowser.addTab("about:blank", { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
       folder.collapsed = false;
       folder.addTabs([tab]);
@@ -247,6 +254,11 @@ export const LimaFolderMenu = {
     installFolderColors(popup, () => menuFolder(win, popup));
     const color = take("lima-folder-color");
     color?.classList.add("lima-menuitem");
+    // A container's own items (LimaContainers).
+    const clearData = item("lima-folder-container-clear", "Clear Container Data…", "broom", folder =>
+      lazy.LimaContainers.confirmClear(win, folder));
+    const remove = item("lima-folder-container-delete", "Delete Container…", "trash", folder =>
+      lazy.LimaContainers.confirmDelete(win, folder));
 
     // Zen's live-folder options stay where Zen puts them, at the top.
     const live = [take("context_zenLiveFolderOptions"), take("live-folder-separator")].filter(Boolean);
@@ -254,7 +266,7 @@ export const LimaFolderMenu = {
       take("context_zenFolderRename"), take("context_zenFolderChangeIcon"), color, separator("lima-folder-sep-place"),
       move, temporary, separator("lima-folder-sep-lima"),
       save, copyLinks, cleanup, rules, separator("lima-folder-sep-end"),
-      close, more].filter(Boolean);
+      clearData, close, remove, more].filter(Boolean);
     morePopup.append(duplicate, merge, flatten, take("context_zenFolderUnloadAll") ?? "", separator("lima-folder-more-sep"), archive);
     const holder = doc.createXULElement("menupopup");
     holder.id = "lima-folder-hidden";
@@ -271,12 +283,21 @@ export const LimaFolderMenu = {
       target = menuFolder(win, popup);
       const ours = !!target && allowsFolderRules(target);
       for (const node of [newTab, temporary, move, close, more, save, copyLinks, cleanup, rules]) node.hidden = !ours;
+      clearData.hidden = remove.hidden = true;
       if (!ours) { Promise.resolve().then(() => tidySeparators(popup)); return; }
       const folder = target;
       const parent = folder.parentElement?.closest("zen-folder") ?? null;
       const inside = other => other === folder || folder.contains(other);
+      // A container keeps its tabs to itself: no rules or Cleanup moving
+      // tabs in or out, and no folders merged into one.
+      const container = lazy.LimaContainers.isContainer(folder);
+      const within = !!lazy.LimaContainers.containerOfFolder(folder);
+      const inContainer = other => !!lazy.LimaContainers.containerOfFolder(other);
+      newTab.setAttribute("label", within ? "New Tab in Container" : "New Tab in Folder");
+      close.setAttribute("label", container ? "Close Tabs" : "Close Folder");
+      clearData.hidden = remove.hidden = !container;
       move.disabled = !folderTree(win, moveList, {
-        skip: inside,
+        skip: other => inside(other) || inContainer(other),
         current: other => other === parent,
         top: parent ? "Top Level" : null,
         choose: into => act(win, "Move to Folder", () =>
@@ -284,7 +305,7 @@ export const LimaFolderMenu = {
         () => ({ title: `${folder.label} moved`, detail: into ? `into ${into.label}` : "to the top level" })),
       }) && !parent;
       merge.disabled = !folderTree(win, mergeList, {
-        skip: inside,
+        skip: other => inside(other) || inContainer(other),
         choose: into => act(win, "Merge Into", () => lazy.LimaTabCleanup.mergeFolder(win, folder, into),
           () => ({ title: `${folder.label} merged`, detail: `into ${into.label}` })),
       });
@@ -292,8 +313,10 @@ export const LimaFolderMenu = {
       save.hidden = privateWindow || !web;
       copyLinks.hidden = !folder.allItemsRecursive?.some?.(node => node.localName === "tab" && /^https?:/.test(lazy.tabURL(node)));
       archive.hidden = privateWindow;
-      cleanup.hidden = privateWindow;
-      rules.hidden = privateWindow;
+      cleanup.hidden = privateWindow || within;
+      rules.hidden = privateWindow || within;
+      temporary.hidden = container;
+      more.hidden = container;
       Promise.resolve().then(() => { tidySeparators(popup); tidySeparators(morePopup); });
     });
   },

@@ -1,14 +1,40 @@
 /* Folder accents appear on the folder label and its own tree guide. */
-#navigator-toolbox zen-folder[lima-color="red"] { --lima-folder-color: light-dark(#ae3b50, #f08095); }
-#navigator-toolbox zen-folder[lima-color="orange"] { --lima-folder-color: light-dark(#9e4e15, #f7a66d); }
-#navigator-toolbox zen-folder[lima-color="green"] { --lima-folder-color: light-dark(#2f7651, #7bd4a2); }
-#navigator-toolbox zen-folder[lima-color="blue"] { --lima-folder-color: light-dark(#315eb2, #90b8ff); }
-#navigator-toolbox zen-folder[lima-color="purple"] { --lima-folder-color: light-dark(#7850a4, #c9a3ef); }
+#navigator-toolbox zen-folder[lima-color="red"], #navigator-toolbox .tabbrowser-tab[lima-container-color="red"], .lima-container-item[lima-container-color="red"] { --lima-folder-color: light-dark(#ae3b50, #f08095); }
+#navigator-toolbox zen-folder[lima-color="orange"], #navigator-toolbox .tabbrowser-tab[lima-container-color="orange"], .lima-container-item[lima-container-color="orange"] { --lima-folder-color: light-dark(#9e4e15, #f7a66d); }
+#navigator-toolbox zen-folder[lima-color="green"], #navigator-toolbox .tabbrowser-tab[lima-container-color="green"], .lima-container-item[lima-container-color="green"] { --lima-folder-color: light-dark(#2f7651, #7bd4a2); }
+#navigator-toolbox zen-folder[lima-color="blue"], #navigator-toolbox .tabbrowser-tab[lima-container-color="blue"], .lima-container-item[lima-container-color="blue"] { --lima-folder-color: light-dark(#315eb2, #90b8ff); }
+#navigator-toolbox zen-folder[lima-color="purple"], #navigator-toolbox .tabbrowser-tab[lima-container-color="purple"], .lima-container-item[lima-container-color="purple"] { --lima-folder-color: light-dark(#7850a4, #c9a3ef); }
 
 #navigator-toolbox zen-folder[lima-color] > .tab-group-label-container {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lima-folder-color) 45%, transparent);
   border-radius: var(--border-radius-medium, 8px);
 }
+
+/* Containers (LimaContainers): a folder whose tabs keep their own cookies
+   and sign-ins. It always shows a straight 2 px strip in its colour (the
+   same strip Folder colour strips draw) and the container mark at its end,
+   and so does every tab in it, wherever that tab is in the sidebar. */
+#navigator-toolbox zen-folder[lima-container] > .tab-group-label-container,
+#navigator-toolbox .tabbrowser-tab[lima-container-color] > .tab-stack > .tab-background {
+  background-image: linear-gradient(var(--lima-folder-color), var(--lima-folder-color));
+  background-size: 2px 14px;
+  background-position: 2px center;
+  background-repeat: no-repeat;
+}
+#navigator-toolbox zen-folder[lima-container] > .tab-group-label-container { box-shadow: none; }
+/* One mark per tab: Lima's strip in place of Firefox's container line. */
+#navigator-toolbox .tabbrowser-tab[lima-container-color] .tab-context-line { display: none !important; }
+#navigator-toolbox zen-folder[lima-container] > .tab-group-label-container::after {
+  content: "";
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-inline: 4px 8px;
+  background-color: var(--lima-folder-color);
+  mask: url("resource://lima-ui/icons/container.svg") center / contain no-repeat;
+}
+:root:not([zen-sidebar-expanded="true"]) #navigator-toolbox zen-folder[lima-container] > .tab-group-label-container::after { display: none; }
+.lima-container-item[lima-container-color] > .menu-icon { stroke: var(--lima-folder-color); }
 
 /* The guide takes the colour; when it shows is the same for every folder (lima.css). */
 :root[zen-sidebar-expanded="true"] #navigator-toolbox zen-folder[lima-color] > .tab-group-container::before {

@@ -1594,7 +1594,10 @@ class Panel {
       this.win.gBrowser.selectedTab = page;
       return page;
     }
-    if (where === "here" && !background && !current.pinned && !current.hasAttribute("zen-essential")) {
+    // A container's New Tab is a blank tab in its folder: the page opens in
+    // it, so it runs in the container (LimaContainers).
+    const blankInContainer = Number(current.getAttribute("usercontextid")) > 0 && current.linkedBrowser?.currentURI?.spec === "about:blank";
+    if (where === "here" && !background && (blankInContainer || !current.pinned && !current.hasAttribute("zen-essential"))) {
       return this.win.openTrustedLinkIn(url, "current", { postData });
     }
     return this.win.openTrustedLinkIn(url, "tab", { postData, inBackground: background });

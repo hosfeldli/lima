@@ -635,9 +635,11 @@ export const LimaBrowsingRewind = {
       if (index >= 0) {
         try { tab = lazy.SessionStore.undoCloseTab(win, index); closed.splice(index, 1); } catch { tab = null; }
       }
-      tab ??= win.gBrowser.addTab(entry.url, { triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({}), inBackground: true });
-      LimaZen.moveTabToSpace(win, tab, LimaZen.activeSpaceId(win));
       const folder = entry.folderId && win.document.getElementById(entry.folderId);
+      // A page from a container's folder comes back in that container.
+      tab ??= win.gBrowser.addTab(entry.url, { triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({}), inBackground: true,
+        userContextId: folder?.isZenFolder ? Number(folder.closest("zen-folder[lima-container]")?.getAttribute("lima-container")) || 0 : 0 });
+      LimaZen.moveTabToSpace(win, tab, LimaZen.activeSpaceId(win));
       if (folder?.isZenFolder) { try { lazy.preserveFolderDisclosure(folder, () => folder.addTabs([tab])); } catch {} }
       else if (remakeFolders && entry.folder) homeless.set(entry.folder, [...homeless.get(entry.folder) ?? [], tab]);
       opened ??= tab;
@@ -820,7 +822,13 @@ function spaceTabs(win) {
 
 /** An explicitly reviewed merge can include ordinary permanent folders.
  * Live folders and any folder that contains one keep their managed layout. */
-const isKept = folder => !!folder.isLiveFolder || [...folder.querySelectorAll("zen-folder")].some(child => child.isLiveFolder);
+const isLive = folder => !!folder.isLiveFolder || [...folder.querySelectorAll("zen-folder")].some(child => child.isLiveFolder);
+/** Containers (LimaContainers) are kept too: Cleanup never files tabs into
+ * or out of one, merges or removes it, as that would change whose cookies
+ * and sign-ins a page has. Duplicates are only ever within one container. */
+const isContainer = folder => folder.hasAttribute?.("lima-container") || !!folder.closest?.("zen-folder[lima-container]")
+  || !!folder.querySelector?.("zen-folder[lima-container]");
+const isKept = folder => isLive(folder) || isContainer(folder);
 
 function plainFolder(folder) {
   const items = contents(folder);
@@ -1408,7 +1416,7 @@ export const LimaTabCleanup = {
    * History → Recently Closed and Archived. */
   async closeFolder(win, folder, { archive = false } = {}) {
     if (!folder?.isZenFolder || !folder.isConnected) throw new Error("That folder is gone.");
-    if (isKept(folder)) throw new Error("A live folder keeps its own tabs.");
+    if (isLive(folder)) throw new Error("A live folder keeps its own tabs.");
     if (archive) notPrivate(win);
     await refreshDownloads();
     const tabs = folderTabs(win, folder);
@@ -1420,6 +1428,8 @@ export const LimaTabCleanup = {
     const closed = closeTabs(win, run, closable, archive ? "archive" : "folder");
     play();
     for (const item of [...nested.reverse(), folder]) {
+      // A container stays when its tabs close (Delete Container removes it).
+      if (item.hasAttribute("lima-container")) continue;
       const saved = describeGroup(item);
       if (await removeEmptyFolder(win, item).catch(() => false)) run.removed.push(saved);
     }

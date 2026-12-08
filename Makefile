@@ -88,6 +88,7 @@ ui-test: browser
 	python3 browser/tests/censor_locked.py build/Lima.app
 	python3 browser/tests/location_access.py build/Lima.app
 	python3 browser/tests/forget_on_close.py build/Lima.app
+	python3 browser/tests/containers.py build/Lima.app
 	python3 browser/tests/hang_watchdog.py build/Lima.app
 	python3 browser/tests/report_issue.py build/Lima.app
 	python3 -m unittest services/report-intake/test_app.py

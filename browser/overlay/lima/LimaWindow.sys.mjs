@@ -30,6 +30,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaSnooze: "resource://lima/LimaSnooze.sys.mjs",
   LimaCensor: "resource://lima/LimaCensor.sys.mjs",
   LimaForgetOnClose: "resource://lima/LimaForgetOnClose.sys.mjs",
+  LimaContainers: "resource://lima/LimaContainers.sys.mjs",
   installSidebarRows: "resource://lima/LimaSidebarRows.sys.mjs",
   installTabPreview: "resource://lima/LimaTabPreview.sys.mjs",
   LimaSplitScroll: "resource://lima/LimaSplitScroll.sys.mjs",
@@ -83,6 +84,7 @@ export const LimaWindow = {
     try { lazy.LimaBrowsingRewind.install(win); } catch (error) { Services.console.logStringMessage(`[lima] rewind: ${error}`); }
     try { lazy.LimaSnooze.install(win); } catch (error) { Services.console.logStringMessage(`[lima] snooze: ${error}`); }
     try { lazy.LimaForgetOnClose.install(win); } catch (error) { Services.console.logStringMessage(`[lima] forget on close: ${error}`); }
+    try { lazy.LimaContainers.install(win); } catch (error) { Services.console.logStringMessage(`[lima] containers: ${error}`); }
     try { lazy.LimaWebSurface.install(win); } catch (error) { Services.console.logStringMessage(`[lima] web surface: ${error}`); }
     try { lazy.LimaAutomations.install(win); } catch (error) { Services.console.logStringMessage(`[lima] automations: ${error}`); }
     try { lazy.LimaWebNotes.install(win); } catch (error) { Services.console.logStringMessage(`[lima] web notes: ${error}`); }

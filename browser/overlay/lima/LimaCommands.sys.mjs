@@ -264,6 +264,20 @@ const BUILTINS = [
   { id: "new-folder", title: "New Folder", description: "A folder in the sidebar that keeps its tabs", icon: "folder", group: "Tabs", order: 6,
     aliases: ["create folder", "add folder"], available: ctx => !!ctx?.win?.gZenFolders,
     run: ctx => { ctx.win.gZenFolders.createFolder([], { renameFolder: true }); } },
+  { id: "new-container", title: "New Container", description: "A folder whose tabs keep their own cookies and sign-ins, for a second account",
+    icon: "container", group: "Tabs", order: 6.1, aliases: ["create container", "container tab", "second account", "other account", "sign in twice"],
+    available: ctx => !!ctx?.win?.gZenFolders,
+    run: ctx => { ChromeUtils.importESModule("resource://lima/LimaContainers.sys.mjs").LimaContainers.create(ctx.win); } },
+  { id: "clear-container-data", title: "Clear Container Data", description: "Sign out of everything in this tab's container: its cookies, site data and cache",
+    icon: "container", group: "Tabs", order: 6.2, aliases: ["sign out container", "container cookies", "reset container"],
+    available: ctx => Number(ctx?.win?.gBrowser?.selectedTab?.getAttribute("usercontextid")) > 0,
+    run: ctx => {
+      const { LimaContainers } = ChromeUtils.importESModule("resource://lima/LimaContainers.sys.mjs");
+      const id = Number(ctx.win.gBrowser.selectedTab.getAttribute("usercontextid")) || 0;
+      const folder = LimaContainers.folderFor(ctx.win, id);
+      if (!folder) return { notice: "This tab isn't in one of your containers." };
+      LimaContainers.confirmClear(ctx.win, folder);
+    } },
   { id: "folder-selection", title: "Move Selected Tabs to New Folder", description: "Keep the selected tabs together in a folder", icon: "folder",
     group: "Tabs", order: 7, contexts: ["tabs"], aliases: ["folder tabs", "keep tabs", "save tabs in folder"],
     available: ctx => !!ctx?.win?.gZenFolders,
