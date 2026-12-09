@@ -643,6 +643,16 @@ def main(app):
                 time.sleep(0.25)
             check({"listed": (listed or "")[:400]}, problems, listed and "127.0.0.1 → Work" in listed and "localhost/work → Home" in listed and "Example Chat" in listed,
                   "I1/I2: Settings → Browsing should list the site and app rules")
+            # Settings → Data lists each container's storage.
+            lima.send("WebDriver:Navigate", {"url": "about:lima?view=integrations&section=data"})
+            stored = None
+            for _ in range(60):
+                stored = lima.send("WebDriver:ExecuteScript", {"script": "const node = document.querySelector('.container-storage'); return node && !node.closest('section').hidden ? node.textContent : null;", "args": []})["value"]
+                if stored and "Work" in stored:
+                    break
+                time.sleep(0.25)
+            check({"stored": (stored or "")[:300]}, problems, stored and "Work ·" in stored and "Vault ·" in stored,
+                  "I7: Settings → Data should list storage by container")
             # The rest of the check signs in to 127.0.0.1 from other containers.
             chrome(COMMON + "run(async () => { LimaContainerRules.setRules([]); return true; });")
 

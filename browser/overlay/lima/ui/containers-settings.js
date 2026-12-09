@@ -110,11 +110,15 @@ export function containerSettings() {
   return root;
 }
 
-/** Settings → Data: what each container keeps, by site, with Clear. */
-export function containerStorage() {
-  const root = el("div", { class: "container-storage" }, el("p", { class: "muted", text: "Reading what each container stores…" }));
+/** Settings → Data: what each container keeps, by site, with Clear. The
+ * card (made by `card(title, node)`) shows only once you have a container. */
+export function containerStorage(card) {
+  const root = el("div", { class: "container-storage" });
+  const holder = card("Storage by container", root);
+  holder.hidden = true;
   const paint = state => {
     const groups = (state?.containers ?? []).filter(item => item.sites.length || item.id);
+    holder.hidden = !groups.some(item => item.id);
     root.replaceChildren(...groups.map(item => el("details", { class: "container-card", "data-container": String(item.id) },
       el("summary", {}, el("span", { class: "container-swatch", "data-color": item.color ?? "" }),
         `${item.name} · ${item.sites.length} ${item.sites.length === 1 ? "site" : "sites"}`),
@@ -124,8 +128,7 @@ export function containerStorage() {
         el("button", { class: "ghost", type: "button", "aria-label": `Clear ${site.site} in ${item.name}`,
           onclick: () => { if (confirm(`Clear ${site.site} in ${item.name}? You're signed out of it there; other containers keep theirs.`)) askContainers({ action: "clearSite", id: item.id, site: site.site }).then(paint).catch(error => alert(errorText(error))); } }, "Clear"))))
         : el("p", { class: "muted", text: "Nothing stored." }))));
-    if (!groups.length) root.replaceChildren(el("p", { class: "muted", text: "No containers yet." }));
   };
-  askContainers({ action: "storage" }).then(paint).catch(error => root.replaceChildren(el("p", { class: "error", text: errorText(error) })));
-  return root;
+  askContainers({ action: "storage" }).then(paint).catch(() => {});
+  return holder;
 }

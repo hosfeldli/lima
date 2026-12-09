@@ -191,7 +191,7 @@ export async function renderIntegrations(app, section) {
       return [card("Import", el("p", { class: "muted", text: "Bring your bookmarks from Safari, Chrome, Arc, Firefox and other browsers." }),
         link("Import Bookmarks…", "about:lima?view=import")),
       card("Notebook sync", notebookSyncSettings()),
-      card("Backups & export", backupSettings()), card("Delete data", dataDeletionSettings()), card("Storage by container", containerStorage()), card("Encrypted storage", storage,
+      card("Backups & export", backupSettings()), card("Delete data", dataDeletionSettings()), containerStorage(card), card("Encrypted storage", storage,
         policyLinks([["Data Retention", "retention"], ["Security Policy", "security"], ["Incident Response", "incident-response"]]))];
     },
     about: () => [
