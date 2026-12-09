@@ -229,6 +229,30 @@ def capture(app: Path, theme: str, out: Path):
                 time.sleep(0.5)
                 shot = send("WebDriver:TakeScreenshot", {"full": False})["value"]
                 (out / f"{name}-{theme}.png").write_bytes(base64.b64decode(shot))
+            # Mini Lima: two pages from Slack stacked as cards, Quick, with
+            # the key hints line it shows the first few times.
+            base = f"http://127.0.0.1:{pages.server_address[1]}"
+            chrome(f"""
+              const {{ LimaMini }} = ChromeUtils.importESModule("resource://lima/LimaMini.sys.mjs");
+              const source = {{ name: "Slack", bundleId: "com.tinyspeck.slackmacgap" }};
+              Services.prefs.setIntPref("lima.mini.hintUses", 0);
+              const mini = await LimaMini.open("{base}/plan?t=Q4%20plan", {{ source }});
+              for (let i = 0; i < 100 && !mini.gBrowserInit?.delayedStartupFinished; i++) await new Promise(r => win.setTimeout(r, 100));
+              await new Promise(r => win.setTimeout(r, 1200));
+              await LimaMini.open("{base}/notes?t=Meeting%20notes", {{ source }});
+              await new Promise(r => win.setTimeout(r, 2000));
+              mini.resizeTo(820, 600);
+              const style = mini.document.createElement("style"); style.textContent = {steady}; mini.document.documentElement.append(style);
+              mini.document.getElementById("lima-mini-hint").hidden = true;
+              await new Promise(r => win.setTimeout(r, 800));
+              return 1;""")
+            handles = send("WebDriver:GetWindowHandles", {})
+            for handle in (handles.get("value", []) if isinstance(handles, dict) else handles):
+                send("WebDriver:SwitchToWindow", {"handle": handle})
+                if send("WebDriver:ExecuteScript", {"script": "return document.documentElement.hasAttribute('lima-mini');", "args": []})["value"]:
+                    shot = send("WebDriver:TakeScreenshot", {"full": False})["value"]
+                    (out / f"mini-{theme}.png").write_bytes(base64.b64decode(shot))
+                    break
         finally:
             proc.terminate()
             try:

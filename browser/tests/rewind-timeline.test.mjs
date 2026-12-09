@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { SESSION_GAP, buildSessions, comingBack, countsLabel, focusOrder, layout, moveFocus, restorePlan, summary, visibleRows } from "../overlay/lima/ui/rewind-timeline.sys.mjs";
+import { FROM_APPS_DAYS, SESSION_GAP, buildSessions, comingBack, fromOtherApps, countsLabel, focusOrder, layout, moveFocus, restorePlan, summary, visibleRows } from "../overlay/lima/ui/rewind-timeline.sys.mjs";
 
 const NOON = new Date(2026, 11, 2, 12).getTime();
 const MIN = 60_000;
@@ -137,4 +137,24 @@ test("the Coming back shelf: snoozed tabs by when they wake, saved sessions newe
   assert.equal(shelf.snoozed[1].label, "Tomorrow, 9:00 AM");
   assert.deepEqual(shelf.saved.map(item => [item.name, item.count, item.key]), [["Saved session", 1, "g2"], ["Trip", 2, "g1"]]);
   assert.deepEqual(comingBack(), { snoozed: [], saved: [] });
+});
+
+test("From other apps: pages dismissed from Mini Lima in the last 7 days, newest first, with their app", () => {
+  const now = Date.UTC(2026, 11, 9, 12);
+  const day = 86_400_000;
+  const entries = [
+    { k: "r1", id: "1", reason: "dismissed", kind: "closed", url: "https://a.example/x", title: "A", at: now - day, name: "Slack" },
+    { k: "r2", id: "2", reason: "dismissed", kind: "closed", url: "https://b.example/", title: "", at: now - 2 * day, name: "another app" },
+    { k: "r3", id: "3", reason: "dismissed", kind: "closed", url: "https://old.example/", title: "Old", at: now - (FROM_APPS_DAYS + 1) * day, name: "Mail" },
+    { k: "r4", id: "4", reason: "closed", kind: "closed", url: "https://c.example/", title: "Closed in Lima", at: now - 1000 },
+    { k: "r5", id: "5", reason: "dismissed", kind: "closed", url: "https://a.example/x", title: "A again", at: now - 3 * day, name: "Mail" },
+    { k: "r6", id: "6", reason: "dismissed", kind: "closed", url: "https://d.example/", title: "Restored", at: now - 1000, restored: now, name: "Mail" },
+    { k: "r7", id: "7", reason: "dismissed", kind: "closed", url: "about:lima?view=mini", title: "Mini", at: now - 1000, name: "Mail" },
+    { k: "r8", id: "8", reason: "dismissed", kind: "closed", url: "https://typed.example/", title: "Opened from Lima Search", at: now - 500 },
+  ];
+  const shelf = fromOtherApps(entries, now);
+  assert.deepEqual(shelf.map(item => item.id), ["1", "2"]);
+  assert.equal(shelf[0].app, "Slack");
+  assert.equal(shelf[1].title, "b.example", "an untitled page shows its site");
+  assert.deepEqual(fromOtherApps([], now), []);
 });
