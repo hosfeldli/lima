@@ -206,3 +206,146 @@ Follow-up pass (Dec 8, after 6.3.0; Liam: "these agents did not even try", no dr
 - [x] Customize by dragging: the dragged button stays under the pointer after a quick start (it drifted by the first move's length); soft glow.
 - [x] Mini Lima's Keep on Top shows a pin, not a bookmark; File no longer shows Firefox's dead New Smart Window and New Classic Window; new containers get unique names.
 - Looked at and fine as is: PIN focus and the three 1-in-100 effects, Censor Mode blur and focus, toolbar colour while scrolling, Automations walkthrough, note page, Mini Lima focus.
+
+## Round 8 (Liam, December 9)
+
+Rules for this round: everything below gets built, not only the "start with" picks. No Keychain anywhere: no feature may make anyone sign in to or approve a Keychain prompt (Secure Enclave keys via CryptoKit in Lima's own files are fine). No generative AI. Features that keep page text or images are opt-in, on-device and skip private windows. Each item names its stream (S1–S16) and its check.
+
+### A. Broken now (fix first)
+- [ ] A1 Censor Mode: unlocking must un-blur **Lima's own pages** (about:lima Notebook, Settings, Automations, Today…) as well as websites and chrome. Check: `censor_locked.py` with an about:lima tab in each window. (S1)
+- [ ] A2 Location: a page asking for location must get an answer or an error within 10 s, never wait forever; the macOS prompt appears when Lima has not been asked; denied/unavailable shows a Lima bar with "Open Location Settings". Check: `location_access.py` covering no-permission, denied, granted, timeout. (S1)
+- [ ] A3 Toolbar colour: on many pages the top toolbar doesn't match the page. Survey 30+ real sites (light, dark, gradient, image headers, sticky headers, transparent bodies, iframes), fix the sampling, and keep a fixture per failure. Check: `toolbar_tint.py` extended. (S1)
+- [ ] A4 Note sharing: Share on a note sits on "Opening…" forever. Every share path (Share menu, Copy Link, export, macOS share sheet) finishes or shows an error within 5 s. Check: a new `notes_share.py`. (S1)
+- [ ] A5 Music notes from Spotify (imperative): notes visibly pop out of the Spotify source in the music player while Spotify plays: on the real beat once System Audio Recording is allowed, on the tempo before. The permission ask must be impossible to miss and one click. Verified on this Mac with Spotify actually playing. Check: `music_listen.py` + a real-Spotify script. (S2)
+
+### B. Mini Lima (full redesign; Liam's spec)
+- [ ] B1 Never disappears: opening a link while another app is in fullscreen (or in another Space) shows Mini Lima in front of that app (a floating, all-Spaces, full-screen-auxiliary panel), or if macOS forbids it, an unmissable cue; never silently vanishes. Check: `mini_lima.py` + a manual fullscreen script. (S3)
+- [ ] B2 Source chip ("Slack") and site name in the header; full address on click or ⌘L. (S3)
+- [ ] B3 Back/forward/reload appear only after navigating; swipes and ⌘[ ⌘] always work. (S3)
+- [ ] B4 Three choices: Save (⌘S: Read Later, a folder, append to a note), Keep (pin, glows desaturated lime when on), Open in Lima (⌘O, outlined) with the card flying into the sidebar and the row flashing lime. (S3)
+- [ ] B5 Stacked cards instead of a tab strip: a new link slides in on top, the previous peeks with "+1", click to fan out. (S3)
+- [ ] B6 Key hints line, first few uses only. (S3)
+- [ ] B7 Esc-dismissed pages go to Browsing Rewind "From other apps" for 7 days. (S3)
+- [ ] B8 Quick vs Kept state visible; the old invisible "Interactive" switch becomes visible. (S3)
+- [ ] B9 Opens beside the source app's window at ~760 pt, remembers size per app; Reader button in the header. (S3)
+
+### C. Unlock look and Keychain
+- [ ] C1 Native Touch ID panel like 1Password's: Lima's own card with an embedded Touch ID view (`LAAuthenticationView`, LocalAuthenticationEmbeddedUI), no system sheet; used by App Lock, Censor Mode and PIN settings; password and PIN fallbacks inside the same card. Check: `app_lock.py`, `censor_locked.py`, native tests. (S4)
+- [ ] C2 Keychain audit: no code path reads or writes the Keychain or can trigger a Keychain prompt (gws, MCP, sync, store, passwords, update, vault). Document in docs/architecture/secrets.md; a test that greps for SecItem/Keychain use outside the one-time migration. (S4)
+- [ ] C3 Keys sealed by the Secure Enclave with biometrics where wanted, without Keychain (data list #14). (S4)
+- [ ] C4 Vault container locked by Touch ID: a container whose cookies and site data are encrypted at rest and unlock only with Touch ID (ambitious #12). (S4)
+
+### D. Look and feel
+- [ ] D1 Downloads: a better download visual (progress ring on the toolbar/sidebar item, a clear panel, finished animation, tabular numbers). (S5)
+- [ ] D2 Icons: redraw every Lima icon (folders, settings, sidebar, toolbar, menus) as one consistent set; drag animations for icons and rows (lift, shadow while overlapping, settle); location-aware icons that change with where they are or what they're over (a folder opens when a tab hovers it, a button reshapes for sidebar/toolbar/bottom bar, trash/broom react on hover). (S5)
+- [ ] D3 Polish list, all 20: favicon optical sizing; scroll-edge fade; selected-row glide (120 ms); × only on hover/selected; folder depth by spacing with hover guide; middle truncation keeping the useful end; tabular numerals; theme-tuned text weight; tinted hairlines; resting lime desaturated; 40 ms hover delay; 0.97 press scale; spinner in the favicon's spot; 100 ms icon crossfade; page-frame radius matches window; shadows only where layers overlap; toolbar tint eased over 150 ms; Lima Search grows from its trigger; "l." empty states; arrow cursor on sidebar rows. Check: `make visual` refreshed only for these. (S5)
+
+### E. Reliability and shipping fixes
+- [ ] E1 Safe start after two failed launches; plain browser plus an offer to report. (S6)
+- [ ] E2 Automatic rollback to the previous version kept on disk. (S6)
+- [ ] E3 Snapshots of the store, folders and session before every update or migration, with restore. (S6)
+- [ ] E4 Signed remote switch in the update feed (Ed25519) that turns off a feature or a bad blocker rule. (S6)
+- [ ] E5 Staged rollouts (~10% first) that pause automatically when freeze/crash reports jump. (S6)
+- [ ] E6 Shared site-fix list: with permission, send the site name and the fix that worked; ship known fixes to everyone. (S6)
+- [ ] E7 Slow-launch/tab-switch trace attached to the next report. (S6)
+- [ ] E8 Feature-flag framework (beta, specific Macs, remote switch). (S6)
+- [ ] E9 Crash/freeze symbolication service matching reports to builds. (S6)
+- [ ] E10 Nightly upstream canary against Zen's and Firefox's next release. (S6)
+- [ ] E11 Action replay tests for sidebar operations in CI. (S6)
+- [ ] E12 Fuzz tests for everything reading files and URLs. (S6)
+- [ ] E13 Isolate risky file work (document conversion, ZIP, link previews, text extraction) in a helper with no network or file access. (S9)
+- [ ] E14 Each Lima feature in its own error boundary; a failing one is switched off with a note. (S6)
+- [ ] E15 A single crashed tab reloads alone with a note; site recorded in diagnostics. (S7)
+
+### F. Data and sync
+- [ ] F1 Sync folders, Essentials, pinned tabs, folder rules, settings and learned habits, end-to-end encrypted like Notebook sync; container setup but never cookies. (S8)
+- [ ] F2 Atomic journalled store writes. (S8)
+- [ ] F3 Self-repair at launch (search index, session file). (S8)
+- [ ] F4 Automatic cleanup of caches, thumbnails, expired Rewind; space reclaimed in Settings → Data. (S8)
+- [ ] F5 Report Issue preview editable line by line. (S8)
+
+### G. Speed and network
+- [ ] G1 Lima's modules and CSS in the startup cache, precompiled at build. (S7)
+- [ ] G2 Background work (learning, indexing, sync) only when idle and on power; pauses on typing or low battery. (S7)
+- [ ] G3 Parallel, resumable downloads. (S7)
+- [ ] G4 Back-forward cache misses per site in diagnostics. (S7)
+- [ ] G5 Recover after Wi-Fi/VPN change or wake: drop stale connections, retry failed tabs. (S7)
+- [ ] G6 Pre-warm the most likely next tab (speculative connect only). (S7)
+- [ ] G7 Foreground tab first on the network; background tabs throttled while it loads. (S7)
+- [ ] G8 Instant restore: frozen DOM snapshot for unloaded tabs, swapped seamlessly when live. (S7)
+- [ ] G9 Predictive pre-rendering of the single most likely navigation, capped, never on battery or for side-effect sites. (S7)
+
+### H. Security
+- [ ] H1 Extension check: warn when an extension can modify Lima's pages or has all-site access, in plain words. (S9)
+- [ ] H2 Certificate memory: note unexpected certificate or issuer changes in the padlock panel. (S9)
+- [ ] H3 Connection check command: DNS, certificate, HTTP version, VPN/proxy, blockers, in plain words. (S9)
+- [ ] H4 Fingerprint noise stable per site and per container, resettable. (S9)
+
+### I. Containers (all 14)
+- [ ] I1 "Always open this site in this container" rules (site, subdomains, path). (S10)
+- [ ] I2 Route by source app (Mini Lima per-app rules). (S10)
+- [ ] I3 Learned suggestions chip, never applied without a click. (S10)
+- [ ] I4 Search, Glance, Mini Lima and new tabs stay in the container; search ranks its tabs first. (S10)
+- [ ] I5 Account chip (name, colour, optional label) in Lima Search and the padlock panel. (S10)
+- [ ] I6 Optional faint toolbar tint in the container's colour. (S10)
+- [ ] I7 Storage per container in Settings → Data, clear one site in one container. (S10)
+- [ ] I8 Throwaway containers ("New Tab in Fresh Container"), cleared with the last tab. (S10)
+- [ ] I9 Per-container ad blocking, tracking protection, Forget on Close, DNS mode, proxy. (S10)
+- [ ] I10 Saved passwords suggested per container. (S10)
+- [ ] I11 Moving a tab in warns about unsaved input or opens a copy. (S10)
+- [ ] I12 ⌃1–⌃5 and "New Tab in <container>" in ⌘K. (S10)
+- [ ] I13 Container setup syncs between Macs (names, colours, rules), never cookies. (S10 with S8)
+- [ ] I14 Every restore (Clear All Undo, Rewind, Snooze, Read Later) keeps the container; Cleanup never treats two containers' copies as duplicates. (S10)
+
+### J. Memory and superpowers
+- [ ] J1 Remember what you read (opt-in, encrypted, on-device embeddings; private windows, chosen containers, banking/health never). (S11)
+- [ ] J2 Scrub through a tab's past: per-tab timeline of snapshots with scroll and form state. (S11)
+- [ ] J3 "What changed since your last visit" lime underline. (S11)
+- [ ] J4 Search inside open tabs' live text; jump and scroll to the line. (S11)
+- [ ] J5 Text in images via Vision becomes searchable (opt-in). (S11)
+- [ ] J6 Pop out any part of a page into a live always-on-top window. (S12)
+- [ ] J7 Watch part of a page: "Tell me when this changes", sandboxed scheduled check. (S12)
+- [ ] J8 Hand tabs/folders between Macs peer to peer (Multipeer, encrypted, scroll and form state). (S12)
+
+### K. Find (⌘F)
+- [ ] K1 Floating find pill with live count, Esc keeps your place. (S13)
+- [ ] K2 Scrollbar tick marks, current in lime; quiet highlighting, smooth scroll. (S13)
+- [ ] K3 Find in all tabs (⌥⌘F) with snippets. (S13)
+- [ ] K4 Case, whole word, regex, accent-insensitive toggles remembered per site. (S13)
+- [ ] K5 Result list panel with snippets. (S13)
+- [ ] K6 Same find in pages, PDFs, document viewers, notes, Glance and Mini Lima. (S13)
+- [ ] K7 Find and replace in notes with one undo. (S13)
+- [ ] K8 Save matches to the Notebook with source links. (S13)
+
+### L. Notes editing (and MCP for every one of them)
+- [ ] L1 Block handles: drag to reorder, ⌥-drag duplicate, ⌥⇧↑/↓, ⌘D. (S14)
+- [ ] L2 Live embedded blocks (synced in both places). (S14)
+- [ ] L3 Columns by dragging beside. (S14)
+- [ ] L4 Math, inline and display, live preview. (S14)
+- [ ] L5 Code blocks: highlighting, line numbers, copy. (S14)
+- [ ] L6 Tables: sort, filter, typed columns, CSV import/export. (S14)
+- [ ] L7 Database views: list, board, calendar. (S14)
+- [ ] L8 @-mentions of tabs, folders, notes as live links. (S14)
+- [ ] L9 Note switcher ⌘P (fuzzy, recent first). (S14)
+- [ ] L10 Outline view and backlinks panel. (S14)
+- [ ] L11 Visual revision diff; restore one paragraph. (S14)
+- [ ] L12 Focus mode (typewriter, dimmed), status line (words, reading time, last edit). (S14)
+- [ ] L13 Templates with variables. (S14)
+- [ ] L14 Tasks with due dates in Today and to Reminders. (S14)
+- [ ] L15 MCP: every new note capability (blocks, embeds, columns, math, tables, views, mentions, tasks, templates, revisions, outline, backlinks, scripts as text) readable and creatable through the notes tools, schemas and docs updated. (S14)
+
+### M. Notes scripting
+- [ ] M1 Sandboxed engine (QuickJS in WebAssembly in a worker), no access by default, time and memory limits. (S15)
+- [ ] M2 Per-note permissions in plain words (read tables, fetch from a host, clipboard). (S15)
+- [ ] M3 Custom formula functions usable in tables. (S15)
+- [ ] M4 Script blocks with declarative controls (button, slider, input, chart, table). (S15)
+- [ ] M5 Triggers: open, button, table change, schedule via Automations. (S15)
+- [ ] M6 Approved data sources (JSON APIs). (S15)
+- [ ] M7 Shared notes arrive with scripts paused. (S15)
+- [ ] M8 Script editor (autocomplete for the `lima` API, inline errors, console, history) and a script library in the slash menu. (S15)
+
+### N. ⌘I page inspector
+- [ ] N1 Lima panel replaces Page Info: overview (security, who it talks to, weight, storage, health). (S16)
+- [ ] N2 Sections: network, console, page data, technology, permissions and storage, media. (S16)
+- [ ] N3 Exports: HAR, console, page data JSON/CSV, offline HTML/PDF/full screenshot, accessibility summary. (S16)
+- [ ] N4 Diagnostics bundle zip, previewed, attachable to Report Issue; exports strip cookies, auth headers and form contents by default. (S16)
