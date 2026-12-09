@@ -8,7 +8,9 @@ hidden field (never the digits). Typing a wrong PIN, with no Return, shakes
 and clears the dots with a clear message; a paste with letters is refused;
 connected apps stay out; typing the right 4 digits unlocks at once. Then
 restarts Lima, checks it opens locked, that wrong PINs make you wait, and
-turns the PIN off.
+unlocks through Lima's unlock card (stood in for by the test runtime: "Use
+PIN" keeps the dots, Touch ID unlocks and ends the wait), and turns the PIN
+off. Real Touch ID in the card needs a person.
 
     python3 browser/tests/app_lock.py build/Lima.app [screenshot-folder]
 """
@@ -151,11 +153,26 @@ RESTARTED = COMMON + r"""
     messages.push(lockState().message);
   }
   const waiting = lockState();
-  // Your Mac's password (macOS's prompt, confirmed here directly) ends the wait.
-  await LimaBridge.request("security.lock.release");
-  LimaAppLock.unlockAll();
+  // Lima's unlock card, stood in for by the test runtime (it draws the real
+  // card with Touch ID inside it): "Use PIN" keeps the lock and its dots;
+  // Touch ID unlocks and ends the wait.
+  const dataDir = Services.env.get("LIMA_DATA_DIR");
+  const standIn = answer => IOUtils.writeUTF8(PathUtils.join(dataDir, "unlock-card-standin"), answer);
+  const asked = async () => JSON.parse(await IOUtils.readUTF8(PathUtils.join(dataDir, "unlock-card-standin.request.json")));
+  const lock = () => document.getElementById("lima-lock");
+  await standIn("pin");
+  lock().querySelector(".lima-lock-mac").click();
+  await until(() => !lock()?.hasAttribute("data-asking") && lock()?.getAttribute("mode") === "pin" && !lock()?.querySelector(".lima-lock-pin-instead:not([hidden])"), 8000);
+  await wait(200);
+  const pinChoice = { locked: !!lock(), mode: lock()?.getAttribute("mode"), request: await asked() };
+  await standIn("authenticated");
+  lock().querySelector(".lima-lock-mac").click();
+  await until(() => !lock(), 8000);
+  const status = await LimaBridge.request("security.lock.status");
+  const card = { unlocked: !lock(), locked: status.locked, wait: status.wait, method: Services.prefs.getStringPref("lima.lock.method", "") };
+  await IOUtils.remove(PathUtils.join(dataDir, "unlock-card-standin"));
   const off = await LimaAppLock.manage(window, "disable", { pin: "2468" });
-  return { atLaunch, unlocked, messages, waiting, off, pref: Services.prefs.getBoolPref("lima.lock.enabled", true) };
+  return { atLaunch, unlocked, messages, waiting, pinChoice, card, off, pref: Services.prefs.getBoolPref("lima.lock.enabled", true) };
 })().then(done, error => done({ error: `${error}\n${error.stack}` }));
 """
 
@@ -218,13 +235,20 @@ def main(app, shots=None):
                     problems.append(f"Lima should open locked: {restarted['atLaunch']}")
                 if not ("Too many wrong PINs" in (restarted["waiting"]["message"] or "") and restarted["waiting"]["disabled"]):
                     problems.append(f"wrong PINs should make you wait: {restarted['messages']}, {restarted['waiting']}")
+                choice, card = restarted["pinChoice"], restarted["card"]
+                request = choice["request"]
+                if not (choice["locked"] and choice["mode"] == "pin" and request.get("purpose") == "unlock" and request.get("allowPIN")
+                        and (request.get("frame") or {}).get("width", 0) > 0 and request.get("pid")):
+                    problems.append(f"the unlock card's Use PIN should keep the lock and its dots: {choice}")
+                if not (card["unlocked"] and card["locked"] is False and card["wait"] == 0 and card["method"] in ("touchid", "password")):
+                    problems.append(f"Touch ID in the unlock card should unlock and end the wait: {card}")
                 if restarted["unlocked"]["shown"] or restarted["off"].get("enabled") or restarted["pref"]:
                     problems.append(f"unlock after restart or turning off: {restarted}")
             if problems:
                 print(json.dumps(result, indent=1))
                 raise RuntimeError("\n".join(problems))
             print(json.dumps(result, indent=1))
-            print("Lima locked behind four dots, swallowed shortcuts, refused a wrong PIN and a bad paste, unlocked on the 4th digit with no Return, opened locked after a restart, and made wrong PINs wait.")
+            print("Lima locked behind four dots, swallowed shortcuts, refused a wrong PIN and a bad paste, unlocked on the 4th digit with no Return, opened locked after a restart, made wrong PINs wait, and unlocked through Lima's unlock card (Use PIN kept the dots).")
         finally:
             if getattr(lima, "process", None) is not None:
                 lima.shut_down()

@@ -513,7 +513,7 @@ function lockedNote(app, note) {
     const open = el("button", { class: "primary", onclick: async () => {
       open.disabled = true;
       status.textContent = "Waiting for Touch ID or your password…";
-      try { resolve(await call("notes.open", { id: note.id })); }
+      try { resolve(await call("notes.open", { id: note.id, frame: { x: window.screenX, y: window.screenY, width: window.outerWidth, height: window.outerHeight } })); }
       catch (error) { status.textContent = /stayed locked/.test(errorText(error)) ? "The note stayed locked." : errorText(error); open.disabled = false; }
     } }, "Open with Touch ID or Password");
     app.replaceChildren(el("div", { class: "page narrow note-locked" },

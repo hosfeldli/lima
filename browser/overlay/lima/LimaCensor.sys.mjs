@@ -14,12 +14,13 @@
  *
  * Turning it on never asks. Turning it off asks to unlock with the same
  * check as App Lock: the PIN (wrong PINs wait, counted by the runtime),
- * Touch ID or the Mac's password. Lima remembers only the name of the method
+ * Touch ID or the Mac's password, in Lima's unlock card (LimaUnlockCard)
+ * rather than macOS's sheet. Lima remembers only the name of the method
  * used last and offers it first. Connected apps (MCP) have no way to turn it
  * off.
  *
  * The runtime keeps whether it's on (`security.censor.*`, in the encrypted
- * store) and turns it off only after the right PIN or macOS's check. The
+ * store) and turns it off only after the right PIN or the unlock card's check. The
  * `lima.censor.on` pref is a locked mirror, so pages blur from the first
  * paint: changed in about:config it snaps back, and edited in prefs.js while
  * Lima is closed it's corrected from the runtime as Lima opens. */
@@ -29,6 +30,7 @@ import { lengthFromStatus, newPINSteps, pinDots, unlockOption } from "resource:/
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  LimaUnlockCard: "resource://lima/LimaUnlockCard.sys.mjs",
   lockMessage: "resource://lima/LimaAppLock.sys.mjs",
   offerNewPIN: "resource://lima/LimaAppLock.sys.mjs",
 });
@@ -117,14 +119,6 @@ function node(doc, tag, props = {}, ...children) {
   return element;
 }
 
-/** macOS's own prompt: Touch ID, or the Mac's password. */
-async function confirmMacUser(win) {
-  const reauth = Cc["@mozilla.org/security/osreauthenticator;1"]?.getService(Ci.nsIOSReauthenticator);
-  if (!reauth) throw new Error("This Mac can't confirm it's you.");
-  const result = await reauth.asyncReauthenticateUser("turn off Censor Mode", "Lima", win);
-  return Array.isArray(result) ? !!result[0] : !!result;
-}
-
 const pinSet = () => !!status?.pinSet || !!status?.enabled;
 const biometrics = () => !!status?.biometrics;
 const remember = method => Services.prefs.setStringPref(CENSOR_PREFS.method, method);
@@ -148,7 +142,7 @@ function buildShield(win) {
     node(doc, "span", { class: "lima-censor-glyph", "aria-hidden": "true" }), title, detail, body);
   const shield = node(doc, "div", { id: SHIELD, role: "dialog", "aria-modal": "true", "aria-labelledby": "lima-censor-title" }, card);
 
-  /** "unlock" (the PIN, or macOS's prompt), "setup" (the first-time choice)
+  /** "unlock" (the PIN, or Lima's unlock card), "setup" (the first-time choice)
    * or "newpin" (enter a PIN twice). */
   let view = "unlock";
   let dots = null;
@@ -186,7 +180,8 @@ function buildShield(win) {
     timer = win.setInterval(tick, 1000);
   };
 
-  /** macOS's Touch ID or password prompt. Cancelled: the PIN, ready to type. */
+  /** Lima's unlock card over this window: Touch ID or the Mac's password in
+   * the card. "Use PIN" or cancelled: the PIN, ready to type. */
   async function askMac() {
     if (asking) return;
     // Never over another app: wait until you come back to this window.
@@ -198,9 +193,10 @@ function buildShield(win) {
     option?.paint({ biometrics: biometrics(), asking: true });
     let ok = false;
     try {
-      ok = await confirmMacUser(win);
+      const answer = await lazy.LimaUnlockCard.confirm(win, { purpose: "censor", allowPIN: pinSet() });
+      ok = answer.result === "authenticated";
       if (ok) {
-        remember(biometrics() ? "touchid" : "password");
+        remember(answer.method === "touchid" || answer.method === "system" && biometrics() ? "touchid" : "password");
         // The runtime's record turns off too; your Mac's password also
         // clears wrong-PIN waits, as on the lock screen.
         await save({ on: false, deviceOwner: true }).catch(error => Cu.reportError(error));
@@ -257,7 +253,7 @@ function buildShield(win) {
       body.replaceChildren(node(doc, "div", { class: "lima-censor-entry" }, dots.element, hint), message, option.divider, option.button);
       if (status?.wait > 0) waitFor(status.wait);
     } else {
-      // No PIN: macOS's prompt is the only way, and a PIN is a click away.
+      // No PIN: Lima's unlock card is the only way, and a PIN is a click away.
       dots = null;
       detail.textContent = biometrics() ? "Unlock with Touch ID to show the screen." : "Unlock with your Mac's password to show the screen.";
       option = unlockOption(doc, { biometrics: biometrics(), onClick: askMac });
@@ -340,7 +336,7 @@ function buildShield(win) {
     else paintUnlock();
   };
   /** ⌃⌘H, the ⌘K command, Settings: unlock now. The method used last comes
-   * first; macOS's prompt only when you asked, never on its own. */
+   * first; the unlock card only when you asked, never on its own. */
   shield.limaAsk = () => {
     if (view !== "unlock") paintUnlock();
     const first = firstCheck({ pinSet: pinSet(), biometrics: biometrics(), method: Services.prefs.getStringPref(CENSOR_PREFS.method, "") });
@@ -517,7 +513,7 @@ export const LimaCensor = {
   },
 
   /** Turns Censor Mode on at once, or brings up the unlock (the PIN in the
-   * middle of `win`, or macOS's prompt when you used it last) and resolves
+   * middle of `win`, or the unlock card when you used it last) and resolves
    * once you've unlocked. Resolves to whether it's on afterwards. */
   async set(value, { win = null } = {}) {
     value = !!value;

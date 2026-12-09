@@ -175,6 +175,10 @@ export const LimaStartup = {
     step("app lock", () => lazy.LimaAppLock.start());
     // Censor Mode is saved: tell pages before the restored session loads.
     step("censor", () => lazy.LimaCensor.on);
+    // Firefox's encrypted storage without the Keychain (LimaKeyStore), before anything uses it.
+    step("key store", () => ChromeUtils.importESModule("resource://lima/LimaKeyStore.sys.mjs").registerKeyStore());
+    // The vault starts locked: its network guard before the session restores (LimaVault).
+    step("vault", () => ChromeUtils.importESModule("resource://lima/LimaVault.sys.mjs").LimaVault.start());
     // Answers the runtime's pings, so a stuck main thread leaves a report (Settings → Help).
     step("hang watch", () => lazy.LimaHangWatch.start());
     // The last 30 minutes of what Lima did, in memory, for Report Issue.

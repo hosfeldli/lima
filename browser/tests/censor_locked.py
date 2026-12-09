@@ -13,8 +13,9 @@ no tool for it. Finally turns it on, sets `lima.censor.on` to false in
 prefs.js while Lima is closed, restarts Lima, and checks it still opens
 censored (the runtime's record wins), pages included, with the PIN focused.
 
-macOS's own Touch ID and password prompt can't be driven here; the PIN path
-covers the same code, and `firstCheck` is tested in Node.
+Last, turns it off through Lima's unlock card, stood in for by the test
+runtime: "Use PIN" keeps it on with the PIN focused, Touch ID turns it off.
+Real Touch ID inside the card needs a person; `firstCheck` is tested in Node.
 
     python3 browser/tests/censor_locked.py build/Lima.app [screenshot-folder]
 """
@@ -220,11 +221,28 @@ Services.prefs.setStringPref("lima.theme", theme);
 setTimeout(() => done(document.documentElement.getAttribute("lima-theme")), 500);
 """
 
+# Lima's unlock card, stood in for by the test runtime (the real card has
+# Touch ID inside it, which needs a person): "Use PIN" keeps Censor Mode on
+# with the PIN focused; Touch ID turns it off.
 TIDY = COMMON + r"""
 (async () => {
-  const right = await enterPIN("2580");
+  const dataDir = Services.env.get("LIMA_DATA_DIR");
+  const standIn = answer => IOUtils.writeUTF8(PathUtils.join(dataDir, "unlock-card-standin"), answer);
+  const asked = async () => JSON.parse(await IOUtils.readUTF8(PathUtils.join(dataDir, "unlock-card-standin.request.json")));
+  const option = () => unlockSheet()?.querySelector(".lima-unlock-alt");
+  await standIn("pin");
+  option().click();
+  await until(() => option() && !option().hasAttribute("data-asking"));
+  await wait(200);
+  const pinChoice = { stillOn: LimaCensor.on, pinFocused: pinFocused(), request: await asked() };
+  await standIn("authenticated");
+  option().click();
+  await until(() => !LimaCensor.on);
+  const card = { off: !LimaCensor.on, shield: !!document.getElementById("lima-censor-shield"),
+    method: Services.prefs.getStringPref(CENSOR_PREFS.method, ""), record: (await LimaBridge.request("security.censor.status")).on };
+  await IOUtils.remove(PathUtils.join(dataDir, "unlock-card-standin"));
   await LimaBridge.request("security.lock.disable", { pin: "2580" }).catch(() => {});
-  return { off: !LimaCensor.on, right };
+  return { off: !LimaCensor.on, pinChoice, card };
 })().then(done, error => done({ error: `${error}\n${error.stack}` }));
 """
 
@@ -289,10 +307,17 @@ def main(app, shots=None):
                     problems.append(f"pages should open censored after a restart: {restarted['page']}")
                 if not (restarted["asked"] and restarted["pinFirst"] and restarted["stillOn"]):
                     problems.append(f"after a restart, turning off still asks, PIN first: {restarted}")
+                choice, card = tidy.get("pinChoice") or {}, tidy.get("card") or {}
+                request = choice.get("request") or {}
+                if not (choice.get("stillOn") and choice.get("pinFocused") and request.get("purpose") == "censor"
+                        and request.get("allowPIN") and (request.get("frame") or {}).get("width", 0) > 0):
+                    problems.append(f"the unlock card's Use PIN should keep Censor Mode on with the PIN focused: {choice}")
+                if not (card.get("off") and not card.get("shield") and card.get("record") is False and card.get("method") in ("touchid", "password")):
+                    problems.append(f"Touch ID in the unlock card should turn Censor Mode off: {card}")
             print(json.dumps(result, indent=1, ensure_ascii=False))
             if problems:
                 raise RuntimeError("\n".join(problems))
-            print("Censor Mode turned on at once, focused the PIN every way off, refused a wrong PIN, celebrated without waiting, remembered the method, and survived a restart and a prefs.js edit.")
+            print("Censor Mode turned on at once, focused the PIN every way off, refused a wrong PIN, celebrated without waiting, remembered the method, and survived a restart and a prefs.js edit, and turned off through Lima's unlock card (Use PIN kept the PIN focused).")
         finally:
             if getattr(lima, "process", None) is not None:
                 lima.shut_down()

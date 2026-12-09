@@ -140,8 +140,8 @@ private func lastRequest(_ dir: URL) throws -> UnlockCard.Request {
     defer { try? FileManager.default.removeItem(at: dir) }
     let runtime = try await openRuntime(dir)
     #expect(await call(runtime, "security.auth.present", ["purpose": .string("unlock")], origin: .mcp).error?.code == .notAuthorized)
-    // Tests have no helper app: the card is unavailable, never macOS's sheet.
-    #expect(await call(runtime, "security.auth.present", ["purpose": .string("censor")]).result?["result"]?.stringValue == "unavailable")
+    // Test profiles never show a real card, nor macOS's sheet.
+    #expect(await call(runtime, "security.auth.present", ["purpose": .string("censor")]).result?["result"]?.stringValue == "cancelled")
     // Notes and the vault open keys through their own methods.
     #expect(await call(runtime, "security.auth.present", ["purpose": .string("vault")]).error?.code == .badRequest)
 

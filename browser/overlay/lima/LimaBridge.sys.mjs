@@ -66,8 +66,8 @@ class Bridge {
           reject(new Error(`lima-host: ${method} timed out`));
         },
         ["mcp.connection.inspect", "mcp.connection.tool", "mcp.connection.resource", "mcp.connection.diagnose"].includes(method) ? 90000
-          // These wait for you: picking an area, a window or a colour.
-          : ["capture.take", "capabilities.run"].includes(method) ? 130000
+          // These wait for you: picking an area, a window or a colour, or Lima's unlock card.
+          : ["capture.take", "capabilities.run", "security.auth.present", "notes.open", "vault.unlock"].includes(method) ? 130000
           // These check the whole app's signature or write many files.
           : ["support.diagnostics", "support.send", "data.export", "data.exportConversations", "legacy.exportActivity"].includes(method) ? 90000
           : REQUEST_TIMEOUT_MS,

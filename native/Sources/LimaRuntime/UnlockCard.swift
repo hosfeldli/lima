@@ -294,6 +294,10 @@ public actor UnlockCardPresenter {
 
     public func present(_ request: UnlockCard.Request, data: URL?) async -> UnlockCard.Outcome {
         if let file = Self.standIn(data: data) { return Self.standInOutcome(request, file: file) }
+        // Test profiles never put a real card (or Touch ID) on the screen.
+        if ProcessInfo.processInfo.environment["LIMA_KEY_FILE"] != nil {
+            return .init(result: .cancelled, message: "Test profiles have no unlock card.")
+        }
         // One card at a time: a second ask while one shows is cancelled.
         guard !showing else { return .init(result: .cancelled, message: "Lima is already asking.") }
         guard let helper = CodeTrust.helperExecutable else {

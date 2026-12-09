@@ -256,7 +256,7 @@ export const BROWSER_SETTINGS = [
   bool("warn-uncommon-software", "browser.safebrowsing.downloads.remote.block_uncommon", "Warn About Uncommon Software", "Downloads few people have", security, { default: true }),
   choice("client-certificate", "security.default_personal_cert", "When a Site Asks for Your Certificate", "Pick one for you, or ask each time", security,
     [["Ask Every Time", "Ask every time"], ["Select Automatically", "Choose automatically"]], { aliases: ["client certificate"] }),
-  bool("mac-certificates", "security.enterprise_roots.enabled", "Trust Certificates Added to This Mac", "Use certificate authorities your Mac or company installed", security, { default: true, aliases: ["enterprise roots", "keychain certificates"] }),
+  bool("mac-certificates", "security.enterprise_roots.enabled", "Trust Certificates Added to This Mac", "Use certificate authorities your Mac or company installed in its Keychain (read only, never asks)", security, { default: false, aliases: ["enterprise roots", "keychain certificates"] }),
   bool("local-network-prompt", "network.lna.blocking", "Ask Before Sites Reach Your Local Network", "Sites must ask before they talk to printers, routers and other devices", security, { aliases: ["local network access"] }),
   bool("frame-redirects", "dom.security.framebusting_intervention.enabled", "Stop Embedded Pages Taking Over", "A page shown inside another can't send the whole tab elsewhere", security),
   bool("block-popups", "dom.disable_open_during_load", "Block Pop-up Windows", "Pop-ups a page opens on its own (Lima's Open Pop-ups in Glance comes first)", security, { default: true, aliases: ["popups"] }),

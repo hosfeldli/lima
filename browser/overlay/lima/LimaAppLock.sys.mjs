@@ -6,7 +6,7 @@
  * The runtime keeps the PIN's salted hash, counts wrong tries and makes
  * you wait after too many (LimaRuntime/AppLock.swift), and refuses apps
  * connected over MCP while Lima is locked. Touch ID or your Mac's password
- * (macOS's own prompt) always unlocks Lima, so a forgotten PIN never locks
+ * (Lima's unlock card, LimaUnlockCard) always unlocks Lima, so a forgotten PIN never locks
  * you out.
  *
  * Lima locks when it opens, and optionally after some minutes away from
@@ -19,6 +19,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaAppearance: "resource://lima/LimaAppearance.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
+  LimaUnlockCard: "resource://lima/LimaUnlockCard.sys.mjs",
   showToast: "resource://lima/LimaToast.sys.mjs",
 });
 
@@ -72,13 +73,8 @@ function el(doc, tag, props = {}, ...children) {
   return node;
 }
 
-/** macOS's own prompt: Touch ID, or the Mac's password. */
-async function confirmMacUser(win, reason) {
-  const reauth = Cc["@mozilla.org/security/osreauthenticator;1"]?.getService(Ci.nsIOSReauthenticator);
-  if (!reauth) throw new Error("This Mac can't confirm it's you.");
-  const result = await reauth.asyncReauthenticateUser(reason, "Lima", win);
-  return Array.isArray(result) ? !!result[0] : !!result;
-}
+/** How the card confirmed it's you, for offering it first next time. */
+const methodOf = answer => (answer.method === "touchid" || answer.method === "system" && biometrics ? "touchid" : "password");
 
 /** Keys that still work on the lock screen: editing the PIN, and Quit,
  * Hide and Minimize. Everything else (new tabs, windows, menus) waits. */
@@ -108,7 +104,7 @@ function cover(win) {
   const hint = el(doc, "p", { class: "lima-lock-hint", hidden: true, text: "Press Return when you're done." });
   const detail = el(doc, "p", { class: "lima-lock-detail", text: "Enter your PIN." });
   // Touch ID first (you used it last time): a fingerprint that waits on
-  // macOS's prompt, and no dots.
+  // Lima's unlock card over the window, and no dots.
   const touch = el(doc, "button", { type: "button", class: "lima-lock-touch", "aria-label": "Unlock with Touch ID" },
     el(doc, "span", { class: "lima-lock-print", "aria-hidden": "true" }));
   const touchNote = el(doc, "p", { class: "lima-lock-touch-note", text: "Touch the sensor" });
@@ -205,8 +201,11 @@ function cover(win) {
     if (mode === "pin") option.paint({ biometrics, asking: true });
     let unlocked = false;
     try {
-      if (!(await confirmMacUser(win, "unlock Lima"))) return;
-      remember(biometrics ? "touchid" : "password");
+      // Lima's card over this window: Touch ID in the card, or the Mac's
+      // password, or "Use PIN" back to the dots.
+      const answer = await lazy.LimaUnlockCard.confirm(win, { purpose: "unlock", allowPIN: true });
+      if (answer.result !== "authenticated") return;
+      remember(methodOf(answer));
       await lazy.LimaBridge.request("security.lock.release").catch(() => {});
       unlocked = true;
       LimaAppLock.unlockAll();
@@ -406,7 +405,8 @@ export const LimaAppLock = {
       case "disable":
         return withPrefs(await lazy.LimaBridge.request("security.lock.disable", { pin: String(payload.pin ?? "") }));
       case "disableWithMac": {
-        if (!(await confirmMacUser(win, "turn off Lima's PIN"))) throw new Error("macOS didn't confirm it's you.");
+        const answer = await lazy.LimaUnlockCard.confirm(win, { purpose: "settings", detail: "Touch ID to turn off Lima's PIN." });
+        if (answer.result !== "authenticated") throw new Error("Lima didn't confirm it's you.");
         return withPrefs(await lazy.LimaBridge.request("security.lock.disable", { deviceOwner: true }));
       }
       case "prefs": {

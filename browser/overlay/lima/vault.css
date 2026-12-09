@@ -1,0 +1,35 @@
+/* The vault (LimaVault.sys.mjs): the lock card over a locked vault tab,
+ * and its tabs' titles blurred in the sidebar while it's locked. */
+
+.lima-vault-lock {
+  position: absolute; inset: 0; z-index: 10;
+  display: grid; place-items: center;
+  background: var(--lima-bg);
+}
+.lima-vault-card {
+  display: grid; justify-items: center; gap: 8px; inline-size: min(300px, calc(100% - 32px));
+  padding: 26px 24px 20px; box-sizing: border-box; text-align: center;
+  background: var(--lima-bg); border: 1px solid var(--lima-hairline); border-radius: var(--lima-panel-radius, 14px);
+  box-shadow: var(--lima-overlay-shadow);
+  font-family: var(--lima-font); color: var(--lima-fg);
+}
+.lima-vault-mark { inline-size: 32px; block-size: 32px; }
+.lima-vault-card h2 { margin: 4px 0 0; font-size: 15px; font-weight: 600; }
+.lima-vault-detail, .lima-vault-message { margin: 0; color: var(--lima-secondary); font-size: var(--lima-text-label, 13px); }
+.lima-vault-message:empty { display: none; }
+.lima-vault-unlock {
+  appearance: none; margin-block-start: 8px; block-size: 32px; padding: 0 14px; border: 0; border-radius: var(--lima-radius, 8px);
+  font: 600 var(--lima-text-label, 13px)/1 var(--lima-font); color: var(--lima-fg); background: var(--lima-state-hover);
+  transition: background-color 120ms var(--lima-ease), transform 120ms var(--lima-ease);
+}
+.lima-vault-unlock:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
+.lima-vault-unlock:active:not(:disabled) { transform: scale(.97); }
+.lima-vault-unlock:disabled { opacity: var(--lima-state-disabled, .4); }
+@media (prefers-reduced-motion: reduce) {
+  .lima-vault-unlock { transition: none; }
+  .lima-vault-unlock:active:not(:disabled) { transform: none; }
+}
+
+/* Locked: what its tabs are stays out of sight in the sidebar. */
+.tabbrowser-tab[lima-vault-locked] .tab-label-container { filter: blur(4px); }
+.tabbrowser-tab[lima-vault-locked] .tab-icon-image { opacity: .4; }
