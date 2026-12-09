@@ -331,6 +331,13 @@ extension Runtime {
             guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Only you can do this, from Lima's settings.") }
             return try JSONValue.from(SafetySnapshots.list(self.paths.data))
         }
+        // One now, with the browser's session (Settings, and Lima's own tests).
+        register("storage.safetySnapshotNow") { [unowned self] params, context in
+            guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Only you can do this, from Lima's settings.") }
+            let profile = params.optionalString("profilePath").flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil }
+            let entry = try await SafetySnapshots.take(store: self.store, data: self.paths.data, reason: "manual", label: "Taken by hand", profile: profile)
+            return try JSONValue.from(entry)
+        }
         register("storage.restoreSafety") { [unowned self] params, context in
             guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Only you can do this, from Lima's settings.") }
             let profile = try SafetySnapshots.scheduleRestore(try params.string("id"), data: self.paths.data)
