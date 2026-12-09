@@ -1,35 +1,49 @@
 /* Mini Lima: a transient browsing surface. Links you open from other apps
  * (Mail, Slack, Messages…) open in a compact floating window instead of
- * piling up in your sidebar: read it and dismiss it, or hand it to your main
- * window with everything intact. Temporary by default, persistent when
- * needed, transferable at any time.
+ * piling up in your sidebar: read it and dismiss it, save it, or hand it to
+ * your main window with everything intact.
  *
- * One window, three behaviours (not three modes to learn):
- *   Quick View   – the default. Escape or clicking away dismisses it, when
- *                  that loses nothing.
- *   Interactive  – entered by itself once you type into the page, play
- *                  media or download: it stays until you close it.
- *   Pinned       – the pin button: floats above other apps.
+ * It opens beside the app the link came from (about 760 points wide, at the
+ * size you last left it for that app), over that app even when it's in full
+ * screen or on another Space (LimaMiniPanel), and never silently vanishes:
+ * if macOS keeps it out of sight, the Dock bounces once and a notification
+ * says "Opened in Mini Lima".
  *
- * It is an ordinary Lima window that Zen doesn't sync with your sidebar,
- * with the sidebar hidden and a 44-point toolbar in its place: back,
- * forward, reload, the site (domain first, full address on click, with its
- * connection security), share, pin, Open in Lima (with where to send it) and
- * a menu for the rest. Pages it opens in new tabs stay in it, in a strip
- * that only appears with more than one. */
+ * Two states, always shown in the header:
+ *   Quick  the default. Esc puts the page away (it waits a week in Browsing
+ *          Rewind, under From other apps) and clicking elsewhere puts Mini
+ *          Lima away, when that loses nothing.
+ *   Kept   stays until you close it. Keep turns it on; typing into the page,
+ *          playing media, a download or a sign-in window turn it on too, and
+ *          the switch says so.
+ *
+ * The header (44 points): the app the link came from, the site's name (the
+ * full address on click or ⌘L), back, forward and reload once you've
+ * navigated (swipes and ⌘[ ⌘] always work), Reader, Quick/Keep, Save (⌘S:
+ * Read Later, a folder, a note), Open in Lima (⌘O) and a menu for the rest.
+ * Several pages stack as cards (LimaMiniStack); a line of key hints shows
+ * the first few times. */
 
 import { AppConstants } from "resource://gre/modules/AppConstants.sys.mjs";
-import { placeMini } from "resource://lima/ui/window-geometry.sys.mjs";
-import { arrivalCue, arrivalHint } from "resource://lima/ui/mini-attention.sys.mjs";
+import { placeBeside, placeMini } from "resource://lima/ui/window-geometry.sys.mjs";
+import { arrivalCue, arrivalHint, arrivalNotice } from "resource://lima/ui/mini-attention.sys.mjs";
+import { keyHints, modeView, navShown, siteName, sourceName } from "resource://lima/ui/mini-view.sys.mjs";
+import { LimaMiniPanel } from "resource://lima/LimaMiniPanel.sys.mjs";
+import { cardsOf, flyIntoSidebar, installStack, pictureOf } from "resource://lima/LimaMiniStack.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaFocusGuard: "resource://lima/LimaFocusGuard.sys.mjs",
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
-  PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
+  LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
+  LimaReading: "resource://lima/LimaReading.sys.mjs",
+  LimaSignal: "resource://lima/LimaSignal.sys.mjs",
+  LimaTabCleanup: "resource://lima/LimaBrowsingRewind.sys.mjs",
+  LimaZen: "resource://lima/LimaZenAdapter.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
-  SessionStore: "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
+  act: "resource://lima/LimaFolderMenu.sys.mjs",
+  folderTree: "resource://lima/LimaFolderMenu.sys.mjs",
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
 });
 
@@ -38,9 +52,10 @@ export const PREFS = {
   reuse: "lima.mini.reuseWindow",
   rememberSize: "lima.mini.rememberSize",
   outside: "lima.mini.outsideClick", // "dismiss" (when safe) or "keep"
-  pinned: "lima.mini.pinnedByDefault",
+  pinned: "lima.mini.pinnedByDefault", // opens Kept
   restoreFocus: "lima.mini.restoreFocus",
   hints: "lima.mini.hints",
+  hintUses: "lima.mini.hintUses", // how many times the key hints line has shown
   shortcut: "lima.mini.shortcut", // e.g. "alt+meta+KeyN"
   appRules: "lima.mini.appRules", // { bundleId: { name, open: "mini" | "main" } }
   siteRules: "lima.mini.siteRules", // ["example.com", …]: always the main window
@@ -114,17 +129,35 @@ export function shortcutLabel(spec = shortcutSpec()) {
   return `${parts.includes("ctrl") ? "⌃" : ""}${parts.includes("alt") ? "⌥" : ""}${parts.includes("shift") ? "⇧" : ""}${parts.includes("meta") ? "⌘" : ""}${key}`;
 }
 
-/** Size and place for a new window on the display you're working on. */
-async function geometry(opener) {
+/** The app a link came from and its front window, asked once per link:
+ * { name, bundleId, window?, screen? }, or null for links from Lima itself. */
+async function sourceOf(external) {
+  if (!external) return null;
+  const found = await lazy.LimaBridge.request("system.appWindow").catch(() => null);
+  if (found?.name || found?.bundleId) return found;
+  const app = await lazy.LimaBridge.request("system.previousApp").catch(() => null);
+  return app ? { name: app.name ?? "", bundleId: app.bundleId ?? "" } : null;
+}
+
+/** Size and place for a new window: beside the app a link came from, at
+ * the size you left it for that app; otherwise on the display you're
+ * working on, at the size you left it for that arrangement of displays. */
+async function geometry(opener, source) {
+  const remember = bool(PREFS.rememberSize, true);
+  const stored = key => remember ? Services.xulStore.getValue(AppConstants.BROWSER_CHROME_URL, STORE_ID, key) : "";
+  const appId = source?.bundleId || source?.name;
+  if (source?.window && source.screen && appId) {
+    const key = `size:app:${appId}`;
+    return { ...placeBeside(source.window, source.screen, stored(key)), key };
+  }
   let screen = null;
   try { screen = await lazy.LimaBridge.request("system.pointerScreen"); } catch {}
   const area = screen ?? { left: opener.screenX, top: opener.screenY, width: opener.outerWidth, height: opener.outerHeight, layout: "" };
-  const key = `size:${area.layout || "default"}`;
-  const stored = bool(PREFS.rememberSize, true) ? Services.xulStore.getValue(AppConstants.BROWSER_CHROME_URL, STORE_ID, key) : "";
-  return { ...placeMini(area, stored), key };
+  const key = appId ? `size:app:${appId}` : `size:${area.layout || "default"}`;
+  return { ...placeMini(area, stored(key)), key };
 }
 
-function openWindow(opener, url, { width, height, left, top, pinned, principal }) {
+function openWindow(opener, url, { width, height, left, top, principal }) {
   // The same argument list Firefox's own "open in a new window" builds.
   const args = Cc["@mozilla.org/array;1"].createInstance(Ci.nsIMutableArray);
   const uri = Cc["@mozilla.org/supports-string;1"].createInstance(Ci.nsISupportsString);
@@ -136,11 +169,14 @@ function openWindow(opener, url, { width, height, left, top, pinned, principal }
   const container = Cc["@mozilla.org/supports-PRUint32;1"].createInstance(Ci.nsISupportsPRUint32);
   container.data = 0;
   for (const item of [uri, extraOptions, null, null, fixup, container, null, null, principal ?? system(), null, null]) args.appendElement(item);
-  const features = `chrome,dialog=no,all,width=${width},height=${height},left=${left},top=${top}${pinned ? ",alwaysontop" : ""}`;
+  const features = `chrome,dialog=no,all,width=${width},height=${height},left=${left},top=${top}`;
   const win = Services.ww.openWindow(opener, AppConstants.BROWSER_CHROME_URL, null, features, args);
   // Zen keeps windows in sync with your sidebar; this one stays on its own.
   win._zenStartupSyncFlag = "unsynced";
   win.limaMini = true;
+  // Before Gecko first shows it: a panel on the Space you're looking at,
+  // over a full-screen app if that's where you are.
+  win.limaMiniPanel = LimaMiniPanel.prepare(win);
   win.addEventListener("DOMContentLoaded", () => win.document.documentElement.setAttribute("lima-mini", "true"), { once: true });
   return win;
 }
@@ -152,15 +188,14 @@ function openWindow(opener, url, { width, height, left, top, pinned, principal }
  * shortcut, ⌘K), so this never takes focus from someone who didn't. */
 export function bringToFront(win, { activate = false } = {}) {
   if (!win || win.closed) return;
-  // A link clicked in another app: Lima itself comes forward (Gecko's
-  // focus() only orders the window front within Lima, so without this
-  // Mini Lima opened behind the app you clicked in).
   if (activate) {
     // You sent this link to Lima: it may come forward (LimaFocusGuard holds
     // focus back from other moments, and the command line's permit may
     // have run out while Mini Lima opened).
     lazy.LimaFocusGuard.permit();
-    activateLima();
+    // On the Space you're looking at, then Lima active with it as the key
+    // window, so macOS doesn't switch to the desktop Lima's windows are on.
+    if (!LimaMiniPanel.show(win, { activate: true })) activateLima();
   }
   try { win.focus(); } catch {}
   try { win.gBrowser?.selectedBrowser?.focus(); } catch {}
@@ -172,32 +207,54 @@ export function activateLima() {
   try { Cc["@mozilla.org/widget/macdocksupport;1"].getService(Ci.nsIMacDockSupport).activateApplication(true); } catch {}
 }
 
+/** "Opened in Mini Lima": a notification that brings it forward when clicked. */
+function postNotice(win) {
+  const state = win.limaMiniState;
+  const notice = arrivalNotice({ title: win.gBrowser?.selectedTab?.label ?? "", app: state.app?.name ?? "" });
+  state.notified = notice;
+  try {
+    const alert = Cc["@mozilla.org/alert-notification;1"].createInstance(Ci.nsIAlertNotification);
+    alert.init(`lima-mini-${Date.now()}`, null, notice.title, notice.text, true);
+    Cc["@mozilla.org/alerts-service;1"].getService(Ci.nsIAlertsService).showAlert(alert, {
+      observe(_subject, topic) {
+        if (topic === "alertclickcallback" && !win.closed) bringToFront(win, { activate: true });
+      },
+    });
+  } catch (error) { log(`notice: ${error}`); }
+}
+
 /** A moment after a page arrives (once macOS has settled which app is in
- * front): raise Mini Lima if another Lima window covered it, or, when
- * another app is in front, bounce the Dock icon once and come forward when
- * you switch to Lima (ui/mini-attention). Then the in-window cue. */
-function settleAttention(win, { joined = false, app = "", external = false, retried = false } = {}) {
+ * front): raise Mini Lima if another Lima window covered it; if it's on
+ * screen over another app, leave it; otherwise ask once more, then bounce
+ * the Dock icon once and post "Opened in Mini Lima" (ui/mini-attention).
+ * Then the in-window cue. */
+function settleAttention(win, { joined = false, external = false, retried = false } = {}) {
   lazy.setTimeout(() => {
     if (!win || win.closed || win.limaMiniState?.closing) return;
+    const state = win.limaMiniState;
     const active = Services.focus.activeWindow;
-    const cue = arrivalCue({ appActive: !!active, miniActive: active === win });
-    win.limaMiniState.lastCue = cue;
+    const panel = LimaMini.testOnScreen ?? LimaMiniPanel.state(win);
+    const onScreen = typeof panel === "boolean" ? panel : panel ? panel.visible && panel.onActiveSpace : null;
+    const appActive = LimaMini.testAppActive ?? !!active;
+    const cue = arrivalCue({ appActive, miniActive: appActive && active === win, onScreen });
+    state.lastCue = cue;
     if (cue === "raise") bringToFront(win);
     // A link you clicked: macOS sometimes hands the click's app the focus
-    // back as Lima opens. Ask once more before falling back to the Dock.
+    // back as Lima opens. Ask once more before falling back.
     if (cue === "bounce" && external && !retried) {
       bringToFront(win, { activate: true });
-      settleAttention(win, { joined, app, external, retried: true });
+      settleAttention(win, { joined, external, retried: true });
       return;
     }
     if (cue === "bounce") {
       // The note waits until you're looking.
-      win.limaMiniState.unseen = { joined, app };
+      state.unseen = { joined, app: state.app?.name ?? "" };
       // The focus guard keeps the Dock still otherwise; this is one you asked for.
-      lazy.LimaFocusGuard.bounce(win);
+      state.bounced = lazy.LimaFocusGuard.bounce(win);
+      postNotice(win);
       return;
     }
-    win.limaMiniControls?.arrived?.({ joined, app });
+    win.limaMiniControls?.arrived?.({ joined, app: state.app?.name ?? "" });
   }, 400);
 }
 
@@ -207,13 +264,6 @@ function raiseUnseen() {
   const mini = miniWindows().find(win => win.limaMiniState?.unseen && !win.limaMiniState.closing);
   if (!mini) return;
   bringToFront(mini);
-}
-
-/** The app a link came from ("Slack"), for Mini Lima's note; "" when unknown. */
-async function sourceApp(external) {
-  if (!external) return "";
-  const app = await lazy.LimaBridge.request("system.previousApp").catch(() => null);
-  return String(app?.name ?? "").slice(0, 40);
 }
 
 /** Links that arrive together open one at a time, in order, so they share
@@ -227,6 +277,11 @@ async function started(win) {
 }
 
 export const LimaMini = {
+  /** Tests stand in for "is Mini Lima on screen where you are?". */
+  testOnScreen: null,
+  /** Tests stand in for "is Lima the active app?". */
+  testAppActive: null,
+
   /** Off unless turned on in Settings → Browsing. Profiles that never
    * changed it have no user value, so they get this default too. */
   get handlesExternalLinks() { return bool(PREFS.external, false); },
@@ -246,39 +301,57 @@ export const LimaMini = {
     return "mini";
   },
 
-  /** Opens `url` (or the quick search) in Mini Lima: the open Quick View is
-   * reused, with a new temporary tab when its page has your input. */
-  async open(url = START, { triggeringPrincipal = system(), external = false, pinned = bool(PREFS.pinned, false) } = {}) {
-    const reusable = bool(PREFS.reuse, true) && miniWindows().find(win => win.limaMiniState && !win.limaMiniState.closing);
+  /** Opens `url` (or the quick search) in Mini Lima: a page arriving while
+   * one is open goes on top of its cards. `source` stands in for the app a
+   * link came from (tests). */
+  async open(url = START, { triggeringPrincipal = system(), external = false, pinned = bool(PREFS.pinned, false), source } = {}) {
+    const from = source !== undefined ? source : await sourceOf(external);
+    let reusable = bool(PREFS.reuse, true) && miniWindows().find(win => win.limaMiniState && !win.limaMiniState.closing);
+    // One on another Space can't come here: its cards move to a new one.
+    if (reusable && url !== START && !LimaMiniPanel.onActiveSpace(reusable)) {
+      const moving = reusable;
+      reusable = null;
+      const win = await this.open(url, { triggeringPrincipal, external, pinned: pinned || moving.limaMiniState.mode === "kept", source: from });
+      if (win) started(win).then(() => {
+        const first = win.gBrowser.tabs[0];
+        for (const tab of cardsOf(moving.gBrowser)) win.gBrowser.adoptTab(tab, { selectTab: false, tabIndex: first ? first._tPos : 0 });
+        win.limaMiniStack?.paint();
+      }).catch(error => log(error));
+      return win;
+    }
     if (reusable && url !== START) {
       const state = reusable.limaMiniState;
       const current = reusable.gBrowser.currentURI?.spec;
       if (state.dirty || state.hasPage || (current && current !== START && current !== "about:blank")) {
-        // Zen may put a new tab on top; keep pages in the order they came.
-        const last = [...reusable.gBrowser.tabs].findLast(tab => !tab.closing && !tab.hasAttribute("zen-empty-tab"));
+        // A new card on top; the others keep the order they came in.
+        const last = cardsOf(reusable.gBrowser).at(-1);
         const tab = reusable.gBrowser.addTab(url, { triggeringPrincipal });
         if (last) reusable.gBrowser.moveTabAfter(tab, last);
         reusable.gBrowser.selectedTab = tab;
       } else {
         reusable.gBrowser.selectedBrowser.fixupAndLoadURIString(url, { triggeringPrincipal });
       }
-      const joined = state.hasPage || reusable.gBrowser.tabs.length > 1;
+      const joined = cardsOf(reusable.gBrowser).length > 1;
       state.hasPage = true;
-      if (external) state.external = true;
+      if (external) { state.external = true; state.app = from ?? state.app; }
+      reusable.limaMiniControls?.paint?.();
+      if (joined) reusable.limaMiniStack?.arrive();
       bringToFront(reusable, { activate: external });
-      sourceApp(external).then(app => settleAttention(reusable, { joined, app, external }));
+      settleAttention(reusable, { joined, external });
       return reusable;
     }
     const opener = mainWindow() ?? lazy.BrowserWindowTracker.getTopWindow({ private: false });
     if (!opener) return null;
-    const place = await geometry(opener);
-    const win = openWindow(opener, url, { ...place, pinned, principal: triggeringPrincipal });
-    win.limaMiniState = { mode: "quick", pinned, dirty: false, hasPage: url !== START, external, sizeKey: place.key, closing: false };
+    const place = await geometry(opener, from);
+    const kept = !!pinned;
+    const win = openWindow(opener, url, { ...place, principal: triggeringPrincipal });
+    win.limaMiniState = { mode: kept ? "kept" : "quick", keptBy: kept ? "you" : "", pinned: kept, dirty: false, hasPage: url !== START, external,
+      app: from ? { name: from.name ?? "", bundleId: from.bundleId ?? "" } : null, sizeKey: place.key, side: place.side ?? "center", closing: false };
     // Raised and focused as soon as it can take focus, and once more when
     // its first page is in (Zen settles focus as the window starts).
     started(win).then(() => {
       bringToFront(win, { activate: external });
-      sourceApp(external).then(app => settleAttention(win, { joined: false, app, external }));
+      settleAttention(win, { joined: false, external });
       // Only while it's still in front: never pulled back over another app.
       lazy.setTimeout(() => {
         if (!win.closed && Services.focus.activeWindow === win) {
@@ -326,92 +399,105 @@ export const LimaMini = {
     win.addEventListener("activate", () => raiseUnseen());
   },
 
-  /** A mini window: hide the sidebar, add the toolbar, wire its behaviour. */
+  /** A mini window: hide the sidebar, add the header and cards, wire its behaviour. */
   setup(win) {
     const doc = win.document;
     const root = doc.documentElement;
     root.setAttribute("lima-mini", "true");
     const gBrowser = win.gBrowser;
-    const state = win.limaMiniState ??= { mode: "quick", pinned: false, dirty: false, external: false, sizeKey: "size:default", closing: false };
+    const state = win.limaMiniState ??= { mode: "quick", keptBy: "", dirty: false, external: false, app: null, sizeKey: "size:default", closing: false };
+    if (state.pinned && state.mode !== "kept") { state.mode = "kept"; state.keptBy = "you"; }
     const el = (tag, attrs = {}, ...children) => {
       const node = doc.createElementNS(HTML, tag);
       for (const [key, value] of Object.entries(attrs)) {
         if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
         else if (value !== false && value != null) node.setAttribute(key, value === true ? "" : value);
       }
-      node.append(...children);
+      node.append(...children.filter(child => child != null));
       return node;
     };
     const glyph = name => el("span", { class: "lima-mini-glyph", style: `mask-image: url("${ICON(name)}")`, "aria-hidden": "true" });
     const button = (label, iconName, onclick, extra = {}) =>
-      el("button", { type: "button", class: "lima-mini-icon", title: label, "aria-label": label, onclick, ...extra }, glyph(iconName));
+      el("button", { type: "button", class: "lima-mini-icon", title: label, "aria-label": label.replace(/ \(.*\)$/, ""), onclick, ...extra }, glyph(iconName));
 
-    // MARK: Toolbar
+    // MARK: Header
     const back = button("Back (⌘[)", "arrow", () => gBrowser.goBack(), { "data-flip": "" });
     const forward = button("Forward (⌘])", "arrow", () => gBrowser.goForward());
     const reload = button("Reload (⌘R)", "redo", () => gBrowser.selectedBrowser.isNavigating ? gBrowser.stop() : gBrowser.reload());
+    const nav = el("div", { class: "lima-mini-nav", hidden: true }, back, forward, reload);
+    const source = el("span", { class: "lima-mini-source", hidden: true });
     const identity = el("button", { type: "button", class: "lima-mini-identity", "aria-label": "Site information" });
-    const hostText = el("span", { class: "lima-mini-host" });
-    const pathText = el("span", { class: "lima-mini-path" });
-    const shown = el("span", { class: "lima-mini-shown" }, hostText, pathText);
+    const siteText = el("span", { class: "lima-mini-site" });
+    const shown = el("span", { class: "lima-mini-shown", title: "Show the full address (⌘L)" }, siteText);
     const field = el("input", { class: "lima-mini-field", type: "text", spellcheck: "false", "aria-label": "Address", hidden: true });
-    const address = el("div", { class: "lima-mini-address", role: "group", "aria-label": "Address" }, identity, shown, field);
-    const share = button("Share", "external", event => sharePage(event.currentTarget), { "data-wide": "" });
-    const pin = button("Keep on top", "pin", () => togglePin(), { "aria-pressed": String(!!state.pinned) });
-    // The label, or in a narrow window Lima's mark alone (the tooltip says it).
+    const address = el("div", { class: "lima-mini-address", role: "group", "aria-label": "Site" }, identity, shown, field);
+    const reader = button("Reader", "reader", () => toggleReader(), { "aria-pressed": "false", "data-wide": "" });
+    const quick = el("button", { type: "button", class: "lima-mini-mode-quick", onclick: () => setMode("quick") }, "Quick");
+    const keepLabel = el("span", { class: "lima-mini-mode-label" }, "Keep");
+    const keep = el("button", { type: "button", class: "lima-mini-mode-keep", onclick: () => setMode(state.mode === "kept" ? "quick" : "kept", "you") },
+      glyph("pin"), keepLabel);
+    const mode = el("div", { class: "lima-mini-mode", role: "group", "aria-label": "Quick or Kept" }, quick, keep);
+    const save = el("button", { type: "button", class: "lima-mini-save", title: "Save (⌘S)", "aria-haspopup": "menu", onclick: event => openSaveMenu(event.currentTarget) },
+      glyph("bookmark"), el("span", { class: "lima-mini-save-label" }, "Save"));
+    // Outlined: the way out of Mini Lima, not a filled primary.
     const handoff = el("button", { type: "button", class: "lima-mini-handoff", title: "Open in Lima (⌘O)", "aria-label": "Open in Lima", onclick: () => moveToMain() },
       glyph("lima"), el("span", { class: "lima-mini-handoff-label" }, "Open in Lima"));
-    const handoffMore = el("button", { type: "button", class: "lima-mini-handoff-more", title: "Open in… (⇧⌘O)",
-      "aria-label": "Choose where to open it", onclick: event => openHandoffMenu(event.currentTarget) }, glyph("chevron"));
     const more = button("More", "more", event => openMoreMenu(event.currentTarget));
     const bar = el("div", { id: "lima-mini-bar", role: "toolbar", "aria-label": "Mini Lima" },
-      el("div", { class: "lima-mini-nav" }, back, forward, reload),
-      address,
-      el("div", { class: "lima-mini-actions" }, share, pin, el("div", { class: "lima-mini-split" }, handoff, handoffMore), more));
-    const strip = el("div", { id: "lima-mini-tabs", role: "tablist", "aria-label": "Mini Lima tabs", hidden: true });
+      nav, source, address,
+      el("div", { class: "lima-mini-actions" }, reader, mode, save, handoff, more));
     const hint = el("div", { id: "lima-mini-hint", role: "status", hidden: true });
+    const keys = el("div", { id: "lima-mini-keys", hidden: true, "aria-label": "Keys" });
+    const dock = el("div", { id: "lima-dock-float", class: "lima-mini-dock" });
     const box = doc.getElementById("tabbrowser-tabbox");
     box?.parentNode.insertBefore(bar, box);
-    bar.after(strip);
-    (doc.getElementById("browser") ?? root).append(hint);
+    (doc.getElementById("browser") ?? root).append(hint, keys);
+    root.append(dock);
+    const stack = win.limaMiniStack = installStack(win, { el, glyph });
 
-    // MARK: Site identity
+    // MARK: The site: its name, the full address on click or ⌘L
     const secure = () => gBrowser.securityUI?.state & Ci.nsIWebProgressListener.STATE_IS_SECURE;
-    function paintAddress() {
-      const uri = gBrowser.currentURI;
-      const spec = uri?.spec ?? "";
-      let host = "";
-      let path = "";
-      try {
-        const url = new URL(spec);
-        if (/^https?:$/.test(url.protocol)) {
-          host = url.host.replace(/^www\./, "");
-          path = (url.pathname === "/" ? "" : url.pathname) + url.search;
-        } else if (spec.startsWith("about:lima")) host = "Mini Lima";
-        else host = spec;
-      } catch { host = spec; }
-      hostText.textContent = host;
-      pathText.textContent = path;
+    function paint() {
+      const spec = gBrowser.currentURI?.spec ?? "";
+      const site = siteName(spec);
+      siteText.textContent = site;
       address.title = spec.startsWith("about:lima") ? "" : spec;
-      const kind = spec.startsWith("about:") ? "page" : secure() ? "secure" : /^http:/.test(spec) ? "insecure" : "page";
+      const kind = spec.startsWith("about:") && !spec.startsWith("about:reader") ? "page" : secure() ? "secure" : /^http:/.test(spec) ? "insecure" : "page";
       identity.dataset.kind = kind;
-      identity.replaceChildren(glyph(kind === "insecure" ? "warning" : kind === "secure" ? "key" : "globe"));
-      identity.title = kind === "secure" ? `Connection to ${host} is secure` : kind === "insecure" ? `Connection to ${host} isn't secure` : "Site information";
+      identity.replaceChildren(glyph(kind === "insecure" ? "warning" : kind === "secure" ? "lock" : "globe"));
+      identity.title = kind === "secure" ? `Connection to ${site} is secure` : kind === "insecure" ? `Connection to ${site} isn't secure` : "Site information";
+      // Back, forward and reload once you've moved inside this card.
+      nav.hidden = !navShown({ canGoBack: gBrowser.canGoBack, canGoForward: gBrowser.canGoForward });
       back.disabled = !gBrowser.canGoBack;
       forward.disabled = !gBrowser.canGoForward;
       const loading = gBrowser.selectedBrowser.isNavigating;
       reload.replaceChildren(glyph(loading ? "close" : "redo"));
       reload.title = loading ? "Stop" : "Reload (⌘R)";
-      handoff.disabled = handoffMore.disabled = spec === START || spec === "about:blank";
-      share.disabled = !/^https?:/.test(spec) || !Services.zen?.canShare?.();
+      // Where it came from.
+      source.hidden = !state.app?.name;
+      source.textContent = state.app?.name ?? "";
+      source.title = state.app?.name ? `Opened from ${state.app.name}` : "";
+      const page = spec !== START && spec !== "about:blank";
+      handoff.disabled = save.disabled = !page;
+      // Reader: on articles, and pressed while reading.
+      const reading = spec.startsWith("about:reader");
+      reader.disabled = !reading && !gBrowser.selectedBrowser.isArticle;
+      reader.setAttribute("aria-pressed", String(reading));
+      reader.title = reading ? "Leave Reader" : reader.disabled ? "Reader (this page isn't an article)" : "Reader";
+      // Quick or Kept.
+      const view = modeView(state.mode, state.keptBy);
+      root.setAttribute("lima-mini-mode", state.mode);
+      quick.setAttribute("aria-pressed", String(!view.kept));
+      quick.title = view.quickTitle;
+      keep.setAttribute("aria-pressed", String(view.kept));
+      keep.title = view.keepTitle;
+      keepLabel.textContent = view.keepLabel;
       const tab = gBrowser.selectedTab;
       win.document.title = tab?.label && spec !== START ? `${tab.label} — Mini Lima` : "Mini Lima";
     }
     identity.addEventListener("click", () => {
       try { (win.BrowserCommands?.pageInfo?.bind(win.BrowserCommands) ?? win.BrowserPageInfo)(gBrowser.selectedBrowser.currentURI.spec, "securityTab", null, gBrowser.selectedBrowser.browsingContext); } catch (error) { log(error); }
     });
-
-    // The address: the domain, emphasized; click (or ⌘L) to see and edit the whole URL.
     function editAddress() {
       const spec = gBrowser.currentURI?.spec ?? "";
       field.value = spec === START ? "" : spec;
@@ -445,46 +531,39 @@ export const LimaMini = {
       gBrowser.selectedBrowser.fixupAndLoadURIString(target, { triggeringPrincipal: system() });
       gBrowser.selectedBrowser.focus();
     });
-
-    // MARK: Temporary tabs: a strip only when there's more than one page.
-    function paintTabs() {
-      const tabs = [...gBrowser.tabs].filter(tab => !tab.closing && !tab.hasAttribute("zen-empty-tab") && !tab.hidden);
-      strip.hidden = tabs.length < 2;
-      root.toggleAttribute("lima-mini-tabs", !strip.hidden);
-      if (strip.hidden) { strip.replaceChildren(); return; }
-      strip.replaceChildren(...tabs.map(tab => {
-        const image = tab.getAttribute("image");
-        const item = el("div", { class: "lima-mini-tab", role: "tab", "aria-selected": String(tab.selected), title: tab.label },
-          image ? el("img", { src: image, alt: "" }) : glyph("globe"),
-          el("span", { class: "lima-mini-tab-label" }, tab.label || "New Tab"),
-          el("button", { type: "button", class: "lima-mini-tab-close", "aria-label": `Close ${tab.label}`,
-            onclick: event => { event.stopPropagation(); gBrowser.removeTab(tab); } }, glyph("close")));
-        item.addEventListener("click", () => { gBrowser.selectedTab = tab; });
-        return item;
-      }));
+    function toggleReader() {
+      try { win.AboutReaderParent.toggleReaderMode({ target: gBrowser.selectedBrowser }); } catch (error) { log(error); }
     }
 
-    // MARK: Interactive mode: typing into the page, media or a download
-    // means you're doing something; Mini Lima then stays until you close it.
-    function becomeInteractive(reason) {
-      if (state.mode === "interactive") return;
-      state.mode = "interactive";
-      root.setAttribute("lima-mini-mode", "interactive");
-      log(`interactive (${reason})`);
+    // MARK: Quick or Kept. Kept stays until you close it; typing into the
+    // page, media, a download or a sign-in window keep it by themselves,
+    // and the switch shows it.
+    function setMode(next, reason = "you") {
+      if (next === state.mode && (next === "quick" || state.keptBy === reason)) return;
+      state.mode = next;
+      state.keptBy = next === "kept" ? reason : "";
+      state.pinned = next === "kept";
+      paint();
+      if (next === "kept" && reason !== "you") log(`kept (${reason})`);
+    }
+    function keepFor(reason) {
+      if (state.mode === "kept") return;
+      setMode("kept", reason);
+      showHint(modeView("kept", reason).keepTitle);
     }
     win.addEventListener("keydown", event => {
       const inPage = event.target?.localName === "browser" || event.target?.closest?.("browser");
       if (inPage && !event.metaKey && !event.ctrlKey && (event.key.length === 1 || event.key === "Backspace")) {
         state.dirty = true;
-        becomeInteractive("typing");
+        keepFor("typing");
       }
     }, true);
     gBrowser.tabContainer.addEventListener("TabAttrModified", event => {
-      if (event.detail?.changed?.includes("soundplaying") && event.target.hasAttribute("soundplaying")) becomeInteractive("media");
-      if (event.detail?.changed?.some(name => ["image", "label"].includes(name))) { paintTabs(); paintAddress(); }
+      if (event.detail?.changed?.includes("soundplaying") && event.target.hasAttribute("soundplaying")) keepFor("media");
+      if (event.detail?.changed?.some(name => ["image", "label"].includes(name))) paint();
     });
 
-    // MARK: Dismissing, safely
+    // MARK: Putting it away, safely
     const downloading = () => {
       try {
         const { DownloadsCommon } = ChromeUtils.importESModule("resource:///modules/DownloadsCommon.sys.mjs");
@@ -493,11 +572,13 @@ export const LimaMini = {
     };
     const popupsOpen = () => lazy.BrowserWindowTracker.getOrderedWindows({ private: false }).some(other => other !== win && other.opener?.top === win);
     function safeToDismiss() {
-      return !state.dirty && !downloading() && !popupsOpen();
+      if (downloading()) { keepFor("download"); return false; }
+      if (popupsOpen()) { keepFor("popup"); return false; }
+      return !state.dirty && state.mode === "quick";
     }
     function showHint(text) {
       hint.textContent = text;
-      hint.hidden = false;
+      hint.hidden = !text;
       win.clearTimeout(win.limaMiniHintTimer);
       win.limaMiniHintTimer = win.setTimeout(() => { hint.hidden = true; }, 2600);
     }
@@ -510,10 +591,20 @@ export const LimaMini = {
       win.close();
       if (giveBack) lazy.LimaBridge.request("system.activatePrevious").catch(() => {});
     }
-    function dismiss(source) {
-      if (state.pinned && source === "escape") { togglePin(false); return; }
-      if (safeToDismiss()) { close(); return; }
-      showHint(state.dirty ? "This page has your input. Press ⌘W to close it anyway." : "A download or sign-in is still going. Press ⌘W to close.");
+    /** Esc: the top card goes (to Browsing Rewind), and Mini Lima with the last. */
+    function dismissCard() {
+      const cards = cardsOf(gBrowser);
+      if (cards.length <= 1) { close(); return; }
+      const top = gBrowser.selectedTab;
+      const below = cards.filter(tab => tab !== top).at(-1);
+      if (below) gBrowser.selectedTab = below;
+      gBrowser.removeTab(top, { animate: false });
+      stack.paint();
+    }
+    function dismiss(how) {
+      if (how === "escape" && stack.fanOpen) { stack.closeFan(); return; }
+      if (safeToDismiss()) { if (how === "escape") dismissCard(); else close(); return; }
+      if (how === "escape") showHint(state.dirty ? "This page has your input, so it's kept. ⌘W closes it." : `${modeView("kept", state.keptBy).keepTitle}`);
     }
     // Escape, only when the page didn't use it (it arrives here last):
     // Firefox's Escape key element stops loading; Mini Lima takes it over.
@@ -528,9 +619,9 @@ export const LimaMini = {
         dismiss("escape");
       });
     }
-    // Clicking away from a Quick View dismisses it when that loses nothing.
+    // Clicking away from a Quick Mini Lima puts it away when that loses nothing.
     win.addEventListener("deactivate", () => {
-      if (state.mode !== "quick" || state.pinned || Services.prefs.getStringPref(PREFS.outside, "dismiss") !== "dismiss") return;
+      if (state.mode !== "quick" || Services.prefs.getStringPref(PREFS.outside, "dismiss") !== "dismiss") return;
       win.setTimeout(() => {
         if (state.closing || Services.focus.activeWindow === win || !safeToDismiss()) return;
         // Not while one of its own windows (a sign-in popup, a dialog) is in front.
@@ -539,102 +630,124 @@ export const LimaMini = {
       }, 180);
     });
 
-    // MARK: Pinning: Mini Lima floats above other apps. A window can't
-    // change that once open, so the page moves to a floating one (live,
-    // with its history) in the same place.
-    function togglePin(next = !state.pinned) {
-      if (next === state.pinned) return;
-      const tab = gBrowser.selectedTab;
-      const floating = openWindow(win, "about:blank", { width: win.outerWidth, height: win.outerHeight, left: win.screenX, top: win.screenY, pinned: next });
-      floating.limaMiniState = { ...state, pinned: next, mode: next ? "interactive" : state.mode, closing: false };
-      floating.addEventListener("load", () => {
-        floating.gBrowser?.tabContainer && Promise.resolve().then(() => {
-          const moved = floating.gBrowser.adoptTab(tab, { selectTab: true });
-          for (const blank of [...floating.gBrowser.tabs]) if (blank !== moved && blank.linkedBrowser?.currentURI?.spec === "about:blank") floating.gBrowser.removeTab(blank);
-        });
-      }, { once: true });
-    }
-
-    // MARK: Handoff to your main window, keeping the page live (its history,
-    // scroll, sign-in, form contents and playback travel with it).
-    function moveToMain({ then } = {}) {
+    // MARK: Open in Lima: the page moves, live (history, scroll, sign-in,
+    // form contents and playback travel with it), into your main window;
+    // its card flies into the sidebar and the row flashes lime.
+    async function moveToMain({ select = true } = {}) {
       let main = mainWindow();
       const tab = gBrowser.selectedTab;
       if (!tab || handoff.disabled) return null;
       if (!main) { win.OpenBrowserWindow(); main = mainWindow(); }
       if (!main) return null;
+      const from = { left: win.mozInnerScreenX, top: win.mozInnerScreenY + 44, width: win.innerWidth, height: win.innerHeight - 44 };
+      const picture = await pictureOf(win, tab).catch(() => null);
       // Every page in this Mini Lima goes together; the one you're on is selected.
-      const others = [...gBrowser.tabs].filter(item => item !== tab && !item.closing && !item.hasAttribute("zen-empty-tab")
-        && !["about:blank", START].includes(item.linkedBrowser?.currentURI?.spec));
-      const moved = main.gBrowser.adoptTab(tab, { selectTab: true });
+      const others = cardsOf(gBrowser).filter(item => item !== tab && !["about:blank", START].includes(item.linkedBrowser?.currentURI?.spec));
+      state.closing = true;
+      const moved = main.gBrowser.adoptTab(tab, { selectTab: select });
       for (const item of others) main.gBrowser.adoptTab(item, { selectTab: false });
-      if (moved) {
+      if (!moved) { state.closing = false; return null; }
+      if (select) {
+        lazy.LimaFocusGuard.permit();
         main.focus();
-        state.closing = true;
-        then?.(main, moved);
       }
+      LimaMini.lastHandoff = { animated: !!flyIntoSidebar(main, moved, { from, picture }), at: Date.now() };
       return moved;
     }
-    function openHandoffMenu(anchor) {
+
+    // MARK: Save (⌘S): Read Later, into a folder, or to a note.
+    function menu(anchor, fill) {
       const popup = doc.createXULElement("menupopup");
-      const item = (label, run, key) => {
-        const node = doc.createXULElement("menuitem");
-        node.setAttribute("label", label);
-        if (key) node.setAttribute("acceltext", key);
-        node.addEventListener("command", run);
-        return node;
-      };
-      popup.append(item("Open in Lima", () => moveToMain(), "⌘O"));
-      popup.append(
-        doc.createXULElement("menuseparator"),
-        item("Save for Later", () => saveForLater()));
+      fill(popup);
       (doc.getElementById("mainPopupSet") ?? root).append(popup);
-      popup.addEventListener("popuphidden", () => popup.remove(), { once: true });
+      popup.addEventListener("popuphidden", event => { if (event.target === popup) popup.remove(); });
       popup.openPopup(anchor, "after_end");
+      return popup;
     }
-    async function saveForLater() {
-      const uri = gBrowser.currentURI;
-      try {
-        const parent = lazy.PlacesUtils.bookmarks.unfiledGuid;
-        let folder = (await lazy.PlacesUtils.bookmarks.search({ title: "Saved for Later" })).find(entry => entry.type === lazy.PlacesUtils.bookmarks.TYPE_FOLDER);
-        folder ??= await lazy.PlacesUtils.bookmarks.insert({ parentGuid: parent, type: lazy.PlacesUtils.bookmarks.TYPE_FOLDER, title: "Saved for Later" });
-        await lazy.PlacesUtils.bookmarks.insert({ parentGuid: folder.guid, url: uri.spec, title: gBrowser.selectedTab.label || uri.spec });
-        showHint("Saved in Bookmarks → Saved for Later");
-        win.setTimeout(close, 900);
-      } catch (error) { showHint(`Couldn't save it: ${error.message}`); }
+    const menuItem = (label, run, { key = "", image = "" } = {}) => {
+      const node = doc.createXULElement("menuitem");
+      node.setAttribute("label", label);
+      if (key) node.setAttribute("acceltext", key);
+      if (image) { node.classList.add("menuitem-iconic", "lima-menuitem"); node.setAttribute("image", ICON(image)); }
+      node.addEventListener("command", () => { Promise.resolve().then(run).catch(error => saved(`Couldn't save it: ${error.message ?? error}`, "bad")); });
+      return node;
+    };
+    function saved(text, tone = "ok") {
+      LimaMini.lastSave = { text, tone, at: Date.now() };
+      showHint(text);
+    }
+    function openSaveMenu(anchor = save) {
+      if (save.disabled) return null;
+      const main = mainWindow();
+      return menu(anchor, popup => {
+        popup.id = "lima-mini-save-menu";
+        popup.append(menuItem("Read Later", () => readLater(), { key: "⌘S", image: "bookmark" }));
+        // Your folders, nested as in the sidebar.
+        const folders = doc.createXULElement("menu");
+        folders.setAttribute("label", "Save to Folder");
+        folders.classList.add("menu-iconic", "lima-menuitem");
+        folders.setAttribute("image", ICON("folder"));
+        const list = doc.createXULElement("menupopup");
+        folders.append(list);
+        folders.disabled = !main || !lazy.folderTree(main, list, { choose: folder => saveToFolder(folder) });
+        popup.append(folders,
+          menuItem("Append to Note…", () => toNote({ append: true }), { image: "note" }),
+          menuItem("Save to Notebook", () => toNote({ append: false }), { image: "notebook" }));
+      });
+    }
+    /** Read Later: in your Reading List (with a copy for offline), and out of Mini Lima. */
+    async function readLater() {
+      const tab = gBrowser.selectedTab;
+      const several = cardsOf(gBrowser).length > 1;
+      tab.setAttribute("lima-unrecorded", "");
+      await lazy.LimaReading.readLater(win, tab);
+      saved("Saved to Reading List");
+      if (!several) win.setTimeout(close, 900);
+    }
+    /** Into one of your folders, as a page you keep there. */
+    async function saveToFolder(folder) {
+      const main = mainWindow();
+      if (!main || !folder) return;
+      const title = gBrowser.selectedTab.label;
+      const several = cardsOf(gBrowser).length > 1;
+      const tab = gBrowser.selectedTab;
+      if (several) { const below = cardsOf(gBrowser).filter(item => item !== tab).at(-1); if (below) gBrowser.selectedTab = below; }
+      else state.closing = true;
+      const moved = main.gBrowser.adoptTab(tab, { selectTab: false });
+      if (!moved) throw new Error("The page couldn't move.");
+      await lazy.act(main, "Save to Folder", () => lazy.LimaTabCleanup.moveRows(main, [moved],
+        { parent: folder.id, space: lazy.LimaZen.activeSpaceId(main), pinned: true }),
+      () => ({ title: "Saved to folder", detail: `${title} in ${folder.label || "your folder"}` }));
+      main.requestAnimationFrame(() => { try { lazy.LimaSignal.flash(folder); } catch {} });
+      LimaMini.lastSave = { text: `Saved in ${folder.label}`, tone: "ok", at: Date.now(), folder: folder.id };
+      if (!several) win.close(); else saved(`Saved in ${folder.label || "your folder"}`);
+    }
+    /** Save to Notebook (a new note) or Append to Note… (one you pick). */
+    async function toNote({ append }) {
+      const note = await lazy.LimaNotebook.captureFromMenu(win, { browser: gBrowser.selectedBrowser, article: !!gBrowser.selectedBrowser.isArticle, append });
+      if (note) saved(append ? `Added to “${note.title}”` : `Saved to Notebook: “${note.title}”`);
+    }
+
+    function openMoreMenu(anchor) {
+      menu(anchor, popup => popup.append(
+        menuItem("Find in Page…", () => win.gLazyFindCommand("onFindCommand"), { key: "⌘F" }),
+        menuItem("Show All Pages", () => stack.openFan(), { key: "⇧⌘\\" }),
+        doc.createXULElement("menuseparator"),
+        menuItem("Zoom In", () => win.FullZoom.enlarge(), { key: "⌘+" }),
+        menuItem("Zoom Out", () => win.FullZoom.reduce(), { key: "⌘−" }),
+        menuItem("Actual Size", () => win.FullZoom.reset(), { key: "⌘0" }),
+        doc.createXULElement("menuseparator"),
+        menuItem("Copy Link", () => win.gZenCommonActions.copyCurrentURLToClipboard(), { key: "⇧⌘C" }),
+        menuItem("Share…", () => sharePage(anchor)),
+        menuItem("Print…", () => win.PrintUtils.startPrintWindow(gBrowser.selectedBrowser.browsingContext), { key: "⌘P" }),
+        menuItem("Downloads", () => moveToMainURL("about:downloads")),
+        doc.createXULElement("menuseparator"),
+        menuItem("Close Mini Lima", () => close(), { key: "⌘W" })));
     }
     function sharePage(anchor) {
       const uri = gBrowser.currentURI;
       const rect = anchor.getBoundingClientRect();
       try { Services.zen.share(uri, "", "", rect.left, win.innerHeight - rect.bottom, rect.width, rect.height); } catch (error) { log(error); }
-    }
-    function openMoreMenu(anchor) {
-      const popup = doc.createXULElement("menupopup");
-      const item = (label, run, key) => {
-        const node = doc.createXULElement("menuitem");
-        node.setAttribute("label", label);
-        if (key) node.setAttribute("acceltext", key);
-        node.addEventListener("command", () => { try { run(); } catch (error) { log(error); } });
-        return node;
-      };
-      popup.append(
-        item("Find in Page…", () => win.gLazyFindCommand("onFindCommand"), "⌘F"),
-        item("Reader View", () => win.AboutReaderParent.toggleReaderMode({ target: gBrowser.selectedBrowser })),
-        doc.createXULElement("menuseparator"),
-        item("Zoom In", () => win.FullZoom.enlarge(), "⌘+"),
-        item("Zoom Out", () => win.FullZoom.reduce(), "⌘−"),
-        item("Actual Size", () => win.FullZoom.reset(), "⌘0"),
-        doc.createXULElement("menuseparator"),
-        item("Copy Link", () => win.gZenCommonActions.copyCurrentURLToClipboard(), "⇧⌘C"),
-        // Share's button hides in a narrow window; it's here then.
-        ...(share.checkVisibility() || share.disabled ? [] : [item("Share…", () => sharePage(anchor))]),
-        item("Print…", () => win.PrintUtils.startPrintWindow(gBrowser.selectedBrowser.browsingContext), "⌘P"),
-        item("Downloads", () => moveToMainURL("about:downloads")),
-        doc.createXULElement("menuseparator"),
-        item("Close Mini Lima", () => close(), "⌘W"));
-      (doc.getElementById("mainPopupSet") ?? root).append(popup);
-      popup.addEventListener("popuphidden", () => popup.remove(), { once: true });
-      popup.openPopup(anchor, "after_end");
     }
     function moveToMainURL(url) {
       const main = mainWindow();
@@ -643,63 +756,76 @@ export const LimaMini = {
       main.focus();
     }
 
+    // MARK: Key hints, the first few times.
+    const uses = Services.prefs.getIntPref(PREFS.hintUses, 0);
+    const hints = keyHints(uses, { enabled: bool(PREFS.hints, true) });
+    if (hints.length) {
+      Services.prefs.setIntPref(PREFS.hintUses, uses + 1);
+      keys.replaceChildren(...hints.map(([key, label]) => el("span", {}, el("kbd", {}, key), ` ${label}`)));
+      keys.hidden = false;
+      root.setAttribute("lima-mini-keys", "");
+    }
+
     // MARK: Wiring
     gBrowser.addProgressListener({
       QueryInterface: ChromeUtils.generateQI(["nsIWebProgressListener", "nsISupportsWeakReference"]),
-      onLocationChange: () => paintAddress(),
-      onStateChange: () => paintAddress(),
-      onSecurityChange: () => paintAddress(),
+      onLocationChange: () => paint(),
+      onStateChange: (progress, request, flags) => {
+        paint();
+        // Reader knows a page is an article a moment after it loads.
+        if (flags & Ci.nsIWebProgressListener.STATE_STOP) win.setTimeout(paint, 700);
+      },
+      onSecurityChange: () => paint(),
     });
-    gBrowser.tabContainer.addEventListener("TabSelect", () => { paintAddress(); paintTabs(); });
-    gBrowser.tabContainer.addEventListener("TabOpen", () => win.setTimeout(paintTabs, 0));
-    gBrowser.tabContainer.addEventListener("TabClose", () => win.setTimeout(paintTabs, 0));
-    paintAddress();
-    paintTabs();
-    root.setAttribute("lima-mini-mode", state.mode);
-    pin.setAttribute("aria-pressed", String(!!state.pinned));
-    root.toggleAttribute("lima-mini-pinned", !!state.pinned);
+    gBrowser.tabContainer.addEventListener("TabSelect", () => paint());
+    paint();
     // Seen: no need to come forward later.
     win.addEventListener("activate", () => {
       const waiting = state.unseen;
       state.unseen = null;
       if (waiting) arrived(waiting);
     });
-    // A page arrived (settleAttention): where it came from, and a brief ring
-    // on its tab when it joined pages already here. The shortcuts the first time.
-    let hinted = false;
+    // A page arrived while you were away: where it came from.
     function arrived({ joined = false, app = "" } = {}) {
-      const text = arrivalHint({ app, joined, first: !hinted && bool(PREFS.hints, true) });
-      hinted = true;
+      const text = joined ? arrivalHint({ app, joined }) : arrivalHint({ app });
       if (text) showHint(text);
-      if (!joined) return;
-      const tab = strip.querySelector('.lima-mini-tab[aria-selected="true"]');
-      if (!tab) return;
-      tab.removeAttribute("data-arrived");
-      // (Read layout so the ring starts over for a second page in a row.)
-      void tab.offsetWidth;
-      tab.setAttribute("data-arrived", "");
-      win.setTimeout(() => tab.removeAttribute("data-arrived"), 1400);
     }
 
     // New tabs (target=_blank, sign-in pop-ups' follow-ups) stay here as
-    // temporary tabs; nothing is pushed into your main window on its own.
+    // cards; nothing is pushed into your main window on its own.
     wrapLinkHandler(win, (original, uri, openWindowInfo, where, flags, principal, csp) =>
       original.openURI(uri, openWindowInfo, where, flags & ~Ci.nsIBrowserDOMWindow.OPEN_EXTERNAL, principal, csp));
+    // Its own windows (a sign-in popup, Page Info) come up with it, over a
+    // full-screen app too, and keep it open while they're there.
+    const watcher = (subject, topic) => {
+      if (topic !== "domwindowopened" || state.closing) return;
+      // The opener is known as it's made; a panel before it's first shown.
+      try {
+        if (subject.opener?.top !== win) return;
+        LimaMiniPanel.prepare(subject);
+        keepFor("popup");
+      } catch {}
+    };
+    Services.ww.registerNotification(watcher);
+    win.addEventListener("unload", () => Services.ww.unregisterNotification(watcher), { once: true });
 
-    // Override: Mini Lima (opt-in) has its own address field, so ⌘L edits it
-    // and ⌘T opens a tab here; ⌘O and ⇧⌘O hand the page to a main window.
+    // Override: Mini Lima (opt-in) has its own address field and Save, so ⌘L
+    // edits it, ⌘S saves and ⌘T opens a card here; ⌘O hands the page to a
+    // main window. ⌘[ ⌘] are Firefox's own Back and Forward keys.
     win.addEventListener("keydown", event => {
-      const meta = event.metaKey && !event.ctrlKey;
-      if (meta && !event.altKey && !event.shiftKey && event.code === "KeyO") { event.preventDefault(); moveToMain(); }
-      else if (meta && !event.altKey && event.shiftKey && event.code === "KeyO") { event.preventDefault(); openHandoffMenu(handoffMore); }
-      else if (meta && !event.altKey && !event.shiftKey && event.code === "KeyL") { event.preventDefault(); editAddress(); }
-      else if (meta && !event.altKey && !event.shiftKey && event.code === "KeyT") {
+      const meta = event.metaKey && !event.ctrlKey && !event.altKey;
+      if (meta && !event.shiftKey && event.code === "KeyO") { event.preventDefault(); moveToMain(); }
+      else if (meta && !event.shiftKey && event.code === "KeyS") { event.preventDefault(); event.stopPropagation(); openSaveMenu(); }
+      else if (meta && !event.shiftKey && event.code === "KeyL") { event.preventDefault(); editAddress(); }
+      else if (meta && event.shiftKey && event.code === "Backslash") { event.preventDefault(); stack.fanOpen ? stack.closeFan() : stack.openFan(); }
+      else if (meta && !event.shiftKey && event.code === "KeyT") {
         event.preventDefault();
         gBrowser.selectedTab = gBrowser.addTrustedTab(START);
       }
       else if (matchesShortcut(event)) { event.preventDefault(); LimaMini.open(); }
     }, true);
-    // Remember the size you leave it at, per display arrangement.
+    // Remember the size you leave it at: per app for links from another
+    // app, per display arrangement otherwise.
     win.addEventListener("resize", () => {
       if (!bool(PREFS.rememberSize, true)) return;
       win.clearTimeout(win.limaMiniResize);
@@ -707,7 +833,7 @@ export const LimaMini = {
         Services.xulStore.setValue(AppConstants.BROWSER_CHROME_URL, STORE_ID, state.sizeKey, `${Math.round(win.outerWidth)}x${Math.round(win.outerHeight)}`);
       }, 400);
     });
-    win.limaMiniControls = { close, dismiss, togglePin, moveToMain, editAddress, arrived, state };
+    win.limaMiniControls = { close, dismiss, dismissCard, setMode, moveToMain, editAddress, openSaveMenu, readLater, saveToFolder, toNote, arrived, paint, state };
   },
 
   /** For the quick-search page: what to load for typed text. */
@@ -717,5 +843,12 @@ export const LimaMini = {
     if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) return value;
     if (/^[^\s]+\.[a-z]{2,}(?:[/:?#][^\s]*)?$/i.test(value)) return `https://${value}`;
     return null; // a search: the caller asks the search engine
+  },
+
+  /** The app name Rewind keeps with a page dismissed from a Mini Lima
+   * that a link from another app opened (From other apps), or null. */
+  sourceFor(win) {
+    const state = win?.limaMiniState;
+    return state?.external ? sourceName(state.app?.name) : null;
   },
 };

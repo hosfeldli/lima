@@ -259,7 +259,7 @@ run(async () => {
       if (rule.selectorText && guarded.test(rule.selectorText) && rule.style && hides(rule.style)) offenders.push(`${sheet}: ${rule.selectorText}`);
     }
   };
-  for (const name of ["lima", "sidebar-layouts", "sidebar-organize", "sidebar-appearance", "sidebar-cleanup"]) {
+  for (const name of ["lima", "sidebar-layouts", "sidebar-organize", "sidebar-appearance", "sidebar-cleanup", "mini"]) {
     const text = await (await fetch(`resource://lima/${name}.css`)).text();
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(text.replace(/@import[^;]+;/g, ""));

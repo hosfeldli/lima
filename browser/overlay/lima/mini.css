@@ -1,0 +1,246 @@
+/* Mini Lima (LimaMini, LimaMiniStack). A compact floating window in Lima's
+   own material: the sidebar grey around a rounded page, a 44-point header
+   (the app a link came from, the site's name, back/forward/reload once
+   you've navigated, Reader, Quick/Keep, Save, Open in Lima, more), pages
+   stacked as cards, a key hints line the first few times, and the page.
+   Every colour is a theme.css token, so light and dark follow Lima's. */
+
+:root[lima-mini] #zen-appcontent-navbar-wrapper,
+:root[lima-mini] #zen-appcontent-navbar-container,
+:root[lima-mini] #nav-bar,
+:root[lima-mini] #zen-sidebar-splitter,
+:root[lima-mini] #lima-dock { display: none !important; }
+/* macOS draws the close, minimize and zoom buttons where Zen's button box
+   sits, at the top of the sidebar. Mini keeps just that corner: the rest of
+   the sidebar stays hidden, and the box lands in the header's left inset. */
+:root[lima-mini] #navigator-toolbox {
+  display: flex !important; position: fixed !important; inset: 0 auto auto 0 !important; z-index: 11 !important;
+  width: 78px !important; min-width: 0 !important; max-width: none !important; height: 44px !important;
+  margin: 0 !important; padding: 0 !important; overflow: hidden !important; transform: none !important; opacity: 1 !important;
+  background: var(--lima-sidebar) !important; box-shadow: none !important; border: 0 !important;
+}
+:root[lima-mini][lima-window]:not([zen-private-window="true"]) #navigator-toolbox { background-color: var(--lima-sidebar) !important; }
+/* The same material as the sidebar: the header sits on the sidebar grey
+   and the page in its rounded frame below, as in a main window. */
+:root[lima-mini][lima-window]:not([zen-private-window="true"]) { --zen-main-browser-background: var(--lima-sidebar) !important; }
+:root[lima-mini] #navigator-toolbox::before,
+:root[lima-mini] #navigator-toolbox::after,
+:root[lima-mini] #navigator-toolbox > :not(#zen-sidebar-top-buttons),
+:root[lima-mini] #zen-sidebar-top-buttons > :not(.titlebar-buttonbox-container) { display: none !important; }
+:root[lima-mini] #zen-sidebar-top-buttons {
+  display: flex !important; align-items: center !important; height: 44px !important; min-height: 0 !important; margin: 0 !important; padding: 0 0 0 14px !important;
+  background: transparent !important; border: 0 !important;
+}
+:root[lima-mini] #zen-sidebar-top-buttons > .titlebar-buttonbox-container { display: flex !important; visibility: visible !important; margin: 0 !important; }
+:root[lima-mini] #tabbrowser-tabbox { margin: 44px 6px 6px !important; transform-origin: 50% 0; }
+/* Stacked: the cards under this one peek above its top edge. */
+:root[lima-mini][lima-mini-stacked] #tabbrowser-tabbox { margin-top: 62px !important; }
+/* The key hints line takes a row under the page. */
+:root[lima-mini][lima-mini-keys] #tabbrowser-tabbox { margin-bottom: 28px !important; }
+
+/* MARK: Header */
+#lima-mini-bar {
+  position: fixed; inset: 0 0 auto 0; z-index: 10; display: flex; align-items: center; gap: 6px;
+  height: 44px; padding: 0 8px 0 78px; -moz-window-dragging: drag; container: lima-mini-bar / inline-size;
+  background: var(--lima-sidebar); color: var(--lima-fg); font: var(--lima-text-label)/1.2 var(--lima-font);
+}
+#lima-mini-bar button { -moz-window-dragging: no-drag; }
+.lima-mini-nav, .lima-mini-actions { display: flex; align-items: center; gap: 2px; flex: none; }
+.lima-mini-nav[hidden] { display: none; }
+.lima-mini-actions { margin-inline-start: auto; gap: 4px; }
+/* Buttons: the sidebar's 28-point icon buttons and its states. */
+.lima-mini-icon {
+  appearance: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--lima-radius);
+  background: transparent; color: var(--lima-secondary); cursor: default;
+  transition: background-color var(--lima-motion-open) var(--lima-ease), color var(--lima-motion-open) var(--lima-ease);
+}
+.lima-mini-icon:hover:not(:disabled) { background: var(--lima-state-hover); color: var(--lima-fg); }
+.lima-mini-icon:active:not(:disabled) { background: var(--lima-state-pressed); }
+.lima-mini-icon:disabled { opacity: var(--lima-state-disabled); }
+.lima-mini-icon[aria-pressed="true"] { background: var(--lima-state-selected); color: var(--lima-state-selected-ink); }
+.lima-mini-glyph { display: block; width: 16px; height: 16px; flex: none; background: currentColor; mask: center / contain no-repeat; }
+.lima-mini-icon[data-flip] .lima-mini-glyph { transform: scaleX(-1); }
+
+/* Where the link came from: a quiet chip, "Slack". */
+.lima-mini-source {
+  flex: none; max-width: 120px; height: 22px; padding: 0 8px; border-radius: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  display: inline flex; align-items: center; background: var(--lima-state-hover); color: var(--lima-secondary);
+  font: 600 var(--lima-text-meta)/22px var(--lima-font); -moz-window-dragging: drag;
+}
+.lima-mini-source[hidden] { display: none; }
+
+/* The site: its name, bold; the whole address in a field on click or ⌘L. */
+.lima-mini-address {
+  flex: 1 1 auto; min-width: 80px; max-width: 360px; display: flex; align-items: center; gap: 4px; height: 30px; padding: 0 10px 0 3px;
+  border-radius: var(--lima-radius); background: transparent; -moz-window-dragging: no-drag;
+  transition: background-color var(--lima-motion-open) var(--lima-ease), box-shadow var(--lima-motion-open) var(--lima-ease);
+}
+.lima-mini-address:hover { background: var(--lima-state-hover); }
+.lima-mini-address[data-editing] { max-width: none; background: var(--lima-bg); box-shadow: 0 0 0 1px var(--lima-hairline), var(--lima-focus-ring); }
+.lima-mini-identity { appearance: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--lima-muted); flex: none; }
+.lima-mini-identity:hover { background: var(--lima-state-hover); color: var(--lima-fg); }
+.lima-mini-identity[data-kind="insecure"] { color: var(--lima-error); }
+.lima-mini-identity .lima-mini-glyph { width: 13px; height: 13px; }
+.lima-mini-shown { display: flex; align-items: baseline; min-width: 0; flex: 1; cursor: text; white-space: nowrap; overflow: hidden; }
+.lima-mini-site { font-weight: 600; color: var(--lima-fg); overflow: hidden; text-overflow: ellipsis; }
+.lima-mini-shown[hidden], .lima-mini-field[hidden] { display: none; }
+.lima-mini-field { flex: 1; min-width: 0; height: 26px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; outline: none; caret-color: var(--lima-accent); }
+
+/* Quick or Kept, always visible. Kept glows a desaturated lime: Lima is
+   holding it open for you. */
+.lima-mini-mode {
+  display: flex; flex: none; height: 28px; padding: 2px; gap: 2px; border-radius: var(--lima-radius); background: var(--lima-state-hover);
+}
+.lima-mini-mode > button {
+  appearance: none; display: flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--lima-secondary); font: 600 var(--lima-text-meta)/1 var(--lima-font); cursor: default;
+  transition: background-color var(--lima-motion-open) var(--lima-ease), color var(--lima-motion-open) var(--lima-ease), box-shadow var(--lima-motion-open) var(--lima-ease);
+}
+.lima-mini-mode > button .lima-mini-glyph { width: 13px; height: 13px; }
+.lima-mini-mode > button:hover:not([aria-pressed="true"]) { color: var(--lima-fg); }
+.lima-mini-mode-quick[aria-pressed="true"] { background: var(--lima-bg); color: var(--lima-fg); box-shadow: 0 0 0 1px var(--lima-hairline); }
+.lima-mini-mode-keep[aria-pressed="true"] {
+  background: color-mix(in oklch, var(--lima-signal) 22%, var(--lima-bg));
+  color: var(--lima-signal-ink);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--lima-signal) 45%, transparent), 0 0 10px color-mix(in oklch, var(--lima-signal) 30%, transparent);
+}
+
+/* Save: a quiet button with its menu. */
+.lima-mini-save {
+  appearance: none; display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px 0 7px; border: 0; border-radius: var(--lima-radius);
+  background: transparent; color: var(--lima-secondary); font: 600 var(--lima-text-meta)/1 var(--lima-font); cursor: default;
+  transition: background-color var(--lima-motion-open) var(--lima-ease), color var(--lima-motion-open) var(--lima-ease);
+}
+.lima-mini-save:hover:not(:disabled) { background: var(--lima-state-hover); color: var(--lima-fg); }
+.lima-mini-save:disabled { opacity: var(--lima-state-disabled); }
+.lima-mini-save .lima-mini-glyph { width: 15px; height: 15px; }
+
+/* Open in Lima: outlined, the way out to your main window. */
+.lima-mini-handoff {
+  appearance: none; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px 0 9px; border: 0; border-radius: var(--lima-radius);
+  background: transparent; color: var(--lima-fg); box-shadow: inset 0 0 0 1.5px var(--lima-fg);
+  font: 600 var(--lima-text-meta)/1 var(--lima-font); white-space: nowrap; cursor: default;
+  transition: background-color var(--lima-motion-open) var(--lima-ease);
+}
+.lima-mini-handoff .lima-mini-glyph { width: 14px; height: 14px; }
+.lima-mini-handoff:hover:not(:disabled) { background: var(--lima-state-hover); }
+.lima-mini-handoff:active:not(:disabled) { background: var(--lima-state-pressed); }
+.lima-mini-handoff:disabled { opacity: var(--lima-state-disabled); }
+#lima-mini-bar :focus-visible, #lima-mini-fan :focus-visible, #lima-mini-stack :focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
+
+/* A narrow Mini Lima keeps the site readable: labels go, icons stay. */
+@container lima-mini-bar (max-width: 700px) {
+  .lima-mini-save-label { display: none; }
+  .lima-mini-save { padding: 0 7px; }
+}
+@container lima-mini-bar (max-width: 600px) {
+  .lima-mini-handoff-label, .lima-mini-mode-quick, .lima-mini-mode-label { display: none; }
+  .lima-mini-handoff { padding: 0 7px; }
+  .lima-mini-mode > button { padding: 0 6px; }
+  .lima-mini-actions > .lima-mini-icon[data-wide] { display: none; }
+  .lima-mini-source { max-width: 70px; }
+}
+
+/* MARK: Stacked cards. The card under this one peeks above it, with "+1". */
+#lima-mini-stack { position: fixed; top: 44px; inset-inline: 6px; z-index: 9; height: 18px; pointer-events: none; }
+#lima-mini-stack[hidden] { display: none; }
+.lima-mini-peek {
+  position: absolute; box-sizing: border-box; border-radius: 10px 10px 0 0; background: var(--lima-bg);
+  box-shadow: 0 0 0 1px var(--lima-hairline); pointer-events: auto;
+}
+.lima-mini-peek[data-depth="2"] { inset: 0 24px auto; height: 18px; opacity: .55; }
+.lima-mini-peek[data-depth="2"][hidden] { display: none; }
+#lima-mini-stack:not([data-peeks="2"]) .lima-mini-peek[data-depth="1"] { top: 0; height: 18px; }
+button.lima-mini-peek {
+  appearance: none; inset: 4px 12px auto; height: 14px; display: flex; align-items: center; gap: 6px; margin: 0; padding: 0 8px; border: 0;
+  color: var(--lima-muted); font: 500 10px/14px var(--lima-font); cursor: default; overflow: hidden;
+  transition: background-color var(--lima-motion-open) var(--lima-ease), transform var(--lima-motion-open) var(--lima-ease);
+}
+button.lima-mini-peek:hover { background: var(--lima-surface); color: var(--lima-fg); transform: translateY(-2px); }
+.lima-mini-peek-icon { width: 10px; height: 10px; flex: none; background: center / contain no-repeat; border-radius: 2px; }
+.lima-mini-peek-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }
+.lima-mini-peek-count {
+  flex: none; padding: 0 6px; border-radius: 7px; background: var(--lima-state-hover); color: var(--lima-fg);
+  font: 700 10px/14px var(--lima-font); font-variant-numeric: tabular-nums;
+}
+/* A page just slid in on top: the count pulses lime once. */
+.lima-mini-peek-count[data-pulse] { animation: lima-mini-pulse 1.3s var(--lima-ease) both; }
+@keyframes lima-mini-pulse {
+  0% { background: var(--lima-state-hover); }
+  20% { background: var(--lima-signal-fill); color: var(--lima-signal-ink); box-shadow: 0 0 0 2px color-mix(in srgb, var(--lima-signal) 60%, transparent); }
+  100% { background: var(--lima-state-hover); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lima-mini-peek-count[data-pulse] { animation: none; background: var(--lima-signal-fill); color: var(--lima-signal-ink); }
+  button.lima-mini-peek:hover { transform: none; }
+}
+
+/* Fanned out: every card over the page, to pick or close one. */
+#lima-mini-fan {
+  position: fixed; inset: 44px 0 0; z-index: 12; display: grid; place-items: center; overflow: auto;
+  background: color-mix(in srgb, var(--lima-sidebar) 88%, transparent); backdrop-filter: blur(14px);
+}
+#lima-mini-fan[hidden] { display: none; }
+.lima-mini-fan-title { position: absolute; top: 14px; inset-inline: 0; margin: 0; text-align: center; color: var(--lima-muted); font: 600 var(--lima-text-meta)/1 var(--lima-font); }
+.lima-mini-fan-cards { position: relative; width: 100%; height: 100%; }
+.lima-mini-card {
+  position: absolute; left: calc(50% - 110px); top: calc(50% - 85px); width: 220px; height: 170px; box-sizing: border-box;
+  display: grid; grid-template-rows: 1fr auto; overflow: hidden; border-radius: var(--lima-radius-sheet);
+  background: var(--lima-bg); box-shadow: var(--lima-sheet-shadow), 0 0 0 1px var(--lima-hairline); color: var(--lima-fg);
+  translate: var(--x) var(--y); rotate: var(--r); cursor: default;
+  transition: translate 180ms var(--lima-ease), rotate 180ms var(--lima-ease), box-shadow var(--lima-motion-open) var(--lima-ease);
+}
+.lima-mini-card:hover, .lima-mini-card:focus-visible { rotate: 0deg; translate: var(--x) calc(var(--y) - 6px); z-index: 1; }
+.lima-mini-card[aria-selected="true"] { box-shadow: var(--lima-sheet-shadow), 0 0 0 2px color-mix(in srgb, var(--lima-signal) 70%, transparent); }
+.lima-mini-card-picture { display: grid; place-items: center; overflow: hidden; background: var(--lima-surface); }
+.lima-mini-card-picture > img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.lima-mini-card-picture > img.lima-mini-card-icon { width: 32px; height: 32px; object-fit: contain; }
+.lima-mini-card-picture > .lima-mini-glyph { width: 28px; height: 28px; color: var(--lima-muted); }
+.lima-mini-card-text { display: grid; gap: 1px; padding: 7px 10px 8px; min-width: 0; font: var(--lima-text-meta)/1.3 var(--lima-font); }
+.lima-mini-card-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lima-mini-card-text > span { color: var(--lima-muted); }
+.lima-mini-card-close {
+  appearance: none; position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0;
+  border-radius: 11px; background: var(--lima-bg); color: var(--lima-secondary); box-shadow: 0 0 0 1px var(--lima-hairline); opacity: 0;
+  transition: opacity var(--lima-motion-open) var(--lima-ease);
+}
+.lima-mini-card:is(:hover, :focus-within) .lima-mini-card-close { opacity: 1; }
+.lima-mini-card-close .lima-mini-glyph { width: 10px; height: 10px; }
+@media (prefers-reduced-motion: reduce) {
+  .lima-mini-card { transition: none; }
+  .lima-mini-card:hover, .lima-mini-card:focus-visible { translate: var(--x) var(--y); }
+}
+
+/* MARK: Notes. A short one at the bottom (why it stayed open, where a page
+   came from): a toast's sheet, centred. */
+#lima-mini-hint {
+  position: fixed; bottom: 16px; left: 50%; z-index: 12; transform: translateX(-50%); max-width: min(520px, calc(100vw - 40px)); padding: 7px 12px; border-radius: var(--lima-radius-sheet);
+  background: var(--lima-bg); color: var(--lima-fg); box-shadow: var(--lima-sheet-shadow); border: 1px solid var(--lima-hairline);
+  font: 500 var(--lima-text-meta)/1.3 var(--lima-font); pointer-events: none; animation: lima-mini-hint 2.6s var(--lima-ease) both;
+}
+:root[lima-mini-keys] #lima-mini-hint { bottom: 38px; }
+#lima-mini-hint[hidden] { display: none; }
+@keyframes lima-mini-hint { 0% { opacity: 0; transform: translate(-50%, 6px); } 8%, 85% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #lima-mini-hint { animation: none; } }
+/* The keys, the first few times: one quiet line under the page. */
+#lima-mini-keys {
+  position: fixed; bottom: 4px; inset-inline: 6px; z-index: 9; height: 20px; display: flex; align-items: center; justify-content: center; gap: 14px;
+  color: var(--lima-muted); font: 500 11px/20px var(--lima-font); white-space: nowrap; overflow: hidden;
+}
+#lima-mini-keys[hidden] { display: none; }
+#lima-mini-keys kbd { font: 600 11px/1 var(--lima-font); color: var(--lima-secondary); }
+/* Toasts and cards (Read Later's Undo, Append to Note's picker) sit at the
+   bottom right of Mini Lima, as they sit at the bottom of the sidebar. */
+:root[lima-mini] #lima-dock-float.lima-mini-dock {
+  position: fixed; inset: auto 14px 14px auto; width: min(320px, calc(100vw - 28px)); z-index: 13;
+}
+:root[lima-mini][lima-mini-keys] #lima-dock-float.lima-mini-dock { bottom: 32px; }
+
+/* MARK: Open in Lima. The card's picture flies into the sidebar row. */
+.lima-mini-flyer {
+  position: fixed; z-index: 2147483000; pointer-events: none; box-sizing: border-box; transform-origin: 50% 50%;
+  border-radius: 12px; background: var(--lima-bg) center top / cover no-repeat; box-shadow: var(--lima-sheet-shadow), 0 0 0 1px var(--lima-hairline);
+}
+
+/* Censor Mode blurs Mini Lima's chrome too. */
+:root[lima-censor] :is(#lima-mini-stack, #lima-mini-fan, #lima-mini-keys) { filter: blur(7px) !important; pointer-events: none !important; user-select: none !important; }
