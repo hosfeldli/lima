@@ -93,7 +93,8 @@ public final class Runtime: @unchecked Sendable {
     /// Notes you chose to show in Spotlight (Spotlight.swift).
     lazy var spotlightNotes = SpotlightNotes(store: store)
     /// The Notebook's CRDT journal, and sync between Macs (off until you turn it on).
-    lazy var notebookSync = NotebookSync(store: store, folder: NotebookSync.defaultFolder())
+    lazy var notebookSync = NotebookSync(store: store, folder: NotebookSync.defaultFolder(),
+                                         journal: paths.data.appendingPathComponent("sync-journal", isDirectory: true))
     /// Items shared to Lima from other apps, waiting for the Notebook (ShareInbox.swift).
     lazy var shareInbox = ShareInbox(directory: ShareInbox.defaultDirectory(paths))
     /// Browsing Rewind's records and thumbnails.

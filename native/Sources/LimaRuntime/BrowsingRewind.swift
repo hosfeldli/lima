@@ -89,6 +89,7 @@ actor BrowsingTimeline {
 
     private func read() async throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        JournaledFile.recover(folder: directory)
         if let saved = try await store.meta(Self.budgetKey), let value = Int(saved) { budget = value }
         if let saved = try await store.meta(Self.retentionKey), let value = Int(saved), Self.retentionChoices.contains(value) { retentionDays = value }
         let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
@@ -318,7 +319,7 @@ actor BrowsingTimeline {
         guard Self.validKey(key), budget > 0 else { return }
         let sealed = try await store.seal(bytes, label: "rewind/\(key)")
         let url = file(key)
-        try sealed.write(to: url, options: [.atomic])
+        try JournaledFile.write(sealed, to: url)
         let date = Date(timeIntervalSince1970: at / 1000)
         try? FileManager.default.setAttributes([.modificationDate: date, .posixPermissions: 0o600], ofItemAtPath: url.path)
         files[key] = (sealed.count, at)
