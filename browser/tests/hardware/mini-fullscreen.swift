@@ -56,7 +56,9 @@ func windows(of pid: Int32) {
     let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
     func describe(_ info: [String: Any]) -> [String: Any] {
         let bounds = info[kCGWindowBounds as String] as? [String: Any] ?? [:]
-        return ["pid": info[kCGWindowOwnerPID as String] as? Int32 ?? 0, "layer": info[kCGWindowLayer as String] as? Int ?? 0,
+        // Its place front to back on this Space (0 is frontmost).
+        let index = list.firstIndex { ($0[kCGWindowNumber as String] as? Int) == (info[kCGWindowNumber as String] as? Int) } ?? -1
+        return ["index": index, "pid": info[kCGWindowOwnerPID as String] as? Int32 ?? 0, "layer": info[kCGWindowLayer as String] as? Int ?? 0,
                 "x": bounds["X"] ?? 0, "y": bounds["Y"] ?? 0, "width": bounds["Width"] ?? 0, "height": bounds["Height"] ?? 0,
                 "alpha": info[kCGWindowAlpha as String] as? Double ?? 1]
     }
