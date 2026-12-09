@@ -67,7 +67,9 @@ public struct Note: Codable, Equatable, Sendable {
 
     /// Plain text used for search indexing.
     public var searchableText: String {
-        ([markdown] + blocks.map(\.content)).joined(separator: "\n")
+        // The words people see: a typed table's line, a mention's address
+        // and block ids aren't (NoteStructure.searchText).
+        ([NoteStructure.searchText(markdown)] + blocks.map(\.content)).joined(separator: "\n")
     }
 }
 
