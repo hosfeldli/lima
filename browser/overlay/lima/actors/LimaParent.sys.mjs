@@ -553,7 +553,12 @@ export class LimaParent extends JSWindowActorParent {
         if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open Lima Settings → Privacy & Security.");
         const { LimaAdBlock } = ChromeUtils.importESModule("resource://lima/LimaAdBlock.sys.mjs");
         const change = payload && typeof payload === "object" ? payload : {};
-        return Object.keys(change).length ? LimaAdBlock.update(change) : LimaAdBlock.status();
+        if (change.open) {
+          const url = LimaAdBlock.dashboardURL();
+          if (url) win.gBrowser.selectedTab = win.gBrowser.addTrustedTab(url);
+          return LimaAdBlock.status();
+        }
+        return typeof change.enabled === "boolean" ? LimaAdBlock.update({ enabled: change.enabled }) : LimaAdBlock.status();
       }
       // Settings → Data & Backup: what each kind of data holds, and deleting
       // one kind (the browser's own caches here; the runtime's in data.*).
@@ -814,9 +819,14 @@ export class LimaParent extends JSWindowActorParent {
       case "automationPreview":
       case "automationCommands":
       case "automationFolders":
-      case "automationShortcut": {
+      case "automationShortcut":
+      case "teachStart":
+      case "teachDraft": {
         if (!/^about:lima\?view=automations(&|$)/.test(browser?.currentURI?.spec ?? "")) throw new Error("Use Automations (Lima Search → Automations).");
         const { LimaAutomations } = ChromeUtils.importESModule("resource://lima/LimaAutomations.sys.mjs");
+        // Teach Lima: start in this window; the editor takes what you taught once.
+        if (kind === "teachStart") { LimaAutomations.startTeaching(win); return true; }
+        if (kind === "teachDraft") return LimaAutomations.takeTaughtDraft();
         if (kind === "automationFolders") {
           return [...new Set([...(win.gBrowser.tabGroups ?? [])].filter(group => group.isZenFolder && group.label).map(group => String(group.label)))].sort();
         }

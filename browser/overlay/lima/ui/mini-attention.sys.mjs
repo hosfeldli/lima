@@ -2,11 +2,12 @@
  * it from someone who's working in another app.
  *
  * Mini Lima opens because you asked (a link you clicked in another app, its
- * shortcut, ⌘K), so it comes to the front with the keyboard on it. macOS
- * doesn't always let it: when another app is still in front (the link came
- * from a background app, or you'd already moved on), Lima bounces its Dock
- * icon once instead, and Mini Lima comes forward the moment you switch to
- * Lima. Inside it, a page that joins one already open gets a brief accent
+ * shortcut, ⌘K), so it comes to the front with the keyboard on it: for a
+ * link from another app, Lima makes itself the active app (LimaMini
+ * activateLima), asking twice if macOS hands focus back to the app you
+ * clicked in. Only if macOS still keeps another app in front does Lima
+ * bounce its Dock icon once instead, and Mini Lima comes forward the moment
+ * you switch to Lima. Inside it, a page that joins one already open gets a brief accent
  * ring on its tab and a short note saying where it came from. Pure, so it's
  * tested in Node. */
 

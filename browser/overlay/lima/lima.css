@@ -544,6 +544,15 @@
 }
 .lima-sound-mode { margin: 2px 0 0 20px; font-size: 11px; color: var(--lima-ink-2); }
 .lima-sound-mode[hidden] { display: none; }
+.lima-sound-allow { appearance: none; margin-inline-start: 6px; padding: 0; border: 0; background: none; color: var(--lima-accent); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: default; }
+.lima-sound-allow[hidden] { display: none; }
+.lima-sound-listen { display: flex; align-items: center; gap: 7px; margin: 8px 2px 0; padding-top: 8px; border-top: 1px solid var(--lima-hairline); font-size: 12px; color: var(--lima-ink-2); }
+.lima-sound-listen-box { margin: 0; accent-color: var(--lima-accent); }
+/* The part of the song the notes hear (LimaMusicNotes, live): the source
+   icon leans in during a build and settles in a break. */
+#lima-music[data-personality="full"][data-part="build"] .lima-music-sources > :first-child > :first-child { transform: scale(1.06); transition: transform 1.2s var(--lima-ease); }
+#lima-music[data-personality="full"][data-part="break"] .lima-music-sources > :first-child > :first-child { opacity: .78; transition: opacity .6s var(--lima-ease); }
+@media (prefers-reduced-motion: reduce) { #lima-music[data-part] .lima-music-sources > :first-child > :first-child { transform: none !important; } }
 @media (prefers-reduced-motion: reduce) {
   #lima-music[data-personality="full"] .lima-music-source[data-playing]::before {
     content: "♪"; position: absolute; left: 50%; top: 2px; font: 600 9px/1 system-ui; color: var(--lima-ink-2); pointer-events: none;
@@ -1089,7 +1098,7 @@
   position: absolute;
   top: 0;
   left: 0;
-  width: 300px;
+  width: 340px;
   box-sizing: border-box;
   padding: 14px 16px 12px;
   border-radius: var(--lima-panel-radius);
@@ -1122,6 +1131,19 @@
 .lima-tour-card button:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
 .lima-tour-card .lima-tour-next { background: var(--lima-accent); border-color: var(--lima-accent); color: var(--lima-accent-contrast); }
 .lima-tour-card .lima-tour-next:hover { background: var(--lima-accent-hover); }
+.lima-tour-card .lima-tour-try { background: var(--lima-accent); border-color: var(--lima-accent); color: var(--lima-accent-contrast); }
+.lima-tour-card .lima-tour-try:hover { background: var(--lima-accent-hover); }
+/* With Try It showing, Next steps back to a plain button. */
+.lima-tour-card:has(.lima-tour-try:not([hidden])):not([data-done]) .lima-tour-next { background: transparent; border-color: var(--lima-hairline); color: var(--lima-fg); }
+.lima-tour-check { margin-inline-start: auto; margin-inline-end: 6px; color: var(--lima-signal-ink); font-size: 11px; font-weight: 650; }
+.lima-tour-check:empty { display: none; }
+.lima-tour-check::before { content: "✓ "; }
+.lima-tour-card[data-done] { box-shadow: var(--lima-sheet-shadow), inset 0 0 0 1.5px color-mix(in srgb, var(--lima-signal) 45%, transparent); }
+.lima-tour-dots { display: flex; align-items: center; gap: 4px; margin: 0 auto 0 0; padding: 0; list-style: none; }
+.lima-tour-dots li { width: 5px; height: 5px; border-radius: 50%; background: var(--lima-hairline); transition: background-color var(--lima-motion-open, 160ms) var(--lima-ease, ease), transform var(--lima-motion-open, 160ms) var(--lima-ease, ease); }
+.lima-tour-dots li[data-done] { background: var(--lima-signal); }
+.lima-tour-dots li[data-current] { transform: scale(1.5); background: var(--lima-fg); }
+.lima-tour-dots li[data-current][data-done] { background: var(--lima-signal-ink); }
 .lima-tour-card .lima-tour-skip { height: 20px; padding: 0 6px; border: 0; color: var(--lima-muted); font-size: 11px; }
 
 /* Menu icons (icons/menu) take their item's text colour, so they match the
@@ -1476,10 +1498,20 @@
    button), with where-to in its split. */
 .lima-mini-split { display: flex; margin-inline: 4px; }
 .lima-mini-handoff, .lima-mini-handoff-more {
-  appearance: none; height: 28px; border: 0; background: var(--lima-accent); color: var(--lima-accent-contrast);
+  appearance: none; height: 30px; border: 0; background: var(--lima-accent); color: var(--lima-accent-contrast);
   font: 600 var(--lima-text-meta)/1 var(--lima-font); cursor: default; transition: background-color var(--lima-motion-open) var(--lima-ease);
 }
-.lima-mini-handoff { padding: 0 11px 0 12px; border-radius: var(--lima-radius) 0 0 var(--lima-radius); }
+.lima-mini-handoff { display: flex; align-items: center; gap: 6px; padding: 0 11px 0 12px; border-radius: var(--lima-radius) 0 0 var(--lima-radius); white-space: nowrap; }
+.lima-mini-handoff > .lima-mini-glyph { display: none; width: 15px; height: 15px; }
+/* A narrow Mini Lima keeps the address readable: Open in Lima becomes
+   Lima's mark, and Share moves into More. */
+#lima-mini-bar { container: lima-mini-bar / inline-size; }
+@container lima-mini-bar (max-width: 600px) {
+  .lima-mini-handoff { padding: 0 8px 0 9px; }
+  .lima-mini-handoff > .lima-mini-glyph { display: block; }
+  .lima-mini-handoff-label { display: none; }
+  .lima-mini-actions > .lima-mini-icon[data-wide] { display: none; }
+}
 .lima-mini-handoff-more { display: grid; place-items: center; width: 24px; padding: 0; border-radius: 0 var(--lima-radius) var(--lima-radius) 0; box-shadow: inset 1px 0 0 color-mix(in srgb, var(--lima-accent-contrast) 22%, transparent); }
 .lima-mini-handoff-more .lima-mini-glyph { width: 11px; height: 11px; transform: rotate(90deg); }
 .lima-mini-handoff:hover:not(:disabled), .lima-mini-handoff-more:hover:not(:disabled) { background: var(--lima-accent-hover); }
@@ -1988,10 +2020,8 @@
 :root[lima-locked] #lima-lock button:active:not(:disabled) { transform: scale(.97); }
 :root[lima-locked] #lima-lock button:disabled { opacity: var(--lima-state-disabled, .4); }
 :root[lima-locked] #lima-lock button[hidden] { display: none; }
-:root[lima-locked] #lima-lock .lima-lock-touch { background: var(--lima-accent); color: var(--lima-accent-contrast); }
-:root[lima-locked] #lima-lock .lima-lock-touch:hover:not(:disabled) { background: var(--lima-accent-hover); }
-:root[lima-locked] #lima-lock :is(.lima-lock-mac, .lima-lock-pin-instead) { color: var(--lima-secondary); font-weight: 500; }
-:root[lima-locked] #lima-lock :is(.lima-lock-mac, .lima-lock-pin-instead):hover { background: var(--lima-state-hover); color: var(--lima-fg); }
+:root[lima-locked] #lima-lock .lima-lock-pin-instead { color: var(--lima-secondary); font-weight: 500; }
+:root[lima-locked] #lima-lock .lima-lock-pin-instead:hover { background: var(--lima-state-hover); color: var(--lima-fg); }
 :root[lima-locked] #lima-lock .lima-lock-message { min-block-size: 1.45em; margin: 0; color: var(--lima-error); font-size: var(--lima-text-meta, 12px); }
 :root[lima-locked] #lima-lock .lima-lock-message:empty { min-block-size: 0; }
 @media (prefers-reduced-motion: reduce) { :root[lima-locked] #lima-lock * { transition: none !important; } }
@@ -2057,6 +2087,41 @@
 :root[lima-window] #lima-censor-shield .lima-action-buttons button.primary { margin-block-start: 0; }
 :root[lima-window] #lima-censor-shield .lima-censor-other { background: transparent; color: var(--lima-secondary); font-weight: 500; }
 :root[lima-window] #lima-censor-shield .lima-censor-other:hover { background: var(--lima-state-hover); color: var(--lima-fg); }
+
+/* The other way to unlock (App Lock and Censor Mode, ui/pin-entry
+   unlockOption): a quiet "or" rule under the dots, then a full-width
+   button with a fingerprint (Touch ID) or a key (Mac password). While
+   macOS's prompt is up, the fingerprint breathes in the signal colour. */
+:root[lima-window] .lima-unlock-or {
+  display: flex; align-items: center; gap: 10px; inline-size: 100%; margin-block: 6px 0;
+  color: var(--lima-muted); font-size: var(--lima-text-meta); font-weight: 500;
+}
+:root[lima-window] .lima-unlock-or::before, :root[lima-window] .lima-unlock-or::after { content: ""; flex: 1; block-size: 1px; background: var(--lima-hairline); }
+:root[lima-window] .lima-unlock-or[hidden] { display: none; }
+:root[lima-window] :is(#lima-lock, #lima-censor-shield) button.lima-unlock-alt {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; inline-size: 100%; block-size: 34px;
+  background: var(--lima-state-hover); color: var(--lima-fg); font-weight: 600;
+}
+:root[lima-window] :is(#lima-lock, #lima-censor-shield) button.lima-unlock-alt:hover:not(:disabled) { background: var(--lima-state-pressed); }
+:root[lima-window] :is(#lima-lock, #lima-censor-shield) button.lima-unlock-alt.primary { background: var(--lima-accent); color: var(--lima-accent-contrast); }
+:root[lima-window] .lima-unlock-alt-glyph {
+  inline-size: 18px; block-size: 18px; flex: none; background: currentColor;
+  mask: url("resource://lima-ui/icons/fingerprint.svg") center / contain no-repeat;
+}
+:root[lima-window] .lima-unlock-alt[data-kind="password"] .lima-unlock-alt-glyph { mask-image: url("resource://lima-ui/icons/key.svg"); inline-size: 16px; }
+:root[lima-window] .lima-unlock-alt[data-asking] .lima-unlock-alt-glyph { color: var(--lima-signal); animation: lima-unlock-breathe 1.4s var(--lima-ease) infinite alternate; }
+@keyframes lima-unlock-breathe { from { opacity: .45; } to { opacity: 1; } }
+/* App Lock, Touch ID first: one large fingerprint in a ring, a note under it. */
+:root[lima-locked] #lima-lock .lima-lock-touch-pane { gap: 8px; margin-block: 12px 2px; }
+:root[lima-locked] #lima-lock button.lima-lock-touch {
+  display: grid; place-items: center; inline-size: 64px; block-size: 64px; padding: 0; border-radius: 50%;
+  background: var(--lima-signal-fill); color: var(--lima-signal-ink);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--lima-signal) 45%, transparent);
+}
+:root[lima-locked] #lima-lock button.lima-lock-touch:hover:not(:disabled) { background: color-mix(in srgb, var(--lima-signal) 26%, transparent); }
+:root[lima-locked] #lima-lock .lima-lock-print { inline-size: 34px; block-size: 34px; background: currentColor; mask: url("resource://lima-ui/icons/fingerprint.svg") center / contain no-repeat; }
+:root[lima-locked] #lima-lock[data-asking] .lima-lock-print { animation: lima-unlock-breathe 1.4s var(--lima-ease) infinite alternate; }
+:root[lima-locked] #lima-lock .lima-lock-touch-note { margin: 0; color: var(--lima-secondary); font-size: var(--lima-text-meta); }
 
 /* Reduce Motion, across Lima's chrome: nothing travels, spins, scales or
    bounces. Colour and opacity changes stay, so things still fade in and out.
@@ -2131,3 +2196,25 @@
 }
 .lima-shortcut-item > button:is(:hover, [aria-expanded="true"]) { background: var(--lima-hover); }
 .lima-shortcut-item .lima-glyph { width: 15px; height: 15px; background: currentColor; mask-size: contain; mask-repeat: no-repeat; mask-position: center; }
+
+/* MARK: Teach Lima (LimaAutomations): while you show Lima what to do, a
+   small bar at the top of the window says so, counts the steps and has
+   Done and Cancel. The dot glows in the signal colour. */
+#lima-teach-bar {
+  position: fixed; top: 8px; left: 50%; z-index: 40; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; border-radius: 999px;
+  background: var(--lima-bg); color: var(--lima-fg); border: 1px solid var(--lima-hairline); box-shadow: var(--lima-sheet-shadow);
+  font: 500 var(--lima-text-meta)/1.2 var(--lima-font); -moz-window-dragging: no-drag;
+}
+#lima-teach-bar strong { font-weight: 650; }
+.lima-teach-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--lima-signal); box-shadow: 0 0 0 3px var(--lima-signal-fill); animation: lima-unlock-breathe 1.2s var(--lima-ease) infinite alternate; }
+.lima-teach-count { color: var(--lima-secondary); }
+#lima-teach-bar button {
+  appearance: none; height: 26px; padding: 0 12px; border: 0; border-radius: 999px; font: 600 var(--lima-text-meta)/1 var(--lima-font);
+  background: var(--lima-state-hover); color: var(--lima-fg);
+}
+#lima-teach-bar button:hover:not(:disabled) { background: var(--lima-state-pressed); }
+#lima-teach-bar .lima-teach-done { background: var(--lima-accent); color: var(--lima-accent-contrast); }
+#lima-teach-bar .lima-teach-done:hover:not(:disabled) { background: var(--lima-accent-hover); }
+#lima-teach-bar button:disabled { opacity: var(--lima-state-disabled); }
+@media (prefers-reduced-motion: reduce) { .lima-teach-dot { animation: none; } }

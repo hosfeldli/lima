@@ -331,13 +331,15 @@ enum MediaControl {
             let forward = await MainActor.run { spotify.isActive || NSWorkspace.shared.frontmostApplication == spotify }
             if forward {
                 await MainActor.run {
-                    _ = spotify.hide()
-                    // Hiding hands activation back to the app before; ask for
-                    // it as well in case macOS picked another one.
+                    // Spotify is the active app now, so it can hand activation
+                    // straight to the app you were in (macOS 14's cooperative
+                    // activation ignores a plain activate() from the runtime,
+                    // and hiding alone let macOS pick Finder: the desktop).
                     if let previous, previous != spotify.processIdentifier,
-                       let app = NSRunningApplication(processIdentifier: previous), !app.isActive {
-                        app.activate()
+                       let app = NSRunningApplication(processIdentifier: previous) {
+                        _ = app.activate(from: spotify, options: [])
                     }
+                    _ = spotify.hide()
                 }
                 return
             }

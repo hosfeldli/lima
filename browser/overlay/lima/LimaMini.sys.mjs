@@ -24,6 +24,7 @@ import { arrivalCue, arrivalHint } from "resource://lima/ui/mini-attention.sys.m
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
+  LimaFocusGuard: "resource://lima/LimaFocusGuard.sys.mjs",
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
@@ -149,27 +150,51 @@ function openWindow(opener, url, { width, height, left, top, pinned, principal }
  * the box (mini.js focuses it), and on a site the page takes keys. It only
  * ever opens because you asked (a link you clicked in another app, its
  * shortcut, ⌘K), so this never takes focus from someone who didn't. */
-export function bringToFront(win) {
+export function bringToFront(win, { activate = false } = {}) {
   if (!win || win.closed) return;
+  // A link clicked in another app: Lima itself comes forward (Gecko's
+  // focus() only orders the window front within Lima, so without this
+  // Mini Lima opened behind the app you clicked in).
+  if (activate) {
+    // You sent this link to Lima: it may come forward (LimaFocusGuard holds
+    // focus back from other moments, and the command line's permit may
+    // have run out while Mini Lima opened).
+    lazy.LimaFocusGuard.permit();
+    activateLima();
+  }
   try { win.focus(); } catch {}
   try { win.gBrowser?.selectedBrowser?.focus(); } catch {}
+}
+
+/** Makes Lima the active app, as clicking its Dock icon would. Only for
+ * something you just asked for (a link you clicked, Mini Lima's shortcut). */
+export function activateLima() {
+  try { Cc["@mozilla.org/widget/macdocksupport;1"].getService(Ci.nsIMacDockSupport).activateApplication(true); } catch {}
 }
 
 /** A moment after a page arrives (once macOS has settled which app is in
  * front): raise Mini Lima if another Lima window covered it, or, when
  * another app is in front, bounce the Dock icon once and come forward when
  * you switch to Lima (ui/mini-attention). Then the in-window cue. */
-function settleAttention(win, { joined = false, app = "" } = {}) {
+function settleAttention(win, { joined = false, app = "", external = false, retried = false } = {}) {
   lazy.setTimeout(() => {
     if (!win || win.closed || win.limaMiniState?.closing) return;
     const active = Services.focus.activeWindow;
     const cue = arrivalCue({ appActive: !!active, miniActive: active === win });
     win.limaMiniState.lastCue = cue;
     if (cue === "raise") bringToFront(win);
+    // A link you clicked: macOS sometimes hands the click's app the focus
+    // back as Lima opens. Ask once more before falling back to the Dock.
+    if (cue === "bounce" && external && !retried) {
+      bringToFront(win, { activate: true });
+      settleAttention(win, { joined, app, external, retried: true });
+      return;
+    }
     if (cue === "bounce") {
       // The note waits until you're looking.
       win.limaMiniState.unseen = { joined, app };
-      try { win.getAttention(); } catch {}
+      // The focus guard keeps the Dock still otherwise; this is one you asked for.
+      lazy.LimaFocusGuard.bounce(win);
       return;
     }
     win.limaMiniControls?.arrived?.({ joined, app });
@@ -240,8 +265,8 @@ export const LimaMini = {
       const joined = state.hasPage || reusable.gBrowser.tabs.length > 1;
       state.hasPage = true;
       if (external) state.external = true;
-      bringToFront(reusable);
-      sourceApp(external).then(app => settleAttention(reusable, { joined, app }));
+      bringToFront(reusable, { activate: external });
+      sourceApp(external).then(app => settleAttention(reusable, { joined, app, external }));
       return reusable;
     }
     const opener = mainWindow() ?? lazy.BrowserWindowTracker.getTopWindow({ private: false });
@@ -252,8 +277,8 @@ export const LimaMini = {
     // Raised and focused as soon as it can take focus, and once more when
     // its first page is in (Zen settles focus as the window starts).
     started(win).then(() => {
-      bringToFront(win);
-      sourceApp(external).then(app => settleAttention(win, { joined: false, app }));
+      bringToFront(win, { activate: external });
+      sourceApp(external).then(app => settleAttention(win, { joined: false, app, external }));
       // Only while it's still in front: never pulled back over another app.
       lazy.setTimeout(() => {
         if (!win.closed && Services.focus.activeWindow === win) {
@@ -331,10 +356,12 @@ export const LimaMini = {
     const shown = el("span", { class: "lima-mini-shown" }, hostText, pathText);
     const field = el("input", { class: "lima-mini-field", type: "text", spellcheck: "false", "aria-label": "Address", hidden: true });
     const address = el("div", { class: "lima-mini-address", role: "group", "aria-label": "Address" }, identity, shown, field);
-    const share = button("Share", "external", event => sharePage(event.currentTarget));
+    const share = button("Share", "external", event => sharePage(event.currentTarget), { "data-wide": "" });
     const pin = button("Keep on top", "pin", () => togglePin(), { "aria-pressed": String(!!state.pinned) });
-    const handoff = el("button", { type: "button", class: "lima-mini-handoff", title: "Open in your Lima window (⌘O)", onclick: () => moveToMain() }, "Open in Lima");
-    const handoffMore = el("button", { type: "button", class: "lima-mini-handoff-more", title: "Choose where to open it (⇧⌘O)",
+    // The label, or in a narrow window Lima's mark alone (the tooltip says it).
+    const handoff = el("button", { type: "button", class: "lima-mini-handoff", title: "Open in Lima (⌘O)", "aria-label": "Open in Lima", onclick: () => moveToMain() },
+      glyph("lima"), el("span", { class: "lima-mini-handoff-label" }, "Open in Lima"));
+    const handoffMore = el("button", { type: "button", class: "lima-mini-handoff-more", title: "Open in… (⇧⌘O)",
       "aria-label": "Choose where to open it", onclick: event => openHandoffMenu(event.currentTarget) }, glyph("chevron"));
     const more = button("More", "more", event => openMoreMenu(event.currentTarget));
     const bar = el("div", { id: "lima-mini-bar", role: "toolbar", "aria-label": "Mini Lima" },
@@ -599,6 +626,8 @@ export const LimaMini = {
         item("Actual Size", () => win.FullZoom.reset(), "⌘0"),
         doc.createXULElement("menuseparator"),
         item("Copy Link", () => win.gZenCommonActions.copyCurrentURLToClipboard(), "⇧⌘C"),
+        // Share's button hides in a narrow window; it's here then.
+        ...(share.checkVisibility() || share.disabled ? [] : [item("Share…", () => sharePage(anchor))]),
         item("Print…", () => win.PrintUtils.startPrintWindow(gBrowser.selectedBrowser.browsingContext), "⌘P"),
         item("Downloads", () => moveToMainURL("about:downloads")),
         doc.createXULElement("menuseparator"),

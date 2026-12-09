@@ -12,7 +12,9 @@
  *   only when you return to Lima. The exceptions are the moments you asked
  *   for Lima: a Lima shortcut (⌘Space, ⌃⌘V, ⇧⌘2), and a link or command
  *   you sent to Lima from another app. Those call `permit()` first.
- * - getAttention() never bounces the Dock.
+ * - getAttention() never bounces the Dock on its own; only `bounce()`
+ *   does, for a page you sent to Mini Lima that macOS kept behind another
+ *   app.
  *
  * Content can't raise windows either: `dom.disable_window_flip` is locked
  * in lima.cfg. Native code activates Lima only for its own shortcuts
@@ -54,6 +56,15 @@ export const LimaFocusGuard = {
    * seconds a window may come forward. */
   permit(ms = PERMIT_MS) {
     permitUntil = Date.now() + ms;
+  },
+
+  /** One Dock bounce for `win`, past the guard: only for something you
+   * asked for that macOS kept behind another app (a link you sent to Mini
+   * Lima). Returns whether it bounced. */
+  bounce(win) {
+    const original = originals.get(win)?.getAttention ?? win?.getAttention;
+    if (typeof original !== "function") return false;
+    try { original.call(win); return true; } catch { return false; }
   },
 
   /** Whether a window may take focus from another app right now. */

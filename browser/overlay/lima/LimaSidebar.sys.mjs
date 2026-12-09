@@ -9,7 +9,7 @@ import { UTILITY_SHORTCUTS, utilityLayout } from "resource://lima-ui/sidebar-app
 import { folderIconURL, paintFolderColor, paintFolderIcon, setFolderIcon } from "resource://lima/LimaFolderIcons.sys.mjs";
 import { GOOGLE_PREF, googleEnabled, googleEssentialTabs, refreshGoogleEssentials } from "resource://lima/LimaGoogleEssentials.sys.mjs";
 import { isLeaving, popIn, sinkAway } from "resource://lima/LimaMotion.sys.mjs";
-import { attachMusicNotes } from "resource://lima/LimaMusicNotes.sys.mjs";
+import { LISTEN_PREF, attachMusicNotes, openAudioSettings } from "resource://lima/LimaMusicNotes.sys.mjs";
 import { ask, openSheet, showToast } from "resource://lima/LimaToast.sys.mjs";
 import { sidebarActions, sidebarWidth } from "resource://lima/LimaSidebarActions.sys.mjs";
 import { hideSpaceControls, keepInPlace } from "resource://lima/LimaSidebarLayout.sys.mjs";
@@ -520,6 +520,16 @@ function attachDock(win) {
   const doc = win.document;
   const title = el(doc, "span", { class: "lima-music-title" });
   const artist = el(doc, "span", { class: "lima-music-artist" });
+  function comeBackAfterDJ() {
+    const back = () => {
+      if (win.closed || Services.focus.activeWindow) return;
+      try { Cc["@mozilla.org/widget/macdocksupport;1"].getService(Ci.nsIMacDockSupport).activateApplication(true); } catch {}
+      try { win.focus(); } catch {}
+    };
+    back();
+    // Spotify can come forward a moment after the runtime gives up waiting.
+    for (const delay of [400, 1200, 2500]) win.setTimeout(back, delay);
+  }
   const control = (action, parameters = () => ({})) => async event => {
     event.stopPropagation();
     if (controlBusy) return;
@@ -528,6 +538,10 @@ function attachDock(win) {
     try {
       if (source === "browser") browserControl(action, parameters());
       else await lazy.LimaBridge.request("media.control", { action, player: source, ...parameters() });
+      // DJ starts a playlist, which brings Spotify forward; the runtime hides
+      // it again, and macOS then picks the next app, often Finder (the
+      // desktop). You pressed DJ in Lima, so Lima comes back.
+      if (action === "dj") comeBackAfterDJ();
       await refresh(true);
       win.setTimeout(() => { if (music.hasAttribute("data-open")) refresh(true); }, 850);
     } catch (error) { flash(error.message); }
@@ -592,11 +606,23 @@ function attachDock(win) {
   const soundOutputs = el(doc, "div", { class: "lima-audio-outputs lima-sound-outputs", role: "group", "aria-label": "Output" });
   // When the notes can't hear the song (DRM, another site's audio), they
   // follow its tempo, and this line says so.
-  const soundMode = el(doc, "p", { class: "lima-sound-mode", hidden: true, text: "Following the tempo" });
+  const soundModeText = el(doc, "span", { text: "Following the tempo" });
+  const soundModeAllow = el(doc, "button", { type: "button", class: "lima-sound-allow", hidden: true,
+    onclick: event => { event.stopPropagation(); openAudioSettings(); } }, "Allow listening…");
+  const soundMode = el(doc, "p", { class: "lima-sound-mode", hidden: true }, soundModeText, soundModeAllow);
+  // The notes hear the beat (LimaMusicNotes, live): on, off, or not chosen yet.
+  const listenBox = el(doc, "input", { type: "checkbox", class: "lima-sound-listen-box",
+    onchange: event => Services.prefs.setStringPref(LISTEN_PREF, event.target.checked ? "on" : "off") });
+  const listenRow = el(doc, "label", { class: "lima-sound-listen", title: "Lima listens to how loud your Mac's music is, from any app, to time the notes. Nothing is recorded or kept." },
+    listenBox, "Notes follow the beat you hear");
+  const paintListen = () => { listenBox.checked = Services.prefs.getStringPref(LISTEN_PREF, "ask") === "on"; };
+  paintListen();
+  Services.prefs.addObserver(LISTEN_PREF, paintListen);
+  win.addEventListener("unload", () => Services.prefs.removeObserver(LISTEN_PREF, paintListen), { once: true });
   const volumePop = el(doc, "div", { class: "lima-volume-pop", hidden: true, role: "group", "aria-label": "Sound" },
     el(doc, "div", { class: "lima-sound-now" }, glyph(doc, "audio"), soundTitle), soundMode,
     el(doc, "div", { class: "lima-volume-row" }, speaker, volume, volumeLabel),
-    el(doc, "p", { class: "lima-sound-label", text: "Output" }), soundOutputs);
+    el(doc, "p", { class: "lima-sound-label", text: "Output" }), soundOutputs, listenRow);
   const playerHeader = el(doc, "div", { class: "lima-music-row" },
     djScene, el(doc, "span", { class: "lima-music-text" }, title, artist),
     el(doc, "span", { class: "lima-music-notes", "aria-hidden": "true" }, el(doc, "i", {}, "♪"), el(doc, "i", {}, "♫")));
@@ -879,7 +905,13 @@ function attachDock(win) {
     positionMs: track?.positionMs ?? null, updatedAt: track?.updatedAt ?? null, rate: track?.rate ?? 1,
     // The player's own state: a paused tab keeps "soundplaying" a moment longer.
     playing: track?.state === "Playing" && !!sources.firstElementChild?.hasAttribute("data-playing"),
-  }), onMode: mode => { soundMode.hidden = mode !== "tempo"; } });
+  }), onMode: (mode, { access } = {}) => {
+    // Hearing it live needs no note; following the tempo says so, and says
+    // where to allow listening when macOS hasn't.
+    soundMode.hidden = mode !== "tempo" && mode !== "heard";
+    soundModeText.textContent = mode === "heard" ? "Following the beat you hear" : "Following the tempo";
+    soundModeAllow.hidden = !(mode === "tempo" && access === "denied" && Services.prefs.getStringPref(LISTEN_PREF, "ask") === "on");
+  } });
   const personality = () => { music.dataset.personality = Services.prefs.getStringPref("lima.personality", "full"); updateNotes(); };
   personality();
   Services.prefs.addObserver("lima.personality", personality);

@@ -97,6 +97,16 @@ export const LimaStartup = {
         messageManagerGroups: ["browsers"],
         safeForUntrustedWebProcess: true,
       });
+      // Teach Lima: clicks and typing while you teach, and replaying them
+      // when an automation's "Do on a Page" step runs (LimaAutomations).
+      ChromeUtils.registerWindowActor("LimaTeach", {
+        parent: { esModuleURI: "resource://lima/actors/LimaTeachParent.sys.mjs" },
+        child: { esModuleURI: "resource://lima/actors/LimaTeachChild.sys.mjs",
+          events: { click: { capture: true }, change: { capture: true }, keydown: { capture: true } } },
+        matches: ["http://*/*", "https://*/*"],
+        messageManagerGroups: ["browsers"],
+        safeForUntrustedWebProcess: true,
+      });
       // ⇧⌘V: plain text into the focused field of any frame, Lima's pages
       // included. It hears keys after the page's own listeners.
       ChromeUtils.registerWindowActor("LimaPastePlain", {
