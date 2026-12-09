@@ -113,6 +113,8 @@ public final class Runtime: @unchecked Sendable {
             ?? DeviceKeyProvider(url: paths.data.appendingPathComponent("device-key"))
         paths.tightenPermissions()
         Snapshots.applyPendingRestore(data: paths.data)
+        // Self-repair: a damaged store is replaced by its newest whole backup (SelfRepair.swift).
+        StoreRepair.run(data: paths.data)
         let store = try EncryptedStore(directory: paths.data.appendingPathComponent("store"), keyProvider: keyProvider)
         try await StoreSchema.upgrade(store, data: paths.data)
         // Attachments kept one file per id move to content-addressed files,
@@ -202,7 +204,10 @@ public final class Runtime: @unchecked Sendable {
         registerReportIssue()
         registerGoogleCLI()
         await relockIfPINSet()
+        registerSelfRepair()
+        registerAutoCleanup()
         await buildSearchIndex()
+        await selfRepairAfterOpen()
         await notes.onChange { [weak self] note, id in self?.noteChanged(note, id: id) }
     }
 

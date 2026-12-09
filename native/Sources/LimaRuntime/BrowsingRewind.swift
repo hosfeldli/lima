@@ -72,6 +72,8 @@ actor BrowsingTimeline {
     private var loading: Task<Void, Error>?
     private(set) var budget = defaultBudget
     private(set) var retentionDays = 30
+    /// Entries pruned since Lima started (for cleanup's report).
+    private var pruned = 0
 
     init(store: EncryptedStore, directory: URL) {
         self.store = store
@@ -140,6 +142,7 @@ actor BrowsingTimeline {
         let sorted = entries.values.filter { $0.reason != "saved" }.sorted { $0.at > $1.at }
         for (index, entry) in sorted.enumerated() where index >= Self.maximumEntries || entry.at < oldest {
             try await forget(entry.id)
+            pruned += 1
         }
         let saved = entries.values.filter { $0.reason == "saved" }.sorted { $0.at > $1.at }
         for entry in saved.dropFirst(Self.maximumSaved) { try await forget(entry.id) }
@@ -349,6 +352,32 @@ actor BrowsingTimeline {
             }
             removeThumbnail(key)
         }
+    }
+
+    /// Automatic cleanup (AutoCleanup.swift): pages past the days you chose,
+    /// thumbnails no page or entry uses any more, and thumbnail files nothing
+    /// knows about (a picture whose record went while Lima was stopped).
+    /// Returns what went and the bytes it freed.
+    func tidy() async throws -> (expired: Int, thumbnails: Int, bytes: Int) {
+        let start = pruned
+        try await load()
+        let usedBefore = files.values.reduce(0) { $0 + $1.bytes }
+        try await prune()
+        let expired = pruned - start
+        var thumbnails = 0
+        for key in files.keys where entries[key] == nil && pages[key] == nil {
+            removeThumbnail(key)
+            thumbnails += 1
+        }
+        var bytes = max(0, usedBefore - files.values.reduce(0) { $0 + $1.bytes })
+        let keys: Set<URLResourceKey> = [.fileSizeKey]
+        for file in (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys))) ?? []
+        where file.pathExtension == "thumb" && files[file.deletingPathExtension().lastPathComponent] == nil {
+            bytes += (try? file.resourceValues(forKeys: keys))?.fileSize ?? 0
+            try? FileManager.default.removeItem(at: file)
+            thumbnails += 1
+        }
+        return (expired, thumbnails, bytes)
     }
 
     /// The latest picture of a page you looked at, for its History visits.
