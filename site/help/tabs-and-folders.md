@@ -23,7 +23,7 @@ Temporary tabs are what [Clear All](/help/clear-all-and-cleanup) closes. Essenti
 2. Open Lima Search and run **Move Selected Tabs to New Folder**.
 3. Type a name. That's all a folder needs.
 
-To add tabs to a folder you already have, drag them onto it, or right-click and choose **Move to Folder**. Its list starts with the folders that fit best (one whose rule matches, or ones already holding pages from the same site), then shows your folders nested the way they are in the sidebar, with **New Folder…** at the bottom. **New Folder** in Lima Search makes an empty one. Dragging several tabs shows how many will land.
+To add tabs to a folder you already have, drag them onto it, or right-click and choose **Move to Folder**. Its list starts with the folders that fit best (one whose rule matches, or ones already holding pages from the same site), then shows your folders nested the way they are in the sidebar, with **New Folder…** at the bottom. **New Folder** in Lima Search makes an empty one. Dragging several tabs shows how many will land. While you drag, the tab lifts out of its place, the rows part where it will land, and a folder's icon opens while you hold a tab over it.
 
 To sign in to a site with a second account, use a [container](/help/containers): a folder whose tabs keep their own cookies and sign-ins.
 
@@ -75,7 +75,7 @@ Use ⌘1 to ⌘8 for the first tabs, ⌘9 for the last, and ⌃Tab or ⌃⇧Tab 
 **Find in the sidebar:** with a tab in the sidebar focused (press ⌃F6 or click the sidebar's empty space), start typing. Tabs and folders that don't match fade back; ↑ and ↓ move between matches, Return switches, ⌘A selects every match (then Group Tabs, Move to Folder or ⌘W), and Esc stops. **Find in Sidebar** is in ⌘K too.
 
 ## What a tab row shows
-A row shows at most one small sign at its end, the most important first: a camera, microphone or screen in green while the page is in a call, the sound button while it plays, a ring round the icon while it loads, and a clock when it's just back from snooze (it glows lime until you look at it). Nothing on a tab says an AI app looked at it; Settings → Integrations lists what each app looked at, by site. An unloaded tab is a little dimmer. Point at the row and its close button takes the sign's place.
+A row shows at most one small sign at its end, the most important first: a camera, microphone or screen in green while the page is in a call, the sound button while it plays, a small spinner in the icon's place while it loads, and a clock when it's just back from snooze (it glows lime until you look at it). Nothing on a tab says an AI app looked at it; Settings → Integrations lists what each app looked at, by site. An unloaded tab is a little dimmer. Point at the row (or select it) and its close button takes the sign's place. A title too long for the row keeps its end, such as the site's name or a file's extension, and loses its middle.
 
 **Folder colour strips:** give a folder a colour (right-click → **Folder Color**) and turn on **Show a thin colour strip beside coloured folders and their tabs** in Settings → Appearance → Advanced, and the folder and its tabs carry a thin edge in that colour, so a long sidebar scans at a glance.
 

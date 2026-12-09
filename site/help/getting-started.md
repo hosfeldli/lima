@@ -54,6 +54,9 @@ Lima opens more than web pages. Drag a file onto Lima, choose File → Open, ope
 
 Everything is read on your Mac; nothing is uploaded. A file Lima can't show says so, with a button to open it in its app. Web pages, plain text, pictures and videos open as they always have.
 
+## Downloads
+While a file downloads, a ring fills around the **Downloads** button with how far along it is. When it finishes, a lime tick shows for a moment, then the arrow points toward where the file went. Press ⌘J (or click the button) for the Downloads panel: each file shows its icon, its name, and its size, speed and time left while it comes in. Point at a finished file for **Open**, **Show in Finder** and **Remove**; a failed one has **Retry**. Drag a finished file out of the panel into Finder, Mail or a chat. You can drag the Downloads button to the top of the sidebar or the toolbar, where it takes the shape of the buttons around it.
+
 ## Make Lima your default browser
 Open Settings (⌘,) → General → **Startup**, then choose **Make Lima the Default** beside Default Browser. Lima never asks on its own.
 

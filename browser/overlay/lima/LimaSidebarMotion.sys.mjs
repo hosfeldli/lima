@@ -5,6 +5,10 @@
  *   sweep    Clear All. The cleared rows rise away together as one block and
  *            the rest close up. 220 ms.
  *   return   Undo. Rows come back to where they were. 200 ms.
+ *   lift, slot, settle
+ *            Dragging a row or a button: it lifts (a little larger, with a
+ *            shadow), the place it will land opens, and it settles as it
+ *            lands. 140, 140 and 200 ms; see `dragMotion`.
  *
  * (The brief's fourth move, capture, belonged to screenshot capture and the
  * image editor, which Lima 6 drops, so it has no motion here.)
@@ -36,8 +40,10 @@ import { SETTLE } from "resource://lima/LimaMotion.sys.mjs";
 const HTML = "http://www.w3.org/1999/xhtml";
 const ROWS = ".tabbrowser-tab:not([zen-empty-tab], [zen-essential], [zen-glance-tab]), .tab-group-label-container";
 
-/** The named timings, in milliseconds. */
-export const MOTION = Object.freeze({ open: 140, move: 180, return: 200, gather: 220, sweep: 220 });
+/** The named timings, in milliseconds. Dragging has three of its own
+ * (LimaIconMotion, LimaCustomizeDrag): lift as a row or button is picked
+ * up, slot as the place it will land opens, settle as it lands. */
+export const MOTION = Object.freeze({ open: 140, move: 180, return: 200, gather: 220, sweep: 220, lift: 140, slot: 140, settle: 200 });
 const EXIT = "cubic-bezier(.5, 0, .75, .2)";
 const STAGGER_MS = 24;
 const STAGGER_CAP_MS = 120;
@@ -231,6 +237,31 @@ function settleWhile(win, node, until) {
     if (!done && Date.now() - started < 1000) win.requestAnimationFrame(step);
   };
   step();
+}
+
+/** Plays one of the drag motions on `node`: "lift" (picked up), "settle"
+ * (landed, from `from`, a DOMRect where it was let go, when given). Under
+ * Reduce Motion nothing travels or scales; a settle is a short fade. */
+export function dragMotion(win, node, motion, { from = null } = {}) {
+  if (!node?.isConnected) return null;
+  const still = reducedMotion(win);
+  running.get(node)?.cancel();
+  let frames;
+  if (motion === "lift") {
+    if (still) return null;
+    frames = [{ scale: "1" }, { scale: "1.04" }];
+  } else if (motion === "settle") {
+    if (still) frames = [{ opacity: .6 }, { opacity: 1 }];
+    else {
+      const box = node.getBoundingClientRect();
+      const shift = from?.width ? `${from.left - box.left}px ${from.top - box.top}px` : "0 0";
+      frames = [{ translate: shift, scale: "1.04" }, { translate: "0 0", scale: "1" }];
+    }
+  } else return null;
+  const animation = node.animate(frames, { duration: MOTION[motion] ?? MOTION.move, easing: SETTLE, fill: motion === "lift" ? "forwards" : "none" });
+  running.set(node, animation);
+  animation.finished.then(() => { if (running.get(node) === animation) running.delete(node); }, () => {});
+  return animation;
 }
 
 const MOVES = {
