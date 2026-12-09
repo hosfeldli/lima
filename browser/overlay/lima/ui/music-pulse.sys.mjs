@@ -249,3 +249,156 @@ export function gridDelay(positionMs, interval, rate = 1) {
   const ahead = into < 15 ? 0 : interval - into;
   return ahead / speed;
 }
+
+/* MARK: Hearing the song live (LimaRuntime's AudioPulse).
+ *
+ * With System Audio access, the runtime hears whatever your Mac plays
+ * (Spotify, Music, any tab, DRM streams included) and sends a reading every
+ * 25 ms: the loudness of the whole sound, of the bass and of the treble.
+ * `LiveBeat` turns those into beats, which send a note at once, and into the
+ * part of the song you're in, which changes how the notes move:
+ *   quiet   a soft intro or verse: few, small, slow notes;
+ *   groove  the song going along: a note on each beat;
+ *   build   the sound climbing (a riser, a snare roll): notes climb higher
+ *           and come faster;
+ *   drop    much louder than the song's usual, all at once: notes burst,
+ *           go wild and the icon jumps on the beat;
+ *   break   the sound falls away after a loud part: the notes rest.
+ * The loudness is relative (an automatic gain), so a song played quietly
+ * moves the notes as much as one played loud. */
+
+export const PARTS = ["quiet", "groove", "build", "drop", "break"];
+// How long the gain remembers a loud moment (ms to fall by half).
+const GAIN_HALF_LIFE = 8000;
+// Below this, nothing's playing (or macOS gives silence: no access).
+export const SILENT_RMS = 0.00002;
+// A part lasts at least this long, except a drop, which lands at once.
+const PART_MIN_MS = 700;
+
+export class LiveBeat {
+  constructor() { this.reset(); }
+
+  reset() {
+    this.kick = new PulseTracker();
+    this.full = new PulseTracker();
+    this.peaks = { rms: 0, low: 0, high: 0 };
+    this.lastTime = null;
+    this.short = null;
+    this.long = null;
+    this.loudest = null;
+    this.treble = null;
+    this.trail = [];
+    this.part = "quiet";
+    this.partSince = -Infinity;
+    this.lastBeat = -Infinity;
+    this.heardAt = -Infinity;
+    this.heardFrom = null;
+  }
+
+  /** Each band against its own loudest recent moment: that moment reads as
+   * a loud master (−12 dBFS). */
+  #level(band, value, step) {
+    const decay = 0.5 ** (step / GAIN_HALF_LIFE);
+    this.peaks[band] = Math.max(value, this.peaks[band] * decay);
+    const peak = this.peaks[band];
+    return peak > SILENT_RMS ? value * (0.25 / peak) : 0;
+  }
+
+  /** One reading ({ rms, low, high } at `time` ms). Returns
+   * { beat, strength, part, energy, bpm, heard, silent }. */
+  feed({ rms = 0, low = 0, high = 0 } = {}, time = 0) {
+    if (this.lastTime != null && (time - this.lastTime > 2000 || time < this.lastTime)) this.reset();
+    const step = this.lastTime == null ? 25 : Math.max(1, time - this.lastTime);
+    this.lastTime = time;
+    const silent = !(rms > SILENT_RMS);
+    const full = this.#level("rms", rms, step);
+    const bass = this.#level("low", low, step);
+    const top = this.#level("high", high, step);
+    if (!silent) this.heardAt = time;
+    // Beats: the kick (bass) first; the whole sound when the bass is quiet
+    // (a piano, a voice), but never right after a kick.
+    const kicked = this.kick.feed(bass, time);
+    const struck = this.full.feed(full, time);
+    let beat = false;
+    let strength = 0;
+    if (!silent && kicked) { beat = true; strength = this.kick.strength; }
+    else if (!silent && struck && time - this.lastBeat > 240 && loudness(bass) < 0.35) { beat = true; strength = this.full.strength * 0.85; }
+    if (beat) this.lastBeat = time;
+    // The part of the song, in decibels against the song itself: loudness
+    // now (about ¾ s) against its usual (about 12 s) and its loudest lately
+    // (falling 1 dB every 5 s, so a quiet song after a loud one reads quiet).
+    if (!silent) {
+      const db = 20 * Math.log10(Math.max(rms, 1e-6));
+      const ease = tau => 1 - Math.exp(-step / tau);
+      this.short = this.short == null ? db : this.short + (db - this.short) * ease(750);
+      this.heardFrom ??= time;
+      // The first two seconds set the song's usual level, so one kick or
+      // one quiet moment at the start doesn't read as a drop or a break.
+      const settling = time - this.heardFrom < 2000;
+      this.long = this.long == null || settling ? this.short : this.long + (db - this.long) * ease(12000);
+      this.loudest = Math.max(this.short, (this.loudest ?? this.short) - step / 5000);
+      const bright = 20 * Math.log10(Math.max(high, 1e-6));
+      this.treble = this.treble == null ? bright : this.treble + (bright - this.treble) * ease(1500);
+      this.trail.push({ time, short: this.short, treble: this.treble });
+      while (this.trail.length && time - this.trail[0].time > 3000) this.trail.shift();
+    }
+    const part = silent ? this.part : this.#partNow(time);
+    if (part !== this.part && (part === "drop" || time - this.partSince >= PART_MIN_MS)) {
+      this.part = part;
+      this.partSince = time;
+    }
+    return { beat, strength: Math.round(strength * 100) / 100, ...this.pulse, silent };
+  }
+
+  #partNow(time) {
+    const { short, long, loudest } = this;
+    const oldest = this.trail[0];
+    const span = oldest ? (time - oldest.time) / 1000 : 0;
+    // dB a second, over the last three.
+    const climb = span >= 1.5 ? (short - oldest.short) / span : 0;
+    const brighter = span >= 1.5 ? (this.treble - oldest.treble) / span : 0;
+    const surge = short - long;
+    // A drop lands all at once (a riser climbs steadily: that's a build).
+    const second = this.trail.find(item => time - item.time <= 1000) ?? oldest;
+    const jump = second ? short - second.short : 0;
+    if (surge > 6 && jump > 3.5 && this.part !== "drop") return "drop";
+    if (this.part === "drop" && surge > 1.5) return "drop";
+    // A break rests the notes a few seconds; staying down, it's a quiet part.
+    if (surge < -8) return this.part === "break" && time - this.partSince > 4000 ? "quiet" : this.part === "quiet" ? "quiet" : "break";
+    if (climb > 1.6 && brighter > -0.5) return "build";
+    if (short < loudest - 12) return "quiet";
+    return "groove";
+  }
+
+  /** How loud the song is now against its loudest lately, 0…1. */
+  get level() {
+    if (this.short == null) return 0;
+    return clamp(1 + (this.short - this.loudest) / 18);
+  }
+
+  /** The tempo heard (the kick's, else the whole sound's), how intense the
+   * song is for the notes (from the part), and whether beats are heard. */
+  get pulse() {
+    const bpm = this.kick.bpm ?? this.full.bpm ?? DEFAULT_BPM;
+    const base = this.level;
+    const energy = {
+      quiet: Math.min(base, 0.25),
+      groove: clamp(Math.max(0.32, base), 0, WILD - 0.04),
+      build: clamp(Math.max(0.45, base + 0.1), 0, WILD - 0.02),
+      drop: Math.max(WILD + 0.08, base),
+      break: 0.12,
+    }[this.part];
+    return { bpm, energy: Math.round(energy * 100) / 100, part: this.part, heard: this.kick.gaps.length >= 3 || this.full.gaps.length >= 3 };
+  }
+}
+
+/** How a part of the song changes the note plan (`notePlan`'s output). */
+export function partPlan(plan, part) {
+  if (!plan) return plan;
+  switch (part) {
+    case "build": return { ...plan, rise: plan.rise + 10, duration: Math.round(plan.duration * 0.85), part };
+    case "drop": return { ...plan, wild: true, spin: Math.max(plan.spin, 80), spread: plan.spread + 6, part };
+    case "break": return { ...plan, rise: Math.max(12, plan.rise - 6), scale: Math.round(plan.scale * 0.85 * 100) / 100, part };
+    default: return { ...plan, part: part ?? null };
+  }
+}

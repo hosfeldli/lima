@@ -297,7 +297,7 @@ plutil -replace LimaSourceCommit -string "$SOURCE_STAMP" "$PLIST"
 # Lima's runtime asks for these through the app, so the app must explain them.
 # Dictation is gone, so the app no longer carries a speech-recognition string.
 plutil -remove NSSpeechRecognitionUsageDescription "$PLIST" 2>/dev/null || true
-for key in NSAppleEventsUsageDescription \
+for key in NSAppleEventsUsageDescription NSAudioCaptureUsageDescription \
            NSCalendarsFullAccessUsageDescription NSCalendarsWriteOnlyAccessUsageDescription NSRemindersFullAccessUsageDescription; do
   plutil -replace "$key" -string "$(plutil -extract "$key" raw "$HOST_PLIST")" "$PLIST"
 done

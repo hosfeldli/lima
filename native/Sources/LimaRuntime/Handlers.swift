@@ -295,6 +295,7 @@ extension Runtime {
             return .bool(try await self.externalMCPEnabled())
         }
         registerMedia()
+        registerAudioPulse()
     }
 }
 

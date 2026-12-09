@@ -460,7 +460,7 @@ def main(app):
                 results["popover"] = run_script(send, "chrome", POPOVER)
                 if results["foreign"]["following"] != "tempo" or results["foreign"]["notes"] < 2:
                     raise RuntimeError(f"Unreadable audio didn't follow the tempo: {results}")
-                if results["popover"]["text"] != "Following the tempo" or results["popover"]["hidden"]:
+                if not (results["popover"]["text"] or "").startswith("Following the tempo") or results["popover"]["hidden"]:
                     raise RuntimeError(f"The sound popover doesn't say it follows the tempo: {results}")
                 for result in results.values():
                     if isinstance(result, dict):
