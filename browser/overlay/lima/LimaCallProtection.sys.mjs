@@ -234,7 +234,10 @@ export function installMacAccessWatch() {
           return allow.apply(this, args);
         } finally {
           try {
-            if (this.systemPermissionMsg === "syssetting") showMacBlocked(this.browser, ["location"]).catch(error => Cu.reportError(error));
+            if (this.systemPermissionMsg === "syssetting") {
+              ChromeUtils.importESModule("resource://lima/LimaLocation.sys.mjs").LimaLocation
+                .showBar(this.browser, "denied").catch(error => Cu.reportError(error));
+            }
           } catch (error) { Cu.reportError(error); }
         }
       };
