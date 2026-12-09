@@ -120,13 +120,28 @@ export function dominant(pixels, share = 0.7, tolerance = 10) {
   return { r: mix("r"), g: mix("g"), b: mix("b"), a: 1 };
 }
 
+/** The colour at the top of the page as it's painted: the rows of pixels
+ * just under the top edge (past a hairline) first, then the edge itself,
+ * each read left to right. null when neither is mostly one colour (a photo,
+ * a sideways gradient, a dialog over a dimmed page): the neutral toolbar. */
+export function paintedTop(rows, share = 0.7, tolerance = 10) {
+  for (const row of rows ?? []) {
+    const color = dominant(row ?? [], share, tolerance);
+    if (color) return color;
+  }
+  return null;
+}
+
 /** Whether a page colour tints the toolbar, or the neutral chrome stays.
- * Near-white pages already match the neutral chrome; neon colours would
- * shout above the page. Greys and dark pages tint. */
-export function tintable(color) {
+ * In Lima's light look a white page already matches the neutral (white)
+ * chrome (`darkChrome` false), while an off-white one (MDN's #f7f7f8,
+ * Notion's #f6f5f4) tints so the two meet; in the dark look every
+ * near-white page tints, or it would sit under a dark toolbar. Neon colours
+ * would shout above the page. Greys and dark pages tint. */
+export function tintable(color, { darkChrome = false } = {}) {
   if (!color) return false;
   const { saturation, lightness } = saturationLightness(color);
-  if (lightness > 0.96 && saturation < 0.25) return false;
+  if (!darkChrome && sameColor(color, WHITE, 5)) return false;
   if (saturation > 0.92 && lightness > 0.38 && lightness < 0.62 && luminance(color) > 0.35) return false;
   return true;
 }
