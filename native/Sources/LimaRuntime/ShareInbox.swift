@@ -131,14 +131,15 @@ actor ShareInbox {
             if title.isEmpty { title = (name as NSString).deletingPathExtension }
             let type = drop.fileType.flatMap(UTType.init) ?? UTType(filenameExtension: (name as NSString).pathExtension) ?? .data
             if type.conforms(to: .image) {
-                guard let png = NoteImages.normalized(data) else { return nil }
+                guard let png = await NoteImages.normalized(data) else { return nil }
                 let id = UUID().uuidString
                 try await runtime.store.putAttachment(png, id: id)
                 let alt = name.replacingOccurrences(of: "]", with: "").replacingOccurrences(of: "|", with: "").prefix(200)
                 body = "![\(alt)](lima-attachment:\(id))"
             } else if type.conforms(to: .pdf) {
-                guard let document = PDFDocument(data: data) else { return nil }
-                let text = String((document.string ?? "").prefix(200_000)).trimmingCharacters(in: .whitespacesAndNewlines)
+                // PDFKit reads the file in the isolated helper.
+                guard let read = try? await Isolated.run("pdf.text", data: data), let whole = read["text"]?.stringValue else { return nil }
+                let text = String(whole.prefix(200_000)).trimmingCharacters(in: .whitespacesAndNewlines)
                 body = text.isEmpty ? "*\(name) has no text Lima can read.*" : text
             } else if type.conforms(to: .text), let text = String(data: data, encoding: .utf8) {
                 body = String(text.prefix(200_000))

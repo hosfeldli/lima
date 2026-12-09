@@ -8,6 +8,9 @@ let arguments = Array(CommandLine.arguments.dropFirst())
 switch arguments.first {
 case "daemon":
     await Daemon.run()
+case "isolate":
+    // Risky file work in a sandbox (see Isolation.swift).
+    IsolatedWorker.main(Array(arguments.dropFirst()))
 case "clipboard-shortcut":
     ClipboardShortcut.run()
 case "--stdio":

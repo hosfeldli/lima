@@ -462,8 +462,9 @@ actor CaptureService {
     func discard(_ id: String) { tray.removeAll { $0.id == id } }
 
     /// Vision OCR; boxes converted from Vision's normalized bottom-left
-    /// space to image pixels with a top-left origin.
-    static func recognize(png: Data) throws -> [OCRLine] {
+    /// space to image pixels with a top-left origin. Runs in the isolated
+    /// helper (`IsolatedJobs` "image.ocr"); the runtime calls `Isolated.ocr`.
+    static func recognizeInProcess(png: Data) throws -> [OCRLine] {
         guard let source = CGImageSourceCreateWithData(png as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw BridgeError(.badRequest, "invalid image") }
         let width = Double(image.width), height = Double(image.height)
@@ -568,7 +569,7 @@ extension Runtime {
                 guard let data = Data(base64Encoded: try params.string("png")) else { throw BridgeError(.badRequest, "png must be base64") }
                 png = data
             }
-            return try JSONValue.from(try CaptureService.recognize(png: png))
+            do { return try JSONValue.from(try await Isolated.ocr(png)) } catch let failure as Isolated.Failure { throw failure.bridge }
         }
     }
 }
