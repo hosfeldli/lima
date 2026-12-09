@@ -19,8 +19,9 @@ viewer, a note, Glance and Mini Lima:
   K7  replace in a note, Replace All as one undo.
   K8  Save Matches to Notebook: the sentences, each with a source link.
 
-  python3 browser/tests/find_pill.py build/Lima.app
+  python3 browser/tests/find_pill.py build/Lima.app [screenshot-folder]
 """
+import base64
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -523,6 +524,28 @@ GLANCE_MINI = script(r"""
   await wait(500);
 """)
 
+# Screenshots for review (light and dark): the pill with its marks, the list,
+# and Find in All Tabs.
+SHOT = script(r"""
+  Services.prefs.setStringPref("lima.theme", args.theme);
+  const tab = gBrowser.tabs.find(entry => entry.linkedBrowser.currentURI.spec === `${args.base}/long`) ?? await openTab(`${args.base}/long`);
+  gBrowser.selectedTab = tab;
+  const browser = tab.linkedBrowser;
+  await LimaFind.open(window, { browser, query: "needle" });
+  const session = LimaFind.session(browser);
+  if (session.mode === "tabs") session.setMode("page");
+  await until(() => count(session).includes("of"));
+  await session.select(20);
+  session.showList(args.view === "list");
+  if (args.view === "list") await session.fillList();
+  if (args.view === "tabs") {
+    session.setMode("tabs");
+    await until(() => session.tabGroups.length, 8000);
+  }
+  await wait(900);
+  result.ok = true;
+""")
+
 FALLBACK = script(r"""
   // A page the pill can't reach (in the parent process): Firefox's find bar.
   const tab = await openTab("about:preferences");
@@ -535,7 +558,7 @@ FALLBACK = script(r"""
 """)
 
 
-def main(app):
+def main(app, shots=None):
     failures = []
 
     def check(ok, label, detail=None):
@@ -579,6 +602,16 @@ def main(app):
                 lima.send("WebDriver:ReleaseActions", {})
                 slash = lima.run_args(SLASH, args)
                 check(slash.get("slash") is True, "K1 \"/\" opens the pill", slash)
+
+            if shots:
+                lima.send("WebDriver:SetWindowRect", {"width": 1200, "height": 800})
+                for theme in ("light", "dark"):
+                    for view in ("page", "list", "tabs"):
+                        lima.run_args(SHOT, {**args, "theme": theme, "view": view})
+                        lima.send("Marionette:SetContext", {"value": "chrome"})
+                        shot = lima.send("WebDriver:TakeScreenshot", {"full": False})["value"]
+                        (Path(shots) / f"find-{view}-{theme}.png").write_bytes(base64.b64decode(shot))
+                lima.run_args(script('Services.prefs.clearUserPref("lima.theme"); LimaFind.session(gBrowser.selectedBrowser)?.close();'), args)
 
             pdf = lima.run_args(PDF_CHECK, args)
             check(pdf.get("pdf") is True, "K6 the pill in a PDF (pdf.js): count, stepping, pages in the list", pdf.get("pdf") or pdf)
@@ -625,4 +658,4 @@ def main(app):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]).resolve())
+    main(Path(sys.argv[1]).resolve(), sys.argv[2] if len(sys.argv) > 2 else None)

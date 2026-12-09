@@ -228,9 +228,10 @@ class FindSession {
       this.options = this.rememberedOptions();
       this.renderToggles();
     }
-    if (allTabs !== (this.mode === "tabs")) this.setMode(allTabs ? "tabs" : "page", { search: false });
+    const modeChanged = allTabs !== (this.mode === "tabs");
+    if (modeChanged) this.setMode(allTabs ? "tabs" : "page", { search: false });
     const text = query ?? (wasOpen ? this.input.value : (this.win.limaFindLast ?? ""));
-    const changed = text !== this.input.value || !wasOpen;
+    const changed = text !== this.input.value || !wasOpen || modeChanged;
     this.input.value = text;
     this.pill.hidden = false;
     if (!wasOpen && !reducedMotion(this.win)) {
