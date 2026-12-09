@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "name": "Split the tab you're on, then Clear All keeps the split and Undo brings the rest back",
+  "tabs": ["left", "right", "other", "extra"],
+  "selected": "left",
+  "steps": [
+    { "action": "split", "tabs": ["left", "right"] },
+    { "action": "clearAll" },
+    { "action": "undo" }
+  ]
+}

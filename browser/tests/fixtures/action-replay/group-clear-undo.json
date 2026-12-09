@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "name": "Group two tabs, Clear All, then Undo",
+  "tabs": ["home", "docs", "mail", "news"],
+  "selected": "home",
+  "steps": [
+    { "action": "group", "tabs": ["docs", "mail"], "name": "Work" },
+    { "action": "clearAll" },
+    { "action": "undo" }
+  ]
+}

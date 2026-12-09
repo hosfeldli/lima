@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "name": "Pin, group the rest, Clear All, Undo, then file tabs in a folder",
+  "tabs": ["anchor", "one", "two", "three", "four"],
+  "selected": "anchor",
+  "steps": [
+    { "action": "pin", "tab": "one" },
+    { "action": "group", "tabs": ["two", "three"], "name": "Research" },
+    { "action": "clearAll" },
+    { "action": "undo" },
+    { "action": "folder", "tabs": ["four"], "name": "Keep" },
+    { "action": "moveToFolder", "tab": "one", "folder": "Keep" }
+  ]
+}

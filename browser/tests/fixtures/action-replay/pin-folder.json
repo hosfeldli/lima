@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "Pin a tab, make a folder, move a tab into it, Clear All",
+  "tabs": ["start", "inbox", "calendar", "notes", "scratch"],
+  "selected": "start",
+  "steps": [
+    { "action": "pin", "tab": "inbox" },
+    { "action": "folder", "tabs": ["calendar"], "name": "Daily" },
+    { "action": "moveToFolder", "tab": "notes", "folder": "Daily" },
+    { "action": "clearAll" }
+  ]
+}
