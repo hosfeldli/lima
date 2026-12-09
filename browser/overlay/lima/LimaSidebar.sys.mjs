@@ -903,6 +903,7 @@ function attachDock(win) {
     source, bpm: track?.bpm ?? null, browser: browserTab?.isConnected ? browserTab.linkedBrowser : null,
     // Where the song is, so notes that follow the tempo stay in step with it.
     positionMs: track?.positionMs ?? null, updatedAt: track?.updatedAt ?? null, rate: track?.rate ?? 1,
+    track: track?.title ? `${source}|${track.title}|${track.artist ?? ""}` : null,
     // The player's own state: a paused tab keeps "soundplaying" a moment longer.
     playing: track?.state === "Playing" && !!sources.firstElementChild?.hasAttribute("data-playing"),
   }), onMode: (mode, { access } = {}) => {
@@ -1129,19 +1130,26 @@ function attachDock(win) {
     }
   }, { passive: false });
 
+  // Spotify says nothing until the song changes or pauses, so a window that
+  // opens (or a runtime that restarts) while it plays asks where it is, and
+  // the player and its notes start at once. Quietly: only when macOS already
+  // lets Lima ask the player, so it never brings up a prompt by itself.
+  const learnPlayers = () => {
+    for (const player of ["Spotify", "Music"]) {
+      lazy.LimaBridge.request("media.nowPlaying", { player, refresh: true, quietly: true }).then(item => {
+        if (item && (!tracks[player] || tracks[player].updatedAt < item.updatedAt)) { tracks[player] = item; choose(); paintTrack(); }
+      }).catch(() => {});
+    }
+  };
   lazy.LimaBridge.onEvent(message => {
     if (message.event === "media.nowPlaying" && ["Spotify", "Music"].includes(message.data?.player)) {
       revision++;
       tracks[message.data.player] = message.data;
       choose();
       paintTrack();
-    }
+    } else if (message.event === "host.connected") learnPlayers();
   });
-  for (const player of ["Spotify", "Music"]) {
-    lazy.LimaBridge.request("media.nowPlaying", { player }).then(item => {
-      if (item && !tracks[player]) { tracks[player] = item; choose(); paintTrack(); }
-    }).catch(() => {});
-  }
+  learnPlayers();
   attachServices(win, dock, rail, spotify, visible => {
     musicVisible = visible;
     if (!visible) music.removeAttribute("data-open");

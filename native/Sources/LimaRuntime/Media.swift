@@ -201,15 +201,23 @@ extension NowPlayingMonitor {
         }
     }
 
-    /// Current state with a fresh playback position.
-    func refreshed(player: String?, refresh: Bool) -> NowPlaying? {
+    /// Current state with a fresh playback position. `quietly` reads it only
+    /// when macOS already lets Lima ask the player (a window opening while
+    /// Spotify plays), so it never brings up the Automation prompt unasked.
+    func refreshed(player: String?, refresh: Bool, quietly: Bool = false) -> NowPlaying? {
         let cached = player.flatMap { key in lock.withLock { tracks[key] } } ?? (player == nil ? current : nil)
         guard refresh else { return cached }
         let target = player ?? cached?.player ?? (MediaControl.isRunning("Spotify") ? "Spotify" : "Music")
-        if target == "Spotify", let playback = MediaControl.spotifySnapshot() { return playback }
-        if target == "Music", let playback = MediaControl.musicSnapshot() {
-            lock.withLock { tracks["Music"] = playback }
-            return playback
+        if quietly, !MediaControl.mayAutomate(target) { return cached }
+        if let playback = target == "Spotify" ? MediaControl.spotifySnapshot() : target == "Music" ? MediaControl.musicSnapshot() : nil {
+            // Spotify posts nothing until the song changes or pauses, so a
+            // window that opens while it plays learns it here.
+            var item = playback
+            lock.withLock {
+                if item.bpm == nil, let known = tracks[target], known.title == item.title, known.artist == item.artist { item.bpm = known.bpm }
+                tracks[target] = item
+            }
+            return item
         }
         guard var item = cached, MediaControl.isRunning(target) else { return nil }
         if let seconds = MediaControl.query(item.player, "player position").flatMap({ Double($0.replacingOccurrences(of: ",", with: ".")) }) {
@@ -224,6 +232,20 @@ enum MediaControl {
     static func isRunning(_ player: String) -> Bool {
         let bundle = player == "Spotify" ? "com.spotify.client" : "com.apple.Music"
         return NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == bundle }
+    }
+
+    /// Whether macOS already lets Lima send the player Apple events, without
+    /// asking (false when it would prompt, or was refused).
+    static func mayAutomate(_ player: String) -> Bool {
+        guard isRunning(player) else { return false }
+        let bundle = player == "Spotify" ? "com.spotify.client" : "com.apple.Music"
+        var target = AEAddressDesc()
+        let status = bundle.withCString { pointer in
+            AECreateDesc(typeApplicationBundleID, pointer, strlen(pointer), &target)
+        }
+        guard status == noErr else { return false }
+        defer { AEDisposeDesc(&target) }
+        return AEDeterminePermissionToAutomateTarget(&target, typeWildCard, typeWildCard, false) == noErr
     }
 
     /// One AppleScript property read from a running player (nil if it's not running).
@@ -474,7 +496,7 @@ extension Runtime {
         }
         register("media.nowPlaying") { [unowned self] params, _ in
             (try? JSONValue.from(self.nowPlaying?.refreshed(player: params.optionalString("player"),
-                refresh: params?["refresh"]?.boolValue == true))) ?? .null
+                refresh: params?["refresh"]?.boolValue == true, quietly: params?["quietly"]?.boolValue == true))) ?? .null
         }
         register("media.control") { params, context in
             let action = try params.string("action")

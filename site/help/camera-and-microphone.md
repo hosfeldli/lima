@@ -19,7 +19,7 @@ Click the icon at the left of the address field (the padlock or the permissions 
 Open System Settings → **Privacy & Security** and check that **Lima** is turned on in:
 - **Camera**
 - **Microphone**
-- **Screen & System Audio Recording** (only for screen sharing)
+- **Screen & System Audio Recording** (screen sharing; and **System Audio Recording Only** if you let the music notes follow the beat)
 
 If you change Screen Recording, macOS may ask you to quit and reopen Lima.
 

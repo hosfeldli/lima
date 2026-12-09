@@ -83,7 +83,7 @@ A row shows at most one small sign at its end, the most important first: a camer
 With **Learn from how I organize** on, a new tab that looks like ones you usually file shows a small question once its page loads, such as "Move to Development?". Click **Move** to file it; anything else leaves it where it is. Lima never moves a tab by itself, asks about a site at most once a day, and never in a private window.
 
 ## On battery
-On battery or in Low Power Mode, Lima unloads idle background tabs sooner (the heaviest first, never a call or a page playing sound), pauses Browsing Rewind's page pictures and the music notes, and says so once. Turn it off with **On battery or in Low Power Mode, unload idle tabs sooner and pause page pictures** in Settings → Browsing → Advanced.
+On battery or in Low Power Mode, Lima unloads idle background tabs sooner (the heaviest first, never a call or a page playing sound), pauses Browsing Rewind's page pictures, and says so once (the music notes keep going). Turn it off with **On battery or in Low Power Mode, unload idle tabs sooner and pause page pictures** in Settings → Browsing → Advanced.
 
 ## Trackpad
 On a Mac with a Force Touch trackpad, you feel a light tap when a tab snaps into a folder, a group forms or a split view locks in. It follows **Force Click and haptic feedback** in System Settings → Trackpad.
