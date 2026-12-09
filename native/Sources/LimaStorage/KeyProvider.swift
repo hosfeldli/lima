@@ -55,16 +55,8 @@ public struct DeviceKeyProvider: KeyProvider {
         self.legacy = legacy
     }
 
-    struct Sealed: Codable {
-        var v = 1
-        /// The Secure Enclave key's opaque handle, the ephemeral public key
-        /// and the AES-GCM box holding the data key.
-        var enclave: Data?
-        var ephemeral: Data?
-        var box: Data?
-        /// Without a Secure Enclave: the key itself.
-        var plain: Data?
-    }
+    /// The sealed file: `SealedKey` with no gate (opening never asks).
+    typealias Sealed = SealedKey
 
     static let info = Data("lima-device-key-v1".utf8)
 
@@ -90,28 +82,11 @@ public struct DeviceKeyProvider: KeyProvider {
     }
 
     static func seal(_ key: SymmetricKey, enclave available: Bool = SecureEnclave.isAvailable) throws -> Sealed {
-        let raw = key.withUnsafeBytes { Data($0) }
-        guard available else { return Sealed(plain: raw) }
-        let device = try SecureEnclave.P256.KeyAgreement.PrivateKey()
-        let ephemeral = P256.KeyAgreement.PrivateKey()
-        let wrapping = try ephemeral.sharedSecretFromKeyAgreement(with: device.publicKey)
-            .hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data(), sharedInfo: info, outputByteCount: 32)
-        let box = try AES.GCM.seal(raw, using: wrapping, authenticating: info)
-        return Sealed(enclave: device.dataRepresentation, ephemeral: ephemeral.publicKey.x963Representation, box: box.combined)
+        try EnclaveSeal.seal(key, info: info, gate: .none, enclave: available)
     }
 
     static func open(_ sealed: Sealed) throws -> SymmetricKey {
-        if let plain = sealed.plain {
-            guard plain.count == 32 else { throw KeyProviderError.corruptKey }
-            return SymmetricKey(data: plain)
-        }
-        guard let enclave = sealed.enclave, let ephemeral = sealed.ephemeral, let box = sealed.box else { throw KeyProviderError.corruptKey }
-        let device = try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: enclave)
-        let wrapping = try device.sharedSecretFromKeyAgreement(with: P256.KeyAgreement.PublicKey(x963Representation: ephemeral))
-            .hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data(), sharedInfo: info, outputByteCount: 32)
-        let raw = try AES.GCM.open(AES.GCM.SealedBox(combined: box), using: wrapping, authenticating: info)
-        guard raw.count == 32 else { throw KeyProviderError.corruptKey }
-        return SymmetricKey(data: raw)
+        do { return try EnclaveSeal.open(sealed, info: info) } catch SealedKeyError.corrupt { throw KeyProviderError.corruptKey }
     }
 }
 

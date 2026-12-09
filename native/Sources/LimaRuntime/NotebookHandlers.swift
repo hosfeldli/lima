@@ -113,6 +113,9 @@ extension Runtime {
             let id = try params.string("id")
             let title = try await self.notes.get(id).title
             let keys = try await state.secureKeys(self.store)
+            // Lima's unlock card, over the window that asked, names the note.
+            let frame = params?["frame"].flatMap { try? $0.decode(as: UnlockCard.Frame.self) }
+            (keys as? EnclaveSecureNoteKeys)?.presence = CardPresence(data: self.paths.data, purpose: .note, detail: "Touch ID to open “\(title)”.", frame: frame)
             return try await noteError { try JSONValue.from(try await self.notes.open(id, keys: keys, reason: "open “\(title)”")) }
         }
         register("notes.relock") { [unowned self] params, context in

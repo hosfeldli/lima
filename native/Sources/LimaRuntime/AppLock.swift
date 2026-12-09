@@ -62,6 +62,8 @@ extension Runtime {
     func relockIfPINSet() async {
         // Locked notes you opened close too.
         await notes.relock()
+        // So does the vault (the browser sealed it as its windows closed).
+        await vaultState.set(nil)
         if let record = await pinRecord(), record.locksOnOpen { appLock.set(true) }
     }
 

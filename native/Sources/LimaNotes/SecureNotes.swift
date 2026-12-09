@@ -1,6 +1,6 @@
 import CryptoKit
 import Foundation
-import LocalAuthentication
+import LimaStorage
 import Security
 
 /// Protects one note's text with its own key. The note's Markdown is sealed
@@ -93,24 +93,26 @@ public final class EnclaveSecureNoteKeys: SecureNoteKeys, @unchecked Sendable {
         return try JSONEncoder().encode(Wrapped(ephemeral: ephemeral.publicKey.x963Representation, box: box))
     }
 
+    /// Asks with Lima's unlock card (Touch ID inside the card, or the Mac's
+    /// password); `LocalPresence` (macOS's own prompt) only in builds
+    /// without Lima's helper app.
+    public var presence: PresenceAgreement = LocalPresence()
+
     public func unwrap(_ wrapped: Data, reason: String) async throws -> SymmetricKey {
         let parts = try JSONDecoder().decode(Wrapped.self, from: wrapped)
-        let context = LAContext()
-        context.localizedCancelTitle = "Keep Locked"
+        let wrapping: SymmetricKey
         do {
-            guard try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) else { throw SecureNoteError.cancelled }
-        } catch let error as LAError where [.userCancel, .appCancel, .systemCancel, .userFallback].contains(error.code) {
+            if enclave {
+                wrapping = try await presence.wrappingKey(handle: handle, peer: parts.ephemeral, info: SecureNoteSeal.info, gate: .presence, reason: reason)
+            } else {
+                try await presence.confirm(reason: reason)
+                wrapping = try P256.KeyAgreement.PrivateKey(rawRepresentation: handle)
+                    .sharedSecretFromKeyAgreement(with: P256.KeyAgreement.PublicKey(x963Representation: parts.ephemeral))
+                    .hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data(), sharedInfo: SecureNoteSeal.info, outputByteCount: 32)
+            }
+        } catch SealedKeyError.cancelled {
             throw SecureNoteError.cancelled
         }
-        let secret: SharedSecret
-        let peer = try P256.KeyAgreement.PublicKey(x963Representation: parts.ephemeral)
-        if enclave {
-            secret = try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: handle, authenticationContext: context)
-                .sharedSecretFromKeyAgreement(with: peer)
-        } else {
-            secret = try P256.KeyAgreement.PrivateKey(rawRepresentation: handle).sharedSecretFromKeyAgreement(with: peer)
-        }
-        let wrapping = secret.hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data(), sharedInfo: SecureNoteSeal.info, outputByteCount: 32)
         return SymmetricKey(data: try AES.GCM.open(AES.GCM.SealedBox(combined: parts.box), using: wrapping, authenticating: SecureNoteSeal.info))
     }
 }

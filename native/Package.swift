@@ -36,7 +36,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "LimaHost",
-            dependencies: ["LimaRuntime", "LimaProtocol", "LimaAuthorization", "LimaShortcuts"],
+            dependencies: ["LimaRuntime", "LimaProtocol", "LimaAuthorization", "LimaShortcuts", "LimaStorage"],
             exclude: ["Support"],
             linkerSettings: [.unsafeFlags(["-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__info_plist",
                                            "-Xlinker", Context.packageDirectory + "/Sources/LimaHost/Support/Info.plist"])]

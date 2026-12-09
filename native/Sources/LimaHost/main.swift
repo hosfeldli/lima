@@ -14,6 +14,8 @@ case "--stdio":
     StdioRelay.run()
 case "mcp":
     MCPServer.run()
+case "unlock-card":
+    UnlockCardPanel.run()
 case "color-pick":
     ColorPicker.run()
 case "shortcut":
