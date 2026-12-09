@@ -20,6 +20,33 @@ export function placeMini(area, saved = "", size = MINI_SIZE) {
   return { width, height, left, top };
 }
 
+/** A link from another app: Mini Lima opens beside that app's window, about
+ * 760 points wide (or the size you left it at for that app), as tall as the
+ * app's window within reason. To its right when there's room, else to its
+ * left, else over the right-hand side of it (an app in full screen or
+ * filling the display). `app`: the app's window { left, top, width, height }
+ * in the same desktop coordinates as `area`. Returns { width, height, left,
+ * top, side: "right" | "left" | "over" }. Pure. */
+export const BESIDE = { width: 760, gap: 12, margin: 12, minHeight: 520 };
+export function placeBeside(app, area, saved = "", size = MINI_SIZE) {
+  if (!app || !(app.width > 0) || !(app.height > 0)) return { ...placeMini(area, saved, size), side: "center" };
+  const [savedWidth, savedHeight] = String(saved || "").split("x").map(Number);
+  const { gap, margin } = BESIDE;
+  const width = Math.round(Math.max(size.minWidth, Math.min(savedWidth > 0 ? savedWidth : BESIDE.width, area.width - 2 * margin)));
+  const wanted = savedHeight > 0 ? savedHeight : Math.max(BESIDE.minHeight, Math.min(app.height, size.height));
+  const height = Math.round(Math.max(size.minHeight, Math.min(wanted, area.height - 2 * margin)));
+  const right = area.left + area.width, bottom = area.top + area.height;
+  const clampTop = top => Math.round(Math.min(Math.max(top, area.top + margin), bottom - height - margin));
+  if (right - margin - (app.left + app.width + gap) >= width) {
+    return { width, height, left: Math.round(app.left + app.width + gap), top: clampTop(app.top), side: "right" };
+  }
+  if (app.left - gap - (area.left + margin) >= width) {
+    return { width, height, left: Math.round(app.left - gap - width), top: clampTop(app.top), side: "left" };
+  }
+  // No room beside it: over its right-hand side, like a side panel.
+  return { width, height, left: Math.round(right - margin - width), top: clampTop(area.top + Math.max(margin, (area.height - height) * 0.3)), side: "over" };
+}
+
 /** Where Scan Text's card goes: near the point where you let go of the
  * drag (screen points from the top-left of the main display), inside the
  * window, below and to the right of it when there's room. Pure. */
