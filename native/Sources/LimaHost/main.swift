@@ -16,6 +16,13 @@ case "mcp":
     MCPServer.run()
 case "unlock-card":
     UnlockCardPanel.run()
+case "unlock-card-preview":
+    // Development: the unlock card's layout as a PNG, nothing shown.
+    guard arguments.count >= 2 else { print("usage: lima-host unlock-card-preview <out.png> [light|dark] [password]"); exit(64) }
+    await MainActor.run {
+        UnlockCardController.preview(to: URL(fileURLWithPath: arguments[1]), dark: arguments.dropFirst(2).contains("dark"),
+                                     password: arguments.dropFirst(2).contains("password"))
+    }
 case "color-pick":
     ColorPicker.run()
 case "shortcut":

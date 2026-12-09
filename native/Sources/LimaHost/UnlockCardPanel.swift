@@ -93,6 +93,7 @@ final class UnlockCardController: NSObject, NSTextFieldDelegate {
     private let card = NSVisualEffectView()
     private let stack = NSStackView()
     private let message = NSTextField(labelWithString: "")
+    private let detail = NSTextField(wrappingLabelWithString: "")
     private let touchSlot = NSView()
     private let passwordRow = NSStackView()
     private let passwordField = NSSecureTextField()
@@ -140,7 +141,7 @@ final class UnlockCardController: NSObject, NSTextFieldDelegate {
         let title = NSTextField(labelWithString: titleText)
         title.font = .systemFont(ofSize: 15, weight: .semibold)
         title.alignment = .center
-        let detail = NSTextField(wrappingLabelWithString: detailText)
+        detail.stringValue = detailText
         detail.font = .systemFont(ofSize: 12)
         detail.textColor = .secondaryLabelColor
         detail.alignment = .center
@@ -208,7 +209,8 @@ final class UnlockCardController: NSObject, NSTextFieldDelegate {
     /// and the choices.
     private func render() {
         let touch = machine.mode == .touchID
-        touchSlot.isHidden = !touch
+        detail.stringValue = touch ? UnlockCard.wording(request).detail : "Enter your Mac's password."
+        touchSlot.isHidden = !touch || !machine.biometrics || machine.touchIDLocked
         passwordRow.isHidden = touch || machine.passwordStyle != .inCard
         passwordField.isEnabled = machine.passwordEnabled && !checking
         message.stringValue = machine.message ?? ""
@@ -231,6 +233,34 @@ final class UnlockCardController: NSObject, NSTextFieldDelegate {
         frame.size = size
         panel.setFrame(frame, display: true)
         if !passwordRow.isHidden, passwordField.isEnabled { panel.makeFirstResponder(passwordField) }
+    }
+
+    /// `lima-host unlock-card-preview <out.png> [light|dark] [password]`:
+    /// draws the card into an image without showing it or asking for
+    /// Touch ID, for reviewing its layout. (Vibrancy needs a window on
+    /// screen, so the preview has a plain background.)
+    static func preview(to url: URL, dark: Bool, password: Bool) {
+        _ = NSApplication.shared
+        let controller = UnlockCardController(.init(purpose: .unlock, allowPIN: true))
+        if password { controller.machine.handle(.choosePassword) }
+        controller.card.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        controller.card.state = .inactive
+        controller.render()
+        if controller.machine.mode == .touchID {
+            // A stand-in glyph where the Touch ID view sits on screen.
+            let glyph = NSImageView(image: NSImage(systemSymbolName: "touchid", accessibilityDescription: nil) ?? NSImage())
+            glyph.symbolConfiguration = .init(pointSize: 44, weight: .regular)
+            glyph.contentTintColor = .systemRed
+            glyph.frame = NSRect(x: 4, y: 4, width: 56, height: 56)
+            controller.touchSlot.addSubview(glyph)
+        }
+        let size = controller.card.fittingSize
+        controller.card.frame = NSRect(origin: .zero, size: size)
+        controller.card.layoutSubtreeIfNeeded()
+        controller.card.layer?.backgroundColor = (dark ? NSColor(white: 0.16, alpha: 1) : NSColor(white: 0.97, alpha: 1)).cgColor
+        guard let bitmap = controller.card.bitmapImageRepForCachingDisplay(in: controller.card.bounds) else { return }
+        controller.card.cacheDisplay(in: controller.card.bounds, to: bitmap)
+        try? bitmap.representation(using: .png, properties: [:])?.write(to: url)
     }
 
     // MARK: Showing

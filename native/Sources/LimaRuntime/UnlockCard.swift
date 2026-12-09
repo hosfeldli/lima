@@ -204,6 +204,8 @@ public struct UnlockCardMachine: Equatable, Sendable {
         mode = biometrics || passwordStyle != .inCard ? .touchID : .password
         if !biometrics && passwordStyle == .none {
             message = "Touch ID isn't available. Use another way."
+        } else if !biometrics && passwordStyle == .system {
+            message = "Use your Mac's password."
         }
     }
 

@@ -92,6 +92,9 @@ private func lastRequest(_ dir: URL) throws -> UnlockCard.Request {
     #expect(system.mode == .touchID)
     system.handle(.systemPassword(true))
     #expect(system.outcome == .init(result: .authenticated, method: .password))
+    // A Mac with a Secure Enclave but no Touch ID: the password, through macOS.
+    let noTouch = UnlockCardMachine(biometrics: false, allowPIN: false, passwordStyle: .system)
+    #expect(noTouch.choices == [.usePassword, .cancel] && noTouch.message == "Use your Mac's password.")
 }
 
 @Test func theCardSaysWhatItUnlocks() {
