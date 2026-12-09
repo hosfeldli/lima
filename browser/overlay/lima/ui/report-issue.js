@@ -5,7 +5,7 @@
  * Save Report and Email Instead do what they did before. Nothing is sent
  * until you press Send. */
 import { bridge, call, el, errorText, icon, keepDraft } from "./lib.js";
-import { asText, EMAIL_PATTERN, makePreview, payload, removeLine, removedCount, restoreAll, sizeLabel, withPage } from "./report-issue.sys.mjs";
+import { asText, EMAIL_PATTERN, keptCount, makePreview, payload, removeLine, removeSection, removedCount, restoreAll, sizeLabel, undoRemove, withPage } from "./report-issue.sys.mjs";
 
 /** Every check, from the browser and the runtime (as Settings → Diagnostics runs them). */
 async function diagnostics() {
@@ -62,9 +62,10 @@ export function openReportIssue() {
   const shot = el("figure", { class: "report-shot", hidden: true });
   const counts = el("span", { class: "muted report-counts" });
   const restore = el("button", { type: "button", class: "link-button", hidden: true, onclick: () => { restoreAll(preview); paintPreview(); } }, "Restore deleted lines");
+  const undo = el("button", { type: "button", class: "link-button report-undo", hidden: true, onclick: () => undoLast() }, "Undo");
   const review = el("div", { class: "report-step", "data-step": "preview", hidden: true },
-    el("p", { class: "muted report-lead", text: "This is everything Lima will send. Delete any line you'd rather keep to yourself." }),
-    lines, shot, el("div", { class: "row report-counts-row" }, counts, restore));
+    el("p", { class: "muted report-lead", text: "This is everything Lima will send. Delete any line you'd rather keep to yourself: select it and press Delete, or use its ×. ⌘Z brings it back." }),
+    lines, shot, el("div", { class: "row report-counts-row" }, counts, undo, restore));
 
   // Step 3: sent, or what to do instead.
   const done = el("div", { class: "report-step report-done", "data-step": "done", hidden: true });
@@ -91,19 +92,24 @@ export function openReportIssue() {
   }
 
   function paintPreview() {
-    lines.replaceChildren(...preview.sections.map((section, s) => el("section", { class: "report-part", "data-part": section.id },
-      el("h3", { text: section.title }),
-      el("ol", {}, section.lines.map((line, i) => line.removed ? null : el("li", { "data-line": `${s}:${i}` },
-        el("code", { text: line.text || " " }),
-        el("button", { type: "button", class: "report-delete", title: "Delete this line", "aria-label": `Delete line: ${line.text.slice(0, 60)}` }, icon("close"))))))));
+    // A part whose every line you deleted isn't sent at all, so it isn't shown.
+    lines.replaceChildren(...preview.sections.map((section, s) => section.lines.every(line => line.removed) ? null
+      : el("section", { class: "report-part", "data-part": section.id, "data-section": String(s) },
+        el("div", { class: "report-part-head" }, el("h3", { text: section.title }),
+          el("button", { type: "button", class: "link-button report-delete-part", "aria-label": `Delete every line in ${section.title}` }, "Delete All")),
+        el("ol", {}, section.lines.map((line, i) => line.removed ? null : el("li", { "data-line": `${s}:${i}`, tabindex: "-1" },
+          el("code", { text: line.text || " " }),
+          el("button", { type: "button", class: "report-delete", title: "Delete this line", "aria-label": `Delete line: ${line.text.slice(0, 60)}` }, icon("close"))))))));
     paintCounts();
   }
 
   function paintCounts() {
-    const total = preview.sections.reduce((sum, section) => sum + section.lines.filter(line => !line.removed).length, 0);
+    const total = keptCount(preview);
     const removed = removedCount(preview);
     counts.textContent = `${total} ${total === 1 ? "line" : "lines"} · ${sizeLabel(preview, picture)}${removed ? ` · ${removed} deleted` : ""}`;
     restore.hidden = !removed;
+    undo.hidden = !preview.undo?.length;
+    send.disabled = total === 0 && !picture;
     shot.hidden = !picture;
     if (picture) {
       shot.replaceChildren(el("img", { src: `data:${picture.type};base64,${picture.data}`, alt: "Screenshot of this window" }),
@@ -112,21 +118,53 @@ export function openReportIssue() {
     }
   }
 
-  // One listener for every line's Delete.
-  lines.addEventListener("click", event => {
-    const button = event.target.closest?.(".report-delete");
-    if (!button) return;
-    const item = button.closest("li");
+  // Deleting one line: focus moves to the next line's Delete, so you can keep going.
+  function deleteItem(item, { viaKeyboard = false } = {}) {
     const [s, i] = item.dataset.line.split(":").map(Number);
-    // Focus moves to the next line's Delete, so you can keep going.
-    const following = item.nextElementSibling?.querySelector(".report-delete") ?? item.previousElementSibling?.querySelector(".report-delete");
+    const neighbour = item.nextElementSibling ?? item.previousElementSibling;
+    const next = neighbour?.dataset.line ?? null;
     removeLine(preview, s, i);
-    const part = item.closest(".report-part");
-    item.remove();
-    // A part with nothing left isn't sent at all.
-    if (part && !part.querySelector("li")) part.remove();
-    paintCounts();
-    (following ?? lines).focus();
+    paintPreview();
+    const target = next && lines.querySelector(`li[data-line="${next}"]`);
+    (target ? (viaKeyboard ? target : target.querySelector(".report-delete")) : lines).focus();
+  }
+
+  function undoLast() {
+    const restored = undoRemove(preview);
+    paintPreview();
+    const [s, i] = restored[0] ?? [];
+    lines.querySelector(`li[data-line="${s}:${i}"]`)?.focus();
+  }
+
+  // One listener for every line's and part's Delete.
+  lines.addEventListener("click", event => {
+    const part = event.target.closest?.(".report-delete-part");
+    if (part) {
+      removeSection(preview, Number(part.closest(".report-part").dataset.section));
+      paintPreview();
+      lines.focus();
+      return;
+    }
+    const button = event.target.closest?.(".report-delete");
+    if (button) { deleteItem(button.closest("li")); return; }
+    // Clicking a line selects it, for Delete.
+    event.target.closest?.("li")?.focus();
+  });
+  lines.addEventListener("keydown", event => {
+    if ((event.metaKey || event.ctrlKey) && event.key === "z" && preview?.undo?.length) {
+      event.preventDefault();
+      undoLast();
+      return;
+    }
+    const item = event.target.closest?.("li");
+    if (item && (event.key === "Delete" || event.key === "Backspace")) {
+      event.preventDefault();
+      deleteItem(item, { viaKeyboard: event.target === item });
+    } else if (item && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+      event.preventDefault();
+      const all = [...lines.querySelectorAll("li")];
+      all[Math.max(0, Math.min(all.length - 1, all.indexOf(item) + (event.key === "ArrowDown" ? 1 : -1)))]?.focus();
+    }
   });
 
   const busy = (on, message = "") => {

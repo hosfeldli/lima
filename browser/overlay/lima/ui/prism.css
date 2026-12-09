@@ -3188,6 +3188,21 @@ body.note-focus .pm-note > .focus-current { opacity: 1; }
 .report-part li:hover .report-delete, .report-delete:focus-visible { opacity: 1; }
 .report-delete:hover { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
 @media (hover: none) { .report-delete { opacity: .7; } }
+/* Each part's heading carries Delete All; a selected line shows its × and takes Delete. */
+.report-part-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding-inline-end: 8px; background: var(--lima-bg, var(--paper)); border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+.report-part-head h3 { position: static; border-bottom: 0; }
+.report-delete-part { font: 500 10.5px/1.3 var(--font); color: var(--ink-2); opacity: 0; transition: opacity 120ms var(--lima-ease, ease); }
+.report-part:hover .report-delete-part, .report-delete-part:focus-visible { opacity: 1; }
+.report-part li:focus { outline: none; background: color-mix(in srgb, var(--action) 12%, transparent); }
+.report-part li:focus .report-delete { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .report-delete-part { transition: none; } }
+/* Settings → Sync and Data → Storage cleanup. */
+.sync-kinds { display: grid; gap: 2px; }
+.sync-heading { margin: 12px 0 4px; font: 600 var(--t-sm, 12px)/1.3 var(--font); color: var(--ink-2); }
+.sync-pair-row input { min-width: 240px; }
+.cleanup-lines { margin: 4px 0 8px; padding-inline-start: 18px; color: var(--ink-2); }
+.cleanup-lines:empty { display: none; }
 .report-shot { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: center; margin: 0; }
 .report-shot[hidden] { display: none; }
 .report-shot img { max-width: 180px; max-height: 112px; border: 1px solid var(--line); border-radius: 6px; }
