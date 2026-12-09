@@ -3,7 +3,7 @@
  *   node --test browser/tests/note-share.test.mjs */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { LINK_LIMIT, fileMarkdown, leftOutLine, linkMarkdown, linkPayload, shareBlocked, shareParts } from "../overlay/lima/ui/note-share.sys.mjs";
+import { IMAGE_LIMIT_MS, LATE, LINK_LIMIT, SHARE_LIMIT_MS, fileMarkdown, leftOutLine, linkMarkdown, linkPayload, shareBlocked, shareParts, within } from "../overlay/lima/ui/note-share.sys.mjs";
 
 const NOTE = [
   "# Trip",
@@ -54,4 +54,15 @@ test("a locked note isn't shared until its lock is removed", () => {
   assert.match(shareBlocked({ secured: true }), /locked/);
   assert.equal(shareBlocked({ secured: false }), "");
   assert.equal(shareBlocked(null), "");
+});
+
+test("every way of sharing answers within 5 seconds", async () => {
+  assert.ok(SHARE_LIMIT_MS <= 5000 && IMAGE_LIMIT_MS < SHARE_LIMIT_MS);
+  assert.equal(await within(Promise.resolve("done"), 50, "late"), "done");
+  const started = Date.now();
+  await assert.rejects(within(new Promise(() => {}), 60, LATE.pdf), { message: LATE.pdf });
+  assert.ok(Date.now() - started < 1000);
+  // A failure passes through as it is.
+  await assert.rejects(within(Promise.reject(new Error("no disk")), 50, "late"), { message: "no disk" });
+  for (const text of Object.values(LATE)) assert.match(text, /in time/);
 });

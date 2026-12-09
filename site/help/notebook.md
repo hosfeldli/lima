@@ -132,7 +132,7 @@ Choose **Share…** from a note's **⋯** menu. Pick how it goes, and the sheet 
 - **macOS Share**: AirDrop, Messages, Mail and Notes, through the Mac's own Share menu. The note goes as a PDF.
 - **Copy**: rich text with formatting and images, for pasting into email or documents.
 
-A locked note can't be shared until you remove its lock.
+Each way finishes within a few seconds, or the note's status line says what went wrong; a link whose images are slow to read is made without them. A locked note can't be shared until you remove its lock.
 
 ## On all your Macs
 Settings → Data & Backup → **Sync the Notebook between your Macs** keeps your notes the same on every Mac you use, through iCloud Drive. It's off until you turn it on. The first Mac shows a code; type it on your next Mac to join. Your notes are encrypted on your Mac with that code before they reach iCloud, so Apple sees only encrypted files. Notes you change on two Macs at once keep both sets of edits, and so does a note an AI app changes while you're writing in it. Locked notes don't sync. Lima catches up when you open the Notebook or a note; nothing runs while Lima is closed.

@@ -3,7 +3,22 @@
 // the small images the link carries ({ id: JPEG or PNG data URL }). This
 // page renders it read only. Calculators and value blocks stay live; nothing
 // else runs. Everything is built with textContent, never as HTML.
-import { artifactFromBlock, markdownTableAt, markdownCells, valueChip, wireValues } from "./rich-content.js";
+//
+// Calculators, tables and value chips come from the app's own code
+// (rich-content.js and the modules it imports, copied here by
+// shared_modules.py). They load on their own: if one can't, the note still
+// shows as plain Markdown, never "Opening the note…" for ever (round 8, A4:
+// the deployed page missed four of those modules, so nothing ran).
+// note-boot.js says so if this page's script doesn't run at all.
+let rich = {};
+try {
+  rich = await import("./rich-content.js");
+} catch {
+  rich = {};
+}
+const { artifactFromBlock = () => null, markdownCells = line => line.split("|").slice(1, -1).map(cell => cell.trim()),
+  markdownTableAt = () => null, wireValues = () => {} } = rich;
+const valueChip = rich.valueChip ?? ((text, make) => make("code", { text: `{{${text}}}` }));
 
 const el = (tag, props = {}, ...children) => {
   const node = document.createElement(tag);
@@ -110,15 +125,21 @@ function render(markdown) {
 
 const target = document.getElementById("note");
 const fragment = location.hash.slice(1);
-if (!fragment) target.replaceChildren(el("p", { class: "shared-empty", text: "This link has no note in it. Ask for the whole link." }));
-else {
+// note-boot.js stops waiting once this is set.
+const ready = () => { document.documentElement.dataset.noteReady = "true"; };
+if (!fragment) {
+  target.replaceChildren(el("p", { class: "shared-empty", text: "This link has no note in it. Ask for the whole link." }));
+  ready();
+} else {
   decode(fragment).then(({ title, markdown, images: carried }) => {
     images = carried;
     document.title = `${title} · Lima`;
     const body = render(markdown);
     target.replaceChildren(el("h1", { class: "shared-title", text: title }), body);
-    if (body.querySelector(".note-value, .calculator")) wireValues(body);
+    if (body.querySelector(".note-value, .calculator")) {
+      try { wireValues(body); } catch {}
+    }
   }).catch(() => {
     target.replaceChildren(el("p", { class: "shared-empty", text: "This link is incomplete or damaged, so the note can't be shown. Ask for the whole link." }));
-  });
+  }).finally(ready);
 }

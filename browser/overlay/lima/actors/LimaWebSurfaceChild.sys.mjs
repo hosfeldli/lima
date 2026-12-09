@@ -1,19 +1,19 @@
-/* The colour at the top of a web page, for the tinted toolbar
- * (LimaWebSurface.sys.mjs). The page's `theme-color` wins when it has one
- * (respecting its `media`); otherwise the element painted under the top
- * edge decides, found by hit testing so fixed and sticky headers count,
- * looking through transparent elements to the page's own background.
- * A gradient there gives its top colour; a picture or video is read from
- * its pixels along the edge, and only a strip that's one colour tints.
- * Busy photos and gradients leave the neutral toolbar.
+/* When the top of a web page may have changed, for the tinted toolbar
+ * (LimaWebSurface.sys.mjs), which then reads the top rows of pixels as
+ * they're painted and decides. With each look the page sends its own guess,
+ * used only when the toolbar can't read the pixels: the page's
+ * `theme-color` (respecting its `media`), else the element painted under
+ * the top edge, found by hit testing so fixed and sticky headers count,
+ * looking through transparent elements to the page's own background. A
+ * gradient there gives its top colour; a picture or video is read from its
+ * pixels along the edge, and only a strip that's one colour tints.
  *
  * It looks again when the page scrolls or resizes (once per frame at
  * most), when its theme-color, colour scheme or header changes (classes and
- * styles, after transitions end), and when the parent asks, and only
- * reports a colour that changed. A colour that gives way to "none" waits a
- * moment first, so a passing picture or a page still loading never makes
- * the toolbar flicker. It reads styles and the top few pixels only; nothing
- * is sent anywhere but Lima's own toolbar. */
+ * styles, after transitions end), and when the parent asks. The toolbar
+ * holds a colour a moment before giving way to "none", so a passing picture
+ * or a page still loading never makes it flicker. It reads styles and the
+ * top few pixels only; nothing is sent anywhere but Lima's own toolbar. */
 
 import { agree, dominant, flatten, gradientTop, key, themeColor } from "resource://lima-ui/web-surface.sys.mjs";
 
@@ -24,8 +24,6 @@ const POINTS = [0.15, 0.5, 0.85];
 const ROWS = [6, 1];
 /** Changes in the page itself are looked at no more often than this. */
 const MUTATION_MS = 150;
-/** A colour gives way to the neutral toolbar only after this long. */
-const NONE_MS = 300;
 /** A colour found this soon after a scroll follows the scroll (no fade). */
 const SCROLLING_MS = 250;
 
@@ -103,9 +101,7 @@ export class LimaWebSurfaceChild extends JSWindowActorChild {
     try {
       win?.removeEventListener("transitionend", this.onSettled, { capture: true });
       win?.removeEventListener("animationend", this.onSettled, { capture: true });
-      if (this.noneTimer) win?.clearTimeout(this.noneTimer);
     } catch {}
-    this.noneTimer = 0;
     this.scheme?.removeEventListener("change", this.onScheme);
     try {
       win?.removeEventListener("scroll", this.onScroll, { capture: true });
@@ -141,36 +137,21 @@ export class LimaWebSurfaceChild extends JSWindowActorChild {
       color = null;
     }
     this.measure(ChromeUtils.now() - started);
-    const next = `${source}:${key(color)}`;
-    if (next === this.last) { this.cancelNone(); return; }
-    // From a colour to none: wait, in case it's a picture scrolling past or
-    // a page still painting, and tint on if the colour comes back.
-    if (!color && this.last && !this.last.startsWith("none:")) {
-      if (!this.noneTimer) {
-        try {
-          this.noneTimer = this.contentWindow.setTimeout(() => { this.noneTimer = 0; this.report(this.pendingNone); }, NONE_MS);
-        } catch { this.report({ color, source, next }); }
-      }
-      this.pendingNone = { color, source, next };
-      return;
-    }
-    this.cancelNone();
-    this.report({ color, source, next });
-  }
-
-  cancelNone() {
-    if (!this.noneTimer) return;
-    try { this.contentWindow?.clearTimeout(this.noneTimer); } catch {}
-    this.noneTimer = 0;
+    // Every look tells the toolbar, which reads the painted pixels: the
+    // guess can stay the same while what's painted at the top changes.
+    this.report({ color, source, next: `${source}:${key(color)}` });
   }
 
   report({ color, source, next }) {
-    if (next === this.last) return;
     this.last = next;
     this.reports = (this.reports ?? 0) + 1;
     // Found while scrolling: the toolbar changes with this frame, no fade.
     const live = ChromeUtils.now() - (this.scrolledAt ?? -Infinity) < SCROLLING_MS;
-    this.sendAsyncMessage("tint", { color: color && { r: color.r, g: color.g, b: color.b }, source, live });
+    // Where the page is scrolled to: the toolbar's snapshot is taken in the
+    // page's own coordinates.
+    const win = this.contentWindow;
+    const scroll = { x: win?.scrollX ?? 0, y: win?.scrollY ?? 0 };
+    this.sendAsyncMessage("tint", { color: color && { r: color.r, g: color.g, b: color.b }, source, live, scroll });
   }
 
   /** Keeps the last few looks' costs (ms), for `stats`. */

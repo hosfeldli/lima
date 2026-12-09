@@ -4,11 +4,13 @@
 Serves a page with text, form fields and editable text. Turns Censor Mode on
 and checks the page is blurred (and can't be selected or pulled sideways)
 while its text and values are untouched; a new tab and a Lima page open
-blurred; the sidebar and toolbar blur; a shield covers the window with the
+blurred, as do Lima's own pages opened before it went on, in the background
+and in a second window; the sidebar and toolbar blur; a shield covers the window with the
 card in its middle, which holds the focus (Tab goes round it; the page, the
 sidebar and the toolbar can't take it); browser shortcuts like ⌘T wait;
 wheel scrolling and sideways swipes are stopped. Turns it off and checks
-everything comes back exactly.
+everything comes back exactly, Lima's pages included (their root's real
+computed filter, read in each page).
 
     python3 browser/tests/censor_mode.py build/Lima.app [screenshot-folder]
 """
@@ -171,17 +173,76 @@ const [origin, done] = [arguments[0], arguments[arguments.length - 1]];
   const tab = gBrowser.addTab(origin + "/?second", { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
   for (let i = 0; i < 100 && (tab.linkedBrowser.webProgress?.isLoadingDocument || tab.label !== "Quarterly plan for Ana"); i++) await wait(100);
   await wait(400);
-  const reply = await tab.linkedBrowser.browsingContext.currentWindowGlobal.getActor("LimaCensor").sendQuery("set", { on: true });
+  const reply = await tab.linkedBrowser.browsingContext.currentWindowGlobal.getActor("LimaCensor").sendQuery("state");
   gBrowser.removeTab(tab);
   // An about:lima page is blurred too.
   const page = gBrowser.addTab("about:lima?view=integrations", { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
   for (let i = 0; i < 100 && page.linkedBrowser.webProgress?.isLoadingDocument !== false; i++) await wait(100);
   await wait(1500);
-  const lima = await page.linkedBrowser.browsingContext.currentWindowGlobal.getActor("LimaCensor").sendQuery("set", { on: true });
-  gBrowser.removeTab(page);
+  const lima = await page.linkedBrowser.browsingContext.currentWindowGlobal.getActor("LimaCensor").sendQuery("state");
   return { newTab: reply, limaPage: lima };
 })().then(done, error => done({ error: `${error}\n${error.stack}` }));
 """
+
+
+# Lima's own pages (about:lima) in the background of this window and in a
+# second window, opened before Censor Mode goes on: those are the ones that
+# stayed blurred after unlocking (round 8, A1).
+LIMA_PAGES = ["about:lima?view=notes", "about:lima?view=integrations&section=privacy", "about:lima?view=today",
+              "about:lima?view=automations", "about:lima?view=search"]
+OPEN_LIMA_PAGES = r"""
+const [urls, done] = [arguments[0], arguments[arguments.length - 1]];
+(async () => {
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const principal = Services.scriptSecurityManager.getSystemPrincipal();
+  const tabs = urls.map(url => gBrowser.addTab(url, { triggeringPrincipal: principal }));
+  const second = OpenBrowserWindow();
+  await new Promise(resolve => second.addEventListener("load", resolve, { once: true }));
+  for (let i = 0; i < 120 && !second.limaAttached; i++) await wait(250);
+  second.gBrowser.selectedTab = second.gBrowser.addTab(urls[0] + "&window=2", { triggeringPrincipal: principal });
+  second.gBrowser.addTab(urls[2] + "&window=2", { triggeringPrincipal: principal });
+  const loaded = browser => browser.webProgress?.isLoadingDocument === false && browser.currentURI.spec.startsWith("about:lima");
+  for (let i = 0; i < 150 && !tabs.every(tab => loaded(tab.linkedBrowser)); i++) await wait(100);
+  await wait(2500);
+  window.focus();
+  return tabs.map(tab => tab.linkedBrowser.currentURI.spec);
+})().then(done, error => done({ error: `${error}\n${error.stack}` }));
+"""
+
+# What every Lima page in every window really shows: its root's computed
+# filter, read in the page (LimaCensorChild "state" changes nothing).
+LIMA_PAGE_STATES = r"""
+const done = arguments[arguments.length - 1];
+(async () => {
+  const pages = [];
+  let index = 0;
+  for (const win of Services.wm.getEnumerator("navigator:browser")) {
+    index++;
+    for (const browser of win.gBrowser.browsers) {
+      if (!browser.currentURI?.spec.startsWith("about:lima")) continue;
+      const actor = browser.browsingContext?.currentWindowGlobal?.getActor("LimaCensor");
+      const state = actor ? await actor.sendQuery("state").catch(error => ({ error: String(error) })) : { error: "not loaded" };
+      pages.push({ window: index, url: browser.currentURI.spec, filter: state.filter ?? null, blurred: !!state.blurred, error: state.error });
+    }
+  }
+  return pages;
+})().then(done, error => done({ error: `${error}\n${error.stack}` }));
+"""
+
+
+def lima_page_problems(pages, want_blurred, when, windows=2):
+    """Every Lima page blurred (or not), in `windows` windows."""
+    if isinstance(pages, dict):
+        return [f"{when}: {pages}"]
+    # Restored tabs that haven't loaded yet have no page to show.
+    pages = [page for page in pages if page.get("error") != "not loaded"]
+    wrong = [page for page in pages if page["blurred"] != want_blurred]
+    problems = []
+    if wrong:
+        problems.append(f"{when}, Lima's pages should{'' if want_blurred else ' not'} be blurred: {wrong}")
+    if len({page["window"] for page in pages}) < windows or len(pages) < 3 * windows:
+        problems.append(f"{when}: expected Lima pages in {windows} windows: {pages}")
+    return problems
 
 
 THEME = r"""
@@ -210,8 +271,13 @@ def main(app, shots=None):
             opened = run_script(send, "chrome", OPEN, [origin])
             send("Marionette:SetContext", {"value": "content"})
             send("WebDriver:SwitchToWindow", {"handle": (handles() - known).pop()})
+            page_handle = (handles() - known).pop()
             before = run_script(send, "content", READ)
+            lima_pages = run_script(send, "chrome", OPEN_LIMA_PAGES, [LIMA_PAGES])
+            send("Marionette:SetContext", {"value": "content"})
+            send("WebDriver:SwitchToWindow", {"handle": page_handle})
             on = run_script(send, "chrome", TOGGLE, [True])
+            pages_on = run_script(send, "chrome", LIMA_PAGE_STATES)
             during = run_script(send, "content", READ)
             locked = run_script(send, "chrome", LOCKED)
             if shots:
@@ -222,6 +288,7 @@ def main(app, shots=None):
                 send("Marionette:SetContext", {"value": "content"})
             others = run_script(send, "chrome", NEW_TAB, [origin])
             off = run_script(send, "chrome", TOGGLE, [False])
+            pages_off = run_script(send, "chrome", LIMA_PAGE_STATES)
             send("Marionette:SetContext", {"value": "content"})
             after = run_script(send, "content", READ)
 
@@ -255,11 +322,14 @@ def main(app, shots=None):
                 problems.append(f"lima.censor.on should be locked and snap back: {locked}")
             if not (others.get("newTab", {}).get("blurred") and others.get("limaPage", {}).get("blurred")):
                 problems.append(f"new tabs and Lima pages should open blurred: {others}")
+            problems += lima_page_problems(pages_on, True, "while it's on")
+            problems += lima_page_problems(pages_off, False, "after turning off")
             if off.get("on") or off.get("rootAttribute") or off.get("shield") or off.get("title") == "Lima" or "blur" in (off.get("sidebarBlur") or ""):
                 problems.append(f"chrome after turning off: {off}")
             if {k: after[k] for k in text} != {k: before[k] for k in text} or "blur" in after.get("filter", ""):
                 problems.append(f"the page should come back exactly: {before} → {after}")
-            result = {"before": before, "during": during, "after": after, "on": on, "off": off, "locked": locked, "others": others}
+            result = {"before": before, "during": during, "after": after, "on": on, "off": off, "locked": locked, "others": others,
+                      "limaPages": {"opened": lima_pages, "on": pages_on, "off": pages_off}}
             if problems:
                 print(json.dumps(result, indent=1, ensure_ascii=False))
                 raise RuntimeError("\n".join(problems))
