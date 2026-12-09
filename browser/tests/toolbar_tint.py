@@ -138,7 +138,7 @@ run(async () => {
   await waitFor(() => !root.hasAttribute("lima-tint-instant"), "The toolbar stayed without its fade");
   const now = state();
   if (now.textContrast < 4.5 || now.fieldContrast < 4.5) throw new Error("Toolbar text below 4.5:1 " + JSON.stringify(now));
-  if (!now.transition.split(",").some(part => part.trim() === "0.18s")) throw new Error("No 180 ms fade " + now.transition);
+  if (!now.transition.split(",").some(part => part.trim() === "0.15s")) throw new Error("No 150 ms fade (round 8 D3) " + now.transition);
   return now;
 });
 """
