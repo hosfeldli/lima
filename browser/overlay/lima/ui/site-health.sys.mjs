@@ -121,8 +121,8 @@ export function pageLines({ site, page = {}, failures = [], settings = {}, fix =
   for (const entry of recent) lines.push(failureLine(entry, now));
   if (settings.blockedTracking != null) lines.push(`Requests blocked by tracking protection: ${settings.blockedTracking}`);
   if (settings.adblock) lines.push(settings.adblock.on
-    ? `Ad blocker: ${settings.adblock.allowed ? "paused for this site" : `on (${settings.adblock.count ?? 0} blocked here)`}`
-    : "Ad blocker: off");
+    ? `uBlock Origin: ${settings.adblock.allowed ? "off for this site" : `on (${settings.adblock.count ?? 0} blocked here)`}`
+    : "uBlock Origin: off or not installed");
   if (settings.doh != null) lines.push(`DNS over HTTPS: ${DOH[settings.doh] ?? `mode ${settings.doh}`}${settings.dohExcluded ? " (not for this site)" : ""}`);
   if (settings.cookies != null) lines.push(`Cookies: ${COOKIES[settings.cookies] ?? `behaviour ${settings.cookies}`}${settings.trackingAllowed ? " (protection off for this site)" : ""}`);
   if (settings.http3 != null) lines.push(`HTTP/3: ${settings.http3 ? "on" : "off"}; WebSockets over HTTP/2: ${settings.h2WebSockets ? "on" : "off"}`);

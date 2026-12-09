@@ -58,7 +58,8 @@ Services.prefs.setBoolPref("dom.security.https_first", false);
 Services.prefs.setBoolPref("dom.security.https_first_schemeless", false);
 Services.prefs.setBoolPref("network.stricttransportsecurity.preloadlist", false);
 Services.prefs.setStringPref("zen.glance.activation-method", "shift");
-ChromeUtils.importESModule("resource://lima/LimaAdBlock.sys.mjs").LimaAdBlock.update({ enabled: false }).then(() => done(true), error => done(String(error)));
+const { LimaAdBlock } = ChromeUtils.importESModule("resource://lima/LimaAdBlock.sys.mjs");
+LimaAdBlock.sync().catch(() => {}).then(() => LimaAdBlock.update({ enabled: false })).then(() => done(true), error => done(String(error)));
 """
 
 COMMON = """

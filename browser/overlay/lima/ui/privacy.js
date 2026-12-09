@@ -4,7 +4,6 @@
 import { bridge, call, el, errorText, icon, relativeTime, setPage } from "./lib.js";
 import { learnedHabits } from "./learning.sys.mjs";
 import { filterSites } from "./site-permissions.sys.mjs";
-import { LIST_CHOICES } from "./adblock.sys.mjs";
 
 const privacy = (action, data = {}) => bridge.browser("privacy", { action, ...data });
 
@@ -207,45 +206,34 @@ export function learningSettings() {
     el("div", { class: "row learning-reset" }, reset), status);
 }
 
-/** Settings → Privacy → Ad blocking: the switch (on by default), which
- * lists, and the sites where ads aren't blocked. uBlock Origin does the
- * blocking (LimaAdBlock); its lists come only with Lima's updates. */
+/** Settings → Privacy → Ad blocking: uBlock Origin's, as you'd set it up
+ * yourself (LimaAdBlock). Its own button beside the address turns it off
+ * for a site; its dashboard has the lists and everything else. */
 export function adBlockSettings() {
   const adBlock = change => bridge.browser("adBlock", change ?? {});
   const status = el("p", { class: "muted", role: "status" });
-  const box = el("input", { type: "checkbox", id: "lima-adblock-enabled" });
-  const lists = el("fieldset", { class: "adblock-lists" }, el("legend", { class: "muted", text: "Block" }));
-  const area = el("textarea", { rows: 3, placeholder: "One site per line, like news.example.com", "aria-label": "Sites where ads aren't blocked" });
+  // Disabled until uBlock Origin's state arrives, so it never shows off for a moment.
+  const box = el("input", { type: "checkbox", id: "lima-adblock-enabled", disabled: true });
   const about = el("p", { class: "muted" });
-  const boxes = new Map();
-  for (const list of LIST_CHOICES) {
-    const check = el("input", { type: "checkbox", value: list.id, "data-list": list.id });
-    boxes.set(list.id, check);
-    lists.append(el("label", { class: "toggle adblock-list" }, check, el("span", {}, list.label, el("small", { class: "muted", text: ` · ${list.detail}` }))));
-  }
+  const open = el("button", { type: "button", class: "ghost", disabled: true, onclick: () => run({ open: true }, "") }, "Open uBlock Origin Settings");
   const paint = state => {
-    box.checked = state.enabled;
-    for (const [id, check] of boxes) { check.checked = state.lists.includes(id); check.disabled = !state.enabled; }
-    area.value = state.allow.join("\n");
-    area.disabled = save.disabled = !state.enabled;
-    about.textContent = `${state.available ? `uBlock Origin ${state.version ?? ""}, built in.` : "This build doesn't include the ad blocker."} Its lists update only with Lima's own signed updates; it never downloads lists on its own.`;
+    box.checked = !!state.active;
+    box.disabled = !state.installed;
+    open.disabled = !state.active;
+    about.textContent = state.installed
+      ? `uBlock Origin ${state.version ?? ""} blocks ads and trackers. It keeps its own filter lists up to date.`
+      : "uBlock Origin isn't installed. Add it from Firefox Add-ons to block ads and trackers.";
   };
   const run = async (change, done) => {
-    status.textContent = "Applying…";
+    status.textContent = "";
     try { paint(await adBlock(change)); status.textContent = done; } catch (error) { status.textContent = errorText(error); adBlock().then(paint).catch(() => {}); }
   };
-  box.addEventListener("change", () => run({ enabled: box.checked }, box.checked ? "Ads and trackers are blocked." : "Off. Pages load their ads again."));
-  for (const check of boxes.values()) {
-    check.addEventListener("change", () => run({ lists: [...boxes].filter(([, item]) => item.checked).map(([id]) => id) }, "Lists updated."));
-  }
-  const save = el("button", { type: "button", class: "ghost", onclick: () => run({ allow: area.value }, "Saved. Reload a page to see its ads.") }, "Save");
+  box.addEventListener("change", () => run({ enabled: box.checked }, box.checked ? "uBlock Origin is on." : "uBlock Origin is off. Pages load their ads again."));
   adBlock().then(paint).catch(error => { status.textContent = errorText(error); });
   return el("div", { class: "adblock-settings" },
-    el("label", { class: "toggle" }, box, "Block ads and trackers"),
-    el("p", { class: "muted", text: "Blocks ads and trackers before they load and hides the empty space they leave. Calls, sign-in and payment pages keep working. Turn it off for one site from the site panel, beside the address." }),
-    lists,
-    el("label", { class: "muted", text: "Sites where ads aren't blocked" }), area, el("div", { class: "row" }, save),
-    about, status);
+    el("label", { class: "toggle" }, box, "Block ads and trackers with uBlock Origin"),
+    el("p", { class: "muted", text: "If a site doesn't work, click uBlock Origin's button beside the address and turn it off for that site." }),
+    el("div", { class: "row" }, open), about, status);
 }
 
 /** The page shown in place of a site you blocked. */

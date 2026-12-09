@@ -59,7 +59,7 @@ test("the report's page lines say how it answered, what failed and what differs 
   assert.deepEqual(lines.slice(0, 3), ["Site: example.com", "Page: answered 503 over HTTP/3", "Page says: “no healthy upstream”"]);
   assert.ok(lines.includes("5s ago: page on example.com → 503 · h3 · server: envoy"));
   assert.ok(lines.includes("4s ago: websocket on ws.example.com → net_reset"));
-  assert.ok(lines.includes("Ad blocker: on (4 blocked here)"));
+  assert.ok(lines.includes("uBlock Origin: on (4 blocked here)"));
   assert.ok(lines.includes("DNS over HTTPS: on, with system DNS as fallback"));
   assert.ok(lines.includes("Cookies: Total Cookie Protection"));
   assert.ok(lines.includes("HTTP/3: on; WebSockets over HTTP/2: on"));

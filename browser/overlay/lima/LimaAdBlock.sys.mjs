@@ -1,22 +1,22 @@
-/* Built-in ad blocking, on by default. The engine is uBlock Origin, shipped
- * unmodified inside Lima.app (Contents/Resources/lima-addons, pinned by
- * version and SHA-256 in browser/lima.lock.json) and installed into the
- * profile as an ordinary Mozilla-signed add-on.
+/* Ad and tracker blocking is uBlock Origin's, as you'd set it up yourself.
  *
- * Lima's own controls drive it through uBO's documented admin settings
- * (managed storage, set here as the add-on's enterprise policy) and a
- * reload of the add-on, which re-reads them:
- *   - Settings → Privacy → Ad blocking: the switch, the lists and the
- *     allow list (lima.adblock.*);
- *   - the site panel: "Ads blocked: N" and a switch for the site.
+ * Lima puts uBlock Origin (shipped unmodified inside Lima.app, pinned in
+ * browser/lima.lock.json) into a new profile once, with private windows
+ * allowed, and then leaves it alone: its own toolbar button and popup (turn
+ * it off for a site there), its own dashboard and filter lists, and its own
+ * list updates. Remove or disable it in Add-ons and Lima respects that.
  *
- * Filter lists update only with Lima: uBO's own updater is off, and every
- * network request the add-on makes for itself is cancelled here, so it
- * never fetches lists from third parties. New lists arrive inside the next
- * pinned uBO, on Lima's signed update channel. */
+ * Lima 6.3 and earlier drove uBO through its admin settings (lists, an
+ * allow list, no updates of its own, no dashboard) and kept its button in
+ * the extensions menu. The first start of this version hands it back once:
+ * a one-time admin setting turns its own updates, dashboard and menu back
+ * on and keeps the sites you'd allowed, and its button returns beside the
+ * address. After that Lima sets nothing.
+ *
+ * LimaAdBlock still reads uBO's count for a tab (from its button), for
+ * Report Issue's "This page". */
 
-import { UBO_ID, DEFAULT_LISTS, blockedFromTitle, chosenLists, extensionRequestAllowed, isAllowed, managedPolicy,
-  parseAllowList, withSite } from "resource://lima/ui/adblock.sys.mjs";
+import { UBO_ID, blockedFromTitle, handoverPolicy, parseAllowList } from "resource://lima/ui/adblock.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -28,9 +28,14 @@ ChromeUtils.defineESModuleGetters(lazy, {
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
 });
 
-export const ENABLED_PREF = "lima.adblock.enabled";
-export const LISTS_PREF = "lima.adblock.lists";
-export const ALLOW_PREF = "lima.adblock.allow";
+/** Set once uBO has been put in this profile; after that, never again. */
+export const INSTALLED_PREF = "lima.adblock.installed";
+/** Set once Lima's old admin settings have been handed back to uBO. */
+export const HANDED_OVER_PREF = "lima.adblock.handedOver";
+// What Lima 6.3 and earlier kept (read once, for the hand-over).
+const OLD_ALLOW_PREF = "lima.adblock.allow";
+const OLD_ENABLED_PREF = "lima.adblock.enabled";
+const OLD_TUCKED_PREF = "lima.adblock.buttonTucked";
 const WIDGET = "ublock0_raymondhill_net-browser-action";
 const log = message => Services.console.logStringMessage(`[lima] ad blocking: ${message}`);
 
@@ -42,40 +47,15 @@ export function bundledXPI() {
   return file;
 }
 
-function settings() {
-  const lists = Services.prefs.prefHasUserValue(LISTS_PREF) ? chosenLists(Services.prefs.getStringPref(LISTS_PREF, "")) : [...DEFAULT_LISTS];
-  return {
-    enabled: Services.prefs.getBoolPref(ENABLED_PREF, true),
-    lists,
-    allow: parseAllowList(Services.prefs.getStringPref(ALLOW_PREF, "")),
-  };
-}
+/** A profile that ran Lima's managed ad blocking (6.3 and earlier). */
+const wasManaged = () => [OLD_ALLOW_PREF, OLD_ENABLED_PREF, OLD_TUCKED_PREF, "lima.adblock.lists"].some(name => Services.prefs.prefHasUserValue(name))
+;
 
-/** uBO reads its admin settings from the policy engine's "3rdparty" map
- * when it starts. Lima ships no 3rdparty policy of its own, so this is the
- * only entry; the module is a singleton, so setting it here is what
- * Services.policies.getExtensionPolicy returns. */
-function applyPolicy(state = settings()) {
-  const policy = managedPolicy(state);
-  lazy.EnterprisePoliciesManager.prototype.setExtensionPolicies.call(null, { [UBO_ID]: policy });
-  return policy;
+/** uBO reads admin settings from the policy engine's "3rdparty" map as it
+ * starts; Lima sets one only for the hand-over start. */
+function setPolicy(policy) {
+  lazy.EnterprisePoliciesManager.prototype.setExtensionPolicies.call(null, policy ? { [UBO_ID]: policy } : {});
 }
-
-/** Every request uBO makes for itself (lists, its asset index, anything on
- * the network) is cancelled; it falls back to the copies inside the add-on. */
-let refused = 0;
-const guard = {
-  observe(subject) {
-    const channel = subject.QueryInterface?.(Ci.nsIChannel);
-    const loadInfo = channel?.loadInfo;
-    const principal = loadInfo?.loadingPrincipal ?? loadInfo?.triggeringPrincipal;
-    if (principal?.addonId !== UBO_ID) return;
-    if (extensionRequestAllowed(channel.URI?.spec)) return;
-    refused++;
-    channel.cancel(Cr.NS_ERROR_ABORT);
-    log(`refused uBlock Origin's own request to ${channel.URI?.prePath}`);
-  },
-};
 
 /** uBO's button title for `tab`: "uBlock Origin (14)". */
 function actionTitle(tab) {
@@ -89,29 +69,15 @@ function actionTitle(tab) {
   return node?.getAttribute("tooltiptext") ?? node?.getAttribute("label") ?? null;
 }
 
-/** uBO's button lives in the extensions panel, not beside the address:
- * Lima's site panel shows the count and the switch. Done once, so moving
- * it back yourself sticks. */
-function tuckButton() {
-  if (Services.prefs.getBoolPref("lima.adblock.buttonTucked", false)) return;
+/** uBO's button beside the address again, where uBlock Origin puts it
+ * (Lima used to keep it in the extensions menu). Once. */
+function showButton() {
   try {
     const placement = lazy.CustomizableUI.getPlacementOfWidget(WIDGET);
-    if (placement && placement.area !== lazy.CustomizableUI.AREA_ADDONS) {
-      lazy.CustomizableUI.addWidgetToArea(WIDGET, lazy.CustomizableUI.AREA_ADDONS);
+    if (placement && placement.area === lazy.CustomizableUI.AREA_ADDONS) {
+      lazy.CustomizableUI.addWidgetToArea(WIDGET, lazy.CustomizableUI.AREA_NAVBAR);
     }
-    if (placement) Services.prefs.setBoolPref("lima.adblock.buttonTucked", true);
   } catch (error) { log(`button: ${error}`); }
-}
-
-// Installs, switches and reloads run one after another, each reading the
-// settings as they are when its turn comes.
-let queue = Promise.resolve();
-let pending = 0;
-function queued(task) {
-  pending++;
-  const next = queue.then(task, task).finally(() => { pending--; });
-  queue = next.catch(() => {});
-  return next;
 }
 
 async function install() {
@@ -146,144 +112,131 @@ async function allowPrivate() {
   return false;
 }
 
-function bundledVersion() {
-  try {
-    const reader = Cc["@mozilla.org/libjar/zip-reader;1"].createInstance(Ci.nsIZipReader);
-    reader.open(bundledXPI());
-    try {
-      const stream = reader.getInputStream("manifest.json");
-      const binary = Cc["@mozilla.org/binaryinputstream;1"].createInstance(Ci.nsIBinaryInputStream);
-      binary.setInputStream(stream);
-      const bytes = binary.readByteArray(stream.available());
-      stream.close();
-      return JSON.parse(new TextDecoder().decode(new Uint8Array(bytes))).version ?? null;
-    } finally { reader.close(); }
-  } catch { return null; }
-}
+let syncing = null;
 
-/** Makes the add-on match Lima's switch: installed (or updated to the copy
- * Lima ships) and on, or off. */
-function sync() { return queued(syncNow); }
-
+/** Once the add-on manager is up: uBO into a new profile (once), and Lima's
+ * old settings handed back to it (once). */
 async function syncNow() {
-  const state = settings();
-  applyPolicy(state);
   let addon = await lazy.AddonManager.getAddonByID(UBO_ID);
-  if (!state.enabled) {
-    if (addon?.isActive) await addon.disable();
-    return addon;
-  }
-  const shipped = bundledVersion();
-  if (!addon || (shipped && Services.vc.compare(shipped, addon.version) > 0)) {
+  if (!addon && !Services.prefs.getBoolPref(INSTALLED_PREF, false) && bundledXPI().exists()) {
     addon = await install();
+    await allowPrivate();
     log(`installed uBlock Origin ${addon.version}`);
   }
-  const grantedPrivate = await allowPrivate();
-  if (!addon.isActive) await addon.enable();
-  else if (grantedPrivate) await addon.reload();
-  tuckButton();
+  if (addon) Services.prefs.setBoolPref(INSTALLED_PREF, true);
+  if (!Services.prefs.getBoolPref(HANDED_OVER_PREF, false)) {
+    if (addon && wasManaged()) {
+      // The sites you'd allowed stay allowed, now in uBO's own list.
+      setPolicy(handoverPolicy({ allow: parseAllowList(Services.prefs.getStringPref(OLD_ALLOW_PREF, "")) }));
+      if (addon.isActive) {
+        // uBO starts from its cached copy of these settings and refreshes
+        // that copy 5 s after it starts, so it restarts twice: once to
+        // cache the hand-over, once to use it.
+        await addon.reload();
+        await LimaAdBlock.ready();
+        await new Promise(resolve => lazy.setTimeout(resolve, 6000));
+        await addon.reload();
+        await LimaAdBlock.ready();
+      }
+      if (Services.prefs.getBoolPref(OLD_TUCKED_PREF, false)) showButton();
+      log("handed uBlock Origin its own settings back");
+      // The hand-over stays set for the rest of this session (uBO reads it a
+      // moment after it starts); from the next launch Lima sets nothing.
+    } else setPolicy(null);
+    Services.prefs.setBoolPref(HANDED_OVER_PREF, true);
+    for (const name of [OLD_ALLOW_PREF, OLD_ENABLED_PREF, OLD_TUCKED_PREF, "lima.adblock.lists"]) Services.prefs.clearUserPref(name);
+  }
   return addon;
 }
 
-export const LimaAdBlock = {
-  get refusedRequests() { return refused; },
+/** Set once Firefox's own tracker blocking has been left to uBlock Origin. */
+export const TRACKERS_PREF = "lima.trackers.handedOver";
+/** Firefox's list-based blockers. uBlock Origin's privacy lists block the
+ * same trackers, and two blockers broke more sites than either alone. Total
+ * Cookie Protection stays: it keeps each site's cookies apart rather than
+ * blocking anything. */
+export const FIREFOX_BLOCKERS = [
+  "privacy.trackingprotection.cryptomining.enabled",
+  "privacy.trackingprotection.fingerprinting.enabled",
+  "privacy.trackingprotection.socialtracking.enabled",
+  "privacy.trackingprotection.emailtracking.enabled",
+  "privacy.trackingprotection.emailtracking.pbmode.enabled",
+  "privacy.trackingprotection.pbmode.enabled",
+  "privacy.trackingprotection.enabled",
+];
 
+/** Once per profile: Firefox's tracker blocking off, uBlock Origin's on.
+ * Only from Standard (someone who chose Strict or their own keeps it); the
+ * switches stay in Settings → Privacy → Tracking protection. */
+function leaveTrackersToUBlock() {
+  if (Services.prefs.getBoolPref(TRACKERS_PREF, false)) return;
+  Services.prefs.setBoolPref(TRACKERS_PREF, true);
+  if (Services.prefs.getStringPref("browser.contentblocking.category", "standard") !== "standard") return;
+  Services.prefs.setStringPref("browser.contentblocking.category", "custom");
+  for (const name of FIREFOX_BLOCKERS) Services.prefs.setBoolPref(name, false);
+}
+
+export const LimaAdBlock = {
+  /** Before add-ons start: the hand-over's admin settings, so uBO's first
+   * start in this version already reads them. */
   start() {
     if (this.started) return;
     this.started = true;
-    // Before add-ons start, so uBO's first start already reads Lima's settings.
-    Services.obs.addObserver(guard, "http-on-modify-request");
-    applyPolicy();
+    try { leaveTrackersToUBlock(); } catch (error) { log(`trackers: ${error}`); }
+    if (!Services.prefs.getBoolPref(HANDED_OVER_PREF, false) && wasManaged()) {
+      setPolicy(handoverPolicy({ allow: parseAllowList(Services.prefs.getStringPref(OLD_ALLOW_PREF, "")) }));
+    }
   },
 
-  /** Once the add-on manager is up (the first window): install or update
-   * the add-on Lima ships, and turn it on or off to match the switch. */
   sync() {
-    return sync().catch(error => { log(error.message ?? String(error)); throw error; });
+    syncing ??= syncNow().catch(error => { log(error.message ?? String(error)); throw error; }).finally(() => { syncing = null; });
+    return syncing;
   },
-
-  settings,
 
   async status() {
-    const state = settings();
     const addon = await lazy.AddonManager.getAddonByID(UBO_ID);
-    return { ...state, installed: !!addon, active: !!addon?.isActive, version: addon?.version ?? bundledVersion(),
-      available: bundledXPI().exists() };
+    return { installed: !!addon, active: !!addon?.isActive, version: addon?.version ?? null,
+      dashboard: addon?.isActive ? this.dashboardURL() : null };
   },
 
-  /** Settings → Privacy: { enabled }, { lists: [ids] } or { allow: "text" }. */
-  async update(change = {}) {
-    if (typeof change.enabled === "boolean") Services.prefs.setBoolPref(ENABLED_PREF, change.enabled);
-    if (Array.isArray(change.lists)) {
-      const lists = chosenLists(change.lists);
-      if (!lists.length) throw new Error("Keep at least one list on, or turn ad blocking off.");
-      Services.prefs.setStringPref(LISTS_PREF, lists.join(","));
+  /** uBO's own settings page. */
+  dashboardURL() {
+    const policy = WebExtensionPolicy.getByID(UBO_ID);
+    return policy?.active ? policy.getURL("dashboard.html") : null;
+  },
+
+  /** Settings → Privacy: turn uBO on or off (as Add-ons would), or open its dashboard. */
+  async update({ enabled } = {}) {
+    const addon = await lazy.AddonManager.getAddonByID(UBO_ID);
+    if (typeof enabled === "boolean" && addon) {
+      if (enabled && !addon.isActive) await addon.enable();
+      if (!enabled && addon.isActive) await addon.disable();
     }
-    if (typeof change.allow === "string" || Array.isArray(change.allow)) {
-      const allow = parseAllowList(Array.isArray(change.allow) ? change.allow.join("\n") : change.allow);
-      if (allow.length) Services.prefs.setStringPref(ALLOW_PREF, allow.join("\n"));
-      else Services.prefs.clearUserPref(ALLOW_PREF);
-    }
-    if (typeof change.enabled === "boolean") await sync();
-    else await this.reload();
     return this.status();
   },
 
-  /** Restarts the add-on so it reads Lima's settings again. */
-  async reload() {
-    const run = async () => {
-      applyPolicy();
-      const addon = await lazy.AddonManager.getAddonByID(UBO_ID);
-      if (addon?.isActive) await addon.reload();
-      return addon;
-    };
-    return queued(run);
-  },
-
-  /** For the site panel: whether ad blocking applies to `browser`'s site,
-   * and how much it blocked on the page. */
+  /** For Report Issue: whether uBO runs on `browser`'s page and how much it blocked there. */
   siteState(win, browser) {
-    const state = settings();
     let host = null;
     try { host = browser?.currentURI?.host; } catch {}
-    if (!state.enabled || !host || !/^https?$/.test(browser.currentURI.scheme)) return { applies: false };
-    const tab = win.gBrowser.getTabForBrowser(browser);
+    const active = !!WebExtensionPolicy.getByID(UBO_ID)?.active;
+    if (!active || !host || !/^https?$/.test(browser.currentURI.scheme)) return { applies: false };
+    const tab = win?.gBrowser?.getTabForBrowser(browser);
     const counted = blockedFromTitle(actionTitle(tab));
-    return { applies: true, host, allowed: isAllowed(state.allow, host), count: counted?.count ?? 0, countText: counted?.text ?? "0" };
+    return { applies: true, host, off: !!counted?.off, count: counted?.count ?? 0, countText: counted?.text ?? "0" };
   },
 
-  /** The site panel's switch: blocking on or off for `host`, then the page reloads. */
-  async setSite(host, blocking) {
-    const allow = withSite(settings().allow, host, !blocking);
-    if (allow.length) Services.prefs.setStringPref(ALLOW_PREF, allow.join("\n"));
-    else Services.prefs.clearUserPref(ALLOW_PREF);
-    await this.reload();
-    return settings();
-  },
-
-  /** ⌘K: the site switch and the settings, beside the site panel's. */
+  /** ⌘K: uBlock Origin's own dashboard. */
   commands() {
-    const site = ctx => {
-      const browser = ctx?.win?.gBrowser?.selectedBrowser;
-      return browser && this.siteState(ctx.win, browser);
-    };
-    const flip = blocking => async ctx => {
-      const state = site(ctx);
-      if (!state?.applies) return { notice: "Ad blocking works on web pages." };
-      await this.setSite(state.host, blocking);
-      ctx.win.gBrowser.selectedBrowser.reload();
-      return { notice: blocking ? `Blocking ads on ${state.host} again` : `Ads aren't blocked on ${state.host} now` };
-    };
     return [
-      { id: "adblock-site-off", title: "Allow Ads on This Site", description: "Turn ad blocking off for this site if something doesn't work, and reload",
-        icon: "eye", group: "Window", order: 8, contexts: ["page"], aliases: ["ad blocker", "disable ad block", "whitelist site", "ublock", "site broken"],
-        available: ctx => { const state = site(ctx); return !!state?.applies && !state.allowed; }, run: flip(false) },
-      { id: "adblock-site-on", title: "Block Ads on This Site", description: "Turn ad blocking back on for this site, and reload",
-        icon: "eye-off", group: "Window", order: 8, contexts: ["page"], aliases: ["ad blocker", "enable ad block", "ublock"],
-        available: ctx => { const state = site(ctx); return !!state?.applies && state.allowed; }, run: flip(true) },
-      { id: "adblock-settings", title: "Ad Blocking Settings", description: "The switch, the lists, and sites where ads aren't blocked",
-        icon: "sliders", group: "Settings", order: 30, aliases: ["ad blocker", "ublock origin", "easylist", "trackers", "block ads"],
-        run: ctx => { ChromeUtils.importESModule("resource://lima/LimaTabs.sys.mjs").LimaTabs.openOrFocus(ctx.win, "about:lima?view=integrations&section=privacy"); return undefined; } },
+      { id: "adblock-settings", title: "uBlock Origin Settings", description: "Filter lists, sites it's off for, and everything else uBlock Origin does",
+        icon: "sliders", group: "Settings", order: 30, aliases: ["ad blocker", "ublock origin", "easylist", "trackers", "block ads", "allow ads"],
+        available: () => !!this.dashboardURL(),
+        run: ctx => {
+          const url = this.dashboardURL();
+          if (url) ctx.win.gBrowser.selectedTab = ctx.win.gBrowser.addTrustedTab(url);
+          return undefined;
+        } },
     ];
   },
 
@@ -291,7 +244,6 @@ export const LimaAdBlock = {
   async ready(timeout = 30000) {
     const start = Date.now();
     while (Date.now() - start < timeout) {
-      if (pending) await queue;
       const policy = WebExtensionPolicy.getByID(UBO_ID);
       if (policy?.active && policy.extension?.backgroundState !== "starting") return true;
       await new Promise(resolve => lazy.setTimeout(resolve, 100));

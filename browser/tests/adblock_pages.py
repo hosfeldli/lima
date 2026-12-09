@@ -141,7 +141,7 @@ const done = arguments[arguments.length - 1];
   await LimaAdBlock.sync();
   if (!await LimaAdBlock.ready(90000)) return { error: "uBlock Origin did not start" };
   const status = await LimaAdBlock.status();
-  if (!status.enabled || !status.active) return { error: `Ad blocking is not on: ${JSON.stringify(status)}` };
+  if (!status.active) return { error: `uBlock Origin is not on: ${JSON.stringify(status)}` };
   // uBO answers once its filtering engine is ready; give it time to load its lists.
   await new Promise(resolve => setTimeout(resolve, 2500));
   return { version: status.version, id: UBO_ID };

@@ -21,7 +21,9 @@ ADBLOCK_RESTART = """
 const done = arguments[arguments.length - 1];
 (async () => {
   const { LimaAdBlock } = ChromeUtils.importESModule("resource://lima/LimaAdBlock.sys.mjs");
-  await LimaAdBlock.reload();
+  const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+  await LimaAdBlock.sync();
+  await (await AddonManager.getAddonByID("uBlock0@raymondhill.net"))?.reload();
   return await LimaAdBlock.ready();
 })().then(done, error => done({ error: String(error) }));
 """

@@ -5,10 +5,10 @@
  * itself never shows a badge. Turning it off shows what was hidden at once;
  * turning it back on hides it again, without a reload.
  *
- * Above it, ad blocking's line: "Ads blocked: 14" with a switch for the
- * site (LimaAdBlock); changing it reloads the page. Above that, after Try
- * Again with Fewer Protections made a site load (LimaSiteHealth), what it
- * turned off there, with a switch that restores it. */
+ * Above it, after Try Again with Fewer Protections made a site load
+ * (LimaSiteHealth), what it turned off there, with a switch that restores
+ * it. Ad blocking is uBlock Origin's: its own button beside the address
+ * turns it off for a site. */
 
 import { cleanupSummary, withSite } from "resource://lima-ui/site-info.sys.mjs";
 
@@ -199,38 +199,6 @@ function forgetOnClose(win, footer) {
   node.onToggle = () => paintState(LimaForgetOnClose.set(url, toggle.pressed).on);
 }
 
-/** "Ads blocked: 14" with a switch that turns ad blocking off for this
- * site (it joins the allow list in Settings) and reloads the page. */
-function paintAdBlock(win, footer) {
-  const doc = win.document;
-  const node = section(doc, "lima-site-adblock", "Block ads on this site");
-  if (node.nextSibling !== footer) footer.before(node);
-  const browser = win.gBrowser.selectedBrowser;
-  const { LimaAdBlock } = ChromeUtils.importESModule("resource://lima/LimaAdBlock.sys.mjs");
-  const state = LimaAdBlock.siteState(win, browser);
-  node.hidden = !state.applies;
-  if (!state.applies) return;
-  const label = node.querySelector(".lima-site-cleanup-label");
-  const detail = node.querySelector(".lima-site-cleanup-detail");
-  const toggle = node.querySelector(".lima-site-cleanup-toggle");
-  const show = blocking => {
-    node.toggleAttribute("off", !blocking);
-    // The accent only when it did something here.
-    node.toggleAttribute("idle", blocking && !state.count);
-    label.textContent = blocking ? `Ads blocked: ${state.countText}` : `Ads aren't blocked on ${state.host}`;
-    detail.textContent = blocking ? "Turn off for this site if something doesn't work." : "Turn on to block ads here again.";
-  };
-  toggle.pressed = !state.allowed;
-  show(!state.allowed);
-  node.onToggle = () => {
-    const blocking = toggle.pressed;
-    show(blocking);
-    LimaAdBlock.setSite(state.host, blocking)
-      .then(() => { if (browser.currentURI?.host === state.host) browser.reload(); })
-      .catch(error => Cu.reportError(error));
-  };
-}
-
 /** "Fewer protections on this site", when Try Again with Fewer Protections
  * made it load (LimaSiteHealth): what's off, and a switch that puts it back. */
 function paintSiteFix(win, before) {
@@ -269,8 +237,8 @@ async function paint(win) {
   if (!footer) return;
   try { overviewLinks(win, footer); } catch (error) { Cu.reportError(error); }
   try { forgetOnClose(win, footer); } catch (error) { Cu.reportError(error); }
-  try { paintAdBlock(win, doc.getElementById("lima-site-overview") ?? footer); } catch (error) { Cu.reportError(error); }
-  try { paintSiteFix(win, doc.getElementById("lima-site-adblock") ?? footer); } catch (error) { Cu.reportError(error); }
+  doc.getElementById("lima-site-adblock")?.remove();
+  try { paintSiteFix(win, doc.getElementById("lima-site-overview") ?? footer); } catch (error) { Cu.reportError(error); }
   const node = section(doc);
   if (node.nextSibling !== footer) footer.before(node);
   const browser = win.gBrowser.selectedBrowser;

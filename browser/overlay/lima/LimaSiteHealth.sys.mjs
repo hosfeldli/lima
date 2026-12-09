@@ -229,9 +229,9 @@ export const LimaSiteHealth = {
   planFor(browser) {
     const host = hostOf(browser);
     if (!host) return [];
-    const ads = lazy.LimaAdBlock.siteState(browser.ownerDocument?.defaultView, browser);
     const mode = dohMode();
-    return relaxPlan({ adblock: !!ads?.applies && !ads.allowed, tracking: tracking(browser), doh: (mode === 2 || mode === 3) && !dohExcluded(host) });
+    // Ad blocking is uBlock Origin's own: its button turns it off for a site.
+    return relaxPlan({ tracking: tracking(browser), doh: (mode === 2 || mode === 3) && !dohExcluded(host) });
   },
 
   /** Applies the plan for `browser`'s site and reloads; keeps it if the page
@@ -245,7 +245,6 @@ export const LimaSiteHealth = {
     const undo = [];
     for (const { id } of plan) {
       try {
-        if (id === "adblock") { await lazy.LimaAdBlock.setSite(host, false); undo.push(() => lazy.LimaAdBlock.setSite(host, true)); }
         if (id === "tracking") { lazy.ContentBlockingAllowList.add(browser); undo.push(() => lazy.ContentBlockingAllowList.remove(browser)); }
         if (id === "dns") {
           const before = Services.prefs.getStringPref(DOH_EXCLUDED, "");
@@ -313,7 +312,6 @@ export const LimaSiteHealth = {
     else Services.prefs.clearUserPref(FIX_PREF);
     if (steps) { for (const step of [...steps].reverse()) await step(); }
     else {
-      if (fix.changes.includes("adblock")) await lazy.LimaAdBlock.setSite(fix.host, true);
       if (fix.changes.includes("dns")) Services.prefs.setStringPref(DOH_EXCLUDED, withDomain(Services.prefs.getStringPref(DOH_EXCLUDED, ""), fix.host, false));
       if (fix.changes.includes("tracking") && browser) { try { lazy.ContentBlockingAllowList.remove(browser); } catch {} }
     }
@@ -337,7 +335,7 @@ export const LimaSiteHealth = {
       // Every failure in the tab: a site's API or CDN host fails as often as the page.
       failures: tabs.get(browser)?.failures ?? [],
       settings: {
-        adblock: ads?.applies ? { on: true, allowed: ads.allowed, count: ads.countText ?? ads.count } : { on: false },
+        adblock: ads?.applies ? { on: true, allowed: ads.off, count: ads.countText ?? ads.count } : { on: false },
         doh: dohMode(), dohExcluded: dohExcluded(site),
         cookies: Services.prefs.getIntPref("network.cookie.cookieBehavior", 5), trackingAllowed: allowed,
         http3: Services.prefs.getBoolPref("network.http.http3.enable", true),
