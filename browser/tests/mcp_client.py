@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """Exercise connections Lima made to other MCP servers (HTTP and stdio) using
 synthetic servers: they keep working from ⌘K after Lima 6.1 removed the
-Settings form, and Integrations names them."""
+Settings form, and Integrations names them.
+
+Then the other direction for round 8's notes: an app connected to Lima makes
+every new note construct with typed blocks and a template, reads them back
+(structure, outline, backlinks, tasks, templates, revisions), and the
+Notebook's editor opens what it made as the same live blocks a person makes."""
 import http.server
 import json
 from pathlib import Path
@@ -12,6 +17,7 @@ import time
 
 from lima_fixture import Lima
 from source_smoke import run_script
+from mcp_access import Socket, bridge, data, turn_on_from_settings
 
 
 TOOLS = {"tools": [{"name": "double", "description": "Double a number",
@@ -165,6 +171,82 @@ const done = arguments[arguments.length - 1];
 """
 
 
+APP = "Notes Fixture App"
+
+# The editor shows what the app made as live blocks.
+EDITOR = """
+const done = arguments[arguments.length - 1];
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+(async () => {
+  for (let i = 0; i < 100 && !window.wrappedJSObject?.limaNoteEditor; i++) await wait(100);
+  for (let i = 0; i < 50 && !document.querySelector(".note-transclusion .transclusion-text"); i++) await wait(100);
+  const found = {
+    calendar: !!document.querySelector(".typed-table[data-view='calendar'] .table-calendar-grid"),
+    math: !!document.querySelector(".math-host.display math"),
+    embed: document.querySelector(".note-transclusion .transclusion-text")?.textContent.trim() ?? "",
+    mention: document.querySelector(".note-mention")?.textContent ?? "",
+    due: document.querySelector(".task-due")?.textContent ?? "",
+    columns: document.querySelectorAll(".note-columns .note-column").length,
+  };
+  done(found);
+})().catch(error => done(String(error)));
+"""
+
+
+def notes_over_mcp(lima, root):
+    turn_on_from_settings(lima)
+    sock = Socket(str(root / "runtime/run/runtime.sock"))
+    try:
+        assert sock.send("host.identify", origin="mcp", client=APP)["result"]["connection"] == APP
+        source = data(sock.tool("notes_create", title="Weekly plan", blocks=[
+            {"type": "heading", "text": "Goals", "anchor": "goals1"},
+            {"type": "paragraph", "text": "Ship the beta.", "anchor": "beta01"}]))
+        tabs = data(sock.tool("tabs_list"))["tabs"]
+        made = data(sock.tool("notes_create", title="Launch board", blocks=[
+            {"type": "task", "text": "Send the deck", "due": "2026-12-12", "time": "14:00"},
+            {"type": "math", "tex": "\\int_0^1 x^2\\,dx"},
+            {"type": "embed", "note": "Weekly plan", "block": "beta01"},
+            {"type": "mention", "text": "See", "kind": "tab", "id": tabs[0]["id"], "label": tabs[0]["title"] or "A tab"},
+            {"type": "columns", "content": ["Left", "Right"]},
+            {"type": "table", "columns": [{"name": "Task"}, {"name": "Due", "type": "date"}, {"name": "Done", "type": "checkbox"}],
+             "rows": [["Draft", "2026-12-10", "[ ]"]], "view": {"kind": "calendar", "by": "Due"}}]))
+        read = data(sock.tool("notes_get", id=made["id"], structure=True))
+        structure = read["structure"]
+        assert structure["tasks"][0]["due"] == "2026-12-12" and structure["tasks"][0]["time"] == "14:00", structure["tasks"]
+        assert structure["tables"][0]["view"] == {"kind": "calendar", "by": "Due"}, structure["tables"]
+        assert [column["type"] for column in structure["tables"][0]["columns"]] == ["text", "date", "checkbox"]
+        assert structure["math"][0]["display"] and structure["embeds"][0] == {"note": "Weekly plan", "block": "beta01", "line": structure["embeds"][0]["line"]}
+        assert structure["mentions"][0]["kind"] == "tab" and structure["columns"][0]["count"] == 2
+        assert [entry["id"] for entry in data(sock.tool("notes_outline", id=source["id"]))["blocks"]] == ["goals1", "beta01"]
+        links = data(sock.tool("notes_backlinks", id=source["id"]))["backlinks"]
+        assert [(entry["title"], entry["via"]) for entry in links] == [("Launch board", "embed")], links
+        due = data(sock.tool("notes_tasks", due_before="2026-12-31"))["tasks"]
+        assert any(task["text"] == "Send the deck" and task["noteId"] == made["id"] for task in due), due
+        templates = data(sock.tool("notes_templates"))["templates"]
+        kickoff = next(entry for entry in templates if entry["id"] == "kickoff")
+        assert [entry["name"] for entry in kickoff["variables"]] == ["Client", "Owner"], kickoff
+        from_template = data(sock.tool("notes_create", title="Acme kickoff", template="kickoff", variables=[{"name": "Client", "value": "Acme"}]))
+        assert data(sock.tool("notes_get", id=from_template["id"]))["markdown"].startswith("# Acme kickoff")
+        revisions = data(sock.tool("notes_revisions", id=made["id"]))
+        assert revisions["versions"] == [] and revisions["revision"] >= 0, revisions
+        refused = sock.tool("notes_restore_paragraph", id=made["id"], revision=0, change=0)
+        assert "notes_revisions" in (refused.get("error") or {}).get("message", ""), refused
+        # Each change is in the activity log, with Undo.
+        connection = next(item for item in bridge(lima, "mcp.access.connections") if item["name"] == APP)
+        tools = [entry["tool"] for entry in bridge(lima, "mcp.access.activity", {"connection": connection["id"]})]
+        assert {"notes_create", "notes_get", "notes_outline", "notes_backlinks", "notes_tasks", "notes_templates", "notes_revisions"} <= set(tools), tools
+    finally:
+        sock.close()
+    # The Notebook opens what the app made as live blocks.
+    lima.send("Marionette:SetContext", {"value": "content"})
+    lima.send("WebDriver:Navigate", {"url": f"about:lima?note={made['id']}"})
+    shown = run_script(lima.send, "content", EDITOR)
+    assert isinstance(shown, dict), shown
+    assert shown["calendar"] and shown["math"] and shown["columns"] == 2, shown
+    assert shown["embed"] == "Ship the beta.", shown
+    assert shown["mention"] and shown["due"], shown
+
+
 def main(app):
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), FixtureServer) as server:
         worker = threading.Thread(target=server.serve_forever, daemon=True)
@@ -202,6 +284,8 @@ def main(app):
                     if not FixtureServer.cancelled.is_set():
                         raise RuntimeError("The HTTP server did not receive a cancellation message.")
                     print("Older MCP connections: discovery, tools, resources, cancellation, the Integrations note and command palette tools passed.")
+                    notes_over_mcp(lima, Path(directory))
+                    print("Notes over MCP: typed blocks, templates, structure, outline, backlinks, tasks and revisions, opened as live blocks, passed.")
                 finally:
                     if getattr(lima, "process", None) is not None:
                         lima.shut_down()

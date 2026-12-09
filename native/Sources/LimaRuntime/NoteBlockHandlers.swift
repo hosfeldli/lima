@@ -48,11 +48,32 @@ struct EventKitReminders: RemindersSink {
     }
 }
 
+/// Stands in for macOS in the packaged tests (notes_blocks.py): it answers
+/// the permission question as `LIMA_TEST_REMINDERS` says (fullAccess or
+/// denied) and keeps reminders in memory. Only a test profile (one with its
+/// own key file) can use it; Lima itself always asks macOS.
+final class StandInReminders: RemindersSink, @unchecked Sendable {
+    private let lock = NSLock()
+    private var state = "notDetermined"
+    private let answer: String
+    private(set) var added: [String] = []
+    init(answer: String) { self.answer = answer }
+    func access() -> String { lock.withLock { state } }
+    func requestAccess() async -> String { lock.withLock { if state == "notDetermined" { state = answer }; return state } }
+    func add(title: String, notes: String?, due: DateComponents?, alarm: Date?) throws -> String { lock.withLock { added.append(title) }; return "Stand-in" }
+
+    static func fromEnvironment() -> RemindersSink? {
+        let environment = ProcessInfo.processInfo.environment
+        guard environment["LIMA_KEY_FILE"] != nil, let answer = environment["LIMA_TEST_REMINDERS"], ["fullAccess", "denied"].contains(answer) else { return nil }
+        return StandInReminders(answer: answer)
+    }
+}
+
 /// Which sink `notes.tasks.remind` uses; tests put a stand-in here.
 final class RemindersGate: @unchecked Sendable {
     static let shared = RemindersGate()
     private let lock = NSLock()
-    private var current: RemindersSink = EventKitReminders()
+    private var current: RemindersSink = StandInReminders.fromEnvironment() ?? EventKitReminders()
     var sink: RemindersSink {
         get { lock.withLock { current } }
         set { lock.withLock { current = newValue } }

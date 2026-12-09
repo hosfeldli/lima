@@ -111,6 +111,7 @@ ui-test: browser
 	python3 browser/tests/undo_shortcut.py build/Lima.app
 	python3 browser/tests/shortcuts_actions.py build/Lima.app
 	python3 browser/tests/native_mac.py build/Lima.app
+	python3 browser/tests/notes_blocks.py build/Lima.app
 
 visual: browser
 	python3 browser/tests/visual/visual.py build/Lima.app
