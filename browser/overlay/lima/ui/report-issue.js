@@ -5,7 +5,7 @@
  * Save Report and Email Instead do what they did before. Nothing is sent
  * until you press Send. */
 import { bridge, call, el, errorText, icon, keepDraft } from "./lib.js";
-import { asText, EMAIL_PATTERN, makePreview, payload, removeLine, removedCount, restoreAll, sizeLabel, withPage } from "./report-issue.sys.mjs";
+import { asText, EMAIL_PATTERN, makePreview, payload, removeLine, removedCount, restoreAll, sizeLabel, withPage, withPart } from "./report-issue.sys.mjs";
 
 /** Every check, from the browser and the runtime (as Settings → Diagnostics runs them). */
 async function diagnostics() {
@@ -41,6 +41,12 @@ export function openReportIssue() {
     pageCheck.querySelector("strong").textContent = `This page (${found.site})`;
     pageCheck.hidden = false;
   }).catch(() => {});
+  // A slow launch or tab switch Lima traced (LimaTraces): only if there is
+  // one, ticked, and shown line by line in the preview like everything else.
+  const traceBox = el("input", { type: "checkbox", checked: true, name: "trace" });
+  const traceCheck = check(traceBox, "Slow-down trace", "Which code Lima was running when it started or switched tabs slowly. Lima's own code by file and line; pages only as “page script”.");
+  traceCheck.hidden = true;
+  bridge.browser("reliability", { action: "trace" }).then(part => { traceCheck.hidden = !part?.lines?.length; }).catch(() => {});
   const status = el("p", { class: "muted report-status", role: "status" });
 
   let preview = null;
@@ -55,6 +61,7 @@ export function openReportIssue() {
       check(logs, "Logs and crash notes", "Lima's recent logs, crash notes and freeze reports, with personal details removed."),
       check(checks, "Diagnostics", "Lima's signature and permission checks."),
       pageCheck,
+      traceCheck,
       check(screenshot, "A screenshot of this window", "It may show page content. You'll see it before sending.")));
 
   // Step 2: every line that will be sent.
@@ -152,7 +159,8 @@ export function openReportIssue() {
         includeOperations: activity.checked, includeLogs: logs.checked, ...(rows ? { diagnostics: rows } : {}) });
       // Read again now, so the preview has what happened since the sheet opened.
       const pageNow = pageBox.checked && page ? (await bridge.browser("reportPage").catch(() => null)) ?? page : null;
-      preview = makePreview(withPage(sections, pageNow));
+      const trace = traceBox.checked && !traceCheck.hidden ? await bridge.browser("reliability", { action: "trace" }).catch(() => null) : null;
+      preview = makePreview(withPart(withPage(sections, pageNow), trace ? { id: "trace", ...trace } : null));
       picture = image?.data ? { type: image.type, data: image.data } : null;
       paintPreview();
       busy(false);
@@ -169,6 +177,8 @@ export function openReportIssue() {
     const report = payload(preview, { replyTo: email.value, screenshot: picture });
     try {
       const { reference } = await call("support.send", report);
+      // A trace that went with this report isn't sent again.
+      if (report.sections.some(section => section.id === "trace")) bridge.browser("reliability", { action: "trace", clear: true }).catch(() => {});
       settled();
       busy(false);
       const copy = el("button", { type: "button", class: "ghost", onclick: () => navigator.clipboard.writeText(reference)

@@ -294,6 +294,15 @@ export class LimaParent extends JSWindowActorParent {
       // in a normal window, and only when you tick the box.
       // Report Issue's "This page": the tab you reported from, if it was a
       // website (LimaOps.openReportIssue notes it), as lines you preview.
+      // Round 8 reliability, from Settings only (LimaReliability): feature
+      // flags, switched-off features, safe start, the slow-down trace and
+      // restoring a snapshot taken before an update.
+      case "reliability": {
+        if (!isSettingsPage(browser)) throw new Error("Open this in Lima Settings.");
+        const data = payload && typeof payload === "object" ? payload : {};
+        const { LimaReliability } = ChromeUtils.importESModule("resource://lima/LimaReliability.sys.mjs");
+        return LimaReliability.action(win, String(data.action ?? "status"), data);
+      }
       case "reportPage": {
         if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return null;
         const { LimaSiteHealth } = ChromeUtils.importESModule("resource://lima/LimaSiteHealth.sys.mjs");

@@ -14,7 +14,7 @@ export const FAILED_STARTS = 2;
 const HISTORY = 6;
 
 export function emptyRecord() {
-  return { build: 0, pending: false, froze: false, failures: 0, safe: false, history: [] };
+  return { build: 0, pending: false, froze: false, failures: 0, safe: false, disabled: false, history: [] };
 }
 
 export function normalize(record) {
@@ -26,6 +26,8 @@ export function normalize(record) {
     froze: record.froze === true,
     failures: Number.isInteger(record.failures) && record.failures >= 0 ? Math.min(record.failures, 99) : 0,
     safe: record.safe === true,
+    // The safe-start flag was off last time (the remote switch or this Mac's override).
+    disabled: record.disabled === true,
     history: Array.isArray(record.history) ? record.history.filter(item => item && typeof item === "object").slice(-HISTORY) : [],
   };
 }
@@ -45,9 +47,10 @@ export function beginLaunch(previous, { build = 0, now = Date.now() } = {}) {
   // A different build gets its own chance: an update may be the fix.
   if (!sameBuild) { failures = lastFailed ? 1 : 0; safe = false; }
   if (failures >= FAILED_STARTS) safe = true;
+  if (last.disabled) safe = false;
   const history = [...last.history, ...(last.build && (last.pending || last.froze) ? [{ build: last.build, outcome: last.froze ? "froze" : "crashed" }] : [])]
     .slice(-HISTORY);
-  return { record: { build, pending: true, froze: false, failures, safe, history, startedAt: now }, safe, failures, lastFailed };
+  return { record: { build, pending: true, froze: false, failures, safe, disabled: last.disabled, history, startedAt: now }, safe, failures, lastFailed };
 }
 
 /** Startup finished: this launch didn't fail (unless it froze on the way). */
@@ -81,6 +84,6 @@ export function turnBackOn(current) {
  * vault's guard up, and lets you report the problem (about:lima, the freeze
  * watch and the activity journal). Everything else of Lima's is skipped. */
 export const ESSENTIAL_STEPS = new Set(["ui substitution", "about:lima", "window actor", "branding", "app lock", "censor", "key store",
-  "vault", "hang watch", "operations journal", "safe start", "error boundaries", "feature flags"]);
+  "vault", "hang watch", "operations journal", "operations journal window", "report issue menu", "safe start", "error boundaries", "feature flags", "snapshot restore"]);
 
 export function runsInSafeStart(step) { return ESSENTIAL_STEPS.has(step); }

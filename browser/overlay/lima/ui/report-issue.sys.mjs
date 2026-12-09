@@ -81,6 +81,16 @@ export function withPage(sections, page) {
   return list;
 }
 
+/** The sections with one more part ({ id, title, lines }) after "This Mac"
+ * and "This page", such as the slow-down trace. Nothing without lines. */
+export function withPart(sections, part) {
+  const list = [...(sections ?? [])];
+  if (!part?.lines?.length) return list;
+  const after = Math.max(list.findIndex(section => section.id === "page"), list.findIndex(section => section.id === "system"));
+  list.splice(after >= 0 ? after + 1 : list.length, 0, { id: String(part.id), title: String(part.title), lines: part.lines.map(String) });
+  return list;
+}
+
 export function removeLine(preview, sectionIndex, lineIndex) {
   const line = preview.sections[sectionIndex]?.lines[lineIndex];
   if (line) line.removed = true;

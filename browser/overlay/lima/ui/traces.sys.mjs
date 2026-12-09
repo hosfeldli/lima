@@ -8,6 +8,8 @@
  * summary is a few dozen lines at most. It goes into the next Report Issue
  * only if you leave "Slow-down trace" ticked in its preview. */
 
+import { withPart } from "./report-issue.sys.mjs";
+
 export const BUDGETS = {
   // From starting the process to the first window's restored session.
   launch: 4000,
@@ -87,11 +89,5 @@ export function traceLines(trace) {
 
 /** Report Issue's sections with the trace after "This Mac" (or the page part). */
 export function withTrace(sections, trace) {
-  const lines = traceLines(trace);
-  const list = [...(sections ?? [])];
-  if (!lines.length) return list;
-  const part = { id: "trace", title: "Slow-down trace", lines };
-  const after = Math.max(list.findIndex(section => section.id === "page"), list.findIndex(section => section.id === "system"));
-  list.splice(after >= 0 ? after + 1 : list.length, 0, part);
-  return list;
+  return withPart(sections, { id: "trace", title: "Slow-down trace", lines: traceLines(trace) });
 }

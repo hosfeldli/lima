@@ -91,6 +91,8 @@ async function answer(data) {
   const reply = await send("diagnostics.pong", { seq: data?.seq ?? 0 });
   if (late > SLOW_MS) send("diagnostics.breadcrumb", { kind: "blocked", name: `main thread blocked ${(late / 1000).toFixed(1)} s` });
   if (reply?.report) {
+    // A freeze before startup finished counts as a failed start (LimaSafeStart).
+    Services.obs.notifyObservers(null, "lima-freeze-reported", reply.report);
     const now = Date.now();
     const details = {
       pingArrivedLateBy: Math.round(late),
