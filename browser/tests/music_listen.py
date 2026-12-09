@@ -10,7 +10,8 @@ the readings a song would make while a tab plays, and proves:
 - the runtime is asked to listen only once listening is on, and told to
   stop when it's turned off;
 - every kick heard sends a note at once (within a frame or two), marked
-  "heard", and the tab's own beats and the tempo timer stand aside;
+  "heard" (a softer "fill" only where the tempo heard expects a beat the
+  sound hides), and the tab's own beats and the tempo timer stand aside;
 - the sound popover says "Following the beat you hear";
 - the parts of the song change the notes: a loud drop after a quiet build
   goes wild (the icon jumps), and the player knows the part (data-part);
@@ -65,6 +66,7 @@ const [sections, done] = arguments;
   const music = document.getElementById("lima-music");
   const sources = music.querySelector(".lima-music-sources");
   const notes = [], kicks = [], parts = new Set();
+  const began = performance.now();
   let wild = false, jumps = 0;
   const seen = new WeakSet();
   const observer = new MutationObserver(records => {
@@ -99,7 +101,9 @@ const [sections, done] = arguments;
   // A note within 90 ms after a kick counts as on it.
   const onKick = heard.filter(note => kicks.some(kick => note.at - kick >= -5 && note.at - kick <= 90)).length;
   done({ notes: notes.length, heard: heard.length, kinds: [...new Set(notes.map(note => note.kind))], kicks: kicks.length,
-         onKick, parts: [...parts], wild, jumps, following: music.dataset.following ?? null });
+         onKick, parts: [...parts], wild, jumps, following: music.dataset.following ?? null,
+         // After the first reading: what follows the sound heard, and the soft notes for beats it expected.
+         laterKinds: [...new Set(notes.filter(note => note.at - began > 150).map(note => note.kind))], fills: notes.filter(note => note.kind === "fill").length });
 })().catch(error => done({ error: String(error) }));
 """
 
@@ -140,7 +144,7 @@ def main(app):
                 print(json.dumps(groove))
                 if "error" in groove:
                     raise RuntimeError(groove)
-                if groove["following"] != "heard" or groove["kinds"] != ["heard"]:
+                if groove["following"] != "heard" or not set(groove["laterKinds"]) <= {"heard", "fill"} or groove["fills"] > 2:
                     problems.append(f"Notes should follow the sound heard, nothing else: {groove}")
                 if groove["heard"] < 9:
                     problems.append(f"Twelve kicks should send about as many notes: {groove}")

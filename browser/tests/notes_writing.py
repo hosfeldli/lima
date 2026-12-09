@@ -248,10 +248,10 @@ def links_outline_words(session, failures, results):
     check(suggestions[:1] == ["Garden plan"], f"[[gar suggested {suggestions}", failures)
     check(linked.endswith("See [[Garden plan]] and [[Grocery list]] too\n"), f"[[ links gave {linked!r}", failures)
     outline = session.content("""
-      // The outline is a panel with a filter and folding (note-extras.js).
-      document.querySelector("button[aria-label='Outline']").click();
+      // The outline is a pane beside the note, with a filter and folding (note-panels.js).
+      document.querySelector("button[aria-label='Outline and backlinks']").click();
       await wait(50);
-      const items = [...document.querySelectorAll(".note-sheet .outline-entry")];
+      const items = [...document.querySelectorAll(".note-pane .pane-heading")];
       const texts = items.map(item => item.textContent);
       items[1].click();
       await wait(50);
@@ -260,7 +260,8 @@ def links_outline_words(session, failures, results):
     """)
     check(outline == {"texts": ["Spring", "Beds", "Soil"], "at": "Beds"}, f"outline: {outline}", failures)
     words = session.content('await wait(1500); return document.querySelector(".note-footer").textContent;')
-    check(words == "15 words", f"word count says {words!r}", failures)
+    # The status line: words, reading time and when it was last edited.
+    check(words.startswith("15 words · 1 min read · Edited"), f"word count says {words!r}", failures)
     results["linksOutlineWords"] = {"suggestions": suggestions[:2], "outline": outline["texts"], "words": words}
 
 

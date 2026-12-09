@@ -16,7 +16,18 @@ and the "macOS is blocking Lima's location" bar.
    reachable from Lima's process. A stand-in answers for macOS here, and a
    test run never raises the real prompt.
 5. When macOS has location off for Lima, allowing a site shows Lima's bar
-   with Open System Settings; coming back offers Try Again.
+   with Open Location Settings and Try Again.
+6. Every request is answered within 10 s, never waits forever (round 8,
+   A2): a page calls getCurrentPosition with no timeout while a stand-in
+   for macOS says denied, not yet asked, allowed, or Location Services off,
+   and Gecko's provider never answers (a location service that hangs). Each
+   gets an error in under 10 s (PERMISSION_DENIED when denied) and the tab
+   gets Lima's bar saying why, with Open Location Settings (clicked here
+   against a stand-in, so System Settings never opens) and Try Again; not
+   yet asked raises macOS's prompt once (the stand-in records it) and
+   allowing it restarts Gecko's provider and clears the bar. With the
+   provider answering, a watching page gets positions and no stray error
+   after the watchdog's time.
 
 macOS's own prompt and a real position need a person: hardware_session.py
 --only location.
@@ -31,6 +42,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 from lima_fixture import Lima, run_script
 from site_permissions import COMMON, check, chrome, navigate, screenshot, use_new_tab
@@ -39,6 +51,13 @@ ENTITLEMENT = "com.apple.security.personal-information.location"
 PAGE = b"""<!doctype html><meta charset="utf-8"><title>Where am I</title>
 <p id="status">Ready.</p>
 <script>
+window.locateBare = () => new Promise(resolve => { const start = performance.now();
+  navigator.geolocation.getCurrentPosition(
+    position => resolve({ latitude: position.coords.latitude, ms: performance.now() - start }),
+    error => resolve({ error: error.code, ms: performance.now() - start })); });
+window.watchFor = ms => new Promise(resolve => { const events = [];
+  const id = navigator.geolocation.watchPosition(() => events.push("position"), error => events.push("error " + error.code));
+  setTimeout(() => { navigator.geolocation.clearWatch(id); resolve(events); }, ms); });
 window.locate = () => new Promise(resolve => navigator.geolocation.getCurrentPosition(
   position => resolve({ latitude: position.coords.latitude, longitude: position.coords.longitude }),
   error => resolve({ error: error.code }), { timeout: 15000 }));
@@ -46,6 +65,13 @@ window.locate = () => new Promise(resolve => navigator.geolocation.getCurrentPos
 
 
 class Page(BaseHTTPRequestHandler):
+    def do_POST(self):
+        # A location service that never answers (Gecko's provider then waits).
+        if self.path.startswith("/hang"):
+            time.sleep(90)
+        self.send_response(500)
+        self.end_headers()
+
     def do_GET(self):
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -115,6 +141,91 @@ run(async () => {
 });
 """
 
+# Gecko's provider never answers while a stand-in says what macOS would.
+SCENARIOS = COMMON + """
+const [origin] = arguments;
+run(async () => {
+  const { LimaLocation, STATUS, LOCATION_BAR } = ChromeUtils.importESModule("resource://lima/LimaLocation.sys.mjs");
+  const real = { mac: LimaLocation.mac, open: LimaLocation.openSettings, starting: LimaLocation.deviceStarting };
+  let opened = 0;
+  LimaLocation.openSettings = () => { opened++; };
+  // As on a real Mac: Lima asks macOS (here the stand-in) when the device starts.
+  LimaLocation.deviceStarting = (subject, options) => real.starting.call(LimaLocation, subject, { ...options, force: true });
+  // Gecko stops its device soon after the last request ends.
+  Services.prefs.setIntPref("geo.timeout", 300);
+  const box = gBrowser.getNotificationBox(browser);
+  const bar = () => box.getNotificationWithValue(LOCATION_BAR);
+  const texts = node => [String(node.messageText?.textContent ?? node.label).trim(),
+    [...node.querySelectorAll("button, .notification-button"), ...(node.shadowRoot?.querySelectorAll("button") ?? [])]
+      .map(button => button.label || button.textContent.trim()).filter(Boolean)];
+  const page = (call, wait) => new Promise(resolve => {
+    const mm = browser.messageManager;
+    const name = "lima-location-" + Math.random().toString(36).slice(2);
+    mm.addMessageListener(name, function listener(message) { mm.removeMessageListener(name, listener); resolve(message.data); });
+    mm.loadFrameScript("data:," + encodeURIComponent(`content.wrappedJSObject.${call}.then(result => sendAsyncMessage(${JSON.stringify(name)}, JSON.parse(JSON.stringify(result))))`), false);
+    setTimeout(() => resolve({ hung: true }), wait);
+  });
+  const stopped = async () => { for (let i = 0; i < 100 && LimaLocation.deviceRunning; i++) await sleep(100); };
+  const stand = (status, servicesEnabled = true) => {
+    const mac = { status: () => mac.value, servicesEnabled: () => servicesEnabled, request: () => { mac.requests++; }, value: status, requests: 0 };
+    return mac;
+  };
+  const results = {};
+  async function scenario(name, mac) {
+    await stopped();
+    bar()?.close();
+    LimaLocation.mac = mac;
+    LimaLocation.lastAnswer = null;
+    // No position remembered from earlier requests.
+    Services.prefs.setBoolPref("geo.provider.network.debug.requestCache.enabled", false);
+    Services.prefs.setStringPref("geo.provider.network.url", origin + "/hang");
+    const answer = await page("locateBare()", 20000);
+    await sleep(300);
+    const shown = bar();
+    results[name] = { answer, bar: shown ? texts(shown) : null, lastAnswer: LimaLocation.lastAnswer, requests: mac.requests };
+    return shown;
+  }
+  try {
+    await scenario("denied", stand(STATUS.denied));
+    await scenario("off", stand(STATUS.authorizedWhenInUse, false));
+    await scenario("allowedNoFix", stand(STATUS.authorizedWhenInUse));
+    // Open Location Settings, against the stand-in.
+    const shown = bar();
+    const button = shown && [...shown.querySelectorAll("button"), ...(shown.shadowRoot?.querySelectorAll("button") ?? [])]
+      .find(node => (node.label || node.textContent.trim()) === "Open Location Settings");
+    button?.click();
+    await sleep(200);
+    results.openedSettings = opened;
+    // Not yet asked: macOS's prompt (the stand-in), then you allow it.
+    const asking = stand(STATUS.notDetermined);
+    await scenario("notAsked", asking);
+    asking.value = STATUS.authorizedWhenInUse;
+    for (let i = 0; i < 40 && bar(); i++) await sleep(100);
+    results.notAsked.barAfterAllow = !!bar();
+    results.notAsked.last = LimaLocation.last;
+    // Granted: the provider answers. A watching page gets positions and no stray error.
+    await stopped();
+    LimaLocation.mac = stand(STATUS.authorizedWhenInUse);
+    LimaLocation.lastAnswer = null;
+    Services.prefs.clearUserPref("geo.provider.network.debug.requestCache.enabled");
+    Services.prefs.setStringPref("geo.provider.network.url",
+      'data:application/json,{"location":{"lat":51.5007,"lng":-0.1246},"accuracy":40}');
+    results.granted = { answer: await page("locateBare()", 20000) };
+    results.granted.watch = await page(`watchFor(${LimaLocation.answerMs + 2500})`, 20000);
+    results.granted.lastAnswer = LimaLocation.lastAnswer;
+    results.granted.bar = !!bar();
+  } finally {
+    LimaLocation.mac = real.mac;
+    LimaLocation.openSettings = real.open;
+    LimaLocation.deviceStarting = real.starting;
+    Services.prefs.clearUserPref("geo.timeout");
+    Services.prefs.clearUserPref("geo.provider.network.debug.requestCache.enabled");
+  }
+  results.answerMs = LimaLocation.answerMs;
+  return results;
+});
+"""
+
 PANEL = COMMON + """
 run(async () => {
   const button = document.getElementById("zen-site-data-icon-button");
@@ -133,12 +244,12 @@ run(async () => {
 """
 
 BLOCKED = COMMON + """
-const lima = ChromeUtils.importESModule("resource://lima/LimaCallProtection.sys.mjs");
+const { LOCATION_BAR } = ChromeUtils.importESModule("resource://lima/LimaLocation.sys.mjs");
 const [theme] = arguments;
 run(async () => {
   if (theme) Services.prefs.setStringPref("lima.theme", theme);
   const box = gBrowser.getNotificationBox(browser);
-  box.getNotificationWithValue(lima.BLOCKED_BAR)?.close();
+  box.getNotificationWithValue(LOCATION_BAR)?.close();
   // What happens when you allow a site while macOS has location off for
   // Lima: Gecko marks the prompt "syssetting" and Lima's wrapper shows the bar.
   const prompt = ChromeUtils.importESModule("resource:///modules/PermissionUI.sys.mjs").PermissionUI.GeolocationPermissionPrompt.prototype;
@@ -147,21 +258,52 @@ run(async () => {
   fake.systemPermissionMsg = "syssetting";
   // The original allow() answers Gecko's request; there's none here.
   try { prompt.allow.call(fake); } catch {}
-  const bar = await waitFor(() => box.getNotificationWithValue(lima.BLOCKED_BAR), "The macOS bar didn't show");
+  const bar = await waitFor(() => box.getNotificationWithValue(LOCATION_BAR), "The macOS bar didn't show");
   await sleep(150);
   const texts = node => [String(node.messageText?.textContent ?? node.label).trim(),
     [...node.querySelectorAll("button, .notification-button"), ...(node.shadowRoot?.querySelectorAll("button") ?? [])]
       .map(button => button.label || button.textContent.trim()).filter(Boolean)];
   const [label, buttons] = texts(bar);
-  if (theme) return { label, buttons };
-  await lima.checkMacAccess(window);
-  const again = await waitFor(() => { const now = box.getNotificationWithValue(lima.BLOCKED_BAR); return now?.limaOffered && now; }, "No Try Again offer");
-  await sleep(150);
-  const [againLabel, againButtons] = texts(again);
-  again.close();
-  return { label, buttons, againLabel, againButtons };
+  if (!theme) bar.close();
+  return { label, buttons };
 });
 """
+
+
+EXPECTED = {
+    # name: (error code, the bar's opening words)
+    "denied": (1, "macOS is blocking Lima's location."),
+    "off": (2, "Location Services is off on this Mac."),
+    "allowedNoFix": (2, "Lima couldn't find this Mac's location."),
+    "notAsked": (2, "Lima is waiting for macOS to allow location."),
+}
+
+
+def scenario_problems(scenarios):
+    problems = []
+    for name, (code, words) in EXPECTED.items():
+        got = scenarios.get(name, {})
+        answer = got.get("answer", {})
+        if answer.get("hung") or answer.get("error") != code or not answer.get("ms", 1e9) < 10000:
+            problems.append(f"{name}: the page should get error {code} within 10 s: {answer}")
+        bar = got.get("bar") or ["", []]
+        if not bar[0].startswith(words) or "Open Location Settings" not in bar[1] or "Try Again" not in bar[1]:
+            problems.append(f"{name}: Lima's bar should say {words!r} with Open Location Settings and Try Again: {bar}")
+    if scenarios.get("openedSettings") != 1:
+        problems.append(f"Open Location Settings should open Location Services: {scenarios.get('openedSettings')}")
+    asked = scenarios.get("notAsked", {})
+    if asked.get("requests") != 1 or not (asked.get("last") or {}).get("restarted") or asked.get("barAfterAllow"):
+        problems.append(f"not yet asked: macOS's prompt once, then allowing restarts the provider and clears the bar: {asked}")
+    for name in ("denied", "off", "allowedNoFix"):
+        if scenarios.get(name, {}).get("requests"):
+            problems.append(f"{name}: macOS has decided, so Lima shouldn't ask: {scenarios[name]}")
+    granted = scenarios.get("granted", {})
+    if abs(granted.get("answer", {}).get("latitude", 0) - 51.5007) > .01 or granted.get("answer", {}).get("ms", 1e9) > 10000:
+        problems.append(f"granted: the page should get a position: {granted}")
+    watch = granted.get("watch") or []
+    if not watch or "position" not in watch or any(str(event).startswith("error") for event in watch) or granted.get("lastAnswer") or granted.get("bar"):
+        problems.append(f"granted: a watching page gets positions and no stray error or bar: {granted}")
+    return problems
 
 
 def entitlements(app):
@@ -208,13 +350,14 @@ def main(app, shots=None):
                                   " if (typeof window.wrappedJSObject.locate !== 'function') return { error: `no page helper on ${location.href}` };"
                                   " return await window.wrappedJSObject.locate(); })().then(done, error => done({ error: String(error) }));")
             ask = check(chrome(lima, ASK), "asking macOS")
+            scenarios = check(chrome(lima, SCENARIOS, [origin]), "answering within 10 s")
             panel = check(chrome(lima, PANEL), "site panel")
             blocked = check(chrome(lima, BLOCKED, [None]), "macOS bar")
             if shots:
                 for theme in ("light", "dark"):
                     check(chrome(lima, BLOCKED, [theme]), "bar screenshot")
                     screenshot(lima, shots, f"location-blocked-{theme}")
-            result = {"signed": signed, "setup": setup, "position": position, "ask": ask, "panel": panel, "blocked": blocked}
+            result = {"signed": signed, "setup": setup, "position": position, "ask": ask, "scenarios": scenarios, "panel": panel, "blocked": blocked}
             first = ask["first"] if isinstance(ask["first"], dict) else {}
             if not (first.get("asked") and first.get("restarted") and ask["restarted"] == 1 and ask["requests"] == 1):
                 problems.append(f"Lima should ask macOS once when it hasn't decided, then restart Gecko's provider: {ask}")
@@ -232,10 +375,10 @@ def main(app, shots=None):
                 problems.append(f"the allowed site got no position: {position}")
             if not any(row.startswith("geo:") for row in panel["rows"]):
                 problems.append(f"the site panel doesn't list Location: {panel['rows']}")
-            if blocked["label"] != "macOS is blocking Lima's location." or "Open System Settings" not in blocked["buttons"]:
+            if not blocked["label"].startswith("macOS is blocking Lima's location.") or "Open Location Settings" not in blocked["buttons"] \
+                    or "Try Again" not in blocked["buttons"]:
                 problems.append(f"the macOS bar: {blocked}")
-            if "Try Again" not in blocked["againButtons"]:
-                problems.append(f"coming back should offer Try Again: {blocked}")
+            problems += scenario_problems(scenarios)
             print(json.dumps(result, indent=1))
             if problems:
                 raise RuntimeError("\n".join(problems))

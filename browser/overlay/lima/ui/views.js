@@ -668,17 +668,17 @@ function miniSettings() {
   return el("div", { class: "mini-settings" },
     check("external", "Open links from other apps in Mini Lima", "Off: links you click in Mail, Messages or Slack open as a new tab in your last-used window. On: they open in a small window."),
     check("restoreFocus", "Go back to the app the link came from", "When you close Mini Lima."),
-    check("reuse", "Reuse the open Mini Lima", "A second link joins it as a tab instead of opening another window."),
-    check("rememberSize", "Remember its size", "For each arrangement of displays."),
-    check("pinned", "Keep it above other apps", "Every Mini Lima starts pinned. The pin button pins one."),
-    check("hints", "Show quick keyboard hints"),
+    check("reuse", "Reuse the open Mini Lima", "A second link goes on top of it as a card instead of opening another window."),
+    check("rememberSize", "Remember its size", "For each app links come from, and for each arrangement of displays."),
+    check("pinned", "Start Kept", "Every Mini Lima stays until you close it. Keep in its header keeps one."),
+    check("hints", "Show the keys the first few times"),
     el("label", { class: "row" }, "Clicking outside", outside),
     el("div", { class: "row" }, el("span", { class: "grow" }, "Open Mini Lima"), shortcut), shortcutNote,
     el("label", { class: "mini-setting wide" }, el("span", {}, el("strong", { text: "Sites that open in your Lima window" }),
       el("small", { class: "muted", text: "Links to these skip Mini Lima." })), sites),
     el("div", { class: "mini-setting wide" }, el("strong", { text: "Apps" }), apps),
-    el("p", { class: "muted" }, "In Mini Lima: ", el("kbd", { text: "esc" }), " closes, ", el("kbd", { text: "⌘O" }), " opens it in Lima, ",
-      el("kbd", { text: "⇧⌘O" }), " chooses where, ", el("kbd", { text: "⌘L" }), " edits the address."),
+    el("p", { class: "muted" }, "In Mini Lima: ", el("kbd", { text: "esc" }), " puts the page away (it waits in Browsing Rewind for 7 days), ",
+      el("kbd", { text: "⌘S" }), " saves it, ", el("kbd", { text: "⌘O" }), " opens it in Lima, ", el("kbd", { text: "⌘L" }), " shows the address."),
     el("div", { class: "row" }, el("button", { class: "ghost", onclick: () => save("restoreDefaults", true) }, "Restore defaults")));
 }
 

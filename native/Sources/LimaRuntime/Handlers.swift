@@ -295,7 +295,7 @@ extension Runtime {
             return .bool(try await self.externalMCPEnabled())
         }
         registerMedia()
-        registerAudioPulse()
+        // media.pulse.* is answered by the browser's relay (PulseRelay).
     }
 }
 

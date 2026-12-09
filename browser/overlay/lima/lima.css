@@ -546,6 +546,28 @@
 .lima-sound-mode[hidden] { display: none; }
 .lima-sound-allow { appearance: none; margin-inline-start: 6px; padding: 0; border: 0; background: none; color: var(--lima-accent); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: default; }
 .lima-sound-allow[hidden] { display: none; }
+/* The player's offer to follow the real beat (LimaMusicNotes): a slim row
+   above the bar, like a stacked source, with one lime button. */
+.lima-music-offer {
+  display: flex; align-items: center; gap: 6px; block-size: 28px; padding: 0 4px 0 9px; box-sizing: border-box;
+  border-block-end: 1px solid color-mix(in srgb, currentColor 10%, transparent); overflow: clip;
+  font-size: 11px; color: var(--lima-ink-2); transform-origin: 50% 100%;
+}
+.lima-music-offer[hidden] { display: none; }
+.lima-music-offer-mark { flex: none; inline-size: 18px; text-align: center; font: 600 12px/1 system-ui; color: var(--lima-accent); }
+.lima-music-offer-text { flex: 1; min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#lima-dock .lima-music-offer-act {
+  appearance: none; flex: none; block-size: 20px; padding: 0 8px; border: 0; border-radius: 6px;
+  background: var(--lima-accent); color: var(--lima-accent-contrast); font: inherit; font-weight: 600; cursor: default;
+}
+#lima-dock .lima-music-offer-act:hover { background: var(--lima-accent-hover); }
+#lima-dock .lima-music-offer-act[hidden] { display: none; }
+#lima-dock .lima-music-offer-no {
+  appearance: none; flex: none; inline-size: 20px; block-size: 20px; padding: 0; border: 0; border-radius: 6px;
+  background: none; color: var(--lima-ink-2); font: 500 14px/1 system-ui; cursor: default;
+}
+#lima-dock .lima-music-offer-no:hover { background: var(--lima-hover); color: var(--lima-ink); }
+.lima-music-offer :is(button):focus-visible { outline: 2px solid var(--lima-accent); outline-offset: 1px; }
 .lima-sound-listen { display: flex; align-items: center; gap: 7px; margin: 8px 2px 0; padding-top: 8px; border-top: 1px solid var(--lima-hairline); font-size: 12px; color: var(--lima-ink-2); }
 .lima-sound-listen-box { margin: 0; accent-color: var(--lima-accent); }
 /* The part of the song the notes hear (LimaMusicNotes, live): the source
@@ -1292,54 +1314,9 @@
   }
 }
 
-/* Downloads: rail button with a progress ring, a panel above the rail and a
-   short "downloaded" toast. Zen's own downloads button and animation are off. */
+/* Downloads: the button, its ring, the panel and the "downloaded" notice
+   are styled in polish.css. Zen's own downloads button and animation are off. */
 :root[lima-window] #downloads-button { display: none !important; }
-#lima-downloads { position: relative; }
-.lima-download-ring {
-  position: absolute; inset: 3px; border-radius: 50%; pointer-events: none;
-  background: conic-gradient(currentColor var(--progress, 0%), color-mix(in srgb, currentColor 14%, transparent) 0);
-  mask: radial-gradient(circle, transparent 9.5px, #000 10px);
-}
-.lima-download-ring[data-indeterminate] { animation: lima-download-spin 1.1s linear infinite; }
-@keyframes lima-download-spin { to { rotate: 360deg; } }
-.lima-download-badge {
-  position: absolute; top: 1px; right: 1px; min-width: 13px; height: 13px; padding: 0 3px; border-radius: 7px;
-  background: var(--lima-fg); color: var(--lima-bg); font: 700 8.5px/13px var(--lima-font, system-ui); text-align: center;
-}
-.lima-downloads-panel {
-  display: grid; gap: 4px; max-height: min(420px, 60vh); padding: 8px; border: 1px solid var(--lima-border); border-radius: 12px;
-  background: var(--lima-bg); color: var(--lima-fg); box-shadow: 0 10px 28px rgb(0 0 0 / .16);
-  animation: lima-reminder-pop 520ms linear(0, 0.18 6%, 0.52 13%, 0.86 21%, 1.05 29%, 1.08 34%, 1.07 39%, 1.02 48%, 0.99 57%, 0.985 64%, 1 80%, 1) both;
-}
-.lima-downloads-panel[hidden], .lima-download-toast[hidden] { display: none !important; }
-.lima-downloads-panel > header { display: flex; align-items: center; gap: 6px; padding: 0 2px 4px; }
-.lima-downloads-panel > header strong { flex: 1; font-size: 12px; }
-.lima-downloads-panel button { appearance: none; border: 0; background: transparent; color: inherit; font: inherit; border-radius: 6px; padding: 2px 6px; }
-.lima-downloads-panel button:hover { background: var(--lima-hover); }
-.lima-downloads-panel .lima-glyph, .lima-download-toast .lima-glyph { width: 13px; height: 13px; background: currentColor; mask: center / contain no-repeat; display: inline-block; }
-.lima-downloads-clear { font-size: 11px !important; color: var(--lima-secondary) !important; }
-.lima-downloads-list { list-style: none; margin: 0; padding: 0; overflow: auto; display: grid; gap: 2px; }
-.lima-download { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 8px; cursor: default; }
-.lima-download:hover { background: var(--lima-surface); }
-.lima-download-icon { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: var(--lima-elevated); color: var(--lima-secondary); }
-.lima-download-main { display: grid; min-width: 0; gap: 1px; }
-.lima-download-name { font-size: 11.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lima-download-status { font-size: 10.5px; color: var(--lima-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lima-download[data-state="failed"] .lima-download-status { color: var(--lima-fg); font-weight: 600; }
-.lima-download[data-state="stopped"], .lima-download[data-state="failed"] { opacity: .75; }
-.lima-download-progress { width: 100%; height: 3px; appearance: none; border: 0; border-radius: 2px; background: var(--lima-elevated); }
-.lima-download-progress::-moz-progress-bar { background: var(--lima-fg); border-radius: 2px; }
-.lima-download-actions { display: flex; gap: 1px; opacity: 0; }
-.lima-download:is(:hover, :focus-within) .lima-download-actions, .lima-download[data-state="running"] .lima-download-actions { opacity: 1; }
-.lima-downloads-empty { margin: 6px 4px 8px; font-size: 11px; color: var(--lima-secondary); }
-.lima-download-toast {
-  display: flex; align-items: center; gap: 6px; min-block-size: 36px; box-sizing: border-box; padding: 5px 6px 5px 10px;
-  border: 1px solid var(--lima-hairline); border-radius: var(--lima-radius-sheet); box-shadow: var(--lima-sheet-shadow);
-  background: var(--lima-toast-bg); font: var(--lima-text-meta)/1.35 var(--lima-font); overflow: clip; transform-origin: 50% 100%;
-}
-.lima-download-toast-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.lima-download-toast button { appearance: none; border: 0; border-radius: 6px; padding: 2px 6px; background: var(--lima-hover); color: inherit; font: inherit; }
 
 /* Lima Search as the address bar: where Enter opens the page. */
 #lima-search-where {
@@ -1425,130 +1402,7 @@
 .lima-s-icon:is([data-kind="app"], [data-kind="file"]):has(.lima-s-favicon) { background: none; box-shadow: none; }
 .lima-s-icon:is([data-kind="app"], [data-kind="file"]) .lima-s-favicon { width: 24px; height: 24px; border-radius: 0; }
 
-/* MARK: Mini Lima. A compact floating window: a 44-point toolbar (back,
-   forward, reload, the site, share, pin, Open in Lima, more), a tab strip
-   only when there's more than one page, and the page. */
-:root[lima-mini] #zen-appcontent-navbar-wrapper,
-:root[lima-mini] #zen-appcontent-navbar-container,
-:root[lima-mini] #nav-bar,
-:root[lima-mini] #zen-sidebar-splitter,
-:root[lima-mini] #lima-dock { display: none !important; }
-/* macOS draws the close, minimize and zoom buttons where Zen's button box
-   sits, at the top of the sidebar. Mini keeps just that corner: the rest of
-   the sidebar stays hidden, and the box lands in the toolbar's left inset. */
-:root[lima-mini] #navigator-toolbox {
-  display: flex !important; position: fixed !important; inset: 0 auto auto 0 !important; z-index: 11 !important;
-  width: 78px !important; min-width: 0 !important; max-width: none !important; height: 44px !important;
-  margin: 0 !important; padding: 0 !important; overflow: hidden !important; transform: none !important; opacity: 1 !important;
-  background: var(--lima-sidebar) !important; box-shadow: none !important; border: 0 !important;
-}
-:root[lima-mini][lima-window]:not([zen-private-window="true"]) #navigator-toolbox { background-color: var(--lima-sidebar) !important; }
-/* The same material as the sidebar: the toolbar sits on the sidebar grey
-   and the page in its rounded frame below, as in a main window. */
-:root[lima-mini][lima-window]:not([zen-private-window="true"]) { --zen-main-browser-background: var(--lima-sidebar) !important; }
-:root[lima-mini] #navigator-toolbox::before,
-:root[lima-mini] #navigator-toolbox::after,
-:root[lima-mini] #navigator-toolbox > :not(#zen-sidebar-top-buttons),
-:root[lima-mini] #zen-sidebar-top-buttons > :not(.titlebar-buttonbox-container) { display: none !important; }
-:root[lima-mini] #zen-sidebar-top-buttons {
-  display: flex !important; align-items: center !important; height: 44px !important; min-height: 0 !important; margin: 0 !important; padding: 0 0 0 14px !important;
-  background: transparent !important; border: 0 !important;
-}
-:root[lima-mini] #zen-sidebar-top-buttons > .titlebar-buttonbox-container { display: flex !important; visibility: visible !important; margin: 0 !important; }
-:root[lima-mini] #tabbrowser-tabbox { margin: 44px 6px 6px !important; }
-:root[lima-mini][lima-mini-tabs] #tabbrowser-tabbox { margin-top: 78px !important; }
-#lima-mini-bar {
-  position: fixed; inset: 0 0 auto 0; z-index: 10; display: flex; align-items: center; gap: 8px;
-  height: 44px; padding: 0 8px 0 78px; -moz-window-dragging: drag;
-  background: var(--lima-sidebar); color: var(--lima-fg); font: var(--lima-text-label)/1.2 var(--lima-font);
-}
-#lima-mini-bar button { -moz-window-dragging: no-drag; }
-.lima-mini-nav, .lima-mini-actions { display: flex; align-items: center; gap: 2px; flex: none; }
-/* Buttons: the sidebar's 28-point icon buttons and its states. */
-.lima-mini-icon {
-  appearance: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--lima-radius);
-  background: transparent; color: var(--lima-secondary); cursor: default;
-  transition: background-color var(--lima-motion-open) var(--lima-ease), color var(--lima-motion-open) var(--lima-ease);
-}
-.lima-mini-icon:hover:not(:disabled) { background: var(--lima-state-hover); color: var(--lima-fg); }
-.lima-mini-icon:active:not(:disabled) { background: var(--lima-state-pressed); }
-.lima-mini-icon:disabled { opacity: var(--lima-state-disabled); }
-.lima-mini-glyph { display: block; width: 16px; height: 16px; background: currentColor; mask: center / contain no-repeat; }
-.lima-mini-icon[data-flip] .lima-mini-glyph { transform: scaleX(-1); }
-/* Kept on top: Lima is doing something for you, so the signal light. */
-.lima-mini-icon[aria-pressed="true"] { background: var(--lima-signal-fill); color: var(--lima-signal-ink); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--lima-signal) 60%, transparent); }
-/* The site: a white field like Lima Search's, domain first and bold, the
-   path quieter; the whole URL on click. */
-.lima-mini-address {
-  flex: 1; min-width: 0; max-width: 560px; margin: 0 auto; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px 0 3px;
-  border-radius: var(--lima-radius); background: var(--lima-bg); box-shadow: 0 0 0 1px var(--lima-hairline);
-  -moz-window-dragging: no-drag; transition: box-shadow var(--lima-motion-open) var(--lima-ease);
-}
-.lima-mini-identity { appearance: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--lima-muted); flex: none; }
-.lima-mini-identity:hover { background: var(--lima-state-hover); color: var(--lima-fg); }
-.lima-mini-identity[data-kind="insecure"] { color: var(--lima-error); }
-.lima-mini-identity .lima-mini-glyph { width: 13px; height: 13px; }
-.lima-mini-shown { display: flex; align-items: baseline; min-width: 0; flex: 1; cursor: text; white-space: nowrap; overflow: hidden; }
-.lima-mini-host { font-weight: 600; flex: none; color: var(--lima-fg); }
-.lima-mini-path { color: var(--lima-muted); overflow: hidden; text-overflow: ellipsis; }
-.lima-mini-shown[hidden], .lima-mini-field[hidden] { display: none; }
-.lima-mini-field { flex: 1; min-width: 0; height: 26px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; outline: none; caret-color: var(--lima-accent); }
-.lima-mini-address[data-editing] { box-shadow: var(--lima-focus-ring); }
-/* Open in Lima: the one primary action (graphite, like every primary
-   button), with where-to in its split. */
-.lima-mini-split { display: flex; margin-inline: 4px; }
-.lima-mini-handoff, .lima-mini-handoff-more {
-  appearance: none; height: 30px; border: 0; background: var(--lima-accent); color: var(--lima-accent-contrast);
-  font: 600 var(--lima-text-meta)/1 var(--lima-font); cursor: default; transition: background-color var(--lima-motion-open) var(--lima-ease);
-}
-.lima-mini-handoff { display: flex; align-items: center; gap: 6px; padding: 0 11px 0 12px; border-radius: var(--lima-radius) 0 0 var(--lima-radius); white-space: nowrap; }
-.lima-mini-handoff > .lima-mini-glyph { display: none; width: 15px; height: 15px; }
-/* A narrow Mini Lima keeps the address readable: Open in Lima becomes
-   Lima's mark, and Share moves into More. */
-#lima-mini-bar { container: lima-mini-bar / inline-size; }
-@container lima-mini-bar (max-width: 600px) {
-  .lima-mini-handoff { padding: 0 8px 0 9px; }
-  .lima-mini-handoff > .lima-mini-glyph { display: block; }
-  .lima-mini-handoff-label { display: none; }
-  .lima-mini-actions > .lima-mini-icon[data-wide] { display: none; }
-}
-.lima-mini-handoff-more { display: grid; place-items: center; width: 24px; padding: 0; border-radius: 0 var(--lima-radius) var(--lima-radius) 0; box-shadow: inset 1px 0 0 color-mix(in srgb, var(--lima-accent-contrast) 22%, transparent); }
-.lima-mini-handoff-more .lima-mini-glyph { width: 11px; height: 11px; transform: rotate(90deg); }
-.lima-mini-handoff:hover:not(:disabled), .lima-mini-handoff-more:hover:not(:disabled) { background: var(--lima-accent-hover); }
-.lima-mini-handoff:disabled, .lima-mini-handoff-more:disabled { opacity: var(--lima-state-disabled); }
-#lima-mini-bar :focus-visible, #lima-mini-tabs :focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
-/* Temporary tabs, only with more than one page: the sidebar's rows, sideways. */
-#lima-mini-tabs {
-  position: fixed; top: 44px; inset-inline: 0; z-index: 10; display: flex; gap: 4px; height: 34px; padding: 2px 8px 4px; overflow-x: auto;
-  scrollbar-width: none; background: var(--lima-sidebar); color: var(--lima-fg); font: var(--lima-text-meta)/1.2 var(--lima-font);
-}
-#lima-mini-tabs[hidden] { display: none; }
-.lima-mini-tab { display: flex; align-items: center; gap: 6px; flex: 0 1 200px; min-width: 90px; height: 28px; padding: 0 4px 0 9px; border-radius: var(--lima-radius-row); cursor: default; color: var(--lima-secondary); }
-.lima-mini-tab:hover { background: var(--lima-state-hover); }
-.lima-mini-tab[aria-selected="true"] { background: var(--lima-state-selected); color: var(--lima-state-selected-ink); box-shadow: 0 0 0 1px var(--lima-hairline); }
-.lima-mini-tab img, .lima-mini-tab > .lima-mini-glyph { width: 14px; height: 14px; flex: none; border-radius: 3px; }
-.lima-mini-tab-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lima-mini-tab-close { appearance: none; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: inherit; opacity: .6; }
-.lima-mini-tab-close:hover { opacity: 1; background: var(--lima-state-hover); }
-.lima-mini-tab-close .lima-mini-glyph { width: 9px; height: 9px; }
-/* A page that just joined this Mini Lima: a brief accent ring on its tab. */
-.lima-mini-tab[data-arrived] { animation: lima-mini-arrived 1.3s var(--lima-ease) both; }
-@keyframes lima-mini-arrived {
-  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--lima-signal) 0%, transparent); }
-  20% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--lima-signal) 70%, transparent); }
-  100% { box-shadow: 0 0 0 1px var(--lima-hairline); }
-}
-@media (prefers-reduced-motion: reduce) { .lima-mini-tab[data-arrived] { animation: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--lima-signal) 60%, transparent); } }
-/* A short note at the bottom: shortcuts on open, or why it stayed open. A
-   toast's sheet, centred. */
-#lima-mini-hint {
-  position: fixed; bottom: 16px; left: 50%; z-index: 12; transform: translateX(-50%); padding: 7px 12px; border-radius: var(--lima-radius-sheet);
-  background: var(--lima-bg); color: var(--lima-fg); box-shadow: var(--lima-sheet-shadow); border: 1px solid var(--lima-hairline);
-  font: 500 var(--lima-text-meta)/1.3 var(--lima-font); pointer-events: none; animation: lima-mini-hint 2.6s var(--lima-ease) both;
-}
-#lima-mini-hint[hidden] { display: none; }
-@keyframes lima-mini-hint { 0% { opacity: 0; transform: translate(-50%, 6px); } 8%, 85% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { #lima-mini-hint { animation: none; } }
+/* MARK: Mini Lima: mini.css. */
 
 /* MARK: Copied link (⇧⌘C): a card under the address bar. */
 #lima-copied {

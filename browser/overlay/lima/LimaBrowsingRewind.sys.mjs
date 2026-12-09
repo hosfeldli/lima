@@ -24,6 +24,7 @@ const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   Downloads: "resource://gre/modules/Downloads.sys.mjs",
   LimaForgetOnClose: "resource://lima/LimaForgetOnClose.sys.mjs",
+  LimaMini: "resource://lima/LimaMini.sys.mjs",
   flashRuleFolder: "resource://lima/LimaFolderRules.sys.mjs",
   LimaSignal: "resource://lima/LimaSignal.sys.mjs",
   LimaPower: "resource://lima/LimaPower.sys.mjs",
@@ -502,6 +503,8 @@ export const LimaBrowsingRewind = {
       const tab = event.target;
       // A snoozed tab comes back by itself (LimaSnooze); an undone copy was never yours.
       if (tab.hasAttribute("zen-empty-tab") || tab.hasAttribute("lima-snoozing") || tab.hasAttribute("lima-unrecorded")) return;
+      // Moved to another window (Mini Lima's Open in Lima), not closed.
+      if (mini && event.detail?.adoptedBy) return;
       // A folder closing takes its tabs with it: they come back together.
       const folder = tab.group?.isZenFolder ? tab.group : null;
       const closingFolder = folder && (folder.removing || !folder.isConnected || folder.hasAttribute("closing"));
@@ -512,6 +515,8 @@ export const LimaBrowsingRewind = {
       const group = cleanup?.id ?? (closingFolder ? `${folder.id}:${Math.floor(Date.now() / 5000)}` : null);
       const entry = record(win, tab, reason, group);
       if (entry && cleanup) cleanup.entries.set(tab, entry);
+      // A page from another app: Rewind's From other apps lists it by app.
+      if (entry && mini) entry.name = lazy.LimaMini.sourceFor(win) ?? entry.name;
     });
     // When you arrived on each page, for the tab's timeline.
     win.gBrowser.addTabsProgressListener({
@@ -535,7 +540,13 @@ export const LimaBrowsingRewind = {
     });
     // Dismissing Mini Lima closes its window, not its tabs one by one.
     if (mini) win.addEventListener("unload", () => {
-      for (const tab of win.gBrowser.tabs) record(win, tab, "dismissed");
+      const app = lazy.LimaMini.sourceFor(win);
+      for (const tab of win.gBrowser.tabs) {
+        // Saved (Read Later, a folder) or moved: not dismissed.
+        if (tab.hasAttribute("lima-unrecorded")) continue;
+        const entry = record(win, tab, "dismissed");
+        if (entry && app) entry.name = app;
+      }
       flush();
     }, { once: true });
   },

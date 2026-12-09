@@ -47,11 +47,23 @@ public enum NoteRelations {
 
     /// The line of `markdown` that links to `title` (`[[title]]`, any case),
     /// without list or heading markers, at most 160 characters.
-    public static func linkContext(in markdown: String, to title: String) -> String? {
-        let needle = "[[\(title.lowercased())]]"
-        for line in stripCode(markdown).split(separator: "\n") where line.lowercased().replacingOccurrences(of: "[[ ", with: "[[").replacingOccurrences(of: " ]]", with: "]]").contains(needle) {
+    public static func linkContext(in markdown: String, to title: String, id: String? = nil) -> String? {
+        let needle = "[[\(title.lowercased())"
+        func links(_ line: Substring) -> Bool {
+            let text = line.lowercased().replacingOccurrences(of: "[[ ", with: "[[").replacingOccurrences(of: " ]]", with: "]]")
+            if let id, text.contains("](lima-note:\(id.lowercased()))") { return true }
+            var rest = Substring(text)
+            while let found = rest.range(of: needle) {
+                let after = rest[found.upperBound...].trimmingCharacters(in: .whitespaces)
+                if after.hasPrefix("]]") || after.hasPrefix("#") || after.hasPrefix("|") { return true }
+                rest = rest[found.upperBound...]
+            }
+            return false
+        }
+        for line in stripCode(markdown).split(separator: "\n") where links(line) {
             var text = line.trimmingCharacters(in: .whitespaces)
             if let marker = text.range(of: #"^(?:#{1,6}\s+|>\s*|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+\.\s+)"#, options: .regularExpression) { text.removeSubrange(marker) }
+            text = NoteStructure.searchText(NoteStructure.splitAnchor(text).text)
             return text.count > 160 ? String(text.prefix(159)) + "…" : text
         }
         return nil
@@ -63,12 +75,47 @@ public enum NoteRelations {
         for line in stripCode(markdown).split(separator: "\n", omittingEmptySubsequences: false) {
             var rest = Substring(line)
             while let open = rest.range(of: "[["), let close = rest[open.upperBound...].range(of: "]]") {
-                let title = rest[open.upperBound..<close.lowerBound].trimmingCharacters(in: .whitespaces)
+                // `[[Title#^block]]` (a live embed) and `[[Title|words]]` link to Title.
+                var inner = rest[open.upperBound..<close.lowerBound]
+                if let cut = inner.firstIndex(where: { $0 == "#" || $0 == "|" }), cut > inner.startIndex { inner = inner[..<cut] }
+                let title = inner.trimmingCharacters(in: .whitespaces)
                 if !title.isEmpty, title.count <= 120, !title.contains("[") , !out.contains(where: { $0.caseInsensitiveCompare(title) == .orderedSame }) { out.append(title) }
                 rest = rest[close.upperBound...]
             }
         }
         return out
+    }
+
+    /// Whether Markdown @-mentions the note with this id (`[@…](lima-note:id)`).
+    public static func mentionsNote(_ markdown: String, id: String) -> Bool {
+        markdown.contains("lima-note:\(id))") && NoteStructure.read(markdown).mentions.contains { $0.kind == "note" && $0.id == id }
+    }
+
+    /// One note that points at another, and how: a `[[link]]`, a live
+    /// embed `![[…]]` or an @-mention.
+    public struct Backlink: Codable, Equatable, Sendable {
+        public var noteId: String
+        public var title: String
+        /// link, embed or mention
+        public var via: String
+        /// The line that points here, without list or heading markers.
+        public var context: String?
+    }
+
+    /// Every note that links to, embeds or mentions `note`, by title.
+    public static func backlinks(to note: Note, among notes: [Note]) -> [Backlink] {
+        let others = notes.filter { $0.id != note.id && $0.trashedAt == nil && $0.secured != true }.sorted(by: stableOrder)
+        let known = Set(notes.filter { $0.trashedAt == nil }.map { $0.title.lowercased() })
+        let wanted = note.title.lowercased()
+        return others.compactMap { other in
+            let structure = NoteStructure.read(other.markdown)
+            let embeds = structure.embeds.contains { linkTitle($0.note, known: known) == wanted }
+            let mentions = structure.mentions.contains { $0.kind == "note" && $0.id == note.id }
+            let linked = links(in: other.markdown).contains { linkTitle($0, known: known) == wanted }
+            guard embeds || mentions || linked else { return nil }
+            let via = embeds ? "embed" : linked ? "link" : "mention"
+            return Backlink(noteId: other.id, title: other.title, via: via, context: linkContext(in: other.markdown, to: note.title, id: note.id))
+        }
     }
 
     /// Web addresses a note mentions, normalized.
@@ -144,13 +191,13 @@ public enum NoteRelations {
         let text = note.searchableText
         let known = Set(notes.map { $0.title.lowercased() })
         for title in links(in: text) { if let other = byTitle[linkTitle(title, known: known)] { add(other, .references, "linked from this note", suggested: false, outgoing: true) } }
-        for other in others where links(in: other.searchableText).contains(where: { linkTitle($0, known: known) == note.title.lowercased() }) {
+        for other in others where mentionsNote(other.markdown, id: note.id) || links(in: other.searchableText).contains(where: { linkTitle($0, known: known) == note.title.lowercased() }) {
             add(other, .references, "links here", suggested: false, outgoing: false)
             // Already listed for another reason (it's linked from here too):
             // it still links here.
             if let index = out.firstIndex(where: { $0.noteId == other.id }) {
                 out[index].linksHere = true
-                out[index].context = linkContext(in: other.markdown, to: note.title)
+                out[index].context = linkContext(in: other.markdown, to: note.title, id: note.id)
             }
         }
         // Suggestions, strongest first.

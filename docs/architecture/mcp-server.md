@@ -60,8 +60,8 @@ Every tool call and resource read passes one gate in Lima's runtime (`MCPTools.s
 | Capability | Kind | Covers | Scope |
 |---|---|---|---|
 | `tabs.read` | read | `browser_context`, `tabs_list`, `tabs_search`, `folders_list`, `cleanup_preview`, `lima://tabs`, `lima://folders` | All |
-| `notes.read` | read | `notes_search`, `notes_list`, `notes_folders`, `notes_get`, `notes_related`, `canvas_read`, `lima://notes/{id}` | Note folder |
-| `notes.write` | create | `notes_create`, `notes_append`, `notes_update`, `notes_organize`, `notes_archive`, `notes_unarchive`, `notes_link`, `canvas_create`, `canvas_add`, `canvas_update`, `canvas_delete`, `canvas_arrange`, `canvas_order` | Note folder |
+| `notes.read` | read | `notes_search`, `notes_list`, `notes_folders`, `notes_get`, `notes_related`, `notes_outline`, `notes_backlinks`, `notes_tasks`, `notes_templates`, `notes_revisions`, `canvas_read`, `lima://notes/{id}` | Note folder |
+| `notes.write` | create | `notes_create`, `notes_append`, `notes_update`, `notes_restore_paragraph`, `notes_organize`, `notes_archive`, `notes_unarchive`, `notes_link`, `canvas_create`, `canvas_add`, `canvas_update`, `canvas_delete`, `canvas_arrange`, `canvas_order` | Note folder |
 | `bookmarks` | read | `bookmarks_search` | All |
 | `history` | read | `history_search`, `timeline_search` (Browsing Rewind) | All |
 | `clipboard.read` | read | `clipboard_search` | All |
@@ -108,14 +108,20 @@ Notes take Markdown: headings, lists, task lists (`- [ ]`), tables, links, code 
 | `notes_search` | R I | Notes matching words, with a snippet around the match. | `query`, `cursor`, `limit` (20) |
 | `notes_list` | R I | Notes, most recently changed first. | `folder`, `include_archived`, `cursor`, `limit` |
 | `notes_folders` | R I | Every note folder with its notes. | — |
-| `notes_get` | R I | A note's Markdown, folder, tags and revision, in chunks. | `id`, `offset`, `max_chars` (100,000) |
+| `notes_get` | R I | A note's Markdown, folder, tags and revision, in chunks; with `structure`, its headings, block ids, tasks, typed tables and views, math, embeds, mentions, columns and code read out. | `id`, `offset`, `max_chars` (100,000), `structure` |
 | `notes_related` | R I | Linked and suggested related notes you can read. | `id` |
-| `notes_create` | | Create a note from Markdown, optionally in a folder. | `title`, `markdown`, `folder` |
-| `notes_append` | | Add Markdown to the end of a note. | `id`, `markdown` |
+| `notes_create` | | Create a note from Markdown, typed `blocks` or a `template` with answers to its questions, optionally in a folder. | `title`, `markdown`, `folder`, `template`, `variables`, `blocks` |
+| `notes_append` | | Add Markdown or typed `blocks` to the end of a note. | `id`, `markdown`, `blocks` |
 | `notes_update` | I | Replace a note's Markdown. Pass `revision` from `notes_get` so a note changed since isn't overwritten. | `id`, `markdown`, `revision` |
 | `notes_organize` | I | Move a note into a folder path. | `id`, `folder` |
 | `notes_archive`, `notes_unarchive` | I | Move a note to the archive and back. | `id` |
 | `notes_link` | I | Record how two notes relate. | `from`, `to`, `kind` |
+| `notes_outline` | R I | A note's headings and the block ids other notes embed. | `id` |
+| `notes_backlinks` | R I | Notes that link to, embed or mention a note, each with the line that does. | `id` |
+| `notes_tasks` | R I | To-dos across notes (or one), soonest due first. | `id`, `due_after`, `due_before`, `include_done`, `include_undated`, `cursor`, `limit` |
+| `notes_templates` | R I | Lima's templates and the user's own, with the questions each asks. | — |
+| `notes_revisions` | R I | A note's earlier versions; with `revision`, what changed since, paragraph by paragraph, each change numbered. | `id`, `revision` |
+| `notes_restore_paragraph` | | Put back one paragraph from an earlier version. Undoable. | `id`, `revision`, `change`, `base_revision` |
 
 ### Canvases and research boards
 
@@ -192,3 +198,21 @@ Prompts only describe which tools to use. Anything they read goes through the sa
 - `python3 browser/tests/mcp_access.py build/Lima.app` turns the switch on in Settings through its disclaimer (Cancel leaves it off), checks no sheet ever appears, hard denials, private windows, removed tools, the three-part page (rows that expand to their last 10 actions, Install for five apps, Copy setup, activity by day with chips and Undo, Advanced), blocking, disconnecting and the switch off. `python3 browser/tests/settings_motion.py build/Lima.app` checks the rows slide in, expand and crossfade, and the same under Reduce Motion.
 - `swift test --filter "noToolCanChangeTheBrowser|removedToolsAreRefusedCleanly|earlierSignOffs|aSwitchYouTurnedOff|presets|activityFilters|misbehaving|aClientThatKeepsFailing|oneCalculator|OAuth|SignIn|Loopback"` covers read-and-create only, migration, presets, filters, the circuit breaker, the shared calculator and OAuth sign-in. `node --test browser/tests/mcp-reach.test.mjs browser/tests/live-data.test.mjs` checks the browser half only reads and Lima data blocks.
 - `python3 browser/tests/mcp_client.py build/Lima.app` checks that connections to other MCP servers made before Lima 6.1 keep working from ⌘K and are listed in Integrations.
+
+## The note dialect and typed blocks (round 8)
+
+Notes stay Markdown. Everything the Notebook adds is written as text, so `notes_get` returns it and `notes_update` keeps it as long as the app keeps the text (browser/overlay/lima/ui/note-nodes.sys.mjs has the grammar; `NoteStructure.swift` reads it in the runtime):
+
+| Construct | Markdown |
+| --- | --- |
+| Task with a due date | `- [ ] Send the deck 📅 2026-12-12` (or `📅 2026-12-12 14:30`, or `due:2026-12-12`) |
+| Block id | `Weekly goals ^ab12cd` at the end of a line |
+| Live embed | `![[Note title#^ab12cd]]` on its own line; `![[Note title]]` for a whole note |
+| Math | `$x^2$` inline (Pandoc's rule), `$$` … `$$` display (TeX, drawn as MathML) |
+| Mention | `[@Title](lima-tab:ID)`, `lima-folder:ID`, `lima-note:ID` (ids from `tabs_list`, `folders_list`, `notes_list`) |
+| Columns | `:::columns` … `:::column` … `:::end` |
+| Typed table and view | `<!-- lima:table {"columns":{"Status":{"type":"choice","options":["Todo","Done"]}},"view":{"kind":"board","by":"Status"}} -->` right above a Markdown table |
+| Template question | `{ask:Client}`, `{ask:Owner=Me}`, `{ask:Priority\|High\|Low}`; `{date}`, `{weekday}`, `{time}`, `{title}`, `{date+7}` |
+| Script block | a code block (scripts are read as text) |
+
+`blocks` (on `notes_create` and `notes_append`) writes the same text from typed objects: `paragraph`, `heading`, `task` (`due`, `time`), `list`, `quote`, `code`, `math` (`tex`), `table` (`columns` with `type` and `options`, `rows`, `view`, `filter`), `columns` (`content`), `embed` (`note`, `block`), `mention` (`kind`, `id`, `label`) and `divider`; any text block takes `anchor` (an id, or `"auto"`). `NoteMarkdownBuilder.swift` writes them and refuses a bad date, view or type with a message that says what to change. None of these tools controls the browser: a mention's tab is only named, `notes_tasks` never sends a reminder (only the user does, in the note), and `notes_restore_paragraph` changes only the note's text, as one undoable edit.

@@ -23,6 +23,8 @@ To reopen just the tab you closed a moment ago, press **⇧⌘T** as in any brow
 ## Coming back
 Above the timeline, **Coming back** keeps what's waiting for you in one place: the tabs you snoozed, in the order they wake, each with when it comes back (**Open Now** brings one back at once), and your saved sessions. A tab due within the hour has a small lime dot.
 
+**From other apps** lists the pages you put away in [Mini Lima](/help/mini-lima) in the last 7 days, newest first, each with the app it came from. Click **Open** to bring one back.
+
 ## Saved sessions
 A session you save stays on the **Saved** shelf, by its name, until you choose **Forget Saved Session** from its **⋯** menu. It isn't removed when the rest of the timeline gets old.
 

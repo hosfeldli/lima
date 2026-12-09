@@ -69,6 +69,30 @@ export function leftOutLine(kind, { images = 0, includedImages = 0, files = 0, e
   return `${left} Images are included in the file.`;
 }
 
+/** Every way of sharing finishes, or says why not, within this long. */
+export const SHARE_LIMIT_MS = 5000;
+/** One attached image may take this long to read for a link or a file. */
+export const IMAGE_LIMIT_MS = 1500;
+
+/** `promise`, or an error with `message` once `ms` have passed. The work
+ * itself may still finish later; whoever waits hears back in time. */
+export function within(promise, ms, message, timers = globalThis) {
+  let timer = 0;
+  const late = new Promise((resolve, reject) => {
+    timer = timers.setTimeout(() => reject(new Error(message)), ms);
+  });
+  return Promise.race([Promise.resolve(promise), late]).finally(() => timers.clearTimeout(timer));
+}
+
+/** What the sheet says when a way of sharing ran out of time. */
+export const LATE = Object.freeze({
+  link: "Lima couldn't make the link in time. Try again, or share the note as a PDF.",
+  pdf: "Lima couldn't save the PDF in time. Try again.",
+  system: "macOS's Share menu didn't open in time. Try again, or save a PDF.",
+  copy: "Lima couldn't copy the note in time. Try again.",
+  file: "Lima couldn't save the file in time. Try again.",
+});
+
 /** Locked notes aren't shared until you remove the lock. */
 export function shareBlocked(note) {
   return note?.secured ? "This note is locked. Remove its lock to share it." : "";

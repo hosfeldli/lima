@@ -27,6 +27,9 @@
   --lima-signal: #7c9a2e;
   --lima-signal-ink: #4a601a;
   --lima-signal-fill: color-mix(in srgb, #8fae3a 18%, transparent);
+  /* At rest (a glow waiting for you, a switch held on) the lime is quieter. */
+  --lima-signal-rest: color-mix(in oklab, var(--lima-signal) 60%, var(--lima-muted));
+  --lima-signal-rest-fill: color-mix(in srgb, color-mix(in oklab, #8fae3a 55%, #9a9e96) 16%, transparent);
 
   /* Shapes. Rows and controls 8 px; sheets (toasts, cards and dialogs that
      belong to the sidebar or a page) 12 px; free-floating panels and
@@ -96,6 +99,7 @@
   --lima-signal: #b2cb67;
   --lima-signal-ink: #cfe08f;
   --lima-signal-fill: color-mix(in srgb, #b2cb67 17%, transparent);
+  --lima-signal-rest-fill: color-mix(in srgb, color-mix(in oklab, #b2cb67 55%, #8d9196) 15%, transparent);
   --lima-sheet-shadow: 0 10px 28px -12px rgb(0 0 0 / .6), 0 0 0 1px rgb(255 255 255 / .05);
   --lima-state-hover: color-mix(in srgb, var(--lima-fg) 7%, transparent);
   --lima-state-pressed: color-mix(in srgb, var(--lima-fg) 11%, transparent);

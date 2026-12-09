@@ -1,6 +1,6 @@
 /* Low-power awareness: on battery or in Low Power Mode, Lima unloads idle
  * background tabs sooner (LimaMemory), and pauses Browsing Rewind's page
- * pictures and the music notes. It says so once, in a toast, the first time
+ * pictures (the music notes keep going). It says so once, in a toast, the first time
  * it starts saving in a session. Settings → Browsing → Advanced turns it off
  * (`lima.power.saveOnBattery`).
  *
@@ -33,7 +33,7 @@ export function unloadAfterWhileSaving(after, saving) {
 /** The one-time words for the toast. */
 export function savingWords({ onBattery, lowPower }) {
   return { title: lowPower ? "Low Power Mode: saving energy" : "On battery: saving energy",
-    detail: "Idle tabs unload sooner; page pictures and music notes pause" };
+    detail: "Idle tabs unload sooner and page pictures pause" };
 }
 
 export const LimaPower = {

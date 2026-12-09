@@ -200,6 +200,7 @@ public final class Runtime: @unchecked Sendable {
         registerHangWatchdog()
         registerReportIssue()
         registerGoogleCLI()
+        registerNoteBlocks()
         await relockIfPINSet()
         await buildSearchIndex()
         await notes.onChange { [weak self] note, id in self?.noteChanged(note, id: id) }

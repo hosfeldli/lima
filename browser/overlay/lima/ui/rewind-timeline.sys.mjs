@@ -294,3 +294,18 @@ export function comingBack({ snoozed = [], entries = [], now = Date.now() } = {}
   const saved = [...groups.values()].sort((a, b) => b.at - a.at).map(({ urls, ...group }) => ({ ...group, count: urls.size }));
   return { snoozed: tabs, saved };
 }
+
+/** Rewind's "From other apps" shelf: pages you opened from another app in
+ * Mini Lima and dismissed (Esc, or clicking away), for 7 days, newest first,
+ * one per address, with the app they came from (the record's `name`, which
+ * only pages from another app have). Nothing is recorded for this beyond
+ * the dismissed page. */
+export const FROM_APPS_DAYS = 7;
+export function fromOtherApps(entries = [], now = Date.now()) {
+  const since = now - FROM_APPS_DAYS * 86_400_000;
+  const seen = new Set();
+  return [...entries].filter(entry => entry?.reason === "dismissed" && entry.name && entry.at >= since && !entry.restored && /^https?:/i.test(entry.url ?? ""))
+    .sort((a, b) => b.at - a.at)
+    .filter(entry => !seen.has(entry.url) && seen.add(entry.url))
+    .map(entry => ({ id: entry.id, k: entry.k, url: entry.url, title: entry.title || hostOf(entry.url), host: hostOf(entry.url), app: String(entry.name ?? ""), at: entry.at }));
+}

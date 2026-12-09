@@ -14,7 +14,7 @@
 import { bridge, call, el, errorText, icon, onEvent, setPage, viewTransition } from "./lib.js";
 import { relevantSessions, sessionHosts } from "./learning.sys.mjs";
 import { toast } from "./components.js";
-import { FILTERS, SIZES, buildSessions, comingBack, countsLabel, dayLabel, focusOrder, hostOf, layout, moveFocus, planSize, rangeLabel, restorePlan, sessionMarkdown, summary, timeOf, visibleRows } from "./rewind-timeline.sys.mjs";
+import { FILTERS, SIZES, buildSessions, comingBack, countsLabel, fromOtherApps, dayLabel, focusOrder, hostOf, layout, moveFocus, planSize, rangeLabel, restorePlan, sessionMarkdown, summary, timeOf, visibleRows } from "./rewind-timeline.sys.mjs";
 
 const KIND_LABEL = { closed: "Closed", cleared: "Cleared", archived: "Archived", saved: "Saved" };
 const STRIP = 5, STACK = 6;
@@ -136,11 +136,14 @@ export async function renderBrowsingRewind(app) {
     }).catch(() => {});
   }
 
-  /** The "Coming back" shelf: snoozed tabs by when they wake, then saved
-   * sessions. Hidden while searching, and when there's nothing waiting. */
+  /** The "Coming back" shelf: snoozed tabs by when they wake, saved
+   * sessions, and From other apps (pages Mini Lima put away in the last 7
+   * days, by the app they came from). Hidden while searching, and when
+   * there's nothing waiting. */
   function paintComing() {
     const shelf = comingBack({ snoozed, entries });
-    coming.hidden = !!query || (!shelf.snoozed.length && !shelf.saved.length);
+    const fromApps = fromOtherApps(entries);
+    coming.hidden = !!query || (!shelf.snoozed.length && !shelf.saved.length && !fromApps.length);
     if (coming.hidden) { coming.replaceChildren(); return; }
     const wake = async item => {
       try {
@@ -164,7 +167,19 @@ export async function renderBrowsingRewind(app) {
         el("h2", {}, icon("bookmark"), el("span", { text: "Saved sessions" }), el("span", { class: "rw-coming-count", text: String(shelf.saved.length) })),
         el("div", { class: "rw-coming-saved" }, shelf.saved.slice(0, 8).map(group => el("button", { type: "button", class: "rw-coming-session",
           onclick: () => viewTransition(() => { setFilter("saved"); focusKey = group.key; reveal(group.key, true); }) },
-          el("strong", { text: group.name }), el("span", { class: "muted", text: `${group.count} ${group.count === 1 ? "page" : "pages"} · kept until you forget it` }))))) : null);
+          el("strong", { text: group.name }), el("span", { class: "muted", text: `${group.count} ${group.count === 1 ? "page" : "pages"} · kept until you forget it` }))))) : null,
+      fromApps.length ? el("div", { class: "rw-coming-group rw-from-apps" },
+        el("h2", {}, icon("app"), el("span", { text: "From other apps" }), el("span", { class: "rw-coming-count", text: String(fromApps.length) })),
+        el("ul", { class: "rw-coming-list" }, fromApps.slice(0, 6).map(item => el("li", { class: "rw-coming-tab", "data-k": item.k },
+          el("span", { class: "rw-coming-when", text: `${item.app} · ${timeOf(item.at)}` }),
+          el("span", { class: "rw-coming-title", title: item.url, text: item.title }),
+          el("span", { class: "rw-coming-host", text: item.host }),
+          el("button", { type: "button", class: "ghost", "aria-label": `Open ${item.title}`, onclick: () => {
+            const entry = entries.find(candidate => candidate.k === item.k);
+            if (entry) restoreItems([entry]).then(() => paintComing());
+          } }, "Open")))),
+        fromApps.length > 6 ? el("p", { class: "muted rw-coming-more", text: `and ${fromApps.length - 6} more this week` }) : null,
+        el("p", { class: "muted rw-coming-more", text: "Pages you put away in Mini Lima wait here for 7 days." })) : null);
   }
   async function loadComing() {
     snoozed = await bridge.browser("rewindSnoozed", {}).catch(() => []);
@@ -185,7 +200,7 @@ export async function renderBrowsingRewind(app) {
       const words = { all: "Pages you visit, close or clear show up here.", closed: "Tabs you close show up here.",
         cleared: "Tabs you clear with Clear All show up here.", archived: "Tabs Cleanup archives show up here.",
         saved: "Sessions you save stay here until you forget them. Choose pages with ⌘-click, or use a session's ⋯ menu." };
-      emptyNote.replaceChildren(icon(query ? "search" : "history"),
+      emptyNote.replaceChildren(icon(query ? "search" : "lima"),
         el("p", { text: query ? `Nothing matches “${query}”.` : words[filter] }),
         el("p", { class: "muted", text: "Private windows are never recorded." }));
     }

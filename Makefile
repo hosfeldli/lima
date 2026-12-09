@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help bootstrap native test browser browser-source source-prepare run lint release-check release-rehearsal visual visual-update ui-test clean
+.PHONY: help bootstrap native test browser browser-source source-prepare run lint release-check release-rehearsal visual visual-update ui-test mini-fullscreen clean
 
 help:
 	@echo "make bootstrap  init submodules (Zen pinned in browser/lima.lock.json)"
@@ -72,9 +72,11 @@ ui-test: browser
 	python3 browser/tests/mcp_server.py build/Lima.app
 	python3 browser/tests/command_palette.py build/Lima.app
 	python3 browser/tests/notebook_capture.py build/Lima.app
+	python3 browser/tests/notes_share.py build/Lima.app
 	python3 browser/tests/notebook_round4.py build/Lima.app
 	python3 browser/tests/music_notes.py build/Lima.app
 	python3 browser/tests/music_listen.py build/Lima.app
+	python3 browser/tests/spotify_notes.py build/Lima.app
 	python3 browser/tests/teach_lima.py build/Lima.app
 	python3 browser/tests/site_health.py build/Lima.app
 	python3 browser/tests/brand_motion.py build/Lima.app
@@ -113,6 +115,14 @@ ui-test: browser
 	python3 browser/tests/undo_shortcut.py build/Lima.app
 	python3 browser/tests/shortcuts_actions.py build/Lima.app
 	python3 browser/tests/native_mac.py build/Lima.app
+	python3 browser/tests/mini_lima.py build/Lima.app
+	python3 browser/tests/downloads_visual.py build/Lima.app
+	python3 browser/tests/polish_details.py build/Lima.app
+	python3 browser/tests/notes_blocks.py build/Lima.app
+
+# Mini Lima over a real full-screen app (needs a window server, not headless).
+mini-fullscreen: browser
+	python3 browser/tests/mini_fullscreen.py build/Lima.app
 
 visual: browser
 	python3 browser/tests/visual/visual.py build/Lima.app

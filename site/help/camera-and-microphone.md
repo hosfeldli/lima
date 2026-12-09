@@ -19,12 +19,12 @@ Click the icon at the left of the address field (the padlock or the permissions 
 Open System Settings → **Privacy & Security** and check that **Lima** is turned on in:
 - **Camera**
 - **Microphone**
-- **Screen & System Audio Recording** (only for screen sharing)
+- **Screen & System Audio Recording** (screen sharing; and **System Audio Recording Only** if you let the music notes follow the beat)
 
 If you change Screen Recording, macOS may ask you to quit and reopen Lima.
 
 ### Location
-Sites ask for your location the same way: Lima asks first, then macOS asks once ("Lima would like to use your current location"). Lima uses your Mac's own Location Services, and once you allow it in macOS the site gets your position straight away, without reloading. If macOS never asked, or Lima isn't listed under Location Services, open a site that uses your location and allow it in Lima: Lima then asks macOS. If macOS has location off for Lima, allowing the site shows a bar on the tab: **macOS is blocking Lima's location**, with **Open System Settings**. Turn on Lima in Privacy & Security → **Location Services**, come back, and choose **Try Again**. The site panel lists Location once you've allowed or blocked it. For Today's weather you can always choose a city instead.
+Sites ask for your location the same way: Lima asks first, then macOS asks once ("Lima would like to use your current location"). Lima uses your Mac's own Location Services. If macOS never asked, or Lima isn't listed under Location Services, open a site that uses your location and allow it in Lima: Lima then asks macOS. A site never waits for ever: if your Mac has no position for it within about 8 seconds, the site hears that the location isn't available, and a bar on the tab says why: **macOS is blocking Lima's location**, **Location Services is off on this Mac**, **Lima is waiting for macOS to allow location** (macOS's prompt is up), or **Lima couldn't find this Mac's location**. Choose **Open Location Settings** to go straight to Privacy & Security → Location Services, turn on Lima, come back, and choose **Try Again**. The site panel lists Location once you've allowed or blocked it. For Today's weather you can always choose a city instead.
 
 ### 3. Test your devices in Lima
 Open Settings → **About Lima**, expand **Diagnostics and support** and find **Camera & microphone**.

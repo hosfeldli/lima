@@ -10,6 +10,19 @@ cached colour on a tab switch, that a passing picture doesn't flicker it,
 that a colour found while scrolling shows with the same frame (no fade, no
 blur), and the setting. Pass a folder as the second argument
 to keep screenshots in light and dark mode.
+
+Round 8 (A3): the toolbar reads the page's top pixels as painted, not the
+page's styles. A survey of 42 real sites found 15 where the toolbar didn't
+match; each kind is a fixture here, and each failed before the fix:
+- /themelie: a theme-color (meant for phones) that isn't what's at the top
+  (python.org, react.dev, The Economist, Tesla, NASA, Reddit, BBC, Guardian);
+- /frosted: a translucent, blurred header over the page (apple.com);
+- /hidden-dark: a dark element the styles find at the top but that isn't
+  painted (youtube.com's masthead before its theme loads);
+- /dialog: a consent dialog over a dimmed page (youtube.com): neutral;
+- /frame: a frame from another site across the top;
+- /offwhite in Lima's dark look: a near-white page (notion.com, MDN) tints
+  instead of sitting under a dark toolbar.
 """
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import base64
@@ -25,7 +38,8 @@ PAGES = {
     "/theme": """<!doctype html><meta charset="utf-8"><title>Theme colour</title>
 <meta name="theme-color" content="#0b3d91" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#1a73e8">
-<body style="margin:0;font:16px system-ui"><header style="background:#1a73e8;color:white;padding:18px 24px">Theme colour</header>
+<style>header{background:#1a73e8} @media (prefers-color-scheme: dark){header{background:#0b3d91}}</style>
+<body style="margin:0;font:16px system-ui"><header style="color:white;padding:18px 24px">Theme colour</header>
 <p style="padding:24px">A page that names its colour.</p>""",
     "/sticky": """<!doctype html><meta charset="utf-8"><title>Sticky header</title>
 <style>body{margin:0;font:16px system-ui} header{position:sticky;top:0;height:56px;background:#2e7d32;color:white;
@@ -51,12 +65,29 @@ display:flex;align-items:center;padding:0 24px} header.scrolled{background:#0b25
 <style>body{margin:0} header{position:sticky;top:0;height:56px;background:#4e342e} .photo{height:300px;
 background:linear-gradient(90deg,#ff512f,#dd2476,#1e88e5)}</style>
 <div class="photo"></div><header>Header</header><main style="height:4000px"></main>""",
+    "/themelie": """<!doctype html><meta charset="utf-8"><title>Theme colour for phones</title>
+<meta name="theme-color" content="#e3120b">
+<body style="margin:0;font:16px system-ui"><header style="height:64px;background:#283593;color:white">Not red at all</header><main style="height:2000px"></main>""",
+    "/frosted": """<!doctype html><meta charset="utf-8"><title>Frosted header</title>
+<style>body{margin:0;background:#808080} nav{position:fixed;top:0;left:0;right:0;height:48px;background:rgba(22,22,23,.8);
+backdrop-filter:saturate(180%) blur(20px)} main{height:3000px}</style><nav></nav><main></main>""",
+    "/hidden-dark": """<!doctype html><meta charset="utf-8"><title>Hidden dark header</title>
+<style>body{margin:0;background:#fff} #masthead{position:fixed;top:0;left:0;right:0;height:56px;background:#0f0f0f;clip-path:inset(0 0 100% 0)}</style>
+<div id="masthead"></div><main style="height:2000px"></main>""",
+    "/dialog": """<!doctype html><meta charset="utf-8"><title>Consent</title>
+<style>body{margin:0;background:#fff} .scrim{position:fixed;inset:0;background:rgba(0,0,0,.5)}
+.dialog{position:fixed;top:0;left:30%;right:30%;height:400px;background:#fff}</style>
+<header style="height:56px;background:#fff">Site</header><div class="scrim"></div><div class="dialog">Before you continue</div>""",
+    "/frame": """<!doctype html><meta charset="utf-8"><title>Frame at the top</title><body style="margin:0">
+<iframe src="FRAME_ORIGIN/teal" style="display:block;border:0;width:100%;height:80px"></iframe><main style="height:2000px"></main>""",
+    "/teal": """<!doctype html><meta charset="utf-8"><body style="margin:0;background:#00695c">""",
+    "/offwhite": """<!doctype html><meta charset="utf-8"><title>Off-white</title><body style="margin:0;background:#f6f5f4;font:16px system-ui">A near-white page.""",
 }
 
 
 class Pages(BaseHTTPRequestHandler):
     def do_GET(self):
-        body = PAGES.get(self.path.split("?")[0], "").encode()
+        body = PAGES.get(self.path.split("?")[0], "").replace("FRAME_ORIGIN", f"http://localhost:{self.server.server_address[1]}").encode()
         self.send_response(200 if body else 404)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -97,13 +128,17 @@ const run = task => task().then(done, error => done({ error: String(error), stac
 
 TINTED = COMMON + """
 const [expected] = arguments;
+const near = (text, want) => { const a = parse(text), b = parse(want);
+  return Math.abs(a.r - b.r) <= 3 && Math.abs(a.g - b.g) <= 3 && Math.abs(a.b - b.b) <= 3; };
 run(async () => {
-  await waitFor(() => { const now = state(); return now.background === expected && now.tint; }, "Expected the toolbar to turn " + expected);
+  // Near the expected colour (compositing rounds), and done fading to it.
+  await waitFor(() => { const now = state(); return near(now.background, expected) && now.tint && now.background === now.current?.colors?.background; },
+    "Expected the toolbar to turn " + expected);
   // A colour found while scrolling shows at once; other changes fade.
   await waitFor(() => !root.hasAttribute("lima-tint-instant"), "The toolbar stayed without its fade");
   const now = state();
   if (now.textContrast < 4.5 || now.fieldContrast < 4.5) throw new Error("Toolbar text below 4.5:1 " + JSON.stringify(now));
-  if (!now.transition.split(",").some(part => part.trim() === "0.18s")) throw new Error("No 180 ms fade " + now.transition);
+  if (!now.transition.split(",").some(part => part.trim() === "0.15s")) throw new Error("No 150 ms fade (round 8 D3) " + now.transition);
   return now;
 });
 """
@@ -258,6 +293,17 @@ def main(app, shots=None):
                 results["passingStart"] = check(run_script(lima.send, "chrome", TINTED, ["rgb(78, 52, 46)"]), "sticky header over a page")
                 content(lima, "window.scrollTo(0, 100); setTimeout(() => window.scrollTo(0, 400), 120);")
                 results["passing"] = check(run_script(lima.send, "chrome", NO_FLICKER, [700]), "a picture scrolling past")
+                navigate(lima, f"{base}/themelie")
+                results["themeLie"] = check(run_script(lima.send, "chrome", TINTED, ["rgb(40, 53, 147)"]), "a theme-color that isn't the top")
+                navigate(lima, f"{base}/frosted")
+                results["frosted"] = check(run_script(lima.send, "chrome", TINTED, ["rgb(43, 43, 44)"]), "a translucent blurred header")
+                screenshot(lima, shots, "tint-frosted-light")
+                navigate(lima, f"{base}/dialog")
+                results["dialog"] = check(run_script(lima.send, "chrome", NEUTRAL), "a dialog over a dimmed page")
+                navigate(lima, f"{base}/frame")
+                results["frame"] = check(run_script(lima.send, "chrome", TINTED, ["rgb(0, 105, 92)"]), "a frame from another site at the top")
+                navigate(lima, f"{base}/hidden-dark")
+                results["hiddenDark"] = check(run_script(lima.send, "chrome", NEUTRAL), "a dark header that isn't painted")
                 navigate(lima, f"{base}/theme")
                 results["theme"] = check(run_script(lima.send, "chrome", TINTED, ["rgb(26, 115, 232)"]), "theme-color")
                 screenshot(lima, shots, "tint-theme-color-light")
@@ -282,6 +328,10 @@ def main(app, shots=None):
                 navigate(lima, f"{base}/sticky?dark")
                 results["stickyDark"] = check(run_script(lima.send, "chrome", TINTED, ["rgb(46, 125, 50)"]), "sticky header, dark")
                 screenshot(lima, shots, "tint-sticky-dark")
+                navigate(lima, f"{base}/offwhite?dark")
+                results["offwhiteDark"] = check(run_script(lima.send, "chrome", TINTED, ["rgb(246, 245, 244)"]), "a near-white page under Lima's dark look")
+                navigate(lima, f"{base}/hidden-dark?dark")
+                results["hiddenDarkDark"] = check(run_script(lima.send, "chrome", TINTED, ["rgb(255, 255, 255)"]), "a white page whose dark header isn't painted, dark look")
                 navigate(lima, f"{base}/plain?dark")
                 screenshot(lima, shots, "tint-plain-dark")
                 print(json.dumps(results, indent=2))
