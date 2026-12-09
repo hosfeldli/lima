@@ -43,4 +43,13 @@ Right-click a container for **New Tab in Container**, **Rename**, **Change Iconâ
 - **Forget on Close** works per container: closing a site's last tab in one container clears that container's cookies for the site, and its history goes once no container has the site open.
 - Quitting and reopening Lima keeps every tab in its container.
 
+## A vault
+A vault is a container whose sign-ins are locked away with Touch ID. Make one with **New Vault** in Lima Search (one per Mac); it's a folder like any container, marked with its colour.
+
+- **It locks** when your Mac sleeps, when you quit Lima, after 15 minutes away from the Mac, and with **Lock Vault** in Lima Search or the folder's menu. A call in a vault tab keeps it open until the call ends.
+- **When it locks,** its cookies are sealed with a key only Touch ID on this Mac can open, then every cookie and bit of site data the vault had is wiped from Lima's profile. Its tabs unload, their titles blur in the sidebar, and nothing in it can reach the internet.
+- **To unlock,** click a vault tab and **Unlock with Touch ID**, or use **Unlock Vault** in Lima Search. Lima's unlock card appears; touch the sensor and the vault's sites are signed in again.
+- **What it doesn't keep:** only cookies come back. Sites that keep your sign-in in their own storage ask you to sign in again after a lock. The vault's tab addresses and titles stay in your history and session like any tab's.
+- If you add or remove a fingerprint, the vault's key can no longer be opened; Lima offers **Reset Vault**, and you sign in to its sites again.
+
 Private windows don't have containers.

@@ -66,6 +66,73 @@ Release builds run only the `gws` inside Lima.app, and only if it's signed like 
 
 ## What isn't affected
 
-- **Locked notes** use a separate Secure Enclave key with `.userPresence` (`EnclaveSecureNoteKeys`), so opening one asks for Touch ID or your password. That's LocalAuthentication, not the Keychain.
+- **Locked notes** use a separate Secure Enclave key with `.userPresence` (`EnclaveSecureNoteKeys`), so opening one asks for Touch ID (in Lima's unlock card, below) or your password. That's LocalAuthentication, not the Keychain.
 - **Apple Passwords** (`LimaPasswords.sys.mjs`): Apple's iCloud Passwords add-on talks to Apple's Passwords helper; Lima itself never reads or writes the Keychain for it.
 - **Release signing** in CI uses a temporary build keychain; that's build tooling, not the app.
+
+## Keychain audit (round 8)
+
+Liam's rule: no feature may make anyone sign in to, or approve, a Keychain prompt. Searched every native and overlay source, the launcher and the scripts for `SecItem*`, `SecKeychain*`, `kSecClass`, `SecTrustSettings`, the `security` command, Keychain-backed Firefox services, gws's keyring and the updater. Results:
+
+| Path | Before | Now |
+|---|---|---|
+| Lima's own secrets (store key, Google, MCP, gws) | Moved out in round 7 | Unchanged: `SecretStore` and `DeviceKeyProvider`. The only Keychain calls left are the one-time move (`KeychainMigration.swift`, and `KeychainKeyProvider`'s read-and-delete in `KeyProvider.swift`) |
+| Firefox's `OSKeyStore` (saved card numbers, encrypted backups, the password manager's "confirm it's you") | Kept a secret, "Zen Encrypted Storage", in the login Keychain; its first use wrote the item | Replaced. `LimaKeyStore.sys.mjs` registers Lima's own `@mozilla.org/security/oskeystore;1` at startup (same `nsIOSKeyStore` interface); the secret lives in `SecretStore` as `oskeystore/<label>` through the browser-only `keystore.*` methods, and AES-256-GCM runs in the browser with Web Crypto. Card numbers saved before 6.4 were sealed with the Keychain secret, which Lima doesn't read (the item could be the Zen browser's own), so they need entering again; the old item, if any, is left for you to delete in Keychain Access |
+| Firefox's client certificates module (`security.osclientcerts.autoload`) | On: TLS client authentication signs with private keys in the Keychain, and macOS asks to allow it | Locked off in `lima.cfg` |
+| Certificate authorities in the Mac's Keychain (`security.enterprise_roots.enabled`) | On by default, and Firefox turned it on by itself after a certificate error that looked like interception | Off by default; Settings → Security → Trust Certificates Added to This Mac turns it on (it only reads certificates and never asks). The automatic switch (`security.certerrors.mitm.auto_enable_enterprise_roots`) is locked off |
+| gws | File keyring | Unchanged (`GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND=file`) |
+| Updater | No Keychain use (Ed25519-signed feed, no Sparkle) | Unchanged |
+| Firefox's password manager | `key4.db` (NSS), never the Keychain; its primary password is NSS too | Unchanged. Its "confirm it's you" steps go through the replaced `OSKeyStore` and macOS's authentication sheet (LocalAuthentication, not the Keychain) |
+| Passkeys and Apple Passwords | Apple's AuthenticationServices sheet and iCloud Passwords add-on, run by macOS when a site or you ask | Unchanged; Lima's code never calls the Keychain for them |
+| Release signing | A temporary build keychain in CI | Build tooling, not the app |
+
+Two tests fail if a new Keychain call appears: `NoKeychainTests.swift` (native sources and extensions) and `browser/tests/no-keychain.test.mjs` (native, overlay, launcher and scripts, plus the prefs, the `OSKeyStore` replacement and gws's file keyring). `vault_container.py` checks the replacement in a packaged build: a card number seals and opens through `OSKeyStore`, its secret is in Lima's store, and client certificates are locked off.
+
+## Keys sealed by the Secure Enclave, with Touch ID where wanted
+
+`SealedKey` and `EnclaveSeal` (`native/Sources/LimaStorage/SealedKey.swift`) generalise the device key's seal: a 256-bit key wrapped for a Secure Enclave P-256 key (ECDH with an ephemeral key, HKDF-SHA256 with a per-purpose `info`, AES-GCM), the enclave key kept only as its `dataRepresentation` in Lima's own files. Each key has a gate, set as the enclave key's access control when it's made:
+
+- `none` (`.privateKeyUsage`): opens without asking. The store's data key and the secrets key.
+- `presence` (`.privateKeyUsage, .userPresence`): Touch ID or the Mac's password. Locked notes.
+- `biometry` (`.privateKeyUsage, .biometryCurrentSet`): Touch ID only, and only with the fingers enrolled when it was made; adding or removing a finger makes it unopenable. The vault.
+
+A gated key opens only in Lima's unlock card: the card's process evaluates Touch ID with an `LAContext` bound to the card's `LAAuthenticationView`, then performs the enclave key agreement with that same context and hands the 32-byte wrapping key back to the runtime over a private pipe. The runtime opens the box. Older files without a gate read as `none`.
+
+Macs without a Secure Enclave keep the key itself in the record (inside the encrypted store or a 0600 file, as above), with the gate noted, and Lima's card checks it's you before the key is used. There, the gate is a check Lima makes, not a seal the hardware enforces. `SealedKeyTests.swift` covers both kinds of Mac (the Secure Enclave tests run where one exists).
+
+## Lima's unlock card
+
+Touch ID used to come from macOS's own sheet. Now App Lock, Censor Mode, PIN settings, locked notes and the vault ask in Lima's card: a rounded card with vibrancy, Lima's mark, a title ("Unlock Lima", "Show what's hidden", "Confirm it's you", "Unlock Vault", "Open Locked Note"), the Touch ID glyph from `LAAuthenticationView` (LocalAuthenticationEmbeddedUI) and "Use PIN" / "Use Mac Password" / "Cancel" in the same card. It is centred over the Lima window that asked (the browser sends the window's frame; `UnlockCard.cardFrame` converts Gecko's top-left screen points to AppKit's and keeps the card on that display), scales and fades in and out over 160 ms, and appears without motion under Reduce Motion.
+
+- **Where it runs.** Gecko can't load AppKit, so the runtime (`security.auth.present`, `UnlockCardPresenter`) starts Lima's helper app (`lima-helper.app … unlock-card`), sends the request on stdin and reads one JSON outcome. One card at a time. The helper comes forward while the card shows, so Touch ID and the password field have the sensor and the keyboard, and gives activation back to the browser that asked as it closes; "Use PIN" lands in the page's PIN dots.
+- **The Mac's password** is typed into the card and checked with Open Directory (`ODRecord.verifyPassword`): no Keychain, no sheet. Five wrong tries close the field. The one exception: a `presence` key (a locked note) opens with the password only through macOS's own sheet, because only LocalAuthentication's own UI can satisfy the Secure Enclave's user-presence check with a password. Touch ID for it stays in the card.
+- **Fallback.** A build without the helper (or a runtime that isn't running) falls back to macOS's sheet, so Touch ID or the Mac's password always unlocks.
+- **The behaviour** (modes, buttons, lockout, password tries, PIN, cancel, timeout) is `UnlockCardMachine`, tested in `UnlockCardTests.swift` with the wording, geometry, Reduce Motion and the pipe format. Test profiles (`LIMA_KEY_FILE`) never show a real card: the text of `<data>/unlock-card-standin` answers for it, and the request is written beside it; `app_lock.py`, `censor_locked.py` and `vault_container.py` drive the full browser → runtime path that way.
+- **Needs a person:** real Touch ID in the card, the password field, focus returning to Lima, and the look in light and dark on screen. `lima-host unlock-card-preview <out.png> [dark] [password]` draws the card's layout into an image without showing it or asking for Touch ID (no vibrancy off screen).
+
+## The vault
+
+A vault is a container (a Zen folder paired with a contextual identity, `LimaContainers`) whose sign-ins are sealed while it's locked and open only with Touch ID (`LimaVault.sys.mjs`, `Vault.swift`). One per profile: ⌘K → New Vault.
+
+**Key.** A random 256-bit vault key, sealed by `EnclaveSeal` with the `biometry` gate where the Mac has Touch ID, `presence` where it has a Secure Enclave but no Touch ID, and kept in the encrypted store (`settings/vault.key`). The runtime holds the opened key in memory only while the vault is unlocked; locking, the last window closing and the runtime stopping forget it.
+
+**Locking** (after `lima.vault.lockMinutes` minutes away, 15 by default; on sleep; when Lima quits; ⌘K Lock Vault or the folder's menu; a tab in a call keeps it open until the call ends, except at quit):
+
+1. The browser reads the container's cookies from Gecko (`Services.cookies.getCookiesWithOriginAttributes`), every field including partition keys.
+2. The runtime seals them with the vault key (AES-256-GCM, associated data `lima-vault-bundle-v1`) into `vault/bundle.sealed` (0600), and forgets the key. If sealing fails, nothing is wiped and the vault stays unlocked, so sign-ins are never lost.
+3. The browser wipes everything Gecko keeps for the container (`Services.clearData.deleteDataFromOriginAttributesPattern({ userContextId })`: cookies, localStorage, IndexedDB, Cache API, service workers, the HTTP cache and HTTP sign-ins), unloads its tabs and moves you off a vault tab.
+4. While locked, an `http-on-modify-request` guard cancels every request from the container, its tabs' titles blur in the sidebar, and selecting one shows a lock card with Unlock with Touch ID.
+
+**Unlocking:** the card (Touch ID only for a `biometry` key; Cancel keeps it locked), then the runtime returns the sealed cookies, the browser adds them back to the container and its open tabs reload. While unlocked, every cookie change is sealed again within two seconds.
+
+**Crashes and quits:** quitting seals and wipes before the profile closes (session cookies are dropped, as on any quit). Lima always starts with the vault locked and wipes any of its data a crash left in the profile, before the session restores; at most the last two seconds of cookie changes are lost.
+
+**What is protected at rest while locked:** the container's cookies (sealed, Touch ID only), and the absence of any other site data for it on disk. `vault_container.py` checks `cookies.sqlite` and `storage/default` hold nothing of the vault's after a quit, and that no request leaves while locked.
+
+**What isn't:**
+
+- **Site storage isn't kept.** Gecko can't export localStorage, IndexedDB or caches safely while it runs, so locking wipes them instead of sealing them. Sites that keep a sign-in only there ask again after a lock.
+- **While unlocked**, the container's data is in the profile like any other container's, unencrypted beyond FileVault.
+- **Tab addresses and titles** stay in Zen's session file, as for every tab, and in History. Locked tabs' titles are only hidden in the sidebar.
+- **Fingers changed:** a `biometry` key can't be opened after you add or remove a finger; Lima offers Reset Vault (a new key; sign in again). There is no password way in to a Touch ID vault, by design.
+- **Macs without a Secure Enclave:** the vault key is in the encrypted store and the card's check is Lima's, not the hardware's.

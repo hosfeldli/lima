@@ -56,7 +56,7 @@ All `security.lock.*` methods are browser-origin only. The browser (`LimaAppLock
 | `security.lock.status` | — | `{ enabled, pinSet, pinLength, pinNeedsUpdate, locked, biometrics, wait, failures, attemptsBeforeWait }`. `pinLength`: digits in the PIN, or null for a pre-6.2 PIN not yet entered; `pinNeedsUpdate`: the PIN isn't 4 digits. `enabled`: Lima asks for the PIN when it opens; `pinSet`: a PIN exists (possibly only for Censor Mode) |
 | `security.lock.lock` | — | status. Locks when a PIN is set |
 | `security.lock.verify` | `{ pin }` | `{ ok, wait, attemptsBeforeWait, pinNeedsUpdate }`; unlocks on a match. `not_authorized` while a wait runs |
-| `security.lock.release` | — | status. The browser confirmed Touch ID or the Mac password (macOS's prompt): unlocks and clears wrong tries |
+| `security.lock.release` | — | status. The browser confirmed Touch ID or the Mac password (Lima's unlock card, or macOS's prompt in builds without it): unlocks and clears wrong tries |
 | `security.lock.setPIN` | `{ pin, current?, lockOnOpen? }` | status. Exactly 4 digits (`bad_request` "A PIN is 4 digits (0–9)." otherwise); `current` is required to change an existing PIN. `lockOnOpen: false` (Censor Mode's sheet) sets a PIN that doesn't lock Lima when it opens; omitted keeps the existing record's choice (new PINs lock) |
 | `security.lock.check` | `{ pin }` or `{ deviceOwner: true }` | `{ ok, wait, attemptsBeforeWait, pinNeedsUpdate }`. Checks the PIN without unlocking or locking anything (turning Censor Mode off); wrong tries count and wait like `verify`. `deviceOwner` (macOS confirmed it's you) clears wrong tries |
 | `security.lock.requireOnOpen` | `{ pin, on? }` or `{ deviceOwner: true, on? }` | status. Turns asking for an existing PIN when Lima opens on or off |
@@ -65,6 +65,39 @@ All `security.lock.*` methods are browser-origin only. The browser (`LimaAppLock
 | `security.censor.set` | `{ on: true }`, or `{ on: false, pin }` / `{ on: false, deviceOwner: true }` | `{ ok, on, known }`, plus `wait`, `attemptsBeforeWait`, `pinNeedsUpdate` after a PIN try. On needs nothing; off needs the right PIN (wrong tries count and wait like `verify`, `ok: false` and still on) or the browser's Touch ID / Mac password check, the only way when no PIN is set (`not_authorized` for a PIN then) |
 
 The runtime starts locked when a PIN is set and locks again when its last browser connection closes. While it's locked, `mcp.tool` fails with `not_authorized` ("Lima is locked…"), so connected apps wait.
+
+### Lima's unlock card
+
+Touch ID and the Mac's password are asked in Lima's own card, drawn by Lima's helper app over the window that asked (`LimaUnlockCard.sys.mjs`; `UnlockCard.swift`, `UnlockCardPanel.swift`; docs/architecture/secrets.md). Browser-origin only.
+
+| Method | Params | Result |
+|---|---|---|
+| `security.auth.present` | `{ purpose: "unlock" \| "censor" \| "settings", allowPIN?, detail?, frame?: { x, y, width, height }, pid? }` | `{ result: "authenticated" \| "pin" \| "cancelled" \| "unavailable", method?: "touchid" \| "password", message? }`. Shows the card (one at a time; a second ask is `cancelled`) and waits up to two minutes (the browser allows 130 s). `frame` is the window in Gecko's screen points (top-left origin); `pid` the browser process to give the keyboard back to. `authenticated` clears wrong-PIN waits, and for `unlock` unlocks the runtime too. `pin`: you chose Use PIN (`allowPIN`). `unavailable`: no helper app in this build; the browser then uses macOS's prompt. `note` and `vault` purposes are refused (`bad_request`): they open keys through their own methods. Test profiles (`LIMA_KEY_FILE`) never show a card: `<data>/unlock-card-standin` answers, and the request is written to `unlock-card-standin.request.json` |
+
+### The vault
+
+A container whose cookies are sealed while it's locked (`LimaVault.sys.mjs`, `Vault.swift`). Browser-origin only; the runtime never reads the payload.
+
+| Method | Params | Result |
+|---|---|---|
+| `vault.status` | — | `{ exists, unlocked, gate: "none" \| "presence" \| "biometry" \| null, enclave, biometrics, savedAt }` |
+| `vault.create` | — | status. Makes the vault key (Secure Enclave, Touch ID only where the Mac has Touch ID), unlocked. A second call returns the existing vault |
+| `vault.unlock` | `{ frame?, pid?, detail? }` | status plus `{ ok, result, method?, payload, message? }`. Asks in the unlock card (purpose `vault`, no PIN); `payload` is what `vault.save` sealed (null if nothing). `ok: false` with `result` `cancelled`, or `failed` when the key can't be opened any more (fingers changed) |
+| `vault.save` | `{ payload, lock? }` | status. Seals `payload` (≤ 8 MB) with the vault key into `vault/bundle.sealed`; `lock: true` forgets the key afterwards. `not_authorized` while locked |
+| `vault.lock` | — | status. Forgets the key |
+| `vault.reset` | — | status. Deletes the key and the bundle |
+
+The key is also forgotten when the last window closes.
+
+### Firefox's encrypted storage
+
+`LimaKeyStore.sys.mjs` replaces Firefox's Keychain-backed OSKeyStore; its secrets live in Lima's secrets store as `oskeystore/<label>`. Browser-origin only.
+
+| Method | Params | Result |
+|---|---|---|
+| `keystore.get` | `{ label }` | `{ secret }`: base64, or null |
+| `keystore.set` | `{ label, secret }` | `{ ok }`. `secret` is 32 bytes, base64 (`bad_request` otherwise) |
+| `keystore.delete` | `{ label }` | `{ ok }` |
 
 `storage.exportRecoveryKey { passphrase }` is browser-origin only and always writes to `~/Documents/Lima Recovery Key.limakey` (numbered if one exists); callers can't choose the path. `storage.exportRecoveryKey`, `storage.snapshotNow` and `storage.restoreSnapshot` are refused to Lima pages other than Settings.
 
@@ -131,7 +164,7 @@ Notebook methods added in 6.1, all browser only:
 - Drafts: `notes.draft.put { id, revision, markdown, title }`, `notes.draft.get { id }` (or null), `notes.draft.clear { id }`. Locked notes refuse drafts.
 - CRDT journal ([notebook-sync.md](../../docs/architecture/notebook-sync.md)): `notes.crdt.get { id }` → `{ id, updates, pending, revision, pushed, at }` or null (base64 Yjs updates); `notes.crdt.append { id, update, pending?, revision? }` → `{ count }` (`pending` from the editor until its save lands); `notes.crdt.commit { id, updates, revision? }` moves those pending updates into the saved state (idempotent); `notes.crdt.replace { id, state, pushed?, revision? }` compacts the saved state, keeping pending; `notes.crdt.discard { id }` drops pending. Locked notes keep no journal.
 - Notebook sync (off by default): `notes.sync.status` → `{ enabled, available, folder, otherMacs, configured, lastPull }`; `notes.sync.enable { code? }` → `{ code }` (without a code starts a new sync, refused if the folder already holds one; a wrong code is refused); `notes.sync.disable { forget? }`; `notes.sync.code` → the code or null; `notes.sync.push { records: [{ n, u, t? }] }` → `{ logBytes }` (appends sealed records to this Mac's log); `notes.sync.compact { records }` (rewrites this Mac's log under a new generation); `notes.sync.pull` → `{ records: [{ n, u, t, a, d }], cursors }` (other Macs' records since the last `notes.sync.ack { cursors }`); `notes.sync.export { path, records, code? }` → `{ path, code }`; `notes.sync.import { path, code }` → `{ records }`; `notes.sync.adopt { id, title, markdown }` creates a note another Mac made under its id. All browser only.
-- Locked notes: `notes.secure { id }` (wraps a new per-note key for the Secure Enclave key in `settings/notes.secureKey`), `notes.open { id }` (asks for Touch ID or the Mac's password; returns the note with its text), `notes.relock { id? }`, `notes.unsecure { id }`. A locked note's `markdown` is empty in `notes.get`, `notes.list` (`secured: true`, empty excerpt), `notes.changed` and search; `notes.apply` refuses it while closed and always for apps (`agent:` authors).
+- Locked notes: `notes.secure { id }` (wraps a new per-note key for the Secure Enclave key in `settings/notes.secureKey`), `notes.open { id, frame? }` (asks in Lima's unlock card over the window `frame`, Touch ID in the card or the Mac's password; returns the note with its text), `notes.relock { id? }`, `notes.unsecure { id }`. A locked note's `markdown` is empty in `notes.get`, `notes.list` (`secured: true`, empty excerpt), `notes.changed` and search; `notes.apply` refuses it while closed and always for apps (`agent:` authors).
 - Links: `notes.brokenLinks { id? }` → `[{ noteId, noteTitle, target, suggestionId?, suggestion? }]`; `notes.merge { from, into }` → `{ changed: [id] }` (each undoable with `notes.undo`; the browser trashes `from`); `notes.forURL { url }` → `[{ id, title, modifiedAt }]` from an in-memory index of the addresses notes mention; `notes.graph {}` without an id → `{ nodes: [{ id, title, links }], edges: [{ from, to, kind }] }` for the whole Notebook.
 - Canvases: `notes.canvasArrange { id, layout?, ids?, frame?, columns?, gap? }` and `notes.canvasOrder { id, ids, to }` return the edits `canvas_arrange` and `canvas_order` make (`layout` is grid, row, column, flow, research or tidy; `to` is front, back, forward or backward), for the page to apply with `notes.apply` as one undoable edit, so a person's Arrange and Bring to Front give the same result as an app's. `research.addCard { boardId, card, x?, y? }` places a card where it was dropped or double-clicked, in the same step.
 - Web highlights: `highlights.pages` → addresses with highlights; `highlights.list { page? }`; `highlights.put { highlight: { id, page, title, exact, prefix, suffix, start, end, color, note, createdAt, modifiedAt } }` (http(s) pages only, passages up to 10,000 characters); `highlights.delete { id }`. Each change broadcasts `highlights.changed { page }`.
