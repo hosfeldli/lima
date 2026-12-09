@@ -185,7 +185,7 @@ export async function renderBrowsingRewind(app) {
       const words = { all: "Pages you visit, close or clear show up here.", closed: "Tabs you close show up here.",
         cleared: "Tabs you clear with Clear All show up here.", archived: "Tabs Cleanup archives show up here.",
         saved: "Sessions you save stay here until you forget them. Choose pages with ⌘-click, or use a session's ⋯ menu." };
-      emptyNote.replaceChildren(icon(query ? "search" : "history"),
+      emptyNote.replaceChildren(icon(query ? "search" : "lima"),
         el("p", { text: query ? `Nothing matches “${query}”.` : words[filter] }),
         el("p", { class: "muted", text: "Private windows are never recorded." }));
     }
