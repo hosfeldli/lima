@@ -95,6 +95,8 @@ public final class Runtime: @unchecked Sendable {
     /// The Notebook's CRDT journal, and sync between Macs (off until you turn it on).
     lazy var notebookSync = NotebookSync(store: store, folder: NotebookSync.defaultFolder(),
                                          journal: paths.data.appendingPathComponent("sync-journal", isDirectory: true))
+    /// Folders, Essentials, pinned tabs, rules, settings, habits and containers between Macs (RecordSync.swift).
+    lazy var recordSync = RecordSync(store: store, pairing: notebookSync, journal: paths.data.appendingPathComponent("sync-journal", isDirectory: true))
     /// Items shared to Lima from other apps, waiting for the Notebook (ShareInbox.swift).
     lazy var shareInbox = ShareInbox(directory: ShareInbox.defaultDirectory(paths))
     /// Browsing Rewind's records and thumbnails.
@@ -204,6 +206,7 @@ public final class Runtime: @unchecked Sendable {
         registerReportIssue()
         registerGoogleCLI()
         await relockIfPINSet()
+        registerRecordSync()
         registerSelfRepair()
         registerAutoCleanup()
         await buildSearchIndex()

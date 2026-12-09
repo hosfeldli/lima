@@ -251,6 +251,17 @@ actor NotebookSync {
     /// Turns sync on. Without a code it starts a new sync (and returns the
     /// code for your other Macs); with one it joins the sync that code made.
     func enable(code: String?) async throws -> String {
+        let chosen = try await pair(code: code)
+        var settings = try await settings()
+        settings.enabled = true
+        try await save(settings)
+        return chosen
+    }
+
+    /// Pairs this Mac with your others (the same code and key check every
+    /// kind of sync uses: RecordSync.swift) without turning the Notebook's
+    /// sync on. Returns the code.
+    func pair(code: String?) async throws -> String {
         guard available else { throw NotebookSyncError.noFolder }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var settings = try await settings()
@@ -270,11 +281,19 @@ actor NotebookSync {
             chosen = Self.newCode()
             try Self.seal(Self.checkText, try Self.key(chosen)).write(to: checkFile, options: .atomic)
         }
-        settings.enabled = true
         settings.code = chosen
         try await save(settings)
         return chosen
     }
+
+    /// The pairing's code when this Mac is paired (its key check still opens).
+    func pairedCode() async throws -> String? {
+        guard let code = try await settings().code,
+              (try? Data(contentsOf: checkFile)).flatMap({ try? Self.open($0, Self.key(code)) }) == Self.checkText else { return nil }
+        return code
+    }
+
+    func deviceID() async throws -> String { try await settings().device }
 
     func disable() async throws {
         var settings = try await settings()
