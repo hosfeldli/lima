@@ -13,6 +13,7 @@
  * node object (ProseMirror shares unchanged nodes between versions) with its
  * original text and spacing, so an edit rewrites only the blocks it touched. */
 import { markdownCells, markdownTableAt, widthDashes } from "./rich-content.js";
+import { extraBlockAt, mentionFrom, NODE_SPECS, serializeExtraBlock, serializeExtraInline, splitAnchor, splitMath, tableMeta, tableMetaLine } from "./note-nodes.sys.mjs";
 
 export const ARTIFACT_KINDS = ["chart", "checklist", "quiz", "details", "map", "calculator", "when", "recipe", "form", "color", "timeline", "diagram", "document", "compare", "toc", "lima"];
 
@@ -80,7 +81,10 @@ export const SCHEMA_SPEC = {
       toDOM: node => node.attrs.checked === null ? ["li", 0]
         : ["li", { class: "task" }, ["input", { type: "checkbox", ...(node.attrs.checked ? { checked: "" } : {}) }], ["div", { class: "task-text" }, 0]],
     },
-    table: { group: "block", content: "table_row+", tableRole: "table", isolating: true, parseDOM: [{ tag: "table" }], toDOM: () => ["table", ["tbody", 0]] },
+    // `meta`: a typed table's columns and view (table-data.sys.mjs), as JSON.
+    table: { group: "block", content: "table_row+", tableRole: "table", isolating: true, attrs: { meta: { default: null } },
+      parseDOM: [{ tag: "table", getAttrs: dom => ({ meta: dom.dataset?.tableMeta || null }) }],
+      toDOM: node => ["table", node.attrs.meta ? { "data-table-meta": node.attrs.meta } : {}, ["tbody", 0]] },
     table_row: { content: "(table_cell | table_header)*", tableRole: "row", parseDOM: [{ tag: "tr" }], toDOM: () => ["tr", 0] },
     table_cell: { content: "inline*", attrs: cellAttrs, tableRole: "cell", isolating: true, parseDOM: [cellDOM("td")], toDOM: cellToDOM("td") },
     table_header: { content: "inline*", attrs: cellAttrs, tableRole: "header_cell", isolating: true, parseDOM: [cellDOM("th")], toDOM: cellToDOM("th") },
@@ -124,6 +128,7 @@ export const SCHEMA_SPEC = {
       parseDOM: [{ tag: ".note-value[data-value-source]", priority: 60, getAttrs: dom => ({ source: dom.dataset.valueSource }) }],
       toDOM: node => ["span", { class: "note-value", "data-value-source": node.attrs.source }, `{{${node.attrs.source}}}`],
     },
+    ...NODE_SPECS,
   },
   marks: {
     link: ({
@@ -155,7 +160,9 @@ const node = (type, attrs, content) => ({ type, ...(attrs ? { attrs } : {}), ...
 export function parseInline(source) {
   const out = [];
   const push = item => { if (item) out.push(item); };
-  const value = String(source);
+  // A block's id (` ^ab12cd`) sits at its end.
+  const anchor = splitAnchor(String(source));
+  const value = anchor.text;
   let last = 0;
   // Code spans are skipped, so `{{x}}` in code stays literal.
   for (const match of value.matchAll(/(`[^`]*`)|\{\{([^{}\n]{1,300})\}\}/g)) {
@@ -165,10 +172,19 @@ export function parseInline(source) {
     last = match.index + match[0].length;
   }
   if (last < value.length) inlineText(value.slice(last), push);
+  if (anchor.id) push(node("block_anchor", { id: anchor.id }));
   return out;
 }
 
 function inlineText(value, push) {
+  // Inline math ($x^2$) first; the rest is read as before.
+  for (const part of splitMath(value)) {
+    if (part.tex !== undefined) push(node("math_inline", { tex: part.tex }));
+    else markedText(part.text, push);
+  }
+}
+
+function markedText(value, push) {
   const pattern = /(!\[([^\]]*)\]\(([^)\s]+)\))|(\[([^\]]+)\]\(([^)\s]+)\))|(`([^`]+)`)|(\*{2,3}([^*]+)\*{2,3})|(\*([^*]+)\*)|(~~([^~]+)~~)|(\[\[([^\[\]\n]{1,120})\]\])/g;
   let last = 0;
   for (const match of value.matchAll(pattern)) {
@@ -177,7 +193,8 @@ function inlineText(value, push) {
     else if (match[1]) {
       const [alt, size] = match[2].split("|");
       push(node("image", { src: match[3], alt, width: WIDTH.test(size ?? "") ? size : null }));
-    } else if (match[4]) {
+    } else if (match[4] && mentionFrom(match[5], match[6])) push(node("mention", mentionFrom(match[5], match[6])));
+    else if (match[4]) {
       // A link's words can be bold, italic or both: [**words**](…).
       const { words, marks } = emphasis(match[5]);
       push(text(words, [{ type: "link", attrs: { href: match[6] } }, ...marks]));
@@ -199,7 +216,7 @@ export function emphasis(label) {
   return { words: match[2], marks: stars === 3 ? [{ type: "strong" }, { type: "em" }] : [{ type: stars === 2 ? "strong" : "em" }] };
 }
 
-const PARAGRAPH_END = /^(#{1,6}\s|\s*```|\s*[-*+]\s|\s*\d+\.\s|\s*>|\s*::embed\s|\s*:::|\s*<iframe\s)/i;
+const PARAGRAPH_END = /^(#{1,6}\s|\s*```|\s*[-*+]\s|\s*\d+\.\s|\s*>|\s*::embed\s|\s*:::|\s*<iframe\s|\s*\$\$|\s*!\[\[[^[\]\n]+\]\]\s*$|\s*<!--\s*lima:table\s)/i;
 const EMBED = /^\s*(?:::embed\s+(\S+)|<iframe\s+[^>]*?\bsrc\s*=\s*["']([^"']+)["'][^>]*>\s*<\/iframe>)\s*$/i;
 
 /** Splits text into lines, keeping where each starts and ends (a line ends
@@ -231,6 +248,8 @@ function parseBlocks(lines, { artifact = artifactShape } = {}) {
     const frame = EMBED.exec(line);
     const embed = frame && embedURL(frame[1] ?? frame[2]);
     if (embed) { closeList(); add(node("embed", { url: embed }), i, ++i); continue; }
+    const extra = extraBlockAt(lines, i);
+    if (extra) { closeList(); add(extra.json, i, extra.to, extra.open); i = extra.to; continue; }
     if (/^\s*:::columns\s*$/.test(line)) {
       closeList();
       const columns = [[]];
@@ -278,15 +297,18 @@ function parseBlocks(lines, { artifact = artifactShape } = {}) {
       continue;
     }
     if (/^\s*(---|\*\*\*)\s*$/.test(line)) { closeList(); add(node("horizontal_rule"), i, ++i); continue; }
-    const tableSpec = markdownTableAt(lines, i);
+    // A typed table's columns and view, on the line above it.
+    const meta = markdownTableAt(lines, i + 1) ? tableMeta(line) : null;
+    const tableSpec = markdownTableAt(lines, meta ? i + 1 : i);
     if (tableSpec) {
       closeList();
+      if (meta) i++;
       const row = (cells, type) => node("table_row", null, tableSpec.headers.map((_, column) =>
         node(type, { colspan: 1, rowspan: 1, colwidth: tableSpec.widths ? [tableSpec.widths[column]] : null, align: tableSpec.alignment[column] }, parseInline(cells[column] ?? ""))));
       const rows = [row(tableSpec.headers, "table_header")];
       i += 2;
       while (i < lines.length && lines[i].includes("|") && !markdownTableAt(lines, i)) rows.push(row(markdownCells(lines[i++]), "table_cell"));
-      add(node("table", null, rows), start, i);
+      add(node("table", { meta }, rows), start, i);
       continue;
     }
     const item = /^(\s*)([-*+]|\d+\.)\s+(\[( |x|X)\]\s+)?(.*)$/.exec(line);
@@ -384,6 +406,7 @@ export function serializeInline(parent) {
     else if (type === "note_link") out += `[[${attrs.title}]]`;
     else if (type === "value") out += `{{${attrs.source}}}`;
     else if (type === "image") out += `![${attrs.alt ?? ""}${attrs.width ? `|${attrs.width}` : ""}](${attrs.src})`;
+    else out += serializeExtraInline(type, attrs) ?? "";
   }
   return out;
 }
@@ -440,7 +463,7 @@ export function serializeBlock(block) {
         const rule = ALIGN_RULE[cell.attrs?.align] ?? "---";
         return dashes ? rule.replace("---", "-".repeat(dashes[column])) : rule;
       });
-      return [`| ${rows[0].join(" | ")} |`, `| ${rules.join(" | ")} |`, ...rows.slice(1).map(row => `| ${row.join(" | ")} |`)].join("\n");
+      return [...(attrs.meta ? [tableMetaLine(attrs.meta)] : []), `| ${rows[0].join(" | ")} |`, `| ${rules.join(" | ")} |`, ...rows.slice(1).map(row => `| ${row.join(" | ")} |`)].join("\n");
     }
     case "columns": {
       const out = [":::columns"];
@@ -452,7 +475,7 @@ export function serializeBlock(block) {
       out.push(":::end");
       return out.join("\n");
     }
-    default: return "";
+    default: return serializeExtraBlock(type, attrs) ?? "";
   }
 }
 
@@ -496,7 +519,7 @@ export function titleFromMarkdown(markdown) {
   return "Untitled";
 }
 
-const STRUCTURED = new Set(["heading", "bullet_list", "ordered_list", "blockquote", "code_block", "table", "horizontal_rule", "columns", "artifact"]);
+const STRUCTURED = new Set(["heading", "bullet_list", "ordered_list", "blockquote", "code_block", "table", "horizontal_rule", "columns", "artifact", "math_block", "transclusion"]);
 const CODE_LINE = /[;{]\s*$|(?<![}])[}]\s*$|^\s*(?:\$ |>>> |#include\b|#!|import |def |function |const |let |var |class \w+[:({])/;
 
 /** Pasted plain text as a parsed note when it should become formatted

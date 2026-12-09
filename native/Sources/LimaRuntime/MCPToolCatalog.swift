@@ -9,7 +9,7 @@ extension MCPTools {
     /// apps see tab, history and bookmark titles and addresses only
     /// (decided 2026-12-08). page_read, page_find and page_screenshot are
     /// refused with MCPTools.removedPageMessage.
-    static let catalog: [MCPToolDefinition] = contextTools + tabTools + organizeTools + noteTools + canvasTools + placesTools + utilityTools
+    static let catalog: [MCPToolDefinition] = contextTools + tabTools + organizeTools + noteTools + noteBlockTools + canvasTools + placesTools + utilityTools
 
     // MARK: Shared output shapes
 
@@ -137,7 +137,7 @@ extension MCPTools {
 
     // MARK: Notes
 
-    static let markdownHelp = "Markdown: headings, lists, task lists (- [ ]), tables, links, code blocks and quotes."
+    static let markdownHelp = "Markdown with tasks and due dates, tables, math, embeds and mentions (the markdown field says how)."
     static let noteSummary = out(["id": type("string"), "title": type("string"), "folder": type("string"), "excerpt": type("string"),
                                   "archived": type("boolean"), "modifiedAt": type("string")], required: ["id", "title", "folder"])
 
@@ -209,22 +209,33 @@ extension MCPTools {
         },
         MCPToolDefinition(
             name: "notes_get", grant: .notesRead, title: "Read a note",
-            description: "A note's Markdown, title, folder, tags and revision. Very long notes come in chunks: pass nextOffset as offset to read on.",
+            description: "A note's Markdown, title, folder, tags and revision. Very long notes come in chunks: pass nextOffset as offset to read on. "
+                + "With structure, also what the note holds read out: headings, block ids, tasks with due dates, typed tables with their columns, rows and view, math, live embeds, mentions, columns and code blocks.",
             properties: ["id": string("A note id from notes_search, notes_list or notes_folders."),
                          "offset": integer("Character offset to start from.", minimum: 0, maximum: 10_000_000, default: 0),
-                         "max_chars": integer("How many characters to return at most.", minimum: 500, maximum: 200_000, default: 100_000)],
+                         "max_chars": integer("How many characters to return at most.", minimum: 500, maximum: 200_000, default: 100_000),
+                         "structure": boolean("Also return the note's structure (of the whole note).", default: false)],
             required: ["id"], hints: .read,
             output: out(["id": type("string"), "title": type("string"), "folder": type("string"), "kind": type("string"),
-                         "tags": array(type("string")), "revision": type("integer"), "markdown": type("string")].merging(chunkOutput) { $1 },
+                         "tags": array(type("string")), "revision": type("integer"), "markdown": type("string"),
+                         "structure": structureOutput].merging(chunkOutput) { $1 },
                         required: ["id", "title", "folder", "revision", "markdown", "offset", "length", "nextOffset"])
         ) { call in
             let (note, folder) = try await requireNote(call, .notesRead, id: call.string("id") ?? "")
             let (markdown, fields) = chunk(note.markdown, call, size: 100_000)
             var summary = "\(quoted(note.title)) in \(folder), revision \(note.revision)."
             if let next = fields["nextOffset"]?.intValue { summary += " Showing up to character \(next) of \(note.markdown.count); call notes_get with offset \(next) to read on." }
-            return MCPResult(summary, ["id": .string(note.id), "title": .string(note.title), "folder": .string(folder), "kind": .string(note.kind.rawValue),
-                                       "tags": .array(note.tags.map(JSONValue.string)), "revision": .number(Double(note.revision)),
-                                       "markdown": .string(markdown)].merging(fields) { $1 }, body: markdown)
+            var structured: [String: JSONValue] = ["id": .string(note.id), "title": .string(note.title), "folder": .string(folder), "kind": .string(note.kind.rawValue),
+                                                   "tags": .array(note.tags.map(JSONValue.string)), "revision": .number(Double(note.revision)),
+                                                   "markdown": .string(markdown)].merging(fields) { $1 }
+            var body = markdown
+            if call.bool("structure", false) {
+                let structure = try JSONValue.from(NoteStructure.read(note.markdown))
+                structured["structure"] = structure
+                // Clients that read only the text block see it too.
+                body += "\n\n---\nStructure: " + json(structure)
+            }
+            return MCPResult(summary, structured, body: body)
         },
         MCPToolDefinition(
             name: "notes_related", grant: .notesRead, title: "Find related notes",
@@ -247,10 +258,16 @@ extension MCPTools {
         },
         MCPToolDefinition(
             name: "notes_create", grant: .notesWrite, title: "Create a note",
-            description: "Create a note from Markdown, optionally in a folder path such as Recipes or Work/Clients (created if needed). \(markdownHelp) The user can undo it.",
+            description: "Create a note from Markdown, typed blocks or a template, optionally in a folder path such as Recipes or Work/Clients (created if needed). \(markdownHelp) The user can undo it.",
             properties: ["title": string("The note's title.", maxLength: 200),
-                         "markdown": string("The note's body in Markdown.", examples: ["## Summary\n\n- First point\n- Second point"]),
-                         "folder": string("Folder path inside Notes.", examples: ["Recipes", "Work/Clients"])],
+                         "markdown": string("The note's body in Markdown. " + noteDialect, examples: ["## Summary\n\n- First point\n- Second point"]),
+                         "folder": string("Folder path inside Notes.", examples: ["Recipes", "Work/Clients"]),
+                         "template": string("Start from a template: its id from notes_templates (such as meeting or kickoff). The template comes first, then markdown and blocks."),
+                         "variables": .object(["type": .string("array"), "maxItems": .number(40),
+                                               "description": .string("Answers to the template's questions, such as [{\"name\": \"Client\", \"value\": \"Acme\"}]. Unanswered ones take their default."),
+                                               "items": .object(["type": .string("object"), "properties": .object(["name": string("The question's name."), "value": string("The answer.")]),
+                                                                 "required": .array([.string("name"), .string("value")])])]),
+                         "blocks": blocksProperty],
             required: ["title"], hints: .change, output: noteRef
         ) { call in
             let title = String((call.string("title") ?? "").prefix(200))
@@ -259,7 +276,25 @@ extension MCPTools {
             call.target = "note " + quoted(title)
             try await call.require(.notesWrite, scope: MCPScope.folder(folderPath), "add the note \(quoted(title))",
                                    detail: "In \(folderPath)", scopeButton: "Allow for This Folder")
-            let note = try await call.runtime.notes.create(title: title, kind: .classic, markdown: call.string("markdown") ?? "")
+            var parts: [String] = []
+            if let template = call.string("template") {
+                var source = NoteTemplates.builtIn.first { $0.id == template }?.markdown
+                if source == nil {
+                    let (note, _) = try await requireNote(call, .notesRead, id: template)
+                    guard note.tags.contains("template") else { throw BridgeError(.badRequest, "\(quoted(note.title)) isn't a template. Call notes_templates for the templates.") }
+                    source = note.markdown
+                    call.target = "note " + quoted(title)
+                }
+                let values = Dictionary((call.arguments["variables"]?.arrayValue ?? []).compactMap { entry -> (String, String)? in
+                    guard let name = entry["name"]?.stringValue, let value = entry["value"]?.stringValue else { return nil }
+                    return (name, value)
+                }, uniquingKeysWith: { first, _ in first })
+                parts.append(NoteTemplates.fill(source ?? "", values: values, title: title))
+            }
+            if let markdown = call.string("markdown") { parts.append(markdown) }
+            let blocks = try blocksMarkdown(call, existing: parts.joined(separator: "\n\n"))
+            if !blocks.isEmpty { parts.append(blocks) }
+            let note = try await call.runtime.notes.create(title: title, kind: .classic, markdown: parts.joined(separator: "\n\n"))
             if folderPath != "Notes" { _ = try? await call.browser("notesOrganize", ["noteId": .string(note.id), "folder": .string(insideNotes(folderPath))]) }
             call.undo = .object(["kind": .string("noteCreate"), "id": .string(note.id), "revision": .number(Double(note.revision))])
             return MCPResult("Created the note \(quoted(note.title)) in \(folderPath) (id \(note.id)).",
@@ -267,17 +302,24 @@ extension MCPTools {
         },
         MCPToolDefinition(
             name: "notes_append", grant: .notesWrite, title: "Append to a note",
-            description: "Add Markdown to the end of a note, after a blank line. \(markdownHelp) The user can undo it.",
-            properties: ["id": string("A note id."), "markdown": string("Markdown to add.", examples: ["- [ ] Follow up with Sam"])],
-            required: ["id", "markdown"], hints: .change, output: noteRef
+            description: "Add Markdown or typed blocks to the end of a note, after a blank line. \(markdownHelp) The user can undo it.",
+            properties: ["id": string("A note id."), "markdown": string("Markdown to add. " + noteDialect, examples: ["- [ ] Follow up with Sam 📅 2026-12-12"]),
+                         "blocks": blocksProperty],
+            required: ["id"], hints: .change, output: noteRef
         ) { call in
-            let addition = call.string("markdown") ?? ""
-            return try await writeNote(call, id: call.string("id") ?? "", markdown: { $0.markdown.isEmpty ? addition : $0.markdown + "\n\n" + addition }, verb: "appended to")
+            guard call.string("markdown") != nil || call.arguments["blocks"]?.arrayValue?.isEmpty == false else {
+                throw BridgeError(.badRequest, "invalid arguments for notes_append: give markdown, blocks or both. See the tool's inputSchema.")
+            }
+            let id = call.string("id") ?? ""
+            let existing = (try? await call.runtime.notes.get(id).markdown) ?? ""
+            let blocks = try blocksMarkdown(call, existing: existing)
+            let addition = [call.string("markdown"), blocks.isEmpty ? nil : blocks].compactMap { $0 }.joined(separator: "\n\n")
+            return try await writeNote(call, id: id, markdown: { $0.markdown.isEmpty ? addition : $0.markdown + "\n\n" + addition }, verb: "appended to")
         },
         MCPToolDefinition(
             name: "notes_update", grant: .notesWrite, title: "Replace a note",
             description: "Replace a note's whole Markdown as one undoable edit. Read it with notes_get first, keep what you aren't changing, and pass its revision so a note the user changed since isn't overwritten.",
-            properties: ["id": string("A note id."), "markdown": string("The note's complete new Markdown."),
+            properties: ["id": string("A note id."), "markdown": string("The note's complete new Markdown. " + noteDialect),
                          "revision": .object(["type": .string("integer"), "minimum": .number(0),
                                                        "description": .string("The revision notes_get returned. The update is refused if the note changed since.")])],
             required: ["id", "markdown"], hints: .changeAgain, output: noteRef

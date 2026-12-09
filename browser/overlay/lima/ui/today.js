@@ -7,7 +7,8 @@
  *
  * Also the two Settings → Integrations cards it shares a bridge with:
  * Google Mail & Calendar, and Today. */
-import { bridge, debounce, el, errorText, icon, onEvent, relativeTime, setPage } from "./lib.js";
+import { bridge, call, debounce, el, errorText, icon, onEvent, relativeTime, setPage } from "./lib.js";
+import { dueLabel, dueState, isoDay } from "./note-tasks.sys.mjs";
 import { agenda, glanceLine, greeting, meetingTime } from "./today.sys.mjs";
 import { habitNetwork, learnedReview } from "./learning.sys.mjs";
 
@@ -116,6 +117,28 @@ function notesView(data) {
   return el("ul", { class: "today-list" }, data.notes.map(note => row({
     glyph: "note", title: note.title, detail: [relativeTime(note.modifiedAt), note.excerpt].filter(Boolean).join(" · "),
     onclick: () => open(`about:lima?note=${encodeURIComponent(note.id)}`),
+  })));
+}
+
+/* To-dos with a due date in your notes: overdue and the next week. Done
+ * ticks it in its note (one edit, undone from the note with ⌘Z). */
+function dueView(tasks, { onChanged }) {
+  if (!tasks.length) return el("p", { class: "muted today-empty", text: "Nothing due this week. Give a to-do a date with 📅 in a note, or / → Due date." });
+  return el("ul", { class: "today-list today-due" }, tasks.slice(0, 12).map(task => row({
+    glyph: "checkbox", title: task.text || "To-do", className: `due-${dueState(task.due)}`,
+    detail: [dueLabel(task.due, task.time), task.noteTitle].filter(Boolean).join(" · "),
+    onclick: () => open(`about:lima?note=${encodeURIComponent(task.noteId)}`),
+    trailing: el("button", { type: "button", class: "ghost", "aria-label": `Mark “${task.text}” done`, onclick: async event => {
+      event.currentTarget.disabled = true;
+      try {
+        const note = await call("notes.get", { id: task.noteId });
+        const lines = note.markdown.split("\n");
+        if (!/\[ \]/.test(lines[task.line] ?? "")) throw new Error("That to-do changed. Open the note.");
+        lines[task.line] = lines[task.line].replace("[ ]", "[x]");
+        await call("notes.apply", { id: note.id, edits: [{ setMarkdown: { _0: lines.join("\n") } }], baseRevision: note.revision, author: "user" });
+        onChanged();
+      } catch (error) { event.target.textContent = errorText(error); }
+    } }, "Done"),
   })));
 }
 
@@ -253,7 +276,9 @@ export async function renderToday(app) {
     if (drawing) return;
     drawing = true;
     try {
-      const data = await ask("todayData", { refresh });
+      const week = new Date();
+      week.setDate(week.getDate() + 7);
+      const [data, due] = await Promise.all([ask("todayData", { refresh }), call("notes.tasks", { to: isoDay(week) }).catch(() => [])]);
       const now = new Date(data.now ?? Date.now());
       const glance = glanceLine(data, now.getTime());
       learned ??= learnedSection();
@@ -269,6 +294,7 @@ export async function renderToday(app) {
           weatherView(data.weather, { onChanged: () => draw({ refresh: true }) })),
         section("Today's calendar", meetingsView(data)),
         section("Mail", mailView(data)),
+        section("Due", dueView(due, { onChanged: () => draw() })),
         section("Notes you've been working on", notesView(data)),
         section("Pick up where you left off", tabsView(data)),
         learned,

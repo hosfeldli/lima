@@ -72,6 +72,7 @@ ui-test: browser
 	python3 browser/tests/mcp_server.py build/Lima.app
 	python3 browser/tests/command_palette.py build/Lima.app
 	python3 browser/tests/notebook_capture.py build/Lima.app
+	python3 browser/tests/notes_share.py build/Lima.app
 	python3 browser/tests/notebook_round4.py build/Lima.app
 	python3 browser/tests/music_notes.py build/Lima.app
 	python3 browser/tests/music_listen.py build/Lima.app
@@ -114,6 +115,9 @@ ui-test: browser
 	python3 browser/tests/shortcuts_actions.py build/Lima.app
 	python3 browser/tests/native_mac.py build/Lima.app
 	python3 browser/tests/mini_lima.py build/Lima.app
+	python3 browser/tests/downloads_visual.py build/Lima.app
+	python3 browser/tests/polish_details.py build/Lima.app
+	python3 browser/tests/notes_blocks.py build/Lima.app
 	python3 browser/tests/find_pill.py build/Lima.app
 
 # Mini Lima over a real full-screen app (needs a window server, not headless).

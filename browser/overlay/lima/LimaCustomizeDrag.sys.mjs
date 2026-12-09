@@ -22,9 +22,14 @@
  * The keyboard way: right-click (or Control-click, or the context menu key)
  * a button for Move To → Top of Sidebar, Bottom Bar or Toolbar; the bar's
  * own menu has Move Bar to Top of Sidebar (or Bottom). Under Reduce Motion
- * the glow is still and the button you drag doesn't animate. */
+ * the glow is still and the button you drag doesn't animate.
+ *
+ * Motion (LimaSidebarMotion's drag motions): the button lifts as you pick
+ * it up, takes the form of the place it's over (polish.css), the slot where
+ * it will land opens, and it settles into place from where you let go. */
 
 import { signal } from "resource://lima/ui/signal.sys.mjs";
+import { dragMotion } from "resource://lima/LimaSidebarMotion.sys.mjs";
 import { UTILITY_SHORTCUTS } from "resource://lima-ui/sidebar-appearance.sys.mjs";
 
 const lazy = {};
@@ -246,8 +251,32 @@ function attachDrag(win) {
     // Held where you pressed it, however far the pointer went before the drag began.
     drag.offset = { x: drag.x - box.left, y: drag.y - box.top };
     drag.ghost = ghost;
+    ghost.dataset.place = drag.place ?? "bar";
     doc.documentElement.append(ghost);
     follow(event);
+    dragMotion(win, ghost, "lift");
+  }
+
+  /** Opens the slot where a drop at `x` over `target` would land. */
+  function openSlot(target, x) {
+    let before = null, end = null;
+    if (target && drag.kind !== "bar") {
+      if (target.key === "bar") {
+        const rail = doc.querySelector(".lima-dock-rail");
+        const shown = [...(rail?.children ?? [])].filter(node => node !== drag.node && node.dataset?.limaShortcut);
+        before = shown.find(node => { const box = node.getBoundingClientRect(); return x < box.left + box.width / 2; }) ?? null;
+        end = before ? null : rail;
+      } else {
+        const area = PLACES[target.key]?.area;
+        const id = area ? beforeIn(doc, area, x, drag.kind === "shortcut" ? PREFIX + drag.id : drag.id) : null;
+        before = id ? doc.getElementById(id) : null;
+        end = before ? null : doc.getElementById(area === "nav-bar" ? "nav-bar-customization-target" : area);
+      }
+    }
+    if (drag.slotBefore !== before) { drag.slotBefore?.removeAttribute("lima-slot-before"); before?.setAttribute("lima-slot-before", ""); }
+    if (drag.slotEnd !== end) { drag.slotEnd?.removeAttribute("lima-slot-end"); end?.setAttribute("lima-slot-end", ""); }
+    drag.slotBefore = before;
+    drag.slotEnd = end;
   }
 
   function hit(event) {
@@ -261,6 +290,10 @@ function attachDrag(win) {
     drag.ghost.style.transform = `translate(${event.clientX - drag.offset.x}px, ${event.clientY - drag.offset.y}px)`;
     const over = hit(event);
     for (const target of drag.targets) target.node.toggleAttribute("lima-drop-over", target === over);
+    // The ghost takes the form of the place it's over.
+    const place = over?.key && PLACES[over.key] ? over.key : drag.place ?? "bar";
+    if (drag.ghost.dataset.place !== place) drag.ghost.dataset.place = place;
+    openSlot(over, event.clientX);
   }
 
   function finish(event, cancelled = false) {
@@ -271,11 +304,20 @@ function attachDrag(win) {
     for (const target of current.targets) { target.node.removeAttribute("lima-drop-target"); target.node.removeAttribute("lima-drop-over"); }
     doc.documentElement.removeAttribute("lima-customize-drag");
     current.node.removeAttribute("lima-dragging");
+    current.slotBefore?.removeAttribute("lima-slot-before");
+    current.slotEnd?.removeAttribute("lima-slot-end");
+    const letGo = current.ghost.getBoundingClientRect();
     current.ghost.remove();
     const slot = doc.getElementById("lima-bar-slot");
     if (slot) slot.hidden = true;
     if (over) {
       try { moveTo(win, current, over.key, event.clientX); } catch (error) { console.error("Lima: customize drag", error); }
+      // It settles into its new place from where it was let go.
+      win.requestAnimationFrame(() => {
+        const landed = current.kind === "shortcut" ? doc.querySelector(`[data-lima-shortcut="${win.CSS.escape(current.id)}"]`)
+          : current.kind === "widget" ? doc.getElementById(current.id) : null;
+        if (landed?.isConnected) { dragMotion(win, landed, "settle", { from: letGo }); LimaCustomizeDrag.settled++; }
+      });
     }
     // The press that ended the drag isn't also a click on what's under it.
     const swallow = clicked => { clicked.preventDefault(); clicked.stopPropagation(); };
@@ -352,6 +394,8 @@ function attachMenu(win) {
 
 export const LimaCustomizeDrag = {
   PLACES,
+  /** Drops that settled into place, for the packaged check. */
+  settled: 0,
   install(win) {
     if (windows.has(win)) return;
     makeWidgets();

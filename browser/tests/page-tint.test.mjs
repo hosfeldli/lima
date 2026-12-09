@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { agree, contrast, dominant, flatten, gradientTop, ICON_CONTRAST, sameColor, TEXT_CONTRAST, themeColor, tintable, toolbarColors } from "../overlay/lima/ui/web-surface.sys.mjs";
+import { agree, contrast, dominant, flatten, gradientTop, ICON_CONTRAST, paintedTop, sameColor, TEXT_CONTRAST, themeColor, tintable, toolbarColors } from "../overlay/lima/ui/web-surface.sys.mjs";
 import { cleanupSummary, linkHeavy, previewClick, withSite } from "../overlay/lima/ui/site-info.sys.mjs";
 
 const rgb = (r, g, b, a = 1) => ({ r, g, b, a });
@@ -41,6 +41,30 @@ test("near-white and neon pages keep the neutral toolbar; colours, greys and dar
   for (const color of [rgb(26, 115, 232), rgb(46, 125, 50), rgb(11, 37, 69), rgb(18, 18, 18), rgb(235, 235, 235), rgb(255, 0, 0)]) {
     assert.ok(tintable(color), JSON.stringify(color));
   }
+});
+
+test("in Lima's dark look a near-white page tints, so a white page never sits under a dark toolbar", () => {
+  assert.ok(tintable(rgb(255, 255, 255), { darkChrome: true }));
+  assert.ok(tintable(rgb(246, 245, 244), { darkChrome: true }));
+  // In the light look, white stays neutral; an off-white tints so the toolbar meets it.
+  assert.equal(tintable(rgb(252, 252, 252)), false);
+  assert.ok(tintable(rgb(247, 247, 248)));
+  assert.ok(tintable(rgb(246, 245, 244)));
+  assert.equal(tintable(rgb(0, 255, 0), { darkChrome: true }), false);
+});
+
+test("the painted top: just under the edge first, then the edge; busy rows give none", () => {
+  const row = (color, count = 40) => Array(count).fill(color);
+  const navy = { r: 40, g: 53, b: 147 }, red = { r: 255, g: 23, b: 68 };
+  // A thin accent line at the very top, the header under it: the header.
+  assert.deepEqual(paintedTop([row(navy), row(red)]), rgb(40, 53, 147));
+  // Under the edge is busy (a photo), the edge itself one colour: the edge.
+  const photo = Array.from({ length: 40 }, (_, index) => ({ r: index * 6, g: 255 - index * 6, b: index * 3 }));
+  assert.deepEqual(paintedTop([photo, row(red)]), rgb(255, 23, 68));
+  // A dialog over a dimmed page: grey, white, grey.
+  const dialog = [...row({ r: 128, g: 128, b: 128 }, 10), ...row({ r: 255, g: 255, b: 255 }, 20), ...row({ r: 128, g: 128, b: 128 }, 10)];
+  assert.equal(paintedTop([dialog, dialog]), null);
+  assert.equal(paintedTop(null), null);
 });
 
 test("toolbar text always reaches 4.5:1, on the toolbar and in the address field", () => {

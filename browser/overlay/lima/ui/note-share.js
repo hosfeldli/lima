@@ -10,9 +10,15 @@
  *
  * The sheet says plainly what's left out and that anyone with a link can
  * read it. A locked note isn't shared until its lock is removed. The rules
- * are in note-share.sys.mjs. */
+ * are in note-share.sys.mjs.
+ *
+ * Every way finishes, or says why not, within SHARE_LIMIT_MS (round 8, A4:
+ * sharing could wait for ever): each image is read with a time limit and a
+ * link stops adding images near the limit, and the PDF, macOS Share and
+ * Copy say what went wrong on the note's own status line when the sheet has
+ * closed. */
 import { bridge, call, el, errorText, icon } from "./lib.js";
-import { LINK_LIMIT, fileMarkdown, leftOutLine, linkMarkdown, linkPayload, shareBlocked, shareParts } from "./note-share.sys.mjs";
+import { IMAGE_LIMIT_MS, LATE, LINK_LIMIT, SHARE_LIMIT_MS, fileMarkdown, leftOutLine, linkMarkdown, linkPayload, shareBlocked, shareParts, within } from "./note-share.sys.mjs";
 
 const KINDS = [
   { id: "link", label: "Link", detail: "A read-only page anyone with the link can open", glyph: "link", action: "Copy Link" },
@@ -23,7 +29,7 @@ const KINDS = [
   { id: "copy", label: "Copy", detail: "Rich text for email or documents", glyph: "copy", action: "Copy" },
 ];
 
-const pngData = id => call("notes.attachment.get", { id }).then(result => result?.data ?? "");
+const pngData = id => within(call("notes.attachment.get", { id }), IMAGE_LIMIT_MS, "The image took too long to read.").then(result => result?.data ?? "");
 
 /** A small JPEG copy of an attached image, for a link. */
 async function smallImage(base64, max = 480, quality = 0.72) {
@@ -53,10 +59,13 @@ async function encodeLink(payload) {
 /** The share link, with as many small images as fit under the limit
  * (smallest first). `included` is the set of image ids it carries; `link`
  * is null when even the text alone is too long. */
-export async function makeShareLink({ title, markdown }) {
+export async function makeShareLink({ title, markdown }, { budgetMs = SHARE_LIMIT_MS - 1500 } = {}) {
   const parts = shareParts(markdown);
   const candidates = [];
+  // Images come along while there's time; past it, the link is made without the rest.
+  const until = Date.now() + budgetMs;
   for (const id of new Set(parts.images.map(image => image.id))) {
+    if (Date.now() > until) break;
     try { candidates.push({ id, data: await smallImage(await pngData(id)) }); } catch {}
   }
   candidates.sort((a, b) => a.data.length - b.data.length);
@@ -127,7 +136,7 @@ export function openShareSheet({ note, current, body = null, status, downloadExp
   const parts = shareParts(current.markdown);
   let kind = "link";
   let made = null;
-  const making = makeShareLink(current).then(result => { made = result; paint(); return result; }).catch(error => { made = { error }; paint(); return made; });
+  const making = within(makeShareLink(current), SHARE_LIMIT_MS, LATE.link).then(result => { made = result; paint(); return result; }).catch(error => { made = { error }; paint(); return made; });
   const preview = el("div", { class: "share-preview-page", "aria-label": "Preview", tabindex: "-1" });
   const line = el("p", { class: "share-line", role: "status" });
   const message = el("p", { class: "share-message muted", role: "status" });
@@ -162,40 +171,59 @@ export function openShareSheet({ note, current, body = null, status, downloadExp
     preview.replaceChildren(el("h1", { class: "share-preview-title", text: title }), page);
     preview.dataset.kind = kind;
   }
+  /** The sheet has closed: the note's status line says how it went. */
+  const afterClose = async (work, late) => {
+    try {
+      await within(work(), SHARE_LIMIT_MS, late);
+    } catch (error) {
+      status.textContent = errorText(error);
+    }
+  };
   async function run() {
     go.disabled = true;
     message.textContent = "";
     try {
       if (kind === "link") {
-        const { link } = made ?? await making;
+        const result = made ?? await making;
+        if (result?.error) throw result.error;
+        const { link } = result;
         if (!link) throw new Error("This note is too long to share as a link.");
         bridge.copy(link);
         status.textContent = "Share link copied. Anyone with it can read this note.";
       } else if (kind === "pdf") {
         dialog.close();
-        await notebook("pdf", { title });
+        status.textContent = "Saving the PDF…";
+        await afterClose(() => notebook("pdf", { title }), LATE.pdf);
         return;
       } else if (kind === "markdown") {
         const images = new Map();
-        for (const id of new Set(parts.images.map(image => image.id))) {
-          try { images.set(id, `data:image/png;base64,${await pngData(id)}`); } catch {}
-        }
+        await within((async () => {
+          for (const id of new Set(parts.images.map(image => image.id))) {
+            try { images.set(id, `data:image/png;base64,${await pngData(id)}`); } catch {}
+          }
+        })(), SHARE_LIMIT_MS, LATE.file);
         downloadExport(title, "md", { markdown: () => fileMarkdown(current.markdown, images), body });
         status.textContent = "Saved the Markdown file to Downloads.";
       } else if (kind === "html") {
-        const copy = await inlineImages(readerCopy(body ?? el("div"), "html", new Set()));
+        const copy = await within(inlineImages(readerCopy(body ?? el("div"), "html", new Set())), SHARE_LIMIT_MS, LATE.file);
         downloadExport(title, "html", { markdown: () => current.markdown, body: copy });
         status.textContent = "Saved the HTML file to Downloads.";
       } else if (kind === "system") {
         const rect = go.getBoundingClientRect();
         dialog.close();
-        await bridge.browser("notebook", { action: "share", title, rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height } });
+        status.textContent = "";
+        await afterClose(async () => {
+          await bridge.browser("notebook", { action: "share", title, rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height } });
+          status.textContent = "Opened the Share menu with the note as a PDF.";
+        }, LATE.system);
         return;
       } else if (kind === "copy") {
-        const copy = await inlineImages(readerCopy(body ?? el("div"), "copy", new Set()));
-        const html = `<h1>${title.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c])}</h1>${copy.innerHTML}`;
-        const text = `${title}\n\n${body?.innerText ?? current.markdown}`;
-        await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([html], { type: "text/html" }), "text/plain": new Blob([text], { type: "text/plain" }) })]);
+        await within((async () => {
+          const copy = await inlineImages(readerCopy(body ?? el("div"), "copy", new Set()));
+          const html = `<h1>${title.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c])}</h1>${copy.innerHTML}`;
+          const text = `${title}\n\n${body?.innerText ?? current.markdown}`;
+          await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([html], { type: "text/html" }), "text/plain": new Blob([text], { type: "text/plain" }) })]);
+        })(), SHARE_LIMIT_MS, LATE.copy);
         status.textContent = "Copied with formatting and images.";
       }
       dialog.close();

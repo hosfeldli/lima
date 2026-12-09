@@ -145,6 +145,12 @@ kbd { font: 600 10.5px/1 var(--font); padding: 3px 5px; border: 1px solid var(--
 .toggle { display: flex; gap: var(--s2); align-items: center; padding: 4px 0; font-size: var(--t-sm); }
 .empty { padding: var(--s5) var(--s3); color: var(--ink-3); font-size: var(--t-sm); }
 .empty .icon { display: none; }
+/* "l." empty states: Lima's mark in miniature, muted, above the line. */
+.empty::before, .canvas-empty::before {
+  content: ""; display: block; inline-size: 22px; block-size: 22px; margin: 0 auto var(--s2, 8px); background: currentColor; opacity: .5;
+  mask: url("resource://lima-ui/icons/lima.svg") center / contain no-repeat;
+}
+.empty { text-align: center; }
 .empty .row { margin-top: var(--s2); }
 .skeleton { height: 10px; margin: 8px 0; background: var(--panel-2); }
 
