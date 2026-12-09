@@ -235,3 +235,28 @@ private let folders = ["cooking": "Cooking", "work": "Work", "travel": "Travel"]
     encoder.release()
     #expect(!encoder.isReady && encoder.vectorCount == 0)
 }
+
+/// Google Sheets, Docs and Slack keep one site (and often one address) for
+/// very different things: the page title is what tells them apart.
+@Test func pagesOnOneSiteAreToldApartByTheirTitles() {
+    let learner = engine()
+    let shelves = ["money": "Money", "work": "Work"]
+    // Two of each, as you'd file them over a day.
+    learner.fileTab(url: "https://docs.google.com/spreadsheets/d/AbCdEf/edit", title: "Household Budget - Google Sheets", folder: "money", folderName: "Money")
+    learner.fileTab(url: "https://docs.google.com/spreadsheets/d/AbCdEg/edit", title: "Monthly Budget Tracker - Google Sheets", folder: "money", folderName: "Money")
+    learner.fileTab(url: "https://docs.google.com/spreadsheets/d/GhIjKl/edit", title: "Sprint Roadmap - Google Sheets", folder: "work", folderName: "Work")
+    learner.fileTab(url: "https://docs.google.com/spreadsheets/d/GhIjKm/edit", title: "Team Roadmap - Google Sheets", folder: "work", folderName: "Work")
+    learner.fileTab(url: "https://app.slack.com/client/T1/C1", title: "Sprint standup (Channel) - Acme - Slack", folder: "work", folderName: "Work")
+    let placed = learner.placements([
+        (id: "budget", url: "https://docs.google.com/spreadsheets/d/MnOpQr/edit", title: "Budget 2027 - Google Sheets"),
+        (id: "roadmap", url: "https://docs.google.com/spreadsheets/d/StUvWx/edit", title: "Roadmap Q3 - Google Sheets"),
+        // The same address as a Slack tab filed in Work, but a different title.
+        (id: "same-address", url: "https://app.slack.com/client/T1/C1", title: "Household budget (DM) - Slack"),
+    ], folders: shelves)
+    #expect(placed["budget"]?.label == "money")
+    #expect(placed["roadmap"]?.label == "work")
+    #expect(placed["same-address"]?.label != "work")
+    // The title's words are features, the site's own name in it isn't.
+    let keys = Features.tab(url: "https://docs.google.com/spreadsheets/d/AbCdEf/edit", title: "Household Budget - Google Sheets").map(\.key)
+    #expect(keys.contains("word:budget") && keys.contains("word:household") && !keys.contains("word:google"))
+}

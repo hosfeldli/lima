@@ -338,9 +338,17 @@ public final class LearningEngine: @unchecked Sendable {
             let time = now
             var scores: [String: Double] = [:]
             var because: [String: (String, Double)] = [:]
+            // Folder placement picks one folder, so only what sets a folder
+            // apart counts: a feature every folder shares (docs.google.com
+            // for two Google Sheets, "sheet" in both titles) says nothing,
+            // and the title's own words decide.
+            let contrastive = model == .placement
             for feature in features {
-                for (label, weight) in labelsLocked(model, feature.key, at: time) {
-                    let part = feature.weight * weight
+                let labels = labelsLocked(model, feature.key, at: time)
+                for (label, weight) in labels {
+                    let rival = contrastive ? labels.lazy.filter { $0.key != label }.map(\.value).max() ?? 0 : 0
+                    let part = feature.weight * max(0, weight - rival)
+                    guard part > 0 else { continue }
                     scores[label, default: 0] += part
                     if part > because[label]?.1 ?? 0 { because[label] = (feature.key, part) }
                 }
