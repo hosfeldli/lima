@@ -365,28 +365,40 @@ public enum StdioRelay {
             exit(1)
         }
         let socketFD = client.fd
-        Thread.detachNewThread { pump(from: socketFD, to: STDOUT_FILENO) }
-        pump(from: STDIN_FILENO, to: socketFD)
-    }
-
-    /// Copies bytes until EOF on either side, then exits: the browser going
-    /// away ends only the relay, never the runtime.
-    static func pump(from source: Int32, to destination: Int32) -> Never {
-        var buffer = [UInt8](repeating: 0, count: 64 * 1024)
-        while true {
-            let count = buffer.withUnsafeMutableBytes { read(source, $0.baseAddress, $0.count) }
-            if count < 0 && errno == EINTR { continue }
-            if count <= 0 { exit(0) }
-            let delivered = buffer.withUnsafeBytes { raw -> Bool in
+        // The music notes' listening runs here, in Lima's own child, so
+        // macOS asks for (and lists) Lima, whoever started the runtime.
+        let browser = PulseRelay(output: STDOUT_FILENO)
+        AudioPulse.shared.emit = { reading in browser.send(BridgeEvent(event: "media.pulse", data: reading)) }
+        Thread.detachNewThread {
+            frames(from: socketFD) { payload in browser.write(payload: payload) }
+        }
+        frames(from: STDIN_FILENO) { payload in
+            if let request = PulseRelay.pulseMethod(payload) { browser.answer(request); return }
+            let frame = BridgeFrame.encode(payload)
+            let delivered = frame.withUnsafeBytes { raw -> Bool in
                 var offset = 0
-                while offset < count {
-                    let written = write(destination, raw.baseAddress!.advanced(by: offset), count - offset)
+                while offset < raw.count {
+                    let written = write(socketFD, raw.baseAddress!.advanced(by: offset), raw.count - offset)
                     if written < 0 { if errno == EINTR { continue }; return false }
                     offset += written
                 }
                 return true
             }
             if !delivered { exit(0) }
+        }
+    }
+
+    /// Reads whole frames until EOF, then exits: the browser going away
+    /// ends only the relay, never the runtime.
+    static func frames(from source: Int32, _ handle: (Data) -> Void) -> Never {
+        var decoder = BridgeFrame.Decoder()
+        var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+        while true {
+            let count = buffer.withUnsafeMutableBytes { read(source, $0.baseAddress, $0.count) }
+            if count < 0 && errno == EINTR { continue }
+            if count <= 0 { exit(0) }
+            guard let payloads = try? decoder.append(Data(buffer[0..<count])) else { exit(0) }
+            for payload in payloads { handle(payload) }
         }
     }
 }

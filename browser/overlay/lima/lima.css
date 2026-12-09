@@ -546,6 +546,28 @@
 .lima-sound-mode[hidden] { display: none; }
 .lima-sound-allow { appearance: none; margin-inline-start: 6px; padding: 0; border: 0; background: none; color: var(--lima-accent); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: default; }
 .lima-sound-allow[hidden] { display: none; }
+/* The player's offer to follow the real beat (LimaMusicNotes): a slim row
+   above the bar, like a stacked source, with one lime button. */
+.lima-music-offer {
+  display: flex; align-items: center; gap: 6px; block-size: 28px; padding: 0 4px 0 9px; box-sizing: border-box;
+  border-block-end: 1px solid color-mix(in srgb, currentColor 10%, transparent); overflow: clip;
+  font-size: 11px; color: var(--lima-ink-2); transform-origin: 50% 100%;
+}
+.lima-music-offer[hidden] { display: none; }
+.lima-music-offer-mark { flex: none; inline-size: 18px; text-align: center; font: 600 12px/1 system-ui; color: var(--lima-accent); }
+.lima-music-offer-text { flex: 1; min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#lima-dock .lima-music-offer-act {
+  appearance: none; flex: none; block-size: 20px; padding: 0 8px; border: 0; border-radius: 6px;
+  background: var(--lima-accent); color: var(--lima-accent-contrast); font: inherit; font-weight: 600; cursor: default;
+}
+#lima-dock .lima-music-offer-act:hover { background: var(--lima-accent-hover); }
+#lima-dock .lima-music-offer-act[hidden] { display: none; }
+#lima-dock .lima-music-offer-no {
+  appearance: none; flex: none; inline-size: 20px; block-size: 20px; padding: 0; border: 0; border-radius: 6px;
+  background: none; color: var(--lima-ink-2); font: 500 14px/1 system-ui; cursor: default;
+}
+#lima-dock .lima-music-offer-no:hover { background: var(--lima-hover); color: var(--lima-ink); }
+.lima-music-offer :is(button):focus-visible { outline: 2px solid var(--lima-accent); outline-offset: 1px; }
 .lima-sound-listen { display: flex; align-items: center; gap: 7px; margin: 8px 2px 0; padding-top: 8px; border-top: 1px solid var(--lima-hairline); font-size: 12px; color: var(--lima-ink-2); }
 .lima-sound-listen-box { margin: 0; accent-color: var(--lima-accent); }
 /* The part of the song the notes hear (LimaMusicNotes, live): the source

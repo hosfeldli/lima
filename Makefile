@@ -75,6 +75,7 @@ ui-test: browser
 	python3 browser/tests/notebook_round4.py build/Lima.app
 	python3 browser/tests/music_notes.py build/Lima.app
 	python3 browser/tests/music_listen.py build/Lima.app
+	python3 browser/tests/spotify_notes.py build/Lima.app
 	python3 browser/tests/teach_lima.py build/Lima.app
 	python3 browser/tests/site_health.py build/Lima.app
 	python3 browser/tests/brand_motion.py build/Lima.app

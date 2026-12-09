@@ -5,8 +5,9 @@
  * fade. They never leave the sidebar, so they never cover the page.
  *
  * Timing (ui/music-pulse.sys.mjs):
- * - Listening (Settings → Appearance, or "Allow" the first time music
- *   plays; macOS asks once for System Audio Recording): Lima's runtime
+ * - Listening (the player's own "Follow the beat" row the first time music
+ *   plays, or the sound popover; macOS asks once for System Audio
+ *   Recording, naming Lima): Lima's relay
  *   hears what your Mac plays, from any app or tab (AudioPulse), and the
  *   notes land on the beats you hear, changing with each part of the song
  *   (quiet, groove, build, drop, break: `LiveBeat`). This comes first
@@ -17,8 +18,9 @@
  *   quiet stretch sends no notes; a seek or pause follows the song.
  * - A tab whose song can't be read (YouTube's and Spotify's players, DRM,
  *   another site's file), Spotify or Music: the notes follow the track's
- *   tempo (Music's BPM, else a gentle default) on a grid kept in step with
- *   the song's position, and the sound popover says "Following the tempo".
+ *   tempo (Music's BPM, the tempo heard earlier this session, else a gentle
+ *   default) on a grid kept in step with the song's position, and the sound
+ *   popover says "Following the tempo".
  * - Paused: no more notes, and the ones in the air fade at once. Playing
  *   again starts them at once.
  * Clicking a note pops it with a small burst.
@@ -26,21 +28,23 @@
  * Nothing runs unless it can be seen: no timers or audio readings while the
  * bar is hidden, the sidebar is tucked away in compact mode, the window is
  * hidden, nothing plays, Lima's personality isn't Full, or Reduce Motion is on
- * (CSS then shows one still note on the icon). */
+ * (CSS then shows one still note on the icon). On battery the notes keep
+ * going (a note is one small animation per beat); in Low Power Mode they
+ * follow the tempo without listening. */
 
 import { DEFAULT_BPM, LiveBeat, gridDelay, noteScale, notePlan, partPlan, trackPulse } from "resource://lima-ui/music-pulse.sys.mjs";
+import { offerFor } from "resource://lima-ui/music-offer.sys.mjs";
+import { isLeaving, popIn, sinkAway } from "resource://lima/LimaMotion.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   watchTabAudio: "resource://lima/actors/LimaAudioPulseParent.sys.mjs",
   LimaPower: "resource://lima/LimaPower.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
-  showToast: "resource://lima/LimaToast.sys.mjs",
 });
 
 /** "on", "off" or "ask" (not chosen yet: offered once, the first time). */
 export const LISTEN_PREF = "lima.music.listen";
-const OFFERED_PREF = "lima.music.listenOffered";
 // The runtime stops listening by itself unless asked again within 8 s.
 const LEASE_RENEW_MS = 3000;
 // Heard this recently: the live beats lead.
@@ -52,6 +56,9 @@ const listenChoice = () => {
 const AUDIO_SETTINGS = "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture";
 
 const HTML = "http://www.w3.org/1999/xhtml";
+// Tempos heard this session, by track, so the song's tempo is known when it
+// plays again without listening (in memory only; never written anywhere).
+const heardTempos = new Map();
 const GLYPHS = ["♪", "♫", "♪", "♬"];
 const MAX_NOTES = 14;
 // Beats heard this recently drive the notes; otherwise the tempo does.
@@ -63,8 +70,9 @@ const STATUS_TTL = 1200;
  * @param win the browser window
  * @param music #lima-music
  * @param sources the bar's source-icon holder (its first child is the button)
- * @param state () => ({ source, playing, bpm, browser, positionMs, updatedAt, rate }):
- *   what plays, and where the song was (ms) when last reported, at what rate
+ * @param state () => ({ source, playing, bpm, browser, positionMs, updatedAt, rate, track }):
+ *   what plays, and where the song was (ms) when last reported, at what rate;
+ *   `track` tells one song from the next
  * @param onMode (mode, detail) => void: "heard" (the sound you hear, live),
  *   "beat" (the song's own beats), "tempo" (following the tempo because the
  *   sound can't be read) or null (nothing moving); `detail.access` is
@@ -106,9 +114,16 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
   const liveBeat = new LiveBeat();
   let part = null;
   let hearingAt = -Infinity;
+  let lastHeardNote = -Infinity;
+  let lastFill = -Infinity;
   let listening = null;
   let access = null;
   let silenceTimer = 0;
+  // Asked macOS this session (the prompt shows once; after that, Settings).
+  let asked = false;
+  let asking = false;
+  let lastTrack = null;
+  let offerRow = null;
 
   const sidebarShown = () => doc.documentElement.getAttribute("zen-compact-mode") !== "true"
     || !!toolbox?.matches("[zen-has-hover], [zen-user-show], [zen-compact-mode-active], [flash-popup], [has-popup-menu]");
@@ -117,7 +132,7 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
   function live() {
     const current = state();
     // Paused on battery or in Low Power Mode (LimaPower).
-    return current.playing && music.dataset.personality === "full" && !reducedMotion.matches && !doc.hidden && !lazy.LimaPower.saving()
+    return current.playing && music.dataset.personality === "full" && !reducedMotion.matches && !doc.hidden
       && !music.hidden && sidebarShown() && !!button()?.checkVisibility?.();
   }
 
@@ -156,6 +171,8 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
     const wasHearing = hearing();
     hearingAt = now;
     pulse = { bpm: result.bpm, energy: result.energy, heard: result.heard };
+    const track = state().track;
+    if (result.heard && track) heardTempos.set(track, result.bpm);
     if (part !== result.part) {
       part = result.part;
       music.dataset.part = part;
@@ -165,7 +182,25 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
     // fallback takes over again.
     win.clearTimeout(silenceTimer);
     silenceTimer = win.setTimeout(update, HEARING_MS + 50);
-    if (result.beat) queue({ strength: Math.max(0.3, result.strength), kind: "heard" });
+    const { interval } = plan();
+    if (result.beat) {
+      // A fill just went out for this beat: the beat only sets the phase.
+      const filled = now - lastFill < interval * 0.4;
+      lastHeardNote = now;
+      if (!filled) queue({ strength: Math.max(0.3, result.strength), kind: "heard" });
+    } else if (part !== "break") {
+      // A kick the ear expects but the sound didn't make clearly (a piano,
+      // a voice, a busy mix): a softer note where it was due, on the tempo
+      // heard and in phase with the last beat, so the icon keeps time
+      // through the song. Before the tempo is sure, every other note. A
+      // break still rests.
+      const due = lastHeardNote + interval * (result.heard ? 1 : 2);
+      if (now >= due + interval * (result.heard ? 0.15 : 0.35)) {
+        lastHeardNote = now - due < interval ? due : now;
+        lastFill = now;
+        queue({ strength: 0.3, kind: "fill" });
+      }
+    }
   }
 
   /** Listening runs while the notes do, and only when you've allowed it. */
@@ -193,25 +228,98 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
     lease();
   }
 
-  /** The first time the notes run: may they listen? Once, ever. */
-  function offerListening() {
-    if (listenChoice() !== "ask" || Services.prefs.getBoolPref(OFFERED_PREF, false)) return;
-    Services.prefs.setBoolPref(OFFERED_PREF, true);
-    lazy.showToast(win, {
-      title: "Let the notes follow the beat?",
-      detail: "Lima can listen to how loud your Mac's music is, from any app, to time the notes. Nothing is recorded or kept.",
-      tone: "ask",
-      duration: 14000,
-      actions: [
-        ["Allow", async () => {
+  /** Whether macOS lets Lima listen, asked without a prompt: when listening
+   * is turned on, and when you come back to Lima (from System Settings). */
+  let checking = false;
+  async function checkAccess() {
+    if (checking) return;
+    checking = true;
+    const answer = await lazy.LimaBridge.request("media.pulse.access").catch(() => null);
+    checking = false;
+    const next = answer?.access ?? "unknown";
+    if (next !== access) { access = next; update(); }
+    else if (access === "unknown" && !asked && listenChoice() === "on" && live()) update();
+  }
+
+  /** Listening wanted, and what macOS says: listen, ask it, or wait. The
+   * tap only runs once macOS allows it (until then it would hear silence). */
+  function wantListening(running) {
+    if (!running || listenChoice() !== "on" || lazy.LimaPower.state().lowPower) return false;
+    if (access == null) { checkAccess(); return false; }
+    // Turned on (here or in the sound popover) before macOS was asked: ask now.
+    if (access === "unknown" && !asked) { requestAccess(); return false; }
+    return access === "granted";
+  }
+
+  /** macOS's System Audio Recording prompt (once; then only Settings). */
+  async function requestAccess() {
+    if (asking) return;
+    asked = true;
+    asking = true;
+    paintOffer();
+    const answer = await lazy.LimaBridge.request("media.pulse.requestAccess").catch(() => null);
+    asking = false;
+    access = answer?.access ?? access;
+    update();
+  }
+
+  /** The offer to follow the real beat lives in the player itself, a slim
+   * row above the bar while notes run: one click to allow, one to say no.
+   * It's gone once Lima hears the music, and never comes back after "No". */
+  function paintOffer() {
+    const next = offerFor({ running: live(), choice: listenChoice(), access, asked, asking, hearing: hearing() });
+    if (!next) {
+      if (offerRow && !offerRow.hidden && !isLeaving(offerRow)) sinkAway(offerRow, { flow: true, gap: 0 });
+      return;
+    }
+    if (!offerRow?.isConnected) {
+      offerRow = doc.createElementNS(HTML, "div");
+      offerRow.className = "lima-music-offer";
+      offerRow.hidden = true;
+      offerRow.setAttribute("role", "group");
+      // The row's clicks are its own, not the player's.
+      offerRow.addEventListener("click", event => event.stopPropagation());
+      const mark = doc.createElementNS(HTML, "span");
+      mark.className = "lima-music-offer-mark";
+      mark.setAttribute("aria-hidden", "true");
+      mark.textContent = "♫";
+      const text = doc.createElementNS(HTML, "span");
+      text.className = "lima-music-offer-text";
+      const act = doc.createElementNS(HTML, "button");
+      act.className = "lima-music-offer-act";
+      act.type = "button";
+      const no = doc.createElementNS(HTML, "button");
+      no.className = "lima-music-offer-no";
+      no.type = "button";
+      no.textContent = "×";
+      no.title = "Not now: the notes keep following the tempo";
+      no.setAttribute("aria-label", no.title);
+      for (const node of [act, no]) {
+        // A click never takes focus from the page, and never opens the player.
+        node.addEventListener("mousedown", event => event.preventDefault());
+      }
+      act.addEventListener("click", event => {
+        event.stopPropagation();
+        if (offerRow.dataset.kind === "ask") {
           Services.prefs.setStringPref(LISTEN_PREF, "on");
-          const answer = await lazy.LimaBridge.request("media.pulse.requestAccess").catch(() => null);
-          access = answer?.access ?? access;
-          update();
-        }],
-        ["Not Now", () => Services.prefs.setStringPref(LISTEN_PREF, "off")],
-      ],
-    })?.querySelector(".lima-toast-actions button")?.classList.add("lima-toast-primary");
+          requestAccess();
+        } else if (offerRow.dataset.kind === "settings") openAudioSettings();
+      });
+      no.addEventListener("click", event => {
+        event.stopPropagation();
+        Services.prefs.setStringPref(LISTEN_PREF, "off");
+      });
+      offerRow.append(mark, text, act, no);
+      music.insertBefore(offerRow, music.querySelector(".lima-music-bar"));
+    }
+    offerRow.dataset.kind = next.kind;
+    offerRow.title = next.detail;
+    offerRow.setAttribute("aria-label", next.text);
+    const [, text, act] = offerRow.children;
+    if (text.textContent !== next.text) text.textContent = next.text;
+    act.hidden = !next.action;
+    if (next.action && act.textContent !== next.action) act.textContent = next.action;
+    if (offerRow.hidden || isLeaving(offerRow)) popIn(offerRow, { flow: true, gap: 0 });
   }
 
   /** The layer the notes fly in: over the sidebar, clipped to it. */
@@ -365,6 +473,11 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
       tick.timer = win.setTimeout(() => {
         if (metronome !== tick) return;
         if (!live()) { update(); return; }
+        // The player reported a new position meanwhile (Spotify does on
+        // each change): wait for the grid as it is now, never fire off it.
+        const now = songPosition();
+        const off = now == null ? 0 : gridDelay(now, interval, state().rate);
+        if (off > 30 && off < interval - 30) { next(); return; }
         if (win.performance.now() - tick.last > interval * 0.5) fire();
         next();
       }, Math.max(0, wait));
@@ -406,7 +519,7 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
       frames.set(context?.id ?? 0, { at: Date.now(), value });
       if (hearing()) return;
       if (value !== null && watched) answers.set(watched, { page: watched.currentURI?.spec, value: readable() ?? value });
-      if (known(watched) !== true) pulse = trackPulse(state().bpm);
+      if (known(watched) !== true) pulse = trackPulse(state().bpm ?? heardTempos.get(state().track) ?? null);
       else if (Date.now() - lastBeat > HEARD_MS) {
         // A quiet stretch: no notes, and the song's tempo and energy there.
         pulse = { bpm: heard.heard ? heard.bpm : DEFAULT_BPM, energy: Number(intensity) || 0, heard: false };
@@ -418,8 +531,14 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
   function update() {
     const running = live();
     const current = state();
-    if (running) offerListening();
-    listen(running && listenChoice() === "on");
+    // Another song: what was heard of the last one doesn't carry over.
+    if ((current.track ?? null) !== lastTrack) {
+      lastTrack = current.track ?? null;
+      liveBeat.reset();
+      hearingAt = -Infinity;
+    }
+    // Low Power Mode: the notes follow the tempo without listening.
+    listen(wantListening(running));
     const browser = running && current.source === "browser" ? current.browser ?? null : null;
     if (browser !== watched) {
       stopAudio?.();
@@ -432,7 +551,7 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
         try { stopAudio = lazy.watchTabAudio(win, browser, listener); } catch (error) { console.error(error); }
       }
     }
-    if (!browser && !hearing()) pulse = trackPulse(current.bpm);
+    if (!browser && !hearing()) pulse = trackPulse(current.bpm ?? heardTempos.get(current.track) ?? null);
     // What you hear first; else the song's own beats once the tab knows
     // them; until then, and for a song it can't read (an element it can't
     // find, a stream, DRM), the tempo.
@@ -442,6 +561,7 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
     if (running && following === "tempo") startMetronome();
     else stopMetronome();
     if (!running) settle();
+    paintOffer();
   }
 
   const observer = new win.MutationObserver(() => update());
@@ -449,10 +569,18 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
   observer.observe(doc.documentElement, { attributes: true, attributeFilter: ["zen-compact-mode"] });
   doc.addEventListener("visibilitychange", update);
   Services.prefs.addObserver(LISTEN_PREF, update);
+  // Low Power Mode starting or ending (LimaPower).
+  const powerObserver = { observe: () => update() };
+  Services.obs.addObserver(powerObserver, "lima-power-changed");
+  // Back from System Settings (or anywhere): macOS may allow Lima now.
+  win.addEventListener("activate", () => {
+    if (listenChoice() === "on" && access !== "granted" && !asking) checkAccess();
+  });
   reducedMotion.addEventListener("change", update);
   win.addEventListener("unload", () => {
     observer.disconnect();
     Services.prefs.removeObserver(LISTEN_PREF, update);
+    Services.obs.removeObserver(powerObserver, "lima-power-changed");
     listen(false);
     stopMetronome();
     if (frame) win.cancelAnimationFrame(frame);
