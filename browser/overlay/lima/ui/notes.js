@@ -4,6 +4,7 @@ import { openShareSheet } from "./note-share.js";
 import { BOARD_TEMPLATES, COLLECTIONS, DAILY_TEMPLATE, boardLanes, fillTemplate, graphNeighbors, lineDiff, matchesSmart, meaningEdges, parseFilter, showsNote, sortNotes, TEMPLATES } from "./notebook.sys.mjs";
 import { confetti } from "./mascot.js";
 import { EDITOR_PREF, loadProseMirror, renderStructured, structuredEditorOn } from "./note-editor.js";
+import { askTemplate, switcherKey } from "./note-panels.js";
 import { renderCanvasBoard } from "./canvas.js";
 import { readTransfer } from "./canvas-input.sys.mjs";
 import { closeCanvasMenu, showCanvasMenu } from "./canvas-menu.js";
@@ -40,7 +41,10 @@ const smartCollections = () => { try { const list = JSON.parse(prefs.get(SMART_P
 
 /** Makes a note from a template (built in, or a note tagged `template`). */
 export async function noteFromTemplate(template) {
-  const markdown = fillTemplate(template.markdown, { title: template.name });
+  // Its questions ({ask:Client}) first; Cancel makes nothing.
+  const asked = await askTemplate(template, { title: template.name });
+  if (asked === null) return null;
+  const markdown = fillTemplate(asked, { title: template.name });
   const note = await bridge.browser("createNote", { kind: "classic", title: template.title ?? "", markdown });
   bridge.openTab(`about:lima?note=${encodeURIComponent(note.id)}`);
   return note;
@@ -438,7 +442,9 @@ export async function renderIndex(app) {
     if (m.event === "notes.changed" && patchRow(m.data)) return;
     if (["notes.changed", "notes.deleted", "notes.bookmarks"].includes(m.event)) reloadSoon();
   });
-  window.addEventListener("pagehide", () => { off(); document.removeEventListener("keydown", keydown); }, { once: true });
+  // ⌘P: go to a note by name (note-panels.js).
+  const stopSwitcher = switcherKey();
+  window.addEventListener("pagehide", () => { off(); stopSwitcher(); document.removeEventListener("keydown", keydown); }, { once: true });
   load();
 }
 

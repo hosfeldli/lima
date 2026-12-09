@@ -149,6 +149,12 @@ extension Runtime {
                                       only: params.optionalString("id"))
             return try JSONValue.from(Array(tasks.prefix(500)))
         }
+        // After a No: Reminders' privacy pane, where you change it.
+        register("notes.tasks.remindersSettings") { [unowned self] _, context in
+            try userOnly(context)
+            guard let open = self.handler("system.openSettings") else { throw BridgeError(.unknownMethod, "system.openSettings") }
+            return try await open(.object(["pane": .string("reminders")]), context)
+        }
         register("notes.templates") { [unowned self] _, context in
             try userOnly(context)
             return try JSONValue.from(NoteTemplates.all(notes: await self.notes.all()))

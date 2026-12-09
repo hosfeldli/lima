@@ -60,17 +60,29 @@ export function codeView(PM) {
     } }, "Copy");
     const header = el("div", { class: "code-tools", contenteditable: "false" }, select, copy);
     const code = el("code", { spellcheck: "false" });
-    const dom = el("div", { class: "code-host" }, header, el("pre", { spellcheck: "false" }, code));
+    // Line numbers in a gutter beside the code, never part of it (copying
+    // the code copies the code alone).
+    const gutter = el("div", { class: "code-lines", contenteditable: "false", "aria-hidden": "true" });
+    let lines = 0;
+    const number = text => {
+      const count = Math.max(1, String(text).split("\n").length);
+      if (count === lines) return;
+      lines = count;
+      gutter.textContent = Array.from({ length: count }, (_, i) => i + 1).join("\n");
+    };
+    number(node.textContent);
+    const dom = el("div", { class: "code-host" }, header, el("div", { class: "code-body" }, gutter, el("pre", { spellcheck: "false" }, code)));
     return {
       dom, contentDOM: code,
       update(next) {
         if (next.type !== current.type) return false;
         if (languageOf(next.attrs.language) !== select.value) fill(languageOf(next.attrs.language));
         current = next;
+        number(next.textContent);
         return true;
       },
       stopEvent: event => header.contains(event.target),
-      ignoreMutation: mutation => header.contains(mutation.target),
+      ignoreMutation: mutation => header.contains(mutation.target) || gutter.contains(mutation.target),
     };
   };
 }
