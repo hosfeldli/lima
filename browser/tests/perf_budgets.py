@@ -315,8 +315,27 @@ def footprint_mb(pid):
     return float(found.group(1)) * {"KB": 1 / 1024, "MB": 1, "GB": 1024}[found.group(2)]
 
 
+# uBlock Origin keeps its own filter lists up to date (LimaAdBlock): a
+# minute or two after launch it may download and rebuild them, which isn't
+# Lima's idle cost. Its updater pauses for the idle reading.
+PAUSE_UBO_UPDATES = """
+const done = arguments[arguments.length - 1];
+(async () => {
+  const { EnterprisePoliciesManager } = ChromeUtils.importESModule("resource://gre/modules/EnterprisePoliciesParent.sys.mjs");
+  const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+  EnterprisePoliciesManager.prototype.setExtensionPolicies.call(null, { "uBlock0@raymondhill.net": { userSettings: [["autoUpdate", "false"]] } });
+  const addon = await AddonManager.getAddonByID("uBlock0@raymondhill.net");
+  if (addon?.isActive) await addon.reload();
+  return !!addon;
+})().then(done, error => done(String(error)));
+"""
+
+
 def idle(lima, interval):
-    time.sleep(10)
+    lima.send("Marionette:SetContext", {"value": "chrome"})
+    lima.send("WebDriver:ExecuteAsyncScript", {"script": PAUSE_UBO_UPDATES, "args": [], "newSandbox": True})
+    lima.send("Marionette:SetContext", {"value": "content"})
+    time.sleep(20)
     before, started = tree(lima.process.pid), time.monotonic()
     time.sleep(interval)
     after, elapsed = tree(lima.process.pid), time.monotonic() - started
