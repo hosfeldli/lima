@@ -233,11 +233,14 @@ def mentions_and_switcher(session, failures, others):
     source = others[0]
     session.open(source["id"], structured=True)
     links = session.content("""
-      [...document.querySelectorAll(".pane-tab")].find(item => item.textContent.startsWith("Backlinks"))?.click();
+      // The pane remembers it was open; open it on Backlinks either way.
+      for (let i = 0; i < 40 && !page.limaNoteEditor?.blocks; i++) await wait(50);
+      if (document.querySelector(".note-pane").hidden) page.limaNoteEditor.blocks.pane.toggle("backlinks");
+      else [...document.querySelectorAll(".pane-tab")].find(item => item.textContent.startsWith("Backlinks"))?.click();
       for (let i = 0; i < 40 && !document.querySelector(".pane-backlink"); i++) await wait(50);
       return [...document.querySelectorAll(".pane-backlink strong")].map(item => item.textContent).sort();""")
     check(links == ["Mentions", "Monday"], f"backlinks: {links}", failures)
-    session.content("page.limaNoteEditor.blocks.pane.toggle(); return true;")
+    session.content("if (!document.querySelector('.note-pane').hidden) page.limaNoteEditor.blocks.pane.toggle(); return true;")
     # ⌘P: a few letters, Return, and that note opens here.
     session.content("page.limaNoteEditor.focus(); return true;")
     session.keys((META, "p"))
