@@ -55,3 +55,14 @@ test("turning Censor Mode off offers the method used last first", () => {
   assert.equal(firstCheck({ pinSet: true, biometrics: false, method: "touchid" }), "pin");
   assert.equal(firstCheck({ pinSet: true, method: "password" }), "mac");
 });
+
+test("digits, Delete and Return typed off the PIN field still go to it", async () => {
+  const { keyForPIN } = await import("../overlay/lima/ui/pin-entry.sys.mjs");
+  assert.equal(keyForPIN({ key: "7" }), "digit");
+  assert.equal(keyForPIN({ key: "Backspace" }), "delete");
+  assert.equal(keyForPIN({ key: "Enter" }), "submit");
+  // Shortcuts and letters stay what they are.
+  assert.equal(keyForPIN({ key: "7", metaKey: true }), null);
+  assert.equal(keyForPIN({ key: "a" }), null);
+  assert.equal(keyForPIN(null), null);
+});

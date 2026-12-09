@@ -86,6 +86,19 @@ export function newPINSteps() {
   };
 }
 
+/** What a key pressed outside the PIN field means for it, while a lock
+ * card is up: "digit", "delete", "submit", or null (leave it alone). A
+ * click on the card or the blurred page takes focus off the field; without
+ * this, the digits typed next went nowhere and the card never unlocked. */
+export function keyForPIN(event) {
+  if (!event || event.metaKey || event.ctrlKey || event.altKey) return null;
+  const key = String(event.key ?? "");
+  if (/^[0-9]$/.test(key)) return "digit";
+  if (key === "Backspace" || key === "Delete") return "delete";
+  if (key === "Enter") return "submit";
+  return null;
+}
+
 const HTML = "http://www.w3.org/1999/xhtml";
 
 /** The rare unlock celebrations, and how rare: one unlock in a hundred. */
@@ -316,6 +329,21 @@ export function pinDots(doc, { length = PIN_LENGTH, label = "PIN", onComplete = 
       root.toggleAttribute("disabled", !!value);
     },
     focus() { if (!input.disabled) input.focus(); },
+    /** A key pressed elsewhere on the lock (see keyForPIN): focus comes back
+     * to the field and the key counts. Returns whether it was used. */
+    type(event) {
+      const kind = event?.type === "keydown" ? keyForPIN(event) : null;
+      if (!kind || input.disabled || input.readOnly) return false;
+      input.focus();
+      if (kind === "digit") {
+        input.value += event.key;
+        input.dispatchEvent(new win.Event("input", { bubbles: true }));
+      } else if (kind === "delete") {
+        input.value = input.value.slice(0, -1);
+        input.dispatchEvent(new win.Event("input", { bubbles: true }));
+      } else if (pinLength == null && input.value.length >= PIN_LENGTH) check();
+      return true;
+    },
     /** A good unlock: once in a hundred, a celebration over the dots
      * (never under Reduce Motion). Never delays anything. Returns its
      * name, or null. */
@@ -358,4 +386,30 @@ export function pinDots(doc, { length = PIN_LENGTH, label = "PIN", onComplete = 
       });
     },
   };
+}
+
+/** The other way to unlock, under the dots: "Use Touch ID" with a
+ * fingerprint, or "Use Mac Password" with a key. While macOS's prompt is up
+ * it says so (`asking`). */
+export function unlockOption(doc, { biometrics = false, onClick = () => {} } = {}) {
+  const button = doc.createElementNS(HTML, "button");
+  button.type = "button";
+  button.className = "lima-unlock-alt";
+  const glyph = doc.createElementNS(HTML, "span");
+  glyph.className = "lima-unlock-alt-glyph";
+  glyph.setAttribute("aria-hidden", "true");
+  const label = doc.createElementNS(HTML, "span");
+  button.append(glyph, label);
+  button.addEventListener("click", onClick);
+  const paint = ({ biometrics: touch = biometrics, asking = false } = {}) => {
+    button.dataset.kind = touch ? "touchid" : "password";
+    button.toggleAttribute("data-asking", asking);
+    label.textContent = asking ? (touch ? "Waiting for Touch ID…" : "Waiting for your password…") : touch ? "Use Touch ID" : "Use Mac Password";
+  };
+  paint();
+  const divider = doc.createElementNS(HTML, "div");
+  divider.className = "lima-unlock-or";
+  divider.setAttribute("aria-hidden", "true");
+  divider.textContent = "or";
+  return { button, divider, paint };
 }

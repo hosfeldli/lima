@@ -24,7 +24,7 @@
  * paint: changed in about:config it snaps back, and edited in prefs.js while
  * Lima is closed it's corrected from the runtime as Lima opens. */
 import { censorKeyAllowed, cycleFocus, firstCheck, SWIPE_EVENTS } from "resource://lima/ui/censor.sys.mjs";
-import { lengthFromStatus, newPINSteps, pinDots } from "resource://lima/ui/pin-entry.sys.mjs";
+import { lengthFromStatus, newPINSteps, pinDots, unlockOption } from "resource://lima/ui/pin-entry.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -128,7 +128,6 @@ async function confirmMacUser(win) {
 const pinSet = () => !!status?.pinSet || !!status?.enabled;
 const biometrics = () => !!status?.biometrics;
 const remember = method => Services.prefs.setStringPref(CENSOR_PREFS.method, method);
-const macLabel = () => (biometrics() ? "Use Touch ID" : "Use Mac Password");
 
 /** Asks the runtime what's set up, and repaints every card. */
 async function refreshStatus() {
@@ -156,6 +155,7 @@ function buildShield(win) {
   let message = null;
   let timer = 0;
   let asking = false;
+  let option = null;
 
   const focusables = () => [...card.querySelectorAll("input, button")]
     .filter(item => !item.disabled && !item.closest("[hidden]") && item.getClientRects().length);
@@ -195,6 +195,7 @@ function buildShield(win) {
       return;
     }
     asking = true;
+    option?.paint({ biometrics: biometrics(), asking: true });
     let ok = false;
     try {
       ok = await confirmMacUser(win);
@@ -209,6 +210,7 @@ function buildShield(win) {
       if (message) message.textContent = error?.message ?? "macOS couldn't confirm it's you.";
     } finally {
       asking = false;
+      option?.paint({ biometrics: biometrics() });
       if (!ok && shield.isConnected) focusCard();
     }
   }
@@ -251,15 +253,17 @@ function buildShield(win) {
       dots = pinDots(doc, { length, onComplete: pin => submit(pin), onRefused: text => { message.textContent = text; } });
       dots.input.classList.add("lima-censor-pin");
       const hint = node(doc, "p", { class: "lima-censor-hint", hidden: length != null, text: "Press Return when you're done." });
-      const other = node(doc, "button", { type: "button", class: "lima-censor-other", onclick: askMac }, macLabel());
-      body.replaceChildren(node(doc, "div", { class: "lima-censor-entry" }, dots.element, hint), message, other);
+      option = unlockOption(doc, { biometrics: biometrics(), onClick: askMac });
+      body.replaceChildren(node(doc, "div", { class: "lima-censor-entry" }, dots.element, hint), message, option.divider, option.button);
       if (status?.wait > 0) waitFor(status.wait);
     } else {
       // No PIN: macOS's prompt is the only way, and a PIN is a click away.
       dots = null;
       detail.textContent = biometrics() ? "Unlock with Touch ID to show the screen." : "Unlock with your Mac's password to show the screen.";
+      option = unlockOption(doc, { biometrics: biometrics(), onClick: askMac });
+      option.button.classList.add("primary");
       body.replaceChildren(
-        node(doc, "button", { type: "button", class: "primary lima-censor-touch", onclick: askMac }, macLabel()),
+        option.button,
         message,
         node(doc, "button", { type: "button", class: "lima-censor-other", onclick: paintNewPIN }, "Set a PIN…"));
     }
@@ -344,6 +348,15 @@ function buildShield(win) {
     else focusCard();
   };
   shield.limaFocus = focusCard;
+  /** A digit, Delete or Return pressed outside the PIN field (after a
+   * click on the card or the page): it goes to the field. */
+  shield.limaType = event => !!dots && dots.element.isConnected && !dots.element.closest("[hidden]") && dots.type(event);
+  // A click anywhere but a control keeps the PIN field focused.
+  shield.addEventListener("mousedown", event => {
+    if (event.target.closest?.("button, input") || root.hasAttribute("lima-locked")) return;
+    event.preventDefault();
+    focusCard();
+  });
   /** Tab and ⇧Tab go round the card. */
   shield.limaCycle = backwards => {
     const items = focusables();
@@ -370,6 +383,11 @@ function guard(win) {
       event.preventDefault();
       event.stopImmediatePropagation();
       if (event.type === "keydown") host.limaCycle(event.shiftKey);
+      return;
+    }
+    if (!inside && host.limaType?.(event)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
       return;
     }
     if (censorKeyAllowed(event, inside)) return;

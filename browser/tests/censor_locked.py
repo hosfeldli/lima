@@ -60,6 +60,26 @@ async function enterPIN(pin) {
 }
 """
 
+# The PIN typed after a click on the card took focus off its field (and with
+# nothing focused at all): the digits still go to the PIN.
+AWAY = r"""
+async function enterPINAway(pin) {
+  const node = unlockSheet();
+  node.querySelector(".lima-censor-message").textContent = "";
+  node.querySelector(".lima-censor-card, .lima-censor-unlock")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+  document.activeElement?.blur?.();
+  const focusAfterClick = document.activeElement?.localName ?? null;
+  for (const digit of pin) {
+    const event = new KeyboardEvent("", { key: digit, code: `Digit${digit}`, keyCode: 48 + Number(digit) });
+    tip.keydown(event);
+    tip.keyup(event);
+  }
+  await until(() => !unlockSheet() || node.querySelector(".lima-censor-message").textContent);
+  await wait(150);
+  return { closed: !unlockSheet(), focusAfterClick, message: node.querySelector(".lima-censor-message")?.textContent ?? "" };
+}
+"""
+
 FIRST = COMMON + r"""
 (async () => {
   await until(() => window.limaAttached, 30000);
@@ -126,7 +146,7 @@ FIRST = COMMON + r"""
 })().then(done, error => done({ error: `${error}\n${error.stack}` }));
 """
 
-UNLOCK = COMMON + r"""
+UNLOCK = COMMON + AWAY + r"""
 (async () => {
   const result = {};
   result.wrong = await enterPIN("1111");
@@ -136,7 +156,8 @@ UNLOCK = COMMON + r"""
   const random = celebrationSource.random;
   const forced = [0, 0.5];
   celebrationSource.random = () => forced.shift() ?? 0.5;
-  result.right = await enterPIN("2580");
+  // Typed with focus off the field (a click on the card or the page): it still unlocks.
+  result.right = await enterPINAway("2580");
   celebrationSource.random = random;
   const party = document.querySelector(".lima-pin-party");
   result.celebration = { kind: party?.dataset.kind ?? null, offAlready: !LimaCensor.on, pieces: party?.children.length ?? 0 };

@@ -12,7 +12,7 @@
  * Lima locks when it opens, and optionally after some minutes away from
  * the Mac and when the Mac sleeps. */
 
-import { lengthFromStatus, pinDots, PIN_LENGTH } from "resource://lima/ui/pin-entry.sys.mjs";
+import { lengthFromStatus, pinDots, PIN_LENGTH, unlockOption } from "resource://lima/ui/pin-entry.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -107,17 +107,23 @@ function cover(win) {
   input.classList.add("lima-lock-pin");
   const hint = el(doc, "p", { class: "lima-lock-hint", hidden: true, text: "Press Return when you're done." });
   const detail = el(doc, "p", { class: "lima-lock-detail", text: "Enter your PIN." });
-  // Touch ID first (you used it last time): macOS's prompt, and no dots.
-  const touch = el(doc, "button", { type: "button", class: "lima-lock-touch" }, "Use Touch ID");
+  // Touch ID first (you used it last time): a fingerprint that waits on
+  // macOS's prompt, and no dots.
+  const touch = el(doc, "button", { type: "button", class: "lima-lock-touch", "aria-label": "Unlock with Touch ID" },
+    el(doc, "span", { class: "lima-lock-print", "aria-hidden": "true" }));
+  const touchNote = el(doc, "p", { class: "lima-lock-touch-note", text: "Touch the sensor" });
   const pinInstead = el(doc, "button", { type: "button", class: "lima-lock-pin-instead" }, "Use PIN Instead");
-  const mac = el(doc, "button", { type: "button", class: "lima-lock-mac" }, macLabel());
+  // Under the dots: "or", then Touch ID (or the Mac's password).
+  const option = unlockOption(doc, { biometrics, onClick: () => (biometrics ? setMode("touchid") : askMac()) });
+  const mac = option.button;
+  mac.classList.add("lima-lock-mac");
   const pinPane = el(doc, "div", { class: "lima-lock-entry" }, dots.element, hint);
-  const touchPane = el(doc, "div", { class: "lima-lock-entry", hidden: true }, touch);
+  const touchPane = el(doc, "div", { class: "lima-lock-entry lima-lock-touch-pane", hidden: true }, touch, touchNote);
   const overlay = el(doc, "div", { id: "lima-lock", role: "dialog", "aria-modal": "true", "aria-labelledby": "lima-lock-title" },
     el(doc, "div", { class: "lima-lock-card" },
       el(doc, "img", { class: "lima-lock-mark", src: "resource://lima-ui/marks/lima-mark.svg", alt: "" }),
       el(doc, "h1", { id: "lima-lock-title", text: "Lima is locked" }),
-      detail, pinPane, touchPane, message, mac, pinInstead));
+      detail, pinPane, touchPane, message, option.divider, mac, pinInstead));
 
   let mode = "pin";
   const showLength = length => {
@@ -130,10 +136,10 @@ function cover(win) {
     overlay.setAttribute("mode", mode);
     pinPane.hidden = mode !== "pin";
     touchPane.hidden = pinInstead.hidden = mode !== "touchid";
-    mac.hidden = mode === "touchid";
+    mac.hidden = option.divider.hidden = mode === "touchid";
     detail.textContent = mode === "touchid" ? "Unlock with Touch ID." : "Enter your PIN.";
     message.textContent = "";
-    if (mode === "pin") { mac.textContent = macLabel(); dots.focus(); }
+    if (mode === "pin") { option.paint({ biometrics }); dots.focus(); }
     else if (prompt) askMac();
   };
   let timer = 0;
@@ -195,6 +201,8 @@ function cover(win) {
       return;
     }
     asking = true;
+    overlay.toggleAttribute("data-asking", true);
+    if (mode === "pin") option.paint({ biometrics, asking: true });
     let unlocked = false;
     try {
       if (!(await confirmMacUser(win, "unlock Lima"))) return;
@@ -206,6 +214,8 @@ function cover(win) {
       message.textContent = error.message ?? "macOS couldn't confirm it's you.";
     } finally {
       asking = false;
+      overlay.removeAttribute("data-asking");
+      option.paint({ biometrics });
       // Cancelled: the PIN, ready to type.
       if (!unlocked && overlay.isConnected) {
         const said = message.textContent;
@@ -216,10 +226,9 @@ function cover(win) {
     }
   }
   touch.addEventListener("click", askMac);
-  mac.addEventListener("click", () => (biometrics ? setMode("touchid") : askMac()));
   pinInstead.addEventListener("click", () => setMode("pin"));
   overlay.limaSync = () => {
-    mac.textContent = macLabel();
+    option.paint({ biometrics });
     showLength(pinLength);
     if (mode === "pin" && firstMode() === "touchid" && !input.value) setMode("touchid");
   };
@@ -228,6 +237,12 @@ function cover(win) {
   const guardKeys = event => {
     if (!root.hasAttribute("lima-locked")) return;
     const inside = overlay.contains(event.target);
+    // A digit, Delete or Return after a click took focus off the field.
+    if (!inside && mode === "pin" && dots.type(event)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
     if (allowedKey(event, inside)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -238,6 +253,12 @@ function cover(win) {
   };
   for (const type of ["keydown", "keypress", "keyup"]) win.addEventListener(type, guardKeys, true);
   win.addEventListener("focusin", guardFocus, true);
+  // A click anywhere but a control keeps the PIN field focused.
+  overlay.addEventListener("mousedown", event => {
+    if (event.target.closest?.("button, input") || mode !== "pin") return;
+    event.preventDefault();
+    dots.focus();
+  });
   const menus = [...(doc.getElementById("main-menubar")?.children ?? [])].filter(menu => !menu.hasAttribute("disabled"));
   for (const menu of menus) menu.setAttribute("disabled", "true");
   for (const popup of doc.querySelectorAll("panel[panelopen], menupopup[open]")) {
@@ -266,7 +287,6 @@ function cover(win) {
   }).catch(() => {}).finally(() => { statusReady = null; });
 }
 
-const macLabel = () => (biometrics ? "Use Touch ID" : "Use Mac Password");
 /** How you unlocked last ("touchid", "password" or "pin"), never the PIN. */
 const remember = method => Services.prefs.setStringPref(LOCK_PREFS.method, method);
 /** Touch ID first when you used it last and this Mac has it. */
@@ -353,7 +373,10 @@ export const LimaAppLock = {
     locked = false;
     for (const win of windows()) win.document.getElementById("lima-lock")?.limaRelease?.();
     const front = Services.wm.getMostRecentWindow("navigator:browser");
-    front?.gBrowser?.selectedBrowser?.focus();
+    // Censor Mode still on underneath: its PIN is next, ready to type.
+    const censor = front?.document.getElementById("lima-censor-shield");
+    if (censor) censor.limaFocus?.();
+    else front?.gBrowser?.selectedBrowser?.focus();
   },
 
   /** Settings → Privacy & Security. */
