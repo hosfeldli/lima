@@ -2,11 +2,22 @@
 title: Automations
 summary: Steps Lima runs for you, from Lima Search, a shortcut, a schedule, a site you open, or when you come back to your Mac.
 ---
-An automation is a short list of steps you pick from a menu, like "open these three pages, then tidy my tabs". Lima runs them the same way every time. There's no AI and no script.
+An automation is a short list of steps, like "open these three pages, then tidy my tabs". Lima runs them the same way every time. There's no AI and no script. The easiest way to make one is to show Lima once (**Teach Lima**); you can also pick steps from a menu.
 
 Automations are a tool of their own, not a setting. Open them from Lima Search (type **Automations**), **Tools**, or the sidebar's **More** menu.
 
-## Make one
+## Teach Lima
+Press **Teach Lima…** in Automations, or type **Teach Lima** in Lima Search. A small bar at the top of the window says **Teaching Lima**. Now do the thing once, the way you always do:
+
+- run commands from Lima Search (Clear All, New Note, Open Today…);
+- open the pages you want;
+- click and type on a page: a search field, a filter, an **Export** button.
+
+The bar counts the steps as you go. Press **Done** and the automation opens in the editor with those steps, starting at **When should it run?**, so you can put it on a schedule, a shortcut or a site. Change any step, remove a click you didn't mean, or retype what it types, then **Try** and **Save**. **Cancel** keeps nothing.
+
+Clicks and typing become one **Do on a Page** step: when it runs, Lima opens the page (or uses its tab if it's open), then clicks and types in the same places, waiting for the page as it goes. If the page has changed and something isn't there, the run stops and says what it couldn't find. Lima never records what you type in a password field, card numbers or one-time codes, so stay signed in to the site.
+
+## Make one by hand
 Press **New Automation** (or type **New Automation** in Lima Search). A short walkthrough asks three things, one page at a time:
 
 1. **When should it run?** Pick one of the choices below; some ask for a time, a shortcut or a site.

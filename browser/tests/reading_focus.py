@@ -176,6 +176,8 @@ const [url, done] = arguments;
   Services.prefs.setStringPref("lima.focus.started", String(Date.now() - 3600000));
   Services.prefs.setStringPref("lima.focus.until", String(Date.now() - 60000));
   LimaFocus.resume();
+  // Compact mode turns off once Zen's animation lets it (LimaFocus setCompact).
+  for (let i = 0; i < 60 && gZenCompactModeManager.preference; i++) await new Promise(resolve => setTimeout(resolve, 50));
   return { extended, ring: !!document.getElementById("lima-focus-ring"), compact: !!gZenCompactModeManager.preference, dnd,
     active: LimaFocus.state().active, stale: Services.prefs.prefHasUserValue("lima.focus.until") };
 })().then(done, error => done({ error: String(error) }));

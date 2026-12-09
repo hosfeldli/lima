@@ -6,7 +6,7 @@ summary: Install Lima, bring your bookmarks and find your way around in a few mi
 1. [Download Lima](/download) and open Lima.dmg.
 2. Drag Lima to Applications, then open it. It's signed and notarized by Apple, and there's no account to create.
 3. On the Welcome page, choose **Get Started**, bring your bookmarks over if you like, then **Start Browsing**. You can import later (see [Import bookmarks](/help/import-bookmarks)).
-4. A short tour then points at the real controls: Lima Search, the sidebar, the broom and Save to Notebook. **Skip** ends it; search for `tutorial` to see it again.
+4. A short tour (a few minutes) then shows what Lima does on the real controls, one thing per card: Lima Search, the sidebar, the broom and Clear All, the Notebook, Browsing Rewind, Glance and split view, Mini Lima, the music player, Censor Mode and App Lock, Automations and Teach Lima, connecting your AI apps, and what to do when a site won't load. **Try It** opens or does the thing for real; when you do it yourself (pin a tab, save a note), the card ticks itself off and moves on. **Skip** ends it; search for `tutorial` to see it again.
 
 Lima needs a Mac with Apple Silicon and macOS 14 or later.
 
@@ -24,7 +24,7 @@ See [Tabs and folders](/help/tabs-and-folders) for how they fit together.
 Drag any button in the utility bar, at the top of the sidebar or in the toolbar to another of those places; while you drag, the places it can go glow green. Drag the utility bar by its empty space to put it at the top of the sidebar (or back). Without dragging, right-click a button and choose **Move To**, or right-click the bar for **Move Bar to Top of Sidebar**. Lima keeps your layout when it restarts.
 
 ### The music player
-When a tab, Spotify or Music plays, a small player sits above the utility bar, and little notes rise a short way from its icon. For a song file playing in a tab, Lima reads the song ahead of time and the notes land on its beats, following you when you pause or skip ahead. Streaming players such as YouTube and Spotify don't let a browser hear their sound without silencing it, so there the notes follow the song's tempo (Music's, or a gentle default) in step with where the song is, starting and stopping with it; the sound button's popover says **Following the tempo**. Clicking the player's buttons, Spotify DJ included, leaves you typing where you were.
+When a tab, Spotify or Music plays, a small player sits above the utility bar, and little notes rise a short way from its icon. The first time, Lima asks whether the notes may **follow the beat you hear**: Allow, and macOS asks once for **System Audio Recording**. Lima then listens to how loud your Mac's sound is (from any app or tab, YouTube and Spotify included) and the notes land on the beats as you hear them. They change with the song: few and slow in a quiet part, climbing during a build-up, bursting with the icon jumping on a drop, resting in a break. Nothing is recorded or kept; listening runs only while the player shows and something plays. Turn it on or off with **Notes follow the beat you hear** in the sound button's popover. Without it, a song file in a tab is read ahead of time, and anything else follows the song's tempo (**Following the tempo**). Clicking the player's buttons, Spotify DJ included, leaves you in Lima where you were.
 
 ## Five shortcuts worth learning
 | Shortcut | What it does |
