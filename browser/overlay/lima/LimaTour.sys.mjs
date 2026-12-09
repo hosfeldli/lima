@@ -1,22 +1,91 @@
 /* The Welcome Tour as coach marks on the real interface (ui/tour.sys.mjs
- * plans it). Each callout points at one control, dims the rest of the
- * window slightly, and has Back, Next and Skip; it glides to the next
- * control, or crossfades under Reduce Motion. Lima Search's step opens
- * Lima Search so you can type one thing, and the tour carries on when it
- * closes.
+ * plans it). Each callout points at one control (or sits in the middle),
+ * dims the rest of the window slightly, and has Back, Next and Skip; it
+ * glides to the next control, or crossfades under Reduce Motion. "Try It"
+ * opens or does the thing for real (Lima Search, a note, Rewind, Mini
+ * Lima…); when you do a card's thing yourself (pin a tab, save a note, turn
+ * on Censor Mode), it ticks itself off and moves on. The dots along the
+ * bottom fill in as you go, and the last card says how much you tried.
  *
  * It runs after the walkthrough's Import, from Settings → About → Help and
  * from Lima Search ("tutorial", "tour", "onboarding", "welcome", "help").
  * It never changes a setting: it only reads where the controls are. */
 
 import { SETTLE } from "resource://lima/LimaMotion.sys.mjs";
-import { calloutPosition, planTour } from "resource://lima/ui/tour.sys.mjs";
+import { CHAPTERS, calloutPosition, planTour, tourSummary } from "resource://lima/ui/tour.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaAppearance: "resource://lima/LimaAppearance.sys.mjs",
   LimaSearchPanel: "resource://lima/LimaSearchPanel.sys.mjs",
+  LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  LimaCensor: "resource://lima/LimaCensor.sys.mjs",
+  LimaCommands: "resource://lima/LimaCommands.sys.mjs",
+  LimaMini: "resource://lima/LimaMini.sys.mjs",
+  LimaTabs: "resource://lima/LimaTabs.sys.mjs",
 });
+
+/** "Try It": each opens or does the card's thing for real. */
+const ACTIONS = {
+  openSearch: null, // Lima Search's own (the tour steps aside while it's open)
+  newNote: win => runCommand(win, "note"),
+  openRewind: win => lazy.LimaTabs.openOrFocus(win, "about:lima?view=rewind"),
+  openMini: () => lazy.LimaMini.open(),
+  openAutomations: win => lazy.LimaTabs.openOrFocus(win, "about:lima?view=automations"),
+  openIntegrations: win => lazy.LimaTabs.openOrFocus(win, "about:lima?view=integrations"),
+};
+
+function runCommand(win, id) {
+  const command = lazy.LimaCommands.get(id);
+  return command?.run({ win, context: null, isPrivate: false, close() {}, openSearch() {} }, {});
+}
+
+/** Noticing you did a card's thing: (win, done) → stop. */
+const DETECTORS = {
+  search(win, done) {
+    const scrim = win.document.getElementById("lima-search-scrim");
+    if (!scrim) return () => {};
+    const observer = new win.MutationObserver(() => { if (!scrim.hidden) done(); });
+    observer.observe(scrim, { attributes: true, attributeFilter: ["hidden"] });
+    return () => observer.disconnect();
+  },
+  pinOrFolder(win, done) {
+    const container = win.gBrowser.tabContainer;
+    const on = () => done();
+    for (const type of ["TabPinned", "TabGrouped", "TabAddedToEssentials"]) container.addEventListener(type, on);
+    return () => { for (const type of ["TabPinned", "TabGrouped", "TabAddedToEssentials"]) container.removeEventListener(type, on); };
+  },
+  cleanup(win, done) {
+    const ran = (subject, topic, id) => { if (subject === win && ["cleanup", "clear-all", "review-cleanup"].includes(id)) done(); };
+    Services.obs.addObserver(ran, "lima-command-ran");
+    // The broom and Clear All in the Tabs header.
+    const click = event => { if (event.target?.closest?.("[lima-tabs-bar] :is(button, toolbarbutton)")) win.setTimeout(done, 300); };
+    win.document.addEventListener("click", click, true);
+    return () => { Services.obs.removeObserver(ran, "lima-command-ran"); win.document.removeEventListener("click", click, true); };
+  },
+  note(win, done) {
+    return lazy.LimaBridge.onEvent(message => { if (message?.event === "notes.changed") done(); });
+  },
+  glance(win, done) {
+    const container = win.gBrowser.tabContainer;
+    const opened = event => win.setTimeout(() => { if (event.target?.hasAttribute?.("zen-glance-tab")) done(); }, 100);
+    container.addEventListener("TabOpen", opened);
+    return () => container.removeEventListener("TabOpen", opened);
+  },
+  mini(win, done) {
+    const started = subject => { if (subject?.limaMini) done(); };
+    Services.obs.addObserver(started, "browser-delayed-startup-finished");
+    return () => Services.obs.removeObserver(started, "browser-delayed-startup-finished");
+  },
+  censor(win, done) {
+    return lazy.LimaCensor.subscribe(on => { if (on) done(); });
+  },
+  teach(win, done) {
+    const started = () => done();
+    Services.obs.addObserver(started, "lima-teach-started");
+    return () => Services.obs.removeObserver(started, "lima-teach-started");
+  },
+};
 
 const HTML = "http://www.w3.org/1999/xhtml";
 const GLIDE_MS = 220;
@@ -64,6 +133,9 @@ export const ANCHORS = {
   tabs: [".zen-workspace-normal-tabs-section", "#tabbrowser-arrowscrollbox"],
   "tabs-header": ["[lima-tabs-bar]"],
   notes: ["#lima-notes-shortcut"],
+  history: ["#lima-dock [aria-label='History']"],
+  music: ["#lima-music:not([hidden])"],
+  site: ["#zen-site-data-icon-button", "#identity-box"],
 };
 
 class Tour {
@@ -74,6 +146,9 @@ class Tour {
     this.index = 0;
     this.reduce = win.matchMedia("(prefers-reduced-motion: reduce)").matches;
     this.plan = this.measure();
+    /** The cards you did (by trying, or by yourself). */
+    this.done = new Set();
+    this.stopDetect = null;
   }
 
   /** Which controls are on screen now. */
@@ -90,14 +165,17 @@ class Tour {
     const doc = this.doc;
     this.spot = el(doc, "div", { class: "lima-tour-spot", "aria-hidden": "true" });
     this.count = el(doc, "span", { class: "lima-tour-count" });
+    this.check = el(doc, "span", { class: "lima-tour-check", "aria-live": "polite" });
+    this.dots = el(doc, "ol", { class: "lima-tour-dots", "aria-hidden": "true" });
+    this.try = el(doc, "button", { type: "button", class: "lima-tour-try", onclick: () => this.tryIt() });
     this.title = el(doc, "h2", { class: "lima-tour-title", id: "lima-tour-title" });
     this.lines = el(doc, "ul", { class: "lima-tour-lines" });
     this.back = el(doc, "button", { type: "button", class: "lima-tour-back", onclick: () => this.go(this.index - 1) }, "Back");
     this.next = el(doc, "button", { type: "button", class: "lima-tour-next", onclick: () => this.advance() }, "Next");
     this.skip = el(doc, "button", { type: "button", class: "lima-tour-skip", onclick: () => this.end() }, "Skip");
     this.card = el(doc, "div", { class: "lima-tour-card", role: "dialog", "aria-modal": "false", "aria-labelledby": "lima-tour-title" },
-      el(doc, "div", { class: "lima-tour-head" }, this.count, this.skip), this.title, this.lines,
-      el(doc, "div", { class: "lima-tour-actions" }, this.back, this.next));
+      el(doc, "div", { class: "lima-tour-head" }, this.count, this.check, this.skip), this.title, this.lines,
+      el(doc, "div", { class: "lima-tour-actions" }, this.dots, this.back, this.try, this.next));
     this.root = el(doc, "div", { id: "lima-tour", "data-reduce": this.reduce ? "" : null }, this.spot, this.card);
     this.root.setAttribute("lima-theme", lazy.LimaAppearance.theme());
     this.root.addEventListener("keydown", event => {
@@ -124,14 +202,45 @@ class Tour {
 
   advance() {
     if (this.index >= this.plan.length - 1) return this.end();
-    if (this.step.tryIt && !this.tried) return this.tryIt();
     return this.go(this.index + 1);
   }
 
-  /** Lima Search's step: open it so you can type one thing. The tour steps
-   * aside, and carries on when Lima Search closes. */
+  /** You did this card's thing: a tick, then the next card. */
+  completed(id) {
+    if (this.done.has(id)) return;
+    this.done.add(id);
+    if (this.step?.id !== id || !this.root) return;
+    this.paintDone();
+    // Not while Lima Search covers the window: it carries on when it closes.
+    if (this.root.hidden) return;
+    this.win.clearTimeout(this.moveOn);
+    this.moveOn = this.win.setTimeout(() => { if (this.root && this.step?.id === id) this.advance(); }, 1100);
+  }
+
+  paintDone() {
+    const step = this.step;
+    const did = !!step && this.done.has(step.id);
+    this.card.toggleAttribute("data-done", did);
+    this.check.textContent = did ? "Done" : "";
+    for (const [position, dot] of [...this.dots.children].entries()) {
+      const item = this.plan[position];
+      dot.toggleAttribute("data-done", !!item && this.done.has(item.id));
+      dot.toggleAttribute("data-current", position === this.index);
+    }
+  }
+
+  /** "Try It": the card's thing, for real. Lima Search's opens it so you can
+   * type one thing; the tour steps aside and carries on when it closes. */
   tryIt() {
+    const step = this.step;
+    if (!step?.action) return undefined;
+    if (step.action !== "openSearch") {
+      try { ACTIONS[step.action]?.(this.win); } catch (error) { Cu.reportError(error); }
+      this.completed(step.id);
+      return undefined;
+    }
     this.tried = true;
+    this.completed(step.id);
     this.root.hidden = true;
     lazy.LimaSearchPanel.open(this.win, "");
     const scrim = this.doc.getElementById("lima-search-scrim");
@@ -158,16 +267,31 @@ class Tour {
     const step = this.step;
     if (!step) return this.end();
     const doc = this.doc;
-    this.count.textContent = `${this.index + 1} of ${this.plan.length}`;
+    this.count.textContent = `${step.chapter ? `${CHAPTERS[step.chapter]} · ` : ""}${this.index + 1} of ${this.plan.length}`;
     this.title.textContent = step.title;
-    this.lines.replaceChildren(...step.lines.map(line => el(doc, "li", { text: line })));
-    this.back.hidden = this.index === 0;
     const last = this.index === this.plan.length - 1;
-    this.next.textContent = last ? "Done" : step.tryIt && !this.tried ? step.tryIt : "Next";
+    const lines = last ? [tourSummary(this.done, this.plan), ...step.lines] : step.lines;
+    this.lines.replaceChildren(...lines.map(line => el(doc, "li", { text: line })));
+    this.back.hidden = this.index === 0;
+    this.next.textContent = last ? "Done" : "Next";
+    this.try.textContent = step.tryIt ?? "";
+    this.try.hidden = !step.tryIt;
     this.skip.hidden = last;
+    if (this.dots.childElementCount !== this.plan.length) {
+      this.dots.replaceChildren(...this.plan.map(() => el(doc, "li")));
+    }
+    // Watch for this card's thing while it shows.
+    this.stopDetect?.();
+    this.stopDetect = null;
+    this.win.clearTimeout(this.moveOn);
+    if (step.detect && DETECTORS[step.detect]) {
+      const id = step.id;
+      try { this.stopDetect = DETECTORS[step.detect](this.win, () => this.completed(id)); } catch (error) { Cu.reportError(error); }
+    }
+    this.paintDone();
     this.root.dataset.step = step.id;
     this.place(glide);
-    this.next.focus({ preventScroll: true });
+    (step.tryIt && !this.done.has(step.id) ? this.try : this.next).focus({ preventScroll: true });
     return undefined;
   }
 
@@ -175,7 +299,8 @@ class Tour {
   place(glide = true) {
     const step = this.step;
     if (!step || !this.root || this.root.hidden) return;
-    const rect = step.anchor && !step.center ? visibleRect(this.win, ANCHORS[step.anchor]) : null;
+    // A card centres only when what it points at is hidden.
+    const rect = step.anchor ? visibleRect(this.win, ANCHORS[step.anchor]) : null;
     const size = { width: this.win.innerWidth, height: this.win.innerHeight };
     const card = this.card.getBoundingClientRect();
     const spot = rect ? { x: rect.left - PAD, y: rect.top - PAD, width: rect.width + 2 * PAD, height: rect.height + 2 * PAD } : null;
@@ -207,6 +332,9 @@ class Tour {
   end() {
     if (!this.root) return;
     this.watch?.disconnect();
+    this.stopDetect?.();
+    this.stopDetect = null;
+    this.win.clearTimeout(this.moveOn);
     this.win.removeEventListener("resize", this.onResize);
     const root = this.root;
     this.root = null;
@@ -241,10 +369,11 @@ export const LimaTour = {
   current(win) {
     const tour = tours.get(win);
     return tour?.root ? { step: tour.step?.id ?? null, index: tour.index, steps: tour.plan.map(step => step.id), anchor: tour.step?.anchor ?? null,
-      landing: tour.landing ?? null } : null;
+      landing: tour.landing ?? null, done: [...tour.done], hidden: !!tour.root.hidden } : null;
   },
 
   next(win) { tours.get(win)?.advance(); },
+  tryIt(win) { tours.get(win)?.tryIt(); },
   back(win) { const tour = tours.get(win); tour?.go(tour.index - 1); },
   end(win) { tours.get(win)?.end(); },
 };

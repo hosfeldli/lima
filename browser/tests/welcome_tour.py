@@ -108,6 +108,8 @@ run(async () => {
   out.title = document.querySelector("#lima-tour .lima-tour-title")?.textContent;
   out.lines = [...document.querySelectorAll("#lima-tour .lima-tour-lines li")].map(node => node.textContent);
   out.next = document.querySelector("#lima-tour .lima-tour-next")?.textContent;
+  out.tryIt = document.querySelector("#lima-tour .lima-tour-try:not([hidden])")?.textContent ?? null;
+  out.count = document.querySelector("#lima-tour .lima-tour-count")?.textContent;
   out.backHidden = document.querySelector("#lima-tour .lima-tour-back")?.hidden;
   out.focus = document.activeElement?.className;
   out.dim = getComputedStyle(document.querySelector("#lima-tour .lima-tour-spot")).boxShadow.includes("rgba");
@@ -119,7 +121,7 @@ TRY_IT = COMMON + r"""
 run(async () => {
   const out = {};
   // Try It: Lima Search opens over the tour so you can type one thing.
-  document.querySelector("#lima-tour .lima-tour-next").click();
+  document.querySelector("#lima-tour .lima-tour-try").click();
   out.searchOpen = await until(() => searchOpen());
   out.tourHidden = document.getElementById("lima-tour")?.hidden === true;
   await type("github");
@@ -148,13 +150,15 @@ run(async () => {
   await wait(300);
   out.forward = LimaTour.current(window)?.step;
   const anchors = {};
-  for (let i = 0; i < 6 && LimaTour.current(window); i++) {
+  for (let i = 0; i < 16 && LimaTour.current(window); i++) {
     const state = LimaTour.current(window);
     // Where the glide lands (headless windows can hold CSS transitions back).
     anchors[state.step] = { anchor: state.anchor, card: state.landing?.card, spot: state.landing?.spot };
     if (state.step === "cleanup") anchors.cleanup.header = [...document.querySelectorAll("[lima-tabs-bar]")].map(rect).find(box => box.bottom - box.top >= 8 && box.right - box.left >= 8);
     if (state.step === "notebook") anchors.notebook.button = rect(document.getElementById("lima-notes-shortcut"));
-    if (state.step === "done") { anchors.done.text = document.querySelector("#lima-tour .lima-tour-lines")?.textContent; anchors.done.next = document.querySelector("#lima-tour .lima-tour-next")?.textContent; break; }
+    if (state.step === "done") { anchors.done.text = [...document.querySelectorAll("#lima-tour .lima-tour-lines li")].map(node => node.textContent); anchors.done.next = document.querySelector("#lima-tour .lima-tour-next")?.textContent; break; }
+    anchors[state.step].tryIt = document.querySelector("#lima-tour .lima-tour-try:not([hidden])")?.textContent ?? null;
+    anchors[state.step].dots = document.querySelectorAll("#lima-tour .lima-tour-dots li[data-done]").length;
     document.querySelector("#lima-tour .lima-tour-next").click();
     await wait(700); // the glide is 220 ms; under load, give it time to land
     out.seen.push(LimaTour.current(window)?.step);
@@ -175,7 +179,7 @@ run(async () => {
   await wait(200);
   LimaTour.start(window);
   await wait(200);
-  LimaTour.next(window); // Try It
+  LimaTour.tryIt(window);
   await until(() => searchOpen());
   panel().close({ restoreFocus: false });
   await until(() => LimaTour.current(window)?.step === "sidebar");
@@ -289,21 +293,23 @@ def main():
                 raise RuntimeError(tour)
             expect("tutorial offers the Welcome Tour first", tour["first"] == "cmd:welcome-tour", tour["first"])
             expect("Return starts it on Lima Search", (tour["started"] or {}).get("step") == "search" and tour["searchClosed"], tour["started"])
-            expect("five steps when every control shows", tour["steps"] == ["search", "sidebar", "cleanup", "notebook", "done"], tour["steps"])
+            expect("thirteen short cards, in chapters", tour["steps"] == ["search", "sidebar", "cleanup", "notebook", "rewind", "glance", "mini", "music", "privacy",
+                   "automate", "connect", "site", "done"] and (tour.get("count") or "").startswith("Getting around · 1 of 13"), (tour["steps"], tour.get("count")))
             field, spot, card = tour["field"], tour["spot"], tour["card"]
             expect("the spotlight surrounds the search field", spot and field and spot["left"] <= field["left"] and spot["right"] >= field["right"]
                    and spot["top"] <= field["top"] and spot["bottom"] >= field["bottom"], (spot, field))
             expect("the callout sits beside it, not over it", card and field and (card["top"] >= field["bottom"] or card["left"] >= field["right"]), (card, field))
-            expect("its words", tour["title"] == "Lima Search" and tour["lines"][0] == "Search, go anywhere, run any command.", (tour["title"], tour["lines"]))
-            expect("Try It, no Back on the first step", tour["next"] == "Try It" and tour["backHidden"], (tour["next"], tour["backHidden"]))
-            expect("Next has focus", "lima-tour-next" in (tour["focus"] or ""), tour["focus"])
+            expect("its words", tour["title"] == "Lima Search" and tour["lines"][0].startswith("Go anywhere, find any tab"), (tour["title"], tour["lines"]))
+            expect("Try It beside Next, no Back on the first step", tour["tryIt"] == "Try It" and tour["next"] == "Next" and tour["backHidden"], (tour["tryIt"], tour["next"], tour["backHidden"]))
+            expect("Try It has focus", "lima-tour-try" in (tour["focus"] or ""), tour["focus"])
             expect("the rest of the window is dimmed", tour["dim"], tour["dim"])
             shoot(lima, "tour-search-light")
 
             tried = chrome(TRY_IT)
             expect("Try It opens Lima Search over the tour", tried["searchOpen"] and tried["tourHidden"] and tried["rows"] > 0, tried)
             expect("closing it carries the tour on to the sidebar", tried["resumed"], tried["state"])
-            expect("Essentials, pinned tabs and folders, each in one line", len(tried["lines"]) == 3 and "Essentials" in tried["lines"][0], tried["lines"])
+            expect("Essentials, pinned tabs and folders, in two lines", len(tried["lines"]) == 2 and "Essentials" in tried["lines"][0], tried["lines"])
+            expect("trying Lima Search ticked it off", "search" in (tried["state"] or {}).get("done", []), tried["state"])
             expect("no Essentials or pinned tabs yet: it points at the tab list", tried["anchor"] == "tabs", tried["anchor"])
             expect("the callout glides to the next control", tried["glide"] and tried["transition"] not in ("0s", ""), (tried["glide"], tried["transition"]))
             shoot(lima, "tour-sidebar-light")
@@ -318,21 +324,25 @@ def main():
             expect("Save to Notebook points at the Notes button", notebook.get("anchor") == "notes" and notebook.get("spot") and notebook.get("button")
                    and notebook["spot"]["left"] <= notebook["button"]["left"] and notebook["spot"]["right"] >= notebook["button"]["right"], notebook)
             done = anchors.get("done", {})
-            expect("the last step says where to find it again", done.get("text") == "Find this tour again by searching tutorial." and done.get("next") == "Done", done)
+            expect("the last step says how much you tried and where to find it again", (done.get("text") or [])[-1:] == ["Find this tour again by searching tutorial."]
+                   and "You tried 1 of" in (done.get("text") or [""])[0] and done.get("next") == "Done", done)
+            expect("cards you can try have Try It", anchors.get("notebook", {}).get("tryIt") == "Write a Note" and anchors.get("mini", {}).get("tryIt") == "Open Mini Lima"
+                   and anchors.get("glance", {}).get("tryIt") is None, {key: value.get("tryIt") for key, value in anchors.items()})
+            expect("the dots fill in as you go", anchors.get("site", {}).get("dots") == 1, anchors.get("site"))
             expect("Done ends it", walk["ended"], walk["ended"])
 
             reduced = chrome(REDUCED)
             expect("under Reduce Motion nothing travels", reduced["reduce"] and not reduced["glide"] and reduced["transition"] in ("0s", ""), reduced)
             expect("Skip and Esc end it", reduced["skipped"] and reduced["escaped"], reduced)
             hidden = chrome(HIDDEN)
-            expect("a hidden control's step is skipped", hidden["steps"] and "cleanup" not in hidden["steps"] and hidden["steps"][-1] == "done", hidden)
+            expect("a hidden control's card sits in the middle instead", hidden["steps"] and "cleanup" in hidden["steps"] and hidden["steps"][-1] == "done", hidden)
 
             unchanged = chrome(UNCHANGED, before)
             expect("the tour changed no setting", unchanged["changed"] == [], unchanged["changed"])
 
             for theme in ("light", "dark"):
                 chrome(COMMON + f'run(async () => {{ Services.prefs.setStringPref("lima.theme", "{theme}"); await wait(300); '
-                       'LimaTour.start(window); LimaTour.next(window); await until(() => searchOpen()); panel().close({ restoreFocus: false }); '
+                       'LimaTour.start(window); LimaTour.tryIt(window); await until(() => searchOpen()); panel().close({ restoreFocus: false }); '
                        'await until(() => LimaTour.current(window)?.step === "sidebar"); LimaTour.next(window); await wait(500); return true; });')
                 shoot(lima, f"tour-cleanup-{theme}")
                 chrome(COMMON + "run(async () => { LimaTour.end(window); await wait(300); return true; });")

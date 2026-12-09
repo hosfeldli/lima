@@ -6,31 +6,40 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { TOUR_STEPS, TOUR_WORDS, calloutPosition, planTour } from "../overlay/lima/ui/tour.sys.mjs";
+import { CHAPTERS, TOUR_STEPS, TOUR_WORDS, calloutPosition, planTour, tourSummary } from "../overlay/lima/ui/tour.sys.mjs";
 
 const all = { search: true, essentials: true, pinned: true, tabs: true, "tabs-header": true, notes: true };
 
-test("the tour points at Lima Search, the sidebar, the broom and Save to Notebook, then says where to find it again", () => {
+test("a short tour of thirteen cards, each one thing in two lines, in chapters", () => {
   const plan = planTour(all);
-  assert.deepEqual(plan.map(step => step.id), ["search", "sidebar", "cleanup", "notebook", "done"]);
-  assert.deepEqual(plan.map(step => step.anchor), ["search", "essentials", "tabs-header", "notes", "search"]);
-  assert.equal(plan[0].lines[0], "Search, go anywhere, run any command.");
-  assert.equal(plan[0].tryIt, "Try It", "Lima Search's step lets you type one thing");
-  assert.match(plan[1].lines.join(" "), /Essentials.*Pinned tabs.*Folders/);
-  assert.match(plan[2].lines.join(" "), /Undo/);
-  assert.match(plan[3].lines.join(" "), /⌥⌘S/);
+  assert.deepEqual(plan.map(step => step.id), ["search", "sidebar", "cleanup", "notebook", "rewind", "glance", "mini", "music", "privacy", "automate", "connect", "site", "done"]);
+  assert.deepEqual(plan.slice(0, 4).map(step => step.anchor), ["search", "essentials", "tabs-header", "notes"]);
+  for (const step of plan.slice(0, -1)) {
+    assert.ok(step.lines.length <= 2, `${step.id} is short`);
+    assert.ok(CHAPTERS[step.chapter], `${step.id} has a chapter`);
+    assert.ok(step.lines.join(" ").length <= 200, `${step.id} reads in seconds`);
+  }
+  // Things to try, and things it notices you doing.
+  assert.equal(plan.filter(step => step.tryIt).length, 6);
+  assert.deepEqual(plan.filter(step => step.detect).map(step => step.detect), ["search", "pinOrFolder", "cleanup", "note", "glance", "mini", "censor", "teach"]);
   assert.deepEqual(plan.at(-1).lines, ["Find this tour again by searching tutorial."]);
   assert.deepEqual(TOUR_WORDS, ["tutorial", "tour", "onboarding", "welcome", "help"]);
 });
 
-test("a hidden control is shown another way or its step is skipped", () => {
+test("the last card says how much you tried", () => {
+  const plan = planTour(all);
+  assert.match(tourSummary(new Set(), plan), /Lima Search too/);
+  assert.equal(tourSummary(new Set(["search", "notebook"]), plan), "You tried 2 of 10. The rest are in Lima Search when you want them.");
+  assert.equal(tourSummary(new Set(plan.map(step => step.id)), plan), "You tried all 10. Nicely done.");
+});
+
+test("a hidden control's card sits in the middle instead", () => {
   // No Essentials yet: the sidebar step points at pinned tabs, then the tab list.
   assert.equal(planTour({ ...all, essentials: false }).find(step => step.id === "sidebar").anchor, "pinned");
   assert.equal(planTour({ ...all, essentials: false, pinned: false }).find(step => step.id === "sidebar").anchor, "tabs");
-  // No temporary tabs yet: no Tabs header, so no broom step.
-  assert.ok(!planTour({ ...all, "tabs-header": false }).some(step => step.id === "cleanup"));
-  // The sidebar collapsed: only the last card, in the middle of the window.
-  assert.deepEqual(planTour({}).map(step => [step.id, step.anchor]), [["done", null]]);
+  assert.equal(planTour({ ...all, "tabs-header": false }).find(step => step.id === "cleanup").anchor, null);
+  // Nothing on screen: every card but Lima Search's, in the middle of the window.
+  assert.equal(planTour({}).length, 12);
 });
 
 test("callouts sit beside the control, inside the window", () => {
@@ -50,7 +59,8 @@ test("callouts sit beside the control, inside the window", () => {
 test("the tour never changes a setting", () => {
   for (const path of ["LimaTour.sys.mjs", "ui/tour.sys.mjs"]) {
     const source = readFileSync(new URL(`../overlay/lima/${path}`, import.meta.url), "utf8");
-    assert.ok(!/prefs\.(set|clear)|setBoolPref|setStringPref|setIntPref|clearUserPref|LimaBridge/.test(source), `${path} writes nothing`);
+    // It may listen (LimaBridge.onEvent), never ask the runtime for anything.
+    assert.ok(!/prefs\.(set|clear)|setBoolPref|setStringPref|setIntPref|clearUserPref|LimaBridge\.request/.test(source), `${path} writes nothing`);
   }
-  assert.equal(TOUR_STEPS.length, 5);
+  assert.equal(TOUR_STEPS.length, 13);
 });
