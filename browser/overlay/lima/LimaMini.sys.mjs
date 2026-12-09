@@ -124,7 +124,7 @@ async function geometry(opener) {
   return { ...placeMini(area, stored), key };
 }
 
-function openWindow(opener, url, { width, height, left, top, pinned, principal }) {
+function openWindow(opener, url, { width, height, left, top, pinned, principal, userContextId = 0 }) {
   // The same argument list Firefox's own "open in a new window" builds.
   const args = Cc["@mozilla.org/array;1"].createInstance(Ci.nsIMutableArray);
   const uri = Cc["@mozilla.org/supports-string;1"].createInstance(Ci.nsISupportsString);
@@ -134,7 +134,7 @@ function openWindow(opener, url, { width, height, left, top, pinned, principal }
   const fixup = Cc["@mozilla.org/supports-PRBool;1"].createInstance(Ci.nsISupportsPRBool);
   fixup.data = false;
   const container = Cc["@mozilla.org/supports-PRUint32;1"].createInstance(Ci.nsISupportsPRUint32);
-  container.data = 0;
+  container.data = userContextId;
   for (const item of [uri, extraOptions, null, null, fixup, container, null, null, principal ?? system(), null, null]) args.appendElement(item);
   const features = `chrome,dialog=no,all,width=${width},height=${height},left=${left},top=${top}${pinned ? ",alwaysontop" : ""}`;
   const win = Services.ww.openWindow(opener, AppConstants.BROWSER_CHROME_URL, null, features, args);
@@ -248,15 +248,17 @@ export const LimaMini = {
 
   /** Opens `url` (or the quick search) in Mini Lima: the open Quick View is
    * reused, with a new temporary tab when its page has your input. */
-  async open(url = START, { triggeringPrincipal = system(), external = false, pinned = bool(PREFS.pinned, false) } = {}) {
+  async open(url = START, { triggeringPrincipal = system(), external = false, pinned = bool(PREFS.pinned, false), userContextId = 0 } = {}) {
     const reusable = bool(PREFS.reuse, true) && miniWindows().find(win => win.limaMiniState && !win.limaMiniState.closing);
     if (reusable && url !== START) {
       const state = reusable.limaMiniState;
       const current = reusable.gBrowser.currentURI?.spec;
-      if (state.dirty || state.hasPage || (current && current !== START && current !== "about:blank")) {
+      // A page from a container tab stays in its container (LimaContainerRules).
+      const otherContainer = (Number(reusable.gBrowser.selectedTab.getAttribute("usercontextid")) || 0) !== userContextId;
+      if (otherContainer || state.dirty || state.hasPage || (current && current !== START && current !== "about:blank")) {
         // Zen may put a new tab on top; keep pages in the order they came.
         const last = [...reusable.gBrowser.tabs].findLast(tab => !tab.closing && !tab.hasAttribute("zen-empty-tab"));
-        const tab = reusable.gBrowser.addTab(url, { triggeringPrincipal });
+        const tab = reusable.gBrowser.addTab(url, { triggeringPrincipal, userContextId });
         if (last) reusable.gBrowser.moveTabAfter(tab, last);
         reusable.gBrowser.selectedTab = tab;
       } else {
@@ -272,7 +274,7 @@ export const LimaMini = {
     const opener = mainWindow() ?? lazy.BrowserWindowTracker.getTopWindow({ private: false });
     if (!opener) return null;
     const place = await geometry(opener);
-    const win = openWindow(opener, url, { ...place, pinned, principal: triggeringPrincipal });
+    const win = openWindow(opener, url, { ...place, pinned, principal: triggeringPrincipal, userContextId });
     win.limaMiniState = { mode: "quick", pinned, dirty: false, hasPage: url !== START, external, sizeKey: place.key, closing: false };
     // Raised and focused as soon as it can take focus, and once more when
     // its first page is in (Zen settles focus as the window starts).

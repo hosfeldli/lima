@@ -567,6 +567,12 @@ export class LimaParent extends JSWindowActorParent {
         const { LimaDataControls } = ChromeUtils.importESModule("resource://lima/LimaDataControls.sys.mjs");
         return LimaDataControls.handle(payload);
       }
+      // Settings → Browsing → Containers and Settings → Data (LimaContainerRules).
+      case "containers": {
+        if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open Lima Settings → Browsing.");
+        const { LimaContainerRules } = ChromeUtils.importESModule("resource://lima/LimaContainerRules.sys.mjs");
+        return LimaContainerRules.handle(win, payload && typeof payload === "object" ? payload : {});
+      }
       // Settings → Integrations → Automations → Downloads.
       case "downloadRules": {
         if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open Lima Settings → Integrations.");

@@ -13,6 +13,7 @@ import { deviceFailure } from "./device-check.sys.mjs";
 import { openReportIssue, reportIssueButton } from "./report-issue.js";
 import { bar, bridge, call, el, errorText, icon, limaMark, markdown, onEvent, prefs, relativeTime, setPage, viewTransition } from "./lib.js";
 import { notesSettings } from "./notes.js";
+import { containerSettings, containerStorage } from "./containers-settings.js";
 import { resultView } from "./components.js";
 import { sidebarFeatureCards } from "./sidebar-settings.js";
 import { browserSettingCards } from "./browser-settings-view.js";
@@ -137,6 +138,7 @@ export async function renderIntegrations(app, section) {
       card("Search", ...searchSettings()),
       card("Website shortcuts", siteShortcutSettings()),
       card("Links from other apps", miniSettings()),
+      card("Containers", containerSettings()),
       card("Passwords", passwordSettings()),
       advanced("Advanced", card("Address field", browsingToggle("zenAddressBar", "Use Zen's address field for ⌘T and ⌘L instead of Lima Search", false)),
         card("Links", browsingToggle("glanceShiftClick", "Shift-click opens links in Glance", true),
@@ -189,7 +191,7 @@ export async function renderIntegrations(app, section) {
       return [card("Import", el("p", { class: "muted", text: "Bring your bookmarks from Safari, Chrome, Arc, Firefox and other browsers." }),
         link("Import Bookmarks…", "about:lima?view=import")),
       card("Notebook sync", notebookSyncSettings()),
-      card("Backups & export", backupSettings()), card("Delete data", dataDeletionSettings()), card("Encrypted storage", storage,
+      card("Backups & export", backupSettings()), card("Delete data", dataDeletionSettings()), card("Storage by container", containerStorage()), card("Encrypted storage", storage,
         policyLinks([["Data Retention", "retention"], ["Security Policy", "security"], ["Incident Response", "incident-response"]]))];
     },
     about: () => [

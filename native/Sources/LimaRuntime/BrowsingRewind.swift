@@ -31,6 +31,9 @@ struct BrowsingEntry: Codable, Equatable, Sendable {
     var recovery: JSONValue?
     /// A saved session's name.
     var name: String?
+    /// The container (Firefox userContextId) the tab was in, so a restore
+    /// keeps it. Absent for no container.
+    var userContextId: Int?
 }
 
 /// A page's latest picture, for History visits: one per address.

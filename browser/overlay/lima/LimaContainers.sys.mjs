@@ -27,6 +27,8 @@ import { LimaZen } from "resource://lima/LimaZenAdapter.sys.mjs";
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   ContextualIdentityService: "moz-src:///toolkit/components/contextualidentity/ContextualIdentityService.sys.mjs",
+  LimaContainerRules: "resource://lima/LimaContainerRules.sys.mjs",
+  TabStateFlusher: "moz-src:///browser/components/sessionstore/TabStateFlusher.sys.mjs",
   LimaSearchPanel: "resource://lima/LimaSearchPanel.sys.mjs",
   LimaTabCleanup: "resource://lima/LimaBrowsingRewind.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
@@ -73,6 +75,9 @@ const folderOfTab = tab => {
   return group.isZenFolder ? group : group.parentElement?.closest?.("zen-folder") ?? null;
 };
 const parentFolder = folder => folder?.parentElement?.closest?.("zen-folder") ?? null;
+/** Firefox's saved form data holds text you typed. */
+const hasInput = form => !!(form && (Object.keys(form.id ?? {}).length || Object.keys(form.xpath ?? {}).length ||
+  form.innerHTML || form.children?.some(child => hasInput(child))));
 
 /** Tabs `reopen` made or put back, which mustn't be reopened again. */
 const settled = new WeakSet();
@@ -94,6 +99,14 @@ export const LimaContainers = {
   isContainer(folder) {
     const id = folder?.id ? saved()[folder.id] : 0;
     return !!id && !!identity(id);
+  },
+
+  /** Drops a container from the folder map (a throwaway container that
+   * went with its last tab). */
+  forget(id) {
+    const map = saved();
+    for (const [folderId, value] of Object.entries(map)) if (value === id) delete map[folderId];
+    save(map);
   },
 
   /** The container's own folder in `win`, or null. */
@@ -264,12 +277,19 @@ export const LimaContainers = {
 
   /** Tabs moved into a container's folder (or chosen in a menu): reopened
    * in it, said in one toast with Undo. */
-  moveInto(win, tabs, folder) {
+  async moveInto(win, tabs, folder, { force = false } = {}) {
     const id = this.containerOfFolder(folder);
     const found = identity(id);
     if (!found) return null;
-    const moving = tabs.filter(tab => contextOf(tab) !== id);
+    let moving = tabs.filter(tab => contextOf(tab) !== id);
     if (!moving.length) return null;
+    // A page with text you typed would lose it: ask, or open a copy instead.
+    const typed = force ? [] : await this.withInput(moving);
+    if (typed.length) {
+      moving = moving.filter(tab => !typed.includes(tab));
+      this.askAboutInput(win, typed, folder);
+      if (!moving.length) return { opened: 0, kept: typed.length, asked: typed.length };
+    }
     const { opened, inCall, kept, undo } = this.reopen(win, moving, id, { folder });
     const name = String(folder.label || found.name);
     // Why some stayed as they were: a call, or a page that isn't a website.
@@ -282,6 +302,56 @@ export const LimaContainers = {
       lazy.showToast(win, { title: "Kept in its own container", detail: why });
     }
     return { opened, kept };
+  },
+
+  /** Tabs among `tabs` holding text you typed (Firefox's saved form data,
+   * flushed first so it's current). */
+  async withInput(tabs) {
+    const out = [];
+    for (const tab of tabs) {
+      if (!tab.linkedPanel || !/^https?:/.test(lazy.tabURL(tab) ?? "")) continue;
+      try { await Promise.race([lazy.TabStateFlusher.flush(tab.linkedBrowser), new Promise(resolve => lazy.setTimeout(resolve, 500))]); } catch {}
+      let state = null;
+      try { state = JSON.parse(lazy.SessionStore.getTabState(tab)); } catch {}
+      if (hasInput(state?.formdata)) out.push(tab);
+    }
+    return out;
+  },
+
+  /** Moving a page with typed text in: it goes back where it was until you
+   * choose Open a Copy (the original keeps your text) or Move Anyway. */
+  askAboutInput(win, tabs, folder) {
+    const id = this.containerOfFolder(folder);
+    const name = String(folder.label || identity(id)?.name || "the container");
+    for (const tab of tabs) this.putBack(win, tab);
+    const one = tabs.length === 1;
+    const toast = lazy.showToast(win, { title: one ? "This page has text you typed" : `${plural(tabs.length)} have text you typed`,
+      detail: `Moving to ${name} reopens ${one ? "it" : "them"}, and the text would be lost`, tone: "ask",
+      actions: [["Open a Copy", () => {
+        const live = tabs.filter(tab => tab.isConnected && !tab.closing);
+        this.reopen(win, live, id, { copy: true, folder, select: live.length === 1 });
+        lazy.showToast(win, { title: one ? `Opened a copy in ${name}` : `${plural(live.length)} copied to ${name}`, detail: "The original keeps your text" });
+      }], ["Move Anyway", () => this.moveInto(win, tabs.filter(tab => tab.isConnected && !tab.closing), folder, { force: true })],
+      ["Cancel", () => {}]], onError: failure(win) });
+    toast?.querySelector(".lima-toast-actions button")?.classList.add("lima-toast-primary");
+    return toast;
+  },
+
+  /** A tab dragged into a container's folder goes back where it was. */
+  putBack(win, tab) {
+    const { folderId = null, pinned = false, nextId = null } = before.get(tab) ?? {};
+    settled.add(tab);
+    try {
+      const home = folderId && win.document.getElementById(folderId);
+      if (home?.isZenFolder && !this.containerOfFolder(home)) home.addTabs([tab]);
+      else {
+        win.gBrowser.ungroupTab?.(tab);
+        if (pinned && !tab.pinned) win.gBrowser.pinTab(tab);
+      }
+      const next = nextId && win.document.getElementById(nextId);
+      if (next?.localName === "tab" && next !== tab && folderOfTab(next) === folderOfTab(tab)) win.gBrowser.moveTabBefore(tab, next);
+    } catch (error) { log(`put back: ${error}`); }
+    win.setTimeout(() => settled.delete(tab), 1000);
   },
 
   /** Open in Container ▸ for a link or tab: a new tab in the container's
@@ -479,6 +549,19 @@ export const LimaContainers = {
     list.append(make);
   },
 
+  /** After Open in Container: "Always for github.com" makes a site rule. */
+  offerRule(win, url, id) {
+    let host = "";
+    try { host = new URL(url).hostname.replace(/^www\./, ""); } catch { return null; }
+    const name = identity(id)?.name ?? "the container";
+    if (!host || lazy.LimaContainerRules.ruleFor(url)) return null;
+    return lazy.showToast(win, { title: `Opened in ${name}`, detail: `Open ${host} in ${name} every time?`,
+      actions: [[`Always for ${host}`, () => {
+        lazy.LimaContainerRules.addRule(host, id, "site");
+        lazy.showToast(win, { title: `${host} opens in ${name}`, detail: "Change it in the site panel or Settings → Browsing" });
+      }]], onError: failure(win) });
+  },
+
   /** Open in Container ▸ on tabs (LimaSidebar places it beside Move to
    * Folder) and in place of Firefox's container list on links. Both show
    * only once you have a container. */
@@ -513,9 +596,12 @@ export const LimaContainers = {
         const shared = new Set(tabs.map(contextOf));
         this.fillMenu(win, list, { current: shared.size === 1 ? [...shared][0] : -1,
           choose: id => {
+            const known = new Set(win.gBrowser.tabs);
             const { opened } = this.reopen(win, tabs, id, { copy: true, folder: id ? this.folderFor(win, id) : null, select: tabs.length === 1 });
             const name = id ? identity(id)?.name ?? "the container" : "no container";
+            for (const tab of win.gBrowser.tabs.filter(item => !known.has(item))) if (id) lazy.LimaContainerRules.taught(win, tab, id);
             if (opened > 1) lazy.showToast(win, { title: `${plural(opened)} opened in ${name}` });
+            else if (opened === 1 && id) this.offerRule(win, lazy.tabURL(tabs[0]), id);
           } });
       });
     }
@@ -539,7 +625,11 @@ export const LimaContainers = {
         if (!list || event.target !== list) return;
         const from = contextOf(win.gContextMenu?.browser ? win.gBrowser.getTabForBrowser(win.gContextMenu.browser) : null);
         this.fillMenu(win, list, { current: -1, allowNone: from !== 0,
-          choose: id => { if (link) this.openURL(win, link, id, { background: Services.prefs.getBoolPref("browser.tabs.loadInBackground", true) }); } });
+          choose: id => {
+            if (!link) return;
+            const tab = this.openURL(win, link, id, { background: Services.prefs.getBoolPref("browser.tabs.loadInBackground", true) });
+            if (id) { lazy.LimaContainerRules.taught(win, tab, id); this.offerRule(win, link, id); }
+          } });
       });
     }
   },
@@ -548,6 +638,7 @@ export const LimaContainers = {
     if (win.limaContainers || isPrivate(win) || !win.gBrowser) return;
     win.limaContainers = true;
     try { this.installMenus(win); } catch (error) { log(`menus: ${error}`); }
+    try { lazy.LimaContainerRules.install(win); } catch (error) { log(`rules: ${error}`); }
     const tabs = win.gBrowser.tabContainer;
     let ready = false;
     Promise.all([LimaZen.ready(win), lazy.SessionStore.promiseAllWindowsRestored]).then(() => {
@@ -591,7 +682,7 @@ export const LimaContainers = {
           const batches = queued;
           queued = new Map();
           for (const [, { folder: into, list }] of batches) {
-            try { this.moveInto(win, list.filter(item => item.isConnected), into); } catch (error) { log(error); }
+            this.moveInto(win, list.filter(item => item.isConnected), into).catch(error => log(error));
           }
         }, 50);
       }

@@ -1,0 +1,55 @@
+/* Containers, round 8 (LimaContainerRules): the account chip in Lima Search
+   and the site panel, the learned "Work?" chip, and the optional toolbar
+   tint. Loaded into each normal window; colours are the folder colours
+   (sidebar-layouts.css), so a container looks the same everywhere. */
+
+[lima-container-color="red"], :root[lima-container-tint="red"] { --lima-container: light-dark(#ae3b50, #f08095); }
+[lima-container-color="orange"], :root[lima-container-tint="orange"] { --lima-container: light-dark(#9e4e15, #f7a66d); }
+[lima-container-color="green"], :root[lima-container-tint="green"] { --lima-container: light-dark(#2f7651, #7bd4a2); }
+[lima-container-color="blue"], :root[lima-container-tint="blue"] { --lima-container: light-dark(#315eb2, #90b8ff); }
+[lima-container-color="purple"], :root[lima-container-tint="purple"] { --lima-container: light-dark(#7850a4, #c9a3ef); }
+
+/* The account chip beside "New tab" in Lima Search. */
+#lima-search-account {
+  flex: none; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; max-width: 220px;
+  border: 1px solid color-mix(in srgb, var(--lima-container, var(--lima-border)) 45%, transparent); border-radius: 999px;
+  color: var(--lima-ink-2); font: 600 11px/1 var(--lima-font, system-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#lima-search-account[hidden] { display: none; }
+#lima-search-account > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.lima-search-account-dot, .lima-container-chip-dot {
+  flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--lima-container, var(--lima-ink-3, currentColor));
+}
+
+/* The learned suggestion: "Work?" before the page actions. Never acts by itself. */
+#lima-container-suggest {
+  gap: 4px; padding-inline: 6px 8px !important; border-radius: 999px; width: auto !important; min-width: max-content; margin-inline-end: 4px;
+  border: 1px solid color-mix(in srgb, var(--lima-container, var(--lima-hairline)) 50%, transparent); color: var(--lima-ink-2);
+}
+#lima-container-suggest:hover { color: var(--lima-ink); background: var(--lima-state-hover); }
+#lima-container-suggest > .lima-container-dot {
+  list-style-image: none; width: 8px !important; height: 8px !important; min-width: 8px; padding: 0 !important; border-radius: 50%;
+  background: var(--lima-container, currentColor);
+}
+.lima-container-chip-label { margin: 0; font: 600 11px/1 var(--lima-font); }
+
+/* The site panel's container line: the chip, Always open … in …, Clear. */
+.lima-site-container { padding: 8px 12px; }
+.lima-container-panel { display: flex; flex-direction: column; gap: 8px; font: 12px/1.3 var(--lima-font, system-ui); color: var(--lima-ink, inherit); }
+.lima-container-panel-head { display: flex; align-items: center; }
+.lima-container-chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; font-weight: 600;
+  border: 1px solid color-mix(in srgb, var(--lima-container, var(--lima-hairline, #8884)) 45%, transparent);
+}
+.lima-container-panel-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--lima-ink-2, inherit); }
+.lima-container-panel-row select { font: inherit; max-width: 170px; }
+.lima-container-clear {
+  align-self: flex-start; appearance: none; border: 0; padding: 3px 0; background: none; color: var(--lima-ink-2, inherit); font: inherit; cursor: pointer;
+}
+.lima-container-clear:hover { color: var(--lima-ink, inherit); text-decoration: underline; }
+
+/* The optional toolbar tint: a faint wash and a 2 px line in the
+   container's colour, over whatever colour the page gives the toolbar. */
+:root[lima-container-tint]:not([zen-private-window="true"]) #zen-appcontent-navbar-wrapper {
+  box-shadow: inset 0 2px 0 var(--lima-container), inset 0 0 0 100vmax color-mix(in srgb, var(--lima-container) 7%, transparent) !important;
+}

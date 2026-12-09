@@ -22,6 +22,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   showToast: "resource://lima/LimaToast.sys.mjs",
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
   clearTimeout: "resource://gre/modules/Timer.sys.mjs",
+  LimaContainerPolicy: "resource://lima/LimaContainerPolicy.sys.mjs",
 });
 
 export const FORGET_PREF = "lima.privacy.forgetOnClose";
@@ -95,8 +96,11 @@ export const LimaForgetOnClose = {
     win.gBrowser.tabContainer.addEventListener("TabClose", event => {
       const tab = event.target;
       const site = siteOf(lazy.tabURL(tab));
-      if (!site || !this.sites().includes(site)) return;
       const userContextId = contextOf(tab);
+      // A container can forget every site on close (its settings,
+      // LimaContainerPolicy): its data there goes, its history stays.
+      const wholeSite = !!site && this.sites().includes(site);
+      if (!site || (!wholeSite && !lazy.LimaContainerPolicy.forgets(userContextId))) return;
       const key = siteKey(site, userContextId);
       // Clear All and closing a folder close many tabs at once: wait for them.
       lazy.clearTimeout(pending.get(key));
@@ -104,6 +108,7 @@ export const LimaForgetOnClose = {
         pending.delete(key);
         const plan = forgetPlan(site, userContextId, openSites(tab));
         if (!plan) return;
+        if (!wholeSite) plan.history = false;
         try {
           await this.forget(site, plan);
           const front = Services.wm.getMostRecentWindow("navigator:browser");
