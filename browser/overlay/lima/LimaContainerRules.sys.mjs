@@ -23,7 +23,7 @@
 
 import {
   THROWAWAY_NAME, chipText, ctrlDigit, exportSetup, importPlan, matchRule, normalizeAllSettings, normalizeAppRules, normalizeRules,
-  normalizeSettings, parseProxy, parseRuleInput, parseSetup, removeRule, routeFor, ruleLabel, rulePlacesFor, storageBySite, suggestionFor, upsertRule,
+  normalizeSettings, parseProxy, parseRuleInput, removeRule, routeFor, ruleLabel, rulePlacesFor, storageBySite, suggestionFor, upsertRule,
 } from "resource://lima-ui/container-rules.sys.mjs";
 import { containerColor } from "resource://lima-ui/containers.sys.mjs";
 
@@ -35,7 +35,6 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaContainers: "resource://lima/LimaContainers.sys.mjs",
   LimaContainerPolicy: "resource://lima/LimaContainerPolicy.sys.mjs",
   LimaLearning: "resource://lima/LimaLearning.sys.mjs",
-  LimaZen: "resource://lima/LimaZenAdapter.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   SessionStore: "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
   callProtection: "resource://lima/LimaCallProtection.sys.mjs",
@@ -75,8 +74,9 @@ const siteOf = host => { try { return Services.eTLD.getBaseDomainFromHost(host);
 const FRESH_PAGES = new Set(["about:blank", "about:newtab", "about:home", "about:lima?view=mini"]);
 
 let started = false;
-/** Recent routes, for the loop guard: [{ at, host, container }]. */
-let routes = [];
+/** Links from other apps on their way in: [{ url, at }] (Firefox marks
+ * most such loads itself; this covers the ones it doesn't). */
+let arriving = [];
 /** A browser whose next load of this address goes where it is (decided). */
 const decided = new WeakMap();
 /** Rule toasts said once per session. */
@@ -181,20 +181,25 @@ export const LimaContainerRules = {
     const info = channel.loadInfo;
     if (!info || info.externalContentPolicyType !== Ci.nsIContentPolicy.TYPE_DOCUMENT) return;
     const rules = this.rules();
-    const external = !!info.loadTriggeredFromExternal;
+    arriving = arriving.filter(item => Date.now() - item.at < 5000);
+    const url = channel.URI?.spec ?? "";
+    const pending = arriving.findIndex(item => item.url === url);
+    if (pending >= 0) arriving.splice(pending, 1);
+    const external = !!info.loadTriggeredFromExternal || pending >= 0;
     const apps = external ? this.appRules() : {};
     if (!rules.length && !Object.keys(apps).length) return;
-    const url = channel.URI?.spec ?? "";
-    let browser = null;
-    try { browser = (info.browsingContext ?? BrowsingContext.get(info.browsingContextID))?.top?.embedderElement ?? null; } catch {}
-    const win = browser?.ownerGlobal;
+    let browser = null, win = null;
+    try {
+      const top = (info.browsingContext ?? BrowsingContext.get(info.browsingContextID))?.top;
+      browser = top?.embedderElement ?? null;
+      win = top?.topChromeWindow ?? browser?.ownerDocument?.defaultView ?? null;
+    } catch {}
     const tab = win?.gBrowser?.getTabForBrowser?.(browser);
     if (!tab || isPrivate(win) || info.originAttributes?.privateBrowsingId) return;
     if (decided.get(browser) === url) { decided.delete(browser); return; }
     const load = { url, method: channel.requestMethod, from: info.originAttributes?.userContextId ?? contextOf(tab),
-      glance: tab.hasAttribute("zen-glance-tab"), inCall: !!lazy.callProtection(tab), privateWindow: false };
-    routes = routes.filter(item => Date.now() - item.at < 10_000);
-    const decision = routeFor(load, rules, routes);
+      glance: tab.hasAttribute("zen-glance-tab"), inCall: !!lazy.callProtection(tab), privateWindow: false, chain: tab.limaRouteChain ?? null };
+    const decision = routeFor(load, rules);
     if (decision) {
       channel.cancel(Cr.NS_BINDING_ABORTED);
       Services.tm.dispatchToMainThread(() => this.route(win, tab, url, decision));
@@ -206,7 +211,7 @@ export const LimaContainerRules = {
       channel.cancel(Cr.NS_BINDING_ABORTED);
       this.sourceApp().then(app => {
         const container = this.containerForApp(app?.bundleId);
-        const next = routeFor({ ...load, appContainer: container }, [], routes);
+        const next = routeFor({ ...load, appContainer: container }, []);
         if (next) return this.route(win, tab, url, next);
         // Where it was going after all.
         if (!browser.isConnected) return null;
@@ -219,9 +224,8 @@ export const LimaContainerRules = {
 
   /** Reopens `url` in the decision's container, beside the tab it was
    * loading in; a tab that existed only for this load closes. */
-  route(win, tab, url, { container, by, rule = null, host = "" }) {
+  route(win, tab, url, { container, by, rule = null, chain = null }) {
     if (win.closed || !identity(container)) return null;
-    routes.push({ at: Date.now(), host, container });
     const browser = tab.linkedBrowser;
     const current = browser?.currentURI?.spec ?? "about:blank";
     const fresh = tab.isConnected && !tab.closing && !browser?.canGoBack && (FRESH_PAGES.has(current) || current === url);
@@ -234,6 +238,7 @@ export const LimaContainerRules = {
     } else {
       opened = lazy.LimaContainers.openURL(win, url, container, { background: !selected });
     }
+    if (opened) opened.limaRouteChain = chain;
     if (fresh && tab.isConnected && !tab.closing) win.gBrowser.removeTab(tab, { animate: false });
     const name = identity(container)?.name ?? "the container";
     const key = rule ? `${rule.kind}:${rule.host}${rule.path}` : `app:${container}`;
@@ -243,6 +248,30 @@ export const LimaContainerRules = {
         actions: [["Edit Rules", () => this.openSettings(win)]] });
     }
     return opened;
+  },
+
+  /** Notes links from other apps as they arrive, outside Mini Lima's own
+   * handler, so their loads count as external. */
+  watchExternal(win) {
+    const original = win.browserDOMWindow;
+    if (!original || original.limaContainerWrapped) return;
+    const wrapper = { limaContainerWrapped: true, QueryInterface: ChromeUtils.generateQI(["nsIBrowserDOMWindow"]) };
+    const seen = new Set(["QueryInterface", "openURI", "constructor"]);
+    for (let proto = original; proto && proto !== Object.prototype; proto = Object.getPrototypeOf(proto)) {
+      for (const name of Object.getOwnPropertyNames(proto)) {
+        if (seen.has(name) || name.startsWith("_")) continue;
+        seen.add(name);
+        const descriptor = Object.getOwnPropertyDescriptor(proto, name);
+        if (typeof descriptor.value === "function") wrapper[name] = (...args) => original[name](...args);
+        else Object.defineProperty(wrapper, name, { get: () => original[name], enumerable: true });
+      }
+    }
+    wrapper.openURI = (uri, ...rest) => {
+      const flags = rest[2];
+      if (uri && flags & Ci.nsIBrowserDOMWindow.OPEN_EXTERNAL) arriving.push({ url: uri.spec, at: Date.now() });
+      return original.openURI(uri, ...rest);
+    };
+    win.browserDOMWindow = wrapper;
   },
 
   openSettings(win) {
@@ -568,7 +597,7 @@ export const LimaContainerRules = {
    * `win`); rules and app rules are added. Nothing local is removed. */
   importSetup(win, setup) {
     if (isPrivate(win)) throw new Error("Private windows don't have containers.");
-    const plan = importPlan(parseSetup(setup), this.containers());
+    const plan = importPlan(setup, this.containers());
     if (!plan) throw new Error("That isn't a Lima container setup.");
     const ids = new Map();
     for (const item of plan.update) {
@@ -628,6 +657,7 @@ export const LimaContainerRules = {
     try { win.windowUtils.loadSheetUsingURIString("resource://lima/containers.css", win.windowUtils.AUTHOR_SHEET); } catch (error) { log(`sheet: ${error}`); }
     if (win.limaMini) return;
     try { this.installChip(win); } catch (error) { log(`chip: ${error}`); }
+    try { this.watchExternal(win); } catch (error) { log(`external: ${error}`); }
     this.loadReadLater().catch(() => {});
     const doc = win.document;
     const tabs = win.gBrowser.tabContainer;

@@ -41,6 +41,7 @@ let settings = {};
 let anyNetwork = false;
 let tags = null;
 let saving = Promise.resolve();
+const proxyService = () => Cc["@mozilla.org/network/protocol-proxy-service;1"].getService(Ci.nsIProtocolProxyService);
 
 function reload() {
   try { settings = normalizeAllSettings(JSON.parse(Services.prefs.getStringPref(SETTINGS_PREF, "{}"))); } catch { settings = {}; }
@@ -67,7 +68,7 @@ const proxyFilter = {
     if (!chosen) { callback.onProxyFilterResult(proxy); return; }
     const flags = chosen.remoteDNS ? Ci.nsIProxyInfo.TRANSPARENT_PROXY_RESOLVES_HOST : 0;
     try {
-      callback.onProxyFilterResult(Services.pps.newProxyInfo(chosen.type, chosen.host, chosen.port, "", "", flags, 30, null));
+      callback.onProxyFilterResult(proxyService().newProxyInfo(chosen.type, chosen.host, chosen.port, "", "", flags, 30, null));
     } catch (error) {
       log(`proxy: ${error}`);
       callback.onProxyFilterResult(proxy);
@@ -122,11 +123,11 @@ function saveTags() {
 /** The container of the tab where a login for `origin` was just saved or used. */
 function containerForOrigin(origin) {
   let host = "";
-  try { host = new URL(origin).host; } catch { return null; }
+  try { host = Services.io.newURI(origin).hostPort; } catch { return null; }
   const win = Services.wm.getMostRecentWindow("navigator:browser");
   const tab = win?.gBrowser?.selectedTab;
   if (!tab || win.closed) return null;
-  try { if (tab.linkedBrowser.currentURI.host !== host) return null; } catch { return null; }
+  try { if (tab.linkedBrowser.currentURI.hostPort !== host) return null; } catch { return null; }
   if (win.document.documentElement.getAttribute("windowtype") !== "navigator:browser") return null;
   if (ChromeUtils.importESModule("resource://gre/modules/PrivateBrowsingUtils.sys.mjs").PrivateBrowsingUtils.isWindowPrivate(win)) return null;
   return Number(tab.getAttribute("usercontextid")) || 0;
@@ -182,7 +183,7 @@ export const LimaContainerPolicy = {
     started = true;
     reload();
     Services.prefs.addObserver(SETTINGS_PREF, reload);
-    try { Services.pps.registerChannelFilter(proxyFilter, 0); } catch (error) { log(`proxy filter: ${error}`); }
+    try { proxyService().registerChannelFilter(proxyFilter, 0); } catch (error) { log(`proxy filter: ${error}`); }
     for (const topic of ["http-on-opening-request", "http-on-modify-request", "http-on-examine-response", "http-on-examine-cached-response"]) {
       Services.obs.addObserver(network, topic);
     }

@@ -68,20 +68,29 @@ test("the site panel offers the site and its parent's subdomains", () => {
 test("routing: page loads in another container reopen once, never in a loop", () => {
   const rules = normalizeRules([{ host: "github.com", kind: "site", container: 2 }, { host: "gitlab.com", kind: "site", container: 3 }]);
   const now = 1_000_000;
-  assert.deepEqual(routeFor({ url: "https://github.com/", method: "GET", from: 0 }, rules, [], now),
-    { container: 2, by: "site", rule: rules[0], host: "github.com" });
-  assert.equal(routeFor({ url: "https://github.com/", from: 2 }, rules, [], now), null, "already there: loads where it is");
-  assert.equal(routeFor({ url: "https://github.com/", method: "POST", from: 0 }, rules, [], now), null, "a form post isn't replayed");
-  assert.equal(routeFor({ url: "https://github.com/", from: 0, glance: true }, rules, [], now), null);
-  assert.equal(routeFor({ url: "https://github.com/", from: 0, inCall: true }, rules, [], now), null, "a tab in a call stays");
-  assert.equal(routeFor({ url: "https://github.com/", from: 0, privateWindow: true }, rules, [], now), null);
-  assert.equal(routeFor({ url: "https://example.com/", from: 0 }, rules, [], now), null);
-  // A sign-in bouncing between two ruled sites stops after a few routes.
-  const history = Array.from({ length: ROUTE_CHAIN_LIMIT }, (_, index) => ({ at: now - 1000 * index, host: index % 2 ? "gitlab.com" : "github.com", container: 2 }));
-  assert.equal(routeFor({ url: "https://gitlab.com/", from: 2 }, rules, history, now), null);
-  assert.ok(routeFor({ url: "https://gitlab.com/", from: 2 }, rules, history.map(item => ({ ...item, at: now - 60_000 })), now), "old routes don't count");
-  // The same host was just routed into that container: don't again.
-  assert.equal(routeFor({ url: "https://github.com/x", from: 0 }, rules, [{ at: now - 500, host: "github.com", container: 2 }], now), null);
+  assert.deepEqual(routeFor({ url: "https://github.com/", method: "GET", from: 0 }, rules, now),
+    { container: 2, by: "site", rule: rules[0], host: "github.com", chain: { count: 1, at: now } });
+  assert.equal(routeFor({ url: "https://github.com/", from: 2 }, rules, now), null, "already there: loads where it is");
+  assert.equal(routeFor({ url: "https://github.com/", method: "POST", from: 0 }, rules, now), null, "a form post isn't replayed");
+  assert.equal(routeFor({ url: "https://github.com/", from: 0, glance: true }, rules, now), null);
+  assert.equal(routeFor({ url: "https://github.com/", from: 0, inCall: true }, rules, now), null, "a tab in a call stays");
+  assert.equal(routeFor({ url: "https://github.com/", from: 0, privateWindow: true }, rules, now), null);
+  assert.equal(routeFor({ url: "https://example.com/", from: 0 }, rules, now), null);
+  // A sign-in bouncing between two ruled sites: each route's tab carries
+  // the chain, which stops at the limit.
+  let chain = null, hops = 0;
+  for (let at = now, from = 0, url = "https://github.com/login"; hops < 10; hops++, at += 200) {
+    const next = routeFor({ url, from, chain }, rules, at);
+    if (!next) break;
+    chain = next.chain;
+    from = next.container;
+    url = url.includes("github") ? "https://gitlab.com/sso" : "https://github.com/login";
+  }
+  assert.equal(hops, ROUTE_CHAIN_LIMIT);
+  assert.ok(routeFor({ url: "https://gitlab.com/", from: 2, chain: { count: ROUTE_CHAIN_LIMIT, at: now - 60_000 } }, rules, now), "an old chain doesn't count");
+  // Unrelated loads to the same site keep routing.
+  assert.ok(routeFor({ url: "https://github.com/x", from: 0 }, rules, now));
+  assert.ok(routeFor({ url: "https://github.com/y", from: 0 }, rules, now + 1));
 });
 
 test("routing by source app: the app's container unless a site rule says otherwise", () => {

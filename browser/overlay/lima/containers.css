@@ -50,6 +50,6 @@
 
 /* The optional toolbar tint: a faint wash and a 2 px line in the
    container's colour, over whatever colour the page gives the toolbar. */
-:root[lima-container-tint]:not([zen-private-window="true"]) #zen-appcontent-navbar-wrapper {
+:root[lima-container-tint]:not([zen-private-window="true"]) #zen-appcontent-navbar-wrapper#zen-appcontent-navbar-wrapper {
   box-shadow: inset 0 2px 0 var(--lima-container), inset 0 0 0 100vmax color-mix(in srgb, var(--lima-container) 7%, transparent) !important;
 }

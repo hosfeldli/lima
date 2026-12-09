@@ -125,8 +125,10 @@ export function rulePlacesFor(url, baseDomain = null) {
 
 // MARK: Routing
 
-/** Routes within this long of each other count as one chain (a redirect
- * bouncing between two sites with rules for different containers). */
+/** A tab a route opened carries how many routes led to it; routes within
+ * this long of each other count as one chain (a sign-in redirect bouncing
+ * between two sites whose rules name different containers), which stops
+ * after ROUTE_CHAIN_LIMIT. Unrelated loads always route. */
 export const ROUTE_WINDOW_MS = 10_000;
 export const ROUTE_CHAIN_LIMIT = 3;
 
@@ -134,10 +136,11 @@ export const ROUTE_CHAIN_LIMIT = 3;
  * Whether a top-level page load should be reopened in another container,
  * and which. `load`: { url, method, from (the tab's container), glance,
  * inCall, privateWindow, appContainer (a source app's rule, external links
- * only) }. `history`: [{ at, host }] of recent routes. Returns
- * { container, rule?, by: "site" | "app" } or null (load where it is).
+ * only), chain: { count, at } (the routes that led to this tab, if a route
+ * opened it) }. Returns { container, rule?, by: "site" | "app", host,
+ * chain } or null (load where it is); `chain` is what the new tab carries.
  */
-export function routeFor(load, rules, history = [], now = Date.now()) {
+export function routeFor(load, rules, now = Date.now()) {
   if (!load || load.privateWindow || load.glance || load.inCall) return null;
   if (String(load.method ?? "GET").toUpperCase() !== "GET") return null;
   if (!/^https?:\/\//i.test(String(load.url ?? ""))) return null;
@@ -146,12 +149,11 @@ export function routeFor(load, rules, history = [], now = Date.now()) {
   const container = rule ? rule.container : Number(load.appContainer) || 0;
   if (!by || !container || container === (Number(load.from) || 0)) return null;
   // A chain of routes (sign-in bouncing between two ruled sites) stops here.
-  const recent = history.filter(item => now - item.at < ROUTE_WINDOW_MS);
-  if (recent.length >= ROUTE_CHAIN_LIMIT) return null;
+  const count = load.chain && now - (Number(load.chain.at) || 0) < ROUTE_WINDOW_MS ? Number(load.chain.count) || 0 : 0;
+  if (count >= ROUTE_CHAIN_LIMIT) return null;
   let host = "";
   try { host = cleanHost(new URL(load.url).hostname); } catch {}
-  if (recent.some(item => item.host === host && item.container === container)) return null;
-  return { container, by, ...rule ? { rule } : {}, host };
+  return { container, by, ...rule ? { rule } : {}, host, chain: { count: count + 1, at: now } };
 }
 
 /** Source-app rules for containers: { bundleId: { name, container } }. */
