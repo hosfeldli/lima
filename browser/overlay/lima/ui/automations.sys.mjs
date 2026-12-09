@@ -9,7 +9,9 @@
  *     time     a time of day, on some days                   wake    when you come back to the Mac
  *     interval every N minutes (5–720), on some days         date    once, at a moment
  *     site     when a page on one of `sites` opens (by itself if `auto`, else from its address-bar icon)
- *   step:    { id, type, urls?, folder?, title?, template?, connection?, tool?, arguments?, seconds? } */
+ *   step:    { id, type, urls?, folder?, title?, template?, connection?, tool?, arguments?, seconds?, actions? }
+ *     pageActions: urls[0] is the page; actions are clicks and typing
+ *     ({ kind: "click" | "type", target, value? }) that Teach Lima recorded. */
 
 export const STEP_TYPES = [
   { type: "openURLs", title: "Open Web Pages", icon: "web", description: "Opens each address in a new tab" },
@@ -25,6 +27,7 @@ export const STEP_TYPES = [
   { type: "copy", title: "Copy the Result", icon: "copy", description: "Copies what the step before it returned" },
   { type: "openToday", title: "Open Today", icon: "sun", description: "Your day: weather, events, mail and notes" },
   { type: "command", title: "Run a Lima Command", icon: "bolt", description: "Any ⌘K command that needs no typing, like New Note" },
+  { type: "pageActions", title: "Do on a Page", icon: "web", description: "Clicks and typing you showed Lima with Teach Lima", taughtOnly: true },
 ];
 export const STEP = Object.fromEntries(STEP_TYPES.map(step => [step.type, step]));
 
@@ -97,6 +100,11 @@ export function stepSummary(step, { toolName = null } = {}) {
     case "mcpTool": return toolName || step.tool ? `Run ${toolName || step.tool}` : "Run a connected tool";
     case "copy": return step.template && step.template !== "{result}" ? "Copy text" : "Copy the result";
     case "command": return step.title ? `Run “${step.title}”` : "Run a Lima command";
+    case "pageActions": {
+      const actions = step.actions ?? [];
+      const first = actions.slice(0, 2).map(actionSummary).join(", ");
+      return `On ${hostOf(step.urls?.[0] ?? "") || "a page"}, ${first || "do nothing"}${actions.length > 2 ? ` and ${actions.length - 2} more` : ""}`;
+    }
     default: return "A step Lima doesn't know";
   }
 }
@@ -319,6 +327,10 @@ function stepsProblem(automation) {
     if (step.type === "wait" && !(Number.isInteger(step.seconds) && step.seconds >= 1 && step.seconds <= 600)) return `${which}: wait from 1 second to 10 minutes.`;
     if (step.type === "mcpTool" && !(step.connection && step.tool)) return `${which}: choose a connected tool.`;
     if (step.type === "command" && !String(step.command ?? "").trim()) return `${which}: choose a command.`;
+    if (step.type === "pageActions") {
+      try { if (!["http:", "https:"].includes(new URL(step.urls?.[0]).protocol)) throw new Error(); } catch { return `${which}: the page's address is missing.`; }
+      if (!step.actions?.length) return `${which}: there's nothing left to do on the page.`;
+    }
   }
   return null;
 }
@@ -403,8 +415,92 @@ export function consequence(step, facts = {}) {
       const title = facts.commandTitle?.(step.command);
       return title ? { text: `Runs “${title}”, as ⌘K would.`, changes: true } : { text: "That command isn't available, so this step would stop.", changes: false, problem: true };
     }
+    case "pageActions": {
+      const count = (step.actions ?? []).length;
+      return { text: `Opens ${hostOf(step.urls?.[0] ?? "")} (or uses its tab) and does ${count === 1 ? "one thing" : `${count} things`} there: ${(step.actions ?? []).map(actionSummary).join(", ")}.`,
+        changes: (step.actions ?? []).some(action => action.kind === "click") };
+    }
     default: return { text: "Lima doesn't know this step.", changes: false, problem: true };
   }
+}
+
+// MARK: Teach Lima
+//
+// You show Lima what to do once and it writes the steps: it watches the
+// ⌘K commands you run, the pages you open, the folders you open, and your
+// clicks and typing on web pages (never in a password field), until you
+// press Done. Then the automation opens in the editor, where you can change
+// any step and choose when it runs. LimaAutomations records; these turn
+// what it saw into steps.
+
+/** What a recorded click or typing says: “Export”, “the Search field”. */
+export function targetName(target = {}) {
+  const words = String(target.text || target.label || "").replace(/\s+/g, " ").trim().slice(0, 40);
+  if (words) return `“${words}”`;
+  if (target.tag === "input" || target.tag === "textarea") return "a field";
+  return target.tag ? `a ${target.tag === "a" ? "link" : target.tag}` : "something";
+}
+
+/** "click “Export”", "type “weekly” in “Search”". */
+export function actionSummary(action = {}) {
+  if (action.kind === "type") return `type “${String(action.value ?? "").slice(0, 30)}” in ${targetName(action.target)}`;
+  if (action.kind === "key") return `press ${action.value === "Enter" ? "Return" : action.value}`;
+  return `click ${targetName(action.target)}`;
+}
+
+/** The steps for what Teach Lima saw, in order. `events`:
+ *   { kind: "open", url }          a page you went to (address field, new tab, a link elsewhere)
+ *   { kind: "command", id, title } a ⌘K command you ran
+ *   { kind: "folder", folder }     a sidebar folder you opened
+ *   { kind: "page", url, action }  a click or typing on a page
+ * Pages opened in a row share one step; clicks and typing on one page are
+ * one "Do on a Page" step, which opens the page itself, so opening it just
+ * before is left out. Typing in one field keeps only the last value, and a
+ * Return after typing is kept. */
+export function teachSteps(events = [], { makeId = () => crypto.randomUUID() } = {}) {
+  const steps = [];
+  const last = () => steps.at(-1);
+  const pageOf = url => { try { const u = new URL(url); return `${u.origin}${u.pathname}`; } catch { return url; } };
+  for (const event of events) {
+    if (event.kind === "open" && /^https?:/.test(event.url ?? "")) {
+      if (last()?.type === "openURLs") { if (!last().urls.includes(event.url)) last().urls.push(event.url); }
+      else steps.push({ id: makeId(), type: "openURLs", urls: [event.url] });
+    } else if (event.kind === "command" && event.id) {
+      steps.push({ id: makeId(), type: "command", command: event.id, title: event.title || undefined });
+    } else if (event.kind === "folder" && event.folder) {
+      if (!(last()?.type === "openFolder" && last().folder === event.folder)) steps.push({ id: makeId(), type: "openFolder", folder: event.folder });
+    } else if (event.kind === "page" && event.action && /^https?:/.test(event.url ?? "")) {
+      let step = last();
+      if (!(step?.type === "pageActions" && pageOf(step.urls[0]) === pageOf(event.url))) {
+        // The page step opens the page itself.
+        if (step?.type === "openURLs") {
+          step.urls = step.urls.filter(url => pageOf(url) !== pageOf(event.url));
+          if (!step.urls.length) steps.pop();
+        }
+        step = { id: makeId(), type: "pageActions", urls: [event.url], actions: [] };
+        steps.push(step);
+      }
+      const action = { kind: event.action.kind, target: event.action.target ?? {}, ...(event.action.value != null ? { value: String(event.action.value) } : {}) };
+      const previous = step.actions.at(-1);
+      if (action.kind === "type" && previous?.kind === "type" && sameTarget(previous.target, action.target)) step.actions[step.actions.length - 1] = action;
+      // The same value again (a field's change after its Return) adds nothing.
+      else if (action.kind === "type" && step.actions.some(done => done.kind === "type" && sameTarget(done.target, action.target) && done.value === action.value)) continue;
+      else step.actions.push(action);
+    }
+  }
+  return steps.filter(step => step.type !== "openURLs" || step.urls.length).slice(0, 20);
+}
+
+function sameTarget(a = {}, b = {}) {
+  return (a.selector || "") === (b.selector || "") && (a.label || "") === (b.label || "") && (a.id || "") === (b.id || "");
+}
+
+/** A name for what you taught, from its first steps. */
+export function teachTitle(steps = []) {
+  const first = steps[0];
+  if (!first) return "";
+  if (first.type === "pageActions") return `On ${hostOf(first.urls[0])}`.slice(0, 80);
+  return stepSummary(first).slice(0, 80);
 }
 
 /** A file to keep or share: the automation without its run history. */

@@ -57,6 +57,10 @@ struct Automation: Codable, Equatable, Sendable {
         /// The ⌘K command a command step runs ("cleanup", "today-note"),
         /// from the one registry menus and ⌘K share.
         var command: String?
+        /// What a pageActions step does on its page (Teach Lima): clicks
+        /// and typing, each { kind, target: { tag, text, label, id,
+        /// selector }, value? }. The page is `urls[0]`.
+        var actions: JSONValue?
     }
 
     /// Only when…: an automation that's due skips its run when these
@@ -125,7 +129,7 @@ extension Runtime {
     static let recordingsCollection = "automations"
 
     static let automationStepTypes: Set<String> = ["openURLs", "openFolder", "archiveFolder", "saveTabs", "dailyNote", "cleanup", "clearAll",
-                                                   "mcpTool", "notify", "wait", "copy", "openToday", "command"]
+                                                   "mcpTool", "notify", "wait", "copy", "openToday", "command", "pageActions"]
     static let automationTriggers: Set<String> = ["command", "shortcut", "time", "interval", "date", "launch", "wake", "site"]
 
     /// "https://www.Example.com/team/" → "example.com/team"; nil when it isn't a site.
@@ -253,6 +257,14 @@ extension Runtime {
                 if let arguments = step.arguments, let data = try? JSONEncoder().encode(arguments), data.count > 64_000 {
                     throw BridgeError(.badRequest, "The tool's inputs are too large.")
                 }
+            case "pageActions":
+                guard let url = step.urls?.first?.trimmingCharacters(in: .whitespaces), isWebAddress(url) else {
+                    throw BridgeError(.badRequest, "A page step needs the page's address.")
+                }
+                guard case .array(let actions)? = step.actions, !actions.isEmpty else { throw BridgeError(.badRequest, "Teach Lima at least one click or typing on the page.") }
+                guard actions.count <= 40 else { throw BridgeError(.badRequest, "A page step does at most 40 things.") }
+                if let data = try? JSONEncoder().encode(step.actions), data.count > 40_000 { throw BridgeError(.badRequest, "The page step is too large.") }
+                step.urls = [url]
             case "command":
                 guard let command = step.command?.trimmingCharacters(in: .whitespaces), !command.isEmpty, command.count <= 200 else {
                     throw BridgeError(.badRequest, "Choose a command.")
@@ -262,6 +274,7 @@ extension Runtime {
                 break
             }
             if step.type != "command" { step.command = nil }
+            if step.type != "pageActions" { step.actions = nil }
             step.title = step.title.map { String($0.prefix(200)) }
             step.template = step.template.map { String($0.prefix(20_000)) }
             return step

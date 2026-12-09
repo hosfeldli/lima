@@ -21,7 +21,7 @@
 
 import {
   BY_HAND, DAILY_NOTE_FOLDER, DAILY_NOTE_TEMPLATE, DAILY_NOTE_TITLE, SCHEDULED, STEP, automationSummary, conditionProblem, consequence, fillTemplate,
-  nextDue, parseShortcut, problem, siteMatches, triggerSummary,
+  nextDue, parseShortcut, problem, siteMatches, teachSteps, teachTitle, triggerSummary,
 } from "resource://lima/ui/automations.sys.mjs";
 import { oneLine } from "resource://lima/ui/commands.sys.mjs";
 
@@ -198,6 +198,37 @@ const RUN = {
     const output = await command.run(ctx, values);
     const text = typeof output?.text === "string" ? output.text : "";
     return { result: text, detail: output?.notice ?? (text ? oneLine(text, 120) : `Ran “${command.title}”`) };
+  },
+
+  /** Teach Lima's "Do on a Page": the page (its tab if it's open, else a
+   * new one), then each click and typing in order, waiting for the page
+   * between them. The first thing it can't find stops the step. */
+  async pageActions(win, step) {
+    const url = step.urls?.[0];
+    if (!/^https?:\/\//i.test(url ?? "")) throw new Error("This step has no page to work on.");
+    const page = address => { try { const u = new URL(address); return `${u.origin}${u.pathname}`; } catch { return address; } };
+    let tab = [...win.gBrowser.tabs].find(item => !item.closing && page(lazy.tabURL(item) ?? "") === page(url));
+    if (!tab) tab = win.gBrowser.addTab(url, { triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({}) });
+    win.gBrowser.selectedTab = tab;
+    const browser = tab.linkedBrowser;
+    const settled = async () => {
+      for (let tries = 0; tries < 300 && (browser.webProgress?.isLoadingDocument || /^about:blank/.test(browser.currentURI?.spec ?? "")); tries++) {
+        await new Promise(resolve => lazy.setTimeout(resolve, 100));
+      }
+    };
+    await settled();
+    const actions = step.actions ?? [];
+    for (const [index, action] of actions.entries()) {
+      let answer = null;
+      try { answer = await browser.browsingContext.currentWindowGlobal.getActor("LimaTeach").sendQuery("teach:do", action); }
+      catch (error) { answer = { ok: false, error: String(error?.message ?? error) }; }
+      if (!answer?.ok) throw new Error(`${index + 1} of ${actions.length}: ${answer?.error ?? "the page didn't answer"}`);
+      // A click or Return may load another page: wait for it.
+      await new Promise(resolve => lazy.setTimeout(resolve, action.kind === "type" ? 120 : 500));
+      await settled();
+    }
+    const host = (() => { try { return new URL(url).host.replace(/^www\./, ""); } catch { return url; } })();
+    return { result: browser.currentURI?.spec ?? url, detail: `Did ${actions.length === 1 ? "1 thing" : `${actions.length} things`} on ${host}` };
   },
 
   async copy(win, step, { result, now }) {
@@ -545,8 +576,129 @@ async function sync() {
 
 // MARK: Public API
 
+// MARK: Teach Lima
+//
+// You show Lima what to do once: ⌘K commands, pages you open, and clicks
+// and typing on pages (LimaTeachChild; never passwords). Done turns them
+// into steps (teachSteps) and opens the editor, where you change any step
+// and choose when it runs. Only in a regular window, never private ones.
+
+const TEACHING = "lima.teach";
+let teaching = null;
+let taughtDraft = null;
+
+function setTeachingFlag(on) {
+  try { Services.ppmm.sharedData.set(TEACHING, on); Services.ppmm.sharedData.flush(); } catch {}
+}
+
+function paintTeachBar() {
+  const win = teaching?.win;
+  const bar = win?.document.getElementById("lima-teach-bar");
+  if (!bar) return;
+  const steps = teachSteps(teaching.events);
+  bar.querySelector(".lima-teach-count").textContent = steps.length
+    ? `${steps.length === 1 ? "1 step" : `${steps.length} steps`} so far`
+    : "Do it once: run commands, open pages, click and type";
+  bar.querySelector(".lima-teach-done").disabled = !steps.length;
+}
+
+function startTeaching(win) {
+  if (!isRegular(win)) throw new Error("Teach Lima works in a regular window, not a private one.");
+  if (teaching) stopTeaching(false);
+  const doc = win.document;
+  const html = tag => doc.createElementNS("http://www.w3.org/1999/xhtml", tag);
+  const bar = html("div");
+  bar.id = "lima-teach-bar";
+  bar.setAttribute("role", "status");
+  const dot = html("span");
+  dot.className = "lima-teach-dot";
+  const label = html("strong");
+  label.textContent = "Teaching Lima";
+  const count = html("span");
+  count.className = "lima-teach-count";
+  const done = html("button");
+  done.className = "lima-teach-done";
+  done.textContent = "Done";
+  done.addEventListener("click", () => stopTeaching(true));
+  const cancel = html("button");
+  cancel.className = "lima-teach-cancel";
+  cancel.textContent = "Cancel";
+  cancel.addEventListener("click", () => stopTeaching(false));
+  bar.append(dot, label, count, done, cancel);
+  doc.documentElement.append(bar);
+  const events = [];
+  const lastClick = new WeakMap();
+  // Pages you go to yourself; a page a recorded click led to isn't another step.
+  const progress = {
+    onLocationChange(browser, webProgress, request, location, flags) {
+      if (!webProgress?.isTopLevel || flags & Ci.nsIWebProgressListener.LOCATION_CHANGE_SAME_DOCUMENT) return;
+      if (!/^https?:/.test(location?.spec ?? "")) return;
+      if (Date.now() - (lastClick.get(browser) ?? 0) < 4000) return;
+      events.push({ kind: "open", url: location.spec });
+      paintTeachBar();
+    },
+  };
+  win.gBrowser.addTabsProgressListener(progress);
+  const ran = (subject, topic, id) => {
+    if (subject !== win || !id || id === "teach-lima" || id.startsWith("automation:")) return;
+    const command = lazy.LimaCommands.get(id);
+    if (!command || (command.form && !command.quick)) return;
+    events.push({ kind: "command", id, title: command.title });
+    paintTeachBar();
+  };
+  Services.obs.addObserver(ran, "lima-command-ran");
+  teaching = { win, events, lastClick, bar, progress, ran };
+  setTeachingFlag(true);
+  Services.obs.notifyObservers(win, "lima-teach-started");
+  win.addEventListener("unload", () => { if (teaching?.win === win) stopTeaching(false); }, { once: true });
+  paintTeachBar();
+}
+
+function stopTeaching(keep) {
+  const current = teaching;
+  if (!current) return null;
+  teaching = null;
+  setTeachingFlag(false);
+  try { current.win.gBrowser.removeTabsProgressListener(current.progress); } catch {}
+  Services.obs.removeObserver(current.ran, "lima-command-ran");
+  current.bar.remove();
+  if (!keep) return null;
+  const steps = teachSteps(current.events);
+  if (!steps.length) return null;
+  taughtDraft = { title: teachTitle(steps), trigger: { kind: "command" }, steps };
+  lazy.LimaTabs.openOrFocus(current.win, `${editorURL("new")}&taught=1`);
+  return taughtDraft;
+}
+
+/** ⌘K: Teach Lima, and Done/Cancel while teaching. */
+function teachCommands() {
+  return [
+    { id: "teach-lima", title: "Teach Lima", description: "Do something once and Lima writes it as an automation you can schedule",
+      icon: "bolt", group: "Automations", aliases: ["record automation", "record", "macro", "show lima", "automate this"],
+      available: ctx => !teaching && isRegular(ctx?.win), run: ctx => { startTeaching(ctx.win); return { notice: "Teaching Lima: do it once, then press Done" }; } },
+    { id: "teach-lima-done", title: "Done Teaching Lima", description: "Turn what you did into an automation",
+      icon: "check", group: "Automations", aliases: ["stop recording", "finish teaching"],
+      available: () => !!teaching, run: () => { stopTeaching(true); return undefined; } },
+  ];
+}
+
 export const LimaAutomations = {
   run,
+  startTeaching,
+  stopTeaching,
+  teachCommands,
+  get teaching() { return teaching ? { events: [...teaching.events], steps: teachSteps(teaching.events) } : null; },
+  /** The editor asks once for what you just taught. */
+  takeTaughtDraft() { const draft = taughtDraft; taughtDraft = null; return draft; },
+  /** A click or typing a page saw (LimaTeachParent). */
+  teachAction(browser, { url, action } = {}) {
+    if (!teaching || browser.ownerDocument?.defaultView !== teaching.win) return;
+    if (!action || !/^https?:/.test(url ?? "")) return;
+    if (action.kind === "click") teaching.lastClick.set(browser, Date.now());
+    if (action.kind === "key") teaching.lastClick.set(browser, Date.now());
+    teaching.events.push({ kind: "page", url, action });
+    paintTeachBar();
+  },
   preview,
   automationCommands,
   failureText,
@@ -571,6 +723,9 @@ export const LimaAutomations = {
     win.addEventListener("unload", () => windows.delete(win), { once: true });
     if (windows.size === 1 && !this.listening) {
       this.listening = true;
+      for (const command of teachCommands()) {
+        try { lazy.LimaCommands.register(command); } catch (error) { Services.console.logStringMessage(`[lima] teach command: ${error}`); }
+      }
       lazy.LimaBridge.onEvent(message => { if (message.event === "automation.changed") sync(); });
     }
     try { installButton(win); } catch (error) { Services.console.logStringMessage(`[lima] automation button: ${error}`); }

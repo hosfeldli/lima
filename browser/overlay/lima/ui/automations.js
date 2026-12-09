@@ -14,7 +14,7 @@ import { bar, bridge, call, el, errorText, icon, onEvent, relativeTime, setPage 
 import { buildSchemaForm } from "./schema-form.sys.mjs";
 import {
   DAILY_NOTE_TEMPLATE, DAILY_NOTE_TITLE, STEP, STEP_TYPES, TRIGGERS, automationSentence, automationSummary, clockTime, conditionSummary, dateText, exportAutomation,
-  pageProblem, problem, recordedSteps, shortcutFrom, siteKey, triggerSummary, upcoming, walkthroughPages, webAddress,
+  actionSummary, pageProblem, problem, recordedSteps, shortcutFrom, siteKey, targetName, triggerSummary, upcoming, walkthroughPages, webAddress,
 } from "./automations.sys.mjs";
 import { FILE_TYPES, ruleSite, ruleSummary } from "./download-rules.sys.mjs";
 
@@ -121,6 +121,9 @@ export function automationList() {
     list,
     el("div", { class: "row automation-new" },
       el("button", { type: "button", class: "primary", onclick: () => openEditor(null) }, icon("plus"), "New Automation"),
+      el("button", { type: "button", class: "ghost automation-teach", title: "Do it once in Lima, and Lima writes the steps",
+        onclick: async () => { try { await bridge.browser("teachStart", {}); status.textContent = "Teaching Lima: go to another tab, do it once, then press Done at the top of the window."; } catch (error) { status.textContent = errorText(error); } } },
+        icon("bolt"), "Teach Lima…"),
       el("span", { class: "muted", text: "or start from" }),
       TEMPLATES.map(template => el("button", { type: "button", class: "ghost", onclick: () => openEditor(null, template) }, icon(template.icon), template.title))),
     status);
@@ -183,7 +186,10 @@ export function automationList() {
     const wanted = params.get("automation") ?? (params.get("view") === "automations" ? params.get("id") : null);
     const site = params.get("site");
     // A site automation from ⌘K already knows when it runs: start at its steps.
-    if (wanted === "new") openEditor(null, site ? { title: "", trigger: { kind: "site", sites: [site] }, steps: [] } : null, site ? "steps" : null);
+    if (wanted === "new" && params.get("taught")) {
+      // What you just taught: choose when it runs first, then check the steps.
+      bridge.browser("teachDraft", {}).then(draft => { if (draft?.steps?.length) openEditor(null, draft, "trigger"); }).catch(() => {});
+    } else if (wanted === "new") openEditor(null, site ? { title: "", trigger: { kind: "site", sites: [site] }, steps: [] } : null, site ? "steps" : null);
     else if (wanted) { const found = all.find(item => item.id === wanted); if (found) openEditor(found); }
   }).catch(error => { status.textContent = errorText(error); });
   return root;
@@ -451,6 +457,7 @@ function automationEditor(saved, { template = null, page: startPage = null, onSa
       }
       case "mcpTool": return [toolPicker(step)];
       case "command": return commandPicker(step);
+      case "pageActions": return pageActionFields(step);
       case "copy": {
         const text = el("input", { type: "text", placeholder: "{result}", value: step.template ?? "", "aria-label": "What to copy",
           oninput: () => { step.template = text.value || undefined; check(); } });
@@ -458,6 +465,23 @@ function automationEditor(saved, { template = null, page: startPage = null, onSa
       }
       default: return [el("small", { class: "muted", text: STEP[step.type]?.description ?? "" })];
     }
+  }
+
+  /** A taught page step: the page, and each click and typing, which you
+   * can remove (or retype what it types). */
+  function pageActionFields(step) {
+    const list = el("ol", { class: "automation-page-actions", "aria-label": "What it does on the page" });
+    const paint = () => list.replaceChildren(...(step.actions ?? []).map((action, index) => el("li", {},
+      action.kind === "type"
+        ? el("label", { class: "row" }, el("span", { text: `Type in ${targetName(action.target)}` }),
+          el("input", { type: "text", value: action.value ?? "", "aria-label": `What to type in ${targetName(action.target)}`,
+            oninput: event => { action.value = event.target.value; check(); } }))
+        : el("span", { class: "grow", text: actionSummary(action).replace(/^\w/, c => c.toUpperCase()) }),
+      el("button", { type: "button", class: "ghost icon-only", "aria-label": `Remove “${actionSummary(action)}”`,
+        onclick: () => { step.actions.splice(index, 1); paint(); check(); } }, "×"))));
+    paint();
+    return [el("small", { class: "muted", text: `On ${step.urls?.[0] ?? "the page"}` }), list,
+      el("small", { class: "muted", text: "It uses the page's tab if it's open. Lima never records passwords: stay signed in to the site." })];
   }
 
   /** A connected app's tool, with its inputs as the same plain form ⌘K shows. */
@@ -544,7 +568,7 @@ function automationEditor(saved, { template = null, page: startPage = null, onSa
   }
   const add = el("div", { class: "automation-add", role: "group", "aria-label": "Add a step" },
     el("h3", { class: "automation-subhead", text: "Add a step" }),
-    el("div", { class: "automation-choices compact" }, STEP_TYPES.map(item => el("button", { type: "button", class: "automation-choice", "data-step": item.type,
+    el("div", { class: "automation-choices compact" }, STEP_TYPES.filter(item => !item.taughtOnly).map(item => el("button", { type: "button", class: "automation-choice", "data-step": item.type,
       title: item.description, onclick: () => addStep(item.type) }, icon(item.icon), el("span", {}, el("strong", { text: item.title }),
       el("small", { class: "muted", text: item.description }))))));
 
