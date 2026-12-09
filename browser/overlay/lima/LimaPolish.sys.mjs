@@ -86,6 +86,7 @@ function sizeIcon(win, tab) {
 
 /** The highlight glides from the row you left to the one you chose. */
 function glide(win, from, to) {
+  if (LimaPolish.paused) return;
   if (!from?.isConnected || !to?.isConnected || from === to || reducedMotion(win)) return;
   if (to.hasAttribute("zen-essential") || from.hasAttribute("zen-essential") || to.hasAttribute("zen-glance-tab")) return;
   const scroller = to.closest("arrowscrollbox");
@@ -122,6 +123,44 @@ function shorten(win, tab, context) {
   const short = middleTruncate(text, value => context.measureText(value).width <= width - 1);
   if (short === text) container.removeAttribute("lima-short");
   else if (container.getAttribute("lima-short") !== short) container.setAttribute("lima-short", short);
+}
+
+/** Scroll-edge fade: each space's scroll box says which edges have more
+ * beyond them, checked once a frame at most while it scrolls or grows. */
+function watchFade(win) {
+  const pending = new Set();
+  let frame = 0;
+  const paint = box => {
+    const scroller = box.scrollbox;
+    if (!scroller) return;
+    const top = scroller.scrollTop > 1;
+    const bottom = scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 1;
+    if (box.hasAttribute("lima-fade-top") !== top) box.toggleAttribute("lima-fade-top", top);
+    if (box.hasAttribute("lima-fade-bottom") !== bottom) box.toggleAttribute("lima-fade-bottom", bottom);
+  };
+  const schedule = box => {
+    pending.add(box);
+    frame ||= win.requestAnimationFrame(() => {
+      frame = 0;
+      for (const item of pending) if (item.isConnected) paint(item);
+      pending.clear();
+    });
+  };
+  const boxes = () => win.document.querySelectorAll("#navigator-toolbox arrowscrollbox.workspace-arrowscrollbox");
+  const attach = box => {
+    if (box.limaFade || !box.scrollbox) return;
+    box.limaFade = true;
+    box.scrollbox.addEventListener("scroll", () => schedule(box), { passive: true });
+    new win.ResizeObserver(() => schedule(box)).observe(box.scrollbox);
+    schedule(box);
+  };
+  const all = () => { for (const box of boxes()) { attach(box); schedule(box); } };
+  all();
+  // New spaces, and rows coming and going, change what's past each edge.
+  for (const name of ["TabOpen", "TabClose", "TabGroupExpand", "TabGroupCollapse", "ZenWorkspaceAttached", "ZenWorkspacesUIUpdate"]) {
+    win.addEventListener(name, all);
+  }
+  LimaPolish.fadeNow = all;
 }
 
 /** Lima Search grows out of what opened it. */
@@ -170,7 +209,9 @@ function watchSearch(win) {
 }
 
 export const LimaPolish = {
-  /** Counters for the packaged check. */
+  /** Counters for the packaged check, and a switch it uses to time the
+   * sidebar with and without the glide. */
+  paused: false,
   glides: 0,
   grows: 0,
   measured: () => optical.size,
@@ -227,5 +268,6 @@ export const LimaPolish = {
     for (const node of container.querySelectorAll(".tab-label-container[textoverflow]")) queueShorten(node.closest(".tabbrowser-tab"));
 
     watchSearch(win);
+    watchFade(win);
   },
 };

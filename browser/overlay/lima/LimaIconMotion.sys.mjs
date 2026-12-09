@@ -70,9 +70,10 @@ export const LimaIconMotion = {
       for (const node of sources) node.removeAttribute("lima-lifted");
     };
 
-    // Lift: after Zen has made its drag image (its handler runs on the tab
-    // strip, before this one on the window).
-    win.addEventListener("dragstart", event => {
+    // Lift: after Zen has made its drag image. Zen handles the event on the
+    // tab strip and stops it there, so this listens on the tab strip too,
+    // registered after Zen's.
+    container.addEventListener("dragstart", event => {
       if (!isTabDrag(event)) return;
       try {
         const dragged = event.dataTransfer.mozGetDataAt(TAB_DROP_TYPE, 0);
@@ -95,9 +96,12 @@ export const LimaIconMotion = {
     });
 
     // While a tab is held: folders open their icon, the broom and trash
-    // react, and the rows at Zen's drop line part.
-    win.addEventListener("dragover", event => {
-      if (!isTabDrag(event)) return;
+    // react, and the rows at Zen's drop line part. Seen first, on the way
+    // down (Zen stops it on the tab strip); LimaSidebarOrganize also calls
+    // it before it claims a drop for itself.
+    const over = event => {
+      if (event.limaIconSeen || !isTabDrag(event)) return;
+      event.limaIconSeen = true;
       const target = event.target;
       const nodes = new Set();
       const folder = target?.closest?.("zen-folder > .tab-group-label-container")?.parentElement;
@@ -116,7 +120,9 @@ export const LimaIconMotion = {
       const above = rowAt(top - 6);
       const below = rowAt(top + 6);
       setSlot(above && above !== below ? above : null, below && below !== above ? below : null, top);
-    });
+    };
+    win.limaIconDragOver = over;
+    win.addEventListener("dragover", over, true);
 
     // Settle: the rows that moved land.
     win.addEventListener("dragend", event => {
@@ -132,8 +138,8 @@ export const LimaIconMotion = {
           if (dragMotion(win, row, "settle")) this.settled++;
         }
       }));
-    });
-    win.addEventListener("drop", () => win.setTimeout(clear, MOTION.slot));
+    }, true);
+    win.addEventListener("drop", () => win.setTimeout(clear, MOTION.slot), true);
 
     paintLiveFolders(win);
     for (const name of ["TabGroupCreate", "TabGroupUpdate", "SSWindowRestored"]) win.addEventListener(name, () => paintLiveFolders(win));

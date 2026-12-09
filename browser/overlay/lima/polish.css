@@ -302,7 +302,7 @@ menuitem[_moz-menuactive][image$="/trash.svg"] > .menu-iconic-left > .menu-iconi
 :root[lima-window][lima-theme="dark"] #navigator-toolbox zen-folder > .tab-group-label-container > .tab-group-label { font-weight: 470; }
 
 /* Tabular numerals wherever Lima counts. */
-:root[lima-window] :is(.lima-tabs-bar-count, .lima-toast, .lima-toast *, .lima-download-badge, .lima-s-when, .lima-s-hint,
+:root[lima-window] :is(.lima-tabs-head-count, .lima-toast, .lima-toast *, .lima-download-badge, .lima-s-when, .lima-s-hint,
   .lima-cleanup-panel, .lima-music-time, #lima-dock .lima-glyph + span, [data-lima-count]) { font-variant-numeric: tabular-nums; }
 
 /* Resting lime is desaturated: steady states (a glow waiting for you, Keep
@@ -350,14 +350,14 @@ menuitem[_moz-menuactive][image$="/trash.svg"] > .menu-iconic-left > .menu-iconi
 }
 
 /* Scroll-edge fade: rows fade into the edge they're scrolled past, only
-   when there's more that way (the scroll box marks its own ends). */
-:root[lima-window] #navigator-toolbox arrowscrollbox.workspace-arrowscrollbox[overflowing]:not([scrolledtostart]) {
+   when there's more that way (LimaPolish marks the edges as it scrolls). */
+:root[lima-window] #navigator-toolbox arrowscrollbox.workspace-arrowscrollbox[lima-fade-top] {
   mask-image: linear-gradient(to bottom, transparent 0, #000 16px);
 }
-:root[lima-window] #navigator-toolbox arrowscrollbox.workspace-arrowscrollbox[overflowing]:not([scrolledtoend]) {
+:root[lima-window] #navigator-toolbox arrowscrollbox.workspace-arrowscrollbox[lima-fade-bottom] {
   mask-image: linear-gradient(to top, transparent 0, #000 16px);
 }
-:root[lima-window] #navigator-toolbox arrowscrollbox.workspace-arrowscrollbox[overflowing]:not([scrolledtostart], [scrolledtoend]) {
+:root[lima-window] #navigator-toolbox arrowscrollbox.workspace-arrowscrollbox[lima-fade-top][lima-fade-bottom] {
   mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 16px), transparent 100%);
 }
 
