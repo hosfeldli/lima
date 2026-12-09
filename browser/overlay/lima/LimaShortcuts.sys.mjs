@@ -14,6 +14,8 @@
  *   ⌘Space  the same as ⌘T when it reaches the window (Lima's global
  *           shortcut, Settings → Shortcuts, opens Lima Search instead)
  *   ⌘J      Downloads: Lima's panel in the sidebar, not the Library window
+ *   ⌥⌘F     Find in all tabs (LimaFind; ⌘F, ⌘G and ⇧⌘G keep Firefox's
+ *           keys and open Lima's find pill instead of the find bar)
  *
  * ⌘K, ⌥⌘N and ⌥⌘S are taken from Zen or Firefox. The keys that open
  * Firefox's bookmark dialogs, bookmark sidebar and toolbar, and Library
@@ -29,6 +31,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaHangWatch: "resource://lima/LimaHangWatch.sys.mjs",
   LimaOps: "resource://lima/LimaOps.sys.mjs",
   LimaPastePlain: "resource://lima/LimaPastePlain.sys.mjs",
+  LimaFind: "resource://lima/LimaFind.sys.mjs",
   LimaSearchPanel: "resource://lima/LimaSearchPanel.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   failed: "resource://lima/LimaSidebar.sys.mjs",
@@ -36,8 +39,11 @@ ChromeUtils.defineESModuleGetters(lazy, {
 
 /** Zen and Firefox keys that give way to Lima's: id → attributes (null removes). */
 export const YIELDED_KEYS = {
-  // Override: ⌘K is Lima's commands (Firefox's web-search focus keeps ⌥⌘F).
+  // Override: ⌘K is Lima's commands.
   key_search: { key: null, modifiers: null },
+  // Override: ⌥⌘F is Find in All Tabs (LimaFind), not focusing a web search
+  // field Lima doesn't show (⌘L and ⌘K search the web).
+  key_search2: { key: null, modifiers: null },
   // Override: ⌥⌘N is Lima's Quick Note (the brief reserves it; Zen's little window loses only its shortcut).
   "zen-new-little-window": { key: null, modifiers: null },
   // Override: ⌥⌘S is Lima's Save to Notebook (the brief reserves it; Zen's compact-mode sidebar peek loses only its shortcut).
@@ -68,6 +74,7 @@ export const LIMA_KEYS = [
   { id: "lima-key-clipboard", command: "cmd_limaClipboard", key: "V", modifiers: "accel,control" },
   { id: "lima-key-new-tab", command: null, key: " ", modifiers: "accel" },
   { id: "lima-key-downloads", command: "cmd_limaDownloads", key: "J", modifiers: "accel" },
+  { id: "lima-key-find-tabs", command: "cmd_limaFindTabs", key: "F", modifiers: "accel,alt" },
 ];
 
 /** ⌘J: the sidebar's Downloads panel; with the sidebar hidden, about:downloads in a tab. */
@@ -114,6 +121,7 @@ function addLimaKeys(win) {
       if (!isPrivate) lazy.LimaSearchPanel.open(win, "", { target: "clipboard" });
     },
     cmd_limaDownloads: () => openDownloads(win),
+    cmd_limaFindTabs: () => lazy.LimaFind.open(win, { allTabs: true }),
   };
   const commands = doc.createXULElement("commandset");
   commands.id = "limaCommands";
@@ -125,7 +133,7 @@ function addLimaKeys(win) {
     if (command) {
       const node = doc.createXULElement("command");
       node.id = command;
-      if (isPrivate && !["cmd_limaCommands", "cmd_limaCensor", "cmd_limaPastePlain", "cmd_limaDownloads"].includes(command)) node.setAttribute("disabled", "true");
+      if (isPrivate && !["cmd_limaCommands", "cmd_limaCensor", "cmd_limaPastePlain", "cmd_limaDownloads", "cmd_limaFindTabs"].includes(command)) node.setAttribute("disabled", "true");
       // Named in hang reports (LimaHangWatch), never what it acted on.
       node.addEventListener("command", event => {
         lazy.LimaHangWatch.note("shortcut", command);

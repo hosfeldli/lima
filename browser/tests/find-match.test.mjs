@@ -14,6 +14,8 @@ test("plain find ignores case unless Aa is on", () => {
   // Regex characters are literal in a plain find.
   assert.deepEqual(texts("a.b axb a.b", "a.b"), ["a.b", "a.b"]);
   assert.deepEqual(texts("cost (USD) $5", "(USD) $5"), ["(USD) $5"]);
+  // A space finds the spaces and line breaks a page's source wraps with.
+  assert.deepEqual(texts("hello\n    world, hello world", "hello world"), ["hello\n    world", "hello world"]);
 });
 
 test("whole word skips matches inside longer words", () => {

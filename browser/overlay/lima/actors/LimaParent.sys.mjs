@@ -961,6 +961,11 @@ export class LimaParent extends JSWindowActorParent {
         return lazy.LimaNotebook.fromPage(this.browsingContext.topChromeWindow, this.browsingContext.top.embedderElement, payload ?? {});
       // Embeds: the live page opens in a Zen split beside the note, where no
       // site can refuse to be framed.
+      // ⌘F and ⌥⌘F in a note: Lima's find pill over it (LimaFind).
+      case "findPill": {
+        const { LimaFind } = ChromeUtils.importESModule("resource://lima/LimaFind.sys.mjs");
+        return LimaFind.open(this.browsingContext.topChromeWindow, { browser: this.browsingContext.top.embedderElement, replace: !!payload?.replace });
+      }
       case "openBeside": {
         const win = this.browsingContext.topChromeWindow;
         const browser = this.browsingContext.top.embedderElement;

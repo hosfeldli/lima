@@ -45,6 +45,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaHaptics: "resource://lima/LimaHaptics.sys.mjs",
   LimaFolderSuggest: "resource://lima/LimaFolderSuggest.sys.mjs",
   LimaLiveTabs: "resource://lima/LimaLiveTabs.sys.mjs",
+  LimaFind: "resource://lima/LimaFind.sys.mjs",
 });
 
 export const LimaWindow = {
@@ -64,6 +65,7 @@ export const LimaWindow = {
     lazy.LimaMini.setup(win);
     try { lazy.LimaCensor.install(win); } catch (error) { Services.console.logStringMessage(`[lima] censor: ${error}`); }
     try { lazy.installCopyLink(win); lazy.LimaEmoji.install(win); } catch (error) { Services.console.logStringMessage(`[lima] mini extras: ${error}`); }
+    try { lazy.LimaFind.install(win); } catch (error) { Services.console.logStringMessage(`[lima] find: ${error}`); }
   },
 
   attach(win) {
@@ -82,6 +84,7 @@ export const LimaWindow = {
     try { lazy.LimaCensor.install(win); } catch (error) { Services.console.logStringMessage(`[lima] censor: ${error}`); }
     try { lazy.installCopyLink(win); } catch (error) { Services.console.logStringMessage(`[lima] copy link: ${error}`); }
     try { lazy.LimaEmoji.install(win); } catch (error) { Services.console.logStringMessage(`[lima] emoji: ${error}`); }
+    try { lazy.LimaFind.install(win); } catch (error) { Services.console.logStringMessage(`[lima] find: ${error}`); }
     try { lazy.LimaMemory.install(win); } catch (error) { Services.console.logStringMessage(`[lima] memory: ${error}`); }
     try { lazy.LimaLearning.install(win); } catch (error) { Services.console.logStringMessage(`[lima] learning: ${error}`); }
     try { lazy.LimaBrowsingRewind.install(win); } catch (error) { Services.console.logStringMessage(`[lima] rewind: ${error}`); }

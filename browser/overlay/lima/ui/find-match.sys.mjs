@@ -73,7 +73,9 @@ export function compileQuery(query, options = {}) {
   let source = String(query ?? "");
   if (!source) return { regexp: null, options: opts };
   if (opts.ignoreAccents) source = foldAccents(source).text;
-  let pattern = opts.regex ? source : escape(source);
+  // A space in a plain find matches any run of spaces and line breaks, as
+  // the page shows them (a page's source wraps lines where you see one space).
+  let pattern = opts.regex ? source : escape(source).replace(/\s+/g, "\\s+");
   if (opts.wholeWord) pattern = `(?<!${WORD})(?:${pattern})(?!${WORD})`;
   const flags = `gu${opts.caseSensitive ? "" : "i"}${opts.regex ? "m" : ""}`;
   try {

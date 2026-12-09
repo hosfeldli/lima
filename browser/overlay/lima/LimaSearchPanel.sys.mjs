@@ -777,14 +777,11 @@ class Panel {
       });
   }
 
-  /** Firefox's find bar on the current page, already searching for `text`. */
+  /** Lima's find pill on the current page, already searching for `text`. */
   async findInPage(text) {
     this.close();
-    const findbar = await this.win.gBrowser.getFindBar();
-    findbar.open();
-    findbar._findField.value = text;
-    findbar._find?.(text);
-    findbar._findField.focus();
+    const { LimaFind } = ChromeUtils.importESModule("resource://lima/LimaFind.sys.mjs");
+    await LimaFind.open(this.win, { query: text });
   }
 
   /** Files by name, from Spotlight on this Mac. */
