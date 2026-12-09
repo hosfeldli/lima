@@ -376,7 +376,7 @@ def main(app):
                 expect("Today opens once a day", today["firstShows"] is True and today["secondShows"] is False and today["tabs"] == 1, today)
                 expect("Today never takes your tab while you're using Lima",
                        not today["active"] or (today["keptSelection"] and today["toast"]), today)
-                expect("Today draws its sections", today["sections"] == ["Today's calendar", "Mail", "Notes you've been working on", "Pick up where you left off", "What Lima learned"], today["sections"])
+                expect("Today draws its sections", today["sections"] == ["Today's calendar", "Mail", "Due", "Notes you've been working on", "Pick up where you left off", "What Lima learned"], today["sections"])
                 expect("Today greets you", (today["greeting"] or "").startswith("Good "), today["greeting"])
                 expect("Each empty part says how to fill it", "Settings" in today["mailEmpty"] and "weather" in today["weatherEmpty"].lower(), today)
                 for theme in ("light", "dark"):

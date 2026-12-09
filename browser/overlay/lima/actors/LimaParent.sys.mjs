@@ -10,6 +10,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
   LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
   LimaNotebookSync: "resource://lima/LimaNotebookSync.sys.mjs",
+  LimaNoteMentions: "resource://lima/LimaNoteMentions.sys.mjs",
   Downloads: "resource://gre/modules/Downloads.sys.mjs",
   LimaAppearance: "resource://lima/LimaAppearance.sys.mjs",
 });
@@ -933,6 +934,15 @@ export class LimaParent extends JSWindowActorParent {
           return path ? sync.importFrom(path, String(payload.code ?? "")) : null;
         }
         throw new Error("Lima doesn't know that Notebook history action.");
+      }
+      // @-mentions of tabs and folders in notes (LimaNoteMentions): what to
+      // offer, how each is now, and opening one when you click it.
+      case "noteMentions": {
+        const window = this.browsingContext.topChromeWindow;
+        if (!window || lazy.PrivateBrowsingUtils.isWindowPrivate(window)) return payload?.action === "status" ? [] : { tabs: [], folders: [] };
+        if (payload?.action === "status") return lazy.LimaNoteMentions.status(payload.items);
+        if (payload?.action === "open") return lazy.LimaNoteMentions.open(payload);
+        return lazy.LimaNoteMentions.targets();
       }
       case "noteFolders":
         return lazy.LimaNotesBookmarks.folderTree();

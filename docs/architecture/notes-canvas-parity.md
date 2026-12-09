@@ -16,6 +16,32 @@ Where both paths make something, they make the same thing: the page asks the run
 | `notes_link` (a relation between two notes) | Type `[[` and choose from the suggestions; or Related → Link a note… with how they relate; or `/` → Link to Note | 2–3 | None |
 | `notes_search`, `notes_list`, `notes_get`, `notes_related`, `notes_folders` (read) | The Notebook's filter, Lima Search, Related and Graph | 1 | None |
 
+## Notes: round 8 (December 9)
+
+Round 8 added the Notebook's editing features and, with each one, its MCP side, so the rule holds both ways: everything a person can do in a note an app can do through MCP, and everything an app can do a person can. Both write the same Markdown (note-nodes.sys.mjs; `NoteStructure.swift` and `NoteMarkdownBuilder.swift` in the runtime), so a construct made by either opens, saves, syncs and searches the same. `MCPNoteBlockTests` makes each construct through the tools and reads it back; `notes_blocks.py` makes each by hand in the editor and checks the saved Markdown.
+
+| Construct | Human path | MCP | Notes |
+| --- | --- | --- | --- |
+| Move, copy, duplicate a block | Drag the handle (⌥ to copy), ⌘D, ⌥⇧↑/↓, the handle's menu | `notes_update` with the blocks reordered | By design: an app rewrites the text; there's no "move" tool |
+| Columns | Drop a block at another's side; / → Two columns | `blocks` `columns`, or `:::columns` in Markdown | `notes_get` `structure.columns` |
+| Block id and live embed | Handle → Copy Embed Link; / → Embed a block… (adds the id in the other note) | `blocks` with `anchor`; `blocks` `embed`; `notes_outline` lists ids | Editing the embed edits the source note (person); an app edits the source note itself |
+| Math | `$x^2$` and a space; `$$` and Return; / → Math | `blocks` `math`, or `$…$` / `$$` in Markdown | `structure.math` |
+| Code with a language | ``` and a language; the language menu | `blocks` `code` with `language` | Highlighting, line numbers and Copy are the editor's |
+| Typed columns, sort, filter, CSV | The table bar: Columns, Sort, Filter, CSV | `blocks` `table` (`columns` types, `filter`); sorted rows in `rows`; CSV by writing rows | `structure.tables` has columns, types, rows, view and filter |
+| List, board, calendar views | The table bar's view buttons; / → Board, / → Calendar | `blocks` `table` with `view` | Dragging a card or day writes the cell; an app writes the cell |
+| @-mention a tab, folder or note | Type @ and choose | `blocks` `mention`, or `[@Title](lima-tab:ID)` | Ids from `tabs_list`, `folders_list`, `notes_list`; only the person's click opens a tab |
+| Go to a note (⌘P) | ⌘P, type a few letters | `notes_search`, `notes_list` | — |
+| Outline | Outline pane (⌃⌘O) | `notes_outline`, `structure.outline` | — |
+| Backlinks | Outline pane → Backlinks; Linked from | `notes_backlinks` (links, embeds, mentions, with context) | — |
+| Revision diff | Version History… | `notes_revisions` (with `revision`: numbered changes) | Same changes (NoteRevisions.swift) |
+| Restore one paragraph | Version History → Restore Paragraph / Remove | `notes_restore_paragraph` | One undoable edit either way |
+| Focus Mode, typewriter, status line | ⇧⌘F; the line under the note | — | By design: how the editor looks, nothing in the note |
+| Template with questions | From Template…, / → a template; asked in a sheet | `notes_templates`, `notes_create` `template` + `variables` | Same syntax (note-templates.sys.mjs, NoteTemplates.swift) |
+| Task with a due date | / → Due date…, the date chip, `📅 2026-12-12` | `blocks` `task` with `due`/`time`; `notes_tasks` | — |
+| Today's due list | Today → Due (Done ticks it) | `notes_tasks` with `due_before` | — |
+| Send a task to Reminders | The date chip → Send to Reminders | — | By design: Reminders is the user's Mac; MCP never sends reminders (no control outside notes) |
+| Script blocks (S15) | Code blocks | Read and written as code blocks | Text either way |
+
 ## Canvases
 
 | AI action (MCP) | Human path | Clicks | Gap before round 7 → now |
