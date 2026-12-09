@@ -194,7 +194,9 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 
 def notes_over_mcp(lima, root):
-    turn_on_from_settings(lima)
+    # "Let AI apps use Lima" (the older connections above already turned it on).
+    if bridge(lima, "mcp.external") is not True:
+        turn_on_from_settings(lima)
     sock = Socket(str(root / "runtime/run/runtime.sock"))
     try:
         assert sock.send("host.identify", origin="mcp", client=APP)["result"]["connection"] == APP

@@ -29,6 +29,7 @@ CLASSIC_LOSES = {
     "canonical-text.md": "the line breaks inside a quote (two lines became two quotes)",
     "captures.md": "the line breaks inside a quote",
     "legacy.md": "web image addresses ([image: …]), non-web link addresses, code languages and quote line breaks",
+    "canonical-round8.md": "mentions' addresses (they become @Title), display math and embeds as text, and the line between a typed table and its types",
 }
 META = ""
 ENTER = ""

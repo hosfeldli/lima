@@ -145,8 +145,9 @@ def versions_and_drafts(session, failures, results):
       [...document.querySelectorAll(".fmt-menu-item")].find(item => item.textContent.includes("Version History")).click();
       for (let i = 0; i < 40 && !document.querySelector(".version-entry"); i++) await wait(100);
       const entries = document.querySelectorAll(".version-entry").length;
-      for (let i = 0; i < 40 && !document.querySelector(".diff-removed, .diff-added"); i++) await wait(100);
-      const diff = !!document.querySelector(".diff-removed");
+      // Paragraph by paragraph, the changed words marked (note-panels.js).
+      for (let i = 0; i < 40 && !document.querySelector(".revision-change"); i++) await wait(100);
+      const diff = !!document.querySelector(".revision-change del, .revision-change.removed, .revision-change.changed");
       [...document.querySelectorAll(".note-sheet button")].find(button => button.textContent === "Restore This Version").click();
       for (let i = 0; i < 40 && page.limaNoteEditor.markdown().trim() !== "My own words"; i++) await wait(100);
       return { entries, diff, markdown: page.limaNoteEditor.markdown() };

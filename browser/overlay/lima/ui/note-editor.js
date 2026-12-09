@@ -872,7 +872,6 @@ export async function renderStructured(app, note, shared) {
         if (!dirty) editedTitle = false;
         if (!editedTitle && document.activeElement !== title) title.value = note.title === "Untitled" ? "" : note.title;
         status.textContent = dirty ? "Saving…" : "Saved";
-        wordCounter?.();
         setPage(note.title, "note");
       } catch (error) {
         const crossed = /changed \(expected revision/.test(errorText(error));
@@ -2003,15 +2002,16 @@ export async function renderStructured(app, note, shared) {
   const words = el("p", { class: "note-footer", id: "note-word-count", "aria-live": "off" });
   let countedDoc = null;
   let countedTotal = 0;
-  const paintWords = () => {
+  const paintWords = (recount = true) => {
     const { doc, selection } = view.state;
-    if (doc !== countedDoc) { countedDoc = doc; countedTotal = countWords(doc.textBetween(0, doc.content.size, "\n", leafWords)); }
-    const picked = selection.empty ? 0 : countWords(doc.textBetween(selection.from, selection.to, "\n", leafWords));
+    if (recount && doc !== countedDoc) { countedDoc = doc; countedTotal = countWords(doc.textBetween(0, doc.content.size, "\n", leafWords)); }
+    const picked = selection.empty || !recount ? 0 : countWords(doc.textBetween(selection.from, selection.to, "\n", leafWords));
     // The status line: words, about how long it takes to read, when it was last edited.
     words.textContent = statusText({ words: countedTotal, picked, modifiedAt: dirty ? Date.now() : note.modifiedAt, saving: dirty && status.textContent === "Saving…" });
   };
   // "Edited 2m ago" moves on while the note sits open.
-  const statusClock = setInterval(() => { if (document.visibilityState === "visible") paintWords(); }, 30_000);
+  // Only the time: counting a long note waits for a pause in typing (below).
+  const statusClock = setInterval(() => { if (document.visibilityState === "visible" && countedDoc) paintWords(false); }, 30_000);
   // Counting a long note waits for a quiet moment, so it never slows typing.
   const countWordsSoon = debounce(() => (globalThis.requestIdleCallback ?? setTimeout)(paintWords, { timeout: 1000 }), 400);
   wordCounter = countWordsSoon;

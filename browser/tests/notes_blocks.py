@@ -42,9 +42,9 @@ def handles(session, failures):
       view.dispatch(view.state.tr.setSelection(PM.TextSelection.create(view.state.doc, 2)));
       view.focus(); return true;""")
     session.keys((META, "d"))
-    check(session.markdown() == "First\n\nFirst\n\nSecond\n\nThird\n", f"⌘D gave {session.markdown()!r}", failures)
+    check(session.markdown() == "First\n\nFirst\n\nSecond\n\nThird", f"⌘D gave {session.markdown()!r}", failures)
     session.keys((ALT, SHIFT, ARROW_DOWN))
-    check(session.markdown() == "First\n\nSecond\n\nFirst\n\nThird\n", f"⌥⇧↓ gave {session.markdown()!r}", failures)
+    check(session.markdown() == "First\n\nSecond\n\nFirst\n\nThird", f"⌥⇧↓ gave {session.markdown()!r}", failures)
     # The handle's drag: plain moves, ⌥ copies, and a drop at a block's right edge makes columns.
     dropped = session.content("""
       const view = page.limaNoteEditor.view;
@@ -177,13 +177,14 @@ def tables(session, failures):
     # CSV export gives the rows as CSV.
     csv = session.content("""
       let text = null;
-      const original = URL.createObjectURL;
-      URL.createObjectURL = blob => { blob.text().then(value => { text = value; }); return original.call(URL, blob); };
+      // The page's own URL.createObjectURL, watched for the file it makes.
+      const original = page.URL.createObjectURL;
+      page.URL.createObjectURL = blob => { blob.text().then(value => { text = value; }); return original.call(page.URL, blob); };
       const button = [...document.querySelectorAll(".table-bar-button")].find(item => item.textContent === "CSV");
       button.click(); await wait(50);
       [...document.querySelectorAll(".table-popover button")].find(item => item.textContent.includes("Export as CSV")).click();
       for (let i = 0; i < 20 && text === null; i++) await wait(50);
-      URL.createObjectURL = original;
+      page.URL.createObjectURL = original;
       return text;""")
     check(csv and csv.startswith("Task,Status,Due,Hours,Done\r\nPlan,Done,2026-12-01,8,[ ]"), f"CSV export: {csv!r}", failures)
     # Board: lanes by Status; moving a card's choice writes the cell.

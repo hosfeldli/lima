@@ -398,7 +398,8 @@ export function dueDatesPlugin(PM, { onChip }) {
   };
   return new PM.Plugin({
     key,
-    state: { init: (_, state) => build(state), apply: (tr, set, _old, state) => (tr.docChanged || tr.selectionSet ? build(state) : set) },
+    // Moving the cursor only matters when a date's text could show.
+    state: { init: (_, state) => build(state), apply: (tr, set, _old, state) => (tr.docChanged || (tr.selectionSet && set !== PM.DecorationSet.empty && set.find().length) ? build(state) : set) },
     props: { decorations: state => key.getState(state) },
   });
 }
