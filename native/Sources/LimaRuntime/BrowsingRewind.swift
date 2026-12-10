@@ -532,17 +532,16 @@ extension Runtime {
 }
 
 extension Runtime {
-    /// A live value in a note: one GET to an https address you wrote in the
-    /// note and confirmed, without cookies; a number read from its JSON.
+    /// A live value in a note: one GET to a public https address you wrote
+    /// in the note and confirmed, without cookies; a number read from its JSON.
     func registerLiveValues() {
         register("notes.liveValue") { params, context in
             guard context.origin == .browser else { throw BridgeError(.notAuthorized, "only you refresh a live value") }
             guard let url = URL(string: try params.string("url")), url.scheme == "https", url.host != nil, url.user == nil else { throw BridgeError(.badRequest, "Live values come from https addresses.") }
-            var request = URLRequest(url: url, timeoutInterval: 10)
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            request.httpShouldHandleCookies = false
-            let session = URLSession(configuration: .ephemeral)
-            let (data, response) = try await session.data(for: request)
+            // The same guarded fetch as link previews, with nothing local:
+            // neither the address nor a redirect may reach this Mac or its
+            // network (a note an app wrote could hold the address).
+            let (data, response) = try await LinkPreviews.shared.fetchData(url, limit: 1_000_001, local: false)
             guard (response as? HTTPURLResponse)?.statusCode == 200, data.count <= 1_000_000 else { throw BridgeError(.badRequest, "That address didn't return data.") }
             var value: Any = try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
             let path = (params.optionalString("path") ?? "").replacingOccurrences(of: "[", with: ".").replacingOccurrences(of: "]", with: "")

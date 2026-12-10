@@ -107,3 +107,16 @@ private final class LocalServer: @unchecked Sendable {
         #expect(followed == nil, "\(target)")
     }
 }
+
+@Test(.timeLimit(.minutes(1))) func aNotesLiveValueNeverReachesThisMac() async throws {
+    let server = LocalServer()
+    defer { server.stop() }
+    let (runtime, dir) = try await openRuntime()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let you = CallContext(client: nil, origin: .browser)
+    for address in ["https://127.0.0.1:\(server.port)/price.json", "https://localhost:\(server.port)/price.json", "https://192.168.1.1/price.json"] {
+        let answer = await runtime.handle(BridgeRequest(id: "v", method: "notes.liveValue", params: .object(["url": .string(address)])), context: you)
+        #expect(answer.error != nil, "\(address) should be refused")
+    }
+    #expect(server.hits == 0)
+}
