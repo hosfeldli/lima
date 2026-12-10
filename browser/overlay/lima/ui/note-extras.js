@@ -12,7 +12,7 @@ import { CalcGraph } from "./calc-graph.sys.mjs";
 
 export const LANGUAGES = [["", "Plain text"], ["js", "JavaScript"], ["ts", "TypeScript"], ["py", "Python"], ["swift", "Swift"], ["sh", "Shell"],
   ["json", "JSON"], ["html", "HTML"], ["css", "CSS"], ["sql", "SQL"], ["go", "Go"], ["rust", "Rust"], ["java", "Java"], ["c", "C"],
-  ["cpp", "C++"], ["rb", "Ruby"], ["yaml", "YAML"], ["md", "Markdown"]];
+  ["cpp", "C++"], ["rb", "Ruby"], ["yaml", "YAML"], ["md", "Markdown"], ["lima-script", "Lima Script"]];
 const ALIASES = { javascript: "js", typescript: "ts", python: "py", bash: "sh", zsh: "sh", shell: "sh", yml: "yaml", ruby: "rb", "c++": "cpp", markdown: "md", golang: "go", rs: "rust" };
 export const languageOf = value => ALIASES[String(value ?? "").toLowerCase()] ?? String(value ?? "").toLowerCase();
 
@@ -25,6 +25,8 @@ const HASH_COMMENTS = new Set(["py", "sh", "rb", "yaml"]);
 /** Highlighting tokens for `text`: [{ from, to, kind }]. Small and
  * forgiving rather than exact: comments, strings, numbers and keywords. */
 export function codeTokens(text, language) {
+  // A note script is JavaScript, with Lima's own API marked.
+  if (languageOf(language) === "lima-script") return scriptTokens(text);
   const lang = languageOf(language);
   if (!lang || text.length > 50_000 || lang === "md") return [];
   const comment = HASH_COMMENTS.has(lang) ? "#[^\\n]*" : lang === "html" ? "<!--[^]*?-->" : lang === "sql" ? "--[^\\n]*" : "\\/\\/[^\\n]*|\\/\\*[^]*?\\*\\/";
@@ -38,7 +40,25 @@ export function codeTokens(text, language) {
   return out;
 }
 
-export function codeView(PM) {
+/** A note script's tokens: JavaScript's, plus `lima.…` calls. */
+function scriptTokens(text) {
+  const tokens = codeTokens(text, "js");
+  if (text.length > 50_000) return tokens;
+  const covered = (from, to) => tokens.some(token => token.from < to && from < token.to);
+  for (const match of text.matchAll(/\blima(?:\.[A-Za-z]+)+/g)) {
+    if (!covered(match.index + 4, match.index + match[0].length)) tokens.push({ from: match.index, to: match.index + match[0].length, kind: "api" });
+  }
+  return tokens.filter(token => token.kind === "api" || !tokens.some(api => api.kind === "api" && api.from <= token.from && token.to <= api.to)).sort((a, b) => a.from - b.from);
+}
+
+/** Node views for code blocks: a note script (```lima-script) gets its own
+ * (note-scripts.js), passed in as `scriptView`. */
+export function codeView(PM, scriptView = null) {
+  const plain = plainCodeView(PM);
+  return (node, view, getPos) => scriptView && languageOf(node.attrs.language) === "lima-script" ? scriptView(node, view, getPos) : plain(node, view, getPos);
+}
+
+function plainCodeView(PM) {
   return (node, view, getPos) => {
     let current = node;
     const select = el("select", { class: "code-language", "aria-label": "Language" });
@@ -74,7 +94,7 @@ export function codeView(PM) {
     return {
       dom, contentDOM: code,
       update(next) {
-        if (next.type !== current.type) return false;
+        if (next.type !== current.type || languageOf(next.attrs.language) === "lima-script") return false;
         if (languageOf(next.attrs.language) !== select.value) fill(languageOf(next.attrs.language));
         current = next;
         number(next.textContent);
@@ -211,8 +231,11 @@ export function foldPlugin(PM) {
 
 // MARK: Table formulas
 
+/** The error a script function throws while its result is on its way. */
+export const PENDING = "Working…";
+
 /** Cells that start with = show their result, except while you edit them. */
-function formulaPlugin(PM, scope) {
+function formulaPlugin(PM, scope, functions) {
   // One calculation graph per table (by its place in the note), kept between
   // edits so changing a cell recalculates only the cells that use it.
   const graphs = new Map();
@@ -238,14 +261,16 @@ function formulaPlugin(PM, scope) {
           });
           let result;
           if (!graphs.has(tableIndex)) graphs.set(tableIndex, new CalcGraph());
-          try { result = evaluateTable(rows, scope(), graphs.get(tableIndex)); } catch { return false; }
+          try { result = evaluateTable(rows, scope(), graphs.get(tableIndex), functions?.() ?? null); } catch { return false; }
           const { from, to } = state.selection;
           for (const { r, c, cell, pos } of cells) {
             if (!/^\s*=/.test(cell.textContent)) continue;
             const value = result.values[r][c];
             const error = result.errors[r][c];
-            const shown = Number.isFinite(value) ? formatValue(value) : "?";
-            decorations.push(PM.Decoration.node(pos, pos + cell.nodeSize, { class: `formula-cell${error ? " formula-error" : ""}`,
+            // A note script's function still working shows a placeholder.
+            const working = error === PENDING;
+            const shown = Number.isFinite(value) ? formatValue(value) : working ? "…" : "?";
+            decorations.push(PM.Decoration.node(pos, pos + cell.nodeSize, { class: `formula-cell${working ? " formula-pending" : error ? " formula-error" : ""}`,
               title: error ? `${error} in “${cell.textContent.trim()}”` : cell.textContent.trim(), "data-value": Number.isFinite(value) ? String(value) : "" }));
             const editing = from >= pos && to <= pos + cell.nodeSize;
             if (editing || !cell.content.size) continue;
@@ -344,12 +369,12 @@ export function moveBlock(PM, direction) {
 // MARK: The set
 
 /** Everything above, for the editor: plugins, node views, and the handle. */
-export function editorExtras(PM, { scope, titles }) {
+export function editorExtras(PM, { scope, titles, functions = null, scriptView = null }) {
   const fold = foldPlugin(PM);
   const missing = missingLinksPlugin(PM, titles);
   return {
-    plugins: [highlightPlugin(PM), progressPlugin(PM), fold.plugin, formulaPlugin(PM, scope), missing.plugin],
-    nodeViews: { code_block: codeView(PM) },
+    plugins: [highlightPlugin(PM), progressPlugin(PM), fold.plugin, formulaPlugin(PM, scope, functions), missing.plugin],
+    nodeViews: { code_block: codeView(PM, scriptView) },
     fold,
     refreshLinks: missing.refresh,
   };

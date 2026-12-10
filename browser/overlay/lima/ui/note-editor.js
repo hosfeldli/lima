@@ -18,6 +18,7 @@ import { askTemplate, noteOpened, openSwitcher, revisionsPanel, sidePane, status
 import { blockAnchors, newBlockId } from "./note-nodes.sys.mjs";
 import { taskDue, tasksIn } from "./note-tasks.sys.mjs";
 import { fuzzyMatch } from "./fuzzy.sys.mjs";
+import { noteScripts } from "./note-scripts.js";
 
 export const EDITOR_PREF = "notesEditor";
 /** "classic" is the only value that keeps the old editor; anything else,
@@ -517,7 +518,13 @@ export async function renderStructured(app, note, shared) {
   const afterHooks = [];
   // Note titles, for links to notes that don't exist.
   let knownTitles = null;
-  const extras = editorExtras(PM, { scope: () => viewRef ? noteScope(viewRef.dom) : {}, titles: () => knownTitles });
+  // Note scripts (note-scripts.js): script blocks, their permissions,
+  // formula functions for tables and the review card.
+  const scripts = noteScripts({ noteId: note.id, PM, schema, title: () => title.value.trim() || note.title, view: () => viewRef,
+    parse: markdown => openDocument(PM, markdown).doc, markdown: () => viewRef ? serializeNote(viewRef.state.doc) : note.markdown,
+    status: text => { status.textContent = text; } });
+  const extras = editorExtras(PM, { scope: () => viewRef ? noteScope(viewRef.dom) : {}, titles: () => knownTitles,
+    functions: () => scripts.functions(), scriptView: scripts.scriptView });
   const loadTitles = () => Promise.all([call("notes.list"), bridge.browser("noteFolders").catch(() => ({ folders: [] }))]).then(([list, tree]) => {
     // Titles, and "Folder/Title" for titles several notes share.
     knownTitles = new Set(noteLinkTargets(list, tree?.folders ?? []).flatMap(entry => [entry.title.toLowerCase(), entry.link.toLowerCase()]));
@@ -540,6 +547,8 @@ export async function renderStructured(app, note, shared) {
   });
   const TypedTableView = typedTableView(PM, { status: text => { status.textContent = text; } });
   const plugins = () => [
+    // First, so Tab and Return take a completion in a script before any keymap.
+    scripts.completionPlugin,
     inputRules(PM, schema, run),
     new PM.Plugin({ props: { handleTextInput(_view, from, _to, text) { typed = { from, text }; return false; } } }),
     PM.keymap({
@@ -582,7 +591,7 @@ export async function renderStructured(app, note, shared) {
       view.updateState(before.apply(tr));
       const trigger = typed;
       typed = null;
-      if (tr.docChanged) edited(tr, before);
+      if (tr.docChanged) { edited(tr, before); scripts.edited(tr, before); }
       afterTransaction(tr, trigger);
       if (timing && keyStamp !== null && tr.docChanged) {
         void view.dom.offsetHeight;
@@ -1310,6 +1319,9 @@ export async function renderStructured(app, note, shared) {
     { label: "Calendar", detail: "a table shown on a month", run: () => insertDatabase("calendar") },
     ...LIMA_DATA.map(item => ({ label: item.label, detail: item.detail, run: () => insertLimaData(item.source) })),
     ...TEMPLATES.map(template => ({ label: `${template.name} template`, detail: template.interactive ? "interactive" : "", run: () => insertTemplate(template) })),
+    ...scripts.slashItems(markdown => {
+      view.dispatch(view.state.tr.replaceSelection(new PM.Slice(openDocument(PM, markdown).doc.content, 0, 0)).scrollIntoView());
+    }),
   ];
   // Other words each item answers to when you type after the /.
   const SLASH_ALIASES = { Heading: "h1 title", Subheading: "h2", "Small heading": "h3", Checklist: "todo task checkbox",
@@ -1318,7 +1330,8 @@ export async function renderStructured(app, note, shared) {
     "Table of contents": "toc contents index", "Open tabs (Lima data)": "live data tabs", "History for a site…": "live data visits",
     "Notes matching…": "live saved search", "Tabs you closed today": "live rewind closed", "Tabs in a folder…": "live data folder", "Pie chart": "graph donut", "Line chart": "graph trend", "Table from CSV…": "import spreadsheet tsv",
     Math: "equation tex latex formula $$", "Inline math": "equation tex latex $", "Embed a block…": "transclude transclusion synced live ![[", "Mention…": "@ tab folder note",
-    "Due date…": "deadline remind reminder date", Board: "kanban database view status", Calendar: "database view dates month" };
+    "Due date…": "deadline remind reminder date", Board: "kanban database view status", Calendar: "database view dates month",
+    Script: "code javascript js function formula program automate sandbox library" };
   const SLASH_RECENT = "notesSlashRecent";
   const recentSlash = () => { try { const list = JSON.parse(prefs.get(SLASH_RECENT, "[]")); return Array.isArray(list) ? list : []; } catch { return []; } };
   function closePicker() {
@@ -2224,7 +2237,7 @@ export async function renderStructured(app, note, shared) {
   // Drag, ⌥-drag to copy, drop beside for columns, click for the block menu.
   const handleNode = blocks.handle(view);
   app.replaceChildren(el("div", { class: "page-wrap" },
-    trashedNotice(note, () => renderNote(app, note.id)) ?? "", archivedNotice, recoveredNotice,
+    trashedNotice(note, () => renderNote(app, note.id)) ?? "", archivedNotice, recoveredNotice, scripts.card,
     toolbar, findBar, sizeBar, picker,
     el("div", { class: "note-with-pane" },
       el("article", { class: "page-sheet" }, title, el("div", { class: "page-date", text: dateLine(note.createdAt) }), dailyNav(), el("div", { class: "note-meta" }, organization.node, tagsRow),
@@ -2257,6 +2270,7 @@ export async function renderStructured(app, note, shared) {
       view.updateState(stateFor(opened.doc));
       crdtLog.reloaded();
       recalc();
+      scripts.reloaded();
     }
   });
 
@@ -2336,9 +2350,13 @@ export async function renderStructured(app, note, shared) {
   void view.dom.offsetHeight;
   handle.openedMs = performance.now();
   // Round 8's pieces, for Lima's own tests (notes_blocks.py).
+  handle.scripts = scripts.test;
   handle.blocks = { insertMath, insertDatabase, embedForm, dueForCursor, pane, setFocus, restoreParagraph, words: () => words.textContent,
     anchor: pos => ensureAnchor(PM, view, pos) };
   window.limaNoteEditor = handle;
+  // Scripts that may run (yours, or ones you reviewed) start: onOpen, then
+  // the controls render() describes. Others wait behind the review card.
+  if (!note.secured) scripts.load().then(() => scripts.runAll("open")).catch(() => {});
   window.addEventListener("pagehide", () => {
     flush();
     // A locked note closes when you leave it.
@@ -2348,6 +2366,7 @@ export async function renderStructured(app, note, shared) {
     unsubscribe();
     stopSwitcher();
     stopMentions();
+    scripts.destroy();
     pane.destroy();
     clearInterval(statusClock);
     if (window.limaNoteEditor === handle) delete window.limaNoteEditor;
