@@ -98,6 +98,8 @@ public final class Runtime: @unchecked Sendable {
     lazy var shareInbox = ShareInbox(directory: ShareInbox.defaultDirectory(paths))
     /// Browsing Rewind's records and thumbnails.
     let browsingTimeline: BrowsingTimeline
+    /// Remember what you read (Recall.swift; off until you turn it on).
+    lazy var recall = RecallStore(store: store)
     public let startedAt = Date()
 
     private var handlers: [String: MethodHandler] = [:]
@@ -201,6 +203,7 @@ public final class Runtime: @unchecked Sendable {
         registerReportIssue()
         registerGoogleCLI()
         registerNoteBlocks()
+        registerRecall()
         await relockIfPINSet()
         await buildSearchIndex()
         await notes.onChange { [weak self] note, id in self?.noteChanged(note, id: id) }
