@@ -1,0 +1,14 @@
+{
+  "name": "lima-quickjs-vendor",
+  "private": true,
+  "description": "Pinned sources for browser/overlay/lima/ui/vendor/quickjs.js (QuickJS compiled to WebAssembly, the sandbox for note scripts). Rebuild with browser/scripts/vendor_quickjs.sh.",
+  "license": "MIT",
+  "dependencies": {
+    "@jitl/quickjs-ffi-types": "0.32.0",
+    "@jitl/quickjs-singlefile-browser-release-sync": "0.32.0",
+    "quickjs-emscripten-core": "0.32.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}
