@@ -337,12 +337,12 @@ actor RecallStore {
     }
 
     func configure(_ next: RecallSettings) async throws -> RecallSettings {
-        _ = try await loadSettings()
+        let before = Set(try await loadSettings().excludedSites)
         settings = next.cleaned()
         try await store.setMeta(Self.settingsKey, String(decoding: try JSONEncoder().encode(settings), as: UTF8.self))
         if !settings.images { queue.removeAll() }
         // Sites you exclude now are forgotten now.
-        for site in settings.excludedSites { try await forget(site: site) }
+        for site in settings.excludedSites where !before.contains(site) { try await forget(site: site) }
         try await prune(force: true)
         return settings
     }
@@ -588,6 +588,7 @@ actor RecallStore {
     /// merged by reciprocal rank fusion; read between `since` and `until`
     /// (ms) when given.
     func search(_ query: String, since: Double? = nil, until: Double? = nil, limit: Int = 12) async throws -> [RecallHit] {
+        try await prune(force: false)
         try await ensureLoaded()
         let words = RecallText.queryWords(query)
         let inRange: @Sendable (RecallPage) -> Bool = { page in
@@ -758,6 +759,9 @@ extension Runtime {
     func registerRecall() {
         let owner = Self.recallOwner
         let recall = self.recall
+        // What's past the days you chose goes as the runtime starts, even
+        // with every switch off.
+        Task.detached(priority: .utility) { try? await recall.prune(force: true) }
         register("recall.configure") { params, context in
             try owner(context)
             guard let raw = params?["settings"] else { return try JSONValue.from(try await recall.loadSettings()) }
