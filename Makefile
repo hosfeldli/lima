@@ -62,6 +62,7 @@ ui-test: browser
 	python3 browser/tests/learning.py build/Lima.app
 	python3 browser/tests/mcp_presets_live.py build/Lima.app
 	python3 browser/tests/zen_adapter.py build/Lima.app
+	python3 browser/tests/security_review.py build/Lima.app
 	python3 browser/tests/cleanup_actions.py build/Lima.app
 	python3 browser/tests/cleanup_panel.py build/Lima.app
 	python3 browser/tests/live_tabs.py build/Lima.app
