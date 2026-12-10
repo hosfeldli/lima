@@ -26,6 +26,19 @@ Drag any button in the utility bar, at the top of the sidebar or in the toolbar 
 ### The music player
 When a tab, Spotify or Music plays, a small player sits above the utility bar, and little notes rise a short way from its icon, on battery too. Until Lima hears the music they follow the song's tempo, in step with where the song is (Spotify included, the moment it plays). A slim row in the player asks **Follow the real beat?**: click **Allow**, and macOS asks once for **System Audio Recording**, naming Lima. (Click × to keep the tempo; the row doesn't come back.) If macOS says no, or you closed its prompt, the row says **Allow Lima in macOS** with **Settings**: turn on Lima under **System Audio Recording Only** in Privacy & Security → Screen & System Audio Recording, then come back to Lima (choose **Quit & Reopen** if macOS offers it). Lima then listens to how loud your Mac's sound is (from any app or tab, YouTube and Spotify included) and the notes land on the beats as you hear them. They change with the song: few and slow in a quiet part, climbing during a build-up, bursting with the icon jumping on a drop, resting in a break. Nothing is recorded or kept; listening runs only while the player shows and something plays, and it follows your sound to AirPods or a display's speakers and through sleep. Turn it on or off with **Notes follow the beat you hear** in the sound button's popover. Without it, a song file in a tab is read ahead of time, and anything else follows the song's tempo (**Following the tempo**). Clicking the player's buttons, Spotify DJ included, leaves you in Lima where you were.
 
+### The Lima Menu
+The button with Lima's mark at the top right of the toolbar opens the **Lima Menu**, where Zen had a ⋯ menu. It's grouped the same way every time:
+
+- **New**: New Tab, New Window, New Private Window, New Mini Lima and **New Tab in Container** (your containers, and New Container…).
+- **Lima**: Lima Search, Notebook, Browsing Rewind, Clean Up Tabs… and Clear All Tabs.
+- **Library**: Bookmarks and History (each with your recent pages), Downloads, Passwords, and Extensions and Themes.
+- **This page**: Find in Page…, Translate Page, a **Zoom** row (−, the zoom, + and full screen; the menu stays open while you zoom), Print…, Save Page As… and Inspect Page.
+- **Lima itself**: More Tools (Task Manager, Web Developer Tools, Browser Console, Responsive Design Mode, Page Source), Settings…, Help (Lima Help, Welcome Tour, Report Issue…, Troubleshooting Information, About Lima) and Quit Lima.
+
+Each item shows its shortcut and does what that shortcut does, so Find in Page opens the find pill and Downloads opens Lima's Downloads panel. Use the arrow keys, Return and Escape as in any menu; with the toolbar in reach of the keyboard, Return or Space on the button opens it. In a private window, items that keep things (Notebook, Rewind, Clean Up, Mini Lima, containers) are left out. While Lima is locked or Censor Mode is on, the menu stays shut.
+
+Some of Firefox's items are gone from it: Sign In for Firefox's sync (Lima syncs in Settings → Sync), New Blank Window (⇧⌘N still opens one), Customize Toolbar (drag buttons where you want them, or right-click the toolbar), and Mozilla's help pages (the menu bar's Help menu keeps them).
+
 ## Five shortcuts worth learning
 | Shortcut | What it does |
 | --- | --- |
