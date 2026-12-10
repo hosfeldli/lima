@@ -197,6 +197,9 @@ private struct TopicEmbedder: RecallEmbedder {
         #expect(piece.hasPrefix("One sentence"))
     }
     #expect(RecallText.queryWords("that article about Postgres vacuum") == ["postgres", "vacuum"])
+    // The passage is the sentence with the word, on its own line.
+    #expect(RecallText.passage("It blocks writes until it finishes.\nThe visibility map lets VACUUM skip pages. More here.", words: ["visibility"])
+            == "The visibility map lets VACUUM skip pages. More here.")
     #expect(RecallText.normalize("https://Example.com/a?b=1#c") == "https://example.com/a?b=1")
     #expect(RecallText.normalize("file:///etc/passwd") == nil)
     #expect(RecallText.normalize("https://user:pw@example.com/") == nil)

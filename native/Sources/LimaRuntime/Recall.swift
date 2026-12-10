@@ -16,7 +16,7 @@ import SQLite3
 /// browser refuses those before anything is sent). See
 /// docs/architecture/recall.md.
 ///
-/// - Pages (`recallPages`): the readable text (16,000 characters at most),
+/// - Pages (`recallPages`): the readable text (32,000 characters at most),
 ///   up to 12 passages with a sealed meaning vector each (int8), the times
 ///   you read it, and the text found in its pictures.
 /// - Fingerprints (`recallPrints`): a short hash and the first words of each
@@ -133,7 +133,7 @@ struct RecallHit: Codable, Equatable, Sendable {
 
 /// Pure text helpers, tested on their own.
 enum RecallText {
-    static let maximumText = 16_000
+    static let maximumText = 32_000
     static let chunkLength = 600
     static let maximumChunks = 12
     /// Words that say what you're looking for, not what it was about.
@@ -222,13 +222,17 @@ enum RecallText {
             if hit.location != NSNotFound { break }
         }
         let anchor = hit.location == NSNotFound ? 0 : hit.location
-        let before = string.range(of: ". ", options: .backwards, range: NSRange(location: 0, length: anchor))
-        var start = before.location == NSNotFound ? 0 : before.location + 2
+        // The start of its sentence: after the last ". " or line break before it.
+        let head = NSRange(location: 0, length: anchor)
+        let sentence = string.range(of: ". ", options: .backwards, range: head)
+        let line = string.range(of: "\n", options: .backwards, range: head)
+        var start = max(sentence.location == NSNotFound ? 0 : sentence.location + 2, line.location == NSNotFound ? 0 : line.location + 1)
         if anchor - start > 100 { start = anchor - 40 }
-        let length = min(140, string.length - start)
-        let raw = string.substring(with: NSRange(location: start, length: max(0, length)))
-        let line = raw.split(separator: "\n").first(where: { $0.trimmingCharacters(in: .whitespaces).count > 0 }).map(String.init) ?? raw
-        return line.trimmingCharacters(in: .whitespacesAndNewlines)
+        // To the end of its line, at most 140 characters.
+        let tail = NSRange(location: start, length: string.length - start)
+        let end = string.range(of: "\n", range: tail)
+        let length = min(140, (end.location == NSNotFound ? string.length : end.location) - start)
+        return string.substring(with: NSRange(location: start, length: max(0, length))).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 
@@ -433,6 +437,8 @@ actor RecallStore {
             "settings": try JSONValue.from(settings),
             "pages": .number(Double(pages.count)),
             "images": .number(Double(pages.reduce(0) { $0 + $1.images.count })),
+            // Passages with a meaning vector (none when the Mac has no models).
+            "passages": .number(Double(pages.reduce(0) { $0 + $1.chunks.filter { $0.vector != nil }.count })),
             "prints": .number(Double(try await store.count(collection: Self.printsCollection))),
             "pasts": .number(Double(try await store.count(collection: Self.pastsCollection))),
             "queued": .number(Double(queue.count)),
