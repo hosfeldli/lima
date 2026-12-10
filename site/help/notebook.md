@@ -48,7 +48,7 @@ Lima 6 brings a new note editor with Markdown shortcuts as you type (`#` for a h
 
 It's on for everyone, and your notes keep exactly the same format. For one release you can still switch back under Settings → Notes → **Advanced** → **Use the classic editor**.
 
-Type `[[` to link another note; when several notes share a title, each shows its folder and the link names it (`[[Work/Plan]]`) so it opens the one you chose; notes that link here are listed under **Linked from** at the bottom. **⌥⌘F** finds and replaces within a note, and the outline button lists its headings. **Open Today's Note** in Lima Search opens a daily note from a template you can edit in Notes settings.
+Type `[[` to link another note; when several notes share a title, each shows its folder and the link names it (`[[Work/Plan]]`) so it opens the one you chose; notes that link here are listed under **Linked from** at the bottom. **⌘F** finds in a note with Lima's find pill and **⌥⌘F** opens it with a Replace row: **Replace** changes the current match and **All** changes every match as one change, so one ⌘Z brings them all back (with **.\***, `$1` puts back what a group matched), and the outline button lists its headings. **Open Today's Note** in Lima Search opens a daily note from a template you can edit in Notes settings.
 
 ## Writing tools
 - **Code blocks** have a language menu, a **Copy** button and quiet highlighting.

@@ -10,6 +10,7 @@ import { countWords, embedURL, noteOutline, openableHref, parseNote, pastedMarkd
 import { csvToTable, fillTemplate, noteLinkChoices, noteLinks, noteLinkTargets, rankItems, rememberItem, TEMPLATES } from "./notebook.sys.mjs";
 import { editorExtras, moveBlock, openLinksAsGroup } from "./note-extras.js";
 import { changedRange, keepUntouched, NoteCRDT, toBase64 } from "./note-crdt.sys.mjs";
+import { noteFindPlugin } from "./note-find.js";
 import { blockTools, ensureAnchor } from "./note-blocks.js";
 import { csvTable, typedCellsPlugin, typedTableView } from "./note-table.js";
 import { dueDatesPlugin, duePopover, mathInputRules, mathOnEnter, mathViews, mentionChoices, mentionView, refreshMentions, transclusionView } from "./note-live.js";
@@ -350,46 +351,6 @@ function nodeViews(PM, schema, { attachments, recalc, onBlockError }) {
   };
 }
 
-// MARK: Find in note
-
-function findPlugin(PM) {
-  const key = new PM.PluginKey("lima-find");
-  const empty = { query: "", matches: [], index: -1, deco: PM.DecorationSet.empty, stale: false };
-  const search = (doc, query, index) => {
-    if (!query) return empty;
-    const needle = query.toLowerCase();
-    const matches = [];
-    doc.descendants((node, pos) => {
-      if (matches.length >= 2000) return false;
-      if (!node.isTextblock) return true;
-      // One character per position: leaves (values, images) are one character.
-      const text = node.textBetween(0, node.content.size, undefined, "￼").toLowerCase();
-      for (let at = text.indexOf(needle); at !== -1 && matches.length < 2000; at = text.indexOf(needle, at + needle.length)) {
-        matches.push({ from: pos + 1 + at, to: pos + 1 + at + needle.length });
-      }
-      return false;
-    });
-    const current = matches.length ? Math.max(0, Math.min(index, matches.length - 1)) : -1;
-    const deco = PM.DecorationSet.create(doc, matches.map((match, i) =>
-      PM.Decoration.inline(match.from, match.to, { class: i === current ? "note-find-match current" : "note-find-match" })));
-    return { query, matches, index: current, deco, stale: false };
-  };
-  const plugin = new PM.Plugin({
-    key,
-    state: {
-      init: () => empty,
-      apply(tr, value, _old, state) {
-        const meta = tr.getMeta(key);
-        if (meta) return search(state.doc, meta.query ?? value.query, meta.index ?? value.index);
-        if (!tr.docChanged || !value.query) return value;
-        return { ...value, deco: value.deco.map(tr.mapping, tr.doc), stale: true };
-      },
-    },
-    props: { decorations: state => key.getState(state).deco },
-  });
-  return { plugin, key };
-}
-
 // MARK: Commands
 
 function commands(PM, schema) {
@@ -564,7 +525,7 @@ export async function renderStructured(app, note, shared) {
   }).catch(() => {});
   loadTitles();
   const loadTitlesSoon = debounce(loadTitles, 400);
-  const find = findPlugin(PM);
+  const find = noteFindPlugin(PM);
   let typed = null;
   let timing = null;
   let keyStamp = null;
@@ -1229,8 +1190,8 @@ export async function renderStructured(app, note, shared) {
     "-",
     { label: "Undo", hint: "⌘Z", run: exec(PM.undo) },
     { label: "Redo", hint: "⇧⌘Z", run: exec(PM.redo) },
-    { label: "Find in note", hint: "⌘F", run: openFind, keepFocus: true },
-    { label: "Find and replace", hint: "⌥⌘F", run: openReplace, keepFocus: true },
+    { label: "Find in note", hint: "⌘F", run: () => openPill(false), keepFocus: true },
+    { label: "Find and replace", hint: "⌥⌘F", run: () => openPill(true), keepFocus: true },
     { label: sourceMode ? "Back to the page" : "Markdown source", hint: "⌘/", run: toggleSource, keepFocus: true },
     { label: focusOn ? "Leave Focus Mode" : "Focus Mode", hint: "⇧⌘F", run: () => setFocus(!focusOn) },
     { label: "Go to Note…", hint: "⌘P", icon: "search", run: () => openSwitcher({ currentId: note.id }), keepFocus: true },
@@ -1955,6 +1916,11 @@ export async function renderStructured(app, note, shared) {
     findCount.textContent = "";
     view.focus();
   }
+  /* ⌘F and ⌥⌘F open Lima's find pill over the note (LimaFind, with
+   * note-find.js's provider); the bar above is kept for when it can't. */
+  function openPill(replace) {
+    bridge.browser("findPill", { replace }).catch(() => (replace ? openReplace() : openFind()));
+  }
   findInput.addEventListener("input", debounce(() => searchFor(findInput.value, 0), 120));
   findInput.addEventListener("keydown", event => {
     if (event.isComposing || event.keyCode === 229) return;
@@ -2317,11 +2283,11 @@ export async function renderStructured(app, note, shared) {
     if (!(event.metaKey || event.ctrlKey) || event.isComposing) return;
     // ⌥⌘F: Find and Replace (event.code: ⌥ changes the character typed).
     if (event.altKey) {
-      if (event.code === "KeyF" && !event.shiftKey) { event.preventDefault(); openReplace(); }
+      if (event.code === "KeyF" && !event.shiftKey) { event.preventDefault(); openPill(true); }
       return;
     }
     const key = event.key.toLowerCase();
-    if (key === "f" && !event.shiftKey) { event.preventDefault(); openFind(); }
+    if (key === "f" && !event.shiftKey) { event.preventDefault(); openPill(false); }
     else if (key === "g" && !findBar.hidden) { event.preventDefault(); stepFind(event.shiftKey ? -1 : 1); }
     else if (key === "/" && !event.shiftKey) { event.preventDefault(); toggleSource(); }
     else if (key === "s" && !event.shiftKey) { event.preventDefault(); flush(); }
@@ -2353,6 +2319,8 @@ export async function renderStructured(app, note, shared) {
       view.dispatch(view.state.tr.insert(view.state.doc.content.size, blocks));
     },
     find: query => searchFor(query, 0),
+    /** For Lima's find pill (LimaFindChild). */
+    findProvider: find.provider(view),
     flush: () => { save.flush(true); return saving; },
     /** A fresh save of the document, without keeping untouched blocks as written. */
     canonicalMarkdown: () => serializeNote(view.state.doc),

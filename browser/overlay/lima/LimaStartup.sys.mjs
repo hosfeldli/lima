@@ -153,6 +153,8 @@ export const LimaStartup = {
         messageManagerGroups: ["browsers"],
         safeForUntrustedWebProcess: true,
       });
+      // Find (⌘F): Lima's find pill asks each frame (LimaFind).
+      ChromeUtils.importESModule("resource://lima/LimaFind.sys.mjs").LimaFind.register();
       ChromeUtils.registerWindowActor("Lima", {
         parent: { esModuleURI: "resource://lima/actors/LimaParent.sys.mjs" },
         child: {
