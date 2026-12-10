@@ -22,7 +22,7 @@ Lima's data lives only on your Mac and stays until you delete it or it expires a
 | Data held by your search engine, websites, apps you connect or MCP servers you add | Their systems | Under their own policies | Through each provider |
 
 ## Removing everything
-Delete Lima.app, ~/Library/Application Support/Lima, ~/Library/Application Support/Lima Browser and ~/Library/Logs/Lima. Lima keeps nothing in your Keychain and doesn't hold a copy anywhere else.
+Delete Lima.app, ~/Library/Application Support/Lima, ~/Library/Application Support/Lima Browser and ~/Library/Logs/Lima. Lima's two keys (for its encrypted store and its secrets file) are in your Mac's data protection keychain, where only Lima can read them; they stay there after you delete Lima, but without Lima's data folder they open nothing. Lima keeps nothing else in your Keychain and doesn't hold a copy anywhere else.
 
 ## Legal holds
 If the law requires us to keep any record longer, we keep only what's required, for as long as it's required.
