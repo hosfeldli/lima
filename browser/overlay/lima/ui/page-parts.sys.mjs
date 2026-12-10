@@ -96,7 +96,8 @@ export function findPart(doc, part) {
   let found = null;
   try { found = part.selector ? doc.querySelector(part.selector) : null; } catch {}
   if (found) return found;
-  if (!part.label || !part.tag) return null;
+  // The part's own id is gone: so is the part.
+  if (!part.label || !part.tag || /^#[^ >]+$/.test(part.selector ?? "")) return null;
   let candidates = [];
   try { candidates = [...doc.querySelectorAll(part.tag)]; } catch { return null; }
   return candidates.find(node => partLabel(node) === part.label) ?? null;
@@ -258,7 +259,7 @@ export function powerAllows(power) {
 
 // MARK: Handoff
 
-/** "Liam's MacBook sent 3 tabs", "…sent the folder Trip". */
+/** "Sam's MacBook sent 3 tabs", "…sent the folder Trip". */
 export function handoffWords(sender, count, folder = "") {
   const who = squash(sender) || "Another Mac";
   if (folder) return `${who} sent the folder ${squash(folder)}`;

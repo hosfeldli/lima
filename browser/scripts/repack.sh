@@ -307,6 +307,10 @@ for key in NSLocationUsageDescription NSLocationWhenInUseUsageDescription NSLoca
 done
 plutil -replace NSCameraUsageDescription -string "Websites you allow can use your camera." "$PLIST"
 plutil -replace NSMicrophoneUsageDescription -string "Websites you allow can use your microphone." "$PLIST"
+# Send Tabs to Your Macs: the runtime finds your other Macs over Multipeer
+# Connectivity once you turn it on, and macOS asks once for Local Network access.
+plutil -replace NSLocalNetworkUsageDescription -string "$(plutil -extract NSLocalNetworkUsageDescription raw "$HOST_PLIST")" "$PLIST"
+plutil -replace NSBonjourServices -json '["_lima-tabs._tcp","_lima-tabs._udp"]' "$PLIST"
 plutil -remove SUFeedURL "$PLIST" 2>/dev/null || true
 # macOS quarantines every file Lima (and anything it launches) writes, so a
 # file pulled out of a downloaded archive still gets Gatekeeper's check before

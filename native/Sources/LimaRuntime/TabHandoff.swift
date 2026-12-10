@@ -22,7 +22,7 @@ import MultipeerConnectivity
 //
 // What's sent: each tab's address, title, scroll position and form
 // contents (SessionStore's), and its container's name. The browser shows
-// "Liam's MacBook sent 3 tabs" with Open (LimaTabHandoff).
+// "Sam's MacBook sent 3 tabs" with Open (LimaTabHandoff).
 
 /// What the transport reports.
 enum HandoffTransportEvent: Sendable {
@@ -214,7 +214,7 @@ actor HandoffService {
         self.emit = emit
     }
 
-    /// This Mac's name, as other Macs see it ("Liam's MacBook").
+    /// This Mac's name, as other Macs see it ("Sam's MacBook").
     static func computerName() -> String {
         if let name = ProcessInfo.processInfo.environment["LIMA_HANDOFF_NAME"], !name.isEmpty { return String(name.prefix(80)) }
         return Host.current().localizedName ?? ProcessInfo.processInfo.hostName

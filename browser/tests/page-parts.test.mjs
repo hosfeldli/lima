@@ -87,6 +87,7 @@ test("a part is found again by its selector, or by the words near it", () => {
   const relaid = el("body", {}, el("section", {}, el("h2", {}, "Price"), moved));
   assert.equal(findPart(documentOf(relaid), { selector: "#product > span", tag: "span", label: "Price" }), moved);
   assert.equal(findPart(documentOf(relaid), { selector: "#gone", tag: "span", label: "Shipping" }), null);
+  assert.equal(findPart(documentOf(relaid), { selector: "#gone", tag: "span", label: "Price" }), null, "its own id gone: not another element");
   assert.equal(partLabel(el("button", { "aria-label": "Play" })), "Play");
 });
 

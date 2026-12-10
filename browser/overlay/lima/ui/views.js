@@ -14,6 +14,7 @@ import { openReportIssue, reportIssueButton } from "./report-issue.js";
 import { bar, bridge, call, el, errorText, icon, limaMark, markdown, onEvent, prefs, relativeTime, setPage, viewTransition } from "./lib.js";
 import { notesSettings } from "./notes.js";
 import { containerSettings, containerStorage } from "./containers-settings.js";
+import { handoffSettings, watchSettings } from "./page-parts-settings.js";
 import { resultView } from "./components.js";
 import { sidebarFeatureCards } from "./sidebar-settings.js";
 import { browserSettingCards } from "./browser-settings-view.js";
@@ -140,6 +141,8 @@ export async function renderIntegrations(app, section) {
       card("Links from other apps", miniSettings()),
       card("Containers", containerSettings()),
       card("Passwords", passwordSettings()),
+      card("Watches", watchSettings()),
+      card("Send Tabs to Your Macs", handoffSettings()),
       advanced("Advanced", card("Address field", browsingToggle("zenAddressBar", "Use Zen's address field for ⌘T and ⌘L instead of Lima Search", false)),
         card("Links", browsingToggle("glanceShiftClick", "Shift-click opens links in Glance", true),
         browsingToggle("glanceLinks", "⌥-click links from search results and link lists to preview them", false),

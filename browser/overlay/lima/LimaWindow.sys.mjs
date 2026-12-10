@@ -48,6 +48,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaPolish: "resource://lima/LimaPolish.sys.mjs",
   LimaIconMotion: "resource://lima/LimaIconMotion.sys.mjs",
   LimaFind: "resource://lima/LimaFind.sys.mjs",
+  LimaPageParts: "resource://lima/LimaPageParts.sys.mjs",
+  LimaTabHandoff: "resource://lima/LimaTabHandoff.sys.mjs",
 });
 
 export const LimaWindow = {
@@ -112,7 +114,9 @@ export const LimaWindow = {
       ["power", () => lazy.LimaPower.install(win)], ["haptics", () => lazy.LimaHaptics.install(win)],
       ["folder suggestions", () => lazy.LimaFolderSuggest.install(win)], ["live tabs", () => lazy.LimaLiveTabs.install(win)],
       // Round 8: the finishing details, and icons in motion and in place.
-      ["polish", () => lazy.LimaPolish.install(win)], ["icon motion", () => lazy.LimaIconMotion.install(win)]]) {
+      ["polish", () => lazy.LimaPolish.install(win)], ["icon motion", () => lazy.LimaIconMotion.install(win)],
+      // Round 8: pop out or watch part of a page, and send tabs to your Macs.
+      ["page parts", () => lazy.LimaPageParts.install(win)], ["tab handoff", () => lazy.LimaTabHandoff.start()]]) {
       try { install(); } catch (error) { Services.console.logStringMessage(`[lima] ${name}: ${error}`); }
     }
     // Tab size (Settings → General → Tabs): row height, with the label scaled to match.
