@@ -99,6 +99,8 @@ public final class Runtime: @unchecked Sendable {
     lazy var recordSync = RecordSync(store: store, pairing: notebookSync, journal: paths.data.appendingPathComponent("sync-journal", isDirectory: true))
     /// Items shared to Lima from other apps, waiting for the Notebook (ShareInbox.swift).
     lazy var shareInbox = ShareInbox(directory: ShareInbox.defaultDirectory(paths))
+    /// Sending tabs to your other Macs, peer to peer (off until you turn it on; TabHandoff.swift).
+    lazy var handoff = HandoffService(store: store) { [weak self] event, data in self?.broadcast(event, data) }
     /// Browsing Rewind's records and thumbnails.
     let browsingTimeline: BrowsingTimeline
     public let startedAt = Date()
@@ -208,6 +210,8 @@ public final class Runtime: @unchecked Sendable {
         registerNoteBlocks()
         registerNetworkInfo()
         registerNoteScripts()
+        registerPageWatches()
+        registerHandoff()
         await relockIfPINSet()
         registerRecordSync()
         registerSelfRepair()

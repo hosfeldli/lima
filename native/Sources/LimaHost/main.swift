@@ -92,6 +92,9 @@ case "call":
         FileHandle.standardError.write(Data("\(error)\n".utf8))
         exit(1)
     }
+case "handoff-peer":
+    // Packaged checks: a second Mac's runtime for Send Tabs to Your Macs.
+    await HandoffPeerFixture.run()
 case "seed-legacy-fixture":
     // Test fixtures: lima-host seed-legacy-fixture <records.json>, with
     // LIMA_DATA_DIR and LIMA_KEY_FILE naming a test runtime.

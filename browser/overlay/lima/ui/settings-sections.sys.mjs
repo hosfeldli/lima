@@ -1,7 +1,7 @@
 export const SETTINGS_SECTIONS = [
   ["general", "General", "startup home new tab default browser import update"],
   ["appearance", "Appearance", "theme dark light macos sidebar width tab density preview animations utility shortcuts toolbar tint color"],
-  ["browsing", "Browsing", "navigation tabs unload memory passwords passkeys apple keychain search suggestions history files results ranking youtube mini lima links other apps glance preview option click"],
+  ["browsing", "Browsing", "navigation tabs unload memory passwords passkeys apple keychain search suggestions history files results ranking youtube mini lima links other apps glance preview option click watch watches tell me when this changes price alert monitor pop out popout send tabs other mac pair handoff multipeer"],
   ["organization", "Organization", "cleanup grouping folders temporary tabs clear all recently cleared history archive recovery undo live folders live tabs feeds rss"],
   ["notes", "Notes", "notebook editor new editor advanced folders storage defaults formatting revisions markdown scripts script library permissions javascript"],
   ["shortcuts", "Shortcuts", "keyboard commands quick note save notebook capture screenshot text clipboard mini lima scan ocr screen recording paste plain spotlight space search anywhere global"],
