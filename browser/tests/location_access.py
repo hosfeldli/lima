@@ -64,11 +64,25 @@ window.locate = () => new Promise(resolve => navigator.geolocation.getCurrentPos
 </script>"""
 
 
+FALLBACK_CALLS = []
+
+
 class Page(BaseHTTPRequestHandler):
     def do_POST(self):
         # A location service that never answers (Gecko's provider then waits).
         if self.path.startswith("/hang"):
             time.sleep(90)
+        # Lima's network fallback: a stand-in for Google's geolocate.
+        if self.path.startswith("/fix"):
+            body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            FALLBACK_CALLS.append({"body": body.decode("utf-8", "replace"), "cookie": self.headers.get("Cookie"), "referer": self.headers.get("Referer")})
+            answer = b'{"location":{"lat":48.8584,"lng":2.2945},"accuracy":1200}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(answer)))
+            self.end_headers()
+            self.wfile.write(answer)
+            return
         self.send_response(500)
         self.end_headers()
 
@@ -176,13 +190,14 @@ run(async () => {
     bar()?.close();
     LimaLocation.mac = mac;
     LimaLocation.lastAnswer = null;
+    LimaLocation.lastFallback = null;
     // No position remembered from earlier requests.
     Services.prefs.setBoolPref("geo.provider.network.debug.requestCache.enabled", false);
     Services.prefs.setStringPref("geo.provider.network.url", origin + "/hang");
     const answer = await page("locateBare()", 20000);
     await sleep(300);
     const shown = bar();
-    results[name] = { answer, bar: shown ? texts(shown) : null, lastAnswer: LimaLocation.lastAnswer, requests: mac.requests };
+    results[name] = { answer, bar: shown ? texts(shown) : null, lastAnswer: LimaLocation.lastAnswer, fallback: LimaLocation.lastFallback, requests: mac.requests };
     return shown;
   }
   try {
@@ -214,7 +229,23 @@ run(async () => {
     results.granted.watch = await page(`watchFor(${LimaLocation.answerMs + 2500})`, 20000);
     results.granted.lastAnswer = LimaLocation.lastAnswer;
     results.granted.bar = !!bar();
+    // The network fallback (Google's service, a stand-in here) answers when
+    // macOS has no position, reuses that answer, and never overrides a "no".
+    LimaLocation.forgetFallback();
+    Services.prefs.setStringPref("lima.location.fallbackURL", origin + "/fix");
+    await scenario("fallback", stand(STATUS.authorizedWhenInUse));
+    results.fallback.again = await page("locateBare()", 20000);
+    results.fallback.againFallback = LimaLocation.lastFallback;
+    results.fallback.barAfter = !!bar();
+    LimaLocation.forgetFallback();
+    await scenario("fallbackDenied", stand(STATUS.denied));
+    LimaLocation.forgetFallback();
+    Services.prefs.setBoolPref("lima.location.networkFallback", false);
+    await scenario("fallbackOff", stand(STATUS.authorizedWhenInUse));
   } finally {
+    Services.prefs.clearUserPref("lima.location.fallbackURL");
+    Services.prefs.clearUserPref("lima.location.networkFallback");
+    LimaLocation.forgetFallback();
     LimaLocation.mac = real.mac;
     LimaLocation.openSettings = real.open;
     LimaLocation.deviceStarting = real.starting;
@@ -303,6 +334,24 @@ def scenario_problems(scenarios):
     watch = granted.get("watch") or []
     if not watch or "position" not in watch or any(str(event).startswith("error") for event in watch) or granted.get("lastAnswer") or granted.get("bar"):
         problems.append(f"granted: a watching page gets positions and no stray error or bar: {granted}")
+    fallback = scenarios.get("fallback", {})
+    got = fallback.get("answer", {})
+    if abs(got.get("latitude", 0) - 48.8584) > .01 or got.get("ms", 1e9) > 10000 or not (fallback.get("fallback") or {}).get("used") or fallback.get("bar"):
+        problems.append(f"fallback: with no position from macOS, the page gets the network service's position within 10 s and no bar: {fallback}")
+    again = fallback.get("again", {})
+    if abs(again.get("latitude", 0) - 48.8584) > .01 or not (fallback.get("againFallback") or {}).get("reused"):
+        problems.append(f"fallback: a second request reuses the answer instead of asking again: {fallback}")
+    if len(FALLBACK_CALLS) != 1:
+        problems.append(f"fallback: the network service should be asked exactly once: {FALLBACK_CALLS}")
+    for call in FALLBACK_CALLS:
+        if json.loads(call["body"] or "{}") != {"considerIp": True} or call["cookie"] or call["referer"]:
+            problems.append(f"fallback: only {{considerIp: true}}, no cookies or referrer: {call}")
+    denied = scenarios.get("fallbackDenied", {})
+    if denied.get("answer", {}).get("error") != 1 or (denied.get("fallback") or {}).get("used"):
+        problems.append(f"fallbackDenied: macOS's no stays a no: {denied}")
+    off = scenarios.get("fallbackOff", {})
+    if off.get("answer", {}).get("error") != 2 or off.get("fallback"):
+        problems.append(f"fallbackOff: with the switch off, no fallback: {off}")
     return problems
 
 

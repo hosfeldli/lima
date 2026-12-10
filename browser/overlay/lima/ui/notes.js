@@ -443,7 +443,7 @@ export async function renderIndex(app) {
     if (m.event === "notes.changed" && patchRow(m.data)) return;
     if (["notes.changed", "notes.deleted", "notes.bookmarks"].includes(m.event)) reloadSoon();
   });
-  // ⌘P: go to a note by name (note-panels.js).
+  // ⌘O: go to a note by name (note-panels.js).
   const stopSwitcher = switcherKey();
   window.addEventListener("pagehide", () => { off(); stopSwitcher(); document.removeEventListener("keydown", keydown); }, { once: true });
   load();

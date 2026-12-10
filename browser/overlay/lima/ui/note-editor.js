@@ -1203,7 +1203,7 @@ export async function renderStructured(app, note, shared) {
     { label: "Find and replace", hint: "⌥⌘F", run: () => openPill(true), keepFocus: true },
     { label: sourceMode ? "Back to the page" : "Markdown source", hint: "⌘/", run: toggleSource, keepFocus: true },
     { label: focusOn ? "Leave Focus Mode" : "Focus Mode", hint: "⇧⌘F", run: () => setFocus(!focusOn) },
-    { label: "Go to Note…", hint: "⌘P", icon: "search", run: () => openSwitcher({ currentId: note.id }), keepFocus: true },
+    { label: "Go to Note…", hint: "⌘O", icon: "search", run: () => openSwitcher({ currentId: note.id }), keepFocus: true },
     { label: "Outline and Backlinks", hint: "⌃⌘O", icon: "outline", run: () => pane.toggle(), keepFocus: true },
     { label: "Version History…", icon: "history", disabled: !!note.secured, keepFocus: true,
       run: () => revisionsPanel(() => note, { restoreVersion, restoreParagraph, flush: async () => { await save.flush(true); await saving; } }) },
@@ -2250,7 +2250,7 @@ export async function renderStructured(app, note, shared) {
     pane.changed();
     if (focusOn && (tr.docChanged || tr.selectionSet)) requestAnimationFrame(typewriter);
   });
-  // ⌘P: another note; this one leads the list next time.
+  // ⌘O: another note; this one leads the list next time.
   noteOpened(note.id);
   const stopSwitcher = switcherKey(note.id);
   // Mentions show what their tab, folder or note is like now.

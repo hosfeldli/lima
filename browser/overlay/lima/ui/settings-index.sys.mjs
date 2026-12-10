@@ -107,6 +107,8 @@ const LIMA_SETTINGS = [
   { id: "rewind-thumbnail-space", title: "Browsing Rewind Picture Space", description: "How much room page pictures may use; the oldest go first",
     section: "privacy", pref: "lima.rewind.thumbnailBudgetMB", type: "choice", default: 200,
     choices: [[100, "100 MB"], [200, "200 MB"], [500, "500 MB"], [1024, "1 GB"]], aliases: ["thumbnail storage", "timeline pictures", "rewind storage"] },
+  { id: "location-fallback", title: "Find My Location Through Google When macOS Can't", description: "Only for sites you let use your location: if macOS has no position after a few seconds, Lima asks Google's location service, which sees your IP address",
+    section: "privacy", pref: "lima.location.networkFallback", type: "bool", default: true, aliases: ["location", "geolocation", "network location", "google location", "location fallback"] },
   // Remember what you read (LimaRecall): every part off until you turn it on.
   { id: "recall-read", title: "Remember Pages I Read", description: "Keep the text of pages you read, encrypted on this Mac, so Search finds them by what they said",
     section: "privacy", pref: "lima.recall.read", type: "bool", default: false, aliases: ["remember what you read", "reading memory", "find that article", "recall"] },

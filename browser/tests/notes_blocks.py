@@ -5,7 +5,7 @@ person types, the editor's own handlers where a person drags or clicks.
 Block handles (⌘D, ⌥⇧↓, drag to move, ⌥-drag to copy, drop beside for
 columns), block ids and live embeds edited in both notes, math typed as
 `$…$` and `$$`, code line numbers, typed tables (types, sort, filter, CSV
-export, list/board/calendar views), @-mentions of tabs and notes, the ⌘P
+export, list/board/calendar views), @-mentions of tabs and notes, the ⌘O
 switcher, the outline and backlinks pane, a revision diff with one paragraph
 restored, Focus Mode and the status line, a template's questions, and due
 dates with Send to Reminders (macOS stood in for: once allowed, once denied).
@@ -208,7 +208,7 @@ def tables(session, failures):
 
 
 def mentions_and_switcher(session, failures, others):
-    print("Mentions, the ⌘P switcher and the outline pane")
+    print("Mentions, the ⌘O switcher and the outline pane")
     note = session.create("Mentions", "# Mentions\n\n## Links\n\nSee [[Weekly plan]].")
     session.open(note["id"], structured=True)
     session.content("""
@@ -241,11 +241,11 @@ def mentions_and_switcher(session, failures, others):
       return [...document.querySelectorAll(".pane-backlink strong")].map(item => item.textContent).sort();""")
     check(links == ["Mentions", "Monday"], f"backlinks: {links}", failures)
     session.content("if (!document.querySelector('.note-pane').hidden) page.limaNoteEditor.blocks.pane.toggle(); return true;")
-    # ⌘P: a few letters, Return, and that note opens here.
+    # ⌘O: a few letters, Return, and that note opens here.
     session.content("page.limaNoteEditor.focus(); return true;")
-    session.keys((META, "p"))
+    session.keys((META, "o"))
     shown = session.content("for (let i = 0; i < 30 && !document.querySelector('.note-switcher'); i++) await wait(50); return !!document.querySelector('.note-switcher');")
-    check(shown, "⌘P didn't open the switcher", failures)
+    check(shown, "⌘O didn't open the switcher", failures)
     session.keys("mntns")
     first = session.content("await wait(300); return document.querySelector('.switcher-item[aria-selected=\"true\"] .switcher-title')?.textContent;")
     check(first == "Mentions", f"fuzzy match for 'mntns': {first}", failures)
@@ -358,7 +358,7 @@ def main(app):
                     lima.shut_down()
     if failures:
         raise SystemExit(f"{len(failures)} check(s) failed")
-    print("Notes blocks: handles, embeds, math, code, typed tables and views, mentions, ⌘P, the pane, revisions, focus, templates and due dates passed.")
+    print("Notes blocks: handles, embeds, math, code, typed tables and views, mentions, ⌘O, the pane, revisions, focus, templates and due dates passed.")
 
 
 if __name__ == "__main__":

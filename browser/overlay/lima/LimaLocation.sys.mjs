@@ -30,6 +30,17 @@
  * Services) and, where it can help, Try Again. When macOS denies Lima or has
  * Location Services off, the bar shows as the device starts.
  *
+ * The network fallback (round 8 decision): when Gecko's device has run
+ * FALLBACK_MS without a position and macOS hasn't refused Lima (still
+ * undecided, Location Services off, or no fix), Lima asks Google's location
+ * service once (Gecko's own geo.provider.network.url and Zen's key, or
+ * lima.location.fallbackURL) with only `considerIp`, no cookies, and gives
+ * the waiting pages that position through Gecko's location service. Only
+ * pages you've let use location are waiting, and the switch
+ * lima.location.networkFallback (Settings → Privacy) turns it off. When the
+ * fallback has nothing within FALLBACK_LIMIT_MS, the watchdog answers as
+ * above.
+ *
  * Nothing asks macOS with Gecko's test provider (geo.provider.testing), with
  * Core Location off, or in headless runs, so tests never raise a real
  * prompt. Tests drive `deviceStarting` and the watchdog with a stand-in for
@@ -44,7 +55,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   SitePermissions: "resource:///modules/SitePermissions.sys.mjs",
 });
 
-import { ANSWER_MS, authorized, GEO_ERROR, locationError, locationMessage, locationReason, STATUS } from "resource://lima/ui/location.sys.mjs";
+import { ANSWER_MS, FALLBACK_LIMIT_MS, FALLBACK_MS, fallbackAllowed, fallbackCoords, authorized, GEO_ERROR, locationError, locationMessage, locationReason, STATUS } from "resource://lima/ui/location.sys.mjs";
 
 export { ANSWER_MS, GEO_ERROR, STATUS };
 
@@ -97,7 +108,21 @@ class MacLocation {
 let started = false;
 let asking = null;
 /** The watchdog: whether Gecko's device runs, since when, and the last position. */
-const device = { running: false, since: 0, lastFix: 0, timer: null, errors: 0 };
+const device = { running: false, since: 0, lastFix: 0, timer: null, errors: 0, fallbackTimer: null, fallback: null, cached: null, ownUpdate: 0 };
+/** A fallback position is reused this long, so later requests don't ask Google again. */
+const FALLBACK_REUSE_MS = 5 * 60_000;
+
+/** A position Gecko's location service accepts (as Gecko's network provider builds one). */
+class FallbackCoords {
+  constructor({ latitude, longitude, accuracy }) {
+    Object.assign(this, { latitude, longitude, accuracy, altitude: NaN, altitudeAccuracy: NaN, heading: NaN, speed: NaN });
+  }
+}
+FallbackCoords.prototype.QueryInterface = ChromeUtils.generateQI(["nsIDOMGeoPositionCoords"]);
+class FallbackPosition {
+  constructor(coords) { this.coords = new FallbackCoords(coords); this.timestamp = Date.now(); }
+}
+FallbackPosition.prototype.QueryInterface = ChromeUtils.generateQI(["nsIDOMGeoPosition"]);
 
 function geolocationService() {
   return Cc["@mozilla.org/geolocation/service;1"].getService(Ci.nsIGeolocationUpdate);
@@ -127,7 +152,10 @@ export const LimaLocation = {
         this.watchStop();
       }
     }, "geolocation-device-events");
-    Services.obs.addObserver(() => this.positionArrived(), "geolocation-position-events");
+    Services.obs.addObserver(() => {
+      // Lima's own fallback position isn't one from macOS.
+      if (Date.now() - device.ownUpdate > 250) this.positionArrived();
+    }, "geolocation-position-events");
   },
 
   /** Whether Lima should ask macOS here: Gecko is using Core Location for real. */
@@ -199,25 +227,91 @@ export const LimaLocation = {
   watchStop() {
     device.running = false;
     if (device.timer) lazy.clearTimeout(device.timer);
-    device.timer = null;
+    if (device.fallbackTimer) lazy.clearTimeout(device.fallbackTimer);
+    device.timer = device.fallbackTimer = null;
   },
 
   positionArrived() {
     device.lastFix = Date.now();
     if (device.timer) lazy.clearTimeout(device.timer);
-    device.timer = null;
+    if (device.fallbackTimer) lazy.clearTimeout(device.fallbackTimer);
+    device.timer = device.fallbackTimer = null;
     this.closeBars();
   },
 
   arm() {
     if (device.timer) lazy.clearTimeout(device.timer);
+    if (device.fallbackTimer) lazy.clearTimeout(device.fallbackTimer);
     device.timer = lazy.setTimeout(() => this.noAnswer(), this.answerMs);
+    device.fallbackTimer = lazy.setTimeout(() => { device.fallbackTimer = null; this.tryFallback(); }, Math.min(this.fallbackMs, this.answerMs - 500));
+  },
+
+  /* MARK: The network fallback. */
+
+  fallbackMs: FALLBACK_MS,
+  /** What the fallback did last (for tests and Diagnostics). */
+  lastFallback: null,
+
+  forgetFallback() { device.cached = null; },
+
+  fallbackOn() {
+    return Services.prefs.getBoolPref("lima.location.networkFallback", true);
+  },
+
+  fallbackURL() {
+    const own = Services.prefs.getStringPref("lima.location.fallbackURL", "");
+    try { return own || Services.urlFormatter.formatURLPref("geo.provider.network.url"); } catch { return ""; }
+  },
+
+  /** Asks the network service once, while the device runs without a position. */
+  async tryFallback() {
+    if (!device.running || device.lastFix >= device.since || device.fallback || !this.fallbackOn()) return null;
+    const reason = locationReason(this.macState() ?? {});
+    if (!fallbackAllowed(reason)) return (this.lastFallback = { at: Date.now(), used: false, reason });
+    const url = this.fallbackURL();
+    if (!/^https:\/\/|^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(url) || /key=(&|$)|no-google/.test(url)) return (this.lastFallback = { at: Date.now(), used: false, reason: "no service" });
+    const since = device.since;
+    const answer = coords => {
+      device.ownUpdate = Date.now();
+      geolocationService().update(new FallbackPosition(coords));
+      this.closeBars();
+      // Requests that come later get the same answer (macOS may still send a real one).
+      device.since = Date.now();
+      this.arm();
+    };
+    if (device.cached && Date.now() - device.cached.at < FALLBACK_REUSE_MS) {
+      answer(device.cached.coords);
+      return (this.lastFallback = { at: Date.now(), used: true, reused: true, accuracy: device.cached.coords.accuracy });
+    }
+    device.fallback = (async () => {
+      const controller = new AbortController();
+      const timer = lazy.setTimeout(() => controller.abort(), FALLBACK_LIMIT_MS);
+      try {
+        const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ considerIp: true }),
+          credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer", signal: controller.signal });
+        const coords = response.ok ? fallbackCoords(await response.json()) : null;
+        if (!coords) return (this.lastFallback = { at: Date.now(), used: false, reason: `status ${response.status}` });
+        // A real position may have come meanwhile, or the device stopped.
+        if (!device.running || device.since !== since || device.lastFix >= since) return (this.lastFallback = { at: Date.now(), used: false, reason: "not needed" });
+        device.cached = { coords, at: Date.now() };
+        answer(coords);
+        return (this.lastFallback = { at: Date.now(), used: true, accuracy: coords.accuracy });
+      } catch (error) {
+        return (this.lastFallback = { at: Date.now(), used: false, reason: error?.name === "AbortError" ? "timed out" : String(error?.message ?? error) });
+      } finally {
+        lazy.clearTimeout(timer);
+        device.fallback = null;
+      }
+    })();
+    return device.fallback;
   },
 
   /** The device has run ANSWER_MS without a position: answer the pages. */
-  noAnswer() {
+  async noAnswer() {
     device.timer = null;
-    if (!device.running || device.lastFix >= device.since) return;
+    if (device.fallback) await device.fallback;
+    // The fallback answered (and re-armed the watchdog), or a position came.
+    if (device.timer || !device.running || device.lastFix >= device.since) return;
     const state = this.macState() ?? {};
     const reason = locationReason(state);
     const code = locationError(reason);

@@ -10,6 +10,23 @@ export const GEO_ERROR = Object.freeze({ permissionDenied: 1, positionUnavailabl
 /** A page waiting for a position hears back within this long (the brief: 10 s). */
 export const ANSWER_MS = 8000;
 
+/** Without a position this long, Lima asks the network fallback (if it's on). */
+export const FALLBACK_MS = 3500;
+/** The fallback gives up after this long, so pages still hear back within ANSWER_MS. */
+export const FALLBACK_LIMIT_MS = 4000;
+
+/** Whether the network fallback may answer for this reason: never when you
+ * (or your Mac's administrator) told macOS no for Lima. */
+export const fallbackAllowed = reason => reason !== "denied";
+
+/** A geolocate answer ({ location: { lat, lng }, accuracy }) as plain
+ * coordinates, or null when it isn't one. */
+export function fallbackCoords(json) {
+  const lat = Number(json?.location?.lat), lng = Number(json?.location?.lng), accuracy = Number(json?.accuracy);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  return { latitude: lat, longitude: lng, accuracy: Number.isFinite(accuracy) && accuracy > 0 ? accuracy : 5000 };
+}
+
 export const authorized = status => status === STATUS.authorizedAlways || status === STATUS.authorizedWhenInUse;
 export const refused = status => status === STATUS.denied || status === STATUS.restricted;
 
