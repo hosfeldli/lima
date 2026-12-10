@@ -652,18 +652,22 @@ class InspectorPanel {
     };
   }
 
-  get isOpen() { return this.node.isConnected && !this.node.hidden; }
+  get isOpen() { return !!this.opened; }
 
   open(section = null, focusItem = null) {
     const stack = this.browser.parentNode;
     if (this.node.parentNode !== stack) stack.append(this.node);
     this.node.hidden = false;
-    if (!reduced(this.win)) {
-      this.node.animate([{ opacity: 0, transform: "translateX(12px)" }, { opacity: 1, transform: "none" }], { duration: OPEN_MS, easing: "cubic-bezier(.2, .8, .25, 1)" });
+    if (!this.opened) {
+      this.opened = true;
+      this.node.getAnimations().forEach(animation => animation.cancel());
+      if (!reduced(this.win)) {
+        this.node.animate([{ opacity: 0, transform: "translateX(12px)" }, { opacity: 1, transform: "none" }], { duration: OPEN_MS, easing: "cubic-bezier(.2, .8, .25, 1)" });
+      }
+      startCapture(this.browser);
+      this.win.gBrowser.tabContainer.addEventListener("TabSelect", this.onTabSelect);
+      try { this.browser.addProgressListener(this.onLocation, Ci.nsIWebProgress.NOTIFY_LOCATION | Ci.nsIWebProgress.NOTIFY_STATE_NETWORK); } catch {}
     }
-    startCapture(this.browser);
-    this.win.gBrowser.tabContainer.addEventListener("TabSelect", this.onTabSelect);
-    try { this.browser.addProgressListener(this.onLocation, Ci.nsIWebProgress.NOTIFY_LOCATION | Ci.nsIWebProgress.NOTIFY_STATE_NETWORK); } catch {}
     this.focusItem = focusItem;
     if (section) this.section = section;
     this.paintTabs();
@@ -672,13 +676,18 @@ class InspectorPanel {
   }
 
   close({ focus = true } = {}) {
-    if (!this.node.isConnected) return;
+    if (!this.opened) return;
+    this.opened = false;
     this.generation++;
     stopCapture(this.browser);
     this.win.gBrowser.tabContainer.removeEventListener("TabSelect", this.onTabSelect);
     try { this.browser.removeProgressListener(this.onLocation); } catch {}
     const hadFocus = this.node.contains(this.doc.activeElement);
-    const done = () => { this.node.remove(); panels.delete(this.win); };
+    const done = () => {
+      if (this.opened) return; // opened again while it faded
+      this.node.remove();
+      if (panels.get(this.win) === this) panels.delete(this.win);
+    };
     if (reduced(this.win)) done();
     else this.node.animate([{ opacity: 1 }, { opacity: 0, transform: "translateX(8px)" }], { duration: 120, easing: "cubic-bezier(.5, 0, .75, .2)" }).finished.then(done, done);
     this.facts = null;
@@ -1182,6 +1191,8 @@ export const LimaPageInspector = {
         .catch(error => log(`open: ${error}`));
     };
     relabel(win.document);
+    // A closing window drops its tab's capture with the panel.
+    win.addEventListener("unload", () => panels.get(win)?.close({ focus: false }), { once: true });
     win.document.l10n?.ready?.then(() => { if (!win.closed) relabel(win.document); }).catch(() => {});
     win.addEventListener("popupshowing", event => {
       if (event.target.id === SITE_PANEL) { try { sitePanelLink(win); } catch (error) { log(`site panel: ${error}`); } }
