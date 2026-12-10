@@ -15,6 +15,17 @@ export const SESSION_FILES = Object.freeze([
   "sessionstore-backups/previous.jsonlz4",
 ]);
 export const SNAPSHOT_FILE = "sessionstore-backups/lima-last-good.jsonlz4";
+/** Zen keeps its sidebar (Spaces, folders, pinned tabs) in its own file and
+ * dated copies; they're checked too, but only Firefox's format can be put
+ * back by Lima. */
+export const ZEN_SESSION_FILE = "zen-sessions.jsonlz4";
+export const ZEN_BACKUP_FOLDER = "zen-sessions-backup";
+export const isZenFile = file => file === ZEN_SESSION_FILE || String(file).startsWith(`${ZEN_BACKUP_FOLDER}/`);
+
+/** Whether what a file held reads back: Firefox's files need windows, Zen's an object. */
+export function readsBack(file, state) {
+  return isZenFile(file) ? !!state && typeof state === "object" && !Array.isArray(state) : isSession(state);
+}
 export const SNAPSHOT_EVERY_MS = 10 * 60_000;
 
 /** How many tabs a session state holds (0 for anything that isn't one). */
@@ -47,7 +58,7 @@ export function onlyBlank(urls) {
 export function planRepair(checks, { startupRestored = 0, restoresSession = true, openURLs = [] } = {}) {
   const damaged = checks.filter(check => check.exists && !check.ok).map(check => check.file);
   if (!damaged.length) return { damaged, restoreFrom: null, note: "" };
-  const good = checks.find(check => check.exists && check.ok && check.tabs > 0) ?? null;
+  const good = checks.find(check => check.exists && check.ok && check.tabs > 0 && !isZenFile(check.file)) ?? null;
   const names = damaged.map(file => file.split("/").pop()).join(", ");
   if (startupRestored > 0) {
     return { damaged, restoreFrom: null, note: `A saved session file was damaged (${names}). Firefox's session store used a backup, so your tabs came back.` };

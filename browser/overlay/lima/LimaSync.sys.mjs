@@ -97,7 +97,8 @@ const collect = {
     for (const space of lazy.LimaZen.spaces(win)) bySpace.set(space.name, []);
     for (const tab of lazy.LimaZen.allTabs(win)) {
       if (tab.closing || !tab.pinned || tab.hasAttribute("zen-essential") || tab.hasAttribute("zen-empty-tab") || tab.hasAttribute("zen-glance-tab")) continue;
-      const name = lazy.LimaZen.spaceName(win, tab.getAttribute("zen-workspace-id")) ?? "";
+      // A tab Zen hasn't tagged yet belongs to the Space it sits in.
+      const name = lazy.LimaZen.spaceName(win, spaceOf(tab) ?? spaceOf(tab.group) ?? lazy.LimaZen.activeSpaceId(win)) ?? "";
       if (!bySpace.has(name)) bySpace.set(name, []);
       bySpace.get(name).push(plainTab(win, tab));
     }
@@ -170,7 +171,7 @@ const apply = {
       if (!spaceId || !change.v) continue;
       const { add, remove, move } = planList(local.get(change.i) ?? [], change.v);
       const tabs = [...lazy.LimaZen.allTabs(win)].filter(tab => !tab.closing && tab.pinned && !tab.hasAttribute("zen-essential")
-        && tab.getAttribute("zen-workspace-id") === spaceId);
+        && (spaceOf(tab) ?? spaceOf(tab.group) ?? lazy.LimaZen.activeSpaceId(win)) === spaceId);
       const byKey = new Map(tabs.map(tab => [tabKey(lazy.tabURL(tab), containerName(tab)), tab]));
       for (const item of add) {
         const tab = openUnloaded(win, item, spaceId);

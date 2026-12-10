@@ -74,6 +74,7 @@ actor BrowsingTimeline {
     private(set) var retentionDays = 30
     /// Entries pruned since Lima started (for cleanup's report).
     private var pruned = 0
+    private var reportedPruned = 0
 
     init(store: EncryptedStore, directory: URL) {
         self.store = store
@@ -359,11 +360,12 @@ actor BrowsingTimeline {
     /// knows about (a picture whose record went while Lima was stopped).
     /// Returns what went and the bytes it freed.
     func tidy() async throws -> (expired: Int, thumbnails: Int, bytes: Int) {
-        let start = pruned
         try await load()
         let usedBefore = files.values.reduce(0) { $0 + $1.bytes }
         try await prune()
-        let expired = pruned - start
+        // Pages that expired since the last report, including any loading pruned.
+        let expired = pruned - reportedPruned
+        reportedPruned = pruned
         var thumbnails = 0
         for key in files.keys where entries[key] == nil && pages[key] == nil {
             removeThumbnail(key)

@@ -11,19 +11,33 @@
  *
  * The snapshot is refreshed after the session store writes, at most every
  * ten minutes, and only from a copy that reads back whole. No timers. */
-import { isSession, planRepair, SESSION_FILES, shouldSnapshot, SNAPSHOT_FILE, tabCount } from "resource://lima/ui/session-repair.sys.mjs";
+import { onlyBlank, planRepair, readsBack, ZEN_BACKUP_FOLDER, ZEN_SESSION_FILE, SESSION_FILES, shouldSnapshot, SNAPSHOT_FILE, tabCount } from "resource://lima/ui/session-repair.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   SessionStore: "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
   SessionStartup: "moz-src:///browser/components/sessionstore/SessionStartup.sys.mjs",
+  tabURL: "resource://lima/LimaTabs.sys.mjs",
 });
 
 const log = message => Services.console.logStringMessage(`[lima] session repair: ${message}`);
 const path = relative => PathUtils.join(PathUtils.profileDir, ...relative.split("/"));
 
 let lastSnapshot = 0;
+
+/** Firefox's copies from before an update (upgrade.jsonlz4-<build>), and
+ * Zen's own session file and its copies. */
+async function upgradeBackups() {
+  const list = async (folder, test) => {
+    try {
+      return (await IOUtils.getChildren(path(folder))).map(file => PathUtils.filename(file))
+        .filter(name => test(name) && !name.endsWith(".damaged")).sort().reverse().map(name => `${folder}/${name}`);
+    } catch { return []; }
+  };
+  return [...await list("sessionstore-backups", name => name.startsWith("upgrade.jsonlz4-")), ZEN_SESSION_FILE,
+    ...await list(ZEN_BACKUP_FOLDER, name => name.endsWith("lz4"))];
+}
 let started = false;
 
 async function readSession(relative) {
@@ -31,7 +45,7 @@ async function readSession(relative) {
   if (!(await IOUtils.exists(file))) return { file: relative, exists: false, ok: false, tabs: 0 };
   try {
     const state = await IOUtils.readJSON(file, { decompress: true });
-    return { file: relative, exists: true, ok: isSession(state), tabs: tabCount(state), state };
+    return { file: relative, exists: true, ok: readsBack(relative, state), tabs: tabCount(state), state };
   } catch {
     return { file: relative, exists: true, ok: false, tabs: 0 };
   }
@@ -52,16 +66,17 @@ export const LimaSessionRepair = {
   async check(win) {
     await lazy.SessionStore.promiseInitialized;
     const checks = [];
-    for (const file of [...SESSION_FILES, SNAPSHOT_FILE]) checks.push(await readSession(file));
-    let startupRestored = 0;
-    try {
-      await lazy.SessionStartup.onceInitialized;
-      startupRestored = tabCount(lazy.SessionStartup.state);
-    } catch {}
+    for (const file of [...SESSION_FILES, ...(await upgradeBackups()), SNAPSHOT_FILE]) checks.push(await readSession(file));
     const openURLs = [];
     for (const window of Services.wm.getEnumerator("navigator:browser")) {
-      for (const tab of window.gBrowser?.tabs ?? []) openURLs.push(tab.linkedBrowser?.currentURI?.spec ?? "");
+      for (const tab of window.gBrowser?.tabs ?? []) openURLs.push(lazy.tabURL(tab));
     }
+    // What the session store put back: its own count, or the pages open now.
+    let startupRestored = openURLs.filter(url => !onlyBlank([url])).length;
+    try {
+      await lazy.SessionStartup.onceInitialized;
+      startupRestored = Math.max(startupRestored, tabCount(lazy.SessionStartup.state));
+    } catch {}
     const restoresSession = Services.prefs.getIntPref("browser.startup.page", 1) === 3
       || Services.prefs.getBoolPref("browser.sessionstore.resume_session_once", false);
     const plan = planRepair(checks, { startupRestored, restoresSession, openURLs });
@@ -104,7 +119,7 @@ export const LimaSessionRepair = {
   /** For Diagnostics: what the session files hold now. */
   async describe() {
     const checks = [];
-    for (const file of [...SESSION_FILES, SNAPSHOT_FILE]) checks.push(await readSession(file));
+    for (const file of [...SESSION_FILES, ...(await upgradeBackups()), SNAPSHOT_FILE]) checks.push(await readSession(file));
     const present = checks.filter(check => check.exists);
     const damaged = present.filter(check => !check.ok);
     return { present: present.length, damaged: damaged.map(check => check.file), last: this.last };

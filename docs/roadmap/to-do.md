@@ -258,11 +258,11 @@ Rules for this round: everything below gets built, not only the "start with" pic
 - [ ] E15 A single crashed tab reloads alone with a note; site recorded in diagnostics. (S7)
 
 ### F. Data and sync
-- [ ] F1 Sync folders, Essentials, pinned tabs, folder rules, settings and learned habits, end-to-end encrypted like Notebook sync; container setup but never cookies. (S8)
-- [ ] F2 Atomic journalled store writes. (S8)
-- [ ] F3 Self-repair at launch (search index, session file). (S8)
-- [ ] F4 Automatic cleanup of caches, thumbnails, expired Rewind; space reclaimed in Settings → Data. (S8)
-- [ ] F5 Report Issue preview editable line by line. (S8)
+- [x] F1 Sync folders, Essentials, pinned tabs, folder rules, settings and learned habits, end-to-end encrypted like Notebook sync; container setup but never cookies. (S8) (RecordSync.swift + LimaSync: the Notebook's pairing, iCloud Drive transport and sealing with its own key; per-record last writer wins, tombstones, list merge; an explicit settings allow-list; Settings → Sync with a switch per kind; docs/architecture/sync.md. Checks: RecordSyncTests, sync-kinds.test.mjs, sync_everything.py with two profiles. Needs a person: two real Macs on one iCloud account.)
+- [x] F2 Atomic journalled store writes. (S8) (JournaledFile: intent, fsync, rename or journalled append, recovery on open, for attachments, sealed files, secrets, keys, snapshot markers and sync logs; SQLite synchronous=FULL. Checks: JournaledFileTests stop at every stage; JournaledFileKillTests SIGKILL `lima-host journal-torture` mid-write.)
+- [x] F3 Self-repair at launch (search index, session file). (S8) (StoreRepair restores a damaged store from its newest whole backup; the search index is rebuilt when it doesn't match the notes; LimaSessionRepair keeps damaged session files aside and restores from backups or Lima's snapshot; all noted in Diagnostics → Self-repair and Saved tabs. Checks: SelfRepairTests with corrupted fixtures, auto-cleanup.test.mjs, self_repair.py.)
+- [x] F4 Automatic cleanup of caches, thumbnails, expired Rewind; space reclaimed in Settings → Data. (S8) (LimaAutoCleanup on Gecko's idle signal, once a day; AutoCleanup.swift; Settings → Data → Storage cleanup with the space reclaimed and Clean Up Now. Checks: cleanup Swift test, auto-cleanup.test.mjs, auto_cleanup.py.)
+- [x] F5 Report Issue preview editable line by line. (S8) (every shown line is its own line and can go by ×, Delete or Backspace; Delete All per part; ⌘Z Undo; the upload is exactly what's left. Checks: report-issue.test.mjs, report_issue.py.)
 
 ### G. Speed and network
 - [ ] G1 Lima's modules and CSS in the startup cache, precompiled at build. (S7)
@@ -294,7 +294,7 @@ Rules for this round: everything below gets built, not only the "start with" pic
 - [ ] I10 Saved passwords suggested per container. (S10)
 - [ ] I11 Moving a tab in warns about unsaved input or opens a copy. (S10)
 - [ ] I12 ⌃1–⌃5 and "New Tab in <container>" in ⌘K. (S10)
-- [ ] I13 Container setup syncs between Macs (names, colours, rules), never cookies. (S10 with S8)
+- [ ] I13 Container setup syncs between Macs (names, colours, rules), never cookies. (S10 with S8) (S8's sync half done: the `containers` kind syncs names, colours and icons, never cookies, checked by sync_everything.py; it uses `LimaContainers.exportSetup`/`importSetup` once S10 adds them, so site rules travel then.)
 - [ ] I14 Every restore (Clear All Undo, Rewind, Snooze, Read Later) keeps the container; Cleanup never treats two containers' copies as duplicates. (S10)
 
 ### J. Memory and superpowers

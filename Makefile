@@ -98,6 +98,9 @@ ui-test: browser
 	python3 browser/tests/vault_container.py build/Lima.app
 	python3 browser/tests/hang_watchdog.py build/Lima.app
 	python3 browser/tests/report_issue.py build/Lima.app
+	python3 browser/tests/sync_everything.py build/Lima.app
+	python3 browser/tests/self_repair.py build/Lima.app
+	python3 browser/tests/auto_cleanup.py build/Lima.app
 	python3 -m unittest services/report-intake/test_app.py
 	python3 browser/tests/recipe_import.py build/Lima.app
 	python3 browser/tests/keyboard_focus.py build/Lima.app
