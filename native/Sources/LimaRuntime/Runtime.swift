@@ -207,6 +207,7 @@ public final class Runtime: @unchecked Sendable {
         registerGoogleCLI()
         registerNoteBlocks()
         registerNetworkInfo()
+        registerNoteScripts()
         await relockIfPINSet()
         registerRecordSync()
         registerSelfRepair()

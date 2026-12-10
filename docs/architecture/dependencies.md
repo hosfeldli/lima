@@ -31,12 +31,21 @@ Shipped files that are copied into Lima.app are also pinned by digest in
 | prosemirror-view | 1.42.9 | MIT | Notes editor | same |
 | rope-sequence | 1.3.4 | MIT | Notes editor (history) | same |
 | w3c-keyname | 2.2.8 | MIT | Notes editor (keys) | same |
+| QuickJS (inside quickjs-emscripten's WebAssembly build) | 2025-09-13 (bellard/quickjs `f1139494`) | MIT | Note scripts' sandbox engine ([note-scripts.md](note-scripts.md)) | `browser/vendor/quickjs/package-lock.json`, bundle digest in `browser/vendor-assets.json` |
+| quickjs-emscripten-core | 0.32.0 | MIT | Note scripts (QuickJS's JavaScript interface) | same |
+| @jitl/quickjs-singlefile-browser-release-sync | 0.32.0 | MIT | Note scripts (QuickJS compiled to WebAssembly, embedded) | same |
+| @jitl/quickjs-ffi-types | 0.32.0 | MIT | Note scripts | same |
 | Unicode `emoji-test.txt` | Emoji 17.0 (2025-08-04) | Unicode License v3 | Emoji picker and search (`native/Sources/LimaRuntime/Resources/emoji-test.txt`) | Checked in |
 
 All ProseMirror packages are bundled into one file,
 `browser/overlay/lima/ui/vendor/prosemirror.js`, by
 `browser/scripts/vendor_prosemirror.sh`; its header lists the packages and
 licences again.
+
+QuickJS and quickjs-emscripten are bundled into
+`browser/overlay/lima/ui/vendor/quickjs.js` by `browser/scripts/vendor_quickjs.sh`
+(the WebAssembly embedded, so nothing is fetched); its header carries both
+MIT notices.
 
 ## System frameworks (macOS 14 or later)
 

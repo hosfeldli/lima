@@ -13,6 +13,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaNoteMentions: "resource://lima/LimaNoteMentions.sys.mjs",
   Downloads: "resource://gre/modules/Downloads.sys.mjs",
   LimaAppearance: "resource://lima/LimaAppearance.sys.mjs",
+  LimaNoteScripts: "resource://lima/LimaNoteScripts.sys.mjs",
 });
 
 const ALLOWED_PREFIXES = [
@@ -200,6 +201,10 @@ export class LimaParent extends JSWindowActorParent {
     const win = this.browsingContext.topChromeWindow;
     const browser = this.browsingContext.top.embedderElement;
     switch (kind) {
+      // A note script's lima.fetchJSON: the browser fetches, only from hosts
+      // granted to that note, without cookies (LimaNoteScripts).
+      case "noteScriptFetch":
+        return lazy.LimaNoteScripts.fetchJSON(String(payload?.noteId ?? ""), String(payload?.url ?? ""));
       // A screenshot (PNG, base64) onto the clipboard as an image.
       case "copyImage": {
         const png = String(payload?.png ?? "");

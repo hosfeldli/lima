@@ -727,7 +727,7 @@ const dayISO = number => new Date(number * DAY_MS).toISOString().slice(0, 10);
 const CALC_CONSTANTS = { pi: Math.PI, yes: 1, no: 0, true: 1, false: 0 };
 const KEYWORDS = new Set(["and", "or", "as", "in", "step"]);
 
-export function evaluateFormula(source, scope) {
+export function evaluateFormula(source, scope, functions = null) {
   const text = String(source ?? "");
   if (!text.trim()) throw new Error("Empty formula");
   if (text.length > 300) throw new Error("Formula is too long");
@@ -800,7 +800,9 @@ export function evaluateFormula(source, scope) {
     if (token.op === "(") { const value = either(); expect(")"); return value; }
     if (token.name !== undefined) {
       if (peek()?.op === "(") {
-        const fn = Object.hasOwn(CALC_FUNCTIONS, token.name) ? CALC_FUNCTIONS[token.name] : null;
+        // A note script's function (=vat(B2)) when the calculator has none by that name.
+        const custom = !Object.hasOwn(CALC_FUNCTIONS, token.name) && functions?.has(token.name);
+        const fn = Object.hasOwn(CALC_FUNCTIONS, token.name) ? CALC_FUNCTIONS[token.name] : custom ? (...args) => functions.call(token.name, args) : null;
         if (!fn) throw new Error(`No function named “${token.name}”`);
         at++;
         const args = [];
@@ -1272,7 +1274,7 @@ const cellNumber = text => {
  * formula that can't be worked out why, and the cells calculated this time.
  * Pass the same `graph` (a CalcGraph) on every edit of one table and only
  * the edited cells and what depends on them are calculated again. */
-export function evaluateTable(rows, scope = {}, graph = new CalcGraph()) {
+export function evaluateTable(rows, scope = {}, graph = new CalcGraph(), functions = null) {
   const headers = (rows[0] ?? []).map(columnName);
   const letter = index => String.fromCharCode(65 + index);
   const id = (c, r) => `${letter(c)}${r + 1}`;
@@ -1311,7 +1313,10 @@ export function evaluateTable(rows, scope = {}, graph = new CalcGraph()) {
     for (const ref of refs) deps.add(ref);
     const names = Object.keys(scope).filter(name => !columns.has(name) && word(name).test(bare));
     for (const name of names) deps.add(`$${name}`);
-    define(self, { key: `f:${source}|${headers.join(",")}|${rows.length}x${row.length}`, deps: [...deps], compute: get => {
+    // A formula using a note script's function recalculates when that
+    // function's results arrive (`functions.version` moves on).
+    const custom = functions && /[A-Za-z_][A-Za-z0-9_]*\s*\(/.test(source) ? `|s${functions.version}` : "";
+    define(self, { key: `f:${source}|${headers.join(",")}|${rows.length}x${row.length}${custom}`, deps: [...deps], compute: get => {
       let index = 0;
       const expression = source.replace(RANGE, (_, fn) => {
         const cells = (ranges[index++] ?? []).map(get).filter(Number.isFinite);
@@ -1327,7 +1332,7 @@ export function evaluateTable(rows, scope = {}, graph = new CalcGraph()) {
         if (!present.has(ref)) throw new Error(`There's no cell ${ref}`);
         local[ref] = get(ref) ?? 0;
       }
-      return evaluateFormula(expression, local);
+      return evaluateFormula(expression, local, functions);
     } });
   }));
   for (const old of graph.ids()) if (!defined.has(old)) graph.remove(old);

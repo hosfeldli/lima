@@ -132,6 +132,7 @@ ui-test: browser
 	python3 browser/tests/cert_memory.py build/Lima.app
 	python3 browser/tests/connection_check.py build/Lima.app
 	python3 browser/tests/fingerprint_noise.py build/Lima.app
+	python3 browser/tests/note_scripts.py build/Lima.app
 
 # Mini Lima over a real full-screen app (needs a window server, not headless).
 mini-fullscreen: browser

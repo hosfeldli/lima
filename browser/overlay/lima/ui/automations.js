@@ -12,6 +12,7 @@
  * everything; LimaAutomations runs it. */
 import { bar, bridge, call, el, errorText, icon, onEvent, relativeTime, setPage } from "./lib.js";
 import { buildSchemaForm } from "./schema-form.sys.mjs";
+import { declaredFunctions, scriptBlocks } from "./note-scripts.sys.mjs";
 import {
   DAILY_NOTE_TEMPLATE, DAILY_NOTE_TITLE, STEP, STEP_TYPES, TRIGGERS, automationSentence, automationSummary, clockTime, conditionSummary, dateText, exportAutomation,
   actionSummary, pageProblem, problem, recordedSteps, shortcutFrom, siteKey, targetName, triggerSummary, upcoming, walkthroughPages, webAddress,
@@ -410,6 +411,38 @@ function automationEditor(saved, { template = null, page: startPage = null, onSa
     return [select, el("small", { class: "muted", text: "Commands from ⌘K that need nothing typed." })];
   }
 
+  /** A note with a script, and which of its functions runs (onSchedule
+   * unless you pick another). */
+  function noteScriptFields(step) {
+    const notes = el("select", { "aria-label": "Note", onchange: () => {
+      step.note = notes.value || undefined;
+      step.title = notes.selectedOptions[0]?.dataset.title || undefined;
+      loadFunctions();
+      check();
+    } }, el("option", { value: "", text: "Choose a note…" }));
+    const functions = el("select", { "aria-label": "Function", onchange: () => { step.function = functions.value || undefined; check(); } });
+    const note = el("small", { class: "muted", text: "It runs only if you've let the note's scripts run, with the permissions you gave that note." });
+    async function loadFunctions() {
+      functions.replaceChildren();
+      if (!step.note) return;
+      try {
+        const full = await call("notes.get", { id: step.note });
+        const names = scriptBlocks(full.markdown ?? "").flatMap(block => declaredFunctions(block.source)).map(fn => fn.name);
+        const chosen = step.function || (names.includes("onSchedule") ? "onSchedule" : names[0]);
+        functions.append(...names.map(name => el("option", { value: name, text: name === "onSchedule" ? "onSchedule (for schedules)" : name, selected: name === chosen })));
+        if (!names.length) functions.append(el("option", { value: "", text: "This note has no script functions" }));
+        step.function = names.length ? chosen : undefined;
+        check();
+      } catch (error) { note.textContent = errorText(error); }
+    }
+    call("notes.list").then(list => {
+      notes.append(...list.filter(item => !item.trashed && !item.secured).map(item => el("option", { value: item.id, text: item.title || "Untitled",
+        "data-title": item.title || "Untitled", selected: item.id === step.note })));
+      loadFunctions();
+    }).catch(() => {});
+    return [el("div", { class: "row" }, notes, functions), note];
+  }
+
   function folderField(step) {
     const listId = `automation-folders-${step.id}`;
     const input = el("input", { type: "text", list: listId, placeholder: "Folder name", value: step.folder ?? "", "aria-label": "Folder",
@@ -457,6 +490,7 @@ function automationEditor(saved, { template = null, page: startPage = null, onSa
       }
       case "mcpTool": return [toolPicker(step)];
       case "command": return commandPicker(step);
+      case "noteScript": return noteScriptFields(step);
       case "pageActions": return pageActionFields(step);
       case "copy": {
         const text = el("input", { type: "text", placeholder: "{result}", value: step.template ?? "", "aria-label": "What to copy",
