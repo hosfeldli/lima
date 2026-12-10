@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>When something goes wrong · Lima Help</title>
+  <meta name="description" content="Safe start, updates that put themselves back, snapshots before updates, features that switch themselves off, and sites that need fewer protections.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="canonical" href="https://lima.liamhosfeld.com/help/when-something-goes-wrong">
+  <link rel="icon" href="/lima.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/help.css">
+</head>
+<body class="help">
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/" aria-label="Lima home"><img src="/lima.svg" alt="" width="26" height="26"><span>Lima</span></a>
+      <nav class="topnav" aria-label="Site"><a href="/">Try it</a><a href="/#more">Features</a><a href="/#privacy">Privacy</a><a href="/#faq">Questions</a><a href="/help/" aria-current="page">Help</a></nav>
+      <a class="button primary small" href="/download">Download</a>
+    </div>
+  </header>
+  <main class="help-layout" id="content">
+    <nav class="help-nav" aria-label="Help topics"><p><a href="/help/">Help</a></p><ol><li><a href="/help/getting-started">Getting started</a></li><li><a href="/help/tabs-and-folders">Tabs and folders</a></li><li><a href="/help/mini-lima">Mini Lima</a></li><li><a href="/help/containers">Containers</a></li><li><a href="/help/clear-all-and-cleanup">Clear All and Cleanup</a></li><li><a href="/help/command-palette">Lima Search</a></li><li><a href="/help/notebook">The Notebook</a></li><li><a href="/help/timeline">The timeline (Browsing Rewind)</a></li><li><a href="/help/today-and-google">Today, Gmail and Calendar</a></li><li><a href="/help/automations">Automations</a></li><li><a href="/help/import-bookmarks">Import bookmarks</a></li><li><a href="/help/connect-an-ai-app">Connect an AI app over MCP</a></li><li><a href="/help/camera-and-microphone">Camera and microphone</a></li><li><a href="/help/when-something-goes-wrong" aria-current="page">When something goes wrong</a></li><li><a href="/help/privacy">Privacy</a></li></ol></nav>
+    <article class="help-body">
+      <h1>When something goes wrong</h1>
+      <p class="help-summary">Safe start, updates that put themselves back, snapshots before updates, features that switch themselves off, and sites that need fewer protections.</p>
+<p>Lima tries to keep working when part of it doesn't. Here's what it does, and what you can do.</p>
+<h2 id="lima-didn-t-start-twice">Lima didn't start twice</h2>
+<p>If Lima crashes or freezes while it's starting, twice in a row, the next launch is a <strong>safe start</strong>: a plain browser, with your tabs, without Lima's sidebar features. A bar at the top says <strong>Lima's features are off after two failed starts</strong>.</p>
+<ul><li><strong>Turn Back On</strong> restarts Lima with everything on again.</li><li><strong>Send Report</strong> opens Report Issue, so you can tell us what happened. You see every line before anything is sent.</li></ul>
+<p>Your lock, Censor Mode and the vault keep working in a safe start, and Lima still checks for updates, since the fix may be one.</p>
+<h2 id="an-update-that-doesn-t-work">An update that doesn't work</h2>
+<p>Lima keeps the version you had before each update. If the new one fails to start twice, or keeps freezing in its first days, Lima puts the previous version back by itself and says so. It won't install that update again; a fixed one will come.</p>
+<p>New versions also reach Macs in stages, starting with a small share. If people's reports show the new version crashing or freezing more, the rollout stops before it reaches you.</p>
+<h2 id="snapshots-before-updates">Snapshots before updates</h2>
+<p>Before each update, and before Lima changes how it stores your data, it keeps a snapshot of your notes and settings (still encrypted) and of your open tabs, folders and Spaces. The last three are in <strong>Settings → Data → Before updates</strong>. <strong>Restore…</strong> puts one back: Lima restarts, and what you had is kept as a backup.</p>
+<h2 id="a-feature-that-keeps-failing">A feature that keeps failing</h2>
+<p>Each Lima feature runs on its own. If one keeps failing, Lima switches it off, shows a short note, and carries on: the sidebar, your tabs and browsing keep working. You'll find it in <strong>Settings → About Lima → Diagnostics and support → Features</strong>, with the error and <strong>Turn Back On</strong>.</p>
+<p>The same list shows every newer feature's switch. <strong>Automatic</strong> follows Lima's default; you can turn one on or off for this Mac. If a feature misbehaves for everyone, Lima can switch it off remotely with a signed switch that comes with update checks. To try a feature early on this Mac, send us the code shown there: nothing is sent to learn it.</p>
+<h2 id="a-site-that-won-t-load">A site that won't load</h2>
+<p>When a site won't load but would in another browser, Lima offers <strong>Try Again with Fewer Protections</strong>, for that site only. If it works, Lima asks once whether it may share that fix: only the site's name and which protections it relaxed, nothing else. When enough people found the same fix, Lima applies it by itself the next time that site won't load, tells you, and offers <strong>Undo</strong>. See <a href="/help/privacy">Privacy</a>.</p>
+<h2 id="lima-feels-slow">Lima feels slow</h2>
+<p>If Lima starts or switches tabs much more slowly than it should, it records a few seconds of which of its own code was running, the next time it happens. It stays in memory, and the next Report Issue offers it as <strong>Slow-down trace</strong>: you see it line by line and can leave it out. Websites show only as "page script", never by address.</p>
+      <p class="help-next">Next: <a href="/help/privacy">Privacy</a></p>
+    </article>
+  </main>
+  <footer class="foot">
+    <p>Can't find it? Email <a href="mailto:lima.issues@gmail.com">lima.issues@gmail.com</a> or open an <a href="https://github.com/hosfeldli/lima/issues">issue on GitHub</a>.</p>
+    <p><a href="/">Lima</a> · <a href="/help/">Help</a> · <a href="/legal/privacy">Privacy</a> · <a href="/legal">Legal</a></p>
+  </footer>
+</body>
+</html>

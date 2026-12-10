@@ -23,6 +23,7 @@ jobs:
     outputs:
       native: ${{ steps.diff.outputs.native }}
       packaging: ${{ steps.diff.outputs.packaging }}
+      sidebar: ${{ steps.diff.outputs.sidebar }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -41,6 +42,8 @@ jobs:
           grep -qE '^(native/|browser/tests/eval/)' <<<"$files" && echo "native=true" >> "$GITHUB_OUTPUT" || echo "native=false" >> "$GITHUB_OUTPUT"
           grep -qE '^(browser/scripts/|browser/launcher/|browser/vendor/|browser/(lima\.lock|release|vendor-assets)\.json|native/Sources/LimaHost/|\.github/workflows/ci\.yml)' <<<"$files" \
             && echo "packaging=true" >> "$GITHUB_OUTPUT" || echo "packaging=false" >> "$GITHUB_OUTPUT"
+          grep -qE '^(browser/overlay/|browser/tests/(action_replay|safe_start)\.py|browser/tests/fixtures/action-replay/|\.github/workflows/ci\.yml)' <<<"$files" \
+            && echo "sidebar=true" >> "$GITHUB_OUTPUT" || echo "sidebar=false" >> "$GITHUB_OUTPUT"
 
   lint:
     runs-on: ubuntu-24.04
@@ -55,6 +58,8 @@ jobs:
         run: shellcheck --severity=warning browser/scripts/*.sh browser/scripts/release/*.sh browser/scripts/hardware/*.sh site/deploy.sh
       - name: Compile Python tools
         run: python3 -m py_compile browser/scripts/lima_codesign.py browser/scripts/bundle_ui.py
+      - name: Release tools, report intake and symbolicator tests
+        run: python3 -m unittest browser/scripts/release/test_release_tools.py services/report-intake/test_app.py services/symbolicate/test_symbolicate.py
       - name: Check JavaScript syntax
         run: |
           for f in browser/overlay/lima/*.sys.mjs browser/overlay/lima/actors/*.sys.mjs browser/overlay/lima/ui/*.sys.mjs; do
@@ -109,3 +114,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: browser/scripts/repack.sh
+
+  # Action replay: the recorded sidebar sequences (group, Clear All, Undo,
+  # folders, pin, split) played back in a packaged build, and safe start and
+  # error boundaries, whenever the overlay changes.
+  replay:
+    needs: changes
+    if: needs.changes.outputs.sidebar == 'true'
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Repack Lima
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: browser/scripts/repack.sh
+      - name: Replay recorded sidebar sequences
+        run: python3 browser/tests/action_replay.py build/Lima.app
+      - name: Safe start and error boundaries
+        run: python3 browser/tests/safe_start.py build/Lima.app
