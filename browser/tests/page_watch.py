@@ -70,7 +70,7 @@ const until = async (test, ms = 15000) => { for (const end = Date.now() + ms; Da
   setTimeout(() => done({ error: "timed out", partial: result, popouts: (globalThis.limaPopouts?.() ?? []) }), 110000);
   const set = query => fetch(`${base}/set?${query}`).then(response => response.text());
   await until(() => document.getElementById("lima-page-watch"));
-  result.menu = !!document.getElementById("lima-page-watch");
+  result.menu = document.getElementById("lima-page-watch")?.parentNode?.id === "lima-page-send-list";
   result.commands = ["watch-part", "watch-check", "watch-list"].filter(id => LimaCommands.get(id));
   const shop = ContextualIdentityService.create("Shop", "cart", "green").userContextId;
   const open = async url => {

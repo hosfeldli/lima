@@ -58,14 +58,16 @@ export const LimaPageParts = {
     lazy.LimaPageWatch.start();
   },
 
-  /** Every regular window: the page menu's two items, after Lima's others. */
+  /** Every regular window: Pop Out This Part and Watch This Part… at the
+   * end of the page menu's Send To ▸, so the page menu keeps at most three
+   * of Lima's items. */
   install(win) {
     if (win.limaPageParts || !win.gBrowser || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return;
     win.limaPageParts = true;
     this.register();
     const doc = win.document;
-    const content = doc.getElementById("contentAreaContextMenu");
-    if (!content) return;
+    const list = doc.getElementById("lima-page-send-list");
+    if (!list) return;
     const make = (id, label, icon, run) => {
       const node = doc.createElementNS(XUL, "menuitem");
       node.id = id;
@@ -75,17 +77,20 @@ export const LimaPageParts = {
       node.addEventListener("command", () => run().catch(error => lazy.showSidebarNotice(win, { title: label, detail: String(error?.message ?? error), tone: "bad" })));
       return node;
     };
+    const divider = doc.createElementNS(XUL, "menuseparator");
+    divider.id = "lima-page-parts-sep";
     const items = [
       make("lima-page-popout", "Pop Out This Part", "external", () => this.popOut(win, win.gContextMenu?.browser)),
       make("lima-page-watch", "Watch This Part…", "bell", () => lazy.LimaPageWatch.watchFromPage(win, win.gContextMenu?.browser)),
     ];
-    content.append(...items);
-    content.addEventListener("popupshowing", event => {
-      if (event.target !== content) return;
-      // After Lima's Save, Send To and Highlight (LimaSidebar adds them first).
-      content.append(...items);
+    list.append(divider, ...items);
+    // After LimaSendTo has filled the list (its listener was added first).
+    list.addEventListener("popupshowing", event => {
+      if (event.target !== list) return;
       const browser = win.gContextMenu?.browser;
-      const show = pickable(win, browser) && !win.gContextMenu?.isContentSelected && !win.gContextMenu?.onEditable;
+      const show = pickable(win, browser) && !win.gContextMenu?.onEditable;
+      list.append(divider, ...items);
+      divider.hidden = !show || list.childElementCount === 3;
       for (const node of items) node.hidden = !show;
     });
   },

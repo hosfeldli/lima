@@ -341,7 +341,7 @@ export const LimaPageWatch = {
         aliases: ["watches", "check watches", "refresh watches"], available: () => true,
         run: async () => {
           const watches = (await this.list()).filter(watch => !watch.paused);
-          if (!watches.length) return { notice: "No watches yet. Right-click a page → Watch This Part…" };
+          if (!watches.length) return { notice: "No watches yet. Right-click a page → Send To → Watch This Part…" };
           let changed = 0;
           for (const watch of watches) if ((await this.check(watch, { force: true })).notify) changed++;
           return { notice: `Checked ${watches.length === 1 ? "1 watch" : `${watches.length} watches`}${changed ? ` · ${changed} changed` : " · no changes"}` };

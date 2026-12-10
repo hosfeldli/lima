@@ -79,7 +79,7 @@ const until = async (test, ms = 15000) => { for (const end = Date.now() + ms; Da
   globalThis.limaPopouts = () => LimaPagePopout.list().map(item => ({ ...item.describe(), at: item.browser?.currentURI?.spec, doc: item.browser?.browsingContext?.currentWindowGlobal?.documentURI?.spec }));
   setTimeout(() => done({ error: "timed out", partial: result, opening: LimaPagePopout.lastOpening ? { ready: LimaPagePopout.lastOpening.win?.document?.readyState, uri: LimaPagePopout.lastOpening.win?.document?.documentURI, mode: LimaPagePopout.lastOpening.mode } : null, popouts: (globalThis.limaPopouts?.() ?? []) }), 110000);
   await until(() => document.getElementById("lima-page-popout"));
-  result.menu = !!document.getElementById("lima-page-popout");
+  result.menu = document.getElementById("lima-page-popout")?.parentNode?.id === "lima-page-send-list";
   result.command = !!LimaCommands.get("page-popout");
   const work = ContextualIdentityService.create("Popout Work", "briefcase", "blue").userContextId;
   const open = async url => {

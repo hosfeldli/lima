@@ -44,7 +44,7 @@ export function watchSettings() {
     if (!state) return;
     const watches = (state.watches ?? []).map(watch => ({ ...watch, intervals: state.intervals }));
     root.replaceChildren(
-      el("p", { class: "muted", text: "Right-click part of a page → Watch This Part…, or ⌘K → Watch Part of This Page. Lima loads the page in a hidden, sandboxed browser in the same container and tells you with a notification when the part changes." }),
+      el("p", { class: "muted", text: "Right-click a page → Send To → Watch This Part…, or ⌘K → Watch Part of This Page. Lima loads the page in a hidden, sandboxed browser in the same container and tells you with a notification when the part changes." }),
       watches.length ? el("div", { class: "watch-list" }, watches.map(row)) : el("p", { class: "muted", text: "No watches yet." }),
       el("p", { class: "muted", text: state.note }), status);
   }
