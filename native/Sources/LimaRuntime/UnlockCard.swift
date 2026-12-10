@@ -411,11 +411,19 @@ extension Runtime {
             let request = UnlockCard.Request(purpose: purpose, detail: params.optionalString("detail"),
                                              allowPIN: params.bool("allowPIN", default: false), frame: frame, pid: pid)
             let outcome = await UnlockCardPresenter.shared.present(request, data: paths.data)
-            if outcome.result == .authenticated {
-                try await store.put(PINLockout(), collection: "settings", id: AppLock.lockoutID)
-                if purpose == .unlock { appLock.set(false) }
-            }
             var fields: [String: JSONValue] = ["result": .string(outcome.result.rawValue)]
+            switch outcome.result {
+            case .authenticated:
+                // The runtime ran the check, so the browser gets a one-time
+                // grant for it (OwnerChecks) rather than being taken at its word.
+                try await store.put(PINLockout(), collection: "settings", id: AppLock.lockoutID)
+                fields["grant"] = .string(ownerChecks.grant(purpose))
+                if purpose == .unlock { fields["resume"] = .string(await markUnlocked()) }
+            case .unavailable:
+                ownerChecks.cardUnavailable(purpose)
+            case .pin, .cancelled:
+                break
+            }
             if let method = outcome.method { fields["method"] = .string(method.rawValue) }
             if let message = outcome.message { fields["message"] = .string(message) }
             return .object(fields)

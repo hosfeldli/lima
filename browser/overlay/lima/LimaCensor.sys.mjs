@@ -199,7 +199,7 @@ function buildShield(win) {
         remember(answer.method === "touchid" || answer.method === "system" && biometrics() ? "touchid" : "password");
         // The runtime's record turns off too; your Mac's password also
         // clears wrong-PIN waits, as on the lock screen.
-        await save({ on: false, deviceOwner: true }).catch(error => Cu.reportError(error));
+        await save({ on: false, ...lazy.LimaUnlockCard.ownerProof(answer) }).catch(error => Cu.reportError(error));
         apply(false);
       }
     } catch (error) {

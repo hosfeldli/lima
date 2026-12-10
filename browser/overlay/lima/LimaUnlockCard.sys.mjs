@@ -36,9 +36,18 @@ async function systemPrompt(win, reason) {
   return Array.isArray(result) ? !!result[0] : !!result;
 }
 
+/** What a method that needs you takes after the card said yes: the
+ * runtime's one-time grant, or `deviceOwner` after macOS's own prompt (the
+ * runtime accepts that only when its card was unavailable). */
+export function ownerProof(answer) {
+  return answer?.grant ? { grant: answer.grant } : { deviceOwner: true };
+}
+
 const REASONS = { unlock: "unlock Lima", censor: "turn off Censor Mode", settings: "change Lima's PIN" };
 
 export const LimaUnlockCard = {
+  ownerProof,
+
   /**
    * Asks in Lima's card. Resolves to { result, method?, message? }:
    * "authenticated" (method "touchid" or "password"), "pin" (you chose the
@@ -54,7 +63,9 @@ export const LimaUnlockCard = {
     } catch (error) {
       answer = { result: "unavailable", message: error?.message };
     }
-    if (answer?.result !== "unavailable") return { result: answer?.result ?? "cancelled", method: answer?.method, message: answer?.message };
+    if (answer?.result !== "unavailable") {
+      return { result: answer?.result ?? "cancelled", method: answer?.method, message: answer?.message, grant: answer?.grant, resume: answer?.resume };
+    }
     // No card in this build: macOS's prompt, so you're never locked out.
     const ok = await systemPrompt(win, REASONS[purpose] ?? REASONS.unlock);
     return ok ? { result: "authenticated", method: "system", fallback: true } : { result: "cancelled" };

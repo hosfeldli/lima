@@ -60,8 +60,10 @@ private func openRuntime(_ dir: URL) async throws -> Runtime {
     #expect(await call(runtime, "security.lock.status").result?["wait"]?.doubleValue ?? 0 > 0)
     // Changing or removing the PIN is refused too.
     #expect(!(await call(runtime, "security.lock.setPIN", ["pin": .string("1234"), "current": .string("9753")]).ok))
-    // macOS confirmed it's you: unlocked, and the count starts over.
-    let released = await call(runtime, "security.lock.release")
+    // The browser's word alone doesn't unlock.
+    #expect(await call(runtime, "security.lock.release").error?.code == .notAuthorized)
+    // macOS confirmed it's you (a test profile has no card to ask): unlocked, and the count starts over.
+    let released = await call(runtime, "security.lock.release", ["deviceOwner": .bool(true)])
     #expect(released.result?["locked"]?.boolValue == false && released.result?["wait"]?.doubleValue == 0)
     // Turning it off needs the PIN, or your Mac's password.
     #expect(await call(runtime, "security.lock.disable", ["pin": .string("1")]).error?.code == .notAuthorized)

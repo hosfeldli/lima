@@ -75,6 +75,8 @@ public final class Runtime: @unchecked Sendable {
     let updates = UpdateService()
     /// "Require a PIN to open Lima": whether Lima is locked right now.
     let appLock = AppLock()
+    /// Owner confirmations the runtime checked itself (OwnerChecks.swift).
+    let ownerChecks = OwnerChecks()
     /// The vault's key while it's unlocked (Vault.swift).
     let vaultState = VaultState()
     /// Pings the browser while a window is connected and saves a report
