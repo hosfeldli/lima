@@ -547,12 +547,22 @@ SHOT = script(r"""
 """)
 
 FALLBACK = script(r"""
-  // A page the pill can't reach (in the parent process): Firefox's find bar.
+  // Lima's pages in the parent process get the pill too.
   const tab = await openTab("about:preferences");
+  cmd("cmd_find");
+  const prefs = await until(() => LimaFind.session(tab.linkedBrowser)?.isOpen && LimaFind.session(tab.linkedBrowser));
+  if (prefs) type(prefs, "the");
+  const parentProcess = prefs && await until(() => / of /.test(count(prefs)) && !findbar());
+  prefs?.close();
+  // A page the pill can't reach: Firefox's find bar, as a fallback.
+  const canAttach = LimaFind.canAttach;
+  LimaFind.canAttach = () => false;
   const before = LimaFind.fallbacks;
   cmd("cmd_find");
   const bar = await until(() => findbar(), 5000);
-  result.fallback = (!!bar && LimaFind.fallbacks === before + 1) || { remote: tab.linkedBrowser.getAttribute("remote"), fallbacks: LimaFind.fallbacks };
+  LimaFind.canAttach = canAttach;
+  result.fallback = (!!parentProcess && !!bar && LimaFind.fallbacks === before + 1) ||
+    { remote: tab.linkedBrowser.getAttribute("remote"), parentProcess: prefs && count(prefs), bar: !!bar, fallbacks: LimaFind.fallbacks };
   bar?.close?.(true);
   gBrowser.removeTab(tab);
 """)
@@ -647,7 +657,7 @@ def main(app, shots=None):
             check(views.get("glance") is True, "K6 the pill in Glance", views.get("glance") or views)
             check(views.get("mini") is True, "K6 the pill in Mini Lima, its layout untouched", views.get("mini") or views)
             fallback = lima.run_args(FALLBACK, args)
-            check(fallback.get("fallback") is True, "Firefox's find bar only where the pill can't reach", fallback.get("fallback") or fallback)
+            check(fallback.get("fallback") is True, "the pill in a parent-process page; Firefox's find bar only where it can't reach", fallback.get("fallback") or fallback)
         finally:
             lima.send("Marionette:SetContext", {"value": "chrome"})
             lima.shut_down()

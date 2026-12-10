@@ -21,7 +21,8 @@
  * The same pill works in PDFs (pdf.js's own find), Lima's document viewers,
  * notes (which also replace, ⌥⌘F in a note), Glance and Mini Lima: it sits
  * on the <browser> it searches, so a layout around it is left alone.
- * Firefox's find bar opens only when the pill can't reach a page.
+ * Firefox's find bar opens only when the pill can't reach a page (no
+ * frame answers).
  *
  * Each frame answers through LimaFindChild; this module keeps no page text. */
 import { countLabel, DEFAULT_OPTIONS, MATCH_LIMIT, matchesMarkdown, normalizeOptions, OPTION_NAMES, optionsForSite, rememberSite, siteKey }
@@ -825,9 +826,10 @@ export const LimaFind = {
     });
   },
 
-  /** Whether the pill can sit on this <browser> (Firefox's find bar otherwise). */
+  /** Whether the pill can sit on this <browser> (Firefox's find bar
+   * otherwise, or when no frame of it answers the first search). */
   canAttach(browser) {
-    return !!browser?.parentNode && !!browser.browsingContext && browser.getAttribute("remote") === "true";
+    return !!browser?.parentNode && !!browser.browsingContext?.currentWindowGlobal;
   },
 
   sessionFor(win, browser) {

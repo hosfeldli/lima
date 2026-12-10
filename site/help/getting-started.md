@@ -44,7 +44,7 @@ The four switches in the pill are **Aa** (match case), **W** (whole words), **.\
 
 The list button shows every match with the words around it; click one to go there. **Save Matches to Notebook** makes a note of the sentences that match, each with a link that opens the page at that sentence.
 
-**⌥⌘F** finds in all your open tabs instead (or press the tab button at the left of the pill): matches are listed by tab, and a match switches to its tab and goes to it. Tabs that aren't loaded aren't searched, and the list says how many there were. The same pill works in PDFs, Lima's document viewers, notes, Glance and Mini Lima; in a note it can also replace (see [Notebook](/help/notebook)). Firefox's own find bar appears only on the few built-in pages the pill can't reach, such as Firefox's settings.
+**⌥⌘F** finds in all your open tabs instead (or press the tab button at the left of the pill): matches are listed by tab, and a match switches to its tab and goes to it. Tabs that aren't loaded aren't searched, and the list says how many there were. The same pill works in PDFs, Lima's document viewers, notes, Glance and Mini Lima; in a note it can also replace (see [Notebook](/help/notebook)). Firefox's own find bar appears only if the pill can't reach a page.
 
 ## Open documents in Lima
 Lima opens more than web pages. Drag a file onto Lima, choose File → Open, open a download, or right-click a file in Finder and choose **Open With → Lima**. It opens in a tab with a slim bar on top: the file's name, **Open in** the app it belongs to, **Save…** and **Save to Notebook**.
