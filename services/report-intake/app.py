@@ -129,10 +129,12 @@ def unzip(body):
 
 def validate(report):
     """The report Lima sends: {schema: 1, sections: [{id, title, lines}],
-    replyTo?, screenshot?: {type, data}}, nothing else."""
+    replyTo?, screenshot?: {type, data}, attachment?: {name, type, data}},
+    nothing else. The attachment is Inspect Page's diagnostics bundle: a zip
+    the sender previewed part by part."""
     if not isinstance(report, dict):
         raise Invalid(400, "not an object")
-    extra = set(report) - {"schema", "sections", "replyTo", "screenshot"}
+    extra = set(report) - {"schema", "sections", "replyTo", "screenshot", "attachment"}
     if extra or report.get("schema") != 1:
         raise Invalid(400, "unknown fields or schema")
     sections = report.get("sections")
@@ -159,6 +161,15 @@ def validate(report):
             raise Invalid(400, "screenshot")
         if not isinstance(shot["data"], str) or len(shot["data"]) > 1_500_000 or not re.fullmatch(r"[A-Za-z0-9+/=]*", shot["data"]):
             raise Invalid(400, "screenshot data")
+    attachment = report.get("attachment")
+    if attachment is not None:
+        if not isinstance(attachment, dict) or set(attachment) != {"name", "type", "data"} or attachment["type"] != "application/zip":
+            raise Invalid(400, "attachment")
+        if not isinstance(attachment["name"], str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,116}\.zip", attachment["name"]):
+            raise Invalid(400, "attachment name")
+        data = attachment["data"]
+        if not isinstance(data, str) or len(data) > 1_500_000 or not re.fullmatch(r"[A-Za-z0-9+/=]*", data) or not data.startswith("UEs"):
+            raise Invalid(400, "attachment data")
     return report
 
 

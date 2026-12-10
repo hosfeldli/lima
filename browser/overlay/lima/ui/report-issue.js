@@ -5,7 +5,7 @@
  * Save Report and Email Instead do what they did before. Nothing is sent
  * until you press Send. */
 import { bridge, call, el, errorText, icon, keepDraft } from "./lib.js";
-import { asText, EMAIL_PATTERN, keptCount, makePreview, payload, removeLine, removeSection, removedCount, restoreAll, sizeLabel, undoRemove, withPage } from "./report-issue.sys.mjs";
+import { asText, attachmentLines, EMAIL_PATTERN, keptCount, makePreview, payload, removeLine, removeSection, removedCount, restoreAll, sizeLabel, undoRemove, withPage } from "./report-issue.sys.mjs";
 
 /** Every check, from the browser and the runtime (as Settings → Diagnostics runs them). */
 async function diagnostics() {
@@ -41,9 +41,21 @@ export function openReportIssue() {
     pageCheck.querySelector("strong").textContent = `This page (${found.site})`;
     pageCheck.hidden = false;
   }).catch(() => {});
+  // Inspect Page's diagnostics bundle, when you chose Send to Lima there.
+  const bundleBox = el("input", { type: "checkbox", checked: true, name: "bundle" });
+  const bundleCheck = check(bundleBox, "Diagnostics bundle", "The zip from Inspect Page. Its parts are listed before sending.");
+  bundleCheck.hidden = true;
+  let bundle = null;
+  bridge.browser("reportAttachment").then(found => {
+    if (!found?.data) return;
+    bundle = found;
+    bundleCheck.querySelector("strong").textContent = `Diagnostics bundle (${found.site}, ${Math.max(1, Math.round(found.size / 1024))} KB)`;
+    bundleCheck.hidden = false;
+  }).catch(() => {});
   const status = el("p", { class: "muted report-status", role: "status" });
 
   let preview = null;
+  let attachment = null;
   let picture = null;
 
   // Step 1: what happened and what to include.
@@ -55,17 +67,19 @@ export function openReportIssue() {
       check(logs, "Logs and crash notes", "Lima's recent logs, crash notes and freeze reports, with personal details removed."),
       check(checks, "Diagnostics", "Lima's signature and permission checks."),
       pageCheck,
+      bundleCheck,
       check(screenshot, "A screenshot of this window", "It may show page content. You'll see it before sending.")));
 
   // Step 2: every line that will be sent.
   const lines = el("div", { class: "report-lines", tabindex: "0", "aria-label": "Everything this report sends" });
   const shot = el("figure", { class: "report-shot", hidden: true });
+  const zip = el("figure", { class: "report-shot report-bundle", hidden: true });
   const counts = el("span", { class: "muted report-counts" });
   const restore = el("button", { type: "button", class: "link-button", hidden: true, onclick: () => { restoreAll(preview); paintPreview(); } }, "Restore deleted lines");
   const undo = el("button", { type: "button", class: "link-button report-undo", hidden: true, onclick: () => undoLast() }, "Undo");
   const review = el("div", { class: "report-step", "data-step": "preview", hidden: true },
     el("p", { class: "muted report-lead", text: "This is everything Lima will send. Delete any line you'd rather keep to yourself: select it and press Delete, or use its ×. ⌘Z brings it back." }),
-    lines, shot, el("div", { class: "row report-counts-row" }, counts, undo, restore));
+    lines, shot, zip, el("div", { class: "row report-counts-row" }, counts, undo, restore));
 
   // Step 3: sent, or what to do instead.
   const done = el("div", { class: "report-step report-done", "data-step": "done", hidden: true });
@@ -106,10 +120,16 @@ export function openReportIssue() {
   function paintCounts() {
     const total = keptCount(preview);
     const removed = removedCount(preview);
-    counts.textContent = `${total} ${total === 1 ? "line" : "lines"} · ${sizeLabel(preview, picture)}${removed ? ` · ${removed} deleted` : ""}`;
+    counts.textContent = `${total} ${total === 1 ? "line" : "lines"} · ${sizeLabel(preview, picture, attachment)}${removed ? ` · ${removed} deleted` : ""}`;
     restore.hidden = !removed;
     undo.hidden = !preview.undo?.length;
-    send.disabled = total === 0 && !picture;
+    send.disabled = total === 0 && !picture && !attachment;
+    zip.hidden = !attachment;
+    if (attachment) {
+      zip.replaceChildren(el("ol", {}, attachmentLines(attachment).map(text => el("li", {}, el("code", { text })))),
+        el("figcaption", {}, el("span", { class: "muted", text: `${attachment.name}: the diagnostics bundle from Inspect Page.` }),
+          el("button", { type: "button", class: "link-button", onclick: () => { attachment = null; bundleBox.checked = false; paintCounts(); } }, "Don't send it")));
+    }
     shot.hidden = !picture;
     if (picture) {
       shot.replaceChildren(el("img", { src: `data:${picture.type};base64,${picture.data}`, alt: "Screenshot of this window" }),
@@ -192,6 +212,7 @@ export function openReportIssue() {
       const pageNow = pageBox.checked && page ? (await bridge.browser("reportPage").catch(() => null)) ?? page : null;
       preview = makePreview(withPage(sections, pageNow));
       picture = image?.data ? { type: image.type, data: image.data } : null;
+      attachment = bundleBox.checked && bundle ? bundle : null;
       paintPreview();
       busy(false);
       show("preview");
@@ -204,10 +225,11 @@ export function openReportIssue() {
 
   send.addEventListener("click", async () => {
     busy(true, "Sending…");
-    const report = payload(preview, { replyTo: email.value, screenshot: picture });
+    const report = payload(preview, { replyTo: email.value, screenshot: picture, attachment });
     try {
       const { reference } = await call("support.send", report);
       settled();
+      if (attachment) bridge.browser("reportAttachment", { drop: true }).catch(() => {});
       busy(false);
       const copy = el("button", { type: "button", class: "ghost", onclick: () => navigator.clipboard.writeText(reference)
         .then(() => { copy.textContent = "Copied"; }, error => { status.textContent = errorText(error); }) }, icon("copy"), "Copy");
@@ -238,7 +260,7 @@ export function openReportIssue() {
     }
   });
 
-  for (const input of [activity, logs, checks, screenshot, pageBox]) input.addEventListener("change", () => { preview = null; });
+  for (const input of [activity, logs, checks, screenshot, pageBox, bundleBox]) input.addEventListener("change", () => { preview = null; });
   dialog.addEventListener("close", () => dialog.remove());
   document.body.append(dialog);
   show("compose");

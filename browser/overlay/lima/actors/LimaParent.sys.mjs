@@ -301,6 +301,14 @@ export class LimaParent extends JSWindowActorParent {
         const target = LimaSiteHealth.reportTarget();
         return target ? LimaSiteHealth.reportFor(target) : null;
       }
+      // Report Issue's diagnostics bundle: the zip Inspect Page's Send to
+      // Lima left waiting (ten minutes, memory only), previewed before Send.
+      case "reportAttachment": {
+        if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return null;
+        const { LimaPageInspector } = ChromeUtils.importESModule("resource://lima/LimaPageInspector.sys.mjs");
+        if (payload?.drop) { LimaPageInspector.dropAttachment(); return null; }
+        return LimaPageInspector.attachment();
+      }
       case "reportScreenshot": {
         if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Take the screenshot from Report Issue in Lima Settings.");
         const global = win.browsingContext?.currentWindowGlobal;

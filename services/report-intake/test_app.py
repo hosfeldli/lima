@@ -73,6 +73,13 @@ class IntakeTests(unittest.TestCase):
         self.assertIn(answer["reference"], name)
         self.assertEqual(json.loads(gzip.decompress(data)), report(replyTo="me@example.com"))
 
+    def test_a_diagnostics_bundle_is_kept_with_the_report(self):
+        sent = report(attachment={"name": "lima-example.com-diagnostics-2026-12-10.zip", "type": "application/zip", "data": "UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA=="})
+        status, _ = self.send(sent)
+        self.assertEqual(status, 201)
+        [(_, data)] = self.bucket.objects.items()
+        self.assertEqual(json.loads(gzip.decompress(data))["attachment"], sent["attachment"])
+
     def test_the_proof_of_work_is_required(self):
         body = gzip.compress(json.dumps(report()).encode())
         self.assertEqual(self.intake.take("a", {"Content-Encoding": "gzip"}, body)[0], 403)
@@ -105,6 +112,10 @@ class IntakeTests(unittest.TestCase):
             {"schema": 1, "sections": [{"id": "x", "title": "t", "lines": ["a"], "more": 1}]},
             report(screenshot={"type": "image/gif", "data": ""}),
             report(screenshot={"type": "image/png", "data": "<script>"}),
+            report(attachment={"name": "b.zip", "type": "text/html", "data": "UEsFBg=="}),
+            report(attachment={"name": "../b.zip", "type": "application/zip", "data": "UEsFBg=="}),
+            report(attachment={"name": "b.zip", "type": "application/zip", "data": "PGh0bWw+"}),
+            report(attachment={"name": "b.zip", "type": "application/zip", "data": "UEs" + "A" * 1_500_000}),
             {"schema": 1, "sections": [{"id": "x", "title": "t", "lines": ["\x1b]52;c;aGk=\x07"]}]},
             {"schema": 1, "sections": [{"id": "x", "title": "\x1b[2J", "lines": ["a"]}]},
             {"schema": 1, "sections": [{"id": "x", "title": "t", "lines": ["\x9b31m"]}]},
