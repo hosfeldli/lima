@@ -283,18 +283,8 @@ export function recipeBlock(article, spec, el) {
   paint();
   paintTimers();
   paintRun();
-  // Cooking View from the address field's Recipe chip: the saved recipe
-  // opens straight into Cook along. (about:lima pages may not rewrite their
-  // own address, so the parameter stays; Cook along remembers its step.)
-  const params = new URLSearchParams(location.search);
-  if (params.get("cook") === "1" && note) {
-    params.delete("cook");
-    try { history.replaceState(history.state, "", `about:lima?${params}`); } catch {}
-    let tries = 0;
-    const begin = () => { if (article.isConnected) startRun(0); else if (++tries < 40) setTimeout(begin, 50); };
-    setTimeout(begin, 0);
-  }
-
+  // The recipe opens as itself; Cook along waits for its button (an old
+  // link's cook=1 no longer jumps into the step-by-step view).
   return el("div", { class: "recipe" },
     hero,
     el("header", { class: "recipe-head" },

@@ -6,8 +6,9 @@
   foot and stops while the pointer is on it; an action closes it at once,
   and otherwise it closes after 10 seconds. Toasts follow the same rule.
   Lima Search shows ⇧⌘2 beside Scan Text on Screen.
-- A recipe page shows a "Recipe" chip in the address field that pulses once
-  in lime and offers Save to Notebook, Cooking View and Print; a second
+- A recipe page shows a card at the bottom of the sidebar (Save to Notebook,
+  Print); when it goes, a "Recipe" button in the address field that pulses once
+  in lime and offers Save to Notebook and Print; a second
   recipe on the same site the same day doesn't announce itself again.
 - Today's "What Lima learned" card: off, it says so with one switch; on, it
   shows what the real snapshot says was learned since yesterday, with
@@ -145,10 +146,17 @@ def recipe_chip(session, failures, results, shots):
             gBrowser.selectedTab = tab;
             for (let i = 0; i < 100 && (tab.linkedBrowser.currentURI.spec !== url || tab.linkedBrowser.webProgress?.isLoadingDocument); i++) await wait(100);
             const chip = document.getElementById("lima-recipe-chip");
+            // The sidebar card comes first, with the button hidden.
+            let card = null;
+            for (let i = 0; i < 30 && !card; i++) { card = document.querySelector(".lima-toast.lima-recipe-notice"); if (!card) await wait(100); }
+            const notice = card ? { text: card.querySelector(".lima-toast-copy")?.textContent ?? "", buttons: [...card.querySelectorAll(".lima-toast-actions button")].map(b => b.textContent),
+              inSidebar: !!card.closest("#lima-toasts"), chipDuring: !!chip && !chip.hidden } : null;
+            // When it goes, the address field's button takes over.
+            card?.querySelector(".lima-toast-close")?.click();
             let announced = false;
             for (let i = 0; i < 30; i++) { if (chip && !chip.hidden) { announced ||= chip.hasAttribute("lima-announce"); break; } await wait(100); }
             await wait(300);
-            return { shown: !!chip && !chip.hidden, announced, label: chip?.querySelector("label")?.getAttribute("value") ?? null };
+            return { notice, shown: !!chip && !chip.hidden, announced, label: chip?.querySelector("label")?.getAttribute("value") ?? null };
           };
           const first = await visit(`${args.root}/microdata-classic.html`);
           const chip = document.getElementById("lima-recipe-chip");
@@ -165,8 +173,11 @@ def recipe_chip(session, failures, results, shots):
         results["recipe"] = state
         check(state["first"]["shown"] and state["first"]["label"] == "Recipe", f"a recipe page shows the Recipe chip: {state['first']}", failures)
         check(state["first"]["announced"], f"the chip pulses once in lime when it appears: {state}", failures)
-        check(state["items"] == ["Save to Notebook", "Cooking View", "Print…"], f"the chip offers Save, Cooking View and Print: {state['items']}", failures)
-        check(not state["again"]["shown"], f"a second recipe on the same site the same day doesn't announce itself: {state['again']}", failures)
+        notice = state["first"].get("notice") or {}
+        check(notice.get("inSidebar") and "This page is a recipe" in notice.get("text", "") and notice.get("buttons") == ["Save to Notebook", "Print…"] and not notice.get("chipDuring"),
+              f"a recipe page first shows a card at the bottom of the sidebar, without the button: {notice}", failures)
+        check(state["items"] == ["Save to Notebook", "Print…"], f"the button offers Save and Print: {state['items']}", failures)
+        check(not state["again"]["shown"] and not state["again"].get("notice"), f"a second recipe on the same site the same day doesn't announce itself: {state['again']}", failures)
         check(not state["article"]["shown"], "a page that isn't a recipe shows no chip", failures)
         session.chrome('gBrowser.selectedTab = gBrowser.tabs.find(tab => tab.linkedBrowser.currentURI.spec.endsWith("microdata-classic.html")); await new Promise(r => setTimeout(r, 400)); return true;')
         chrome_shot(session, shots, "recipe-chip")

@@ -125,6 +125,8 @@ const done = arguments[arguments.length - 1];
     appendix: [...recipe.querySelectorAll(".recipe-appendix-block h4")].map(node => node.textContent),
     hero: !recipe.querySelector(".recipe-hero").hidden,
     facts: [...recipe.querySelectorAll(".recipe-fact-label")].map(node => node.textContent),
+    // The recipe opens as itself, not in the step-by-step view.
+    cooking: !!document.querySelector(".cooking-mode"),
   };
 })().then(done, error => done({ error: String(error) }));
 """
@@ -227,7 +229,8 @@ def main():
             time.sleep(1)
             page = content(lima, NOTE_PAGE)
             if page.get("steps") != 5 or page.get("ingredients") != 11 or len(page.get("timers", [])) < 4 or page.get("timeline") != 5 \
-                    or not page.get("hero") or "Equipment" not in page.get("appendix", []) or "Nutrition" not in page.get("appendix", []):
+                    or not page.get("hero") or "Equipment" not in page.get("appendix", []) or "Nutrition" not in page.get("appendix", []) \
+                    or page.get("cooking"):
                 failures.append(f"note: {page}")
             started = content(lima, CLICK_TIMER)
             if started.get("state") != "running" or started.get("before") == started.get("after"):
