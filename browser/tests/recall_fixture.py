@@ -35,10 +35,23 @@ class Site:
 
     def __init__(self):
         self.version = 1
+        self.stored = b""
         site = self
 
         class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                # The picture /slides drew, kept to be served to another origin.
+                site.stored = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                self.send_response(204)
+                self.end_headers()
+
             def do_GET(self):
+                if self.path == "/stored.png" and site.stored:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "image/png")
+                    self.end_headers()
+                    self.wfile.write(site.stored)
+                    return
                 page = site.page(self.path.split("?")[0])
                 if page is None:
                     self.send_response(404)
@@ -94,7 +107,12 @@ class Site:
                     "<img id=slide width=900 height=220 alt=''>"
                     "<script>const c=document.createElement('canvas');c.width=900;c.height=220;const x=c.getContext('2d');"
                     "x.fillStyle='#fff';x.fillRect(0,0,900,220);x.fillStyle='#000';x.font='bold 72px Helvetica';"
-                    "x.fillText('QUARTERLY MANGO',30,140);document.getElementById('slide').src=c.toDataURL('image/png')</script></body>")
+                    "x.fillText('QUARTERLY MANGO',30,140);document.getElementById('slide').src=c.toDataURL('image/png');"
+                    "c.toBlob(b=>fetch('/upload',{method:'POST',body:b}))</script></body>")
+        if path == "/slides-cross":
+            # The same picture from another origin, as most pictures come from a CDN.
+            return ("<!doctype html><meta charset=utf-8><title>Slides elsewhere</title><body><h1>Slides elsewhere</h1>"
+                    f"<p>The same slide, served from another site.</p><img width=900 height=220 alt='' src='http://127.0.0.1:{self.port}/stored.png'></body>")
         return None
 
     def close(self):

@@ -48,7 +48,11 @@ test("Sites are cleaned and matched with their subdomains", () => {
   assert.equal(siteOf("https://WWW.Example.com/a"), "example.com");
   assert.equal(siteOf("example.com"), "example.com");
   assert.equal(siteOf("not a site"), "");
-  assert.deepEqual(parseList("example.com, https://www.news.org/x\nbad"), ["example.com", "news.org"]);
+  assert.equal(siteOf("localhost"), "localhost");
+  assert.equal(siteOf("bad_host!"), "");
+  assert.deepEqual(parseList("example.com, https://www.news.org/x\nwiki"), ["example.com", "news.org", "wiki"]);
+  // A host without a dot isn't sensitive for that alone.
+  assert.ok(!sensitivePage("http://localhost:8080/notes"));
   assert.ok(onSite("https://a.b.example.com/", "example.com"));
   assert.ok(!onSite("https://notexample.com/", "example.com"));
 });

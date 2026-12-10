@@ -122,7 +122,7 @@ export const LimaTabPast = {
   /** A snapshot from the page (`stop`), or its last scroll and form as you
    * leave it (`leave`). */
   async stop(browser, kind, data) {
-    const win = browser.ownerGlobal;
+    const win = browser.ownerDocument?.defaultView;
     const tab = win?.gBrowser?.getTabForBrowser(browser);
     if (!tab || lazy.PrivateBrowsingUtils.isBrowserPrivate(browser)) return;
     const url = String(data.url ?? "");
@@ -221,9 +221,12 @@ export const LimaTabPast = {
       const data = await actorOf(tab.linkedBrowser)?.sendQuery("snapshot", {}).catch(() => null);
       if (data) await this.stop(tab.linkedBrowser, "now", data);
     }
+    // Snapshots kept from a tab you closed at this tab's first address come first.
     let stops = this.stops(tab);
-    let earlier = false;
-    if (!stops.length && /^https?:/.test(url)) { stops = await this.kept(win, url); earlier = stops.length > 0; }
+    const first = stops[0]?.url ?? url;
+    const before = /^https?:/.test(first) ? (await this.kept(win, first)).filter(stop => !stops.length || stop.at < stops[0].at) : [];
+    stops = [...before, ...stops];
+    const earlier = before.length;
     let panel = doc.getElementById("lima-tabpast-panel");
     if (!panel) {
       panel = doc.createXULElement("panel");
@@ -251,7 +254,7 @@ export const LimaTabPast = {
       "aria-label": "Snapshot", disabled: stops.length < 2 });
     const go = h("button", { class: "tp-go", type: "button", disabled: !stops.length }, "Go Back to This");
     const strip = h("div", { class: "tp-strip", role: "listbox", "aria-label": "Snapshots" });
-    const describe = stop => [hostOf(stop.url), agoText(stop.at), stop.depth > 0.02 ? `${Math.round(stop.depth * 100)}% down` : "top of the page",
+    const describe = stop => [stop.kept ? "before you closed it" : null, hostOf(stop.url), agoText(stop.at), stop.depth > 0.02 ? `${Math.round(stop.depth * 100)}% down` : "top of the page",
       stop.form ? "with what you typed" : null].filter(Boolean).join(" · ");
     const show = index => {
       chosen = Math.max(0, Math.min(stops.length - 1, index));
@@ -263,10 +266,10 @@ export const LimaTabPast = {
       caption.replaceChildren(h("strong", { text: stop.title }), h("span", { text: describe(stop) }));
       for (const [i, button] of [...strip.children].entries()) button.setAttribute("aria-selected", String(i === chosen));
       strip.children[chosen]?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
-      go.textContent = chosen === stops.length - 1 && !earlier ? "Back to Here" : "Go Back to This";
+      go.textContent = chosen === stops.length - 1 && !stops[chosen].kept ? "Back to Here" : "Go Back to This";
     };
     strip.append(...stops.map((stop, i) => h("button", { type: "button", role: "option", class: "tp-stop", "aria-label": `${stop.title}, ${describe(stop)}`,
-      onclick: () => show(i) }, stop.thumb ? h("img", { src: stop.thumb, alt: "" }) : h("span", { text: hostOf(stop.url).slice(0, 1).toUpperCase() }))));
+      "data-kept": stop.kept || null, onclick: () => show(i) }, stop.thumb ? h("img", { src: stop.thumb, alt: "" }) : h("span", { text: hostOf(stop.url).slice(0, 1).toUpperCase() }))));
     slider.addEventListener("input", () => show(Number(slider.value)));
     const choose = async () => {
       const stop = stops[chosen];
@@ -284,7 +287,7 @@ export const LimaTabPast = {
     };
     const body = h("div", { class: "tp-panel" },
       h("div", { class: "tp-head" }, h("strong", { text: "This tab's past" }),
-        h("span", { class: "tp-sub", text: stops.length ? `${earlier ? "Before you closed it · " : ""}${stops.length} snapshot${stops.length === 1 ? "" : "s"}, newest on the right`
+        h("span", { class: "tp-sub", text: stops.length ? `${stops.length} snapshot${stops.length === 1 ? "" : "s"}${earlier ? `, ${earlier} from before you closed it` : ""}, newest on the right`
           : "No snapshots yet. They're taken as pages load and as you scroll." })),
       stops.length ? [preview, caption, slider, strip] : null,
       h("div", { class: "tp-actions" }, h("button", { type: "button", class: "tp-cancel", onclick: () => panel.hidePopup() }, "Close"), stops.length ? go : null));

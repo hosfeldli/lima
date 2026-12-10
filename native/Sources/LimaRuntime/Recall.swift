@@ -161,7 +161,8 @@ enum RecallText {
         guard !trimmed.isEmpty else { return nil }
         let host = URLComponents(string: trimmed.contains("://") ? trimmed : "https://\(trimmed)")?.host ?? trimmed
         let clean = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-        return clean.range(of: #"^[a-z0-9.-]{1,253}$"#, options: .regularExpression) != nil && clean.contains(".") ? clean : nil
+        // A name without a dot (localhost, an intranet host) is a site too.
+        return clean.range(of: #"^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$"#, options: .regularExpression) != nil && !clean.contains("..") ? clean : nil
     }
 
     static func onSite(_ host: String, _ site: String) -> Bool {

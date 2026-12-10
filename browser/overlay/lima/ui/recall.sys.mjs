@@ -60,11 +60,12 @@ export function siteOf(value) {
   let host = text;
   try { host = new URL(text.includes("://") ? text : `https://${text}`).hostname; } catch { return ""; }
   host = host.replace(/^www\./, "").replace(/\.$/, "");
-  return /^[a-z0-9.-]{1,253}$/.test(host) && host.includes(".") ? host : "";
+  // A name without a dot (localhost, an intranet host) is a site too.
+  return /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/.test(host) && !host.includes("..") ? host : "";
 }
 
 export function parseList(text) {
-  return [...new Set(String(text ?? "").split(/[\s,]+/).map(siteOf).filter(Boolean))];
+  return [...new Set(String(text ?? "").split(/[\s,]+/).filter(item => /[a-z0-9]/i.test(item) && !/\s/.test(item)).map(siteOf).filter(Boolean))];
 }
 
 export function onSite(url, site) {

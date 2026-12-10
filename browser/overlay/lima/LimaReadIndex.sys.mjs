@@ -43,8 +43,13 @@ const pending = new Map();
 const withoutHash = url => String(url ?? "").replace(/#.*$/, "");
 
 function tabFor(browser) {
-  const win = browser?.ownerGlobal;
-  return win?.gBrowser?.getTabForBrowser?.(browser) ?? null;
+  const own = browser?.ownerDocument?.defaultView?.gBrowser?.getTabForBrowser?.(browser);
+  if (own) return own;
+  for (const win of Services.wm.getEnumerator("navigator:browser")) {
+    const tab = win.gBrowser?.getTabForBrowser?.(browser);
+    if (tab) return tab;
+  }
+  return null;
 }
 
 function trim() {
