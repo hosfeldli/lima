@@ -77,6 +77,10 @@ export const LimaReliability = {
   async restoreSnapshot(id, { restart = true } = {}) {
     const answer = await lazy.LimaBridge.request("storage.restoreSafety", { id });
     if (answer?.profile) writeFileSync(profileFile(PENDING), String(answer.profile));
+    // The runtime swaps the store as it opens; one still running (it can
+    // outlive a restart while an app is connected) stops now and the next
+    // request starts it again.
+    await lazy.LimaBridge.request("host.shutdown").catch(() => {});
     if (restart) Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit | Ci.nsIAppStartup.eRestart);
     return answer;
   },

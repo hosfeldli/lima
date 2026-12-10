@@ -175,12 +175,20 @@ function shareFix(host, changes, win) {
 function pageFailed(browser, host, pages) {
   const waiting = retrying.get(browser);
   if (waiting && waiting.host === host) { waiting.resolve({ worked: false, status: pages.at(-1)?.status || pages.at(-1)?.error }); return; }
-  if (fixFor(fixes(), host)) return;
+  if (fixFor(fixes(), host)) { log(`${host}: already has kept changes`); return; }
   // A fix other Lima users found for this site: tried once, by itself, with Undo.
-  const published = flag("known-site-fixes") ? knownFixFor(knownFixes(), host) : null;
-  if (published && !knownTried.has(published.host) && !lazy.PrivateBrowsingUtils.isWindowPrivate(browser.ownerGlobal)) {
+  let published = null;
+  try {
+    published = flag("known-site-fixes") ? knownFixFor(knownFixes(), host) : null;
+    if (published && (knownTried.has(published.host) || lazy.PrivateBrowsingUtils.isWindowPrivate(browser.ownerDocument?.defaultView))) published = null;
+  } catch (error) { log(`known fixes: ${error}`); published = null; }
+  if (published) {
     knownTried.add(published.host);
-    LimaSiteHealth.tryFewerProtections(browser, { only: published.changes, known: true }).catch(error => log(`known fix: ${error}`));
+    log(`${host}: trying the published fix (${published.changes.join(", ")})`);
+    // Once the failed page has finished arriving, so the retry isn't cut short by it.
+    lazy.setTimeout(() => {
+      LimaSiteHealth.tryFewerProtections(browser, { only: published.changes, known: true }).catch(error => log(`known fix: ${error}`));
+    }, 800);
     return;
   }
   if (!shouldOffer(pages)) return;
