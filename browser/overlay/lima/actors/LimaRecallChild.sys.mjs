@@ -19,7 +19,7 @@
  * Everything heavy waits for an idle moment, so scrolling and typing never
  * wait for it. */
 
-import { MIN_PARAGRAPH, actuallyRead, changedParagraphs, changesSummary, fingerprint, hash, locate, normalizeParagraph, scrollWorthSnapshot, tidyText }
+import { actuallyRead, changedParagraphs, changesSummary, fingerprint, hash, locate, normalizeParagraph, scrollWorthSnapshot, tidyText }
   from "resource://lima-ui/recall.sys.mjs";
 
 const HTML = "http://www.w3.org/1999/xhtml";
@@ -409,4 +409,3 @@ export class LimaRecallChild extends JSWindowActorChild {
   }
 }
 
-export { MIN_PARAGRAPH };
