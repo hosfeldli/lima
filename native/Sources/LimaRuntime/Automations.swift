@@ -5,9 +5,11 @@ import LimaProtocol
 /// (open addresses, open a folder's tabs, archive a folder, save your tabs
 /// to the Notebook, create a daily note, run Cleanup or Clear All, run a
 /// connected tool with saved inputs, show a notice, wait, copy a result,
-/// open Today), started by ⌘K, a shortcut, a schedule (a time of day, every
+/// open Today, run a note's script), started by ⌘K, a shortcut, a schedule (a time of day, every
 /// few minutes or one date), a site you open, Lima opening or coming back to
-/// your Mac. Never a model, never a script.
+/// your Mac. Never a model. A "Run a note script" step runs a function from
+/// a note's own scripts in Lima's sandbox, with only the permissions you gave
+/// that note (docs/architecture/note-scripts.md).
 ///
 /// The runtime only keeps them. The browser runs them, so a time trigger
 /// fires only while Lima is open, and nothing runs in the background.
@@ -61,6 +63,10 @@ struct Automation: Codable, Equatable, Sendable {
         /// and typing, each { kind, target: { tag, text, label, id,
         /// selector }, value? }. The page is `urls[0]`.
         var actions: JSONValue?
+        /// A note script step (noteScript): the note's id and the function
+        /// in its scripts to run (onSchedule unless you chose another).
+        var note: String?
+        var function: String?
     }
 
     /// Only when…: an automation that's due skips its run when these
@@ -129,7 +135,7 @@ extension Runtime {
     static let recordingsCollection = "automations"
 
     static let automationStepTypes: Set<String> = ["openURLs", "openFolder", "archiveFolder", "saveTabs", "dailyNote", "cleanup", "clearAll",
-                                                   "mcpTool", "notify", "wait", "copy", "openToday", "command", "pageActions"]
+                                                   "mcpTool", "notify", "wait", "copy", "openToday", "command", "pageActions", "noteScript"]
     static let automationTriggers: Set<String> = ["command", "shortcut", "time", "interval", "date", "launch", "wake", "site"]
 
     /// "https://www.Example.com/team/" → "example.com/team"; nil when it isn't a site.
@@ -270,11 +276,23 @@ extension Runtime {
                     throw BridgeError(.badRequest, "Choose a command.")
                 }
                 step.command = command
+            case "noteScript":
+                guard let note = step.note?.trimmingCharacters(in: .whitespaces), !note.isEmpty, note.count <= 128 else {
+                    throw BridgeError(.badRequest, "Choose a note with a script.")
+                }
+                let chosen = step.function?.trimmingCharacters(in: .whitespaces) ?? ""
+                let function = chosen.isEmpty ? "onSchedule" : chosen
+                guard function.range(of: #"^[A-Za-z_$][A-Za-z0-9_$]{0,39}$"#, options: .regularExpression) != nil else {
+                    throw BridgeError(.badRequest, "\(function.prefix(40)) isn't a function name.")
+                }
+                step.note = note
+                step.function = function
             default:
                 break
             }
             if step.type != "command" { step.command = nil }
             if step.type != "pageActions" { step.actions = nil }
+            if step.type != "noteScript" { step.note = nil; step.function = nil }
             step.title = step.title.map { String($0.prefix(200)) }
             step.template = step.template.map { String($0.prefix(20_000)) }
             return step

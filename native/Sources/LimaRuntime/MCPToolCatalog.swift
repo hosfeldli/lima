@@ -210,7 +210,8 @@ extension MCPTools {
         MCPToolDefinition(
             name: "notes_get", grant: .notesRead, title: "Read a note",
             description: "A note's Markdown, title, folder, tags and revision. Very long notes come in chunks: pass nextOffset as offset to read on. "
-                + "With structure, also what the note holds read out: headings, block ids, tasks with due dates, typed tables with their columns, rows and view, math, live embeds, mentions, columns and code blocks.",
+                + "With structure, also what the note holds read out: headings, block ids, tasks with due dates, typed tables with their columns, rows and view, math, live embeds, mentions, columns and code blocks. "
+                + "Scripts (lima-script blocks) run only after the user approves them in Lima.",
             properties: ["id": string("A note id from notes_search, notes_list or notes_folders."),
                          "offset": integer("Character offset to start from.", minimum: 0, maximum: 10_000_000, default: 0),
                          "max_chars": integer("How many characters to return at most.", minimum: 500, maximum: 200_000, default: 100_000),
@@ -218,7 +219,11 @@ extension MCPTools {
             required: ["id"], hints: .read,
             output: out(["id": type("string"), "title": type("string"), "folder": type("string"), "kind": type("string"),
                          "tags": array(type("string")), "revision": type("integer"), "markdown": type("string"),
-                         "structure": structureOutput].merging(chunkOutput) { $1 },
+                         "structure": structureOutput,
+                         "scripts": array(out(["line": type("integer"), "source": type("string")], required: ["line", "source"])),  // as text; an app may write them, never approve them
+                         "scripts_status": .object(["type": .string("string"), "enum": .array(["none", "review", "paused", "approved"].map(JSONValue.string)),
+                                                    "description": .string("review: the user hasn't approved these scripts on their Mac yet (anything an app writes); paused: the user paused them; approved: they run.")])]
+                            .merging(chunkOutput) { $1 },
                         required: ["id", "title", "folder", "revision", "markdown", "offset", "length", "nextOffset"])
         ) { call in
             let (note, folder) = try await requireNote(call, .notesRead, id: call.string("id") ?? "")
@@ -229,6 +234,14 @@ extension MCPTools {
                                                    "tags": .array(note.tags.map(JSONValue.string)), "revision": .number(Double(note.revision)),
                                                    "markdown": .string(markdown)].merging(fields) { $1 }
             var body = markdown
+            // Script blocks as text, and whether they're waiting for the user.
+            let scripts = NoteScripts.blocks(note.markdown)
+            if !scripts.isEmpty {
+                structured["scripts"] = .array(scripts.map { .object(["line": .number(Double($0.line)), "source": .string($0.source)]) })
+                let status = await call.runtime.noteScriptStatus(note)
+                structured["scripts_status"] = .string(status)
+                summary += status == "approved" ? " Its scripts run." : " Its scripts wait for the user to review them in Lima."
+            }
             if call.bool("structure", false) {
                 let structure = try JSONValue.from(NoteStructure.read(note.markdown))
                 structured["structure"] = structure
