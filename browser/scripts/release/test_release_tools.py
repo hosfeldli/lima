@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the signed feed files and the rollout guard.
+"""Tests for the signed feed files, the rollout guard and the Zen hold.
 
     python3 -m unittest browser/scripts/release/test_release_tools.py
 """
@@ -13,6 +13,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rollout_guard  # noqa: E402
 import signed_files  # noqa: E402
+import zen_hold  # noqa: E402
 
 FEED = {"build": 6003003, "version": "6.3.3", "publishedAt": "2026-12-09T00:00:00Z", "rolloutPercent": 10, "critical": False}
 T0 = 1_796_774_400  # 2026-12-09T00:00:00Z
@@ -86,6 +87,48 @@ class GuardTests(unittest.TestCase):
             written = json.loads(out.read_text())
             self.assertEqual((written["build"], written["percent"], written["paused"]), (6003003, 10, False))
             signed_files.check("rollout", written)
+
+
+class ZenHoldTests(unittest.TestCase):
+    PUBLISHED = {"publishedAt": "2026-12-09T00:00:00Z", "body": "Fixed the sidebar and compact mode."}
+    NOW = zen_hold.parse_time("2026-12-09T12:00:00Z")
+
+    def test_a_zen_only_release_waits_two_days(self):
+        ship, _, until = zen_hold.decide(self.PUBLISHED, "146.0.1", "146.0.1", "schedule", self.NOW)
+        self.assertFalse(ship)
+        self.assertEqual(until, zen_hold.parse_time("2026-12-11T00:00:00Z"))
+        ship, _, _ = zen_hold.decide(self.PUBLISHED, "146.0.1", "146.0.1", "schedule", zen_hold.parse_time("2026-12-11T00:00:01Z"))
+        self.assertTrue(ship)
+
+    def test_security_releases_ship_at_once(self):
+        for after, body in (("146.0.2", "Fixed the sidebar."), ("", "Fixed the sidebar."),
+                            ("146.0.1", "Includes security fixes from Firefox."), ("146.0.1", "Fixes CVE-2026-12345."),
+                            ("146.0.1", "See MFSA 2026-91.")):
+            ship, reason, until = zen_hold.decide({**self.PUBLISHED, "body": body}, "146.0.1", after, "schedule", self.NOW)
+            self.assertTrue(ship, (after, body, reason))
+            self.assertIsNone(until)
+
+    def test_a_person_running_it_by_hand_ships_it(self):
+        self.assertTrue(zen_hold.decide(self.PUBLISHED, "146.0.1", "146.0.1", "workflow_dispatch", self.NOW)[0])
+
+    def test_no_release_date_holds_a_zen_only_release(self):
+        self.assertFalse(zen_hold.decide({}, "146.0.1", "146.0.1", "schedule", self.NOW)[0])
+
+    def test_it_prints_github_outputs(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
+            json.dump(self.PUBLISHED, handle)
+        try:
+            from io import StringIO
+            from contextlib import redirect_stdout
+            out = StringIO()
+            with redirect_stdout(out):
+                zen_hold.main(["--release", handle.name, "--firefox-before", "146.0.1", "--firefox-after", "146.0.1",
+                               "--now", "2026-12-09T12:00:00Z"])
+            lines = dict(line.split("=", 1) for line in out.getvalue().splitlines())
+            self.assertEqual(lines["ship"], "false")
+            self.assertEqual(lines["until"], "2026-12-11T00:00:00Z")
+        finally:
+            os.unlink(handle.name)
 
 
 if __name__ == "__main__":

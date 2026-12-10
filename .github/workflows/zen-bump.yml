@@ -7,6 +7,11 @@ name: Zen bump
 # person. A Firefox version change marks the update critical. Any failure
 # opens (or updates) an issue, which notifies the repository owner.
 #
+# Security releases ship at once: a Firefox version change, Zen notes that
+# mention security (a CVE or MFSA), or a run started by hand. A Zen-only
+# release is held for 48 hours after Zen published it, then ships on the
+# first check after that (browser/scripts/release/zen_hold.py).
+#
 # If the pin on main is current but the live feed still serves an older Zen,
 # an earlier run failed after pushing the bump. The resume job then finishes
 # that release from the step that failed. Both wait while a release runs.
@@ -71,6 +76,23 @@ jobs:
             echo "A release run is in progress; checking again next time."
           elif [[ $status == 10 ]]; then
             needed=true
+            # A Zen-only release waits 48 hours; a Firefox change ships now.
+            # Zen's surfer.json names the Firefox it's built on; when it can't
+            # be read, the macOS job decides from the DMG itself.
+            if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+              gh release view "$latest" -R zen-browser/desktop --json publishedAt,body > "$RUNNER_TEMP/zen-release.json" \
+                || echo '{}' > "$RUNNER_TEMP/zen-release.json"
+              before="$(python3 -c 'import json; print(json.load(open("browser/lima.lock.json"))["zen"]["firefoxVersion"])')"
+              after="$(gh api "repos/zen-browser/desktop/contents/surfer.json?ref=$latest" --jq .content 2>/dev/null | base64 -d 2>/dev/null \
+                | python3 -c 'import json, sys; print(json.load(sys.stdin)["version"]["version"])' 2>/dev/null || true)"
+              hold="$(python3 browser/scripts/release/zen_hold.py --release "$RUNNER_TEMP/zen-release.json" \
+                --firefox-before "$before" --firefox-after "$after" --event "$GITHUB_EVENT_NAME")"
+              echo "$hold"
+              if grep -qx 'ship=false' <<< "$hold"; then
+                needed=false
+                echo "Zen $latest is held: $(sed -n 's/^reason=//p' <<< "$hold") (until $(sed -n 's/^until=//p' <<< "$hold"))." | tee -a "$GITHUB_STEP_SUMMARY"
+              fi
+            fi
           elif [[ "$live" != "$latest" ]]; then
             resume=true
           fi
@@ -105,10 +127,29 @@ jobs:
           browser/scripts/bump-zen.sh "$ZEN_TAG" | tee "$RUNNER_TEMP/bump.txt"
           after="$(python3 -c 'import json; print(json.load(open("browser/lima.lock.json"))["zen"]["firefoxVersion"])')"
           echo "critical=$([[ "$before" != "$after" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          { echo "before=$before"; echo "after=$after"; } >> "$GITHUB_OUTPUT"
           echo "Firefox $before → $after" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Hold a Zen-only release
+        # The DMG's own Firefox version decides: security releases ship now,
+        # others 48 hours after Zen published them (zen_hold.py).
+        id: hold
+        env:
+          BEFORE: ${{ steps.bump.outputs.before }}
+          AFTER: ${{ steps.bump.outputs.after }}
+        run: |
+          gh release view "$ZEN_TAG" -R zen-browser/desktop --json publishedAt,body > "$RUNNER_TEMP/zen-release.json" \
+            || echo '{}' > "$RUNNER_TEMP/zen-release.json"
+          python3 browser/scripts/release/zen_hold.py --release "$RUNNER_TEMP/zen-release.json" \
+            --firefox-before "$BEFORE" --firefox-after "$AFTER" --event "$GITHUB_EVENT_NAME" > "$RUNNER_TEMP/hold.txt"
+          tee -a "$GITHUB_OUTPUT" < "$RUNNER_TEMP/hold.txt"
+          if grep -qx 'ship=false' "$RUNNER_TEMP/hold.txt"; then
+            echo "Zen $ZEN_TAG is held for 48 hours after Zen published it; the first check after that ships it." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Native tests
+        if: steps.hold.outputs.ship == 'true' || env.RELEASE != 'true'
         run: swift test --package-path native
       - name: Repack and smoke test
+        if: steps.hold.outputs.ship == 'true' || env.RELEASE != 'true'
         run: |
           browser/scripts/repack.sh 2> >(tee "$RUNNER_TEMP/repack-warnings.txt" >&2)
           python3 browser/scripts/source_smoke.py build/Lima.app
@@ -120,7 +161,7 @@ jobs:
             { echo "### Repack warnings"; echo '```'; grep "warning:" "$RUNNER_TEMP/repack-warnings.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Commit, tag and release
-        if: env.RELEASE == 'true'
+        if: env.RELEASE == 'true' && steps.hold.outputs.ship == 'true'
         env:
           CRITICAL: ${{ steps.bump.outputs.critical }}
         run: |
