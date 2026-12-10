@@ -165,15 +165,22 @@ export function normalizeRequest(item = {}) {
  */
 export function mergeRequests({ timings = [], captured = [], failures = [] } = {}) {
   const byUrl = new Map();
+  // The same address can be asked for more than once (a retry): each
+  // captured request completes the next timing entry for its address.
+  const list = [];
   for (const item of timings) {
     const entry = normalizeRequest(item);
-    if (entry.url) byUrl.set(entry.url, entry);
+    if (!entry.url) continue;
+    list.push(entry);
+    if (!byUrl.has(entry.url)) byUrl.set(entry.url, []);
+    byUrl.get(entry.url).push(list.length - 1);
   }
   for (const item of captured) {
     const entry = normalizeRequest(item);
-    const before = byUrl.get(entry.url);
-    if (!before) { byUrl.set(entry.url, entry); continue; }
-    byUrl.set(entry.url, {
+    const index = byUrl.get(entry.url)?.shift();
+    if (index === undefined) { list.push(entry); continue; }
+    const before = list[index];
+    list[index] = {
       ...before,
       method: entry.method || before.method,
       status: entry.status || before.status,
@@ -188,9 +195,8 @@ export function mergeRequests({ timings = [], captured = [], failures = [] } = {
       timings: before.timings ?? entry.timings,
       requestHeaders: entry.requestHeaders.length ? entry.requestHeaders : before.requestHeaders,
       responseHeaders: entry.responseHeaders.length ? entry.responseHeaders : before.responseHeaders,
-    });
+    };
   }
-  const list = [...byUrl.values()];
   for (const failure of failures) {
     const status = Number(failure.status) || 0;
     const error = String(failure.error ?? "");

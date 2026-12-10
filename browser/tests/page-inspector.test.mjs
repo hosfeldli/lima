@@ -54,6 +54,9 @@ test("requests merge timings, the live capture and site health's failures", () =
   assert.deepEqual([app.status, app.protocol, app.transfer, app.responseHeaders[0].value], [200, "h2", 1000, "nginx"]);
   assert.equal(merged.filter(entry => entry.site === "api.other.org").length, 1, "an explained failure isn't added twice");
   assert.ok(merged.some(entry => entry.site === "ws.example.com" && entry.error === "connection_refused"));
+  const retried = mergeRequests({ timings: [{ url: "https://e.com/flaky", start: 1 }, { url: "https://e.com/flaky", start: 5 }],
+    captured: [{ url: "https://e.com/flaky", status: 503 }, { url: "https://e.com/flaky", status: 503 }] });
+  assert.deepEqual(retried.map(entry => entry.status), [503, 503], "a retried address is two requests");
 });
 
 test("failures, slow requests and repeated 503s are marked; requests group by site", () => {

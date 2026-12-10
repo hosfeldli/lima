@@ -102,6 +102,8 @@ export const LimaWindow = {
     try { lazy.LimaTips.install(win); } catch (error) { Services.console.logStringMessage(`[lima] tips: ${error}`); }
     try { lazy.LimaSiteInfo.install(win); lazy.LimaGlanceLinks.install(win); } catch (error) { Services.console.logStringMessage(`[lima] site info: ${error}`); }
     try { ChromeUtils.importESModule("resource://lima/LimaSiteSecurity.sys.mjs").LimaSiteSecurity.install(win); } catch (error) { Services.console.logStringMessage(`[lima] site security: ${error}`); }
+    // ⌘I: Inspect Page instead of Firefox's Page Info window (LimaPageInspector).
+    try { ChromeUtils.importESModule("resource://lima/LimaPageInspector.sys.mjs").LimaPageInspector.install(win); } catch (error) { Services.console.logStringMessage(`[lima] page inspector: ${error}`); }
     try { lazy.LimaPasteTab.install(win); } catch (error) { Services.console.logStringMessage(`[lima] paste to tab: ${error}`); }
     try { lazy.installTabPreview(win); lazy.LimaSplitScroll.install(win); } catch (error) { Services.console.logStringMessage(`[lima] previews and split scroll: ${error}`); }
     lazy.installSidebarRows(win, { privateWindow: lazy.PrivateBrowsingUtils.isWindowPrivate(win) });
