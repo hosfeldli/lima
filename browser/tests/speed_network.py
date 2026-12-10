@@ -304,6 +304,7 @@ const started = Date.now();
 const done = loaded(tab.linkedBrowser, 60000);
 gBrowser.selectedTab = tab;
 const at = await done;
+await wait(100); // Lima resumes background requests on the next turn
 const status = LimaForegroundFirst.status();
 for (const t of [tab, ...background]) gBrowser.removeTab(t);
 return { loadMs: at ? at - started : null, raised: status.raised - counted.raised, lowered: status.lowered - counted.lowered, paused: status.paused - counted.paused,
