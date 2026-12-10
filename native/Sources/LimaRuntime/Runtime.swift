@@ -96,6 +96,8 @@ public final class Runtime: @unchecked Sendable {
     lazy var notebookSync = NotebookSync(store: store, folder: NotebookSync.defaultFolder())
     /// Items shared to Lima from other apps, waiting for the Notebook (ShareInbox.swift).
     lazy var shareInbox = ShareInbox(directory: ShareInbox.defaultDirectory(paths))
+    /// Sending tabs to your other Macs, peer to peer (off until you turn it on; TabHandoff.swift).
+    lazy var handoff = HandoffService(store: store) { [weak self] event, data in self?.broadcast(event, data) }
     /// Browsing Rewind's records and thumbnails.
     let browsingTimeline: BrowsingTimeline
     public let startedAt = Date()
@@ -201,6 +203,8 @@ public final class Runtime: @unchecked Sendable {
         registerReportIssue()
         registerGoogleCLI()
         registerNoteBlocks()
+        registerPageWatches()
+        registerHandoff()
         await relockIfPINSet()
         await buildSearchIndex()
         await notes.onChange { [weak self] note, id in self?.noteChanged(note, id: id) }
