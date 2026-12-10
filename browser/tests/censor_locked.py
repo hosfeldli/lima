@@ -15,10 +15,10 @@ censored (the runtime's record wins), pages included, with the PIN focused.
 
 Lima's own pages (Notebook, Settings, Today, Automations, Search) are open in
 two windows throughout: some from before it went on, one opened while it was
-on, and after the restart a set opened while censored. Each unlock (the PIN,
-before and after the restart) must leave every one of them unblurred, read
-from the page's real computed style (round 8, A1: they stayed blurred).
-
+on, and after the restart a set opened while censored. Each unlock (the PIN
+before the restart, Lima's unlock card after it) must leave every one of them
+unblurred, read from the page's real computed style (round 8, A1: they stayed
+blurred).
 
 Last, turns it off through Lima's unlock card, stood in for by the test
 runtime: "Use PIN" keeps it on with the PIN focused, Touch ID turns it off.
@@ -247,25 +247,32 @@ setTimeout(() => done(document.documentElement.getAttribute("lima-theme")), 500)
 # Touch ID inside it, which needs a person): "Use PIN" keeps Censor Mode on
 # with the PIN focused; Touch ID turns it off.
 TIDY = COMMON + r"""
+const out = {};
 (async () => {
   const dataDir = Services.env.get("LIMA_DATA_DIR");
   const standIn = answer => IOUtils.writeUTF8(PathUtils.join(dataDir, "unlock-card-standin"), answer);
-  const asked = async () => JSON.parse(await IOUtils.readUTF8(PathUtils.join(dataDir, "unlock-card-standin.request.json")));
+  const requestFile = PathUtils.join(dataDir, "unlock-card-standin.request.json");
+  const asked = async () => IOUtils.exists(requestFile).then(found => found ? IOUtils.readUTF8(requestFile).then(JSON.parse) : null);
   const option = () => unlockSheet()?.querySelector(".lima-unlock-alt");
+  // The card never opens over another window: Lima's pages were just opened
+  // in a second one, so come back to this window first (a real click does).
+  window.focus();
+  const active = await until(() => Services.focus.activeWindow === window, 10000);
   await standIn("pin");
   option().click();
   await until(() => option() && !option().hasAttribute("data-asking"));
   await wait(200);
-  const pinChoice = { stillOn: LimaCensor.on, pinFocused: pinFocused(), request: await asked() };
+  const pinChoice = out.pinChoice = { active, stillOn: LimaCensor.on, pinFocused: pinFocused(), request: await asked() };
   await standIn("authenticated");
   option().click();
   await until(() => !LimaCensor.on);
-  const card = { off: !LimaCensor.on, shield: !!document.getElementById("lima-censor-shield"),
-    method: Services.prefs.getStringPref(CENSOR_PREFS.method, ""), record: (await LimaBridge.request("security.censor.status")).on };
+  const card = out.card = { off: !LimaCensor.on, shield: !!document.getElementById("lima-censor-shield"),
+    method: Services.prefs.getStringPref(CENSOR_PREFS.method, "") };
+  card.record = (await LimaBridge.request("security.censor.status")).on;
   await IOUtils.remove(PathUtils.join(dataDir, "unlock-card-standin"));
   await LimaBridge.request("security.lock.disable", { pin: "2580" }).catch(() => {});
   return { off: !LimaCensor.on, pinChoice, card };
-})().then(done, error => done({ error: `${error}\n${error.stack}` }));
+})().then(done, error => done({ ...out, error: `${error}\n${error.stack}` }));
 """
 
 
@@ -306,7 +313,7 @@ def main(app, shots=None):
             problems += lima_page_problems(pages_on, True, "while it's on")
             problems += lima_page_problems(pages_unlocked, False, "after the PIN unlock")
             problems += lima_page_problems(pages_restarted, True, "after a restart while censored")
-            problems += lima_page_problems(pages_tidy, False, "after the PIN unlock following a restart")
+            problems += lima_page_problems(pages_tidy, False, "after the unlock card following a restart")
             if any("error" in part for part in (first, unlock, restarted)):
                 problems.append("a step failed")
             else:
