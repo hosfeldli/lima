@@ -1,0 +1,44 @@
+/* Watch This Part… (LimaPageWatch): the small sheet that asks how often to
+ * check and when to tell you, over the bottom of the page. Loaded into a
+ * window the first time it's needed. */
+
+#lima-watch-sheet {
+  position: fixed;
+  inset-block-end: 24px;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  z-index: 2147483000;
+  inline-size: min(420px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--lima-bg);
+  border: 1px solid var(--lima-hairline);
+  box-shadow: var(--lima-overlay-shadow);
+  color: var(--lima-fg);
+  font: var(--lima-text-label)/1.35 var(--lima-font);
+  -moz-window-dragging: no-drag;
+  animation: lima-watch-in 180ms var(--lima-ease, ease) both;
+}
+#lima-watch-sheet h2 { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
+#lima-watch-sheet .lima-watch-part {
+  margin: 0 0 12px; color: var(--lima-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#lima-watch-sheet .lima-watch-note { margin: 10px 0 0; color: var(--lima-muted); font-size: 11.5px; }
+#lima-watch-sheet .lima-watch-error { margin: 6px 0 0; color: var(--lima-error); font-size: 12px; }
+#lima-watch-sheet .lima-watch-error:empty { display: none; }
+#lima-watch-sheet details { margin: 0; }
+#lima-watch-sheet input, #lima-watch-sheet select {
+  min-block-size: 26px; border-radius: 6px; border: 1px solid var(--lima-border); background: var(--lima-surface); color: var(--lima-fg); font: inherit;
+}
+.lima-watch-actions { display: flex; justify-content: flex-end; gap: 8px; margin-block-start: 14px; }
+.lima-watch-actions button {
+  appearance: none; min-block-size: 28px; padding: 0 12px; border-radius: var(--lima-radius); border: 1px solid var(--lima-border);
+  background: var(--lima-surface); color: var(--lima-fg); font: 500 12.5px/1 var(--lima-font);
+}
+.lima-watch-actions button:hover { background: var(--lima-state-hover); }
+.lima-watch-actions .lima-watch-primary { background: var(--lima-accent); border-color: var(--lima-accent); color: var(--lima-accent-contrast); }
+.lima-watch-actions .lima-watch-primary:hover { background: var(--lima-accent-hover); }
+
+@keyframes lima-watch-in { from { opacity: 0; transform: translate(-50%, 8px); } }
+@media (prefers-reduced-motion: reduce) { #lima-watch-sheet { animation: none; } }

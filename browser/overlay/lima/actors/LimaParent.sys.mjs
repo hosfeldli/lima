@@ -13,6 +13,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaNoteMentions: "resource://lima/LimaNoteMentions.sys.mjs",
   Downloads: "resource://gre/modules/Downloads.sys.mjs",
   LimaAppearance: "resource://lima/LimaAppearance.sys.mjs",
+  LimaNoteScripts: "resource://lima/LimaNoteScripts.sys.mjs",
 });
 
 const ALLOWED_PREFIXES = [
@@ -26,7 +27,7 @@ const PERSONAL_METHODS = new Set(["mcp.external", "mcp.access.connections", "mcp
   "mcp.connection.list", "mcp.connection.add", "mcp.connection.remove", "mcp.connection.inspect", "mcp.connection.tool",
   "mcp.connection.resource", "mcp.connection.cancel", "mcp.connection.pin", "mcp.connection.diagnose", "clipboard.settings", "clipboard.clear", "shortcuts.extract", "shortcuts.search", "shortcuts.quickNote", "shortcuts.status",
   "system.permissions", "system.openSettings", "system.previousApp", "support.report", "support.compose", "support.send", "support.diagnostics", "data.export", "data.exportConversations", "storage.restoreSnapshot",
-  "storage.exportRecoveryKey", "storage.snapshotNow", "storage.verifySnapshot", "storage.snapshots",
+  "storage.exportRecoveryKey", "storage.snapshotNow", "storage.verifySnapshot", "storage.snapshots", "sync.status", "sync.setKind", "sync.pair",
 ]);
 
 /** On-device learning, from Lima's pages: Settings reads and changes it;
@@ -200,6 +201,10 @@ export class LimaParent extends JSWindowActorParent {
     const win = this.browsingContext.topChromeWindow;
     const browser = this.browsingContext.top.embedderElement;
     switch (kind) {
+      // A note script's lima.fetchJSON: the browser fetches, only from hosts
+      // granted to that note, without cookies (LimaNoteScripts).
+      case "noteScriptFetch":
+        return lazy.LimaNoteScripts.fetchJSON(String(payload?.noteId ?? ""), String(payload?.url ?? ""));
       // A screenshot (PNG, base64) onto the clipboard as an image.
       case "copyImage": {
         const png = String(payload?.png ?? "");
@@ -295,11 +300,28 @@ export class LimaParent extends JSWindowActorParent {
       // in a normal window, and only when you tick the box.
       // Report Issue's "This page": the tab you reported from, if it was a
       // website (LimaOps.openReportIssue notes it), as lines you preview.
+      // Round 8 reliability, from Settings only (LimaReliability): feature
+      // flags, switched-off features, safe start, the slow-down trace and
+      // restoring a snapshot taken before an update.
+      case "reliability": {
+        if (!isSettingsPage(browser)) throw new Error("Open this in Lima Settings.");
+        const data = payload && typeof payload === "object" ? payload : {};
+        const { LimaReliability } = ChromeUtils.importESModule("resource://lima/LimaReliability.sys.mjs");
+        return LimaReliability.action(win, String(data.action ?? "status"), data);
+      }
       case "reportPage": {
         if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return null;
         const { LimaSiteHealth } = ChromeUtils.importESModule("resource://lima/LimaSiteHealth.sys.mjs");
         const target = LimaSiteHealth.reportTarget();
         return target ? LimaSiteHealth.reportFor(target) : null;
+      }
+      // Report Issue's diagnostics bundle: the zip Inspect Page's Send to
+      // Lima left waiting (ten minutes, memory only), previewed before Send.
+      case "reportAttachment": {
+        if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return null;
+        const { LimaPageInspector } = ChromeUtils.importESModule("resource://lima/LimaPageInspector.sys.mjs");
+        if (payload?.drop) { LimaPageInspector.dropAttachment(); return null; }
+        return LimaPageInspector.attachment();
       }
       case "reportScreenshot": {
         if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Take the screenshot from Report Issue in Lima Settings.");
@@ -549,6 +571,12 @@ export class LimaParent extends JSWindowActorParent {
         }
         return copy;
       }
+      // Settings → Privacy & Security → Extensions (LimaExtensionCheck).
+      case "extensions": {
+        if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open Lima Settings → Privacy & Security.");
+        const { LimaExtensionCheck } = ChromeUtils.importESModule("resource://lima/LimaExtensionCheck.sys.mjs");
+        return LimaExtensionCheck.handle(payload && typeof payload === "object" ? payload : {});
+      }
       // Settings → Privacy & Security → Ad blocking (LimaAdBlock).
       case "adBlock": {
         if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open Lima Settings → Privacy & Security.");
@@ -567,6 +595,30 @@ export class LimaParent extends JSWindowActorParent {
         if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open Lima Settings → Data & Backup.");
         const { LimaDataControls } = ChromeUtils.importESModule("resource://lima/LimaDataControls.sys.mjs");
         return LimaDataControls.handle(payload);
+      }
+      // Settings → Browsing → Containers and Settings → Data (LimaContainerRules).
+      case "containers": {
+        if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open Lima Settings → Browsing.");
+        const { LimaContainerRules } = ChromeUtils.importESModule("resource://lima/LimaContainerRules.sys.mjs");
+        return LimaContainerRules.handle(win, payload && typeof payload === "object" ? payload : {});
+      }
+      // Settings → Browsing → Watches (LimaPageWatch).
+      case "watches": {
+        if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open Lima Settings → Browsing.");
+        const { LimaPageWatch } = ChromeUtils.importESModule("resource://lima/LimaPageWatch.sys.mjs");
+        return LimaPageWatch.handle(win, payload && typeof payload === "object" ? payload : {});
+      }
+      // Settings → Browsing → Send Tabs to Your Macs (LimaTabHandoff).
+      case "handoff": {
+        if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open Lima Settings → Browsing.");
+        const { LimaTabHandoff } = ChromeUtils.importESModule("resource://lima/LimaTabHandoff.sys.mjs");
+        return LimaTabHandoff.handle(win, payload && typeof payload === "object" ? payload : {});
+      }
+      // Settings → Privacy & Security → Remember what you read (LimaRecall).
+      case "recall": {
+        if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open Lima Settings → Privacy & Security.");
+        const { LimaRecall } = ChromeUtils.importESModule("resource://lima/LimaRecall.sys.mjs");
+        return LimaRecall.handle(win, payload && typeof payload === "object" ? payload : {});
       }
       // Settings → Integrations → Automations → Downloads.
       case "downloadRules": {
@@ -624,6 +676,19 @@ export class LimaParent extends JSWindowActorParent {
         if (payload?.action === "enable") return LimaPasswords.enable();
         if (payload?.action === "disable") return LimaPasswords.disable();
         return LimaPasswords.status();
+      }
+      // Settings → Sync: take in the other Macs' changes and send this Mac's (LimaSync).
+      case "syncNow": {
+        if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Sync from Lima Settings.");
+        return ChromeUtils.importESModule("resource://lima/LimaSync.sys.mjs").LimaSync.syncNow(win);
+      }
+      // Settings → Data → Storage cleanup (LimaAutoCleanup).
+      case "cleanupNow": {
+        if (!isSettingsPage(browser)) throw new Error("Clean up from Lima Settings.");
+        const { LimaAutoCleanup } = ChromeUtils.importESModule("resource://lima/LimaAutoCleanup.sys.mjs");
+        if (payload?.action === "status") return LimaAutoCleanup.status();
+        if (payload?.action === "automatic") return LimaAutoCleanup.setAutomatic(payload.on);
+        return LimaAutoCleanup.run("now");
       }
       case "diagnostics": {
         if (!isSettingsPage(browser)) throw new Error("Open diagnostics in Lima Settings.");
@@ -971,6 +1036,11 @@ export class LimaParent extends JSWindowActorParent {
         return lazy.LimaNotebook.fromPage(this.browsingContext.topChromeWindow, this.browsingContext.top.embedderElement, payload ?? {});
       // Embeds: the live page opens in a Zen split beside the note, where no
       // site can refuse to be framed.
+      // ⌘F and ⌥⌘F in a note: Lima's find pill over it (LimaFind).
+      case "findPill": {
+        const { LimaFind } = ChromeUtils.importESModule("resource://lima/LimaFind.sys.mjs");
+        return LimaFind.open(this.browsingContext.topChromeWindow, { browser: this.browsingContext.top.embedderElement, replace: !!payload?.replace });
+      }
       case "openBeside": {
         const win = this.browsingContext.topChromeWindow;
         const browser = this.browsingContext.top.embedderElement;

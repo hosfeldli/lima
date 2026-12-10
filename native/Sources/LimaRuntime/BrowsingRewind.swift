@@ -31,6 +31,9 @@ struct BrowsingEntry: Codable, Equatable, Sendable {
     var recovery: JSONValue?
     /// A saved session's name.
     var name: String?
+    /// The container (Firefox userContextId) the tab was in, so a restore
+    /// keeps it. Absent for no container.
+    var userContextId: Int?
 }
 
 /// A page's latest picture, for History visits: one per address.
@@ -72,6 +75,9 @@ actor BrowsingTimeline {
     private var loading: Task<Void, Error>?
     private(set) var budget = defaultBudget
     private(set) var retentionDays = 30
+    /// Entries pruned since Lima started (for cleanup's report).
+    private var pruned = 0
+    private var reportedPruned = 0
 
     init(store: EncryptedStore, directory: URL) {
         self.store = store
@@ -89,6 +95,7 @@ actor BrowsingTimeline {
 
     private func read() async throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        JournaledFile.recover(folder: directory)
         if let saved = try await store.meta(Self.budgetKey), let value = Int(saved) { budget = value }
         if let saved = try await store.meta(Self.retentionKey), let value = Int(saved), Self.retentionChoices.contains(value) { retentionDays = value }
         let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
@@ -139,6 +146,7 @@ actor BrowsingTimeline {
         let sorted = entries.values.filter { $0.reason != "saved" }.sorted { $0.at > $1.at }
         for (index, entry) in sorted.enumerated() where index >= Self.maximumEntries || entry.at < oldest {
             try await forget(entry.id)
+            pruned += 1
         }
         let saved = entries.values.filter { $0.reason == "saved" }.sorted { $0.at > $1.at }
         for entry in saved.dropFirst(Self.maximumSaved) { try await forget(entry.id) }
@@ -318,7 +326,7 @@ actor BrowsingTimeline {
         guard Self.validKey(key), budget > 0 else { return }
         let sealed = try await store.seal(bytes, label: "rewind/\(key)")
         let url = file(key)
-        try sealed.write(to: url, options: [.atomic])
+        try JournaledFile.write(sealed, to: url)
         let date = Date(timeIntervalSince1970: at / 1000)
         try? FileManager.default.setAttributes([.modificationDate: date, .posixPermissions: 0o600], ofItemAtPath: url.path)
         files[key] = (sealed.count, at)
@@ -348,6 +356,33 @@ actor BrowsingTimeline {
             }
             removeThumbnail(key)
         }
+    }
+
+    /// Automatic cleanup (AutoCleanup.swift): pages past the days you chose,
+    /// thumbnails no page or entry uses any more, and thumbnail files nothing
+    /// knows about (a picture whose record went while Lima was stopped).
+    /// Returns what went and the bytes it freed.
+    func tidy() async throws -> (expired: Int, thumbnails: Int, bytes: Int) {
+        try await load()
+        let usedBefore = files.values.reduce(0) { $0 + $1.bytes }
+        try await prune()
+        // Pages that expired since the last report, including any loading pruned.
+        let expired = pruned - reportedPruned
+        reportedPruned = pruned
+        var thumbnails = 0
+        for key in files.keys where entries[key] == nil && pages[key] == nil {
+            removeThumbnail(key)
+            thumbnails += 1
+        }
+        var bytes = max(0, usedBefore - files.values.reduce(0) { $0 + $1.bytes })
+        let keys: Set<URLResourceKey> = [.fileSizeKey]
+        for file in (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys))) ?? []
+        where file.pathExtension == "thumb" && files[file.deletingPathExtension().lastPathComponent] == nil {
+            bytes += (try? file.resourceValues(forKeys: keys))?.fileSize ?? 0
+            try? FileManager.default.removeItem(at: file)
+            thumbnails += 1
+        }
+        return (expired, thumbnails, bytes)
     }
 
     /// The latest picture of a page you looked at, for its History visits.

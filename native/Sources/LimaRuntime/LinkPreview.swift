@@ -5,7 +5,9 @@ import LimaProtocol
 /// (X-Frame-Options, frame-ancestors), so Lima reads the page's own
 /// metadata natively instead: title, description, site name and preview
 /// image. No cookies are sent and the image is returned as a data URL, so
-/// the note never loads remote content itself.
+/// the note never loads remote content itself. The runtime fetches (no
+/// cookies, 1 MB, local addresses only when asked for) and the isolated
+/// helper (`Isolated.metadata`) parses the page.
 actor LinkPreviews {
     static let shared = LinkPreviews()
 
@@ -119,8 +121,9 @@ actor LinkPreviews {
             result["title"] = .string(final.lastPathComponent)
             result["image"] = .string("data:\(type.split(separator: ";").first ?? "image/png");base64,\(data.base64EncodedString())")
         } else {
-            let html = String(decoding: data, as: UTF8.self)
-            let meta = Self.metadata(html)
+            // Fetched here with limits; parsed in the isolated helper.
+            let meta: [String: String]
+            do { meta = try await Isolated.metadata(data) } catch let failure as Isolated.Failure { throw failure.bridge }
             result["title"] = .string(meta["og:title"] ?? meta["twitter:title"] ?? meta["title"] ?? final.host ?? "")
             if let description = meta["og:description"] ?? meta["twitter:description"] ?? meta["description"] {
                 result["description"] = .string(String(description.prefix(400)))

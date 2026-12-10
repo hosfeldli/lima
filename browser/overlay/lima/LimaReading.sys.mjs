@@ -20,6 +20,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   showSidebarNotice: "resource://lima/LimaSidebar.sys.mjs",
+  LimaContainerRules: "resource://lima/LimaContainerRules.sys.mjs",
 });
 
 const FOLDER_PREF = "lima.reading.folder";
@@ -172,6 +173,9 @@ export async function readLater(win, tab = win.gBrowser.selectedTab) {
   const parentGuid = await folderGuid({ create: true });
   const already = (await readingList()).find(item => item.url === url);
   const bookmark = already ?? await lazy.PlacesUtils.bookmarks.insert({ parentGuid, url, title: tab.label || url, index: 0 });
+  // Saved from a container: it opens in that container again.
+  const container = Number(tab.getAttribute("usercontextid")) || 0;
+  if (container || already) await lazy.LimaContainerRules.rememberReadLater(url, container).catch(() => {});
   const closing = !tab.pinned && !tab.hasAttribute("zen-essential") && win.gBrowser.visibleTabs.length > 1;
   if (closing) win.gBrowser.removeTab(tab, { animate: true });
   lazy.showSidebarNotice(win, { title: already ? "Already in your Reading List" : "Saved to Reading List",

@@ -1,4 +1,4 @@
-/* Panels around a note: the note switcher (⌘P), the outline and backlinks
+/* Panels around a note: the note switcher (⌘O), the outline and backlinks
  * pane, version history with a visual diff and one-paragraph restore, the
  * template questions, and the status line. */
 import { bridge, call, debounce, el, errorText, icon, onEvent, prefs, relativeTime } from "./lib.js";
@@ -18,7 +18,7 @@ export function noteOpened(id) {
 }
 
 let switcherOpen = null;
-/** ⌘P: every note by fuzzy title, the ones you used lately first. Return
+/** ⌘O: every note by fuzzy title, the ones you used lately first. Return
  * opens it here, ⌘Return in a new tab. */
 export async function openSwitcher({ currentId = null } = {}) {
   if (switcherOpen) { switcherOpen.querySelector("input")?.focus(); return; }
@@ -87,10 +87,10 @@ export async function openSwitcher({ currentId = null } = {}) {
   } catch (error) { list.replaceChildren(el("li", { class: "error", text: errorText(error) })); }
 }
 
-/** ⌘P anywhere in the Notebook opens the switcher (Print stays in the menu). */
+/** ⌘O anywhere in the Notebook opens the switcher; ⌘P still prints. */
 export function switcherKey(currentId = null) {
   const key = event => {
-    if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.isComposing || event.key.toLowerCase() !== "p") return;
+    if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.isComposing || event.key.toLowerCase() !== "o") return;
     event.preventDefault();
     event.stopPropagation();
     openSwitcher({ currentId });

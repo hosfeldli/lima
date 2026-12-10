@@ -112,6 +112,15 @@ public enum NoteMarkdownBuilder {
                 out.append("```\(language)\n\(block.text ?? "")\n```")
             case "math":
                 out.append("$$\n\(try need(block.tex ?? block.text, "tex").trimmingCharacters(in: .whitespacesAndNewlines))\n$$")
+            case "script":
+                // A note script: it arrives paused, and runs only after the
+                // person reviews it in Lima (docs/architecture/note-scripts.md).
+                let source = try need(block.text, "text")
+                guard source.count <= 100_000 else { throw Problem(description: "blocks[\(index)] (script) is longer than 100,000 characters") }
+                guard !source.components(separatedBy: "\n").contains(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("```") }) else {
+                    throw Problem(description: "blocks[\(index)] (script) can't contain a ``` line")
+                }
+                out.append("```lima-script\n\(source)\n```")
             case "divider":
                 out.append("---")
             case "embed":

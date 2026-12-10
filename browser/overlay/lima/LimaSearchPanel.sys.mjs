@@ -15,6 +15,8 @@ import { SHORTCUTS_PREF, parseShortcuts as parseSiteShortcuts, shortAddress, sho
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  LimaRecall: "resource://lima/LimaRecall.sys.mjs",
+  LimaContainerRules: "resource://lima/LimaContainerRules.sys.mjs",
   preconnect: "resource://lima/LimaSpeculative.sys.mjs",
   LimaAppearance: "resource://lima/LimaAppearance.sys.mjs",
   LimaCommands: "resource://lima/LimaCommands.sys.mjs",
@@ -201,6 +203,8 @@ class Panel {
     this.where = el(doc, "button", { id: "lima-search-where", type: "button", hidden: true, title: "Switch where pages open",
       onmousedown: event => event.preventDefault(), onclick: () => { this.cycleMode(); this.input.focus(); } });
     this.spinner = el(doc, "span", { id: "lima-search-spinner", hidden: true, "aria-hidden": "true" });
+    // The container pages open in, from a container tab (LimaContainerRules).
+    this.account = el(doc, "span", { id: "lima-search-account", hidden: true });
     // Context for local actions on a page or selected text.
     this.contextChip = el(doc, "div", { id: "lima-search-context", hidden: true });
     this.results = el(doc, "div", { id: "lima-search-results", role: "listbox", "aria-label": "Results" });
@@ -210,7 +214,7 @@ class Panel {
     this.scopeHint = el(doc, "div", { id: "lima-search-scope-hint", hidden: true });
     this.foot = el(doc, "div", { id: "lima-search-foot", "aria-hidden": "true" });
     this.panel = el(doc, "div", { id: "lima-search", role: "dialog", "aria-label": "Lima Search" },
-      el(doc, "div", { id: "lima-search-field" }, this.mark, this.scope, this.input, this.spinner, this.where),
+      el(doc, "div", { id: "lima-search-field" }, this.mark, this.scope, this.input, this.spinner, this.account, this.where),
       this.scopeHint, this.contextChip, this.status, this.results, this.live, this.foot);
     this.scrim = el(doc, "div", { id: "lima-search-scrim", hidden: true, onpointerdown: event => { if (event.target === this.scrim) this.close(); } }, this.panel);
     doc.documentElement.append(this.scrim);
@@ -298,6 +302,7 @@ class Panel {
     this.running = false;
     this.clearStatus();
     this.setContext(context);
+    this.paintAccount();
     this.paintScope();
     this.takeScope();
     this.input.focus();
@@ -308,6 +313,22 @@ class Panel {
     // Hybrid search: the Mac's language models get ready in the background
     // while you type, so notes and history are found by meaning too.
     if (!this.private) lazy.LimaBridge.request("search.prepare").catch(() => {});
+  }
+
+  /** The account chip: the container a page from here opens in. */
+  paintAccount() {
+    const about = this.private ? null : lazy.LimaContainerRules.describeTab(this.win.gBrowser.selectedTab);
+    this.account.hidden = !about;
+    if (!about) { this.account.replaceChildren(); this.account.removeAttribute("lima-container-color"); return; }
+    this.account.setAttribute("lima-container-color", about.color);
+    this.account.setAttribute("title", `Pages open in ${about.name}, with its cookies and sign-ins`);
+    this.account.replaceChildren(el(this.doc, "span", { class: "lima-search-account-dot", "aria-hidden": "true" }), el(this.doc, "span", { text: about.text }));
+  }
+
+  /** The container a page opened from here goes in: the tab's. */
+  containerHere() {
+    if (this.private) return 0;
+    return Number(this.win.gBrowser.selectedTab?.getAttribute("usercontextid")) || 0;
   }
 
   /** After the panel shows: the context commands rank by (the selection,
@@ -550,6 +571,9 @@ class Panel {
         .then(rows => local(rows.map(row => ({ ...row, key: `when:${row.url}`, score: 900 })))));
     }
     if (when && (target === "notes" || (!target && sourceOn("notes")))) run(() => this.notesInRange(when).then(local));
+    // Remember what you read (off until you turn it on): lines inside open
+    // tabs, and pages you read, by words or meaning.
+    if (!this.private && (!target || target === "tabs" || target === "history")) run(() => lazy.LimaRecall.searchRows(this, text).then(local), 1500);
     if (suggest) run(() => this.webRows(text, webLimit).then(rows => {
       if (generation !== this.generation) return;
       this.set.setWeb(rows);
@@ -719,8 +743,12 @@ class Panel {
   }
 
   tabRows(text = "", { includeSelected = false } = {}) {
+    // From a container tab, that container's tabs come first.
+    const here = this.containerHere();
+    const ctx = tab => Number(tab.getAttribute("usercontextid")) || 0;
     return [...this.win.gBrowser.tabs]
       .filter(tab => !tab.hasAttribute("zen-empty-tab") && (includeSelected || !tab.selected) && !tab.closing)
+      .sort((a, b) => here ? Number(ctx(b) === here) - Number(ctx(a) === here) : 0)
       .map(tab => {
         const url = lazy.tabURL(tab) ?? tab.linkedBrowser?.currentURI?.spec ?? "";
         const group = tab.group?.label;
@@ -728,6 +756,7 @@ class Panel {
         let host = "";
         try { host = /^https?:/.test(url) ? new URL(url).host.replace(/^www\./, "") : ""; } catch {}
         return { key: `tab:${tab.linkedPanel ?? url}`, kind: "tab", icon: "tab", image, title: tab.label, url, group, host, selected: tab.selected, tab,
+          inCurrentContainer: !!here && ctx(tab) === here,
           subtitle: [group ? `Tab in ${group}` : "Open tab", host].filter(Boolean).join(" · "), action: "Switch to tab", lastUsed: tab.lastAccessed,
           closeTab: () => this.win.gBrowser.removeTab(tab, { animate: false }),
           run: () => { this.win.gBrowser.selectedTab = tab; } };
@@ -777,14 +806,11 @@ class Panel {
       });
   }
 
-  /** Firefox's find bar on the current page, already searching for `text`. */
+  /** Lima's find pill on the current page, already searching for `text`. */
   async findInPage(text) {
     this.close();
-    const findbar = await this.win.gBrowser.getFindBar();
-    findbar.open();
-    findbar._findField.value = text;
-    findbar._find?.(text);
-    findbar._findField.focus();
+    const { LimaFind } = ChromeUtils.importESModule("resource://lima/LimaFind.sys.mjs");
+    await LimaFind.open(this.win, { query: text });
   }
 
   /** Files by name, from Spotlight on this Mac. */
@@ -933,6 +959,7 @@ class Panel {
     this.set.loading = true;
     this.paint();
     const { list, started } = this.private ? { list: [], started: [] } : await lazy.LimaReading.readingRows(text).catch(() => ({ list: [], started: [] }));
+    if (!this.private) await lazy.LimaContainerRules.loadReadLater().catch(() => null);
     if (generation !== this.generation) return;
     const host = url => { try { return new URL(url).host.replace(/^www\./, ""); } catch { return url; } };
     const read = fraction => Number.isFinite(fraction) && fraction >= 0.05 ? ` · ${Math.round(fraction * 100)}% read` : "";
@@ -940,7 +967,8 @@ class Panel {
     this.set.best = list.slice(0, 30).map(item => ({ key: `read:${item.guid}`, kind: "bookmark", icon: "bookmark", title: item.title, url: item.url, browser: true,
       subtitle: `${host(item.url)}${read(item.fraction)}${item.offline ? " · saved for offline" : ""}`, action: "Open", reading: item,
       // No connection: the copy Read Later kept.
-      run: () => { if (item.offline && !lazy.LimaReading.online()) { this.close(); lazy.LimaReading.open(this.win, item.url); } else this.openURL(item.url); } }));
+      run: () => { if (item.offline && !lazy.LimaReading.online()) { this.close(); lazy.LimaReading.open(this.win, item.url); }
+        else this.openURL(item.url, null, { userContextId: lazy.LimaContainerRules.readLaterContainer(item.url) || this.containerHere() }); } }));
     this.set.local = started.map(item => ({ key: `started:${item.url}`, kind: "history", icon: "history", title: item.title, url: item.url, browser: true,
       subtitle: `${host(item.url)}${read(item.fraction)}`, action: "Open", run: () => this.openURL(item.url) }));
     if (!list.length && !started.length) {
@@ -1579,14 +1607,17 @@ class Panel {
 
   /** Opens a web address: in a new tab, this tab, the workspace Search was
    * opened from, or the background (⌘⇧↩). */
-  openURL(url, postData = null) {
+  openURL(url, postData = null, { userContextId = null } = {}) {
     if (!/^https?:\/\//i.test(url)) throw new Error("Lima only opens web addresses from Search.");
+    // From a container tab, pages open in that container; a Read Later page
+    // in the one it was saved from (LimaContainerRules).
+    const container = userContextId ?? this.containerHere();
     const background = !!this.background;
     this.background = false;
     const where = this.overrideWhere ?? this.mode;
     this.overrideWhere = null;
     const current = this.win.gBrowser.selectedTab;
-    if (where === "mini") return lazy.LimaMini.open(url);
+    if (where === "mini") return lazy.LimaMini.open(url, container ? { userContextId: container } : undefined);
     if (where === "glance" && !postData && this.win.gZenGlanceManager?.openGlance) {
       // Glance over the page, growing from the middle of it.
       const rect = this.win.gBrowser.selectedBrowser.getBoundingClientRect();
@@ -1594,7 +1625,7 @@ class Panel {
         clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 3, width: 0, height: 0 });
     }
     if (where === "split") {
-      const page = this.win.gBrowser.addTrustedTab(url, { postData, inBackground: true });
+      const page = this.win.gBrowser.addTrustedTab(url, { postData, inBackground: true, ...container ? { userContextId: container } : {} });
       const split = this.win.gZenViewSplitter;
       try { if (split?.canSplit !== false && split?.splitTabs?.([current, page], "vsep", 1)) return page; } catch {}
       this.win.gBrowser.selectedTab = page;
@@ -1603,10 +1634,11 @@ class Panel {
     // A container's New Tab is a blank tab in its folder: the page opens in
     // it, so it runs in the container (LimaContainers).
     const blankInContainer = Number(current.getAttribute("usercontextid")) > 0 && current.linkedBrowser?.currentURI?.spec === "about:blank";
-    if (where === "here" && !background && (blankInContainer || !current.pinned && !current.hasAttribute("zen-essential"))) {
+    const sameContainer = container === (Number(current.getAttribute("usercontextid")) || 0);
+    if (where === "here" && !background && sameContainer && (blankInContainer || !current.pinned && !current.hasAttribute("zen-essential"))) {
       return this.win.openTrustedLinkIn(url, "current", { postData });
     }
-    return this.win.openTrustedLinkIn(url, "tab", { postData, inBackground: background });
+    return this.win.openTrustedLinkIn(url, "tab", { postData, inBackground: background, ...container ? { userContextId: container } : {} });
 
   }
 

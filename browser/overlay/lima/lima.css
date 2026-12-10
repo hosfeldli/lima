@@ -2072,3 +2072,15 @@
 #lima-teach-bar .lima-teach-done:hover:not(:disabled) { background: var(--lima-accent-hover); }
 #lima-teach-bar button:disabled { opacity: var(--lima-state-disabled); }
 @media (prefers-reduced-motion: reduce) { .lima-teach-dot { animation: none; } }
+
+/* Site panel: certificate memory and Check Connection (LimaSiteSecurity). */
+#lima-site-security .lima-site-security-card { margin: 4px 6px; padding: 8px 10px; border-radius: var(--lima-radius-row, 8px); background: var(--lima-state-hover); font-size: 12px; line-height: 1.4; }
+#lima-site-security .lima-site-security-card p { margin: 2px 0 4px; }
+#lima-site-security .lima-site-security-card ul { margin: 4px 0 0; padding-inline-start: 16px; }
+#lima-site-security .lima-site-security-card li { margin: 2px 0; }
+#lima-site-security :is(.lima-site-security-card[data-tone="bad"], li[data-tone="bad"]) { color: var(--lima-error); }
+#lima-site-security :is(.lima-site-security-card[data-tone="caution"], li[data-tone="caution"]) { color: var(--lima-warning); }
+#lima-site-security .lima-site-security-card .lima-site-overview-link,
+#lima-site-security .lima-site-security-links .lima-site-overview-link { appearance: none; font-size: 12px; color: var(--lima-muted); padding: 4px 6px; border-radius: var(--lima-radius-row, 8px); }
+#lima-site-security .lima-site-overview-link:hover { background: var(--lima-state-hover); color: inherit; }
+#lima-site-security .lima-site-connection-fix { font-size: 11px; }

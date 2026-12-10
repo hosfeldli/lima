@@ -12,15 +12,17 @@ extension MCPTools {
         + "block ids at the end of a line (Weekly goals ^ab12cd), live embeds of another note's block on their own line (![[Note title#^ab12cd]], edited in both places) or of a whole note (![[Note title]]), "
         + "display math ($$ on its own line, TeX, $$) and inline math ($x^2$), mentions ([@Title](lima-tab:ID), lima-folder:ID or lima-note:ID, with ids from tabs_list, folders_list or notes_list), "
         + "columns (:::columns, :::column between, :::end), and typed tables: a line <!-- lima:table {\"columns\":{\"Status\":{\"type\":\"choice\",\"options\":[\"Todo\",\"Done\"]},\"Due\":{\"type\":\"date\"}},\"view\":{\"kind\":\"board\",\"by\":\"Status\"}} --> "
-        + "right above a Markdown table (types text, number, date, choice, checkbox with [x] or [ ]; views table, list, board, calendar). Script blocks are code blocks."
+        + "right above a Markdown table (types text, number, date, choice, checkbox with [x] or [ ]; views table, list, board, calendar). "
+        + "Note scripts are ```lima-script code blocks (JavaScript run in Lima's sandbox: functions become table formulas like =vat(B2), render() returns controls). "
+        + "An app can write them, but they arrive paused: they run only after the user reviews the code and its permissions in Lima."
 
     /// One typed block, as `blocks` takes it (NoteMarkdownBuilder).
     static let blockSchema: JSONValue = .object([
         "type": .string("object"),
         "description": .string("A block written as the Notebook writes it."),
         "properties": .object([
-            "type": string("What kind of block.", ["paragraph", "heading", "task", "list", "quote", "code", "math", "table", "columns", "embed", "mention", "divider"]),
-            "text": string("paragraph, heading, task, quote, code: its text. mention: words before the mention."),
+            "type": string("What kind of block.", ["paragraph", "heading", "task", "list", "quote", "code", "math", "table", "columns", "embed", "mention", "divider", "script"]),
+            "text": string("paragraph, heading, task, quote, code: its text. mention: words before the mention. script: the script's JavaScript (it arrives paused until the user reviews it)."),
             "level": integer("heading: 1–6.", minimum: 1, maximum: 6, default: 2),
             "done": boolean("task: already done.", default: false),
             "due": string("task: due date.", examples: ["2026-12-12"]),

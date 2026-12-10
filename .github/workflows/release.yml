@@ -96,7 +96,7 @@ jobs:
         run: |
           # Every check runs, so one release attempt shows every failure.
           failed=()
-          for test in zen_adapter cleanup_actions command_palette clear_restart notes_editor tab_icons browser_features crash_recovery consolidation perf_budgets; do
+          for test in zen_adapter cleanup_actions command_palette clear_restart notes_editor tab_icons browser_features crash_recovery consolidation perf_budgets action_replay safe_start; do
             python3 "browser/tests/$test.py" build/release/Lima.app || failed+=("$test")
           done
           if (( ${#failed[@]} )); then echo "::error::Failed: ${failed[*]}"; exit 1; fi

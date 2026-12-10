@@ -113,6 +113,21 @@ const LIMA_SETTINGS = [
   { id: "rewind-thumbnail-space", title: "Browsing Rewind Picture Space", description: "How much room page pictures may use; the oldest go first",
     section: "privacy", pref: "lima.rewind.thumbnailBudgetMB", type: "choice", default: 200,
     choices: [[100, "100 MB"], [200, "200 MB"], [500, "500 MB"], [1024, "1 GB"]], aliases: ["thumbnail storage", "timeline pictures", "rewind storage"] },
+  { id: "location-fallback", title: "Find My Location Through Google When macOS Can't", description: "Only for sites you let use your location: if macOS has no position after a few seconds, Lima asks Google's location service, which sees your IP address",
+    section: "privacy", pref: "lima.location.networkFallback", type: "bool", default: true, aliases: ["location", "geolocation", "network location", "google location", "location fallback"] },
+  // Remember what you read (LimaRecall): every part off until you turn it on.
+  { id: "recall-read", title: "Remember Pages I Read", description: "Keep the text of pages you read, encrypted on this Mac, so Search finds them by what they said",
+    section: "privacy", pref: "lima.recall.read", type: "bool", default: false, aliases: ["remember what you read", "reading memory", "find that article", "recall"] },
+  { id: "recall-retention", title: "Keep Pages I Read For", description: "How long Remember what you read keeps pages", section: "privacy",
+    pref: "lima.recall.retentionDays", type: "choice", default: 90, choices: [[30, "30 days"], [90, "90 days"], [365, "1 year"]], aliases: ["recall retention"] },
+  { id: "recall-images", title: "Read Text in Pictures", description: "macOS reads text in pictures on pages you read, while the Mac is idle on power",
+    section: "privacy", pref: "lima.recall.images", type: "bool", default: false, aliases: ["ocr", "image text", "text in images"] },
+  { id: "recall-changes", title: "Show What Changed Since My Last Visit", description: "Underline paragraphs that changed on pages you come back to",
+    section: "privacy", pref: "lima.recall.changes", type: "bool", default: false, aliases: ["page changes", "what changed", "diff page"] },
+  { id: "recall-tabs-text", title: "Search Inside Open Tabs", description: "Find words inside your open tabs from Lima Search, in memory only",
+    section: "privacy", pref: "lima.recall.tabsText", type: "bool", default: false, aliases: ["search tabs text", "find in tabs", "full text tabs"] },
+  { id: "recall-tab-past", title: "Keep a Past for Each Tab", description: "Snapshots of each tab with scroll and form contents, to scrub through by holding Back",
+    section: "privacy", pref: "lima.recall.tabPast", type: "bool", default: false, aliases: ["tab history", "scrub tab", "tab snapshots", "tab timeline"] },
 ];
 
 export const SETTINGS = [...LIMA_SETTINGS, ...BROWSER_SETTINGS];

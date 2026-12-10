@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Your data, backups and cleanup · Lima Help</title>
+  <meta name="description" content="How Lima keeps your data safe from crashes, repairs itself at launch, and cleans up space it no longer needs.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="canonical" href="https://lima.liamhosfeld.com/help/data">
+  <link rel="icon" href="/lima.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/help.css">
+</head>
+<body class="help">
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/" aria-label="Lima home"><img src="/lima.svg" alt="" width="26" height="26"><span>Lima</span></a>
+      <nav class="topnav" aria-label="Site"><a href="/">Try it</a><a href="/#more">Features</a><a href="/#privacy">Privacy</a><a href="/#faq">Questions</a><a href="/help/" aria-current="page">Help</a></nav>
+      <a class="button primary small" href="/download">Download</a>
+    </div>
+  </header>
+  <main class="help-layout" id="content">
+    <nav class="help-nav" aria-label="Help topics"><p><a href="/help/">Help</a></p><ol><li><a href="/help/getting-started">Getting started</a></li><li><a href="/help/tabs-and-folders">Tabs and folders</a></li><li><a href="/help/mini-lima">Mini Lima</a></li><li><a href="/help/containers">Containers</a></li><li><a href="/help/clear-all-and-cleanup">Clear All and Cleanup</a></li><li><a href="/help/command-palette">Lima Search</a></li><li><a href="/help/notebook">The Notebook</a></li><li><a href="/help/timeline">The timeline (Browsing Rewind)</a></li><li><a href="/help/today-and-google">Today, Gmail and Calendar</a></li><li><a href="/help/automations">Automations</a></li><li><a href="/help/import-bookmarks">Import bookmarks</a></li><li><a href="/help/connect-an-ai-app">Connect an AI app over MCP</a></li><li><a href="/help/camera-and-microphone">Camera and microphone</a></li><li><a href="/help/when-something-goes-wrong">When something goes wrong</a></li><li><a href="/help/sync">Sync between your Macs</a></li><li><a href="/help/data" aria-current="page">Your data, backups and cleanup</a></li><li><a href="/help/privacy">Privacy</a></li></ol></nav>
+    <article class="help-body">
+      <h1>Your data, backups and cleanup</h1>
+      <p class="help-summary">How Lima keeps your data safe from crashes, repairs itself at launch, and cleans up space it no longer needs.</p>
+<p>Lima keeps your notes, Browsing Rewind and settings encrypted on your Mac. Settings → Data &amp; Backup has backups, export, cleanup and deleting data.</p>
+<h2 id="safe-from-crashes">Safe from crashes</h2>
+<p>Every change Lima saves is written in full or not at all. Lima first notes what it's about to write, writes it to a new file, makes sure it reached the disk, then swaps it in. If your Mac loses power or Lima is stopped part-way through, Lima finishes or undoes that change the next time it starts. You never get half a file.</p>
+<h2 id="self-repair-at-launch">Self-repair at launch</h2>
+<p>Each time it starts, Lima quietly checks:</p>
+<ul><li><strong>Its data store.</strong> If it's damaged, Lima puts back the newest backup that's whole. The damaged copy is kept, never deleted.</li><li><strong>The search index.</strong> If it doesn't match your notes, Lima rebuilds it from them.</li><li><strong>Your saved tabs.</strong> If the saved session is damaged, Lima keeps the damaged file aside and brings your tabs back from a backup copy. It only does this when no other tabs are open, so nothing you opened is replaced.</li></ul>
+<p>What Lima repaired shows in Settings → About Lima → Diagnostics and support → Diagnostics, under <strong>Self-repair</strong> and <strong>Saved tabs</strong>.</p>
+<h2 id="automatic-cleanup">Automatic cleanup</h2>
+<p>Once a day, while you're away from your Mac, Lima removes things it no longer needs:</p>
+<ul><li>Browsing Rewind pages older than the days you chose, and their pictures.</li><li>Thumbnails and attachment files nothing uses any more.</li><li>Backups that were cut short, damaged copies older than 30 days, and Lima's own temporary files.</li><li>Cache entries the browser already discarded, and page thumbnails nobody opened in 30 days.</li></ul>
+<p>It never removes tabs, notes, bookmarks, history, sign-ins, saved sessions or backups. Settings → Data &amp; Backup → <strong>Storage cleanup</strong> shows how much space the last cleanup reclaimed and the total so far. Click <strong>Clean Up Now</strong> to run it at once, or turn off <strong>Clean up automatically</strong>.</p>
+<h2 id="sync">Sync</h2>
+<p>To have your Notebook, folders, Essentials, pinned tabs and settings on your other Macs, see <a href="/help/sync">Sync between your Macs</a>.</p>
+      <p class="help-next">Next: <a href="/help/privacy">Privacy</a></p>
+    </article>
+  </main>
+  <footer class="foot">
+    <p>Can't find it? Email <a href="mailto:lima.issues@gmail.com">lima.issues@gmail.com</a> or open an <a href="https://github.com/hosfeldli/lima/issues">issue on GitHub</a>.</p>
+    <p><a href="/">Lima</a> · <a href="/help/">Help</a> · <a href="/legal/privacy">Privacy</a> · <a href="/legal">Legal</a></p>
+  </footer>
+</body>
+</html>

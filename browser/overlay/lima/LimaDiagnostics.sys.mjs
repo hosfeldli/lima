@@ -86,9 +86,12 @@ export const LimaDiagnostics = {
       }),
       check("session", "Saved tabs", async () => {
         await lazy.SessionStore.promiseInitialized;
-        const folder = PathUtils.join(PathUtils.profileDir, "sessionstore-backups");
-        const saved = await IOUtils.exists(PathUtils.join(folder, "recovery.jsonlz4"));
-        return saved ? { state: "ok", detail: "A recovery copy exists. Its contents weren't checked." }
+        // Every session file read back (LimaSessionRepair, self-repair at launch).
+        const { LimaSessionRepair } = ChromeUtils.importESModule("resource://lima/LimaSessionRepair.sys.mjs");
+        const { present, damaged, last } = await LimaSessionRepair.describe();
+        if (damaged.length) return { state: "bad", detail: `Damaged: ${damaged.join(", ")}.` };
+        if (last?.note) return { state: "warn", detail: last.note };
+        return present ? { state: "ok", detail: `${present} saved ${present === 1 ? "copy reads" : "copies read"} back whole.` }
           : { state: "unknown", detail: "No recovery copy yet. Lima saves one soon after it starts." };
       }),
     ]).then(list => {

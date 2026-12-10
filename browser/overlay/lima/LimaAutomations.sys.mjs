@@ -27,6 +27,7 @@ import { oneLine } from "resource://lima/ui/commands.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
+  LimaNoteScripts: "resource://lima/LimaNoteScripts.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaComeBack: "resource://lima/LimaComeBack.sys.mjs",
   LimaCommands: "resource://lima/LimaCommands.sys.mjs",
@@ -229,6 +230,15 @@ const RUN = {
     }
     const host = (() => { try { return new URL(url).host.replace(/^www\./, ""); } catch { return url; } })();
     return { result: browser.currentURI?.spec ?? url, detail: `Did ${actions.length === 1 ? "1 thing" : `${actions.length} things`} on ${host}` };
+  },
+
+  /** A function from a note's own scripts, in Lima's sandbox, with only
+   * the permissions you gave that note. Its return value is the result. */
+  async noteScript(win, step, { trigger }) {
+    const done = await lazy.LimaNoteScripts.runScheduled(step.note, step.function || "onSchedule", { trigger: trigger === "preview" ? "run" : "schedule" });
+    const value = done.value === null || done.value === undefined ? "" : typeof done.value === "string" ? done.value : JSON.stringify(done.value);
+    const parts = [done.changedTables ? `changed ${done.changedTables === 1 ? "a table" : `${done.changedTables} tables`}` : "", done.copied ? "copied" : ""].filter(Boolean);
+    return { result: value, detail: `Ran ${step.function || "onSchedule"} in “${done.note}”${parts.length ? ` (${parts.join(", ")})` : ""}` };
   },
 
   async copy(win, step, { result, now }) {

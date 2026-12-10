@@ -9,6 +9,8 @@
 
 // Stable structural selectors. AI blocks that only reveal themselves by their
 // heading ("AI Overview", "Copilot") are found by text below.
+import { enabledSelectors, ruleDisabled } from "resource://lima/ui/flags.sys.mjs";
+
 export const RULES = {
   google: {
     ads: ["#tads", "#tadsb", "#bottomads", "[data-text-ad]", "#rhs .cu-container", ".commercial-unit-desktop-top",
@@ -102,6 +104,21 @@ function offSitesList() {
   return Services.prefs.getStringPref(OFF_SITES, "");
 }
 
+function disabledRules() {
+  try {
+    const shared = Services.cpmm?.sharedData?.get("lima:disabledRules");
+    return Array.isArray(shared) ? shared : [];
+  } catch { return []; }
+}
+
+/** One engine's rules without the ones the remote switch turned off. */
+export function activeRules(engine, disabled = []) {
+  const rules = RULES[engine];
+  if (!rules || !disabled?.length) return rules;
+  return { ...rules, ads: enabledSelectors(`search-clean/${engine}/ads`, rules.ads, disabled),
+    ai: enabledSelectors(`search-clean/${engine}/ai`, rules.ai, disabled) };
+}
+
 /** The switches in Settings → Search. `engines`: where result filters apply.
  * `offSites`: hosts you turned cleanup off for. */
 export function settings() {
@@ -116,17 +133,20 @@ export function settings() {
     shorts: Services.prefs.getBoolPref("lima.youtube.hideShorts", true),
     engines: new Set(listed.split(",").map(name => name.trim()).filter(Boolean)),
     offSites: new Set(offSitesList().split(",").map(name => name.trim()).filter(Boolean)),
+    // Rules the signed remote switch turned off (LimaFlags), by name:
+    // "search-clean/google/ads" or one selector, "search-clean/google/ads/#tads".
+    disabledRules: disabledRules(),
   };
 }
 
 /** What cleanup hid on a page. An AI answer counts once however it's
  * built; ads and Shorts count one by one (an ad block of three is three). */
-export function countHidden(doc, engine, { ai, ads, shorts }) {
+export function countHidden(doc, engine, { ai, ads, shorts, disabledRules = [] }) {
   const outermost = nodes => nodes.filter(node => !nodes.some(other => other !== node && other.contains(node)));
   const innermost = nodes => nodes.filter(node => !nodes.some(other => other !== node && node.contains(other)));
   const all = selectors => selectors.length ? [...doc.querySelectorAll(selectors.join(","))] : [];
-  if (engine === "youtube") return { ai: 0, ads: 0, shorts: shorts ? innermost(all(SHORTS)).length : 0 };
-  const rules = RULES[engine];
+  if (engine === "youtube") return { ai: 0, ads: 0, shorts: shorts ? innermost(all(enabledSelectors("search-clean/youtube/shorts", SHORTS, disabledRules))).length : 0 };
+  const rules = activeRules(engine, disabledRules);
   if (!rules) return { ai: 0, ads: 0, shorts: 0 };
   const hiddenAI = ai ? outermost([...all(rules.ai).filter(node => safeToHide(node)), ...doc.querySelectorAll("[data-lima-hidden='ai']")]) : [];
   // An ad inside a hidden AI answer isn't counted again.
@@ -162,9 +182,12 @@ export function aiBlock(start, container) {
   return safeToHide(block) ? block : null;
 }
 
-export function stylesheet(engine, { ai, ads, shorts }) {
-  if (engine === "youtube") return shorts ? `${SHORTS.join(",\n")} { display: none !important; }\n${SHORTS_LOCKED}` : "";
-  const rules = RULES[engine];
+export function stylesheet(engine, { ai, ads, shorts, disabledRules = [] }) {
+  if (engine === "youtube") {
+    const hidden = enabledSelectors("search-clean/youtube/shorts", SHORTS, disabledRules);
+    return shorts && hidden.length ? `${hidden.join(",\n")} { display: none !important; }\n${SHORTS_LOCKED}` : "";
+  }
+  const rules = activeRules(engine, disabledRules);
   // Hidden before first paint, except anything that holds the results.
   const guard = `:not(:has(${RESULTS}))`;
   const selectors = [...(ads ? rules.ads : []), ...(ai ? rules.ai : [])].map(selector => selector + guard);
@@ -291,6 +314,8 @@ export class LimaSearchCleanChild extends JSWindowActorChild {
   /** Hides AI answer blocks now and as the page streams more in. */
   watchHeadings(engine) {
     const doc = this.document;
+    // Finding AI answers by their headings is a rule the remote switch can turn off too.
+    if (ruleDisabled(`search-clean/${engine}/ai-headings`, disabledRules())) return;
     const sweep = () => sweepAI(doc, engine);
     sweep();
     let pending = false;

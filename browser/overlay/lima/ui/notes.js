@@ -4,6 +4,7 @@ import { openShareSheet } from "./note-share.js";
 import { BOARD_TEMPLATES, COLLECTIONS, DAILY_TEMPLATE, boardLanes, fillTemplate, graphNeighbors, lineDiff, matchesSmart, meaningEdges, parseFilter, showsNote, sortNotes, TEMPLATES } from "./notebook.sys.mjs";
 import { confetti } from "./mascot.js";
 import { EDITOR_PREF, loadProseMirror, renderStructured, structuredEditorOn } from "./note-editor.js";
+import { scriptSettings } from "./note-scripts.js";
 import { askTemplate, switcherKey } from "./note-panels.js";
 import { renderCanvasBoard } from "./canvas.js";
 import { readTransfer } from "./canvas-input.sys.mjs";
@@ -442,7 +443,7 @@ export async function renderIndex(app) {
     if (m.event === "notes.changed" && patchRow(m.data)) return;
     if (["notes.changed", "notes.deleted", "notes.bookmarks"].includes(m.event)) reloadSoon();
   });
-  // ⌘P: go to a note by name (note-panels.js).
+  // ⌘O: go to a note by name (note-panels.js).
   const stopSwitcher = switcherKey();
   window.addEventListener("pagehide", () => { off(); stopSwitcher(); document.removeEventListener("keydown", keydown); }, { once: true });
   load();
@@ -2346,6 +2347,7 @@ export function notesSettings({ advancedOpen = false } = {}) {
       el("label", { class: "row" }, "Quick Note (⌥⌘N) opens", place),
       el("p", { class: "muted", text: "Beside the page opens the note in a split next to the web page you're reading; ⌘W closes just the note. The floating window stays above other apps until you close it." }),
       el("label", { class: "row" }, "Quick Note from any app", anywhere), anywhereStatus),
+    scriptSettings(),
     el("details", { open: advancedOpen }, el("summary", { text: "Advanced" }),
       card("Today's note",
         el("p", { class: "muted", text: "“Open Today's Note” in ⌘K starts each day's note from this. {date}, {weekday} and {time} are filled in." }),

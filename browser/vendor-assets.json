@@ -6,6 +6,11 @@
       "path": "browser/overlay/lima/ui/vendor/prosemirror.js",
       "sha256": "ef82e2c61b7a601a9bc46215a4d9a668cefeacff10503ce85da8e1a6e8b6de15",
       "provenance": "ProseMirror, Yjs and y-prosemirror (MIT) at the versions pinned in browser/vendor/prosemirror/package-lock.json, bundled by browser/scripts/vendor_prosemirror.sh; see docs/architecture/notes-editor.md"
+    },
+    "quickjs": {
+      "path": "browser/overlay/lima/ui/vendor/quickjs.js",
+      "sha256": "80decc01b58f2bbb8365d3538031dff1aa53287a829bb9f8ee027471f6cbd0be",
+      "provenance": "QuickJS (Fabrice Bellard, MIT) compiled to WebAssembly by quickjs-emscripten (MIT) 0.32.0, the singlefile release-sync build, at the versions pinned in browser/vendor/quickjs/package-lock.json, bundled by browser/scripts/vendor_quickjs.sh; see docs/architecture/note-scripts.md"
     }
   }
 }

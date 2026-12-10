@@ -1,0 +1,248 @@
+/* Find (⌘F): Lima's find pill and the scrollbar's match marks (LimaFind).
+ * Loaded into each browser window; the pill sits on a <browser>'s stack. */
+
+.browserStack:has(> .lima-find) { position: relative; }
+
+.lima-find[hidden], .lima-find-ticks[hidden], .lima-find [hidden] { display: none !important; }
+
+.lima-find {
+  position: absolute;
+  top: 10px;
+  inset-inline-end: 18px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  inline-size: min(452px, calc(100% - 32px));
+  max-block-size: calc(100% - 20px);
+  box-sizing: border-box;
+  padding: 3px;
+  border-radius: 19px;
+  background: color-mix(in srgb, var(--lima-bg) 94%, transparent);
+  backdrop-filter: blur(18px) saturate(1.4);
+  border: 1px solid var(--lima-hairline);
+  box-shadow: var(--lima-overlay-shadow);
+  color: var(--lima-fg);
+  font: var(--lima-text-label)/1.3 var(--lima-font);
+  transform-origin: top right;
+  -moz-window-dragging: no-drag;
+}
+
+.lima-find-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-block-size: 30px;
+  min-inline-size: 0;
+}
+
+.lima-find-glyph {
+  display: inline-block;
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  background: currentColor;
+  mask: var(--lima-find-icon) center / 16px 16px no-repeat;
+}
+
+.lima-find-row > .lima-find-glyph { margin-inline: 6px 2px; color: var(--lima-muted); }
+
+.lima-find-input {
+  flex: 1 1 auto;
+  min-inline-size: 60px;
+  block-size: 26px;
+  padding: 0 4px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  appearance: none;
+}
+
+.lima-find-count {
+  flex: none;
+  min-inline-size: 52px;
+  padding-inline: 4px;
+  color: var(--lima-muted);
+  font-size: var(--lima-text-meta);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.lima-find[data-none] .lima-find-count { color: var(--lima-error); }
+
+.lima-find-toggles {
+  display: flex;
+  gap: 1px;
+  padding-inline: 4px 2px;
+  margin-inline-start: 2px;
+  border-inline-start: 1px solid var(--lima-hairline);
+}
+
+.lima-find button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  margin: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--lima-secondary);
+  font: inherit;
+  cursor: default;
+}
+
+.lima-find button:hover:not(:disabled) { background: var(--lima-state-hover); color: var(--lima-fg); }
+.lima-find button:active:not(:disabled) { background: var(--lima-state-pressed); }
+.lima-find button:disabled { opacity: var(--lima-state-disabled); }
+.lima-find button:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
+
+.lima-find-toggle {
+  min-inline-size: 22px;
+  block-size: 22px;
+  padding: 0 3px;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+}
+
+.lima-find-toggle[data-option="wholeWord"] { text-decoration: underline; text-underline-offset: 2px; }
+.lima-find-toggle[data-option="regex"] { font-family: ui-monospace, Menlo, monospace !important; }
+
+.lima-find-toggle[aria-pressed="true"],
+.lima-find-nav[aria-pressed="true"],
+.lima-find-scope[aria-pressed="true"] {
+  background: var(--lima-signal-fill) !important;
+  color: var(--lima-signal-ink) !important;
+}
+
+.lima-find-nav, .lima-find-scope { inline-size: 26px; block-size: 26px; }
+.lima-find-nav[data-flip] > .lima-find-glyph { transform: rotate(-90deg); }
+.lima-find-nav:not([data-flip]) > .lima-find-glyph[style*="chevron"] { transform: rotate(90deg); }
+.lima-find-nav:last-child { border-radius: 13px; }
+.lima-find-scope { border-radius: 13px !important; }
+
+/* All tabs: the scope button stays lit and the page-only buttons go. */
+.lima-find[data-mode="tabs"] .lima-find-list-button,
+.lima-find[data-mode="tabs"] .lima-find-replace-button { display: none; }
+
+.lima-find-replace {
+  padding: 3px 3px 1px 30px;
+  border-block-start: 1px solid var(--lima-hairline);
+  margin-block-start: 3px;
+}
+
+.lima-find-replace .lima-find-input { padding-inline: 4px; }
+
+.lima-find-action {
+  block-size: 24px;
+  padding: 0 9px !important;
+  font-size: var(--lima-text-meta) !important;
+  background: var(--lima-state-hover) !important;
+  color: var(--lima-fg) !important;
+}
+
+.lima-find-action:hover:not(:disabled) { background: var(--lima-state-pressed) !important; }
+
+.lima-find-results {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  margin-block-start: 3px;
+  border-block-start: 1px solid var(--lima-hairline);
+}
+
+.lima-find-list {
+  overflow-y: auto;
+  max-block-size: min(420px, 55vh);
+  padding: 4px 0;
+  overscroll-behavior: contain;
+}
+
+.lima-find-item {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 5px 10px;
+  border-radius: var(--lima-radius-row);
+  color: var(--lima-secondary);
+  font-size: var(--lima-text-meta);
+  line-height: 1.4;
+}
+
+.lima-find-item:hover { background: var(--lima-state-hover); }
+.lima-find-item[aria-selected="true"] { background: var(--lima-state-pressed); color: var(--lima-fg); }
+
+.lima-find-snippet {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.lima-find-snippet > mark {
+  border-radius: 3px;
+  padding-inline: 1px;
+  background: rgb(178 203 103 / .45);
+  color: var(--lima-fg);
+}
+
+.lima-find-item[aria-selected="true"] .lima-find-snippet > mark { background: rgb(166 204 54); color: #11160a; }
+
+.lima-find-where { flex: none; color: var(--lima-muted); font-variant-numeric: tabular-nums; }
+
+.lima-find-tab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px 3px;
+  color: var(--lima-fg);
+  font-weight: 600;
+  font-size: var(--lima-text-meta);
+}
+
+.lima-find-tab:not(:first-child) { margin-block-start: 4px; }
+.lima-find-favicon { inline-size: 14px; block-size: 14px; flex: none; }
+.lima-find-tab-title { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lima-find-tab-count { flex: none; color: var(--lima-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+
+.lima-find-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px 3px 10px;
+  border-block-start: 1px solid var(--lima-hairline);
+}
+
+.lima-find-note { flex: 1 1 auto; min-inline-size: 0; color: var(--lima-muted); font-size: var(--lima-text-meta); }
+
+/* Where matches are, beside the scrollbar; the current one in lime. */
+.lima-find-ticks {
+  position: absolute;
+  inset-block: 2px;
+  inset-inline-end: 0;
+  inline-size: 9px;
+  z-index: 9;
+  pointer-events: none;
+}
+
+.lima-find-ticks > i {
+  position: absolute;
+  inset-inline: 2px 1px;
+  block-size: 2px;
+  margin-block-start: -1px;
+  border-radius: 1px;
+  background: rgb(120 132 92 / .7);
+  box-shadow: 0 0 0 .5px rgb(255 255 255 / .55);
+}
+
+.lima-find-ticks > i.current {
+  inset-inline: 0;
+  block-size: 4px;
+  margin-block-start: -2px;
+  background: var(--lima-signal);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / .7), 0 0 6px rgb(143 174 58 / .6);
+}

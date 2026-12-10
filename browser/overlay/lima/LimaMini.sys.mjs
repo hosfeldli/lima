@@ -157,7 +157,7 @@ async function geometry(opener, source) {
   return { ...placeMini(area, stored(key)), key };
 }
 
-function openWindow(opener, url, { width, height, left, top, principal }) {
+function openWindow(opener, url, { width, height, left, top, principal, userContextId = 0 }) {
   // The same argument list Firefox's own "open in a new window" builds.
   const args = Cc["@mozilla.org/array;1"].createInstance(Ci.nsIMutableArray);
   const uri = Cc["@mozilla.org/supports-string;1"].createInstance(Ci.nsISupportsString);
@@ -167,7 +167,7 @@ function openWindow(opener, url, { width, height, left, top, principal }) {
   const fixup = Cc["@mozilla.org/supports-PRBool;1"].createInstance(Ci.nsISupportsPRBool);
   fixup.data = false;
   const container = Cc["@mozilla.org/supports-PRUint32;1"].createInstance(Ci.nsISupportsPRUint32);
-  container.data = 0;
+  container.data = userContextId;
   for (const item of [uri, extraOptions, null, null, fixup, container, null, null, principal ?? system(), null, null]) args.appendElement(item);
   const features = `chrome,dialog=no,all,width=${width},height=${height},left=${left},top=${top}`;
   const win = Services.ww.openWindow(opener, AppConstants.BROWSER_CHROME_URL, null, features, args);
@@ -304,14 +304,14 @@ export const LimaMini = {
   /** Opens `url` (or the quick search) in Mini Lima: a page arriving while
    * one is open goes on top of its cards. `source` stands in for the app a
    * link came from (tests). */
-  async open(url = START, { triggeringPrincipal = system(), external = false, pinned = bool(PREFS.pinned, false), source } = {}) {
+  async open(url = START, { triggeringPrincipal = system(), external = false, pinned = bool(PREFS.pinned, false), source, userContextId = 0 } = {}) {
     const from = source !== undefined ? source : await sourceOf(external);
     let reusable = bool(PREFS.reuse, true) && miniWindows().find(win => win.limaMiniState && !win.limaMiniState.closing);
     // One on another Space can't come here: its cards move to a new one.
     if (reusable && url !== START && !LimaMiniPanel.onActiveSpace(reusable)) {
       const moving = reusable;
       reusable = null;
-      const win = await this.open(url, { triggeringPrincipal, external, pinned: pinned || moving.limaMiniState.mode === "kept", source: from });
+      const win = await this.open(url, { triggeringPrincipal, external, pinned: pinned || moving.limaMiniState.mode === "kept", source: from, userContextId });
       if (win) started(win).then(() => {
         const first = win.gBrowser.tabs[0];
         for (const tab of cardsOf(moving.gBrowser)) win.gBrowser.adoptTab(tab, { selectTab: false, tabIndex: first ? first._tPos : 0 });
@@ -322,10 +322,12 @@ export const LimaMini = {
     if (reusable && url !== START) {
       const state = reusable.limaMiniState;
       const current = reusable.gBrowser.currentURI?.spec;
-      if (state.dirty || state.hasPage || (current && current !== START && current !== "about:blank")) {
+      // A page from a container tab stays in its container (LimaContainerRules).
+      const otherContainer = (Number(reusable.gBrowser.selectedTab.getAttribute("usercontextid")) || 0) !== userContextId;
+      if (otherContainer || state.dirty || state.hasPage || (current && current !== START && current !== "about:blank")) {
         // A new card on top; the others keep the order they came in.
         const last = cardsOf(reusable.gBrowser).at(-1);
-        const tab = reusable.gBrowser.addTab(url, { triggeringPrincipal });
+        const tab = reusable.gBrowser.addTab(url, { triggeringPrincipal, userContextId });
         if (last) reusable.gBrowser.moveTabAfter(tab, last);
         reusable.gBrowser.selectedTab = tab;
       } else {
@@ -344,7 +346,7 @@ export const LimaMini = {
     if (!opener) return null;
     const place = await geometry(opener, from);
     const kept = !!pinned;
-    const win = openWindow(opener, url, { ...place, principal: triggeringPrincipal });
+    const win = openWindow(opener, url, { ...place, principal: triggeringPrincipal, userContextId });
     win.limaMiniState = { mode: kept ? "kept" : "quick", keptBy: kept ? "you" : "", pinned: kept, dirty: false, hasPage: url !== START, external,
       app: from ? { name: from.name ?? "", bundleId: from.bundleId ?? "" } : null, sizeKey: place.key, side: place.side ?? "center", closing: false };
     // Raised and focused as soon as it can take focus, and once more when

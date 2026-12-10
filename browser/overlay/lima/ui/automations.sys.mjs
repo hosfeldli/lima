@@ -9,7 +9,9 @@
  *     time     a time of day, on some days                   wake    when you come back to the Mac
  *     interval every N minutes (5–720), on some days         date    once, at a moment
  *     site     when a page on one of `sites` opens (by itself if `auto`, else from its address-bar icon)
- *   step:    { id, type, urls?, folder?, title?, template?, connection?, tool?, arguments?, seconds?, actions? }
+ *   step:    { id, type, urls?, folder?, title?, template?, connection?, tool?, arguments?, seconds?, actions?, note?, function? }
+ *     noteScript: `note` is a note's id, `function` a function in its scripts
+ *     (onSchedule unless you chose another); it runs with that note's permissions.
  *     pageActions: urls[0] is the page; actions are clicks and typing
  *     ({ kind: "click" | "type", target, value? }) that Teach Lima recorded. */
 
@@ -28,6 +30,7 @@ export const STEP_TYPES = [
   { type: "openToday", title: "Open Today", icon: "sun", description: "Your day: weather, events, mail and notes" },
   { type: "command", title: "Run a Lima Command", icon: "bolt", description: "Any ⌘K command that needs no typing, like New Note" },
   { type: "pageActions", title: "Do on a Page", icon: "web", description: "Clicks and typing you showed Lima with Teach Lima", taughtOnly: true },
+  { type: "noteScript", title: "Run a Note Script", icon: "code", description: "A function from a note's script, in Lima's sandbox" },
 ];
 export const STEP = Object.fromEntries(STEP_TYPES.map(step => [step.type, step]));
 
@@ -100,6 +103,7 @@ export function stepSummary(step, { toolName = null } = {}) {
     case "mcpTool": return toolName || step.tool ? `Run ${toolName || step.tool}` : "Run a connected tool";
     case "copy": return step.template && step.template !== "{result}" ? "Copy text" : "Copy the result";
     case "command": return step.title ? `Run “${step.title}”` : "Run a Lima command";
+    case "noteScript": return step.title ? `Run ${step.function || "onSchedule"} in “${step.title}”` : "Run a note script";
     case "pageActions": {
       const actions = step.actions ?? [];
       const first = actions.slice(0, 2).map(actionSummary).join(", ");
@@ -327,6 +331,10 @@ function stepsProblem(automation) {
     if (step.type === "wait" && !(Number.isInteger(step.seconds) && step.seconds >= 1 && step.seconds <= 600)) return `${which}: wait from 1 second to 10 minutes.`;
     if (step.type === "mcpTool" && !(step.connection && step.tool)) return `${which}: choose a connected tool.`;
     if (step.type === "command" && !String(step.command ?? "").trim()) return `${which}: choose a command.`;
+    if (step.type === "noteScript") {
+      if (!String(step.note ?? "").trim()) return `${which}: choose a note with a script.`;
+      if (step.function && !/^[A-Za-z_$][\w$]{0,39}$/.test(step.function)) return `${which}: “${step.function}” isn't a function name.`;
+    }
     if (step.type === "pageActions") {
       try { if (!["http:", "https:"].includes(new URL(step.urls?.[0]).protocol)) throw new Error(); } catch { return `${which}: the page's address is missing.`; }
       if (!step.actions?.length) return `${which}: there's nothing left to do on the page.`;
@@ -415,6 +423,8 @@ export function consequence(step, facts = {}) {
       const title = facts.commandTitle?.(step.command);
       return title ? { text: `Runs “${title}”, as ⌘K would.`, changes: true } : { text: "That command isn't available, so this step would stop.", changes: false, problem: true };
     }
+    case "noteScript": return { text: `Runs ${step.function || "onSchedule"} from the scripts in “${step.title || "a note"}”, in Lima's sandbox, with only the permissions you gave that note.`,
+      changes: true };
     case "pageActions": {
       const count = (step.actions ?? []).length;
       return { text: `Opens ${hostOf(step.urls?.[0] ?? "")} (or uses its tab) and does ${count === 1 ? "one thing" : `${count} things`} there: ${(step.actions ?? []).map(actionSummary).join(", ")}.`,

@@ -228,6 +228,55 @@ extension NowPlayingMonitor {
     }
 }
 
+/// `AEDeterminePermissionToAutomateTarget` can wait on macOS indefinitely
+/// (seen from the runtime daemon while Spotify plays). Called on Swift's
+/// cooperative pool, each window's quiet now-playing read blocked a thread
+/// until none was left, and every bridge call (Censor Mode's unlock card
+/// among them) timed out. So the check runs on its own queue, one at a time
+/// per app, a caller waits at most `wait`, and answers are kept a while.
+final class AutomationPermission: @unchecked Sendable {
+    static let shared = AutomationPermission()
+
+    private let lock = NSLock()
+    private let queue = DispatchQueue(label: "app.lima.media.automation-permission")
+    private let wait: TimeInterval
+    private let keep: TimeInterval
+    private var answers: [String: (allowed: Bool, at: Date)] = [:]
+    private var pending: [String: DispatchGroup] = [:]
+
+    init(wait: TimeInterval = 0.5, keep: TimeInterval = 60) {
+        self.wait = wait
+        self.keep = keep
+    }
+
+    /// The kept answer, or `check()` run off the caller's thread; false when
+    /// it doesn't answer in time (a later call picks its answer up).
+    func allowed(_ bundle: String, check: @escaping @Sendable () -> Bool) -> Bool {
+        let (cached, group, start) = lock.withLock { () -> (Bool?, DispatchGroup?, Bool) in
+            if let answer = answers[bundle], Date().timeIntervalSince(answer.at) < keep { return (answer.allowed, nil, false) }
+            if let running = pending[bundle] { return (nil, running, false) }
+            let group = DispatchGroup()
+            group.enter()
+            pending[bundle] = group
+            return (nil, group, true)
+        }
+        if let cached { return cached }
+        guard let group else { return false }
+        if start {
+            queue.async { [self] in
+                let allowed = check()
+                lock.withLock {
+                    answers[bundle] = (allowed, Date())
+                    pending[bundle] = nil
+                }
+                group.leave()
+            }
+        }
+        guard group.wait(timeout: .now() + wait) == .success else { return false }
+        return lock.withLock { answers[bundle]?.allowed ?? false }
+    }
+}
+
 enum MediaControl {
     static func isRunning(_ player: String) -> Bool {
         let bundle = player == "Spotify" ? "com.spotify.client" : "com.apple.Music"
@@ -235,10 +284,15 @@ enum MediaControl {
     }
 
     /// Whether macOS already lets Lima send the player Apple events, without
-    /// asking (false when it would prompt, or was refused).
+    /// asking (false when it would prompt, was refused, or macOS hasn't
+    /// answered within half a second).
     static func mayAutomate(_ player: String) -> Bool {
         guard isRunning(player) else { return false }
         let bundle = player == "Spotify" ? "com.spotify.client" : "com.apple.Music"
+        return AutomationPermission.shared.allowed(bundle) { askMacOS(bundle) }
+    }
+
+    private static func askMacOS(_ bundle: String) -> Bool {
         var target = AEAddressDesc()
         let status = bundle.withCString { pointer in
             AECreateDesc(typeApplicationBundleID, pointer, strlen(pointer), &target)
@@ -462,8 +516,9 @@ actor CaptureService {
     func discard(_ id: String) { tray.removeAll { $0.id == id } }
 
     /// Vision OCR; boxes converted from Vision's normalized bottom-left
-    /// space to image pixels with a top-left origin.
-    static func recognize(png: Data) throws -> [OCRLine] {
+    /// space to image pixels with a top-left origin. Runs in the isolated
+    /// helper (`IsolatedJobs` "image.ocr"); the runtime calls `Isolated.ocr`.
+    static func recognizeInProcess(png: Data) throws -> [OCRLine] {
         guard let source = CGImageSourceCreateWithData(png as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw BridgeError(.badRequest, "invalid image") }
         let width = Double(image.width), height = Double(image.height)
@@ -568,7 +623,7 @@ extension Runtime {
                 guard let data = Data(base64Encoded: try params.string("png")) else { throw BridgeError(.badRequest, "png must be base64") }
                 png = data
             }
-            return try JSONValue.from(try CaptureService.recognize(png: png))
+            do { return try JSONValue.from(try await Isolated.ocr(png)) } catch let failure as Isolated.Failure { throw failure.bridge }
         }
     }
 }

@@ -1,0 +1,103 @@
+{
+  "schema": 1,
+  "name": "Pin a tab, make a folder, move a tab into it, Clear All",
+  "tabs": [
+    "start",
+    "inbox",
+    "calendar",
+    "notes",
+    "scratch"
+  ],
+  "selected": "start",
+  "steps": [
+    {
+      "action": "pin",
+      "tab": "inbox"
+    },
+    {
+      "action": "folder",
+      "tabs": [
+        "calendar"
+      ],
+      "name": "Daily"
+    },
+    {
+      "action": "moveToFolder",
+      "tab": "notes",
+      "folder": "Daily"
+    },
+    {
+      "action": "clearAll"
+    }
+  ],
+  "expect": [
+    {
+      "temporary": [
+        "calendar",
+        "notes",
+        "scratch",
+        "start"
+      ],
+      "groups": {},
+      "folders": {},
+      "pinned": [
+        "inbox"
+      ],
+      "splits": [],
+      "selected": "start"
+    },
+    {
+      "temporary": [
+        "notes",
+        "scratch",
+        "start"
+      ],
+      "groups": {},
+      "folders": {
+        "Daily": [
+          "calendar"
+        ]
+      },
+      "pinned": [
+        "inbox"
+      ],
+      "splits": [],
+      "selected": "start"
+    },
+    {
+      "temporary": [
+        "scratch",
+        "start"
+      ],
+      "groups": {},
+      "folders": {
+        "Daily": [
+          "calendar",
+          "notes"
+        ]
+      },
+      "pinned": [
+        "inbox"
+      ],
+      "splits": [],
+      "selected": "start"
+    },
+    {
+      "temporary": [
+        "start"
+      ],
+      "groups": {},
+      "folders": {
+        "Daily": [
+          "calendar",
+          "notes"
+        ]
+      },
+      "pinned": [
+        "inbox"
+      ],
+      "splits": [],
+      "selected": "start"
+    }
+  ]
+}

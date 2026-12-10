@@ -1,0 +1,393 @@
+/* Sync between your Macs, for everything but the Notebook (which has its
+ * own path, LimaNotebookSync): folders, Essentials, pinned tabs, folder
+ * rules, Lima settings, learned habits and the container setup.
+ *
+ * Same pairing, transport and sealing as Notebook sync (one code, iCloud
+ * Drive, a key only your Macs know; never the Keychain). The runtime keeps
+ * the records and settles conflicts per record (RecordSync.swift); this
+ * module reads what this Mac has (through LimaZenAdapter and Zen's own
+ * folder and Essentials calls) and applies what the other Macs changed.
+ *
+ * When: once after startup (when the main thread is idle), when a Lima
+ * window comes to the front (at most every two minutes), and a few seconds
+ * after you pin, unpin, add an Essential, make or rename a folder, change a
+ * rule, a container or a synced setting. No polling timers; nothing runs
+ * while Lima is closed. Private windows are never read or changed.
+ *
+ * Applying is gentle: a tab another Mac pinned or made an Essential opens
+ * unloaded here; one it unpinned or removed is unpinned here but stays
+ * open; a folder it deleted goes only when it's empty here; a container it
+ * deleted stays (its sign-ins and data are this Mac's). Cookies, site data
+ * and sign-ins never sync. */
+import { containerRecords, folderID, folderRecords, isSyncablePref, parseFolderID, planFolders, planList, prefRecord, RECORD_KINDS,
+  SYNC_PREFS, tabItems, tabKey } from "resource://lima/ui/sync-kinds.sys.mjs";
+
+const lazy = {};
+ChromeUtils.defineESModuleGetters(lazy, {
+  ContextualIdentityService: "moz-src:///toolkit/components/contextualidentity/ContextualIdentityService.sys.mjs",
+  LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  LimaZen: "resource://lima/LimaZenAdapter.sys.mjs",
+  PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
+  clearTimeout: "resource://gre/modules/Timer.sys.mjs",
+  setTimeout: "resource://gre/modules/Timer.sys.mjs",
+  tabURL: "resource://lima/LimaTabs.sys.mjs",
+});
+
+const log = message => Services.console.logStringMessage(`[lima] sync: ${message}`);
+const call = (method, params) => lazy.LimaBridge.request(method, params);
+const RULES_PREF = "lima.folders.rules";
+const CONTAINERS_PREF = "lima.containers";
+const PULL_EVERY_MS = 2 * 60_000;
+const PUBLISH_AFTER_MS = 3000;
+
+function mainWindow() {
+  for (const win of Services.wm.getEnumerator("navigator:browser")) {
+    if (!win.closed && win.gBrowser && !lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return win;
+  }
+  return null;
+}
+
+const isFolder = node => !!node?.isZenFolder;
+const spaceOf = node => node?.getAttribute?.("zen-workspace-id") || node?.closest?.("zen-workspace")?.id || null;
+
+function containerName(tab) {
+  const id = tab.userContextId || 0;
+  if (!id) return "";
+  try { return lazy.ContextualIdentityService.getPublicIdentityFromId(id)?.name ?? ""; } catch { return ""; }
+}
+
+function containerId(name) {
+  if (!name) return 0;
+  try { return lazy.ContextualIdentityService.getPublicIdentities().find(identity => identity.name === name)?.userContextId ?? 0; } catch { return 0; }
+}
+
+/** A folder's names from the top: ["Work", "Clients"]. */
+function folderPath(folder) {
+  const path = [];
+  for (let node = folder; isFolder(node) && path.length < 8; node = node.group) path.unshift(String(node.label ?? "").trim());
+  return path;
+}
+
+function folders(win) {
+  return [...(win.gBrowser.tabGroups ?? [])].filter(group => isFolder(group) && group.isConnected);
+}
+
+function folderByID(win, id) {
+  const { space, path } = parseFolderID(id);
+  return folders(win).find(folder => (lazy.LimaZen.spaceName(win, spaceOf(folder)) ?? "") === space
+    && folderPath(folder).join("\u0001") === path.join("\u0001")) ?? null;
+}
+
+function spaceIdByName(win, name) {
+  return lazy.LimaZen.spaces(win).find(space => space.name === name)?.uuid ?? null;
+}
+
+const plainTab = (win, tab) => ({ url: lazy.tabURL(tab) ?? "", title: tab.label ?? "", container: containerName(tab),
+  folder: isFolder(tab.group) ? folderID(lazy.LimaZen.spaceName(win, spaceOf(tab.group)) ?? "", folderPath(tab.group)) : null });
+
+// MARK: What this Mac has
+
+const collect = {
+  essentials(win) {
+    const tabs = [...lazy.LimaZen.allTabs(win)].filter(tab => !tab.closing && tab.hasAttribute("zen-essential"));
+    return [{ i: "essentials", v: { items: tabItems(tabs.map(tab => plainTab(win, tab))) }, l: true }];
+  },
+  pinned(win) {
+    const bySpace = new Map();
+    for (const space of lazy.LimaZen.spaces(win)) bySpace.set(space.name, []);
+    for (const tab of lazy.LimaZen.allTabs(win)) {
+      if (tab.closing || !tab.pinned || tab.hasAttribute("zen-essential") || tab.hasAttribute("zen-empty-tab") || tab.hasAttribute("zen-glance-tab")) continue;
+      // A tab Zen hasn't tagged yet belongs to the Space it sits in.
+      const name = lazy.LimaZen.spaceName(win, spaceOf(tab) ?? spaceOf(tab.group) ?? lazy.LimaZen.activeSpaceId(win)) ?? "";
+      if (!bySpace.has(name)) bySpace.set(name, []);
+      bySpace.get(name).push(plainTab(win, tab));
+    }
+    return [...bySpace].filter(([name]) => name).map(([name, tabs]) => ({ i: name, v: { items: tabItems(tabs) }, l: true }));
+  },
+  folders(win) {
+    // Container folders travel as the container setup instead.
+    let containers = {};
+    try { containers = JSON.parse(Services.prefs.getStringPref(CONTAINERS_PREF, "{}")) ?? {}; } catch {}
+    return folderRecords(folders(win).filter(folder => !Object.hasOwn(containers, folder.id) && !folder.hasAttribute("lima-container"))
+      .map(folder => ({ space: lazy.LimaZen.spaceName(win, spaceOf(folder)) ?? "", path: folderPath(folder), collapsed: !!folder.collapsed })));
+  },
+  folderRules(win) {
+    let rules;
+    try { rules = new Map(JSON.parse(Services.prefs.getStringPref(RULES_PREF, "[]"))); } catch { return []; }
+    const out = [];
+    for (const [id, rule] of rules) {
+      const folder = win.document.getElementById(id);
+      if (!isFolder(folder)) continue;
+      out.push({ i: folderID(lazy.LimaZen.spaceName(win, spaceOf(folder)) ?? "", folderPath(folder)), v: rule });
+    }
+    return out;
+  },
+  settings() {
+    const out = [];
+    for (const name of SYNC_PREFS) {
+      if (!isSyncablePref(name) || !Services.prefs.prefHasUserValue(name)) continue;
+      const type = { [Services.prefs.PREF_BOOL]: "bool", [Services.prefs.PREF_INT]: "int", [Services.prefs.PREF_STRING]: "string" }[Services.prefs.getPrefType(name)];
+      const value = type === "bool" ? Services.prefs.getBoolPref(name) : type === "int" ? Services.prefs.getIntPref(name) : Services.prefs.getStringPref(name);
+      const record = prefRecord(type, value);
+      if (record) out.push({ i: name, v: record });
+    }
+    return out;
+  },
+  containers(win) {
+    return containerRecords(LimaSync.containerSetup.export(win));
+  },
+};
+
+// MARK: Applying what other Macs changed
+
+function openUnloaded(win, item, spaceId = null) {
+  const tab = win.gBrowser.addTrustedTab(item.url, { createLazyBrowser: true, lazyTabTitle: item.title || item.url, inBackground: true,
+    skipAnimation: true, userContextId: containerId(item.container) });
+  if (spaceId) lazy.LimaZen.moveTabToSpace(win, tab, spaceId);
+  return tab;
+}
+
+const apply = {
+  essentials(win, changes) {
+    const synced = changes.find(change => change.i === "essentials")?.v;
+    if (!synced) return;
+    const local = collect.essentials(win)[0].v.items;
+    const { add, remove } = planList(local, synced);
+    const tabs = [...lazy.LimaZen.allTabs(win)].filter(tab => !tab.closing && tab.hasAttribute("zen-essential"));
+    for (const item of add) {
+      const tab = openUnloaded(win, item);
+      win.gZenPinnedTabManager.addToEssentials(tab);
+    }
+    for (const key of remove) {
+      const tab = tabs.find(candidate => tabKey(lazy.tabURL(candidate), containerName(candidate)) === key);
+      // It stops being an Essential; the tab itself stays open.
+      if (tab) win.gZenPinnedTabManager.removeEssentials(tab);
+    }
+  },
+  pinned(win, changes) {
+    const local = new Map(collect.pinned(win).map(record => [record.i, record.v.items]));
+    for (const change of changes) {
+      const spaceId = spaceIdByName(win, change.i);
+      if (!spaceId || !change.v) continue;
+      const { add, remove, move } = planList(local.get(change.i) ?? [], change.v);
+      const tabs = [...lazy.LimaZen.allTabs(win)].filter(tab => !tab.closing && tab.pinned && !tab.hasAttribute("zen-essential")
+        && (spaceOf(tab) ?? spaceOf(tab.group) ?? lazy.LimaZen.activeSpaceId(win)) === spaceId);
+      const byKey = new Map(tabs.map(tab => [tabKey(lazy.tabURL(tab), containerName(tab)), tab]));
+      for (const item of add) {
+        const tab = openUnloaded(win, item, spaceId);
+        win.gBrowser.pinTab(tab);
+        const folder = item.folder && folderByID(win, item.folder);
+        if (folder) folder.addTabs([tab]);
+      }
+      for (const item of move) {
+        const tab = byKey.get(item.key), folder = item.folder && folderByID(win, item.folder);
+        if (tab && folder && tab.group !== folder) folder.addTabs([tab]);
+      }
+      // Unpinned here too; it stays open.
+      for (const key of remove) { const tab = byKey.get(key); if (tab) win.gBrowser.unpinTab(tab); }
+    }
+  },
+  async folders(win, changes) {
+    const localIDs = collect.folders(win).map(record => record.i);
+    const empty = new Set(localIDs.filter(id => {
+      const folder = folderByID(win, id);
+      return folder && ![...(folder.groupContainer ?? folder).children].some(node => node.localName === "tab" || isFolder(node));
+    }));
+    const { create, remove } = planFolders(localIDs, changes, empty);
+    const { putAt, removeEmptyFolder } = ChromeUtils.importESModule("resource://lima/LimaSidebarPlaces.sys.mjs");
+    for (const change of create) {
+      const spaceId = spaceIdByName(win, change.v.space);
+      if (!spaceId) continue;
+      const path = change.v.path;
+      const parent = path.length > 1 ? folderByID(win, folderID(change.v.space, path.slice(0, -1))) : null;
+      const folder = win.gZenFolders.createFolder([], { label: path.at(-1), workspaceId: spaceId, collapsed: !!change.v.collapsed });
+      if (parent) putAt(win, folder, { parent: parent.id, space: spaceId, pinned: true, before: [], after: [] });
+    }
+    for (const id of remove) await removeEmptyFolder(win, folderByID(win, id));
+  },
+  folderRules(win, changes) {
+    let rules;
+    try { rules = new Map(JSON.parse(Services.prefs.getStringPref(RULES_PREF, "[]"))); } catch { rules = new Map(); }
+    for (const change of changes) {
+      const folder = folderByID(win, change.i);
+      if (!folder) continue;
+      if (change.v) rules.set(folder.id, change.v); else rules.delete(folder.id);
+    }
+    Services.prefs.setStringPref(RULES_PREF, JSON.stringify([...rules]));
+  },
+  settings(_win, changes) {
+    for (const change of changes) {
+      if (!isSyncablePref(change.i)) continue;
+      if (!change.v) { Services.prefs.clearUserPref(change.i); continue; }
+      const record = prefRecord(change.v.type, change.v.value);
+      if (!record) continue;
+      const current = Services.prefs.getPrefType(change.i);
+      // A setting this Lima has with another type isn't the same setting.
+      const expected = { bool: Services.prefs.PREF_BOOL, int: Services.prefs.PREF_INT, string: Services.prefs.PREF_STRING }[record.type];
+      if (current !== Services.prefs.PREF_INVALID && current !== expected) continue;
+      if (record.type === "bool") Services.prefs.setBoolPref(change.i, record.value);
+      else if (record.type === "int") Services.prefs.setIntPref(change.i, record.value);
+      else Services.prefs.setStringPref(change.i, record.value);
+    }
+  },
+  containers(win, changes) {
+    LimaSync.containerSetup.import(win, changes.filter(change => change.v).map(change => change.v));
+  },
+};
+
+// MARK: Container setup: S10's export and import when they're there, else this
+
+/** The interface sync needs from containers: LimaContainerRules'
+ * exportSetup()/importSetup() (names, colours, settings, site rules and app
+ * routes, per container), or, without it, names and colours only. Never
+ * cookies, site data or sign-ins: only names, colours and icons. */
+/** S10's container rules module, when it's there. */
+function containerRules() {
+  try {
+    const { LimaContainerRules } = ChromeUtils.importESModule("resource://lima/LimaContainerRules.sys.mjs");
+    return typeof LimaContainerRules?.exportSetup === "function" ? LimaContainerRules : null;
+  } catch { return null; }
+}
+
+const defaultContainerSetup = {
+  export(win) {
+    const rules = containerRules();
+    if (rules) {
+      // One record per container, carrying its key, settings, site rules and
+      // app routes. The vault is never synced.
+      const setup = rules.exportSetup();
+      return (setup?.containers ?? []).filter(container => !container.vault).map(container => ({
+        name: container.name, color: container.color, icon: "",
+        setup: { key: container.key, settings: container.settings ?? {},
+                 rules: (setup.rules ?? []).filter(rule => rule.container === container.key),
+                 apps: (setup.apps ?? []).filter(app => app.container === container.key) },
+      }));
+    }
+    const { LimaContainers } = ChromeUtils.importESModule("resource://lima/LimaContainers.sys.mjs");
+    let map = {};
+    try { map = JSON.parse(Services.prefs.getStringPref(CONTAINERS_PREF, "{}")); } catch {}
+    const ids = new Set(Object.values(map).map(value => Number(value?.id ?? value)).filter(Boolean));
+    return lazy.ContextualIdentityService.getPublicIdentities().filter(identity => ids.has(identity.userContextId))
+      .map(identity => ({ name: identity.name, color: identity.color, icon: identity.icon }));
+  },
+  import(win, list) {
+    const rules = containerRules();
+    if (rules) {
+      const containers = list.filter(item => item?.name && !item.setup?.vault)
+        .map(item => ({ key: item.setup?.key ?? item.name, name: item.name, color: item.color, vault: false, settings: item.setup?.settings ?? {} }));
+      if (!containers.length) return true;
+      rules.importSetup(win, { format: "lima-container-setup", version: 1, containers,
+        rules: list.flatMap(item => item.setup?.rules ?? []), apps: list.flatMap(item => item.setup?.apps ?? []) });
+      return true;
+    }
+    const { LimaContainers } = ChromeUtils.importESModule("resource://lima/LimaContainers.sys.mjs");
+    const have = new Set(this.export(win).map(container => container.name));
+    for (const container of list) {
+      if (!container?.name || have.has(container.name)) continue;
+      try {
+        const made = LimaContainers.create(win, { label: container.name, rename: false });
+        if (made && container.color) LimaContainers.recolor(made, container.color);
+      } catch (error) { log(`container ${container.name}: ${error}`); }
+    }
+    return true;
+  },
+};
+
+// MARK: When
+
+let started = false;
+let publishTimer = null;
+let lastPull = 0;
+let running = null;
+let applying = false;
+
+export const LimaSync = {
+  containerSetup: defaultContainerSetup,
+  collect,
+
+  start(win) {
+    if (started) return;
+    started = true;
+    ChromeUtils.idleDispatch(() => { this.syncNow().catch(error => log(String(error))); }, { timeout: 15000 });
+    const later = () => this.publishSoon();
+    for (const name of [...SYNC_PREFS, RULES_PREF, CONTAINERS_PREF]) Services.prefs.addObserver(name, later);
+    Services.obs.addObserver(subject => this.watch(subject), "browser-delayed-startup-finished");
+    this.watch(win);
+  },
+
+  watch(win) {
+    if (!win?.gBrowser || lazy.PrivateBrowsingUtils.isWindowPrivate(win) || win.limaSyncWatched) return;
+    win.limaSyncWatched = true;
+    const later = () => this.publishSoon();
+    for (const type of ["TabPinned", "TabUnpinned", "TabGroupCreate", "TabGroupRemoved", "TabGrouped", "TabUngrouped", "TabGroupMoved"]) {
+      win.gBrowser.tabContainer.addEventListener(type, later);
+    }
+    win.addEventListener("ZenEssentialsChanged", later);
+    win.addEventListener("activate", () => {
+      if (Date.now() - lastPull > PULL_EVERY_MS) this.syncNow().catch(error => log(String(error)));
+    });
+  },
+
+  publishSoon() {
+    if (applying) return;
+    lazy.clearTimeout(publishTimer);
+    publishTimer = lazy.setTimeout(() => { this.publish().catch(error => log(`publish: ${error}`)); }, PUBLISH_AFTER_MS);
+  },
+
+  async status() {
+    return call("sync.status");
+  },
+
+  /** Sends what changed here, for each kind that's on. */
+  async publish(win = mainWindow()) {
+    const status = await call("sync.status");
+    if (!status.paired || !win) return 0;
+    let sent = 0;
+    for (const kind of RECORD_KINDS) {
+      if (!status.kinds?.[kind]) continue;
+      try {
+        const items = kind === "learning" ? [] : await collect[kind](win);
+        sent += (await call("sync.publish", { kind, items })).sent ?? 0;
+      } catch (error) {
+        log(`${kind}: ${error.message ?? error}`);
+      }
+    }
+    return sent;
+  },
+
+  /** Takes in what the other Macs changed, then sends what changed here. */
+  syncNow(win = mainWindow()) {
+    running ??= (async () => {
+      try {
+        const status = await call("sync.status");
+        if (!status.paired || !win) return { paired: !!status.paired, applied: 0, sent: 0 };
+        lastPull = Date.now();
+        const { changes, token } = await call("sync.pull");
+        const byKind = new Map();
+        for (const change of changes) {
+          if (!status.kinds?.[change.k] || change.k === "learning") continue;
+          if (!byKind.has(change.k)) byKind.set(change.k, []);
+          byKind.get(change.k).push(change);
+        }
+        applying = true;
+        let applied = 0;
+        try {
+          // Folders first, so pinned tabs and rules find theirs.
+          for (const kind of ["folders", "containers", "essentials", "pinned", "folderRules", "settings"]) {
+            const list = byKind.get(kind);
+            if (!list?.length) continue;
+            try { await apply[kind](win, list); applied += list.length; } catch (error) { log(`apply ${kind}: ${error.message ?? error}`); }
+          }
+        } finally {
+          applying = false;
+        }
+        const { learned } = await call("sync.ack", { token });
+        const sent = await this.publish(win);
+        return { paired: true, applied, learned, sent };
+      } finally {
+        running = null;
+      }
+    })();
+    return running;
+  },
+};

@@ -16,7 +16,7 @@ One rule governs every change: nothing may make ordinary browsing more complicat
 ## Not in Lima
 
 - **No generative AI, cloud models or agents; optional on-device learning.** Lima doesn't generate text, chat or run agents. Cleanup can use your Mac's on-device language model to group tabs; it reads only titles and addresses, and group names come from the tabs themselves. "Learn from how I organize" (Settings → Privacy, off until you turn it on) keeps small models on this Mac that learn from what you do on purpose (filing tabs and notes, choosing results and commands) to place and rank things your way; Folder Rules always win, it never closes or deletes anything, private windows never teach it, and you can see, forget or reset what it learned ([learning](docs/architecture/learning.md)). AI apps the user chooses connect over MCP (Settings → Integrations, one click for Claude, Codex, OpenCode and Cursor), behind one switch with one disclaimer, hard denials, a 30-day activity log and Undo, and work without anyone watching. Conversations from earlier versions can be exported as Markdown in Data & Backup.
-- **No activity recording.** Activity history and weekly reports from earlier versions are offered once as a Markdown export and then deleted.
+- **No background recording unless you turn on Remember what you read.** Settings → Privacy has five switches, each off until you turn it on: remember pages you read (found again by words or meaning), read text in their pictures, show what changed since your last visit, search inside open tabs, and keep a past for each tab. All of it stays on this Mac, encrypted, never from private windows, the vault, excluded containers or sites, or sign-in, banking and health pages, and you can forget a site or everything ([recall](docs/architecture/recall.md)). Activity history and weekly reports from earlier versions are offered once as a Markdown export and then deleted.
 - **No Image or Vector Studio, dictation or Messages.** Use the apps or MCP servers made for them. Gmail and Google Calendar connect only by reading the tabs you keep open (opt-in, nothing signs in to Google). Files earlier versions saved stay on disk; plain screenshot capture stays.
 - **No telemetry.** Lima collects no usage statistics or analytics, and sends nothing unless you send a report yourself (Report Issue, previewed line by line).
 - **No background surprises.** The native runtime runs only while a Lima window or an MCP session uses it.
@@ -28,7 +28,7 @@ One rule governs every change: nothing may make ordinary browsing more complicat
 - Use a familiar control first. The common case works with no setup; advanced options sit behind one "Advanced" disclosure.
 - Keep chrome neutral, with system text, one line-icon set, and light and dark themes from the shared tokens in `ui/theme.css`. The muted-lime accent appears only while a Lima feature acts. Respect Reduce Motion and keep the right side of the page clear.
 - Use ordinary browser tabs for the Notebook and Settings. Pip belongs only in Welcome, About and What's New.
-- Core features work offline. Private windows stay private: no timeline, no search index, no MCP visibility.
+- Core features work offline. Private windows stay private: no timeline, no search index, nothing remembered, no MCP visibility.
 
 Gecko chrome and `about:lima` use the repacked overlay. Scope global CSS to Lima chrome. Keep the page content security policy and never expose privileged bridge operations to ordinary sites.
 

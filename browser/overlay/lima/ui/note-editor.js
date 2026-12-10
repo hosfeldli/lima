@@ -10,6 +10,7 @@ import { countWords, embedURL, noteOutline, openableHref, parseNote, pastedMarkd
 import { csvToTable, fillTemplate, noteLinkChoices, noteLinks, noteLinkTargets, rankItems, rememberItem, TEMPLATES } from "./notebook.sys.mjs";
 import { editorExtras, moveBlock, openLinksAsGroup } from "./note-extras.js";
 import { changedRange, keepUntouched, NoteCRDT, toBase64 } from "./note-crdt.sys.mjs";
+import { noteFindPlugin } from "./note-find.js";
 import { blockTools, ensureAnchor } from "./note-blocks.js";
 import { csvTable, typedCellsPlugin, typedTableView } from "./note-table.js";
 import { dueDatesPlugin, duePopover, mathInputRules, mathOnEnter, mathViews, mentionChoices, mentionView, refreshMentions, transclusionView } from "./note-live.js";
@@ -17,6 +18,7 @@ import { askTemplate, noteOpened, openSwitcher, revisionsPanel, sidePane, status
 import { blockAnchors, newBlockId } from "./note-nodes.sys.mjs";
 import { taskDue, tasksIn } from "./note-tasks.sys.mjs";
 import { fuzzyMatch } from "./fuzzy.sys.mjs";
+import { noteScripts } from "./note-scripts.js";
 
 export const EDITOR_PREF = "notesEditor";
 /** "classic" is the only value that keeps the old editor; anything else,
@@ -350,46 +352,6 @@ function nodeViews(PM, schema, { attachments, recalc, onBlockError }) {
   };
 }
 
-// MARK: Find in note
-
-function findPlugin(PM) {
-  const key = new PM.PluginKey("lima-find");
-  const empty = { query: "", matches: [], index: -1, deco: PM.DecorationSet.empty, stale: false };
-  const search = (doc, query, index) => {
-    if (!query) return empty;
-    const needle = query.toLowerCase();
-    const matches = [];
-    doc.descendants((node, pos) => {
-      if (matches.length >= 2000) return false;
-      if (!node.isTextblock) return true;
-      // One character per position: leaves (values, images) are one character.
-      const text = node.textBetween(0, node.content.size, undefined, "￼").toLowerCase();
-      for (let at = text.indexOf(needle); at !== -1 && matches.length < 2000; at = text.indexOf(needle, at + needle.length)) {
-        matches.push({ from: pos + 1 + at, to: pos + 1 + at + needle.length });
-      }
-      return false;
-    });
-    const current = matches.length ? Math.max(0, Math.min(index, matches.length - 1)) : -1;
-    const deco = PM.DecorationSet.create(doc, matches.map((match, i) =>
-      PM.Decoration.inline(match.from, match.to, { class: i === current ? "note-find-match current" : "note-find-match" })));
-    return { query, matches, index: current, deco, stale: false };
-  };
-  const plugin = new PM.Plugin({
-    key,
-    state: {
-      init: () => empty,
-      apply(tr, value, _old, state) {
-        const meta = tr.getMeta(key);
-        if (meta) return search(state.doc, meta.query ?? value.query, meta.index ?? value.index);
-        if (!tr.docChanged || !value.query) return value;
-        return { ...value, deco: value.deco.map(tr.mapping, tr.doc), stale: true };
-      },
-    },
-    props: { decorations: state => key.getState(state).deco },
-  });
-  return { plugin, key };
-}
-
 // MARK: Commands
 
 function commands(PM, schema) {
@@ -556,7 +518,13 @@ export async function renderStructured(app, note, shared) {
   const afterHooks = [];
   // Note titles, for links to notes that don't exist.
   let knownTitles = null;
-  const extras = editorExtras(PM, { scope: () => viewRef ? noteScope(viewRef.dom) : {}, titles: () => knownTitles });
+  // Note scripts (note-scripts.js): script blocks, their permissions,
+  // formula functions for tables and the review card.
+  const scripts = noteScripts({ noteId: note.id, PM, schema, title: () => title.value.trim() || note.title, view: () => viewRef,
+    parse: markdown => openDocument(PM, markdown).doc, markdown: () => viewRef ? serializeNote(viewRef.state.doc) : note.markdown,
+    status: text => { status.textContent = text; } });
+  const extras = editorExtras(PM, { scope: () => viewRef ? noteScope(viewRef.dom) : {}, titles: () => knownTitles,
+    functions: () => scripts.functions(), scriptView: scripts.scriptView });
   const loadTitles = () => Promise.all([call("notes.list"), bridge.browser("noteFolders").catch(() => ({ folders: [] }))]).then(([list, tree]) => {
     // Titles, and "Folder/Title" for titles several notes share.
     knownTitles = new Set(noteLinkTargets(list, tree?.folders ?? []).flatMap(entry => [entry.title.toLowerCase(), entry.link.toLowerCase()]));
@@ -564,7 +532,7 @@ export async function renderStructured(app, note, shared) {
   }).catch(() => {});
   loadTitles();
   const loadTitlesSoon = debounce(loadTitles, 400);
-  const find = findPlugin(PM);
+  const find = noteFindPlugin(PM);
   let typed = null;
   let timing = null;
   let keyStamp = null;
@@ -579,6 +547,8 @@ export async function renderStructured(app, note, shared) {
   });
   const TypedTableView = typedTableView(PM, { status: text => { status.textContent = text; } });
   const plugins = () => [
+    // First, so Tab and Return take a completion in a script before any keymap.
+    scripts.completionPlugin,
     inputRules(PM, schema, run),
     new PM.Plugin({ props: { handleTextInput(_view, from, _to, text) { typed = { from, text }; return false; } } }),
     PM.keymap({
@@ -621,7 +591,7 @@ export async function renderStructured(app, note, shared) {
       view.updateState(before.apply(tr));
       const trigger = typed;
       typed = null;
-      if (tr.docChanged) edited(tr, before);
+      if (tr.docChanged) { edited(tr, before); scripts.edited(tr, before); }
       afterTransaction(tr, trigger);
       if (timing && keyStamp !== null && tr.docChanged) {
         void view.dom.offsetHeight;
@@ -1229,11 +1199,11 @@ export async function renderStructured(app, note, shared) {
     "-",
     { label: "Undo", hint: "⌘Z", run: exec(PM.undo) },
     { label: "Redo", hint: "⇧⌘Z", run: exec(PM.redo) },
-    { label: "Find in note", hint: "⌘F", run: openFind, keepFocus: true },
-    { label: "Find and replace", hint: "⌥⌘F", run: openReplace, keepFocus: true },
+    { label: "Find in note", hint: "⌘F", run: () => openPill(false), keepFocus: true },
+    { label: "Find and replace", hint: "⌥⌘F", run: () => openPill(true), keepFocus: true },
     { label: sourceMode ? "Back to the page" : "Markdown source", hint: "⌘/", run: toggleSource, keepFocus: true },
     { label: focusOn ? "Leave Focus Mode" : "Focus Mode", hint: "⇧⌘F", run: () => setFocus(!focusOn) },
-    { label: "Go to Note…", hint: "⌘P", icon: "search", run: () => openSwitcher({ currentId: note.id }), keepFocus: true },
+    { label: "Go to Note…", hint: "⌘O", icon: "search", run: () => openSwitcher({ currentId: note.id }), keepFocus: true },
     { label: "Outline and Backlinks", hint: "⌃⌘O", icon: "outline", run: () => pane.toggle(), keepFocus: true },
     { label: "Version History…", icon: "history", disabled: !!note.secured, keepFocus: true,
       run: () => revisionsPanel(() => note, { restoreVersion, restoreParagraph, flush: async () => { await save.flush(true); await saving; } }) },
@@ -1349,6 +1319,9 @@ export async function renderStructured(app, note, shared) {
     { label: "Calendar", detail: "a table shown on a month", run: () => insertDatabase("calendar") },
     ...LIMA_DATA.map(item => ({ label: item.label, detail: item.detail, run: () => insertLimaData(item.source) })),
     ...TEMPLATES.map(template => ({ label: `${template.name} template`, detail: template.interactive ? "interactive" : "", run: () => insertTemplate(template) })),
+    ...scripts.slashItems(markdown => {
+      view.dispatch(view.state.tr.replaceSelection(new PM.Slice(openDocument(PM, markdown).doc.content, 0, 0)).scrollIntoView());
+    }),
   ];
   // Other words each item answers to when you type after the /.
   const SLASH_ALIASES = { Heading: "h1 title", Subheading: "h2", "Small heading": "h3", Checklist: "todo task checkbox",
@@ -1357,7 +1330,8 @@ export async function renderStructured(app, note, shared) {
     "Table of contents": "toc contents index", "Open tabs (Lima data)": "live data tabs", "History for a site…": "live data visits",
     "Notes matching…": "live saved search", "Tabs you closed today": "live rewind closed", "Tabs in a folder…": "live data folder", "Pie chart": "graph donut", "Line chart": "graph trend", "Table from CSV…": "import spreadsheet tsv",
     Math: "equation tex latex formula $$", "Inline math": "equation tex latex $", "Embed a block…": "transclude transclusion synced live ![[", "Mention…": "@ tab folder note",
-    "Due date…": "deadline remind reminder date", Board: "kanban database view status", Calendar: "database view dates month" };
+    "Due date…": "deadline remind reminder date", Board: "kanban database view status", Calendar: "database view dates month",
+    Script: "code javascript js function formula program automate sandbox library" };
   const SLASH_RECENT = "notesSlashRecent";
   const recentSlash = () => { try { const list = JSON.parse(prefs.get(SLASH_RECENT, "[]")); return Array.isArray(list) ? list : []; } catch { return []; } };
   function closePicker() {
@@ -1955,6 +1929,11 @@ export async function renderStructured(app, note, shared) {
     findCount.textContent = "";
     view.focus();
   }
+  /* ⌘F and ⌥⌘F open Lima's find pill over the note (LimaFind, with
+   * note-find.js's provider); the bar above is kept for when it can't. */
+  function openPill(replace) {
+    bridge.browser("findPill", { replace }).catch(() => (replace ? openReplace() : openFind()));
+  }
   findInput.addEventListener("input", debounce(() => searchFor(findInput.value, 0), 120));
   findInput.addEventListener("keydown", event => {
     if (event.isComposing || event.keyCode === 229) return;
@@ -2258,7 +2237,7 @@ export async function renderStructured(app, note, shared) {
   // Drag, ⌥-drag to copy, drop beside for columns, click for the block menu.
   const handleNode = blocks.handle(view);
   app.replaceChildren(el("div", { class: "page-wrap" },
-    trashedNotice(note, () => renderNote(app, note.id)) ?? "", archivedNotice, recoveredNotice,
+    trashedNotice(note, () => renderNote(app, note.id)) ?? "", archivedNotice, recoveredNotice, scripts.card,
     toolbar, findBar, sizeBar, picker,
     el("div", { class: "note-with-pane" },
       el("article", { class: "page-sheet" }, title, el("div", { class: "page-date", text: dateLine(note.createdAt) }), dailyNav(), el("div", { class: "note-meta" }, organization.node, tagsRow),
@@ -2271,7 +2250,7 @@ export async function renderStructured(app, note, shared) {
     pane.changed();
     if (focusOn && (tr.docChanged || tr.selectionSet)) requestAnimationFrame(typewriter);
   });
-  // ⌘P: another note; this one leads the list next time.
+  // ⌘O: another note; this one leads the list next time.
   noteOpened(note.id);
   const stopSwitcher = switcherKey(note.id);
   // Mentions show what their tab, folder or note is like now.
@@ -2291,6 +2270,7 @@ export async function renderStructured(app, note, shared) {
       view.updateState(stateFor(opened.doc));
       crdtLog.reloaded();
       recalc();
+      scripts.reloaded();
     }
   });
 
@@ -2317,11 +2297,11 @@ export async function renderStructured(app, note, shared) {
     if (!(event.metaKey || event.ctrlKey) || event.isComposing) return;
     // ⌥⌘F: Find and Replace (event.code: ⌥ changes the character typed).
     if (event.altKey) {
-      if (event.code === "KeyF" && !event.shiftKey) { event.preventDefault(); openReplace(); }
+      if (event.code === "KeyF" && !event.shiftKey) { event.preventDefault(); openPill(true); }
       return;
     }
     const key = event.key.toLowerCase();
-    if (key === "f" && !event.shiftKey) { event.preventDefault(); openFind(); }
+    if (key === "f" && !event.shiftKey) { event.preventDefault(); openPill(false); }
     else if (key === "g" && !findBar.hidden) { event.preventDefault(); stepFind(event.shiftKey ? -1 : 1); }
     else if (key === "/" && !event.shiftKey) { event.preventDefault(); toggleSource(); }
     else if (key === "s" && !event.shiftKey) { event.preventDefault(); flush(); }
@@ -2353,6 +2333,8 @@ export async function renderStructured(app, note, shared) {
       view.dispatch(view.state.tr.insert(view.state.doc.content.size, blocks));
     },
     find: query => searchFor(query, 0),
+    /** For Lima's find pill (LimaFindChild). */
+    findProvider: find.provider(view),
     flush: () => { save.flush(true); return saving; },
     /** A fresh save of the document, without keeping untouched blocks as written. */
     canonicalMarkdown: () => serializeNote(view.state.doc),
@@ -2368,9 +2350,13 @@ export async function renderStructured(app, note, shared) {
   void view.dom.offsetHeight;
   handle.openedMs = performance.now();
   // Round 8's pieces, for Lima's own tests (notes_blocks.py).
+  handle.scripts = scripts.test;
   handle.blocks = { insertMath, insertDatabase, embedForm, dueForCursor, pane, setFocus, restoreParagraph, words: () => words.textContent,
     anchor: pos => ensureAnchor(PM, view, pos) };
   window.limaNoteEditor = handle;
+  // Scripts that may run (yours, or ones you reviewed) start: onOpen, then
+  // the controls render() describes. Others wait behind the review card.
+  if (!note.secured) scripts.load().then(() => scripts.runAll("open")).catch(() => {});
   window.addEventListener("pagehide", () => {
     flush();
     // A locked note closes when you leave it.
@@ -2380,6 +2366,7 @@ export async function renderStructured(app, note, shared) {
     unsubscribe();
     stopSwitcher();
     stopMentions();
+    scripts.destroy();
     pane.destroy();
     clearInterval(statusClock);
     if (window.limaNoteEditor === handle) delete window.limaNoteEditor;

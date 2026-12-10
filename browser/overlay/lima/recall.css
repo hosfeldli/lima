@@ -1,0 +1,31 @@
+/* Scrub through a tab's past (LimaTabPast): the scrubber panel. Loaded only
+ * into normal windows, as an author sheet. Follows the Rewind panel's look. */
+#lima-tabpast-panel { --panel-padding: 0; --arrowpanel-padding: 0; }
+#lima-tabpast-panel .tp-panel { width: min(400px, 92vw); padding: 14px 16px 12px; color: var(--arrowpanel-color, CanvasText); font: menu; font-size: 13px;
+  display: grid; gap: 10px; }
+#lima-tabpast-panel .tp-head strong { display: block; font-size: 14px; font-weight: 650; }
+#lima-tabpast-panel .tp-sub { display: block; margin-top: 2px; font-size: 12px; opacity: .62; }
+#lima-tabpast-panel .tp-preview { width: 100%; aspect-ratio: 8 / 5; border-radius: 10px; overflow: hidden;
+  box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 14%, transparent), 0 6px 16px -8px rgb(0 0 0 / .35); }
+#lima-tabpast-panel .tp-preview img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+#lima-tabpast-panel .tp-blank { display: grid; place-items: center; width: 100%; height: 100%; background: color-mix(in srgb, currentColor 8%, transparent); }
+#lima-tabpast-panel .tp-blank span { font-size: 32px; font-weight: 700; opacity: .5; }
+#lima-tabpast-panel .tp-caption { display: grid; gap: 2px; min-height: 34px; }
+#lima-tabpast-panel .tp-caption strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#lima-tabpast-panel .tp-caption span { font-size: 12px; opacity: .65; }
+#lima-tabpast-panel .tp-slider { width: 100%; margin: 0; accent-color: var(--lima-accent, #a6c84a); }
+#lima-tabpast-panel .tp-strip { display: flex; gap: 6px; overflow-x: auto; padding: 2px 1px 4px; scrollbar-width: thin; }
+#lima-tabpast-panel .tp-stop { appearance: none; flex: none; width: 52px; height: 33px; padding: 0; border: 0; border-radius: 6px; overflow: hidden; cursor: pointer;
+  background: color-mix(in srgb, currentColor 8%, transparent); color: inherit; font: inherit; font-size: 12px; font-weight: 700; opacity: .7;
+  box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 12%, transparent); }
+#lima-tabpast-panel .tp-stop img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+#lima-tabpast-panel .tp-stop[aria-selected="true"] { opacity: 1; box-shadow: 0 0 0 2px var(--lima-accent, #a6c84a); }
+#lima-tabpast-panel .tp-stop:focus-visible { outline: 2px solid var(--focus-outline-color, AccentColor); outline-offset: 1px; }
+#lima-tabpast-panel .tp-actions { display: flex; justify-content: flex-end; gap: 8px; }
+#lima-tabpast-panel .tp-actions button { appearance: none; border: 0; border-radius: 7px; padding: 5px 12px; font: inherit; font-weight: 600; cursor: pointer;
+  background: color-mix(in srgb, currentColor 9%, transparent); color: inherit; }
+#lima-tabpast-panel .tp-actions .tp-go { background: AccentColor; color: AccentColorText; }
+#lima-tabpast-panel .tp-actions button:focus-visible { outline: 2px solid var(--focus-outline-color, AccentColor); outline-offset: 1px; }
+@media (prefers-reduced-motion: no-preference) {
+  #lima-tabpast-panel .tp-stop { transition: opacity .12s ease, box-shadow .12s ease; }
+}

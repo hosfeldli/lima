@@ -18,6 +18,13 @@
 	<string>Lima shows your upcoming meetings, and adds an event only when you send one to Calendar.</string>
 	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
 	<string>Lima adds an event to Calendar only when you send one there.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_lima-tabs._tcp</string>
+		<string>_lima-tabs._udp</string>
+	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Lima finds your other Macs nearby to send tabs between them, only after you turn on Send Tabs to Your Macs.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>Lima adds a reminder only when you send a page, a selection or a tab to Reminders.</string>
 </dict>

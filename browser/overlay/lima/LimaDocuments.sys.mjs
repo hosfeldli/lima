@@ -1,10 +1,13 @@
 /* Document viewers. Anything Lima can show opens in a tab with one slim bar
  * on top (the file's name, Open in [its app], Save, Save to Notebook):
- * Word, RTF and OpenDocument text through macOS's textutil; Excel and CSV
+ * Word, RTF and OpenDocument text through macOS's own text system; Excel and CSV
  * as a sortable table; PowerPoint, Keynote, Pages and Numbers through
  * macOS Quick Look; Markdown, EPUB, code, ZIP; pictures Gecko can't decode
- * through ImageIO (sips); and PDFs in Firefox's own viewer under the bar.
- * Everything is read and converted on this Mac; nothing is uploaded.
+ * through ImageIO; and PDFs in Firefox's own viewer under the bar.
+ * Everything is read and converted on this Mac; nothing is uploaded. The
+ * risky parsing (archives, Word conversion, pictures) runs in Lima's
+ * isolated helper (LimaIsolate): no network, no other files, time and
+ * memory limits, and a crash there is only an error here.
  *
  * Files reach the viewer however they're opened: Finder's Open With (the
  * types are registered in Info.plist by the repack), dragging a file onto
@@ -15,6 +18,8 @@
 
 import { documentKind, epubPackagePath, chapterTitle, parsePackage, parseSharedStrings, parseSheet, parseWorkbook, parseDelimited,
   safeEntryName, tableMarkdown, viewerURL, zipListing, zipResolve, extensionOf, formatBytes } from "resource://lima/ui/documents.sys.mjs";
+
+import { LimaIsolate } from "resource://lima/LimaIsolate.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -120,33 +125,10 @@ async function run(command, args, timeout = 20_000) {
   return { exitCode: result.exitCode, output };
 }
 
-function zip(path) {
-  const reader = Cc["@mozilla.org/libjar/zip-reader;1"].createInstance(Ci.nsIZipReader);
-  reader.open(localFile(path));
-  return reader;
+/** Text entries of an archive, read in the isolated helper. */
+async function zipText(path, names) {
+  return LimaIsolate.zipRead(path, names, { text: true, limit: MAX_TEXT * 4 });
 }
-
-function entryBytes(reader, name) {
-  const stream = reader.getInputStream(name);
-  const binary = Cc["@mozilla.org/binaryinputstream;1"].createInstance(Ci.nsIBinaryInputStream);
-  binary.setInputStream(stream);
-  const chunks = [];
-  let total = 0;
-  for (let available; (available = stream.available()) > 0;) {
-    const bytes = binary.readByteArray(available);
-    total += bytes.length;
-    if (total > MAX_BYTES) throw new Error("That part of the file is too large to show.");
-    chunks.push(new Uint8Array(bytes));
-  }
-  stream.close();
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.length; }
-  return out;
-}
-
-const entryText = (reader, name) => new TextDecoder().decode(entryBytes(reader, name));
-const hasEntry = (reader, name) => { try { return reader.hasEntry(name); } catch { return false; } };
 
 function base64(bytes) {
   let binary = "";
@@ -184,17 +166,16 @@ function defaultApp(file) {
   } catch { return null; }
 }
 
+const WORD_FORMATS = { docx: "docx", doc: "doc", rtf: "rtf", odt: "odt", wordml: "wordml", webarchive: "webarchive" };
+
 async function renderWord(path) {
-  const dir = await tempDir();
-  try {
-    const out = PathUtils.join(dir, "document.html");
-    const { exitCode, output } = await run("/usr/bin/textutil", ["-convert", "html", "-output", out, path]);
-    if (exitCode !== 0 || !await IOUtils.exists(out)) throw new Error(`macOS couldn't convert this document (${output.trim().slice(0, 200) || exitCode}).`);
-    let html = await IOUtils.readUTF8(out);
-    if (html.length > MAX_TEXT) throw new Error("This document is too large to show.");
-    html = await inlineResources(html.replace(/<script\b[\s\S]*?<\/script>/gi, ""), dir);
-    return { html };
-  } finally { IOUtils.remove(dir, { recursive: true }).catch(() => {}); }
+  // An .rtfd is a folder: its text is TXT.rtf inside it.
+  const ext = extensionOf(path);
+  const source = ext === "rtfd" ? PathUtils.join(path, "TXT.rtf") : path;
+  const format = ext === "rtfd" ? "rtf" : WORD_FORMATS[ext] ?? "docx";
+  const html = await LimaIsolate.documentHTML(source, format);
+  if (html.length > MAX_TEXT) throw new Error("This document is too large to show.");
+  return { html: html.replace(/<script\b[\s\S]*?<\/script>/gi, "") };
 }
 
 /** PowerPoint, Keynote, Pages, Numbers and older Office files: macOS
@@ -219,12 +200,9 @@ async function renderPreview(path) {
     }
     // iWork files carry a picture of their first page or slide.
     try {
-      const reader = zip(path);
-      try {
-        for (const name of ["preview.jpg", "QuickLook/Thumbnail.jpg", "QuickLook/Preview.jpg"]) {
-          if (hasEntry(reader, name)) return { format: "image", data: dataURI(name, entryBytes(reader, name)), firstPageOnly: true };
-        }
-      } finally { reader.close(); }
+      const names = ["preview.jpg", "QuickLook/Thumbnail.jpg", "QuickLook/Preview.jpg"];
+      const found = await LimaIsolate.zipRead(path, names, { limit: 30_000_000 });
+      for (const name of names) if (found.has(name)) return { format: "image", data: dataURI(name, found.get(name)), firstPageOnly: true };
     } catch {}
     await run("/usr/bin/qlmanage", ["-t", "-s", "1600", "-o", dir, path], 15_000);
     const thumb = (await IOUtils.getChildren(dir)).find(child => child.endsWith(".png"));
@@ -234,44 +212,41 @@ async function renderPreview(path) {
 }
 
 async function renderImage(path) {
-  const dir = await tempDir();
+  // Very large pictures are scaled down to 4096 px on their long side;
+  // smaller ones keep their size.
   try {
-    const out = PathUtils.join(dir, "image.png");
-    // Very large pictures are scaled down to 4096 px on their long side;
-    // smaller ones keep their size (sips -Z would scale them up).
-    const size = await run("/usr/bin/sips", ["-g", "pixelWidth", "-g", "pixelHeight", path]);
-    const longest = Math.max(0, ...[...size.output.matchAll(/pixel(?:Width|Height):\s*(\d+)/g)].map(match => Number(match[1])));
-    const { exitCode } = await run("/usr/bin/sips", ["-s", "format", "png", ...(longest > 4096 ? ["-Z", "4096"] : []), path, "--out", out]);
-    if (exitCode !== 0 || !await IOUtils.exists(out)) throw new Error("macOS couldn't read this picture.");
-    return { data: dataURI("image.png", await IOUtils.read(out)) };
-  } finally { IOUtils.remove(dir, { recursive: true }).catch(() => {}); }
+    const { png } = await LimaIsolate.imagePNG(path, 4096);
+    return { data: dataURI("image.png", png) };
+  } catch (error) {
+    throw new Error(/stopped reading/.test(error.message) ? error.message : "macOS couldn't read this picture.");
+  }
 }
 
-function renderSheet(path, name) {
+async function renderSheet(path, name) {
   const ext = extensionOf(name);
   if (ext === "csv" || ext === "tsv") return null;
-  const reader = zip(path);
-  try {
-    const shared = hasEntry(reader, "xl/sharedStrings.xml") ? parseSharedStrings(entryText(reader, "xl/sharedStrings.xml")) : [];
-    const sheets = parseWorkbook(entryText(reader, "xl/workbook.xml"), entryText(reader, "xl/_rels/workbook.xml.rels"));
-    return { sheets: sheets.filter(sheet => hasEntry(reader, sheet.target)).slice(0, 50)
-      .map(sheet => ({ name: sheet.name, rows: parseSheet(entryText(reader, sheet.target), shared) })) };
-  } finally { reader.close(); }
+  const parts = await zipText(path, ["xl/sharedStrings.xml", "xl/workbook.xml", "xl/_rels/workbook.xml.rels"]);
+  if (!parts.has("xl/workbook.xml")) throw new Error("This workbook has no sheets Lima can read.");
+  const shared = parts.has("xl/sharedStrings.xml") ? parseSharedStrings(parts.get("xl/sharedStrings.xml")) : [];
+  const sheets = parseWorkbook(parts.get("xl/workbook.xml"), parts.get("xl/_rels/workbook.xml.rels") ?? "").slice(0, 50);
+  const bodies = await zipText(path, sheets.map(sheet => sheet.target));
+  return { sheets: sheets.filter(sheet => bodies.has(sheet.target))
+    .map(sheet => ({ name: sheet.name, rows: parseSheet(bodies.get(sheet.target), shared) })) };
 }
 
-function renderEpub(path) {
-  const reader = zip(path);
-  try {
-    const opf = epubPackagePath(entryText(reader, "META-INF/container.xml"));
-    if (!opf || !hasEntry(reader, opf)) throw new Error("This EPUB has no table of contents Lima can read.");
-    const book = parsePackage(entryText(reader, opf), opf);
-    const chapters = book.chapters.filter(href => hasEntry(reader, href)).map((href, index) => {
-      let title = `Chapter ${index + 1}`;
-      try { title = chapterTitle(entryText(reader, href).slice(0, 20000), title); } catch {}
-      return { href, title };
-    });
-    return { title: book.title, author: book.author, chapters };
-  } finally { reader.close(); }
+async function renderEpub(path) {
+  const container = (await zipText(path, ["META-INF/container.xml"])).get("META-INF/container.xml");
+  const opf = container ? epubPackagePath(container) : null;
+  const pkg = opf ? (await zipText(path, [opf])).get(opf) : null;
+  if (!pkg) throw new Error("This EPUB has no table of contents Lima can read.");
+  const book = parsePackage(pkg, opf);
+  const bodies = await zipText(path, book.chapters);
+  const chapters = book.chapters.filter(href => bodies.has(href)).map((href, index) => {
+    let title = `Chapter ${index + 1}`;
+    try { title = chapterTitle(bodies.get(href).slice(0, 20000), title); } catch {}
+    return { href, title };
+  });
+  return { title: book.title, author: book.author, chapters };
 }
 
 /** Everything the viewer needs to show `path`. */
@@ -287,7 +262,7 @@ export async function render(path) {
     case "preview": return { ...base, ...await renderPreview(path) };
     case "image": return { ...base, ...await renderImage(path) };
     case "sheet": {
-      const parsed = renderSheet(path, name);
+      const parsed = await renderSheet(path, name);
       if (parsed) return { ...base, ...parsed };
       const text = await IOUtils.readUTF8(path);
       if (text.length > MAX_TEXT) return { ...base, tooLarge: true };
@@ -298,14 +273,10 @@ export async function render(path) {
       if (file.fileSize > MAX_TEXT) return { ...base, tooLarge: true };
       return { ...base, text: new TextDecoder().decode(await IOUtils.read(path)) };
     }
-    case "epub": return { ...base, ...renderEpub(path) };
+    case "epub": return { ...base, ...await renderEpub(path) };
     case "zip": {
-      const reader = zip(path);
-      try {
-        const entries = [];
-        for (const entry of reader.findEntries(null)) entries.push({ name: entry, size: reader.getEntry(entry).realSize });
-        return { ...base, entries: zipListing(entries).slice(0, 5000) };
-      } finally { reader.close(); }
+      const entries = await LimaIsolate.zipList(path);
+      return { ...base, entries: zipListing(entries.map(entry => ({ name: entry.name, size: entry.size }))).slice(0, 5000) };
     }
     case "pdf": return { ...base, data: base64(await IOUtils.read(path)) };
     default: return base;
@@ -313,19 +284,18 @@ export async function render(path) {
 }
 
 /** One EPUB chapter, with its pictures as data: URIs. */
-export function epubChapter(path, href) {
+export async function epubChapter(path, href) {
   if (!safeEntryName(href)) throw new Error("That chapter isn't in this book.");
-  const reader = zip(path);
-  try {
-    let html = entryText(reader, href);
-    const pictures = new Map();
-    for (const [, src] of html.matchAll(/(?:src|xlink:href|href)="([^"]+\.(?:png|jpe?g|gif|svg|webp))"/gi)) {
-      const target = zipResolve(href, src);
-      if (target && hasEntry(reader, target) && !pictures.has(src)) pictures.set(src, dataURI(target, entryBytes(reader, target)));
-    }
-    for (const [src, uri] of pictures) html = html.split(`"${src}"`).join(`"${uri}"`);
-    return { href, html: html.replace(/<script\b[\s\S]*?<\/script>/gi, "") };
-  } finally { reader.close(); }
+  let html = (await zipText(path, [href])).get(href);
+  if (html == null) throw new Error("That chapter isn't in this book.");
+  const sources = new Map();
+  for (const [, src] of html.matchAll(/(?:src|xlink:href|href)="([^"]+\.(?:png|jpe?g|gif|svg|webp))"/gi)) {
+    const target = zipResolve(href, src);
+    if (target && !sources.has(src)) sources.set(src, target);
+  }
+  const pictures = sources.size ? await LimaIsolate.zipRead(path, [...new Set(sources.values())].slice(0, 500), { limit: 30_000_000 }) : new Map();
+  for (const [src, target] of sources) if (pictures.has(target)) html = html.split(`"${src}"`).join(`"${dataURI(target, pictures.get(target))}"`);
+  return { href, html: html.replace(/<script\b[\s\S]*?<\/script>/gi, "") };
 }
 
 const QUARANTINE = "com.apple.quarantine";
@@ -345,15 +315,13 @@ export async function carryQuarantine(source, target) {
 /** A file from inside a ZIP, written to a private temporary folder, quarantined like its archive. */
 export async function extractEntry(path, name) {
   if (!safeEntryName(name)) throw new Error("That file isn't in this archive.");
-  const reader = zip(path);
-  try {
-    if (!hasEntry(reader, name)) throw new Error("That file isn't in this archive.");
-    const dir = await tempDir();
-    const target = PathUtils.join(dir, name.split("/").pop());
-    await IOUtils.write(target, entryBytes(reader, name));
-    await carryQuarantine(path, target);
-    return target;
-  } finally { reader.close(); }
+  const bytes = (await LimaIsolate.zipRead(path, [name], { limit: MAX_BYTES })).get(name);
+  if (!bytes) throw new Error("That file isn't in this archive.");
+  const dir = await tempDir();
+  const target = PathUtils.join(dir, name.split("/").pop());
+  await IOUtils.write(target, bytes);
+  await carryQuarantine(path, target);
+  return target;
 }
 
 async function pickSaveTarget(win, name) {

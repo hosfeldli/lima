@@ -108,9 +108,9 @@ Notes take Markdown: headings, lists, task lists (`- [ ]`), tables, links, code 
 | `notes_search` | R I | Notes matching words, with a snippet around the match. | `query`, `cursor`, `limit` (20) |
 | `notes_list` | R I | Notes, most recently changed first. | `folder`, `include_archived`, `cursor`, `limit` |
 | `notes_folders` | R I | Every note folder with its notes. | — |
-| `notes_get` | R I | A note's Markdown, folder, tags and revision, in chunks; with `structure`, its headings, block ids, tasks, typed tables and views, math, embeds, mentions, columns and code read out. | `id`, `offset`, `max_chars` (100,000), `structure` |
+| `notes_get` | R I | A note's Markdown, folder, tags and revision, in chunks; with `structure`, its headings, block ids, tasks, typed tables and views, math, embeds, mentions, columns and code read out. A note with scripts also returns `scripts` (`[{ line, source }]`, as text) and `scripts_status` (`review`, `paused` or `approved`). | `id`, `offset`, `max_chars` (100,000), `structure` |
 | `notes_related` | R I | Linked and suggested related notes you can read. | `id` |
-| `notes_create` | | Create a note from Markdown, typed `blocks` or a `template` with answers to its questions, optionally in a folder. | `title`, `markdown`, `folder`, `template`, `variables`, `blocks` |
+| `notes_create` | | Create a note from Markdown, typed `blocks` or a `template` with answers to its questions, optionally in a folder. A `script` block (or a ```` ```lima-script ```` fence) writes a note script; it arrives paused and runs only after the user reviews it in Lima. | `title`, `markdown`, `folder`, `template`, `variables`, `blocks` |
 | `notes_append` | | Add Markdown or typed `blocks` to the end of a note. | `id`, `markdown`, `blocks` |
 | `notes_update` | I | Replace a note's Markdown. Pass `revision` from `notes_get` so a note changed since isn't overwritten. | `id`, `markdown`, `revision` |
 | `notes_organize` | I | Move a note into a folder path. | `id`, `folder` |
@@ -216,3 +216,7 @@ Notes stay Markdown. Everything the Notebook adds is written as text, so `notes_
 | Script block | a code block (scripts are read as text) |
 
 `blocks` (on `notes_create` and `notes_append`) writes the same text from typed objects: `paragraph`, `heading`, `task` (`due`, `time`), `list`, `quote`, `code`, `math` (`tex`), `table` (`columns` with `type` and `options`, `rows`, `view`, `filter`), `columns` (`content`), `embed` (`note`, `block`), `mention` (`kind`, `id`, `label`) and `divider`; any text block takes `anchor` (an id, or `"auto"`). `NoteMarkdownBuilder.swift` writes them and refuses a bad date, view or type with a message that says what to change. None of these tools controls the browser: a mention's tab is only named, `notes_tasks` never sends a reminder (only the user does, in the note), and `notes_restore_paragraph` changes only the note's text, as one undoable edit.
+
+## Note scripts
+
+Apps read and write note scripts (```` ```lima-script ```` blocks) as text: `notes_get` returns them in `markdown` and in `scripts`, and `notes_create`, `notes_append` and `notes_update` write them (`blocks` of type `script`, or Markdown). An app can never make one run: what lets a script run is the person's approval of exactly that code, kept on their Mac only, which no MCP tool reads or changes. So a script an app writes, or changes, arrives paused behind a review card listing its code and the permissions it asks for, and `scripts_status` says `review` until the person allows it. See [note-scripts.md](note-scripts.md).

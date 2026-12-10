@@ -21,7 +21,7 @@ export function onSite(what, url) {
 }
 
 const LIMA_FILE = /(?:resource|chrome):\/\/lima(?:-ui)?\/(?:[\w.-]+\/)*/g;
-const WEB = /\b(?:https?|wss?|ftp):\/\/([^\s/?#"'<>]+)[^\s"'<>)]*/gi;
+const WEB = /\b(?:https?|wss?|ftp):\/\/([^\s/?#"'<>]*)[^\s"'<>)]*/gi;
 const LOCAL = /\b(?:file|data|blob|javascript|moz-extension|view-source):[^\s"'<>)]+/gi;
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const TOKEN = /\b[A-Za-z0-9_\-+/=]{32,}\b/g;
@@ -59,14 +59,23 @@ export function limaSource(file, line) {
 
 // MARK: The preview
 
+/** One entry as the lines it shows: an entry with line breaks in it (a log
+ * entry, a pasted description, a page's details) is that many lines, so
+ * every line you see can be deleted on its own. */
+export function splitLines(text) {
+  return String(text ?? "").replace(/\r\n?/g, "\n").split("\n");
+}
+
 /** The runtime's sections → the preview: each line can be deleted. */
 export function makePreview(sections) {
   return {
     sections: (sections ?? []).map(section => ({
       id: String(section.id),
       title: String(section.title),
-      lines: (section.lines ?? []).map(text => ({ text: String(text), removed: false })),
+      lines: (section.lines ?? []).flatMap(splitLines).map(text => ({ text, removed: false })),
     })),
+    // What was deleted, newest last, for Undo.
+    undo: [],
   };
 }
 
@@ -81,15 +90,54 @@ export function withPage(sections, page) {
   return list;
 }
 
+/** The sections with one more part ({ id, title, lines }) after "This Mac"
+ * and "This page", such as the slow-down trace. Nothing without lines. */
+export function withPart(sections, part) {
+  const list = [...(sections ?? [])];
+  if (!part?.lines?.length) return list;
+  const after = Math.max(list.findIndex(section => section.id === "page"), list.findIndex(section => section.id === "system"));
+  list.splice(after >= 0 ? after + 1 : list.length, 0, { id: String(part.id), title: String(part.title), lines: part.lines.map(String) });
+  return list;
+}
+
 export function removeLine(preview, sectionIndex, lineIndex) {
   const line = preview.sections[sectionIndex]?.lines[lineIndex];
-  if (line) line.removed = true;
+  if (line && !line.removed) {
+    line.removed = true;
+    (preview.undo ??= []).push([[sectionIndex, lineIndex]]);
+  }
   return preview;
+}
+
+/** Deletes every line still in one part, as one step for Undo. */
+export function removeSection(preview, sectionIndex) {
+  const section = preview.sections[sectionIndex];
+  if (!section) return preview;
+  const step = [];
+  section.lines.forEach((line, index) => { if (!line.removed) { line.removed = true; step.push([sectionIndex, index]); } });
+  if (step.length) (preview.undo ??= []).push(step);
+  return preview;
+}
+
+/** Brings back what the last deletion removed. Returns the places restored. */
+export function undoRemove(preview) {
+  const step = preview.undo?.pop() ?? [];
+  for (const [s, i] of step) {
+    const line = preview.sections[s]?.lines[i];
+    if (line) line.removed = false;
+  }
+  return step;
 }
 
 export function restoreAll(preview) {
   for (const section of preview.sections) for (const line of section.lines) line.removed = false;
+  preview.undo = [];
   return preview;
+}
+
+/** Lines still in the preview. */
+export function keptCount(preview) {
+  return preview.sections.reduce((sum, section) => sum + section.lines.filter(line => !line.removed).length, 0);
 }
 
 export function removedCount(preview) {
@@ -104,14 +152,22 @@ export function keptSections(preview) {
     .filter(section => section.lines.length);
 }
 
-/** What Send uploads: exactly the preview's kept lines, the reply address
- * and the screenshot when you chose them. No install ID, nothing else. */
-export function payload(preview, { replyTo = "", screenshot = null } = {}) {
+/** What Send uploads: exactly the preview's kept lines, the reply address,
+ * the screenshot and the diagnostics bundle (Inspect Page's zip) when you
+ * chose them. No install ID, nothing else. */
+export function payload(preview, { replyTo = "", screenshot = null, attachment = null } = {}) {
   const out = { sections: keptSections(preview) };
   const reply = String(replyTo ?? "").trim();
   if (reply) out.replyTo = reply;
   if (screenshot?.data) out.screenshot = { type: screenshot.type, data: screenshot.data };
+  if (attachment?.data) out.attachment = { name: attachment.name, type: attachment.type, data: attachment.data };
   return out;
+}
+
+/** The bundle's parts as the preview lists them: "network.har (12 KB)". */
+export function attachmentLines(attachment) {
+  const size = bytes => (bytes < 1024 ? `${bytes} bytes` : bytes < 1_048_576 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1_048_576).toFixed(1)} MB`);
+  return (attachment?.parts ?? []).map(part => `${part.name} (${size(part.size)})`);
 }
 
 /** The same report as a text file (Save Report, the email fallback). */
@@ -120,8 +176,8 @@ export function asText(preview) {
 }
 
 /** About how large the report is, for the sheet's footer. */
-export function sizeLabel(preview, screenshot = null) {
-  const bytes = new TextEncoder().encode(JSON.stringify(keptSections(preview))).length + (screenshot?.data?.length ?? 0);
+export function sizeLabel(preview, screenshot = null, attachment = null) {
+  const bytes = new TextEncoder().encode(JSON.stringify(keptSections(preview))).length + (screenshot?.data?.length ?? 0) + (attachment?.data?.length ?? 0);
   return bytes < 1024 ? `${bytes} bytes` : bytes < 1_048_576 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1_048_576).toFixed(1)} MB`;
 }
 

@@ -8,6 +8,9 @@ let arguments = Array(CommandLine.arguments.dropFirst())
 switch arguments.first {
 case "daemon":
     await Daemon.run()
+case "isolate":
+    // Risky file work in a sandbox (see Isolation.swift).
+    IsolatedWorker.main(Array(arguments.dropFirst()))
 case "clipboard-shortcut":
     ClipboardShortcut.run()
 case "--stdio":
@@ -89,6 +92,9 @@ case "call":
         FileHandle.standardError.write(Data("\(error)\n".utf8))
         exit(1)
     }
+case "handoff-peer":
+    // Packaged checks: a second Mac's runtime for Send Tabs to Your Macs.
+    await HandoffPeerFixture.run()
 case "seed-legacy-fixture":
     // Test fixtures: lima-host seed-legacy-fixture <records.json>, with
     // LIMA_DATA_DIR and LIMA_KEY_FILE naming a test runtime.
@@ -103,6 +109,11 @@ case "seed-legacy-fixture":
         FileHandle.standardError.write(Data("seed-legacy-fixture: \(error)\n".utf8))
         exit(1)
     }
+case "journal-torture":
+    // Tests only (JournaledFileKillTests): lima-host journal-torture <file> replace|append
+    // writes generation after generation until it's killed.
+    guard arguments.count == 3 else { print("usage: lima-host journal-torture <file> replace|append"); exit(64) }
+    JournalTorture.run(file: URL(fileURLWithPath: arguments[1]), append: arguments[2] == "append")
 case "--version":
     print("lima-host \(limaRuntimeVersion) (bridge protocol v\(limaBridgeProtocolVersion))")
 default:

@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<!-- A part of a page, popped out (LimaPagePopout): a small always-on-top
+     window with a second view of the page, clipped to that part. The module
+     builds its contents once the window loads. -->
+<!DOCTYPE window>
+<window xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
+        xmlns:html="http://www.w3.org/1999/xhtml"
+        id="lima-popout" windowtype="lima:popout" title="Pop Out" lima-window="true" lima-popout="true">
+  <html:link rel="stylesheet" href="resource://lima/ui/theme.css"/>
+  <html:link rel="stylesheet" href="resource://lima/popout.css"/>
+  <html:div id="lima-popout-stage"/>
+</window>

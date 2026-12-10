@@ -10,7 +10,7 @@ HTTP server that sends files slowly:
   Show in Finder and Remove, and drags out as the file itself;
 - when the last file finishes, the ring closes, a lime tick takes the
   arrow's place, and the arrow comes back aimed toward where the file went;
-  a canceled file never shows the tick;
+  a canceled file never shows the tick, and its row offers Retry;
 - the button takes the form of its place: moved to the toolbar it is the
   toolbar's button size, and its finished arrow aims down toward the dock;
 - under Reduce Motion the states change with nothing moving, spinning or
@@ -180,6 +180,13 @@ run(async () => {
   await canceled.cancel();
   await wait(300);
   out.canceled = { state: b.dataset.state };
+  // Its row offers Retry, which picks up where it stopped.
+  window.limaDownloads.toggle(true);
+  await wait(400);
+  const stopped = [...panel.querySelectorAll(".lima-download")].find(node => node.querySelector(".lima-download-name").dataset.name?.startsWith("canceled"));
+  out.canceled.actions = stopped ? [...stopped.querySelectorAll(".lima-download-action")].map(node => node.getAttribute("aria-label")) : [];
+  window.limaDownloads.toggle(false);
+  await wait(300);
   // In the toolbar it's a toolbar button, and the finished arrow aims at the
   // dock. (At 1x, so the toolbar has room and nothing overflows.)
   Services.prefs.setCharPref("layout.css.devPixelsPerPx", "1");
@@ -289,6 +296,7 @@ def main(app):
             check(failures, "Files" in drag["types"] and drag["uri"].startswith("file:") and drag["lifted"],
                   tag + "a finished row drags out as the file itself")
             check(failures, out["canceled"]["state"] == "idle", tag + f"a canceled file stops without the tick ({out['canceled']})")
+            check(failures, "Retry" in out["canceled"].get("actions", []), tag + f"a canceled file's row offers Retry ({out['canceled']})")
             toolbar = out["toolbar"]
             check(failures, toolbar["inToolbar"] and toolbar["width"] >= 28 and toolbar["glyph"] == 16,
                   tag + f"in the toolbar the button takes the toolbar's form ({toolbar})")

@@ -17,6 +17,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   isMiniWindow: "resource://lima/LimaTabs.sys.mjs",
+  LimaFlags: "resource://lima/LimaFlags.sys.mjs",
+  LimaSiteHealth: "resource://lima/LimaSiteHealth.sys.mjs",
 });
 
 const FIRST_CHECK_MS = 20 * 1000;
@@ -59,6 +61,19 @@ async function restartToUpdate() {
 const WHATS_NEW = "about:lima?view=whats-new";
 function whatsNew(win) {
   lazy.LimaTabs.openOrFocus(win, state?.releaseNotes ? WHATS_NEW : (state?.notesUrl || RELEASES));
+}
+
+/** The previous version went back because the update failed to start or
+ * kept freezing (E2): say so, once. */
+function showRollback(status) {
+  const win = windows()[0];
+  const update = status.lastInstall;
+  if (!win || update?.kind !== "auto-rollback" || !update.ok || !update.at) return;
+  const token = `rollback:${update.at}`;
+  if (Services.prefs.getStringPref("lima.updates.shownInstall", "") === token) return;
+  Services.prefs.setStringPref("lima.updates.shownInstall", token);
+  showSidebarNotice(win, { title: `Lima put back version ${status.currentVersion}`, tone: "warn",
+    detail: `${update.from ? `Lima ${update.from}` : "The update"} ${update.reason === "freezes" ? "kept freezing" : "didn't start properly"}, so Lima went back to the version you had. It won't install that update again; a fixed one will come.` });
 }
 
 function showInstalledChanges(status) {
@@ -161,6 +176,10 @@ function failedInstall(win, error) {
 function onStatus(status) {
   if (!status) return;
   state = status;
+  // The signed remote switch and known site fixes, verified by the runtime
+  // and fetched only with update checks (E4, E6).
+  if (status.switches) { try { lazy.LimaFlags.setRemote(status.switches); } catch (error) { dump(`[lima] switches: ${error}\n`); } }
+  if (status.siteFixes) { try { lazy.LimaSiteHealth.setKnownFixes(status.siteFixes); } catch (error) { dump(`[lima] site fixes: ${error}\n`); } }
   if (status.phase === "ready") notify(status);
   for (const win of aboutWindows) paintAbout(win);
 }
@@ -296,6 +315,7 @@ export const LimaUpdates = {
     if (!status || status.phase === "disabled") return; // development build
     offerApplications(status);
     showInstalledChanges(status);
+    showRollback(status);
     if (status.lastInstall?.ok === false) dump(`[lima] last update was rolled back: ${status.lastInstall.error}\n`);
     Services.obs.addObserver(quitObserver, "quit-application");
     Services.obs.addObserver(freshness, "wake_notification");
@@ -304,6 +324,8 @@ export const LimaUpdates = {
   },
   check,
   restartToUpdate,
+  /** Applies a status as if the runtime sent it (Lima's own tests). */
+  statusForTests(status) { onStatus(status); },
   /** Shows the update card for a status (tests and screenshots). */
   previewCard(win, status) { showCard(win, status); },
 };

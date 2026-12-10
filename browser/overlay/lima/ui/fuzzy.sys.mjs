@@ -1,4 +1,4 @@
-/* Fuzzy matching for the note switcher (⌘P): the letters you type, in
+/* Fuzzy matching for the note switcher (⌘O): the letters you type, in
  * order, anywhere in a title, with word starts and runs scoring higher.
  * Pure: `browser/tests` runs it in Node. */
 

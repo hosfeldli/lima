@@ -3,7 +3,7 @@
 title: Privacy
 summary: What Lima keeps, where it goes, and the switches that control it.
 ---
-Lima keeps your browsing, notes and bookmarks on your Mac. It has no accounts, no generative AI, cloud models or agents and no telemetry (it sends nothing unless you send a report yourself), and it doesn't record your activity. On-device learning is optional and off until you turn it on. The full details are in the [Privacy Policy](/legal/privacy).
+Lima keeps your browsing, notes and bookmarks on your Mac. It has no accounts, no generative AI, cloud models or agents and no telemetry (it sends nothing unless you send a report yourself), and it doesn't record your activity unless you turn on [Remember what you read](#remember-what-you-read). On-device learning is optional and off until you turn it on. The full details are in the [Privacy Policy](/legal/privacy).
 
 ## What Lima keeps on your Mac
 | What | For how long | Where to change it |
@@ -16,6 +16,8 @@ Lima keeps your browsing, notes and bookmarks on your Mac. It has no accounts, n
 | What your Gmail and Calendar tabs showed (off until you turn it on) | In memory, until you turn it off or quit | Settings → Integrations → Google Mail & Calendar |
 | Daily backups of your notes | One week | Settings → Data & Backup |
 | Still copies of unloaded tabs' pages (off until you turn it on; never private windows or sensitive pages) | Until the tab closes; at most 80 | Settings → Browsing → Instant Restore for Unloaded Tabs |
+| Pages you read, the text in their pictures, and paragraph fingerprints (each off until you turn it on) | 30, 90 or 365 days | Settings → Privacy & Security → Remember what you read |
+| A tab's snapshots (off until you turn it on) | With the tab, or with Browsing Rewind's closed pages | Settings → Privacy & Security → Remember what you read |
 
 ## On-device learning
 
@@ -29,6 +31,18 @@ Settings → **Privacy & Security** → **Learn from how I organize** lets Lima 
 - What it learned fades unless you keep doing it: half of it goes in three weeks to six months, depending on the kind.
 
 Notes, the timeline and clipboard history are encrypted with a key that only your Mac's Secure Enclave can unlock. Sign-ins (Google, and servers you signed in to) are kept the same way, in a separate secrets file with a key of its own. Lima doesn't use your Keychain for anything; what earlier versions kept there moved into Lima's own files the first time this version opened, and was then removed from the Keychain.
+
+## Remember what you read
+
+Settings → **Privacy & Security** → **Remember what you read** has five switches. Each is off until you turn it on, and each stays on your Mac, encrypted.
+
+- **Remember pages I read**: pages you spend time on (20 seconds on screen, or 10 with a scroll) are kept as text, so Lima Search finds them again by what they said, like “that article about Postgres vacuum from last month”. Words find them, and so does meaning: a search for “obsolete records in SQL databases” finds the article about VACUUM. Choose the result and the page opens at that passage. Keep them for 30 days, 90 days or a year.
+- **Read text in pictures**: your Mac reads the text in larger pictures on pages you read, only while it's plugged in and you're away from it for a moment, and that text becomes searchable too, pointing back to the page.
+- **Show what changed since my last visit**: on the sites you choose (or every site you come back to), paragraphs that changed since your last visit get a soft lime underline, with a small bar at the bottom left to show each one or dismiss them. Lima keeps a short fingerprint of each paragraph, not the page. In Lima Search, **Show What Changed on This Site** adds or removes a site.
+- **Search inside open tabs**: Lima Search finds words inside your open tabs, not just their titles, and choosing one jumps to the tab and the line. This is kept in memory only and never saved.
+- **Keep a past for each tab**: each tab keeps up to 24 snapshots as you browse, with a small picture, where you'd scrolled and what you'd typed into forms. Hold **Back**, right-click the tab and choose **Scrub Through This Tab's Past…**, or search for it, then drag the slider and choose **Go Back to This**: the tab goes back to that page with its scroll and form as they were. Snapshots go with the tab; when you close it, its last eight stay with Browsing Rewind's closed pages.
+
+Never remembered: private windows, the vault, containers you exclude, sites you list under **Never remember**, sign-in, banking, mail and health pages, and any page with a password field. **What Lima remembers** lists each site with **Forget**, **Forget Everything** deletes it all, and in Lima Search **Forget This Page** and **Never Remember This Site** do what they say. Clearing History clears it too.
 
 ## What leaves your Mac
 - **Websites** you visit, like any browser.
@@ -58,6 +72,20 @@ When a page answers with an error like 503, or the same site fails twice in a ro
 
 To keep a few facts for that report, Lima remembers each open tab's recent failures in memory: the site's name, the error, the protocol and the server's name, never the address or the page's contents. They go when the tab closes.
 
+## Inspect a page (⌘I)
+Press **⌘I** (or choose **Inspect Page…** in the site panel, **Tools → Inspect Page**, or type "page info" in Lima Search) to open Lima's inspector over the page. Press ⌘I or Esc to close it. It answers plainly first:
+
+- **Security:** one line, such as "Secure · Let's Encrypt · expires in 41 days", and what certificate memory knows ("Same certificate Lima saw last time").
+- **Who this page talks to:** the other sites it asked for something, and the trackers that were blocked.
+- **Weight:** how long it took to load, its size, how many requests it made, and how hard it's working now.
+- **Storage** and **Health:** its cookies and stored data, and "2 failed requests · 1 script error".
+
+The sections go further. **Network** lists requests by site with their size, status and protocol, and marks failures, slow requests and a site that keeps answering 503; **Reload and Capture** records every request's status and headers while the inspector is open. **Console** groups the page's errors and warnings and says what the common ones mean (a blocked script, insecure content, another site refusing its data, a missing file, full storage), with **Copy for Developer**. **Page** shows the title, description, outline and what the page is (an article, product, recipe or event), with its links, pictures and tables. **Technology** names the server, CDN, HTTP version and frameworks. **Storage** lists permissions, cookies, local storage, databases, offline caches, service workers and the cache, and removes any one of them. **Media** lists pictures and video and saves each.
+
+**More** exports the network log (HAR), the console, page data, tables as CSV, lists of links and pictures, the page as one HTML file, a PDF, a screenshot of the whole page and an accessibility summary (pictures without a description, hard-to-read text, the heading outline and unlabeled fields). Files go to your Downloads folder. **Diagnostics Bundle…** puts them in one zip: you see each part with its size and untick what you don't want, then **Save Zip** or **Send to Lima**, which adds it to Report Issue, where the preview lists it before anything is sent.
+
+Exports leave out cookies, sign-in headers, sign-in tokens in addresses and anything typed into the page's forms, unless you tick **Include cookies and sign-in headers** or **Include what's typed in forms**. The inspector watches a tab's requests only while it's open on that tab, keeps them in memory, and forgets them when it closes. Firefox's own Page Info window is under **More → Firefox Page Info**.
+
 ## Lock Lima with a PIN
 Turn on **Require a PIN to open Lima** in Settings → Privacy & Security → Lock Lima. Type a 4-digit PIN, then type it again. From then on Lima opens to a lock screen, and your pages, tabs and menus stay hidden until you enter the PIN. You can also have Lima lock after you've been away for a while or when your Mac sleeps, and lock it yourself with **Lock Lima** in Lima Search.
 
@@ -80,7 +108,7 @@ Censor Mode blurs your screen and locks it, so you can share your screen, work i
 Censor Mode only changes what you see and what you can reach. Pages keep running underneath: a call stays connected, music keeps playing, and nothing you typed or a website saved changes. New tabs open blurred while it's on.
 
 ## Private windows
-Private windows (⇧⌘P) leave nothing behind: no History, no Browsing Rewind entry or picture, no recent commands in Lima Search, nothing in the Notebook, and nothing in clipboard history (macOS is told what you copy there is private). They don't ask for search suggestions, are invisible to connected apps, and their site permissions end when they close.
+Private windows (⇧⌘P) leave nothing behind: no History, no Browsing Rewind entry or picture, nothing in Remember what you read, no recent commands in Lima Search, nothing in the Notebook, and nothing in clipboard history (macOS is told what you copy there is private). They don't ask for search suggestions, are invisible to connected apps, and their site permissions end when they close.
 
 ## Site permissions
 Settings → **Privacy & Security** → **Site permissions** lists every site you've allowed or blocked something for: camera, microphone, notifications, location, pop-ups, autoplay, cookies and more. Change one from its menu, remove it with **×** so the site asks again, or **Reset** a site. Type in the filter, like "notifications", to see only those. In Lima Search: **Site Permissions**.
@@ -97,6 +125,15 @@ Lima blocks ads and trackers with **uBlock Origin**, set up the way you'd set it
 - **Firefox's own tracker blocking is off**, since uBlock Origin's privacy lists block the same trackers and two blockers broke more sites. Each site's cookies are still kept to that site (Total Cookie Protection). You can turn Firefox's blocking back on in Settings → Privacy & Security → Tracking protection (Advanced).
 - **Removed it?** Lima doesn't put it back. Add it again from Firefox Add-ons.
 - **From Lima 6.3 or earlier:** the first time this version opens, Lima hands uBlock Origin its own settings back. Sites you'd allowed stay allowed, now in uBlock Origin's own list, and its button comes back beside the address.
+
+## Extensions
+When you add an extension that can **read and change every website** or **change Lima's own pages** (it has privileged access), Lima says so right away in plain words, with what it can see (your history, cookies, every tab's address…), **Remove** and **Review**. Settings → **Privacy & Security** → **Extensions** lists every extension the same way, warnings first, with **Turn Off** and **Remove**. uBlock Origin, which Lima includes, is described without a warning: it checks every page to block ads, on your Mac.
+
+## Certificates and connections
+- **Certificate memory:** for secure sites you open in regular windows, Lima remembers who issued the site's certificate and its key's fingerprint, on your Mac only, under a scrambled form of the site's name. If the certificate changes unexpectedly (a different issuer while the old one was still valid, an older certificate, or one from an authority that only your Mac or network trusts, as captive portals and company proxies use), the site panel (the padlock) says so, with **Details…** and **It's Expected**. Routine renewals stay quiet. Private windows are never remembered; clearing your history clears it; Settings → Privacy & Security → **Remember Site Certificates** turns it off.
+- **Check Connection** (Lima Search, or the site panel) says what's between you and the site in sentences: whether your network's DNS and Lima's encrypted DNS agree ("Your company DNS knows this site; Lima's encrypted DNS doesn't."), the certificate, the HTTP version, a proxy or VPN, uBlock Origin and tracking protection, and the tab's container. When only your network's DNS knows a site, **Use Network DNS for This Site** fixes it for that site alone, with Undo; the site panel lists it with Restore. The check makes two DNS lookups and nothing else.
+- **Fingerprint noise:** Firefox's fingerprinting protection is on in every window. Readings sites use to tell devices apart (like drawing on a canvas) get slight noise where Firefox chooses, so ordinary sites keep working. The noise stays the same for a site in one container, and differs between containers, so sites can't link them. **Reset Fingerprint Noise** in Lima Search gives every site new noise; the site panel's **Reset Fingerprint Noise** does it for one site.
+- **Files are opened in a locked-down helper:** archives, Word and other documents, pictures, PDFs you share to Lima, link previews and screen text are read by a separate Lima process that can't reach the network or any other file, and is stopped if it takes too long or uses too much memory.
 
 ## Blocked sites
 Add sites to **Blocked sites** (Privacy & Security → Advanced), one per line. Lima shows a Blocked page instead of them and their subdomains, with **Allow for 15 Minutes** and **Allow for Today**. Those exceptions end when you quit Lima. The list is empty until you add a site.
@@ -116,4 +153,4 @@ If you used AI chats in an earlier version, they stay on your Mac; export them a
 ## Touch ID without macOS's sheet
 When Lima asks for Touch ID (the lock screen, Censor Mode, turning off your PIN, a locked note, the vault) it shows its own small card over the window you're in, not macOS's grey sheet. Touch the sensor while the fingerprint in the card is showing. **Use Mac Password** lets you type your Mac's password into the card instead, and **Use PIN** goes back to the PIN dots. The card appears without animation under Reduce Motion. A locked note opened with your Mac's password is the one time macOS's own password sheet still appears: only macOS may check a password for that kind of key.
 
-Lima never uses your Mac's Keychain, so it never asks you to allow it or sign in to it. Its sign-ins and keys are in its own encrypted files, sealed by your Mac's Secure Enclave. Certificates your company added to the Mac are used only if you turn on **Trust Certificates Added to This Mac** in Settings → Security.
+Lima never uses your Mac's Keychain, so it never asks you to allow it or sign in to it. Its sign-ins and keys are in its own encrypted files, sealed by your Mac's Secure Enclave. Card numbers saved before Lima 6.4 were locked with a Keychain item, which Lima no longer reads, so enter them again the next time a site asks; an old "Zen Encrypted Storage" item can be deleted in Keychain Access. Certificates your company added to the Mac are used only if you turn on **Trust Certificates Added to This Mac** in Settings → Security.

@@ -73,6 +73,13 @@ class IntakeTests(unittest.TestCase):
         self.assertIn(answer["reference"], name)
         self.assertEqual(json.loads(gzip.decompress(data)), report(replyTo="me@example.com"))
 
+    def test_a_diagnostics_bundle_is_kept_with_the_report(self):
+        sent = report(attachment={"name": "lima-example.com-diagnostics-2026-12-10.zip", "type": "application/zip", "data": "UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA=="})
+        status, _ = self.send(sent)
+        self.assertEqual(status, 201)
+        [(_, data)] = self.bucket.objects.items()
+        self.assertEqual(json.loads(gzip.decompress(data))["attachment"], sent["attachment"])
+
     def test_the_proof_of_work_is_required(self):
         body = gzip.compress(json.dumps(report()).encode())
         self.assertEqual(self.intake.take("a", {"Content-Encoding": "gzip"}, body)[0], 403)
@@ -105,6 +112,10 @@ class IntakeTests(unittest.TestCase):
             {"schema": 1, "sections": [{"id": "x", "title": "t", "lines": ["a"], "more": 1}]},
             report(screenshot={"type": "image/gif", "data": ""}),
             report(screenshot={"type": "image/png", "data": "<script>"}),
+            report(attachment={"name": "b.zip", "type": "text/html", "data": "UEsFBg=="}),
+            report(attachment={"name": "../b.zip", "type": "application/zip", "data": "UEsFBg=="}),
+            report(attachment={"name": "b.zip", "type": "application/zip", "data": "PGh0bWw+"}),
+            report(attachment={"name": "b.zip", "type": "application/zip", "data": "UEs" + "A" * 1_500_000}),
             {"schema": 1, "sections": [{"id": "x", "title": "t", "lines": ["\x1b]52;c;aGk=\x07"]}]},
             {"schema": 1, "sections": [{"id": "x", "title": "\x1b[2J", "lines": ["a"]}]},
             {"schema": 1, "sections": [{"id": "x", "title": "t", "lines": ["\x9b31m"]}]},
@@ -128,6 +139,103 @@ class IntakeTests(unittest.TestCase):
         self.assertEqual(self.intake.address("10.1.1.1", "1.2.3.4, 5.6.7.8"), "5.6.7.8")
         two = app.Intake(self.bucket, proxy_hops=1)
         self.assertEqual(two.address("10.1.1.1", "1.2.3.4, 5.6.7.8"), "1.2.3.4")
+
+
+class CountBucketFake(FakeBucket):
+    """The counts bucket: create and list."""
+
+    def list(self, prefix):
+        return sorted(name for name in self.objects if name.startswith(prefix))
+
+
+def crash_report(version="6.3.3", crashes=("lima-host 2026-12-09.ips", "frame 0: lima-host+0x1a (UUID)"), freezes=("None",)):
+    return {"schema": 1, "sections": [
+        {"id": "summary", "title": "What happened", "lines": ["It crashed"]},
+        {"id": "system", "title": "This Mac", "lines": ["Created 2026-12-09T10:00:00Z", f"Lima {version} · macOS 15.1 · Mac15,3 · 8 cores, 16 GB"]},
+        {"id": "crashes", "title": "Crash notes (last 7 days)", "lines": list(crashes)},
+        {"id": "freezes", "title": "Freezes", "lines": list(freezes)},
+    ]}
+
+
+class CountTests(unittest.TestCase):
+    """Round 8: counts for the rollout guard, shared site fixes and the
+    authenticated, aggregate-only stats."""
+
+    def setUp(self):
+        self.bucket = FakeBucket()
+        self.counts = CountBucketFake()
+        self.intake = app.Intake(self.bucket, bits=BITS, limit=50, window=600, counts=self.counts, stats_token="s3cret-token")
+
+    def send(self, value, path="report", address="203.0.113.9"):
+        body = gzip.compress(json.dumps(value).encode())
+        headers = {"Content-Encoding": "gzip", "X-Lima-Proof": proof(body)}
+        return (self.intake.take_fix if path == "fix" else self.intake.take)(address, headers, body)
+
+    def test_a_report_is_counted_by_version_and_kind_only(self):
+        status, answer = self.send(crash_report())
+        self.assertEqual(status, 201)
+        names = sorted(self.counts.objects)
+        self.assertEqual([name.split("/")[2:4] for name in names], [["6.3.3", "crash"], ["6.3.3", "report"]])
+        self.assertTrue(all(data == b"" for data in self.counts.objects.values()), "markers hold nothing")
+        self.send(crash_report(crashes=("None",), freezes=("{\"state\": \"frozen\"}",)))
+        self.send(report())
+        kinds = sorted("/".join(name.split("/")[2:4]) for name in self.counts.objects)
+        self.assertEqual(kinds, ["6.3.3/crash", "6.3.3/freeze", "6.3.3/report", "6.3.3/report", "unknown/report"])
+
+    def test_classify_reads_the_version_from_this_mac(self):
+        self.assertEqual(app.classify(crash_report(version="7.0.12")), ("7.0.12", ["report", "crash"]))
+        self.assertEqual(app.classify(report()), ("unknown", ["report"]))
+
+    def test_a_site_fix_is_only_a_site_and_a_fix(self):
+        self.assertEqual(self.send({"schema": 1, "site": "example.com", "fix": "dns+tracking"}, "fix")[0], 202)
+        [name] = [name for name in self.counts.objects if name.startswith("sitefixes/")]
+        self.assertRegex(name, r"^sitefixes/\d{4}-\d{2}-\d{2}/example\.com/dns\+tracking/[0-9a-f]{16}$")
+        bad = [
+            {"schema": 1, "site": "localhost", "fix": "dns"},
+            {"schema": 1, "site": "10.0.0.1", "fix": "dns"},
+            {"schema": 1, "site": "example.com", "fix": "tracking+dns"},
+            {"schema": 1, "site": "example.com", "fix": "connections"},
+            {"schema": 1, "site": "example.com", "fix": "dns+rm -rf"},
+            {"schema": 1, "site": "example.com", "fix": "dns", "url": "https://example.com/private"},
+            {"schema": 2, "site": "example.com", "fix": "dns"},
+            ["example.com", "dns"],
+        ]
+        for index, value in enumerate(bad):
+            self.assertEqual(self.send(value, "fix", address=f"10.9.0.{index}")[0], 400, value)
+        no_proof = gzip.compress(b'{"schema": 1, "site": "example.com", "fix": "dns"}')
+        self.assertEqual(self.intake.take_fix("x", {"Content-Encoding": "gzip"}, no_proof)[0], 403)
+
+    def test_site_fixes_are_off_without_a_counts_bucket(self):
+        intake = app.Intake(self.bucket, bits=BITS)
+        body = gzip.compress(b'{"schema": 1, "site": "example.com", "fix": "dns"}')
+        self.assertEqual(intake.take_fix("a", {"Content-Encoding": "gzip", "X-Lima-Proof": proof(body)}, body)[0], 404)
+        self.assertEqual(intake.stats("Bearer anything", "days=2")[0], 404)
+
+    def test_stats_need_the_token_and_hold_only_totals(self):
+        self.send(crash_report())
+        self.send(crash_report(version="6.3.2", crashes=("None",)))
+        self.send({"schema": 1, "site": "example.com", "fix": "dns"}, "fix")
+        # Someone else, a few seconds apart, sends the same bytes: counted too.
+        same = gzip.compress(json.dumps({"schema": 1, "site": "example.com", "fix": "dns"}).encode())
+        self.assertEqual(self.intake.take_fix("198.51.100.2", {"Content-Encoding": "gzip", "X-Lima-Proof": proof(same, at=time.time() - 5)}, same)[0], 202)
+        self.assertEqual(self.intake.take_fix("198.51.100.3", {"Content-Encoding": "gzip", "X-Lima-Proof": proof(same, at=time.time() - 5)}, same)[0], 409,
+                         "the same proof again is a replay")
+        self.assertEqual(self.intake.stats(None, "days=2")[0], 401)
+        self.assertEqual(self.intake.stats("Bearer wrong", "days=2")[0], 401)
+        status, totals = self.intake.stats("Bearer s3cret-token", "days=7")
+        self.assertEqual(status, 200)
+        self.assertEqual(totals["days"], 7)
+        self.assertEqual(totals["versions"]["6.3.3"]["crash"], 1)
+        self.assertEqual(totals["versions"]["6.3.2"]["report"], 1)
+        self.assertEqual(totals["versions"]["6.3.2"]["crash"], 0)
+        self.assertEqual(totals["siteFixes"], {"example.com|dns": 2})
+        text = json.dumps(totals)
+        self.assertNotIn("LIMA-", text, "no references")
+        self.assertEqual(self.intake.stats("Bearer s3cret-token", "days=999")[1]["days"], 2, "an odd query falls back")
+
+    def test_old_counts_are_left_out(self):
+        self.counts.create("counts/2020-01-01/6.0.0/crash/LIMA-AAAAAA", b"")
+        self.assertEqual(self.intake.stats("Bearer s3cret-token", "days=30")[1]["versions"], {})
 
 
 class ServerTests(unittest.TestCase):
