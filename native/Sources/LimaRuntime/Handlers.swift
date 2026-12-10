@@ -56,11 +56,6 @@ extension Runtime {
             return .bool(true)
         }
         register("emoji.catalog") { _, _ in EmojiCatalog.groups }
-        register("auth.evaluate") { params, context in
-            let operation = try params.decode("operation", as: ActionOperation.self)
-            let roots = (params?["projectRoots"]?.arrayValue ?? []).compactMap(\.stringValue).map { URL(fileURLWithPath: $0) }
-            return try JSONValue.from(await AuthorizationBroker(projectRoots: roots).evaluate(operation))
-        }
         register("storage.status") { [unowned self] _, _ in
             .object([
                 "encrypted": .bool(true),
@@ -85,18 +80,6 @@ extension Runtime {
             try JSONEncoder().encode(envelope).write(to: destination, options: [.atomic, .withoutOverwriting])
             try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destination.path)
             return .object(["path": .string(destination.path)])
-        }
-    }
-
-    // MARK: Approvals
-
-    /// Explicit user approvals for exact operations.
-    func registerApprovals() {
-        register("auth.approve") { params, context in
-            // The browser UI records an explicit user approval for one exact operation.
-            guard context.origin == .browser else { throw BridgeError(.notAuthorized, "approvals come from the user interface") }
-            let operation = try params.decode("operation", as: ActionOperation.self)
-            return .object(["digest": .string(try ApprovalLedger.shared.approve(operation))])
         }
     }
 
@@ -253,7 +236,7 @@ extension Runtime {
         register("capabilities.run") { [unowned self] params, context in
             let id = try params.string("id")
             return try await self.capabilities.run(id, input: params.optionalString("input") ?? "", runtime: self,
-                                            context: context, approvalDigest: params.optionalString("approvalDigest"),
+                                            context: context,
                                             executionID: params.optionalString("executionId"))
         }
         register("capabilities.execution") { [unowned self] params, context in
@@ -296,34 +279,6 @@ extension Runtime {
         }
         registerMedia()
         // media.pulse.* is answered by the browser's relay (PulseRelay).
-    }
-}
-
-/// Single-use approvals recorded by the user interface for exact operations.
-final class ApprovalLedger: @unchecked Sendable {
-    static let shared = ApprovalLedger()
-    private let lock = NSLock()
-    private var approved: [String: Date] = [:]
-
-    func digest(_ operation: ActionOperation) throws -> String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        var normalized = operation
-        normalized.origin = .chat // approval binds to what runs, not who asked
-        return try encoder.encode(normalized).base64EncodedString()
-    }
-
-    func approve(_ operation: ActionOperation) throws -> String {
-        let key = try digest(operation)
-        lock.lock(); approved[key] = Date().addingTimeInterval(120); lock.unlock()
-        return key
-    }
-
-    func consume(_ operation: ActionOperation) -> Bool {
-        guard let key = try? digest(operation) else { return false }
-        lock.lock(); defer { lock.unlock() }
-        guard let expiry = approved.removeValue(forKey: key) else { return false }
-        return expiry > Date()
     }
 }
 

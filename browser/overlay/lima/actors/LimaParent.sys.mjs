@@ -20,7 +20,7 @@ const ALLOWED_PREFIXES = [
   "notes.", "research.", "automation.", "search.", "capture.", "audio.", "media.", "tools.",
   "storage.", "capabilities.", "pages.",
 ];
-const ALLOWED_METHODS = new Set(["auth.approve", "auth.evaluate", "system.openApp", "host.hello", "legacy.revealStudio"]);
+const ALLOWED_METHODS = new Set(["system.openApp", "host.hello", "legacy.revealStudio"]);
 const PERSONAL_METHODS = new Set(["mcp.external", "mcp.access.connections", "mcp.access.setEnabled", "mcp.access.disconnect",
   "mcp.access.activity", "mcp.access.undo", "mcp.access.disclaimer",
   "mcp.access.presets", "mcp.access.savePreset", "mcp.access.deletePreset", "mcp.access.applyKinds", "mcp.connection.signIn", "mcp.connection.finishSignIn", "mcp.connection.signOut",

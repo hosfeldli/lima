@@ -54,8 +54,7 @@ public struct CallContext: Sendable {
 public typealias MethodHandler = @Sendable (JSONValue?, CallContext) async throws -> JSONValue
 
 /// Composes every native service behind one method table (spec v2 §13).
-/// All mutating requests from every origin pass through the same
-/// AuthorizationBroker (spec rule 4).
+/// Every request from outside Lima's own interface passes SecurityPolicy first.
 public final class Runtime: @unchecked Sendable {
     public let paths: RuntimePaths
     public let store: EncryptedStore
@@ -169,7 +168,6 @@ public final class Runtime: @unchecked Sendable {
         registerBrowserCalls()
         registerLegacyBrowserMigration()
         registerLegacyData()
-        registerApprovals()
         registerNotes()
         registerNoteImages()
         registerPagePrefs()

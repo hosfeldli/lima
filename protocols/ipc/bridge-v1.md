@@ -18,7 +18,6 @@ Event    `{ "v": 1, "event": "notes.changed", "data": ... }`
 | `diagnostics.ops` | `entries` (`{ at, kind, detail, outcome?, ms?, private? }[]`, ≤ 500), `closing?` | `null`. Feeds the operations journal (below). `private` entries are dropped. `closing` says the browser is quitting normally. Browser only |
 | `pages.prefs` / `pages.pref` / `pages.setPref` / `pages.takePref` | — / `key` / `key`, `value` / `key` | What Lima's pages remember, encrypted. Browser only, and never from private windows. `takePref` reads and removes in one step. `setPref` broadcasts `pages.pref { key }`, without the value |
 | `tabs.similarity` | `texts` (at most 200, 300 characters each; `[]` only loads the model) | `{ available, scores }`: how alike each pair is, -1–1, for i < j in row order, from macOS's on-device NaturalLanguage word and sentence embeddings. Cleanup sends tab titles, site names and address words from normal windows only; vectors stay in memory until the runtime quits and nothing is written to disk. Browser only |
-| `auth.evaluate` | `{ operation: ActionOperation, projectRoots: [path] }` | `AuthorizationResult` |
 
 Error codes: `bad_request`, `unsupported_protocol_version`, `unknown_method`, `not_authorized`,
 `confirmation_required`, `deadline_exceeded`, `internal_error`. Source of truth: `native/Sources/LimaProtocol`.
