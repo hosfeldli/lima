@@ -80,7 +80,7 @@ extension Runtime {
             try Runtime.requireLocalSettings(context)
             let passphrase = try params.string("passphrase")
             let destination = Self.recoveryKeyDestination()
-            let key = try (ProcessInfo.processInfo.environment["LIMA_KEY_FILE"].map { FileKeyProvider(url: URL(fileURLWithPath: $0)) as KeyProvider } ?? DeviceKeyProvider(url: self.paths.data.appendingPathComponent("device-key"))).loadOrCreateKey()
+            let key = try self.dataKeys.loadOrCreateKey()
             let envelope = try RecoveryKey.wrap(key, passphrase: passphrase)
             try JSONEncoder().encode(envelope).write(to: destination, options: [.atomic, .withoutOverwriting])
             try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destination.path)

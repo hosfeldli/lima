@@ -26,6 +26,9 @@ case "unlock-card-preview":
         UnlockCardController.preview(to: URL(fileURLWithPath: arguments[1]), dark: arguments.dropFirst(2).contains("dark"),
                                      password: arguments.dropFirst(2).contains("password"))
     }
+case "key-store":
+    // In the helper app only: the data key and secrets key's keychain item.
+    KeyStoreHelper.run()
 case "color-pick":
     ColorPicker.run()
 case "shortcut":

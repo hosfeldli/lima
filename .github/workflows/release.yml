@@ -83,6 +83,8 @@ jobs:
       - name: Build and verify
         env:
           LIMA_RELEASE_SKIP_PREFLIGHT: "1"
+          # Optional: the helper's profile, when it isn't committed (docs/RELEASING.md).
+          LIMA_HELPER_PROVISIONING_PROFILE_BASE64: ${{ secrets.LIMA_HELPER_PROVISIONING_PROFILE_BASE64 }}
         run: browser/scripts/release/release.sh build --tag "$TAG"
       - name: Check site media on the signed package
         run: |

@@ -88,6 +88,8 @@ public final class Runtime: @unchecked Sendable {
     let googleCLI: GoogleCLI
     /// Sign-ins and credentials: Lima's own sealed file, never the Keychain.
     public let secrets: SecretStore
+    /// The store's data key (its recovery export, and Diagnostics).
+    let dataKeys: KeyProvider
     /// Locked notes' key and the addresses notes mention (NotebookHandlers).
     let notebookState = NotebookState()
     /// Notes you chose to show in Spotlight (Spotlight.swift).
@@ -115,8 +117,11 @@ public final class Runtime: @unchecked Sendable {
     var nowPlaying: NowPlayingMonitor?
 
     public static func open(paths: RuntimePaths = .resolve()) async throws -> Runtime {
+        // The data key and the secrets key: in Lima's keychain item where
+        // this build can use it, in their sealed files otherwise (L-2).
+        let vault = HelperKeyVault.standard()
         let keyProvider: KeyProvider = ProcessInfo.processInfo.environment["LIMA_KEY_FILE"].map { FileKeyProvider(url: URL(fileURLWithPath: $0)) }
-            ?? DeviceKeyProvider(url: paths.data.appendingPathComponent("device-key"))
+            ?? BoundKeyProvider(file: DeviceKeyProvider(url: paths.data.appendingPathComponent("device-key")), vault: vault)
         paths.tightenPermissions()
         Snapshots.applyPendingRestore(data: paths.data)
         // Self-repair: a damaged store is replaced by its newest whole backup (SelfRepair.swift).
@@ -134,9 +139,9 @@ public final class Runtime: @unchecked Sendable {
         await search.setLearning(learning)
         // Lima no longer keeps usage statistics; earlier versions' counts go.
         try? await store.delete(collection: "settings", id: "usage")
-        let secrets = SecretStore.standard(data: paths.data)
+        let secrets = SecretStore.standard(data: paths.data, vault: vault)
         await moveSecrets(into: secrets, store: store)
-        return try await Runtime(paths: paths, store: store, notes: notes, search: search, learning: learning, secrets: secrets)
+        return try await Runtime(paths: paths, store: store, notes: notes, search: search, learning: learning, secrets: secrets, dataKeys: keyProvider)
     }
 
     /// Secrets earlier versions kept elsewhere move into the secrets store
@@ -153,8 +158,9 @@ public final class Runtime: @unchecked Sendable {
     }
 
     private init(paths: RuntimePaths, store: EncryptedStore, notes: NotesService, search: SearchService, learning: LearningEngine,
-                 secrets: SecretStore) async throws {
+                 secrets: SecretStore, dataKeys: KeyProvider) async throws {
         self.paths = paths
+        self.dataKeys = dataKeys
         self.learning = learning
         self.store = store
         self.notes = notes
