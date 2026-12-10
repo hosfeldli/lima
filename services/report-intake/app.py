@@ -34,11 +34,17 @@ Environment:
   POW_BITS        leading zero bits the proof needs (18, as Lima sends)
   RATE_LIMIT      reports per address per RATE_WINDOW seconds (5 per 600)
   PROXY_HOPS      proxies in front that append to X-Forwarded-For (Cloud Run: 0)
+
+Slow senders can't hold the service: an IPv6 sender counts by its /64 (one
+connection's worth of addresses), each sender may have two requests in
+flight, headers must arrive within HEADER_SECONDS and a body at least
+MIN_BYTES_PER_SECOND after a short grace, or the connection is dropped.
 """
 import collections
 import datetime
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import os
@@ -52,6 +58,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 MAX_BYTES = 2_000_000          # the gzipped body
 MAX_JSON_BYTES = 8_000_000     # the body once unzipped
 PROOF_SKEW = 600               # seconds a proof's time may be off
+HEADER_SECONDS = 10            # the request line and headers, and each read after
+BODY_GRACE_SECONDS = 5         # a body may start slowly...
+MIN_BYTES_PER_SECOND = 50_000  # ...then must keep at least this pace (2 MB: 45 s at most)
+MAX_IN_FLIGHT = 2              # requests one sender may have open at once
 ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 EMAIL = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 # Characters that could steer a terminal or reorder what a reader sees: C0 and
@@ -222,6 +232,69 @@ def validate(report):
 
 # MARK: Limits kept in memory
 
+def sender(address):
+    """Who is sending, for the limits: an IPv4 address, or an IPv6 address's
+    /64 (one subscriber's block, so rotating addresses within it doesn't
+    help). Anything else is taken as given."""
+    text = str(address or "").strip()
+    try:
+        ip = ipaddress.ip_address(text[1:-1] if text.startswith("[") and text.endswith("]") else text)
+    except ValueError:
+        return text
+    if ip.version == 6:
+        if ip.ipv4_mapped:
+            return str(ip.ipv4_mapped)
+        return str(ipaddress.IPv6Network((ip, 64), strict=False))
+    return str(ip)
+
+
+class InFlight:
+    """At most `limit` open requests per sender (salted hashes, kept only
+    while a request is open), so one sender's slow bodies can't take every
+    worker."""
+
+    def __init__(self, limit=MAX_IN_FLIGHT):
+        self.limit = limit
+        self.salt = secrets.token_bytes(16)
+        self.open = collections.Counter()
+        self.lock = threading.Lock()
+
+    def enter(self, address):
+        key = hashlib.sha256(self.salt + sender(address).encode()).digest()
+        with self.lock:
+            if self.open[key] >= self.limit:
+                return None
+            self.open[key] += 1
+            return key
+
+    def leave(self, key):
+        with self.lock:
+            self.open[key] -= 1
+            if self.open[key] <= 0:
+                del self.open[key]
+
+
+class TooSlow(Exception):
+    pass
+
+
+def read_body(rfile, length, clock=time.monotonic):
+    """`length` bytes, or TooSlow when they come slower than the minimum
+    pace (each read also times out after HEADER_SECONDS)."""
+    started = clock()
+    deadline = started + BODY_GRACE_SECONDS + length / MIN_BYTES_PER_SECOND
+    chunks, got = [], 0
+    while got < length:
+        if clock() > deadline:
+            raise TooSlow()
+        read = getattr(rfile, "read1", rfile.read)
+        chunk = read(min(65536, length - got))
+        if not chunk:
+            raise TooSlow()
+        chunks.append(chunk)
+        got += len(chunk)
+    return b"".join(chunks)
+
 class RateLimit:
     """At most `limit` reports per address per `window` seconds. Addresses
     are kept only as salted hashes (a new salt each start), and only while
@@ -235,7 +308,7 @@ class RateLimit:
 
     def allow(self, address, now=None):
         now = time.time() if now is None else now
-        key = hashlib.sha256(self.salt + address.encode()).digest()
+        key = hashlib.sha256(self.salt + sender(address).encode()).digest()
         with self.lock:
             for old in [k for k, times in self.hits.items() if times and now - times[-1] > self.window]:
                 del self.hits[old]
@@ -334,6 +407,7 @@ class Intake:
         self.store, self.bits, self.proxy_hops = store, bits, proxy_hops
         self.counts, self.stats_token = counts, stats_token
         self.rate = RateLimit(limit, window)
+        self.in_flight = InFlight()
         self.seen = Seen()
 
     def take(self, address, headers, body, now=None):
@@ -431,6 +505,9 @@ def handler_for(intake):
     class Handler(BaseHTTPRequestHandler):
         server_version = "lima-report-intake"
         sys_version = ""
+        # Each socket read (the request line, headers and every body read)
+        # gives up after this long; read_body also enforces a minimum pace.
+        timeout = HEADER_SECONDS
 
         def log_message(self, *_):
             pass  # no access log: it would hold addresses
@@ -441,8 +518,13 @@ def handler_for(intake):
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(data)
+            try:
+                self.end_headers()
+                self.wfile.write(data)
+            except OSError:
+                # The sender went away. Nothing is logged: the default
+                # error handler would print its address.
+                self.close_connection = True
 
         def do_GET(self):
             if self.path == "/health":
@@ -462,11 +544,22 @@ def handler_for(intake):
             if length < 0 or length > MAX_BYTES:
                 self.close_connection = True
                 return self.answer(413, {"error": "too large"})
-            body = self.rfile.read(length)
             address = intake.address(self.client_address[0], self.headers.get("X-Forwarded-For"))
-            take = intake.take_fix if self.path == "/v1/site-fixes" else intake.take
-            status, answer = take(address, self.headers, body)
-            self.answer(status, answer)
+            slot = intake.in_flight.enter(address)
+            if slot is None:
+                self.close_connection = True
+                return self.answer(429, {"error": "slow down"})
+            try:
+                try:
+                    body = read_body(self.rfile, length)
+                except (TooSlow, OSError):
+                    self.close_connection = True
+                    return self.answer(408, {"error": "too slow"})
+                take = intake.take_fix if self.path == "/v1/site-fixes" else intake.take
+                status, answer = take(address, self.headers, body)
+                self.answer(status, answer)
+            finally:
+                intake.in_flight.leave(slot)
 
     return Handler
 
