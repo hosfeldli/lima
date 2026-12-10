@@ -42,6 +42,17 @@ The MCP server (`lima-host mcp`) only translates JSON-RPC: `tools/list` reads `m
   relay claims it only after verifying that its parent is the bundle's engine, signed by the same
   certificate: the compiled `Contents/MacOS/lima`, or `Contents/MacOS/zen` in a repacked bundle that has one. Other claims fail with
   `not_authorized`. Debug builds accept any peer when `LIMA_TRUST_ANY_PEER=1`.
+- `shortcuts` (Apple Shortcuts actions and Spotlight results, `shortcuts.run` only) is granted only to Lima's helper app,
+  `Contents/MacOS/lima-helper.app`, signed like the daemon, which macOS starts for an App Intent or a Spotlight result.
+  Release builds have no `lima-host shortcut` command (it's in debug builds only), so a program on the Mac can't run
+  Lima's actions from a shell; a lima-host that isn't the helper is refused.
+- `host.launch { token, purpose }` → `{ ok }`: how a subcommand only the runtime starts proves it (`apply-update`,
+  purpose `update` or `rollback`; `clipboard-shortcut`, purpose `hotkeys`). The runtime writes a one-time token
+  (64 hex digits, one minute, one purpose) to the child's standard input, never argv or the environment; the child
+  also checks that its parent is a signed lima-host. A program the runtime runs for you (a stdio MCP server) passes the
+  parent check but has no token. Answered before origins are checked, and only for a signed lima-host peer.
+- `apply-update` installs only a newer `CFBundleVersion` than the installed app; only a `rollback` token (Settings'
+  Restore Previous Version, or E2's automatic rollback) puts back an earlier one.
 - `host.shutdown` requires the browser origin or a signature-verified lima-host peer (build replacement).
 - The socket directory must be owned by the user with mode 0700, or neither side uses it.
 - The runtime starts when a browser relay or MCP client connects and stops 10 seconds after its last socket connection closes (`LIMA_IDLE_EXIT_SECONDS` changes the pause, `LIMA_KEEP_DAEMON` keeps it running). A runtime nobody connects to stops after a minute. It starts no repeating timers: the daily backup is checked when a browser connects and when the Mac wakes. At start it removes the Lima 5 background launch agent (`dev.lima.runtime`).
@@ -54,16 +65,16 @@ All `security.lock.*` methods are browser-origin only. The browser (`LimaAppLock
 |---|---|---|
 | `security.lock.status` | — | `{ enabled, pinSet, pinLength, pinNeedsUpdate, locked, biometrics, wait, failures, attemptsBeforeWait }`. `pinLength`: digits in the PIN, or null for a pre-6.2 PIN not yet entered; `pinNeedsUpdate`: the PIN isn't 4 digits. `enabled`: Lima asks for the PIN when it opens; `pinSet`: a PIN exists (possibly only for Censor Mode) |
 | `security.lock.lock` | — | status. Locks when a PIN is set |
-| `security.lock.verify` | `{ pin }` | `{ ok, wait, attemptsBeforeWait, pinNeedsUpdate }`; unlocks on a match. `not_authorized` while a wait runs |
-| `security.lock.release` | — | status. The browser confirmed Touch ID or the Mac password (Lima's unlock card, or macOS's prompt in builds without it): unlocks and clears wrong tries |
+| `security.lock.verify` | `{ pin }` | `{ ok, wait, attemptsBeforeWait, pinNeedsUpdate }`, plus `resume` on a match, which unlocks. `not_authorized` while a wait runs |
+| `security.lock.release` | `{ grant }`, `{ deviceOwner: true }` or `{ resume }` | status, with `resume`. Unlocks on the runtime's own evidence, never the browser's word: a `grant` from `security.auth.present` (purpose `unlock`; the card has already unlocked, so the browser needn't call this), `deviceOwner` only where the card just answered `unavailable` for `unlock` (macOS's prompt stood in) or in a test profile with no stand-in, or `resume`, the token of the session a restarted runtime interrupted. Clears wrong tries (not with `resume`). Anything else is `not_authorized` |
 | `security.lock.setPIN` | `{ pin, current?, lockOnOpen? }` | status. Exactly 4 digits (`bad_request` "A PIN is 4 digits (0–9)." otherwise); `current` is required to change an existing PIN. `lockOnOpen: false` (Censor Mode's sheet) sets a PIN that doesn't lock Lima when it opens; omitted keeps the existing record's choice (new PINs lock) |
-| `security.lock.check` | `{ pin }` or `{ deviceOwner: true }` | `{ ok, wait, attemptsBeforeWait, pinNeedsUpdate }`. Checks the PIN without unlocking or locking anything (turning Censor Mode off); wrong tries count and wait like `verify`. `deviceOwner` (macOS confirmed it's you) clears wrong tries |
-| `security.lock.requireOnOpen` | `{ pin, on? }` or `{ deviceOwner: true, on? }` | status. Turns asking for an existing PIN when Lima opens on or off |
-| `security.lock.disable` | `{ pin }` or `{ deviceOwner: true }` | status. Deletes the PIN (both uses) |
+| `security.lock.check` | `{ pin }`, `{ grant }` or `{ deviceOwner: true }` | `{ ok, wait, attemptsBeforeWait, pinNeedsUpdate }`. Checks the PIN without unlocking or locking anything (turning Censor Mode off); wrong tries count and wait like `verify`. A `settings` or `censor` grant (or `deviceOwner`, under the same rule as `release`) clears wrong tries |
+| `security.lock.requireOnOpen` | `{ pin, on? }`, `{ grant, on? }` or `{ deviceOwner: true, on? }` | status, with `resume`. Turns asking for an existing PIN when Lima opens on or off. `grant`: purpose `settings` |
+| `security.lock.disable` | `{ pin }`, `{ grant }` or `{ deviceOwner: true }` | status. Deletes the PIN (both uses). `grant`: purpose `settings` |
 | `security.censor.status` | — | `{ ok, on, known }`. Whether Censor Mode is on, from the encrypted store; the browser's `lima.censor.on` pref is only a locked mirror reconciled to this at launch, on reconnect and whenever the pref changes. `known: false`: nothing saved yet, so the browser saves its pref's value once |
-| `security.censor.set` | `{ on: true }`, or `{ on: false, pin }` / `{ on: false, deviceOwner: true }` | `{ ok, on, known }`, plus `wait`, `attemptsBeforeWait`, `pinNeedsUpdate` after a PIN try. On needs nothing; off needs the right PIN (wrong tries count and wait like `verify`, `ok: false` and still on) or the browser's Touch ID / Mac password check, the only way when no PIN is set (`not_authorized` for a PIN then) |
+| `security.censor.set` | `{ on: true }`, or `{ on: false, pin }` / `{ on: false, grant }` / `{ on: false, deviceOwner: true }` (purpose `censor`, same rule as `release`) | `{ ok, on, known }`, plus `wait`, `attemptsBeforeWait`, `pinNeedsUpdate` after a PIN try. On needs nothing; off needs the right PIN (wrong tries count and wait like `verify`, `ok: false` and still on) or the browser's Touch ID / Mac password check, the only way when no PIN is set (`not_authorized` for a PIN then) |
 
-The runtime starts locked when a PIN is set and locks again when its last browser connection closes. While it's locked, `mcp.tool` fails with `not_authorized` ("Lima is locked…"), so connected apps wait.
+The runtime starts locked when a PIN is set and locks again when its last browser connection closes. Each unlocked session has a `resume` token (returned by `verify`, `release`, `setPIN`, `requireOnOpen` and an `unlock` card); only its SHA-256 is kept, in `settings/security.lockResume`, and it's deleted when Lima locks (`security.lock.lock`) or its last window closes. A runtime that restarts while you're using Lima starts locked, and the browser sends `release { resume }` to put it back without asking you again. While it's locked, `mcp.tool` fails with `not_authorized` ("Lima is locked…"), so connected apps wait.
 
 ### Lima's unlock card
 
@@ -71,7 +82,7 @@ Touch ID and the Mac's password are asked in Lima's own card, drawn by Lima's he
 
 | Method | Params | Result |
 |---|---|---|
-| `security.auth.present` | `{ purpose: "unlock" \| "censor" \| "settings", allowPIN?, detail?, frame?: { x, y, width, height }, pid? }` | `{ result: "authenticated" \| "pin" \| "cancelled" \| "unavailable", method?: "touchid" \| "password", message? }`. Shows the card (one at a time; a second ask is `cancelled`) and waits up to two minutes (the browser allows 130 s). `frame` is the window in Gecko's screen points (top-left origin); `pid` the browser process to give the keyboard back to. `authenticated` clears wrong-PIN waits, and for `unlock` unlocks the runtime too. `pin`: you chose Use PIN (`allowPIN`). `unavailable`: no helper app in this build; the browser then uses macOS's prompt. `note` and `vault` purposes are refused (`bad_request`): they open keys through their own methods. Test profiles (`LIMA_KEY_FILE`) never show a card: `<data>/unlock-card-standin` answers, and the request is written to `unlock-card-standin.request.json` |
+| `security.auth.present` | `{ purpose: "unlock" \| "censor" \| "settings", allowPIN?, detail?, frame?: { x, y, width, height }, pid? }` | `{ result: "authenticated" \| "pin" \| "cancelled" \| "unavailable", method?: "touchid" \| "password", message?, grant?, resume? }`. `authenticated` carries `grant`, a one-time token (two minutes) for this purpose that `security.lock.release`, `check`, `requireOnOpen`, `disable` and `security.censor.set` take instead of the browser's word, and for `unlock` the session's `resume` token. `unavailable` lets `deviceOwner: true` stand in once for this purpose, within two minutes. Shows the card (one at a time; a second ask is `cancelled`) and waits up to two minutes (the browser allows 130 s). `frame` is the window in Gecko's screen points (top-left origin); `pid` the browser process to give the keyboard back to. `authenticated` clears wrong-PIN waits, and for `unlock` unlocks the runtime too. `pin`: you chose Use PIN (`allowPIN`). `unavailable`: no helper app in this build; the browser then uses macOS's prompt. `note` and `vault` purposes are refused (`bad_request`): they open keys through their own methods. Test profiles (`LIMA_KEY_FILE`) never show a card: `<data>/unlock-card-standin` answers, and the request is written to `unlock-card-standin.request.json` |
 
 ### The vault
 

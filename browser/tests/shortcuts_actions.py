@@ -2,12 +2,18 @@
 """Apple Shortcuts actions run through Lima's helper like a Shortcut would.
 
 Checks the packaged helper carries the App Intents metadata Shortcuts reads
-(ten actions, Lima's name and icon), then runs each action through
-`lima-helper.app/.../lima-host shortcut`, the same code path the App Intents
-use (runtime origin `shortcuts`), against a running Lima: open an address,
-list and open a folder, save a note, find it, add to it and open it, save the page, Clean Up,
-Clear All and run an automation. Running a real Shortcut needs a person
-(Shortcuts.app has to import it); see docs/roadmap/roadmap-status.md.
+(ten actions, Lima's name and icon), then runs each action through the
+runtime's `shortcuts.run`, the method the App Intents call, against a running
+Lima: open an address, list and open a folder, save a note, find it, add to
+it and open it, save the page, Clean Up, Clear All and run an automation.
+
+The runtime gives the `shortcuts` origin only to Lima's helper app as macOS
+starts it, and release builds have no `lima-host shortcut` command, so a
+program on this Mac can't run Lima's actions (read notes, run automations,
+Clear All) from a shell: the check runs that command against the helper and
+lima-host and expects both refused, with no note saved. Running a real
+Shortcut needs a person (Shortcuts.app has to import it); see
+docs/roadmap/roadmap-status.md.
 
     python3 browser/tests/shortcuts_actions.py build/Lima.app
 """
@@ -38,6 +44,30 @@ const done = arguments[arguments.length - 1];
   return { folder: folder.label };
 })().then(done, error => done({ error: `${error}\n${error.stack}` }));
 """
+
+RUN = r"""
+const [params, done] = arguments;
+(async () => {
+  const { LimaBridge } = ChromeUtils.importESModule("resource://lima/LimaBridge.sys.mjs");
+  return { result: await LimaBridge.request("shortcuts.run", params) };
+})().then(done, error => done({ error: String(error?.message ?? error) }));
+"""
+
+
+def reply(action, result):
+    """The runtime's answer as the helper turns it into Shortcuts output (ShortcutsHost.reply)."""
+    if action == "folders":
+        return "\n".join(result.get("message") or [])
+    if action == "automations":
+        return "\n".join(result.get("names") or [])
+    if action == "searchNotes":
+        notes = result.get("notes") or []
+        return "\n".join(f"# {note.get('title', '')}\n\n{note.get('text', '')}" for note in notes) or result.get("message", "")
+    if action == "notes":
+        notes = [note for note in result.get("notes") or [] if note.get("id")]
+        return "\n".join(f"{note['id']}\t{note.get('title') or 'Untitled'}" for note in notes) or result.get("message", "")
+    return result.get("message") or "Done"
+
 
 STATE = r"""
 const done = arguments[arguments.length - 1];
@@ -78,9 +108,17 @@ def main(app):
                 raise RuntimeError(setup["error"])
 
             def shortcut(action, values=None):
-                command = [helper / "Contents/MacOS/lima-host", "shortcut", action] + ([json.dumps(values)] if values else [])
-                done = subprocess.run(command, env=lima.environment, capture_output=True, text=True, timeout=60)
-                return done.returncode, (done.stdout or done.stderr).strip()
+                answer = lima.run_args(RUN, {"action": action, **(values or {})})
+                if "error" in answer:
+                    return 1, answer["error"]
+                return 0, reply(action, answer["result"]).strip()
+
+            # From a shell, neither the helper nor lima-host runs an action.
+            shell = {}
+            for name, executable in (("helper", helper / "Contents/MacOS/lima-host"), ("lima-host", app / "Contents/MacOS/lima-host")):
+                done = subprocess.run([executable, "shortcut", "newNote", json.dumps({"title": "From a shell", "text": "x"})],
+                                      env=lima.environment, capture_output=True, text=True, timeout=60)
+                shell[name] = (done.returncode, (done.stdout + done.stderr).strip())
 
             results = {}
             results["openURL"] = shortcut("openURL", {"url": "https://example.com/from-shortcut"})
@@ -105,7 +143,7 @@ def main(app):
             refused = subprocess.run([app / "Contents/MacOS/lima-host", "call", "shortcuts.run", '{"action":"newNote","text":"x"}'],
                                      env=lima.environment, capture_output=True, text=True, timeout=60)
 
-            print(json.dumps({"results": results, "state": state, "after": after}, indent=1))
+            print(json.dumps({"results": results, "shell": shell, "state": state, "after": after}, indent=1))
             if results["openURL"][0] or "https://example.com/from-shortcut" not in state["urls"]:
                 problems.append(f"openURL: {results['openURL']}")
             if results["folders"][0] or "Reading Pile" not in results["folders"][1]:
@@ -133,12 +171,18 @@ def main(app):
                 problems.append("an unknown action should fail")
             if refused.returncode == 0:
                 problems.append("a connected app (mcp origin) must not run Shortcuts actions")
+            for name, (code, said) in shell.items():
+                if code == 0 or "development builds" not in said:
+                    problems.append(f"`{name} shortcut` from a shell should be refused: {code} {said}")
+            if "From a shell" in shortcut("notes", {"query": "From a shell"})[1]:
+                problems.append("a shell's `lima-host shortcut newNote` saved a note")
         finally:
             if getattr(lima, "process", None) is not None:
                 lima.shut_down()
     if problems:
         raise RuntimeError("\n".join(problems))
-    print("Shortcuts: the helper carries 10 actions with Lima's name and icon, and each ran in Lima through the shortcuts origin.")
+    print("Shortcuts: the helper carries 10 actions with Lima's name and icon, each ran in Lima through shortcuts.run, "
+          "and `lima-host shortcut` from a shell was refused.")
 
 
 if __name__ == "__main__":

@@ -360,7 +360,8 @@ public final class ClipboardShortcut: NSObject {
     }
 
     public static func run() -> Never {
-        guard CodeTrust.parentIsLimaHost() else {
+        // Started by the runtime itself, not by another child of it.
+        guard LaunchTokens.verifyLaunch(.hotkeys) else {
             FileHandle.standardError.write(Data("lima-host clipboard-shortcut is started by the Lima runtime.\n".utf8))
             exit(64)
         }
@@ -451,10 +452,9 @@ actor ClipboardShortcutProcess {
         // From the background-only helper bundle: no Dock icon.
         process.executableURL = URL(fileURLWithPath: CodeTrust.helperExecutable ?? CodeTrust.selfExecutable)
         process.arguments = arguments
-        process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
-        try? process.run()
+        try? LaunchTokens.shared.run(process, purpose: .hotkeys)
         task = process
     }
 }

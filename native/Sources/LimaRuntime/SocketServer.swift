@@ -156,6 +156,13 @@ public final class ClientConnection: @unchecked Sendable, Hashable {
         return CodeTrust.isLimaHost(code)
     }
 
+    /// The peer is Lima's helper app from this installation: the only
+    /// process that may run Apple Shortcuts actions.
+    var peerIsLimaHelper: Bool {
+        guard let peerAuditToken, let code = CodeTrust.code(auditToken: peerAuditToken) else { return CodeTrust.developmentOverride }
+        return CodeTrust.isLimaHelper(code)
+    }
+
     public func send(_ payload: Data) {
         let frame = BridgeFrame.encode(payload)
         writeLock.lock()

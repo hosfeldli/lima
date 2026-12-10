@@ -29,7 +29,15 @@ case "unlock-card-preview":
 case "color-pick":
     ColorPicker.run()
 case "shortcut":
+    // Development builds only: the runtime gives the shortcuts origin to
+    // Lima's helper app alone, as macOS starts it for a Shortcut. A release
+    // build has no command line that runs Shortcuts actions.
+    #if DEBUG
     await ShortcutsHost.runCommand(Array(arguments.dropFirst()))
+    #else
+    FileHandle.standardError.write(Data("lima-host shortcut is only in development builds. Run Lima's actions from the Shortcuts app.\n".utf8))
+    exit(64)
+    #endif
 case "spotlight":
     // The runtime's changes to the notes you show in Spotlight.
     await SpotlightHost.runCommand()
