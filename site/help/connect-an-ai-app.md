@@ -55,6 +55,9 @@ An app that calls Lima many times in a few seconds is slowed down and told when 
 ## Canvases and research boards
 A connected app can build a whole canvas in your Notebook: frames, sticky notes, shapes, text, images, research cards and arrows between them, in Lima's colours. It can lay them out, restack, edit and delete them, and read the board back. Each change is one step you can undo, in the canvas or under **Activity**. Everything an app does to a canvas you can do by hand too, with the same result: see [Canvases](notebook.html#canvases).
 
+## Notes, in full
+Everything you can make in a note an app can read and make too, and the other way round. Notes are Markdown with Lima's additions written as text: to-dos with due dates (`- [ ] Send the deck 📅 2026-12-12`), block ids (`^ab12cd`) and live embeds (`![[Note title#^ab12cd]]`), math in TeX (`$x^2$`, `$$ … $$`), mentions of tabs, folders and notes, columns, and typed tables with a list, board or calendar view. So an app sees them in the note's text, and with **structure** it gets them read out: headings, block ids, tasks, tables with their columns and view, math, embeds and mentions. Apps can add them as typed blocks instead of writing the syntax, start a note from a template with answers to its questions, list your to-dos by due date, see which notes link to a note, compare an earlier version with now and put back one paragraph of it. As with everything else, apps only read and change notes; they can't open tabs, send reminders or change your Mac.
+
 ## Older connections to MCP servers
 Lima no longer adds connections to other MCP servers. Connections you made in earlier versions keep working: their tools stay in Lima Search and in Automations. Settings → Integrations → Advanced → **Older connections to other MCP servers** lists them, each with **Diagnose** and **Remove**, and **Sign In…** for a server on the web.
 

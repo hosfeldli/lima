@@ -237,6 +237,9 @@ export const LimaSidebarOrganize = {
       event.dataTransfer.dropEffect = "move";
     };
     win.addEventListener("dragover", event => {
+      // Icons react to what's held over them (LimaIconMotion), even when
+      // this claims the drop and nothing after it sees the event.
+      try { win.limaIconDragOver?.(event); } catch (error) { Cu.reportError(error); }
       const sources = draggedTabs(win, event);
       const folder = sources.length && event.target.closest?.(FOLDER_ROW)?.parentElement;
       holdToExpand(folder?.isZenFolder ? folder : null);

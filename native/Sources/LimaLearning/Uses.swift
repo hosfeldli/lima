@@ -32,9 +32,15 @@ extension LearningEngine {
     /// tabs Lima is confident about. Others are left to the rules.
     public func placements(_ tabs: [(id: String, url: String, title: String)], folders: [String: String]) -> [String: Placement] {
         guard enabled, !folders.isEmpty else { return [:] }
+        // Placements learned on another Mac name their folder ("@Name"):
+        // they count for this Mac's folder of that name (RecordSync.swift).
+        var byName: [String: String] = [:]
+        for (id, name) in folders where !name.isEmpty { byName["@" + name.lowercased()] = byName["@" + name.lowercased()] ?? id }
         var out: [String: Placement] = [:]
         for tab in tabs {
-            if let placement = predict(.placement, Features.tab(url: tab.url, title: tab.title), allowed: Set(folders.keys)) { out[tab.id] = placement }
+            guard var placement = predict(.placement, Features.tab(url: tab.url, title: tab.title), allowed: Set(folders.keys).union(byName.keys)) else { continue }
+            if let id = byName[placement.label] { placement.label = id }
+            out[tab.id] = placement
         }
         return out
     }

@@ -135,6 +135,9 @@ public struct FileKeyProvider: KeyProvider {
 public enum PrivateFile {
     /// The file's contents, or nil only when it doesn't exist.
     public static func readIfPresent(_ url: URL) throws -> Data? {
+        // A write a kill cut short is finished or rolled back before reading.
+        let journal = JournaledFile.journal(for: url)
+        if FileManager.default.fileExists(atPath: journal.path) { JournaledFile.recover(journal: journal) }
         do {
             return try Data(contentsOf: url)
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
@@ -144,23 +147,14 @@ public enum PrivateFile {
         }
     }
 
+    /// Written through `JournaledFile`: an intent, the bytes to a temporary
+    /// file, fsync, rename, so a kill mid-write leaves the old file or the
+    /// new one, never part of either.
     public static func write(_ data: Data, to url: URL) throws {
         let folder = url.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         chmod(folder.path, 0o700)
-        let temporary = folder.appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString).tmp")
-        let fd = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { throw CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: temporary.path]) }
-        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        do {
-            try handle.write(contentsOf: data)
-            try handle.synchronize()
-            try handle.close()
-            guard rename(temporary.path, url.path) == 0 else { throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: url.path]) }
-        } catch {
-            unlink(temporary.path)
-            throw error
-        }
+        try JournaledFile.write(data, to: url, permissions: 0o600)
     }
 }
 

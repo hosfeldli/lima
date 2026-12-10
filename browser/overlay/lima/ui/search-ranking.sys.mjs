@@ -128,7 +128,9 @@ export function openTabMatch(query, tabs) {
       else if (title && String(tab.title ?? "").toLowerCase().startsWith(q)) by = "title";
     }
     if (!by) continue;
-    if (!best || rank[by] > rank[best.by] || (rank[by] === rank[best.by] && (tab.lastUsed ?? 0) > (best.tab.lastUsed ?? 0))) best = { tab, by };
+    // A tie goes to the tab in your container, then the most recent.
+    const better = () => (tab.inCurrentContainer ? 1 : 0) - (best.tab.inCurrentContainer ? 1 : 0) || (tab.lastUsed ?? 0) - (best.tab.lastUsed ?? 0);
+    if (!best || rank[by] > rank[best.by] || (rank[by] === rank[best.by] && better() > 0)) best = { tab, by };
   }
   return best;
 }
@@ -275,6 +277,8 @@ function scoreWithMatch(relevance, item, now) {
   let score = relevance + (KIND_BONUS[item.kind] ?? 0);
   score += item.learned ?? 0;
   if (item.inCurrentWorkspace) score += 8;
+  // From a container tab, its container's tabs rank first.
+  if (item.inCurrentContainer) score += 6;
   if (item.lastUsed) score += Math.max(0, 10 - ((now - item.lastUsed) / DAY) * 2);
   if (item.frecency) score += Math.min(12, Math.log10(item.frecency + 1) * 3);
   if (Number.isFinite(item.score) && item.score >= 1000) score += 30;
@@ -296,7 +300,9 @@ export function dedupe(items) {
       continue;
     }
     const sources = [...new Set([...existing.sources, item.kind])];
-    const winner = (KIND_RANK[item.kind] ?? 0) > (KIND_RANK[existing.kind] ?? 0) ? item : existing;
+    const [rankNew, rankOld] = [KIND_RANK[item.kind] ?? 0, KIND_RANK[existing.kind] ?? 0];
+    // The same page open in two containers: the one in yours is the row.
+    const winner = rankNew > rankOld || (rankNew === rankOld && item.inCurrentContainer && !existing.inCurrentContainer) ? item : existing;
     const note = sources.includes("note") && (item.kind === "note" ? item : existing);
     const highlights = note?.highlights;
     const subtitle = highlights?.length ? note.subtitle : winner.subtitle;

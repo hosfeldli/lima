@@ -103,6 +103,11 @@ case "seed-legacy-fixture":
         FileHandle.standardError.write(Data("seed-legacy-fixture: \(error)\n".utf8))
         exit(1)
     }
+case "journal-torture":
+    // Tests only (JournaledFileKillTests): lima-host journal-torture <file> replace|append
+    // writes generation after generation until it's killed.
+    guard arguments.count == 3 else { print("usage: lima-host journal-torture <file> replace|append"); exit(64) }
+    JournalTorture.run(file: URL(fileURLWithPath: arguments[1]), append: arguments[2] == "append")
 case "--version":
     print("lima-host \(limaRuntimeVersion) (bridge protocol v\(limaBridgeProtocolVersion))")
 default:

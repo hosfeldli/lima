@@ -31,6 +31,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   haptic: "resource://lima/LimaHaptics.sys.mjs",
   matchingRules: "resource://lima/LimaFolderRules.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  ContextualIdentityService: "moz-src:///toolkit/components/contextualidentity/ContextualIdentityService.sys.mjs",
   LimaLearning: "resource://lima/LimaLearning.sys.mjs",
   LimaOps: "resource://lima/LimaOps.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
@@ -85,6 +86,13 @@ function spaceOf(win, tab) {
   return { id, name };
 }
 
+/** A container id that still has its identity, or 0. */
+function liveContainer(id) {
+  const number = Number(id) || 0;
+  if (!number) return 0;
+  try { return lazy.ContextualIdentityService.getPublicIdentityFromId(number) ? number : 0; } catch { return 0; }
+}
+
 function entryFor(win, tab, reason, groupId = null) {
   const url = lazy.tabURL(tab) ?? "";
   if (!/^https?:/.test(url)) return null;
@@ -93,6 +101,8 @@ function entryFor(win, tab, reason, groupId = null) {
   const image = typeof tab.image === "string" && tab.image.startsWith("data:image/") && tab.image.length < 8000 ? tab.image : null;
   return { id: uuid(), url, title: tab.label || url, icon: image, at: Date.now(), space: space.id, spaceName: space.name,
     folder: folder?.label ?? null, folderId: folder?.id ?? null,
+    // Its container, so it comes back in it (LimaContainers).
+    ...Number(tab.getAttribute("usercontextid")) > 0 ? { userContextId: Number(tab.getAttribute("usercontextid")) } : {},
     reason, groupId };
 }
 
@@ -647,9 +657,10 @@ export const LimaBrowsingRewind = {
         try { tab = lazy.SessionStore.undoCloseTab(win, index); closed.splice(index, 1); } catch { tab = null; }
       }
       const folder = entry.folderId && win.document.getElementById(entry.folderId);
-      // A page from a container's folder comes back in that container.
+      // A page comes back in the container it was in (if that container is
+      // still there), or in its folder's container.
       tab ??= win.gBrowser.addTab(entry.url, { triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({}), inBackground: true,
-        userContextId: folder?.isZenFolder ? Number(folder.closest("zen-folder[lima-container]")?.getAttribute("lima-container")) || 0 : 0 });
+        userContextId: liveContainer(entry.userContextId) || (folder?.isZenFolder ? Number(folder.closest("zen-folder[lima-container]")?.getAttribute("lima-container")) || 0 : 0) });
       LimaZen.moveTabToSpace(win, tab, LimaZen.activeSpaceId(win));
       if (folder?.isZenFolder) { try { lazy.preserveFolderDisclosure(folder, () => folder.addTabs([tab])); } catch {} }
       else if (remakeFolders && entry.folder) homeless.set(entry.folder, [...homeless.get(entry.folder) ?? [], tab]);

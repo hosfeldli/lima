@@ -182,6 +182,8 @@ export const LimaStartup = {
         messageManagerGroups: ["browsers"],
         safeForUntrustedWebProcess: true,
       });
+      // Find (⌘F): Lima's find pill asks each frame (LimaFind).
+      ChromeUtils.importESModule("resource://lima/LimaFind.sys.mjs").LimaFind.register();
       ChromeUtils.registerWindowActor("Lima", {
         parent: { esModuleURI: "resource://lima/actors/LimaParent.sys.mjs" },
         child: {
@@ -215,7 +217,7 @@ export const LimaStartup = {
     step("styles", () => {
       const sss = Cc["@mozilla.org/content/style-sheet-service;1"].getService(Ci.nsIStyleSheetService);
       // lima.css first; each sidebar feature keeps its rules in its own sheet.
-      for (const name of ["lima", "sidebar-layouts", "sidebar-organize", "sidebar-appearance", "sidebar-cleanup", "mini"]) {
+      for (const name of ["lima", "sidebar-layouts", "sidebar-organize", "sidebar-appearance", "sidebar-cleanup", "mini", "polish"]) {
         const uri = Services.io.newURI(`resource://lima/${name}.css`);
         if (!sss.sheetRegistered(uri, sss.AUTHOR_SHEET)) sss.loadAndRegisterSheet(uri, sss.AUTHOR_SHEET);
       }
@@ -294,6 +296,10 @@ export const LimaStartup = {
       // Steps that failed this launch; one failing launch after launch is switched off.
       try { lazy.LimaBoundary.noteLaunch([...LimaStartup.failedSteps]); } catch (error) { log(`boundaries: ${error}`); }
       step("urlbar", () => log(`urlbar provider ${lazy.LimaUrlbar.register() ? "registered" : "not registered"}`));
+      // Self-repair of the session file, cleanup while idle, sync between Macs (round 8, S8).
+      step("session repair", () => ChromeUtils.importESModule("resource://lima/LimaSessionRepair.sys.mjs").LimaSessionRepair.start(win));
+      step("automatic cleanup", () => ChromeUtils.importESModule("resource://lima/LimaAutoCleanup.sys.mjs").LimaAutoCleanup.start());
+      step("sync", () => ChromeUtils.importESModule("resource://lima/LimaSync.sys.mjs").LimaSync.start(win));
       // Ad blocking is on by default: the add-on Lima ships, installed from
       // inside Lima.app (no download), or kept off if you turned it off.
       // Once the window has painted and the main thread is idle: on a new

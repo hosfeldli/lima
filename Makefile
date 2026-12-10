@@ -72,6 +72,7 @@ ui-test: browser
 	python3 browser/tests/mcp_server.py build/Lima.app
 	python3 browser/tests/command_palette.py build/Lima.app
 	python3 browser/tests/notebook_capture.py build/Lima.app
+	python3 browser/tests/notes_share.py build/Lima.app
 	python3 browser/tests/notebook_round4.py build/Lima.app
 	python3 browser/tests/music_notes.py build/Lima.app
 	python3 browser/tests/music_listen.py build/Lima.app
@@ -95,9 +96,13 @@ ui-test: browser
 	python3 browser/tests/location_access.py build/Lima.app
 	python3 browser/tests/forget_on_close.py build/Lima.app
 	python3 browser/tests/containers.py build/Lima.app
+	python3 browser/tests/containers_rules.py build/Lima.app
 	python3 browser/tests/vault_container.py build/Lima.app
 	python3 browser/tests/hang_watchdog.py build/Lima.app
 	python3 browser/tests/report_issue.py build/Lima.app
+	python3 browser/tests/sync_everything.py build/Lima.app
+	python3 browser/tests/self_repair.py build/Lima.app
+	python3 browser/tests/auto_cleanup.py build/Lima.app
 	python3 -m unittest services/report-intake/test_app.py
 	python3 browser/tests/recipe_import.py build/Lima.app
 	python3 browser/tests/keyboard_focus.py build/Lima.app
@@ -118,6 +123,10 @@ ui-test: browser
 	python3 browser/tests/action_replay.py build/Lima.app
 	python3 browser/tests/reliability_features.py build/Lima.app
 	python3 -m unittest services/symbolicate/test_symbolicate.py browser/scripts/release/test_release_tools.py
+	python3 browser/tests/downloads_visual.py build/Lima.app
+	python3 browser/tests/polish_details.py build/Lima.app
+	python3 browser/tests/notes_blocks.py build/Lima.app
+	python3 browser/tests/find_pill.py build/Lima.app
 
 # Mini Lima over a real full-screen app (needs a window server, not headless).
 mini-fullscreen: browser

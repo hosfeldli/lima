@@ -47,6 +47,7 @@ public actor EncryptedStore {
         chmod(path, 0o600)
         try Self.exec(handle, """
             PRAGMA journal_mode=WAL;
+            PRAGMA synchronous=FULL;
             PRAGMA secure_delete=ON;
             CREATE TABLE IF NOT EXISTS records (
                 collection TEXT NOT NULL,
@@ -61,7 +62,14 @@ public actor EncryptedStore {
             CREATE INDEX IF NOT EXISTS attachments_address ON attachments (address);
             """)
         try FileManager.default.createDirectory(at: blobDirectory.appendingPathComponent(Self.casFolder, isDirectory: true), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        // Attachment and sealed-file writes a kill cut short: finished or
+        // rolled back before anything reads them (SQLite recovers its own WAL).
+        recovered = JournaledFile.recover(folder: blobDirectory)
+        recovered.add(JournaledFile.recover(folder: blobDirectory.appendingPathComponent(Self.casFolder, isDirectory: true)))
     }
+
+    /// What recovery found when the store opened (Diagnostics).
+    public private(set) var recovered = JournaledFile.Recovery()
 
     deinit { sqlite3_close_v2(db) }
 

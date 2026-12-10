@@ -12,8 +12,10 @@ import { UTILITY_SHORTCUTS, utilityLayout } from "./sidebar-appearance.sys.mjs";
 import { deviceFailure } from "./device-check.sys.mjs";
 import { openReportIssue, reportIssueButton } from "./report-issue.js";
 import { reliabilityFlagSettings, reliabilitySnapshotSettings } from "./reliability.js";
+import { storageCleanupSettings, syncSettings } from "./sync-settings.js";
 import { bar, bridge, call, el, errorText, icon, limaMark, markdown, onEvent, prefs, relativeTime, setPage, viewTransition } from "./lib.js";
 import { notesSettings } from "./notes.js";
+import { containerSettings, containerStorage } from "./containers-settings.js";
 import { resultView } from "./components.js";
 import { sidebarFeatureCards } from "./sidebar-settings.js";
 import { browserSettingCards } from "./browser-settings-view.js";
@@ -138,6 +140,7 @@ export async function renderIntegrations(app, section) {
       card("Search", ...searchSettings()),
       card("Website shortcuts", siteShortcutSettings()),
       card("Links from other apps", miniSettings()),
+      card("Containers", containerSettings()),
       card("Passwords", passwordSettings()),
       advanced("Advanced", card("Address field", browsingToggle("zenAddressBar", "Use Zen's address field for ⌘T and ⌘L instead of Lima Search", false)),
         card("Links", browsingToggle("glanceShiftClick", "Shift-click opens links in Glance", true),
@@ -185,12 +188,13 @@ export async function renderIntegrations(app, section) {
       advanced("Advanced", card("Sites storing data", siteDataSettings()), card("Blocked sites", blockedSiteSettings()),
         card("Browsing Rewind", rewindPictureSettings())),
     ],
+    sync: () => [card("Sync between your Macs", ...syncSettings())],
     data: () => {
       drawStorage().catch(error => fail(storage, error));
       return [card("Import", el("p", { class: "muted", text: "Bring your bookmarks from Safari, Chrome, Arc, Firefox and other browsers." }),
         link("Import Bookmarks…", "about:lima?view=import")),
       card("Notebook sync", notebookSyncSettings()),
-      card("Backups & export", backupSettings()), card("Before updates", reliabilitySnapshotSettings()), card("Delete data", dataDeletionSettings()), card("Encrypted storage", storage,
+      card("Backups & export", backupSettings()), card("Before updates", reliabilitySnapshotSettings()), card("Storage cleanup", ...storageCleanupSettings()), card("Delete data", dataDeletionSettings()), containerStorage(card), card("Encrypted storage", storage,
         policyLinks([["Data Retention", "retention"], ["Security Policy", "security"], ["Incident Response", "incident-response"]]))];
     },
     about: () => [
@@ -216,7 +220,7 @@ export async function renderIntegrations(app, section) {
   const empty = el("p", { class: "muted", hidden: true, text: "No settings match your search." });
   // Each pane links to its help page on the website instead of a panel of its own.
   const HELP = { general: "getting-started", appearance: "tabs-and-folders", browsing: "getting-started", organization: "clear-all-and-cleanup",
-    notes: "notebook", shortcuts: "command-palette", integrations: "automations", privacy: "privacy", data: "privacy", about: "camera-and-microphone" };
+    notes: "notebook", shortcuts: "command-palette", integrations: "automations", privacy: "privacy", sync: "sync", data: "data", about: "camera-and-microphone" };
   // Each group's Firefox and Zen settings (browser-settings.sys.mjs): a card
   // with the same title takes them in, the rest go before Advanced, and the
   // power-user ones inside it.

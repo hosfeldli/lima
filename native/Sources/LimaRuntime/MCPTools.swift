@@ -353,7 +353,10 @@ enum MCPTools {
                 guard let items = value.arrayValue else { return "argument '\(name)' must be a list" }
                 let maximum = schema["maxItems"]?.doubleValue.map { Int($0) } ?? 200
                 if items.count > maximum { return "argument '\(name)' has more than \(maximum) items" }
-                if !objects {
+                if schema["items"]?["type"]?.stringValue == "array" {
+                    // A table's rows: lists of strings.
+                    guard items.allSatisfy({ $0.arrayValue?.allSatisfy { $0.stringValue != nil } == true }) else { return "argument '\(name)' must be a list of lists of strings" }
+                } else if !objects {
                     guard items.allSatisfy({ $0.stringValue != nil }) else { return "argument '\(name)' must be a list of strings" }
                 } else if let itemSchema = schema["items"] {
                     // Each item is checked like a tool's arguments, one level down.

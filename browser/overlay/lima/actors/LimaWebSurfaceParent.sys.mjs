@@ -14,7 +14,9 @@ export class LimaWebSurfaceParent extends JSWindowActorParent {
     if (!browser) return null;
     const { r, g, b } = data?.color ?? {};
     const color = [r, g, b].every(channel) ? { r, g, b, a: 1 } : null;
-    lazy.LimaWebSurface.report(browser, color, String(data?.source ?? ""), data?.live === true);
+    const offset = value => (Number.isFinite(value) ? Math.max(0, value) : 0);
+    const scroll = { x: offset(data?.scroll?.x), y: offset(data?.scroll?.y) };
+    lazy.LimaWebSurface.report(browser, color, String(data?.source ?? ""), data?.live === true, scroll);
     return null;
   }
 }

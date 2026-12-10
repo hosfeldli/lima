@@ -37,6 +37,15 @@ When a tab, Spotify or Music plays, a small player sits above the utility bar, a
 
 Lima adds a few more: ⌘Space opens Lima Search from any app, ⇧⌘V pastes as plain text, ⇧⌘2 scans text on screen (see [Lima Search](/help/command-palette)) and ⌘J shows your downloads in the sidebar. Every other shortcut is the one you know from Safari, Chrome or Firefox, except that no shortcut opens Firefox's bookmark or Library windows: ⌘D, ⌘B, ⇧⌘B, ⇧⌘O, ⌘Y and ⇧⌘H do nothing in Lima. Bookmark a page from the Bookmarks menu or Lima Search (**Bookmark This Page**), and find bookmarks and history by typing in Lima Search. You can change shortcuts in Settings → Shortcuts.
 
+## Find on a page
+Press ⌘F (or `/` outside a text field) and a small find pill appears at the top right of the page, with a live count such as **3 of 41**. Type to refine; Return or ⌘G goes to the next match and ⇧Return or ⇧⌘G to the previous one, going round at the ends. Every match is softly highlighted and the current one strongly, marks beside the scrollbar show where matches are on the page (the current one in lime), and the page scrolls smoothly from one to the next (at once with Reduce Motion on). Press Esc to close it: the page stays where it is, with the match selected, and ⌘G carries on from there. ⌘E uses the selected text for the next find.
+
+The four switches in the pill are **Aa** (match case), **W** (whole words), **.\*** (a regular expression) and **é** (match accents; off, "resume" also finds "résumé"). Lima remembers them for each site you change them on, except in private windows, and forgets them when you clear your history.
+
+The list button shows every match with the words around it; click one to go there. **Save Matches to Notebook** makes a note of the sentences that match, each with a link that opens the page at that sentence.
+
+**⌥⌘F** finds in all your open tabs instead (or press the tab button at the left of the pill): matches are listed by tab, and a match switches to its tab and goes to it. Tabs that aren't loaded aren't searched, and the list says how many there were. The same pill works in PDFs, Lima's document viewers, notes, Glance and Mini Lima; in a note it can also replace (see [Notebook](/help/notebook)). Firefox's own find bar appears only if the pill can't reach a page.
+
 ## Open documents in Lima
 Lima opens more than web pages. Drag a file onto Lima, choose File → Open, open a download, or right-click a file in Finder and choose **Open With → Lima**. It opens in a tab with a slim bar on top: the file's name, **Open in** the app it belongs to, **Save…** and **Save to Notebook**.
 
@@ -53,6 +62,9 @@ Lima opens more than web pages. Drag a file onto Lima, choose File → Open, ope
 | PDF | Firefox's PDF viewer, under the same bar |
 
 Everything is read on your Mac; nothing is uploaded. A file Lima can't show says so, with a button to open it in its app. Web pages, plain text, pictures and videos open as they always have.
+
+## Downloads
+While a file downloads, a ring fills around the **Downloads** button with how far along it is. When it finishes, a lime tick shows for a moment, then the arrow points toward where the file went. Press ⌘J (or click the button) for the Downloads panel: each file shows its icon, its name, and its size, speed and time left while it comes in. Point at a finished file for **Open**, **Show in Finder** and **Remove**; a failed one has **Retry**. Drag a finished file out of the panel into Finder, Mail or a chat. You can drag the Downloads button to the top of the sidebar or the toolbar, where it takes the shape of the buttons around it.
 
 ## Make Lima your default browser
 Open Settings (⌘,) → General → **Startup**, then choose **Make Lima the Default** beside Default Browser. Lima never asks on its own.

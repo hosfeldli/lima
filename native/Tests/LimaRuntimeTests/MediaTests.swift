@@ -20,3 +20,31 @@ import Testing
     let decoded = try JSONDecoder().decode(NowPlaying.self, from: try JSONEncoder().encode(item))
     #expect(decoded.bpm == 124)
 }
+
+@Test func automationPermissionNeverHoldsCallersOnAHungCheck() {
+    let permission = AutomationPermission(wait: 0.1, keep: 60)
+    let release = DispatchSemaphore(value: 0)
+    let runs = Counter()
+    let hung: @Sendable () -> Bool = { runs.add(); release.wait(); return true }
+    // macOS doesn't answer: every caller gets "no" in about `wait`, and
+    // only one check runs however many windows ask.
+    let start = Date()
+    for _ in 0..<8 { #expect(permission.allowed("com.spotify.client", check: hung) == false) }
+    #expect(Date().timeIntervalSince(start) < 2)
+    #expect(runs.value == 1)
+    // Once it answers, the answer is kept and no new check runs.
+    release.signal()
+    let deadline = Date().addingTimeInterval(2)
+    while Date() < deadline, permission.allowed("com.spotify.client", check: hung) == false { Thread.sleep(forTimeInterval: 0.02) }
+    #expect(permission.allowed("com.spotify.client", check: hung))
+    #expect(runs.value == 1)
+    // A quick answer comes straight back.
+    #expect(permission.allowed("com.apple.Music") { true })
+}
+
+private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.withLock { count } }
+    func add() { lock.withLock { count += 1 } }
+}

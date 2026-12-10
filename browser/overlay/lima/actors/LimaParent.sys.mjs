@@ -10,6 +10,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
   LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
   LimaNotebookSync: "resource://lima/LimaNotebookSync.sys.mjs",
+  LimaNoteMentions: "resource://lima/LimaNoteMentions.sys.mjs",
   Downloads: "resource://gre/modules/Downloads.sys.mjs",
   LimaAppearance: "resource://lima/LimaAppearance.sys.mjs",
 });
@@ -25,7 +26,7 @@ const PERSONAL_METHODS = new Set(["mcp.external", "mcp.access.connections", "mcp
   "mcp.connection.list", "mcp.connection.add", "mcp.connection.remove", "mcp.connection.inspect", "mcp.connection.tool",
   "mcp.connection.resource", "mcp.connection.cancel", "mcp.connection.pin", "mcp.connection.diagnose", "clipboard.settings", "clipboard.clear", "shortcuts.extract", "shortcuts.search", "shortcuts.quickNote", "shortcuts.status",
   "system.permissions", "system.openSettings", "system.previousApp", "support.report", "support.compose", "support.send", "support.diagnostics", "data.export", "data.exportConversations", "storage.restoreSnapshot",
-  "storage.exportRecoveryKey", "storage.snapshotNow", "storage.verifySnapshot", "storage.snapshots",
+  "storage.exportRecoveryKey", "storage.snapshotNow", "storage.verifySnapshot", "storage.snapshots", "sync.status", "sync.setKind", "sync.pair",
 ]);
 
 /** On-device learning, from Lima's pages: Settings reads and changes it;
@@ -576,6 +577,12 @@ export class LimaParent extends JSWindowActorParent {
         const { LimaDataControls } = ChromeUtils.importESModule("resource://lima/LimaDataControls.sys.mjs");
         return LimaDataControls.handle(payload);
       }
+      // Settings → Browsing → Containers and Settings → Data (LimaContainerRules).
+      case "containers": {
+        if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open Lima Settings → Browsing.");
+        const { LimaContainerRules } = ChromeUtils.importESModule("resource://lima/LimaContainerRules.sys.mjs");
+        return LimaContainerRules.handle(win, payload && typeof payload === "object" ? payload : {});
+      }
       // Settings → Integrations → Automations → Downloads.
       case "downloadRules": {
         if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open Lima Settings → Integrations.");
@@ -632,6 +639,19 @@ export class LimaParent extends JSWindowActorParent {
         if (payload?.action === "enable") return LimaPasswords.enable();
         if (payload?.action === "disable") return LimaPasswords.disable();
         return LimaPasswords.status();
+      }
+      // Settings → Sync: take in the other Macs' changes and send this Mac's (LimaSync).
+      case "syncNow": {
+        if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Sync from Lima Settings.");
+        return ChromeUtils.importESModule("resource://lima/LimaSync.sys.mjs").LimaSync.syncNow(win);
+      }
+      // Settings → Data → Storage cleanup (LimaAutoCleanup).
+      case "cleanupNow": {
+        if (!isSettingsPage(browser)) throw new Error("Clean up from Lima Settings.");
+        const { LimaAutoCleanup } = ChromeUtils.importESModule("resource://lima/LimaAutoCleanup.sys.mjs");
+        if (payload?.action === "status") return LimaAutoCleanup.status();
+        if (payload?.action === "automatic") return LimaAutoCleanup.setAutomatic(payload.on);
+        return LimaAutoCleanup.run("now");
       }
       case "diagnostics": {
         if (!isSettingsPage(browser)) throw new Error("Open diagnostics in Lima Settings.");
@@ -943,6 +963,15 @@ export class LimaParent extends JSWindowActorParent {
         }
         throw new Error("Lima doesn't know that Notebook history action.");
       }
+      // @-mentions of tabs and folders in notes (LimaNoteMentions): what to
+      // offer, how each is now, and opening one when you click it.
+      case "noteMentions": {
+        const window = this.browsingContext.topChromeWindow;
+        if (!window || lazy.PrivateBrowsingUtils.isWindowPrivate(window)) return payload?.action === "status" ? [] : { tabs: [], folders: [] };
+        if (payload?.action === "status") return lazy.LimaNoteMentions.status(payload.items);
+        if (payload?.action === "open") return lazy.LimaNoteMentions.open(payload);
+        return lazy.LimaNoteMentions.targets();
+      }
       case "noteFolders":
         return lazy.LimaNotesBookmarks.folderTree();
       case "noteLocation":
@@ -970,6 +999,11 @@ export class LimaParent extends JSWindowActorParent {
         return lazy.LimaNotebook.fromPage(this.browsingContext.topChromeWindow, this.browsingContext.top.embedderElement, payload ?? {});
       // Embeds: the live page opens in a Zen split beside the note, where no
       // site can refuse to be framed.
+      // ⌘F and ⌥⌘F in a note: Lima's find pill over it (LimaFind).
+      case "findPill": {
+        const { LimaFind } = ChromeUtils.importESModule("resource://lima/LimaFind.sys.mjs");
+        return LimaFind.open(this.browsingContext.topChromeWindow, { browser: this.browsingContext.top.embedderElement, replace: !!payload?.replace });
+      }
       case "openBeside": {
         const win = this.browsingContext.topChromeWindow;
         const browser = this.browsingContext.top.embedderElement;

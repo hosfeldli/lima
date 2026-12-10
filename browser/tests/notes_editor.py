@@ -29,6 +29,7 @@ CLASSIC_LOSES = {
     "canonical-text.md": "the line breaks inside a quote (two lines became two quotes)",
     "captures.md": "the line breaks inside a quote",
     "legacy.md": "web image addresses ([image: …]), non-web link addresses, code languages and quote line breaks",
+    "canonical-round8.md": "mentions' addresses (they become @Title), display math and embeds as text, and the line between a typed table and its types",
 }
 META = ""
 ENTER = ""
@@ -221,14 +222,22 @@ def writing(session, failures, results):
     check("| Column 1 | Column 2 |\n| --- | --- |" in table, f"/table didn't insert a table: {table!r}", failures)
     results["writing"]["slashMenu"] = menu == first and "| Column 1 |" in table
 
-    # ⌘F finds in the note, not the page's find bar.
+    # ⌘F in the note opens Lima's find pill over it (LimaFind with the
+    # note's find plugin), not the page's find bar; find_pill.py checks more.
     session.keys((META, "f"))
-    session.keys("beta")
-    time.sleep(0.4)
-    found = session.content('return { open: !document.querySelector(".note-find").hidden, count: document.querySelector(".note-find-count").textContent, focus: document.activeElement?.getAttribute("aria-label") };')
+    time.sleep(0.6)
+    found = session.chrome("""
+      const { LimaFind } = ChromeUtils.importESModule("resource://lima/LimaFind.sys.mjs");
+      const pill = LimaFind.session(gBrowser.selectedBrowser);
+      if (!pill?.isOpen) return { open: false, count: "", fallbacks: LimaFind.fallbacks };
+      pill.input.value = "beta";
+      pill.input.dispatchEvent(new InputEvent("input"));
+      for (let i = 0; i < 60 && pill.count.textContent !== "1 of 1"; i++) await new Promise(resolve => setTimeout(resolve, 50));
+      const shown = { open: pill.isOpen, count: pill.count.textContent };
+      pill.close({ keep: false });
+      return shown;""")
     pagefind = session.chrome("return gBrowser.isFindBarInitialized() ? !gBrowser.getCachedFindBar().hidden : false;")
     check(found["open"] and found["count"] == "1 of 1" and not pagefind, f"⌘F gave {found}, page find bar open: {pagefind}", failures)
-    session.keys(ESCAPE)
     results["writing"]["findInNote"] = found["open"] and found["count"] == "1 of 1" and not pagefind
 
     # ⌘/ shows the Markdown source and back.

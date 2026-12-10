@@ -47,6 +47,9 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaLiveTabs: "resource://lima/LimaLiveTabs.sys.mjs",
   LimaBoundary: "resource://lima/LimaBoundary.sys.mjs",
   LimaTraces: "resource://lima/LimaTraces.sys.mjs",
+  LimaPolish: "resource://lima/LimaPolish.sys.mjs",
+  LimaIconMotion: "resource://lima/LimaIconMotion.sys.mjs",
+  LimaFind: "resource://lima/LimaFind.sys.mjs",
 });
 
 export const LimaWindow = {
@@ -66,6 +69,7 @@ export const LimaWindow = {
     lazy.LimaMini.setup(win);
     try { lazy.LimaCensor.install(win); } catch (error) { Services.console.logStringMessage(`[lima] censor: ${error}`); }
     try { lazy.installCopyLink(win); lazy.LimaEmoji.install(win); } catch (error) { Services.console.logStringMessage(`[lima] mini extras: ${error}`); }
+    try { lazy.LimaFind.install(win); } catch (error) { Services.console.logStringMessage(`[lima] find: ${error}`); }
   },
 
   attach(win) {
@@ -87,6 +91,7 @@ export const LimaWindow = {
     guard("censor", () => { lazy.LimaCensor.install(win); });
     guard("copy link", () => { lazy.installCopyLink(win); });
     guard("emoji", () => { lazy.LimaEmoji.install(win); });
+    guard("find", () => { lazy.LimaFind.install(win); });
     guard("memory", () => { lazy.LimaMemory.install(win); });
     guard("learning", () => { lazy.LimaLearning.install(win); });
     guard("rewind", () => { lazy.LimaBrowsingRewind.install(win); });
@@ -111,8 +116,10 @@ export const LimaWindow = {
     for (const [name, install] of [["row states", () => lazy.LimaTabStates.install(win)], ["sidebar find", () => lazy.LimaSidebarFind.install(win)],
       ["tab switcher", () => lazy.LimaTabSwitcher.install(win)], ["speculative", () => lazy.LimaSpeculative.install(win)],
       ["power", () => lazy.LimaPower.install(win)], ["haptics", () => lazy.LimaHaptics.install(win)],
-      ["folder suggestions", () => lazy.LimaFolderSuggest.install(win)], ["live tabs", () => lazy.LimaLiveTabs.install(win)]]) {
-      guard("${name}", () => { install(); });
+      ["folder suggestions", () => lazy.LimaFolderSuggest.install(win)], ["live tabs", () => lazy.LimaLiveTabs.install(win)],
+      // Round 8: the finishing details, and icons in motion and in place.
+      ["polish", () => lazy.LimaPolish.install(win)], ["icon motion", () => lazy.LimaIconMotion.install(win)]]) {
+      guard(name, install);
     }
     // Tab size (Settings → General → Tabs): row height, with the label scaled to match.
     const applyTabSize = () => {

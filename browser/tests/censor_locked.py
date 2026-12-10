@@ -13,6 +13,13 @@ no tool for it. Finally turns it on, sets `lima.censor.on` to false in
 prefs.js while Lima is closed, restarts Lima, and checks it still opens
 censored (the runtime's record wins), pages included, with the PIN focused.
 
+Lima's own pages (Notebook, Settings, Today, Automations, Search) are open in
+two windows throughout: some from before it went on, one opened while it was
+on, and after the restart a set opened while censored. Each unlock (the PIN
+before the restart, Lima's unlock card after it) must leave every one of them
+unblurred, read from the page's real computed style (round 8, A1: they stayed
+blurred).
+
 Last, turns it off through Lima's unlock card, stood in for by the test
 runtime: "Use PIN" keeps it on with the PIN focused, Touch ID turns it off.
 Real Touch ID inside the card needs a person; `firstCheck` is tested in Node.
@@ -25,6 +32,7 @@ from pathlib import Path
 import sys
 import tempfile
 
+from censor_mode import LIMA_PAGES, LIMA_PAGE_STATES, OPEN_LIMA_PAGES, lima_page_problems
 from lima_fixture import Lima
 
 COMMON = r"""
@@ -167,6 +175,20 @@ UNLOCK = COMMON + AWAY + r"""
   await until(() => !LimaCensor.on);
   result.off = !LimaCensor.on && !Services.prefs.getBoolPref(CENSOR_PREFS.on, true);
   result.method = Services.prefs.getStringPref(CENSOR_PREFS.method, "");
+  await wait(300);
+  result.limaPages = await (async () => {
+    const pages = [];
+    let index = 0;
+    for (const win of Services.wm.getEnumerator("navigator:browser")) {
+      index++;
+      for (const browser of win.gBrowser.browsers) {
+        if (!browser.currentURI?.spec.startsWith("about:lima")) continue;
+        const state = await browser.browsingContext.currentWindowGlobal.getActor("LimaCensor").sendQuery("state").catch(error => ({ error: String(error) }));
+        pages.push({ window: index, url: browser.currentURI.spec, filter: state.filter ?? null, blurred: !!state.blurred, error: state.error });
+      }
+    }
+    return pages;
+  })();
   result.settingsAnswer = await window.limaCensorSettings;
   result.prefsHoldNoPIN = !Services.prefs.getChildList("lima.censor.").some(name =>
     Services.prefs.getPrefType(name) === Services.prefs.PREF_STRING && Services.prefs.getStringPref(name, "").includes("2580"));
@@ -225,25 +247,32 @@ setTimeout(() => done(document.documentElement.getAttribute("lima-theme")), 500)
 # Touch ID inside it, which needs a person): "Use PIN" keeps Censor Mode on
 # with the PIN focused; Touch ID turns it off.
 TIDY = COMMON + r"""
+const out = {};
 (async () => {
   const dataDir = Services.env.get("LIMA_DATA_DIR");
   const standIn = answer => IOUtils.writeUTF8(PathUtils.join(dataDir, "unlock-card-standin"), answer);
-  const asked = async () => JSON.parse(await IOUtils.readUTF8(PathUtils.join(dataDir, "unlock-card-standin.request.json")));
+  const requestFile = PathUtils.join(dataDir, "unlock-card-standin.request.json");
+  const asked = async () => IOUtils.exists(requestFile).then(found => found ? IOUtils.readUTF8(requestFile).then(JSON.parse) : null);
   const option = () => unlockSheet()?.querySelector(".lima-unlock-alt");
+  // The card never opens over another window: Lima's pages were just opened
+  // in a second one, so come back to this window first (a real click does).
+  window.focus();
+  const active = await until(() => Services.focus.activeWindow === window, 10000);
   await standIn("pin");
   option().click();
   await until(() => option() && !option().hasAttribute("data-asking"));
   await wait(200);
-  const pinChoice = { stillOn: LimaCensor.on, pinFocused: pinFocused(), request: await asked() };
+  const pinChoice = out.pinChoice = { active, stillOn: LimaCensor.on, pinFocused: pinFocused(), request: await asked() };
   await standIn("authenticated");
   option().click();
   await until(() => !LimaCensor.on);
-  const card = { off: !LimaCensor.on, shield: !!document.getElementById("lima-censor-shield"),
-    method: Services.prefs.getStringPref(CENSOR_PREFS.method, ""), record: (await LimaBridge.request("security.censor.status")).on };
+  const card = out.card = { off: !LimaCensor.on, shield: !!document.getElementById("lima-censor-shield"),
+    method: Services.prefs.getStringPref(CENSOR_PREFS.method, "") };
+  card.record = (await LimaBridge.request("security.censor.status")).on;
   await IOUtils.remove(PathUtils.join(dataDir, "unlock-card-standin"));
   await LimaBridge.request("security.lock.disable", { pin: "2580" }).catch(() => {});
   return { off: !LimaCensor.on, pinChoice, card };
-})().then(done, error => done({ error: `${error}\n${error.stack}` }));
+})().then(done, error => done({ ...out, error: `${error}\n${error.stack}` }));
 """
 
 
@@ -253,13 +282,17 @@ def main(app, shots=None):
         try:
             lima.start()
             lima.send("WebDriver:SetWindowRect", {"width": 1100, "height": 760})
+            opened = lima.run_args(OPEN_LIMA_PAGES, LIMA_PAGES)
             first = lima.run(FIRST)
+            pages_on = lima.run(LIMA_PAGE_STATES)
             if shots and "error" not in first:
                 for theme in ("light", "dark"):
                     lima.run_args(SHOT, [theme])
                     (Path(shots) / f"censor-unlock-{theme}.png").write_bytes(base64.b64decode(lima.send("WebDriver:TakeScreenshot", {"full": False})["value"]))
                 lima.run_args(SHOT, ["system"])
             unlock = lima.run(UNLOCK) if "error" not in first else {"error": "skipped"}
+            # (UNLOCK turns it on again at the end, for the restart.)
+            pages_unlocked = unlock.get("limaPages", {"error": "skipped"})
             lima.quit()
             # Turn it off behind Lima's back, the way a person could.
             prefs = lima.profile / "prefs.js"
@@ -270,9 +303,17 @@ def main(app, shots=None):
             prefs.write_text(edited)
             lima.start()
             restarted = lima.run(RESTARTED)
+            lima.run_args(OPEN_LIMA_PAGES, [url + "&restarted=1" for url in LIMA_PAGES])
+            pages_restarted = lima.run(LIMA_PAGE_STATES)
             tidy = lima.run(TIDY) if restarted.get("asked") else {}
-            result = {"first": first, "unlock": unlock, "restarted": restarted, "tidy": tidy}
+            pages_tidy = lima.run(LIMA_PAGE_STATES)
+            result = {"first": first, "unlock": unlock, "restarted": restarted, "tidy": tidy,
+                      "limaPages": {"opened": opened, "on": pages_on, "unlocked": pages_unlocked, "restarted": pages_restarted, "tidy": pages_tidy}}
             problems = []
+            problems += lima_page_problems(pages_on, True, "while it's on")
+            problems += lima_page_problems(pages_unlocked, False, "after the PIN unlock")
+            problems += lima_page_problems(pages_restarted, True, "after a restart while censored")
+            problems += lima_page_problems(pages_tidy, False, "after the unlock card following a restart")
             if any("error" in part for part in (first, unlock, restarted)):
                 problems.append("a step failed")
             else:

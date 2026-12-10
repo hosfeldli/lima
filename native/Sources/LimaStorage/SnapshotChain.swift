@@ -230,7 +230,7 @@ extension EncryptedStore {
             try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
             try fm.copyItem(at: source, to: destination)
         }
-        try Data(base.lastPathComponent.utf8).write(to: folder.appendingPathComponent(SnapshotChain.baseFile), options: .atomic)
+        try JournaledFile.write(Data(base.lastPathComponent.utf8), to: folder.appendingPathComponent(SnapshotChain.baseFile))
         return changed
     }
 }

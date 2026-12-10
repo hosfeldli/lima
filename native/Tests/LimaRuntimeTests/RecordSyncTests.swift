@@ -1,0 +1,192 @@
+import Foundation
+import LimaLearning
+import LimaProtocol
+import LimaStorage
+import Testing
+@testable import LimaRuntime
+
+/// Sync of folders, Essentials, pinned tabs, rules, settings, habits and
+/// containers: two Macs with their own stores and one shared folder.
+private struct Mac {
+    let store: EncryptedStore
+    let pairing: NotebookSync
+    let sync: RecordSync
+}
+
+private func mac(_ root: URL, _ name: String, folder: URL) throws -> Mac {
+    let dir = root.appendingPathComponent(name)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let store = try EncryptedStore(directory: dir.appendingPathComponent("store"), keyProvider: FileKeyProvider(url: dir.appendingPathComponent("key")))
+    let pairing = NotebookSync(store: store, folder: folder, journal: dir.appendingPathComponent("journal"))
+    return Mac(store: store, pairing: pairing, sync: RecordSync(store: store, pairing: pairing, journal: dir.appendingPathComponent("journal")))
+}
+
+private func sandbox() throws -> (root: URL, folder: URL) {
+    let root = TestEnvironment.freshDirectory()
+    let drive = root.appendingPathComponent("CloudDocs")
+    try FileManager.default.createDirectory(at: drive, withIntermediateDirectories: true)
+    return (root, drive.appendingPathComponent("Lima Notebook Sync"))
+}
+
+private func paired() async throws -> (root: URL, a: Mac, b: Mac) {
+    let (root, folder) = try sandbox()
+    let a = try mac(root, "a", folder: folder), b = try mac(root, "b", folder: folder)
+    let code = try await a.pairing.pair(code: nil)
+    _ = try await b.pairing.pair(code: code)
+    return (root, a, b)
+}
+
+private func setting(_ value: String) -> JSONValue { .object(["type": .string("string"), "value": .string(value)]) }
+
+private func list(_ keys: [String]) -> JSONValue { .object(["items": .array(keys.map { .object(["key": .string($0), "url": .string("https://\($0)/")]) })]) }
+
+private func keys(_ value: JSONValue?) -> [String] { RecordSync.items(value).compactMap(RecordSync.itemKey) }
+
+/// Pulls and acknowledges, returning the changes.
+@discardableResult
+private func exchange(_ mac: Mac, learning: LearningEngine? = nil) async throws -> [SyncItem] {
+    let (changes, token) = try await mac.sync.pull()
+    _ = try await mac.sync.acknowledge(token, learning: learning)
+    return changes
+}
+
+// MARK: Merging
+
+@Test func theLaterWriteWinsAndATombstoneBeatsAnOlderCopy() {
+    let old = SyncItem(k: "settings", i: "lima.theme", v: .string("light"), t: 100, d: "A")
+    let new = SyncItem(k: "settings", i: "lima.theme", v: .string("dark"), t: 200, d: "B")
+    #expect(RecordSync.merge(old, new) == new)
+    #expect(RecordSync.merge(new, old) == new, "an older copy arriving later changes nothing")
+    let gone = SyncItem(k: "folders", i: "Work", v: nil, t: 300, d: "A")
+    #expect(RecordSync.merge(new, gone).v == nil)
+    #expect(RecordSync.merge(gone, new).v == nil, "the deletion stays deleted")
+    // The same time: the larger device id, on every Mac alike.
+    let tie = SyncItem(k: "settings", i: "lima.theme", v: .string("system"), t: 200, d: "C")
+    #expect(RecordSync.merge(new, tie) == tie && RecordSync.merge(tie, new) == tie)
+}
+
+@Test func listsMergeKeepingBothMacsItemsUnlessOneRemovedThem() {
+    let a = SyncItem(k: "essentials", i: "essentials", v: list(["x", "y"]), t: 100, d: "A", l: true)
+    var b = SyncItem(k: "essentials", i: "essentials", v: list(["y", "z"]), t: 200, d: "B", l: true)
+    #expect(keys(RecordSync.merge(a, b).v) == ["y", "z", "x"])
+    #expect(keys(RecordSync.merge(b, a).v) == ["y", "z", "x"], "both Macs end with the same list")
+    // B removed x on purpose: it doesn't come back from A's older list.
+    b.v = .object(["items": list(["y", "z"])["items"]!, "removed": .array([.string("x")])])
+    #expect(keys(RecordSync.merge(a, b).v) == ["y", "z"])
+    // Items with a time keep the newer copy.
+    let older = JSONValue.object(["items": .array([.object(["key": .string("k"), "u": .number(5), "w": .number(1)])])])
+    let newer = JSONValue.object(["items": .array([.object(["key": .string("k"), "u": .number(9), "w": .number(7)])])])
+    #expect(RecordSync.mergeLists(older, newer)["items"]?.arrayValue?.first?["w"] == .number(7))
+}
+
+// MARK: Two Macs
+
+@Test func settingsFoldersAndTombstonesReachTheOtherMac() async throws {
+    let (root, a, b) = try await paired()
+    defer { try? FileManager.default.removeItem(at: root) }
+    #expect(try await a.sync.publish(kind: "settings", items: [("lima.theme", setting("dark"), false), ("lima.tabs.height", setting("28"), false)]) == 2)
+    #expect(try await a.sync.publish(kind: "folders", items: [("Home\u{1}Work", .object(["space": .string("Home")]), false),
+                                                             ("Home\u{1}Recipes", .object(["space": .string("Home")]), false)]) == 2)
+    // Publishing the same again sends nothing.
+    #expect(try await a.sync.publish(kind: "settings", items: [("lima.theme", setting("dark"), false), ("lima.tabs.height", setting("28"), false)]) == 0)
+
+    let received = try await exchange(b)
+    #expect(Set(received.map(\.i)) == ["lima.theme", "lima.tabs.height", "Home\u{1}Work", "Home\u{1}Recipes"])
+    #expect(received.first { $0.i == "lima.theme" }?.v == setting("dark"))
+    // B now holds the same: publishing what it applied sends nothing back.
+    #expect(try await b.sync.publish(kind: "settings", items: [("lima.theme", setting("dark"), false), ("lima.tabs.height", setting("28"), false)]) == 0)
+    #expect(try await exchange(b).isEmpty, "a pull is read once")
+
+    // A deletes a folder: B gets a tombstone.
+    #expect(try await a.sync.publish(kind: "folders", items: [("Home\u{1}Work", .object(["space": .string("Home")]), false)]) == 1)
+    let deleted = try await exchange(b)
+    #expect(deleted.count == 1 && deleted[0].i == "Home\u{1}Recipes" && deleted[0].v == nil)
+
+    // B changes a setting; A gets it.
+    try await Task.sleep(for: .milliseconds(5))
+    #expect(try await b.sync.publish(kind: "settings", items: [("lima.theme", setting("light"), false), ("lima.tabs.height", setting("28"), false)]) == 1)
+    #expect(try await exchange(a).map(\.v) == [setting("light")])
+
+    // The shared folder holds no readable values.
+    for name in try FileManager.default.contentsOfDirectory(atPath: a.sync.folder.path) {
+        let data = try Data(contentsOf: a.sync.folder.appendingPathComponent(name))
+        #expect(data.range(of: Data("lima.theme".utf8)) == nil && data.range(of: Data("Recipes".utf8)) == nil, "\(name) is sealed")
+    }
+}
+
+@Test func twoMacsChangingOneRecordAgreeOnTheLaterChange() async throws {
+    let (root, a, b) = try await paired()
+    defer { try? FileManager.default.removeItem(at: root) }
+    try await a.sync.publish(kind: "settings", items: [("lima.theme", setting("dark"), false)], now: Date(timeIntervalSince1970: 1_000))
+    try await b.sync.publish(kind: "settings", items: [("lima.theme", setting("light"), false)], now: Date(timeIntervalSince1970: 2_000))
+    let atA = try await exchange(a), atB = try await exchange(b)
+    #expect(atA.map(\.v) == [setting("light")], "A takes B's later change")
+    #expect(atB.isEmpty, "B keeps its own, the later")
+    let tableA = try await a.sync.table(kind: "settings"), tableB = try await b.sync.table(kind: "settings")
+    #expect(tableA.values.map(\.v) == tableB.values.map(\.v))
+}
+
+@Test func essentialsMergeBetweenMacsAndARemovalTravels() async throws {
+    let (root, a, b) = try await paired()
+    defer { try? FileManager.default.removeItem(at: root) }
+    try await a.sync.publish(kind: "essentials", items: [("essentials", list(["mail", "calendar"]), true)], now: Date(timeIntervalSince1970: 1_000))
+    try await b.sync.publish(kind: "essentials", items: [("essentials", list(["calendar", "music"]), true)], now: Date(timeIntervalSince1970: 2_000))
+    let atA = try await exchange(a)
+    #expect(keys(atA.first?.v) == ["calendar", "music", "mail"])
+    let atB = try await exchange(b)
+    #expect(keys(atB.first?.v) == ["calendar", "music", "mail"], "both end with every Essential")
+    // A applies the merged list, then removes "mail".
+    try await a.sync.publish(kind: "essentials", items: [("essentials", list(["calendar", "music", "mail"]), true)], now: Date(timeIntervalSince1970: 3_000))
+    try await a.sync.publish(kind: "essentials", items: [("essentials", list(["calendar", "music"]), true)], now: Date(timeIntervalSince1970: 4_000))
+    let removed = try await exchange(b)
+    let last = try #require(removed.last)
+    #expect(keys(last.v) == ["calendar", "music"])
+    #expect(RecordSync.removed(last.v) == ["mail"])
+}
+
+@Test func aKindSwitchedOffIsNotSentAndPairingIsNeeded() async throws {
+    let (root, folder) = try sandbox()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let lone = try mac(root, "lone", folder: folder)
+    await #expect(throws: NotebookSyncError.self) { try await lone.sync.publish(kind: "settings", items: [("lima.theme", setting("dark"), false)]) }
+    _ = try await lone.pairing.pair(code: nil)
+    try await lone.sync.setKind("settings", on: false)
+    #expect(try await lone.sync.publish(kind: "settings", items: [("lima.theme", setting("dark"), false)]) == 0)
+    #expect(try await lone.sync.status()["kinds"]?["settings"] == .bool(false))
+    #expect(try await lone.sync.status()["paired"] == .bool(true))
+    // Pairing doesn't turn the Notebook's own sync on.
+    #expect(try await lone.pairing.settings().enabled == false)
+    await #expect(throws: BridgeError.self) { try await lone.sync.setKind("cookies", on: true) }
+}
+
+@Test func learnedHabitsTravelAndFolderPlacementsFindTheFolderByName() async throws {
+    let (root, a, b) = try await paired()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let learnA = LearningEngine(), learnB = LearningEngine()
+    learnA.setEnabled(true); learnB.setEnabled(true)
+    learnA.fileTab(url: "https://github.com/lima/issues", title: "Issues", folder: "folder-123", folderName: "Work")
+    learnA.chooseResult(query: "release notes", key: "note:abc", title: "Release notes")
+    try await a.sync.publish(kind: "learning", items: RecordSync.learningRecords(learnA.current))
+    let (_, token) = try await b.sync.pull()
+    let adopted = try await b.sync.acknowledge(token, learning: learnB)
+    #expect(adopted > 0)
+    #expect(learnB.searchBoost(words: "release notes", key: "note:abc") > 0)
+    // B's folder of the same name has another id; the placement finds it.
+    let placements = learnB.placements([(id: "t1", url: "https://github.com/lima/pulls", title: "Pulls")], folders: ["folder-999": "Work"])
+    #expect(placements["t1"]?.label == "folder-999" || placements.isEmpty, "a placement, if confident, names B's folder")
+    #expect(learnB.current.tables["placement"]?.values.contains { $0.keys.contains("@work") } == true)
+    // A Mac with learning off takes nothing.
+    let off = LearningEngine()
+    let (_, again) = try await b.sync.pull()
+    _ = try await b.sync.acknowledge(again, learning: off)
+    #expect(off.current.tables.isEmpty)
+}
+
+@Test(.timeLimit(.minutes(1))) func onlyLimaItselfCanSync() async throws {
+    let (runtime, dir) = try await openRuntime()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    for method in ["sync.status", "sync.pair", "sync.publish", "sync.pull", "sync.ack", "sync.setKind", "sync.forget"] {
+        #expect(await call(runtime, method, origin: .mcp).error != nil, "\(method) refuses connected apps")
+    }
+    #expect(await call(runtime, "sync.status").result?["paired"] == .bool(false))
+}

@@ -1,13 +1,12 @@
-/* Editor plugins and panels for the Notes editor (note-editor.js): code
- * blocks with a language, highlighting and Copy; checklist progress;
+/* Editor plugins for the Notes editor (note-editor.js): code blocks with a
+ * language, highlighting, line numbers and Copy; checklist progress;
  * folding sections; Focus mode; table formulas; links to missing notes;
- * moving blocks; the outline and version history panels. Each plugin only
- * decorates: nothing here changes how a note is stored. */
-import { bridge, call, el, errorText, icon, relativeTime } from "./lib.js";
+ * moving blocks. Each plugin only decorates: nothing here changes how a
+ * note is stored. The block handle is in note-blocks.js, and the outline
+ * pane and version history in note-panels.js. */
+import { bridge, el, icon } from "./lib.js";
 import { evaluateTable, formatValue } from "./rich-content.js";
 import { CalcGraph } from "./calc-graph.sys.mjs";
-import { lineDiff } from "./notebook.sys.mjs";
-import { noteOutline } from "./note-format.sys.mjs";
 
 // MARK: Code blocks
 
@@ -60,17 +59,29 @@ export function codeView(PM) {
     } }, "Copy");
     const header = el("div", { class: "code-tools", contenteditable: "false" }, select, copy);
     const code = el("code", { spellcheck: "false" });
-    const dom = el("div", { class: "code-host" }, header, el("pre", { spellcheck: "false" }, code));
+    // Line numbers in a gutter beside the code, never part of it (copying
+    // the code copies the code alone).
+    const gutter = el("div", { class: "code-lines", contenteditable: "false", "aria-hidden": "true" });
+    let lines = 0;
+    const number = text => {
+      const count = Math.max(1, String(text).split("\n").length);
+      if (count === lines) return;
+      lines = count;
+      gutter.textContent = Array.from({ length: count }, (_, i) => i + 1).join("\n");
+    };
+    number(node.textContent);
+    const dom = el("div", { class: "code-host" }, header, el("div", { class: "code-body" }, gutter, el("pre", { spellcheck: "false" }, code)));
     return {
       dom, contentDOM: code,
       update(next) {
         if (next.type !== current.type) return false;
         if (languageOf(next.attrs.language) !== select.value) fill(languageOf(next.attrs.language));
         current = next;
+        number(next.textContent);
         return true;
       },
       stopEvent: event => header.contains(event.target),
-      ignoreMutation: mutation => header.contains(mutation.target),
+      ignoreMutation: mutation => header.contains(mutation.target) || gutter.contains(mutation.target),
     };
   };
 }
@@ -330,42 +341,6 @@ export function moveBlock(PM, direction) {
   };
 }
 
-/** A handle beside the block under the pointer: drag it to move the block. */
-function blockHandle(PM, view) {
-  const handle = el("div", { class: "block-handle", draggable: "true", title: "Drag to move · ⇧⌘↑ or ⇧⌘↓", "aria-hidden": "true", hidden: true }, "⋮⋮");
-  let pos = null;
-  const place = event => {
-    if (view.dom.hidden) return;
-    const found = view.posAtCoords({ left: event.clientX + 40, top: event.clientY });
-    if (!found) return;
-    const $pos = view.state.doc.resolve(found.inside >= 0 ? found.inside : found.pos);
-    if ($pos.depth < 1 && found.inside < 0) return;
-    const top = $pos.depth >= 1 ? $pos.before(1) : found.inside;
-    const dom = view.nodeDOM(top);
-    if (!(dom instanceof Element)) return;
-    pos = top;
-    const rect = dom.getBoundingClientRect();
-    const host = view.dom.getBoundingClientRect();
-    handle.style.top = `${rect.top - host.top + view.dom.offsetTop + 2}px`;
-    handle.hidden = false;
-  };
-  view.dom.addEventListener("mousemove", place);
-  view.dom.parentElement?.addEventListener("mouseleave", () => { handle.hidden = true; });
-  handle.addEventListener("dragstart", event => {
-    if (pos === null) return;
-    const node = view.state.doc.nodeAt(pos);
-    if (!node) return;
-    const selection = PM.NodeSelection.create(view.state.doc, pos);
-    view.dispatch(view.state.tr.setSelection(selection));
-    const slice = selection.content();
-    event.dataTransfer.effectAllowed = "move";
-    event.dataTransfer.setData("text/plain", node.textContent.slice(0, 200));
-    event.dataTransfer.setDragImage(view.nodeDOM(pos), 0, 0);
-    view.dragging = { slice, move: true, node: selection };
-  });
-  return handle;
-}
-
 // MARK: The set
 
 /** Everything above, for the editor: plugins, node views, and the handle. */
@@ -377,99 +352,10 @@ export function editorExtras(PM, { scope, titles }) {
     nodeViews: { code_block: codeView(PM) },
     fold,
     refreshLinks: missing.refresh,
-    handle: view => blockHandle(PM, view),
   };
 }
 
-// MARK: Panels
-
-/** A small sheet over the note (version history, outline). */
-function sheet(title, ...children) {
-  const close = el("button", { type: "button", class: "ghost", "aria-label": "Close" }, "Done");
-  const node = el("div", { class: "note-sheet", role: "dialog", "aria-label": title }, el("header", {}, el("strong", { text: title }), close), ...children);
-  const done = () => { node.remove(); document.removeEventListener("keydown", key, true); };
-  const key = event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); done(); } };
-  close.addEventListener("click", done);
-  document.addEventListener("keydown", key, true);
-  document.body.append(node);
-  return { node, done };
-}
-
-/** The outline: every heading, a filter, and folding. */
-export function outlinePanel(view, PM, fold, goToBlock) {
-  const input = el("input", { type: "search", placeholder: "Find a heading", "aria-label": "Find a heading", autocomplete: "off" });
-  const list = el("ul", { class: "outline-list" });
-  const panel = sheet("Outline", input, list,
-    el("div", { class: "row" },
-      el("button", { type: "button", class: "ghost", onclick: () => { foldAll(true); paint(); } }, "Fold All"),
-      el("button", { type: "button", class: "ghost", onclick: () => { view.dispatch(view.state.tr.setMeta(fold.key, { unfoldAll: true })); paint(); } }, "Unfold All")));
-  const positions = () => { const out = []; let pos = 0; view.state.doc.forEach(node => { out.push(pos); pos += node.nodeSize; }); return out; };
-  function foldAll() {
-    const starts = positions();
-    // One toggle per transaction: apply them in turn.
-    for (const entry of noteOutline(view.state.doc)) {
-      const at = starts[entry.index];
-      if (!fold.key.getState(view.state).folded.has(at)) view.dispatch(view.state.tr.setMeta(fold.key, { toggle: at }));
-    }
-  }
-  function paint() {
-    const query = input.value.trim().toLowerCase();
-    const entries = noteOutline(view.state.doc);
-    const starts = positions();
-    const { folded } = fold.key.getState(view.state);
-    const top = Math.min(...entries.map(entry => entry.level));
-    const shown = entries.filter(entry => !query || entry.text.toLowerCase().includes(query));
-    list.replaceChildren(...shown.map(entry => el("li", { style: { paddingInlineStart: `${(entry.level - top) * 14}px` } },
-      el("button", { type: "button", class: `ghost fold-mini${folded.has(starts[entry.index]) ? " folded" : ""}`, "aria-label": "Fold or unfold",
-        onclick: () => { view.dispatch(view.state.tr.setMeta(fold.key, { toggle: starts[entry.index] })); paint(); } }, icon("chevron")),
-      el("button", { type: "button", class: "outline-entry", onclick: () => { panel.done(); goToBlock(entry.index); } }, entry.text))));
-    if (!shown.length) list.append(el("li", { class: "muted", text: entries.length ? "No headings match." : "Headings you add appear here." }));
-  }
-  input.addEventListener("input", paint);
-  input.addEventListener("keydown", event => {
-    if (event.key === "Enter") list.querySelector(".outline-entry")?.click();
-  });
-  paint();
-  input.focus();
-}
-
-/** Version history: earlier versions, compared with now, and Restore. */
-export async function versionsPanel(note, current, restore) {
-  const list = el("ul", { class: "version-list" });
-  const diff = el("div", { class: "version-diff", "aria-live": "polite" });
-  const restoreButton = el("button", { type: "button", class: "primary", disabled: true }, "Restore This Version");
-  const status = el("p", { class: "muted", role: "status" });
-  const panel = sheet("Version History", el("div", { class: "version-columns" }, list, diff), el("div", { class: "row" }, status, el("span", { class: "spacer" }), restoreButton));
-  let versions = [];
-  try { versions = await call("notes.history", { id: note.id }); } catch (error) { status.textContent = errorText(error); return; }
-  if (!versions.length) { list.append(el("li", { class: "muted", text: "Earlier versions appear here as you edit: one before each burst of writing, and one before an app or a restore changes the note." })); return; }
-  let chosen = null;
-  const pick = async (version, button) => {
-    for (const other of list.querySelectorAll("button")) other.setAttribute("aria-pressed", String(other === button));
-    try {
-      chosen = await call("notes.version", { id: note.id, revision: version.revision });
-      const lines = lineDiff(chosen.markdown, current());
-      const changes = lines.filter(line => line.kind !== "same").length;
-      diff.replaceChildren(el("p", { class: "muted", text: changes ? `${changes} ${changes === 1 ? "line differs" : "lines differ"} from now. Red is only in this version; green is only in the note now.` : "Same as the note now." }),
-        el("pre", { class: "diff" }, lines.map(line => el("span", { class: `diff-${line.kind}`, text: `${line.kind === "added" ? "+ " : line.kind === "removed" ? "− " : "  "}${line.text}\n` }))));
-      restoreButton.disabled = !changes;
-    } catch (error) { diff.replaceChildren(el("p", { class: "error", text: errorText(error) })); }
-  };
-  list.append(...versions.map(version => {
-    const button = el("button", { type: "button", class: "version-entry", "aria-pressed": "false" },
-      el("strong", { text: new Date(version.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) }),
-      el("span", { class: "muted", text: `${relativeTime(version.at)} · ${version.words} words${version.replacedBy.startsWith("agent:") ? " · before an app's edit" : version.replacedBy === "restore" ? " · before a restore" : ""}` }));
-    button.addEventListener("click", () => pick(version, button));
-    return el("li", {}, button);
-  }));
-  restoreButton.addEventListener("click", async () => {
-    if (!chosen) return;
-    restoreButton.disabled = true;
-    try { await restore(chosen); panel.done(); }
-    catch (error) { status.textContent = errorText(error); restoreButton.disabled = false; }
-  });
-  list.querySelector("button")?.click();
-}
+// MARK: Links
 
 /** Asks to open links in a note as a temporary group in the sidebar. */
 export async function openLinksAsGroup(urls, title) {

@@ -8,8 +8,16 @@ import { confetti } from "./mascot.js";
 import { artifactFromBlock, CALCULATOR_TEMPLATE, evaluateFormula, evaluateTable, formatValue, noteFacts, noteScope, parseValueSource, sharedCalculation, valueChip, wireValues } from "./rich-content.js";
 import { countWords, embedURL, noteOutline, openableHref, parseNote, pastedMarkdown, SCHEMA_SPEC, serializeBlock, serializeNote } from "./note-format.sys.mjs";
 import { csvToTable, fillTemplate, noteLinkChoices, noteLinks, noteLinkTargets, rankItems, rememberItem, TEMPLATES } from "./notebook.sys.mjs";
-import { editorExtras, moveBlock, openLinksAsGroup, outlinePanel, versionsPanel } from "./note-extras.js";
+import { editorExtras, moveBlock, openLinksAsGroup } from "./note-extras.js";
 import { changedRange, keepUntouched, NoteCRDT, toBase64 } from "./note-crdt.sys.mjs";
+import { noteFindPlugin } from "./note-find.js";
+import { blockTools, ensureAnchor } from "./note-blocks.js";
+import { csvTable, typedCellsPlugin, typedTableView } from "./note-table.js";
+import { dueDatesPlugin, duePopover, mathInputRules, mathOnEnter, mathViews, mentionChoices, mentionView, refreshMentions, transclusionView } from "./note-live.js";
+import { askTemplate, noteOpened, openSwitcher, revisionsPanel, sidePane, statusText, switcherKey } from "./note-panels.js";
+import { blockAnchors, newBlockId } from "./note-nodes.sys.mjs";
+import { taskDue, tasksIn } from "./note-tasks.sys.mjs";
+import { fuzzyMatch } from "./fuzzy.sys.mjs";
 
 export const EDITOR_PREF = "notesEditor";
 /** "classic" is the only value that keeps the old editor; anything else,
@@ -343,46 +351,6 @@ function nodeViews(PM, schema, { attachments, recalc, onBlockError }) {
   };
 }
 
-// MARK: Find in note
-
-function findPlugin(PM) {
-  const key = new PM.PluginKey("lima-find");
-  const empty = { query: "", matches: [], index: -1, deco: PM.DecorationSet.empty, stale: false };
-  const search = (doc, query, index) => {
-    if (!query) return empty;
-    const needle = query.toLowerCase();
-    const matches = [];
-    doc.descendants((node, pos) => {
-      if (matches.length >= 2000) return false;
-      if (!node.isTextblock) return true;
-      // One character per position: leaves (values, images) are one character.
-      const text = node.textBetween(0, node.content.size, undefined, "￼").toLowerCase();
-      for (let at = text.indexOf(needle); at !== -1 && matches.length < 2000; at = text.indexOf(needle, at + needle.length)) {
-        matches.push({ from: pos + 1 + at, to: pos + 1 + at + needle.length });
-      }
-      return false;
-    });
-    const current = matches.length ? Math.max(0, Math.min(index, matches.length - 1)) : -1;
-    const deco = PM.DecorationSet.create(doc, matches.map((match, i) =>
-      PM.Decoration.inline(match.from, match.to, { class: i === current ? "note-find-match current" : "note-find-match" })));
-    return { query, matches, index: current, deco, stale: false };
-  };
-  const plugin = new PM.Plugin({
-    key,
-    state: {
-      init: () => empty,
-      apply(tr, value, _old, state) {
-        const meta = tr.getMeta(key);
-        if (meta) return search(state.doc, meta.query ?? value.query, meta.index ?? value.index);
-        if (!tr.docChanged || !value.query) return value;
-        return { ...value, deco: value.deco.map(tr.mapping, tr.doc), stale: true };
-      },
-    },
-    props: { decorations: state => key.getState(state).deco },
-  });
-  return { plugin, key };
-}
-
 // MARK: Commands
 
 function commands(PM, schema) {
@@ -494,11 +462,20 @@ function inputRules(PM, schema, run) {
     markRule(/(?<![*\w])\*([^*\s](?:[^*]*[^*\s])?)\*$/, marks.em),
     markRule(/~~([^~\s](?:[^~]*[^~\s])?)~~$/, marks.strike),
     markRule(/`([^`]+)`$/, marks.code),
+    // ![[Title#^id]] alone on a line: that block of the other note, live.
+    new PM.InputRule(/^!\[\[([^[\]\n#|]{1,200})(?:#\^([A-Za-z0-9][A-Za-z0-9-]{1,39}))?\]\]$/, (state, match, start, end) => {
+      const $start = state.doc.resolve(start);
+      if ($start.parent.type !== nodes.paragraph || $start.parentOffset !== 0 || $start.parent.content.size !== end - start || !match[1].trim()) return null;
+      const tr = state.tr.replaceWith($start.before(), $start.after(), [nodes.transclusion.create({ note: match[1].trim(), block: match[2] ?? null }), nodes.paragraph.create()]);
+      return tr.setSelection(PM.TextSelection.near(tr.doc.resolve($start.before() + tr.doc.nodeAt($start.before()).nodeSize + 1)));
+    }),
     // [[Title]] typed out in full becomes a link to that note.
     new PM.InputRule(/\[\[([^[\]\n]{1,200})\]\]$/, (state, match, start, end) => {
       if (state.doc.resolve(start).parent.type.spec.code || !match[1].trim()) return null;
       return state.tr.replaceWith(start, end, nodes.note_link.create({ title: match[1].trim() }));
     }),
+    // $x^2$ and a space: inline math (note-live.js).
+    ...mathInputRules(PM, schema),
   ] });
 }
 
@@ -536,6 +513,8 @@ export async function renderStructured(app, note, shared) {
   const recalc = debounce(() => viewRef?.dom.limaRecalc?.(), 150);
   // The editor's own view, once it exists (plugins can ask before then).
   let viewRef = null;
+  // Things that follow each change once they exist (the pane, Focus Mode).
+  const afterHooks = [];
   // Note titles, for links to notes that don't exist.
   let knownTitles = null;
   const extras = editorExtras(PM, { scope: () => viewRef ? noteScope(viewRef.dom) : {}, titles: () => knownTitles });
@@ -546,17 +525,28 @@ export async function renderStructured(app, note, shared) {
   }).catch(() => {});
   loadTitles();
   const loadTitlesSoon = debounce(loadTitles, 400);
-  const find = findPlugin(PM);
+  const find = noteFindPlugin(PM);
   let typed = null;
   let timing = null;
   let keyStamp = null;
+  // Round 8: block handles, typed tables, math, embeds, mentions, due dates.
+  const blocks = blockTools(PM, {
+    copyLink: id => {
+      const link = `![[${title.value.trim() || note.title}#^${id}]]`;
+      navigator.clipboard.writeText(link).then(() => { status.textContent = `Copied ${link}. Paste it on its own line in another note.`; },
+        () => { status.textContent = link; });
+    },
+    status: text => { status.textContent = text; },
+  });
+  const TypedTableView = typedTableView(PM, { status: text => { status.textContent = text; } });
   const plugins = () => [
     inputRules(PM, schema, run),
     new PM.Plugin({ props: { handleTextInput(_view, from, _to, text) { typed = { from, text }; return false; } } }),
     PM.keymap({
       "Mod-z": PM.undo, "Shift-Mod-z": PM.redo, "Mod-y": PM.redo,
       "Mod-b": run.mark("strong"), "Mod-i": run.mark("em"), "Mod-e": run.mark("code"), "Shift-Mod-x": run.mark("strike"),
-      "Shift-Enter": run.hardBreak, "Enter": PM.chainCommands(run.fenceOnEnter, run.splitItem), "Mod-Enter": run.tickTask,
+      "Shift-Enter": run.hardBreak, "Enter": PM.chainCommands(mathOnEnter(PM, schema), run.fenceOnEnter, run.splitItem), "Mod-Enter": run.tickTask,
+      ...blocks.keys,
       "Tab": PM.chainCommands(PM.goToNextCell(1), PM.sinkListItem(schema.nodes.list_item)),
       "Shift-Tab": PM.chainCommands(PM.goToNextCell(-1), PM.liftListItem(schema.nodes.list_item)),
       "Backspace": PM.chainCommands(PM.undoInputRule, run.resetBlock),
@@ -569,17 +559,21 @@ export async function renderStructured(app, note, shared) {
     }),
     PM.keymap(PM.baseKeymap),
     PM.history({ depth: 500, newGroupDelay: 1000 }),
-    PM.dropCursor(), PM.gapCursor(), PM.columnResizing({ cellMinWidth: 48 }), PM.tableEditing(),
+    PM.dropCursor(), PM.gapCursor(), PM.columnResizing({ cellMinWidth: 48, View: TypedTableView }), PM.tableEditing(),
     find.plugin,
     pdfPreviewPlugin(PM, { attachments, download: (href, label) => downloadAttachment(href, label) }),
     ...extras.plugins,
+    ...blocks.plugins,
+    typedCellsPlugin(PM),
+    dueDatesPlugin(PM, { onChip: (editorView, pos, chip) => duePopover(PM, editorView, pos, chip, { remind: remindTask }) }),
     new PM.Plugin({ props: { attributes: state => ({ class: isEmptyDoc(state.doc) ? "page-body pm-note empty" : "page-body pm-note" }) } }),
   ];
   const stateFor = doc => PM.EditorState.create({ doc, plugins: plugins() });
 
   const view = new PM.EditorView(null, {
     state: stateFor(opened.doc),
-    nodeViews: { ...nodeViews(PM, schema, { attachments, recalc: () => recalc(), onBlockError: null }), ...extras.nodeViews },
+    nodeViews: { ...nodeViews(PM, schema, { attachments, recalc: () => recalc(), onBlockError: null }), ...extras.nodeViews,
+      ...mathViews(PM), transclusion: transclusionView(PM, { selfId: note.id }), mention: mentionView() },
     attributes: { spellcheck: "true", lang: document.documentElement.lang || navigator.language || "en", role: "textbox", "aria-multiline": "true",
       "aria-label": "Note", "aria-describedby": "note-word-count", "data-placeholder": "Start writing…" },
     dispatchTransaction(tr) {
@@ -1175,6 +1169,11 @@ export async function renderStructured(app, note, shared) {
     { label: "Embed a page…", icon: "link", run: insertEmbed },
     { label: "Table of contents", icon: "outline", run: insertContents },
     { label: "Table from a CSV file…", icon: "table", run: () => csvFile.click(), keepFocus: true },
+    { label: "Board", icon: "table", run: () => insertDatabase("board") },
+    { label: "Calendar", icon: "calendar", run: () => insertDatabase("calendar") },
+    { label: "Math", icon: "calc", run: () => insertMath(true), keepFocus: true },
+    { label: "Embed a block from a note…", icon: "note", run: embedForm, keepFocus: true },
+    { label: "Due date for this to-do…", icon: "calendar", run: dueForCursor, keepFocus: true },
     "-",
     ...LIMA_DATA.map(item => ({ label: item.label, icon: item.icon, run: () => insertLimaData(item.source) })),
     "-",
@@ -1191,11 +1190,14 @@ export async function renderStructured(app, note, shared) {
     "-",
     { label: "Undo", hint: "⌘Z", run: exec(PM.undo) },
     { label: "Redo", hint: "⇧⌘Z", run: exec(PM.redo) },
-    { label: "Find in note", hint: "⌘F", run: openFind, keepFocus: true },
-    { label: "Find and replace", hint: "⌥⌘F", run: openReplace, keepFocus: true },
+    { label: "Find in note", hint: "⌘F", run: () => openPill(false), keepFocus: true },
+    { label: "Find and replace", hint: "⌥⌘F", run: () => openPill(true), keepFocus: true },
     { label: sourceMode ? "Back to the page" : "Markdown source", hint: "⌘/", run: toggleSource, keepFocus: true },
     { label: focusOn ? "Leave Focus Mode" : "Focus Mode", hint: "⇧⌘F", run: () => setFocus(!focusOn) },
-    { label: "Version History…", icon: "history", disabled: !!note.secured, run: () => versionsPanel(note, () => draft().markdown, restoreVersion), keepFocus: true },
+    { label: "Go to Note…", hint: "⌘P", icon: "search", run: () => openSwitcher({ currentId: note.id }), keepFocus: true },
+    { label: "Outline and Backlinks", hint: "⌃⌘O", icon: "outline", run: () => pane.toggle(), keepFocus: true },
+    { label: "Version History…", icon: "history", disabled: !!note.secured, keepFocus: true,
+      run: () => revisionsPanel(() => note, { restoreVersion, restoreParagraph, flush: async () => { await save.flush(true); await saving; } }) },
     "-",
     { label: "Pin to Sidebar", icon: "pin", run: () => notebook("pin") },
     { label: pinned ? "Unpin from Top of Notebook" : "Pin to Top of Notebook", icon: "pin", run: () => setPinned(!pinned) },
@@ -1211,7 +1213,7 @@ export async function renderStructured(app, note, shared) {
     { label: "Export as PDF", icon: "download", run: () => notebook("pdf", { title: title.value.trim() || "Untitled" }) },
     { label: "Export as HTML", icon: "download", run: () => exportNote("html") },
     { label: "Export as Plain Text", icon: "download", run: () => exportNote("txt") },
-    { label: "Print…", hint: "⌘P", icon: "download", run: () => print() },
+    { label: "Print…", icon: "download", run: () => print() },
     "-",
     { label: archived ? "Restore from archive" : "Archive note", icon: "archive", run: () => setArchived(!archived) },
   ]);
@@ -1223,9 +1225,11 @@ export async function renderStructured(app, note, shared) {
       status.textContent = action === "pdf" ? `Exported ${result?.name ?? "PDF"} to Downloads` : action === "pin" ? "Pinned to the sidebar" : "";
     } catch (error) { status.textContent = errorText(error); }
   }
-  // The note's headings, with a filter and folding; choosing one moves there.
-  const outlineMenu = tool(icon("outline"), "Outline", () => outlinePanel(view, PM, extras.fold, goToBlock));
-  outlineMenu.title = "Outline (⌃⌘O)";
+  // The note's headings (folding, the one you're in marked) and what links
+  // here, in a pane beside the note.
+  const pane = sidePane(view, PM, { fold: extras.fold, goToBlock, noteId: note.id });
+  const outlineMenu = tool(icon("outline"), "Outline and backlinks", () => pane.toggle());
+  outlineMenu.title = "Outline and backlinks (⌃⌘O)";
   function goToBlock(index) {
     let pos = 0;
     for (let i = 0; i < index; i++) pos += view.state.doc.child(i).nodeSize;
@@ -1297,6 +1301,13 @@ export async function renderStructured(app, note, shared) {
     { label: "Pie chart", detail: "shares of a whole", run: () => insertArtifact("chart", { title: "Chart", type: "pie", values: [{ label: "A", value: 3 }, { label: "B", value: 2 }] }) },
     { label: "Line chart", detail: "values over time", run: () => insertArtifact("chart", { title: "Chart", type: "line", values: [{ label: "Jan", value: 3 }, { label: "Feb", value: 5 }, { label: "Mar", value: 4 }] }) },
     { label: "Table from CSV…", detail: "a CSV or TSV file", run: () => csvFile.click() },
+    { label: "Math", detail: "TeX, shown as an equation", run: () => insertMath(true) },
+    { label: "Inline math", detail: "an equation in the line", run: () => insertMath(false) },
+    { label: "Embed a block…", detail: "live from another note", run: () => embedForm() },
+    { label: "Mention…", detail: "a tab, folder or note", run: () => { view.dispatch(view.state.tr.insertText("@")); openMentions(view.state.selection.from - 1); } },
+    { label: "Due date…", detail: "when a to-do is due", run: () => dueForCursor() },
+    { label: "Board", detail: "a table shown as cards by status", run: () => insertDatabase("board") },
+    { label: "Calendar", detail: "a table shown on a month", run: () => insertDatabase("calendar") },
     ...LIMA_DATA.map(item => ({ label: item.label, detail: item.detail, run: () => insertLimaData(item.source) })),
     ...TEMPLATES.map(template => ({ label: `${template.name} template`, detail: template.interactive ? "interactive" : "", run: () => insertTemplate(template) })),
   ];
@@ -1305,7 +1316,9 @@ export async function renderStructured(app, note, shared) {
     "Bulleted list": "ul bullet", "Numbered list": "ol ordered", Divider: "hr rule line separator", Code: "pre snippet fence",
     Quote: "blockquote", "Link to Note": "[[ wiki note", Image: "picture photo img", Calculator: "calc math", Chart: "graph bar",
     "Table of contents": "toc contents index", "Open tabs (Lima data)": "live data tabs", "History for a site…": "live data visits",
-    "Notes matching…": "live saved search", "Tabs you closed today": "live rewind closed", "Tabs in a folder…": "live data folder", "Pie chart": "graph donut", "Line chart": "graph trend", "Table from CSV…": "import spreadsheet tsv" };
+    "Notes matching…": "live saved search", "Tabs you closed today": "live rewind closed", "Tabs in a folder…": "live data folder", "Pie chart": "graph donut", "Line chart": "graph trend", "Table from CSV…": "import spreadsheet tsv",
+    Math: "equation tex latex formula $$", "Inline math": "equation tex latex $", "Embed a block…": "transclude transclusion synced live ![[", "Mention…": "@ tab folder note",
+    "Due date…": "deadline remind reminder date", Board: "kanban database view status", Calendar: "database view dates month" };
   const SLASH_RECENT = "notesSlashRecent";
   const recentSlash = () => { try { const list = JSON.parse(prefs.get(SLASH_RECENT, "[]")); return Array.isArray(list) ? list : []; } catch { return []; } };
   function closePicker() {
@@ -1392,6 +1405,54 @@ export async function renderStructured(app, note, shared) {
     paintPicker();
     placePicker(state.from);
   }
+  /* @ mentions a tab, folder or note (a live link that shows what it is
+   * now), or adds a value: type to narrow the list. */
+  let mentionTargets = null;
+  function openMentions(from) {
+    mentionTargets = mentionChoices(note.id).catch(() => []);
+    menuState = { kind: "mentions", from, items: [], index: 0 };
+    filterMentions();
+  }
+  async function filterMentions() {
+    const state = menuState;
+    const { selection, doc } = view.state;
+    if (!state || selection.from <= state.from || !selection.empty) return closePicker();
+    const typed = doc.textBetween(state.from, selection.from, "\n", "￼");
+    const query = typed.slice(1);
+    if (!typed.startsWith("@") || query.length > 60 || /\n|\s\s/.test(query)) return closePicker();
+    const all = await mentionTargets;
+    if (menuState !== state) return;
+    const scope = noteScope(view.dom);
+    const facts = noteFacts(view.dom);
+    const values = Object.entries(scope).map(([name, value]) => ({ label: name, detail: `${Object.hasOwn(facts, name) ? "note · " : ""}${Math.round(value * 100) / 100}`, use: name }));
+    const kinds = Object.entries(KINDS).map(([kind, spec]) => ({ label: `${spec.label}…`, detail: spec.detail, form: kind }));
+    const mentions = all.map(entry => ({ label: entry.label || "Untitled", detail: entry.detail, mention: { kind: entry.kind, id: entry.id, label: entry.label || "Untitled" } }));
+    let items;
+    if (!query.trim()) {
+      const pick = kind => mentions.filter(item => item.mention.kind === kind);
+      items = [...pick("tab").slice(0, 4), ...pick("folder").slice(0, 3), ...pick("note").slice(0, 4), "-", ...values.slice(0, 6), ...kinds];
+    } else {
+      const score = item => fuzzyMatch(query, item.label)?.score ?? null;
+      const ranked = [...mentions, ...values, ...kinds].map(item => ({ item, score: score(item) })).filter(entry => entry.score !== null)
+        .sort((a, b) => b.score - a.score).slice(0, 12).map(entry => entry.item);
+      items = ranked.length ? ranked : kinds;
+    }
+    if (items.at(-1) === "-") items.pop();
+    state.items = items;
+    state.index = Math.min(state.index, Math.max(0, items.length - 1));
+    if (items[state.index] === "-") state.index = 0;
+    picker.dataset.mode = "mentions";
+    paintPicker();
+    placePicker(state.from);
+  }
+  function insertMention(mention, from) {
+    const node = schema.nodes.mention.create(mention);
+    const tr = view.state.tr;
+    if (from !== null && view.state.doc.textBetween(from, Math.min(from + 1, view.state.doc.content.size)) === "@") tr.replaceWith(from, view.state.selection.from, [node, schema.text(" ")]);
+    else tr.replaceSelectionWith(node).insertText(" ");
+    view.dispatch(tr.scrollIntoView());
+    view.focus();
+  }
   function openValues(from) {
     // The note's own values first, then facts (checklist, table columns).
     const scope = noteScope(view.dom);
@@ -1418,6 +1479,9 @@ export async function renderStructured(app, note, shared) {
       return item.run();
     }
     if (kind === "links") { closePicker(); return insertNoteLink(item.link, from); }
+    if (item.mention) { closePicker(); return insertMention(item.mention, from); }
+    // A value chosen after @ and some letters: the letters go, the value goes in their place.
+    if (kind === "mentions" && view.state.selection.from > from + 1) view.dispatch(view.state.tr.delete(from + 1, view.state.selection.from));
     if (item.use) { closePicker(); return insertValue(item.use, from); }
     valueForm(item.form, from);
   }
@@ -1440,13 +1504,14 @@ export async function renderStructured(app, note, shared) {
     return false;
   }
   function afterTransaction(tr, trigger) {
-    if (tr.docChanged || tr.selectionSet) { toolbarFrame ||= requestAnimationFrame(paintToolbar); wordCounter?.(); }
+    if (tr.docChanged || tr.selectionSet) { toolbarFrame ||= requestAnimationFrame(paintToolbar); wordCounter?.(); for (const hook of afterHooks) hook(tr); }
     const { $from } = view.state.selection;
     const code = $from.parent.type.spec.code;
     if (trigger?.text === "/" && !menuState && $from.parent.type === schema.nodes.paragraph && $from.parent.textContent === "/") {
       menuState = { kind: "slash", from: trigger.from, items: [], index: 0 };
       filterSlash();
-    } else if (trigger?.text === "@" && !code) openValues(trigger.from);
+    } else if (trigger?.text === "@" && !code && !menuState) openMentions(trigger.from);
+    else if (menuState?.kind === "mentions" && picker.dataset.mode !== "form") filterMentions();
     else if (trigger?.text === "[" && !code && !menuState && trigger.from > 0 &&
         view.state.doc.textBetween(trigger.from - 1, trigger.from, "\n", "￼") === "[") {
       menuState = { kind: "links", from: trigger.from - 1, items: [], index: 0 };
@@ -1649,6 +1714,126 @@ export async function renderStructured(app, note, shared) {
     } catch (error) { list.replaceChildren(el("p", { class: "value-form-error", text: errorText(error) })); }
   }
 
+  // MARK: Round 8: math, live embeds, databases and due dates
+
+  function insertMath(display) {
+    if (display) {
+      const at = insertBlock(schema.nodes.math_block.create({ tex: "" }));
+      requestAnimationFrame(() => view.nodeDOM(at)?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+      return;
+    }
+    const { from } = view.state.selection;
+    const tr = view.state.tr.replaceSelectionWith(schema.nodes.math_inline.create({ tex: "" }));
+    view.dispatch(tr.setSelection(PM.NodeSelection.create(tr.doc, from)));
+  }
+
+  /** A table already shown as a board or a calendar, to fill in. */
+  function insertDatabase(kind) {
+    const today = new Date();
+    const day = offset => new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset).toISOString().slice(0, 10);
+    const meta = { columns: { Status: { type: "choice", options: ["To do", "Doing", "Done"] }, Due: { type: "date" }, Done: { type: "checkbox" } },
+      view: { kind, by: kind === "board" ? "Status" : "Due" } };
+    handle.insertMarkdown(`<!-- lima:table ${JSON.stringify(meta)} -->\n| Task | Status | Due | Done |\n| --- | --- | --- | --- |\n| First task | To do | ${day(1)} | [ ] |\n| Second task | Doing | ${day(3)} | [ ] |`);
+  }
+
+  /** The to-do at the cursor gets a due date (a line becomes a to-do first). */
+  function dueForCursor() {
+    const findItem = () => {
+      const { $from } = view.state.selection;
+      for (let depth = $from.depth; depth > 0; depth--) {
+        const node = $from.node(depth);
+        if (node.type === schema.nodes.list_item && node.attrs.checked !== null) return $from.before(depth);
+      }
+      return null;
+    };
+    if (findItem() === null) run.task(false, false)(view.state, view.dispatch);
+    const pos = findItem();
+    if (pos === null) { status.textContent = "Put the cursor in a to-do to give it a due date."; return; }
+    const coords = view.coordsAtPos(view.state.selection.from);
+    duePopover(PM, view, pos, { getBoundingClientRect: () => ({ left: coords.left, bottom: coords.bottom, top: coords.top }) }, { remind: remindTask });
+  }
+
+  /** Sends the to-do at `pos` to Reminders, with its due date. */
+  async function remindTask(pos) {
+    const item = view.state.doc.nodeAt(pos);
+    const words = taskDue(item?.firstChild?.textContent ?? "");
+    await save.flush(true);
+    await saving;
+    const found = tasksIn(note.markdown).find(task => task.text === words.text.trim() && task.due === words.due);
+    if (!found) throw new Error("Save the note first, then try again.");
+    return call("notes.tasks.remind", { id: note.id, line: found.line });
+  }
+
+  /** Embed a block: pick a note, then a line of it. A line without a block
+   * id gets one in that note, so both stay in step from then on. */
+  async function embedForm() {
+    const at = view.state.selection.from;
+    const input = el("input", { type: "search", placeholder: "Note name", autocomplete: "off", "aria-label": "Note to embed from" });
+    const list = el("div", { class: "note-link-choices" });
+    const title = el("p", { class: "value-form-title", text: "Embed a block" });
+    let notes = [];
+    const back = () => { closePicker(); view.focus(); };
+    const insert = (noteTitle, block) => {
+      back();
+      view.dispatch(view.state.tr.setSelection(PM.TextSelection.near(view.state.doc.resolve(Math.min(at, view.state.doc.content.size)))));
+      insertBlock(schema.nodes.transclusion.create({ note: noteTitle, block }));
+    };
+    async function chooseBlock(entry) {
+      title.textContent = `Embed from “${entry.label}”`;
+      input.hidden = true;
+      list.replaceChildren(el("p", { class: "muted", text: "Loading…" }));
+      try {
+        const source = await call("notes.get", { id: entry.id });
+        if (source.secured) { list.replaceChildren(el("p", { class: "value-form-error", text: "That note is locked." })); return; }
+        const anchors = new Map(blockAnchors(source.markdown).map(anchor => [anchor.line, anchor.id]));
+        const lines = [];
+        let fence = false;
+        source.markdown.split("\n").forEach((line, index) => {
+          if (/^\s*```/.test(line)) { fence = !fence; return; }
+          // $$ … $$ on one line is all math; a lone $$ opens or closes math.
+          if (/^\s*\$\$/.test(line)) { if (!/^\s*\$\$.*\S.*\$\$\s*$/.test(line)) fence = !fence; return; }
+          if (fence || !line.trim() || /^\s*(\||:::|<!--|!\[\[|---\s*$)/.test(line)) return;
+          const words = line.replace(/^\s*(?:#{1,6}\s+|>\s?|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+\.\s+)/, "").replace(/\s\^[A-Za-z0-9-]+\s*$/, "").trim();
+          if (words) lines.push({ index, words, id: anchors.get(index) ?? null });
+        });
+        list.replaceChildren(el("button", { type: "button", class: "value-picker-item", onclick: () => insert(entry.link, null) },
+          el("span", { class: "value-picker-label", text: "The whole note" }), el("span", { class: "value-picker-detail", text: "read-only" })),
+        ...lines.slice(0, 200).map(line => el("button", { type: "button", class: "value-picker-item", title: line.words, onclick: async () => {
+          let id = line.id;
+          if (!id) {
+            // The block gets an id in its own note first.
+            id = newBlockId(new Set(anchors.values()));
+            const latest = await call("notes.get", { id: entry.id });
+            const parts = latest.markdown.split("\n");
+            if (parts[line.index]?.replace(/\s\^[A-Za-z0-9-]+\s*$/, "").trim().endsWith(line.words)) {
+              parts[line.index] = `${parts[line.index].replace(/\s+$/, "")} ^${id}`;
+              try { await call("notes.apply", { id: entry.id, edits: [{ setMarkdown: { _0: parts.join("\n") } }], baseRevision: latest.revision, author: "user" }); }
+              catch (error) { status.textContent = `Couldn't mark that block: ${errorText(error)}`; return; }
+            } else { status.textContent = "That note changed. Try again."; return; }
+          }
+          insert(entry.link, id);
+        } }, el("span", { class: "value-picker-label", text: line.words.length > 48 ? `${line.words.slice(0, 47)}…` : line.words }),
+        line.id ? el("span", { class: "value-picker-detail", text: `^${line.id}` }) : null)));
+      } catch (error) { list.replaceChildren(el("p", { class: "value-form-error", text: errorText(error) })); }
+    }
+    const paint = () => {
+      const query = input.value.trim().toLowerCase();
+      list.replaceChildren(...noteLinkChoices(notes, query).map(entry => el("button", { type: "button", class: "value-picker-item", onclick: () => chooseBlock(entry) },
+        el("span", { class: "value-picker-label", text: entry.label }), entry.detail ? el("span", { class: "value-picker-detail", text: entry.detail }) : null)));
+    };
+    const form = el("form", { class: "value-form embed-form", onsubmit: event => { event.preventDefault(); list.querySelector("button")?.click(); } },
+      title, input, list, el("div", { class: "value-form-actions" }, el("button", { type: "button", class: "ghost", onclick: back }, "Cancel")));
+    form.addEventListener("keydown", event => { if (event.key === "Escape") { event.preventDefault(); back(); } event.stopPropagation(); });
+    input.addEventListener("input", paint);
+    menuState = { kind: "form", from: null, items: [], index: 0 };
+    picker.replaceChildren(form);
+    picker.dataset.mode = "form";
+    placePicker(at);
+    input.focus();
+    try { notes = (await targets()).filter(entry => entry.id !== note.id); paint(); }
+    catch (error) { list.replaceChildren(el("p", { class: "value-form-error", text: errorText(error) })); }
+  }
+
   // MARK: Find (⌘F) and Markdown source (⌘/)
 
   const findInput = el("input", { type: "search", placeholder: "Find in note", "aria-label": "Find in note", autocomplete: "off" });
@@ -1731,6 +1916,11 @@ export async function renderStructured(app, note, shared) {
     findCount.textContent = "";
     view.focus();
   }
+  /* ⌘F and ⌥⌘F open Lima's find pill over the note (LimaFind, with
+   * note-find.js's provider); the bar above is kept for when it can't. */
+  function openPill(replace) {
+    bridge.browser("findPill", { replace }).catch(() => (replace ? openReplace() : openFind()));
+  }
   findInput.addEventListener("input", debounce(() => searchFor(findInput.value, 0), 120));
   findInput.addEventListener("keydown", event => {
     if (event.isComposing || event.keyCode === 229) return;
@@ -1778,13 +1968,16 @@ export async function renderStructured(app, note, shared) {
   const words = el("p", { class: "note-footer", id: "note-word-count", "aria-live": "off" });
   let countedDoc = null;
   let countedTotal = 0;
-  const paintWords = () => {
+  const paintWords = (recount = true) => {
     const { doc, selection } = view.state;
-    if (doc !== countedDoc) { countedDoc = doc; countedTotal = countWords(doc.textBetween(0, doc.content.size, "\n", leafWords)); }
-    const total = `${countedTotal.toLocaleString()} ${countedTotal === 1 ? "word" : "words"}`;
-    const picked = selection.empty ? 0 : countWords(doc.textBetween(selection.from, selection.to, "\n", leafWords));
-    words.textContent = picked ? `${picked.toLocaleString()} of ${total}` : total;
+    if (recount && doc !== countedDoc) { countedDoc = doc; countedTotal = countWords(doc.textBetween(0, doc.content.size, "\n", leafWords)); }
+    const picked = selection.empty || !recount ? 0 : countWords(doc.textBetween(selection.from, selection.to, "\n", leafWords));
+    // The status line: words, about how long it takes to read, when it was last edited.
+    words.textContent = statusText({ words: countedTotal, picked, modifiedAt: dirty ? Date.now() : note.modifiedAt, saving: dirty && status.textContent === "Saving…" });
   };
+  // "Edited 2m ago" moves on while the note sits open.
+  // Only the time: counting a long note waits for a pause in typing (below).
+  const statusClock = setInterval(() => { if (document.visibilityState === "visible" && countedDoc) paintWords(false); }, 30_000);
   // Counting a long note waits for a quiet moment, so it never slows typing.
   const countWordsSoon = debounce(() => (globalThis.requestIdleCallback ?? setTimeout)(paintWords, { timeout: 1000 }), 400);
   wordCounter = countWordsSoon;
@@ -1798,6 +1991,17 @@ export async function renderStructured(app, note, shared) {
     view.dispatch(view.state.tr.setMeta(extras.fold.key, { focus: on }));
     status.textContent = on ? "Focus Mode · ⇧⌘F or Escape to leave" : "";
     view.focus();
+    if (on) typewriter();
+  }
+  /** Focus Mode is a typewriter: the line you're writing stays in the
+   * middle of the window. Under Reduce Motion it jumps instead of gliding. */
+  function typewriter() {
+    if (!focusOn || sourceMode) return;
+    let coords;
+    try { coords = view.coordsAtPos(view.state.selection.head); } catch { return; }
+    const offset = coords.top - innerHeight * 0.45;
+    if (Math.abs(offset) < 24) return;
+    scrollBy({ top: offset, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }
   document.addEventListener("keydown", event => { if (focusOn && event.key === "Escape" && picker.hidden && findBar.hidden) setFocus(false); });
 
@@ -1834,8 +2038,23 @@ export async function renderStructured(app, note, shared) {
     status.textContent = `Restored the version from ${new Date(version.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
   }
 
-  function insertTemplate(template) {
-    handle.insertMarkdown(fillTemplate(template.markdown, { title: title.value.trim() }));
+  /** Puts back one paragraph of an earlier version (NoteRevisions.swift),
+   * then shows the note as it is now; ⌘Z takes it back. */
+  async function restoreParagraph(version, change) {
+    await save.flush(true);
+    await saving;
+    note = await call("notes.restoreParagraph", { id: note.id, revision: version.revision, change: change.index, baseRevision: note.revision });
+    const next = openDocument(PM, note.markdown);
+    opened = next;
+    view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, next.doc.content).setMeta("lima-load", true));
+    recalc();
+  }
+
+  /** A template's questions ({ask:Client}) are asked first, then it goes in. */
+  async function insertTemplate(template) {
+    const filled = await askTemplate(template, { title: title.value.trim() });
+    if (filled === null) { view.focus(); return; }
+    handle.insertMarkdown(fillTemplate(filled, { title: title.value.trim() }));
     recalc();
   }
   async function saveAsTemplate() {
@@ -1866,8 +2085,9 @@ export async function renderStructured(app, note, shared) {
     csvFile.value = "";
     if (!file) return;
     if (file.size > 2_000_000) { status.textContent = "That file is larger than 2 MB."; return; }
-    const table = csvToTable(await file.text());
-    if (!table) { status.textContent = "That file doesn't read as a table (every row needs the same number of columns)."; return; }
+    // Each column's type (number, date, choice, checkbox) is guessed from its cells.
+    const table = csvTable(await file.text());
+    if (!table) { status.textContent = "That file doesn't read as a table (it needs a header row and at least one row)."; return; }
     handle.insertMarkdown(table);
     status.textContent = `Imported ${file.name}`;
   } });
@@ -2001,15 +2221,27 @@ export async function renderStructured(app, note, shared) {
   }).catch(() => {});
 
   setPage(note.title || "Untitled", "note");
-  const handleNode = extras.handle(view);
+  // Drag, ⌥-drag to copy, drop beside for columns, click for the block menu.
+  const handleNode = blocks.handle(view);
   app.replaceChildren(el("div", { class: "page-wrap" },
     trashedNotice(note, () => renderNote(app, note.id)) ?? "", archivedNotice, recoveredNotice,
     toolbar, findBar, sizeBar, picker,
-    el("article", { class: "page-sheet" }, title, el("div", { class: "page-date", text: dateLine(note.createdAt) }), dailyNav(), el("div", { class: "note-meta" }, organization.node, tagsRow),
-      el("div", { class: "pm-host" }, handleNode, view.dom), source, words, backlinksSection?.(note) ?? "", relatedSection(note))));
+    el("div", { class: "note-with-pane" },
+      el("article", { class: "page-sheet" }, title, el("div", { class: "page-date", text: dateLine(note.createdAt) }), dailyNav(), el("div", { class: "note-meta" }, organization.node, tagsRow),
+        el("div", { class: "pm-host" }, handleNode, view.dom), source, words, backlinksSection?.(note) ?? "", relatedSection(note)),
+      pane.node)));
   paintToolbar();
   recalc();
   countWordsSoon();
+  afterHooks.push(tr => {
+    pane.changed();
+    if (focusOn && (tr.docChanged || tr.selectionSet)) requestAnimationFrame(typewriter);
+  });
+  // ⌘P: another note; this one leads the list next time.
+  noteOpened(note.id);
+  const stopSwitcher = switcherKey(note.id);
+  // Mentions show what their tab, folder or note is like now.
+  const stopMentions = refreshMentions(view.dom);
 
   // Remote edits (an agent, another window) show while you're not editing.
   // A locked note's event carries no text, so it never replaces yours.
@@ -2051,16 +2283,16 @@ export async function renderStructured(app, note, shared) {
     if (!(event.metaKey || event.ctrlKey) || event.isComposing) return;
     // ⌥⌘F: Find and Replace (event.code: ⌥ changes the character typed).
     if (event.altKey) {
-      if (event.code === "KeyF" && !event.shiftKey) { event.preventDefault(); openReplace(); }
+      if (event.code === "KeyF" && !event.shiftKey) { event.preventDefault(); openPill(true); }
       return;
     }
     const key = event.key.toLowerCase();
-    if (key === "f" && !event.shiftKey) { event.preventDefault(); openFind(); }
+    if (key === "f" && !event.shiftKey) { event.preventDefault(); openPill(false); }
     else if (key === "g" && !findBar.hidden) { event.preventDefault(); stepFind(event.shiftKey ? -1 : 1); }
     else if (key === "/" && !event.shiftKey) { event.preventDefault(); toggleSource(); }
     else if (key === "s" && !event.shiftKey) { event.preventDefault(); flush(); }
     else if (key === "f" && event.shiftKey) { event.preventDefault(); setFocus(!focusOn); }
-    else if (key === "o" && event.ctrlKey && event.metaKey) { event.preventDefault(); outlinePanel(view, PM, extras.fold, goToBlock); }
+    else if (key === "o" && event.ctrlKey && event.metaKey) { event.preventDefault(); pane.toggle(); }
     else if (key === "z" && !event.shiftKey && !event.defaultPrevented && !view.hasFocus() &&
         !event.target.closest?.("input, textarea, select") && organization.undo(true)) event.preventDefault();
   };
@@ -2087,6 +2319,8 @@ export async function renderStructured(app, note, shared) {
       view.dispatch(view.state.tr.insert(view.state.doc.content.size, blocks));
     },
     find: query => searchFor(query, 0),
+    /** For Lima's find pill (LimaFindChild). */
+    findProvider: find.provider(view),
     flush: () => { save.flush(true); return saving; },
     /** A fresh save of the document, without keeping untouched blocks as written. */
     canonicalMarkdown: () => serializeNote(view.state.doc),
@@ -2101,6 +2335,9 @@ export async function renderStructured(app, note, shared) {
   // the laid-out editor (milliseconds on the page's clock).
   void view.dom.offsetHeight;
   handle.openedMs = performance.now();
+  // Round 8's pieces, for Lima's own tests (notes_blocks.py).
+  handle.blocks = { insertMath, insertDatabase, embedForm, dueForCursor, pane, setFocus, restoreParagraph, words: () => words.textContent,
+    anchor: pos => ensureAnchor(PM, view, pos) };
   window.limaNoteEditor = handle;
   window.addEventListener("pagehide", () => {
     flush();
@@ -2109,6 +2346,10 @@ export async function renderStructured(app, note, shared) {
     document.removeEventListener("keydown", onKey);
     document.removeEventListener("mousedown", closeMenus);
     unsubscribe();
+    stopSwitcher();
+    stopMentions();
+    pane.destroy();
+    clearInterval(statusClock);
     if (window.limaNoteEditor === handle) delete window.limaNoteEditor;
     view.destroy();
   }, { once: true });
