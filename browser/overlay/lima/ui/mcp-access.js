@@ -1,6 +1,6 @@
 import { bridge, call, el, errorText, icon, onEvent } from "./lib.js";
 import { expand, reconcile, refresh } from "./settings-motion.js";
-import { appLine, CHANGES, groupByDay, INSTALLABLE, monogram } from "./mcp-activity.sys.mjs";
+import { appLine, CHANGES, groupByDay, INSTALLABLE, monogram, signerText } from "./mcp-activity.sys.mjs";
 /* Settings → Integrations, for AI apps (Lima as an MCP server). Three parts,
  * top to bottom, and Advanced below them:
  *
@@ -99,8 +99,9 @@ export function appAccessSettings() {
       call("mcp.access.presets").catch(() => ({ kinds: [], presets: [] }))]);
     const titles = Object.keys(state.titles).length ? state.titles : await toolTitles();
     const outbound = await call("mcp.connection.list").catch(() => []);
+    const unverified = await call("mcp.access.unverified").catch(() => ({ block: false }));
     if (run !== drawing) return;
-    state = { enabled, connections, detected, host, choices, titles, outbound };
+    state = { enabled, connections, detected, host, choices, titles, outbound, unverified };
     access.checked = enabled;
     drawApps();
     drawInstalls();
@@ -272,9 +273,25 @@ export function appAccessSettings() {
         el("p", { class: "muted", text: "Every app may read and create unless you limit it here. Apps never control your browser, whatever you choose." }),
         ...live.map(app => limitsPanel(app))));
     }
-    if (state.outbound?.length) parts.push(olderConnections(state.outbound));
     if (!parts.length) parts.push(el("p", { class: "muted", text: "Limits and presets appear here once an app has connected." }));
+    parts.push(unverifiedCard());
+    if (state.outbound?.length) parts.push(olderConnections(state.outbound));
     advanced.replaceChildren(...parts);
+  }
+
+  /** Whether apps Lima can't verify by their developer's signature may connect. */
+  function unverifiedCard() {
+    const message = el("span", { class: "muted", role: "status" });
+    const box = el("input", { type: "checkbox", checked: !!state.unverified?.block, "data-no-saved-check": "" });
+    box.addEventListener("change", async () => {
+      try {
+        await call("mcp.access.unverified", { block: box.checked });
+        message.textContent = box.checked ? "Only verified apps can connect now." : "Unverified apps can connect again.";
+      } catch (error) { box.checked = !box.checked; message.textContent = errorText(error); }
+    });
+    return el("div", { class: "card mcp-unverified" }, el("h2", { text: "Unverified apps" }),
+      el("p", { class: "muted", text: "Lima verifies an app by its developer's signature. An app started through a script or a tool such as node or python can't be verified, so it's listed on its own and marked unverified." }),
+      el("label", { class: "toggle" }, box, "Block apps Lima can't verify"), message);
   }
 
   function limitsPanel(app) {
@@ -305,8 +322,7 @@ export function appAccessSettings() {
     } }, "Delete Preset") : null;
     const group = kind => el("fieldset", { class: "mcp-kinds" }, el("legend", { text: kind === "read" ? "Read" : "Create and edit" }),
       kinds.map((item, index) => item.kind === kind ? el("label", { class: "toggle" }, boxes[index], item.label) : null).filter(Boolean));
-    const signer = app.signer ? (app.signer.verified ? `Last connected through ${app.signer.program}, signed by ${app.signer.developer}.`
-      : `${app.signer.note ?? `Last connected through ${app.signer.program}`}. It works the same; Lima only shows who signed it.`) : "Lima hasn't seen which program it connects through yet.";
+    const signer = signerText(app);
     return el("details", { class: "mcp-kinds-panel", "data-app": app.id }, el("summary", { text: app.name }),
       el("div", { class: "row" }, el("label", { class: "row" }, "Preset", preset), saveAs, remove, message),
       group("read"), group("create"),

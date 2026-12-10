@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { appLine, CHANGES, dayLabel, groupByDay, INSTALLABLE, lastUsed, monogram } from "../overlay/lima/ui/mcp-activity.sys.mjs";
+import { appLine, CHANGES, dayLabel, groupByDay, INSTALLABLE, lastUsed, monogram, signerText } from "../overlay/lima/ui/mcp-activity.sys.mjs";
 import { CLIENTS } from "../overlay/lima/ui/mcp-config.sys.mjs";
 import { evidenceText, habitText, learnedHabits, sureness } from "../overlay/lima/ui/learning.sys.mjs";
 
@@ -22,6 +22,16 @@ test("rows say when an app was last used, in words", () => {
   assert.equal(appLine({ enabled: false, live: false, lastSeen: NOW, limited: true }, { now: NOW }), "Blocked");
   assert.equal(appLine({ enabled: true, live: true, limited: true }, { now: NOW }), "Connected now · limited");
   assert.equal(appLine(null), "Installed · not used yet");
+});
+
+test("an app Lima can't verify by its signature says so, calmly", () => {
+  assert.equal(appLine({ enabled: true, live: true, verified: false, limited: true }, { now: NOW }), "Connected now · unverified · limited");
+  assert.equal(appLine({ enabled: true, live: true, verified: true }, { now: NOW }), "Connected now");
+  const raw = signerText({ verified: false, signer: null });
+  assert.match(raw, /^Lima can't tell which program connects for it, so Lima lists it as unverified/);
+  const node = signerText({ verified: false, signer: { program: "node", verified: false, note: "Zed is connecting through node, which isn't signed by its developer" } });
+  assert.match(node, /^Zed is connecting through node, which isn't signed by its developer, so Lima lists it as unverified/);
+  assert.match(signerText({ verified: true, signer: { program: "claude", developer: "Anthropic", verified: true } }), /signed by Anthropic\. Blocking it also blocks/);
 });
 
 test("activity is grouped by day, newest first, and filtered by Read, Created and Edited", () => {

@@ -132,7 +132,7 @@ private func message(_ response: BridgeResponse) -> String { response.error?.mes
     }
     // Every app shows in Settings, newest first, with nothing limited.
     let connections = try #require(await call(runtime, "mcp.access.connections").result?.arrayValue)
-    #expect(Set(connections.compactMap { $0["id"]?.stringValue }) == ["claude", "zed", "raw-socket"])
+    #expect(Set(connections.compactMap { $0["id"]?.stringValue }) == ["claude", "unverified-zed", "unverified-raw-socket"])
     #expect(connections.allSatisfy { $0["limited"]?.boolValue == false && $0["preset"]?.stringValue == "everything" })
     // Lima's one-click setup names the app on the command line.
     #expect(MCPServer.appArgument(["lima-host", "mcp", "--app", "claude-desktop"]) == "Claude Desktop")

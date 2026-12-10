@@ -150,7 +150,10 @@ enum MCPHardDenial: String, CaseIterable, Sendable {
     }
 }
 
-/// One app that connected to Lima, known by the name its MCP client gives.
+/// One app that connected to Lima. A verified app is known by its signature
+/// (team and signing identifier, `pin`) and the name its MCP client gives;
+/// an app Lima can't verify is known by its name alone and listed apart,
+/// under an `unverified-` id, so it never borrows a verified app's record.
 struct MCPAppConnection: Codable, Sendable, Equatable {
     var id: String
     var name: String
@@ -165,9 +168,15 @@ struct MCPAppConnection: Codable, Sendable, Equatable {
     var signer: MCPCallerIdentity? = nil
     /// What you limited it to under Advanced; nil is everything apps may do.
     var limits: [MCPCapability]? = nil
+    /// The verified signature this app is tied to, `TEAM/identifier`. Nil
+    /// for an app Lima can't verify, and for a record saved before Lima
+    /// tied apps to signatures that no verified program has used since.
+    var pin: String? = nil
+
+    var verified: Bool { pin != nil }
 
     init(id: String, name: String, enabled: Bool, firstSeen: Double, lastSeen: Double, signedOffAt: Double? = nil,
-         signer: MCPCallerIdentity? = nil, limits: [MCPCapability]? = nil) {
+         signer: MCPCallerIdentity? = nil, limits: [MCPCapability]? = nil, pin: String? = nil) {
         self.id = id
         self.name = name
         self.enabled = enabled
@@ -176,6 +185,7 @@ struct MCPAppConnection: Codable, Sendable, Equatable {
         self.signedOffAt = signedOffAt
         self.signer = signer
         self.limits = limits
+        self.pin = pin
     }
 
     /// Kinds Lima no longer offers (`page.read`) drop out of saved limits.
@@ -189,6 +199,7 @@ struct MCPAppConnection: Codable, Sendable, Equatable {
         signedOffAt = try container.decodeIfPresent(Double.self, forKey: .signedOffAt)
         signer = try container.decodeIfPresent(MCPCallerIdentity.self, forKey: .signer)
         limits = try container.decodeIfPresent([String].self, forKey: .limits)?.compactMap(MCPCapability.init(rawValue:))
+        pin = try container.decodeIfPresent(String.self, forKey: .pin)
     }
 }
 
@@ -304,6 +315,11 @@ actor MCPAccess {
     static let switchKey = "mcp.external.enabled"
     static let acceptedKey = "mcp.external.acceptedAt"
     static let migratedKey = "mcp.external.oneSwitch"
+    /// Advanced's "Block apps Lima can't verify". Off by default.
+    static let blockUnverifiedKey = "mcp.external.blockUnverified"
+    /// Ids of apps Lima can't verify start with this, so they never share a
+    /// record with a verified app of the same name.
+    static let unverifiedPrefix = "unverified-"
 
     private let store: EncryptedStore
     private var loaded = false
@@ -313,6 +329,8 @@ actor MCPAccess {
     private var clients: [String: [ClientConnection]] = [:]
     /// The connecting process of each session, so another can't join it.
     private var peers: [String: Int32] = [:]
+    /// Sessions whose program Lima verified by its signature.
+    private var verifiedSessions: Set<String> = []
 
     init(store: EncryptedStore) { self.store = store }
 
@@ -324,6 +342,91 @@ actor MCPAccess {
         return id.isEmpty ? "unknown-app" : String(id.prefix(64))
     }
 
+    /// What a verified app is tied to: its team and signing identifier.
+    static func pin(_ identity: MCPCallerIdentity) -> String? {
+        guard let team = identity.team else { return nil }
+        return team + "/" + (identity.identifier ?? "")
+    }
+
+    /// Records saved before apps were tied to signatures: one a verified
+    /// program last connected for (signed by the app's developer, when Lima
+    /// knows it) is tied to that signature now. The rest stay unpinned until
+    /// a verified program uses them; unverified sessions with their name
+    /// still land on them, so a block or limit you set keeps holding.
+    static func pinLegacy(_ connection: MCPAppConnection) -> MCPAppConnection {
+        guard connection.pin == nil, !connection.id.hasPrefix(unverifiedPrefix), let signer = connection.signer,
+              MCPCaller.trust(app: connection.id, name: connection.name, caller: signer, pinned: nil).verified
+        else { return connection }
+        var pinned = connection
+        pinned.pin = pin(signer)
+        return pinned
+    }
+
+    /// The record a new session belongs to. A verified session (`pin`) goes
+    /// to the record tied to its signature and name, then to an unpinned
+    /// record of that name saved before signatures counted, then to a new
+    /// record (named after its developer if a different signature holds the
+    /// name). An unverified session goes to that older unpinned record, or
+    /// to its own `unverified-` record: never to a verified one.
+    private func resolve(_ name: String, pin: String?, team: String?) -> String {
+        let slug = Self.connectionID(name)
+        let legacy = connections[slug].map { $0.pin == nil && !slug.hasPrefix(Self.unverifiedPrefix) } ?? false
+        guard let pin else {
+            return legacy ? slug : String((Self.unverifiedPrefix + slug).prefix(64))
+        }
+        if let mine = connections.values.filter({ $0.pin == pin && Self.connectionID($0.name) == slug }).min(by: { $0.firstSeen < $1.firstSeen }) {
+            return mine.id
+        }
+        if legacy { return slug }
+        // Verified ids never look like an unverified one.
+        let base = slug.hasPrefix(Self.unverifiedPrefix) ? "app-" + slug : slug
+        if connections[base] == nil { return base }
+        let named = Self.connectionID(name + " " + (team.map(MCPCaller.developer(team:)) ?? "app"))
+        var candidate = named.hasPrefix(Self.unverifiedPrefix) ? "app-" + named : named
+        var index = 2
+        while connections[candidate] != nil {
+            candidate = "\(named)-\(index)"
+            index += 1
+        }
+        return candidate
+    }
+
+    /// Refuses a new session that a block covers. A verified app's block
+    /// covers its signature (whatever name it gives) and its name (whoever
+    /// gives it); an unverified app's block covers its name for unverified
+    /// sessions, so blocking an impostor never blocks the genuine app.
+    private func refuseBlocked(_ name: String, pin: String?) async throws {
+        if pin == nil, (try? await store.get(Bool.self, collection: "settings", id: Self.blockUnverifiedKey)) == true {
+            throw BridgeError(.notAuthorized, "Lima lets only apps it can verify connect. You can change this in Settings → Integrations → Advanced.")
+        }
+        let slug = Self.connectionID(name)
+        let blocked = connections.values.filter { !$0.enabled }.sorted { $0.firstSeen < $1.firstSeen }
+        if let pin, let match = blocked.first(where: { $0.pin == pin }) {
+            throw BridgeError(.notAuthorized, "\(name) runs as the same program as \(match.name), which is blocked in Lima's Settings → Integrations.")
+        }
+        if let match = blocked.first(where: { Self.connectionID($0.name) == slug && ($0.pin != nil || pin == nil) }) {
+            throw BridgeError(.notAuthorized, "\(match.name) is blocked in Lima's Settings → Integrations.")
+        }
+    }
+
+    func blockUnverified() async -> Bool {
+        (try? await store.get(Bool.self, collection: "settings", id: Self.blockUnverifiedKey)) == true
+    }
+
+    /// Turning it on ends every live session Lima can't verify. Returns the
+    /// sockets to close.
+    func setBlockUnverified(_ value: Bool) async throws -> [ClientConnection] {
+        await load()
+        try await store.put(value, collection: "settings", id: Self.blockUnverifiedKey)
+        guard value else { return [] }
+        var closing: [ClientConnection] = []
+        for session in Array(sessions.keys) where !verifiedSessions.contains(session) {
+            closing += clients[session] ?? []
+            endSession(session)
+        }
+        return closing
+    }
+
     /// Loads connections once, carrying 6.1.0's per-app sign-offs over to
     /// the one switch first.
     func ready() async { await load() }
@@ -333,6 +436,11 @@ actor MCPAccess {
         loaded = true
         let saved = (try? await store.get([MCPAppConnection].self, collection: Self.collection, id: "connections")) ?? []
         connections = Dictionary(saved.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let pinned = connections.mapValues(Self.pinLegacy)
+        if pinned != connections {
+            connections = pinned
+            await saveConnections()
+        }
         let stored = (try? await store.get([JSONValue].self, collection: Self.collection, id: "grants")) ?? []
         await migrate(grants: Self.migrate(stored))
         // Grants are gone since the one switch (a planted one never loaded).
@@ -393,13 +501,18 @@ actor MCPAccess {
     /// Binds an MCP session (and one of its socket connections) to the app
     /// that opened it. A blocked app is refused. `peer` is the connecting
     /// process and `caller` the program that started it, read once per
-    /// session and shown under Advanced ("signed by Anthropic").
+    /// session. A caller signed by a developer (and by the app's own, when
+    /// Lima knows the app) ties the session to that signature; anything else
+    /// is an unverified app, listed apart and never given a verified app's
+    /// record, block or signer.
     @discardableResult
     func attach(_ client: ClientConnection?, session: String, name: String?, peer: Int32? = nil,
                 caller: @Sendable () -> MCPCallerIdentity? = { nil }) async throws -> MCPAppConnection {
         await load()
         let id: String
         var fresh = false
+        var identity: MCPCallerIdentity?
+        var pin: String?
         if let bound = sessions[session] {
             if let peer, let first = peers[session], first != peer {
                 throw BridgeError(.notAuthorized, "This MCP session belongs to another program.")
@@ -407,9 +520,14 @@ actor MCPAccess {
             id = bound
         } else {
             let display = (name?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : String($0.prefix(60)) } ?? "Unknown app"
-            id = Self.connectionID(display)
+            identity = caller()
+            if MCPCaller.trust(app: Self.connectionID(display), name: display, caller: identity, pinned: nil).verified {
+                pin = identity.flatMap(Self.pin)
+            }
+            try await refuseBlocked(display, pin: pin)
+            id = resolve(display, pin: pin, team: identity?.team)
             if connections[id] == nil {
-                connections[id] = MCPAppConnection(id: id, name: display, enabled: true, firstSeen: Self.now(), lastSeen: Self.now())
+                connections[id] = MCPAppConnection(id: id, name: display, enabled: true, firstSeen: Self.now(), lastSeen: Self.now(), pin: pin)
                 fresh = true
             }
         }
@@ -418,7 +536,13 @@ actor MCPAccess {
         }
         if sessions[session] == nil {
             peers[session] = peer
-            if let identity = caller() { connection.signer = identity }
+            // The program shown under Advanced is this session's, verified
+            // or not: an unverified session never keeps an earlier signer.
+            connection.signer = identity
+            if let pin {
+                connection.pin = pin
+                verifiedSessions.insert(session)
+            }
         }
         // Each tool call opens a connection; "last used" needs only minutes.
         let stale = Self.now() - connection.lastSeen > 60_000 || sessions[session] == nil
@@ -442,6 +566,7 @@ actor MCPAccess {
         clients[session] = nil
         sessions[session] = nil
         peers[session] = nil
+        verifiedSessions.remove(session)
     }
 
     func connection(session: String?) async -> MCPAppConnection? {
@@ -636,7 +761,7 @@ extension Runtime {
                 }
                 return .object(["id": .string(app.id), "name": .string(app.name), "enabled": .bool(app.enabled),
                                 "live": .bool(item.live), "lastSeen": .number(app.lastSeen), "firstSeen": .number(app.firstSeen),
-                                "signer": signer,
+                                "signer": signer, "verified": .bool(app.verified),
                                 "limited": .bool(app.limits != nil),
                                 "kinds": .array((app.limits ?? MCPCapability.signOffOrder).map { .string($0.rawValue) }),
                                 "preset": MCPPreset.matching(app.limits, presets: presets).map(JSONValue.string) ?? .null,
@@ -683,6 +808,16 @@ extension Runtime {
         register("mcp.access.disclaimer") { _, context in
             try Self.requireLocalSettings(context)
             return MCPAccess.disclaimer
+        }
+        // Advanced: whether apps Lima can't verify by their signature may
+        // connect ({block}). Turning it on ends their live sessions.
+        register("mcp.access.unverified") { [unowned self] params, context in
+            try Self.requireLocalSettings(context)
+            if let block = params?["block"]?.boolValue {
+                for client in try await self.mcpAccess.setBlockUnverified(block) { client.end() }
+                self.broadcast("mcp.access.changed", .object([:]))
+            }
+            return .object(["block": .bool(await self.mcpAccess.blockUnverified())])
         }
         // Block (enabled: false) or unblock one app.
         register("mcp.access.setEnabled") { [unowned self] params, context in

@@ -245,6 +245,10 @@ const done = arguments[arguments.length - 1];
   // Advanced: what the app may do, and who signed it.
   const limits = document.querySelector(`.mcp-advanced .mcp-kinds-panel[data-app]`);
   if (!limits || !limits.textContent.includes("Create and edit")) return "no limits under Advanced";
+  // The fixture's raw socket can't be verified: its row says so, and
+  // Advanced offers to block unverified apps.
+  if (!app.querySelector(".mcp-app-words small")?.textContent.includes("unverified")) return "no unverified label";
+  if (!document.querySelector(".mcp-advanced .mcp-unverified input[type=checkbox]")) return "no Block apps Lima can't verify";
   // "What apps can do" opens the disclaimer again, with Done.
   [...document.querySelectorAll("button.link")].find(button => button.textContent === "What apps can do").click();
   const sheet = await until(() => document.querySelector("dialog.mcp-disclaimer[open]"));
@@ -376,6 +380,7 @@ def main(app):
             created = data(sock.tool("notes_create", title="From the fixture app", markdown="Hello"))
             assert created["id"], created
             connection = next(item for item in bridge(lima, "mcp.access.connections") if item["name"] == APP)
+            assert connection["verified"] is False and connection["id"].startswith("unverified-"), connection
             log = bridge(lima, "mcp.access.activity", {"connection": connection["id"]})
             assert log[0]["tool"] == "notes_create" and log[0]["kind"] == "create" and log[0]["canUndo"], log[0]
             assert {"utils_calculate", "tabs_list", "page_read", "tabs_open", "browser_context"} <= {entry["tool"] for entry in log}

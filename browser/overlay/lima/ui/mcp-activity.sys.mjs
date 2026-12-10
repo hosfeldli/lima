@@ -52,6 +52,21 @@ export function monogram(name) {
 export function appLine(connection, { now = Date.now() } = {}) {
   if (!connection) return "Installed · not used yet";
   let line = !connection.enabled ? "Blocked" : connection.live ? "Connected now" : `Last used ${lastUsed(connection.lastSeen, now)}`;
+  // An app Lima can't verify by its signature is listed apart from a
+  // verified app of the same name.
+  if (connection.verified === false) line += " · unverified";
   if (connection.enabled && connection.limited) line += " · limited";
   return line;
+}
+
+/** Advanced's line about the program that connects for an app. */
+export function signerText(connection) {
+  const signer = connection?.signer;
+  if (connection?.verified === false) {
+    const why = signer?.note ?? (signer ? `It connects through ${signer.program}` : "Lima can't tell which program connects for it");
+    return `${why}, so Lima lists it as unverified, apart from any verified app with this name. It works the same unless you block unverified apps.`;
+  }
+  if (!signer) return "Lima hasn't seen which program it connects through yet.";
+  if (signer.verified) return `Last connected through ${signer.program}, signed by ${signer.developer}. Blocking it also blocks anything else this program connects as.`;
+  return `${signer.note ?? `Last connected through ${signer.program}`}. It works the same; Lima only shows who signed it.`;
 }

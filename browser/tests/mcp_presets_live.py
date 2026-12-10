@@ -164,7 +164,7 @@ def main(app):
             assert "notes.write" not in applied["checked"] and "tabs.read" in applied["checked"], applied
             assert applied["legends"] == ["Read", "Create and edit"], applied
             lima.send("Marionette:SetContext", {"value": "chrome"})
-            connection = next(item for item in bridge(lima, "mcp.access.connections") if item["id"] == "preset-app")
+            connection = next(item for item in bridge(lima, "mcp.access.connections") if item["name"] == APP)
             assert connection["preset"] == "read-only" and "notes.write" not in connection["kinds"], connection
             if shots:
                 for value in ("light", "dark"):
