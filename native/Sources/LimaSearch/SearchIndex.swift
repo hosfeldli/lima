@@ -118,6 +118,18 @@ public final class SearchIndex: @unchecked Sendable {
 
     public var count: Int { lock.lock(); defer { lock.unlock() }; return documents.count }
 
+    /// The tables and the documents, under the lock (SearchIndexHealth.swift).
+    func withDatabase<T>(_ body: (OpaquePointer?, [String: SearchDocument]) -> T) -> T {
+        lock.lock(); defer { lock.unlock() }
+        return body(db, documents)
+    }
+
+    /// The keys of one source's documents.
+    public func keys(source: String) -> Set<String> {
+        lock.lock(); defer { lock.unlock() }
+        return Set(documents.keys.filter { $0.hasPrefix(source + ":") })
+    }
+
     public func upsert(_ document: SearchDocument) {
         lock.lock(); defer { lock.unlock() }
         removeLocked(document.key)

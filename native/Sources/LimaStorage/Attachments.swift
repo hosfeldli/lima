@@ -122,7 +122,7 @@ extension EncryptedStore {
         let sealed = try AES.GCM.seal(data, using: key, authenticating: Self.aad(Self.casLabel, address)).combined!
         // Sealed already (AES-GCM). No .completeFileProtection: macOS 26
         // refuses it with "Operation not permitted" outside an app sandbox.
-        try sealed.write(to: url, options: [.atomic])
+        try JournaledFile.write(sealed, to: url, journal: blobDirectory.appendingPathComponent(".lima-journal", isDirectory: true))
     }
 
     private func removeIfUnused(address: String) throws {

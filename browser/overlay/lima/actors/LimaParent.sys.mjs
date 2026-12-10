@@ -26,7 +26,7 @@ const PERSONAL_METHODS = new Set(["mcp.external", "mcp.access.connections", "mcp
   "mcp.connection.list", "mcp.connection.add", "mcp.connection.remove", "mcp.connection.inspect", "mcp.connection.tool",
   "mcp.connection.resource", "mcp.connection.cancel", "mcp.connection.pin", "mcp.connection.diagnose", "clipboard.settings", "clipboard.clear", "shortcuts.extract", "shortcuts.search", "shortcuts.quickNote", "shortcuts.status",
   "system.permissions", "system.openSettings", "system.previousApp", "support.report", "support.compose", "support.send", "support.diagnostics", "data.export", "data.exportConversations", "storage.restoreSnapshot",
-  "storage.exportRecoveryKey", "storage.snapshotNow", "storage.verifySnapshot", "storage.snapshots",
+  "storage.exportRecoveryKey", "storage.snapshotNow", "storage.verifySnapshot", "storage.snapshots", "sync.status", "sync.setKind", "sync.pair",
 ]);
 
 /** On-device learning, from Lima's pages: Settings reads and changes it;
@@ -630,6 +630,19 @@ export class LimaParent extends JSWindowActorParent {
         if (payload?.action === "enable") return LimaPasswords.enable();
         if (payload?.action === "disable") return LimaPasswords.disable();
         return LimaPasswords.status();
+      }
+      // Settings → Sync: take in the other Macs' changes and send this Mac's (LimaSync).
+      case "syncNow": {
+        if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Sync from Lima Settings.");
+        return ChromeUtils.importESModule("resource://lima/LimaSync.sys.mjs").LimaSync.syncNow(win);
+      }
+      // Settings → Data → Storage cleanup (LimaAutoCleanup).
+      case "cleanupNow": {
+        if (!isSettingsPage(browser)) throw new Error("Clean up from Lima Settings.");
+        const { LimaAutoCleanup } = ChromeUtils.importESModule("resource://lima/LimaAutoCleanup.sys.mjs");
+        if (payload?.action === "status") return LimaAutoCleanup.status();
+        if (payload?.action === "automatic") return LimaAutoCleanup.setAutomatic(payload.on);
+        return LimaAutoCleanup.run("now");
       }
       case "diagnostics": {
         if (!isSettingsPage(browser)) throw new Error("Open diagnostics in Lima Settings.");

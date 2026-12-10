@@ -59,14 +59,23 @@ export function limaSource(file, line) {
 
 // MARK: The preview
 
+/** One entry as the lines it shows: an entry with line breaks in it (a log
+ * entry, a pasted description, a page's details) is that many lines, so
+ * every line you see can be deleted on its own. */
+export function splitLines(text) {
+  return String(text ?? "").replace(/\r\n?/g, "\n").split("\n");
+}
+
 /** The runtime's sections → the preview: each line can be deleted. */
 export function makePreview(sections) {
   return {
     sections: (sections ?? []).map(section => ({
       id: String(section.id),
       title: String(section.title),
-      lines: (section.lines ?? []).map(text => ({ text: String(text), removed: false })),
+      lines: (section.lines ?? []).flatMap(splitLines).map(text => ({ text, removed: false })),
     })),
+    // What was deleted, newest last, for Undo.
+    undo: [],
   };
 }
 
@@ -83,13 +92,42 @@ export function withPage(sections, page) {
 
 export function removeLine(preview, sectionIndex, lineIndex) {
   const line = preview.sections[sectionIndex]?.lines[lineIndex];
-  if (line) line.removed = true;
+  if (line && !line.removed) {
+    line.removed = true;
+    (preview.undo ??= []).push([[sectionIndex, lineIndex]]);
+  }
   return preview;
+}
+
+/** Deletes every line still in one part, as one step for Undo. */
+export function removeSection(preview, sectionIndex) {
+  const section = preview.sections[sectionIndex];
+  if (!section) return preview;
+  const step = [];
+  section.lines.forEach((line, index) => { if (!line.removed) { line.removed = true; step.push([sectionIndex, index]); } });
+  if (step.length) (preview.undo ??= []).push(step);
+  return preview;
+}
+
+/** Brings back what the last deletion removed. Returns the places restored. */
+export function undoRemove(preview) {
+  const step = preview.undo?.pop() ?? [];
+  for (const [s, i] of step) {
+    const line = preview.sections[s]?.lines[i];
+    if (line) line.removed = false;
+  }
+  return step;
 }
 
 export function restoreAll(preview) {
   for (const section of preview.sections) for (const line of section.lines) line.removed = false;
+  preview.undo = [];
   return preview;
+}
+
+/** Lines still in the preview. */
+export function keptCount(preview) {
+  return preview.sections.reduce((sum, section) => sum + section.lines.filter(line => !line.removed).length, 0);
 }
 
 export function removedCount(preview) {

@@ -103,9 +103,22 @@ actor NotebookSync {
     let folder: URL
     private var cachedSettings: NotebookSyncSettings?
 
-    init(store: EncryptedStore, folder: URL) {
+    /// The journal for this Mac's log writes, kept on this Mac (not in
+    /// iCloud Drive): a push or compaction a kill cut short is rolled back or
+    /// finished before the log is next written or read.
+    let journalFolder: URL
+    private var recovered = false
+
+    init(store: EncryptedStore, folder: URL, journal: URL? = nil) {
         self.store = store
         self.folder = folder
+        self.journalFolder = journal ?? folder.appendingPathComponent(".lima-journal", isDirectory: true)
+    }
+
+    private func recoverOnce() {
+        guard !recovered else { return }
+        recovered = true
+        JournaledFile.recover(journal: journalFolder)
     }
 
     /// The folder in iCloud Drive, or LIMA_SYNC_DIR for tests.
@@ -238,6 +251,17 @@ actor NotebookSync {
     /// Turns sync on. Without a code it starts a new sync (and returns the
     /// code for your other Macs); with one it joins the sync that code made.
     func enable(code: String?) async throws -> String {
+        let chosen = try await pair(code: code)
+        var settings = try await settings()
+        settings.enabled = true
+        try await save(settings)
+        return chosen
+    }
+
+    /// Pairs this Mac with your others (the same code and key check every
+    /// kind of sync uses: RecordSync.swift) without turning the Notebook's
+    /// sync on. Returns the code.
+    func pair(code: String?) async throws -> String {
         guard available else { throw NotebookSyncError.noFolder }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var settings = try await settings()
@@ -257,11 +281,19 @@ actor NotebookSync {
             chosen = Self.newCode()
             try Self.seal(Self.checkText, try Self.key(chosen)).write(to: checkFile, options: .atomic)
         }
-        settings.enabled = true
         settings.code = chosen
         try await save(settings)
         return chosen
     }
+
+    /// The pairing's code when this Mac is paired (its key check still opens).
+    func pairedCode() async throws -> String? {
+        guard let code = try await settings().code,
+              (try? Data(contentsOf: checkFile)).flatMap({ try? Self.open($0, Self.key(code)) }) == Self.checkText else { return nil }
+        return code
+    }
+
+    func deviceID() async throws -> String { try await settings().device }
 
     func disable() async throws {
         var settings = try await settings()
@@ -315,20 +347,17 @@ actor NotebookSync {
         guard !records.isEmpty else { return }
         let (settings, key) = try await activeKey()
         let file = log(settings.device)
+        recoverOnce()
         if !FileManager.default.fileExists(atPath: file.path) {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try Self.header(generation: UUID().uuidString).write(to: file, options: .atomic)
+            try JournaledFile.write(Self.header(generation: UUID().uuidString), to: file, journal: journalFolder)
         }
         var data = Data()
         for var record in records {
             record.d = settings.device
             data += Self.frame(try Self.seal(try JSONEncoder().encode(record), key))
         }
-        let handle = try FileHandle(forWritingTo: file)
-        defer { try? handle.close() }
-        try handle.seekToEnd()
-        try handle.write(contentsOf: data)
-        try handle.synchronize()
+        try JournaledFile.append(data, to: file, journal: journalFolder)
     }
 
     /// Rewrites this Mac's log as one record per note (its whole state), under
@@ -340,7 +369,8 @@ actor NotebookSync {
             record.d = settings.device
             data += Self.frame(try Self.seal(try JSONEncoder().encode(record), key))
         }
-        try data.write(to: log(settings.device), options: .atomic)
+        recoverOnce()
+        try JournaledFile.write(data, to: log(settings.device), journal: journalFolder)
     }
 
     func logSize() async throws -> Int {
@@ -352,6 +382,7 @@ actor NotebookSync {
     /// `acknowledge`, so records the browser couldn't merge come again.
     func pull() async throws -> (records: [SyncRecord], cursors: [String: String]) {
         let (settings, key) = try await activeKey()
+        recoverOnce()
         var records: [SyncRecord] = [], cursors = settings.cursors
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         for name in names {

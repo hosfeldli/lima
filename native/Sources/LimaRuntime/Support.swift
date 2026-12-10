@@ -438,7 +438,7 @@ extension Runtime {
                               detail: crashes.map { $0 == 0 ? "No crashes this week." : "Crashed \($0) times this week. macOS only lets approved browsers start it." }
                                   ?? "Crash reports couldn't be listed."),
             ]
-            return try JSONValue.from(checks + signingChecks)
+            return try JSONValue.from(checks + signingChecks + [RepairLog.check(self.paths.data)])
         }
         register("data.export") { [unowned self] params, context in
             try userOnly(context)

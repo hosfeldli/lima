@@ -2,7 +2,7 @@
 // preview's lines, which you can delete, becoming exactly what's sent.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { asText, keptSections, limaSource, makePreview, onSite, payload, removeLine, removedCount, restoreAll, scrubDetail, siteName, sizeLabel }
+import { asText, keptCount, keptSections, limaSource, makePreview, onSite, payload, removeLine, removeSection, removedCount, restoreAll, scrubDetail, siteName, sizeLabel, splitLines, undoRemove }
   from "../overlay/lima/ui/report-issue.sys.mjs";
 
 test("pages are named by their site only", () => {
@@ -71,4 +71,41 @@ test("Save Report writes the same lines as text", () => {
   assert.ok(!text.includes("What happened") && !text.includes("It froze"));
   assert.ok(text.includes("— Lima's activity, last 30 minutes —\n12:00:01  tab  switched to a tab on github.com"));
   assert.match(sizeLabel(preview), /^\d+ bytes$/);
+});
+
+test("every line shown is its own line, even inside one entry", () => {
+  assert.deepEqual(splitLines("one\ntwo\r\nthree\rfour"), ["one", "two", "three", "four"]);
+  const preview = makePreview([{ id: "summary", title: "What happened", lines: ["It froze\nwhen I opened Mail", "Reply to: me@example.com"] },
+    { id: "page", title: "This page (example.com)", lines: ["Answered 200\nBlocked 3 requests"] }]);
+  assert.deepEqual(preview.sections[0].lines.map(line => line.text), ["It froze", "when I opened Mail", "Reply to: me@example.com"]);
+  assert.equal(keptCount(preview), 5);
+});
+
+test("any single line, a whole part, and Undo: the upload is exactly what's left", () => {
+  const preview = makePreview([
+    { id: "summary", title: "What happened", lines: ["first", "second"] },
+    { id: "system", title: "This Mac", lines: ["Lima 6", "macOS 26", "8 cores"] },
+    { id: "operations", title: "Activity", lines: ["a", "b"] },
+  ]);
+  removeLine(preview, 0, 1);
+  removeLine(preview, 1, 0);
+  removeLine(preview, 1, 0);
+  assert.equal(preview.undo.length, 2, "deleting a deleted line again isn't another step");
+  removeSection(preview, 2);
+  assert.deepEqual(payload(preview).sections, [
+    { id: "summary", title: "What happened", lines: ["first"] },
+    { id: "system", title: "This Mac", lines: ["macOS 26", "8 cores"] },
+  ]);
+  // Undo brings the whole part back in one step, then the line before it.
+  assert.deepEqual(undoRemove(preview), [[2, 0], [2, 1]]);
+  assert.deepEqual(keptSections(preview).map(section => section.id), ["summary", "system", "operations"]);
+  undoRemove(preview);
+  assert.deepEqual(keptSections(preview)[1].lines, ["Lima 6", "macOS 26", "8 cores"]);
+  // Every line deleted: nothing is sent but what you asked for.
+  for (let s = 0; s < preview.sections.length; s++) removeSection(preview, s);
+  assert.deepEqual(payload(preview, { replyTo: " me@example.com " }), { sections: [], replyTo: "me@example.com" });
+  assert.equal(keptCount(preview), 0);
+  restoreAll(preview);
+  assert.equal(removedCount(preview), 0);
+  assert.deepEqual(preview.undo, []);
 });

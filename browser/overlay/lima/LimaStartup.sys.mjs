@@ -244,6 +244,10 @@ export const LimaStartup = {
     Services.obs.addObserver(async function onFirstWindow(win) {
       Services.obs.removeObserver(onFirstWindow, "browser-delayed-startup-finished");
       step("urlbar", () => log(`urlbar provider ${lazy.LimaUrlbar.register() ? "registered" : "not registered"}`));
+      // Self-repair of the session file, cleanup while idle, sync between Macs (round 8, S8).
+      step("session repair", () => ChromeUtils.importESModule("resource://lima/LimaSessionRepair.sys.mjs").LimaSessionRepair.start(win));
+      step("automatic cleanup", () => ChromeUtils.importESModule("resource://lima/LimaAutoCleanup.sys.mjs").LimaAutoCleanup.start());
+      step("sync", () => ChromeUtils.importESModule("resource://lima/LimaSync.sys.mjs").LimaSync.start(win));
       // Ad blocking is on by default: the add-on Lima ships, installed from
       // inside Lima.app (no download), or kept off if you turned it off.
       // Once the window has painted and the main thread is idle: on a new
