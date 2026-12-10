@@ -24,6 +24,9 @@ struct UpdateFeed: Codable, Sendable, Equatable {
     var notesUrl: String?
     /// Hours over which installs pick the release up; nil or 0 = all at once.
     var rolloutHours: Double?
+    /// The share of installs (0–100) that take the release at first. The
+    /// signed rollout.json, once the rollout guard writes one, decides after.
+    var rolloutPercent: Double?
     /// The release as chunks, for smaller downloads (see Chunks.swift).
     var chunks: FeedChunks?
 }
@@ -34,9 +37,14 @@ struct FeedChunks: Codable, Sendable, Equatable {
     var base: String
 }
 
-/// Staged rollout: each install has a fixed random slot in [0, 1) and an
-/// automatic check takes a release once that share of the rollout window has
-/// passed. A check you start yourself, or a critical release, doesn't wait.
+/// Staged rollout: each install has a fixed random slot in [0, 1), kept on
+/// this Mac and never sent. An automatic check takes a release when the slot
+/// is inside the share of installs the rollout allows: the signed
+/// rollout.json's percentage for that build (widened or paused by the
+/// rollout guard) or else the feed's starting percentage, growing over
+/// `rolloutHours` so a rollout finishes even if the guard never runs. A
+/// check you start yourself, or a critical release, doesn't wait, unless
+/// the rollout is paused.
 enum Rollout {
     static func slot(in directory: URL) -> Double {
         let file = directory.appendingPathComponent("rollout-slot")
@@ -47,10 +55,19 @@ enum Rollout {
         return value
     }
 
-    static func ready(_ feed: UpdateFeed, slot: Double, manual: Bool, now: Date = Date()) -> Bool {
-        guard !manual, feed.critical != true, let hours = feed.rolloutHours, hours > 0,
-              let published = ISO8601DateFormatter().date(from: feed.publishedAt) else { return true }
-        return now.timeIntervalSince(published) / (hours * 3600) >= slot
+    static func ready(_ feed: UpdateFeed, slot: Double, manual: Bool, now: Date = Date(), state: RolloutState? = nil) -> Bool {
+        if let state, state.build == feed.build {
+            if state.paused { return false }
+            return manual || feed.critical == true || slot * 100 < state.percent
+        }
+        guard !manual, feed.critical != true else { return true }
+        var share: Double?
+        if let percent = feed.rolloutPercent { share = min(100, max(0, percent)) / 100 }
+        if let hours = feed.rolloutHours, hours > 0, let published = ISO8601DateFormatter().date(from: feed.publishedAt) {
+            share = max(share ?? 0, now.timeIntervalSince(published) / (hours * 3600))
+        }
+        guard let share else { return true }
+        return slot < share
     }
 }
 
@@ -198,6 +215,9 @@ final class UpdateService: @unchecked Sendable {
     let directory: URL
     private let releaseNotes: String?
     var emit: (@Sendable (JSONValue) -> Void)?
+    /// An update is downloaded and verified: the runtime takes a snapshot of
+    /// the store, folders and session before it can install (SafetySnapshots).
+    var onReady: (@Sendable (UpdateFeed) -> Void)?
 
     init(configuration: UpdateConfiguration? = .load(),
          directory: URL = ProcessInfo.processInfo.environment["LIMA_DATA_DIR"].map {
@@ -231,6 +251,12 @@ final class UpdateService: @unchecked Sendable {
         }
         if let result = lastInstallResult { object["lastInstall"] = result }
         if let configuration { object["moveRecommended"] = .bool(Self.shouldOfferMove(configuration.app)) }
+        // The signed remote switch and known site fixes, as last verified (E4, E6).
+        if let configuration {
+            if let switches = SignedFeedFiles.cached(.switches, in: directory, key: configuration.publicKey) { object["switches"] = .object(switches) }
+            if let fixes = SignedFeedFiles.cached(.siteFixes, in: directory, key: configuration.publicKey) { object["siteFixes"] = .object(fixes) }
+            if let rollout = SignedFeedFiles.cached(.rollout, in: directory, key: configuration.publicKey) { object["rollout"] = .object(rollout) }
+        }
         if let releaseNotes { object["releaseNotes"] = .string(releaseNotes) }
         return .object(object)
     }
@@ -328,11 +354,17 @@ final class UpdateService: @unchecked Sendable {
             guard (response as? HTTPURLResponse)?.statusCode == 200, (signatureResponse as? HTTPURLResponse)?.statusCode == 200 else {
                 throw BridgeError(.internalError, "The update server didn't respond.")
             }
-            let feed = try UpdateVerifier.feed(data, signature: signature, configuration: configuration)
+            // The remote switch, known site fixes and the rollout travel with
+            // update checks only: never fetched more often than this.
+            await SignedFeedFiles.refresh(feedURL: configuration.feedURL, updates: directory, key: configuration.publicKey, session: session)
+            var feed = try UpdateVerifier.feed(data, signature: signature, configuration: configuration)
+            // A build that failed here and went back is never installed again.
+            if let candidate = feed, BlockedBuilds.contains(candidate.build, in: directory) { feed = nil }
             lock.withLock { if feed != nil || stagedBuild == nil { self.feed = feed }; checkedAt = Date() }
             guard let feed else { set(stagedBuild == nil ? .idle : .ready); return status }
             if feed.build == stagedBuild { set(.ready); return status }
-            guard Rollout.ready(feed, slot: Rollout.slot(in: directory), manual: manual) else {
+            let rollout = RolloutState(SignedFeedFiles.cached(.rollout, in: directory, key: configuration.publicKey))
+            guard Rollout.ready(feed, slot: Rollout.slot(in: directory), manual: manual, state: rollout) else {
                 // Not this install's turn yet; a later check (or yours) picks it up.
                 set(stagedBuild == nil ? .idle : .ready)
                 return status
@@ -383,6 +415,7 @@ final class UpdateService: @unchecked Sendable {
         try UpdateVerifier.appSatisfiesInstalledRequirement(app, installed: configuration.app)
         lock.withLock { staged = app }
         set(.ready)
+        onReady?(feed)
     }
 
     /// The smaller download: builds the new app from the chunks it already has
@@ -420,6 +453,7 @@ final class UpdateService: @unchecked Sendable {
             lock.withLock { staged = app }
             Support.record("update: assembled \(feed.version) from chunks, downloading \(plan.bytes / 1_048_576) MB of \(feed.bytes / 1_048_576) MB")
             set(.ready)
+            onReady?(feed)
             return true
         } catch {
             try? FileManager.default.removeItem(at: app)
@@ -502,7 +536,35 @@ final class UpdateService: @unchecked Sendable {
         set(.installing)
     }
 
-    private func launchApplier(source: URL, configuration: UpdateConfiguration, browserPID: pid_t, profile: URL, keepBackup: Bool, relaunch: Bool = true) throws {
+    /// E2: a build an update installed here that failed to start twice in a
+    /// row (LimaSafeStart's count) or froze or crashed again and again goes
+    /// back to the copy kept from before the update. The build is blocked
+    /// so it isn't downloaded again, and the previous version says why.
+    func launchHealth(failures: Int, reports: [[String: JSONValue]], browserPID: pid_t, profilePath: String, now: Date = Date()) throws -> JSONValue {
+        guard let configuration else { return .object(["rollingBack": .bool(false)]) }
+        let last = lastInstallResult?.objectValue
+        let previous = UpdateVerifier.bundleBuild(previousApp)?.build
+        let freezes = AutoRollback.freezes(in: reports, since: last?["at"]?.doubleValue ?? .infinity)
+        guard let reason = AutoRollback.reason(failures: failures, freezes: freezes, lastInstall: last, currentBuild: configuration.build,
+                                               previousBuild: previous, now: now) else {
+            return .object(["rollingBack": .bool(false), "failures": .number(Double(failures)), "freezes": .number(Double(freezes))])
+        }
+        guard browserPID > 1 else { throw BridgeError(.badRequest, "browserPid is required.") }
+        let profile = try UpdateApplier.profile(path: profilePath, outside: [configuration.app, directory])
+        let restore = directory.appendingPathComponent(UpdateApplier.restoreFolder + "/Lima.app")
+        try? FileManager.default.removeItem(at: restore.deletingLastPathComponent())
+        try FileManager.default.createDirectory(at: restore.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try FileManager.default.copyItem(at: previousApp, to: restore)
+        BlockedBuilds.add(configuration.build, in: directory)
+        try launchApplier(source: restore, configuration: configuration, browserPID: browserPID, profile: profile, keepBackup: false,
+                          extra: ["--kind", "auto-rollback", "--from", limaRuntimeVersion, "--reason", reason])
+        Support.record("update: putting back build \(previous ?? 0); build \(configuration.build) \(reason == "start" ? "failed to start \(failures) times" : "froze \(freezes) times")")
+        set(.installing)
+        return .object(["rollingBack": .bool(true), "reason": .string(reason), "build": .number(Double(previous ?? 0))])
+    }
+
+    private func launchApplier(source: URL, configuration: UpdateConfiguration, browserPID: pid_t, profile: URL, keepBackup: Bool, relaunch: Bool = true,
+                               extra: [String] = []) throws {
         let parent = configuration.app.deletingLastPathComponent()
         // Still translocated only if the installed app couldn't be found behind the copy.
         if configuration.app.path.contains("/AppTranslocation/") ||
@@ -516,7 +578,7 @@ final class UpdateService: @unchecked Sendable {
         process.executableURL = URL(fileURLWithPath: CodeTrust.selfExecutable)
         process.arguments = ["apply-update", "--source", source.path, "--target", configuration.app.path,
                              "--wait-pid", String(browserPID), "--state", directory.path, "--profile", profile.path] +
-                            (keepBackup ? ["--keep-backup"] : []) + (relaunch ? [] : ["--no-relaunch"])
+                            (keepBackup ? ["--keep-backup"] : []) + (relaunch ? [] : ["--no-relaunch"]) + extra
         process.standardInput = FileHandle.nullDevice
         let log = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Lima/update.log")
         try? FileManager.default.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -579,12 +641,16 @@ public enum UpdateApplier {
         let runtimePID = getppid()
         setsid()
         let keepBackup = arguments.contains("--keep-backup")
+        // "update", "rollback" (Settings), or "auto-rollback" (an update that failed to start).
+        let kind = ["auto-rollback"].contains(value("--kind") ?? "") ? "auto-rollback" : keepBackup ? "update" : "rollback"
         let requirement = try? UpdateVerifier.installedRequirement(target)
         let result = apply(source: source, target: target, state: state, waitFor: pid, keepBackup: keepBackup)
         func record(_ error: String?) {
-            let result: [String: Any] = ["ok": error == nil, "error": error ?? NSNull(), "at": Date().timeIntervalSince1970 * 1000,
-                                         "kind": keepBackup ? "update" : "rollback",
+            var result: [String: Any] = ["ok": error == nil, "error": error ?? NSNull(), "at": Date().timeIntervalSince1970 * 1000,
+                                         "kind": kind,
                                          "build": UpdateVerifier.bundleBuild(target)?.build ?? 0]
+            if let from = value("--from") { result["from"] = String(from.prefix(20)) }
+            if let reason = value("--reason") { result["reason"] = String(reason.prefix(20)) }
             if let data = try? JSONSerialization.data(withJSONObject: result) {
                 try? data.write(to: state.appendingPathComponent("last-install.json"), options: .atomic)
             }
@@ -739,6 +805,16 @@ public enum UpdateApplier {
 extension Runtime {
     func registerUpdates() {
         updates.emit = { [weak self] status in self?.broadcast("update.status", status) }
+        // Before an update can install: a snapshot of the store (and the
+        // session, refreshed as it installs), the last three kept (E3).
+        updates.onReady = { [weak self] feed in
+            guard let self else { return }
+            Task.detached(priority: .utility) {
+                if SafetySnapshots.list(self.paths.data).first(where: { $0.reason == "update" && $0.label == "Before updating to Lima \(feed.version)" }) != nil { return }
+                _ = try? await SafetySnapshots.take(store: self.store, data: self.paths.data, reason: "update", label: "Before updating to Lima \(feed.version)")
+            }
+        }
+        registerReliability()
         let service = updates
         Task.detached(priority: .background) { service.tidyCopies() }
         register("update.status") { [unowned self] _, context in
@@ -754,6 +830,11 @@ extension Runtime {
         }
         register("update.install") { [unowned self] params, context in
             try Self.requireLocalSettings(context)
+            // The session as it is now goes into the update's snapshot.
+            if let profile = params.optionalString("profilePath"), profile.hasPrefix("/"),
+               let snapshot = SafetySnapshots.list(self.paths.data).first(where: { $0.reason == "update" }) {
+                SafetySnapshots.refreshSession(snapshot.id, data: self.paths.data, profile: URL(fileURLWithPath: profile))
+            }
             try self.updates.install(browserPID: pid_t(params?["browserPid"]?.doubleValue ?? 0), profilePath: try params.string("profilePath"),
                                      relaunch: params?["relaunch"]?.boolValue ?? true)
             return self.updates.status

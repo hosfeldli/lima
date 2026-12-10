@@ -14,6 +14,14 @@
 #   release.sh pull      --tag vX.Y.Z --yes  stop a bad release: serve the previous release's signed feed again
 #   release.sh rehearse                      signed local build of the working tree with a
 #                                            throwaway feed key; skips git gates, never uploads
+#   release.sh switch [--off-feature N]… [--on-feature N[:MAC,…]]… [--beta-feature N]… [--clear-feature N]…
+#                     [--off-rule R]… [--clear-rule R]… [--reset] [--yes]
+#                                            sign stable/switches.json (the remote switch); --yes uploads it
+#   release.sh rollout --build N --percent P [--paused] [--yes]
+#                                            sign stable/rollout.json (widen, pause or resume a rollout)
+#   release.sh site-fixes --stats stats.json [--minimum 3] [--yes]
+#                                            sign stable/site-fixes.json from the report service's counts
+#   release.sh publish-signed --yes          upload signed files in dist/signed after checking them (no key needed)
 #
 # Environment (CI sets these; see .github/workflows/release.yml):
 #   LIMA_SIGN_KEYCHAIN     keychain with the pinned identity (local default: Lima 4 signing dir,
@@ -56,6 +64,8 @@ build_number() {
 validate_tag() { [[ "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "invalid tag $1 (expected vX.Y.Z)"; }
 dist_dir() { printf '%s/dist/%s\n' "$ROOT" "$1"; }
 chunk_dir() { printf '%s/dist/%s-chunks\n' "$ROOT" "$1"; }
+symbols_dir() { printf '%s/dist/%s-symbols\n' "$ROOT" "$1"; }
+signed_dir() { printf '%s/dist/signed\n' "$ROOT"; }
 feed_base() { printf '%s\n' "${FEED_URL%/latest.json}"; }
 
 # MARK: Source identity
@@ -252,9 +262,9 @@ write_feed() {
   python3 - "$dist/latest.json" "$v" "$(build_number "$v")" "$(feed_base)/$v/Lima-$v.zip" "$(sha256 "$zip")" \
     "$(stat -f %z "$zip")" "$(json "$LOCK" "['zen']['tag']")" "$(json "$LOCK" "['zen']['firefoxVersion']")" \
     "$(git -C "$ROOT" rev-parse HEAD)" "${LIMA_CRITICAL_UPDATE:-false}" "${LIMA_ROLLOUT_HOURS:-24}" \
-    "$(feed_base)/$v/manifest.json" "$(sha256 "$dist/manifest.json")" "$(feed_base)/chunks" <<'PY'
+    "$(feed_base)/$v/manifest.json" "$(sha256 "$dist/manifest.json")" "$(feed_base)/chunks" "${LIMA_ROLLOUT_PERCENT:-10}" <<'PY'
 import datetime, json, sys
-out, version, build, url, digest, size, zen, gecko, commit, critical, rollout, manifest, manifest_digest, chunks = sys.argv[1:]
+out, version, build, url, digest, size, zen, gecko, commit, critical, rollout, manifest, manifest_digest, chunks, percent = sys.argv[1:]
 feed = {
     "schemaVersion": 1, "channel": "stable", "version": version, "build": int(build),
     "minimumSystemVersion": "14.0", "url": url, "sha256": digest, "bytes": int(size),
@@ -263,6 +273,9 @@ feed = {
     "critical": critical == "true",
     # A critical fix reaches everyone at once; others spread over the window.
     "rolloutHours": 0 if critical == "true" else float(rollout),
+    # The share that takes it first; the rollout guard widens or pauses it
+    # (rollout.json), and rolloutHours finishes it if the guard never runs.
+    "rolloutPercent": 100 if critical == "true" else float(percent),
     "chunks": {"manifest": manifest, "sha256": manifest_digest, "base": chunks},
 }
 open(out, "w").write(json.dumps(feed, indent=2, sort_keys=True) + "\n")
@@ -360,6 +373,10 @@ print("\n\n".join(out))
   "$(swift build -c release --package-path "$ROOT/native" --show-bin-path)/lima-host" chunk-manifest "$out/Lima.app" "$chunks"
   cp "$chunks/manifest.json" "$dist/manifest.json"
 
+  step "Archiving symbols"
+  # Matched to crash and freeze notes by services/symbolicate; private archive only.
+  "$SCRIPTS/release/symbols.sh" "$out/Lima.app" "$(symbols_dir "$tag")" "$v" || echo "warning: no symbols bundle for $tag" >&2
+
   step "Signing update feed"
   write_feed "$tag" "$dist"
   (cd "$dist" && shasum -a 256 "Lima-$v.zip" "Lima-$v.dmg" latest.json latest.json.sig zen-entitlements.json release-notes.md manifest.json > SHA256SUMS)
@@ -439,6 +456,11 @@ cmd_stage() {
 
   step "Archiving privately to gs://$LIMA_ARCHIVE_BUCKET/releases/$tag"
   for file in "$dist"/*; do gcs_put_immutable "$file" "gs://$LIMA_ARCHIVE_BUCKET/releases/$tag/$(basename "$file")"; done
+
+  local symbols; symbols="$(symbols_dir "$tag")"
+  if [[ -f "$symbols/Lima-$v-symbols.zip" ]]; then
+    gcs_put_immutable "$symbols/Lima-$v-symbols.zip" "gs://$LIMA_ARCHIVE_BUCKET/releases/$tag/symbols/Lima-$v-symbols.zip"
+  fi
 
   step "Uploading versioned downloads to gs://$LIMA_UPDATE_BUCKET/stable/$v"
   gcs_put_immutable "$dist/Lima-$v.zip" "gs://$LIMA_UPDATE_BUCKET/stable/$v/Lima-$v.zip"
@@ -553,6 +575,57 @@ cmd_pull() {
   echo "Pulled $tag: the feed and download serve $previous again. Ship a fixed release to move everyone forward."
 }
 
+# MARK: Signed files beside the feed
+
+# stable/switches.json, rollout.json and site-fixes.json, each with a .sig
+# made with the update key (the one pinned in Lima.app). Installs fetch them
+# with update checks only and keep the highest serial that verifies.
+live_signed() {
+  # The live copy (or nothing), for a serial that keeps going up.
+  local name="$1" into="$2"
+  curl -fsSL --proto '=https' -H 'Cache-Control: no-cache' -o "$into" "$(feed_base)/$name" 2>/dev/null || : > "$into"
+}
+
+sign_file() {
+  local file="$1"
+  [[ -f "${LIMA_UPDATE_KEY_FILE:-}" ]] || fail "LIMA_UPDATE_KEY_FILE must point at the feed signing key"
+  [[ "$(swift "$ED25519" public "$LIMA_UPDATE_KEY_FILE")" == "$UPDATE_PUBLIC_KEY" ]] || fail "LIMA_UPDATE_KEY_FILE is not the key pinned in browser/release.json"
+  python3 "$SCRIPTS/release/signed_files.py" check "$file"
+  swift "$ED25519" sign "$LIMA_UPDATE_KEY_FILE" "$file" > "$file.sig"
+  swift "$ED25519" verify "$UPDATE_PUBLIC_KEY" "$file" "$file.sig" >/dev/null
+  echo "Signed $file"
+}
+
+cmd_signed() {
+  local kind="$1" confirmed="$2"; shift 2
+  local dir name live; dir="$(signed_dir)"; mkdir -p "$dir"
+  case "$kind" in switch) name=switches.json ;; rollout) name=rollout.json ;; site-fixes) name=site-fixes.json ;; esac
+  live="$(mktemp)"
+  live_signed "$name" "$live"
+  python3 "$SCRIPTS/release/signed_files.py" "$kind" --current "$live" --out "$dir/$name" "$@"
+  rm -f "$live"
+  sign_file "$dir/$name"
+  if (( confirmed )); then cmd_publish_signed 1; else echo "Not uploaded. Upload with: release.sh publish-signed --yes"; fi
+}
+
+cmd_publish_signed() {
+  local confirmed="$1" dir file any=0; dir="$(signed_dir)"
+  (( confirmed )) || fail "this changes what every Lima install sees; re-run with --yes"
+  : "${LIMA_UPDATE_BUCKET:?LIMA_UPDATE_BUCKET is required}"
+  require gcloud swift
+  for file in "$dir"/switches.json "$dir"/rollout.json "$dir"/site-fixes.json; do
+    [[ -f "$file" && -f "$file.sig" ]] || continue
+    swift "$ED25519" verify "$UPDATE_PUBLIC_KEY" "$file" "$file.sig" >/dev/null || fail "$(basename "$file") isn't signed by the pinned key"
+    python3 "$SCRIPTS/release/signed_files.py" check "$file"
+    # The signature first, so no install ever sees new bytes with an old signature for long.
+    gcloud storage cp --cache-control="no-cache, max-age=0" --content-type=text/plain "$file.sig" "gs://$LIMA_UPDATE_BUCKET/stable/$(basename "$file").sig"
+    gcloud storage cp --cache-control="no-cache, max-age=0" --content-type=application/json "$file" "gs://$LIMA_UPDATE_BUCKET/stable/$(basename "$file")"
+    echo "Published stable/$(basename "$file")"
+    any=1
+  done
+  (( any )) || fail "nothing signed in $dir"
+}
+
 # MARK: Dispatch
 
 command="${1:-help}"; shift || true
@@ -576,7 +649,9 @@ case "$command" in
   publish) need_tag; cmd_publish "$tag" "$yes" ;;
   pull) [[ -n "$tag" ]] || fail "pull needs --tag of the bad release"; cmd_pull "$tag" "$yes" ;;
   rehearse) cmd_rehearse ;;
+  switch|rollout|site-fixes) cmd_signed "$command" "$yes" "${rest[@]+"${rest[@]}"}" ;;
+  publish-signed) cmd_publish_signed "$yes" ;;
   _rehearse-build) cmd_check; build_artifacts "${rest[0]}"; echo "Rehearsal artifacts in $(dist_dir "${rest[0]}") (not for distribution)" ;;
-  help|-h|--help) sed -n '2,22p' "$0" ;;
+  help|-h|--help) sed -n '2,31p' "$0" ;;
   *) fail "unknown command $command (see release.sh help)" ;;
 esac

@@ -58,8 +58,12 @@ enum Support {
             let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
             return (name.hasPrefix("lima") || name.hasPrefix("plugin-container")) && now.timeIntervalSince(date) < 7 * 86400
         }.sorted { $0.lastPathComponent > $1.lastPathComponent }.prefix(3).map { url in
-            let head = (try? String(contentsOf: url, encoding: .utf8)).map { $0.split(separator: "\n").prefix(40).joined(separator: "\n") } ?? ""
-            return "\(url.lastPathComponent)\n\(redact(head))"
+            let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+            let head = text.split(separator: "\n").prefix(40).joined(separator: "\n")
+            // The crashed thread as binary+offset (UUID), for symbolication
+            // against the exact build (services/symbolicate). No paths.
+            let frames = CrashFrames.frames(text)
+            return "\(url.lastPathComponent)\n\(redact(head))" + (frames.isEmpty ? "" : "\nCrashed thread:\n" + frames.joined(separator: "\n"))
         }
     }
 
@@ -311,17 +315,26 @@ enum Snapshots {
         let marker = pendingMarker(data)
         guard let name = (try? String(contentsOf: marker, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
         try? fm.removeItem(at: marker)
-        // The marker names a folder beside it, nothing else.
-        guard isSnapshotName(name) else { return }
-        let source = folder(data).appendingPathComponent(name)
+        // The marker names a folder beside it, or a snapshot taken before an
+        // update or migration ("safety:<id>"), nothing else.
+        let source: URL
+        if name.hasPrefix("safety:") {
+            let id = String(name.dropFirst("safety:".count))
+            guard SafetySnapshots.isID(id) else { return }
+            source = SafetySnapshots.folder(data).appendingPathComponent(id + "/store")
+        } else {
+            guard isSnapshotName(name) else { return }
+            source = folder(data).appendingPathComponent(name)
+        }
         let store = data.appendingPathComponent("store")
-        let rebuilt = folder(data).appendingPathComponent(".restoring-\(name)", isDirectory: true)
+        let rebuilt = folder(data).appendingPathComponent(".restoring-\(name.replacingOccurrences(of: ":", with: "-"))", isDirectory: true)
         defer { try? fm.removeItem(at: rebuilt) }
         // A snapshot that can't be rebuilt in full leaves the store alone.
         guard (try? SnapshotChain.materialize(source, into: rebuilt)) != nil else { return }
         let aside = folder(data).appendingPathComponent("lima-\(DateFormatter.snapshotStamp.string(from: Date()))-before-restore")
         do {
             try fm.createDirectory(at: aside, withIntermediateDirectories: true)
+            try fm.createDirectory(at: store, withIntermediateDirectories: true)
             for item in ["lima.db", "lima.db-wal", "lima.db-shm", "blobs"] where fm.fileExists(atPath: store.appendingPathComponent(item).path) {
                 try fm.moveItem(at: store.appendingPathComponent(item), to: aside.appendingPathComponent(item))
             }
@@ -349,7 +362,13 @@ enum StoreSchema {
 
     /// Records the format of a new or older store before any service reads it.
     static func upgrade(_ store: EncryptedStore, data: URL) async throws {
-        guard let found = Int(try await store.meta(key) ?? ""), found >= current else {
+        let found = Int(try await store.meta(key) ?? "")
+        guard let found, found >= current else {
+            // An existing store in an older format: a snapshot first, so the
+            // migration can be undone from Settings → Data (E3).
+            if let found, found < current {
+                _ = try? await SafetySnapshots.take(store: store, data: data, reason: "migration", label: "Before updating your data's format from \(found) to \(current)")
+            }
             return try await store.setMeta(key, String(current))
         }
     }

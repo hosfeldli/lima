@@ -45,6 +45,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaHaptics: "resource://lima/LimaHaptics.sys.mjs",
   LimaFolderSuggest: "resource://lima/LimaFolderSuggest.sys.mjs",
   LimaLiveTabs: "resource://lima/LimaLiveTabs.sys.mjs",
+  LimaBoundary: "resource://lima/LimaBoundary.sys.mjs",
+  LimaTraces: "resource://lima/LimaTraces.sys.mjs",
   LimaPolish: "resource://lima/LimaPolish.sys.mjs",
   LimaIconMotion: "resource://lima/LimaIconMotion.sys.mjs",
   LimaFind: "resource://lima/LimaFind.sys.mjs",
@@ -75,36 +77,40 @@ export const LimaWindow = {
     if (win.limaAttached) return;
     win.limaAttached = true;
     installCallProtection(win);
-    try { lazy.LimaShortcuts.install(win); } catch (error) { Services.console.logStringMessage(`[lima] shortcuts: ${error}`); }
-    try { lazy.LimaSettingsRoute.install(win); } catch (error) { Services.console.logStringMessage(`[lima] settings route: ${error}`); }
-    try { lazy.LimaTabIcons.install(); } catch (error) { Services.console.logStringMessage(`[lima] tab icons: ${error}`); }
-    try { lazy.LimaReloadSpin.install(win); } catch (error) { Services.console.logStringMessage(`[lima] reload spin: ${error}`); }
+    // Each feature installs inside its error boundary (LimaBoundary): its
+    // errors stop there, and one that keeps failing is switched off.
+    const guard = (name, install) => lazy.LimaBoundary.install(win, name, install);
+    guard("shortcuts", () => { lazy.LimaShortcuts.install(win); });
+    guard("settings route", () => { lazy.LimaSettingsRoute.install(win); });
+    guard("tab icons", () => { lazy.LimaTabIcons.install(); });
+    guard("reload spin", () => { lazy.LimaReloadSpin.install(win); });
     lazy.LimaMini.installInMainWindow(win);
     win.document.documentElement.setAttribute("lima-window", "true");
     win.document.documentElement.style.setProperty("--lima-motion-settle", SETTLE);
-    lazy.LimaSidebar.attach(win);
-    try { lazy.LimaCensor.install(win); } catch (error) { Services.console.logStringMessage(`[lima] censor: ${error}`); }
-    try { lazy.installCopyLink(win); } catch (error) { Services.console.logStringMessage(`[lima] copy link: ${error}`); }
-    try { lazy.LimaEmoji.install(win); } catch (error) { Services.console.logStringMessage(`[lima] emoji: ${error}`); }
-    try { lazy.LimaFind.install(win); } catch (error) { Services.console.logStringMessage(`[lima] find: ${error}`); }
-    try { lazy.LimaMemory.install(win); } catch (error) { Services.console.logStringMessage(`[lima] memory: ${error}`); }
-    try { lazy.LimaLearning.install(win); } catch (error) { Services.console.logStringMessage(`[lima] learning: ${error}`); }
-    try { lazy.LimaBrowsingRewind.install(win); } catch (error) { Services.console.logStringMessage(`[lima] rewind: ${error}`); }
-    try { lazy.LimaSnooze.install(win); } catch (error) { Services.console.logStringMessage(`[lima] snooze: ${error}`); }
-    try { lazy.LimaForgetOnClose.install(win); } catch (error) { Services.console.logStringMessage(`[lima] forget on close: ${error}`); }
-    try { lazy.LimaContainers.install(win); } catch (error) { Services.console.logStringMessage(`[lima] containers: ${error}`); }
-    try { lazy.LimaWebSurface.install(win); } catch (error) { Services.console.logStringMessage(`[lima] web surface: ${error}`); }
-    try { lazy.LimaAutomations.install(win); } catch (error) { Services.console.logStringMessage(`[lima] automations: ${error}`); }
-    try { lazy.LimaWebNotes.install(win); } catch (error) { Services.console.logStringMessage(`[lima] web notes: ${error}`); }
-    try { lazy.LimaRecipes.install(win); } catch (error) { Services.console.logStringMessage(`[lima] recipe chip: ${error}`); }
-    try { lazy.LimaToday.install(win); } catch (error) { Services.console.logStringMessage(`[lima] today: ${error}`); }
-    try { lazy.LimaBookmarkImport.installMenu(win); } catch (error) { Services.console.logStringMessage(`[lima] import menu: ${error}`); }
-    try { lazy.LimaTips.install(win); } catch (error) { Services.console.logStringMessage(`[lima] tips: ${error}`); }
-    try { lazy.LimaSiteInfo.install(win); lazy.LimaGlanceLinks.install(win); } catch (error) { Services.console.logStringMessage(`[lima] site info: ${error}`); }
-    try { ChromeUtils.importESModule("resource://lima/LimaSiteSecurity.sys.mjs").LimaSiteSecurity.install(win); } catch (error) { Services.console.logStringMessage(`[lima] site security: ${error}`); }
-    try { lazy.LimaPasteTab.install(win); } catch (error) { Services.console.logStringMessage(`[lima] paste to tab: ${error}`); }
-    try { lazy.installTabPreview(win); lazy.LimaSplitScroll.install(win); } catch (error) { Services.console.logStringMessage(`[lima] previews and split scroll: ${error}`); }
-    lazy.installSidebarRows(win, { privateWindow: lazy.PrivateBrowsingUtils.isWindowPrivate(win) });
+    guard("sidebar", () => lazy.LimaSidebar.attach(win));
+    guard("censor", () => { lazy.LimaCensor.install(win); });
+    guard("copy link", () => { lazy.installCopyLink(win); });
+    guard("emoji", () => { lazy.LimaEmoji.install(win); });
+    guard("find", () => { lazy.LimaFind.install(win); });
+    guard("memory", () => { lazy.LimaMemory.install(win); });
+    guard("learning", () => { lazy.LimaLearning.install(win); });
+    guard("rewind", () => { lazy.LimaBrowsingRewind.install(win); });
+    guard("snooze", () => { lazy.LimaSnooze.install(win); });
+    guard("forget on close", () => { lazy.LimaForgetOnClose.install(win); });
+    guard("containers", () => { lazy.LimaContainers.install(win); });
+    guard("web surface", () => { lazy.LimaWebSurface.install(win); });
+    guard("automations", () => { lazy.LimaAutomations.install(win); });
+    guard("web notes", () => { lazy.LimaWebNotes.install(win); });
+    guard("recipe chip", () => { lazy.LimaRecipes.install(win); });
+    guard("today", () => { lazy.LimaToday.install(win); });
+    guard("import menu", () => { lazy.LimaBookmarkImport.installMenu(win); });
+    guard("tips", () => { lazy.LimaTips.install(win); });
+    guard("site info", () => { lazy.LimaSiteInfo.install(win); lazy.LimaGlanceLinks.install(win); });
+    guard("site security", () => { ChromeUtils.importESModule("resource://lima/LimaSiteSecurity.sys.mjs").LimaSiteSecurity.install(win); });
+    guard("paste to tab", () => { lazy.LimaPasteTab.install(win); });
+    guard("previews and split scroll", () => { lazy.installTabPreview(win); lazy.LimaSplitScroll.install(win); });
+    guard("sidebar rows", () => lazy.installSidebarRows(win, { privateWindow: lazy.PrivateBrowsingUtils.isWindowPrivate(win) }));
+    guard("slow traces", () => lazy.LimaTraces.install(win));
     // Sidebar, tabs and motion (round 6): row states, find, the recent-tabs
     // switcher, pre-connecting, energy and power, trackpad taps, and
     // learned folder suggestions.
@@ -114,7 +120,7 @@ export const LimaWindow = {
       ["folder suggestions", () => lazy.LimaFolderSuggest.install(win)], ["live tabs", () => lazy.LimaLiveTabs.install(win)],
       // Round 8: the finishing details, and icons in motion and in place.
       ["polish", () => lazy.LimaPolish.install(win)], ["icon motion", () => lazy.LimaIconMotion.install(win)]]) {
-      try { install(); } catch (error) { Services.console.logStringMessage(`[lima] ${name}: ${error}`); }
+      guard(name, install);
     }
     // Tab size (Settings → General → Tabs): row height, with the label scaled to match.
     const applyTabSize = () => {

@@ -6,7 +6,16 @@
 #   services/report-intake/read.sh list 30         # the last 30 days
 #   services/report-intake/read.sh show LIMA-7K3QFM    # print one
 #   services/report-intake/read.sh get LIMA-7K3QFM     # save it (and its screenshot) here
+#
+# Crash notes' frames ("lima-host+0x1a2b (UUID)") are shown symbolized
+# against that release's archived symbols (services/symbolicate), when
+# the report has any. SYMBOLICATE=0 shows them as sent.
 set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+symbolized() {
+  if [ "${SYMBOLICATE:-1}" = "1" ]; then python3 "$HERE/../symbolicate/symbolicate.py" annotate --version auto; else cat; fi
+}
 
 PROJECT="${PROJECT:-stem-471602}"
 BUCKET="${REPORTS_BUCKET:-${PROJECT}-lima-reports}"
@@ -45,7 +54,7 @@ for section in report["sections"]:
     print("\n".join(safe(line) for line in section["lines"]))
 if report.get("screenshot"):
     print("\n(With a screenshot: use get to save it.)")
-'
+' | symbolized
     ;;
   get)
     ref="${2:-}"
@@ -69,6 +78,9 @@ with open(f"{ref}.txt", "w") as out:
         out.write(f"— {safe(section['title'])} —\n" + "\n".join(safe(line) for line in section["lines"]) + "\n\n")
 print(f"Saved {ref}.json and {ref}.txt")
 PY
+    if [ "${SYMBOLICATE:-1}" = "1" ] && grep -qE '\+0x[0-9a-f]+ \(' "$ref.txt"; then
+      symbolized < "$ref.txt" > "$ref.symbolized.txt" && echo "Saved $ref.symbolized.txt"
+    fi
     ;;
   *)
     echo "Usage: $0 [list [days] | show LIMA-XXXXXX | get LIMA-XXXXXX]" >&2

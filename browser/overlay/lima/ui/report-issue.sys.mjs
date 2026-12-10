@@ -21,7 +21,7 @@ export function onSite(what, url) {
 }
 
 const LIMA_FILE = /(?:resource|chrome):\/\/lima(?:-ui)?\/(?:[\w.-]+\/)*/g;
-const WEB = /\b(?:https?|wss?|ftp):\/\/([^\s/?#"'<>]+)[^\s"'<>)]*/gi;
+const WEB = /\b(?:https?|wss?|ftp):\/\/([^\s/?#"'<>]*)[^\s"'<>)]*/gi;
 const LOCAL = /\b(?:file|data|blob|javascript|moz-extension|view-source):[^\s"'<>)]+/gi;
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const TOKEN = /\b[A-Za-z0-9_\-+/=]{32,}\b/g;
@@ -87,6 +87,16 @@ export function withPage(sections, page) {
   const part = { id: "page", title: `This page (${page.site})`, lines: page.lines.map(String) };
   const after = list.findIndex(section => section.id === "system");
   list.splice(after >= 0 ? after + 1 : list.length, 0, part);
+  return list;
+}
+
+/** The sections with one more part ({ id, title, lines }) after "This Mac"
+ * and "This page", such as the slow-down trace. Nothing without lines. */
+export function withPart(sections, part) {
+  const list = [...(sections ?? [])];
+  if (!part?.lines?.length) return list;
+  const after = Math.max(list.findIndex(section => section.id === "page"), list.findIndex(section => section.id === "system"));
+  list.splice(after >= 0 ? after + 1 : list.length, 0, { id: String(part.id), title: String(part.title), lines: part.lines.map(String) });
   return list;
 }
 

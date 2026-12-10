@@ -1303,7 +1303,7 @@ def verify_settings(send):
         const nav = () => [...document.querySelectorAll(".settings-nav button")];
         for (let i = 0; i < 60 && !nav().length; i++) await wait(100);
         const expected = ["General", "Appearance", "Browsing", "Organization", "Notes", "Shortcuts",
-          "Integrations", "Privacy & Security", "Data & Backup", "About Lima"];
+          "Integrations", "Privacy & Security", "Sync", "Data & Backup", "About Lima"];
         const names = nav().map(button => button.textContent);
         const active = document.querySelector(".settings-nav [aria-current=true]")?.textContent;
         const theme = document.querySelector("select[aria-label=Theme]");

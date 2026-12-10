@@ -22,6 +22,10 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaHangWatch: "resource://lima/LimaHangWatch.sys.mjs",
   LimaOps: "resource://lima/LimaOps.sys.mjs",
   LimaFirstPaint: "resource://lima/LimaFirstPaint.sys.mjs",
+  LimaSafeStart: "resource://lima/LimaSafeStart.sys.mjs",
+  LimaBoundary: "resource://lima/LimaBoundary.sys.mjs",
+  LimaFlags: "resource://lima/LimaFlags.sys.mjs",
+  LimaTraces: "resource://lima/LimaTraces.sys.mjs",
 });
 
 let initialized = false;
@@ -30,23 +34,48 @@ function log(message) {
   dump(`[lima] ${message}\n`);
 }
 
+// Each step runs in its own error boundary (LimaBoundary): a safe start
+// (LimaSafeStart) skips all but the essential ones, and a step that failed
+// launch after launch is switched off until Diagnostics turns it back on.
 function step(name, fn) {
+  let skip = null;
+  try {
+    if (!lazy.LimaSafeStart.runs(name)) skip = "safe start";
+    else if (lazy.LimaBoundary.isOff(name)) skip = "switched off";
+  } catch {}
+  if (skip) { LimaStartup.skipped.push(`${name} (${skip})`); return; }
   try {
     fn();
   } catch (error) {
     // This early, dump() goes nowhere, so failures are kept for the smoke test.
     LimaStartup.failures.push(`${name}: ${error}`);
+    LimaStartup.failedSteps.add(name);
     Cu.reportError(error);
     log(`${name} failed: ${error}\n${error.stack ?? ""}`);
+    try { lazy.LimaBoundary.report(name, error); } catch {}
   }
 }
 
+/** False in a safe start, which leaves Lima's own parts out. */
+const full = () => { try { return !lazy.LimaSafeStart.safe; } catch { return true; } };
+
 export const LimaStartup = {
   failures: [],
+  failedSteps: new Set(),
+  skipped: [],
 
   init() {
     if (initialized) return;
     initialized = true;
+    // Before anything else: count this launch, and start safely after two
+    // that failed (LimaSafeStart). Flags and traces next, so every later
+    // step can ask them.
+    try { lazy.LimaSafeStart.begin(); } catch (error) { LimaStartup.failures.push(`safe start: ${error}`); }
+    // A snapshot you chose to restore (Settings → Data): its session files
+    // go back before Zen reads them.
+    step("snapshot restore", () => ChromeUtils.importESModule("resource://lima/LimaReliability.sys.mjs").LimaReliability.applyPendingRestore());
+    step("feature flags", () => lazy.LimaFlags.start());
+    step("slow traces", () => lazy.LimaTraces.start());
     // Lima never takes focus from another app on its own (LimaFocusGuard).
     step("focus guard", () => ChromeUtils.importESModule("resource://lima/LimaFocusGuard.sys.mjs").LimaFocusGuard.start());
     step("command line", () => ChromeUtils.importESModule("resource://lima/LimaCommandLine.sys.mjs").LimaCommandLine.register());
@@ -216,6 +245,13 @@ export const LimaStartup = {
       // A focus session still running (or one that ended while Lima was closed).
       step("focus session", () => ChromeUtils.importESModule("resource://lima/LimaFocus.sys.mjs").LimaFocus.resume());
       try {
+        if (!full()) {
+          // A safe start: Zen's plain window, Report Issue in the Help menu, and the bar.
+          step("operations journal window", () => lazy.LimaOps.install(win));
+          step("report issue menu", () => lazy.LimaOps.helpMenu(win));
+          lazy.LimaSafeStart.showBar(win).catch(error => log(`safe start bar: ${error}`));
+          return;
+        }
         lazy.LimaWindow.attach(win);
         step("operations journal window", () => lazy.LimaOps.install(win));
         step("report issue menu", () => lazy.LimaOps.helpMenu(win));
@@ -245,6 +281,22 @@ export const LimaStartup = {
 
     Services.obs.addObserver(async function onFirstWindow(win) {
       Services.obs.removeObserver(onFirstWindow, "browser-delayed-startup-finished");
+      if (!full()) {
+        // A safe start still talks to the runtime: the lock, Censor Mode,
+        // updates (the fix may be one) and putting back the previous version.
+        try {
+          await lazy.LimaBridge.request("host.hello");
+          await lazy.LimaAppLock.sync().catch(error => log(`app lock: ${error.message ?? error}`));
+          await lazy.LimaCensor.reconcile().catch(error => log(`censor: ${error.message ?? error}`));
+          lazy.LimaUpdates.start().catch(error => log(`updates unavailable: ${error}`));
+          await lazy.LimaSafeStart.checkRollback();
+        } catch (error) {
+          log(`runtime unavailable: ${error.message ?? error}`);
+        }
+        return;
+      }
+      // Steps that failed this launch; one failing launch after launch is switched off.
+      try { lazy.LimaBoundary.noteLaunch([...LimaStartup.failedSteps]); } catch (error) { log(`boundaries: ${error}`); }
       step("urlbar", () => log(`urlbar provider ${lazy.LimaUrlbar.register() ? "registered" : "not registered"}`));
       // Self-repair of the session file, cleanup while idle, sync between Macs (round 8, S8).
       step("session repair", () => ChromeUtils.importESModule("resource://lima/LimaSessionRepair.sys.mjs").LimaSessionRepair.start(win));
@@ -287,6 +339,8 @@ export const LimaStartup = {
         await lazy.LimaNotesBookmarks.start();
         lazy.startBrowserRequests();
         lazy.LimaUpdates.start().catch(error => log(`updates unavailable: ${error}`));
+        // An update that keeps failing to start or freezing goes back (E2).
+        lazy.LimaSafeStart.checkRollback().catch(error => log(`rollback check: ${error}`));
         lazy.LimaRetiredFeatures.start(win).catch(error => log(`retired feature notices: ${error}`));
       } catch (error) {
         log(`runtime unavailable: ${error.message ?? error}`);

@@ -115,6 +115,21 @@ All `update.*` methods are browser-origin only. Development builds report phase 
 Event `update.status` carries the same object whenever the phase changes. Phases: `disabled`, `idle`,
 `checking`, `available`, `downloading`, `ready`, `installing`, `failed`.
 
+Round 8 adds:
+
+| Method | Params | Result |
+|---|---|---|
+| `update.status` (more fields) | — | also `switches`, `siteFixes` and `rollout`: the last verified `switches.json`, `site-fixes.json` and `rollout.json` from beside the feed (Ed25519 with the pinned key, `schemaVersion` 1, a serial that only rises; a bad signature or older serial is ignored). `lastInstall.kind` can be `auto-rollback`, with `from` (the version that failed) and `reason` (`start` or `freezes`) |
+| `update.launchHealth` | `{ failures, browserPid, profilePath }` | `{ rollingBack, reason?, build? }`. When this build was installed by an update in the last three days, a previous copy is kept, and it failed to start `failures` ≥ 2 times in a row (LimaSafeStart) or froze or crashed ≥ 3 times since, the runtime blocks the build, starts `lima-host apply-update --kind auto-rollback` with the kept copy and answers `rollingBack: true`; the browser then quits |
+| `storage.safetySnapshots` | — | `[{ id, reason, label, createdAt, version, sessionFiles }]`, newest first: snapshots of the store (and the profile's session files) taken before an update (`update`), a store migration (`migration`) or by hand (`manual`); the last three are kept |
+| `storage.safetySnapshotNow` | `{ profilePath? }` | the new entry |
+| `storage.restoreSafety` | `{ id }` | `{ restartNeeded, profile }`: the store is swapped as the runtime next opens; `profile` is the snapshot's session folder, which the browser copies back at its next start (`lima-restore-pending` in the profile). The browser then sends `host.shutdown` so a runtime that outlives the restart reopens |
+| `support.shareSiteFix` | `{ site, fix }` | `{ shared }`. Posts `{ schema: 1, site, fix }` (a host name and known fix ids joined by `+`, sorted) gzipped with the report proof of work to the report service's `/v1/site-fixes`. Only after you agreed once in the browser |
+
+The browser keeps no new channel: everything above is fetched with update checks or asked for by Settings.
+The browser's own `reliability` action (Settings only, LimaParent → LimaReliability) reads flags, switched-off
+features, safe start and the slow-down trace, and changes this Mac's overrides.
+
 ## Note images, folders and the archive
 
 `notes.image.add { source, alt?, width? }` turns an HTTPS image address (or a local preview) or an absolute or `~/…` file path into an encrypted note attachment. Lima fetches it once without cookies, checks that it decodes as an image, re-encodes it as PNG (dropping metadata, longest side at most 2400 px, at most 25 MB in) and returns `{ id, markdown, bytes }`, where `markdown` is `![alt|width](lima-attachment:id)`. In note Markdown, `|width` after the alt text sets an image's width: a percentage such as `50%` or pixels such as `320`.

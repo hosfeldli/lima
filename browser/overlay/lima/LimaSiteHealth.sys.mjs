@@ -22,10 +22,13 @@
 
 import { KEEP_ENTRIES, KEEP_MS, REPEAT_MS, fixFor, pageLines, readFixes, relaxPlan, shouldOffer, snippet, troubleKind, withDomain } from "resource://lima/ui/site-health.sys.mjs";
 import { scrubDetail, siteName } from "resource://lima/ui/report-issue.sys.mjs";
+import { knownFixFor, parseSiteFixes, sharePayload } from "resource://lima/ui/site-fixes.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   ContentBlockingAllowList: "resource://gre/modules/ContentBlockingAllowList.sys.mjs",
+  LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  LimaFlags: "resource://lima/LimaFlags.sys.mjs",
   LimaAdBlock: "resource://lima/LimaAdBlock.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   clearTimeout: "resource://gre/modules/Timer.sys.mjs",
@@ -33,6 +36,12 @@ ChromeUtils.defineESModuleGetters(lazy, {
 });
 
 export const FIX_PREF = "lima.siteFix.sites";
+/** The published list of known fixes (site-fixes.json, verified by the runtime). */
+export const KNOWN_PREF = "lima.siteFix.known";
+/** "yes" once you agreed to share which fix worked; "asked" once Lima asked. */
+export const SHARE_PREF = "lima.siteFix.share";
+// Sites a known fix was tried on this session, so it's tried once.
+const knownTried = new Set();
 const DOH_EXCLUDED = "network.trr.excluded-domains";
 const BAR = "lima-site-fix";
 const log = message => Services.console.logStringMessage(`[lima] site health: ${message}`);
@@ -137,10 +146,52 @@ function hostOf(browser) {
 
 function fixes() { return readFixes(Services.prefs.getStringPref(FIX_PREF, "")); }
 
+function flag(name) {
+  try { return lazy.LimaFlags.enabled(name); } catch { return true; }
+}
+
+let known = null;
+function knownFixes() {
+  if (known) return known;
+  try { known = parseSiteFixes(JSON.parse(Services.prefs.getStringPref(KNOWN_PREF, ""))); } catch { known = null; }
+  return known;
+}
+
+/** With your permission (asked once), the site's name and which fix worked
+ * go to Lima's report service. Never from a private window. */
+function shareFix(host, changes, win) {
+  if (!flag("site-fix-sharing") || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return null;
+  const payload = sharePayload(host, changes);
+  if (!payload) return null;
+  const choice = Services.prefs.getStringPref(SHARE_PREF, "");
+  const send = () => lazy.LimaBridge.request("support.shareSiteFix", payload)
+    .then(() => log(`shared the fix for ${payload.site}`), error => log(`share: ${error.message ?? error}`));
+  if (choice === "yes") { send(); return null; }
+  if (choice) return null;
+  Services.prefs.setStringPref(SHARE_PREF, "asked");
+  return ["Share This Fix", () => { Services.prefs.setStringPref(SHARE_PREF, "yes"); return send(); }];
+}
+
 function pageFailed(browser, host, pages) {
   const waiting = retrying.get(browser);
   if (waiting && waiting.host === host) { waiting.resolve({ worked: false, status: pages.at(-1)?.status || pages.at(-1)?.error }); return; }
-  if (fixFor(fixes(), host) || !shouldOffer(pages)) return;
+  if (fixFor(fixes(), host)) { log(`${host}: already has kept changes`); return; }
+  // A fix other Lima users found for this site: tried once, by itself, with Undo.
+  let published = null;
+  try {
+    published = flag("known-site-fixes") ? knownFixFor(knownFixes(), host) : null;
+    if (published && (knownTried.has(published.host) || lazy.PrivateBrowsingUtils.isWindowPrivate(browser.ownerDocument?.defaultView))) published = null;
+  } catch (error) { log(`known fixes: ${error}`); published = null; }
+  if (published) {
+    knownTried.add(published.host);
+    log(`${host}: trying the published fix (${published.changes.join(", ")})`);
+    // Once the failed page has finished arriving, so the retry isn't cut short by it.
+    lazy.setTimeout(() => {
+      LimaSiteHealth.tryFewerProtections(browser, { only: published.changes, known: true }).catch(error => log(`known fix: ${error}`));
+    }, 800);
+    return;
+  }
+  if (!shouldOffer(pages)) return;
   offer(browser, host).catch(error => log(`offer: ${error}`));
 }
 
@@ -236,12 +287,13 @@ export const LimaSiteHealth = {
 
   /** Applies the plan for `browser`'s site and reloads; keeps it if the page
    * loads, else puts it all back. Resolves { host, worked, changes }. */
-  async tryFewerProtections(browser) {
+  async tryFewerProtections(browser, { only = null, known: fromList = false } = {}) {
     const host = hostOf(browser);
     if (!host) return null;
     const win = browser.ownerDocument?.defaultView;
     win.gBrowser.getNotificationBox(browser).getNotificationWithValue(BAR)?.close();
-    const plan = this.planFor(browser);
+    // A known fix changes only what it names (and always starts fresh connections).
+    const plan = this.planFor(browser).filter(item => !only || only.includes(item.id) || item.id === "connections");
     const undo = [];
     for (const { id } of plan) {
       try {
@@ -288,8 +340,12 @@ export const LimaSiteHealth = {
       const all = fixes();
       all[host] = { changes, at: Date.now() };
       Services.prefs.setStringPref(FIX_PREF, JSON.stringify(all));
-      showToast(win, { title: `${host} loaded with fewer protections`, detail: "Kept for this site only. Restore them in the site panel.",
-        undo: () => this.restore(host, browser, undo) });
+      const share = fromList ? null : shareFix(host, changes, win);
+      showToast(win, { title: fromList ? `Lima used the known fix for ${host}` : `${host} loaded with fewer protections`,
+        detail: fromList ? "Other Lima users found it loads with fewer protections. Kept for this site only."
+          : share ? "Kept for this site only. Share This Fix sends only the site's name and what worked, so Lima can fix it for everyone."
+          : "Kept for this site only. Restore them in the site panel.",
+        actions: share ? [share] : [], undo: () => this.restore(host, browser, undo) });
     } else {
       for (const step of undo.reverse()) { try { await step(); } catch (error) { log(`undo: ${error}`); } }
       showToast(win, { title: "That didn't help", detail: `Lima put its protections back on ${host}. Report Issue includes what it tried.`,
@@ -298,6 +354,18 @@ export const LimaSiteHealth = {
     log(`${host}: ${result.worked ? "kept" : "put back"} (${changes.join(", ")})`);
     return { host, changes, ...result };
   },
+
+  /** The runtime's verified site-fixes.json (or null). Kept for the next launch. */
+  setKnownFixes(value) {
+    const parsed = parseSiteFixes(value);
+    if (!parsed || (knownFixes() && parsed.serial < knownFixes().serial)) return false;
+    known = parsed;
+    Services.prefs.setStringPref(KNOWN_PREF, JSON.stringify(value));
+    return true;
+  },
+
+  /** The published fix for `host`, or null. */
+  knownFixFor(host) { return knownFixFor(knownFixes(), host); },
 
   /** The site's kept changes, or null. */
   fixFor(host) { return fixFor(fixes(), host); },

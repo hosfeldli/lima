@@ -185,9 +185,12 @@ never block a security update. Only a missing Lima `brand.ftl` fails the build.
 2. `lima-host` fetches `latest.json` and `latest.json.sig` and verifies the Ed25519 signature against the key
    compiled into the app's `Info.plist`. It rejects anything that isn't a strictly newer build, isn't https,
    or isn't on the feed's host.
-3. **Rollout.** The feed carries `rolloutHours` (24 by default, 0 for a critical release). Each install keeps a
-   random slot between 0 and 1 in `Updates/rollout-slot`; an automatic check takes the release once that share
-   of the window has passed since `publishedAt`. A check you start in Settings doesn't wait.
+3. **Rollout.** The feed carries `rolloutPercent` (10 by default, `LIMA_ROLLOUT_PERCENT`; 100 for a critical
+   release) and `rolloutHours` (24, 0 for a critical release). Each install keeps a random slot between 0 and 1 in
+   `Updates/rollout-slot`, never sent. An automatic check takes the release when its slot is inside the share
+   allowed: the signed `stable/rollout.json` for that build once the rollout guard has written one, otherwise
+   the feed's percentage, growing with the hours since `publishedAt` so a rollout finishes even without the
+   guard. A check you start in Settings doesn't wait, unless the rollout is paused. See *Staged rollouts*.
 4. **Chunks first.** The release cuts the signed app into content-defined chunks (`lima-host chunk-manifest`,
    uploaded to `stable/chunks/<sha256>.z`, manifest at `stable/<version>/manifest.json`, its digest in the
    signed feed). The app chunks its installed copy the same way, downloads only the chunks it lacks, verifies
@@ -205,6 +208,95 @@ never block a security update. Only a missing Lima `brand.ftl` fails the build.
    body underneath; version bumps and trailers left out), bundled as `lima-release-notes.md`. After the
    restart, a What's New tab opens once with an illustrated card per change, drawn from its words. Write
    commit messages for the people who'll read them there.
+
+## Staged rollouts
+
+`.github/workflows/rollout-guard.yml` runs every three hours. Its `decide` job (environment `release`) reads the
+report service's totals (`GET /v1/stats?days=7`, bearer token `lima-report-stats-token` from Secret Manager; it
+answers only counts of reports, crash notes and freeze reports per Lima version per day, and shared site-fix
+counts), the live feed and `stable/rollout.json`, and runs `browser/scripts/release/rollout_guard.py`:
+
+- the new version's crash and freeze reports, scaled by its share of installs, more than twice everyone
+  else's (and at least three): **pause**, and an issue opens;
+- otherwise, six hours after the last step: **widen**, 10% → 25% → 50% → 100%;
+- the first run for a build writes its state, so installs follow the guard from then on.
+
+A change is signed in `decide` and uploaded by the `publish` job (environment `release-publish`, no keys) with
+`release.sh publish-signed --yes`. Lima has no telemetry, so the counts are only of reports people sent; the
+guard needs them to move together, not to be complete. By hand:
+
+```
+release.sh rollout --build 6003003 --percent 50 --yes        widen, or resume a paused rollout
+release.sh rollout --build 6003003 --percent 10 --paused --yes
+```
+
+The report service needs `COUNTS_BUCKET` and `STATS_TOKEN` (`services/report-intake/deploy.sh` sets both up)
+and the workflow reads `vars.LIMA_REPORT_STATS_URL` (default: the Cloud Run address). The `lima-release` service
+account needs `secretAccessor` on `lima-report-stats-token`.
+
+## The remote switch, cleanup rules and site fixes
+
+Three small signed files sit beside the feed, each with `schemaVersion` 1 and a serial that only goes up
+(installs keep the highest one that verifies against the pinned key, so a replayed older file changes
+nothing). Lima fetches them with update checks only, never more often; a bad signature is ignored.
+
+- `stable/switches.json`: turns a named feature off for everyone (it feeds `LimaFlags`, ahead of any
+  override), on for the beta channel or for particular Macs (by the code Settings → About → Diagnostics and
+  support → Features shows), or off for a range of builds; and turns off named cleanup rules
+  (`search-clean/google/ads`, or one selector, `search-clean/google/ads/#tads`).
+
+  ```
+  release.sh switch --off-feature slow-traces --off-rule search-clean/bing/ai --yes
+  release.sh switch --on-feature beta-preview:0a1b2c3d --clear-feature slow-traces --yes
+  ```
+- `stable/site-fixes.json`: sites that load only with fewer protections and the fix most people shared.
+  `curl -H "Authorization: Bearer $TOKEN" "$STATS_URL?days=30" > stats.json`, then
+  `release.sh site-fixes --stats stats.json --minimum 3 --yes`. Sites already listed stay.
+- `stable/rollout.json`: above.
+
+Each command reads the live copy, writes `dist/signed/<file>`, signs it with `LIMA_UPDATE_KEY_FILE` (refusing a
+key that isn't the pinned one) and, with `--yes`, uploads the signature then the file. `release.sh
+publish-signed --yes` uploads whatever is signed in `dist/signed` after checking it, without the key.
+
+## Automatic rollback and safe start
+
+The browser writes `lima-launches.json` in the profile as each launch begins and crosses it off once the session
+is restored (`LimaSafeStart`). A launch still marked when Lima next starts crashed or was force-quit; one that
+froze before it finished counts too. After two in a row:
+
+- if this build was installed by an update in the last three days and the previous copy is kept
+  (`Updates/previous.noindex`), `update.launchHealth` puts it back: the build goes into
+  `Updates/blocked-builds.json` (never downloaded again), `lima-host apply-update --kind auto-rollback`
+  verifies the kept copy's signature against the installed one, clears quarantine, swaps it in and reopens
+  it, and that version says why. Three freezes or crashes since the update do the same;
+- otherwise the launch is a safe start: only the steps that keep Lima locked, keyless and reportable run, the
+  window is Zen's, and a bar offers Turn Back On and Send Report.
+
+Only versions that include this code can say why they were put back, and a version older than this one would
+download the bad build again; the rollout guard's pause covers that gap.
+
+## Snapshots before updates and migrations
+
+When an update has downloaded and verified, the runtime takes a snapshot of the store (a full `VACUUM INTO`
+copy and its attachments) in `Runtime/safety/<stamp>-update/`; as the update installs, the profile's session
+files (tabs, folders, Spaces, containers) are copied into it. A store in an older format is snapshotted before
+its migration. The last three are kept, and Settings → Data → Before updates restores one.
+
+## Symbols
+
+`release.sh build` writes `dist/<tag>-symbols/Lima-<version>-symbols.zip` (`browser/scripts/release/symbols.sh`):
+`symbols.json`, every Mach-O in the app by UUID and architecture, and a dSYM for `lima-host`. `stage` archives it
+privately at `gs://<archive>/releases/<tag>/symbols/`, never in the public bucket or on GitHub. Crash notes in
+reports name the crashed thread's frames as `binary+0xoffset (UUID)`; `services/report-intake/read.sh show`
+passes them through `services/symbolicate/symbolicate.py`, which fetches that release's bundle (and, for
+Zen's binaries, the archived app) with your own gcloud sign-in and uses `atos`. `symbolicate.py serve` answers
+`POST /v1/symbolicate` on 127.0.0.1 for other tools (`SYMBOLICATE_TOKEN` as a bearer token if set).
+
+## Upstream canary
+
+`.github/workflows/upstream-canary.yml` runs nightly: it repacks Lima against Zen's newest release and newest
+prerelease (Zen on the next Firefox) with `bump-zen.sh --canary` (verified, never committed) and runs
+`source_smoke.py`, `zen_adapter.py` and `browser_parity.py`. A failure opens an "Upstream canary failed" issue.
 
 ## Recovering a failed release
 

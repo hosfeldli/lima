@@ -11,9 +11,25 @@ Nothing about the sender is kept or logged: no IP address, no headers, no
 report body. The rate limit keeps salted hashes of addresses in memory for
 a few minutes only.
 
+Counts (round 8): each report also leaves an empty marker in a second
+bucket, named by day, Lima version and kind (report, crash, freeze), so the
+rollout guard can see whether a release brought more crashes or freezes.
+
+POST /v1/site-fixes takes, from people who agreed, only a site's name and
+which fix made it load ({"schema": 1, "site": "example.com", "fix":
+"dns+tracking"}), gzipped with the same proof of work, and counts it the
+same way. Nothing else is kept.
+
+GET /v1/stats?days=N (at most 30), with "Authorization: Bearer
+<STATS_TOKEN>", answers with totals only: reports, crashes and freezes per
+version per day, and site-fix counts. Never a report, a reference or who
+sent anything. Without STATS_TOKEN set, it doesn't exist.
+
 Environment:
   REPORTS_BUCKET  the private bucket (required unless REPORTS_DIR is set)
   REPORTS_DIR     write to this folder instead (local runs and tests)
+  COUNTS_BUCKET   the bucket for counts (optional; COUNTS_DIR locally)
+  STATS_TOKEN     the bearer token GET /v1/stats needs (optional)
   PORT            8080 by default (Cloud Run sets it)
   POW_BITS        leading zero bits the proof needs (18, as Lima sends)
   RATE_LIMIT      reports per address per RATE_WINDOW seconds (5 per 600)
@@ -22,6 +38,7 @@ Environment:
 import collections
 import datetime
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -72,11 +89,41 @@ class BucketStore:
         return True
 
 
+class CountBucket:
+    """The counts bucket: empty markers the service creates and lists. It
+    holds no report and nothing about who sent one."""
+
+    def __init__(self, name):
+        from google.cloud import storage
+        self.client = storage.Client()
+        self.bucket = self.client.bucket(name)
+
+    def create(self, name, data):
+        from google.api_core import exceptions
+        try:
+            self.bucket.blob(name).upload_from_string(data, content_type="application/octet-stream", if_generation_match=0)
+        except exceptions.PreconditionFailed:
+            return False
+        return True
+
+    def list(self, prefix):
+        return [blob.name for blob in self.client.list_blobs(self.bucket, prefix=prefix)]
+
+
 class FolderStore:
     """A folder on disk, for local runs and tests."""
 
     def __init__(self, path):
         self.path = path
+
+    def list(self, prefix):
+        found = []
+        for root, _, names in os.walk(self.path):
+            for name in names:
+                relative = os.path.relpath(os.path.join(root, name), self.path).replace(os.sep, "/")
+                if relative.startswith(prefix):
+                    found.append(relative)
+        return sorted(found)
 
     def create(self, name, data):
         target = os.path.join(self.path, name)
@@ -211,11 +258,70 @@ def reference():
     return "LIMA-" + "".join(secrets.choice(ALPHABET) for _ in range(6))
 
 
+# MARK: Counts
+
+VERSION = re.compile(r"^Lima (\d{1,3}\.\d{1,3}\.\d{1,3}) ")
+SITE = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+FIXES = ("adblock", "connections", "dns", "tracking")
+KINDS = ("report", "crash", "freeze")
+
+
+def classify(report):
+    """(version, kinds) for a validated report: the version from "This Mac"
+    and whether its crash notes or freeze reports hold anything."""
+    version = "unknown"
+    kinds = ["report"]
+    for section in report["sections"]:
+        if section["id"] == "system":
+            for line in section["lines"]:
+                match = VERSION.match(line)
+                if match:
+                    version = match.group(1)
+        if section["id"] in ("crashes", "freezes") and [line for line in section["lines"] if line.strip() and line.strip() != "None"]:
+            kinds.append("crash" if section["id"] == "crashes" else "freeze")
+    return version, kinds
+
+
+def valid_fix(value):
+    """{"schema": 1, "site", "fix"} → (site, fix), or raises Invalid."""
+    if not isinstance(value, dict) or set(value) != {"schema", "site", "fix"} or value["schema"] != 1:
+        raise Invalid(400, "fields")
+    site, fix = value["site"], value["fix"]
+    if not isinstance(site, str) or not SITE.match(site):
+        raise Invalid(400, "site")
+    parts = fix.split("+") if isinstance(fix, str) else []
+    if not parts or parts != sorted(set(parts)) or any(part not in FIXES for part in parts) or fix == "connections":
+        raise Invalid(400, "fix")
+    return site, fix
+
+
+def tally(counts, days, now=None):
+    """Totals from the counts store for the last `days` days (today included)."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    wanted = {(now - datetime.timedelta(days=offset)).strftime("%Y-%m-%d") for offset in range(days)}
+    versions = {}
+    fixes = collections.Counter()
+    for name in counts.list("counts/"):
+        parts = name.split("/")
+        if len(parts) != 5 or parts[1] not in wanted or parts[3] not in KINDS:
+            continue
+        _, day, version, kind, _ = parts
+        entry = versions.setdefault(version, {"report": 0, "crash": 0, "freeze": 0, "byDay": {}})
+        entry[kind] += 1
+        entry["byDay"].setdefault(day, {"report": 0, "crash": 0, "freeze": 0})[kind] += 1
+    for name in counts.list("sitefixes/"):
+        parts = name.split("/")
+        if len(parts) == 5 and parts[1] in wanted:
+            fixes[f"{parts[2]}|{parts[3]}"] += 1
+    return {"days": days, "versions": versions, "siteFixes": dict(sorted(fixes.items()))}
+
+
 # MARK: The service
 
 class Intake:
-    def __init__(self, store, bits=18, limit=5, window=600, proxy_hops=0):
+    def __init__(self, store, bits=18, limit=5, window=600, proxy_hops=0, counts=None, stats_token=None):
         self.store, self.bits, self.proxy_hops = store, bits, proxy_hops
+        self.counts, self.stats_token = counts, stats_token
         self.rate = RateLimit(limit, window)
         self.seen = Seen()
 
@@ -237,6 +343,7 @@ class Intake:
                 if self.store.create(f"reports/{day}/{ref}.json.gz", body):
                     # The reference and size only: never who sent it or what it says.
                     log.info("stored %s (%d bytes, %d parts)", ref, len(body), len(report["sections"]))
+                    self.count(day, ref, report)
                     return 201, {"reference": ref}
             raise Invalid(503, "try again")
         except Invalid as error:
@@ -244,6 +351,54 @@ class Intake:
         except Exception:  # noqa: BLE001 — the answer never says more
             log.exception("report failed")
             return 500, {"error": "couldn't store the report"}
+
+    def count(self, day, ref, report):
+        """Markers for the rollout guard: day, version and kind, nothing else."""
+        if not self.counts:
+            return
+        version, kinds = classify(report)
+        for kind in kinds:
+            try:
+                self.counts.create(f"counts/{day}/{version}/{kind}/{ref}", b"")
+            except Exception:  # noqa: BLE001 — a count never fails a report
+                log.warning("couldn't count a report")
+
+    def take_fix(self, address, headers, body, now=None):
+        """POST /v1/site-fixes: a site and the fix that worked. Returns (status, answer)."""
+        try:
+            if not self.counts:
+                raise Invalid(404, "not found")
+            if not self.rate.allow(address, now):
+                raise Invalid(429, "slow down")
+            if (headers.get("Content-Encoding") or "").lower() != "gzip":
+                raise Invalid(415, "gzip only")
+            body_hash = check_proof(headers.get("X-Lima-Proof"), body, self.bits, now)
+            site, fix = valid_fix(self.parse(unzip(body)))
+            # Many people send the same few bytes, so a replay is the same
+            # body with the same proof, not just the same body.
+            replay = hashlib.sha256(f"{body_hash}:{headers.get('X-Lima-Proof')}".encode()).hexdigest()
+            if not self.seen.add(replay, time.time() if now is None else now):
+                raise Invalid(409, "already received")
+            day = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+            self.counts.create(f"sitefixes/{day}/{site}/{fix}/{secrets.token_hex(8)}", b"")
+            log.info("counted a site fix")
+            return 202, {"ok": True}
+        except Invalid as error:
+            return error.status, {"error": str(error)}
+        except Exception:  # noqa: BLE001
+            log.exception("site fix failed")
+            return 500, {"error": "couldn't count it"}
+
+    def stats(self, authorization, query, now=None):
+        """GET /v1/stats: totals only, for the rollout guard. Returns (status, answer)."""
+        if not self.counts or not self.stats_token:
+            return 404, {"error": "not found"}
+        given = (authorization or "").removeprefix("Bearer ").strip()
+        if not given or not hmac.compare_digest(given.encode(), self.stats_token.encode()):
+            return 401, {"error": "not authorized"}
+        match = re.fullmatch(r"days=(\d{1,2})", query or "days=2")
+        days = min(30, max(1, int(match.group(1)))) if match else 2
+        return 200, tally(self.counts, days, now)
 
     @staticmethod
     def parse(data):
@@ -281,10 +436,13 @@ def handler_for(intake):
         def do_GET(self):
             if self.path == "/health":
                 return self.answer(200, {"ok": True})
+            path, _, query = self.path.partition("?")
+            if path == "/v1/stats":
+                return self.answer(*intake.stats(self.headers.get("Authorization"), query))
             self.answer(404, {"error": "not found"})
 
         def do_POST(self):
-            if self.path != "/v1/reports":
+            if self.path not in ("/v1/reports", "/v1/site-fixes"):
                 return self.answer(404, {"error": "not found"})
             try:
                 length = int(self.headers.get("Content-Length", ""))
@@ -295,7 +453,8 @@ def handler_for(intake):
                 return self.answer(413, {"error": "too large"})
             body = self.rfile.read(length)
             address = intake.address(self.client_address[0], self.headers.get("X-Forwarded-For"))
-            status, answer = intake.take(address, self.headers, body)
+            take = intake.take_fix if self.path == "/v1/site-fixes" else intake.take
+            status, answer = take(address, self.headers, body)
             self.answer(status, answer)
 
     return Handler
@@ -304,8 +463,11 @@ def handler_for(intake):
 def intake_from_environment():
     folder = os.environ.get("REPORTS_DIR")
     store = FolderStore(folder) if folder else BucketStore(os.environ["REPORTS_BUCKET"])
+    counts_folder, counts_bucket = os.environ.get("COUNTS_DIR"), os.environ.get("COUNTS_BUCKET")
+    counts = FolderStore(counts_folder) if counts_folder else CountBucket(counts_bucket) if counts_bucket else None
     return Intake(store, bits=int(os.environ.get("POW_BITS", "18")), limit=int(os.environ.get("RATE_LIMIT", "5")),
-                  window=int(os.environ.get("RATE_WINDOW", "600")), proxy_hops=int(os.environ.get("PROXY_HOPS", "0")))
+                  window=int(os.environ.get("RATE_WINDOW", "600")), proxy_hops=int(os.environ.get("PROXY_HOPS", "0")),
+                  counts=counts, stats_token=os.environ.get("STATS_TOKEN") or None)
 
 
 def main():

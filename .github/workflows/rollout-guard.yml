@@ -1,0 +1,161 @@
+name: Rollout guard
+
+# Every three hours: reads the report service's totals (GET /v1/stats:
+# crash and freeze reports per Lima version, aggregate only, behind a
+# token) and decides whether the newest release keeps rolling out
+# (10% → 25% → 50% → 100%, at least six hours apart) or pauses because its
+# crash or freeze rate jumped (browser/scripts/release/rollout_guard.py).
+# A change is written as stable/rollout.json, signed with the update key in
+# the `release` environment, and uploaded by the `release-publish`
+# environment, which holds no keys. Installs fetch it with their update
+# checks. Pausing opens an issue. See docs/RELEASING.md, "Staged rollouts".
+on:
+  schedule:
+    - cron: "41 */3 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: rollout-guard
+  cancel-in-progress: false
+
+jobs:
+  decide:
+    runs-on: macos-15
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: read
+      id-token: write   # GCP Workload Identity Federation
+    outputs:
+      action: ${{ steps.decide.outputs.action }}
+      reason: ${{ steps.decide.outputs.reason }}
+    env:
+      STATS_URL: ${{ vars.LIMA_REPORT_STATS_URL }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Ignore the credentials file the auth action writes
+        run: echo 'gha-creds-*.json' >> .git/info/exclude
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_RELEASE_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
+      - name: Read the totals, the live feed and the rollout
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/guard"
+          mkdir -p "$work"
+          feed="$(python3 -c 'import json; print(json.load(open("browser/release.json"))["updates"]["feedURL"])')"
+          curl -fsSL --proto '=https' -H 'Cache-Control: no-cache' -o "$work/latest.json" "$feed"
+          curl -fsSL --proto '=https' -H 'Cache-Control: no-cache' -o "$work/rollout.json" "${feed%/latest.json}/rollout.json" || : > "$work/rollout.json"
+          token="$(gcloud secrets versions access latest --secret=lima-report-stats-token)"
+          echo "::add-mask::$token"
+          url="${STATS_URL:-https://lima-report-intake-1073810098343.us-east1.run.app/v1/stats}"
+          curl -fsSL --proto '=https' -H "Authorization: Bearer $token" -o "$work/stats.json" "$url?days=7"
+          python3 -c 'import json, sys; json.load(open(sys.argv[1]))' "$work/stats.json"
+      - name: Decide
+        id: decide
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/guard"
+          mkdir -p dist/signed
+          decision="$(python3 browser/scripts/release/rollout_guard.py --stats "$work/stats.json" --feed "$work/latest.json" \
+            --rollout "$work/rollout.json" --out dist/signed/rollout.json)"
+          echo "$decision"
+          action="$(python3 -c 'import json, sys; print(json.loads(sys.argv[1])["action"])' "$decision")"
+          reason="$(python3 -c 'import json, sys; print(json.loads(sys.argv[1])["reason"][:300])' "$decision")"
+          echo "action=$action" >> "$GITHUB_OUTPUT"
+          echo "reason=$reason" >> "$GITHUB_OUTPUT"
+          echo "### Rollout guard: $action" >> "$GITHUB_STEP_SUMMARY"
+          echo "$reason" >> "$GITHUB_STEP_SUMMARY"
+      - name: Sign the rollout
+        if: ${{ hashFiles('dist/signed/rollout.json') != '' }}
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/update-key"
+          gcloud secrets versions access latest --secret=lima-update-ed25519-key --out-file="$key"
+          chmod 600 "$key"
+          public="$(python3 -c 'import json; print(json.load(open("browser/release.json"))["updates"]["publicKey"])')"
+          [[ "$(swift browser/scripts/release/ed25519.swift public "$key")" == "$public" ]] || { echo "::error::not the pinned update key"; exit 1; }
+          python3 browser/scripts/release/signed_files.py check dist/signed/rollout.json
+          swift browser/scripts/release/ed25519.swift sign "$key" dist/signed/rollout.json > dist/signed/rollout.json.sig
+          rm -f "$key"
+          swift browser/scripts/release/ed25519.swift verify "$public" dist/signed/rollout.json dist/signed/rollout.json.sig
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ hashFiles('dist/signed/rollout.json.sig') != '' }}
+        with:
+          name: rollout
+          path: dist/signed/
+          retention-days: 3
+
+  publish:
+    needs: decide
+    if: ${{ needs.decide.outputs.action == 'widen' || needs.decide.outputs.action == 'pause' || needs.decide.outputs.action == 'hold' }}
+    runs-on: macos-15
+    timeout-minutes: 10
+    environment: release-publish
+    permissions:
+      contents: read
+      actions: read     # the signed file from the decide job
+      id-token: write
+    env:
+      LIMA_UPDATE_BUCKET: ${{ vars.LIMA_UPDATE_BUCKET }}
+      GH_TOKEN: ${{ github.token }}
+      REPOSITORY: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Fetch the signed rollout
+        id: signed
+        # Nothing to publish when the decision changed nothing.
+        continue-on-error: true
+        run: gh run download "$GITHUB_RUN_ID" -R "$REPOSITORY" -n rollout -D dist/signed
+      - name: Ignore the credentials file the auth action writes
+        if: ${{ steps.signed.outcome == 'success' }}
+        run: echo 'gha-creds-*.json' >> .git/info/exclude
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        if: ${{ steps.signed.outcome == 'success' }}
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_PUBLISH_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
+        if: ${{ steps.signed.outcome == 'success' }}
+      - name: Publish rollout.json
+        if: ${{ steps.signed.outcome == 'success' }}
+        run: browser/scripts/release/release.sh publish-signed --yes
+
+  report:
+    needs: [decide, publish]
+    if: ${{ failure() || needs.decide.outputs.action == 'pause' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPOSITORY: ${{ github.repository }}
+      ACTION: ${{ needs.decide.outputs.action }}
+      REASON: ${{ needs.decide.outputs.reason }}
+    steps:
+      - name: Open or update an issue
+        run: |
+          if [[ "$ACTION" == pause ]]; then
+            title="Rollout paused"
+            body="The rollout guard paused the newest release: $REASON. Installs that already updated keep it; nobody else gets it. Resume with \`release.sh rollout --build N --percent P --yes\`, or release a fix. [Run]($GITHUB_SERVER_URL/$REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+          else
+            title="Rollout guard failed"
+            body="The [rollout guard run]($GITHUB_SERVER_URL/$REPOSITORY/actions/runs/$GITHUB_RUN_ID) failed, so the rollout neither widened nor paused. Without it, a release still reaches everyone over its rolloutHours."
+          fi
+          existing="$(gh issue list -R "$REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')"
+          if [[ -n "$existing" ]]; then
+            gh issue comment "$existing" -R "$REPOSITORY" --body "$body"
+          else
+            gh issue create -R "$REPOSITORY" --title "$title" --body "$body"
+          fi

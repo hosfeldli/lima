@@ -12,6 +12,7 @@ import { UTILITY_SHORTCUTS, utilityLayout } from "./sidebar-appearance.sys.mjs";
 /* Smaller Lima surfaces, each its own tab. */
 import { deviceFailure } from "./device-check.sys.mjs";
 import { openReportIssue, reportIssueButton } from "./report-issue.js";
+import { reliabilityFlagSettings, reliabilitySnapshotSettings } from "./reliability.js";
 import { storageCleanupSettings, syncSettings } from "./sync-settings.js";
 import { bar, bridge, call, el, errorText, icon, limaMark, markdown, onEvent, prefs, relativeTime, setPage, viewTransition } from "./lib.js";
 import { notesSettings } from "./notes.js";
@@ -195,7 +196,7 @@ export async function renderIntegrations(app, section) {
       return [card("Import", el("p", { class: "muted", text: "Bring your bookmarks from Safari, Chrome, Arc, Firefox and other browsers." }),
         link("Import Bookmarks…", "about:lima?view=import")),
       card("Notebook sync", notebookSyncSettings()),
-      card("Backups & export", backupSettings()), card("Storage cleanup", ...storageCleanupSettings()), card("Delete data", dataDeletionSettings()), containerStorage(card), card("Encrypted storage", storage,
+      card("Backups & export", backupSettings()), card("Before updates", reliabilitySnapshotSettings()), card("Storage cleanup", ...storageCleanupSettings()), card("Delete data", dataDeletionSettings()), containerStorage(card), card("Encrypted storage", storage,
         policyLinks([["Data Retention", "retention"], ["Security Policy", "security"], ["Incident Response", "incident-response"]]))];
     },
     about: () => [
@@ -207,7 +208,7 @@ export async function renderIntegrations(app, section) {
         el("div", { class: "row" },
           el("button", { class: "primary", onclick: () => bridge.browser("showTour", {}).catch(error => alert(errorText(error))) }, "Show the Welcome Tour"),
           link("Help on the Website", "https://lima.liamhosfeld.com/help/"))),
-      advanced("Diagnostics and support", card("Diagnostics", diagnosticsSettings()),
+      advanced("Diagnostics and support", card("Diagnostics", diagnosticsSettings()), card("Features", reliabilityFlagSettings()),
         card("Camera & microphone", deviceSettings()),
         card("Firefox and Zen settings", el("p", { class: "muted", text: "Every Firefox and Zen setting is in these Settings, and their settings pages open here. For support, these open the originals once." }),
           el("div", { class: "row" }, originalSettings("Open Firefox Settings", "firefox"), originalSettings("Open Zen Settings", "zen")))),
