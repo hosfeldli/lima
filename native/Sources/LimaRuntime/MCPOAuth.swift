@@ -119,6 +119,31 @@ enum MCPOAuth {
         return try? JSONDecoder().decode(JSONValue.self, from: data)
     }
 
+    /// Two identifiers are the same, but for one trailing slash on an empty
+    /// path (`https://auth.example` and `https://auth.example/`).
+    static func sameIdentifier(_ a: String, _ b: String) -> Bool {
+        func normal(_ text: String) -> String {
+            guard let url = URL(string: text), url.path.isEmpty || url.path == "/", url.query == nil, url.fragment == nil else { return text }
+            return text.hasSuffix("/") ? String(text.dropLast()) : text
+        }
+        return a == b || normal(a) == normal(b)
+    }
+
+    /// Whether protected-resource metadata's `resource` is this MCP endpoint:
+    /// the endpoint itself (without query or fragment), or its origin when
+    /// the server names its whole host as the resource. Always HTTPS.
+    static func resourceMatches(_ resource: String, endpoint: URL) -> Bool {
+        guard let named = secure(resource), named.query == nil, named.fragment == nil,
+              var parts = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else { return false }
+        parts.query = nil
+        parts.fragment = nil
+        let path = parts.path
+        parts.path = ""
+        guard let origin = parts.string else { return false }
+        let trimmed = { (text: String) in text.hasSuffix("/") ? String(text.dropLast()) : text }
+        return [origin, origin + path].map(trimmed).contains(trimmed(resource))
+    }
+
     /// Finds the authorization server for an MCP endpoint and its metadata.
     static func discover(endpoint: URL, fetch: Fetch) async throws -> (Metadata, resource: String) {
         // Ask the server without a token: a 401 names its resource metadata.
@@ -132,10 +157,16 @@ enum MCPOAuth {
         for url in (named.map { [$0] } ?? []) + wellKnown("oauth-protected-resource", for: endpoint) {
             if let found = try await json(url, fetch: fetch), found["authorization_servers"] != nil { resourceMetadata = found; break }
         }
-        guard let resourceMetadata, let server = secure(resourceMetadata["authorization_servers"]?.arrayValue?.first?.stringValue) else {
+        guard let resourceMetadata, let serverText = resourceMetadata["authorization_servers"]?.arrayValue?.first?.stringValue,
+              let server = secure(serverText) else {
             throw BridgeError(.badRequest, "This server doesn't offer sign-in (it publishes no OAuth metadata). Use a token from the server instead.")
         }
+        // RFC 9728 §3.3: the metadata must be about this server. A resource
+        // naming somewhere else would have Lima ask for tokens meant for it.
         let resource = resourceMetadata["resource"]?.stringValue ?? endpoint.absoluteString
+        guard resourceMatches(resource, endpoint: endpoint) else {
+            throw BridgeError(.badRequest, "This server's sign-in details are for a different address, so Lima won't sign in with them.")
+        }
         var metadata: JSONValue?
         for url in wellKnown("oauth-authorization-server", for: server) + wellKnown("openid-configuration", for: server) {
             if let found = try await json(url, fetch: fetch), found["token_endpoint"] != nil { metadata = found; break }
@@ -144,13 +175,18 @@ enum MCPOAuth {
               let token = secure(metadata["token_endpoint"]?.stringValue) else {
             throw BridgeError(.badRequest, "The server's sign-in service didn't describe itself. Try again later.")
         }
+        // RFC 8414 §3.3 (and OpenID Discovery §4.3): the service must name
+        // itself as the issuer Lima asked about.
+        guard let issuer = metadata["issuer"]?.stringValue, sameIdentifier(issuer, serverText) else {
+            throw BridgeError(.badRequest, "The server's sign-in service named itself as someone else, so Lima won't sign in with it.")
+        }
         // OAuth 2.1 needs PKCE with S256; a server that doesn't say it supports
         // it isn't trusted with your sign-in.
         guard (metadata["code_challenge_methods_supported"]?.arrayValue ?? []).contains(.string("S256")) else {
             throw BridgeError(.badRequest, "The server's sign-in service doesn't support PKCE, so Lima won't sign in with it.")
         }
         let scopes = (resourceMetadata["scopes_supported"]?.arrayValue ?? metadata["scopes_supported"]?.arrayValue ?? []).compactMap(\.stringValue)
-        return (Metadata(issuer: metadata["issuer"]?.stringValue ?? server.absoluteString, authorizationEndpoint: authorize, tokenEndpoint: token,
+        return (Metadata(issuer: issuer, authorizationEndpoint: authorize, tokenEndpoint: token,
                          registrationEndpoint: secure(metadata["registration_endpoint"]?.stringValue), scopes: Array(scopes.prefix(20))), resource)
     }
 
@@ -310,8 +346,22 @@ final class MCPOAuthListener: @unchecked Sendable {
         }
     }
 
-    /// Waits for the redirect and returns its query, or nil when closed.
-    func next() async -> [String: String]? {
+    /// Whether two strings are equal, taking the same time wherever they
+    /// differ.
+    static func constantTimeEqual(_ a: String, _ b: String) -> Bool {
+        let left = Array(a.utf8), right = Array(b.utf8)
+        var difference = UInt8(left.count == right.count ? 0 : 1)
+        for index in 0..<max(left.count, right.count) {
+            difference |= (index < left.count ? left[index] : 0) ^ (index < right.count ? right[index] : 0)
+        }
+        return difference == 0
+    }
+
+    /// Waits for the redirect carrying `state` and returns its query, or nil
+    /// when closed. Any other request, a `/callback` with another state
+    /// included, gets a 400 and the listener keeps waiting, so another
+    /// program or a web page can't end your sign-in.
+    func next(state: String) async -> [String: String]? {
         await withCheckedContinuation { continuation in
             DispatchQueue.global().async { [self] in
                 while true {
@@ -325,11 +375,16 @@ final class MCPOAuthListener: @unchecked Sendable {
                     let line = request.split(separator: "\r\n").first.map(String.init) ?? ""
                     let parts = line.split(separator: " ")
                     var query: [String: String]?
+                    var callback = false
                     if parts.count >= 2, parts[0] == "GET", let url = URLComponents(string: "http://127.0.0.1" + parts[1]), url.path == "/callback" {
-                        query = Dictionary((url.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { first, _ in first })
+                        callback = true
+                        let items = Dictionary((url.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { first, _ in first })
+                        if Self.constantTimeEqual(items["state"] ?? "", state) { query = items }
                     }
-                    let page = query == nil ? "Not found" : "<!doctype html><meta charset=utf-8><title>Lima</title><body style=\"font:15px -apple-system;padding:40px\">You can close this tab and go back to Lima.</body>"
-                    let response = "HTTP/1.1 \(query == nil ? "404 Not Found" : "200 OK")\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(page.utf8.count)\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n\(page)"
+                    let status = query != nil ? "200 OK" : callback ? "400 Bad Request" : "404 Not Found"
+                    let page = query != nil ? "<!doctype html><meta charset=utf-8><title>Lima</title><body style=\"font:15px -apple-system;padding:40px\">You can close this tab and go back to Lima.</body>"
+                        : callback ? "This isn't the sign-in Lima is waiting for." : "Not found"
+                    let response = "HTTP/1.1 \(status)\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(page.utf8.count)\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n\(page)"
                     _ = response.withCString { write(client, $0, strlen($0)) }
                     Darwin.close(client)
                     if let query { continuation.resume(returning: query); return }

@@ -380,7 +380,10 @@ function olderConnections(connections) {
             const started = await call("mcp.connection.signIn", { id: connection.id });
             bridge.openTab(started.authorizationURL);
             report.hidden = false;
-            report.replaceChildren(el("li", { text: `Finish signing in on the page Lima opened (${new URL(started.authorizationURL).host}). This waits up to 10 minutes.` }));
+            const page = new URL(started.authorizationURL).host;
+            const service = started.authorizationServer ?? page;
+            const through = service === started.server ? "" : `${started.server} signs you in through ${service}. `;
+            report.replaceChildren(el("li", { text: `${through}Finish signing in on the page Lima opened (${page}). This waits up to 10 minutes.` }));
             const done = onEvent(message => {
               if (message.event !== "mcp.connection.signedIn" || message.data?.id !== connection.id) return;
               done?.();

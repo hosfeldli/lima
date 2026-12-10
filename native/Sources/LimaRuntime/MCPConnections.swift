@@ -337,7 +337,7 @@ actor MCPConnections {
             if let listener {
                 Task { [weak self] in
                     let answer = await withTaskGroup(of: [String: String]?.self) { group in
-                        group.addTask { await listener.next() }
+                        group.addTask { await listener.next(state: sign.state) }
                         group.addTask { try? await Task.sleep(for: .seconds(MCPOAuth.pendingFor)); listener.close(); return nil }
                         let first = await group.next() ?? nil
                         group.cancelAll()
@@ -349,7 +349,10 @@ actor MCPConnections {
                 }
             }
             return .object(["authorizationURL": .string(MCPOAuth.authorizationURL(sign).absoluteString), "state": .string(sign.state),
-                            "redirect": .string(redirect), "issuer": .string(metadata.issuer)])
+                            "redirect": .string(redirect), "issuer": .string(metadata.issuer),
+                            // Who you sign in with, as Settings names it.
+                            "authorizationServer": .string(URL(string: metadata.issuer)?.host ?? metadata.issuer),
+                            "server": .string(endpoint.host ?? "")])
         } catch {
             listener?.close()
             throw error

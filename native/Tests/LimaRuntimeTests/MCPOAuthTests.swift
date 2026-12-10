@@ -8,6 +8,9 @@ final class FakeAuthServer: @unchecked Sendable {
     private let lock = NSLock()
     private(set) var requests: [URLRequest] = []
     var pkce = true
+    /// What the metadata says: the protected resource and the issuer.
+    var resource: JSONValue = .string("https://mcp.example/mcp")
+    var issuer: JSONValue = .string("https://auth.example")
     var tokenCount = 0
 
     func fetch(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
@@ -20,10 +23,10 @@ final class FakeAuthServer: @unchecked Sendable {
         case ("mcp.example", "/mcp"):
             return answer(401, .object([:]), headers: ["WWW-Authenticate": #"Bearer resource_metadata="https://mcp.example/.well-known/oauth-protected-resource/mcp""#])
         case ("mcp.example", "/.well-known/oauth-protected-resource/mcp"):
-            return answer(200, .object(["resource": .string("https://mcp.example/mcp"), "authorization_servers": .array([.string("https://auth.example")]),
+            return answer(200, .object(["resource": resource, "authorization_servers": .array([.string("https://auth.example")]),
                                         "scopes_supported": .array([.string("read"), .string("write")])]))
         case ("auth.example", "/.well-known/oauth-authorization-server"):
-            var metadata: [String: JSONValue] = ["issuer": .string("https://auth.example"), "authorization_endpoint": .string("https://auth.example/authorize"),
+            var metadata: [String: JSONValue] = ["issuer": issuer, "authorization_endpoint": .string("https://auth.example/authorize"),
                                                  "token_endpoint": .string("https://auth.example/token"), "registration_endpoint": .string("https://auth.example/register")]
             if pkce { metadata["code_challenge_methods_supported"] = .array([.string("S256")]) }
             return answer(200, .object(metadata))
@@ -117,13 +120,53 @@ private func connections(_ server: FakeAuthServer, tokens: MemoryTokenStore) asy
     #expect(MCPOAuth.challenge("dBjftJeZ4CVP-mJ92K9Ww4rCnVqbn8rcZKrvVVWjnF4") == "i_ktjuqszV2_YhuAX6B42YUUCiuVoCA9Qx0VqhxsH84")
 }
 
+@Test(.timeLimit(.minutes(1))) func signInChecksTheResourceAndTheIssuer() async throws {
+    // RFC 9728 §3.3: metadata naming another resource is refused.
+    for resource in ["https://evil.example/mcp", "https://mcp.example.evil.example/mcp", "http://mcp.example/mcp", "https://mcp.example/other"] {
+        let server = FakeAuthServer()
+        server.resource = .string(resource)
+        let (actor, id, dir) = try await connections(server, tokens: MemoryTokenStore())
+        defer { try? FileManager.default.removeItem(at: dir) }
+        do { _ = try await actor.signIn(id, listen: false); Issue.record("signed in for \(resource)") }
+        catch let error as BridgeError { #expect(error.message.contains("different address"), "\(resource)") }
+    }
+    // RFC 8414 §3.3: an issuer other than the one asked about, or none, is refused.
+    for issuer in [JSONValue.string("https://evil.example"), .string("https://auth.example/tenant"), .null] {
+        let server = FakeAuthServer()
+        server.issuer = issuer
+        let (actor, id, dir) = try await connections(server, tokens: MemoryTokenStore())
+        defer { try? FileManager.default.removeItem(at: dir) }
+        do { _ = try await actor.signIn(id, listen: false); Issue.record("signed in with issuer \(issuer)") }
+        catch let error as BridgeError { #expect(error.message.contains("someone else"), "\(issuer)") }
+    }
+    // The server's own origin, a trailing slash or no resource at all is fine,
+    // and Settings is told who signs you in.
+    for resource in [JSONValue.string("https://mcp.example"), .string("https://mcp.example/mcp/"), .null] {
+        let server = FakeAuthServer()
+        server.resource = resource
+        server.issuer = .string("https://auth.example/")
+        let (actor, id, dir) = try await connections(server, tokens: MemoryTokenStore())
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let started = try await actor.signIn(id, listen: false)
+        #expect(started["authorizationServer"]?.stringValue == "auth.example" && started["server"]?.stringValue == "mcp.example")
+    }
+    #expect(MCPOAuthListener.constantTimeEqual("abc", "abc") && !MCPOAuthListener.constantTimeEqual("abc", "abd")
+            && !MCPOAuthListener.constantTimeEqual("abc", "abcd") && !MCPOAuthListener.constantTimeEqual("", "a"))
+}
+
 @Test(.timeLimit(.minutes(1))) func theSignInAnswerArrivesOnLoopbackOnce() async throws {
     let listener = try MCPOAuthListener()
     defer { listener.close() }
     #expect(listener.redirect.hasPrefix("http://127.0.0.1:") && listener.port > 0)
-    let waiting = Task { await listener.next() }
+    let waiting = Task { await listener.next(state: "xyz") }
     let (_, miss) = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(listener.port)/favicon.ico")!)
     #expect((miss as? HTTPURLResponse)?.statusCode == 404)
+    // Another program or page answering with another state (or none) gets
+    // a 400, and the sign-in keeps waiting.
+    for forged in ["/callback?code=evil&state=xy", "/callback?error=access_denied", "/callback?code=evil&state=xyzz"] {
+        let (_, refused) = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(listener.port)\(forged)")!)
+        #expect((refused as? HTTPURLResponse)?.statusCode == 400, "\(forged)")
+    }
     let (body, hit) = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(listener.port)/callback?code=abc&state=xyz")!)
     #expect((hit as? HTTPURLResponse)?.statusCode == 200 && String(decoding: body, as: UTF8.self).contains("go back to Lima"))
     let answer = await waiting.value
