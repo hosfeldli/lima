@@ -233,7 +233,8 @@ const done = arguments[arguments.length - 1];
   if (![...document.querySelectorAll("button.link")].some(button => button.textContent === "Copy setup for another app")) return "no Copy setup";
   // Activity: grouped by day, chips for the app, Read, Created and Edited.
   const chips = [...document.querySelectorAll(".mcp-chip")].map(chip => chip.textContent);
-  for (const chip of [arguments[0], "Read", "Created", "Edited"]) if (!chips.includes(chip)) return `chips ${chips}`;
+  // The fixture connects over a raw socket, so it is an unverified app.
+  for (const chip of [`${arguments[0]} (unverified)`, "Read", "Created", "Edited"]) if (!chips.includes(chip)) return `chips ${chips}`;
   if (!document.querySelector(".mcp-day h3")?.textContent.includes("Today")) return "no day heading";
   const rows = () => [...document.querySelectorAll(".mcp-days .mcp-activity-row")];
   if (!rows().some(row => row.dataset.change === "denied" && row.textContent.includes("Not allowed"))) return "no refused removed tool";

@@ -287,15 +287,16 @@ def main(app):
             assert first.send("host.identify", origin="mcp", client="First App")["ok"]
             first.tool("tabs_list")
             listed = content(lima, "about:lima?view=integrations&section=integrations", APPS, ["list"])
-            assert listed == ["first-app"], listed
+            # Raw sockets can't be verified, so they are listed as unverified apps.
+            assert listed == ["unverified-first-app"], listed
             second = Socket(path)
             sockets.append(second)
             assert second.send("host.identify", origin="mcp", client=APP)["ok"]
             second.tool("tabs_list")
             lima.send("Marionette:SetContext", {"value": "content"})
-            arrived = run_script(lima.send, "content", APPS, ["arrived", "motion-app"])
+            arrived = run_script(lima.send, "content", APPS, ["arrived", "unverified-motion-app"])
             assert arrived is True, arrived
-            expanded = run_script(lima.send, "content", APPS, ["expand", "motion-app"])
+            expanded = run_script(lima.send, "content", APPS, ["expand", "unverified-motion-app"])
             assert expanded is True, expanded
             # What Lima has learned: habits in words with their evidence, Undo.
             lima.send("Marionette:SetContext", {"value": "chrome"})

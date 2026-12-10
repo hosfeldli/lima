@@ -471,7 +471,9 @@ def main(app):
             # a readable tool error, not a protocol error.
             other = Client(lima, title="Other App")
             assert structured(other, catalog, "folders_list") is not None
-            bridge(lima, "mcp.access.applyKinds", {"id": "other-app", "preset": "notes"})
+            # Started from python, it is an unverified app: find it by name.
+            other_id = next(item["id"] for item in bridge(lima, "mcp.access.connections") if item["name"] == "Other App")
+            bridge(lima, "mcp.access.applyKinds", {"id": other_id, "preset": "notes"})
             refused = error_text(other.call("folders_list"))
             assert refused.startswith("Not allowed: The user limited what Other App may do in Lima"), refused
 

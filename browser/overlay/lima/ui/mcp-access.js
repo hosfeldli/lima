@@ -222,7 +222,8 @@ export function appAccessSettings() {
 
   /** Part 3: every app's activity, by day, with chips and Undo. */
   async function drawActivity() {
-    const names = Object.fromEntries(state.connections.map(app => [app.id, app.name]));
+    // An unverified app shares its name with the app it claims to be: say so.
+    const names = Object.fromEntries(state.connections.map(app => [app.id, app.verified === false ? `${app.name} (unverified)` : app.name]));
     const params = {};
     if (filters.connection) params.connection = filters.connection;
     if (filters.change) params.kind = filters.change;
