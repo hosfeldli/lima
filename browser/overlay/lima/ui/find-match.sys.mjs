@@ -9,6 +9,7 @@
  *
  * Offsets are always in the original text, so a match maps straight back to
  * the page, the PDF or the note it came from. Nothing here keeps any text. */
+import { linkTarget } from "./markdown-link.sys.mjs";
 
 export const DEFAULT_OPTIONS = Object.freeze({ caseSensitive: false, wholeWord: false, regex: false, ignoreAccents: true });
 export const OPTION_NAMES = Object.freeze(["caseSensitive", "wholeWord", "regex", "ignoreAccents"]);
@@ -239,9 +240,9 @@ export function matchesMarkdown(query, sources, { date = new Date() } = {}) {
     const sentences = source.sentences.filter(sentence => sentence && !seen.has(sentence) && seen.add(sentence));
     if (!sentences.length) continue;
     const title = mdEscape(source.title || source.url || "Untitled");
-    if (many) lines.push(`## [${title}](${source.url})`, "");
-    else lines.push(`From [${title}](${source.url})`, "");
-    for (const sentence of sentences) lines.push(`- ${mdEscape(sentence)} ([source](${textFragmentURL(source.url, sentence)}))`);
+    if (many) lines.push(`## [${title}](${linkTarget(source.url)})`, "");
+    else lines.push(`From [${title}](${linkTarget(source.url)})`, "");
+    for (const sentence of sentences) lines.push(`- ${mdEscape(sentence)} ([source](${linkTarget(textFragmentURL(source.url, sentence))}))`);
     lines.push("");
   }
   return lines.join("\n").trim() + "\n";

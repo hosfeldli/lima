@@ -116,8 +116,9 @@ actor ShareInbox {
             guard let address = URL(string: clean(drop.url, 4000)), let scheme = address.scheme?.lowercased(),
                   ["http", "https"].contains(scheme) else { return nil }
             if title.isEmpty { title = address.host ?? address.absoluteString }
-            let label = title.replacingOccurrences(of: "]", with: ")").replacingOccurrences(of: "[", with: "(")
-            body = "[\(label)](\(address.absoluteString))"
+            // Any local process can drop here: the address is percent-encoded
+            // so it can't close the link and add Markdown of its own.
+            body = MarkdownLink.link(title, address.absoluteString)
             let quote = clean(drop.text, 20_000)
             if !quote.isEmpty, quote != address.absoluteString, quote != title {
                 body += "\n\n" + quote.split(separator: "\n", omittingEmptySubsequences: false).map { "> " + $0 }.joined(separator: "\n")

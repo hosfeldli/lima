@@ -8,6 +8,7 @@ import { scriptSettings } from "./note-scripts.js";
 import { askTemplate, switcherKey } from "./note-panels.js";
 import { renderCanvasBoard } from "./canvas.js";
 import { readTransfer } from "./canvas-input.sys.mjs";
+import { linkTarget } from "./markdown-link.sys.mjs";
 import { closeCanvasMenu, showCanvasMenu } from "./canvas-menu.js";
 import { toast } from "./components.js";
 import { artifactFromBlock, CALCULATOR_TEMPLATE, evaluateFormula, linkedValues, renderers, noteFacts, noteScope, parseValueSource, valueChip, valuesInMarkdown, wireValues } from "./rich-content.js";
@@ -747,7 +748,7 @@ export function toMarkdown(root) {
       else if (tag === "code") text += `\`${child.textContent}\``;
       else if (tag === "s" || tag === "del" || tag === "strike") text += `~~${inner}~~`;
       else if (tag === "a" && child.classList.contains("note-link")) text += `[[${child.dataset.noteTitle ?? child.textContent}]]`;
-      else if (tag === "a") text += `[${inner}](${child.getAttribute("href")})`;
+      else if (tag === "a") text += `[${inner}](${linkTarget(child.getAttribute("href"))})`;
       else if (child.classList?.contains("note-value")) text += `{{${child.dataset.valueSource ?? ""}}}`;
       else if (tag === "img") text += `![${child.alt ?? ""}${child.dataset.width ? `|${child.dataset.width}` : ""}](${child.dataset.src ?? child.getAttribute("src") ?? ""})`;
       else text += inner;

@@ -6,6 +6,8 @@
  * [[Title]]), image, or the copied blocks themselves. Pure, so it is tested
  * without a browser (browser/tests/canvas-input.test.mjs). */
 
+import { linkTarget } from "./markdown-link.sys.mjs";
+
 export const CANVAS_MIME = "application/x-lima-canvas";
 export const NOTE_MIME = "text/lima-note";
 const URL_PATTERN = /^https?:\/\/[^\s<>"]+$/i;
@@ -17,7 +19,7 @@ const escapeLabel = text => clean(text).replace(/([[\]\\])/g, "\\$1").replace(/\
 export function linkMarkdown(url, title = "") {
   const label = escapeLabel(title);
   const host = (() => { try { return new URL(url).host.replace(/^www\./, ""); } catch { return ""; } })();
-  return label && label !== url ? `[${label}](${url})\n\n${host}` : `<${url}>`;
+  return label && label !== url ? `[${label}](${linkTarget(url)})\n\n${host}` : `<${url}>`;
 }
 
 /** A link to a note, as canvas text. */

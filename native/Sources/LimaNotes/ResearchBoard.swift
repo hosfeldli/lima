@@ -326,14 +326,14 @@ public enum ResearchBoard {
                     }
                     out.append("")
                 case .source:
-                    let link = card.url.map { "[\(card.title)](\($0))" } ?? card.title
+                    let link = card.url.map { MarkdownLink.link(card.title, $0) } ?? card.title
                     out.append("- \(link)\(card.excerpt.map { ": \($0)" } ?? "")")
                     if let url = card.url, !references.contains(url) { references.append(url) }
                     _ = id
                 case .product:
                     out.append("### \(card.title)\(card.price.map { " — \($0)" } ?? "")")
                     for attribute in card.attributes ?? [] { out.append("- \(attribute.name): \(attribute.value)") }
-                    if let url = card.url { out.append("- [Product page](\(url))") }
+                    if let url = card.url { out.append("- [Product page](\(MarkdownLink.target(url)))") }
                     out.append("")
                 default:
                     out.append("### \(card.title)\(cite(card.sources))")

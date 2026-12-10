@@ -205,3 +205,17 @@ private extension Note {
     #expect(await !spotlight.contains(gone.id))
     #expect(await spotlight.contains(note.id))
 }
+
+@Test(.timeLimit(.minutes(1))) func aSharedAddressCantCloseItsLinkAndAddMarkdown() async throws {
+    let (runtime, dir) = try await openRuntime()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    // Any local process can drop into the inbox: an address holding ")" or a
+    // space stays one percent-encoded address, opening the same page.
+    let wiki = try #require(await ShareInbox.note(for: ShareDrop(kind: .url, title: "Swift [language]", url: "https://en.wikipedia.org/wiki/Swift_(programming_language)"), runtime: runtime))
+    #expect(wiki.markdown == "[Swift (language)](https://en.wikipedia.org/wiki/Swift_%28programming_language%29)")
+    let hostile = try #require(await ShareInbox.note(for: ShareDrop(kind: .url, title: "Docs", url: "https://a.example/x)![p](https://b.example/t.png)"), runtime: runtime))
+    let target = try #require(hostile.markdown.firstMatch(of: /^\[Docs\]\(([^)\s]+)\)$/)?.1, "\(hostile.markdown)")
+    #expect(!target.contains("(") && URL(string: String(target))?.host == "a.example")
+    #expect(MarkdownLink.target("https://a.example/a b<c>") == "https://a.example/a%20b%3Cc%3E")
+    #expect(MarkdownLink.target("https://a.example/\u{2003}") == "https://a.example/%E2%80%83")
+}

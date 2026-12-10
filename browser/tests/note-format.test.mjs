@@ -175,3 +175,12 @@ test("column widths you drag are kept in the rule row, adding up to 100", async 
   assert.equal(sized, `| A | B |\n| ${"-".repeat(40)} | ${"-".repeat(60)}: |\n| 1 | 2 |\n`);
   assert.equal(serializeNote(open(sized).doc), sized, "reads back with the same widths");
 });
+
+test("a link whose address holds parentheses is written so it reads back whole", () => {
+  const url = "https://en.wikipedia.org/wiki/Swift_(programming_language)";
+  const link = schema.text("Swift", [schema.marks.link.create({ href: url })]);
+  const doc = schema.node("doc", null, [schema.node("paragraph", null, [schema.text("See "), link])]);
+  const markdown = serializeNote(doc);
+  assert.equal(markdown, "See [Swift](https://en.wikipedia.org/wiki/Swift_%28programming_language%29)\n");
+  assert.equal(serializeNote(open(markdown).doc), markdown);
+});

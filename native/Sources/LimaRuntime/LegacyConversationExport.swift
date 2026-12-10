@@ -1,4 +1,5 @@
 import Foundation
+import LimaNotes
 import LimaProtocol
 import LimaStorage
 
@@ -70,7 +71,7 @@ enum LegacyConversationExport {
                 let label = attachment.name.replacingOccurrences(of: #"[\\\[\]\r\n]"#, with: "-", options: .regularExpression)
                 if let link = try copy(source, inside: files, maxBytes: 50 * 1024 * 1024, to: output,
                                        relative: "Attachments/\(index)-\(sequence)") {
-                    lines.append("- [\(label)](\(link))")
+                    lines.append("- [\(label)](\(MarkdownLink.target(link)))")
                 } else {
                     lines.append("- \(label) (attachment unavailable)")
                 }
@@ -82,7 +83,7 @@ enum LegacyConversationExport {
                 sequence += 1
                 if let link = try copy(media.appendingPathComponent(id), inside: media, maxBytes: 12_000_000, to: output,
                                        relative: "Attachments/\(index)-\(sequence)") {
-                    lines.append("![Saved image](\(link))")
+                    lines.append("![Saved image](\(MarkdownLink.target(link)))")
                 }
             }
             lines.append("")

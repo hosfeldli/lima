@@ -14,6 +14,7 @@
  * original text and spacing, so an edit rewrites only the blocks it touched. */
 import { markdownCells, markdownTableAt, widthDashes } from "./rich-content.js";
 import { extraBlockAt, mentionFrom, NODE_SPECS, serializeExtraBlock, serializeExtraInline, splitAnchor, splitMath, tableMeta, tableMetaLine } from "./note-nodes.sys.mjs";
+import { linkTarget } from "./markdown-link.sys.mjs";
 
 export const ARTIFACT_KINDS = ["chart", "checklist", "quiz", "details", "map", "calculator", "when", "recipe", "form", "color", "timeline", "diagram", "document", "compare", "toc", "lima"];
 
@@ -400,7 +401,7 @@ export function serializeInline(parent) {
       if (has("code")) words = `\`${value}\``;
       else if (has("strike")) words = `~~${value}~~`;
       else if (value.trim() && (has("strong") || has("em"))) words = `${"*".repeat((has("strong") ? 2 : 0) + (has("em") ? 1 : 0))}${value}${"*".repeat((has("strong") ? 2 : 0) + (has("em") ? 1 : 0))}`;
-      if (link) out += value ? `[${words}](${link.attrs.href})` : "";
+      if (link) out += value ? `[${words}](${linkTarget(link.attrs.href)})` : "";
       else out += words;
     } else if (type === "hard_break") out += "\n";
     else if (type === "note_link") out += `[[${attrs.title}]]`;

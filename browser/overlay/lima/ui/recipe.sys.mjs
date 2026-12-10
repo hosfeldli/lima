@@ -7,6 +7,7 @@
  * Quantities keep what they measure: weight, volume or count. Scaling is
  * linear except for seasoning and leavening (which scale more gently and say
  * so); temperatures and times in the steps are never changed. */
+import { linkTarget } from "./markdown-link.sys.mjs";
 
 const FRACTIONS = { "½": 0.5, "⅓": 1 / 3, "⅔": 2 / 3, "¼": 0.25, "¾": 0.75, "⅕": 0.2, "⅛": 0.125, "⅜": 0.375, "⅝": 0.625, "⅞": 0.875, "⅙": 1 / 6 };
 
@@ -522,7 +523,7 @@ export function shoppingList(recipes) {
 
 /** The note a recipe becomes: attribution, then the live recipe block. */
 export function recipeMarkdown(recipe) {
-  const from = recipe.source.url ? `Saved from [${recipe.source.site || "the original"}](${recipe.source.url})` : "Saved recipe";
+  const from = recipe.source.url ? `Saved from [${String(recipe.source.site || "the original").replace(/[[\]]/g, "")}](${linkTarget(recipe.source.url)})` : "Saved recipe";
   const lines = [`${from}${recipe.author ? `, by ${recipe.author}` : ""}.`, ""];
   // The title is the note's own; the rest of the recipe lives in the block.
   const { title, detectedFrom, ...block } = recipe;

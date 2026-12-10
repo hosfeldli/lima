@@ -24,6 +24,7 @@ import {
   nextDue, parseShortcut, problem, siteMatches, teachSteps, teachTitle, triggerSummary,
 } from "resource://lima/ui/automations.sys.mjs";
 import { oneLine } from "resource://lima/ui/commands.sys.mjs";
+import { linkTarget } from "resource://lima/ui/markdown-link.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -121,7 +122,7 @@ const RUN = {
     if (!tabs.length) throw new Error("There are no web pages open to save.");
     const title = fillTemplate(step.title || "Tabs, {date}", { now }).trim().slice(0, 120);
     const escape = text => text.replace(/([\[\]\\])/g, "\\$1");
-    const markdown = tabs.map(tab => `- [${escape(tab.title || tab.url)}](${tab.url.replace(/\)/g, "%29")})`).join("\n");
+    const markdown = tabs.map(tab => `- [${escape(tab.title || tab.url)}](${linkTarget(tab.url)})`).join("\n");
     const note = await lazy.LimaNotesBookmarks.createNote({ title, kind: "classic", markdown });
     return { result: tabs.map(tab => tab.url).join("\n"), detail: `Saved ${tabs.length === 1 ? "1 tab" : `${tabs.length} tabs`} to “${note.title || title}”` };
   },
