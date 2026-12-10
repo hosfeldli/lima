@@ -18,6 +18,7 @@ import { bar, bridge, call, el, errorText, icon, limaMark, markdown, onEvent, pr
 import { notesSettings } from "./notes.js";
 import { containerSettings, containerStorage } from "./containers-settings.js";
 import { handoffSettings, watchSettings } from "./page-parts-settings.js";
+import { recallSettings } from "./recall-settings.js";
 import { resultView } from "./components.js";
 import { sidebarFeatureCards } from "./sidebar-settings.js";
 import { browserSettingCards } from "./browser-settings-view.js";
@@ -188,6 +189,7 @@ export async function renderIntegrations(app, section) {
       appLockSettings(),
       censorSettings(),
       card("On-device learning", learningSettings()),
+      card("Remember what you read", recallSettings()),
       card("AI apps", appGrantSettings()),
       clipboardSettings(),
       advanced("Advanced", card("Sites storing data", siteDataSettings()), card("Blocked sites", blockedSiteSettings()),
@@ -1197,7 +1199,7 @@ function rewindPictureSettings() {
 function privacySummary() {
   const facts = [
     "Lima encrypts Notebook data, Browsing Rewind and clipboard history on this Mac with a key only this Mac's Secure Enclave can unlock.",
-    "Lima collects no usage statistics or telemetry and doesn’t record your activity.",
+    "Lima collects no usage statistics or telemetry and doesn’t record your activity unless you turn on Remember what you read below, which stays on this Mac, encrypted.",
     "Other apps can’t use Lima unless you let them in Integrations, and never see passwords, cookies or private windows.",
     "Private browsing history stays out of Browsing Rewind and Recently Cleared.",
     "Page cleanup (hiding AI answers, ads and Shorts) runs on your Mac and sends nothing anywhere.",

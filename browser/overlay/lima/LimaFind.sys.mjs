@@ -25,7 +25,7 @@
  * frame answers).
  *
  * Each frame answers through LimaFindChild; this module keeps no page text. */
-import { countLabel, DEFAULT_OPTIONS, MATCH_LIMIT, matchesMarkdown, normalizeOptions, OPTION_NAMES, optionsForSite, rememberSite, siteKey }
+import { countLabel, DEFAULT_OPTIONS, findMatches, MATCH_LIMIT, matchesMarkdown, normalizeOptions, OPTION_NAMES, optionsForSite, rememberSite, siteKey, snippet }
   from "resource://lima/ui/find-match.sys.mjs";
 
 const lazy = {};
@@ -49,6 +49,18 @@ const sessions = new WeakMap();
  * on (`LimaFind.setUnloadedSource`); otherwise unloaded tabs are skipped and
  * the list says how many. */
 let unloadedSource = null;
+
+/** Without a source set, an unloaded tab is searched in the text Remember
+ * what you read kept for it (LimaReadIndex), when that's on; else skipped. */
+async function rememberedText(tab, query, options) {
+  if (!Services.prefs.getBoolPref("lima.recall.read", false)) return null;
+  const { LimaReadIndex } = ChromeUtils.importESModule("resource://lima/LimaReadIndex.sys.mjs");
+  const page = await LimaReadIndex.textFor(tab);
+  if (!page?.text) return null;
+  const matches = findMatches(page.text, query, options);
+  if (!matches.length) return null;
+  return { count: matches.length, snippets: matches.slice(0, SNIPPETS_PER_TAB).map(({ start, end }, index) => ({ index, ...snippet(page.text, start, end) })) };
+}
 
 const OPTION_BUTTONS = [
   { name: "caseSensitive", label: "Aa", title: "Match Case" },
@@ -603,9 +615,10 @@ class FindSession {
       const browser = tab.linkedBrowser;
       const loaded = !tab.hasAttribute("pending") && browser?.browsingContext?.currentWindowGlobal;
       if (!loaded) {
-        if (!unloadedSource) return { tab, skipped: true };
+        const source = unloadedSource ?? rememberedText;
+        if (!source) return { tab, skipped: true };
         try {
-          const found = await unloadedSource(tab, query, options);
+          const found = await source(tab, query, options);
           return found ? { tab, count: found.count ?? 0, snippets: found.snippets ?? [], unloaded: true } : { tab, skipped: true };
         } catch { return { tab, skipped: true }; }
       }

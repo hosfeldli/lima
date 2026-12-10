@@ -242,6 +242,32 @@ public final class SentenceEncoder: @unchecked Sendable {
 
     public func forget(key: String) { lock.withLock { _ = vectors.removeValue(forKey: key) } }
 
+    // MARK: Passages (Remember what you read)
+
+    /// A unit vector for one passage of a page you read, its title as the
+    /// phrase. Loads the models if they aren't (they're let go again after
+    /// `releaseAfter` unused). Nil when this Mac has no models or the text
+    /// says nothing. Never cached here: Recall keeps its own, sealed.
+    public func embed(_ text: String, title: String) -> [Float]? {
+        guard load() else { return nil }
+        lock.lock()
+        defer { lock.unlock() }
+        guard let models else { return nil }
+        lastUse = Date()
+        let phrase = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? String(text.prefix(Self.sentenceTextLimit)) : title
+        return Self.vector(words: title + "\n" + text, phrase: phrase, models)
+    }
+
+    /// The vector a query is compared by, made the way `rank` makes it.
+    public func embedQuery(_ query: String) -> [Float]? {
+        guard query.count >= 3, load() else { return nil }
+        lock.lock()
+        defer { lock.unlock() }
+        guard let models else { return nil }
+        lastUse = Date()
+        return Self.vector(words: query, phrase: query, models)
+    }
+
     /// Words near each typed word in meaning ("car" → "vehicle"), for
     /// finding history whose titles use other words. Only while the models
     /// are loaded; empty otherwise.

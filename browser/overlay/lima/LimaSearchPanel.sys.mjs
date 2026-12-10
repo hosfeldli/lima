@@ -15,6 +15,7 @@ import { SHORTCUTS_PREF, parseShortcuts as parseSiteShortcuts, shortAddress, sho
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  LimaRecall: "resource://lima/LimaRecall.sys.mjs",
   LimaContainerRules: "resource://lima/LimaContainerRules.sys.mjs",
   preconnect: "resource://lima/LimaSpeculative.sys.mjs",
   LimaAppearance: "resource://lima/LimaAppearance.sys.mjs",
@@ -570,6 +571,9 @@ class Panel {
         .then(rows => local(rows.map(row => ({ ...row, key: `when:${row.url}`, score: 900 })))));
     }
     if (when && (target === "notes" || (!target && sourceOn("notes")))) run(() => this.notesInRange(when).then(local));
+    // Remember what you read (off until you turn it on): lines inside open
+    // tabs, and pages you read, by words or meaning.
+    if (!this.private && (!target || target === "tabs" || target === "history")) run(() => lazy.LimaRecall.searchRows(this, text).then(local), 1500);
     if (suggest) run(() => this.webRows(text, webLimit).then(rows => {
       if (generation !== this.generation) return;
       this.set.setWeb(rows);

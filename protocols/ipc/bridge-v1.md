@@ -268,3 +268,17 @@ Risky parsing never runs in the runtime or the browser: `lima-host isolate <job>
 
 Between Macs the transport is Multipeer Connectivity (service `lima-tabs`, `MCSession` with `encryptionPreference = .required`); `LIMA_HANDOFF_LOOPBACK=<folder>` swaps in a folder on the same Mac for tests, and `lima-host handoff-peer` runs a second runtime for them. Every message is a JSON `HandoffEnvelope { v: 1, type, from, to?, id, at, name?, signingKey?, agreementKey?, sealed?, signature }`, signed with the sender's Ed25519 key over its fields. `hello` carries the sender's Ed25519 and X25519 public keys; `pair-request`, `pair-accept` and `pair-decline` pair two Macs, each showing the same six digits from SHA-256 of both Macs' public keys; `tabs` carries the payload sealed with ChaChaPoly under HKDF-SHA256 of the two Macs' X25519 shared secret. A receiver accepts tabs only from a paired Mac whose keys it kept, within ten minutes of `at`, and never the same `id` twice. Both Macs' keys and the paired list are in the encrypted store (collection `handoff`), never the Keychain.
 
+
+### Remember what you read (Recall)
+
+All browser only; every other caller is refused, and Lima pages reach it only through Settings (the `recall` browser request: `state`, `set { key, value }`, `forgetSite { site }`, `forgetAll`). Nothing is sent from a private window, the vault, an excluded container or site, or a sign-in, banking or health page ([recall.md](../../docs/architecture/recall.md)).
+
+- `recall.configure { settings? }` → the settings the runtime enforces: `{ read, changes, images, tabPast, retentionDays (30 | 90 | 365), rewindDays, excludedSites }`. Every flag is off by default; an excluded site is forgotten at once and refused after.
+- `recall.index { url, title, text, container? }` → `{ kept }` (false while Remember pages I read is off or for an excluded site); keeps 32,000 characters and up to 12 passages with int8 meaning vectors.
+- `recall.search { query, since?, until?, limit? }` → `[{ id, url, title, host, at, score, match: words | meaning, snippet, passage, image }]`, words (BM25) and meaning merged by reciprocal rank fusion; `since`/`until` in ms narrow to when you read it.
+- `recall.text { url }` → `{ url, title, text, at, images: [{ src, text }] }` or null (for `LimaReadIndex.textFor`).
+- `recall.status` → `{ settings, pages, images, passages, prints, pasts, queued, oldest }`; `recall.sites` → `[{ site, pages, lastAt }]`.
+- `recall.forget { url? | site? | since? }`, `recall.forgetAll` (pages, picture text, fingerprints and kept tab pasts).
+- `recall.prints.get { url }` → `{ url, at, paragraphs: [{ h, t }] }` or null; `recall.prints.put { url, paragraphs }` → `{ kept }` (only with What changed on).
+- `recall.past.keep { url, title, packed }` → `{ kept }` (a closed tab's gzipped snapshots, base64, at most 4 MB; only with Keep a past on; pruned with Browsing Rewind's days); `recall.past.get { url }` → `{ url, title, at, packed }` or null.
+- `recall.images.add { url, title, images: [{ src, data }] }` → `{ queued }` (JPEG, PNG or WebP data, up to 8; only with Read text in pictures on). Read with Vision while the Mac is idle on power.

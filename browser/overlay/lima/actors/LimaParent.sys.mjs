@@ -614,6 +614,12 @@ export class LimaParent extends JSWindowActorParent {
         const { LimaTabHandoff } = ChromeUtils.importESModule("resource://lima/LimaTabHandoff.sys.mjs");
         return LimaTabHandoff.handle(win, payload && typeof payload === "object" ? payload : {});
       }
+      // Settings → Privacy & Security → Remember what you read (LimaRecall).
+      case "recall": {
+        if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open Lima Settings → Privacy & Security.");
+        const { LimaRecall } = ChromeUtils.importESModule("resource://lima/LimaRecall.sys.mjs");
+        return LimaRecall.handle(win, payload && typeof payload === "object" ? payload : {});
+      }
       // Settings → Integrations → Automations → Downloads.
       case "downloadRules": {
         if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open Lima Settings → Integrations.");

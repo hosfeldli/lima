@@ -103,6 +103,8 @@ public final class Runtime: @unchecked Sendable {
     lazy var handoff = HandoffService(store: store) { [weak self] event, data in self?.broadcast(event, data) }
     /// Browsing Rewind's records and thumbnails.
     let browsingTimeline: BrowsingTimeline
+    /// Remember what you read (Recall.swift; off until you turn it on).
+    lazy var recall = RecallStore(store: store)
     public let startedAt = Date()
 
     private var handlers: [String: MethodHandler] = [:]
@@ -212,6 +214,7 @@ public final class Runtime: @unchecked Sendable {
         registerNoteScripts()
         registerPageWatches()
         registerHandoff()
+        registerRecall()
         await relockIfPINSet()
         registerRecordSync()
         registerSelfRepair()
