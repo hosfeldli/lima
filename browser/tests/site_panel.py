@@ -244,6 +244,13 @@ run(async () => {
   await sleep(300);
   out.cameraAfter = { row: camera()?.dataset.state, stored: SitePermissions.getForPrincipal(principal, "camera").state === SitePermissions.BLOCK,
     hint: visible(doc.querySelector("#lima-site-permissions .lima-sp-hint")) };
+  // ⌘K's Show Site Settings opens the panel at that permission, focused.
+  await LimaSitePanel.close(win);
+  await sleep(300);
+  const { LimaSiteSettings } = ChromeUtils.importESModule("resource://lima/LimaSiteSettings.sys.mjs");
+  await LimaSiteSettings.showPanel(win, tab, "camera");
+  await sleep(300);
+  out.showAt = { open: LimaSitePanel.isOpen(win), focused: !!camera()?.contains(doc.activeElement) || camera()?.querySelector("moz-toggle") === doc.activeElement };
   // Tracking protection: the switch adds the site's exception, and takes it away.
   const tracking = () => doc.querySelector("#lima-site-tracking moz-toggle");
   out.trackingBefore = { pressed: tracking()?.pressed, exception: ContentBlockingAllowList.includes(browser) };
@@ -537,6 +544,7 @@ def main(app):
             check(r, problems, r["cameraBefore"] and r["cameraBefore"]["state"] == "allow" and r["cameraBefore"]["pressed"] and "Camera" in r["cameraBefore"]["text"],
                   "a camera you allowed should show inline, switched on")
             check(r, problems, r["cameraAfter"]["row"] == "block" and r["cameraAfter"]["stored"] and r["cameraAfter"]["hint"], "its switch should block the camera and offer a reload")
+            check(r, problems, r["showAt"]["open"] and r["showAt"]["focused"], "Show Site Settings should open the panel focused on that permission")
             check(r, problems, r["trackingBefore"]["pressed"] and not r["trackingBefore"]["exception"] and r["trackingOff"] and r["trackingShown"] is False and r["trackingOn"],
                   "tracking protection's switch should add and remove the site's exception")
             check(r, problems, r["ads"] and not r["ads"]["limaSwitch"] and r["ads"]["opens"] == "uBlock Origin…" and ("Nothing blocked" in r["ads"]["text"] or "Blocked" in r["ads"]["text"]),

@@ -80,6 +80,8 @@ run(async () => {
   // Lima's site panel, from the lime button beside the address.
   const { LimaSitePanel } = ChromeUtils.importESModule("resource://lima/LimaSitePanel.sys.mjs");
   const button = document.getElementById("zen-site-data-icon-button");
+  // A click right after the panel closed is taken as the one that closed it.
+  await sleep(350);
   const shown = new Promise(resolve => window.addEventListener("LimaSitePanelShown", resolve, { once: true, capture: true }));
   button.click();
   await Promise.race([shown, sleep(3000)]);
