@@ -117,6 +117,7 @@ ui-test: browser
 	python3 browser/tests/welcome_tour.py build/Lima.app
 	python3 browser/tests/undo_shortcut.py build/Lima.app
 	python3 browser/tests/shortcuts_actions.py build/Lima.app
+	python3 browser/tests/security_review.py build/Lima.app
 	python3 browser/tests/native_mac.py build/Lima.app
 	python3 browser/tests/mini_lima.py build/Lima.app
 	python3 browser/tests/safe_start.py build/Lima.app
