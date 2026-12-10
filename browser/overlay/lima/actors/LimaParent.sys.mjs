@@ -549,6 +549,12 @@ export class LimaParent extends JSWindowActorParent {
         }
         return copy;
       }
+      // Settings → Privacy & Security → Extensions (LimaExtensionCheck).
+      case "extensions": {
+        if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open Lima Settings → Privacy & Security.");
+        const { LimaExtensionCheck } = ChromeUtils.importESModule("resource://lima/LimaExtensionCheck.sys.mjs");
+        return LimaExtensionCheck.handle(payload && typeof payload === "object" ? payload : {});
+      }
       // Settings → Privacy & Security → Ad blocking (LimaAdBlock).
       case "adBlock": {
         if (!isSettingsPage(browser) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open Lima Settings → Privacy & Security.");

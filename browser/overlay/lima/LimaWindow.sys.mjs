@@ -101,6 +101,7 @@ export const LimaWindow = {
     try { lazy.LimaBookmarkImport.installMenu(win); } catch (error) { Services.console.logStringMessage(`[lima] import menu: ${error}`); }
     try { lazy.LimaTips.install(win); } catch (error) { Services.console.logStringMessage(`[lima] tips: ${error}`); }
     try { lazy.LimaSiteInfo.install(win); lazy.LimaGlanceLinks.install(win); } catch (error) { Services.console.logStringMessage(`[lima] site info: ${error}`); }
+    try { ChromeUtils.importESModule("resource://lima/LimaSiteSecurity.sys.mjs").LimaSiteSecurity.install(win); } catch (error) { Services.console.logStringMessage(`[lima] site security: ${error}`); }
     try { lazy.LimaPasteTab.install(win); } catch (error) { Services.console.logStringMessage(`[lima] paste to tab: ${error}`); }
     try { lazy.installTabPreview(win); lazy.LimaSplitScroll.install(win); } catch (error) { Services.console.logStringMessage(`[lima] previews and split scroll: ${error}`); }
     lazy.installSidebarRows(win, { privateWindow: lazy.PrivateBrowsingUtils.isWindowPrivate(win) });

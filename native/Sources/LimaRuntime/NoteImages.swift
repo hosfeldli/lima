@@ -13,17 +13,15 @@ enum NoteImages {
     static let maxSide = 2400
     static let maxBytes = 25_000_000
 
-    /// PNG data for any image ImageIO can read, or nil.
-    static func normalized(_ data: Data) -> Data? {
-        guard data.count <= maxBytes, let source = CGImageSourceCreateWithData(data as CFData, nil),
-              CGImageSourceGetCount(source) > 0 else { return nil }
-        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: maxSide,
-                                        kCGImageSourceCreateThumbnailWithTransform: true]
-        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-        let output = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil) else { return nil }
-        CGImageDestinationAddImage(destination, image, nil)
-        return CGImageDestinationFinalize(destination) ? output as Data : nil
+    /// PNG data for any image ImageIO can read, or nil. Decoded in the
+    /// isolated helper (`Isolated.png`), never in the runtime.
+    static func normalized(_ data: Data) async -> Data? {
+        await normalizedWithSize(data)?.png
+    }
+
+    static func normalizedWithSize(_ data: Data) async -> (png: Data, width: Double, height: Double)? {
+        guard data.count <= maxBytes else { return nil }
+        return await Isolated.pngWithSize(data, maxSide: maxSide)
     }
 
     /// A file path: absolute, `~/…`, or relative to `base`.
@@ -124,7 +122,7 @@ extension Runtime {
         register("notes.image.add") { [unowned self] params, context in
             try await self.requireNotesWrite(context)
             let raw = try await NoteImages.load(try params.string("source"), base: nil)
-            guard let png = NoteImages.normalized(raw) else { throw BridgeError(.badRequest, "That file or address isn't an image Lima can read.") }
+            guard let png = await NoteImages.normalized(raw) else { throw BridgeError(.badRequest, "That file or address isn't an image Lima can read.") }
             let id = UUID().uuidString
             try await self.store.putAttachment(png, id: id)
             let alt = (params.optionalString("alt") ?? "").replacingOccurrences(of: "]", with: "").replacingOccurrences(of: "|", with: "").prefix(200)

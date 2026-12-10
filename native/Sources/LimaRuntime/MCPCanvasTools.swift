@@ -536,14 +536,11 @@ extension MCPTools {
         } else {
             throw BridgeError(.badRequest, "items[\(index)]: an image needs image_url or image_data.")
         }
-        guard let png = NoteImages.normalized(raw), let source = CGImageSourceCreateWithData(png as CFData, nil),
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
+        guard let (png, width, height) = await NoteImages.normalizedWithSize(raw) else {
             throw BridgeError(.badRequest, "items[\(index)] isn't an image Lima can read.")
         }
         let id = UUID().uuidString
         try await call.runtime.store.putAttachment(png, id: id)
-        let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue ?? 320
-        let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue ?? 240
         return (id, width, height)
     }
 

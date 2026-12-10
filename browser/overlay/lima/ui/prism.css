@@ -3242,3 +3242,10 @@ body.note-focus .pm-note > .focus-current { opacity: 1; }
 .container-swatch[data-color="blue"] { background: light-dark(#315eb2, #90b8ff); }
 .container-swatch[data-color="purple"] { background: light-dark(#7850a4, #c9a3ef); }
 .container-settings h3 { margin: 8px 0 0; font-size: 13px; }
+/* Settings → Privacy & Security → Extensions (extensions-view.js). */
+.extension-check { padding: 10px 0; border-top: 1px solid var(--line); }
+.extension-check:first-child { border-top: 0; }
+.extension-check h4 { margin: 0 0 4px; font-size: 13px; font-weight: 600; }
+.extension-check.warn h4 { color: var(--warn); }
+.extension-check[data-level="lima"] h4 { color: var(--danger); }
+.extension-check ul { margin: 0 0 6px; padding-inline-start: 18px; color: var(--ink-2, inherit); font-size: 12px; }

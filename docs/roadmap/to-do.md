@@ -253,7 +253,7 @@ Rules for this round: everything below gets built, not only the "start with" pic
 - [ ] E10 Nightly upstream canary against Zen's and Firefox's next release. (S6)
 - [ ] E11 Action replay tests for sidebar operations in CI. (S6)
 - [ ] E12 Fuzz tests for everything reading files and URLs. (S6)
-- [ ] E13 Isolate risky file work (document conversion, ZIP, link previews, text extraction) in a helper with no network or file access. (S9)
+- [x] E13 Isolate risky file work (document conversion, ZIP, link previews, text extraction) in a helper with no network or file access. (S9) (`lima-host isolate`: sandbox_init deny-default profile, no network/DNS/other files/writes/child processes, CPU/file-size/core limits and a time and memory watchdog; the runtime hands the file over as a descriptor, the browser names one path opened before lockdown; strict ZIP reader (ZIP64, CRC, size limits), Word/RTF/ODT via macOS's text system, ImageIO pictures incl. HEIC, PDF text, link-preview metadata (fetched in the runtime with limits), OCR and text extraction; LimaDocuments no longer uses nsIZipReader, textutil or sips; crashes, hangs and memory blowups become plain errors; `IsolationTests` (Swift), `file_isolation.py`, `documents.py`)
 - [ ] E14 Each Lima feature in its own error boundary; a failing one is switched off with a note. (S6)
 - [ ] E15 A single crashed tab reloads alone with a note; site recorded in diagnostics. (S7)
 
@@ -276,10 +276,10 @@ Rules for this round: everything below gets built, not only the "start with" pic
 - [ ] G9 Predictive pre-rendering of the single most likely navigation, capped, never on battery or for side-effect sites. (S7)
 
 ### H. Security
-- [ ] H1 Extension check: warn when an extension can modify Lima's pages or has all-site access, in plain words. (S9)
-- [ ] H2 Certificate memory: note unexpected certificate or issuer changes in the padlock panel. (S9)
-- [ ] H3 Connection check command: DNS, certificate, HTTP version, VPN/proxy, blockers, in plain words. (S9)
-- [ ] H4 Fingerprint noise stable per site and per container, resettable. (S9)
+- [x] H1 Extension check: warn when an extension can modify Lima's pages or has all-site access, in plain words. (S9) (`LimaExtensionCheck` + `ui/extension-check.sys.mjs`: install toast with what it can see, Remove and Review; Settings → Privacy & Security → Extensions, warnings first, Turn Off/Remove; uBlock Origin described without a warning; `site-security.test.mjs`, `extension_check.py` with unsigned test XPIs in the test profile only)
+- [x] H2 Certificate memory: note unexpected certificate or issuer changes in the padlock panel. (S9) (`LimaCertMemory` + `ui/cert-memory.sys.mjs`: issuer, SPKI fingerprint and dates per site under a salted hash in the profile, never private windows, cleared with history, Settings switch; site panel line with Details… (about:certificate) and It's Expected; renewals quiet; `cert_memory.py` with two local test CAs trusted only in the test profile)
+- [x] H3 Connection check command: DNS, certificate, HTTP version, VPN/proxy, blockers, in plain words. (S9) (⌘K Check Connection and the site panel; `LimaConnectionCheck` + `ui/connection-check.sys.mjs`: system resolver vs DoH, company DNS, certificate and memory, HTTP version, nsIProtocolProxyService, `network.vpn` (utun via lima-host), uBlock Origin, tracking protection, container; Use Network DNS for This Site through LimaSiteHealth's site fix with Undo; `connection_check.py` with a local DoH server)
+- [x] H4 Fingerprint noise stable per site and per container, resettable. (S9) (privacy.fingerprintingProtection on by default with Firefox's own targets; ⌘K Reset Fingerprint Noise and the site panel's per-site reset via nsIRFPService; `fingerprint_noise.py`: same readout across reloads, different per container, resets work, getImageData untouched)
 
 ### I. Containers (all 14)
 - [x] I1 "Always open this site in this container" rules (site, subdomains, path). (S10) (`LimaContainerRules`: site, subdomain and path rules, most specific wins; an `http-on-modify-request` guard cancels ruled page loads in another container and reopens them in the rule's folder, closing a tab that only existed for the load; links, typed addresses, Lima Search and external links; GET only, never Glance or a call; a route chain stops at three in ten seconds. Rules from the site panel, "Always for github.com" after Open in Container, and Settings → Browsing → Containers. `containers_rules.py`, `container-rules.test.mjs`.)

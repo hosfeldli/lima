@@ -22,8 +22,10 @@ enum TextExtraction {
         var lines: [OCRLine]
     }
 
-    static func extract(png: Data) throws -> Result {
-        let lines = try CaptureService.recognize(png: png)
+    /// Runs in the isolated helper (`IsolatedJobs` "image.text"); the
+    /// runtime calls `Isolated.extractText`.
+    static func extractInProcess(png: Data) throws -> Result {
+        let lines = try CaptureService.recognizeInProcess(png: png)
         return shape(lines, qr: (try? barcodes(png: png)) ?? [])
     }
 
@@ -137,7 +139,7 @@ extension Runtime {
                 guard let data = Data(base64Encoded: try params.string("png")), data.count < 40_000_000 else { throw BridgeError(.badRequest, "png must be base64") }
                 png = data
             }
-            return try JSONValue.from(try TextExtraction.extract(png: png))
+            do { return try JSONValue.from(try await Isolated.extractText(png)) } catch let failure as Isolated.Failure { throw failure.bridge }
         }
     }
 }
