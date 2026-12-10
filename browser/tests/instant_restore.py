@@ -11,8 +11,9 @@ image and a script). With Settings → Browsing → Instant Restore on:
     loads, and the cover fades away once the page has loaded. Time to first
     visual: the cover's paint versus the page's own load (the "before");
   - closing the tab deletes its copy;
-  - no copy is kept for a private window, a sign-in page, or with the
-    setting off (the default).
+  - no copy is kept for a private window, a sign-in page, a container
+    excluded in Remember what you read or a throwaway container, or with
+    the setting off (the default); an ordinary container's page is kept.
 
   python3 browser/tests/instant_restore.py build/Lima.app
 """
@@ -74,8 +75,8 @@ function loaded(win, browser) {
     win.setTimeout(() => resolve(null), 20000);
   });
 }
-async function openIn(win, url) {
-  const tab = win.gBrowser.addTab(url, { triggeringPrincipal: principal });
+async function openIn(win, url, userContextId = 0) {
+  const tab = win.gBrowser.addTab(url, { triggeringPrincipal: principal, userContextId });
   win.gBrowser.selectedTab = tab;
   await loaded(win, tab.linkedBrowser);
   await wait(300);
@@ -146,6 +147,22 @@ Services.prefs.setBoolPref("lima.tabs.instantRestore", true);
 tab = await openIn(window, args.url.replace("/article", "/account/login"));
 results.signIn = await unload(window, tab);
 gBrowser.removeTab(tab);
+// A container excluded in Remember what you read, and a throwaway container.
+Services.prefs.setStringPref("lima.recall.excludedContainers", "2");
+tab = await openIn(window, args.url + "?excluded", 2);
+results.excludedContainer = await unload(window, tab);
+gBrowser.removeTab(tab);
+Services.prefs.clearUserPref("lima.recall.excludedContainers");
+const settings = Services.prefs.getStringPref("lima.containers.settings", "{}");
+Services.prefs.setStringPref("lima.containers.settings", JSON.stringify({ ...JSON.parse(settings || "{}"), 3: { throwaway: true } }));
+tab = await openIn(window, args.url + "?throwaway", 3);
+results.throwawayContainer = await unload(window, tab);
+gBrowser.removeTab(tab);
+Services.prefs.setStringPref("lima.containers.settings", settings);
+// The same page in an ordinary container is kept (the exclusions above were the reason).
+tab = await openIn(window, args.url + "?container", 1);
+results.ordinaryContainer = await unload(window, tab);
+gBrowser.removeTab(tab);
 // A private window.
 const win = OpenBrowserWindow({ private: true });
 await new Promise(r => win.addEventListener("load", r, { once: true }));
@@ -204,6 +221,9 @@ def main():
                 failures.append("closing the tab didn't delete its copy")
             refused = chrome(lima, REFUSED, url=url)
             report["refused"] = {name: value["captured"] for name, value in refused.items()}
+            kept = refused.pop("ordinaryContainer")
+            if kept["captured"] != 1:
+                failures.append(f"an ordinary container's page should be kept: {kept}")
             for name, value in refused.items():
                 if value["captured"] or value["key"]:
                     failures.append(f"a copy was kept for {name}: {value}")

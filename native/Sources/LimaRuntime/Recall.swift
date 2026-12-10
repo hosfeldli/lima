@@ -311,6 +311,14 @@ actor RecallStore {
     // Pictures waiting to be read.
     struct QueuedImage: Sendable { var url: String; var title: String; var src: String; var data: Data }
     private var queue: [QueuedImage] = []
+    /// LimaBackground in the browser allows reading while the Mac is idle
+    /// on power, and takes it back at a key press (`recall.images.allow`).
+    /// `LIMA_RECALL_GATE=open` (tests) doesn't wait for it.
+    private(set) var browserAllows = ProcessInfo.processInfo.environment["LIMA_RECALL_GATE"] == "open"
+
+    func allowImages(_ allowed: Bool) {
+        browserAllows = allowed || ProcessInfo.processInfo.environment["LIMA_RECALL_GATE"] == "open"
+    }
     private var working = false
     private var recent: [Date] = []
     private(set) var imagesRead = 0
@@ -553,7 +561,7 @@ actor RecallStore {
         defer { working = false }
         while !queue.isEmpty {
             recent.removeAll { Date().timeIntervalSince($0) > 3_600 }
-            guard gate.ready(), recent.count < imagesPerHour else {
+            guard browserAllows, gate.ready(), recent.count < imagesPerHour else {
                 try? await Task.sleep(for: .seconds(gateWait))
                 continue
             }
@@ -822,6 +830,11 @@ extension Runtime {
         register("recall.past.get") { params, context in
             try owner(context)
             return try await recall.past(for: try params.string("url")).map { try JSONValue.from($0) } ?? .null
+        }
+        register("recall.images.allow") { params, context in
+            try owner(context)
+            await recall.allowImages(params?["allowed"]?.boolValue ?? false)
+            return .object(["queued": .number(Double(await recall.queued))])
         }
         register("recall.images.add") { params, context in
             try owner(context)

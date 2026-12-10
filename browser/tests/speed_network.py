@@ -219,7 +219,40 @@ for (let i = 0; i < 40 && status().lastOutcome !== "done"; i++) await wait(50);
 const finished = { ...status() };
 const lines = LimaSpeed.diagnostics();
 LimaBackground.testEnvironment = null;
-return { inUse, onBattery, interrupted, finished, runs, steps, diagnostics: lines.find(line => line.id === "background")?.detail };
+// Lima's own background work goes through it: storage cleanup and record
+// sync are registered at startup; a page watch that comes due and pictures
+// to read ask for it too. Each waits while the Mac is in use or on battery.
+const { LimaPageWatch } = imp("LimaPageWatch");
+const { LimaBridge } = ChromeUtils.importESModule("resource://lima/LimaBridge.sys.mjs");
+const registered = LimaBackground.status().map(job => job.name);
+const ranBefore = name => LimaBackground.status().find(job => job.name === name)?.runs ?? 0;
+LimaBackground.testEnvironment = { idleSeconds: 0, power: {} };
+for (const name of ["storage-cleanup", "record-sync"]) if (registered.includes(name)) LimaBackground.request(name);
+await wait(200);
+const waitingInUse = LimaBackground.status().filter(job => job.pending).map(job => `${job.name}:${job.blocked}`);
+LimaBackground.testEnvironment = { idleSeconds: 600, power: { onBattery: true, batteryPercent: 15 } };
+LimaBackground.poke();
+await wait(200);
+const waitingOnBattery = LimaBackground.status().filter(job => job.pending).map(job => `${job.name}:${job.blocked}`);
+const cleanupRuns = ranBefore("storage-cleanup");
+LimaBackground.testEnvironment = { idleSeconds: 600, power: { onBattery: false } };
+LimaBackground.poke();
+for (let i = 0; i < 100 && LimaBackground.status().some(job => job.pending || job.running); i++) await wait(100);
+const ranIdle = LimaBackground.status().filter(job => ["storage-cleanup", "record-sync"].includes(job.name)).map(job => `${job.name}:${job.runs}`);
+// A page watch coming due asks LimaBackground (its timer fires at once here).
+const due = Date.now() - 3 * 3600_000; // last checked three hours ago: due now
+const watchSaved = await LimaBridge.request("watches.put", { watch: { id: Services.uuid.generateUUID().toString().slice(1, -1), url: "https://example.com/",
+  title: "Example", part: { selector: "body", label: "", tag: "body" }, interval: 15, condition: { kind: "any" }, userContextId: 0, container: "",
+  createdAt: due, lastCheckedAt: due, lastValue: null, paused: false, history: [] } }).catch(error => String(error));
+LimaBackground.testEnvironment = { idleSeconds: 0, power: {} };
+await LimaPageWatch.schedule(0);
+for (let i = 0; i < 100 && !LimaBackground.status().some(job => job.name === "page-watches"); i++) await wait(100);
+const watchJob = LimaBackground.status().find(job => job.name === "page-watches");
+// Nothing is fetched afterwards: the watch goes before the job could run.
+if (watchSaved?.id) await LimaBridge.request("watches.delete", { id: watchSaved.id }).catch(() => {});
+LimaBackground.testEnvironment = null;
+return { inUse, onBattery, interrupted, finished, runs, steps, diagnostics: lines.find(line => line.id === "background")?.detail,
+  registered, waitingInUse, waitingOnBattery, cleanupRunsOnBattery: cleanupRuns, ranIdle, watchJob: watchJob ? { pending: watchJob.pending, blocked: watchJob.blocked } : { saved: typeof watchSaved === "string" ? watchSaved : "ok" } };
 """
 
 BFCACHE = r"""
@@ -385,6 +418,17 @@ def main():
                 failures.append(f"G2: a key press didn't stop it for later: {job['interrupted']}")
             if job["finished"]["lastOutcome"] != "done" or job["runs"] != ["start", "stopped", "start", "done"]:
                 failures.append(f"G2: didn't finish on the next idle moment: {job}")
+            report["G2"].update({key: job[key] for key in ("registered", "waitingInUse", "waitingOnBattery", "ranIdle", "watchJob")})
+            if not {"storage-cleanup", "record-sync"} <= set(job["registered"]):
+                failures.append(f"G2: storage cleanup and record sync should go through LimaBackground: {job['registered']}")
+            if not all(any(entry.startswith(name + ":in use") for entry in job["waitingInUse"]) for name in ("storage-cleanup", "record-sync")):
+                failures.append(f"G2: Lima's jobs ran while the Mac was in use: {job['waitingInUse']}")
+            if not all(any(entry.startswith(name + ":on battery") for entry in job["waitingOnBattery"]) for name in ("storage-cleanup", "record-sync")):
+                failures.append(f"G2: Lima's jobs ran on battery: {job['waitingOnBattery']}")
+            if any(entry.endswith(":0") for entry in job["ranIdle"]):
+                failures.append(f"G2: Lima's jobs didn't run once idle on power: {job['ranIdle']}")
+            if not job["watchJob"] or not job["watchJob"]["pending"] or job["watchJob"]["blocked"] != "in use":
+                failures.append(f"G2: a due page watch should wait for an idle Mac: {job['watchJob']}")
 
             # G4
             cache = chrome(lima, BFCACHE, base=base)

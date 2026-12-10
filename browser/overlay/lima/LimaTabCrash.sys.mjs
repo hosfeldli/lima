@@ -17,13 +17,14 @@ const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   SessionStore: "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
   showToast: "resource://lima/LimaToast.sys.mjs",
+  PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   E10SUtils: "resource://gre/modules/E10SUtils.sys.mjs",
 });
 
 export const AGAIN_WITHIN_MS = 60_000;
 export const CRASH_PREF = "lima.tabs.reloadCrashed";
 
-const log = message => Services.console.logStringMessage(`[lima] tab crash: ${message}`);
+const logMessage = message => Services.console.logStringMessage(`[lima] tab crash: ${message}`);
 
 /** The site to record: the host, without "www.", never the path or query. */
 export function crashSite(url) {
@@ -43,6 +44,8 @@ export function shouldReload({ site, tabKey, now = Date.now(), recent = [] }) {
 
 /** This session's crashes: { at, site, tabKey, reloaded }. Sites only. */
 const crashes = [];
+/** Private windows' crashes: no site, never listed. */
+const privateCrashes = [];
 let tabKeys = new WeakMap();
 let nextKey = 1;
 const keyOf = tab => { if (!tabKeys.has(tab)) tabKeys.set(tab, nextKey++); return tabKeys.get(tab); };
@@ -58,7 +61,7 @@ export const LimaTabCrash = {
       const browser = event.originalTarget;
       const tab = win.gBrowser?.getTabForBrowser(browser);
       if (!tab) return;
-      this.crashed(win, tab, browser.currentURI?.spec ?? "").catch(error => log(error));
+      this.crashed(win, tab, browser.currentURI?.spec ?? "").catch(error => logMessage(error));
     }, true);
   },
 
@@ -66,9 +69,14 @@ export const LimaTabCrash = {
     const site = crashSite(url);
     const tabKey = keyOf(tab);
     const selected = win.gBrowser.selectedTab === tab;
-    const reload = selected && Services.prefs.getBoolPref(CRASH_PREF, true) && shouldReload({ site, tabKey, recent: crashes });
-    crashes.push({ at: Date.now(), site, tabKey, reloaded: reload, selected });
-    if (crashes.length > 50) crashes.shift();
+    // A private window's crashes are never recorded: Lima only remembers,
+    // in memory, that this tab crashed, so it doesn't loop.
+    const isPrivate = lazy.PrivateBrowsingUtils.isWindowPrivate(win);
+    const log = isPrivate ? privateCrashes : crashes;
+    const reload = selected && Services.prefs.getBoolPref(CRASH_PREF, true)
+      && shouldReload({ site: isPrivate ? "" : site, tabKey, recent: log });
+    log.push(isPrivate ? { at: Date.now(), site: "", tabKey } : { at: Date.now(), site, tabKey, reloaded: reload, selected });
+    if (log.length > 50) log.shift();
     if (!reload) return false;
     // Wait for Firefox to finish with the crash (its crashed page, or the
     // "crashed" mark), then revive the one tab.
@@ -89,8 +97,8 @@ export const LimaTabCrash = {
     }
     lazy.SessionStore.reviveCrashedTab(tab);
     lazy.SessionStore.setTabState(tab, JSON.stringify(state));
-    lazy.showToast(win, { title: "This page crashed and was reloaded", detail: site || "" });
-    log(`reloaded a tab on ${site || "a page"}`);
+    lazy.showToast(win, { title: "This page crashed and was reloaded", detail: isPrivate ? "" : site || "" });
+    logMessage(`reloaded a tab${isPrivate ? "" : ` on ${site || "a page"}`}`);
     return true;
   },
 
@@ -100,5 +108,5 @@ export const LimaTabCrash = {
   },
 
   /** Tests: forget this session's crashes. */
-  reset() { crashes.length = 0; tabKeys = new WeakMap(); },
+  reset() { crashes.length = 0; privateCrashes.length = 0; tabKeys = new WeakMap(); },
 };

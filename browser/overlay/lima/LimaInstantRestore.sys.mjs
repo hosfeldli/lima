@@ -10,24 +10,24 @@
  * under Reduce Motion). The cover runs no script, fetches nothing and can't
  * be clicked: it's a picture.
  *
- * Never for private windows, the vault's container or containers listed in
- * `lima.containers.sensitive`, sign-in, bank, mail, health or checkout pages
- * (Browsing Rewind's rules), or sites you excluded from Rewind's pictures.
+ * Never for private windows, the vault, throwaway containers or containers
+ * and sites excluded in Remember what you read, sign-in, banking and health
+ * pages (ui/recall.sys.mjs), or sites excluded from Rewind's pictures.
  * A tab's copy is deleted when the tab closes, and copies of tabs no longer
  * open are cleared once a day when the Mac is idle (LimaBackground). */
 
-import { sensitiveURL } from "resource://lima/ui/rewind-privacy.sys.mjs";
+import { pageFeatures } from "resource://lima/ui/recall.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaBackground: "resource://lima/LimaBackground.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  recallExclusions: "resource://lima/LimaRecall.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   SessionStore: "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
 });
 
 export const RESTORE_PREF = "lima.tabs.instantRestore";
-export const SENSITIVE_CONTAINERS_PREF = "lima.containers.sensitive";
 export const KEY_VALUE = "lima-snapshot";
 /** The snapshot's size cap (characters; the store takes 2 MB of UTF-8). */
 export const MAX_CHARS = 1_800_000;
@@ -42,28 +42,29 @@ const unloaded = new WeakSet();
 const log = message => Services.console.logStringMessage(`[lima] instant restore: ${message}`);
 const stats = { captured: 0, skipped: 0, shown: 0, lastShowMs: null, lastCaptureMs: null, lastBytes: 0 };
 
-/** Whether a page in this tab may be kept: pure, so node tests it. */
-export function mayKeep({ enabled, isPrivate, userContextId = 0, sensitiveContainers = [], url = "", excludedHosts = [] }) {
-  if (!enabled || isPrivate) return false;
-  if (userContextId && sensitiveContainers.includes(userContextId)) return false;
-  if (!/^https?:/i.test(url) || sensitiveURL(url)) return false;
+/** Whether a page in this tab may be kept: Remember what you read's rules
+ * (ui/recall.sys.mjs pageFeatures: private windows, the vault, throwaway and
+ * excluded containers, excluded sites, sign-in, banking and health pages),
+ * plus Browsing Rewind's excluded sites. Pure, so node tests it. */
+export function mayKeep({ enabled, isPrivate, url = "", container = 0, vault = 0, throwaway = [], excludedContainers = [], excludedSites = [],
+  rewindExcluded = [] }) {
+  if (!enabled) return false;
+  const verdict = pageFeatures({ read: true }, { url, isPrivate, container, vault, throwaway, excludedContainers, excludedSites });
+  if (!verdict.read) return false;
   let host = "";
   try { host = new URL(url).hostname.replace(/^www\./, ""); } catch { return false; }
-  return !excludedHosts.some(item => host === item || host.endsWith(`.${item}`));
+  return !rewindExcluded.some(item => host === item || host.endsWith(`.${item}`));
 }
 
 const enabled = () => Services.prefs.getBoolPref(RESTORE_PREF, false);
-function sensitiveContainers() {
-  const list = Services.prefs.getStringPref(SENSITIVE_CONTAINERS_PREF, "").split(",").map(Number).filter(id => id > 0);
-  const vault = Services.prefs.getIntPref("lima.vault.container", 0);
-  return vault ? [...list, vault] : list;
-}
-const excludedHosts = () => Services.prefs.getStringPref("lima.rewind.thumbnailExclusions", "").split(",")
+const rewindExcluded = () => Services.prefs.getStringPref("lima.rewind.thumbnailExclusions", "").split(",")
   .map(item => item.trim().replace(/^www\./, "")).filter(Boolean);
 
 function allowed(win, tab, url) {
-  return mayKeep({ enabled: enabled(), isPrivate: lazy.PrivateBrowsingUtils.isWindowPrivate(win), userContextId: tab.userContextId ?? 0,
-    sensitiveContainers: sensitiveContainers(), url, excludedHosts: excludedHosts() });
+  let exclusions = {};
+  try { exclusions = lazy.recallExclusions(); } catch {}
+  return mayKeep({ enabled: enabled(), isPrivate: lazy.PrivateBrowsingUtils.isWindowPrivate(win), url, container: tab.userContextId ?? 0,
+    ...exclusions, rewindExcluded: rewindExcluded() });
 }
 
 function keyFor(tab, { create = false } = {}) {

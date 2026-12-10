@@ -230,7 +230,7 @@ private func picture(of text: String) -> Data {
     return rep.representation(using: .png, properties: [:])!
 }
 
-@Test(.timeLimit(.minutes(1))) func recallReadsTextInPicturesOnlyWhenTheGateIsOpen() async throws {
+@Test(.timeLimit(.minutes(1))) func recallReadsTextInPicturesOnlyWhenTheGateIsOpenAndTheBrowserAllows() async throws {
     final class Switch: @unchecked Sendable { var open = false }
     let gate = Switch()
     let (recall, _, dir) = try openStore(gate: RecallGate { gate.open }, embedder: TopicEmbedder())
@@ -243,6 +243,11 @@ private func picture(of text: String) -> Data {
     try await Task.sleep(for: .milliseconds(400))
     #expect(await recall.queued == 1)
     gate.open = true
+    // The Mac's own gate is open, but the browser's LimaBackground hasn't said
+    // the Mac is idle on power yet: still nothing.
+    try await Task.sleep(for: .milliseconds(400))
+    #expect(await recall.queued == 1)
+    await recall.allowImages(true)
     for _ in 0..<200 where await recall.imagesRead == 0 { try await Task.sleep(for: .milliseconds(100)) }
     #expect(await recall.imagesRead == 1)
     let hits = try await recall.search("mango")

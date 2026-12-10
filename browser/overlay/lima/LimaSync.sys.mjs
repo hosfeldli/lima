@@ -26,6 +26,7 @@ const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   ContextualIdentityService: "moz-src:///toolkit/components/contextualidentity/ContextualIdentityService.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  LimaBackground: "resource://lima/LimaBackground.sys.mjs",
   LimaZen: "resource://lima/LimaZenAdapter.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   clearTimeout: "resource://gre/modules/Timer.sys.mjs",
@@ -308,7 +309,11 @@ export const LimaSync = {
   start(win) {
     if (started) return;
     started = true;
-    ChromeUtils.idleDispatch(() => { this.syncNow().catch(error => log(String(error))); }, { timeout: 15000 });
+    // Pulls nobody asked for (startup, a window coming forward) wait for an
+    // idle Mac on power (LimaBackground); Sync Now and publishing a change
+    // you just made go at once.
+    lazy.LimaBackground.register("record-sync", async signal => { if (!signal.aborted) await this.syncNow(); });
+    lazy.LimaBackground.request("record-sync");
     const later = () => this.publishSoon();
     for (const name of [...SYNC_PREFS, RULES_PREF, CONTAINERS_PREF]) Services.prefs.addObserver(name, later);
     Services.obs.addObserver(subject => this.watch(subject), "browser-delayed-startup-finished");
@@ -324,7 +329,7 @@ export const LimaSync = {
     }
     win.addEventListener("ZenEssentialsChanged", later);
     win.addEventListener("activate", () => {
-      if (Date.now() - lastPull > PULL_EVERY_MS) this.syncNow().catch(error => log(String(error)));
+      if (Date.now() - lastPull > PULL_EVERY_MS) lazy.LimaBackground.request("record-sync");
     });
   },
 

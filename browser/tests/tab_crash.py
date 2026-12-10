@@ -8,7 +8,9 @@ checks that:
   - a tab on another site (another process) is untouched;
   - Settings → Help's Diagnostics names the site, never the address;
   - a second crash within a minute leaves Zen's crashed page (Try Again)
-    instead of reloading again.
+    instead of reloading again;
+  - a private window's crashed tab comes back too, and nothing about it is
+    recorded or listed.
 
   python3 browser/tests/tab_crash.py build/Lima.app
 """
@@ -60,6 +62,36 @@ const tab = await open(args.url, false);
 window.limaCrashTab = tab;
 window.limaOtherTab = other;
 return { pid: tab.linkedBrowser.frameLoader?.remoteTab?.osPid, otherPid: other.linkedBrowser.frameLoader?.remoteTab?.osPid };
+"""
+
+PRIVATE_OPEN = r"""
+const win = OpenBrowserWindow({ private: true });
+await new Promise(r => win.addEventListener("load", r, { once: true }));
+for (let i = 0; i < 100 && !win.gBrowser; i++) await wait(50);
+await wait(500);
+const tab = win.gBrowser.addTab(args.url, { triggeringPrincipal: principal });
+win.gBrowser.selectedTab = tab;
+for (let i = 0; i < 100 && (tab.linkedBrowser.currentURI.spec !== args.url || tab.hasAttribute("busy")); i++) await wait(50);
+await wait(300);
+window.limaPrivateWindow = win;
+window.limaPrivateTab = tab;
+const { LimaTabCrash } = ChromeUtils.importESModule("resource://lima/LimaTabCrash.sys.mjs");
+return { pid: tab.linkedBrowser.frameLoader?.remoteTab?.osPid, recorded: LimaTabCrash.recent().length };
+"""
+
+PRIVATE_AFTER = r"""
+const tab = window.limaPrivateTab;
+let state = "";
+for (let i = 0; i < 200; i++) {
+  const uri = tab.linkedBrowser.documentURI?.spec ?? "";
+  if (i > 10 && uri === args.url && !tab.hasAttribute("busy") && !tab.hasAttribute("crashed")) { state = "reloaded"; break; }
+  await wait(50);
+}
+const { LimaTabCrash } = ChromeUtils.importESModule("resource://lima/LimaTabCrash.sys.mjs");
+const { LimaSpeed } = ChromeUtils.importESModule("resource://lima/LimaSpeed.sys.mjs");
+const line = LimaSpeed.diagnostics().find(entry => entry.id === "tab-crashes");
+window.limaPrivateWindow.close();
+return { state, recorded: LimaTabCrash.recent().length, line };
 """
 
 AFTER = r"""
@@ -122,6 +154,16 @@ def main():
             report["second"] = second
             if second["state"] != "crashed page":
                 failures.append(f"a second crash within a minute should show the crashed page: {second}")
+            # A private window: the tab comes back, and nothing is recorded or listed.
+            private_url = f"http://127.0.0.1:{port}/private-window"
+            opened = chrome(lima, PRIVATE_OPEN, url=private_url)
+            os.kill(opened["pid"], signal.SIGKILL)
+            private = chrome(lima, PRIVATE_AFTER, url=private_url)
+            report["private"] = private
+            if private["state"] != "reloaded":
+                failures.append(f"a private window's crashed tab didn't come back: {private}")
+            if private["recorded"] != opened["recorded"] or "private-window" in private["line"]["detail"]:
+                failures.append(f"a private window's crash was recorded: {opened} {private}")
         finally:
             server.shutdown()
             lima.shut_down()

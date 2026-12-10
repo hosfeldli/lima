@@ -27,6 +27,7 @@ const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   ContextualIdentityService: "moz-src:///toolkit/components/contextualidentity/ContextualIdentityService.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  LimaBackground: "resource://lima/LimaBackground.sys.mjs",
   LimaCommands: "resource://lima/LimaCommands.sys.mjs",
   LimaReadIndex: "resource://lima/LimaReadIndex.sys.mjs",
   LimaTabPast: "resource://lima/LimaTabPast.sys.mjs",
@@ -38,6 +39,25 @@ ChromeUtils.defineESModuleGetters(lazy, {
 });
 
 const ACTOR = "LimaRecall";
+
+/** Pictures wait in the runtime until LimaBackground says the Mac is idle
+ * on power; it reads them while allowed and stops at a key press. */
+function readPicturesLater() {
+  lazy.LimaBackground.register("recall-pictures", async signal => {
+    const call = (method, params) => lazy.LimaBridge.request(method, params);
+    await call("recall.images.allow", { allowed: true });
+    try {
+      while (!signal.aborted) {
+        const status = await call("recall.status").catch(() => null);
+        if (!status?.queued) break;
+        await new Promise(resolve => lazy.setTimeout(resolve, 2000));
+      }
+    } finally {
+      await call("recall.images.allow", { allowed: false }).catch(() => {});
+    }
+  });
+  lazy.LimaBackground.request("recall-pictures");
+}
 const FEATURES = Object.freeze({ read: P.read, images: P.images, changes: P.changes, tabsText: P.tabsText, tabPast: P.tabPast });
 const VAULT_PREF = "lima.vault.container";
 const CONTAINER_SETTINGS = "lima.containers.settings";
@@ -65,6 +85,13 @@ function throwawayContainers() {
 }
 
 const bridge = (method, params) => lazy.LimaBridge.request(method, params);
+
+/** The vault, throwaway and excluded containers, and excluded sites: what
+ * other features that keep page content (Instant Restore) also skip. */
+export function recallExclusions() {
+  return { vault: Services.prefs.getIntPref(VAULT_PREF, 0), throwaway: throwawayContainers(), excludedContainers: excludedContainers(),
+    excludedSites: excludedSites() };
+}
 
 function containerOf(browser) {
   const attribute = Number(browser?.getAttribute?.("usercontextid"));
@@ -243,7 +270,10 @@ export const LimaRecall = {
           const images = (Array.isArray(data.images) ? data.images : []).slice(0, 6)
             .filter(image => typeof image?.data === "string" && /^data:image\/(jpeg|png|webp);base64,/.test(image.data) && image.data.length < 4_000_000)
             .map(image => ({ src: String(image.src ?? "").slice(0, 2048), data: image.data }));
-          return images.length ? await bridge("recall.images.add", { url, title: String(data.title ?? "").slice(0, 300), images }) : null;
+          if (!images.length) return null;
+          const added = await bridge("recall.images.add", { url, title: String(data.title ?? "").slice(0, 300), images });
+          if (added?.queued) readPicturesLater();
+          return added;
         }
         case "changes": {
           if (!allowed.changes || !Array.isArray(data.print)) return null;

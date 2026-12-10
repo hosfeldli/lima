@@ -10,12 +10,13 @@
  *
  * It never touches tabs, notes, bookmarks, history, cookies, sign-ins, saved
  * sessions or backups. The idle signal comes from macOS through Gecko's idle
- * service: nothing polls. "Clean Up Now" runs the same thing at once. */
+ * service and the run goes through LimaBackground (idle, on power): nothing polls. "Clean Up Now" runs the same thing at once. */
 import { storageCleanupDue, CLEANUP_AUTOMATIC_PREF, CLEANUP_IDLE_SECONDS, CLEANUP_LAST_PREF, THUMBNAIL_MAX_AGE_MS } from "resource://lima/ui/auto-cleanup.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  LimaBackground: "resource://lima/LimaBackground.sys.mjs",
 });
 
 const log = message => Services.console.logStringMessage(`[lima] cleanup: ${message}`);
@@ -38,7 +39,10 @@ let observer = null;
 export const LimaAutoCleanup = {
   start() {
     if (observer) return;
-    observer = { observe: (_subject, topic) => { if (topic === "idle") this.idle().catch(error => log(String(error))); } };
+    // Away for five minutes: the cleanup waits its turn with Lima's other
+    // background work, which also wants power and stops at a key press.
+    lazy.LimaBackground.register("storage-cleanup", async signal => { if (!signal.aborted) await this.idle(); });
+    observer = { observe: (_subject, topic) => { if (topic === "idle") lazy.LimaBackground.request("storage-cleanup"); } };
     try {
       const idle = Cc["@mozilla.org/widget/useridleservice;1"].getService(Ci.nsIUserIdleService);
       idle.addIdleObserver(observer, Services.prefs.getIntPref("lima.cleanup.idleSeconds", CLEANUP_IDLE_SECONDS));

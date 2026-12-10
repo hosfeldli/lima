@@ -125,11 +125,17 @@ test("instant restore keeps no copy of private, sensitive or excluded pages", ()
   assert.equal(mayKeep(base), true);
   assert.equal(mayKeep({ ...base, enabled: false }), false);
   assert.equal(mayKeep({ ...base, isPrivate: true }), false);
-  assert.equal(mayKeep({ ...base, userContextId: 3, sensitiveContainers: [3] }), false);
-  assert.equal(mayKeep({ ...base, userContextId: 2, sensitiveContainers: [3] }), true);
+  // Remember what you read's container rules: the vault, throwaway and excluded containers.
+  assert.equal(mayKeep({ ...base, container: 4, vault: 4 }), false);
+  assert.equal(mayKeep({ ...base, container: 3, throwaway: [3] }), false);
+  assert.equal(mayKeep({ ...base, container: 5, excludedContainers: [5] }), false);
+  assert.equal(mayKeep({ ...base, container: 2, excludedContainers: [5], throwaway: [3] }), true);
+  // Its sites: excluded sites, and sign-in, banking and health pages.
+  assert.equal(mayKeep({ ...base, excludedSites: ["example.com"] }), false);
   assert.equal(mayKeep({ ...base, url: "https://accounts.example.com/signin" }), false);
   assert.equal(mayKeep({ ...base, url: "https://www.chase.com/" }), false);
-  assert.equal(mayKeep({ ...base, excludedHosts: ["example.com"] }), false);
+  // And Browsing Rewind's excluded sites.
+  assert.equal(mayKeep({ ...base, rewindExcluded: ["example.com"] }), false);
   assert.equal(mayKeep({ ...base, url: "file:///Users/x" }), false);
 });
 
