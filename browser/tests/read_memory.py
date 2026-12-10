@@ -17,7 +17,7 @@ import json
 from pathlib import Path
 import sys
 
-from recall_fixture import COMMON, check, lima_with_site, run_script
+from recall_fixture import COMMON, check, content, lima_with_site, run_script
 
 SCRIPT = COMMON + r"""
 const [vacuum, pasta, privatePasta, containerPasta, members, elsewhere] = arguments;
@@ -119,6 +119,42 @@ run(async () => {
 });
 """
 
+SETTINGS_TAB = COMMON + r"""
+run(async () => {
+  const tab = await open("about:lima?view=integrations&section=privacy");
+  await wait(1500);
+  const { NavigableManager } = ChromeUtils.importESModule("chrome://remote/content/shared/NavigableManager.sys.mjs");
+  return { handle: NavigableManager.getIdForBrowser(tab.linkedBrowser) };
+});
+"""
+
+# Settings → Privacy & Security → Remember what you read, as you'd use it.
+SETTINGS_CARD = r"""
+const done = arguments[arguments.length - 1];
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+(async () => {
+  for (let i = 0; i < 60 && !document.getElementById("recall-read"); i++) await wait(100);
+  const card = document.querySelector(".recall-settings")?.closest(".card");
+  const switches = ["read", "images", "changes", "tabsText", "tabPast"].map(key => document.getElementById(`recall-${key}`));
+  const out = { title: card?.querySelector("h2")?.textContent, switches: switches.map(box => box && box.checked),
+    forget: !!document.getElementById("recall-forget-all"), sites: !!document.getElementById("recall-excluded-sites"),
+    containers: !!card?.querySelector(".recall-containers"), summary: document.getElementById("recall-summary")?.textContent };
+  switches[3].click();
+  await wait(800);
+  out.afterClick = document.getElementById("recall-tabsText")?.checked;
+  const never = document.getElementById("recall-excluded-sites");
+  never.value = "example.org";
+  never.dispatchEvent(new Event("change", { bubbles: true }));
+  await wait(800);
+  done(out);
+})().catch(error => done({ error: String(error) }));
+"""
+
+SETTINGS_PREFS = r"""
+const done = arguments[arguments.length - 1];
+done({ tabsText: Services.prefs.getBoolPref("lima.recall.tabsText", false), excluded: Services.prefs.getStringPref("lima.recall.excludedSites", "") });
+"""
+
 GAPS = r"""
 const done = arguments[arguments.length - 1];
 const gaps = window.wrappedJSObject?.gaps ?? window.gaps ?? [];
@@ -137,6 +173,10 @@ def main(app):
             frames = run_script(lima.send, "content", GAPS)
             lima.send("Marionette:SetContext", {"value": "chrome"})
         result["frames"] = frames
+        tab = run_script(lima.send, "chrome", SETTINGS_TAB)
+        result["settings"] = content(lima, tab["handle"], SETTINGS_CARD)
+        result["settingsPrefs"] = run_script(lima.send, "chrome", SETTINGS_PREFS)
+        settings = result["settings"]
         vacuum = site.url("/vacuum")
         words = result.get("searchWords") or []
         check(result, [
@@ -153,6 +193,10 @@ def main(app):
             (result.get("reopened") and result.get("scrolledToPassage"), "choosing the row didn't open the page at the passage"),
             (result.get("afterForgetPage") == 0, "Forget This Page kept the page"),
             (result.get("afterForgetAll") == 0, "Forget Everything kept pages"),
+            (settings.get("title") == "Remember what you read" and settings.get("switches") == [False, False, False, False, False]
+             and settings.get("forget") and settings.get("sites") and settings.get("containers"), f"the Settings card is missing its parts: {settings}"),
+            (settings.get("afterClick") is True and result["settingsPrefs"] == {"tabsText": True, "excluded": "example.org"},
+             f"the Settings card didn't change the settings: {settings} {result['settingsPrefs']}"),
             (frames.get("frames", 0) > 30 and frames.get("worst", 999) < 100,
              f"indexing caused visible jank: {frames}"),
         ])

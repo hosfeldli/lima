@@ -3,7 +3,7 @@
 title: Privacy
 summary: What Lima keeps, where it goes, and the switches that control it.
 ---
-Lima keeps your browsing, notes and bookmarks on your Mac. It has no accounts, no generative AI, cloud models or agents and no telemetry (it sends nothing unless you send a report yourself), and it doesn't record your activity. On-device learning is optional and off until you turn it on. The full details are in the [Privacy Policy](/legal/privacy).
+Lima keeps your browsing, notes and bookmarks on your Mac. It has no accounts, no generative AI, cloud models or agents and no telemetry (it sends nothing unless you send a report yourself), and it doesn't record your activity unless you turn on [Remember what you read](#remember-what-you-read). On-device learning is optional and off until you turn it on. The full details are in the [Privacy Policy](/legal/privacy).
 
 ## What Lima keeps on your Mac
 | What | For how long | Where to change it |
@@ -15,6 +15,8 @@ Lima keeps your browsing, notes and bookmarks on your Mac. It has no accounts, n
 | Automations and their last 20 runs | Until you delete them | Automations (type it in Lima Search) |
 | What your Gmail and Calendar tabs showed (off until you turn it on) | In memory, until you turn it off or quit | Settings → Integrations → Google Mail & Calendar |
 | Daily backups of your notes | One week | Settings → Data & Backup |
+| Pages you read, the text in their pictures, and paragraph fingerprints (each off until you turn it on) | 30, 90 or 365 days | Settings → Privacy & Security → Remember what you read |
+| A tab's snapshots (off until you turn it on) | With the tab, or with Browsing Rewind's closed pages | Settings → Privacy & Security → Remember what you read |
 
 ## On-device learning
 
@@ -28,6 +30,18 @@ Settings → **Privacy & Security** → **Learn from how I organize** lets Lima 
 - What it learned fades unless you keep doing it: half of it goes in three weeks to six months, depending on the kind.
 
 Notes, the timeline and clipboard history are encrypted with a key that only your Mac's Secure Enclave can unlock. Sign-ins (Google, and servers you signed in to) are kept the same way, in a separate secrets file with a key of its own. Lima doesn't use your Keychain for anything; what earlier versions kept there moved into Lima's own files the first time this version opened, and was then removed from the Keychain.
+
+## Remember what you read
+
+Settings → **Privacy & Security** → **Remember what you read** has five switches. Each is off until you turn it on, and each stays on your Mac, encrypted.
+
+- **Remember pages I read**: pages you spend time on (20 seconds on screen, or 10 with a scroll) are kept as text, so Lima Search finds them again by what they said, like “that article about Postgres vacuum from last month”. Words find them, and so does meaning: a search for “obsolete records in SQL databases” finds the article about VACUUM. Choose the result and the page opens at that passage. Keep them for 30 days, 90 days or a year.
+- **Read text in pictures**: your Mac reads the text in larger pictures on pages you read, only while it's plugged in and you're away from it for a moment, and that text becomes searchable too, pointing back to the page.
+- **Show what changed since my last visit**: on the sites you choose (or every site you come back to), paragraphs that changed since your last visit get a soft lime underline, with a small bar at the bottom left to show each one or dismiss them. Lima keeps a short fingerprint of each paragraph, not the page. In Lima Search, **Show What Changed on This Site** adds or removes a site.
+- **Search inside open tabs**: Lima Search finds words inside your open tabs, not just their titles, and choosing one jumps to the tab and the line. This is kept in memory only and never saved.
+- **Keep a past for each tab**: each tab keeps up to 24 snapshots as you browse, with a small picture, where you'd scrolled and what you'd typed into forms. Hold **Back**, right-click the tab and choose **Scrub Through This Tab's Past…**, or search for it, then drag the slider and choose **Go Back to This**: the tab goes back to that page with its scroll and form as they were. Snapshots go with the tab; when you close it, its last eight stay with Browsing Rewind's closed pages.
+
+Never remembered: private windows, the vault, containers you exclude, sites you list under **Never remember**, sign-in, banking, mail and health pages, and any page with a password field. **What Lima remembers** lists each site with **Forget**, **Forget Everything** deletes it all, and in Lima Search **Forget This Page** and **Never Remember This Site** do what they say. Clearing History clears it too.
 
 ## What leaves your Mac
 - **Websites** you visit, like any browser.
@@ -79,7 +93,7 @@ Censor Mode blurs your screen and locks it, so you can share your screen, work i
 Censor Mode only changes what you see and what you can reach. Pages keep running underneath: a call stays connected, music keeps playing, and nothing you typed or a website saved changes. New tabs open blurred while it's on.
 
 ## Private windows
-Private windows (⇧⌘P) leave nothing behind: no History, no Browsing Rewind entry or picture, no recent commands in Lima Search, nothing in the Notebook, and nothing in clipboard history (macOS is told what you copy there is private). They don't ask for search suggestions, are invisible to connected apps, and their site permissions end when they close.
+Private windows (⇧⌘P) leave nothing behind: no History, no Browsing Rewind entry or picture, nothing in Remember what you read, no recent commands in Lima Search, nothing in the Notebook, and nothing in clipboard history (macOS is told what you copy there is private). They don't ask for search suggestions, are invisible to connected apps, and their site permissions end when they close.
 
 ## Site permissions
 Settings → **Privacy & Security** → **Site permissions** lists every site you've allowed or blocked something for: camera, microphone, notifications, location, pop-ups, autoplay, cookies and more. Change one from its menu, remove it with **×** so the site asks again, or **Reset** a site. Type in the filter, like "notifications", to see only those. In Lima Search: **Site Permissions**.

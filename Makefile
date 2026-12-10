@@ -119,6 +119,11 @@ ui-test: browser
 	python3 browser/tests/downloads_visual.py build/Lima.app
 	python3 browser/tests/polish_details.py build/Lima.app
 	python3 browser/tests/notes_blocks.py build/Lima.app
+	python3 browser/tests/read_memory.py build/Lima.app
+	python3 browser/tests/tab_past.py build/Lima.app
+	python3 browser/tests/page_changes.py build/Lima.app
+	python3 browser/tests/tabs_text_search.py build/Lima.app
+	python3 browser/tests/image_text.py build/Lima.app
 
 # Mini Lima over a real full-screen app (needs a window server, not headless).
 mini-fullscreen: browser
