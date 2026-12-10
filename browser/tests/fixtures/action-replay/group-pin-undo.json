@@ -1,14 +1,150 @@
 {
   "schema": 1,
   "name": "Pin, group the rest, Clear All, Undo, then file tabs in a folder",
-  "tabs": ["anchor", "one", "two", "three", "four"],
+  "tabs": [
+    "anchor",
+    "one",
+    "two",
+    "three",
+    "four"
+  ],
   "selected": "anchor",
   "steps": [
-    { "action": "pin", "tab": "one" },
-    { "action": "group", "tabs": ["two", "three"], "name": "Research" },
-    { "action": "clearAll" },
-    { "action": "undo" },
-    { "action": "folder", "tabs": ["four"], "name": "Keep" },
-    { "action": "moveToFolder", "tab": "one", "folder": "Keep" }
+    {
+      "action": "pin",
+      "tab": "one"
+    },
+    {
+      "action": "group",
+      "tabs": [
+        "two",
+        "three"
+      ],
+      "name": "Research"
+    },
+    {
+      "action": "clearAll"
+    },
+    {
+      "action": "undo"
+    },
+    {
+      "action": "folder",
+      "tabs": [
+        "four"
+      ],
+      "name": "Keep"
+    },
+    {
+      "action": "moveToFolder",
+      "tab": "one",
+      "folder": "Keep"
+    }
+  ],
+  "expect": [
+    {
+      "temporary": [
+        "anchor",
+        "four",
+        "three",
+        "two"
+      ],
+      "groups": {},
+      "folders": {},
+      "pinned": [
+        "one"
+      ],
+      "splits": [],
+      "selected": "anchor"
+    },
+    {
+      "temporary": [
+        "anchor",
+        "four"
+      ],
+      "groups": {
+        "Research": [
+          "three",
+          "two"
+        ]
+      },
+      "folders": {},
+      "pinned": [
+        "one"
+      ],
+      "splits": [],
+      "selected": "anchor"
+    },
+    {
+      "temporary": [
+        "anchor"
+      ],
+      "groups": {},
+      "folders": {},
+      "pinned": [
+        "one"
+      ],
+      "splits": [],
+      "selected": "anchor"
+    },
+    {
+      "temporary": [
+        "anchor",
+        "four"
+      ],
+      "groups": {
+        "Research": [
+          "three",
+          "two"
+        ]
+      },
+      "folders": {},
+      "pinned": [
+        "one"
+      ],
+      "splits": [],
+      "selected": "anchor"
+    },
+    {
+      "temporary": [
+        "anchor"
+      ],
+      "groups": {
+        "Research": [
+          "three",
+          "two"
+        ]
+      },
+      "folders": {
+        "Keep": [
+          "four"
+        ]
+      },
+      "pinned": [
+        "one"
+      ],
+      "splits": [],
+      "selected": "anchor"
+    },
+    {
+      "temporary": [
+        "anchor"
+      ],
+      "groups": {
+        "Research": [
+          "three",
+          "two"
+        ]
+      },
+      "folders": {
+        "Keep": [
+          "four",
+          "one"
+        ]
+      },
+      "pinned": [],
+      "splits": [],
+      "selected": "anchor"
+    }
   ]
 }

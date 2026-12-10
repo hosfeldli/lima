@@ -316,9 +316,11 @@ enum CrashFrames {
             guard let index = frame["imageIndex"] as? Int, images.indices.contains(index),
                   let offset = (frame["imageOffset"] as? NSNumber)?.uint64Value else { return nil }
             let image = images[index]
-            let name = ((image["name"] as? String) ?? (image["path"] as? String).map { ($0 as NSString).lastPathComponent } ?? "?")
-                .replacingOccurrences(of: " ", with: "_")
-            let uuid = (image["uuid"] as? String)?.uppercased() ?? "?"
+            // Only the characters the symbolicator reads, whatever the report holds.
+            let raw = (image["name"] as? String) ?? (image["path"] as? String).map { ($0 as NSString).lastPathComponent } ?? "?"
+            let name = String(raw.prefix(120).map { $0.isASCII && ($0.isLetter || $0.isNumber || "._-".contains($0)) ? $0 : "_" })
+            let uuid = String(((image["uuid"] as? String) ?? "?").uppercased().prefix(36).filter { $0.isHexDigit || $0 == "-" })
+            guard !name.isEmpty, !uuid.isEmpty else { return nil }
             return "\(name)+0x\(String(offset, radix: 16)) (\(uuid))"
         }
     }

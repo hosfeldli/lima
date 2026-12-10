@@ -1,11 +1,71 @@
 {
   "schema": 1,
   "name": "Group two tabs, Clear All, then Undo",
-  "tabs": ["home", "docs", "mail", "news"],
+  "tabs": [
+    "home",
+    "docs",
+    "mail",
+    "news"
+  ],
   "selected": "home",
   "steps": [
-    { "action": "group", "tabs": ["docs", "mail"], "name": "Work" },
-    { "action": "clearAll" },
-    { "action": "undo" }
+    {
+      "action": "group",
+      "tabs": [
+        "docs",
+        "mail"
+      ],
+      "name": "Work"
+    },
+    {
+      "action": "clearAll"
+    },
+    {
+      "action": "undo"
+    }
+  ],
+  "expect": [
+    {
+      "temporary": [
+        "home",
+        "news"
+      ],
+      "groups": {
+        "Work": [
+          "docs",
+          "mail"
+        ]
+      },
+      "folders": {},
+      "pinned": [],
+      "splits": [],
+      "selected": "home"
+    },
+    {
+      "temporary": [
+        "home"
+      ],
+      "groups": {},
+      "folders": {},
+      "pinned": [],
+      "splits": [],
+      "selected": "home"
+    },
+    {
+      "temporary": [
+        "home",
+        "news"
+      ],
+      "groups": {
+        "Work": [
+          "docs",
+          "mail"
+        ]
+      },
+      "folders": {},
+      "pinned": [],
+      "splits": [],
+      "selected": "home"
+    }
   ]
 }

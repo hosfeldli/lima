@@ -1,0 +1,112 @@
+name: Upstream canary
+
+# Nightly: builds Lima against Zen's newest release and, when Zen has one,
+# its newest prerelease (Zen built on the next Firefox, beta), without
+# committing anything. Each build runs the checks that depend on Zen and
+# Gecko (zen_adapter.py, browser_parity.py and source_smoke.py), so a
+# change upstream shows up here days before the Zen bump releases it. A
+# failure opens (or updates) an issue for that Zen tag.
+on:
+  schedule:
+    - cron: "23 7 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: upstream-canary
+  cancel-in-progress: true
+
+jobs:
+  tags:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      tags: ${{ steps.find.outputs.tags }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Zen's newest release and prerelease
+        id: find
+        run: |
+          set -euo pipefail
+          pinned="$(python3 -c 'import json; print(json.load(open("browser/lima.lock.json"))["zen"]["tag"])')"
+          releases="$(gh release list -R zen-browser/desktop --limit 30 --exclude-drafts --json tagName,isPrerelease,publishedAt)"
+          tags="$(python3 - "$pinned" "$releases" <<'PY'
+          import json, re, sys
+          pinned, releases = sys.argv[1], json.loads(sys.argv[2])
+          ordered = sorted(releases, key=lambda item: item["publishedAt"], reverse=True)
+          picks = []
+          for prerelease in (False, True):
+              found = next((item["tagName"] for item in ordered if item["isPrerelease"] == prerelease), None)
+              if found and re.fullmatch(r"[0-9A-Za-z._-]+", found) and found not in picks:
+                  picks.append(found)
+          # The pinned release is what CI already tests.
+          print(json.dumps([tag for tag in picks if tag != pinned] or [pinned]))
+          PY
+          )"
+          echo "Testing Zen: $tags (pinned: $pinned)"
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+
+  canary:
+    needs: tags
+    runs-on: macos-15
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        zen: ${{ fromJSON(needs.tags.outputs.tags) }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ZEN_TAG: ${{ matrix.zen }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Pin Zen locally (verified, never committed)
+        run: |
+          [[ "$ZEN_TAG" =~ ^[0-9A-Za-z._-]+$ ]]
+          if [[ "$ZEN_TAG" != "$(python3 -c 'import json; print(json.load(open("browser/lima.lock.json"))["zen"]["tag"])')" ]]; then
+            browser/scripts/bump-zen.sh --canary "$ZEN_TAG"
+          fi
+      - name: Repack Lima against it
+        run: browser/scripts/repack.sh
+      - name: Zen-dependent checks
+        run: |
+          # Every check runs, so one night shows every failure.
+          failed=()
+          python3 browser/scripts/source_smoke.py build/Lima.app || failed+=(source_smoke)
+          for test in zen_adapter browser_parity; do
+            python3 "browser/tests/$test.py" build/Lima.app || failed+=("$test")
+          done
+          if (( ${#failed[@]} )); then echo "::error::Zen $ZEN_TAG broke: ${failed[*]}"; exit 1; fi
+
+  report:
+    needs: [tags, canary]
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPOSITORY: ${{ github.repository }}
+      TAGS: ${{ needs.tags.outputs.tags }}
+    steps:
+      - name: Open or update an issue
+        run: |
+          title="Upstream canary failed"
+          body="The [nightly canary]($GITHUB_SERVER_URL/$REPOSITORY/actions/runs/$GITHUB_RUN_ID) found Lima breaking against Zen $TAGS (zen_adapter, browser_parity or source_smoke). Fix it before the Zen bump releases that version."
+          existing="$(gh issue list -R "$REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')"
+          if [[ -n "$existing" ]]; then
+            gh issue comment "$existing" -R "$REPOSITORY" --body "$body"
+          else
+            gh issue create -R "$REPOSITORY" --title "$title" --body "$body"
+          fi

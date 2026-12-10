@@ -38,6 +38,7 @@ const pause = ms => new Promise(r => setTimeout(r, ms));
   const { compareSnapshots, expectedStates, urlFor } = ChromeUtils.importESModule("resource://lima/ui/action-replay.sys.mjs");
   const { LimaTabCleanup } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
   const { LimaZen } = ChromeUtils.importESModule("resource://lima/LimaZenAdapter.sys.mjs");
+  const { tabURL } = ChromeUtils.importESModule("resource://lima/LimaTabs.sys.mjs");
   const win = Services.wm.getMostRecentWindow("navigator:browser");
   await wait(() => win.document.querySelector(".lima-tabs-bar-clear"));
   await win.gZenWorkspaces.promiseInitialized;
@@ -68,7 +69,9 @@ const pause = ms => new Promise(r => setTimeout(r, ms));
       case "moveToFolder": {
         const tab = tabs[step.tab];
         if (!tab.pinned) win.gBrowser.pinTab(tab);
-        win.gBrowser.moveTabToGroup(tab, folderNamed(step.folder));
+        const folder = folderNamed(step.folder);
+        if (win.gBrowser.moveTabToGroup) win.gBrowser.moveTabToGroup(tab, folder);
+        else folder.addTabs([tab]);
         break;
       }
       case "pin": win.gBrowser.pinTab(tabs[step.tab]); break;
@@ -79,16 +82,10 @@ const pause = ms => new Promise(r => setTimeout(r, ms));
         const result = await LimaTabCleanup.undo(win, cleared.id);
         // Undo opens new tabs for the cleared ones: follow them by address.
         await pause(600);
-        for (const tab of win.gBrowser.tabs) {
-          const name = Object.keys(tabs).find(key => urlFor(key) === (tab.linkedBrowser.currentURI?.spec || tab.getAttribute("label")));
-          if (name && (tabs[name].closing || !tabs[name].isConnected)) tabs[name] = tab;
-        }
         for (const [name, tab] of Object.entries(tabs)) {
-          if (!tab.isConnected || tab.closing) {
-            const found = [...win.gBrowser.tabs].find(other => !other.closing && LimaZen.inActiveSpace(win, other) &&
-              (other.linkedBrowser.currentURI?.spec === urlFor(name) || other._lazyTabURL === urlFor(name) || other.getAttribute("image") === name));
-            if (found) tabs[name] = found;
-          }
+          if (tab.isConnected && !tab.closing) continue;
+          const found = [...win.gBrowser.tabs].find(other => !other.closing && LimaZen.inActiveSpace(win, other) && tabURL(other) === urlFor(name));
+          if (found) tabs[name] = found;
         }
         results.push({ undoRestored: result?.restored ?? null });
         break;
@@ -120,6 +117,7 @@ def main(app, record=False):
                 result = run_script(lima.send, "chrome", REPLAY, [recording])
                 if "error" in result:
                     problems.append(f"{path.name}: {result['error']}")
+                    print(problems[-1])
                     continue
                 steps = [item for item in result["results"] if "step" in item]
                 for item in steps:
@@ -135,7 +133,10 @@ def main(app, record=False):
                 if record and not any(item["differences"] for item in steps):
                     recording["expect"] = [item["actual"] for item in steps]
                     path.write_text(json.dumps(recording, indent=2) + "\n")
-            lima.quit()
+            try:
+                lima.quit()
+            except Exception as error:  # noqa: BLE001 — shut_down below stops it either way
+                print(f"(quit: {error})")
         finally:
             try:
                 lima.shut_down()

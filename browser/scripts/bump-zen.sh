@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # Move Lima to a new Zen release, updating every pinned field together.
 #
-#   bump-zen.sh [--check] [TAG]
+#   bump-zen.sh [--check | --canary] [TAG]
 #
 # With no TAG, uses Zen's latest published (non-prerelease) release. The new
 # DMG must be signed by Zen's pinned Developer ID team and notarized before
 # anything is written. --check only prints the latest tag and exits 10 when
-# it differs from the pin (for the scheduled workflow).
+# it differs from the pin (for the scheduled workflow). --canary (the nightly
+# upstream canary, .github/workflows/upstream-canary.yml) also takes a
+# prerelease (a Zen built on Firefox beta) and a Firefox version Mozilla
+# hasn't published a source checksum for; it's never committed.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -16,8 +19,9 @@ UPSTREAM=zen-browser/desktop
 json() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(eval('d'+sys.argv[2]))" "$1" "$2"; }
 fail() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
-check=0
+check=0 canary=0
 [[ "${1:-}" == --check ]] && { check=1; shift; }
+[[ "${1:-}" == --canary ]] && { canary=1; shift; }
 current="$(json "$LOCK" "['zen']['tag']")"
 team="$(json "$LOCK" "['zen']['signingTeam']")"
 asset="$(json "$LOCK" "['zen']['macosDmg']['asset']")"
@@ -29,7 +33,7 @@ if (( check )); then
   [[ "$tag" == "$current" ]] && exit 0 || exit 10
 fi
 [[ "$tag" != "$current" ]] || { echo "Already on Zen $tag"; exit 0; }
-[[ "$(gh release view "$tag" -R "$UPSTREAM" --json isPrerelease,isDraft --jq '.isPrerelease or .isDraft')" == false ]] \
+(( canary )) || [[ "$(gh release view "$tag" -R "$UPSTREAM" --json isPrerelease,isDraft --jq '.isPrerelease or .isDraft')" == false ]] \
   || fail "Zen $tag is a prerelease"
 
 commit="$(gh api "repos/$UPSTREAM/commits/$tag" --jq .sha)"
@@ -49,7 +53,11 @@ gecko="$(awk -F= '$1 == "Milestone" {print $2}' "$mount/Zen.app/Contents/Resourc
 [[ -n "$gecko" ]] || fail "could not read the Gecko milestone"
 old_gecko="$(json "$LOCK" "['zen']['firefoxVersion']")"
 source_digest="$(curl -fsSL --proto '=https' "https://archive.mozilla.org/pub/firefox/releases/$gecko/SHA512SUMS" |
-  awk -v path="source/firefox-$gecko.source.tar.xz" '$2 == path {print $1}')"
+  awk -v path="source/firefox-$gecko.source.tar.xz" '$2 == path {print $1}' || true)"
+if (( canary )) && ! [[ "$source_digest" =~ ^[0-9a-f]{128}$ ]]; then
+  source_digest="$(printf '0%.0s' {1..128})"
+  echo "canary: no source checksum for Firefox $gecko (a beta); the repack doesn't need one" >&2
+fi
 [[ "$source_digest" =~ ^[0-9a-f]{128}$ ]] || fail "Mozilla does not list a source checksum for Firefox $gecko"
 
 python3 - "$LOCK" "$tag" "$commit" "$gecko" "$digest" "$source_digest" <<'PY'
