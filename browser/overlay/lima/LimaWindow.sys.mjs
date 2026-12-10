@@ -49,6 +49,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaTraces: "resource://lima/LimaTraces.sys.mjs",
   LimaPolish: "resource://lima/LimaPolish.sys.mjs",
   LimaIconMotion: "resource://lima/LimaIconMotion.sys.mjs",
+  LimaAppMenu: "resource://lima/LimaAppMenu.sys.mjs",
   LimaFind: "resource://lima/LimaFind.sys.mjs",
   LimaPageParts: "resource://lima/LimaPageParts.sys.mjs",
   LimaTabHandoff: "resource://lima/LimaTabHandoff.sys.mjs",
@@ -128,7 +129,9 @@ export const LimaWindow = {
       // Round 8: pop out or watch part of a page, and send tabs to your Macs.
       ["page parts", () => lazy.LimaPageParts.install(win)], ["tab handoff", () => lazy.LimaTabHandoff.start()],
       // Remember what you read (off until you turn it on).
-      ["remember what you read", () => lazy.LimaRecall.install(win)]]) {
+      ["remember what you read", () => lazy.LimaRecall.install(win)],
+      // Round 8: the Lima Menu in place of the top-right ⋯ (LimaAppMenu).
+      ["lima menu", () => lazy.LimaAppMenu.install(win)]]) {
       guard(name, install);
     }
     // Tab size (Settings → General → Tabs): row height, with the label scaled to match.
