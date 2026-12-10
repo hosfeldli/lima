@@ -226,6 +226,16 @@ export const LimaAdBlock = {
     return { applies: true, host, off: !!counted?.off, count: counted?.count ?? 0, countText: counted?.text ?? "0" };
   },
 
+  /** uBO's own popup for the current tab, as if you'd clicked its button:
+   * its switch for this site lives there (the site panel's uBlock Origin…). */
+  async openPopup(win) {
+    const extension = WebExtensionPolicy.getByID(UBO_ID)?.extension;
+    if (!extension) throw new Error("uBlock Origin is off.");
+    const action = lazy.ExtensionParent.apiManager.global.browserActionFor?.(extension);
+    if (action?.triggerAction) return void action.triggerAction(win);
+    win.document.getElementById(WIDGET)?.querySelector(".unified-extensions-item-action-button")?.click();
+  },
+
   /** ⌘K: uBlock Origin's own dashboard. */
   commands() {
     return [

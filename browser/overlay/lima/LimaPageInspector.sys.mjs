@@ -59,7 +59,6 @@ const HTML = "http://www.w3.org/1999/xhtml";
 const ACTOR = "LimaInspect";
 const SHEET = "resource://lima/inspector.css";
 const PANEL_CLASS = "lima-inspector";
-const SITE_PANEL = "zen-unified-site-data-panel";
 const ICON = name => `resource://lima-ui/icons/${name}.svg`;
 const OPEN_MS = 140;
 const reduced = win => win.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1143,22 +1142,6 @@ function relabel(doc) {
   }
 }
 
-/** The site panel's Inspect Page… beside Check Connection. */
-function sitePanelLink(win) {
-  const doc = win.document;
-  const links = doc.querySelector(`#${SITE_PANEL} .lima-site-security-links`) ?? doc.getElementById("lima-site-overview");
-  if (!links || links.querySelector("#lima-site-inspect")) return;
-  const button = doc.createXULElement("toolbarbutton");
-  button.id = "lima-site-inspect";
-  button.className = "lima-site-overview-link";
-  button.setAttribute("label", "Inspect Page…");
-  button.addEventListener("command", () => {
-    doc.getElementById(SITE_PANEL)?.hidePopup?.();
-    LimaPageInspector.open(win).catch(error => log(`open: ${error}`));
-  });
-  links.append(button);
-}
-
 export const LimaPageInspector = {
   SECTIONS,
   lastSaved: null,
@@ -1195,7 +1178,6 @@ export const LimaPageInspector = {
     win.addEventListener("unload", () => panels.get(win)?.close({ focus: false }), { once: true });
     win.document.l10n?.ready?.then(() => { if (!win.closed) relabel(win.document); }).catch(() => {});
     win.addEventListener("popupshowing", event => {
-      if (event.target.id === SITE_PANEL) { try { sitePanelLink(win); } catch (error) { log(`site panel: ${error}`); } }
       if (event.target.id === "contentAreaContextMenu" || event.target.id === "menu_ToolsPopup") relabel(win.document);
     });
   },

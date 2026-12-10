@@ -4,7 +4,7 @@ import test from "node:test";
 
 const overlay = new URL("../overlay/lima/", import.meta.url);
 const read = name => readFileSync(new URL(name, overlay), "utf8");
-const SHEETS = ["lima.css", "sidebar-cleanup.css", "sidebar-organize.css", "sidebar-layouts.css", "sidebar-appearance.css", "mini.css", "polish.css", "app-menu.css"];
+const SHEETS = ["lima.css", "sidebar-cleanup.css", "sidebar-organize.css", "sidebar-layouts.css", "sidebar-appearance.css", "mini.css", "polish.css", "app-menu.css", "site-panel.css"];
 
 // Colours that aren't Lima's chrome: the vinyl in the music player, the
 // Spotify mark, mask stops, folder colours (each a light and dark pair), and

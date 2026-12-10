@@ -20,7 +20,7 @@
  * Clearing History clears it too. While every switch is off, nothing
  * listens to pages: the actor isn't even registered. */
 
-import { RECALL_PREFS as P, READ_SECONDS, RETENTION_CHOICES, agoText, pageFeatures, parseList, siteOf } from "resource://lima/ui/recall.sys.mjs";
+import { RECALL_PREFS as P, READ_SECONDS, RETENTION_CHOICES, agoText, onSite, pageFeatures, parseList, siteOf } from "resource://lima/ui/recall.sys.mjs";
 import { parseTimeFilter } from "resource://lima/ui/search-ranking.sys.mjs";
 
 const lazy = {};
@@ -265,6 +265,19 @@ export const LimaRecall = {
       log(`${name}: ${error}`);
     }
     return null;
+  },
+
+  /** Whether `site` is one you told Lima never to remember. */
+  siteExcluded(site) {
+    const clean = siteOf(site);
+    return !!clean && excludedSites().some(item => onSite(clean, item));
+  },
+
+  /** The site panel's switch turned back on: Lima may remember `site` again. */
+  includeSite(site) {
+    const clean = siteOf(site);
+    if (!clean) return;
+    Services.prefs.setStringPref(P.excludedSites, excludedSites().filter(item => !onSite(clean, item)).join(","));
   },
 
   excludeSite(site) {

@@ -243,12 +243,15 @@ run(async () => {
   await wait(600);
   out.restoredCamera = SitePermissions.getForPrincipal(principal, "camera").state === SitePermissions.BLOCK;
   out.restoredCount = await LimaSiteSettings.changedCount(tab);
-  // The site panel's ⋯ menu offers it.
-  const menu = document.getElementById("zenSiteDataActions");
-  menu.dispatchEvent(new Event("popupshowing", { bubbles: true }));
-  await until(() => document.getElementById("lima-site-reset")?.getAttribute("label")?.includes("("), 3000);
-  out.menuLabel = document.getElementById("lima-site-reset")?.getAttribute("label");
-  out.menuNextTo = document.getElementById("lima-site-reset")?.nextElementSibling?.id;
+  // The site panel offers it, with the site's other data and settings.
+  gBrowser.selectedTab = tab;
+  await wait(300);
+  const { LimaSitePanel } = ChromeUtils.importESModule("resource://lima/LimaSitePanel.sys.mjs");
+  await LimaSitePanel.open(window);
+  await until(() => document.getElementById("lima-site-reset")?.textContent?.includes("("), 3000);
+  out.menuLabel = document.getElementById("lima-site-reset")?.textContent;
+  out.menuNextTo = document.getElementById("lima-site-reset")?.parentElement?.id;
+  await LimaSitePanel.close(window);
   return out;
 });
 """
@@ -329,7 +332,7 @@ def main(app, shots=None):
             reset = run_script(send, "chrome", RESET, [origin])
             if not (reset.get("before") == 3 and reset.get("count") == 3 and reset.get("camera") and reset.get("zoom") == 100
                     and reset.get("after") == 0 and reset.get("restoredCamera") and reset.get("restoredCount") == 3
-                    and reset.get("menuLabel") == "Reset Site Settings (3)" and reset.get("menuNextTo") == "context_zenOpenSiteSettings"):
+                    and reset.get("menuLabel") == "Reset Site Settings (3)" and reset.get("menuNextTo") == "lima-site-data"):
                 problems.append(f"reset site settings: {reset}")
 
             print(json.dumps({"shortcuts": shortcuts, "split": split, "scrolls": scrolls, "preview": preview, "glance": glance, "reset": reset}, indent=1))

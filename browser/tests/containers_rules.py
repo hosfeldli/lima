@@ -323,11 +323,14 @@ run(async () => {
   await wait(800);
   // The site panel's container line, for a Work page.
   gBrowser.selectedTab = page;
-  const zenPanel = document.getElementById("zen-unified-site-data-panel");
-  LimaContainerRules.paintPanel(window);
+  const { LimaSitePanel } = ChromeUtils.importESModule("resource://lima/LimaSitePanel.sys.mjs");
+  const sitePanel = await LimaSitePanel.open(window);
   const section = document.getElementById("lima-site-container");
-  out.sitePanel = { found: !!zenPanel, text: section?.textContent?.replace(/\s+/g, " ").trim() ?? null,
+  const chip = document.getElementById("lima-site-chip");
+  out.sitePanel = { found: !!sitePanel, chip: chip?.textContent?.replace(/\s+/g, " ").trim() ?? null,
+    text: section && !section.hidden ? section.textContent.replace(/\s+/g, " ").trim() : null,
     options: [...section?.querySelectorAll("select.lima-container-rule option") ?? []].map(option => option.textContent) };
+  await LimaSitePanel.close(window);
   // ⌃1: a new tab in the sidebar's first container (Work).
   const count = live().length;
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "1", code: "Digit1", ctrlKey: true, bubbles: true }));
@@ -671,7 +674,7 @@ def main(app):
             check(stay, problems, stay["mini"] == work, "I4: Mini Lima from a Work tab should stay in Work")
             check(stay, problems, stay["glance"] == work, "I4: Glance from a Work tab should stay in Work")
             site = stay["sitePanel"]
-            check(stay, problems, site["text"] and "Work · alice@corp" in site["text"] and "Always open" in site["text"] and "Clear" in site["text"]
+            check(stay, problems, site["text"] and site.get("chip") == "Work · alice@corp" and "Always open" in site["text"] and "Clear" in site["text"]
                   and "Vault" in site["options"], "I5/I1/I7: the site panel should show the chip, the rule choice (vault included) and Clear")
             check(stay, problems, stay["ctrl1"]["opened"] == 1 and stay["ctrl1"]["ctx"] == work, "I12: ⌃1 should open a tab in the first container")
             check(stay, problems, stay["command"] and stay["command"]["title"] == "New Tab in Work" and stay["command"]["shortcut"] == "⌃1"

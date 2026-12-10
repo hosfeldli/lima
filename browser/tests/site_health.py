@@ -105,15 +105,12 @@ TRY = COMMON + r"""
   out.toast = toast();
   out.title = browser.contentTitle;
   // The site panel's line.
-  const panel = win.document.getElementById("zen-unified-site-data-panel");
-  if (panel) {
-    const shown = new Promise(r => panel.addEventListener("popupshown", r, { once: true }));
-    win.gZenSiteDataPanel?.showPanel?.() ?? panel.openPopup(win.document.getElementById("identity-box") ?? win.document.documentElement);
-    await Promise.race([shown, new Promise(r => setTimeout(r, 2000))]);
+  const { LimaSitePanel } = ChromeUtils.importESModule("resource://lima/LimaSitePanel.sys.mjs");
+  if (await LimaSitePanel.open(win)) {
     await new Promise(r => setTimeout(r, 300));
     const line = win.document.getElementById("lima-site-fix");
     out.panel = line && !line.hidden ? line.textContent : null;
-    panel.hidePopup?.();
+    await LimaSitePanel.close(win);
   }
   out.command = (await LimaSiteHealth.commands()[1].available({ win })) === true;
   out.restored = await LimaSiteHealth.restore(browser.currentURI.host, browser);

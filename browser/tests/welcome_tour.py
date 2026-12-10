@@ -256,8 +256,8 @@ run(async () => {
   // The site panel offers it as "Translate from French".
   const button = document.getElementById("zen-site-data-icon-button");
   button?.click();
-  out.link = await until(() => { const link = document.getElementById("lima-site-translate"); return link && !link.hidden && link.getAttribute("label"); }, 4000);
-  document.getElementById("zen-unified-site-data-panel")?.hidePopup?.();
+  out.link = await until(() => { const link = document.getElementById("lima-site-translate"); return link && !link.hidden && link.textContent; }, 4000);
+  document.getElementById("lima-site-panel")?.hidePopup?.();
   gBrowser.removeTab(tab);
   return out;
 });

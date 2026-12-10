@@ -83,14 +83,12 @@ const reload = async tab => {
   out.otherAfterAll = (await read(b + "/page")).data;
   // The site panel's Reset Fingerprint Noise, on the second site only.
   const tab = (await read(b + "/page", 0, true)).tab;
-  const panel = win.document.getElementById("zen-unified-site-data-panel");
-  const shown = new Promise(r => panel.addEventListener("popupshown", r, { once: true }));
-  win.gZenSiteDataPanel?.showPanel?.() ?? panel.openPopup(win.document.getElementById("identity-box") ?? win.document.documentElement);
-  await Promise.race([shown, new Promise(r => setTimeout(r, 2000))]);
+  const { LimaSitePanel } = ChromeUtils.importESModule("resource://lima/LimaSitePanel.sys.mjs");
+  await LimaSitePanel.open(win);
   await new Promise(r => setTimeout(r, 300));
   const button = win.document.getElementById("lima-site-fingerprint-reset");
   out.panelButton = !!button && !button.hidden;
-  button?.doCommand();
+  button?.click();
   await new Promise(r => setTimeout(r, 400));
   await wait(() => tab.linkedBrowser.contentTitle?.startsWith("fp:") && !tab.linkedBrowser.webProgress.isLoadingDocument);
   out.toast = win.document.getElementById("lima-action-notice")?.textContent ?? "";

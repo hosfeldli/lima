@@ -9,7 +9,8 @@ that), Total Cookie Protection stays. A loopback server stands in for a news
 site and real ad and tracker hosts (network.dns.localDomains):
 - the ad script and tracker never reach the server, the empty ad slot is
   hidden, and Lima reads uBO's count for Report Issue;
-- Lima's site panel has no ad blocking line of its own;
+- Lima's site panel shows uBO's count and leads to uBO's own popup for the
+  site switch, with no ad blocking switch of its own;
 - Settings' switch turns uBO off and on, and opens its dashboard;
 - a profile from Lima 6.3 (Lima's admin settings, an allow list, the button
   tucked away) is handed back once: the allowed site stays allowed, now in
@@ -92,16 +93,20 @@ run(async () => {
 COUNT = COMMON + """
 run(async () => {
   await waitFor(() => LimaAdBlock.siteState(window, gBrowser.selectedBrowser).count > 0, "uBO never counted the page's ads", 60);
-  const panel = document.getElementById("zen-unified-site-data-panel");
-  const shown = new Promise(resolve => panel.addEventListener("popupshown", resolve, { once: true }));
+  const shown = new Promise(resolve => window.addEventListener("LimaSitePanelShown", resolve, { once: true, capture: true }));
   document.getElementById("zen-site-data-icon-button").click();
   await shown;
   await sleep(400);
-  const line = document.getElementById("lima-site-adblock");
+  const panel = document.getElementById("lima-site-panel");
+  // The site panel shows uBO's own count and leads to uBO's own popup for
+  // the site switch: Lima keeps no switch or allow list of its own.
+  const row = document.getElementById("lima-site-ads");
+  const line = { old: !!document.getElementById("lima-site-adblock"), text: row?.textContent ?? null,
+    limaSwitch: !!row?.querySelector("moz-toggle"), opens: row?.querySelector("#lima-site-ads-open")?.textContent ?? null };
   const hidden = new Promise(resolve => panel.addEventListener("popuphidden", resolve, { once: true }));
   panel.hidePopup();
   await hidden;
-  return { count: LimaAdBlock.siteState(window, gBrowser.selectedBrowser).count, limaLine: !!line };
+  return { count: LimaAdBlock.siteState(window, gBrowser.selectedBrowser).count, limaLine: line.old || line.limaSwitch, line };
 });
 """
 
@@ -195,8 +200,10 @@ def main(app):
                 if ads or not state["slotHidden"]:
                     raise RuntimeError(f"Ads got through: requested {ads}, slots hidden {state['slots']}")
                 counted = run_script(send, "chrome", COUNT)
-                if "error" in counted or counted["count"] < 1 or counted["limaLine"]:
-                    raise RuntimeError(f"uBO's count, and no Lima line in the site panel: {counted}")
+                line = counted.get("line") or {}
+                if ("error" in counted or counted["count"] < 1 or counted["limaLine"] or f"Blocked {counted['count']}" not in (line.get("text") or "")
+                        or line.get("opens") != "uBlock Origin…"):
+                    raise RuntimeError(f"uBO's count in the site panel, leading to uBO's own switch, and no Lima switch: {counted}")
 
                 # Settings: the switch and uBO's own dashboard.
                 send("Marionette:SetContext", {"value": "content"})

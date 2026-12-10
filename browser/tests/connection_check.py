@@ -127,7 +127,7 @@ MAIN = COMMON + r"""
   out.excluded = Services.prefs.getStringPref("network.trr.excluded-domains", "");
   out.siteFix = LimaSiteHealth.fixFor("intranet.lima.test");
   out.loadedAfter = !!(await wait(() => tab.linkedBrowser.contentTitle === "secure test", 15000));
-  win.document.getElementById("zen-unified-site-data-panel")?.hidePopup?.();
+  await ChromeUtils.importESModule("resource://lima/LimaSitePanel.sys.mjs").LimaSitePanel.close(win);
   const after = await LimaConnectionCheck.check(tab.linkedBrowser);
   out.after = texts(after);
   undo();
