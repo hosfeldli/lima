@@ -288,7 +288,7 @@ actor HandoffService {
             "enabled": .bool(try await enabled()),
             "running": .bool(transport != nil),
             "me": .object(["id": .string(me.id), "name": .string(name)]),
-            "nearby": .array(nearby.sorted { $0.value.name < $1.value.name }.map { id, peer in
+            "nearby": .array(nearby.filter { $0.value.signingKey != nil }.sorted { $0.value.name < $1.value.name }.map { id, peer in
                 .object(["id": .string(id), "name": .string(peer.name), "paired": .bool(pairedIds.contains(id))]) }),
             "paired": .array(paired.map { .object(["id": .string($0.id), "name": .string($0.name), "pairedAt": .number($0.pairedAt),
                                                    "nearby": .bool(nearby[$0.id] != nil)]) }),
