@@ -125,6 +125,7 @@ ui-test: browser
 	python3 -m unittest services/symbolicate/test_symbolicate.py browser/scripts/release/test_release_tools.py
 	python3 browser/tests/downloads_visual.py build/Lima.app
 	python3 browser/tests/polish_details.py build/Lima.app
+	python3 browser/tests/toolbar_tint.py build/Lima.app
 	python3 browser/tests/notes_blocks.py build/Lima.app
 	python3 browser/tests/find_pill.py build/Lima.app
 	python3 browser/tests/file_isolation.py build/Lima.app

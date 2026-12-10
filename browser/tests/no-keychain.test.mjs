@@ -23,11 +23,16 @@ function files(folder, extensions, skip = []) {
   return out;
 }
 
-const KEYCHAIN = /\bSecItem[A-Za-z]*\b|\bSecKeychain[A-Za-z]*\b|\bkSecClass[A-Za-z]*\b|\bkSecAttrService\b|\bkSecAttrAccessGroup\b|\bkSecMatch[A-Za-z]*\b|(find|add|delete)-(generic|internet)-password|\/usr\/bin\/security\b|\bSecTrustSettings[A-Za-z]*\b/;
-/** The one-time move out of the Keychain, and release signing at build time. */
+const KEYCHAIN = /\bSecItem[A-Za-z]*\b|\bSecKeychain[A-Za-z]*\b|\bkSecClass[A-Za-z]*\b|\bkSecAttrService\b|\bkSecAttrAccessGroup\b|\bkSecUseDataProtectionKeychain\b|\bkSecMatch[A-Za-z]*\b|(find|add|delete)-(generic|internet)-password|\/usr\/bin\/security\b|\bSecTrustSettings[A-Za-z]*\b/;
+/**
+ * The one-time move out of the Keychain, the store's and secrets' keys in
+ * the silent Data Protection keychain (L-2; checked on its own below), and
+ * release signing at build time.
+ */
 const ALLOWED = [
   "native/Sources/LimaStorage/KeychainMigration.swift",
   "native/Sources/LimaStorage/KeyProvider.swift",
+  "native/Sources/LimaStorage/DataProtectionKeychain.swift",
   "native/Tests/",
   "browser/scripts/release/",
   "browser/scripts/lima_codesign.py",
@@ -52,6 +57,27 @@ test("no Lima code calls the Keychain outside the one-time move", () => {
     });
   }
   assert.deepEqual(found, [], "Keychain use outside the one-time move");
+});
+
+test("the one keychain Lima uses never prompts and holds only its keys", () => {
+  const code = read("native/Sources/LimaStorage/DataProtectionKeychain.swift").split("\n").map(stripComment).join("\n");
+  for (const required of ["kSecUseDataProtectionKeychain as String: true", "kSecAttrAccessGroup as String: accessGroup",
+    "kSecAttrSynchronizable as String: false", "kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly",
+    "context.interactionNotAllowed = true"]) {
+    assert.ok(code.includes(required), `DataProtectionKeychain.swift: ${required}`);
+  }
+  assert.doesNotMatch(code, /SecItemUpdate|SecItemDelete|SecAccessControl|kSecClassInternetPassword|kSecUseAuthenticationUI/);
+  // KeyProvider.swift's Keychain calls stay inside the legacy key's one-time move.
+  const provider = read("native/Sources/LimaStorage/KeyProvider.swift");
+  const legacy = provider.indexOf("extension KeychainKeyProvider {");
+  assert.ok(legacy > 0);
+  const outside = provider.slice(0, legacy) + provider.slice(provider.indexOf("\n}\n", legacy));
+  assert.doesNotMatch(outside.split("\n").map(stripComment).join("\n"), KEYCHAIN);
+  // Only the helper app's key-store command uses it, and only for its parent.
+  const users = files("native/Sources", [".swift"]).filter(path => !path.endsWith("DataProtectionKeychain.swift")
+    && /DataProtectionKeychain[.(]/.test(read(path).split("\n").map(stripComment).join("\n")));
+  assert.deepEqual(users, ["native/Sources/LimaRuntime/KeyStoreHelper.swift"]);
+  assert.match(read("native/Sources/LimaRuntime/KeyStoreHelper.swift"), /parentTrusted: CodeTrust\.parentIsLimaHost\(\)/);
 });
 
 test("Firefox's Keychain paths are off or replaced", () => {

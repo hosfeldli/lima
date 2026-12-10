@@ -14,12 +14,15 @@ public enum KeyProviderError: Error, CustomStringConvertible {
     case keychain(OSStatus)
     case corruptKey
     case recovery(String)
+    /// The key moved to Lima's keychain item and this build can't open it.
+    case inKeychain(String)
 
     public var description: String {
         switch self {
         case .keychain(let status): "keychain error \(status): \(SecCopyErrorMessageString(status, nil) as String? ?? "unknown")"
         case .corruptKey: "stored key has the wrong length"
         case .recovery(let message): "recovery: \(message)"
+        case .inKeychain(let reason): "the key is kept in Lima's keychain item, and \(reason). Open Lima from Applications (a signed release) to use this data."
         }
     }
 }

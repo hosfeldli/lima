@@ -131,7 +131,7 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
 
   function live() {
     const current = state();
-    // Paused on battery or in Low Power Mode (LimaPower).
+    // Runs on battery too; only Low Power Mode stops listening (LimaPower).
     return current.playing && music.dataset.personality === "full" && !reducedMotion.matches && !doc.hidden
       && !music.hidden && sidebarShown() && !!button()?.checkVisibility?.();
   }

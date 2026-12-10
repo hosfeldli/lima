@@ -4,10 +4,12 @@
  * structured data, or its Ingredients and Method sections, read on this Mac
  * (ui/recipe-detect.sys.mjs); nothing is sent to an AI provider.
  *
- * A recognized recipe announces itself with a small "Recipe" chip in the
- * address field that pulses once in lime. It offers Save to Notebook,
- * Cooking View and Print. It never pops over the page, and a site gets it at
- * most once a day. */
+ * A recognized recipe announces itself in a card at the bottom of the
+ * sidebar (Save to Notebook, Print), at most once a day for a site and never
+ * over the page. When the card goes (it expires after 12 seconds, or you
+ * dismiss or use it), a small "Recipe" button waits in the address field,
+ * pulsing once in lime, with the same choices. Saving opens the recipe;
+ * Cook along is a button there, never started for you. */
 
 import { announceOnce, recipeMarkdown } from "resource://lima/ui/recipe.sys.mjs";
 
@@ -23,6 +25,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
 const CHIP = "lima-recipe-chip";
 const MENU = "lima-recipe-menu";
 const ANNOUNCED_PREF = "lima.recipes.announced";
+/** How long the sidebar card stays before the button takes over. */
+export const NOTICE_MS = 12000;
 
 /** The recipe on `browser`'s page, or null. */
 export async function pageRecipe(browser) {
@@ -86,9 +90,47 @@ function openMenu(win) {
   };
   popup.replaceChildren(
     item("Save to Notebook", () => report(LimaRecipes.importFrom(win, browser)), "S"),
-    item("Cooking View", () => report(LimaRecipes.importFrom(win, browser, { cook: true })), "C"),
     item("Print…", async () => win.PrintUtils.startPrintWindow(browser.browsingContext), "P"));
   popup.openPopup(doc.getElementById(CHIP), "bottomright topright", 0, 4, false, false);
+}
+
+/** The card at the bottom of the sidebar for the recipe on `browser`; when
+ * it goes, the address field's button takes over. */
+function showNotice(win, browser) {
+  const url = browser.limaRecipeNotice;
+  browser.limaRecipeNotice = null;
+  const handOver = () => {
+    if (browser.currentURI?.spec !== url) return;
+    browser.limaRecipeChip = url;
+    browser.limaRecipePulsed = false;
+    if (browser === win.gBrowser.selectedBrowser) paintChip(win);
+  };
+  const report = async promise => {
+    const result = await promise;
+    if (result?.error) lazy.showToast(win, { title: result.error, tone: "bad" });
+  };
+  let toast = null;
+  try {
+    toast = lazy.showToast(win, {
+      title: "This page is a recipe",
+      detail: hostOf(url),
+      actions: [
+        ["Save to Notebook", () => report(LimaRecipes.importFrom(win, browser))],
+        ["Print…", () => win.PrintUtils.startPrintWindow(browser.browsingContext)],
+      ],
+      duration: NOTICE_MS,
+      preview: { icon: browser.mIconURL || win.gBrowser.getTabForBrowser(browser)?.getAttribute("image") || "" },
+    });
+  } catch (error) { Cu.reportError(error); }
+  if (!toast) { handOver(); return; }
+  toast.classList.add("lima-recipe-notice");
+  toast.limaClosed = () => win.setTimeout(handOver, 0);
+}
+
+/** Shows `browser`'s waiting recipe card if it's the tab in front. */
+function noticeIfFront(win) {
+  const browser = win.gBrowser.selectedBrowser;
+  if (browser?.limaRecipeNotice && browser.limaRecipeNotice === browser.currentURI?.spec && isRecipePage(browser)) showNotice(win, browser);
 }
 
 function installChip(win) {
@@ -128,7 +170,7 @@ function installChip(win) {
     },
   };
   win.gBrowser.addTabsProgressListener(listener);
-  const select = () => paintChip(win);
+  const select = () => { paintChip(win); noticeIfFront(win); };
   win.gBrowser.tabContainer.addEventListener("TabSelect", select);
   win.addEventListener("unload", () => {
     win.gBrowser.removeTabsProgressListener(listener);
@@ -148,21 +190,23 @@ export const LimaRecipes = {
     browser.limaRecipeURL = url;
     const win = browser.ownerDocument?.defaultView;
     if (!win?.gBrowser || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return;
-    if (browser.limaRecipeChip !== url) {
+    if (browser.limaRecipeChip !== url && browser.limaRecipeNotice !== url) {
       if (!claimAnnouncement(url)) return;
-      browser.limaRecipeChip = url;
-      browser.limaRecipePulsed = false;
+      // The sidebar card first (now, or when you switch to the tab); the
+      // address field's button once it goes.
+      browser.limaRecipeNotice = url;
     }
-    if (browser === win.gBrowser.selectedBrowser) paintChip(win);
+    if (browser === win.gBrowser.selectedBrowser) { paintChip(win); noticeIfFront(win); }
   },
 
-  /** Saves the selected tab's recipe and opens it (in Cook along with
-   * `cook`). Saving the same page again opens the note it already made.
+  /** Saves the selected tab's recipe and opens it (the recipe itself; Cook
+   * along is a button there). Saving the same page again opens the note it
+   * already made.
    * Returns the note, or null (with a reason) when there's nothing to save. */
-  async importFrom(win, browser = win.gBrowser.selectedBrowser, { cook = false } = {}) {
+  async importFrom(win, browser = win.gBrowser.selectedBrowser) {
     if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return { error: "Recipes aren't saved from private windows." };
     const url = browser?.currentURI?.spec ?? "";
-    const open = id => lazy.LimaTabs.openOrFocus(win, `about:lima?note=${encodeURIComponent(id)}${cook ? "&cook=1" : ""}`);
+    const open = id => lazy.LimaTabs.openOrFocus(win, `about:lima?note=${encodeURIComponent(id)}`);
     if (browser?.limaRecipeNote?.url === url) {
       open(browser.limaRecipeNote.id);
       return { note: { id: browser.limaRecipeNote.id } };

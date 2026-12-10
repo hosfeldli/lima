@@ -350,6 +350,25 @@ if [[ -f "$LIMA_PROFILE" && "${SIGN_MODE:-}" == developer-id ]]; then
   cp "$LIMA_PROFILE" "$C/embedded.provisionprofile"
   echo "    passkeys: signing with $(basename "$LIMA_PROFILE")"
 fi
+# The helper's own profile (for $BUNDLE_ID.helper, allowing the keychain
+# group <team>.dev.lima.keys) lets it keep the store's data key and the
+# secrets key in the Data Protection keychain, which only Lima can read and
+# which never prompts (docs/architecture/secrets.md). A committed file, a
+# path (LIMA_HELPER_PROVISIONING_PROFILE) or base64 from a CI secret
+# (LIMA_HELPER_PROVISIONING_PROFILE_BASE64). Without one, or without a
+# Developer ID signature, the keys stay in their sealed files.
+rm -f "$HELPER/Contents/embedded.provisionprofile"
+HELPER_PROFILE="${LIMA_HELPER_PROVISIONING_PROFILE:-$BROWSER/signing/LimaHelper.provisionprofile}"
+if [[ -n "${LIMA_HELPER_PROVISIONING_PROFILE_BASE64:-}" ]]; then
+  HELPER_PROFILE="$(mktemp -t lima-helper-profile)"
+  printf '%s' "$LIMA_HELPER_PROVISIONING_PROFILE_BASE64" | base64 -D > "$HELPER_PROFILE" || fail "LIMA_HELPER_PROVISIONING_PROFILE_BASE64 isn't base64"
+fi
+if [[ -f "$HELPER_PROFILE" && "${SIGN_MODE:-}" == developer-id ]]; then
+  cp "$HELPER_PROFILE" "$HELPER/Contents/embedded.provisionprofile"
+  echo "    keys: helper signed for Lima's keychain group"
+else
+  echo "    keys: no helper profile, so the data key stays in its sealed file"
+fi
 
 # 6. Sign inside-out with the hardened runtime, then verify the result.
 step "Signing (${IDENTITY/#-/ad-hoc})"

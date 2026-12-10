@@ -100,6 +100,58 @@ checks they match `dev.lima.browser`, and verifies them after signing).
 Ad-hoc development builds skip the profile, since it only fits a Developer ID
 signature. `LIMA_PROVISIONING_PROFILE` points at a different file for testing.
 
+### Keys in Lima's keychain group (the helper's profile)
+
+Lima keeps the store's data key and the secrets key in the Data Protection
+keychain under the access group `575W282638.dev.lima.keys`, so only Lima can
+read them and nothing ever prompts (docs/architecture/secrets.md, "Keys bound
+to Lima's signature"; security review finding L-2). Lima's helper app
+(`Contents/MacOS/lima-helper.app`, `dev.lima.browser.helper`) does the
+reading, so it needs a provisioning profile of its own. Without one, releases
+work exactly as before and keep the keys in their Secure Enclave–sealed files;
+Diagnostics then shows **Where Lima's keys are kept** as a warning.
+
+To turn it on (once; the portal steps need Liam):
+
+1. Apple Developer account (team 575W282638) → Certificates, Identifiers &
+   Profiles → Identifiers → **+** → App IDs → App. Description "Lima Helper",
+   Bundle ID **Explicit** `dev.lima.browser.helper`. Tick **Keychain Sharing**
+   if the list offers it for macOS; no other capability is needed.
+2. Profiles → **+** → Distribution → **Developer ID**. App ID
+   `dev.lima.browser.helper`, certificate: the Developer ID Application
+   certificate Lima signs with (SHA-256 `a3d355ed…`, in
+   `browser/release.json`). Name it "Lima Helper Developer ID" and download it.
+3. Check it allows the group: `security cms -D -i LimaHelper.provisionprofile`
+   should list `keychain-access-groups` with `575W282638.*` (or
+   `575W282638.dev.lima.keys`) and `com.apple.application-identifier`
+   `575W282638.dev.lima.browser.helper`. If the group is missing, enable
+   Keychain Sharing on the identifier and regenerate the profile.
+4. Either commit it as `browser/signing/LimaHelper.provisionprofile` (profiles
+   aren't secret: every signed app ships its own inside, and this is how the
+   passkey profile works), or add it as a GitHub Actions secret on the
+   `release` environment: `base64 -i LimaHelper.provisionprofile | gh secret
+   set LIMA_HELPER_PROVISIONING_PROFILE_BASE64 --env release`. A local
+   release can point `LIMA_HELPER_PROVISIONING_PROFILE` at the file.
+
+`repack.sh` embeds it as `lima-helper.app/Contents/embedded.provisionprofile`
+only for Developer ID builds (ad-hoc `make browser` builds skip it, since it
+only fits that certificate). `lima_codesign.py` reads the App ID and team from
+it, checks the App ID is the helper's, that it hasn't expired and that it
+allows `<team>.dev.lima.keys`, signs the helper's executable with exactly
+`com.apple.application-identifier`, `com.apple.developer.team-identifier` and
+`keychain-access-groups: [<team>.dev.lima.keys]`, and `verify` checks the
+same (its last line says "keys in Lima's keychain group" or "keys in sealed
+files (no helper profile)"). A profile that doesn't match stops the build
+rather than ship a helper macOS would refuse to start.
+
+After the first release with the profile, check on a Mac that has Lima
+installed: open Lima, then Settings → About Lima → Diagnostics → **Where
+Lima's keys are kept** should read "In Lima's own keychain item…", and
+`~/Library/Application Support/Lima Browser/Runtime/device-key` should hold
+only `{"v":2,"keychain":…}`. No prompt should appear at any point. The
+profile renews with the Developer ID certificate; an expired profile fails the
+build here, never on users' Macs.
+
 ### The Share extension
 
 `repack.sh` builds "Save to Lima" (`Contents/PlugIns/LimaShare.appex`,

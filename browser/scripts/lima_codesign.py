@@ -34,6 +34,16 @@ PROFILE_KEYS = (
     "com.apple.developer.team-identifier",
     "com.apple.developer.web-browser.public-key-credential",
 )
+# Lima's helper app keeps the store's data key and the secrets key in the
+# Data Protection keychain under Lima's team group (docs/architecture/
+# secrets.md, L-2). That needs an App ID and keychain group, so the helper
+# has its own profile (from browser/signing/LimaHelper.provisionprofile).
+# Without it the helper is signed with no entitlements and Lima keeps the
+# keys in their sealed files.
+HELPER = "Contents/MacOS/lima-helper.app"
+HELPER_PROFILE = HELPER + "/Contents/embedded.provisionprofile"
+HELPER_EXECUTABLE = HELPER + "/Contents/MacOS/lima-host"
+KEY_GROUP_SUFFIX = ".dev.lima.keys"
 # Never shipped: these let other processes inject into or debug Lima.
 FORBIDDEN = (
     "com.apple.security.get-task-allow",
@@ -209,6 +219,51 @@ def profile_grants(app):
     return {key: allowed[key] for key in PROFILE_KEYS if key in allowed}
 
 
+def decode_profile(path):
+    decoded = run("security", "cms", "-D", "-i", path).stdout.encode()
+    return plistlib.loads(decoded)
+
+
+def group_allowed(group, allowed):
+    """A profile allows a keychain group by name or by a `TEAM.*` wildcard."""
+    return any(group == entry or (entry.endswith("*") and group.startswith(entry[:-1])) for entry in allowed)
+
+
+def helper_grants_from(profile, helper_id, now=None):
+    """The entitlements the helper is signed with, from its profile's
+    contents: its App ID, team and Lima's key group. Exits when the profile
+    is for another App ID, has expired, or doesn't allow the group."""
+    import datetime
+
+    allowed = profile.get("Entitlements", {})
+    app_id = allowed.get("com.apple.application-identifier", "")
+    team = allowed.get("com.apple.developer.team-identifier", "")
+    if not app_id.endswith("." + helper_id) or not re.fullmatch(r"[A-Z0-9]{10}", team or ""):
+        sys.exit(f"error: the helper's provisioning profile is for {app_id or 'no App ID'}, not {helper_id}")
+    expires = profile.get("ExpirationDate")
+    now = now or datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+    if expires is not None and expires.replace(tzinfo=None) <= now:
+        sys.exit(f"error: the helper's provisioning profile expired on {expires:%Y-%m-%d}")
+    group = team + KEY_GROUP_SUFFIX
+    if not group_allowed(group, allowed.get("keychain-access-groups", [])):
+        sys.exit(f"error: the helper's provisioning profile doesn't allow the keychain group {group}")
+    return {
+        "com.apple.application-identifier": app_id,
+        "com.apple.developer.team-identifier": team,
+        "keychain-access-groups": [group],
+    }
+
+
+def helper_profile_grants(app):
+    """The helper's keychain entitlements from its embedded profile, or {}."""
+    path = os.path.join(app, HELPER_PROFILE)
+    if not os.path.exists(path):
+        return {}
+    with open(os.path.join(app, HELPER, "Contents", "Info.plist"), "rb") as handle:
+        helper_id = plistlib.load(handle)["CFBundleIdentifier"]
+    return helper_grants_from(decode_profile(path), helper_id)
+
+
 def capture(zen_app, output):
     records = {}
     for relative in walk_machos(zen_app):
@@ -244,6 +299,8 @@ def expected(app, captured):
     for relative in ENGINE_PATHS:
         if grants and relative in plan:
             plan[relative].update(grants)
+    if HELPER_EXECUTABLE in plan:
+        plan[HELPER_EXECUTABLE].update(helper_profile_grants(app))
     return plan
 
 
@@ -388,7 +445,8 @@ def verify(app, capture_path, certificate):
             failures.extend(verify_browser_executable(path, relative, browser_id))
         if actual != wanted:
             failures.append(f"{relative}: entitlements {sorted(actual)} != policy {sorted(wanted)}")
-        granted = profile_grants(app) if relative in ENGINE_PATHS else {}
+        granted = (profile_grants(app) if relative in ENGINE_PATHS
+                   else helper_profile_grants(app) if relative == HELPER_EXECUTABLE else {})
         if any(key in actual for key in FORBIDDEN) or any(key.startswith(RESTRICTED_PREFIXES) and key not in granted for key in actual):
             failures.append(f"{relative}: carries a forbidden entitlement")
         if certificate:
@@ -398,6 +456,7 @@ def verify(app, capture_path, certificate):
     if failures:
         sys.exit("error: Lima.app failed verification:\n  " + "\n  ".join(failures))
     print(f"verified {len(plan)} binaries: hardened runtime, entitlement policy, browser media access, Share extension"
+          + (", keys in Lima's keychain group" if helper_profile_grants(app) else ", keys in sealed files (no helper profile)")
           + (", pinned certificate" if certificate else ""))
 
 

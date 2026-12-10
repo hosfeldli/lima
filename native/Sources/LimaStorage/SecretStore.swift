@@ -5,11 +5,12 @@ import Foundation
 /// `gws` files. Lima never keeps them in the macOS Keychain.
 ///
 /// They live in one file in Lima's data folder (`secrets`, 0600), sealed
-/// with AES-GCM under a key of its own (`secrets-key`). That key is sealed
-/// to this Mac's Secure Enclave where it has one (`DeviceKeyProvider`), so a
-/// copy of both files is useless anywhere else. On a Mac without a Secure
-/// Enclave the key sits in its file, readable only by you
-/// (docs/architecture/secrets.md explains the trade-off).
+/// with AES-GCM under a key of its own. In a release signed with Lima's
+/// helper profile that key is an item in Lima's Data Protection keychain
+/// group, which only Lima can read and which never prompts
+/// (`BoundKeyProvider`); otherwise it's in `secrets-key`, sealed to this
+/// Mac's Secure Enclave where it has one (`DeviceKeyProvider`), or readable
+/// only by you where it hasn't (docs/architecture/secrets.md explains both).
 ///
 /// The secrets key is separate from the notes key on purpose: a recovery
 /// key exported for your notes never opens your sign-ins. Neither file is
@@ -17,7 +18,7 @@ import Foundation
 /// restored copy couldn't be opened, and tokens are easy to get again.
 public final class SecretStore: @unchecked Sendable {
     public let url: URL
-    private let keyProvider: KeyProvider
+    public let keyProvider: KeyProvider
     private let lock = NSLock()
     private var cache: [String: Data]?
 
@@ -33,13 +34,16 @@ public final class SecretStore: @unchecked Sendable {
         self.keyProvider = keyProvider
     }
 
-    /// The store Lima uses: `secrets` beside a Secure Enclave–sealed `secrets-key`.
-    public static func standard(data: URL) -> SecretStore {
+    /// The store Lima uses: `secrets`, its key bound to Lima's signature
+    /// through `vault` where the build can, or in `secrets-key` otherwise.
+    public static func standard(data: URL, vault: KeyVault = NoKeyVault(reason: "no keychain item")) -> SecretStore {
         SecretStore(url: data.appendingPathComponent("secrets"),
-                    keyProvider: DeviceKeyProvider(url: data.appendingPathComponent("secrets-key"), legacy: nil))
+                    keyProvider: BoundKeyProvider(file: DeviceKeyProvider(url: data.appendingPathComponent("secrets-key"), legacy: nil), vault: vault))
     }
 
-    public var keyURL: URL? { (keyProvider as? DeviceKeyProvider)?.url ?? (keyProvider as? FileKeyProvider)?.url }
+    public var keyURL: URL? {
+        (keyProvider as? BoundKeyProvider)?.url ?? (keyProvider as? DeviceKeyProvider)?.url ?? (keyProvider as? FileKeyProvider)?.url
+    }
 
     // MARK: Reading and writing
 

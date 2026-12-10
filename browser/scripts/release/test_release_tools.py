@@ -14,6 +14,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rollout_guard  # noqa: E402
 import signed_files  # noqa: E402
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import lima_codesign  # noqa: E402
+
 FEED = {"build": 6003003, "version": "6.3.3", "publishedAt": "2026-12-09T00:00:00Z", "rolloutPercent": 10, "critical": False}
 T0 = 1_796_774_400  # 2026-12-09T00:00:00Z
 
@@ -86,6 +89,43 @@ class GuardTests(unittest.TestCase):
             written = json.loads(out.read_text())
             self.assertEqual((written["build"], written["percent"], written["paused"]), (6003003, 10, False))
             signed_files.check("rollout", written)
+
+
+class HelperProfileTests(unittest.TestCase):
+    """The helper's profile grants exactly Lima's key group, or the build stops."""
+
+    def profile(self, **entitlements):
+        import datetime
+        base = {"com.apple.application-identifier": "575W282638.dev.lima.browser.helper",
+                "com.apple.developer.team-identifier": "575W282638",
+                "keychain-access-groups": ["575W282638.*"]}
+        base.update(entitlements)
+        return {"Entitlements": base, "ExpirationDate": datetime.datetime(2040, 1, 1)}
+
+    def test_a_team_wildcard_profile_grants_only_the_key_group(self):
+        grants = lima_codesign.helper_grants_from(self.profile(), "dev.lima.browser.helper")
+        self.assertEqual(grants, {"com.apple.application-identifier": "575W282638.dev.lima.browser.helper",
+                                  "com.apple.developer.team-identifier": "575W282638",
+                                  "keychain-access-groups": ["575W282638.dev.lima.keys"]})
+        named = self.profile(**{"keychain-access-groups": ["575W282638.dev.lima.keys"]})
+        self.assertEqual(lima_codesign.helper_grants_from(named, "dev.lima.browser.helper")["keychain-access-groups"],
+                         ["575W282638.dev.lima.keys"])
+
+    def test_a_wrong_expired_or_groupless_profile_stops_the_build(self):
+        import datetime
+        with self.assertRaises(SystemExit):
+            lima_codesign.helper_grants_from(self.profile(), "dev.lima.browser")
+        with self.assertRaises(SystemExit):
+            lima_codesign.helper_grants_from(self.profile(**{"keychain-access-groups": ["575W282638.other"]}), "dev.lima.browser.helper")
+        expired = self.profile()
+        expired["ExpirationDate"] = datetime.datetime(2020, 1, 1)
+        with self.assertRaises(SystemExit):
+            lima_codesign.helper_grants_from(expired, "dev.lima.browser.helper")
+
+    def test_restricted_helper_entitlements_come_only_from_its_profile(self):
+        self.assertEqual(lima_codesign.LIMA_ENTITLEMENTS[lima_codesign.HELPER_EXECUTABLE], {})
+        self.assertTrue(all(key.startswith(lima_codesign.RESTRICTED_PREFIXES)
+                            for key in lima_codesign.helper_grants_from(self.profile(), "dev.lima.browser.helper")))
 
 
 if __name__ == "__main__":
