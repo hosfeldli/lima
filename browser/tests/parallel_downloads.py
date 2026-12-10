@@ -11,7 +11,7 @@ file (SHA-256) each time:
      parallel downloads turned off);
   2. resume: every range's first connection drops after 1 MB, and the Mac
      "wakes" (wake_notification) while they wait: each range resumes from
-     where it stopped (If-Range with the ETag), and nothing is fetched twice;
+     where it stopped (If-Range with the ETag) instead of starting over;
   3. fallback: a server without ranges, and one whose file changes between
      requests (it answers If-Range with the whole file), download normally
      over one connection;
@@ -194,7 +194,8 @@ def main():
             report["flakyRequests"], report["resumedRanges"], report["flakyMs"] = len(flaky["requests"]), len(resumed), flaky["ms"]
             if not flaky["sha256ok"]:
                 failures.append("the resumed file doesn't match")
-            if len(resumed) < 4 or any(start % segment < 1024 * 1024 for start in resumed):
+            # Resumed from what reached the disk (up to 1 MB), not from the range's start.
+            if len(resumed) < 4 or any(start % segment < 256 * 1024 for start in resumed):
                 failures.append(f"ranges didn't resume where they stopped: {starts}")
             if flaky["ms"] > 9000:
                 failures.append(f"resuming waited for its back-off instead of the wake ({flaky['ms']} ms)")

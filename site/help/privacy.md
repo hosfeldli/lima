@@ -15,6 +15,7 @@ Lima keeps your browsing, notes and bookmarks on your Mac. It has no accounts, n
 | Automations and their last 20 runs | Until you delete them | Automations (type it in Lima Search) |
 | What your Gmail and Calendar tabs showed (off until you turn it on) | In memory, until you turn it off or quit | Settings → Integrations → Google Mail & Calendar |
 | Daily backups of your notes | One week | Settings → Data & Backup |
+| Still copies of unloaded tabs' pages (off until you turn it on; never private windows or sensitive pages) | Until the tab closes; at most 80 | Settings → Browsing → Instant Restore for Unloaded Tabs |
 
 ## On-device learning
 

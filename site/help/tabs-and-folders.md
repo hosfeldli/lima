@@ -85,6 +85,20 @@ With **Learn from how I organize** on, a new tab that looks like ones you usuall
 ## On battery
 On battery or in Low Power Mode, Lima unloads idle background tabs sooner (the heaviest first, never a call or a page playing sound), pauses Browsing Rewind's page pictures, and says so once (the music notes keep going). Turn it off with **On battery or in Low Power Mode, unload idle tabs sooner and pause page pictures** in Settings → Browsing → Advanced.
 
+## Speed
+Lima does a few things so pages come up sooner. None of them changes how you browse:
+
+- **The tab in front first.** While the tab you're looking at loads, other tabs' requests wait (3 seconds at most), so it gets the connection. Tabs playing sound and calls are never held back.
+- **The next tab, ready.** A moment after you switch tabs, Lima opens a connection to the site of the unloaded tab you'll most likely go to next (only the connection: nothing is requested).
+- **Links you point at.** When the pointer rests on a link to the same site, Lima loads that page ahead, with scripts off, so it opens from the cache when you click. Never on battery, in private windows or containers, or for links that do something (sign out, delete, cart, checkout, buy, unsubscribe). Turn it off with **Preload Links You Point At** in Settings → Browsing.
+- **Instant restore (off until you turn it on).** With **Instant Restore for Unloaded Tabs** in Settings → Browsing, Lima keeps an encrypted still copy of a page when its tab unloads, and shows it the moment you go back while the page loads again; it fades away when the page is ready. The copy is a picture made of the page's own text, styles and images: no script runs and nothing loads in it. Never for private windows, the vault's container, or sign-in, bank, mail, health or checkout pages. A tab's copy is deleted when you close it.
+- **Large downloads in parallel.** A large file from a server that allows it downloads over four connections at once, and picks up where it stopped after sleep or a Wi-Fi change. Anything unusual falls back to an ordinary download.
+- **Back on the network.** After a Wi-Fi change, a VPN or waking the Mac, Lima drops connections left from the old network and reloads tabs that showed "can't connect", the one in front first. A page that was a form answer is never sent again.
+- **Background work waits.** Housekeeping, like compacting the Notebook's sync log, runs only once you've left the Mac alone for a minute, on power, and stops at your first key or click.
+
+## When a tab crashes
+If the page in front crashes, Lima reloads that one tab and says **This page crashed and was reloaded**. Other tabs are untouched. If the same page crashes again within a minute, Lima leaves the crashed page with **Try Again** instead. Settings → Help lists the sites whose tabs crashed this session, and the sites that Back couldn't restore instantly, by name only, never the address.
+
 ## Trackpad
 On a Mac with a Force Touch trackpad, you feel a light tap when a tab snaps into a folder, a group forms or a split view locks in. It follows **Force Click and haptic feedback** in System Settings → Trackpad.
 
