@@ -27,4 +27,15 @@ public enum AppCatalog {
         }
         return documents
     }
+
+    /// An app Search lists: a bundle directly inside one of the app folders
+    /// (the folder's symlinks resolved, `..` removed), never a path elsewhere.
+    public static func isListed(_ path: String, roots: [String] = defaultRoots) -> Bool {
+        let standardized = (path as NSString).standardizingPath
+        let leaf = (standardized as NSString).lastPathComponent
+        guard standardized.hasPrefix("/"), leaf.hasSuffix(".app"), leaf.count > 4 else { return false }
+        let folder = ((standardized as NSString).deletingLastPathComponent as NSString).resolvingSymlinksInPath
+        guard roots.contains(where: { ($0 as NSString).resolvingSymlinksInPath == folder }) else { return false }
+        return FileManager.default.fileExists(atPath: standardized + "/Contents/Info.plist")
+    }
 }

@@ -18,6 +18,9 @@ export class LimaChild extends JSWindowActorChild {
     if (!win || !uri || uri.scheme !== "about" || uri.filePath !== "lima") return;
 
     this.#installed = true;
+    // First, before any page script runs: the parent notes the address this
+    // document was loaded with, which decides what the page may do.
+    this.sendAsyncMessage("hello");
     const api = Cu.createObjectIn(win, { defineAs: "lima" });
     Cu.exportFunction(
       (method, params) =>
