@@ -260,13 +260,13 @@ run(async () => {
 PANEL = COMMON + """
 run(async () => {
   const button = document.getElementById("zen-site-data-icon-button");
-  const panel = document.getElementById("zen-unified-site-data-panel");
-  const shown = new Promise(resolve => panel.addEventListener("popupshown", resolve, { once: true }));
+  const shown = new Promise(resolve => window.addEventListener("LimaSitePanelShown", resolve, { once: true, capture: true }));
   button.click();
   await shown;
   await sleep(200);
-  const rows = [...panel.querySelectorAll(".permission-popup-permission-item")].filter(visible)
-    .map(row => row.className.match(/permission-popup-permission-item-(\\S+)/)?.[1] + ":" + row.getAttribute("state"));
+  const panel = document.getElementById("lima-site-panel");
+  const rows = [...panel.querySelectorAll(".lima-site-permission")].filter(visible)
+    .map(row => row.dataset.permission + ":" + row.dataset.state);
   const hidden = new Promise(resolve => panel.addEventListener("popuphidden", resolve, { once: true }));
   panel.hidePopup();
   await hidden;

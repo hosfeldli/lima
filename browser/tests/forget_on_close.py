@@ -52,10 +52,11 @@ async function open(url) {
   return tab;
 }
 async function panelRow() {
-  const panel = document.getElementById("zen-unified-site-data-panel");
-  const shown = new Promise(resolve => panel.addEventListener("popupshown", resolve, { once: true }));
+  const { LimaSitePanel } = ChromeUtils.importESModule("resource://lima/LimaSitePanel.sys.mjs");
+  const shown = new Promise(resolve => window.addEventListener("LimaSitePanelShown", resolve, { once: true, capture: true }));
   document.getElementById("zen-site-data-icon-button").click();
   await shown;
+  const panel = { hidePopup: () => LimaSitePanel.close(window) };
   await wait(300);
   const row = document.getElementById("lima-site-forget-close");
   const state = { shown: !!row && !row.hidden, pressed: row?.querySelector("moz-toggle")?.pressed ?? null,
@@ -111,8 +112,7 @@ const [origin, theme, done] = [arguments[0], arguments[1], arguments[arguments.l
     gBrowser.selectedTab = tab;
     await new Promise(resolve => setTimeout(resolve, 1500));
   }
-  const panel = document.getElementById("zen-unified-site-data-panel");
-  const shown = new Promise(resolve => panel.addEventListener("popupshown", resolve, { once: true }));
+  const shown = new Promise(resolve => window.addEventListener("LimaSitePanelShown", resolve, { once: true, capture: true }));
   document.getElementById("zen-site-data-icon-button").click();
   await shown;
   await new Promise(resolve => setTimeout(resolve, 500));
@@ -122,7 +122,7 @@ const [origin, theme, done] = [arguments[0], arguments[1], arguments[arguments.l
 
 HIDE_PANEL = r"""
 const done = arguments[arguments.length - 1];
-document.getElementById("zen-unified-site-data-panel").hidePopup();
+document.getElementById("lima-site-panel").hidePopup();
 setTimeout(() => done(true), 300);
 """
 

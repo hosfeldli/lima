@@ -1,0 +1,303 @@
+/* The lime site button and Lima's site panel (LimaSitePanel, D5). Loaded
+   for every document by LimaStartup, so every rule is scoped to Lima's
+   windows. Colours are Lima's tokens; the lime is --lima-signal. Nothing
+   moves under Reduce Motion. */
+
+/* ── The button ───────────────────────────────────────────────────────── */
+
+/* A lime slice on a faint lime plate: it reads as a button at rest, the
+   plate deepens on hover and while held or open, and focus gets Lima's
+   ring. The rind is the darker lime (--lima-signal-ink in light, the
+   brighter one in dark) so the glyph keeps 3:1 against the address field
+   in light, dark and tinted toolbars. */
+:root[lima-window] #zen-site-data-icon-button[lima-site-button] {
+  --lima-site-rind: var(--lima-signal-ink);
+  --lima-site-flesh: var(--lima-signal);
+  --lima-site-plate: color-mix(in srgb, var(--lima-signal) 13%, transparent);
+  --lima-site-plate-hover: color-mix(in srgb, var(--lima-signal) 24%, transparent);
+  --lima-site-plate-pressed: color-mix(in srgb, var(--lima-signal) 34%, transparent);
+  position: relative;
+  min-inline-size: 26px;
+  min-block-size: 24px;
+  justify-content: center;
+  margin-inline: 1px !important;
+  border-radius: var(--lima-radius, 8px) !important;
+  background-color: var(--lima-site-plate) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lima-signal) 22%, transparent);
+  -moz-user-focus: normal;
+  transition: background-color 120ms var(--lima-ease), scale 100ms var(--lima-ease);
+}
+/* A toolbar tinted to the page (LimaWebSurface) can be any colour, so the
+   plate turns nearly opaque in the tint's own tone and the lime darkens or
+   lightens to match: the glyph keeps 3:1 whatever the page's colour. */
+:root[lima-window][lima-tint="light"]:not([zen-private-window="true"]) #zen-site-data-icon-button[lima-site-button] {
+  --lima-site-rind: color-mix(in oklab, var(--lima-signal) 45%, black);
+  --lima-site-flesh: color-mix(in oklab, var(--lima-signal) 80%, black);
+  --lima-site-plate: color-mix(in srgb, white 82%, transparent);
+  --lima-site-plate-hover: color-mix(in srgb, white 92%, transparent);
+  --lima-site-plate-pressed: color-mix(in srgb, white 70%, transparent);
+}
+:root[lima-window][lima-tint="dark"]:not([zen-private-window="true"]) #zen-site-data-icon-button[lima-site-button] {
+  --lima-site-rind: color-mix(in oklab, var(--lima-signal) 55%, white);
+  --lima-site-flesh: color-mix(in oklab, var(--lima-signal) 85%, white);
+  --lima-site-plate: color-mix(in srgb, black 70%, transparent);
+  --lima-site-plate-hover: color-mix(in srgb, black 80%, transparent);
+  --lima-site-plate-pressed: color-mix(in srgb, black 60%, transparent);
+}
+:root[lima-window] #zen-site-data-icon-button[lima-site-button] > image {
+  list-style-image: url("resource://lima-ui/marks/lime.svg") !important;
+  -moz-context-properties: fill, stroke !important;
+  fill: var(--lima-site-flesh) !important;
+  stroke: var(--lima-site-rind) !important;
+  fill-opacity: 1 !important;
+  color: var(--lima-site-rind) !important;
+  inline-size: 16px;
+  block-size: 16px;
+  opacity: 1 !important;
+}
+:root[lima-window] #zen-site-data-icon-button[lima-site-button]:hover {
+  background-color: var(--lima-site-plate-hover) !important;
+}
+:root[lima-window] #zen-site-data-icon-button[lima-site-button]:is(:hover:active, [open]) {
+  background-color: var(--lima-site-plate-pressed) !important;
+}
+:root[lima-window] #zen-site-data-icon-button[lima-site-button]:active { scale: .94; }
+:root[lima-window] #zen-site-data-icon-button[lima-site-button]:focus-visible {
+  outline: 2px solid var(--lima-focus) !important;
+  outline-offset: 1px;
+}
+
+/* One dot at the top corner, most urgent first: a device in use (red,
+   breathing), a bad certificate (red), not secure (amber). The label says
+   which to VoiceOver. */
+:root[lima-window] #zen-site-data-icon-button[lima-site-mark]::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 1px;
+  inset-inline-end: 1px;
+  inline-size: 7px;
+  block-size: 7px;
+  border-radius: 50%;
+  background: var(--lima-warning);
+  box-shadow: 0 0 0 1.5px var(--toolbar-field-background-color, var(--lima-bg));
+  pointer-events: none;
+}
+:root[lima-window] #zen-site-data-icon-button:is([lima-site-mark="bad"], [lima-site-mark="in-use"])::after { background: var(--lima-error); }
+:root[lima-window] #zen-site-data-icon-button[lima-site-mark="in-use"]::after { animation: lima-site-in-use 1.6s ease-in-out infinite; }
+@keyframes lima-site-in-use { 50% { opacity: .45; } }
+
+@media (prefers-reduced-motion: reduce) {
+  :root[lima-window] #zen-site-data-icon-button[lima-site-button] { transition: none; }
+  :root[lima-window] #zen-site-data-icon-button[lima-site-button]:active { scale: none; }
+  :root[lima-window] #zen-site-data-icon-button[lima-site-mark="in-use"]::after { animation: none; }
+}
+
+/* ── The panel ────────────────────────────────────────────────────────── */
+
+:root[lima-window] #lima-site-panel {
+  --arrowpanel-background: var(--lima-toast-bg, var(--lima-bg));
+  --arrowpanel-color: var(--lima-fg);
+  --arrowpanel-border-color: var(--lima-hairline);
+  --panel-border-radius: var(--lima-panel-radius);
+  --arrowpanel-border-radius: var(--lima-panel-radius);
+  --panel-padding: 0;
+  --arrowpanel-padding: 0;
+}
+:root[lima-window] .lima-sp {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  inline-size: 340px;
+  max-inline-size: 340px;
+  max-block-size: 620px;
+  overflow: hidden;
+  background: var(--lima-toast-bg, var(--lima-bg));
+  color: var(--lima-fg);
+  font: var(--lima-text-label)/1.4 var(--lima-font);
+  overflow-wrap: anywhere;
+  animation: lima-sp-in var(--lima-motion-open) var(--lima-ease) both;
+}
+@keyframes lima-sp-in { from { opacity: 0; translate: 0 -4px; } }
+:root[lima-window] .lima-sp [hidden] { display: none !important; }
+:root[lima-window] .lima-sp :is(h2, h3, p) { margin: 0; }
+
+/* The site and its connection. */
+:root[lima-window] .lima-sp-head {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 14px 10px;
+}
+:root[lima-window] .lima-sp-favicon {
+  display: grid; place-items: center;
+  inline-size: 32px; block-size: 32px; border-radius: 9px;
+  background: var(--lima-surface);
+  box-shadow: inset 0 0 0 1px var(--lima-hairline);
+}
+:root[lima-window] .lima-sp-favicon img { inline-size: 18px; block-size: 18px; }
+:root[lima-window] .lima-sp-favicon .lima-sp-glyph { inline-size: 16px; block-size: 16px; color: var(--lima-muted); }
+:root[lima-window] .lima-sp-title { min-inline-size: 0; }
+:root[lima-window] #lima-site-host { font-size: 14px; font-weight: 600; line-height: 1.25; }
+:root[lima-window] .lima-sp-connection-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin-block-start: 2px; }
+:root[lima-window] .lima-sp-connection {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0 5px; min-inline-size: 0;
+  font-size: var(--lima-text-meta); color: var(--lima-secondary);
+}
+:root[lima-window] .lima-sp-connection strong { font-weight: 600; color: var(--lima-fg); }
+:root[lima-window] .lima-sp-connection-detail { color: var(--lima-muted); }
+:root[lima-window] .lima-sp-connection-dot { inline-size: 7px; block-size: 7px; border-radius: 50%; background: var(--lima-muted); flex: none; }
+:root[lima-window] .lima-sp-connection[data-tone="ok"] .lima-sp-connection-dot { background: var(--lima-success); }
+:root[lima-window] .lima-sp-connection[data-tone="caution"] .lima-sp-connection-dot { background: var(--lima-warning); }
+:root[lima-window] .lima-sp-connection[data-tone="bad"] .lima-sp-connection-dot { background: var(--lima-error); }
+:root[lima-window] .lima-sp-connection[data-tone="bad"] strong { color: var(--lima-error); }
+:root[lima-window] .lima-sp-head .lima-container-chip { align-self: start; margin-block-start: 2px; max-inline-size: 120px; }
+
+/* Glyphs: the shared icon set, as masks in the text colour. */
+:root[lima-window] .lima-sp-glyph {
+  display: inline-block; flex: none;
+  inline-size: 16px; block-size: 16px;
+  background: currentColor;
+  mask: center / contain no-repeat;
+}
+
+/* Cards: certificate memory and Check Connection. */
+:root[lima-window] .lima-sp-card {
+  margin: 0 14px 10px;
+  padding: 10px 12px;
+  border-radius: var(--lima-radius-sheet, 12px);
+  background: var(--lima-surface);
+  box-shadow: inset 0 0 0 1px var(--lima-hairline);
+  font-size: var(--lima-text-meta);
+  line-height: 1.45;
+}
+:root[lima-window] .lima-sp-card p { margin-block: 2px 6px; color: var(--lima-secondary); }
+:root[lima-window] .lima-sp-card ul { margin: 4px 0 0; padding-inline-start: 16px; }
+:root[lima-window] .lima-sp-card li { margin-block: 2px; }
+:root[lima-window] .lima-sp-card[data-tone="bad"] > strong, :root[lima-window] .lima-sp-card li[data-tone="bad"] { color: var(--lima-error); }
+:root[lima-window] .lima-sp-card[data-tone="caution"] > strong, :root[lima-window] .lima-sp-card li[data-tone="caution"] { color: var(--lima-warning); }
+:root[lima-window] .lima-sp-card .lima-sp-pills { padding: 0; }
+:root[lima-window] #lima-site-connection { margin-block-start: 6px; }
+
+/* Share, Capture, Bookmark, Notebook, Inspect: labelled, never bare squares. */
+:root[lima-window] .lima-sp-actions {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  padding: 0 10px 8px;
+}
+:root[lima-window] .lima-sp-action {
+  appearance: none;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+  min-inline-size: 0;
+  padding: 9px 2px 7px;
+  border: 0; border-radius: 10px;
+  background: var(--lima-surface);
+  color: var(--lima-fg);
+  font: 500 11px/1.15 var(--lima-font);
+  transition: background-color 120ms var(--lima-ease), scale 100ms var(--lima-ease);
+}
+:root[lima-window] .lima-sp-action .lima-sp-glyph { inline-size: 18px; block-size: 18px; }
+:root[lima-window] .lima-sp-action-label { max-inline-size: 100%; overflow-wrap: normal; text-align: center; }
+:root[lima-window] .lima-sp-action:hover:not(:disabled) { background: color-mix(in srgb, var(--lima-fg) 7%, var(--lima-surface)); }
+:root[lima-window] .lima-sp-action:active:not(:disabled) { background: color-mix(in srgb, var(--lima-fg) 11%, var(--lima-surface)); scale: .97; }
+:root[lima-window] .lima-sp-action[aria-pressed="true"] .lima-sp-glyph { color: var(--lima-signal-ink); }
+:root[lima-window] .lima-sp-action:disabled { opacity: var(--lima-state-disabled, .4); }
+
+/* The scrolling middle: sections of rows. */
+:root[lima-window] .lima-sp-scroll {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-block-end: 6px;
+  border-block-start: 1px solid var(--lima-hairline);
+}
+:root[lima-window] .lima-sp-section { padding: 6px 10px 2px; }
+:root[lima-window] .lima-sp-section + .lima-sp-section { border-block-start: 1px solid var(--lima-hairline); }
+:root[lima-window] .lima-sp-heading {
+  padding: 6px 4px 2px;
+  font: 600 var(--lima-text-section)/1.3 var(--lima-font);
+  color: var(--lima-muted);
+}
+:root[lima-window] .lima-sp-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  grid-auto-flow: column;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 4px;
+  border-radius: var(--lima-radius-row, 8px);
+}
+:root[lima-window] .lima-sp-row:has(> :nth-child(4)) { grid-template-columns: 16px minmax(0, 1fr) auto auto; }
+:root[lima-window] .lima-sp-row[lima-focus] { background: var(--lima-signal-fill); }
+:root[lima-window] .lima-sp-row-glyph { color: var(--lima-secondary); }
+:root[lima-window] .lima-sp-row[data-in-use] .lima-sp-row-glyph { color: var(--lima-error); }
+:root[lima-window] .lima-sp-row-text { display: flex; flex-direction: column; min-inline-size: 0; }
+:root[lima-window] .lima-sp-row-label { font-size: var(--lima-text-label); }
+:root[lima-window] .lima-sp-row-detail { font-size: var(--lima-text-meta); color: var(--lima-muted); line-height: 1.35; }
+:root[lima-window] .lima-sp-row:is([off], [data-tone="off"]) .lima-sp-row-glyph { opacity: .55; }
+:root[lima-window] .lima-sp-row moz-toggle { flex: none; }
+:root[lima-window] .lima-sp-hint {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px;
+  padding: 2px 4px 6px 30px;
+  font-size: var(--lima-text-meta); color: var(--lima-secondary);
+}
+:root[lima-window] #lima-site-container .lima-container-panel { padding: 2px 4px 6px; }
+
+/* Quiet buttons: links in rows, and the pills under the sections. */
+:root[lima-window] :is(.lima-sp-link, .lima-sp-pill, .lima-sp-footer-button) {
+  appearance: none;
+  border: 0;
+  color: var(--lima-fg);
+  font: 500 var(--lima-text-meta)/1.3 var(--lima-font);
+  transition: background-color 120ms var(--lima-ease), scale 100ms var(--lima-ease);
+}
+:root[lima-window] .lima-sp-link {
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: transparent;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+:root[lima-window] .lima-sp-pills { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 14px 2px; }
+:root[lima-window] .lima-sp-section > .lima-sp-pills { padding: 4px 4px 8px; }
+:root[lima-window] .lima-sp-pill {
+  max-inline-size: 100%;
+  padding: 5px 10px;
+  border-radius: var(--lima-radius, 8px);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--lima-border);
+  text-align: start;
+}
+:root[lima-window] :is(.lima-sp-link, .lima-sp-pill, .lima-sp-footer-button):hover:not(:disabled) { background: var(--lima-state-hover); }
+:root[lima-window] :is(.lima-sp-link, .lima-sp-pill, .lima-sp-footer-button):active:not(:disabled) { background: var(--lima-state-pressed); scale: .97; }
+:root[lima-window] :is(.lima-sp-link, .lima-sp-pill, .lima-sp-footer-button):disabled { opacity: var(--lima-state-disabled, .4); }
+:root[lima-window] .lima-sp :is(button, select):focus-visible,
+:root[lima-window] .lima-sp moz-toggle:focus-visible {
+  outline: 2px solid var(--lima-focus);
+  outline-offset: 1px;
+}
+
+/* Check Connection and Report a Problem…, always at the foot. */
+:root[lima-window] .lima-sp-footer {
+  display: flex; gap: 4px;
+  padding: 6px 8px;
+  border-block-start: 1px solid var(--lima-hairline);
+}
+:root[lima-window] .lima-sp-footer-button {
+  flex: 1 1 0; min-inline-size: 0;
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 7px 6px;
+  border-radius: var(--lima-radius, 8px);
+  background: transparent;
+  color: var(--lima-secondary);
+}
+:root[lima-window] .lima-sp-footer-button .lima-sp-glyph { inline-size: 14px; block-size: 14px; }
+
+@media (prefers-reduced-motion: reduce) {
+  :root[lima-window] .lima-sp { animation: none; }
+  :root[lima-window] .lima-sp :is(.lima-sp-action, .lima-sp-link, .lima-sp-pill, .lima-sp-footer-button) { transition: none; scale: none !important; }
+}

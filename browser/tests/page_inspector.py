@@ -181,16 +181,13 @@ OPEN = COMMON + r"""
   await sleep(400);
   out.closedByEscape = !panel()?.node.isConnected;
   // The site panel's Inspect Page….
-  const site = doc.getElementById("zen-unified-site-data-panel");
-  if (site) {
-    const opened = new Promise(r => site.addEventListener("popupshown", r, { once: true }));
-    win.gZenSiteDataPanel?.showPanel?.() ?? site.openPopup(doc.getElementById("identity-box") ?? doc.documentElement);
-    await Promise.race([opened, sleep(2500)]);
+  const { LimaSitePanel } = ChromeUtils.importESModule("resource://lima/LimaSitePanel.sys.mjs");
+  if (await LimaSitePanel.open(win)) {
     await sleep(300);
     const link = doc.getElementById("lima-site-inspect");
-    out.siteLink = link?.getAttribute("label") ?? null;
-    if (link) { link.doCommand(); out.openedFromSitePanel = !!(await ready()); }
-    site.hidePopup?.();
+    out.siteLink = link?.getAttribute("aria-label") ?? null;
+    if (link) { link.click(); out.openedFromSitePanel = !!(await ready()); }
+    await LimaSitePanel.close(win);
   }
   if (!panel()?.node.isConnected) await LimaPageInspector.open(win);
   await ready();
@@ -380,7 +377,7 @@ def main(app):
             check(o, problems, "3 failed requests" in o["lines"]["health"]["text"] and "script error" in o["lines"]["health"]["text"], "health should count failures and script errors")
             check(o, problems, o["closedByToggle"] and o["command"] and o["command"]["available"] and o["openedByCommand"], "⌘I should toggle and ⌘K should open it")
             check(o, problems, o["closedByEscape"], "Esc should close it")
-            check(o, problems, o.get("siteLink") == "Inspect Page…" and o.get("openedFromSitePanel"), "the site panel should offer Inspect Page…")
+            check(o, problems, o.get("siteLink") == "Inspect page" and o.get("openedFromSitePanel"), "the site panel should offer Inspect Page…")
 
             # N2: the sections.
             s = run(lima, SECTIONS, args)

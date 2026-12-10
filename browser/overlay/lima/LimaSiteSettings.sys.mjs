@@ -233,32 +233,17 @@ export const LimaSiteSettings = {
     return [...show(null), ...rows];
   },
 
-  /** The site panel for `tab`'s site (Zen's site data panel), with the
+  /** The site panel (LimaSitePanel) for `tab`'s site, with the
    * permission's row in view and focused; Page Info's permissions if the
    * panel isn't there. */
   async showPanel(win, tab, permission = null) {
     const owner = tab.ownerGlobal ?? win;
     owner.focus();
     owner.gBrowser.selectedTab = tab;
-    const doc = owner.document;
-    const anchor = doc.getElementById("zen-site-data-icon-button");
-    if (!anchor || anchor.hidden || !anchor.getBoundingClientRect().width) {
-      owner.BrowserCommands?.pageInfo?.(null, "permTab");
-      return;
-    }
     // Let the tab switch settle so the panel shows this site.
     await new Promise(resolve => owner.setTimeout(resolve, 60));
-    anchor.click();
-    if (!permission) return;
-    for (let tries = 0; tries < 30; tries++) {
-      await new Promise(resolve => owner.setTimeout(resolve, 50));
-      const item = [...doc.querySelectorAll(`.permission-popup-permission-item-${owner.CSS.escape(permission)}`)].find(node => node.getBoundingClientRect().height);
-      if (!item) continue;
-      item.scrollIntoView({ block: "nearest" });
-      item.setAttribute("lima-focus", "true");
-      owner.setTimeout(() => item.removeAttribute("lima-focus"), 1600);
-      (item.querySelector("toolbarbutton, button") ?? item).focus?.();
-      return;
-    }
+    const { LimaSitePanel } = ChromeUtils.importESModule("resource://lima/LimaSitePanel.sys.mjs");
+    const panel = await LimaSitePanel.open(owner, { focus: permission ?? null });
+    if (!panel) owner.BrowserCommands?.pageInfo?.(null, "permTab");
   },
 };

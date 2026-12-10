@@ -41,15 +41,16 @@ const load = async (target, w = win) => {
 const host = new URL(url).host.replace(/:\d+$/, "");
 const record = async () => (await LimaCertMemory.recordFor(new URL(url).hostname));
 const panelText = async () => {
-  const panel = win.document.getElementById("zen-unified-site-data-panel");
-  const shown = new Promise(r => panel.addEventListener("popupshown", r, { once: true }));
-  win.gZenSiteDataPanel?.showPanel?.() ?? panel.openPopup(win.document.getElementById("identity-box") ?? win.document.documentElement);
-  await Promise.race([shown, new Promise(r => setTimeout(r, 2000))]);
+  const { LimaSitePanel } = ChromeUtils.importESModule("resource://lima/LimaSitePanel.sys.mjs");
+  const opened = await LimaSitePanel.open(win);
   await new Promise(r => setTimeout(r, 300));
+  const panel = { hidePopup: () => LimaSitePanel.close(win) };
   const box = win.document.getElementById("lima-site-cert");
-  const out = { shown: !!box && !box.hidden, text: box?.textContent ?? "", tone: box?.dataset.tone ?? "",
-    buttons: [...(box?.querySelectorAll("toolbarbutton") ?? [])].map(b => b.getAttribute("label")),
-    links: [...win.document.querySelectorAll("#lima-site-security .lima-site-security-links toolbarbutton")].map(b => b.getAttribute("label")) };
+  const state = win.document.getElementById("lima-site-connection-state");
+  const out = { opened: !!opened, shown: !!box && !box.hidden, text: box?.textContent ?? "", tone: box?.dataset.tone ?? "",
+    connection: state?.dataset.kind ?? null,
+    buttons: [...(box?.querySelectorAll("button") ?? [])].map(b => b.textContent),
+    links: [...win.document.querySelectorAll("#lima-site-panel :is(#lima-site-check-connection, #lima-site-fingerprint-reset)")].filter(b => !b.closest("[hidden]")).map(b => b.textContent) };
   return { panel, box, out };
 };
 """
@@ -75,7 +76,7 @@ AGAIN = COMMON + r"""
   out.panel = seen;
   if (step === "changed" && seen.shown) {
     // It's Expected: the new certificate becomes the known one.
-    win.document.getElementById("lima-site-cert-accept").doCommand();
+    win.document.getElementById("lima-site-cert-accept").click();
     await wait(() => !LimaCertMemory.pendingFor(new URL(url).hostname), 3000);
     out.afterAccept = { pending: LimaCertMemory.pendingFor(new URL(url).hostname), record: await record() };
     out.details = LimaCertMemory.detailsURL({ chain: ["AAAA"] });
@@ -153,6 +154,7 @@ def main(app):
             check(r, problems, panel["shown"] and "changed unexpectedly" in panel["text"] and "Lima Test CA One" in panel["text"]
                   and "Lima Test CA Two" in panel["text"], "the site panel should say what changed")
             check(r, problems, panel["buttons"] == ["Details…", "It's Expected"], "the panel should offer Details and It's Expected")
+            check(r, problems, panel.get("connection") == "changed", "the panel's header should say the certificate changed")
             accepted = r.get("afterAccept") or {}
             check(r, problems, accepted.get("pending") is None and [s["issuer"] for s in (accepted.get("record") or {}).get("seen", [])] == ["Lima Test CA Two"],
                   "It's Expected should make the new certificate the known one")

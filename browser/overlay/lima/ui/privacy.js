@@ -20,6 +20,8 @@ export function sitePermissionSettings() {
   const filter = el("input", { type: "search", placeholder: "Filter by site or permission, like “notifications”", "aria-label": "Filter site permissions" });
   const list = el("ul", { class: "list site-permission-list", "aria-label": "Site permissions" });
   const status = el("p", { class: "muted", role: "status" });
+  // The site panel's All Site Settings… opens this filtered to its site.
+  try { filter.value = new URLSearchParams(globalThis.location?.search ?? "").get("site") ?? ""; } catch {}
   let sites = [];
   function paint() {
     const shown = filterSites(sites, filter.value);

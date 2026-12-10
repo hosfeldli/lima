@@ -110,6 +110,8 @@ export const LimaWindow = {
     guard("tips", () => { lazy.LimaTips.install(win); });
     guard("site info", () => { lazy.LimaSiteInfo.install(win); lazy.LimaGlanceLinks.install(win); });
     guard("site security", () => { ChromeUtils.importESModule("resource://lima/LimaSiteSecurity.sys.mjs").LimaSiteSecurity.install(win); });
+    // The lime site button and Lima's site panel, in place of Zen's (LimaSitePanel).
+    guard("site panel", () => { ChromeUtils.importESModule("resource://lima/LimaSitePanel.sys.mjs").LimaSitePanel.install(win); });
     // ⌘I: Inspect Page instead of Firefox's Page Info window (LimaPageInspector).
     guard("page inspector", () => { ChromeUtils.importESModule("resource://lima/LimaPageInspector.sys.mjs").LimaPageInspector.install(win); });
     guard("paste to tab", () => { lazy.LimaPasteTab.install(win); });

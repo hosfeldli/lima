@@ -1370,28 +1370,7 @@
   inline-size: 17px; block-size: 17px; background: #1ed760; mask-image: url("resource://lima-ui/marks/spotify.svg");
 }
 
-/* Zen's site controls at the end of the address field stay: they are the
-   site panel (connection security, camera, microphone and the other
-   permissions), and the only way to it. Lima's line in it says what
-   search-page cleanup hid, and how many ads it blocked (LimaSiteInfo). */
-:is(#lima-site-cleanup, #lima-site-adblock)[hidden] { display: none; }
-:is(#lima-site-cleanup, #lima-site-adblock) .lima-site-cleanup-row { gap: 10px; padding: 6px 8px; }
-/* The site panel's links to every site's permissions and to Forget This Site. */
-#lima-site-overview { gap: 4px; padding: 2px 4px; }
-#lima-site-overview .lima-site-overview-link { appearance: none; font-size: 12px; color: var(--lima-muted); padding: 4px 6px; border-radius: var(--lima-radius-row, 8px); }
-#lima-site-overview .lima-site-overview-link:hover { background: var(--lima-state-hover); color: inherit; }
-:is(#lima-site-cleanup, #lima-site-adblock) .lima-site-cleanup-tick {
-  width: 16px; height: 16px; flex: none; background-color: var(--lima-signal);
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 16px no-repeat;
-}
-:is(#lima-site-cleanup, #lima-site-adblock):is([off], [idle]) .lima-site-cleanup-tick { background-color: var(--lima-muted, GrayText); }
-:is(#lima-site-cleanup, #lima-site-adblock) .lima-site-cleanup-label { margin: 0; font-size: 12px; }
-:is(#lima-site-cleanup, #lima-site-adblock) .lima-site-cleanup-detail { margin: 0; font-size: 11px; opacity: .65; }
-/* Forget on close (LimaForgetOnClose): a plain switch row, no accent until it acts. */
-#lima-site-forget-close[hidden] { display: none; }
-#lima-site-forget-close .lima-site-forget-row { gap: 10px; padding: 6px 8px; }
-#lima-site-forget-close .lima-site-forget-label { margin: 0; font-size: 12px; }
-#lima-site-forget-close .lima-site-forget-detail { margin: 0; font-size: 11px; opacity: .65; }
+/* The site panel and its lime button are in site-panel.css (LimaSitePanel). */
 /* Copy link stays visible in the address bar, not only on hover. */
 :root[lima-window] #urlbar #zen-copy-url-button:not([disabled]) {
   opacity: 1 !important;
@@ -2073,14 +2052,3 @@
 #lima-teach-bar button:disabled { opacity: var(--lima-state-disabled); }
 @media (prefers-reduced-motion: reduce) { .lima-teach-dot { animation: none; } }
 
-/* Site panel: certificate memory and Check Connection (LimaSiteSecurity). */
-#lima-site-security .lima-site-security-card { margin: 4px 6px; padding: 8px 10px; border-radius: var(--lima-radius-row, 8px); background: var(--lima-state-hover); font-size: 12px; line-height: 1.4; }
-#lima-site-security .lima-site-security-card p { margin: 2px 0 4px; }
-#lima-site-security .lima-site-security-card ul { margin: 4px 0 0; padding-inline-start: 16px; }
-#lima-site-security .lima-site-security-card li { margin: 2px 0; }
-#lima-site-security :is(.lima-site-security-card[data-tone="bad"], li[data-tone="bad"]) { color: var(--lima-error); }
-#lima-site-security :is(.lima-site-security-card[data-tone="caution"], li[data-tone="caution"]) { color: var(--lima-warning); }
-#lima-site-security .lima-site-security-card .lima-site-overview-link,
-#lima-site-security .lima-site-security-links .lima-site-overview-link { appearance: none; font-size: 12px; color: var(--lima-muted); padding: 4px 6px; border-radius: var(--lima-radius-row, 8px); }
-#lima-site-security .lima-site-overview-link:hover { background: var(--lima-state-hover); color: inherit; }
-#lima-site-security .lima-site-connection-fix { font-size: 11px; }

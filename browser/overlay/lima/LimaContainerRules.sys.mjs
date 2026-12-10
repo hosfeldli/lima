@@ -35,6 +35,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaContainers: "resource://lima/LimaContainers.sys.mjs",
   LimaContainerPolicy: "resource://lima/LimaContainerPolicy.sys.mjs",
   LimaLearning: "resource://lima/LimaLearning.sys.mjs",
+  LimaSitePanel: "resource://lima/LimaSitePanel.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   SessionStore: "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
   callProtection: "resource://lima/LimaCallProtection.sys.mjs",
@@ -59,7 +60,6 @@ const VAULT_PREF = "lima.vault.container";
 const READ_LATER_KEY = "containers.readLater";
 const CHIP = "lima-container-suggest";
 const SECTION = "lima-site-container";
-const PANEL = "zen-unified-site-data-panel";
 const HTML = "http://www.w3.org/1999/xhtml";
 const system = () => Services.scriptSecurityManager.getSystemPrincipal();
 const log = message => Services.console.logStringMessage(`[lima] container rules: ${message}`);
@@ -391,18 +391,12 @@ export const LimaContainerRules = {
 
   // MARK: The account chip in the site panel
 
-  paintPanel(win) {
+  /** The container line in the site panel (LimaSitePanel paints it into `node`). */
+  paintPanel(win, node = null) {
     const doc = win.document;
-    const panel = doc.getElementById(PANEL);
-    const footer = panel?.querySelector("#zen-site-data-footer");
-    if (!footer) return;
-    let node = doc.getElementById(SECTION);
-    if (!node) {
-      node = doc.createXULElement("vbox");
-      node.id = SECTION;
-      node.className = "zen-site-data-section lima-site-container";
-      footer.before(node);
-    }
+    node ??= doc.getElementById(SECTION) ?? lazy.LimaSitePanel.sectionFor(win, SECTION);
+    if (!node) return;
+    const panel = { hidePopup: () => lazy.LimaSitePanel.close(win) };
     const tab = win.gBrowser.selectedTab;
     const url = lazy.tabURL(tab) ?? "";
     const list = this.containers().filter(item => !item.settings.throwaway);
@@ -421,8 +415,6 @@ export const LimaContainerRules = {
     const about = this.describeTab(tab);
     const host = hostOf(url);
     const rule = this.ruleFor(url);
-    const chip = html("span", { class: "lima-container-chip", "lima-container-color": about?.color ?? null, title: about ? `${about.name}: its own cookies and sign-ins` : "" },
-      html("span", { class: "lima-container-chip-dot" }), html("span", { text: about ? about.text : "No container" }));
     const places = rulePlacesFor(url, siteOf(host));
     const choice = html("select", { class: "lima-container-rule", "aria-label": `Always open ${host} in` },
       html("option", { value: "", text: "Wherever you open it" }),
@@ -438,12 +430,19 @@ export const LimaContainerRules = {
     };
     choice.addEventListener("change", save);
     scope.addEventListener("change", () => { if (choice.value) save(); });
-    const clear = about ? html("button", { class: "lima-container-clear", type: "button", text: `Clear ${siteOf(host)} in ${about.name}…`,
-      onclick: () => { panel.hidePopup?.(); this.confirmClearSite(win, about.id, siteOf(host)); } }) : null;
-    node.replaceChildren(html("div", { class: "lima-container-panel" },
-      html("div", { class: "lima-container-panel-head" }, chip),
-      html("label", { class: "lima-container-panel-row" }, html("span", { text: "Always open" }), scope, html("span", { text: "in" }), choice),
-      clear));
+    // The panel's header carries the container's chip; this clears the
+    // site in that container only, with Undo for its cookies.
+    const clear = about ? html("button", { class: "lima-container-clear lima-sp-pill", type: "button", text: `Clear ${siteOf(host)} in ${about.name}`,
+      title: `Signs you out of ${siteOf(host)} in ${about.name} only; Undo puts its cookies back`,
+      onclick: () => {
+        panel.hidePopup();
+        lazy.LimaSitePanel.clearSiteData(win, tab).catch(error => lazy.showToast(win, { title: "Couldn't clear this site", detail: String(error?.message ?? error), tone: "bad" }));
+      } }) : null;
+    node.replaceChildren(html("h3", { class: "lima-sp-heading", id: `${SECTION}-title`, text: about ? `Container · ${about.name}` : "Container" }),
+      html("div", { class: "lima-container-panel" },
+        html("label", { class: "lima-container-panel-row" }, html("span", { text: "Always open" }), scope, html("span", { text: "in" }), choice),
+        clear));
+    node.setAttribute("aria-labelledby", `${SECTION}-title`);
   },
 
   // MARK: Storage per container
@@ -674,10 +673,6 @@ export const LimaContainerRules = {
       event.stopPropagation();
       lazy.LimaContainers.newTab(win, item.folder);
     }, true);
-    // The site panel's container line.
-    win.addEventListener("popupshowing", event => {
-      if (event.target.id === PANEL) { try { this.paintPanel(win); } catch (error) { log(`panel: ${error}`); } }
-    });
     // A throwaway container goes with its last tab.
     tabs.addEventListener("TabClose", event => {
       const id = contextOf(event.target);
