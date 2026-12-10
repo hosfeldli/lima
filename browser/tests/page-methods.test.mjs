@@ -62,6 +62,7 @@ test("pages can't name files or apps for the runtime", async () => {
 test("which Lima page is asking comes from the address it loaded with", () => {
   // history.replaceState changes the browser's address, so it decides nothing.
   assert.doesNotMatch(parent.replace(/tab\.linkedBrowser\.currentURI/g, ""), /currentURI/);
+  assert.doesNotMatch(parent.replace(/#pageSpec/g, ""), /[\w.]pageSpec/, "pageSpec is used as a value");
   assert.match(parent, /actorCreated\(\) \{\s*this\.#loadedSpec = this\.manager\?\.documentURI\?\.spec/);
   const child = readFileSync(new URL("actors/LimaChild.sys.mjs", overlay), "utf8");
   // The child's hello comes before window.lima exists, so before any page script.

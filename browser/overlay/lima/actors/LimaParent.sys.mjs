@@ -161,7 +161,7 @@ export class LimaParent extends JSWindowActorParent {
           isSettingsPage(pageSpec);
         // Browsing Rewind reads and clears what you browsed, from its own page only.
         const rewindAllowed = ["browsing.list", "browsing.delete"].includes(method) && win && !lazy.PrivateBrowsingUtils.isWindowPrivate(win) &&
-          /^about:lima\?view=rewind(&|$)/.testpageSpec;
+          /^about:lima\?view=rewind(&|$)/.test(pageSpec);
         // Private windows neither save nor read what Lima's pages remember.
         if (method.startsWith("pages.") && (!win || lazy.PrivateBrowsingUtils.isWindowPrivate(win))) {
           return { ok: false, code: "not_authorized", message: "This feature uses saved data from regular windows." };
@@ -819,7 +819,7 @@ export class LimaParent extends JSWindowActorParent {
       // as an ordinary web page with no Lima privileges.
       // The Tools page: clipboard history or a command, in Lima Search.
       case "toolsOpen": {
-        if (!/^about:lima\?view=tools(&|$)/.testpageSpec) throw new Error("Use the Tools page.");
+        if (!/^about:lima\?view=tools(&|$)/.test(pageSpec)) throw new Error("Use the Tools page.");
         const { LimaSearchPanel } = ChromeUtils.importESModule("resource://lima/LimaSearchPanel.sys.mjs");
         if (payload?.tool === "clipboard") LimaSearchPanel.open(win, "", { target: "clipboard" });
         else LimaSearchPanel.open(win, `>${String(payload?.command ?? "").slice(0, 60)}`);
@@ -847,7 +847,7 @@ export class LimaParent extends JSWindowActorParent {
       // bringing one back now.
       case "rewindSnoozed":
       case "rewindWake": {
-        if (!/^about:lima\?view=rewind(&|$)/.testpageSpec || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open Browsing Rewind to see snoozed tabs.");
+        if (!/^about:lima\?view=rewind(&|$)/.test(pageSpec) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open Browsing Rewind to see snoozed tabs.");
         const { LimaSnooze } = ChromeUtils.importESModule("resource://lima/LimaSnooze.sys.mjs");
         const { wakeLabel } = ChromeUtils.importESModule("resource://lima-ui/snooze.sys.mjs");
         if (kind === "rewindWake") {
@@ -861,7 +861,7 @@ export class LimaParent extends JSWindowActorParent {
       case "rewindSave":
       case "rewindForget":
       case "rewindRestore": {
-        if (!/^about:lima\?view=rewind(&|$)/.testpageSpec) throw new Error("Open Browsing Rewind to see your timeline.");
+        if (!/^about:lima\?view=rewind(&|$)/.test(pageSpec)) throw new Error("Open Browsing Rewind to see your timeline.");
         const { LimaBrowsingRewind } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
         const strings = (value, limit) => (Array.isArray(value) ? value : []).filter(item => typeof item === "string").slice(0, limit);
         if (kind === "rewindTimeline") return LimaBrowsingRewind.timeline(win, { limit: payload?.limit, query: typeof payload?.query === "string" ? payload.query.slice(0, 200) : "" });
@@ -893,7 +893,7 @@ export class LimaParent extends JSWindowActorParent {
           retentionDays: retentionDays() };
       }
       case "browsingRestore": {
-        if (!/^about:lima\?view=rewind(&|$)/.testpageSpec) throw new Error("Restore pages from Browsing Rewind.");
+        if (!/^about:lima\?view=rewind(&|$)/.test(pageSpec)) throw new Error("Restore pages from Browsing Rewind.");
         const { LimaBrowsingRewind, LimaTabCleanup } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
         if (typeof payload?.clearedBatch === "string") return LimaTabCleanup.restoreCleared(win, payload.clearedBatch);
         return LimaBrowsingRewind.restore(win, (payload?.ids ?? []).filter(id => typeof id === "string").slice(0, 200));
@@ -903,7 +903,7 @@ export class LimaParent extends JSWindowActorParent {
       case "cleanupUndo":
       case "cleanupClearable":
       case "cleanupClear": {
-        if (!/^about:lima\?view=cleanup(&|$)/.testpageSpec) throw new Error("Clean up tabs from the cleanup page.");
+        if (!/^about:lima\?view=cleanup(&|$)/.test(pageSpec)) throw new Error("Clean up tabs from the cleanup page.");
         const { LimaTabCleanup } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
         const scope = typeof payload?.scope === "string" ? payload.scope : payload?.scope === null ? null : undefined;
         const strings = value => (Array.isArray(value) ? value : []).filter(item => typeof item === "string").slice(0, 1000);
@@ -929,7 +929,7 @@ export class LimaParent extends JSWindowActorParent {
       case "automationShortcut":
       case "teachStart":
       case "teachDraft": {
-        if (!/^about:lima\?view=automations(&|$)/.testpageSpec) throw new Error("Use Automations (Lima Search → Automations).");
+        if (!/^about:lima\?view=automations(&|$)/.test(pageSpec)) throw new Error("Use Automations (Lima Search → Automations).");
         const { LimaAutomations } = ChromeUtils.importESModule("resource://lima/LimaAutomations.sys.mjs");
         // Teach Lima: start in this window; the editor takes what you taught once.
         if (kind === "teachStart") { LimaAutomations.startTeaching(win); return true; }
