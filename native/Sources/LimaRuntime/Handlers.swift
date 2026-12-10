@@ -267,7 +267,12 @@ extension Runtime {
         register("system.openApp") { params, context in
             guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Apps open from Lima's own windows.") }
             let path = try params.string("path")
-            guard path.hasSuffix(".app"), FileManager.default.fileExists(atPath: path) else { throw BridgeError(.badRequest, "not an application") }
+            // Only an installed app Search lists and Launch Services knows,
+            // never any bundle path a caller names.
+            guard AppCatalog.isListed(path), let id = Bundle(path: path)?.bundleIdentifier,
+                  !NSWorkspace.shared.urlsForApplications(withBundleIdentifier: id).isEmpty else {
+                throw BridgeError(.badRequest, "not an installed application")
+            }
             let configuration = NSWorkspace.OpenConfiguration()
             try await NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: configuration)
             return .null

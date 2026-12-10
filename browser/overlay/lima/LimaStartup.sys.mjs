@@ -97,7 +97,9 @@ export const LimaStartup = {
     log("bootstrap loaded");
 
     step("ui substitution", () => {
-      // Page assets are content-accessible; chrome modules under resource://lima are not.
+      // Page assets are content-accessible for about:lima; chrome modules under
+      // resource://lima are not. Websites' processes drop the flag
+      // (LimaContentProcess.js), so no site can load or probe them.
       const ui = Services.dirsvc.get("GreD", Ci.nsIFile);
       ui.append("lima");
       ui.append("ui");

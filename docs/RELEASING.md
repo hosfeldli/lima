@@ -217,6 +217,16 @@ Every three hours a Linux job compares Zen's latest release with the pin. When t
 3. Commits the bump, then runs `release.sh prepare --bump patch --push` and `release.sh tag --push`.
 4. Dispatches `release.yml` with `publish=true`. It sets `critical=true` when the Firefox version changed.
 
+Only security releases skip the wait (`browser/scripts/release/zen_hold.py`, tested in
+`test_release_tools.py`):
+- **Ships at once:** the Firefox version changes (Mozilla ships its security fixes as Firefox releases),
+  Zen's release notes mention security, a CVE or an MFSA advisory, or you run `zen-bump.yml` by hand.
+- **Held 48 hours:** any other Zen release (same Firefox). It ships on the first check at least 48 hours
+  after Zen published it, so a bad Zen-only release can be noticed and pulled first. The check job reads
+  Zen's `surfer.json` to skip the macOS job while a release is held. The macOS job checks again against
+  the DMG's own Firefox version and stops before committing if the release is still held. A held release
+  is noted in the run summary, not reported as a failure. To ship one early, run the workflow by hand.
+
 Any failure opens or updates a "failed" issue, which notifies you. A failure before step 3 pushes nothing,
 and the next check retries the whole bump. After step 3 the pin on `main` is current, so the check compares
 it with the engine in the live feed. If they differ and no release is running, a `resume` job finishes

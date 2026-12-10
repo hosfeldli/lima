@@ -43,6 +43,28 @@ The MCP server (`lima-host mcp`) only translates JSON-RPC: `tools/list` reads `m
   relay claims it only after verifying that its parent is the bundle's engine, signed by the same
   certificate: the compiled `Contents/MacOS/lima`, or `Contents/MacOS/zen` in a repacked bundle that has one. Other claims fail with
   `not_authorized`. Debug builds accept any peer when `LIMA_TRUST_ANY_PEER=1`.
+- Remote control (Marionette, the Remote Agent): in a signed build, the `--stdio` relay reads its parent
+  engine's launch arguments and environment (`KERN_PROCARGS2`, `RemoteControlGuard.swift`). When they turn on
+  `--marionette`, `--remote-debugging-port` or `MOZ_MARIONETTE`, it sends `host.unavailable` and exits
+  unless its runtime is isolated: `LIMA_DATA_DIR` and `LIMA_KEY_FILE` both set, outside your Lima data,
+  and not on your runtime's socket. That's how packaged checks run. The browser checks the same before
+  every request when `lima.release.hardened` is set (`LimaRemoteControl.sys.mjs`). It reads Marionette's and
+  the Remote Agent's `enabled`, which command-line handling sets before any window opens, and stops a
+  running relay once remote control appears. Neither check is a hard boundary: code that can launch Lima
+  with remote control can run chrome script, and with ctypes it can rewrite its own launch arguments. They
+  close the easy path to the user's runtime.
+- about:lima pages (`LimaParent`): which page asks is decided by the address the document was loaded with,
+  recorded when `LimaChild` says `hello` as the document element is inserted, before any page script
+  runs. The browser's current address, which `history.replaceState` changes, never decides it. Pages never
+  name a file, an app or a whole-screen capture for the runtime (`LimaPageRules.sys.mjs`):
+  `system.openApp`, `notes.sync.*` (except `status`), `capture.put` and `notes.attachment.capturePDF` are
+  refused. `capture.take` is `region` only. `notes.image.add` from a page takes an HTTPS address; for a
+  file, the browser shows a picker, pre-filled with the path the page suggested. Notebook sync's code,
+  turning it on or off, and its export and import files (`noteHistory`) are Settings only.
+  `storage.restoreSafety` and `storage.safetySnapshotNow` are Settings only too.
+- `system.openApp` opens only an app Lima Search lists: a bundle directly inside `/Applications`,
+  `/System/Applications` (or their Utilities) or `~/Applications` that Launch Services knows by its bundle
+  identifier.
 - `host.shutdown` requires the browser origin or a signature-verified lima-host peer (build replacement).
 - The socket directory must be owned by the user with mode 0700, or neither side uses it.
 - The runtime starts when a browser relay or MCP client connects and stops 10 seconds after its last socket connection closes (`LIMA_IDLE_EXIT_SECONDS` changes the pause, `LIMA_KEEP_DAEMON` keeps it running). A runtime nobody connects to stops after a minute. It starts no repeating timers: the daily backup is checked when a browser connects and when the Mac wakes. At start it removes the Lima 5 background launch agent (`dev.lima.runtime`).

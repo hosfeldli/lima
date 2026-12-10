@@ -102,6 +102,17 @@ class IntakeTests(unittest.TestCase):
         self.assertEqual(statuses, [201, 201, 201, 429])
         self.assertEqual(self.send(report(replyTo="other@example.com"), address="198.51.100.7")[0], 201)
 
+    def test_ipv6_senders_count_by_their_64(self):
+        self.assertEqual(app.sender("2001:db8:1:2:aaaa::1"), app.sender("2001:db8:1:2:bbbb::2"))
+        self.assertNotEqual(app.sender("2001:db8:1:2::1"), app.sender("2001:db8:1:3::1"))
+        self.assertEqual(app.sender("[2001:db8:1:2::1]"), "2001:db8:1:2::/64")
+        self.assertEqual(app.sender("::ffff:198.51.100.7"), "198.51.100.7")
+        self.assertEqual(app.sender("198.51.100.7"), "198.51.100.7")
+        self.assertEqual(app.sender("not an address"), "not an address")
+        statuses = [self.send(report(replyTo=f"v{i}@example.com"), address=f"2001:db8:9:9::{i + 1:x}")[0] for i in range(4)]
+        self.assertEqual(statuses, [201, 201, 201, 429])
+        self.assertEqual(self.send(report(replyTo="w@example.com"), address="2001:db8:9:a::1")[0], 201)
+
     def test_the_schema_is_checked(self):
         bad = [
             {"schema": 2, "sections": report()["sections"]},
@@ -284,6 +295,43 @@ class ServerTests(unittest.TestCase):
         connection.putheader("Content-Encoding", "gzip")
         connection.endheaders()
         self.assertEqual(connection.getresponse().status, 413)
+
+    def test_a_slow_body_is_dropped(self):
+        # Headers, then a trickle: the service gives up instead of waiting.
+        original = (app.BODY_GRACE_SECONDS, app.MIN_BYTES_PER_SECOND)
+        app.BODY_GRACE_SECONDS, app.MIN_BYTES_PER_SECOND = 0.3, 1_000_000
+        try:
+            connection = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=10)
+            connection.putrequest("POST", "/v1/reports")
+            connection.putheader("Content-Length", "1000")
+            connection.putheader("Content-Encoding", "gzip")
+            connection.endheaders()
+            started = time.monotonic()
+            for _ in range(4):
+                connection.send(b"x")
+                time.sleep(0.15)
+            self.assertEqual(connection.getresponse().status, 408)
+            self.assertLess(time.monotonic() - started, 5)
+        finally:
+            app.BODY_GRACE_SECONDS, app.MIN_BYTES_PER_SECOND = original
+
+    def test_one_sender_may_hold_only_two_requests(self):
+        def open_slow():
+            connection = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=10)
+            connection.putrequest("POST", "/v1/reports")
+            connection.putheader("Content-Length", "1000")
+            connection.putheader("Content-Encoding", "gzip")
+            connection.putheader("X-Forwarded-For", "2001:db8:1:2::1")
+            connection.endheaders()
+            return connection
+        held = [open_slow(), open_slow()]
+        time.sleep(0.3)
+        # Another address in the same /64 is the same sender.
+        third = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=10)
+        third.request("POST", "/v1/reports", body=b"x" * 10, headers={"Content-Encoding": "gzip", "X-Forwarded-For": "2001:db8:1:2:ffff::9"})
+        self.assertEqual(third.getresponse().status, 429)
+        for connection in held:
+            connection.close()
 
     def test_health(self):
         connection = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=10)
