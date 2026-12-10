@@ -302,6 +302,30 @@ export const LimaSiteHealth = {
   /** The site's kept changes, or null. */
   fixFor(host) { return fixFor(fixes(), host); },
 
+  /** Check Connection's fix: your network's DNS instead of DNS over HTTPS
+   * for `host`, kept like a site fix (listed in the site panel with
+   * Restore). Returns the undo. */
+  useNetworkDns(host) {
+    const before = Services.prefs.getStringPref(DOH_EXCLUDED, "");
+    Services.prefs.setStringPref(DOH_EXCLUDED, withDomain(before, host, true));
+    const all = fixes();
+    const previous = all[host] ?? null;
+    all[host] = { changes: [...new Set([...(previous?.changes ?? []), "dns"])], at: Date.now() };
+    Services.prefs.setStringPref(FIX_PREF, JSON.stringify(all));
+    freshConnections();
+    return () => {
+      Services.prefs.setStringPref(DOH_EXCLUDED, withDomain(Services.prefs.getStringPref(DOH_EXCLUDED, ""), host, false));
+      const now = fixes();
+      if (previous) now[host] = previous; else delete now[host];
+      if (Object.keys(now).length) Services.prefs.setStringPref(FIX_PREF, JSON.stringify(now));
+      else Services.prefs.clearUserPref(FIX_PREF);
+      freshConnections();
+    };
+  },
+
+  /** Whether `host` is left out of DNS over HTTPS. */
+  dohExcluded(host) { return dohExcluded(String(host ?? "").toLowerCase()); },
+
   /** Puts a site's protections back (the site panel's Restore, Undo). */
   async restore(host, browser = null, steps = null) {
     const all = fixes();

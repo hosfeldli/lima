@@ -1,6 +1,7 @@
 import { appAccessSettings, appGrantSettings } from "./mcp-access.js";
 import { automationsLink, downloadRuleSettings } from "./automations.js";
 import { googleSettings, todaySettings } from "./today.js";
+import { extensionSettings } from "./extensions-view.js";
 import { adBlockSettings, blockedSiteSettings, dataDeletionSettings, learningSettings, siteDataSettings, siteDefaultSettings, sitePermissionSettings } from "./privacy.js";
 import { SETTINGS_SECTIONS, SETTINGS_ICONS } from "./settings-sections.sys.mjs";
 import { settingById } from "./settings-index.sys.mjs";
@@ -174,6 +175,7 @@ export async function renderIntegrations(app, section) {
     privacy: () => [
       card("Your privacy in Lima", privacySummary(), el("div", { class: "row" }, policyLinks([["Privacy Policy", "privacy"]]))),
       card("Ad blocking", adBlockSettings()),
+      card("Extensions", extensionSettings()),
       card("Site permissions", sitePermissionSettings()),
       card("New sites", siteDefaultSettings()),
       appLockSettings(),
