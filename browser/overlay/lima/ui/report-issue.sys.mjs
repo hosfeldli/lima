@@ -21,7 +21,7 @@ export function onSite(what, url) {
 }
 
 const LIMA_FILE = /(?:resource|chrome):\/\/lima(?:-ui)?\/(?:[\w.-]+\/)*/g;
-const WEB = /\b(?:https?|wss?|ftp):\/\/([^\s/?#"'<>]+)[^\s"'<>)]*/gi;
+const WEB = /\b(?:https?|wss?|ftp):\/\/([^\s/?#"'<>]*)[^\s"'<>)]*/gi;
 const LOCAL = /\b(?:file|data|blob|javascript|moz-extension|view-source):[^\s"'<>)]+/gi;
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const TOKEN = /\b[A-Za-z0-9_\-+/=]{32,}\b/g;

@@ -214,7 +214,9 @@ export function epubPackagePath(xml) {
 
 /** Resolves `href` against the folder of `base` inside a ZIP. */
 export function zipResolve(base, href) {
-  const clean = decodeURIComponent(String(href ?? "").split("#")[0]);
+  // A malformed escape ("%E0%A4") in a book's link mustn't stop the book from opening.
+  let clean;
+  try { clean = decodeURIComponent(String(href ?? "").split("#")[0]); } catch { return null; }
   if (!clean || /^[a-z][a-z0-9+.-]*:/i.test(clean)) return null;
   const parts = clean.startsWith("/") ? [] : String(base ?? "").split("/").slice(0, -1);
   for (const part of clean.replace(/^\//, "").split("/")) {
