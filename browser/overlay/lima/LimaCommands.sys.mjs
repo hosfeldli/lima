@@ -696,6 +696,8 @@ function installBuiltins() {
   try { registerCommands(lazy.LimaSiteHealth.commands()); } catch (error) { Services.console.logStringMessage(`[lima] site health commands: ${error}`); }
   // Check Connection and Reset Fingerprint Noise (LimaSiteSecurity).
   try { registerCommands(ChromeUtils.importESModule("resource://lima/LimaSiteSecurity.sys.mjs").LimaSiteSecurity.commands()); } catch (error) { Services.console.logStringMessage(`[lima] site security commands: ${error}`); }
+  // Inspect Page (⌘I, LimaPageInspector).
+  try { registerCommands(ChromeUtils.importESModule("resource://lima/LimaPageInspector.sys.mjs").LimaPageInspector.commands()); } catch (error) { Services.console.logStringMessage(`[lima] page inspector commands: ${error}`); }
 }
 
 // MARK: MCP tools

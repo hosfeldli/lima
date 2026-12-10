@@ -57,6 +57,20 @@ When a page answers with an error like 503, or the same site fails twice in a ro
 
 To keep a few facts for that report, Lima remembers each open tab's recent failures in memory: the site's name, the error, the protocol and the server's name, never the address or the page's contents. They go when the tab closes.
 
+## Inspect a page (⌘I)
+Press **⌘I** (or choose **Inspect Page…** in the site panel, **Tools → Inspect Page**, or type "page info" in Lima Search) to open Lima's inspector over the page. Press ⌘I or Esc to close it. It answers plainly first:
+
+- **Security:** one line, such as "Secure · Let's Encrypt · expires in 41 days", and what certificate memory knows ("Same certificate Lima saw last time").
+- **Who this page talks to:** the other sites it asked for something, and the trackers that were blocked.
+- **Weight:** how long it took to load, its size, how many requests it made, and how hard it's working now.
+- **Storage** and **Health:** its cookies and stored data, and "2 failed requests · 1 script error".
+
+The sections go further. **Network** lists requests by site with their size, status and protocol, and marks failures, slow requests and a site that keeps answering 503; **Reload and Capture** records every request's status and headers while the inspector is open. **Console** groups the page's errors and warnings and says what the common ones mean (a blocked script, insecure content, another site refusing its data, a missing file, full storage), with **Copy for Developer**. **Page** shows the title, description, outline and what the page is (an article, product, recipe or event), with its links, pictures and tables. **Technology** names the server, CDN, HTTP version and frameworks. **Storage** lists permissions, cookies, local storage, databases, offline caches, service workers and the cache, and removes any one of them. **Media** lists pictures and video and saves each.
+
+**More** exports the network log (HAR), the console, page data, tables as CSV, lists of links and pictures, the page as one HTML file, a PDF, a screenshot of the whole page and an accessibility summary (pictures without a description, hard-to-read text, the heading outline and unlabeled fields). Files go to your Downloads folder. **Diagnostics Bundle…** puts them in one zip: you see each part with its size and untick what you don't want, then **Save Zip** or **Send to Lima**, which adds it to Report Issue, where the preview lists it before anything is sent.
+
+Exports leave out cookies, sign-in headers, sign-in tokens in addresses and anything typed into the page's forms, unless you tick **Include cookies and sign-in headers** or **Include what's typed in forms**. The inspector watches a tab's requests only while it's open on that tab, keeps them in memory, and forgets them when it closes. Firefox's own Page Info window is under **More → Firefox Page Info**.
+
 ## Lock Lima with a PIN
 Turn on **Require a PIN to open Lima** in Settings → Privacy & Security → Lock Lima. Type a 4-digit PIN, then type it again. From then on Lima opens to a lock screen, and your pages, tabs and menus stay hidden until you enter the PIN. You can also have Lima lock after you've been away for a while or when your Mac sleeps, and lock it yourself with **Lock Lima** in Lima Search.
 

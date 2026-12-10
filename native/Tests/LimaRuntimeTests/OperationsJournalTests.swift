@@ -122,6 +122,24 @@ private final class TestClock: @unchecked Sendable {
     #expect(throws: BridgeError.self) { try ReportUpload.payload(.object(["sections": .array([])])) }
 }
 
+@Test func aDiagnosticsBundleTravelsOnlyAsAZipYouChose() throws {
+    let sections: JSONValue = try JSONValue.from([Support.Section(id: "summary", title: "What happened", lines: ["It broke"])])
+    let zip = Data([0x50, 0x4B, 0x05, 0x06] + [UInt8](repeating: 0, count: 18)).base64EncodedString()
+    let attachment: JSONValue = .object(["name": .string("lima-example.com-diagnostics-2026-12-10.zip"), "type": .string("application/zip"), "data": .string(zip)])
+    let json = try ReportUpload.payload(.object(["sections": sections, "attachment": attachment]))
+    let sent = try JSONDecoder().decode(JSONValue.self, from: json)
+    #expect(sent["attachment"]?["data"] == .string(zip))
+    #expect(sent.objectValue?.keys.sorted() == ["attachment", "schema", "sections"])
+    for bad: JSONValue in [
+        .object(["name": .string("../evil.zip"), "type": .string("application/zip"), "data": .string(zip)]),
+        .object(["name": .string("bundle.zip"), "type": .string("text/html"), "data": .string(zip)]),
+        .object(["name": .string("bundle.zip"), "type": .string("application/zip"), "data": .string(Data("<html>".utf8).base64EncodedString())]),
+        .object(["name": .string("bundle.zip"), "type": .string("application/zip"), "data": .string(String(repeating: "A", count: 1_500_004))]),
+    ] {
+        #expect(throws: BridgeError.self) { try ReportUpload.payload(.object(["sections": sections, "attachment": bad])) }
+    }
+}
+
 @Test func controlCharactersNeverLeaveInAReport() throws {
     let sections = [Support.Section(id: "summary", title: "What\u{1B}[2J happened", lines: ["a\tb", "\u{1B}]52;c;aGk=\u{07}copied", "x\u{9B}31my\u{202E}z\u{7F}"])]
     let json = try ReportUpload.payload(.object(["sections": try JSONValue.from(sections)]))

@@ -152,14 +152,22 @@ export function keptSections(preview) {
     .filter(section => section.lines.length);
 }
 
-/** What Send uploads: exactly the preview's kept lines, the reply address
- * and the screenshot when you chose them. No install ID, nothing else. */
-export function payload(preview, { replyTo = "", screenshot = null } = {}) {
+/** What Send uploads: exactly the preview's kept lines, the reply address,
+ * the screenshot and the diagnostics bundle (Inspect Page's zip) when you
+ * chose them. No install ID, nothing else. */
+export function payload(preview, { replyTo = "", screenshot = null, attachment = null } = {}) {
   const out = { sections: keptSections(preview) };
   const reply = String(replyTo ?? "").trim();
   if (reply) out.replyTo = reply;
   if (screenshot?.data) out.screenshot = { type: screenshot.type, data: screenshot.data };
+  if (attachment?.data) out.attachment = { name: attachment.name, type: attachment.type, data: attachment.data };
   return out;
+}
+
+/** The bundle's parts as the preview lists them: "network.har (12 KB)". */
+export function attachmentLines(attachment) {
+  const size = bytes => (bytes < 1024 ? `${bytes} bytes` : bytes < 1_048_576 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1_048_576).toFixed(1)} MB`);
+  return (attachment?.parts ?? []).map(part => `${part.name} (${size(part.size)})`);
 }
 
 /** The same report as a text file (Save Report, the email fallback). */
@@ -168,8 +176,8 @@ export function asText(preview) {
 }
 
 /** About how large the report is, for the sheet's footer. */
-export function sizeLabel(preview, screenshot = null) {
-  const bytes = new TextEncoder().encode(JSON.stringify(keptSections(preview))).length + (screenshot?.data?.length ?? 0);
+export function sizeLabel(preview, screenshot = null, attachment = null) {
+  const bytes = new TextEncoder().encode(JSON.stringify(keptSections(preview))).length + (screenshot?.data?.length ?? 0) + (attachment?.data?.length ?? 0);
   return bytes < 1024 ? `${bytes} bytes` : bytes < 1_048_576 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1_048_576).toFixed(1)} MB`;
 }
 

@@ -235,8 +235,8 @@ def main(app, shots=None):
             filled = run_script(lima.send, "content", SHEET, ["fill", {"description": "Clear All closed a tab I needed\nI was on a call with Ana", "email": "me@example.com"}])
             if "error" in filled:
                 raise RuntimeError(filled["error"])
-            # ("page" and "trace" are there, hidden, unless the sheet was opened from a website or a slow-down was traced.)
-            if {key: value for key, value in dict(filled["checks"]).items() if key not in ("page", "trace")} != {"activity": True, "logs": True, "diagnostics": True, "screenshot": False}:
+            # ("page", "trace" and "bundle" are there, hidden, unless the sheet was opened from a website, a slow-down was traced or Inspect Page sent a bundle.)
+            if {key: value for key, value in dict(filled["checks"]).items() if key not in ("page", "trace", "bundle")} != {"activity": True, "logs": True, "diagnostics": True, "screenshot": False}:
                 problems.append(f"the defaults should include activity, logs and diagnostics, not a screenshot: {filled['checks']}")
             run_script(lima.send, "chrome", THEME, ["light"])
             shot(lima, shots, "report-issue-light")

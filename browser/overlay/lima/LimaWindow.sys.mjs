@@ -107,6 +107,8 @@ export const LimaWindow = {
     guard("tips", () => { lazy.LimaTips.install(win); });
     guard("site info", () => { lazy.LimaSiteInfo.install(win); lazy.LimaGlanceLinks.install(win); });
     guard("site security", () => { ChromeUtils.importESModule("resource://lima/LimaSiteSecurity.sys.mjs").LimaSiteSecurity.install(win); });
+    // ⌘I: Inspect Page instead of Firefox's Page Info window (LimaPageInspector).
+    guard("page inspector", () => { ChromeUtils.importESModule("resource://lima/LimaPageInspector.sys.mjs").LimaPageInspector.install(win); });
     guard("paste to tab", () => { lazy.LimaPasteTab.install(win); });
     guard("previews and split scroll", () => { lazy.installTabPreview(win); lazy.LimaSplitScroll.install(win); });
     guard("sidebar rows", () => lazy.installSidebarRows(win, { privateWindow: lazy.PrivateBrowsingUtils.isWindowPrivate(win) }));

@@ -88,6 +88,17 @@ enum ReportUpload {
             }
             object["screenshot"] = .object(["type": .string(type), "data": .string(data)])
         }
+        // Inspect Page's diagnostics bundle (a zip you previewed part by part).
+        if let attachment = params?["attachment"], attachment != .null {
+            guard let name = attachment["name"]?.stringValue, name.count <= 120,
+                  name.range(of: #"^[A-Za-z0-9._-]+\.zip$"#, options: .regularExpression) != nil,
+                  attachment["type"]?.stringValue == "application/zip",
+                  let data = attachment["data"]?.stringValue, data.utf8.count <= 1_500_000,
+                  let bytes = Data(base64Encoded: data), bytes.starts(with: [0x50, 0x4B]) else {
+                throw BridgeError(.badRequest, "That diagnostics bundle can't be sent.")
+            }
+            object["attachment"] = .object(["name": .string(name), "type": .string("application/zip"), "data": .string(data)])
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let json = try encoder.encode(JSONValue.object(object))

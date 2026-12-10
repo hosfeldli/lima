@@ -54,6 +54,13 @@ const tried = new Map();
 const retrying = new WeakMap();
 // The tab Report Issue was opened from.
 let target = null;
+// browser → how its page's own document answered: status, protocol and a
+// few headers that say what serves it (the inspector's Technology). Never
+// cookies or addresses; replaced by the next page, gone with the tab.
+const documents = new WeakMap();
+const DOCUMENT_HEADERS = ["server", "via", "x-powered-by", "x-generator", "alt-svc", "content-type", "cf-ray", "x-served-by", "x-cache",
+  "x-fastly-request-id", "x-amz-cf-id", "x-vercel-id", "x-nf-request-id", "x-github-request-id", "fly-request-id", "x-azure-ref",
+  "akamai-grn", "x-akamai-transformed", "cdn-requestid", "x-shopid", "x-wix-request-id"];
 
 const TYPES = {
   [Ci.nsIContentPolicy.TYPE_DOCUMENT]: "document",
@@ -120,6 +127,19 @@ function record(channel, { status = 0, error = "" }) {
   pageFailed(browser, host, state.pages.filter(item => item.host === host));
 }
 
+function noteDocument(channel, status) {
+  if (channel.loadInfo?.externalContentPolicyType !== Ci.nsIContentPolicy.TYPE_DOCUMENT) return;
+  const browser = tabBrowser(channel);
+  if (!browser) return;
+  const headers = {};
+  for (const name of DOCUMENT_HEADERS) {
+    try { headers[name] = String(channel.getResponseHeader(name)).slice(0, 200); } catch {}
+  }
+  let statusText = "";
+  try { statusText = channel.responseStatusText; } catch {}
+  documents.set(browser, { status, statusText, protocol: protocolOf(channel), headers });
+}
+
 const observer = {
   observe(subject, topic) {
     let channel;
@@ -127,6 +147,7 @@ const observer = {
     if (topic === "http-on-examine-response") {
       let status = 0;
       try { status = channel.responseStatus; } catch { return; }
+      noteDocument(channel, status);
       if (status >= 400) record(channel, { status });
       return;
     }
@@ -272,6 +293,9 @@ export const LimaSiteHealth = {
     const browser = target && Date.now() - target.time < 10 * 60 * 1000 ? target.ref.get() : null;
     return browser?.isConnected ? browser : null;
   },
+
+  /** How the tab's page answered (status, protocol, server headers), or null. */
+  documentFor(browser) { return documents.get(browser) ?? null; },
 
   /** The tab's failures, for tests. */
   failuresFor(browser) { return [...(tabs.get(browser)?.failures ?? [])]; },
