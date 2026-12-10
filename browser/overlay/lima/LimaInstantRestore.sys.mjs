@@ -37,6 +37,8 @@ export const CAPTURE_WAIT_MS = 600;
 export const COVER_LIMIT_MS = 15_000;
 const FADE_MS = 220;
 
+/** Tabs Lima unloaded (after keeping their copy). */
+const unloaded = new WeakSet();
 const log = message => Services.console.logStringMessage(`[lima] instant restore: ${message}`);
 const stats = { captured: 0, skipped: 0, shown: 0, lastShowMs: null, lastCaptureMs: null, lastBytes: 0 };
 
@@ -91,14 +93,21 @@ export const LimaInstantRestore = {
       tab.limaCapturing = true;
       LimaInstantRestore.capture(win, tab).catch(error => log(error)).finally(() => {
         tab.limaCapturing = false;
-        if (!tab.closing && !tab.selected && tab.linkedPanel && !tab.hasAttribute("pending")) discard.call(gBrowser, tab, ...args);
+        if (!tab.closing && !tab.selected && tab.linkedPanel && !tab.hasAttribute("pending") && discard.call(gBrowser, tab, ...args)) {
+          unloaded.add(tab);
+        }
       });
       return true;
     };
+    // A tab coming back from unloaded: Lima's own unload, a discarded tab, or
+    // one still waiting from the last session. Firefox starts reloading it as
+    // it's selected, so its state is read here, before Firefox's listener.
     gBrowser.tabContainer.addEventListener("TabSelect", event => {
       const tab = event.target;
-      if (enabled() && tab.hasAttribute("pending")) this.cover(win, tab).catch(error => log(error));
-    });
+      const wasUnloaded = unloaded.has(tab) || tab.hasAttribute("pending") || tab.hasAttribute("discarded");
+      unloaded.delete(tab);
+      if (wasUnloaded && enabled() && keyFor(tab)) this.cover(win, tab).catch(error => log(error));
+    }, true);
     gBrowser.tabContainer.addEventListener("TabClose", event => {
       const key = keyFor(event.target);
       if (key) lazy.LimaBridge.request("snapshots.delete", { key }).catch(() => {});
@@ -132,10 +141,6 @@ export const LimaInstantRestore = {
     const snapshot = await lazy.LimaBridge.request("snapshots.get", { key }).catch(() => null);
     const browser = tab.linkedBrowser;
     if (!snapshot?.html || win.gBrowser.selectedTab !== tab || !browser) return false;
-    // A page that already loaded meanwhile needs no cover.
-    if (!tab.hasAttribute("busy") && !tab.hasAttribute("pending") && browser.currentURI?.spec === snapshot.url && !browser.webProgress?.isLoadingDocument) {
-      return false;
-    }
     const stack = browser.parentNode;
     const doc = win.document;
     stack.querySelector(".lima-restore-cover")?.remove();
@@ -149,7 +154,9 @@ export const LimaInstantRestore = {
       const listener = {
         QueryInterface: ChromeUtils.generateQI(["nsIWebProgressListener", "nsISupportsWeakReference"]),
         onStateChange(_progress, _request, flags) {
-          if (flags & Ci.nsIWebProgressListener.STATE_STOP && flags & Ci.nsIWebProgressListener.STATE_IS_WINDOW) resolve(Date.now());
+          // The copy itself (not the blank page a new browser starts with) has loaded.
+          if (flags & Ci.nsIWebProgressListener.STATE_STOP && flags & Ci.nsIWebProgressListener.STATE_IS_WINDOW
+              && cover.currentURI?.schemeIs("data")) resolve(Date.now());
         },
       };
       cover.limaListener = listener;
@@ -157,7 +164,10 @@ export const LimaInstantRestore = {
       win.setTimeout(() => resolve(null), 5000);
     });
     cover.loadURI(Services.io.newURI(`data:text/html;charset=utf-8,${encodeURIComponent(snapshot.html)}`), {
-      triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({}),
+      // Firefox blocks top-level data: pages a page opens; Lima opens this one
+      // itself. It never inherits Lima's rights: an opaque origin, no script.
+      triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+      loadFlags: Ci.nsIWebNavigation.LOAD_FLAGS_DISALLOW_INHERIT_PRINCIPAL,
     });
     stats.shown++;
     shown.then(at => { if (at) stats.lastShowMs = at - started; });
@@ -189,6 +199,10 @@ export const LimaInstantRestore = {
     win.gBrowser.addTabsProgressListener(listener);
     win.gBrowser.tabContainer.addEventListener("TabSelect", away);
     win.setTimeout(remove, COVER_LIMIT_MS);
+    // A page that loaded before the cover appeared: nothing to wait for.
+    win.setTimeout(() => {
+      if (!tab.hasAttribute("busy") && !tab.hasAttribute("pending") && !tab.linkedBrowser?.webProgress?.isLoadingDocument) remove();
+    }, 400);
   },
 
   /** Deletes copies of tabs that are no longer open. */

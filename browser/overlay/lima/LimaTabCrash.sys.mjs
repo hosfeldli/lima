@@ -17,6 +17,7 @@ const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   SessionStore: "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
   showToast: "resource://lima/LimaToast.sys.mjs",
+  E10SUtils: "resource://gre/modules/E10SUtils.sys.mjs",
 });
 
 export const AGAIN_WITHIN_MS = 60_000;
@@ -77,11 +78,17 @@ export const LimaTabCrash = {
           || tab.linkedBrowser.documentURI?.spec?.startsWith("about:tabcrashed")) break;
       await new Promise(resolve => win.setTimeout(resolve, 50));
     }
-    lazy.SessionStore.reviveCrashedTab(tab);
-    // A revived tab waits to be selected; it's in front already, so load it now.
-    if (tab.hasAttribute("pending") && win.gBrowser.selectedTab === tab) {
-      lazy.SessionStore.restoreTabContent?.(tab) ?? tab.linkedBrowser.reload();
+    // Its history as the session store kept it, then revived and restored:
+    // a revived tab otherwise waits to be selected, and this one already is.
+    const state = JSON.parse(lazy.SessionStore.getTabState(tab));
+    // Session history not collected yet (a page just opened): the page it showed.
+    if (!state.entries?.length && /^https?:/.test(url)) {
+      const principal = Services.scriptSecurityManager.createContentPrincipal(Services.io.newURI(url), { userContextId: tab.userContextId ?? 0 });
+      state.entries = [{ url, triggeringPrincipal_base64: lazy.E10SUtils.serializePrincipal(principal) }];
+      state.index = 1;
     }
+    lazy.SessionStore.reviveCrashedTab(tab);
+    lazy.SessionStore.setTabState(tab, JSON.stringify(state));
     lazy.showToast(win, { title: "This page crashed and was reloaded", detail: site || "" });
     log(`reloaded a tab on ${site || "a page"}`);
     return true;
