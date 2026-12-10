@@ -151,9 +151,17 @@ export const LimaForegroundFirst = {
   install(win) {
     if (win.limaForegroundFirst) return;
     win.limaForegroundFirst = true;
+    // Once per turn of the event loop: closing 500 tabs at once (Clear All)
+    // rescans once, not 500 times.
+    let queued = false;
     const update = () => {
-      if (Services.prefs.getBoolPref(FOREGROUND_PREF, true)) refresh();
-      else { front.clear(); loading.clear(); resumeAll(); }
+      if (queued) return;
+      queued = true;
+      Services.tm.dispatchToMainThread(() => {
+        queued = false;
+        if (Services.prefs.getBoolPref(FOREGROUND_PREF, true)) refresh();
+        else { front.clear(); loading.clear(); resumeAll(); }
+      });
     };
     const container = win.gBrowser.tabContainer;
     for (const type of ["TabSelect", "TabClose"]) container.addEventListener(type, update);
