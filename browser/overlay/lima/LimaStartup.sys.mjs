@@ -43,10 +43,14 @@ function step(name, fn) {
 
 export const LimaStartup = {
   failures: [],
+  // How long Lima's own startup took (ms): init, and attaching the first
+  // window. Most of it is loading Lima's modules (startup_cache.py).
+  timings: {},
 
   init() {
     if (initialized) return;
     initialized = true;
+    const initStarted = Date.now();
     // Lima never takes focus from another app on its own (LimaFocusGuard).
     step("focus guard", () => ChromeUtils.importESModule("resource://lima/LimaFocusGuard.sys.mjs").LimaFocusGuard.start());
     step("command line", () => ChromeUtils.importESModule("resource://lima/LimaCommandLine.sys.mjs").LimaCommandLine.register());
@@ -67,11 +71,10 @@ export const LimaStartup = {
 
     step("ui substitution", () => {
       // Page assets are content-accessible; chrome modules under resource://lima are not.
-      const ui = Services.dirsvc.get("GreD", Ci.nsIFile);
-      ui.append("lima");
-      ui.append("ui");
-      Services.io.getProtocolHandler("resource").QueryInterface(Ci.nsIResProtocolHandler)
-        .setSubstitutionWithFlags("lima-ui", Services.io.newFileURI(ui), Ci.nsISubstitutingProtocolHandler.ALLOW_CONTENT_ACCESS);
+      // Wherever resource://lima lives (omni.ja in a repacked build).
+      const handler = Services.io.getProtocolHandler("resource").QueryInterface(Ci.nsIResProtocolHandler);
+      const ui = Services.io.newURI(handler.resolveURI(Services.io.newURI("resource://lima/ui/")));
+      handler.setSubstitutionWithFlags("lima-ui", ui, Ci.nsISubstitutingProtocolHandler.ALLOW_CONTENT_ACCESS);
     });
     // Its modules import from lima-ui, so this comes after the substitution.
     step("sidebar routing", () => lazy.disableSpaceRouting());
@@ -83,6 +86,9 @@ export const LimaStartup = {
     step("handoff", () => ChromeUtils.importESModule("resource://lima/LimaHandoff.sys.mjs").LimaHandoff.start());
     // Download rules move finished downloads only once you've made one.
     step("download rules", () => ChromeUtils.importESModule("resource://lima/LimaDownloadRules.sys.mjs").LimaDownloadRules.start().catch(Cu.reportError));
+    // Speed and network (round 8, LimaSpeed): parallel downloads, recovery after
+    // a network change, the foreground tab first, crashed tabs, back-forward cache.
+    step("speed", () => ChromeUtils.importESModule("resource://lima/LimaSpeed.sys.mjs").LimaSpeed.start());
     step("sidebar migration", () => lazy.readLegacyGroupDisclosure());
     step("about:lima", () => {
       ChromeUtils.importESModule("resource://lima/LimaAbout.sys.mjs").registerAboutLima();
@@ -212,7 +218,9 @@ export const LimaStartup = {
       // A focus session still running (or one that ended while Lima was closed).
       step("focus session", () => ChromeUtils.importESModule("resource://lima/LimaFocus.sys.mjs").LimaFocus.resume());
       try {
+        const attachStarted = Date.now();
         lazy.LimaWindow.attach(win);
+        LimaStartup.timings.firstAttachMs ??= Math.round(Date.now() - attachStarted);
         step("operations journal window", () => lazy.LimaOps.install(win));
         step("report issue menu", () => lazy.LimaOps.helpMenu(win));
         // Firefox's Smart Window (its AI window) is locked off in lima.cfg, but
@@ -284,5 +292,6 @@ export const LimaStartup = {
         log(`runtime unavailable: ${error.message ?? error}`);
       }
     }, "browser-delayed-startup-finished");
+    LimaStartup.timings.initMs = Math.round(Date.now() - initStarted);
   },
 };

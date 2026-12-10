@@ -6,6 +6,7 @@ const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaPasswords: "resource://lima/LimaPasswords.sys.mjs",
   LimaStartup: "resource://lima/LimaStartup.sys.mjs",
+  LimaSpeed: "resource://lima/LimaSpeed.sys.mjs",
   SessionStore: "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
   Subprocess: "resource://gre/modules/Subprocess.sys.mjs",
 });
@@ -90,6 +91,9 @@ export const LimaDiagnostics = {
         return saved ? { state: "ok", detail: "A recovery copy exists. Its contents weren't checked." }
           : { state: "unknown", detail: "No recovery copy yet. Lima saves one soon after it starts." };
       }),
-    ]);
+    ]).then(list => {
+      // Speed and network (round 8): sites only, never addresses.
+      try { return [...list, ...lazy.LimaSpeed.diagnostics()]; } catch { return list; }
+    });
   },
 };

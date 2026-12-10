@@ -164,6 +164,7 @@ public final class Runtime: @unchecked Sendable {
         registerNotes()
         registerNoteImages()
         registerPagePrefs()
+        registerPageSnapshots()
         registerSupport()
         registerFileSearch()
         registerSearch()
