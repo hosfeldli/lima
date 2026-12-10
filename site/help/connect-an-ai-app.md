@@ -46,7 +46,8 @@ Each app that has connected has a row: its name, when it was last used, and **Di
 ## Advanced
 **Advanced**, at the bottom of the page, holds:
 - **What each app may do:** every app may read and create unless you limit it. Pick a preset (**Read and create**, **Read only**, **Notes only** or **Research**) or tick exactly the kinds you want, under **Read** and **Create and edit**. **Save as Preset…** keeps your choice to use for other apps. Anything you leave out is refused without asking.
-- **Who signed it:** which program last connected for the app and whether its developer signed it (for example Claude Code signed by Anthropic, or run through `node`). It works the same either way; Lima only shows you.
+- **Who signed it:** which program last connected for the app and whether its developer signed it (for example Claude Code signed by Anthropic). Lima knows a signed app by its signature, not just the name it gives, so blocking it also blocks that program under any other name.
+- **Unverified apps:** an app Lima can't verify (one started through a script or a tool such as `node` or `python`, or a program signed by someone other than the app's developer) is listed on its own, marked **unverified**, apart from any verified app with the same name. It works the same. Turn on **Block apps Lima can't verify** to let only signed apps connect.
 - **Older connections to other MCP servers** (below).
 
 ## When an app misbehaves
