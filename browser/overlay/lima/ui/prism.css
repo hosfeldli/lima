@@ -1953,8 +1953,8 @@ a.note-link:hover { border-bottom-style: solid; }
 @media (prefers-reduced-motion: reduce) { .companion-pages-chevron { transition: none; } }
 
 /* Settings → Help: diagnostics, device tests and the report preview. */
-.diagnostics-list { list-style: none; margin: 8px 0 0; padding: 0; }
-.diagnostics-list > li, .device-test { display: grid; gap: 4px; padding-block: 8px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.diagnostics-list, .reliability-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.diagnostics-list > li, .reliability-list > li, .device-test { display: grid; gap: 4px; padding-block: 8px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .device-test p:empty { display: none; }
 .device-view meter { inline-size: 100%; }
 .device-view video { inline-size: min(100%, 320px); border-radius: 8px; transform: scaleX(-1); }

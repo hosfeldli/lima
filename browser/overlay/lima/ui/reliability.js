@@ -16,8 +16,8 @@ function reliabilityAsk(action, data = {}) {
 }
 
 export function reliabilityFlagSettings() {
-  const list = el("ul", { class: "diagnostics-list reliability-flags", "aria-label": "Feature flags" });
-  const off = el("ul", { class: "diagnostics-list reliability-off", "aria-label": "Features switched off" });
+  const list = el("ul", { class: "reliability-list reliability-flags", "aria-label": "Feature flags" });
+  const off = el("ul", { class: "reliability-list reliability-off", "aria-label": "Features switched off" });
   const facts = el("p", { class: "muted reliability-facts" });
   const status = el("p", { class: "muted", role: "status" });
   const channel = el("select", { "aria-label": "Channel", onchange: () => reliabilityAsk("setChannel", { channel: channel.value }).then(paint, fail) },
