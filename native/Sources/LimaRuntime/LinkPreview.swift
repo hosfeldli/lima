@@ -107,12 +107,21 @@ actor LinkPreviews {
         }
     }
 
-    func preview(_ address: String) async throws -> JSONValue {
+    /// The message a local address is refused with when nobody asked for
+    /// it; the Notebook shows "Load Preview" when it sees it.
+    static let localRefusal = "Lima doesn't fetch addresses on this Mac or its network unless you ask for one."
+
+    /// `local`: you asked for this address yourself (Load Preview on an
+    /// embed). Without it, an embed pointing at this Mac or its network (one
+    /// an app could have written into a note) isn't fetched.
+    func preview(_ address: String, local: Bool = false) async throws -> JSONValue {
         guard let url = URL(string: address), Self.allowed(url) else {
             throw BridgeError(.badRequest, "Lima previews HTTPS pages and local previews only.")
         }
-        if let hit = cache[url.absoluteString], Date().timeIntervalSince(hit.at) < 1800 { return hit.value }
-        let localAllowed = Self.isLocal(url.host ?? "")
+        let localAllowed = local && Self.isLocal(url.host ?? "")
+        if let hit = cache[url.absoluteString], Date().timeIntervalSince(hit.at) < 1800, localAllowed || !Self.isLocal(url.host ?? "") {
+            return hit.value
+        }
         let (data, response) = try await fetch(url, limit: 1_000_000, localAllowed: localAllowed)
         let final = response.url ?? url
         let type = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
@@ -143,15 +152,17 @@ actor LinkPreviews {
         return value
     }
 
-    /// The same cookie-less fetch, for note images.
-    /// A local address is fetched only when it's the one asked for.
-    func fetchData(_ url: URL, limit: Int) async throws -> (Data, URLResponse) {
-        try await fetch(url, limit: limit, localAllowed: Self.isLocal(url.host ?? ""))
+    /// The same cookie-less fetch, for note images and PDFs. A local address
+    /// is fetched only when it's the one you asked for (`local`); anything an
+    /// app connected over MCP asks for passes false, so neither the address
+    /// nor a redirect may reach this Mac or its network.
+    func fetchData(_ url: URL, limit: Int, local: Bool) async throws -> (Data, URLResponse) {
+        try await fetch(url, limit: limit, localAllowed: local && Self.isLocal(url.host ?? ""))
     }
 
     private func fetch(_ url: URL, limit: Int, localAllowed: Bool) async throws -> (Data, URLResponse) {
         guard await Self.permits(url, localAllowed: localAllowed) else {
-            throw BridgeError(.badRequest, "Lima doesn't fetch addresses on this Mac or its network unless you ask for one.")
+            throw BridgeError(.badRequest, Self.localRefusal)
         }
         let (bytes, response) = try await session.bytes(from: url, delegate: RedirectGuard(localAllowed: localAllowed))
         // A refused redirect ends here as its own 3xx answer.

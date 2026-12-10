@@ -302,7 +302,7 @@ export function hydrateEmbeds(root) {
   for (const card of root.querySelectorAll(".note-embed:not([data-hydrated])")) {
     card.dataset.hydrated = "";
     const preview = card.querySelector(".note-embed-preview");
-    call("notes.linkPreview", { url: card.dataset.noteEmbed }).then(data => {
+    const show = data => {
       if (!preview) return;
       preview.replaceChildren(
         data.image ? el("img", { class: "note-embed-image", src: data.image, alt: "" }) : null,
@@ -310,11 +310,19 @@ export function hydrateEmbeds(root) {
           el("strong", { class: "note-embed-title", text: data.title || new URL(card.dataset.noteEmbed).hostname }),
           data.description ? el("span", { class: "note-embed-description", text: data.description }) : null,
           el("small", { class: "muted", text: data.site || new URL(card.dataset.noteEmbed).hostname })));
-    }).catch(() => {
-      preview?.querySelector(".note-embed-description")?.replaceChildren("Preview unavailable. Open the page side by side to use it.");
+    };
+    const unavailable = () => preview?.querySelector(".note-embed-description")?.replaceChildren("Preview unavailable. Open the page side by side to use it.");
+    call("notes.linkPreview", { url: card.dataset.noteEmbed }).then(show).catch(error => {
+      // An address on this Mac or its network (one an app could have put in
+      // the note) is fetched only when you ask.
+      if (!LOCAL_REFUSAL.test(String(error?.message ?? error))) return unavailable();
+      card.limaLoadLocal = () => call("notes.linkPreview", { url: card.dataset.noteEmbed, local: true }).then(show).catch(unavailable);
+      preview?.querySelector(".note-embed-description")?.replaceChildren("This address is on your Mac or its network. ",
+        el("button", { type: "button", class: "link", "data-embed-action": "load" }, "Load Preview"));
     });
   }
 }
+const LOCAL_REFUSAL = /on this Mac or its network unless you ask/;
 
 let embedActions = false;
 /** One delegated handler for every embed's buttons. Remove dispatches
@@ -334,6 +342,7 @@ export function installEmbedActions() {
     if (action === "tab") bridge.openTab(url);
     else if (action === "side") bridge.browser("openBeside", { url }).catch(() => bridge.openTab(url));
     else if (action === "remove") card.dispatchEvent(new CustomEvent("lima-embed-remove", { bubbles: true }));
+    else if (action === "load") { button.disabled = true; card.limaLoadLocal?.(); }
     else if (action === "play") {
       const source = embedPlayer(new URL(url));
       if (!source) return;

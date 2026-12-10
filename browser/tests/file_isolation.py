@@ -63,7 +63,7 @@ const attempt = async run => { try { return { ok: await run() }; } catch (error)
   out.viewer = await attempt(async () => (await render(archive)).entries.map(entry => entry.name));
   out.damaged = await attempt(() => render(damaged));
   const { LimaBridge } = ChromeUtils.importESModule("resource://lima/LimaBridge.sys.mjs");
-  out.preview = await attempt(() => LimaBridge.request("notes.linkPreview", { url: preview }));
+  out.preview = await attempt(() => LimaBridge.request("notes.linkPreview", { url: preview, local: true }));
   done(out);
 })().catch(error => done({ error: String(error) + error.stack }));
 """

@@ -32,12 +32,18 @@ enum NoteImages {
         return URL(fileURLWithPath: base).appendingPathComponent(expanded).standardizedFileURL
     }
 
-    static func load(_ source: String, base: String?) async throws -> Data {
+    /// `local`: whoever asked may reach this Mac, its files and its network
+    /// (you, in Lima). Apps connected over MCP pass false: HTTPS only, and
+    /// neither the address nor a redirect may be local.
+    static func load(_ source: String, base: String?, local: Bool) async throws -> Data {
         let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
         if let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme) {
-            guard LinkPreviews.allowed(url) else { throw BridgeError(.badRequest, "Use an HTTPS image address (or a local preview).") }
-            return try await LinkPreviews.shared.image(url, limit: maxBytes)
+            guard LinkPreviews.allowed(url), local || scheme == "https" else {
+                throw BridgeError(.badRequest, local ? "Use an HTTPS image address (or a local preview)." : "Use an HTTPS image address.")
+            }
+            return try await LinkPreviews.shared.image(url, limit: maxBytes, local: local)
         }
+        guard local else { throw BridgeError(.badRequest, "Use an HTTPS image address.") }
         if trimmed.hasPrefix("file://"), let url = URL(string: trimmed) { return try read(url) }
         guard let url = fileURL(trimmed, base: base) else {
             throw BridgeError(.badRequest, "Give an HTTPS address or a full file path for the image.")
@@ -55,8 +61,8 @@ enum NoteImages {
 
 extension LinkPreviews {
     /// The bytes at an image address (the caller checks they decode).
-    func image(_ url: URL, limit: Int) async throws -> Data {
-        let (data, response) = try await fetchData(url, limit: limit + 1)
+    func image(_ url: URL, limit: Int, local: Bool) async throws -> Data {
+        let (data, response) = try await fetchData(url, limit: limit + 1, local: local)
         guard data.count <= limit else { throw BridgeError(.badRequest, "That image is larger than 25 MB.") }
         if let type = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type")?.lowercased(),
            type.hasPrefix("text/html") {
@@ -77,7 +83,7 @@ extension Runtime {
             }
             // The saved file also fits in one reply to notes.attachment.get.
             let limit = (BridgeFrame.maximumPayloadBytes - 4096) * 3 / 4
-            let (pdf, response) = try await LinkPreviews.shared.fetchData(url, limit: limit + 1)
+            let (pdf, response) = try await LinkPreviews.shared.fetchData(url, limit: limit + 1, local: true)
             guard let final = response.url, LinkPreviews.allowed(final), pdf.starts(with: "%PDF-".utf8) else {
                 throw BridgeError(.badRequest, "This address did not return a PDF.")
             }
@@ -121,7 +127,7 @@ extension Runtime {
         // and the Markdown that shows it (`width` such as 50% or 320).
         register("notes.image.add") { [unowned self] params, context in
             try await self.requireNotesWrite(context)
-            let raw = try await NoteImages.load(try params.string("source"), base: nil)
+            let raw = try await NoteImages.load(try params.string("source"), base: nil, local: context.origin != .mcp)
             guard let png = await NoteImages.normalized(raw) else { throw BridgeError(.badRequest, "That file or address isn't an image Lima can read.") }
             let id = UUID().uuidString
             try await self.store.putAttachment(png, id: id)

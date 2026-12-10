@@ -124,7 +124,7 @@ extension MCPTools {
                                                                 "ref": string("Your own name for this item, so later items in this call can refer to it.", maxLength: 80),
                                                                 "text": string("The item's text: Markdown for text and sticky, a label for shape, the title for frame, code for code."),
                                                                 "frame": string("A frame's id or ref: the item goes inside it."),
-                                                                "image_url": string("For image: an https image address."),
+                                                                "image_url": string("For image: an https image address on the internet (send a picture from this Mac or its network as image_data)."),
                                                                 "image_data": string("For image: base64 image bytes (up to 2 MB)."),
                                                                 "alt": string("For image: what it shows."),
                                                                 "card": cardSchema,
@@ -528,11 +528,13 @@ extension MCPTools {
             }
             raw = decoded
         } else if let address = item["image_url"]?.stringValue {
+            // HTTPS on the open internet only: never this Mac or its network,
+            // directly or by a redirect. A local picture comes as image_data.
             let url = try webURL(address)
-            guard url.scheme == "https" || url.host == "127.0.0.1" || url.host == "localhost" else {
-                throw BridgeError(.badRequest, "items[\(index)].image_url must be an https address.")
+            guard url.scheme?.lowercased() == "https", !LinkPreviews.isLocal(url.host ?? "") else {
+                throw BridgeError(.badRequest, "items[\(index)].image_url must be an https address on the internet. Send a local picture as image_data.")
             }
-            raw = try await NoteImages.load(url.absoluteString, base: nil)
+            raw = try await NoteImages.load(url.absoluteString, base: nil, local: false)
         } else {
             throw BridgeError(.badRequest, "items[\(index)]: an image needs image_url or image_data.")
         }
