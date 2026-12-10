@@ -355,6 +355,11 @@ public enum StdioRelay {
             if let data = try? JSONEncoder().encode(event) { FileHandle.standardOutput.write(BridgeFrame.encode(data)) }
             exit(1)
         }
+        if let refusal = RemoteControlGuard.refusal() {
+            let event = BridgeEvent(event: "host.unavailable", data: .string(refusal))
+            if let data = try? JSONEncoder().encode(event) { FileHandle.standardOutput.write(BridgeFrame.encode(data)) }
+            exit(1)
+        }
         let client: RuntimeClient
         do {
             client = try RuntimeClient.connect(origin: .browser)

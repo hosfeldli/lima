@@ -6,6 +6,7 @@
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   Subprocess: "resource://gre/modules/Subprocess.sys.mjs",
+  LimaRemoteControl: "resource://lima/LimaRemoteControl.sys.mjs",
 });
 
 const PROTOCOL_VERSION = 1;
@@ -21,19 +22,6 @@ function hostPath() {
   return file.path;
 }
 
-/* Marionette or the remote agent can run chrome-privileged script on behalf
- * of whoever started the browser with --marionette / --remote-debugging-port.
- * Release builds refuse to hand such a session the user's runtime. */
-function remoteControlled() {
-  if (!Services.prefs.getBoolPref("lima.release.hardened", false)) return false;
-  try { if (Services.marionette?.running) return true; } catch {}
-  try {
-    const agent = Cc["@mozilla.org/remote/agent;1"]?.getService(Ci.nsIRemoteAgent);
-    if (agent?.running) return true;
-  } catch {}
-  return false;
-}
-
 class Bridge {
   #proc = null;
   #starting = null;
@@ -47,6 +35,15 @@ class Bridge {
   status = "stopped";
 
   async request(method, params) {
+    // Checked on every request: remote control can appear after the bridge
+    // started (Marionette listens late in startup), and then it stops.
+    const refusal = lazy.LimaRemoteControl.refusal();
+    if (refusal) {
+      this.status = "failed";
+      this.#startupError = new Error(refusal);
+      if (this.#proc) { try { this.#proc.kill(); } catch {} }
+      throw this.#startupError;
+    }
     await this.#ensureStarted();
     const id = String(this.#nextId++);
     const payload = encoder.encode(JSON.stringify({ v: PROTOCOL_VERSION, id, method, params }));
@@ -95,9 +92,10 @@ class Bridge {
   }
 
   async #start() {
-    if (remoteControlled()) {
+    const refusal = lazy.LimaRemoteControl.refusal();
+    if (refusal) {
       this.status = "failed";
-      this.#startupError = new Error("Lima’s runtime is unavailable while the browser is under remote control.");
+      this.#startupError = new Error(refusal);
       throw this.#startupError;
     }
     this.status = "starting";

@@ -58,8 +58,15 @@ A release build (`make release-rehearsal` locally) uses the stable identity.
 ## Release-only hardening
 
 - `lima.cfg` locks `devtools.chrome.enabled` and `devtools.debugger.remote-enabled` off and sets
-  `lima.release.hardened`. With that pref set, the bridge refuses to start `lima-host` while Marionette or
-  the remote agent is running. Those tools can run chrome-privileged script for whoever launched them.
+  `lima.release.hardened`. With that pref set, the bridge refuses to start `lima-host`, and stops a running one,
+  while Marionette or the Remote Agent is enabled (checked on every request, `LimaRemoteControl.sys.mjs`),
+  unless the runtime is isolated: its own `LIMA_DATA_DIR` and `LIMA_KEY_FILE`, as packaged checks set
+  (`browser/tests/lima_fixture.py`). A signed `lima-host --stdio` checks the engine's launch arguments the
+  same way (`RemoteControlGuard.swift`). Those tools can run chrome-privileged script for whoever launched them, so
+  this is defence in depth: see *Origins and trust* in `protocols/ipc/bridge-v1.md`.
+- `resource://lima-ui` (Lima's pages, icons and scripts) is content-accessible only in the privileged-about
+  process, where about:lima runs. Web content processes drop the flag (`LimaContentProcess.js`), so no site
+  can load the assets to detect Lima or its version (`security_review.py`).
 - `Info.plist` carries `LimaUpdateFeedURL` and `LimaUpdatePublicKey`, which turn on the updater.
 
 ## Runtime trust boundaries (enforced by `lima-host`)
