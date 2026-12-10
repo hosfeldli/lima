@@ -206,7 +206,8 @@ export const LimaStartup = {
     });
     step("branding", () => {
       const aomStartup = Cc["@mozilla.org/addons/addon-manager-startup;1"].getService(Ci.amIAddonManagerStartup);
-      aomStartup.registerChrome(Services.io.newURI("resource://lima/"), [
+      // The manifest location must be a file or jar: address (Lima lives in omni.ja).
+      aomStartup.registerChrome(Services.io.newURI(Services.io.getProtocolHandler("resource").QueryInterface(Ci.nsIResProtocolHandler).resolveURI(Services.io.newURI("resource://lima/"))), [
         ["override", "chrome://branding/locale/brand.properties", "resource://lima/branding/brand.properties"],
       ]);
     });

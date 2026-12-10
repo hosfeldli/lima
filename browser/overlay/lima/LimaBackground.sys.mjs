@@ -143,11 +143,18 @@ export const LimaBackground = {
   /** Runs the waiting jobs if the Mac is idle and on power; otherwise they keep waiting. */
   poke(why = "") {
     if (running) return;
-    const next = waiting()[0];
-    if (!next) return watch();
-    const verdict = mayRun({ ...environment(), idleNeeded: idleNeeded(), needsPower: next.needsPower });
-    next.blocked = verdict.reason;
-    if (!verdict.ok) {
+    const jobsWaiting = waiting();
+    if (!jobsWaiting.length) return watch();
+    // Each waiting job says why it waits; the first that may run, runs.
+    const env = environment();
+    let next = null, verdict = null;
+    for (const job of jobsWaiting) {
+      const answer = mayRun({ ...env, idleNeeded: idleNeeded(), needsPower: job.needsPower });
+      job.blocked = answer.reason;
+      if (answer.ok && !next) { next = job; verdict = answer; }
+    }
+    if (!next) verdict = mayRun({ ...env, idleNeeded: idleNeeded(), needsPower: jobsWaiting[0].needsPower });
+    if (!next) {
       // In use: the idle observer calls back. Battery: the power topic does.
       // The power state is cached; ask again if it may be stale.
       if (verdict.reason !== "in use" && !this.testEnvironment) lazy.LimaPower.refresh(null).catch(() => {});

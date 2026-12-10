@@ -54,7 +54,7 @@ const modules = arguments[0].modules;
   const cpuMs = (await cpu()) - cpuBefore;
   return { sessionRestored: since("sessionRestored"), limaInitMs: LimaStartup.timings.initMs,
            limaFirstAttachMs: LimaStartup.timings.firstAttachMs, uiModules: urls.length, uiFailed: failed,
-           uiLoadMs: wall, uiLoadCpuMs: Math.round(cpuMs), resolved };
+           uiLoadMs: wall, uiLoadCpuMs: Math.round(cpuMs), resolved, failures: LimaStartup.failures };
 })().then(done, error => done({ error: String(error) }));
 """
 
@@ -97,6 +97,11 @@ def main():
     failures = []
     if "/omni.ja!/lima/" not in results["resolved"]:
         failures.append(f"resource://lima isn't in omni.ja: {results['resolved']}")
+    # Every startup step works from omni.ja (branding, chrome registration...).
+    for run in [cold, *warm]:
+        if run.get("failures"):
+            failures.append(f"startup steps failed: {run['failures']}")
+            break
     if cold["uiFailed"]:
         failures.append(f"{cold['uiFailed']} ui modules failed to load")
     if results["uiLoadCpuMsWarmMedian"] is None or results["uiLoadCpuMsWarmMedian"] > results["uiLoadCpuMsCold"] * 0.8:

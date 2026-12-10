@@ -47,7 +47,8 @@ export const LimaPageParts = {
     // chrome://lima/content/popout.xhtml: the popout's window.
     const aomStartup = Cc["@mozilla.org/addons/addon-manager-startup;1"].getService(Ci.amIAddonManagerStartup);
     // Kept: the registration ends when its handle is collected.
-    chromeHandle = aomStartup.registerChrome(Services.io.newURI("resource://lima/"), [["content", "lima", "resource://lima/chrome/"]]);
+    // The manifest location must be a file or jar: address, not resource:// (Lima lives in omni.ja).
+    chromeHandle = aomStartup.registerChrome(Services.io.newURI(Services.io.getProtocolHandler("resource").QueryInterface(Ci.nsIResProtocolHandler).resolveURI(Services.io.newURI("resource://lima/"))), [["content", "lima", "resource://lima/chrome/"]]);
     const page = ctx => pickable(ctx?.win, ctx?.win?.gBrowser?.selectedBrowser);
     lazy.LimaCommands.registerAll([
       { id: "page-popout", title: "Pop Out Part of This Page", description: "Choose a part of the page; it stays live in a small window on top",
