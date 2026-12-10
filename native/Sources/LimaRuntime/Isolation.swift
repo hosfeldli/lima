@@ -34,8 +34,10 @@ public enum IsolatedWorker {
 
     /// The sandbox a job runs in. `strict` allows nothing but reading
     /// macOS's libraries and fonts; `vision` adds the GPU and Neural Engine
-    /// that macOS text recognition needs (still no network or user files).
-    public enum Profile: String, Sendable { case strict, vision }
+    /// that macOS text recognition needs; `media` adds the GPU and macOS's
+    /// own sandboxed video decoder, which HEIC pictures need (still no
+    /// network or user files).
+    public enum Profile: String, Sendable { case strict, vision, media }
 
     static func profile(_ kind: Profile, codeDirectory: String) -> String {
         func quoted(_ path: String) -> String {
@@ -52,6 +54,13 @@ public enum IsolatedWorker {
         (allow mach-lookup (global-name "com.apple.fonts") (global-name "com.apple.FontObjectsServer"))
 
         """
+        if kind == .media {
+            rules += """
+            (allow iokit-open-user-client (iokit-user-client-class "IOSurfaceRootUserClient" "AGXDeviceUserClient"))
+            (allow mach-lookup (xpc-service-name "com.apple.coremedia.videodecoder") (global-name "com.apple.coremedia.videodecoder"))
+
+            """
+        }
         if kind == .vision {
             rules += """
             (allow iokit-open-user-client (iokit-user-client-class "IOSurfaceRootUserClient" "AGXDeviceUserClient"

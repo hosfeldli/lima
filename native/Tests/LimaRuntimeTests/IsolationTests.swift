@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import ImageIO
 import LimaProtocol
 import Testing
 @testable import LimaRuntime
@@ -167,6 +168,15 @@ struct IsolationTests {
         let picture = try #require(await Isolated.pngWithSize(png, maxSide: 100))
         #expect(picture.width == 100)
         #expect(await Isolated.pngWithSize(Data("not a picture".utf8), maxSide: 100) == nil)
+        // HEIC needs macOS's video decoder, which the picture sandbox allows.
+        let heic = NSMutableData()
+        if let source = CGImageSourceCreateWithData(png as CFData, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+           let destination = CGImageDestinationCreateWithData(heic, "public.heic" as CFString, 1, nil) {
+            CGImageDestinationAddImage(destination, image, nil)
+            if CGImageDestinationFinalize(destination) {
+                #expect(await Isolated.pngWithSize(heic as Data, maxSide: 64)?.width == 64)
+            }
+        }
         let lines = try await Isolated.ocr(png)
         #expect(lines.map(\.text).joined(separator: " ").contains("isolation"))
         let shaped = try await Isolated.extractText(png)

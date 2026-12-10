@@ -99,10 +99,13 @@ export function connectionLines(facts = {}) {
   }
   const tracking = facts.tracking;
   if (tracking) {
-    if (tracking.on) lines.push({ id: "tracking", tone: "good", text: `Tracking protection is on${Number.isFinite(tracking.blocked) ? ` and blocked ${tracking.blocked} tracker${tracking.blocked === 1 ? "" : "s"}` : ""}.` });
-    else lines.push({ id: "tracking", tone: "caution", text: "Tracking protection is off for this site." });
+    if (tracking.allowed) lines.push({ id: "tracking", tone: "caution", text: "Tracking and cookie protection is off for this site." });
+    else if (tracking.on) lines.push({ id: "tracking", tone: "good", text: `Tracking protection is on${Number.isFinite(tracking.blocked) ? ` and blocked ${tracking.blocked} tracker${tracking.blocked === 1 ? "" : "s"}` : ""}.` });
+    else lines.push({ id: "tracking", tone: "good", text: "Firefox's tracker blocking is off, since uBlock Origin covers it; this site's cookies stay with this site." });
   }
-  if (facts.container) lines.push({ id: "container", tone: "good", text: `This tab is in your ${facts.container} container, so the site sees only that container's cookies.` });
+  if (facts.container || facts.contained) {
+    lines.push({ id: "container", tone: "good", text: `This tab is in ${facts.container ? `your ${facts.container} container` : "a container"}, so the site sees only that container's cookies.` });
+  }
   else lines.push({ id: "container", tone: "good", text: "This tab isn't in a container." });
   if (facts.private) lines.push({ id: "private", tone: "good", text: "This is a private window: nothing from it is kept after you close it." });
   return lines;

@@ -12,7 +12,7 @@ import { certificateOf, LimaCertMemory } from "resource://lima/LimaCertMemory.sy
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   ContentBlockingAllowList: "resource://gre/modules/ContentBlockingAllowList.sys.mjs",
-  ContextualIdentityService: "resource://gre/modules/ContextualIdentityService.sys.mjs",
+  ContextualIdentityService: "moz-src:///toolkit/components/contextualidentity/ContextualIdentityService.sys.mjs",
   LimaAdBlock: "resource://lima/LimaAdBlock.sys.mjs",
   LimaSiteHealth: "resource://lima/LimaSiteHealth.sys.mjs",
   NetUtil: "resource://gre/modules/NetUtil.sys.mjs",
@@ -25,7 +25,7 @@ const TRR_ONLY = 3 << 11; // nsIRequest::TRR_ONLY_MODE in the resolve flags' TRR
 
 /** One lookup: { ok, addresses }. `encrypted` asks Lima's DNS over HTTPS only; otherwise the Mac's resolver. */
 export function resolve(host, { encrypted = false, originAttributes = {} } = {}) {
-  const flags = Ci.nsIDNSService.RESOLVE_BYPASS_CACHE | (encrypted ? TRR_ONLY : Ci.nsIDNSService.RESOLVE_DISABLE_TRR);
+  const flags = Ci.nsIDNSService.RESOLVE_BYPASS_CACHE | (encrypted ? TRR_ONLY : Ci.nsIDNSService.RESOLVE_TRR_DISABLED_MODE);
   return new Promise(done => {
     const timer = lazy.setTimeout(() => done({ ok: false, addresses: [], error: "timed out" }), 8000);
     const listener = {
@@ -83,13 +83,17 @@ async function blockedTrackers(browser) {
   } catch { return null; }
 }
 
+function containerName(id) {
+  try { return lazy.ContextualIdentityService.getPublicIdentityFromId(id)?.name || lazy.ContextualIdentityService.getUserContextLabel(id) || ""; } catch { return ""; }
+}
+
 async function protocolOf(browser) {
   try { return (await browser.browsingContext?.currentWindowGlobal?.getActor("LimaPage").sendQuery("page:health"))?.protocol ?? ""; } catch { return ""; }
 }
 
 /** Everything the check knows about the page in `browser`. */
 export async function gather(browser) {
-  const win = browser.ownerGlobal;
+  const win = browser.ownerDocument.defaultView;
   const uri = browser.currentURI;
   const host = uri?.host ?? "";
   const userContextId = browser.getAttribute("usercontextid") | 0;
@@ -117,8 +121,9 @@ export async function gather(browser) {
     host, secure, cert, protocol, proxy, vpn: tunnel, private: isPrivate,
     dns: { mode, excluded: lazy.LimaSiteHealth.dohExcluded(host), system, doh: doh ?? {}, company },
     adblock: { installed: ads.applies || !!WebExtensionPolicy.getByID("uBlock0@raymondhill.net"), active: !!ads.applies, off: !!ads.off, count: ads.count },
-    tracking: { on: !trackingOff, blocked },
-    container: userContextId ? lazy.ContextualIdentityService.getUserContextLabel(userContextId) || "a" : "",
+    tracking: { on: Services.prefs.getBoolPref("privacy.trackingprotection.enabled", false), allowed: trackingOff, blocked },
+    contained: userContextId > 0,
+    container: userContextId ? containerName(userContextId) : "",
   };
 }
 

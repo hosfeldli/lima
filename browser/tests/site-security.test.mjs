@@ -125,6 +125,8 @@ test("the connection check reads as sentences", () => {
     "This tab is in your Work container, so the site sees only that container's cookies.",
   ]);
   assert.equal(summary(lines), "Your company DNS knows this site; Lima's encrypted DNS doesn't.");
+  assert.equal(connectionLines({ tracking: { on: false, allowed: true } }).find(line => line.id === "tracking").text, "Tracking and cookie protection is off for this site.");
+  assert.match(connectionLines({ tracking: { on: false } }).find(line => line.id === "tracking").text, /uBlock Origin covers it/);
   const plain = connectionLines({ secure: false, protocol: "http/1.1" });
   assert.equal(plain[0].text, "This page isn't encrypted, so anyone on your network can see and change it.");
   assert.ok(plain.some(line => line.text === "Your connection goes straight to the site: no proxy or VPN."));
