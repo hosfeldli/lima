@@ -172,10 +172,17 @@ plist is wrong. To try it on a development build:
 release.sh prepare --bump patch --push      VERSION, lima-host Info.plist, limaRuntimeVersion
 release.sh tag --push                       annotated vX.Y.Z on origin/main (immutable)
 gh workflow run release.yml -f tag=vX.Y.Z -f publish=true -f critical=false
-  └─ build   (environment: release, no reviewers; skipped with publish_only=true)
-       preflight → tests → signed repack → zip + DMG → signed feed → verify
-       → private archive (GCS) → public versioned downloads (GCS) → GitHub draft
-  └─ publish (environment: release-publish, no reviewers, no signing keys)
+  └─ assemble (no environment, no keys; this and the next three are skipped with publish_only=true)
+       preflight → tests → release-shaped repack signed ad hoc (release.sh assemble)
+       → browser tests on it → upload with the digest of its SHA256SUMS
+  └─ sign     (environment: release; never launches the app)
+       check digest → signing keys → re-sign (sign_app.sh) → notarize → zip + DMG
+       → signed feed → verify (release.sh sign) → remove keys → upload with digest
+  └─ launch   (no environment, no keys)
+       check digest → open the signed app → install it over the previous release
+  └─ stage    (environment: release; no signing keys, doesn't run the app)
+       check both digests → private archive (GCS) → public versioned downloads (GCS) → GitHub draft
+  └─ publish  (environment: release-publish, no reviewers, no signing keys)
        verify staged feed + public download → upload latest.json(.sig)
        → stable/Lima.dmg → un-draft GitHub release → verify live feed
 ```

@@ -7,7 +7,11 @@
 #   release.sh prepare (--bump patch|minor|major | --version X.Y.Z) [--commit] [--push]
 #   release.sh tag [--push]                  annotated vX.Y.Z tag on synced main
 #   release.sh preflight --tag vX.Y.Z        read-only gates
-#   release.sh build     --tag vX.Y.Z        tests, signed app, zip, DMG, signed feed
+#   release.sh build     --tag vX.Y.Z        tests, signed app, zip, DMG, signed feed (assemble + sign)
+#   release.sh assemble  --tag vX.Y.Z        no keys: tests and a release-shaped app signed ad hoc,
+#                                            in dist/<tag>-assembled (prints its digest)
+#   release.sh sign      --tag vX.Y.Z        keys, never launches the app: re-sign the assembled app
+#                                            (LIMA_ASSEMBLED_SHA256 = its digest), notarize, DMG, signed feed
 #   release.sh verify    --tag vX.Y.Z        re-verify dist/<tag>
 #   release.sh stage     --tag vX.Y.Z        GitHub draft + private archive + public versioned files
 #   release.sh publish   --tag vX.Y.Z --yes  point the public feed at the staged build
@@ -37,7 +41,6 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 SCRIPTS="$ROOT/browser/scripts"
 POLICY="${LIMA_RELEASE_POLICY:-$ROOT/browser/release.json}"
-LOCK="$ROOT/browser/lima.lock.json"
 ED25519="$SCRIPTS/release/ed25519.swift"
 LOCAL_SIGNING_DIR="$HOME/Library/Application Support/RayPlacement/Signing"
 
@@ -65,6 +68,7 @@ validate_tag() { [[ "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "invalid tag $1
 dist_dir() { printf '%s/dist/%s\n' "$ROOT" "$1"; }
 chunk_dir() { printf '%s/dist/%s-chunks\n' "$ROOT" "$1"; }
 symbols_dir() { printf '%s/dist/%s-symbols\n' "$ROOT" "$1"; }
+assembled_dir() { printf '%s/dist/%s-assembled\n' "$ROOT" "$1"; }
 signed_dir() { printf '%s/dist/signed\n' "$ROOT"; }
 feed_base() { printf '%s\n' "${FEED_URL%/latest.json}"; }
 
@@ -162,6 +166,8 @@ cmd_tag() {
 # Uses LIMA_SIGN_KEYCHAIN (CI) or the local Lima signing keychain, and proves
 # it holds the pinned certificate before anything is signed.
 prepare_signing() {
+  [[ -z "${SIGNING_PREPARED:-}" ]] || return 0
+  SIGNING_PREPARED=1
   if [[ -z "${LIMA_SIGN_KEYCHAIN:-}" && "$SIGN_MODE" == developer-id ]]; then
     # Locally, the Developer ID certificate lives in the login keychain.
     LIMA_SIGN_KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
@@ -228,8 +234,19 @@ published_feed_build() {
   rm -rf "$work"
 }
 
+# Refuses a version that isn't newer than the one the live feed serves
+# (a source build reports Lima's version too, so this guards both paths).
+newer_than_live() {
+  local candidate live
+  candidate="$(build_number "$1")"
+  live="$(published_feed_build)"
+  (( candidate > live )) || fail "build $candidate is not newer than the published build $live"
+  echo "$live"
+}
+
+# With "keyless", skips the signing identity: the assemble job holds no keys.
 cmd_preflight() {
-  local tag="$1"
+  local tag="$1" keyless="${2:-}"
   require git gh swift python3 codesign security hdiutil ditto shasum openssl curl plutil tiffutil
   [[ "$FEED_URL" == https://*/latest.json ]] || fail "browser/release.json updates.feedURL must be an https URL ending in /latest.json"
   [[ -n "$UPDATE_PUBLIC_KEY" ]] || fail "browser/release.json updates.publicKey is empty (run browser/scripts/release/setup_update_key.sh)"
@@ -240,11 +257,10 @@ cmd_preflight() {
   assert_clean_tree
   cmd_check
   assert_tag_identity "$tag"
-  prepare_signing
+  [[ "$keyless" == keyless ]] || prepare_signing
   local candidate live
   candidate="$(build_number "${tag#v}")"
-  live="$(published_feed_build)"
-  (( candidate > live )) || fail "build $candidate is not newer than the published build $live"
+  live="$(newer_than_live "${tag#v}")"
   if gh release view "$tag" -R "$REPOSITORY" >/dev/null 2>&1; then
     [[ "$(gh release view "$tag" -R "$REPOSITORY" --json isDraft --jq .isDraft)" == true ]] || fail "$tag is already published"
     echo "Draft $tag exists; staging will resume it"
@@ -260,15 +276,15 @@ write_feed() {
   local tag="$1" dist="$2" v="${1#v}"
   local zip="$dist/Lima-$v.zip"
   python3 - "$dist/latest.json" "$v" "$(build_number "$v")" "$(feed_base)/$v/Lima-$v.zip" "$(sha256 "$zip")" \
-    "$(stat -f %z "$zip")" "$(json "$LOCK" "['zen']['tag']")" "$(json "$LOCK" "['zen']['firefoxVersion']")" \
+    "$(stat -f %z "$zip")" "$(plutil -extract LimaEngine raw "$ROOT/build/release/Lima.app/Contents/Info.plist")" \
     "$(git -C "$ROOT" rev-parse HEAD)" "${LIMA_CRITICAL_UPDATE:-false}" "${LIMA_ROLLOUT_HOURS:-24}" \
     "$(feed_base)/$v/manifest.json" "$(sha256 "$dist/manifest.json")" "$(feed_base)/chunks" "${LIMA_ROLLOUT_PERCENT:-10}" <<'PY'
 import datetime, json, sys
-out, version, build, url, digest, size, zen, gecko, commit, critical, rollout, manifest, manifest_digest, chunks, percent = sys.argv[1:]
+out, version, build, url, digest, size, engine, commit, critical, rollout, manifest, manifest_digest, chunks, percent = sys.argv[1:]
 feed = {
     "schemaVersion": 1, "channel": "stable", "version": version, "build": int(build),
     "minimumSystemVersion": "14.0", "url": url, "sha256": digest, "bytes": int(size),
-    "engine": f"zen {zen} / gecko {gecko}", "commit": commit,
+    "engine": engine, "commit": commit,
     "publishedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "critical": critical == "true",
     # A critical fix reaches everyone at once; others spread over the window.
@@ -314,16 +330,14 @@ build_dmg() {
 }
 
 build_artifacts() {
-  local tag="$1" v="${1#v}"
-  prepare_signing
-  local dist out
-  dist="$(dist_dir "$tag")"
-  out="$ROOT/build/release"
-  rm -rf "$dist" "$out"
-  mkdir -p "$dist"
+  local tag="$1" assembled
+  assemble_app "$tag"
+  assembled="$(assembled_dir "$tag")"
+  LIMA_ASSEMBLED_SHA256="$(sha256 "$assembled/SHA256SUMS")" sign_assembled "$tag"
+}
 
-  step "Building signed Lima.app"
-  local notes="$dist/release-notes.md"
+release_notes() {
+  local tag="$1" notes="$2"
   if [[ -f "$ROOT/docs/releases/$tag.md" ]]; then
     cp "$ROOT/docs/releases/$tag.md" "$notes"
   else
@@ -345,8 +359,68 @@ for record in sys.stdin.read().split("\x1e")[1:]:
 print("\n\n".join(out))
 ' > "$notes"
   fi
-  LIMA_RELEASE_NOTES_FILE="$notes" LIMA_RELEASE_POLICY="$POLICY" LIMA_RELEASE=1 LIMA_SIGN_IDENTITY="$IDENTITY" LIMA_BUILD_DIR="$out" "$SCRIPTS/repack.sh"
+}
+
+# No keys: a release-shaped Lima.app (feed, update key, hardened prefs)
+# signed ad hoc, for the tests, packed with its entitlement capture, release
+# notes and symbols. Signing doesn't change the binaries' UUIDs, so the
+# symbols come from here. The sign job checks the digest of SHA256SUMS
+# before it touches anything.
+assemble_app() {
+  local tag="$1" v="${1#v}" assembled out symbols
+  assembled="$(assembled_dir "$tag")"
+  symbols="$(symbols_dir "$tag")"
+  out="$ROOT/build/release"
+  rm -rf "$assembled" "$out" "$symbols"
+  mkdir -p "$assembled"
+
+  step "Assembling a release-shaped Lima.app (signed ad hoc; release.sh sign re-signs it)"
+  release_notes "$tag" "$assembled/release-notes.md"
+  LIMA_RELEASE_NOTES_FILE="$assembled/release-notes.md" LIMA_RELEASE_POLICY="$POLICY" LIMA_RELEASE=1 LIMA_SIGN_LATER=1 \
+    LIMA_SIGN_IDENTITY=- LIMA_BUILD_DIR="$out" "$SCRIPTS/repack.sh"
   [[ "$(plutil -extract CFBundleVersion raw "$out/Lima.app/Contents/Info.plist")" == "$(build_number "$v")" ]] || fail "built app has the wrong CFBundleVersion"
+
+  step "Archiving symbols"
+  # Matched to crash and freeze notes by services/symbolicate; private archive only.
+  "$SCRIPTS/release/symbols.sh" "$out/Lima.app" "$symbols" "$v" || echo "warning: no symbols bundle for $tag" >&2
+  if [[ -f "$symbols/Lima-$v-symbols.zip" ]]; then cp "$symbols/Lima-$v-symbols.zip" "$assembled/"; fi
+
+  ditto -c -k --sequesterRsrc --keepParent "$out/Lima.app" "$assembled/Lima.app.zip"
+  cp "$out/zen-entitlements.json" "$assembled/zen-entitlements.json"
+  (cd "$assembled" && shasum -a 256 -- *.zip *.json *.md > "$assembled.sums" && mv "$assembled.sums" SHA256SUMS)
+  local digest; digest="$(sha256 "$assembled/SHA256SUMS")"
+  if [[ -n "${GITHUB_OUTPUT:-}" ]]; then echo "assembled-sha256=$digest" >> "$GITHUB_OUTPUT"; fi
+  echo "Assembled $tag in $assembled (digest $digest)"
+}
+
+# Keys, and never runs anything from the app: checks the assembled files
+# against the digest the assemble job reported, re-signs, notarizes,
+# packages and signs the feed.
+sign_assembled() {
+  local tag="$1" v="${1#v}" assembled dist out symbols
+  assembled="$(assembled_dir "$tag")"
+  symbols="$(symbols_dir "$tag")"
+  [[ -n "${LIMA_ASSEMBLED_SHA256:-}" ]] || fail "LIMA_ASSEMBLED_SHA256 must name the assembled build's digest"
+  [[ "$(sha256 "$assembled/SHA256SUMS")" == "$LIMA_ASSEMBLED_SHA256" ]] || fail "the assembled build's digest doesn't match"
+  (cd "$assembled" && shasum -a 256 -c SHA256SUMS >/dev/null) || fail "the assembled files don't match their checksums"
+  prepare_signing
+  newer_than_live "$v" >/dev/null
+  dist="$(dist_dir "$tag")"
+  out="$ROOT/build/release"
+  rm -rf "$dist" "$out"
+  mkdir -p "$dist" "$out"
+  ditto -x -k "$assembled/Lima.app.zip" "$out"
+  cp "$assembled/zen-entitlements.json" "$out/zen-entitlements.json"
+  cp "$assembled/release-notes.md" "$dist/release-notes.md"
+  if [[ -f "$assembled/Lima-$v-symbols.zip" && ! -f "$symbols/Lima-$v-symbols.zip" ]]; then
+    mkdir -p "$symbols"
+    cp "$assembled/Lima-$v-symbols.zip" "$symbols/"
+  fi
+
+  step "Signing Lima.app"
+  LIMA_SIGN_IDENTITY="$IDENTITY" LIMA_SIGN_MODE="$SIGN_MODE" LIMA_CERT_SHA256="$CERT_SHA" \
+    "$SCRIPTS/sign_app.sh" "$out/Lima.app" "$out/zen-entitlements.json"
+  [[ "$(plutil -extract CFBundleVersion raw "$out/Lima.app/Contents/Info.plist")" == "$(build_number "$v")" ]] || fail "signed app has the wrong CFBundleVersion"
   if [[ "$SIGN_MODE" == developer-id ]]; then
     # Notarize the app, then staple the ticket so it opens offline too.
     local submission; submission="$(mktemp -d)/Lima.zip"
@@ -369,20 +443,37 @@ print("\n\n".join(out))
   cp "$out/zen-entitlements.json" "$dist/zen-entitlements.json"
 
   step "Cutting the update into chunks"
-  # Installs download only the chunks their copy of Lima doesn't have.
+  # Installs download only the chunks their copy of Lima doesn't have. The
+  # tool is built here from the tagged source, never taken from the app.
   local chunks; chunks="$(chunk_dir "$tag")"
   rm -rf "$chunks"
+  swift build -c release --package-path "$ROOT/native" --product lima-host
   "$(swift build -c release --package-path "$ROOT/native" --show-bin-path)/lima-host" chunk-manifest "$out/Lima.app" "$chunks"
   cp "$chunks/manifest.json" "$dist/manifest.json"
-
-  step "Archiving symbols"
-  # Matched to crash and freeze notes by services/symbolicate; private archive only.
-  "$SCRIPTS/release/symbols.sh" "$out/Lima.app" "$(symbols_dir "$tag")" "$v" || echo "warning: no symbols bundle for $tag" >&2
 
   step "Signing update feed"
   write_feed "$tag" "$dist"
   (cd "$dist" && shasum -a 256 "Lima-$v.zip" "Lima-$v.dmg" latest.json latest.json.sig zen-entitlements.json release-notes.md manifest.json > SHA256SUMS)
   cmd_verify "$tag"
+  if [[ -n "${GITHUB_OUTPUT:-}" ]]; then echo "dist-sha256=$(sha256 "$dist/SHA256SUMS")" >> "$GITHUB_OUTPUT"; fi
+}
+
+cmd_assemble() {
+  local tag="$1"
+  if [[ "${LIMA_RELEASE_SKIP_PREFLIGHT:-0}" == 1 ]]; then echo "Preflight already ran in this job"; else cmd_preflight "$tag" keyless; fi
+  step "Running native tests"
+  swift test --package-path "$ROOT/native" --no-parallel
+  assemble_app "$tag"
+  echo "Next: test build/release/Lima.app, then release.sh sign --tag $tag in the job with keys"
+}
+
+cmd_sign() {
+  local tag="$1"
+  assert_clean_tree
+  cmd_check
+  assert_tag_identity "$tag"
+  sign_assembled "$tag"
+  echo "Signed $tag in $(dist_dir "$tag"). Next: a launch check without keys, then release.sh stage --tag $tag"
 }
 
 cmd_rehearse() {
@@ -646,6 +737,8 @@ case "$command" in
   tag) cmd_tag "${rest[@]+"${rest[@]}"}" ;;
   preflight) need_tag; cmd_preflight "$tag" ;;
   build) need_tag; cmd_build "$tag" ;;
+  assemble) need_tag; cmd_assemble "$tag" ;;
+  sign) need_tag; cmd_sign "$tag" ;;
   verify) need_tag; cmd_verify "$tag" ;;
   stage) need_tag; cmd_stage "$tag" ;;
   publish) need_tag; cmd_publish "$tag" "$yes" ;;
@@ -654,6 +747,6 @@ case "$command" in
   switch|rollout|site-fixes) cmd_signed "$command" "$yes" "${rest[@]+"${rest[@]}"}" ;;
   publish-signed) cmd_publish_signed "$yes" ;;
   _rehearse-build) cmd_check; build_artifacts "${rest[0]}"; echo "Rehearsal artifacts in $(dist_dir "${rest[0]}") (not for distribution)" ;;
-  help|-h|--help) sed -n '2,31p' "$0" ;;
+  help|-h|--help) sed -n '2,35p' "$0" ;;
   *) fail "unknown command $command (see release.sh help)" ;;
 esac

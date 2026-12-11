@@ -1,10 +1,19 @@
 name: Release
 run-name: Lima ${{ inputs.tag }}${{ inputs.publish && ' (publish)' || ' (stage)' }}
 
-# Builds an existing annotated vX.Y.Z tag on main. Signing keys come from GCP
-# Secret Manager through OIDC (no GitHub secrets) and live only on the
-# disposable runner. Staging never changes what installs see; publishing is
-# a separate job behind its own approval and needs no signing keys.
+# Builds an existing annotated vX.Y.Z tag on main. No job that runs the app
+# ever holds a key (D-1), and every hand-off is checked by digest:
+#   assemble  no keys: tests, then a release-shaped app signed ad hoc and
+#             tested; uploads it with the digest of its checksums
+#   sign      signing keys from GCP Secret Manager through OIDC, on the
+#             disposable runner only; checks the digest, re-signs, notarizes
+#             and signs the feed; never launches the app
+#   launch    no keys: checks the signed build's digest, opens it and
+#             installs it over the previous release
+#   stage     bucket access, no signing keys, doesn't run the app: draft
+#             release, private archive, versioned downloads
+# Staging never changes what installs see; publishing is a separate job
+# behind its own approval and needs no signing keys.
 on:
   workflow_dispatch:
     inputs:
@@ -35,21 +44,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
-    name: Build, sign and stage
+  assemble:
+    name: Assemble and test (no keys)
     if: ${{ !inputs.publish_only }}
     runs-on: macos-15
     timeout-minutes: 90
-    environment: release
     permissions:
-      contents: write   # draft release + assets
-      id-token: write   # GCP Workload Identity Federation
+      contents: read
+    outputs:
+      digest: ${{ steps.assemble.outputs.assembled-sha256 }}
     env:
       TAG: ${{ inputs.tag }}
       GH_TOKEN: ${{ github.token }}
-      LIMA_CRITICAL_UPDATE: ${{ inputs.critical }}
-      LIMA_UPDATE_BUCKET: ${{ vars.LIMA_UPDATE_BUCKET }}
-      LIMA_ARCHIVE_BUCKET: ${{ vars.LIMA_ARCHIVE_BUCKET }}
     steps:
       - name: Validate input
         run: '[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]'
@@ -58,15 +64,6 @@ jobs:
           ref: refs/tags/${{ inputs.tag }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Ignore the credentials file the auth action writes
-        # It lands in the checkout; preflight requires a clean tree.
-        run: echo 'gha-creds-*.json' >> .git/info/exclude
-      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
-        with:
-          project_id: ${{ vars.GCP_PROJECT_ID }}
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_RELEASE_SERVICE_ACCOUNT }}
-      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
       - name: Unit tests and the Search ranking budget
         run: |
           node --test browser/tests/*.test.mjs
@@ -76,17 +73,10 @@ jobs:
           LIMA_BUILD_DIR="$RUNNER_TEMP/lima-browser-smoke" browser/scripts/repack.sh
           python3 browser/scripts/source_smoke.py "$RUNNER_TEMP/lima-browser-smoke/Lima.app"
           rm -rf "$RUNNER_TEMP/lima-browser-smoke"
-      - name: Prepare ephemeral signing
-        run: browser/scripts/release/ci_signing.sh prepare
-      - name: Preflight
-        run: browser/scripts/release/release.sh preflight --tag "$TAG"
-      - name: Build and verify
-        env:
-          LIMA_RELEASE_SKIP_PREFLIGHT: "1"
-          # Optional: the helper's profile, when it isn't committed (docs/RELEASING.md).
-          LIMA_HELPER_PROVISIONING_PROFILE_BASE64: ${{ secrets.LIMA_HELPER_PROVISIONING_PROFILE_BASE64 }}
-        run: browser/scripts/release/release.sh build --tag "$TAG"
-      - name: Check site media on the signed package
+      - name: Assemble the release-shaped app (signed ad hoc)
+        id: assemble
+        run: browser/scripts/release/release.sh assemble --tag "$TAG"
+      - name: Site media on the release-shaped app
         run: |
           # Every check runs, so one release attempt shows every failure.
           failed=()
@@ -94,27 +84,171 @@ jobs:
             python3 "browser/tests/$test.py" build/release/Lima.app || failed+=("$test")
           done
           if (( ${#failed[@]} )); then echo "::error::Failed: ${failed[*]}"; exit 1; fi
-      - name: Regression tests on the signed package
+      - name: Regression tests on the release-shaped app
         run: |
-          # Every check runs, so one release attempt shows every failure.
           failed=()
           for test in zen_adapter cleanup_actions command_palette clear_restart notes_editor tab_icons browser_features crash_recovery consolidation perf_budgets action_replay safe_start; do
             python3 "browser/tests/$test.py" build/release/Lima.app || failed+=("$test")
           done
           if (( ${#failed[@]} )); then echo "::error::Failed: ${failed[*]}"; exit 1; fi
-      - name: Install signed update over the previous stable release
-        run: browser/scripts/release/test_previous_update.sh "$PWD/build/release/Lima.app"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: assembled-${{ inputs.tag }}
+          path: dist/${{ inputs.tag }}-assembled/
+          if-no-files-found: error
+          retention-days: 7
+
+  sign:
+    name: Sign and notarize (never launches the app)
+    needs: assemble
+    runs-on: macos-15
+    timeout-minutes: 75
+    environment: release
+    permissions:
+      contents: read
+      id-token: write   # GCP Workload Identity Federation, for the signing keys
+    outputs:
+      digest: ${{ steps.sign.outputs.dist-sha256 }}
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      LIMA_CRITICAL_UPDATE: ${{ inputs.critical }}
+      LIMA_ASSEMBLED_SHA256: ${{ needs.assemble.outputs.digest }}
+    steps:
+      - name: Validate input
+        run: '[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$LIMA_ASSEMBLED_SHA256" =~ ^[0-9a-f]{64}$ ]]'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Ignore the credentials file the auth action writes
+        # It lands in the checkout; the sign step requires a clean tree.
+        run: echo 'gha-creds-*.json' >> .git/info/exclude
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: assembled-${{ inputs.tag }}
+          path: dist/${{ inputs.tag }}-assembled/
+      - name: Check the assembled build's digest before any key exists here
+        run: |
+          [[ "$(shasum -a 256 "dist/$TAG-assembled/SHA256SUMS" | cut -d' ' -f1)" == "$LIMA_ASSEMBLED_SHA256" ]]
+          (cd "dist/$TAG-assembled" && shasum -a 256 -c SHA256SUMS)
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_RELEASE_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
+      - name: Prepare ephemeral signing
+        run: browser/scripts/release/ci_signing.sh prepare
+      - name: Sign, notarize, package and sign the feed
+        id: sign
+        env:
+          # Optional: the helper's profile, when it isn't committed (docs/RELEASING.md).
+          LIMA_HELPER_PROVISIONING_PROFILE_BASE64: ${{ secrets.LIMA_HELPER_PROVISIONING_PROFILE_BASE64 }}
+        run: browser/scripts/release/release.sh sign --tag "$TAG"
       - name: Remove signing material before upload
         if: always()
         run: browser/scripts/release/ci_signing.sh cleanup
-      - name: Stage (draft release, archive, versioned downloads)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: signed-${{ inputs.tag }}
+          # Chunks are named by their digest and listed in manifest.json, which SHA256SUMS covers.
+          path: |
+            dist/${{ inputs.tag }}/
+            dist/${{ inputs.tag }}-chunks/
+          if-no-files-found: error
+          retention-days: 7
+
+  launch:
+    name: Launch check on the signed build (no keys)
+    needs: sign
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      SIGNED_SHA256: ${{ needs.sign.outputs.digest }}
+    steps:
+      - name: Validate input
+        run: '[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$SIGNED_SHA256" =~ ^[0-9a-f]{64}$ ]]'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: signed-${{ inputs.tag }}
+          path: dist/
+      - name: Check the signed build's digest and unpack what users download
+        run: |
+          [[ "$(shasum -a 256 "dist/$TAG/SHA256SUMS" | cut -d' ' -f1)" == "$SIGNED_SHA256" ]]
+          (cd "dist/$TAG" && shasum -a 256 -c SHA256SUMS)
+          mkdir -p "$RUNNER_TEMP/signed"
+          ditto -x -k "dist/$TAG/Lima-${TAG#v}.zip" "$RUNNER_TEMP/signed"
+      - name: Open the signed app
+        run: python3 browser/scripts/source_smoke.py "$RUNNER_TEMP/signed/Lima.app"
+      - name: Install signed update over the previous stable release
+        run: browser/scripts/release/test_previous_update.sh "$RUNNER_TEMP/signed/Lima.app"
+
+  stage:
+    name: Stage (draft release, archive, versioned downloads)
+    needs: [assemble, sign, launch]
+    runs-on: macos-15
+    timeout-minutes: 20
+    environment: release
+    permissions:
+      contents: write   # draft release + assets
+      id-token: write   # GCP Workload Identity Federation, for the buckets
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      LIMA_UPDATE_BUCKET: ${{ vars.LIMA_UPDATE_BUCKET }}
+      LIMA_ARCHIVE_BUCKET: ${{ vars.LIMA_ARCHIVE_BUCKET }}
+      ASSEMBLED_SHA256: ${{ needs.assemble.outputs.digest }}
+      SIGNED_SHA256: ${{ needs.sign.outputs.digest }}
+    steps:
+      - name: Validate input
+        run: '[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$SIGNED_SHA256" =~ ^[0-9a-f]{64}$ && "$ASSEMBLED_SHA256" =~ ^[0-9a-f]{64}$ ]]'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Ignore the credentials file the auth action writes
+        run: echo 'gha-creds-*.json' >> .git/info/exclude
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: signed-${{ inputs.tag }}
+          path: dist/
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: assembled-${{ inputs.tag }}
+          path: dist/${{ inputs.tag }}-assembled/
+      - name: Check both digests; symbols come from the assembled build
+        run: |
+          [[ "$(shasum -a 256 "dist/$TAG/SHA256SUMS" | cut -d' ' -f1)" == "$SIGNED_SHA256" ]]
+          [[ "$(shasum -a 256 "dist/$TAG-assembled/SHA256SUMS" | cut -d' ' -f1)" == "$ASSEMBLED_SHA256" ]]
+          (cd "dist/$TAG" && shasum -a 256 -c SHA256SUMS)
+          (cd "dist/$TAG-assembled" && shasum -a 256 -c SHA256SUMS)
+          symbols="dist/$TAG-assembled/Lima-${TAG#v}-symbols.zip"
+          if [[ -f "$symbols" ]]; then mkdir -p "dist/$TAG-symbols" && cp "$symbols" "dist/$TAG-symbols/"; fi
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_RELEASE_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
+      - name: Stage
         run: browser/scripts/release/release.sh stage --tag "$TAG"
 
   publish:
     name: Publish to the update feed
-    needs: build
-    # Runs after a successful build, or alone to resume a staged draft.
-    if: ${{ !cancelled() && inputs.publish && (needs.build.result == 'success' || (inputs.publish_only && needs.build.result == 'skipped')) }}
+    needs: stage
+    # Runs after a successful stage, or alone to resume a staged draft.
+    if: ${{ !cancelled() && inputs.publish && (needs.stage.result == 'success' || (inputs.publish_only && needs.stage.result == 'skipped')) }}
     runs-on: macos-15
     timeout-minutes: 20
     environment: release-publish
@@ -143,7 +277,7 @@ jobs:
 
   report:
     name: Report failure
-    needs: [build, publish]
+    needs: [assemble, sign, launch, stage, publish]
     if: failure()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
