@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import LocalAuthentication
 import Testing
 @testable import LimaStorage
 
@@ -34,7 +35,9 @@ private func bytes(_ key: SymmetricKey) -> Data { key.withUnsafeBytes { Data($0)
 @Test(.enabled(if: SecureEnclave.isAvailable)) func gatedKeysAreMadeWithoutAPromptAndRecordTheirGate() throws {
     // Making a Touch ID-only or presence key never asks; opening one does
     // (only Lima's card, with a person), so this checks only the seal.
-    for gate in [KeyGate.presence, .biometry] {
+    // A Mac without Touch ID (a build machine) can't make a Touch ID-only key.
+    let touchID = LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+    for gate in touchID ? [KeyGate.presence, .biometry] : [.presence] {
         let sealed = try EnclaveSeal.seal(SymmetricKey(size: .bits256), info: info, gate: gate)
         #expect(sealed.inEnclave && sealed.effectiveGate == gate)
     }

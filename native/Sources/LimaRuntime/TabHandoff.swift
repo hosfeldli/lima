@@ -598,7 +598,7 @@ final class FolderLoopbackTransport: HandoffTransport, @unchecked Sendable {
     private let queue = DispatchQueue(label: "lima.handoff.loopback")
     private var id = ""
     private var known: [String: String] = [:]
-    private var sources: [DispatchSourceFileSystemObject] = []
+    private var sources: [any DispatchSourceProtocol] = []
     private var events: (@Sendable (HandoffTransportEvent) -> Void)?
 
     init(directory: URL) { self.directory = directory }
@@ -622,6 +622,12 @@ final class FolderLoopbackTransport: HandoffTransport, @unchecked Sendable {
             lock.withLock { sources.append(source) }
         }
         queue.async { self.scanPeers(); self.readInbox() }
+        // File events can be missed on a busy Mac: look again twice a second too.
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 0.5, repeating: 0.5)
+        timer.setEventHandler { [weak self] in self?.scanPeers(); self?.readInbox() }
+        timer.resume()
+        lock.withLock { sources.append(timer) }
     }
 
     func stop() {

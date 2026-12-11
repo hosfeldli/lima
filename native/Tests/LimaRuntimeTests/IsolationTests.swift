@@ -147,6 +147,13 @@ struct IsolationTests {
     static let documentRels = #"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/></Relationships>"#
     static let wordDocument = #"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body><w:p><w:r><w:t>Quarterly report</w:t></w:r></w:p><w:p><w:r><w:drawing><wp:inline><wp:extent cx="952500" cy="952500"/><wp:docPr id="1" name="Picture 1"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="0" name="chart.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId9"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm><a:prstGeom prst="rect"/></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p></w:body></w:document>"#
 
+    /// Whether Vision, run in this process, reads `png` at all.
+    static func visionReads(_ png: Data) -> Bool {
+        let lines = (try? CaptureService.recognizeInProcess(png: png)) ?? []
+        if lines.isEmpty { print("Vision reads no text on this Mac; skipping the helper's text checks") }
+        return !lines.isEmpty
+    }
+
     static func textPNG(_ text: String) -> Data {
         let image = NSImage(size: NSSize(width: 520, height: 120))
         image.lockFocus()
@@ -184,6 +191,9 @@ struct IsolationTests {
                 #expect(await Isolated.pngWithSize(heic as Data, maxSide: 64)?.width == 64)
             }
         }
+        // Where Vision reads text on this Mac (build machines may have no
+        // text models), the helper must read it too.
+        guard Self.visionReads(png) else { return }
         let lines = try await Isolated.ocr(png)
         #expect(lines.map(\.text).joined(separator: " ").contains("isolation"))
         let shaped = try await Isolated.extractText(png)

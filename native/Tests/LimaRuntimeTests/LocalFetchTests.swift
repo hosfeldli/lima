@@ -25,7 +25,8 @@ private final class LocalServer: @unchecked Sendable {
         _ = withUnsafeMutablePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &length) } }
         socket = fd
         port = Int(UInt16(bigEndian: address.sin_port))
-        DispatchQueue.global().async { [self] in
+        // Its own thread: a blocking accept on the shared pool waits behind a busy test run.
+        Thread { [self] in
             while true {
                 let client = accept(fd, nil, nil)
                 guard client >= 0 else { return }
@@ -38,7 +39,7 @@ private final class LocalServer: @unchecked Sendable {
                 _ = reply.withUnsafeBytes { write(client, $0.baseAddress, reply.count) }
                 Darwin.close(client)
             }
-        }
+        }.start()
     }
 
     func stop() {
