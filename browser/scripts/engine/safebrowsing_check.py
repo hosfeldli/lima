@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """Fail a build that ships without a working Google Safe Browsing key.
 
-Without Lima's own key, phishing and malware protection stops working with
-no error. The build passes if either:
+Without a key, phishing and malware protection stops working with no error.
+The build passes if either:
 
-- no Firefox placeholder (no-google-safebrowsing-api-key) appears in the
-  app's omni.ja archives or default preference files (a repack that has Zen's
-  key compiled in), or
+- the engine has a key compiled in: AppConstants.sys.mjs in omni.ja has a
+  real MOZ_GOOGLE_SAFEBROWSING_API_KEY (Zen's repacked builds), or
 - Contents/Resources/lima.cfg sets both browser.safebrowsing.provider.google4.updateURL
-  and ...google4.gethashURL to URLs with a real key= value. The engine is
-  built without the key; Lima injects it there at assembly.
+  and ...google4.gethashURL to URLs with a real key= value. Lima's own engine
+  is built without keys; repack.sh injects Lima's key there at assembly.
 
-The key value is never printed.
+(Scanning for the placeholder text doesn't work: SafeBrowsing.sys.mjs and
+Troubleshoot.sys.mjs carry it as a constant whatever the key.) The key value
+is never printed.
 
   safebrowsing_check.py <Lima.app> [--release]
 
@@ -22,39 +23,14 @@ import re
 import sys
 from zipfile import BadZipFile, ZipFile
 
-SAFE_BROWSING = b"no-google-safebrowsing-api-key"
+CONSTANTS = "modules/AppConstants.sys.mjs"
 PLACEHOLDERS = ("", "no-google-safebrowsing-api-key", "%GOOGLE_SAFEBROWSING_API_KEY%")
 PREFS = ("browser.safebrowsing.provider.google4.updateURL", "browser.safebrowsing.provider.google4.gethashURL")
-TEXT = (".js", ".mjs", ".jsm", ".json", ".ini", ".txt", ".properties", ".xhtml", ".html")
 
 
 def archives(app):
     resources = Path(app) / "Contents/Resources"
     return [path for path in (resources / "omni.ja", resources / "browser/omni.ja") if path.is_file()]
-
-
-def pref_files(app):
-    resources = Path(app) / "Contents/Resources"
-    for folder in (resources / "defaults/pref", resources / "browser/defaults/preferences"):
-        if folder.is_dir():
-            yield from sorted(folder.glob("*.js"))
-
-
-def find(app, needles):
-    hits = []
-    for archive in archives(app):
-        try:
-            with ZipFile(archive) as zipped:
-                for name in zipped.namelist():
-                    if name.endswith(TEXT):
-                        data = zipped.read(name)
-                        hits += [f"{archive.name}!/{name}: {needle.decode()}" for needle in needles if needle in data]
-        except BadZipFile as error:
-            raise ValueError(f"{archive} isn't a zip archive: {error}")
-    for path in pref_files(app):
-        data = path.read_bytes()
-        hits += [f"{path.name}: {needle.decode()}" for needle in needles if needle in data]
-    return hits
 
 
 def cfg_key_prefs(app):
@@ -71,16 +47,28 @@ def cfg_key_prefs(app):
     return good
 
 
+def compiled_key(app):
+    """True if omni.ja's AppConstants has a real Safe Browsing key compiled in."""
+    for archive in archives(app):
+        try:
+            with ZipFile(archive) as zipped:
+                if CONSTANTS not in zipped.namelist():
+                    continue
+                text = zipped.read(CONSTANTS).decode(errors="replace")
+        except BadZipFile as error:
+            raise ValueError(f"{archive} isn't a zip archive: {error}")
+        match = re.search(r'MOZ_GOOGLE_SAFEBROWSING_API_KEY:\s*"([^"]*)"', text)
+        if match:
+            return match.group(1).strip() not in PLACEHOLDERS and not match.group(1).startswith("%")
+    return False
+
+
 def check(app):
     """Problem lines; empty when the build has a usable key."""
-    hits = find(app, [SAFE_BROWSING])
-    if not hits:
+    if compiled_key(app):
         return []
     have = cfg_key_prefs(app)
-    missing = [name for name in PREFS if name not in have]
-    if not missing:
-        return []
-    return hits + [f"lima.cfg has no key for {name}" for name in missing]
+    return [f"no compiled key, and lima.cfg has no key for {name}" for name in PREFS if name not in have]
 
 
 def main(argv):
@@ -106,7 +94,7 @@ def main(argv):
     if have:
         print("Safe Browsing: key present in lima.cfg for " + ", ".join(have))
     else:
-        print("Safe Browsing: no Firefox placeholder in the packaged files")
+        print("Safe Browsing: key compiled into the engine")
 
 
 if __name__ == "__main__":

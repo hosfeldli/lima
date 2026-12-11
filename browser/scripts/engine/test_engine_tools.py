@@ -214,16 +214,16 @@ class SafeBrowsingTests(unittest.TestCase):
         (resources / "browser").mkdir(parents=True)
         with ZipFile(resources / "omni.ja", "w") as omni:
             omni.writestr("modules/AppConstants.sys.mjs", constants)
-            omni.writestr("res/icon.png", b"no-google-safebrowsing-api-key")  # not text: ignored
+            omni.writestr("modules/SafeBrowsing.sys.mjs", 'if (key == "no-google-safebrowsing-api-key")')
         with ZipFile(resources / "browser/omni.ja", "w") as omni:
             omni.writestr("defaults/preferences/firefox.js", 'pref("a", 1);')
         return app
 
-    def test_placeholder_fails(self):
+    def test_placeholder_fails_even_where_firefox_code_quotes_it(self):
         with tempfile.TemporaryDirectory() as folder:
             app = self.app(folder, 'MOZ_GOOGLE_SAFEBROWSING_API_KEY: "no-google-safebrowsing-api-key",')
-            hits = safebrowsing_check.find(app, [safebrowsing_check.SAFE_BROWSING])
-            self.assertEqual(hits, ["omni.ja!/modules/AppConstants.sys.mjs: no-google-safebrowsing-api-key"])
+            self.assertFalse(safebrowsing_check.compiled_key(app))
+            self.assertEqual(len(safebrowsing_check.check(app)), 2)
 
     def test_real_key_passes(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -246,11 +246,11 @@ class SafeBrowsingTests(unittest.TestCase):
     def test_missing_or_placeholder_prefs_fail_and_never_print_a_key(self):
         with tempfile.TemporaryDirectory() as folder:
             app = self.app(folder, 'MOZ_GOOGLE_SAFEBROWSING_API_KEY: "no-google-safebrowsing-api-key",')
-            self.assertEqual(len(safebrowsing_check.check(app)), 3)
+            self.assertEqual(len(safebrowsing_check.check(app)), 2)
             self.cfg(app, "%GOOGLE_SAFEBROWSING_API_KEY%", "SECRETKEY")
             problems = safebrowsing_check.check(app)
-            self.assertEqual(len(problems), 2)
-            self.assertIn("google4.updateURL", problems[1])
+            self.assertEqual(len(problems), 1)
+            self.assertIn("google4.updateURL", problems[0])
             self.assertNotIn("SECRETKEY", "".join(problems))
 
     def run_cli(self, *args):

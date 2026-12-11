@@ -19,6 +19,8 @@
 #                           engine.yml) instead of Zen's DMG
 #   LIMA_SOURCE_MANIFEST    its engine.json, checked against the lock's engine block
 #   LIMA_SOURCE_ARCHIVE     optional: the archive it came from, checked by SHA-256
+#   LIMA_SAFEBROWSING_KEY   Lima's Safe Browsing API key, added to lima.cfg (never
+#                           printed); release builds without any key fail
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -200,6 +202,22 @@ else
   rm -f "$R/defaults/pref/lima-autoconfig.js"
   cp "$LIMA_SOURCE_MANIFEST" "$R/lima-source.json"
 fi
+if [[ -n "${LIMA_SAFEBROWSING_KEY:-}" ]]; then
+  # Lima's Safe Browsing key (restricted to the Safe Browsing API) goes into
+  # the packaged prefs here, so the engine is compiled with no keys at all.
+  # Read from the environment and never printed.
+  python3 - "$R/lima.cfg" <<'PY'
+import json, os, re, sys
+key = os.environ["LIMA_SAFEBROWSING_KEY"].strip()
+if not re.fullmatch(r"[A-Za-z0-9_-]{20,100}", key):
+    sys.exit("error: LIMA_SAFEBROWSING_KEY doesn't look like an API key")
+base = "https://safebrowsing.googleapis.com/v4/%s?$ct=application/x-protobuf&key=" + key + "&$httpMethod=POST"
+with open(sys.argv[1], "a") as cfg:
+    cfg.write("\n// Safe Browsing (added at assembly)\n")
+    for pref, path in (("updateURL", "threatListUpdates:fetch"), ("gethashURL", "fullHashes:find")):
+        cfg.write("defaultPref(%s, %s);\n" % (json.dumps("browser.safebrowsing.provider.google4." + pref), json.dumps(base % path)))
+PY
+fi
 cp "$BROWSER/overlay/distribution/policies.json" "$R/distribution/policies.json"
 if [[ "$RELEASE" == 1 && -n "${LIMA_RELEASE_NOTES_FILE:-}" ]]; then
   cp "$LIMA_RELEASE_NOTES_FILE" "$R/lima-release-notes.md"
@@ -370,6 +388,12 @@ fi
 # an Alternate handler: never the default app). Development builds get them
 # too; they don't make a build a candidate default browser.
 python3 "$BROWSER/scripts/document_types.py" "$PLIST"
+
+# A build without a Safe Browsing key loses phishing protection silently:
+# release builds stop here, development builds warn.
+SB_ARGS=()
+if [[ "$RELEASE" == 1 ]]; then SB_ARGS=(--release); fi
+python3 "$BROWSER/scripts/engine/safebrowsing_check.py" "$APP" ${SB_ARGS[@]+"${SB_ARGS[@]}"}
 
 # 6. Provisioning profiles, then sign inside-out with the hardened runtime
 # and verify. release.sh sign runs the same script on a LIMA_SIGN_LATER build.
