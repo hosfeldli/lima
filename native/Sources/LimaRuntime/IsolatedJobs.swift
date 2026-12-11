@@ -45,6 +45,12 @@ enum IsolatedJobs {
         }
         case "probe.spawn": Job(readsInput: false) { _, _ in probeSpawn() }
         case "probe.read": Job { data, _ in .object(["bytes": .number(Double(data.count))]) }
+        // Like Vision's engine in the sandbox: a framework that prints to
+        // standard output as the process exits.
+        case "probe.noisyExit": Job(readsInput: false) { _, _ in
+            atexit { FileHandle.standardOutput.write(Data("E5RT encountered an STL exception.\n".utf8)) }
+            return .object(["ok": .bool(true)])
+        }
         case "probe.crash": Job(readsInput: false) { _, _ in
             let pointer = UnsafeMutablePointer<Int>(bitPattern: 8)
             pointer?.pointee = 1

@@ -47,7 +47,7 @@ MOTION = r"""
 const done = arguments[arguments.length - 1];
 """ + UNTIL + r"""
 (async () => {
-  const nav = await until(() => document.querySelectorAll(".settings-nav button").length === 10 && [...document.querySelectorAll(".settings-nav button")]);
+  const nav = await until(() => document.querySelectorAll(".settings-nav button").length === 11 && [...document.querySelectorAll(".settings-nav button")]);
   if (!nav) return "no rail";
   if (!nav.every(button => button.querySelector("svg.icon"))) return "a group has no icon";
   // Switching groups: the pane slides in and crossfades, under 220 ms.
@@ -143,7 +143,7 @@ STILL = r"""
 const done = arguments[arguments.length - 1];
 """ + UNTIL + r"""
 (async () => {
-  const nav = await until(() => document.querySelectorAll(".settings-nav button").length === 10 && [...document.querySelectorAll(".settings-nav button")]);
+  const nav = await until(() => document.querySelectorAll(".settings-nav button").length === 11 && [...document.querySelectorAll(".settings-nav button")]);
   nav.find(button => button.dataset.section === "privacy").click();
   const pane = document.querySelector(".settings-pane[aria-label='Privacy & Security']");
   if (longest(pane)) return "the pane moved under Reduce Motion";

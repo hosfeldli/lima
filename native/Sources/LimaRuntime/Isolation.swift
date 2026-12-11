@@ -132,9 +132,13 @@ public enum IsolatedWorker {
     }
 
     private static func reply(_ object: [String: JSONValue]) -> Never {
-        let data = (try? JSONEncoder().encode(JSONValue.object(object))) ?? Data(#"{"ok":false,"error":"unencodable"}"#.utf8)
+        var data = (try? JSONEncoder().encode(JSONValue.object(object))) ?? Data(#"{"ok":false,"error":"unencodable"}"#.utf8)
+        // One line, then out at once: frameworks' exit handlers (Vision's
+        // engine, refused a file check by the sandbox) print to standard
+        // output, which would spoil the answer.
+        data.append(0x0A)
         FileHandle.standardOutput.write(data)
-        exit(0)
+        _exit(0)
     }
 
     /// `lima-host isolate <job> [--path <file>] [--args <json>] [--seconds n] [--memory-mb n]`
@@ -298,7 +302,9 @@ public enum Isolated {
         case IsolatedWorker.exitSandbox: throw Failure.sandbox
         default: throw Failure.crashed(process.terminationStatus)
         }
-        guard let reply = try? JSONDecoder().decode(JSONValue.self, from: data), case .object(let object) = reply else { throw Failure.unreadable }
+        // The answer is the first line; anything after it isn't the helper's.
+        let answer = data.firstIndex(of: 0x0A).map { data[..<$0] } ?? data[...]
+        guard let reply = try? JSONDecoder().decode(JSONValue.self, from: Data(answer)), case .object(let object) = reply else { throw Failure.unreadable }
         if case .bool(true) = object["ok"] { return object["result"] ?? .null }
         throw Failure.failed(object["error"]?.stringValue ?? "Lima couldn't read this file.")
     }

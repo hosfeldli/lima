@@ -65,7 +65,8 @@ export async function isolate(job, path, args = {}, { seconds = 30, memoryMB = 1
   await draining;
   if (result.exitCode !== 0) throw new Error(failureMessage(result.exitCode, false));
   let reply;
-  try { reply = JSON.parse(chunks.join("")); } catch { throw new Error("Lima's file helper gave an answer Lima couldn't read."); }
+  // The answer is the helper's first line; frameworks may print after it.
+  try { reply = JSON.parse(chunks.join("").split("\n", 1)[0]); } catch { throw new Error("Lima's file helper gave an answer Lima couldn't read."); }
   if (!reply?.ok) throw new Error(String(reply?.error || "Lima couldn't read this file."));
   return reply.result;
 }

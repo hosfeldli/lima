@@ -90,7 +90,9 @@ def scan_card(session, failures, results, shots):
         line: !!line, lineColor: line ? getComputedStyle(line).backgroundColor : null, duration: clock?.effect?.getTiming().duration ?? null,
         held, resumed, shortcut: LimaCommands.get("scan-text")?.shortcut ?? null };
       // An action closes the card at once.
-      [...card.querySelectorAll(".lima-scan-actions button")].find(node => node.textContent === "Copy").click();
+      const copy = [...(card?.querySelectorAll(".lima-scan-actions button") ?? [])].find(node => node.textContent === "Copy");
+      if (!copy) return { ...out, cardText: card?.innerText ?? null };
+      copy.click();
       await wait(400);
       out.closedOnAction = !document.getElementById("lima-scan-card");
       out.clipboard = await navigator.clipboard?.readText?.().catch(() => null) ?? null;
@@ -211,6 +213,11 @@ def today_learned(session, failures, results, shots):
     """)
     session.send("Marionette:SetContext", {"value": "content"})
     session.send("WebDriver:Navigate", {"url": "about:lima?view=today"})
+    # The recipe checks leave a recipe page in front; the network only moves,
+    # and rests, in the tab you're looking at.
+    session.chrome("""const tab = gBrowser.tabs.find(item => item.linkedBrowser.currentURI.spec === "about:lima?view=today");
+      if (tab) gBrowser.selectedTab = tab; await new Promise(r => setTimeout(r, 300)); return true;""")
+    session.send("Marionette:SetContext", {"value": "content"})
     on = session.content("""
       for (let i = 0; i < 80 && !document.querySelector(".today-learned .learned-line"); i++) await wait(100);
       await wait(7000); // the network moves for a few seconds on open, then rests
@@ -219,13 +226,21 @@ def today_learned(session, failures, results, shots):
       const svg = document.querySelector(".today-learned .learned-network");
       const running = svg ? svg.getAnimations({ subtree: true }).filter(animation => animation.playState === "running").length : -1;
       return { lines, nodes: svg?.querySelectorAll(".learned-node").length ?? 0, fresh: svg?.querySelectorAll(".learned-node.is-new").length ?? 0,
-        links: svg?.querySelectorAll(".learned-link").length ?? 0, running };
+        links: svg?.querySelectorAll(".learned-link").length ?? 0, running,
+        samples: svg ? svg.getAnimations({ subtree: true }).filter(animation => animation.playState === "running").slice(0, 4)
+          .map(animation => `${animation.animationName ?? animation.constructor.name} t=${Math.round(animation.currentTime)} on ${animation.effect?.target?.getAttribute?.("class")}`) : [],
+        sameSvg: svg === document.querySelector(".today-learned .learned-network"), hidden: document.hidden,
+        clock: await (async () => { const a = document.timeline.currentTime; await wait(300); return [Math.round(a), Math.round(document.timeline.currentTime)]; })() };
     """)
     results["today_on"] = on
     texts = [line["text"] for line in on["lines"]]
     check("New: github.com pages go to Development" in texts, f"the review says what was learned, from the snapshot: {texts}", failures)
     check(all(line["buttons"][:2] == ["Forget", "Undo"] for line in on["lines"]), f"each line has Forget and Undo: {on['lines']}", failures)
     check(on["nodes"] >= 5 and on["links"] >= 4 and on["fresh"] >= 2, f"the living network draws the habits, new ones marked: {on}", failures)
+    if on["running"]:
+        on["front"] = session.chrome("""return { selected: gBrowser.selectedBrowser.currentURI.spec, tabs: gBrowser.tabs.map(tab => tab.linkedBrowser.currentURI.spec),
+          windows: [...Services.wm.getEnumerator(null)].map(win => [win.document.documentElement.getAttribute("windowtype"), win.windowState, win.document.hidden, win.location.href]) };""")
+        session.send("Marionette:SetContext", {"value": "content"})
     check(on["running"] == 0, f"the network rests after a few seconds: {on}", failures)
     session.content("document.querySelector('.today-learned').scrollIntoView({ block: 'center' }); return true;")
     shoot(session, shots, "today")

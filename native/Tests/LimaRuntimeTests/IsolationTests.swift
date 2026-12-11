@@ -60,6 +60,13 @@ struct IsolationTests {
         #expect(spawn["spawned"]?.boolValue == false)
     }
 
+    @Test(.enabled(if: helperBuilt)) func aFrameworkPrintingAsTheHelperExitsDoesntSpoilItsAnswer() async throws {
+        // Vision's engine printed after the answer, so Scan Text sometimes said
+        // "Lima's file helper gave an answer Lima couldn't read."
+        let result = try await Isolated.run("probe.noisyExit", data: Data())
+        #expect(result["ok"]?.boolValue == true)
+    }
+
     @Test(.enabled(if: helperBuilt)) func helperReadsOnlyTheDescriptorItIsHanded() async throws {
         let file = try temporaryFile(String(repeating: "x", count: 12_345))
         defer { try? FileManager.default.removeItem(at: file) }
