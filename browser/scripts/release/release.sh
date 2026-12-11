@@ -290,7 +290,9 @@ cmd_build() {
   local tag="$1"
   if [[ "${LIMA_RELEASE_SKIP_PREFLIGHT:-0}" == 1 ]]; then echo "Preflight already ran in this job"; else cmd_preflight "$tag"; fi
   step "Running native tests"
-  swift test --package-path "$ROOT/native"
+  # One at a time: on a build machine's few cores, tests that block a thread
+  # starve the ones that wait on timers and look flaky.
+  swift test --package-path "$ROOT/native" --no-parallel
   build_artifacts "$tag"
   echo "Built $tag in $(dist_dir "$tag"). Next: release.sh stage --tag $tag"
 }

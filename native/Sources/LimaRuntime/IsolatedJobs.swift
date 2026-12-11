@@ -27,7 +27,7 @@ enum IsolatedJobs {
         case "zip.read": Job { data, args in try zipRead(data, args) }
         case "document.html": Job { data, args in try documentHTML(data, format: args["format"]?.stringValue ?? "docx") }
         case "image.png": Job(profile: .media) { data, args in try imagePNG(data, maxSide: args["maxSide"]?.intValue ?? 4096) }
-        case "image.ocr": Job(profile: .vision) { data, _ in try JSONValue.from(try CaptureService.recognizeInProcess(png: data)) }
+        case "image.ocr": Job(profile: .vision) { data, args in try JSONValue.from(try CaptureService.recognizeInProcess(png: data, cpuOnly: args["cpu"]?.boolValue == true)) }
         case "image.text": Job(profile: .vision) { data, _ in try JSONValue.from(try TextExtraction.extractInProcess(png: data)) }
         case "pdf.text": Job { data, _ in
             guard let document = PDFDocument(data: data) else { throw Failure("macOS couldn't read this PDF.") }

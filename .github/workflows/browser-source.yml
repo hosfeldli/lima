@@ -49,7 +49,7 @@ jobs:
           browser/scripts/build-source.sh
       - name: Verify browser and native runtime
         run: |
-          swift test --package-path native
+          swift test --package-path native --no-parallel
           python3 browser/scripts/source_smoke.py build/source/Lima.app
           python3 browser/tests/site_media.py build/source/Lima.app
           python3 browser/tests/call_protection.py build/source/Lima.app

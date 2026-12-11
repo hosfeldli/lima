@@ -39,7 +39,7 @@ public enum IsolatedWorker {
     /// network or user files).
     public enum Profile: String, Sendable { case strict, vision, media }
 
-    static func profile(_ kind: Profile, codeDirectory: String) -> String {
+    static func profile(_ kind: Profile, codeDirectory: String, temporary: String? = nil) -> String {
         func quoted(_ path: String) -> String {
             "\"" + path.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
         }
@@ -54,6 +54,16 @@ public enum IsolatedWorker {
         (allow mach-lookup (global-name "com.apple.fonts") (global-name "com.apple.FontObjectsServer"))
 
         """
+        // The helper's own empty temporary folder: Vision's CPU path checks
+        // it's there and yours, then writes nothing. Readable and removable
+        // only, so nothing can be left in it.
+        if let temporary {
+            rules += """
+            (allow file-read* (literal \(quoted(temporary))) (literal \(quoted(temporary + "/"))))
+            (allow file-write-unlink (literal \(quoted(temporary))))
+
+            """
+        }
         if kind == .media {
             rules += """
             (allow iokit-open-user-client (iokit-user-client-class "IOSurfaceRootUserClient" "AGXDeviceUserClient"))
@@ -93,8 +103,21 @@ public enum IsolatedWorker {
         limit(RLIMIT_NOFILE, 256)
         limit(RLIMIT_CPU, rlim_t(limits.seconds.rounded(.up)) + 5)
         let code = (Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])).resolvingSymlinksInPath().deletingLastPathComponent().path
+        // An empty folder of the helper's own for TMPDIR, made before the
+        // sandbox closes and removed as the helper answers.
+        var base = [CChar](repeating: 0, count: Int(PATH_MAX))
+        let root = confstr(_CS_DARWIN_USER_TEMP_DIR, &base, base.count) > 0 ? String(cString: base) : NSTemporaryDirectory()
+        var template = Array((URL(fileURLWithPath: root).appendingPathComponent("lima-isolate.XXXXXX").path).utf8CString)
+        if let made = mkdtemp(&template) {
+            // The real path (/private/var/…): the sandbox matches that, and
+            // Foundation's resolving drops the /private.
+            var real = [CChar](repeating: 0, count: Int(PATH_MAX))
+            let folder = realpath(made, &real) != nil ? String(cString: real) : String(cString: made)
+            temporaryFolder = folder
+            setenv("TMPDIR", folder + "/", 1)
+        }
         var error: UnsafeMutablePointer<CChar>?
-        guard sandbox_init(profile(kind, codeDirectory: code), 0, &error) == 0 else {
+        guard sandbox_init(profile(kind, codeDirectory: code, temporary: temporaryFolder), 0, &error) == 0 else {
             let message = error.map { String(cString: $0) } ?? "sandbox refused"
             if let error { sandbox_free_error(error) }
             return message
@@ -111,11 +134,11 @@ public enum IsolatedWorker {
                 usleep(50_000)
                 if Date().timeIntervalSince(started) > limits.seconds {
                     FileHandle.standardError.write(Data("lima-host isolate: out of time\n".utf8))
-                    _exit(exitTime)
+                    if let folder = temporaryFolder { rmdir(folder) }; _exit(exitTime)
                 }
                 if footprint() > limits.memoryBytes {
                     FileHandle.standardError.write(Data("lima-host isolate: out of memory\n".utf8))
-                    _exit(exitMemory)
+                    if let folder = temporaryFolder { rmdir(folder) }; _exit(exitMemory)
                 }
             }
         }
@@ -131,7 +154,11 @@ public enum IsolatedWorker {
         return status == 0 ? info.ri_phys_footprint : 0
     }
 
+    /// The helper's empty TMPDIR (see `lockDown`).
+    nonisolated(unsafe) private static var temporaryFolder: String?
+
     private static func reply(_ object: [String: JSONValue]) -> Never {
+        if let temporaryFolder { rmdir(temporaryFolder) }
         var data = (try? JSONEncoder().encode(JSONValue.object(object))) ?? Data(#"{"ok":false,"error":"unencodable"}"#.utf8)
         // One line, then out at once: frameworks' exit handlers (Vision's
         // engine, refused a file check by the sandbox) print to standard
@@ -171,6 +198,7 @@ public enum IsolatedWorker {
         watchdog(limits)
         if let failure = lockDown(job.profile, limits: limits) {
             FileHandle.standardError.write(Data("lima-host isolate: \(failure)\n".utf8))
+            if let folder = temporaryFolder { rmdir(folder) }
             exit(exitSandbox)
         }
         // Everything from here on runs inside the sandbox.
@@ -234,7 +262,8 @@ public enum Isolated {
                            limits: IsolatedWorker.Limits = .init()) async throws -> JSONValue {
         let pipe = Pipe()
         let writer = pipe.fileHandleForWriting
-        Task.detached {
+        // Blocking writes stay off Swift's shared task threads.
+        DispatchQueue.global(qos: .utility).async {
             try? writer.write(contentsOf: data)
             try? writer.close()
         }
@@ -250,8 +279,24 @@ public enum Isolated {
         return try await run(job, input: handle, args: args, limits: limits)
     }
 
+    /// Once per process: removes empty temporary folders that helpers which
+    /// crashed or were stopped couldn't remove themselves.
+    private static let tidied: Void = {
+        var base = [CChar](repeating: 0, count: Int(PATH_MAX))
+        guard confstr(_CS_DARWIN_USER_TEMP_DIR, &base, base.count) > 0 else { return }
+        let root = URL(fileURLWithPath: String(cString: base))
+        let old = Date().addingTimeInterval(-600)
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? [] where name.hasPrefix("lima-isolate.") {
+            let folder = root.appendingPathComponent(name)
+            if let made = (try? FileManager.default.attributesOfItem(atPath: folder.path))?[.creationDate] as? Date, made < old {
+                rmdir(folder.path) // only ever empty; rmdir leaves anything else
+            }
+        }
+    }()
+
     public static func run(_ job: String, input: FileHandle, args: JSONValue, limits: IsolatedWorker.Limits) async throws -> JSONValue {
         guard let helper = helperURL else { throw Failure.missingHelper }
+        _ = tidied
         let process = Process()
         process.executableURL = helper
         let argsText = String(decoding: (try? JSONEncoder().encode(args)) ?? Data("{}".utf8), as: UTF8.self)
@@ -267,13 +312,17 @@ public enum Isolated {
         try process.run()
         try? input.close()
         // Read the answer while it runs (a full pipe would block the helper).
-        let reader = Task.detached { () -> Data in
+        // Read on a dispatch thread: a blocking read inside a Task would hold
+        // one of Swift's few shared threads for as long as the helper runs.
+        let reading = AsyncStream<Data>.makeStream()
+        DispatchQueue.global(qos: .utility).async {
             var data = Data()
             while let chunk = try? output.fileHandleForReading.read(upToCount: 1 << 20), !chunk.isEmpty {
                 data.append(chunk)
                 if data.count > 400_000_000 { break }
             }
-            return data
+            reading.continuation.yield(data)
+            reading.continuation.finish()
         }
         // The helper stops itself; this is the backstop if it can't.
         let pid = process.processIdentifier
@@ -290,7 +339,8 @@ public enum Isolated {
         for await _ in finished.stream {}
         killer.cancel()
         let killed = await killer.value
-        let data = await reader.value
+        var data = Data()
+        for await read in reading.stream { data = read }
         if process.terminationReason == .uncaughtSignal {
             if let killed { throw killed }
             throw Failure.crashed(process.terminationStatus)

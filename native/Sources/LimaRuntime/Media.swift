@@ -518,14 +518,28 @@ actor CaptureService {
     /// Vision OCR; boxes converted from Vision's normalized bottom-left
     /// space to image pixels with a top-left origin. Runs in the isolated
     /// helper (`IsolatedJobs` "image.ocr"); the runtime calls `Isolated.ocr`.
-    static func recognizeInProcess(png: Data) throws -> [OCRLine] {
+    static func recognizeInProcess(png: Data, cpuOnly: Bool = false) throws -> [OCRLine] {
         guard let source = CGImageSourceCreateWithData(png as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw BridgeError(.badRequest, "invalid image") }
         let width = Double(image.width), height = Double(image.height)
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = true
-        try VNImageRequestHandler(cgImage: image).perform([request])
+        func recognize(onCPU: Bool) throws -> VNRecognizeTextRequest {
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.usesLanguageCorrection = true
+            if onCPU, let devices = try? request.supportedComputeStageDevices {
+                for (stage, list) in devices {
+                    if let cpu = list.first(where: { if case .cpu = $0 { return true } else { return false } }) { request.setComputeDevice(cpu, for: stage) }
+                }
+            }
+            try VNImageRequestHandler(cgImage: image).perform([request])
+            return request
+        }
+        // A Mac whose GPU or Neural Engine Vision can't use (an Intel Mac, a
+        // virtual machine, the isolated helper) still reads on the CPU.
+        let request: VNRecognizeTextRequest
+        if cpuOnly { request = try recognize(onCPU: true) } else {
+            do { request = try recognize(onCPU: false) } catch { request = try recognize(onCPU: true) }
+        }
         return (request.results ?? []).compactMap { observation in
             guard let candidate = observation.topCandidates(1).first else { return nil }
             let box = observation.boundingBox

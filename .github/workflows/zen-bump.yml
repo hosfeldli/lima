@@ -147,7 +147,7 @@ jobs:
           fi
       - name: Native tests
         if: steps.hold.outputs.ship == 'true' || env.RELEASE != 'true'
-        run: swift test --package-path native
+        run: swift test --package-path native --no-parallel
       - name: Repack and smoke test
         if: steps.hold.outputs.ship == 'true' || env.RELEASE != 'true'
         run: |

@@ -67,6 +67,22 @@ struct IsolationTests {
         #expect(result["ok"]?.boolValue == true)
     }
 
+    @Test(.enabled(if: helperBuilt)) func theHelperReadsTextOnTheCPUAsAnIntelMacOrABuildMachineWould() async throws {
+        // Vision's CPU path (no usable GPU or Neural Engine) needs a temporary
+        // folder that's yours; the helper's used to be /private/var/empty, so
+        // it read nothing there.
+        let png = Self.textPNG("Hello isolation 42")
+        guard ((try? CaptureService.recognizeInProcess(png: png, cpuOnly: true)) ?? []).isEmpty == false else { return }
+        let root = URL(fileURLWithPath: NSTemporaryDirectory())
+        let folders = { Set((try? FileManager.default.contentsOfDirectory(atPath: root.path))?.filter { $0.hasPrefix("lima-isolate.") } ?? []) }
+        let before = folders()
+        let lines = try await Isolated.run("image.ocr", data: png, args: .object(["cpu": .bool(true)])).decode(as: [OCRLine].self)
+        #expect(lines.map(\.text).joined(separator: " ").contains("isolation"))
+        // It leaves no folder of its own behind.
+        let left = folders().subtracting(before)
+        #expect(left.isEmpty, "\(left)")
+    }
+
     @Test(.enabled(if: helperBuilt)) func helperReadsOnlyTheDescriptorItIsHanded() async throws {
         let file = try temporaryFile(String(repeating: "x", count: 12_345))
         defer { try? FileManager.default.removeItem(at: file) }

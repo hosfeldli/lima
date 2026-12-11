@@ -95,7 +95,7 @@ jobs:
       - name: Native tests
         # Includes the evaluation harness (EvaluationTests.swift and
         # cleanupSessionsKeepTheirModelAUC), which fails when accuracy drops.
-        run: swift test --package-path native
+        run: swift test --package-path native --no-parallel
 
   packaging:
     needs: changes

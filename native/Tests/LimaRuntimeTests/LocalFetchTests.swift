@@ -30,14 +30,18 @@ private final class LocalServer: @unchecked Sendable {
             while true {
                 let client = accept(fd, nil, nil)
                 guard client >= 0 else { return }
-                lock.withLock { count += 1 }
-                var buffer = [UInt8](repeating: 0, count: 4096)
-                _ = read(client, &buffer, buffer.count)
-                let head = "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: \(Self.png.count)\r\nConnection: close\r\n\r\n"
-                var reply = Data(head.utf8)
-                reply.append(Self.png)
-                _ = reply.withUnsafeBytes { write(client, $0.baseAddress, reply.count) }
-                Darwin.close(client)
+                // Each connection on its own thread: a connection opened ahead
+                // and left idle mustn't hold up the request behind it.
+                Thread { [self] in
+                    var buffer = [UInt8](repeating: 0, count: 4096)
+                    guard read(client, &buffer, buffer.count) > 0 else { Darwin.close(client); return }
+                    lock.withLock { count += 1 }
+                    let head = "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: \(Self.png.count)\r\nConnection: close\r\n\r\n"
+                    var reply = Data(head.utf8)
+                    reply.append(Self.png)
+                    _ = reply.withUnsafeBytes { write(client, $0.baseAddress, reply.count) }
+                    Darwin.close(client)
+                }.start()
             }
         }.start()
     }
