@@ -269,7 +269,7 @@ export const LimaLocation = {
     const reason = locationReason(this.macState() ?? {});
     if (!fallbackAllowed(reason)) return (this.lastFallback = { at: Date.now(), used: false, reason });
     const url = this.fallbackURL();
-    if (!/^https:\/\/|^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(url) || /key=(&|$)|no-google/.test(url)) return (this.lastFallback = { at: Date.now(), used: false, reason: "no service" });
+    if (!/^https:\/\/|^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(url) || /key=(&|$)|no-google|%[A-Z_]+%/.test(url)) return (this.lastFallback = { at: Date.now(), used: false, reason: "no service" });
     const since = device.since;
     const answer = coords => {
       device.ownUpdate = Date.now();
