@@ -9,7 +9,10 @@
 # pushes lima/next or lima/release and never starts a release.
 #
 # Off unless turned on, because each costs money:
-#   vars.UPKEEP_BUILD == 'on'   dispatch engine.yml for the rebased commit (a Spot VM build)
+#   vars.UPKEEP_BUILD == 'on'   dispatch engine.yml (a Spot VM build) for every release
+#                               rebase, for a beta rebase only when it rewrote a Lima
+#                               commit, and once a week for lima/next (betas that
+#                               apply cleanly need no build to prove anything)
 #   vars.UPKEEP_AGENT == 'on'   rung 4, the coding agent (not implemented in this draft)
 #
 # Settings this needs (none exist yet): the upkeep GitHub App (ENGINE_UPKEEP_APP_ID,
@@ -21,6 +24,7 @@ name: Upkeep
 on:
   schedule:
     - cron: "17 * * * *"   # watch: hourly, a free runner, a few seconds of work
+    - cron: "23 6 * * 1"   # weekly beta engine (Monday), if UPKEEP_BUILD is on
   workflow_dispatch:
     inputs:
       tag:
@@ -184,7 +188,7 @@ jobs:
               return subprocess.run(["git", "show", "--name-only", "--format=", commit], capture_output=True, text=True).stdout.split()
           def intent(commit):
               body = subprocess.run(["git", "show", "-s", "--format=%B", commit], capture_output=True, text=True).stdout
-              return "Intent-Test:" in body
+              return "Intent-Test:" in body or "Zen-Group:" in body
           report = {"rewritten": [{"commit": c, "files": files(c), "intentTest": intent(c)} for c in rewritten["rewritten"]],
                     "dropped": rewritten["dropped"], "agentChangedLines": 0, "gatesPassed": True}
           json.dump(report, open(sys.argv[2], "w"), indent=2)
@@ -223,19 +227,54 @@ jobs:
           body="Shadow mode: nothing ships from this pull request."$'\n\n'"Tier it would ship at:"$'\n\n```json\n'"$(cat tier.json)"$'\n```\n\nResolution report:\n\n```json\n'"$(cat report.json)"$'\n```'
           gh pr create -R "$FORK" --base "$BRANCH" --head "auto/$TAG" --title "Upkeep: $BRANCH onto $TAG" --body "$body" \
             || gh pr comment -R "$FORK" "auto/$TAG" --body "$body"
+      - name: Does this rebase need an engine build?
+        id: need
+        if: vars.UPKEEP_BUILD == 'on' && steps.resolve.outputs.conflicts == 'false'
+        run: |
+          # Releases always build; a beta only when a Lima commit was rewritten
+          # (the weekly job below builds lima/next regardless).
+          if [[ "$BRANCH" == lima/release ]] || python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["rewritten"] else 1)' rewritten.json; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Beta rebase rewrote no Lima commit; the weekly build covers it"
+          fi
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: dispatch
-        if: vars.UPKEEP_BUILD == 'on' && steps.resolve.outputs.conflicts == 'false'
+        if: steps.need.outputs.build == 'true'
         with:
           app-id: ${{ secrets.ENGINE_UPKEEP_APP_ID }}
           private-key: ${{ secrets.ENGINE_UPKEEP_APP_KEY }}
           owner: hosfeldli
           repositories: lima-engine-ci
       - name: Build the rebased engine (costs a Spot VM run)
-        if: vars.UPKEEP_BUILD == 'on' && steps.resolve.outputs.conflicts == 'false'
+        if: steps.need.outputs.build == 'true'
         working-directory: gecko
         env:
           GH_TOKEN: ${{ steps.dispatch.outputs.token }}
         run: |
           gh api -X POST "repos/$ENGINE_CI/dispatches" -f event_type=build-engine \
             -f "client_payload[commit]=$(git rev-parse HEAD)" -F "client_payload[webdriver]=true"
+
+  weekly-beta:
+    name: Weekly beta engine
+    if: github.event.schedule == '23 6 * * 1' && vars.UPKEEP_BUILD == 'on'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: dispatch
+        with:
+          app-id: ${{ secrets.ENGINE_UPKEEP_APP_ID }}
+          private-key: ${{ secrets.ENGINE_UPKEEP_APP_KEY }}
+          owner: hosfeldli
+          repositories: lima-engine-ci
+      - name: Build lima/next's head (engine.yml skips it if already stored)
+        env:
+          GH_TOKEN: ${{ steps.dispatch.outputs.token }}
+        run: |
+          commit="$(git ls-remote "https://github.com/$FORK" refs/heads/lima/next | cut -f1)"
+          if [[ -z "$commit" ]]; then echo "no lima/next yet"; exit 0; fi
+          gh api -X POST "repos/$ENGINE_CI/dispatches" -f event_type=build-engine \
+            -f "client_payload[commit]=$commit" -F "client_payload[webdriver]=true"
