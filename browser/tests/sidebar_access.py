@@ -78,6 +78,7 @@ run(async () => {
   button.focus({ focusVisible: true });
   await wait(200);
   const style = getComputedStyle(button);
+  out.ringSeen = { control: button.className || button.id, focused: document.activeElement === button, focusVisible: button.matches(":focus-visible"), boxShadow: style.boxShadow, outline: `${style.outlineStyle} ${style.outlineWidth}`, hidden: !button.checkVisibility?.() };
   out.ring = (style.boxShadow !== "none" || (style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0)) ? button.className || button.id : null;
   button.blur();
   // Empty state: with no temporary tabs, the Tabs header takes no space.

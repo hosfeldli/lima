@@ -323,7 +323,9 @@ menuitem[_moz-menuactive][image$="/trash.svg"] > .menu-iconic-left > .menu-iconi
 :root[lima-window]:not([lima-theme="dark"]) #navigator-toolbox .tabbrowser-tab:not([zen-essential]):is([visuallyselected], [multiselected="true"]):not([drag-image]) > .tab-stack > .tab-background {
   box-shadow: 0 0 0 .5px var(--lima-hairline) !important;
 }
-:root[lima-window] #navigator-toolbox :is(.lima-tabs-bar-button, .lima-tabs-bar-clean, .lima-tabs-bar-split, .lima-tabs-bar-count) { box-shadow: none !important; }
+:root[lima-window] #navigator-toolbox :is(.lima-tabs-bar-button, .lima-tabs-bar-clean, .lima-tabs-bar-split, .lima-tabs-bar-count):not(:focus-visible) { box-shadow: none !important; }
+/* Keyboard focus keeps its ring. */
+:root[lima-window] #navigator-toolbox :is(.lima-tabs-bar-button, .lima-tabs-bar-clean, .lima-tabs-bar-split, .lima-tabs-bar-count):focus-visible { box-shadow: var(--lima-focus-ring) !important; }
 
 /* Spinner in the favicon's spot: while a page loads (after 400 ms, so fast
    loads never flicker), the favicon steps aside and a small spinner takes
