@@ -579,7 +579,6 @@ final class UpdateService: @unchecked Sendable {
         process.arguments = ["apply-update", "--source", source.path, "--target", configuration.app.path,
                              "--wait-pid", String(browserPID), "--state", directory.path, "--profile", profile.path] +
                             (keepBackup ? ["--keep-backup"] : []) + (relaunch ? [] : ["--no-relaunch"]) + extra
-        process.standardInput = FileHandle.nullDevice
         let log = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Lima/update.log")
         try? FileManager.default.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true)
         if !FileManager.default.fileExists(atPath: log.path) { FileManager.default.createFile(atPath: log.path, contents: nil, attributes: [.posixPermissions: 0o600]) }
@@ -587,7 +586,8 @@ final class UpdateService: @unchecked Sendable {
         handle.seekToEndOfFile()
         process.standardOutput = handle
         process.standardError = handle
-        try process.run()
+        // Only an install the runtime starts can put back an older build.
+        try LaunchTokens.shared.run(process, purpose: keepBackup ? .update : .rollback)
     }
 
     private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
@@ -631,8 +631,11 @@ public enum UpdateApplier {
             FileHandle.standardError.write(Data("usage: lima-host apply-update --source <app> --target <app> --wait-pid <pid> --state <dir> --profile <dir> [--keep-backup]\n".utf8))
             exit(64)
         }
-        // Only the runtime (lima-host) may drive an install.
-        guard CodeTrust.parentIsLimaHost() else {
+        let keepBackup = arguments.contains("--keep-backup")
+        // Only the runtime (lima-host) may drive an install, with a token it
+        // issued for this one: an update, or putting back an earlier build.
+        // A program the runtime runs (a stdio MCP server) has no token.
+        guard LaunchTokens.verifyLaunch(keepBackup ? .update : .rollback) else {
             FileHandle.standardError.write(Data("lima-host apply-update is started by the Lima runtime.\n".utf8))
             exit(77)
         }
@@ -640,11 +643,11 @@ public enum UpdateApplier {
         // old bundle; it's replaced once the new app is in place.
         let runtimePID = getppid()
         setsid()
-        let keepBackup = arguments.contains("--keep-backup")
         // "update", "rollback" (Settings), or "auto-rollback" (an update that failed to start).
         let kind = ["auto-rollback"].contains(value("--kind") ?? "") ? "auto-rollback" : keepBackup ? "update" : "rollback"
         let requirement = try? UpdateVerifier.installedRequirement(target)
-        let result = apply(source: source, target: target, state: state, waitFor: pid, keepBackup: keepBackup)
+        // An update (kept backup) only ever moves forward.
+        let result = apply(source: source, target: target, state: state, waitFor: pid, keepBackup: keepBackup, allowOlder: !keepBackup)
         func record(_ error: String?) {
             var result: [String: Any] = ["ok": error == nil, "error": error ?? NSNull(), "at": Date().timeIntervalSince1970 * 1000,
                                          "kind": kind,
@@ -737,11 +740,22 @@ public enum UpdateApplier {
         for case let item as URL in items { _ = removexattr(item.path, name, XATTR_NOFOLLOW) }
     }
 
-    static func apply(source: URL, target: URL, state: URL, waitFor pid: pid_t, keepBackup: Bool) -> String? {
+    /// nil when `source` may replace `target`: an update needs a newer
+    /// build; only a rollback (`allowOlder`) may put back an earlier one.
+    static func buildOrderProblem(source: URL, target: URL, allowOlder: Bool) -> String? {
+        guard !allowOlder else { return nil }
+        guard let new = UpdateVerifier.bundleBuild(source)?.build, let installed = UpdateVerifier.bundleBuild(target)?.build else {
+            return "Lima couldn't read the update's version."
+        }
+        return new > installed ? nil : "The update isn't newer than the installed Lima, so it wasn't installed."
+    }
+
+    static func apply(source: URL, target: URL, state: URL, waitFor pid: pid_t, keepBackup: Bool, allowOlder: Bool) -> String? {
         let fm = FileManager.default
         guard source.resolvingSymlinksInPath() != target.resolvingSymlinksInPath() else {
             return "The replacement app is already at the installation path."
         }
+        if let problem = buildOrderProblem(source: source, target: target, allowOlder: allowOlder) { return problem }
         // Wait (up to two minutes) for the browser to quit.
         for _ in 0..<1200 where kill(pid, 0) == 0 { usleep(100_000) }
         guard kill(pid, 0) != 0 else { return "Lima didn't quit, so the update wasn't installed." }

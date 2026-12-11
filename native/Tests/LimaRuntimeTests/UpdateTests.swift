@@ -161,14 +161,14 @@ func installerSwapsVerifiedUpdateAndRollsBackABadOne() throws {
     let bad = root.appendingPathComponent("bad/Lima.app")
     try fm.createDirectory(at: bad.deletingLastPathComponent(), withIntermediateDirectories: true)
     try fm.copyItem(at: URL(fileURLWithPath: environment["LIMA_TEST_ADHOC_APP"]!), to: bad)
-    #expect(UpdateApplier.apply(source: bad, target: target, state: state, waitFor: exited.processIdentifier, keepBackup: true) != nil)
+    #expect(UpdateApplier.apply(source: bad, target: target, state: state, waitFor: exited.processIdentifier, keepBackup: true, allowOlder: true) != nil)
     try UpdateVerifier.appSatisfiesInstalledRequirement(target, installed: URL(fileURLWithPath: environment["LIMA_TEST_SIGNED_APP"]!))
 
     // A verified update is swapped in and the previous copy is kept for rollback.
     let good = root.appendingPathComponent("good/Lima.app")
     try fm.createDirectory(at: good.deletingLastPathComponent(), withIntermediateDirectories: true)
     try fm.copyItem(at: URL(fileURLWithPath: environment["LIMA_TEST_CANDIDATE_APP"]!), to: good)
-    #expect(UpdateApplier.apply(source: good, target: target, state: state, waitFor: exited.processIdentifier, keepBackup: true) == nil)
+    #expect(UpdateApplier.apply(source: good, target: target, state: state, waitFor: exited.processIdentifier, keepBackup: true, allowOlder: true) == nil)
     #expect(fm.fileExists(atPath: state.appendingPathComponent(UpdateApplier.backupFolder + "/Lima.app/Contents/Info.plist").path))
     #expect(!fm.fileExists(atPath: good.path))
     for name in browserFiles {
@@ -236,7 +236,7 @@ func signedUpgradeFromPreviousRelease() throws {
     if browser.isRunning { browser.terminate() }
     browser.waitUntilExit()
     let previousCompatibility = try Data(contentsOf: compatibility)
-    let error = UpdateApplier.apply(source: source, target: target, state: state, waitFor: browser.processIdentifier, keepBackup: true)
+    let error = UpdateApplier.apply(source: source, target: target, state: state, waitFor: browser.processIdentifier, keepBackup: true, allowOlder: false)
     try #require(error == nil, Comment(rawValue: error ?? ""))
     #expect(UpdateVerifier.bundleBuild(target)?.build == candidate)
     #expect(UpdateVerifier.bundleBuild(state.appendingPathComponent(UpdateApplier.backupFolder + "/Lima.app"))?.build == previous)

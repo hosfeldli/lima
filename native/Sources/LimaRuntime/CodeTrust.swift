@@ -162,6 +162,20 @@ enum CodeTrust {
         return path(of: code) == selfExecutable
     }
 
+    /// The running process is Lima's helper app (`lima-helper.app`) from
+    /// this installation, signed like this lima-host. Only the helper runs
+    /// Apple Shortcuts actions and opens Spotlight results, and release
+    /// builds have no command line that makes it do so: macOS starts it.
+    static func isLimaHelper(_ code: SecCode) -> Bool {
+        if developmentOverride { return true }
+        guard let peer = path(of: code) else { return false }
+        return isHelperPath(peer, helperBundle: helperBundle) && isLimaHost(code)
+    }
+
+    static func isHelperPath(_ path: String, helperBundle: String) -> Bool {
+        [helperBundle, helperBundle + "/Contents/MacOS/lima-host"].contains(path)
+    }
+
     /// The running process is the browser engine of the bundle this
     /// lima-host belongs to, signed by the same certificate.
     static func isLimaEngine(_ code: SecCode) -> Bool {

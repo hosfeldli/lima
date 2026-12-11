@@ -58,8 +58,10 @@ extension Runtime {
         (try? await store.get(PINLockout.self, collection: "settings", id: AppLock.lockoutID)) ?? PINLockout()
     }
 
-    /// Called as the runtime opens and when the last window closes.
-    func relockIfPINSet() async {
+    /// Called as the runtime opens and when the last window closes (or you
+    /// lock Lima): then the session's resume token goes too (`endSession`).
+    func relockIfPINSet(endSession: Bool = false) async {
+        if endSession { await forgetResume() }
         // Locked notes you opened close too.
         await notes.relock()
         // So does the vault (the browser sealed it as its windows closed).
@@ -120,6 +122,17 @@ extension Runtime {
         return "\(minutes) minute\(minutes == 1 ? "" : "s")"
     }
 
+    /// The call says it's you (the card's `grant`, or `deviceOwner`).
+    static func claimsOwner(_ params: JSONValue?) -> Bool {
+        params?["grant"] != nil || params?["deviceOwner"]?.boolValue == true
+    }
+
+    func requireOwner(_ params: JSONValue?, for purposes: Set<UnlockCard.Purpose>) throws {
+        guard ownerConfirmed(params, for: purposes) else {
+            throw BridgeError(.notAuthorized, "Lima didn't confirm it's you. Try again.")
+        }
+    }
+
     func registerAppLock() {
         register("security.lock.status") { [unowned self] _, context in
             try Runtime.requireLocalSettings(context)
@@ -128,14 +141,15 @@ extension Runtime {
         // Lock now (the lock screen is up).
         register("security.lock.lock") { [unowned self] _, context in
             try Runtime.requireLocalSettings(context)
-            await relockIfPINSet()
+            await relockIfPINSet(endSession: true)
             return lockStatus(await pinRecord(), await pinLockout())
         }
         // Checks the PIN without unlocking anything: turning Censor Mode off.
         // Wrong PINs count, and wait, the same as on the lock screen.
         register("security.lock.check") { [unowned self] params, context in
             try Runtime.requireLocalSettings(context)
-            if params.bool("deviceOwner", default: false) {
+            if Self.claimsOwner(params) {
+                try requireOwner(params, for: [.settings, .censor])
                 try await store.put(PINLockout(), collection: "settings", id: AppLock.lockoutID)
                 return .object(["ok": .bool(true)])
             }
@@ -150,7 +164,9 @@ extension Runtime {
             try Runtime.requireLocalSettings(context)
             guard let found = await pinRecord() else { throw BridgeError(.badRequest, "No PIN is set.") }
             let on = params.bool("on", default: true)
-            if !params.bool("deviceOwner", default: false) {
+            if Self.claimsOwner(params) {
+                try requireOwner(params, for: [.settings])
+            } else {
                 guard try await attempt(params.optionalString("pin") ?? "", record: found) else {
                     throw BridgeError(.notAuthorized, "That isn't your PIN.")
                 }
@@ -159,8 +175,8 @@ extension Runtime {
             var record = await pinRecord() ?? found
             record.lockOnOpen = on ? nil : false
             try await store.put(record, collection: "settings", id: AppLock.pinID)
-            appLock.set(false)
-            return lockStatus(record, await pinLockout())
+            let resume = await markUnlocked()
+            return lockStatus(record, await pinLockout()).withResume(resume)
         }
         register("security.lock.verify") { [unowned self] params, context in
             try Runtime.requireLocalSettings(context)
@@ -169,16 +185,23 @@ extension Runtime {
                 return .object(["ok": .bool(true)])
             }
             let matched = try await attempt(try params.string("pin"), record: record)
-            if matched { appLock.set(false) }
-            return await attemptResult(matched, record: record)
+            guard matched else { return await attemptResult(matched, record: record) }
+            let resume = await markUnlocked()
+            return await attemptResult(matched, record: record).withResume(resume)
         }
-        // The browser confirmed it's you with Touch ID or your Mac's
-        // password (macOS's own prompt): unlock and forget wrong PINs.
-        register("security.lock.release") { [unowned self] _, context in
+        // Unlock on the runtime's own evidence: a grant from its unlock card,
+        // macOS's prompt where the card was unavailable (`deviceOwner`), or
+        // the resume token of the session a restarted runtime interrupted.
+        register("security.lock.release") { [unowned self] params, context in
             try Runtime.requireLocalSettings(context)
+            if let token = params.optionalString("resume") {
+                guard await resume(token) else { throw BridgeError(.notAuthorized, "Unlock Lima to continue.") }
+                return lockStatus(await pinRecord(), await pinLockout()).withResume(token)
+            }
+            try requireOwner(params, for: [.unlock])
             try await store.put(PINLockout(), collection: "settings", id: AppLock.lockoutID)
-            appLock.set(false)
-            return lockStatus(await pinRecord(), PINLockout())
+            let resume = await markUnlocked()
+            return lockStatus(await pinRecord(), PINLockout()).withResume(resume)
         }
         // Set or change the PIN. Changing needs the current one.
         register("security.lock.setPIN") { [unowned self] params, context in
@@ -196,8 +219,8 @@ extension Runtime {
             let lockOnOpen = params?["lockOnOpen"]?.boolValue ?? (existing?.locksOnOpen ?? true)
             try await store.put(try AppLockPIN.make(pin, lockOnOpen: lockOnOpen), collection: "settings", id: AppLock.pinID)
             try await store.put(PINLockout(), collection: "settings", id: AppLock.lockoutID)
-            appLock.set(false)
-            return lockStatus(await pinRecord(), PINLockout())
+            let resume = await markUnlocked()
+            return lockStatus(await pinRecord(), PINLockout()).withResume(resume)
         }
         // Censor Mode: on needs nothing; off needs the PIN (counted like any
         // other try) or the browser's Touch ID / Mac password check
@@ -218,7 +241,8 @@ extension Runtime {
                 return censorStatus(CensorRecord(on: false))
             }
             var extra: [String: JSONValue] = [:]
-            if params.bool("deviceOwner", default: false) {
+            if Self.claimsOwner(params) {
+                try requireOwner(params, for: [.censor])
                 try await store.put(PINLockout(), collection: "settings", id: AppLock.lockoutID)
             } else {
                 guard let record = await pinRecord() else {
@@ -234,9 +258,11 @@ extension Runtime {
         }
         register("security.lock.disable") { [unowned self] params, context in
             try Runtime.requireLocalSettings(context)
-            // `deviceOwner`: the browser just confirmed your Mac's password or
-            // Touch ID, the way back when you've forgotten the PIN.
-            if !params.bool("deviceOwner", default: false), let record = await pinRecord() {
+            // The card's grant (or macOS's prompt where the card couldn't
+            // show): the way back when you've forgotten the PIN.
+            if Self.claimsOwner(params) {
+                try requireOwner(params, for: [.settings])
+            } else if let record = await pinRecord() {
                 guard try await attempt(params.optionalString("pin") ?? "", record: record) else {
                     throw BridgeError(.notAuthorized, "That isn't your PIN.")
                 }

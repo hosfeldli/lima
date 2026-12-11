@@ -106,15 +106,15 @@ public final class CapabilityRegistry: @unchecked Sendable {
 
     /// Runs `id` once per `executionID`. Repeating the same ID returns the
     /// first run's result (or waits for it) and never executes again.
-    func run(_ id: String, input: String, runtime: Runtime, context: CallContext, approvalDigest: String? = nil,
+    func run(_ id: String, input: String, runtime: Runtime, context: CallContext,
              executionID: String?) async throws -> JSONValue {
         guard let executionID, !executionID.isEmpty else {
-            return try await run(id, input: input, runtime: runtime, context: context, approvalDigest: approvalDigest)
+            return try await run(id, input: input, runtime: runtime, context: context)
         }
         guard executionID.count <= 64 else { throw BridgeError(.badRequest, "invalid execution ID") }
         let (existing, task) = claim(executionID) {
             Execution(capability: id, origin: context.origin.rawValue, input: input,
-                      task: Task { try await self.run(id, input: input, runtime: runtime, context: context, approvalDigest: approvalDigest) })
+                      task: Task { try await self.run(id, input: input, runtime: runtime, context: context) })
         }
         if let existing {
             guard existing.capability == id, existing.origin == context.origin.rawValue, existing.input == input else {
@@ -155,7 +155,7 @@ public final class CapabilityRegistry: @unchecked Sendable {
     }
 
     /// `preauthorized`: the MCP gate (MCPTools) already allowed this call.
-    func run(_ id: String, input: String, runtime: Runtime, context: CallContext, approvalDigest: String? = nil,
+    func run(_ id: String, input: String, runtime: Runtime, context: CallContext,
              preauthorized: Bool = false) async throws -> JSONValue {
         guard let definition = definition(id), let handler = handlers[id] else {
             throw BridgeError(.badRequest, "unknown capability \(id)")

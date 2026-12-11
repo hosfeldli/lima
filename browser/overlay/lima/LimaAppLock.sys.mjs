@@ -36,6 +36,10 @@ export const LOCK_PREFS = {
 export const AWAY_CHOICES = [0, 1, 5, 15, 60];
 
 let locked = false;
+/** The runtime's token for this unlocked session: a runtime that restarts
+ * while you're using Lima starts locked, and this puts it back. */
+let resumeToken = null;
+const keepResume = answer => { if (typeof answer?.resume === "string") resumeToken = answer.resume; };
 let started = false;
 let idleObserver = null;
 let biometrics = false;
@@ -166,6 +170,7 @@ function cover(win) {
     try {
       const result = await lazy.LimaBridge.request("security.lock.verify", { pin });
       if (result?.ok) {
+        keepResume(result);
         remember("pin");
         // Once in a hundred: a celebration over the dots, on its own layer.
         dots.celebrate();
@@ -206,7 +211,10 @@ function cover(win) {
       const answer = await lazy.LimaUnlockCard.confirm(win, { purpose: "unlock", allowPIN: true });
       if (answer.result !== "authenticated") return;
       remember(methodOf(answer));
-      await lazy.LimaBridge.request("security.lock.release").catch(() => {});
+      // The card already unlocked the runtime; macOS's own prompt (no card
+      // in this build) still has to tell it.
+      keepResume(answer);
+      if (answer.fallback) keepResume(await lazy.LimaBridge.request("security.lock.release", { deviceOwner: true }).catch(() => null));
       unlocked = true;
       LimaAppLock.unlockAll();
     } catch (error) {
@@ -291,6 +299,7 @@ const remember = method => Services.prefs.setStringPref(LOCK_PREFS.method, metho
 /** Touch ID first when you used it last and this Mac has it. */
 const firstMode = () => (biometrics && Services.prefs.getStringPref(LOCK_PREFS.method, "") === "touchid" ? "touchid" : "pin");
 function learn(status) {
+  keepResume(status);
   biometrics = !!status?.biometrics;
   pinLength = lengthFromStatus(status);
 }
@@ -344,8 +353,8 @@ export const LimaAppLock = {
     // A runtime that restarted while you were using Lima starts locked;
     // you already unlocked, so connected apps carry on.
     lazy.LimaBridge.onEvent(message => {
-      if (message.event === "host.connected" && !locked && enabled()) {
-        lazy.LimaBridge.request("security.lock.release").catch(() => {});
+      if (message.event === "host.connected" && !locked && enabled() && resumeToken) {
+        lazy.LimaBridge.request("security.lock.release", { resume: resumeToken }).catch(() => {});
       }
     });
   },
@@ -407,7 +416,7 @@ export const LimaAppLock = {
       case "disableWithMac": {
         const answer = await lazy.LimaUnlockCard.confirm(win, { purpose: "settings", detail: "Touch ID to turn off Lima's PIN." });
         if (answer.result !== "authenticated") throw new Error("Lima didn't confirm it's you.");
-        return withPrefs(await lazy.LimaBridge.request("security.lock.disable", { deviceOwner: true }));
+        return withPrefs(await lazy.LimaBridge.request("security.lock.disable", lazy.LimaUnlockCard.ownerProof(answer)));
       }
       case "prefs": {
         if (AWAY_CHOICES.includes(payload.awayMinutes)) Services.prefs.setIntPref(LOCK_PREFS.awayMinutes, payload.awayMinutes);

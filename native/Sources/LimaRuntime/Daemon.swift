@@ -72,10 +72,11 @@ public enum Daemon {
                 throw BridgeError(.notAuthorized, "Workspace authentication has been retired.")
             }
             // Apple Shortcuts run Lima's actions through Lima's own helper
-            // (signed like this runtime); everyone else is an MCP client.
+            // app, which macOS starts; everyone else is an MCP client.
             let claimed = params.optionalString("origin")
             let requested: ActionOrigin = claimed == "browser" ? .browser : claimed == "shortcuts" ? .shortcuts : .mcp
-            if requested != .mcp, !client.peerIsLimaHost {
+            if !OriginRules.allows(requested, peerIsLimaHost: requested != .mcp && client.peerIsLimaHost,
+                                   peerIsLimaHelper: requested == .shortcuts && client.peerIsLimaHelper) {
                 throw BridgeError(.notAuthorized, "The \(requested.rawValue) origin is reserved for Lima itself.")
             }
             var session = params.optionalString("session").flatMap { $0.range(of: #"^[0-9A-Fa-f-]{36}$"#, options: .regularExpression) != nil ? $0 : nil }
@@ -108,7 +109,7 @@ public enum Daemon {
                 if runtime.disconnect(client) {
                     runtime.journal.add("window", "Lima's browser disconnected from the runtime")
                     // The last window closed: lock again if a PIN is set.
-                    if !runtime.hasBrowserClients { Task { await runtime.relockIfPINSet() } }
+                    if !runtime.hasBrowserClients { Task { await runtime.relockIfPINSet(endSession: true) } }
                 }
                 origins.remove(client)
                 runtime.hangWatch.unwatch(client)
@@ -126,6 +127,14 @@ public enum Daemon {
                     if origin == .browser, !request.method.hasPrefix("diagnostics.") { runtime.hangWatch.note("call", request.method) }
                     let response: BridgeResponse
                     do {
+                        // A subcommand the runtime started proves it (LaunchTokens).
+                        if request.method == "host.launch" {
+                            let ok = client.peerIsLimaHost && LaunchTokens.shared.redeem(request.params)
+                            let purpose = request.params?["purpose"]?.stringValue.flatMap(LaunchTokens.Purpose.init(rawValue:))?.rawValue ?? "unknown"
+                            runtime.journal.add("launch", "lima-host \(purpose)", outcome: ok ? "started" : "refused")
+                            if let data = try? JSONEncoder().encode(BridgeResponse.success(id: request.id, .object(["ok": .bool(ok)]))) { client.send(data) }
+                            return
+                        }
                         if origin == .mcp, request.method != "host.hello", request.method != "host.identify" {
                             try await runtime.requireExternalMCP()
                             guard Runtime.mcpEntryMethods.contains(request.method) else {
@@ -172,6 +181,22 @@ public enum Daemon {
         // the server alive without driving that loop from a worker thread.
         while !Task.isCancelled { try? await Task.sleep(for: .seconds(3600)) }
         exit(0)
+    }
+}
+
+/// Who may claim which origin in `host.identify`.
+enum OriginRules {
+    /// `browser`: a lima-host signed like the runtime (the relay, which
+    /// checks that the engine started it, and the hotkey helper, started by
+    /// the runtime). `shortcuts`: only Lima's helper app, which macOS starts
+    /// to run an Apple Shortcuts action or open a Spotlight result; a
+    /// lima-host started from a shell can't run Shortcuts actions.
+    static func allows(_ origin: ActionOrigin, peerIsLimaHost: Bool, peerIsLimaHelper: Bool) -> Bool {
+        switch origin {
+        case .browser: return peerIsLimaHost
+        case .shortcuts: return peerIsLimaHost && peerIsLimaHelper
+        default: return true
+        }
     }
 }
 
