@@ -75,7 +75,7 @@ export function containerSettings() {
       apps.append(el("div", { class: "row" }, el("span", { class: "grow muted", text: `Links from ${state.previousApp.name}:` }), pick,
         el("button", { class: "ghost", type: "button", onclick: () => run({ action: "appRule", bundleId: state.previousApp.bundleId, name: state.previousApp.name, id: Number(pick.value) }) }, "Open in Container")));
     }
-    const file = el("input", { type: "file", accept: "application/json,.json", hidden: true });
+    const file = el("input", { type: "file", accept: "application/json,.json", hidden: true, "aria-label": "Container setup file" });
     file.addEventListener("change", async () => {
       const chosen = file.files?.[0];
       if (!chosen) return;
