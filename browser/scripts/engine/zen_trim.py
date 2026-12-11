@@ -2,8 +2,9 @@
 """Phase 0 trim: decide which of Zen's patch files the Lima fork imports.
 
 Writes browser/source/zen-trim.json, which the fork import reads: one entry
-per patch file under Zen's src/, in apply order, with keep or drop and a
-one-line reason. Every patch must match a rule, so a Zen bump that adds a
+per patch file under Zen's src/, in apply order (kept patches group by
+group with Boosts last, then the dropped ones), with keep or drop, a group and
+a one-line reason. Every patch must match a rule, so a Zen bump that adds a
 patch fails here until someone decides about it.
 
   zen_trim.py write <zen-checkout>    regenerate the manifest
@@ -128,6 +129,102 @@ RULES = [
     ("devtools/*", "keep", "Shortcut strings that avoid clashing with Zen's keys"),
 ]
 
+# Feature groups, in apply order: (name, label, patch patterns, Zen test
+# folders or files under src/zen/tests). First matching group wins, so
+# specific patterns sit above general ones. The Boosts group is chosen by the
+# rule's reason instead, and is always applied last among kept patches so
+# dropping it later is one range removal. Unmatched kept patches fall to
+# "frontend-hooks".
+GROUPS = [
+    ("identity", "Version identity, profile folder, vendor and branding hooks",
+     ["toolkit/xre/*", "toolkit/profile/*", "toolkit/modules/AppConstants*", "toolkit/moz-configure.patch",
+      "toolkit/mozapps/extensions/*", "toolkit/modules/UpdateUtils*", "toolkit/components/extensions/parent/ext-runtime*",
+      "toolkit/components/utils/ClientEnvironment*", "build/moz-build.patch", "docshell/base/nsAboutRedirector*",
+      "browser/app/macbuild/*", "external-patches/librewolf/*"],
+     ["security", "about"]),
+    ("build", "Build configuration: LTO, PGO and the package manifest",
+     ["build/moz-configure/*", "build/pgo/*", "browser/installer/package-manifest*"], []),
+    ("testing", "Test harness changes that make Zen's tests run",
+     ["testing/*"], []),
+    ("shortcuts", "Keyboard shortcuts and custom keys",
+     ["dom/events/*", "dom/xul/*", "browser/components/customkeys/*", "toolkit/modules/ShortcutUtils*",
+      "devtools/*", "external-patches/firefox/open_settings_shortcut.patch"],
+     ["kbs"]),
+    ("sessionstore", "Session store: restoring tabs, folders and Spaces",
+     ["browser/components/sessionstore/*", "toolkit/modules/JSONFile*"], []),
+    ("tabs", "Vertical tabs, pinned tabs, folders and tab drag and drop",
+     ["browser/components/tabbrowser/*", "browser/themes/shared/tabbrowser/*", "toolkit/content/widgets/arrowscrollbox*",
+      "toolkit/content/widgets/tabbox*", "browser/components/sidebar/*"],
+     ["tabs", "pinned", "folders", "live-folders"]),
+    ("urlbar", "Address bar and search hooks",
+     ["browser/components/urlbar/*", "browser/themes/shared/urlbar*", "browser/components/search/*"],
+     ["urlbar", "ub-actions"]),
+    ("glance-split-compact", "Glance, split view, compact mode and popups",
+     ["dom/base/nsFocusManager*", "browser/modules/BrowserDOMWindow*", "browser/modules/URILoadingHelper*",
+      "toolkit/modules/PopupNotifications*", "toolkit/modules/SubDialog*", "toolkit/components/prompts/*"],
+     ["glance", "split_view", "compact_mode", "little_window", "popover"]),
+    ("spaces-containers", "Spaces, containers and window tracking",
+     ["browser/components/contextualidentity/*", "toolkit/components/contextualidentity/*",
+      "browser/modules/BrowserWindowTracker*", "browser/base/content/browser-profiles*"],
+     ["spaces", "container_essentials", "space_routing", "window_sync"]),
+    ("gestures", "Swipe and touch gestures for Space swipes",
+     ["dom/events/SimpleGestureEvent*", "dom/webidl/SimpleGestureEvent*", "widget/SwipeTracker*",
+      "widget/TouchEvents*", "browser/base/content/browser-gestureSupport*"], []),
+    ("media", "Media controls, picture in picture and media permissions",
+     ["dom/media/*", "dom/chrome-webidl/MediaController*", "toolkit/components/pictureinpicture/*",
+      "toolkit/actors/PictureInPicture*", "toolkit/themes/shared/pictureinpicture/*",
+      "browser/actors/EncryptedMedia*", "browser/actors/WebRTC*"],
+     ["media"]),
+    ("places", "Bookmarks and library",
+     ["browser/components/places/*", "browser/themes/shared/places/*"], ["library"]),
+    ("preferences-sync", "Settings panes, the Spaces sync engine and static prefs",
+     ["browser/components/preferences/*", "services/sync/*", "modules/libpref/*"],
+     ["settings", "device_sync"]),
+    ("migration", "Importing from other browsers",
+     ["browser/components/migration/*"], ["migration"]),
+    ("platform-macos", "macOS window, widget, popover and fullscreen fixes",
+     ["widget/*", "external-patches/firefox/*", "xpfe/*"], []),
+    ("frontend-hooks", "Other hooks into Zen's UI (catch-all)",
+     ["*"], ["ui", "about", "welcome"]),
+    ("boosts", "Boosts: per-site colours (LimaSitePanel's Boost controls); drop as one range",
+     [], ["boosts", "share/browser_share_boost_document.js"]),
+]
+GROUP_NAMES = [group[0] for group in GROUPS]
+
+
+# Lima's packaged-browser checks (paths in hosfeldli/lima) that vouch for the
+# groups Zen has no tests for.
+LIMA_TESTS = {
+    "build": ["browser/scripts/source_smoke.py"],
+    "testing": ["browser/scripts/source_smoke.py"],
+    "sessionstore": ["browser/tests/crash_recovery.py", "browser/tests/instant_restore.py"],
+    "gestures": ["browser/tests/browser_features.py"],
+    "platform-macos": ["browser/tests/native_mac.py", "browser/tests/mini_fullscreen.py"],
+}
+
+
+def group_of(relative, decision, reason):
+    if decision == "drop":
+        return "dropped"
+    if "Boosts" in reason:
+        return "boosts"
+    for name, _, patterns, _ in GROUPS:
+        if any(fnmatchcase(relative, pattern) for pattern in patterns):
+            return name
+    return "frontend-hooks"
+
+
+def tests_for(zen, folders):
+    """Zen test files (as zen/tests/... in the fork) under the given folders or files."""
+    root = Path(zen) / "src/zen/tests"
+    found = []
+    for folder in folders:
+        target = root / folder
+        files = [target] if target.is_file() else sorted(target.rglob("browser_*.js")) if target.is_dir() else []
+        found += [f"zen/tests/{path.relative_to(root).as_posix()}" for path in files]
+    return found
+
+
 def kind(text):
     targets = re.findall(r"^\+\+\+ b/(\S+)", text, re.M)
     suffixes = {Path(t).suffix for t in targets}
@@ -173,14 +270,28 @@ def build(zen):
         text = patch.read_text(errors="replace")
         added, removed = changed_lines(text)
         entries.append({"patch": relative, "decision": decision[0], "reason": decision[1],
-                        "kind": kind(text), "added": added, "removed": removed})
+                        "group": group_of(relative, *decision), "kind": kind(text), "added": added, "removed": removed})
     if undecided:
         raise ValueError("no trim rule for: " + ", ".join(undecided))
+    # Kept patches group by group (Boosts last), then dropped ones in path order.
+    entries.sort(key=lambda entry: (entry["group"] == "dropped",
+                                    GROUP_NAMES.index(entry["group"]) if entry["group"] != "dropped" else 0,
+                                    entry["patch"]))
     kept = [entry for entry in entries if entry["decision"] == "keep"]
+    groups = []
+    for name, label, _, folders in GROUPS:
+        count = sum(1 for entry in kept if entry["group"] == name)
+        if count:
+            group = {"name": name, "label": label, "patches": count, "intentTests": tests_for(zen, folders)}
+            if name in LIMA_TESTS:
+                group["limaTests"] = LIMA_TESTS[name]
+            groups.append(group)
     return {
-        "comment": "Generated by browser/scripts/engine/zen_trim.py. The fork import applies the kept patches as one commit each, in this order.",
+        "comment": "Generated by browser/scripts/engine/zen_trim.py. The fork import applies the kept patches as one commit each, in this order: group by group (see groups), Boosts last so it drops as one range, then the dropped patches (group dropped).",
         "summary": {"patches": len(entries), "kept": len(kept), "dropped": len(entries) - len(kept),
-                    "keptChangedLines": sum(entry["added"] + entry["removed"] for entry in kept)},
+                    "keptChangedLines": sum(entry["added"] + entry["removed"] for entry in kept),
+                    "groups": {group["name"]: group["patches"] for group in groups}},
+        "groups": groups,
         "patches": entries,
     }
 

@@ -56,11 +56,34 @@ class ZenTrimTests(unittest.TestCase):
             write(zen / "src/layout/style/Foo-cpp.patch", PATCH.format("layout/style/Foo.cpp"))
             write(zen / "src/widget/gtk/Bar-cpp.patch", PATCH.format("widget/gtk/Bar.cpp"))
             manifest = zen_trim.build(zen)
-            self.assertEqual(manifest["summary"], {"patches": 2, "kept": 1, "dropped": 1, "keptChangedLines": 3})
+            self.assertEqual(manifest["summary"], {"patches": 2, "kept": 1, "dropped": 1, "keptChangedLines": 3, "groups": {"boosts": 1}})
             self.assertEqual(manifest["patches"][0]["kind"], "c++")
             write(zen / "src/newdir/Unknown-cpp.patch", PATCH.format("newdir/Unknown.cpp"))
             with self.assertRaisesRegex(ValueError, "newdir/Unknown-cpp.patch"):
                 zen_trim.build(zen)
+
+    def test_boosts_group_is_one_block_last_among_kept(self):
+        manifest = json.loads((ROOT / "browser/source/zen-trim.json").read_text())
+        kept = [entry for entry in manifest["patches"] if entry["decision"] == "keep"]
+        positions = [index for index, entry in enumerate(kept) if entry["group"] == "boosts"]
+        self.assertTrue(positions)
+        self.assertEqual(positions, list(range(len(kept) - len(positions), len(kept))))
+        self.assertTrue(all("Boosts" in kept[index]["reason"] for index in positions))
+        self.assertTrue(all(entry["group"] == "dropped" for entry in manifest["patches"] if entry["decision"] == "drop"))
+
+    def test_groups_are_listed_in_apply_order_with_counts(self):
+        manifest = json.loads((ROOT / "browser/source/zen-trim.json").read_text())
+        kept = [entry for entry in manifest["patches"] if entry["decision"] == "keep"]
+        order = []
+        for entry in kept:
+            if entry["group"] not in order:
+                order.append(entry["group"])
+        self.assertEqual([group["name"] for group in manifest["groups"]], order)
+        self.assertEqual(order[-1], "boosts")
+        for group in manifest["groups"]:
+            self.assertEqual(group["patches"], sum(1 for entry in kept if entry["group"] == group["name"]))
+            self.assertEqual(manifest["summary"]["groups"][group["name"]], group["patches"])
+            self.assertTrue(group["label"])
 
 
 class WrapperCheckTests(unittest.TestCase):
@@ -202,11 +225,49 @@ class SafeBrowsingTests(unittest.TestCase):
             hits = safebrowsing_check.find(app, [safebrowsing_check.SAFE_BROWSING])
             self.assertEqual(hits, ["omni.ja!/modules/AppConstants.sys.mjs: no-google-safebrowsing-api-key"])
 
-    def test_real_key_passes_and_location_is_optional(self):
+    def test_real_key_passes(self):
         with tempfile.TemporaryDirectory() as folder:
-            app = self.app(folder, 'MOZ_GOOGLE_SAFEBROWSING_API_KEY: "AIza-lima",\nMOZ_GOOGLE_LOCATION_SERVICE_API_KEY: "no-google-location-service-api-key",')
-            self.assertEqual(safebrowsing_check.find(app, [safebrowsing_check.SAFE_BROWSING]), [])
-            self.assertEqual(len(safebrowsing_check.find(app, [safebrowsing_check.SAFE_BROWSING, safebrowsing_check.LOCATION])), 1)
+            app = self.app(folder, 'MOZ_GOOGLE_SAFEBROWSING_API_KEY: "AIza-lima",')
+            self.assertEqual(safebrowsing_check.check(app), [])
+
+    def cfg(self, app, update_key, gethash_key="REALKEY"):
+        url = "https://safebrowsing.googleapis.com/v4/%s?$ct=application/x-protobuf&key=%s&$httpMethod=POST"
+        (Path(app) / "Contents/Resources/lima.cfg").write_text(
+            '// lima\ndefaultPref("browser.safebrowsing.provider.google4.updateURL", "%s");\n'
+            'defaultPref("browser.safebrowsing.provider.google4.gethashURL", "%s");\n'
+            % (url % ("threatListUpdates:fetch", update_key), url % ("fullHashes:find", gethash_key)))
+
+    def test_injected_prefs_pass_a_placeholder_build(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app = self.app(folder, 'MOZ_GOOGLE_SAFEBROWSING_API_KEY: "no-google-safebrowsing-api-key",')
+            self.cfg(app, "REALKEY")
+            self.assertEqual(safebrowsing_check.check(app), [])
+
+    def test_missing_or_placeholder_prefs_fail_and_never_print_a_key(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app = self.app(folder, 'MOZ_GOOGLE_SAFEBROWSING_API_KEY: "no-google-safebrowsing-api-key",')
+            self.assertEqual(len(safebrowsing_check.check(app)), 3)
+            self.cfg(app, "%GOOGLE_SAFEBROWSING_API_KEY%", "SECRETKEY")
+            problems = safebrowsing_check.check(app)
+            self.assertEqual(len(problems), 2)
+            self.assertIn("google4.updateURL", problems[1])
+            self.assertNotIn("SECRETKEY", "".join(problems))
+
+    def run_cli(self, *args):
+        return subprocess.run([sys.executable, str(Path(safebrowsing_check.__file__)), *args], capture_output=True, text=True)
+
+    def test_release_flag_decides_between_warning_and_failure(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app = self.app(folder, 'MOZ_GOOGLE_SAFEBROWSING_API_KEY: "no-google-safebrowsing-api-key",')
+            warned = self.run_cli(str(app))
+            self.assertEqual(warned.returncode, 0)
+            self.assertIn("warning:", warned.stdout)
+            self.assertNotEqual(self.run_cli(str(app), "--release").returncode, 0)
+            self.cfg(app, "REALKEY")
+            passed = self.run_cli(str(app), "--release")
+            self.assertEqual(passed.returncode, 0)
+            self.assertIn("key present", passed.stdout)
+            self.assertNotIn("REALKEY", passed.stdout)
 
 
 class IntentCheckTests(unittest.TestCase):
@@ -234,6 +295,36 @@ class IntentCheckTests(unittest.TestCase):
             self.assertEqual(len(problems), 2)
             self.assertIn("Change without a test: no Intent-Test trailer", problems[0])
             self.assertIn("browser_gone.js isn't in the tree", problems[1])
+
+    def test_zen_commits_need_a_group_with_an_existing_intent_test(self):
+        manifest = {"groups": [{"name": "glance", "intentTests": ["zen/tests/glance/browser_a.js"]},
+                               {"name": "build", "intentTests": []}]}
+        present = {"zen/tests/glance/browser_a.js"}
+        entries = [
+            ("a" * 40, "Glance", "Glance\n\nZen-Patch: browser/x.patch\nZen-Group: glance"),
+            ("b" * 40, "Build", "Build\n\nZen-Patch: build/y.patch\nZen-Group: build"),
+            ("c" * 40, "Unknown", "Unknown\n\nZen-Patch: z.patch\nZen-Group: nope"),
+            ("d" * 40, "Bulk", "Bulk\n\nZen-Source: src/zen\nZen-Group: glance"),
+            ("e" * 40, "NoGroup", "NoGroup\n\nZen-Patch: w.patch"),
+            ("f" * 40, "Lima", "Lima\n\nNo trailer"),
+        ]
+        found = intent_check.problems(".", "base", "head", entries=entries, manifest=manifest,
+                                      exists_fn=lambda repo, head, path: path in present)
+        self.assertEqual(len(found), 4)
+        self.assertIn("Build: Zen-Group build has no intent test in the tree", found[0])
+        self.assertIn("Zen-Group nope isn't in zen-trim.json", found[1])
+        self.assertIn("no Zen-Group trailer", found[2])
+        self.assertIn("Lima: no Intent-Test trailer", found[3])
+
+    def test_zen_groups_without_zen_tests_vouch_through_lima_checks(self):
+        manifest = {"groups": [{"name": "build", "intentTests": [], "limaTests": ["browser/scripts/source_smoke.py"]},
+                               {"name": "gone", "intentTests": [], "limaTests": ["browser/tests/not_there.py"]}]}
+        entries = [("a" * 40, "Build", "Build\n\nZen-Patch: build/y.patch\nZen-Group: build"),
+                   ("b" * 40, "Gone", "Gone\n\nZen-Patch: g.patch\nZen-Group: gone")]
+        found = intent_check.problems(".", "base", "head", entries=entries, manifest=manifest,
+                                      exists_fn=lambda repo, head, path: False)
+        self.assertEqual(len(found), 1)
+        self.assertIn("Zen-Group gone has no intent test", found[0])
 
 
 ENGINE_INI = """\
