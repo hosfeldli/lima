@@ -3,7 +3,8 @@ run-name: Lima ${{ inputs.tag }}${{ inputs.publish && ' (publish)' || ' (stage)'
 
 # Builds an existing annotated vX.Y.Z tag on main. No job that runs the app
 # ever holds a key (D-1), and every hand-off is checked by digest:
-#   assemble  no keys: tests, then a release-shaped app signed ad hoc and
+#   assemble  no signing keys (only the Safe Browsing API key, which ships
+#             in the app): tests, then a release-shaped app signed ad hoc and
 #             tested; uploads it with the digest of its checksums
 #   sign      signing keys from GCP Secret Manager through OIDC, on the
 #             disposable runner only; checks the digest, re-signs, notarizes
@@ -49,6 +50,9 @@ jobs:
     if: ${{ !inputs.publish_only }}
     runs-on: macos-15
     timeout-minutes: 90
+    # Holds only LIMA_SAFEBROWSING_KEY, which ships inside the app anyway
+    # (restricted to the Safe Browsing API): no signing or bucket keys.
+    environment: release-assemble
     permissions:
       contents: read
     outputs:
@@ -75,6 +79,9 @@ jobs:
           rm -rf "$RUNNER_TEMP/lima-browser-smoke"
       - name: Assemble the release-shaped app (signed ad hoc)
         id: assemble
+        env:
+          # Added to lima.cfg by repack.sh; a release without a key fails there.
+          LIMA_SAFEBROWSING_KEY: ${{ secrets.LIMA_SAFEBROWSING_KEY }}
         run: browser/scripts/release/release.sh assemble --tag "$TAG"
       - name: Site media on the release-shaped app
         run: |
