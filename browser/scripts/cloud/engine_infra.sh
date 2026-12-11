@@ -4,7 +4,7 @@
 # skips or re-applies what already exists, and nothing here deletes anything.
 #
 #   browser/scripts/cloud/engine_infra.sh
-#   ENGINE_CI_REPO_ID=<id> browser/scripts/cloud/engine_infra.sh   # and the lima-engine-ci provider
+#   ENGINE_CI_REPO_ID=1493306495 browser/scripts/cloud/engine_infra.sh   # and the hosfeldli/lima-engine-ci provider
 #
 # What it sets up in lima-build-prod (never the default project):
 #   - gs://lima-engine-cache-940267100054 in us-east1: private, uniform
