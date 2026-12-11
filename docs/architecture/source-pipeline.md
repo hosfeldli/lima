@@ -17,8 +17,11 @@ correctness: cost first, then security.
   which holds nothing else, on a single-use (just-in-time) GitHub runner on a
   Spot `c4-highcpu-32` VM with no service account, `--max-run-duration=8h` and
   `--instance-termination-action=DELETE`. The engine is cross-compiled for
-  `aarch64-apple-darwin` and written once to `gs://lima-engine-cache/<commit>/`
-  with its SHA-256. A teardown job always deletes the VM.
+  `aarch64-apple-darwin` and written once to
+  `gs://lima-engine-cache-940267100054/<commit>/` with its SHA-256. A teardown
+  job always deletes the VM. The CPU quota fits one such VM, so builds never
+  overlap: the WebDriver twin builds after the release engine on the same VM,
+  and the on-demand fallback waits until the Spot VM is gone.
 - **Release.** `release.yml` reuses the stored engine for every Lima release
   until the next Firefox release. It assembles and tests in a job without
   keys, then signs, notarizes and stages in a separate job that never launches
@@ -32,9 +35,20 @@ correctness: cost first, then security.
   rollout. B: commits rewritten outside protected paths, all gates pass, beta
   feed first, everyone after 48 hours. C: a protected path, more than 50
   rewritten lines, or a gate still failing: waits for your approval.
-- **Cost.** About $18–30 a month (VM time for release, beta, WebDriver-twin and
-  PGO builds) plus coding-agent use. All figures are estimates until Phase 1
-  measures a real compile.
+- **Cost.** About $10–20 a month, nothing when idle (estimates until Phase 1
+  measures a real compile):
+
+  | Item | Per month |
+  | --- | --- |
+  | Release engines (release candidate, release, about one point release), each with its WebDriver twin on the same VM | ~3 × $2.50 |
+  | Beta engines: one weekly build, plus one for any beta rebase that rewrote a Lima commit | ~5 × $2 |
+  | On-demand fallback when Spot has no capacity (about twice the price) | rare |
+  | Bucket (the last few engines, about 150 MB each), network, VPC, workload identity | < $0.10 |
+  | Coding agent (rung 4) | off |
+
+  A Spot `c4-highcpu-32` in us-east1 costs about $0.50 an hour, and a cold
+  build is expected to take 2–3 hours. A $40/month budget on `lima-build-prod`
+  emails at 50, 90 and 100%.
 
 ## What stays out of the engine
 
@@ -52,6 +66,7 @@ the overlay; the wrapper check catches a renamed or removed target.
 | Engine pin | `engine` block in `browser/lima.lock.json` (the `zen` block stays until the repack retires) |
 | Source mode | `LIMA_SOURCE_APP` + `LIMA_SOURCE_MANIFEST` in `repack.sh`; `verify_source_bundle.py` |
 | Version identity | `repack.sh` writes Lima's version, build ID and `Profile=Lima Browser` into the engine's `application.ini` |
+| Cloud resources | `browser/scripts/cloud/engine_infra.sh` (idempotent; project `lima-build-prod`) |
 | Gates | `browser/scripts/engine/`: `wrapper_check.py`, `patch_budget.py`, `tier.py`, `safebrowsing_check.py`, `intent_check.py` |
 | Protected paths | `browser/source/protected-paths.txt` |
 | Draft workflows | `browser/engine-ci/engine.yml`, `browser/engine-ci/upkeep.yml` (not active; `engine.yml` moves to `hosfeldli/lima-engine-ci`, `upkeep.yml` to `.github/workflows` here) |
@@ -66,14 +81,37 @@ Decisions made while building these:
   no autoconfig, so a profile can't point it elsewhere. The old Zen-source
   path (`make browser-source`, `prepare_source.py engine`) embedded the
   preferences and stops at `verify_source_bundle.py` now.
-- **Write-once by permission too.** The engine writer may create and read
-  objects but not delete them, so `--if-generation-match=0` can't be undone by
-  an overwrite.
+- **Write-once by permission too.** The engine writer may only create
+  objects (`roles/storage.objectCreator`): it can't read, replace or delete
+  them, so `--if-generation-match=0` can't be undone. Because it can't read,
+  `engine.yml` records "stored" as a tag `engine/<key>` in
+  `hosfeldli/lima-engine-ci`.
 - **Staging waits for the launch check.** `release.yml` runs assemble → sign →
   launch → stage → publish. Stage holds bucket access but no signing keys and
   doesn't run the app; nothing is uploaded until the signed build has opened.
-- **The VM's only secrets are the API keys,** which ship inside the binary
-  anyway; it holds no Lima credential.
+- **The VM holds no secrets.** It gets a one-job runner registration and
+  nothing else. No Google API key is compiled in.
+- **Safe Browsing key at assembly.** Lima's key ("Lima Safe Browsing",
+  restricted to the Safe Browsing API) goes into the packaged prefs, not the
+  binary. `release.yml`'s assemble job reads it from the `release-assemble`
+  environment secret `LIMA_SAFEBROWSING_KEY`, and `repack.sh` appends the
+  google4 `updateURL` and `gethashURL` to `lima.cfg` without printing it. A
+  build-time keyfile would put the key on the VM and tie every engine to one
+  key; this way rotating it needs no recompile. `safebrowsing_check.py` passes
+  a compiled key (Zen's repack) or the injected prefs; release builds without
+  either fail in `repack.sh`, and development builds warn. Not created yet:
+  the secret waits for the owner.
+- **No location key.** Lima uses macOS Core Location. Without a key, the
+  network fallback URL keeps Firefox's placeholder, and
+  `LimaLocation.sys.mjs` treats that (or any unexpanded `%…%`) as "no service"
+  and skips the request.
+- **Intent tests.** Imported Zen commits carry `Zen-Patch:` (or `Zen-Source:`)
+  and `Zen-Group:`. Their group in `zen-trim.json` vouches for them through
+  Zen's own tests, or through Lima's packaged checks for the five groups Zen
+  has no tests for. Only Lima-authored commits need an `Intent-Test:` trailer.
+- **Betas build sparingly.** Upkeep builds an engine for every release rebase,
+  for a beta rebase only when it rewrote a Lima commit, and once a week for
+  `lima/next`.
 - **Wrappers.** The scan finds 37 wrapped functions at 36 sites in 18 modules
   (the plan's "22 modules" counted differently); `make lint` fails on a new
   wrapper that isn't listed.
@@ -82,10 +120,14 @@ Decisions made while building these:
 
 287 patch files: 254 kept, 33 dropped (lint configuration, Windows and Linux
 code, Gecko's updater and Zen's signing, `override_cert_checks_temp.patch`,
-`no_liquid_glass_icon.patch`). The compiled patches mostly stay: 51 of them
-carry Boosts, whose colour pipeline changes a signature every compiled caller
-must follow, and Lima's site panel uses Boosts. Dropping Boosts is the
-largest remaining cut and an owner decision. The version patches
+`no_liquid_glass_icon.patch`). The kept patches import in feature groups
+(identity, build, testing, shortcuts, session store, tabs, address bar,
+Glance/split/compact, Spaces, gestures, media, places, settings, migration,
+macOS, other UI hooks), with Boosts last. Boosts' 53 patches form one
+contiguous block, so dropping it later is one range removal. Its colour
+pipeline changes a signature every compiled caller must follow. Lima's site
+panel uses it in two places: the Boosts section and the "Restyle…" button.
+Whether to keep it is an owner decision. The version patches
 (`ZEN_FIREFOX_VERSION` for add-on compatibility) and the profile-folder patch
 must stay: they are what lets the engine report Lima's version and keep the
 existing profile.
