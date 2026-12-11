@@ -1,5 +1,10 @@
 # Lima source build migration
 
+The current plan builds on Firefox with Zen's code forked in, compiled once
+per Firefox release and reused by every Lima release: see
+[source-pipeline.md](source-pipeline.md). The notes below record the earlier
+attempt to build Zen from source.
+
 ## Status (2026-11-21): incomplete, no source-built app exists
 
 The owner first asked to finish this migration, then chose the automated repack for releases. Security
