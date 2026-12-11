@@ -87,10 +87,10 @@ export async function openSwitcher({ currentId = null } = {}) {
   } catch (error) { list.replaceChildren(el("li", { class: "error", text: errorText(error) })); }
 }
 
-/** ⌘O anywhere in the Notebook opens the switcher; ⌘P still prints. */
+/** ⌘O anywhere in the Notebook opens the switcher; ⌘P still prints. ⌃⌘O is the outline pane. */
 export function switcherKey(currentId = null) {
   const key = event => {
-    if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.isComposing || event.key.toLowerCase() !== "o") return;
+    if (!(event.metaKey || event.ctrlKey) || (event.metaKey && event.ctrlKey) || event.shiftKey || event.altKey || event.isComposing || event.key.toLowerCase() !== "o") return;
     event.preventDefault();
     event.stopPropagation();
     openSwitcher({ currentId });
