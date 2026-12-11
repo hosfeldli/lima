@@ -130,6 +130,8 @@ public enum Daemon {
                         // A subcommand the runtime started proves it (LaunchTokens).
                         if request.method == "host.launch" {
                             let ok = client.peerIsLimaHost && LaunchTokens.shared.redeem(request.params)
+                            let purpose = request.params?["purpose"]?.stringValue.flatMap(LaunchTokens.Purpose.init(rawValue:))?.rawValue ?? "unknown"
+                            runtime.journal.add("launch", "lima-host \(purpose)", outcome: ok ? "started" : "refused")
                             if let data = try? JSONEncoder().encode(BridgeResponse.success(id: request.id, .object(["ok": .bool(ok)]))) { client.send(data) }
                             return
                         }

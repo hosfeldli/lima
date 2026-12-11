@@ -3,7 +3,8 @@
 
 - The runtime starts its global-shortcut helper (`lima-helper.app …
   clipboard-shortcut`) with a one-time token on standard input, and the
-  helper stays running: the token path works end to end.
+  helper redeems it (`host.launch`, logged in the operations journal): the
+  token path works end to end.
 - From a shell, the subcommands only the runtime may start are refused even
   though they're the real, signed lima-host: `apply-update` (exit 77, the
   installed app untouched), `clipboard-shortcut` (64), and
@@ -27,15 +28,6 @@ import time
 from lima_fixture import Lima
 
 
-def processes():
-    out = subprocess.run(["ps", "-axo", "pid=,ppid=,command="], capture_output=True, text=True).stdout
-    rows = []
-    for line in out.splitlines():
-        parts = line.split(None, 2)
-        if len(parts) == 3:
-            rows.append((int(parts[0]), int(parts[1]), parts[2]))
-    return rows
-
 
 def main(app):
     host = app / "Contents/MacOS/lima-host"
@@ -48,22 +40,22 @@ def main(app):
             lima.start()
             lima.run('const done = arguments[arguments.length - 1]; ChromeUtils.importESModule("resource://lima/LimaBridge.sys.mjs")'
                      '.LimaBridge.request("host.ping").then(() => done(true), e => done(String(e)));')
-            # The runtime of this Lima (other copies may be running on this Mac).
-            hotkeys = None
-            for _ in range(60):
-                rows = processes()
-                daemons = {pid for pid, _, command in rows if command.startswith(str(host) + " daemon")}
-                hotkeys = next(((pid, ppid) for pid, ppid, command in rows
-                                if command.startswith(str(helper) + " clipboard-shortcut") and ppid in daemons), None)
-                if hotkeys:
+            # The runtime started its global-shortcut helper with a token, and
+            # the helper redeemed it (the operations journal, as Report Issue
+            # shows it). The helper may then exit at once: only one runs per
+            # Mac user, and another Lima may own it.
+            compose = ('const done = arguments[arguments.length - 1]; ChromeUtils.importESModule("resource://lima/LimaBridge.sys.mjs")'
+                       '.LimaBridge.request("support.compose", { includeOperations: true }).then(done, e => done({ error: String(e) }));')
+            lines = []
+            for _ in range(40):
+                report = lima.run(compose)
+                lines = [line for section in report.get("sections", []) for line in section.get("lines", []) if "lima-host" in line]
+                if any("hotkeys" in line for line in lines):
                     break
                 time.sleep(0.25)
-            if not hotkeys:
-                problems.append("the runtime's global-shortcut helper isn't running (its launch token was refused?)")
-            else:
-                time.sleep(1.5)
-                if not any(pid == hotkeys[0] for pid, _, _ in processes()):
-                    problems.append("the global-shortcut helper exited after starting")
+            hotkeys = [line for line in lines if "hotkeys" in line]
+            if not hotkeys or not all("started" in line for line in hotkeys):
+                problems.append(f"the runtime's global-shortcut helper didn't redeem its launch token: {lines}")
 
             # A copy of the app to target, so nothing real is touched.
             target = root / "Applications/Lima.app"
@@ -74,7 +66,7 @@ def main(app):
             older = root / "older/Lima.app"
             (older / "Contents").mkdir(parents=True)
             shutil.copy(info, older / "Contents/Info.plist")
-            state, profile = root / "state", root / "profile"
+            state, profile = root / "state", root / "install-profile"
             state.mkdir()
             profile.mkdir()
             before = (target / "Contents/Info.plist").read_bytes()
@@ -91,7 +83,7 @@ def main(app):
                 done = subprocess.run([str(part) for part in command], env=lima.environment, input="0" * 64 + "\n",
                                       capture_output=True, text=True, timeout=30)
                 results[name] = (done.returncode, (done.stdout + done.stderr).strip())
-            print(json.dumps({"hotkeys": hotkeys, "results": results}, indent=1))
+            print(json.dumps({"launches": lines, "results": results}, indent=1))
             for name, expected in (("apply-update", 77), ("rollback", 77), ("clipboard-shortcut", 64), ("shortcut", 64)):
                 if results[name][0] != expected:
                     problems.append(f"`{name}` from a shell: {results[name]} (expected exit {expected})")
@@ -104,7 +96,7 @@ def main(app):
                 lima.shut_down()
     if problems:
         raise RuntimeError("\n".join(problems))
-    print("Security review: the runtime's helper started with its token; apply-update, clipboard-shortcut and "
+    print("Security review: the runtime's helper redeemed its launch token; apply-update, clipboard-shortcut and "
           "shortcut were refused from a shell.")
 
 

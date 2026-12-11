@@ -23,6 +23,7 @@ import plistlib
 import subprocess
 import sys
 import tempfile
+import time
 
 from lima_fixture import Lima
 
@@ -125,6 +126,12 @@ def main(app):
             results["folders"] = shortcut("folders")
             results["openFolder"] = shortcut("openFolder", {"name": "reading"})
             state = lima.run(STATE)
+            # The new tab may still be committing its address.
+            for _ in range(20):
+                if "https://example.com/from-shortcut" in state["urls"]:
+                    break
+                time.sleep(0.25)
+                state = lima.run(STATE)
             results["newNote"] = shortcut("newNote", {"text": "Shortcut note body\nwith a second line", "title": "From Shortcuts"})
             results["searchNotes"] = shortcut("searchNotes", {"query": "Shortcut note body"})
             results["findNotes"] = shortcut("notes", {"query": "From Shortcuts"})
