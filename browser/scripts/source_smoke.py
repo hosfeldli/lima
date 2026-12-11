@@ -1339,7 +1339,12 @@ def verify_help(send):
 
 def verify_browser(connection, compiled):
     send = marionette(connection)
+    # The first look waits for the runtime's first start, which a build
+    # machine takes far longer over than a Mac.
+    send("WebDriver:SetTimeouts", {"script": 120000})
+    started = time.monotonic()
     checks = run_script(send, "chrome", CHECK.replace("COMPILED", "true" if compiled else "false"))
+    print(f"browser checks took {time.monotonic() - started:.1f} s", file=sys.stderr)
     if not checks or not all(value is True for value in checks.values()):
         return checks
     setup = run_script(send, "chrome", UI_SETUP)
