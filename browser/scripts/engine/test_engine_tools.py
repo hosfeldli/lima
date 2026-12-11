@@ -9,11 +9,14 @@ import unittest
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import app_ini  # noqa: E402
 import intent_check  # noqa: E402
 import patch_budget  # noqa: E402
 import safebrowsing_check  # noqa: E402
 import tier  # noqa: E402
+import verify_source_bundle  # noqa: E402
 import wrapper_check  # noqa: E402
 import zen_trim  # noqa: E402
 
@@ -231,6 +234,92 @@ class IntentCheckTests(unittest.TestCase):
             self.assertEqual(len(problems), 2)
             self.assertIn("Change without a test: no Intent-Test trailer", problems[0])
             self.assertIn("browser_gone.js isn't in the tree", problems[1])
+
+
+ENGINE_INI = """\
+[App]
+Vendor=Mozilla
+Name=Firefox
+Version=162.0
+BuildID=20261201000000
+Profile=Lima Browser
+ID={ec8030f7-c20a-464f-9b0e-13a3a9e97384}
+
+[Gecko]
+MinVersion=162.0
+MaxVersion=162.0
+"""
+
+
+class AppIniTests(unittest.TestCase):
+    def test_writes_lima_identity_and_leaves_gecko_alone(self):
+        text = app_ini.rewrite(ENGINE_INI, {"Vendor": "Lima", "Version": "6.4.6", "BuildID": "20261211120000",
+                                            "SourceStamp": "abc"})
+        self.assertIn("Vendor=Lima\n", text)
+        self.assertIn("Version=6.4.6\n", text)
+        self.assertIn("SourceStamp=abc\n\n[Gecko]", text)
+        self.assertIn("[Gecko]\nMinVersion=162.0\nMaxVersion=162.0\n", text)
+        self.assertNotIn("Version=162.0\nBuildID", text)
+
+    def test_needs_an_app_section(self):
+        with self.assertRaises(ValueError):
+            app_ini.rewrite("[Gecko]\nMinVersion=1\n", {"Version": "1"})
+
+
+class VerifySourceBundleTests(unittest.TestCase):
+    lock = {"engine": {"repository": "hosfeldli/lima-gecko", "commit": "c" * 40,
+                       "firefoxTag": "FIREFOX_162_0_RELEASE", "firefoxVersion": "162.0"}}
+
+    def engine(self, folder, executable=b"\xcf\xfa\xed\xfe\x0c\x00\x00\x01rest", webdriver=False):
+        folder = Path(folder)
+        app = folder / "Lima.app"
+        (app / "Contents/MacOS").mkdir(parents=True)
+        (app / "Contents/MacOS/lima").write_bytes(executable)
+        write(app / "Contents/Resources/application.ini", ENGINE_INI)
+        (app / "Contents/Resources/browser").mkdir()
+        with ZipFile(app / "Contents/Resources/browser/omni.ja", "w") as omni:
+            omni.writestr("modules/LimaSourceBootstrap.sys.mjs", "export function startLima() {}")
+        archive = write(folder / "engine.tar.xz", "archive bytes")
+        manifest = {"schemaVersion": 1, **self.lock["engine"], "target": "aarch64-apple-darwin",
+                    "webdriver": webdriver, "archive": "engine.tar.xz",
+                    "archiveSha256": verify_source_bundle.sha256(archive)}
+        return app, write(folder / "engine.json", json.dumps(manifest)), archive
+
+    def test_accepts_the_pinned_engine(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app, manifest, archive = self.engine(folder)
+            self.assertEqual(verify_source_bundle.verify(app, manifest, True, archive, self.lock)["commit"], "c" * 40)
+
+    def test_rejects_mismatches(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app, manifest, archive = self.engine(folder, webdriver=True)
+            with self.assertRaisesRegex(ValueError, "disable-webdriver"):
+                verify_source_bundle.verify(app, manifest, True, None, self.lock)
+            verify_source_bundle.verify(app, manifest, False, None, self.lock)  # the test twin
+            other = {"engine": {**self.lock["engine"], "commit": "d" * 40}}
+            with self.assertRaisesRegex(ValueError, "commit"):
+                verify_source_bundle.verify(app, manifest, False, None, other)
+            with self.assertRaisesRegex(ValueError, "no engine commit"):
+                verify_source_bundle.verify(app, manifest, False, None, {"engine": {"commit": None}})
+            archive.write_text("tampered")
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                verify_source_bundle.verify(app, manifest, False, archive, self.lock)
+
+    def test_rejects_a_universal_or_zen_named_engine(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app, manifest, _ = self.engine(folder, executable=b"\xca\xfe\xba\xbe\x00\x00\x00\x02")
+            with self.assertRaisesRegex(ValueError, "arm64-only"):
+                verify_source_bundle.verify(app, manifest, False, None, self.lock)
+        with tempfile.TemporaryDirectory() as folder:
+            app, manifest, _ = self.engine(folder)
+            (app / "Contents/MacOS/zen").write_bytes(b"")
+            with self.assertRaisesRegex(ValueError, "Zen's executable"):
+                verify_source_bundle.verify(app, manifest, False, None, self.lock)
+
+    def test_the_lock_has_an_engine_block_and_keeps_zen(self):
+        lock = json.loads((ROOT / "browser/lima.lock.json").read_text())
+        self.assertEqual(lock["engine"]["firefoxVersion"], lock["zen"]["firefoxVersion"])
+        self.assertEqual(lock["engine"]["target"], "aarch64-apple-darwin")
 
 
 if __name__ == "__main__":
