@@ -43,8 +43,15 @@ private func result(_ response: BridgeResponse) -> JSONValue? { response.result 
     let other = try await runtime.notes.create(title: "Vehicle servicing", kind: .classic, markdown: "Book the automobile in for brakes and an engine check.")
     _ = try await runtime.notes.create(title: "Chocolate cake", kind: .classic, markdown: "Flour, cocoa, sugar and frosting.")
     guard SentenceEncoder.shared.load() else { return } // No English models on this Mac.
-    let related = result(await call(runtime, "notes.related", ["id": .string(car.id)]))?.arrayValue ?? []
-    let meaning = related.filter { $0["reason"] == .string("similar in meaning") }
+    // Notes are embedded just after they're saved; on a busy Mac that takes a moment.
+    var related: [JSONValue] = []
+    var meaning: [JSONValue] = []
+    for _ in 0..<50 {
+        related = result(await call(runtime, "notes.related", ["id": .string(car.id)]))?.arrayValue ?? []
+        meaning = related.filter { $0["reason"] == .string("similar in meaning") }
+        if meaning.contains(where: { $0["noteId"] == .string(other.id) }) { break }
+        try await Task.sleep(nanoseconds: 100_000_000)
+    }
     #expect(meaning.contains { $0["noteId"] == .string(other.id) }, "\(related)")
     #expect(!meaning.contains { $0["title"] == .string("Chocolate cake") })
 }
