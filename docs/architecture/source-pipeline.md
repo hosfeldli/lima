@@ -132,6 +132,42 @@ Whether to keep it is an owner decision. The version patches
 must stay: they are what lets the engine report Lima's version and keep the
 existing profile.
 
+## Cloud and GitHub resources
+
+Created by `engine_infra.sh` in `lima-build-prod` (us-east1): the bucket
+`lima-engine-cache-940267100054`; the service accounts `lima-engine-launcher`
+(custom role `limaEngineLauncher`, limited to us-east1-b/-c and the
+`lima-engine` subnet), `lima-engine-writer` (create only) and
+`lima-engine-reader` (read only); the network `lima-engine` with no firewall
+rules; the workload identity providers `lima-engine-reader` (hosfeldli/lima,
+main) and `lima-engine-ci` (hosfeldli/lima-engine-ci, main, environment
+`engine-build`); and a $40 budget. A request to raise CPUS_ALL_REGIONS to 64 is
+pending.
+
+On GitHub: `hosfeldli/lima-gecko` (fork, default branch `lima/release`,
+Actions off) and `hosfeldli/lima-engine-ci` (public, SHA-pinned actions only,
+approval for outside contributors' pull requests, environment
+`engine-build` limited to main).
+
+Owner steps still to do:
+
+1. **Engine runner App.** github.com → Settings → Developer settings → GitHub
+   Apps → New GitHub App. Name "Lima engine runner", homepage
+   `https://github.com/hosfeldli/lima-engine-ci`, untick Webhook → Active.
+   Repository permissions: Administration → Read and write (only that;
+   Metadata turns on by itself). "Only on this account". Create, note the App
+   ID, then "Generate a private key". Install App → Only select repositories
+   → `lima-engine-ci`. In lima-engine-ci → Settings → Environments →
+   engine-build, add secrets `ENGINE_APP_ID` and `ENGINE_APP_KEY` (the .pem
+   contents), then delete the downloaded .pem.
+2. **Safe Browsing key.** hosfeldli/lima → Settings → Environments → New
+   environment `release-assemble` (deployment branches: main), add secret
+   `LIMA_SAFEBROWSING_KEY` from the "Lima Safe Browsing" key in
+   `lima-build-prod`.
+3. Later, for upkeep: a second App with Contents, Pull requests and Issues
+   (read and write) on lima-gecko and Contents (read and write) on
+   lima-engine-ci.
+
 ## Rollout
 
 1. Fork and import the kept patches, one commit each. Done when `./mach build`
