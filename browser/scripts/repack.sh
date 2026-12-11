@@ -9,9 +9,16 @@
 # and locked-down debugging prefs. See docs/architecture/build.md.
 #
 #   LIMA_RELEASE=1          release build (requires LIMA_SIGN_IDENTITY)
+#   LIMA_SIGN_LATER=1       with LIMA_RELEASE=1: a release-shaped build signed
+#                           ad hoc, for tests in a job without keys; release.sh
+#                           sign re-signs it (browser/scripts/sign_app.sh)
 #   LIMA_SIGN_IDENTITY      codesign identity (default: ad-hoc "-")
 #   LIMA_SIGN_KEYCHAIN      keychain holding that identity
 #   LIMA_BUILD_DIR          output directory (default: build/)
+#   LIMA_SOURCE_APP         source mode: a compiled engine (Lima.app from
+#                           engine.yml) instead of Zen's DMG
+#   LIMA_SOURCE_MANIFEST    its engine.json, checked against the lock's engine block
+#   LIMA_SOURCE_ARCHIVE     optional: the archive it came from, checked by SHA-256
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -42,9 +49,14 @@ BUILD_NUMBER="$(printf '%d%03d%03d' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "$
 SOURCE_STAMP="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo unknown)"
 BUILD_ID="$(date -u +%Y%m%d%H%M%S)"
 
-if [[ "$RELEASE" == 1 ]]; then
+SIGN_LATER="${LIMA_SIGN_LATER:-0}"
+if [[ "$RELEASE" == 1 && "$SIGN_LATER" == 1 ]]; then
+  [[ "$IDENTITY" == "-" ]] || fail "LIMA_SIGN_LATER builds are signed ad hoc; release.sh sign applies the release identity"
+elif [[ "$RELEASE" == 1 ]]; then
   [[ "$IDENTITY" != "-" ]] || fail "release builds need LIMA_SIGN_IDENTITY"
   [[ "$IDENTITY" == "$(json "$POLICY" "['signing']['identity']")" ]] || fail "LIMA_SIGN_IDENTITY is not the pinned release identity"
+fi
+if [[ "$RELEASE" == 1 ]]; then
   CERT_SHA="$(json "$POLICY" "['signing']['certificateSHA256']")"
   SIGN_MODE="$(json "$POLICY" "['signing']['mode']")"
   TEAM="$(json "$POLICY" "['signing'].get('developerTeam', '')")"
@@ -128,7 +140,8 @@ fi
 ENTITLEMENTS="$OUT/zen-entitlements.json"
 if [[ -n "$SOURCE_APP" ]]; then
   step "Verifying the compiled Gecko input"
-  python3 "$BROWSER/scripts/verify_source_bundle.py" "$SOURCE_APP" "${LIMA_SOURCE_MANIFEST:?}" "$RELEASE"
+  python3 "$BROWSER/scripts/verify_source_bundle.py" "$SOURCE_APP" "${LIMA_SOURCE_MANIFEST:?}" "$RELEASE" \
+    ${LIMA_SOURCE_ARCHIVE:+--archive "$LIMA_SOURCE_ARCHIVE"}
   python3 "$BROWSER/scripts/lima_codesign.py" capture "$SOURCE_APP" "$ENTITLEMENTS"
   rm -rf "$APP"
   ditto "$SOURCE_APP" "$APP"
@@ -175,6 +188,16 @@ if [[ "$RELEASE" == 1 ]]; then
   cat "$BROWSER/source/hardened.js" >> "$R/lima.cfg"
 fi
 else
+  # The engine is the same for every Lima release: its application.ini gets
+  # Lima's version, build ID and profile folder, leaving Gecko's platform
+  # version alone, and its compiled bootstrap reads lima.cfg from here
+  # (there is no autoconfig, so a profile can't point it elsewhere).
+  python3 "$BROWSER/scripts/app_ini.py" "$APP" --version "$APP_VERSION" --build-id "$BUILD_ID" --source-stamp "$SOURCE_STAMP"
+  cp "$BROWSER/overlay/lima.cfg" "$R/lima.cfg"
+  if [[ "$RELEASE" == 1 ]]; then
+    cat "$BROWSER/source/hardened.js" >> "$R/lima.cfg"
+  fi
+  rm -f "$R/defaults/pref/lima-autoconfig.js"
   cp "$LIMA_SOURCE_MANIFEST" "$R/lima-source.json"
 fi
 cp "$BROWSER/overlay/distribution/policies.json" "$R/distribution/policies.json"
@@ -293,9 +316,12 @@ if [[ -n "$ICON_NAME" ]]; then plutil -insert CFBundleIconName -string "$ICON_NA
 plutil -replace CFBundleShortVersionString -string "$VERSION" "$PLIST"
 plutil -replace CFBundleVersion -string "$BUILD_NUMBER" "$PLIST"
 if [[ -n "$SOURCE_APP" ]]; then
-  ENGINE_LABEL="lima source $(json "$LOCK" "['zen']['commit']" | cut -c1-12) / gecko ${GECKO_VERSION}"
+  ENGINE_COMMIT="$(json "$LIMA_SOURCE_MANIFEST" "['commit']")"
+  ENGINE_LABEL="lima-gecko ${ENGINE_COMMIT:0:12} / gecko $(json "$LIMA_SOURCE_MANIFEST" "['firefoxVersion']")"
+  plutil -replace LimaEngineCommit -string "$ENGINE_COMMIT" "$PLIST"
 else
   ENGINE_LABEL="zen ${ZEN_TAG} / gecko ${GECKO_VERSION}"
+  plutil -remove LimaEngineCommit "$PLIST" 2>/dev/null || true
 fi
 plutil -replace LimaEngine -string "$ENGINE_LABEL" "$PLIST"
 plutil -replace LimaSourceCommit -string "$SOURCE_STAMP" "$PLIST"
@@ -345,43 +371,12 @@ fi
 # too; they don't make a build a candidate default browser.
 python3 "$BROWSER/scripts/document_types.py" "$PLIST"
 
-# Zen's provisioning profile and signature belong to Zen's team.
-rm -f "$C/embedded.provisionprofile"
-# Lima's own profile (from Apple, for Lima's App ID) turns on iCloud Keychain
-# and phone passkeys. It only fits a Developer ID signature from that team,
-# so local ad-hoc builds go without it (security keys still work there).
-LIMA_PROFILE="${LIMA_PROVISIONING_PROFILE:-$BROWSER/signing/Lima.provisionprofile}"
-if [[ -f "$LIMA_PROFILE" && "${SIGN_MODE:-}" == developer-id ]]; then
-  cp "$LIMA_PROFILE" "$C/embedded.provisionprofile"
-  echo "    passkeys: signing with $(basename "$LIMA_PROFILE")"
-fi
-# The helper's own profile (for $BUNDLE_ID.helper, allowing the keychain
-# group <team>.dev.lima.keys) lets it keep the store's data key and the
-# secrets key in the Data Protection keychain, which only Lima can read and
-# which never prompts (docs/architecture/secrets.md). A committed file, a
-# path (LIMA_HELPER_PROVISIONING_PROFILE) or base64 from a CI secret
-# (LIMA_HELPER_PROVISIONING_PROFILE_BASE64). Without one, or without a
-# Developer ID signature, the keys stay in their sealed files.
-rm -f "$HELPER/Contents/embedded.provisionprofile"
-HELPER_PROFILE="${LIMA_HELPER_PROVISIONING_PROFILE:-$BROWSER/signing/LimaHelper.provisionprofile}"
-if [[ -n "${LIMA_HELPER_PROVISIONING_PROFILE_BASE64:-}" ]]; then
-  HELPER_PROFILE="$(mktemp -t lima-helper-profile)"
-  printf '%s' "$LIMA_HELPER_PROVISIONING_PROFILE_BASE64" | base64 -D > "$HELPER_PROFILE" || fail "LIMA_HELPER_PROVISIONING_PROFILE_BASE64 isn't base64"
-fi
-if [[ -f "$HELPER_PROFILE" && "${SIGN_MODE:-}" == developer-id ]]; then
-  cp "$HELPER_PROFILE" "$HELPER/Contents/embedded.provisionprofile"
-  echo "    keys: helper signed for Lima's keychain group"
-else
-  echo "    keys: no helper profile, so the data key stays in its sealed file"
-fi
-
-# 6. Sign inside-out with the hardened runtime, then verify the result.
+# 6. Provisioning profiles, then sign inside-out with the hardened runtime
+# and verify. release.sh sign runs the same script on a LIMA_SIGN_LATER build.
 step "Signing (${IDENTITY/#-/ad-hoc})"
-python3 "$BROWSER/scripts/lima_codesign.py" sign "$APP" "$ENTITLEMENTS" \
-  --identity "$IDENTITY" ${LIMA_SIGN_KEYCHAIN:+--keychain "$LIMA_SIGN_KEYCHAIN"} \
-  ${SIGN_MODE:+--mode-"$SIGN_MODE"}
-python3 "$BROWSER/scripts/identity_check.py" "$APP"
-python3 "$BROWSER/scripts/lima_codesign.py" verify "$APP" "$ENTITLEMENTS" ${CERT_SHA:+--certificate-sha256 "$CERT_SHA"}
+if [[ "$SIGN_LATER" == 1 ]]; then SIGN_MODE=""; CERT_SHA=""; fi
+LIMA_SIGN_IDENTITY="$IDENTITY" LIMA_SIGN_MODE="${SIGN_MODE:-}" LIMA_CERT_SHA256="${CERT_SHA:-}" \
+  "$BROWSER/scripts/sign_app.sh" "$APP" "$ENTITLEMENTS"
 
 step "Built $APP"
 echo "    engine:  $ENGINE_LABEL"
