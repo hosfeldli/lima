@@ -33,7 +33,7 @@ public enum IsolatedWorker {
     }
 
     /// The sandbox a job runs in. `strict` allows nothing but reading
-    /// macOS's libraries and fonts; `vision` adds the GPU and Neural Engine
+    /// macOS's libraries and fonts; `vision` adds the GPU (any accelerator) and Neural Engine
     /// that macOS text recognition needs; `media` adds the GPU and macOS's
     /// own sandboxed video decoder, which HEIC pictures need (still no
     /// network or user files).
@@ -64,15 +64,24 @@ public enum IsolatedWorker {
 
             """
         }
+        // The GPU as Apple's own profiles allow it (system.sb's
+        // system-graphics): any accelerator's user clients, so Intel, AMD and
+        // virtual GPUs work as well as Apple silicon's.
+        let graphics = """
+        (allow iokit-open-service (iokit-registry-entry-class "IOAccelerator" "IOSurfaceRoot"))
+        (allow iokit-open-user-client (iokit-connection "IOAccelerator")
+          (iokit-user-client-class "IOAccelerationUserClient" "IOSurfaceAcceleratorClient" "IOSurfaceRootUserClient" "IOSurfaceSendRight"))
+
+        """
         if kind == .media {
-            rules += """
+            rules += graphics + """
             (allow iokit-open-user-client (iokit-user-client-class "IOSurfaceRootUserClient" "AGXDeviceUserClient"))
             (allow mach-lookup (xpc-service-name "com.apple.coremedia.videodecoder") (global-name "com.apple.coremedia.videodecoder"))
 
             """
         }
         if kind == .vision {
-            rules += """
+            rules += graphics + """
             (allow iokit-open-user-client (iokit-user-client-class "IOSurfaceRootUserClient" "AGXDeviceUserClient"
               "H1xANELoadBalancerDirectPathClient" "IOSurfaceAcceleratorClient"))
             (allow mach-lookup (global-name "com.apple.appleneuralengine") (global-name "com.apple.bsd.dirhelper")
