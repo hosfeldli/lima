@@ -38,7 +38,7 @@ run: browser
 	build/Lima.app/Contents/MacOS/lima -profile "$(CURDIR)/build/dev-profile" -no-remote
 
 lint:
-	actionlint .github/workflows/*.yml
+	actionlint .github/workflows/*.yml browser/engine-ci/*.yml
 	shellcheck --severity=warning browser/scripts/*.sh browser/scripts/release/*.sh browser/scripts/hardware/*.sh services/report-intake/*.sh
 	python3 -m py_compile browser/scripts/*.py browser/scripts/release/*.py browser/scripts/engine/*.py services/symbolicate/*.py
 	python3 browser/scripts/engine/wrapper_check.py scan
