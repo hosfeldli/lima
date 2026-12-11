@@ -134,8 +134,10 @@ const [base, done] = arguments;
   await LimaGoogleAccount.setClient({ id: "test-client.apps.googleusercontent.com", secret: "not-secret" });
   const tabsBefore = gBrowser.tabs.length;
   const signing = LimaGoogleAccount.signIn(window);
-  await wait(300);
-  out.signInTab = gBrowser.selectedTab.linkedBrowser.currentURI.spec.startsWith(base + "/auth") || gBrowser.selectedTab.linkedBrowser.currentURI.spec.startsWith("http://127.0.0.1");
+  // The sign-in tab shows within a few seconds even on a busy Mac.
+  const signInShown = () => { const spec = gBrowser.selectedTab.linkedBrowser.currentURI.spec; return spec.startsWith(base + "/auth") || spec.startsWith("http://127.0.0.1"); };
+  out.signInTab = false;
+  for (let i = 0; i < 100 && !out.signInTab; i++) { await wait(50); out.signInTab = signInShown(); }
   out.signedIn = await signing;
   out.stored = JSON.parse(await LimaBridge.request("google.tokens.get"));
   await wait(2000);
