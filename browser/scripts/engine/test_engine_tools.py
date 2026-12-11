@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Tests for the source-build gates: python3 -m unittest browser/scripts/engine/test_engine_tools.py"""
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from zipfile import ZipFile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import intent_check  # noqa: E402
+import patch_budget  # noqa: E402
+import safebrowsing_check  # noqa: E402
+import tier  # noqa: E402
+import wrapper_check  # noqa: E402
+import zen_trim  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+def write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return path
+
+
+PATCH = "--- a/{0}\n+++ b/{0}\n@@ -1 +1,2 @@\n-old\n+new\n+more\n"
+
+
+class ZenTrimTests(unittest.TestCase):
+    def test_manifest_drops_the_two_named_patches(self):
+        manifest = json.loads((ROOT / "browser/source/zen-trim.json").read_text())
+        decisions = {entry["patch"]: entry["decision"] for entry in manifest["patches"]}
+        self.assertEqual(decisions["external-patches/firefox/override_cert_checks_temp.patch"], "drop")
+        self.assertEqual(decisions["external-patches/firefox/no_liquid_glass_icon.patch"], "drop")
+        self.assertTrue(all(entry["reason"] for entry in manifest["patches"]))
+
+    def test_identity_and_profile_patches_stay(self):
+        for path in ("toolkit/xre/nsXREDirProvider-cpp.patch", "toolkit/modules/AppConstants-sys-mjs.patch",
+                     "toolkit/mozapps/extensions/AddonManager-sys-mjs.patch", "widget/ScrollbarDrawingWin11-cpp.patch"):
+            self.assertEqual(zen_trim.decide(path)[0], "keep", path)
+
+    def test_other_platforms_and_lint_drop(self):
+        for path in ("widget/gtk/nsDragSessionSource-cpp.patch", "browser/installer/windows/nsis/shared-nsh.patch",
+                     "tools/lint/ignorefile-yml.patch", "-stylelintrc-js.patch"):
+            self.assertEqual(zen_trim.decide(path)[0], "drop", path)
+
+    def test_build_counts_lines_and_rejects_an_undecided_patch(self):
+        with tempfile.TemporaryDirectory() as folder:
+            zen = Path(folder)
+            write(zen / "src/layout/style/Foo-cpp.patch", PATCH.format("layout/style/Foo.cpp"))
+            write(zen / "src/widget/gtk/Bar-cpp.patch", PATCH.format("widget/gtk/Bar.cpp"))
+            manifest = zen_trim.build(zen)
+            self.assertEqual(manifest["summary"], {"patches": 2, "kept": 1, "dropped": 1, "keptChangedLines": 3})
+            self.assertEqual(manifest["patches"][0]["kind"], "c++")
+            write(zen / "src/newdir/Unknown-cpp.patch", PATCH.format("newdir/Unknown.cpp"))
+            with self.assertRaisesRegex(ValueError, "newdir/Unknown-cpp.patch"):
+                zen_trim.build(zen)
+
+
+class WrapperCheckTests(unittest.TestCase):
+    def overlay(self, folder, text):
+        overlay = Path(folder) / "overlay"
+        write(overlay / "LimaThing.sys.mjs", text)
+        write(overlay / "ui/page.js", "const original = proto.x;\nproto.x = function () { return original(); };\n")
+        return overlay
+
+    def test_finds_saved_and_replaced_functions_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            overlay = self.overlay(folder, "\n".join([
+                "const original = gBrowser.addTab;",
+                "gBrowser.addTab = function (...args) { return original.apply(this, args); };",
+                "const run = commands[name];",
+                "commands[name] = (...args) => run(...args);",
+                "win.limaOriginal = win.focus;",          # Lima's own property
+                "win.limaOriginal = () => {};",
+                "state.count = state.count + 1;",          # not a function
+                "this.open = () => this.open;",            # its own object
+                "panel.hidden = (x => x)(panel.hidden);",  # a call, not a function
+            ]))
+            self.assertEqual(wrapper_check.wrap_sites(overlay),
+                             {("LimaThing.sys.mjs", "gBrowser.addTab"), ("LimaThing.sys.mjs", "commands[name]")})
+
+    def test_scan_reports_unlisted_and_stale_entries(self):
+        with tempfile.TemporaryDirectory() as folder:
+            overlay = self.overlay(folder, "const o = gBrowser.addTab;\ngBrowser.addTab = function () { return o(); };\n")
+            manifest = {"wrapped": [{"module": "LimaThing.sys.mjs", "target": "win.focus", "owner": "Window",
+                                     "members": ["focus"], "source": "dom/webidl/Window.webidl"}]}
+            problems = wrapper_check.scan(manifest, overlay)
+            self.assertEqual(len(problems), 2)
+            self.assertIn("gBrowser.addTab wraps an engine function", problems[0])
+            self.assertIn("win.focus is listed", problems[1])
+
+    def test_verify_finds_removed_members(self):
+        with tempfile.TemporaryDirectory() as folder:
+            tree = Path(folder)
+            write(tree / "a/Tabbrowser.sys.mjs", "  addTab(uri, params = {}) {\n  }\n  async explicitUnloadTabs(tabs) {}\n")
+            write(tree / "a/Window.webidl", "  [Throws] undefined focus();\n  readonly attribute boolean closed;\n")
+            write(tree / "a/browser.js", "async function gLazyFindCommand(cmd) {}\nvar XULBrowserWindow = {\n  setOverLink(url) {},\n};\n")
+            entries = [
+                {"module": "m", "owner": "gBrowser", "members": ["addTab", "explicitUnloadTabs"], "source": "a/Tabbrowser.sys.mjs"},
+                {"module": "m", "owner": "Window", "members": ["focus"], "source": "a/Window.webidl"},
+                {"module": "m", "owner": "window", "members": ["gLazyFindCommand", "setOverLink"], "source": "a/browser.js"},
+            ]
+            self.assertEqual(wrapper_check.verify({"wrapped": entries}, tree), [])
+            entries.append({"module": "m", "owner": "gBrowser", "members": ["discardBrowser"], "source": "a/Tabbrowser.sys.mjs"})
+            entries.append({"module": "m", "owner": "PanelUI", "members": ["show"], "source": "a/panelUI.js"})
+            problems = wrapper_check.verify({"wrapped": entries}, tree)
+            self.assertEqual(len(problems), 2)
+            self.assertIn("gBrowser.discardBrowser is no longer defined", problems[0])
+            self.assertIn("a/panelUI.js is missing", problems[1])
+
+    def test_the_real_overlay_matches_the_manifest(self):
+        self.assertEqual(wrapper_check.scan(wrapper_check.load()), [])
+
+
+RANGE_DIFF = """\
+1:  aaaaaaa = 1:  bbbbbbb Context only moved
+2:  ccccccc ! 2:  ddddddd Context only changed
+    @@ browser/base/content/browser.js
+    -     let x = 1;
+    +     let x = 2;
+3:  eeeeeee ! 3:  fffffff Its own line changed
+    @@ browser/base/content/browser.js
+    -+  hook();
+    ++  hook(window);
+4:  9999999 < -:  ------- Gone upstream
+-:  ------- > 4:  1234567 Added by the agent
+"""
+
+
+class TierTests(unittest.TestCase):
+    patterns = tier.load_patterns()
+
+    def test_protected_globs(self):
+        self.assertTrue(tier.protected("toolkit/mozapps/update/common/x.cpp", self.patterns))
+        self.assertTrue(tier.protected("security/sandbox/mac/Sandbox.mm", self.patterns))
+        self.assertTrue(tier.protected("browser/config/mozconfigs/macosx64/common", self.patterns))
+        self.assertTrue(tier.protected("mozconfig", self.patterns))
+        self.assertFalse(tier.protected("browser/base/content/browser.js", self.patterns))
+        self.assertFalse(tier.protected("zen/glance/ZenGlanceManager.mjs", self.patterns))
+
+    def test_range_diff_separates_rewrites_from_moved_context(self):
+        rewritten, dropped = tier.rewritten_by_range_diff(RANGE_DIFF)
+        self.assertEqual(rewritten, ["fffffff", "1234567"])
+        self.assertEqual(dropped, ["9999999"])
+
+    def test_tiers(self):
+        clean = {"rewritten": [], "gatesPassed": True}
+        self.assertEqual(tier.decide(clean, self.patterns)["tier"], "A")
+        outside = {"rewritten": [{"commit": "f" * 40, "files": ["browser/base/content/browser.js"], "intentTest": True}],
+                   "agentChangedLines": 12, "gatesPassed": True}
+        self.assertEqual(tier.decide(outside, self.patterns)["tier"], "B")
+        for change in ({"gatesPassed": False}, {"agentChangedLines": 51}, {"dropped": ["9" * 40]},
+                       {"rewritten": [{"commit": "f" * 40, "files": ["ipc/glue/x.cpp"], "intentTest": True}]},
+                       {"rewritten": [{"commit": "f" * 40, "files": ["browser/base/content/browser.js"], "intentTest": False}]}):
+            report = {**outside, **change}
+            self.assertEqual(tier.decide(report, self.patterns)["tier"], "C", change)
+
+
+class PatchBudgetTests(unittest.TestCase):
+    config = {"budget": 10, "ownedPaths": ["zen/", "browser/lima/"]}
+
+    def test_counts_only_firefox_files(self):
+        numstat = "3\t2\tbrowser/base/content/browser.js\n100\t0\tzen/glance/x.mjs\n-\t-\tbrowser/icon.png\n4\t0\tbrowser/lima/a.mjs\n"
+        self.assertEqual(patch_budget.count(numstat, self.config["ownedPaths"]), (5, {"browser/base/content/browser.js": 5}))
+
+    def test_over_budget_needs_the_label(self):
+        numstat = "8\t4\tdom/base/Document.cpp\n"
+        result = patch_budget.check(numstat, self.config)
+        self.assertTrue(result["over"])
+        self.assertFalse(result["allowed"])
+        self.assertTrue(patch_budget.check(numstat, self.config, ["engine-patch"])["allowed"])
+        self.assertFalse(patch_budget.check("1\t1\tdom/base/Document.cpp\n", self.config)["over"])
+
+    def test_committed_budget_is_readable(self):
+        config = patch_budget.load()
+        self.assertGreater(config["budget"], 0)
+        self.assertIn("zen/", config["ownedPaths"])
+
+
+class SafeBrowsingTests(unittest.TestCase):
+    def app(self, folder, constants):
+        app = Path(folder) / "Lima.app"
+        resources = app / "Contents/Resources"
+        (resources / "browser").mkdir(parents=True)
+        with ZipFile(resources / "omni.ja", "w") as omni:
+            omni.writestr("modules/AppConstants.sys.mjs", constants)
+            omni.writestr("res/icon.png", b"no-google-safebrowsing-api-key")  # not text: ignored
+        with ZipFile(resources / "browser/omni.ja", "w") as omni:
+            omni.writestr("defaults/preferences/firefox.js", 'pref("a", 1);')
+        return app
+
+    def test_placeholder_fails(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app = self.app(folder, 'MOZ_GOOGLE_SAFEBROWSING_API_KEY: "no-google-safebrowsing-api-key",')
+            hits = safebrowsing_check.find(app, [safebrowsing_check.SAFE_BROWSING])
+            self.assertEqual(hits, ["omni.ja!/modules/AppConstants.sys.mjs: no-google-safebrowsing-api-key"])
+
+    def test_real_key_passes_and_location_is_optional(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app = self.app(folder, 'MOZ_GOOGLE_SAFEBROWSING_API_KEY: "AIza-lima",\nMOZ_GOOGLE_LOCATION_SERVICE_API_KEY: "no-google-location-service-api-key",')
+            self.assertEqual(safebrowsing_check.find(app, [safebrowsing_check.SAFE_BROWSING]), [])
+            self.assertEqual(len(safebrowsing_check.find(app, [safebrowsing_check.SAFE_BROWSING, safebrowsing_check.LOCATION])), 1)
+
+
+class IntentCheckTests(unittest.TestCase):
+    def test_commits_need_a_trailer_naming_a_test_in_the_tree(self):
+        with tempfile.TemporaryDirectory() as folder:
+            def git(*args):
+                return subprocess.run(["git", "-C", folder, *args], check=True, capture_output=True, text=True).stdout
+            git("init", "-q", "-b", "main")
+            git("config", "user.email", "test@example.invalid")
+            git("config", "user.name", "Test")
+            write(Path(folder) / "README", "firefox\n")
+            git("add", "-A")
+            git("commit", "-qm", "Firefox")
+            git("tag", "FIREFOX_TEST_RELEASE")
+            write(Path(folder) / "browser/lima/tests/browser_startup.js", "test\n")
+            git("add", "-A")
+            git("commit", "-qm", "Start Lima from Zen's startup\n\nIntent-Test: browser/lima/tests/browser_startup.js::test_start")
+            write(Path(folder) / "a.txt", "a\n")
+            git("add", "-A")
+            git("commit", "-qm", "Change without a test")
+            write(Path(folder) / "b.txt", "b\n")
+            git("add", "-A")
+            git("commit", "-qm", "Change naming a missing test\n\nIntent-Test: browser/lima/tests/browser_gone.js")
+            problems = intent_check.problems(folder, "FIREFOX_TEST_RELEASE", "HEAD")
+            self.assertEqual(len(problems), 2)
+            self.assertIn("Change without a test: no Intent-Test trailer", problems[0])
+            self.assertIn("browser_gone.js isn't in the tree", problems[1])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,10 @@
+{
+  "comment": "Changed lines Lima may carry in Firefox's own files (browser/scripts/engine/patch_budget.py). Set from the Phase 0 trim: 5224 lines in kept Zen patches plus room for the identity, bootstrap and build-config commits. Replace with the measured count once the fork import lands, then only lower it.",
+  "budget": 5600,
+  "ownedPaths": [
+    "zen/",
+    "browser/lima/",
+    "browser/branding/lima/",
+    "lima/"
+  ]
+}

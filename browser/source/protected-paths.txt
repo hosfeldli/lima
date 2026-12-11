@@ -1,0 +1,46 @@
+# Paths in the lima-gecko tree where a wrong automatic fix can pass every test
+# and still open a hole. A rewritten Lima commit touching any of them is tier C
+# (waits for the owner). Read by browser/scripts/engine/tier.py.
+# One glob per line; "**" crosses folders, "*" doesn't.
+
+# The updater and add-on signing
+toolkit/mozapps/update/**
+toolkit/mozapps/extensions/**
+toolkit/components/extensions/**
+
+# Certificates, TLS and the sandbox
+security/**
+netwerk/protocol/http/**
+netwerk/base/nsIOService.cpp
+
+# IPC and process boundaries
+ipc/**
+dom/ipc/**
+
+# Remote control
+remote/**
+testing/marionette/**
+
+# Preference, autoconfig and startup loading
+modules/libpref/**
+extensions/pref/**
+browser/app/profile/**
+toolkit/xre/**
+toolkit/profile/**
+
+# Build settings that carry security switches (MOZ_REQUIRE_SIGNING, WebDriver)
+**/mozconfig*
+browser/moz.configure
+toolkit/moz.configure
+build/moz.configure/**
+browser/config/**
+
+# Lima's own bootstrap
+browser/components/LimaSourceBootstrap.sys.mjs
+browser/components/BrowserGlue.sys.mjs
+zen/common/modules/ZenStartup.mjs
+browser/lima/**
+
+# Pipeline files the agent may never change
+.github/**
+taskcluster/**

@@ -40,7 +40,8 @@ run: browser
 lint:
 	actionlint .github/workflows/*.yml
 	shellcheck --severity=warning browser/scripts/*.sh browser/scripts/release/*.sh browser/scripts/hardware/*.sh services/report-intake/*.sh
-	python3 -m py_compile browser/scripts/*.py browser/scripts/release/*.py services/symbolicate/*.py
+	python3 -m py_compile browser/scripts/*.py browser/scripts/release/*.py browser/scripts/engine/*.py services/symbolicate/*.py
+	python3 browser/scripts/engine/wrapper_check.py scan
 	browser/scripts/release/release.sh check
 
 ui-test: browser
