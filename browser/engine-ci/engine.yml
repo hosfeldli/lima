@@ -1,0 +1,313 @@
+# DRAFT, not active: this file moves to .github/workflows/engine.yml in
+# hosfeldli/lima-engine-ci, a repository that holds nothing else, so the
+# runner-registration App (Administration permission) reaches nothing of
+# value. See docs/architecture/source-pipeline.md.
+#
+# Builds one Lima engine (Firefox + Lima's commits from hosfeldli/lima-gecko)
+# for aarch64-apple-darwin on a single-use Spot VM, and stores it once at
+# gs://<bucket>/<key>/. Never runs on pull requests: a self-hosted runner on
+# a public repository must never run fork code.
+#
+# Repository settings this needs (none exist yet):
+#   environment engine-build  secrets ENGINE_APP_ID, ENGINE_APP_KEY (App installed
+#                             only on lima-engine-ci), LIMA_SAFEBROWSING_KEY,
+#                             LIMA_LOCATION_KEY (these two ship inside the
+#                             binary, so the VM may hold them)
+#   variables                 GCP_PROJECT_ID, GCP_ENGINE_PROVIDER (WIF, bound to
+#                             this repo on main in engine-build), GCP_LAUNCHER_SA
+#                             (create/delete VMs in two zones), GCP_WRITER_SA
+#                             (objects.create + objects.get on the bucket: no
+#                             delete, so an engine can't be replaced),
+#                             ENGINE_BUCKET, ENGINE_ZONES ("us-central1-a us-central1-b"),
+#                             ENGINE_NETWORK (a VPC with no ingress rules)
+name: Engine
+
+on:
+  repository_dispatch:
+    types: [build-engine]   # from upkeep.yml: {"commit": "<sha>", "webdriver": false}
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: lima-gecko commit to build (40 hex)
+        required: true
+        type: string
+      webdriver:
+        description: Build the WebDriver test twin (never ships)
+        required: false
+        default: false
+        type: boolean
+
+permissions: {}
+
+concurrency:
+  group: engine-${{ github.event.client_payload.commit || inputs.commit }}-${{ github.event.client_payload.webdriver || inputs.webdriver }}
+  cancel-in-progress: false
+
+env:
+  SOURCE_REPO: hosfeldli/lima-gecko
+  COMMIT: ${{ github.event.client_payload.commit || inputs.commit }}
+  WEBDRIVER: ${{ (github.event.client_payload.webdriver || inputs.webdriver) && 'true' || 'false' }}
+  RUNNER_LABEL: lima-engine-${{ github.run_id }}-${{ github.run_attempt }}
+  VM_NAME: lima-engine-${{ github.run_id }}-${{ github.run_attempt }}
+
+jobs:
+  plan:
+    name: Plan (skip engines the bucket already holds)
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: engine-build
+    permissions:
+      id-token: write
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      key: ${{ steps.plan.outputs.key }}
+    steps:
+      - name: Validate input
+        run: '[[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_ENGINE_PROVIDER }}
+          service_account: ${{ vars.GCP_WRITER_SA }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
+      - name: Is this engine stored?
+        id: plan
+        env:
+          BUCKET: ${{ vars.ENGINE_BUCKET }}
+        run: |
+          key="$COMMIT"
+          if [[ "$WEBDRIVER" == true ]]; then key="$COMMIT-webdriver"; fi
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          # engine.json is written last, so its presence means the engine is complete.
+          if gcloud storage objects describe "gs://$BUCKET/$key/engine.json" >/dev/null 2>&1; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::gs://$BUCKET/$key is already stored"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  launch:
+    name: Launch a single-use Spot VM
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: engine-build
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app
+        with:
+          app-id: ${{ secrets.ENGINE_APP_ID }}
+          private-key: ${{ secrets.ENGINE_APP_KEY }}
+      - name: Register a just-in-time runner for this run only
+        id: jit
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          config="$(gh api -X POST "repos/$REPOSITORY/actions/runners/generate-jitconfig" \
+            -f name="$RUNNER_LABEL" -F runner_group_id=1 -f "labels[]=$RUNNER_LABEL" -f work_folder=_work \
+            --jq .encoded_jit_config)"
+          echo "::add-mask::$config"
+          umask 077
+          printf '%s' "$config" > "$RUNNER_TEMP/jit-config"
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_ENGINE_PROVIDER }}
+          service_account: ${{ vars.GCP_LAUNCHER_SA }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
+      - name: Create the VM (Spot, then Spot in the second zone, then on demand)
+        env:
+          ZONES: ${{ vars.ENGINE_ZONES }}
+          NETWORK: ${{ vars.ENGINE_NETWORK }}
+        run: |
+          cat > "$RUNNER_TEMP/startup.sh" <<'EOF'
+          #!/bin/bash
+          # Runs as root at boot: build tools, one just-in-time runner job, then power off.
+          set -euxo pipefail
+          trap 'shutdown -h now' EXIT
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -q
+          apt-get install -qy --no-install-recommends git curl ca-certificates python3 python3-venv build-essential unzip zstd xz-utils
+          useradd -m -s /bin/bash runner
+          cd /home/runner
+          version=2.339.0
+          curl -fsSLo runner.tar.gz "https://github.com/actions/runner/releases/download/v$version/actions-runner-linux-x64-$version.tar.gz"
+          echo "f0838d46be1acab720e7d01fdb60ff7b3b5b6c763c3de9d045aadfcbbb4a1599  runner.tar.gz" | sha256sum -c -
+          tar -xzf runner.tar.gz && rm runner.tar.gz
+          ./bin/installdependencies.sh
+          chown -R runner:runner /home/runner
+          config="$(curl -fsS -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/instance/attributes/jit-config)"
+          sudo -u runner ./run.sh --jitconfig "$config"
+          EOF
+          create() {
+            gcloud compute instances create "$VM_NAME" --zone="$1" \
+              --machine-type=c4-highcpu-32 --provisioning-model="$2" \
+              --max-run-duration=8h --instance-termination-action=DELETE \
+              --no-service-account --no-scopes \
+              --boot-disk-type=hyperdisk-balanced --boot-disk-size=200GB \
+              --image-family=ubuntu-2404-lts-amd64 --image-project=ubuntu-os-cloud \
+              --network="$NETWORK" --shielded-secure-boot \
+              --labels=purpose=lima-engine \
+              --metadata=block-project-ssh-keys=TRUE,enable-oslogin=FALSE \
+              "--metadata-from-file=startup-script=$RUNNER_TEMP/startup.sh,jit-config=$RUNNER_TEMP/jit-config"
+          }
+          read -r -a zones <<< "$ZONES"
+          for zone in "${zones[@]}"; do
+            if create "$zone" SPOT; then echo "ZONE=$zone" >> "$GITHUB_ENV"; exit 0; fi
+          done
+          echo "::warning::No Spot capacity; using an on-demand VM (about twice the cost)"
+          create "${zones[0]}" STANDARD
+
+  compile:
+    name: Compile on the VM
+    needs: [plan, launch]
+    runs-on: [self-hosted, "lima-engine-${{ github.run_id }}-${{ github.run_attempt }}"]
+    timeout-minutes: 420
+    environment: engine-build
+    permissions: {}
+    outputs:
+      sha256: ${{ steps.package.outputs.sha256 }}
+    steps:
+      - name: Shallow clone of the planned commit
+        run: |
+          git init -q src && cd src
+          git remote add origin "https://github.com/$SOURCE_REPO"
+          git fetch -q --depth 1 origin "$COMMIT"
+          git checkout -q FETCH_HEAD
+          [[ "$(git rev-parse HEAD)" == "$COMMIT" ]]
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/sccache
+          # Cleared at each new Firefox version (the fork's milestone file).
+          key: sccache-${{ hashFiles('src/config/milestone.txt') }}-${{ env.COMMIT }}
+          restore-keys: sccache-${{ hashFiles('src/config/milestone.txt') }}-
+      - name: Toolchains (pinned by the Firefox commit)
+        working-directory: src
+        run: ./mach --no-interactive bootstrap --application-choice browser
+      - name: Build for aarch64-apple-darwin
+        working-directory: src
+        env:
+          SAFEBROWSING_KEY: ${{ secrets.LIMA_SAFEBROWSING_KEY }}
+          LOCATION_KEY: ${{ secrets.LIMA_LOCATION_KEY }}
+        run: |
+          umask 077
+          keys="$(mktemp -d)"
+          printf '%s' "$SAFEBROWSING_KEY" > "$keys/safebrowsing"
+          printf '%s' "$LOCATION_KEY" > "$keys/location"
+          export LIMA_KEYS_DIR="$keys"
+          # The fork carries the mozconfig: cross toolchains, thin LTO, PGO
+          # profile, MOZ_REQUIRE_SIGNING, and --disable-webdriver unless this is the twin.
+          export MOZCONFIG="$PWD/browser/config/mozconfigs/lima/macosx-aarch64-cross"
+          if [[ "$WEBDRIVER" == true ]]; then export LIMA_WEBDRIVER=1; fi
+          ./mach build
+          ./mach package
+          rm -rf "$keys"
+      - name: Package the engine with its manifest
+        id: package
+        working-directory: src
+        run: |
+          out="$RUNNER_TEMP/engine"
+          mkdir -p "$out"
+          app="$(find obj-*/dist/Lima -maxdepth 1 -name 'Lima.app' -print -quit)"
+          tar -C "$(dirname "$app")" -cJf "$out/Lima-engine.tar.xz" Lima.app
+          sha="$(sha256sum "$out/Lima-engine.tar.xz" | cut -d' ' -f1)"
+          # upkeep.yml records the Firefox tag in a Lima-owned file on each rebase.
+          tag="$(cat browser/lima/firefox-tag)"
+          python3 - "$out/engine.json" "$SOURCE_REPO" "$COMMIT" "$(tail -1 config/milestone.txt)" "$WEBDRIVER" "$sha" "$tag" <<'PY'
+          import json, sys
+          out, repo, commit, version, webdriver, sha, tag = sys.argv[1:]
+          json.dump({"schemaVersion": 1, "repository": repo, "commit": commit, "firefoxTag": tag,
+                     "firefoxVersion": version, "target": "aarch64-apple-darwin",
+                     "webdriver": webdriver == "true", "archive": "Lima-engine.tar.xz",
+                     "archiveSha256": sha}, open(out, "w"), indent=2)
+          PY
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: engine
+          path: ${{ runner.temp }}/engine/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
+  store:
+    name: Store once in the bucket
+    needs: [plan, compile]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: engine-build
+    permissions:
+      id-token: write
+    env:
+      KEY: ${{ needs.plan.outputs.key }}
+      SHA256: ${{ needs.compile.outputs.sha256 }}
+      BUCKET: ${{ vars.ENGINE_BUCKET }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: engine
+          path: engine
+      - name: Check the archive against the compile job's digest and the plan
+        run: |
+          [[ "$SHA256" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$(sha256sum engine/Lima-engine.tar.xz | cut -d' ' -f1)" == "$SHA256" ]]
+          python3 - engine/engine.json "$COMMIT" "$SHA256" "$WEBDRIVER" <<'PY'
+          import json, sys
+          manifest, commit, sha, webdriver = json.load(open(sys.argv[1])), *sys.argv[2:]
+          assert manifest["commit"] == commit and manifest["archiveSha256"] == sha
+          assert manifest["webdriver"] == (webdriver == "true") and manifest["target"] == "aarch64-apple-darwin"
+          PY
+          echo "$SHA256  Lima-engine.tar.xz" > engine/Lima-engine.tar.xz.sha256
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_ENGINE_PROVIDER }}
+          service_account: ${{ vars.GCP_WRITER_SA }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
+      - name: Write once (archive, digest, then the manifest that marks it complete)
+        run: |
+          for name in Lima-engine.tar.xz Lima-engine.tar.xz.sha256 engine.json; do
+            gcloud storage cp --if-generation-match=0 "engine/$name" "gs://$BUCKET/$KEY/$name"
+          done
+
+  teardown:
+    name: Tear down (always)
+    needs: [plan, launch, compile, store]
+    if: always() && needs.plan.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: engine-build
+    permissions:
+      id-token: write
+    steps:
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_ENGINE_PROVIDER }}
+          service_account: ${{ vars.GCP_LAUNCHER_SA }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
+      - name: Delete the VM wherever it is
+        env:
+          ZONES: ${{ vars.ENGINE_ZONES }}
+        run: |
+          read -r -a zones <<< "$ZONES"
+          for zone in "${zones[@]}"; do
+            gcloud compute instances delete "$VM_NAME" --zone="$zone" --quiet 2>/dev/null || true
+          done
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app
+        with:
+          app-id: ${{ secrets.ENGINE_APP_ID }}
+          private-key: ${{ secrets.ENGINE_APP_KEY }}
+      - name: Remove the runner registration if the VM never used it
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          id="$(gh api "repos/$REPOSITORY/actions/runners" --jq ".runners[] | select(.name == \"$RUNNER_LABEL\") | .id")"
+          if [[ -n "$id" ]]; then gh api -X DELETE "repos/$REPOSITORY/actions/runners/$id"; fi
