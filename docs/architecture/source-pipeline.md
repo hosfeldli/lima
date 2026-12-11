@@ -54,9 +54,29 @@ the overlay; the wrapper check catches a renamed or removed target.
 | Version identity | `repack.sh` writes Lima's version, build ID and `Profile=Lima Browser` into the engine's `application.ini` |
 | Gates | `browser/scripts/engine/`: `wrapper_check.py`, `patch_budget.py`, `tier.py`, `safebrowsing_check.py`, `intent_check.py` |
 | Protected paths | `browser/source/protected-paths.txt` |
-| Draft workflows | `browser/engine-ci/engine.yml`, `browser/engine-ci/upkeep.yml` (not active; they move to their own repositories) |
+| Draft workflows | `browser/engine-ci/engine.yml`, `browser/engine-ci/upkeep.yml` (not active; `engine.yml` moves to `hosfeldli/lima-engine-ci`, `upkeep.yml` to `.github/workflows` here) |
 
 Tests: `python3 -m unittest browser/scripts/engine/test_engine_tools.py`.
+
+Decisions made while building these:
+
+- **One engine for every mode.** The compiled bootstrap carries no release
+  switch. Assembly writes `lima.cfg` (plus `browser/source/hardened.js` for
+  releases) beside the engine and the bootstrap reads it from there; there is
+  no autoconfig, so a profile can't point it elsewhere. The old Zen-source
+  path (`make browser-source`, `prepare_source.py engine`) embedded the
+  preferences and stops at `verify_source_bundle.py` now.
+- **Write-once by permission too.** The engine writer may create and read
+  objects but not delete them, so `--if-generation-match=0` can't be undone by
+  an overwrite.
+- **Staging waits for the launch check.** `release.yml` runs assemble → sign →
+  launch → stage → publish. Stage holds bucket access but no signing keys and
+  doesn't run the app; nothing is uploaded until the signed build has opened.
+- **The VM's only secrets are the API keys,** which ship inside the binary
+  anyway; it holds no Lima credential.
+- **Wrappers.** The scan finds 37 wrapped functions at 36 sites in 18 modules
+  (the plan's "22 modules" counted differently); `make lint` fails on a new
+  wrapper that isn't listed.
 
 ## Trim result (Zen 1.26b)
 
