@@ -369,6 +369,8 @@ def main():
             calibration = chrome(CALIBRATE)
             results["startupMs"] = round((time.monotonic() - started) * 1000)
             results["calibrationMs"] = round(calibration, 2)
+            # Lima's own share of startup (LimaStartup.timings; startup_cache.py compares cold and warm).
+            results["limaStartup"] = chrome('return ChromeUtils.importESModule("resource://lima/LimaStartup.sys.mjs").LimaStartup.timings;')
             tabs = chrome(TABS, base=base)
             if "error" in tabs:
                 raise RuntimeError(tabs)

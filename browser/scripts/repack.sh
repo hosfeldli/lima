@@ -187,6 +187,11 @@ ditto "$BROWSER/overlay/lima" "$R/lima"
 mkdir -p "$R/lima-addons"
 cp "$UBO_XPI" "$R/lima-addons/ublock-origin.xpi"
 python3 "$BROWSER/scripts/bundle_ui.py" "$BROWSER/overlay/lima/ui" "$R/lima/ui/bundle.js"
+# Lima's modules, actors and styles go inside the engine's omni.ja, so Gecko's
+# startup caches keep them compiled between launches (it caches nothing read
+# from a plain folder). lima.cfg maps resource://lima there.
+step "Packing Lima into omni.ja"
+python3 "$BROWSER/scripts/pack_lima_omni.py" "$APP"
 ICON_STAGE="$(mktemp -d)"
 ICON_SET="$ICON_STAGE/Lima.iconset"
 mkdir "$ICON_SET"

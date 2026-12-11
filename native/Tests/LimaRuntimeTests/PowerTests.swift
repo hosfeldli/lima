@@ -7,12 +7,23 @@ import Testing
 
 @Test func batteryOrLowPowerModeMeansSaving() {
     #expect(PowerState.describe(source: "Battery Power", lowPower: false)
-        == .object(["onBattery": .bool(true), "lowPower": .bool(false), "saving": .bool(true)]))
+        == .object(["onBattery": .bool(true), "lowPower": .bool(false), "saving": .bool(true), "batteryPercent": .null]))
     #expect(PowerState.describe(source: "AC Power", lowPower: true)
-        == .object(["onBattery": .bool(false), "lowPower": .bool(true), "saving": .bool(true)]))
+        == .object(["onBattery": .bool(false), "lowPower": .bool(true), "saving": .bool(true), "batteryPercent": .null]))
     // A Mac mini has no power source to report: plugged in.
     #expect(PowerState.describe(source: nil, lowPower: false)
-        == .object(["onBattery": .bool(false), "lowPower": .bool(false), "saving": .bool(false)]))
+        == .object(["onBattery": .bool(false), "lowPower": .bool(false), "saving": .bool(false), "batteryPercent": .null]))
+}
+
+@Test func batteryChargeIsReportedAsAClampedPercentage() {
+    #expect(PowerState.percent(current: 4200, max: 5000) == 84)
+    #expect(PowerState.percent(current: 15, max: 100) == 15)
+    #expect(PowerState.percent(current: 10, max: 0) == nil)
+    #expect(PowerState.percent(current: nil, max: 100) == nil)
+    #expect(PowerState.describe(source: "Battery Power", lowPower: false, batteryPercent: 18)
+        == .object(["onBattery": .bool(true), "lowPower": .bool(false), "saving": .bool(true), "batteryPercent": .number(18)]))
+    #expect(PowerState.describe(source: "AC Power", lowPower: false, batteryPercent: 140)
+        == .object(["onBattery": .bool(false), "lowPower": .bool(false), "saving": .bool(false), "batteryPercent": .number(100)]))
 }
 
 @Test func onlyTheThreeNamedTapsAreAllowed() {

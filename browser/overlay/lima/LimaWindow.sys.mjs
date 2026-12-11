@@ -54,6 +54,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaPageParts: "resource://lima/LimaPageParts.sys.mjs",
   LimaTabHandoff: "resource://lima/LimaTabHandoff.sys.mjs",
   LimaRecall: "resource://lima/LimaRecall.sys.mjs",
+  LimaSpeed: "resource://lima/LimaSpeed.sys.mjs",
 });
 
 export const LimaWindow = {
@@ -133,7 +134,9 @@ export const LimaWindow = {
       // Remember what you read (off until you turn it on).
       ["remember what you read", () => lazy.LimaRecall.install(win)],
       // Round 8: the Lima Menu in place of the top-right ⋯ (LimaAppMenu).
-      ["lima menu", () => lazy.LimaAppMenu.install(win)]]) {
+      ["lima menu", () => lazy.LimaAppMenu.install(win)],
+      // Round 8: speed and network (LimaSpeed).
+      ["speed", () => lazy.LimaSpeed.install(win)]]) {
       guard(name, install);
     }
     // Tab size (Settings → General → Tabs): row height, with the label scaled to match.

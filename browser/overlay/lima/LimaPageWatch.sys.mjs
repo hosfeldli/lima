@@ -30,6 +30,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   ContextualIdentityService: "moz-src:///toolkit/components/contextualidentity/ContextualIdentityService.sys.mjs",
   HiddenFrame: "resource://gre/modules/HiddenFrame.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  LimaBackground: "resource://lima/LimaBackground.sys.mjs",
   LimaPageParts: "resource://lima/LimaPageParts.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
@@ -114,7 +115,12 @@ export const LimaPageWatch = {
     const now = Date.now();
     const soonest = Math.min(...watches.map(watch => nextCheckAt(watch, now)));
     const wait = Math.max(minimum, Math.min(6 * 3600_000, soonest - now));
-    state.timer = lazy.setTimeout(() => { state.timer = null; this.runDue().catch(error => log(`run: ${error}`)); }, wait);
+    // When due, the checks wait for an idle Mac on power (LimaBackground).
+    state.timer = lazy.setTimeout(() => {
+      state.timer = null;
+      lazy.LimaBackground.register("page-watches", async signal => { if (!signal.aborted) await this.runDue(); });
+      lazy.LimaBackground.request("page-watches");
+    }, wait);
   },
 
   /** Checks every watch that's due, one at a time. */

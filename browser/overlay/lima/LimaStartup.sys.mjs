@@ -61,12 +61,16 @@ const full = () => { try { return !lazy.LimaSafeStart.safe; } catch { return tru
 
 export const LimaStartup = {
   failures: [],
+  // How long Lima's own startup took (ms): init, and attaching the first
+  // window. Most of it is loading Lima's modules (startup_cache.py).
+  timings: {},
   failedSteps: new Set(),
   skipped: [],
 
   init() {
     if (initialized) return;
     initialized = true;
+    const initStarted = Date.now();
     // Before anything else: count this launch, and start safely after two
     // that failed (LimaSafeStart). Flags and traces next, so every later
     // step can ask them.
@@ -100,11 +104,10 @@ export const LimaStartup = {
       // Page assets are content-accessible for about:lima; chrome modules under
       // resource://lima are not. Websites' processes drop the flag
       // (LimaContentProcess.js), so no site can load or probe them.
-      const ui = Services.dirsvc.get("GreD", Ci.nsIFile);
-      ui.append("lima");
-      ui.append("ui");
-      Services.io.getProtocolHandler("resource").QueryInterface(Ci.nsIResProtocolHandler)
-        .setSubstitutionWithFlags("lima-ui", Services.io.newFileURI(ui), Ci.nsISubstitutingProtocolHandler.ALLOW_CONTENT_ACCESS);
+      // Wherever resource://lima lives (omni.ja in a repacked build).
+      const handler = Services.io.getProtocolHandler("resource").QueryInterface(Ci.nsIResProtocolHandler);
+      const ui = Services.io.newURI(handler.resolveURI(Services.io.newURI("resource://lima/ui/")));
+      handler.setSubstitutionWithFlags("lima-ui", ui, Ci.nsISubstitutingProtocolHandler.ALLOW_CONTENT_ACCESS);
     });
     // Its modules import from lima-ui, so this comes after the substitution.
     step("sidebar routing", () => lazy.disableSpaceRouting());
@@ -116,6 +119,9 @@ export const LimaStartup = {
     step("handoff", () => ChromeUtils.importESModule("resource://lima/LimaHandoff.sys.mjs").LimaHandoff.start());
     // Download rules move finished downloads only once you've made one.
     step("download rules", () => ChromeUtils.importESModule("resource://lima/LimaDownloadRules.sys.mjs").LimaDownloadRules.start().catch(Cu.reportError));
+    // Speed and network (round 8, LimaSpeed): parallel downloads, recovery after
+    // a network change, the foreground tab first, crashed tabs, back-forward cache.
+    step("speed", () => ChromeUtils.importESModule("resource://lima/LimaSpeed.sys.mjs").LimaSpeed.start());
     step("sidebar migration", () => lazy.readLegacyGroupDisclosure());
     step("about:lima", () => {
       ChromeUtils.importESModule("resource://lima/LimaAbout.sys.mjs").registerAboutLima();
@@ -202,7 +208,8 @@ export const LimaStartup = {
     });
     step("branding", () => {
       const aomStartup = Cc["@mozilla.org/addons/addon-manager-startup;1"].getService(Ci.amIAddonManagerStartup);
-      aomStartup.registerChrome(Services.io.newURI("resource://lima/"), [
+      // The manifest location must be a file or jar: address (Lima lives in omni.ja).
+      aomStartup.registerChrome(Services.io.newURI(Services.io.getProtocolHandler("resource").QueryInterface(Ci.nsIResProtocolHandler).resolveURI(Services.io.newURI("resource://lima/"))), [
         ["override", "chrome://branding/locale/brand.properties", "resource://lima/branding/brand.properties"],
       ]);
     });
@@ -254,7 +261,9 @@ export const LimaStartup = {
           lazy.LimaSafeStart.showBar(win).catch(error => log(`safe start bar: ${error}`));
           return;
         }
+        const attachStarted = Date.now();
         lazy.LimaWindow.attach(win);
+        LimaStartup.timings.firstAttachMs ??= Math.round(Date.now() - attachStarted);
         step("operations journal window", () => lazy.LimaOps.install(win));
         step("report issue menu", () => lazy.LimaOps.helpMenu(win));
         // Firefox's Smart Window (its AI window) is locked off in lima.cfg, but
@@ -348,5 +357,6 @@ export const LimaStartup = {
         log(`runtime unavailable: ${error.message ?? error}`);
       }
     }, "browser-delayed-startup-finished");
+    LimaStartup.timings.initMs = Math.round(Date.now() - initStarted);
   },
 };

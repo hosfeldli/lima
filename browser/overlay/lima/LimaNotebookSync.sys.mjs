@@ -21,6 +21,7 @@ import { adoptStored, changes, COMPACT_AFTER, fromBase64, keepUntouched, NoteCRD
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  LimaBackground: "resource://lima/LimaBackground.sys.mjs",
   clearTimeout: "resource://gre/modules/Timer.sys.mjs",
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
 });
@@ -94,13 +95,15 @@ async function pushNow(id, adopted) {
   if (!changes(PM.Y, update)) return;
   const { logBytes } = await call("notes.sync.push", { records: [{ n: id, u: toBase64(update), t: note.title }] });
   await call("notes.crdt.replace", { id, state: toBase64(crdt.state()), pushed: toBase64(crdt.vector()) });
-  if (logBytes > LOG_COMPACT_BYTES) await compactLog();
+  // Rewriting the whole log waits for an idle moment on power (LimaBackground).
+  if (logBytes > LOG_COMPACT_BYTES) lazy.LimaBackground.run("notebook-compact", signal => compactLog(signal));
 }
 
 /** Rewrites this Mac's log as each note's whole state. */
-async function compactLog() {
+async function compactLog(signal = null) {
   const records = [];
   for (const note of await call("notes.list")) {
+    if (signal?.aborted) return; // a key or click: compact at the next idle moment
     if (note.secured || note.trashedAt) continue;
     const adopted = await queued(note.id, () => adoptNow(note.id));
     if (adopted) records.push({ n: note.id, u: toBase64(adopted.crdt.state()), t: note.title });

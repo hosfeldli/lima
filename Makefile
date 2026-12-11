@@ -147,6 +147,11 @@ ui-test: browser
 	python3 browser/tests/image_text.py build/Lima.app
 	python3 browser/tests/site_panel.py build/Lima.app
 	python3 browser/tests/search_cleanup_panel.py build/Lima.app
+	python3 browser/tests/startup_cache.py build/Lima.app
+	python3 browser/tests/parallel_downloads.py build/Lima.app
+	python3 browser/tests/speed_network.py build/Lima.app
+	python3 browser/tests/instant_restore.py build/Lima.app
+	python3 browser/tests/tab_crash.py build/Lima.app
 
 # Mini Lima over a real full-screen app (needs a window server, not headless).
 mini-fullscreen: browser

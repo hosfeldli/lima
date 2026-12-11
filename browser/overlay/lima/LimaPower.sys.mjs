@@ -61,6 +61,7 @@ export const LimaPower = {
     const was = this.saving();
     state.onBattery = !!answer.onBattery;
     state.lowPower = !!answer.lowPower;
+    state.batteryPercent = typeof answer.batteryPercent === "number" ? answer.batteryPercent : null;
     state.saving = !!answer.saving;
     const now = this.saving();
     if (now === was) return;
