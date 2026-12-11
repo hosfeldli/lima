@@ -7,22 +7,22 @@
 	<key>CFBundleName</key>
 	<string>Lima Runtime</string>
 	<key>CFBundleShortVersionString</key>
-	<string>6.3.2</string>
+	<string>6.4.0</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Lima controls music playback when you use its media controls.</string>
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>Lima listens to how loud the music your Mac plays is, so the music player's notes land on the beat. Nothing is recorded or kept.</string>
-	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Lima shows your upcoming meetings, and adds an event only when you send one to Calendar.</string>
-	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
-	<string>Lima adds an event to Calendar only when you send one there.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_lima-tabs._tcp</string>
 		<string>_lima-tabs._udp</string>
 	</array>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Lima shows your upcoming meetings, and adds an event only when you send one to Calendar.</string>
+	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+	<string>Lima adds an event to Calendar only when you send one there.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Lima finds your other Macs nearby to send tabs between them, only after you turn on Send Tabs to Your Macs.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
