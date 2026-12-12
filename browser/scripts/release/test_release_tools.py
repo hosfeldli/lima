@@ -128,6 +128,16 @@ class HelperProfileTests(unittest.TestCase):
         self.assertTrue(all(key.startswith(lima_codesign.RESTRICTED_PREFIXES)
                             for key in lima_codesign.helper_grants_from(self.profile(), "dev.lima.browser.helper")))
 
+    def test_compiled_engine_gets_firefox_jit_entitlements(self):
+        # A linker-signed engine carries none; without allow-jit it crashes at startup.
+        engine = "Contents/MacOS/lima"
+        granted = lima_codesign.policy(engine, lima_codesign.FIREFOX_ENTITLEMENTS[engine], True, compiled=True)
+        self.assertTrue(granted["com.apple.security.cs.allow-jit"])
+        self.assertTrue(granted["com.apple.security.personal-information.location"])
+        content = "Contents/MacOS/plugin-container.app/Contents/MacOS/plugin-container"
+        self.assertTrue(lima_codesign.policy(content, lima_codesign.FIREFOX_ENTITLEMENTS[content], True,
+                                             compiled=True)["com.apple.security.cs.allow-jit"])
+
 class ZenHoldTests(unittest.TestCase):
     PUBLISHED = {"publishedAt": "2026-12-09T00:00:00Z", "body": "Fixed the sidebar and compact mode."}
     NOW = zen_hold.parse_time("2026-12-09T12:00:00Z")
