@@ -11,7 +11,7 @@ import { certificateOf, LimaCertMemory } from "resource://lima/LimaCertMemory.sy
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
-  ContentBlockingAllowList: "resource://gre/modules/ContentBlockingAllowList.sys.mjs",
+  ContentBlockingAllowList: "moz-src:///toolkit/components/antitracking/ContentBlockingAllowList.sys.mjs",
   ContextualIdentityService: "moz-src:///toolkit/components/contextualidentity/ContextualIdentityService.sys.mjs",
   LimaAdBlock: "resource://lima/LimaAdBlock.sys.mjs",
   LimaSiteHealth: "resource://lima/LimaSiteHealth.sys.mjs",

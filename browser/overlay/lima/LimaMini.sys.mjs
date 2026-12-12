@@ -568,7 +568,7 @@ export const LimaMini = {
     // MARK: Putting it away, safely
     const downloading = () => {
       try {
-        const { DownloadsCommon } = ChromeUtils.importESModule("resource:///modules/DownloadsCommon.sys.mjs");
+        const { DownloadsCommon } = ChromeUtils.importESModule("moz-src:///browser/components/downloads/DownloadsCommon.sys.mjs");
         return DownloadsCommon.getData(win).downloads?.some?.(download => !download.stopped) ?? false;
       } catch { return false; }
     };

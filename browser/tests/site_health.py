@@ -62,7 +62,7 @@ const done = arguments[arguments.length - 1];
 const [origin, step] = arguments;
 const win = Services.wm.getMostRecentWindow("navigator:browser");
 const { LimaSiteHealth, FIX_PREF } = ChromeUtils.importESModule("resource://lima/LimaSiteHealth.sys.mjs");
-const { ContentBlockingAllowList } = ChromeUtils.importESModule("resource://gre/modules/ContentBlockingAllowList.sys.mjs");
+const { ContentBlockingAllowList } = ChromeUtils.importESModule("moz-src:///toolkit/components/antitracking/ContentBlockingAllowList.sys.mjs");
 const wait = async (test, ms = 15000) => { const start = Date.now(); while (Date.now() - start < ms) { const value = await test(); if (value) return value; await new Promise(r => setTimeout(r, 100)); } return null; };
 const load = async (url) => {
   const tab = win.gBrowser.addTrustedTab(url);
@@ -94,7 +94,7 @@ TRY = COMMON + r"""
 (async () => {
   const out = {};
   const browser = win.gBrowser.selectedBrowser;
-  const button = bar(browser)?.buttonContainer?.querySelector("button") ?? bar(browser)?.querySelector("button");
+  const button = bar(browser)?.buttonContainer?.querySelector("button, moz-button") ?? bar(browser)?.querySelector("button, moz-button");
   out.button = button?.label ?? button?.textContent ?? null;
   const tried = LimaSiteHealth.tryFewerProtections(browser);
   out.result = await tried;

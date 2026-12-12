@@ -36,11 +36,13 @@ const done = arguments[arguments.length - 1];
 const wait = async (test, ms = 15000) => { const start = Date.now(); while (Date.now() - start < ms) { const value = await test(); if (value) return value; await new Promise(r => setTimeout(r, 100)); } return null; };
 (async () => {
   const { LimaSafeStart, BAR } = ChromeUtils.importESModule("resource://lima/LimaSafeStart.sys.mjs");
+  // Firefox 146+ (Zen 1.26b) renders a notification's buttons as <moz-button>.
+  const BUTTONS = "button, moz-button";
   const { LimaStartup } = ChromeUtils.importESModule("resource://lima/LimaStartup.sys.mjs");
   const win = Services.wm.getMostRecentWindow("navigator:browser");
   await wait(() => LimaSafeStart.finished);
   const bar = LimaSafeStart.safe ? await wait(() => win.gNotificationBox.getNotificationWithValue(BAR), 8000) : null;
-  const buttons = bar ? [...(bar.buttonContainer ?? bar).querySelectorAll("button")].map(button => button.label ?? button.textContent) : [];
+  const buttons = bar ? [...(bar.buttonContainer ?? bar).querySelectorAll(BUTTONS)].map(button => button.label ?? button.textContent) : [];
   done({ safe: LimaSafeStart.safe, failures: LimaSafeStart.failures, skipped: LimaStartup.skipped, finished: LimaSafeStart.finished,
     limaWindow: win.document.documentElement.hasAttribute("lima-window"), bar: bar?.label ?? bar?.messageText?.textContent ?? null, buttons,
     record: LimaSafeStart.recordForTests() });
@@ -52,9 +54,10 @@ const done = arguments[arguments.length - 1];
 const wait = async (test, ms = 15000) => { const start = Date.now(); while (Date.now() - start < ms) { const value = await test(); if (value) return value; await new Promise(r => setTimeout(r, 100)); } return null; };
 (async () => {
   const { BAR, LimaSafeStart } = ChromeUtils.importESModule("resource://lima/LimaSafeStart.sys.mjs");
+  const BUTTONS = "button, moz-button";
   const win = Services.wm.getMostRecentWindow("navigator:browser");
   const bar = win.gNotificationBox.getNotificationWithValue(BAR);
-  const send = [...(bar.buttonContainer ?? bar).querySelectorAll("button")].find(button => (button.label ?? button.textContent) === "Send Report");
+  const send = [...(bar.buttonContainer ?? bar).querySelectorAll(BUTTONS)].find(button => (button.label ?? button.textContent) === "Send Report");
   send.click();
   const report = await wait(() => [...win.gBrowser.tabs].find(tab => tab.linkedBrowser.currentURI.spec.startsWith("about:lima")));
   const url = report?.linkedBrowser.currentURI.spec ?? null;
