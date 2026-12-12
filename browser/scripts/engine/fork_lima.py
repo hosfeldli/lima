@@ -54,7 +54,6 @@ PATHS = ["browser/branding/unofficial/", "browser/moz.build", "browser/component
 # bump that moves one fails here instead of shipping Zen's value.
 IDENTITY_EDITS = [
     ("toolkit/moz.configure", [
-        ('    default="Zen Team",', '    default="Lima",'),
         ('    default="zen",\n', '    default="Lima Browser",\n'),
         ('    default="app.zen-browser",', '    default="dev.lima",'),
         ('        return "zen"', '        return "lima"'),
