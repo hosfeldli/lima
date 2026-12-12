@@ -26,7 +26,7 @@ import { knownFixFor, parseSiteFixes, sharePayload } from "resource://lima/ui/si
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
-  ContentBlockingAllowList: "resource://gre/modules/ContentBlockingAllowList.sys.mjs",
+  ContentBlockingAllowList: "moz-src:///toolkit/components/antitracking/ContentBlockingAllowList.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaFlags: "resource://lima/LimaFlags.sys.mjs",
   LimaAdBlock: "resource://lima/LimaAdBlock.sys.mjs",
