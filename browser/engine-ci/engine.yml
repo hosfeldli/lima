@@ -11,8 +11,8 @@
 # nothing else (the Safe Browsing key is added to Lima's prefs at assembly in
 # hosfeldli/lima, never compiled in).
 #
-# The project's CPU quota fits one c4-highcpu-32, so builds never overlap:
-# one run at a time (the "engine" concurrency group), the WebDriver twin
+# Builds never overlap (the quota, 64 C4 vCPUs in us-east1, would fit two,
+# but one keeps the cost predictable): one run at a time (the "engine" concurrency group), the WebDriver twin
 # builds on the same VM after the release engine, and the on-demand fallback
 # only starts once the Spot attempt's VM is gone. GitHub keeps one pending run
 # per group and drops older pending ones; upkeep re-requests any engine that
@@ -58,6 +58,7 @@ env:
   BUCKET: lima-engine-cache-940267100054
   ZONES: us-east1-b us-east1-c
   SUBNET: projects/lima-build-prod/regions/us-east1/subnetworks/lima-engine
+  RUST_VERSION: 1.95.0   # Zen 1.26b's rust-toolchain.toml
 
 jobs:
   plan:
@@ -132,7 +133,8 @@ jobs:
           trap 'shutdown -h now' EXIT
           export DEBIAN_FRONTEND=noninteractive
           apt-get update -q
-          apt-get install -qy --no-install-recommends git curl ca-certificates python3 python3-venv build-essential unzip zstd xz-utils
+          apt-get install -qy --no-install-recommends git curl ca-certificates python3 python3-pip python3-venv \
+            build-essential m4 unzip zstd xz-utils yasm nasm libpython3-dev uuid
           useradd -m -s /bin/bash runner
           cd /home/runner
           version=2.339.0
@@ -147,9 +149,9 @@ jobs:
           create() {
             gcloud compute instances create "$VM_NAME" --project="$GCP_PROJECT" --zone="$1" \
               --machine-type=c4-highcpu-32 --provisioning-model="$2" \
-              --max-run-duration=8h --instance-termination-action=DELETE \
+              --max-run-duration=3h --instance-termination-action=DELETE \
               --no-service-account --no-scopes \
-              --boot-disk-type=hyperdisk-balanced --boot-disk-size=250GB \
+              --boot-disk-type=hyperdisk-balanced --boot-disk-size=100GB \
               --image-family=ubuntu-2404-lts-amd64 --image-project=ubuntu-os-cloud \
               --subnet="$SUBNET" --shielded-secure-boot \
               --labels=purpose=lima-engine \
@@ -178,7 +180,7 @@ jobs:
     name: Compile on the VM
     needs: [plan, launch]
     runs-on: [self-hosted, "lima-engine-${{ github.run_id }}-${{ github.run_attempt }}"]
-    timeout-minutes: 450
+    timeout-minutes: 120
     permissions: {}
     env:
       KEYS: ${{ needs.plan.outputs.keys }}
@@ -190,10 +192,20 @@ jobs:
           git fetch -q --depth 1 origin "$COMMIT"
           git checkout -q FETCH_HEAD
           [[ "$(git rev-parse HEAD)" == "$COMMIT" ]]
-      - name: Toolchains (pinned by the Firefox commit)
+      - name: Toolchains (Rust as Zen pins it; the rest pinned by the Firefox commit)
         working-directory: src
-        run: ./mach --no-interactive bootstrap --application-choice browser
-      - name: Build each engine in turn (release first, then the twin; sccache shares the work)
+        run: |
+          curl -fsS https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "$RUST_VERSION"
+          . "$HOME/.cargo/env"
+          rustup target add aarch64-apple-darwin
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          ./mach --no-interactive bootstrap --application-choice browser
+          # cctools (ld64) and the DMG tools for the cross build; the mozconfig
+          # looks for them in ~/mac-cross. The macOS SDK comes through --enable-bootstrap.
+          mkdir -p ~/mac-cross && cd ~/mac-cross
+          "$GITHUB_WORKSPACE/src/mach" artifact toolchain --from-build linux64-cctools-port linux64-libdmg linux64-hfsplus
+          ls ~/mac-cross/cctools/bin/aarch64-apple-darwin-ld
+      - name: Build each engine in turn (release first, then the twin, each in its own objdir)
         working-directory: src
         run: |
           out="$RUNNER_TEMP/engine"
@@ -202,16 +214,21 @@ jobs:
           for key in $KEYS; do
             webdriver=false
             [[ "$key" == *-webdriver ]] && webdriver=true
-            # The fork carries the mozconfig: cross toolchains, thin LTO, the
-            # stored PGO profile, MOZ_REQUIRE_SIGNING, and --disable-webdriver
-            # unless LIMA_WEBDRIVER is set. No API keys: none are compiled in.
+            # The fork carries the mozconfig: cross toolchains, thin LTO and
+            # --disable-webdriver unless LIMA_WEBDRIVER is set. No API keys:
+            # none are compiled in. Phase 1: ./mach build took 8.5 minutes,
+            # 21 GB of disk and 21 GB of memory at most.
             export MOZCONFIG="$PWD/browser/config/mozconfigs/lima/macosx-aarch64-cross"
+            export MOZ_OBJDIR="$PWD/obj-$key"
             if [[ "$webdriver" == true ]]; then export LIMA_WEBDRIVER=1; else unset LIMA_WEBDRIVER; fi
             ./mach build
             ./mach package
             mkdir -p "$out/$key"
-            app="$(find obj-*/dist/Lima -maxdepth 1 -name 'Lima.app' -print -quit)"
-            tar -C "$(dirname "$app")" -cJf "$out/$key/Lima-engine.tar.xz" Lima.app
+            # The bundle is named by the branding (Nightly.app with Firefox's
+            # unofficial branding); the archive always holds Lima.app.
+            app="$(find "$MOZ_OBJDIR/dist/lima" -maxdepth 1 -name '*.app' -print -quit)"
+            [[ -n "$app" ]]
+            tar -C "$(dirname "$app")" --transform "s,^$(basename "$app"),Lima.app," -cJf "$out/$key/Lima-engine.tar.xz" "$(basename "$app")"
             sha="$(sha256sum "$out/$key/Lima-engine.tar.xz" | cut -d' ' -f1)"
             python3 - "$out/$key/engine.json" "$SOURCE_REPO" "$COMMIT" "$version" "$webdriver" "$sha" "$tag" <<'PY'
           import json, sys

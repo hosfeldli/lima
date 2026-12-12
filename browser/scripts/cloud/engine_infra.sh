@@ -170,6 +170,18 @@ else
     || echo "warning: the quota request didn't go through; ask in the console (IAM & Admin → Quotas)" >&2
 fi
 
+step "Quota request: C4 vCPUs in $REGION 64 (the default, 24, can't hold a c4-highcpu-32)"
+if g beta quotas preferences describe lima-engine-c4-us-east1 >/dev/null 2>&1; then
+  echo "    already requested"
+else
+  g beta quotas preferences create --preference-id=lima-engine-c4-us-east1 \
+    --service=compute.googleapis.com --quota-id=CPUS-PER-VM-FAMILY-per-project-region \
+    --dimensions=region=$REGION,vm_family=C4 --preferred-value=64 \
+    --justification="Single-use 32-vCPU C4 build VMs for Lima's browser engine" \
+    --email="$(gcloud config get-value account 2>/dev/null)" \
+    || echo "warning: the C4 quota request didn't go through; ask in the console" >&2
+fi
+
 step "Done"
 echo "    bucket   gs://$BUCKET"
 echo "    accounts $(sa lima-engine-writer), $(sa lima-engine-reader), $(sa lima-engine-launcher)"

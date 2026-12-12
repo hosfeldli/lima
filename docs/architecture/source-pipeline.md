@@ -35,20 +35,27 @@ correctness: cost first, then security.
   rollout. B: commits rewritten outside protected paths, all gates pass, beta
   feed first, everyone after 48 hours. C: a protected path, more than 50
   rewritten lines, or a gate still failing: waits for your approval.
-- **Cost.** About $10–20 a month, nothing when idle (estimates until Phase 1
-  measures a real compile):
+- **Cost.** About $2–3 a month, nothing when idle. Measured in Phase 1
+  (2026-12-11) with `browser/scripts/cloud/phase1_startup.sh`: a cold
+  build of `lima/release` took 13 minutes on a Spot `c4-highcpu-32`, of
+  which `./mach build` (thin cross-LTO, ld64) was 8.5 minutes. It peaked at
+  21 GB of disk and 21 GB of the 62 GB of memory. The app is 326 MB, or
+  94 MB as tar.xz. Spot C4 in us-east1 is $0.815 an hour ($0.02074 per vCPU,
+  $0.00236 per GB), on demand $1.36; the 100 GB disk adds about $0.01 an
+  hour. A build costs about $0.20, and $0.30 with its WebDriver twin.
 
   | Item | Per month |
   | --- | --- |
-  | Release engines (release candidate, release, about one point release), each with its WebDriver twin on the same VM | ~3 × $2.50 |
-  | Beta engines: one weekly build, plus one for any beta rebase that rewrote a Lima commit | ~5 × $2 |
-  | On-demand fallback when Spot has no capacity (about twice the price) | rare |
-  | Bucket (the last few engines, about 150 MB each), network, VPC, workload identity | < $0.10 |
+  | Release engines (release candidate, release, about one point release), each with its WebDriver twin | ~3 × $0.30 |
+  | Beta engines: one weekly build, plus one for any beta rebase that rewrote a Lima commit | ~5 × $0.30 |
+  | On-demand fallback when Spot has no capacity | ~$0.35 a build, rare |
+  | Bucket (the last few engines, about 100 MB each), network, VPC, workload identity | < $0.10 |
   | Coding agent (rung 4) | off |
 
-  A Spot `c4-highcpu-32` in us-east1 costs about $0.50 an hour, and a cold
-  build is expected to take 2–3 hours. A $40/month budget on `lima-build-prod`
-  emails at 50, 90 and 100%.
+  Not yet measured: PGO (a profile run on a Mac, then a profile-use build)
+  and a warm cache. Neither looks worth the complexity at these prices. A
+  $40/month budget on `lima-build-prod` emails at 50, 90 and 100%. The
+  quota allows 64 C4 vCPUs in us-east1 (raised from 24; free).
 
 ## What stays out of the engine
 
@@ -179,6 +186,8 @@ Owner steps still to do:
 1. Fork and import the kept patches, one commit each. Done when `./mach build`
    succeeds on Linux.
 2. One hand-run Spot build; measure time, disk and memory, then fix the cost.
+   Done 2026-12-11 (see Cost); the engine still uses Firefox's unofficial
+   branding (`Nightly.app`) until Lima's lands in `browser/branding/lima`.
 3. Automate `engine.yml`, the watch and the bucket.
 4. Source mode in `release.yml`; a test-signed build notarizes.
 5. Parity gates from `source-migration.md`, then switch and retire the repack.
