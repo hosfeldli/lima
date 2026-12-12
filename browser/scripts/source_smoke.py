@@ -442,6 +442,12 @@ const compiled = COMPILED;
       || { aboutText, firefoxUpdates, prefsDoc: !!prefsDoc },
     settingsRedirect: settingsRedirect || "about:preferences didn't open Lima's Settings",
     branding: Services.appinfo.name === "Lima" && Services.appinfo.vendor === "Lima",
+    // lima.cfg drops Gecko's startup caches once per Lima build in source
+    // builds only; a repack never records it (its autoconfig runs before the
+    // profile's prefs, so the check would fire, and clear the caches, every launch).
+    startupCacheOnce: compiled
+      ? Services.prefs.getStringPref("lima.startup.cacheBuild", "") === Services.prefs.getStringPref("lima.buildID", "-")
+      : !Services.prefs.prefHasUserValue("lima.startup.cacheBuild"),
     profileIdentity: !compiled || (AppConstants.MOZ_APP_NAME === "lima" && AppConstants.MOZ_MACBUNDLE_ID === "dev.lima.browser"),
     noZenServices: !Services.prefs.getStringPref("zen.share.base-url", "") && !/zen-browser\\.app/.test(Services.prefs.getStringPref("zen.injections.match-urls", "")),
     brandStrings: (await new Localization(["branding/brand.ftl", "browser/aboutDialog.ftl"]).formatValue("update-noUpdatesFound")) === "Lima is up to date",
