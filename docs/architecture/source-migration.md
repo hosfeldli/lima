@@ -91,10 +91,12 @@ the current signed release pass the parity gates below.
 - `CodeTrust` trusts `Contents/MacOS/lima` as the engine when the bundle has
   no `MacOS/zen`. `lima_codesign.py` gives the engine entitlements to whichever
   binary came from the compiled bundle.
-- The compiled `Services.appinfo.version` is Gecko's (`160.0.1`) rather than
-  the repack's `5.0.1`. Opening a source-built profile with the repack again
-  therefore triggers Gecko's downgrade warning. Test rollback with a profile
-  copy.
+- `Services.appinfo.version` is Gecko's in both builds (the repack's
+  `application.ini` writes Zen's Gecko version), and Gecko compares only major
+  versions, so a profile moves repack → source → repack on the same Firefox
+  major without the downgrade warning. Repacks before this change wrote
+  Lima's `6.x` and are blocked once a profile has run 162.0. Lima's own
+  version is `CFBundleShortVersionString` and `lima.version` (`lima.cfg`).
 - Only en-US is packaged. Zen's other locales need its l10n download step
   (`scripts/download-language-packs.sh`), which is not wired in yet.
 - The manual GitHub Actions source workflow builds one architecture per run

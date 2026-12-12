@@ -384,7 +384,8 @@ export async function gather(browser) {
 
 // MARK: Exports
 
-const version = () => { try { return Services.appinfo.version; } catch { return ""; } };
+// Lima's version (lima.cfg), not Gecko's.
+const version = () => Services.prefs.getStringPref("lima.version", "");
 
 function base64(bytes) {
   return ChromeUtils.base64URLEncode(bytes, { pad: true }).replace(/-/g, "+").replace(/_/g, "/");

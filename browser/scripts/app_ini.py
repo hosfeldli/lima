@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Write Lima's identity into a compiled engine's application.ini.
 
-Gecko reads the app's version, build ID and profile folder from
-Contents/Resources/application.ini. A source-built engine carries Gecko's
-version there (162.0), which would trip Firefox's downgrade protection
-against profiles Lima 6.x already wrote, so assembly writes Lima's values,
-as the repack's own application.ini does. The [Gecko] section (the platform
-version add-ons check against) is left alone, which keeps the engine
-reusable across Lima releases.
+The engine reports what it was compiled with (Services.appinfo): Gecko's
+version (162.0, then 163.0...) and the engine's build ID, which is also the
+compatibility version profiles record, and Lima's name, remoting name and
+profile folder ("Lima Browser") from lima-gecko's configuration. This file
+keeps Contents/Resources/application.ini saying the same, for tools that read
+it. Lima's own version is in Info.plist and lima.cfg (lima.version). The
+[Gecko] section is left alone.
 
-  app_ini.py <Lima.app> --version V --build-id ID --source-stamp SHA
+  app_ini.py <Lima.app>
 """
 import argparse
 import json
@@ -55,26 +55,17 @@ def rewrite(text, values):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("app")
-    parser.add_argument("--version", required=True)
-    parser.add_argument("--build-id", required=True)
-    parser.add_argument("--source-stamp", required=True)
     args = parser.parse_args()
     lima = json.loads((ROOT / "browser/lima.lock.json").read_text())["lima"]
-    if not re.fullmatch(r"\d{14}", args.build_id):
-        parser.error("--build-id must be YYYYMMDDhhmmss")
     values = {
         "Vendor": lima["displayName"],
         "Name": lima["displayName"],
         "RemotingName": lima["remotingName"],
-        "Version": args.version,
-        "BuildID": args.build_id,
         "Profile": lima["profileName"],
-        "SourceRepository": "https://github.com/hosfeldli/lima",
-        "SourceStamp": args.source_stamp,
     }
     ini = Path(args.app) / "Contents/Resources/application.ini"
     ini.write_text(rewrite(ini.read_text(), values))
-    print(f"    application.ini: Lima {args.version}, profile {lima['profileName']}")
+    print(f"    application.ini: profile {lima['profileName']}")
 
 
 if __name__ == "__main__":

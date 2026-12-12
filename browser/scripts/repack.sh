@@ -181,7 +181,7 @@ R="$C/Resources"
 step "Applying Lima overlay"
 mkdir -p "$R/defaults/pref" "$R/distribution"
 if [[ -z "$SOURCE_APP" ]]; then
-sed -e "s/@LIMA_VERSION@/$APP_VERSION/" -e "s/@BUILD_ID@/$BUILD_ID/" \
+sed -e "s/@BUILD_ID@/$BUILD_ID/" \
     -e "s/@SOURCE_STAMP@/$SOURCE_STAMP/" -e "s/@GECKO_VERSION@/$GECKO_VERSION/g" \
     "$BROWSER/overlay/application.ini" > "$R/browser/application.ini"
 cp "$BROWSER/overlay/defaults/pref/lima-autoconfig.js" "$R/defaults/pref/"
@@ -190,11 +190,11 @@ if [[ "$RELEASE" == 1 ]]; then
   cat "$BROWSER/source/hardened.js" >> "$R/lima.cfg"
 fi
 else
-  # The engine is the same for every Lima release: its application.ini gets
-  # Lima's version, build ID and profile folder, leaving Gecko's platform
-  # version alone, and its compiled bootstrap reads lima.cfg from here
+  # The engine is the same for every Lima release and reports Gecko's
+  # version and its own build ID (compiled in); Lima's version goes in
+  # Info.plist and lima.cfg. Its compiled bootstrap reads lima.cfg from here
   # (there is no autoconfig, so a profile can't point it elsewhere).
-  python3 "$BROWSER/scripts/app_ini.py" "$APP" --version "$APP_VERSION" --build-id "$BUILD_ID" --source-stamp "$SOURCE_STAMP"
+  python3 "$BROWSER/scripts/app_ini.py" "$APP"
   cp "$BROWSER/overlay/lima.cfg" "$R/lima.cfg"
   if [[ "$RELEASE" == 1 ]]; then
     cat "$BROWSER/source/hardened.js" >> "$R/lima.cfg"
@@ -202,6 +202,10 @@ else
   rm -f "$R/defaults/pref/lima-autoconfig.js"
   cp "$LIMA_SOURCE_MANIFEST" "$R/lima-source.json"
 fi
+# Lima's version and build for chrome code; lima.cfg drops Gecko's startup
+# caches when the build changes.
+sed -i '' -e "s/@LIMA_VERSION@/$APP_VERSION/" -e "s/@LIMA_BUILD_ID@/$BUILD_ID/" "$R/lima.cfg"
+grep -q '@LIMA_' "$R/lima.cfg" && fail "lima.cfg still has an assembly placeholder"
 if [[ -n "${LIMA_SAFEBROWSING_KEY:-}" ]]; then
   # Lima's Safe Browsing key (restricted to the Safe Browsing API) goes into
   # the packaged prefs here, so the engine is compiled with no keys at all.
