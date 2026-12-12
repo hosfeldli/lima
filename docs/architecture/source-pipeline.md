@@ -72,7 +72,7 @@ the overlay; the wrapper check catches a renamed or removed target.
 | Zen patch trim (keep or drop, with reasons) | `browser/scripts/engine/zen_trim.py` → `browser/source/zen-trim.json` |
 | Engine pin | `engine` block in `browser/lima.lock.json` (the `zen` block stays until the repack retires) |
 | Source mode | `LIMA_SOURCE_APP` + `LIMA_SOURCE_MANIFEST` in `repack.sh`; `verify_source_bundle.py` |
-| Version identity | `repack.sh` writes Lima's version, build ID and `Profile=Lima Browser` into the engine's `application.ini` |
+| Version identity | Gecko's version (162.0, then 163.0…) is the app and compatibility version in both builds (the repack's `application.ini` says the same), so a profile moves between them on one Firefox major without the downgrade prompt; Lima's version is `CFBundleShortVersionString` and `lima.version` in `lima.cfg`, which the About page, updater, reports and symbolication use. `lima.cfg` drops Gecko's startup caches when `lima.buildID` changes, because a reused engine keeps its build ID. `Profile=Lima Browser` is compiled in |
 | Cloud resources | `browser/scripts/cloud/engine_infra.sh` (idempotent; project `lima-build-prod`) |
 | Gates | `browser/scripts/engine/`: `wrapper_check.py`, `patch_budget.py`, `tier.py`, `safebrowsing_check.py`, `intent_check.py` |
 | Protected paths | `browser/source/protected-paths.txt` |

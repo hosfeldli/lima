@@ -21,6 +21,7 @@ compatibility checks see Firefox. Runs on a Mac (the icons).
 
   fork_lima.py <gecko-git-dir>     apply to a checked-out lima-gecko tree
 """
+import hashlib
 from pathlib import Path
 import re
 import shutil
@@ -43,7 +44,7 @@ WINDOWS_ONLY = ("msix", "stubinstaller", "branding.nsi", "wizHeader.bmp", "wizHe
                 "firefox.VisualElementsManifest.xml", "private_browsing.VisualElementsManifest.xml",
                 "PrivateBrowsing_150.png", "PrivateBrowsing_70.png", "VisualElements_150.png", "VisualElements_70.png")
 # The paths this step reads or writes, beyond what the import checked out.
-PATHS = ["browser/branding/unofficial/", "browser/moz.build", "browser/components/BrowserGlue.sys.mjs",
+PATHS = ["browser/branding/unofficial/", "browser/moz.build", "browser/moz.configure", "browser/components/BrowserGlue.sys.mjs",
          "browser/components/migration/MigrationUtils.sys.mjs", "browser/app/profile/firefox.js",
          "browser/app/profile/zen.js", "toolkit/moz.configure", "build/moz.build",
          "docshell/base/nsAboutRedirector.cpp", "zen/", "browser/locales/en-US/browser/",
@@ -53,6 +54,8 @@ PATHS = ["browser/branding/unofficial/", "browser/moz.build", "browser/component
 # (path in the fork, [(old, new)]): each anchor must exist once, so a Zen
 # bump that moves one fails here instead of shipping Zen's value.
 IDENTITY_EDITS = [
+    # A project flag that only takes implied values: Firefox implies Mozilla.
+    ("browser/moz.configure", [('imply_option("MOZ_APP_VENDOR", "Mozilla")', 'imply_option("MOZ_APP_VENDOR", "Lima")')]),
     ("toolkit/moz.configure", [
         ('    default="zen",\n', '    default="Lima Browser",\n'),
         ('    default="app.zen-browser",', '    default="dev.lima",'),
@@ -251,8 +254,33 @@ def icns(target):
         run(["iconutil", "-c", "icns", str(iconset), "-o", str(target)])
 
 
-def assets_car(target):
-    """Lima.icon compiled for macOS 26, named AppIcon as Firefox's Info.plist expects."""
+def icon_hash():
+    """SHA-256 of Lima.icon's files (names and contents), the input to Assets.car."""
+    digest = hashlib.sha256()
+    for path in sorted(p for p in ICON_COMPOSER.rglob("*") if p.is_file()):
+        digest.update(path.relative_to(ICON_COMPOSER).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
+    return digest.hexdigest()
+
+
+def published(gecko, relative):
+    """A file's bytes on the fork's published lima/release, or None."""
+    result = subprocess.run(["git", "cat-file", "blob", f"origin/lima/release:{relative}"], cwd=gecko, capture_output=True)
+    return result.stdout if result.returncode == 0 else None
+
+
+def assets_car(gecko, target):
+    """Lima.icon compiled for macOS 26, named AppIcon as Firefox's Info.plist
+    expects. actool's output isn't byte-stable, so the published Assets.car is
+    kept while Lima.icon's hash (Assets.car.sha256 beside it) is unchanged."""
+    relative = target.relative_to(gecko).as_posix()
+    source = icon_hash()
+    stamp = target.with_name("Assets.car.sha256")
+    previous = published(gecko, relative)
+    if previous and (published(gecko, relative + ".sha256") or b"").decode().strip() == source:
+        target.write_bytes(previous)
+        stamp.write_text(source + "\n")
+        return
+    stamp.write_text(source + "\n")
     with tempfile.TemporaryDirectory() as temp:
         icon = Path(temp) / "AppIcon.icon"
         shutil.copytree(ICON_COMPOSER, icon)
@@ -303,7 +331,7 @@ def branding(gecko):
         (content / name).write_text(WORDMARK)
     for name in ("firefox.icns", "document.icns", "disk.icns"):
         icns(target / name)
-    assets_car(target / "Assets.car")
+    assets_car(gecko, target / "Assets.car")
 
 
 def identity(gecko):

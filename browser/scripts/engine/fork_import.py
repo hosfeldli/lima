@@ -69,8 +69,6 @@ ac_add_options --with-app-name=lima
 ac_add_options --with-app-basename=Lima
 export MOZ_APP_BASENAME=Lima
 export MOZ_APP_REMOTINGNAME=lima
-# browser/moz.configure implies Mozilla; the environment wins over imply_option.
-export MOZ_APP_VENDOR=Lima
 ac_add_options --with-branding=browser/branding/lima
 ac_add_options --with-l10n-base="${topsrcdir}/browser/locales"
 ac_add_options --with-distribution-id=dev.lima
