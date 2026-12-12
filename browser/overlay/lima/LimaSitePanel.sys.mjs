@@ -18,8 +18,8 @@
  *   Privacy: tracking protection, uBlock Origin's count (its own switch, in
  *   its own popup), search-page cleanup, fewer protections (site health),
  *   Forget when closed, Remember what you read;
- *   the container line (LimaContainerRules), Zen's Boosts;
- *   Translate, Pop Out Part, Watch Part, Restyle;
+ *   the container line (LimaContainerRules);
+ *   Translate, Pop Out Part, Watch Part;
  *   Clear Site Data (Undo puts its cookies back), Reset Site Settings,
  *   Reset Fingerprint Noise, All Site Settings…;
  *   Check Connection (H3) and Report a Problem….
@@ -59,7 +59,6 @@ ChromeUtils.defineESModuleGetters(lazy, {
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   SitePermissions: "resource:///modules/SitePermissions.sys.mjs",
   changeLabel: "resource://lima/ui/site-health.sys.mjs",
-  gZenBoostsManager: "resource:///modules/zen/boosts/ZenBoostsManager.sys.mjs",
   recallFeatures: "resource://lima/LimaRecall.sys.mjs",
   showToast: "resource://lima/LimaToast.sys.mjs",
   webrtcUI: "resource:///modules/webrtcUI.sys.mjs",
@@ -644,45 +643,6 @@ function privacySection(win) {
   return node;
 }
 
-// MARK: Boosts (Zen)
-
-function boostsSection(win) {
-  const doc = win.document;
-  const browser = win.gBrowser.selectedBrowser;
-  const node = section(doc, "lima-site-boosts", "Boosts");
-  node.hidden = true;
-  const host = hostOf(browser);
-  if (!host) return node;
-  try {
-    const manager = lazy.gZenBoostsManager;
-    if (!manager.canBoostSite(uriOf(browser))) return node;
-    const boosts = (manager.loadBoostsFromStore(host) ?? []).filter(boost => boost.boostEntry?.boostData?.changeWasMade);
-    if (!boosts.length) return node;
-    const active = manager.getActiveBoostId(host);
-    for (const boost of boosts) {
-      const data = boost.boostEntry.boostData;
-      const item = row(doc, { icon: "highlighter", label: data.boostName || "Boost", detail: boost.id === active ? "On" : "Off", extra: { class: "lima-sp-row lima-site-boost", "data-boost": boost.id } });
-      const edit = el(doc, "button", { type: "button", class: "lima-sp-link", title: `Edit ${data.boostName || "this boost"}`, onclick: () => {
-        closePanel(win);
-        manager.openBoostWindow(win, manager.loadBoostFromStore(host, boost.id), uriOf(browser));
-      } }, "Edit");
-      item.append(edit, toggle(doc, { label: `${data.boostName || "Boost"} on ${host}`, pressed: boost.id === active, onToggle: () => {
-        manager.toggleBoostActiveForDomain(host, boost.id);
-        const now = manager.getActiveBoostId(host);
-        for (const other of node.querySelectorAll(".lima-site-boost")) {
-          const isOn = other.dataset.boost === now;
-          other.querySelector(".lima-sp-row-detail").textContent = isOn ? "On" : "Off";
-          const control = other.querySelector("moz-toggle");
-          if (control && control.pressed !== isOn) control.pressed = isOn;
-        }
-      } }));
-      node.append(item);
-    }
-    node.hidden = false;
-  } catch (error) { log(`boosts: ${error}`); }
-  return node;
-}
-
 // MARK: Tools and site data
 
 function toolsRow(win) {
@@ -696,19 +656,12 @@ function toolsRow(win) {
     if (result?.notice) lazy.showToast(win, { title: result.notice, undo: result.undo });
   }), { hidden: true });
   paintTranslate(win, translate).catch(report("translate"));
-  let canBoost = false;
-  try { canBoost = web && lazy.gZenBoostsManager.canBoostSite(uriOf(browser)); } catch {}
   const pills = [
     translate,
     web && !privately ? pill(doc, "lima-site-popout", "Pop Out Part…", thenClose(win, "Couldn't pop out", () => lazy.LimaPageParts.popOut(win)),
       { title: "Choose part of the page; it stays live in a small window on top" }) : null,
     web && !privately ? pill(doc, "lima-site-watch", "Watch Part…", thenClose(win, "Couldn't watch", () => lazy.LimaPageWatch.watchFromPage(win)),
       { title: "Choose part of the page; Lima tells you when it changes" }) : null,
-    canBoost ? pill(doc, "lima-site-boost", "Restyle…", () => {
-      closePanel(win);
-      const manager = lazy.gZenBoostsManager;
-      manager.openBoostWindow(win, manager.createNewBoost(hostOf(browser)), uriOf(browser));
-    }, { title: "Change this site's colours, fonts and size (Zen Boosts)" }) : null,
   ].filter(Boolean);
   const node = el(doc, "div", { id: "lima-site-tools", class: "lima-sp-pills", role: "group", "aria-label": "Page tools" }, ...pills);
   return node;
@@ -856,7 +809,7 @@ function paint(win, panel) {
   const container = section(doc, "lima-site-container", null);
   container.classList.add("lima-site-container");
   container.hidden = true;
-  scroller.append(permissionsSection(win), privacySection(win), container, boostsSection(win));
+  scroller.append(permissionsSection(win), privacySection(win), container);
   if (web) scroller.append(section(doc, "lima-site-tools-section", "This page", toolsRow(win)));
   scroller.append(section(doc, "lima-site-data-section", "Site data and settings", dataRow(win)), checkCard(doc, facts.host));
   parts.push(scroller, footer(win));
