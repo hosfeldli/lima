@@ -42,7 +42,8 @@ class ZenTrimTests(unittest.TestCase):
 
     def test_identity_and_profile_patches_stay(self):
         for path in ("toolkit/xre/nsXREDirProvider-cpp.patch", "toolkit/modules/AppConstants-sys-mjs.patch",
-                     "toolkit/mozapps/extensions/AddonManager-sys-mjs.patch", "widget/ScrollbarDrawingWin11-cpp.patch"):
+                     "toolkit/mozapps/extensions/AddonManager-sys-mjs.patch", "dom/ipc/BrowserParent-cpp.patch",
+                     "layout/style/nsStyleSheetService-h.patch"):
             self.assertEqual(zen_trim.decide(path)[0], "keep", path)
 
     def test_other_platforms_and_lint_drop(self):
@@ -53,22 +54,21 @@ class ZenTrimTests(unittest.TestCase):
     def test_build_counts_lines_and_rejects_an_undecided_patch(self):
         with tempfile.TemporaryDirectory() as folder:
             zen = Path(folder)
-            write(zen / "src/layout/style/Foo-cpp.patch", PATCH.format("layout/style/Foo.cpp"))
+            write(zen / "src/toolkit/xre/Foo-cpp.patch", PATCH.format("toolkit/xre/Foo.cpp"))
             write(zen / "src/widget/gtk/Bar-cpp.patch", PATCH.format("widget/gtk/Bar.cpp"))
             manifest = zen_trim.build(zen)
-            self.assertEqual(manifest["summary"], {"patches": 2, "kept": 1, "dropped": 1, "keptChangedLines": 3, "groups": {"boosts": 1}})
+            self.assertEqual(manifest["summary"], {"patches": 2, "kept": 1, "dropped": 1, "keptChangedLines": 3, "groups": {"identity": 1}})
             self.assertEqual(manifest["patches"][0]["kind"], "c++")
             write(zen / "src/newdir/Unknown-cpp.patch", PATCH.format("newdir/Unknown.cpp"))
             with self.assertRaisesRegex(ValueError, "newdir/Unknown-cpp.patch"):
                 zen_trim.build(zen)
 
-    def test_boosts_group_is_one_block_last_among_kept(self):
+    def test_boosts_is_dropped_entirely(self):
         manifest = json.loads((ROOT / "browser/source/zen-trim.json").read_text())
-        kept = [entry for entry in manifest["patches"] if entry["decision"] == "keep"]
-        positions = [index for index, entry in enumerate(kept) if entry["group"] == "boosts"]
-        self.assertTrue(positions)
-        self.assertEqual(positions, list(range(len(kept) - len(positions), len(kept))))
-        self.assertTrue(all("Boosts" in kept[index]["reason"] for index in positions))
+        for path in ("widget/ScrollbarDrawingWin11-cpp.patch", "layout/style/StyleColor-cpp.patch",
+                     "servo/ports/geckolib/cbindgen-toml.patch", "docshell/base/BrowsingContext-h.patch"):
+            self.assertEqual(zen_trim.decide(path)[0], "drop", path)
+        self.assertNotIn("boosts", [group["name"] for group in manifest["groups"]])
         self.assertTrue(all(entry["group"] == "dropped" for entry in manifest["patches"] if entry["decision"] == "drop"))
 
     def test_groups_are_listed_in_apply_order_with_counts(self):
@@ -79,7 +79,6 @@ class ZenTrimTests(unittest.TestCase):
             if entry["group"] not in order:
                 order.append(entry["group"])
         self.assertEqual([group["name"] for group in manifest["groups"]], order)
-        self.assertEqual(order[-1], "boosts")
         for group in manifest["groups"]:
             self.assertEqual(group["patches"], sum(1 for entry in kept if entry["group"] == group["name"]))
             self.assertEqual(manifest["summary"]["groups"][group["name"]], group["patches"])
