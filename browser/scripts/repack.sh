@@ -18,7 +18,8 @@
 #   LIMA_SOURCE_APP         source mode: a compiled engine (Lima.app from
 #                           engine.yml) instead of Zen's DMG
 #   LIMA_SOURCE_MANIFEST    its engine.json, checked against the lock's engine block
-#   LIMA_SOURCE_ARCHIVE     optional: the archive it came from, checked by SHA-256
+#   LIMA_SOURCE_ARCHIVE     source mode, required: the archive it came from, checked
+#                           by SHA-256 against the manifest
 #   LIMA_SAFEBROWSING_KEY   Lima's Safe Browsing API key, added to lima.cfg (never
 #                           printed); release builds without any key fail
 set -euo pipefail
@@ -143,7 +144,7 @@ ENTITLEMENTS="$OUT/zen-entitlements.json"
 if [[ -n "$SOURCE_APP" ]]; then
   step "Verifying the compiled Gecko input"
   python3 "$BROWSER/scripts/verify_source_bundle.py" "$SOURCE_APP" "${LIMA_SOURCE_MANIFEST:?}" "$RELEASE" \
-    ${LIMA_SOURCE_ARCHIVE:+--archive "$LIMA_SOURCE_ARCHIVE"}
+    --archive "${LIMA_SOURCE_ARCHIVE:?source mode needs LIMA_SOURCE_ARCHIVE (the engine archive, checked by SHA-256)}"
   python3 "$BROWSER/scripts/lima_codesign.py" capture "$SOURCE_APP" "$ENTITLEMENTS"
   rm -rf "$APP"
   ditto "$SOURCE_APP" "$APP"

@@ -180,7 +180,7 @@ gh workflow run release.yml -f tag=vX.Y.Z -f publish=true -f critical=false
        → signed feed → verify (release.sh sign) → remove keys → upload with digest
   └─ launch   (no environment, no keys)
        check digest → open the signed app → install it over the previous release
-  └─ stage    (environment: release; no signing keys, doesn't run the app)
+  └─ stage    (environment: release-stage, as lima-stage; no signing keys, doesn't run the app)
        check both digests → private archive (GCS) → public versioned downloads (GCS) → GitHub draft
   └─ publish  (environment: release-publish, no reviewers, no signing keys)
        verify staged feed + public download → upload latest.json(.sig)
@@ -404,8 +404,9 @@ runs the smoke test in CI and installs the signed build over the current public 
 | DNS (Wix) | `lima` A `216.239.32.21`, `.34.21`, `.36.21`, `.38.21`. Optional AAAA `2001:4860:4802:32::15`, `:34::15`, `:36::15`, `:38::15`. These are fixed Cloud Run domain-mapping addresses, so no load balancer is involved |
 | Update feed and downloads | `gs://lima-updates-940267100054` (public read, CORS for the site): `stable/latest.json(.sig)`, `stable/Lima.dmg`, `stable/X.Y.Z/` |
 | Private archive | `gs://lima-release-archive-940267100054/releases/vX.Y.Z/` |
-| CI identity | Pool `github`, provider `lima`. It only accepts `hosfeldli/lima` workflows dispatched from `main` in environment `release` or `release-publish` |
+| CI identity | Pool `github`, provider `lima`. It only accepts `hosfeldli/lima` workflows dispatched from `main` in environment `release`, `release-stage` or `release-publish` |
 | `lima-release` SA | Usable only from the `release` environment. Reads `lima-signing-p12`, `lima-signing-p12-password`, `lima-update-ed25519-key`; creates (never overwrites) objects in both buckets |
+| `lima-stage` SA | Usable only from the `release-stage` environment (the `stage` job). Creates (never overwrites) objects in both buckets and reads the archive back; no Secret Manager access, so staging never holds the signing keys. `lima-release` used to stage too: its bucket bindings for staging can be dropped once the first release has gone through on `lima-stage` (not done yet) |
 | `lima-publish` SA | Usable only from `release-publish`. `objectUser` on the updates bucket; no secrets |
 | Update key | Public key pinned in `browser/release.json`. Private key in Secret Manager and at `~/Library/Application Support/RayPlacement/Signing/lima-update-ed25519-key`; back it up offline |
 
