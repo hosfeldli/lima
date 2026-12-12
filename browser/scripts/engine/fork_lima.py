@@ -86,11 +86,13 @@ IDENTITY_EDITS = [
         ('"Export Zen Mods"', '"Export Lima Mods"'),
         ('fp.defaultString = "zen-mods-export";', 'fp.defaultString = "lima-mods-export";'),
     ]),
-    # Zen's share server would receive Lima users' tabs; Lima has none.
+    # Zen's share server would receive Lima users' tabs; Lima has none. Zen's
+    # mods page injection matches a reserved address that never resolves, as the repack does: an
+    # empty pattern crashes every process at startup (found in Phase 4).
     ("browser/app/profile/zen.js", [
         ('pref("zen.share.base-url", "https://share.zen-browser.app");', 'pref("zen.share.base-url", "");'),
         ('pref("zen.injections.match-urls", "https://zen-browser.app/*", locked);',
-         'pref("zen.injections.match-urls", "", locked);'),
+         'pref("zen.injections.match-urls", "https://zen-injections.invalid/*", locked);'),
     ]),
 ]
 
