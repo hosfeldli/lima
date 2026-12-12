@@ -38,7 +38,7 @@
   "engine": {
     "comment": "The compiled engine for source builds (docs/architecture/source-pipeline.md): a lima-gecko commit on lima/release, which is a Firefox release tag plus Lima's commits. engine.yml stores it once at gs://<bucket>/<commit>/; release builds check its manifest against these fields. commit stays null until the fork exists; the zen block stays until the repack retires.",
     "repository": "hosfeldli/lima-gecko",
-    "commit": null,
+    "commit": "009290aacdde56fcf4f070032d484266cfefd7eb",
     "firefoxTag": "FIREFOX_162_0_RELEASE",
     "firefoxVersion": "162.0",
     "firefoxSourceSha512": "e4bc89859a07531fedfd84ce627656fc37fd3ad919d4344fd6770afcfb0303e9533a6ae986f4b8b8bc6954a0ce7a326a8638bee6fb2f8e026559ac967cea4e1d",
