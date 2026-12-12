@@ -118,16 +118,22 @@ Decisions made while building these:
 
 ## Trim result (Zen 1.26b)
 
-287 patch files: 254 kept, 33 dropped (lint configuration, Windows and Linux
-code, Gecko's updater and Zen's signing, `override_cert_checks_temp.patch`,
-`no_liquid_glass_icon.patch`). The kept patches import in feature groups
-(identity, build, testing, shortcuts, session store, tabs, address bar,
-Glance/split/compact, Spaces, gestures, media, places, settings, migration,
-macOS, other UI hooks), with Boosts last. Boosts' 53 patches form one
-contiguous block, so dropping it later is one range removal. Its colour
-pipeline changes a signature every compiled caller must follow. Lima's site
-panel uses it in two places: the Boosts section and the "Restyle…" button.
-Whether to keep it is an owner decision. The version patches
+287 patch files: 202 kept, 85 dropped. The dropped ones are lint
+configuration, Windows and Linux code, Gecko's updater and Zen's signing,
+`override_cert_checks_temp.patch`, `no_liquid_glass_icon.patch`, and Boosts.
+The kept patches import in feature groups (identity, build, testing,
+shortcuts, session store, tabs, address bar, Glance/split/compact, Spaces,
+gestures, media, places, settings, migration, macOS, other UI hooks).
+
+**Boosts is dropped** (owner, 2026-12-11). That takes 52 patches: its colour
+pipeline, every caller of its `ToColor`/`CalcColor(frame)` signatures, and its
+browsing-context and IPC fields. Two patches it had been grouped with stay:
+blocked shortcuts (`BrowserParent.cpp`) and Zen Mods' stylesheet refresh.
+`fork_import.py` leaves out Boosts' sources. `zen-fixups/0001-drop-boosts.patch`
+removes what pointed at them: build files, the startup hook and actor, Zen's
+site-data panel, the toolbar tint, the address-bar action, the Library
+section, sharing, PGO training and their tests. Lima's site panel lost its
+Boosts section and "Restyle…" button. The version patches
 (`ZEN_FIREFOX_VERSION` for add-on compatibility) and the profile-folder patch
 must stay: they are what lets the engine report Lima's version and keep the
 existing profile.
