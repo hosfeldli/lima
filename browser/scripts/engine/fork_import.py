@@ -16,11 +16,12 @@ commits on a Firefox release tag, so the fork builds with ./mach alone:
      to Zen's sources that a dropped feature needs, such as removing Boosts'
      references; each file's header lines before "diff --git" are its commit
      subject ("Subject: ...") and trailers ("Intent-Test: ...")
-  7. the build configuration (mozconfig derived from Zen's, the Firefox tag)
+  7. Lima's branding, identity and compiled bootstrap (fork_lima.py)
+  8. the build configuration (mozconfig derived from Zen's, the Firefox tag)
 
 Zen commits carry Zen-Patch: or Zen-Source:, Zen-Group: and Zen-Commit:
-trailers; Lima's fixups carry Intent-Test: (intent_check.py). Zen's own branding isn't imported: the engine
-uses Firefox's unofficial branding until Lima's lands in browser/branding/lima.
+trailers; Lima's commits carry Intent-Test: (intent_check.py). Zen's own branding isn't imported: the engine
+uses Lima's (browser/branding/lima, rendered by fork_lima.py on a Mac).
 
 Works on a sparse, blobless clone (no full Firefox checkout needed):
 
@@ -38,6 +39,8 @@ import re
 import shutil
 import subprocess
 import sys
+
+import fork_lima
 
 ROOT = Path(__file__).resolve().parents[3]
 MANIFEST = ROOT / "browser/source/zen-trim.json"
@@ -65,10 +68,10 @@ ac_add_options --enable-bootstrap=-sccache
 ac_add_options --with-app-name=lima
 ac_add_options --with-app-basename=Lima
 export MOZ_APP_BASENAME=Lima
-export MOZ_MACBUNDLE_NAME=Lima.app
-ac_add_options --with-branding=browser/branding/unofficial
+export MOZ_APP_REMOTINGNAME=lima
+ac_add_options --with-branding=browser/branding/lima
 ac_add_options --with-l10n-base="${topsrcdir}/browser/locales"
-ac_add_options --with-distribution-id=dev.lima.browser
+ac_add_options --with-distribution-id=dev.lima
 ac_add_options --enable-update-channel=release
 ac_add_options --disable-updater
 export MOZ_SOURCE_REPO=https://github.com/hosfeldli/lima-gecko
@@ -255,6 +258,12 @@ def main(argv):
             continue
         fork.commit(subject, trailers, zen=False)
 
+    if failed:
+        sys.exit("error: patches that didn't apply:\n  " + "\n  ".join(p for p, _ in failed))
+
+    print("==> Lima branding, identity and bootstrap")
+    fork_lima.apply(gecko, lambda subject, trailers, body: fork.commit(subject, trailers, body, zen=False))
+
     print("==> Build configuration")
     mozconfig = gecko / "browser/config/mozconfigs/lima/macosx-aarch64-cross"
     mozconfig.parent.mkdir(parents=True, exist_ok=True)
@@ -263,7 +272,7 @@ def main(argv):
     (gecko / "browser/lima/firefox-tag").write_text(tag + "\n")
     fork.commit("Lima: build configuration and Firefox tag",
                 [("Zen-Source", "configs/common/mozconfig"), ("Zen-Group", "build")],
-                "mozconfig derived from Zen's (no API keys, WebDriver only in the twin,\nFirefox's unofficial branding until Lima's), and browser/lima/firefox-tag.")
+                "mozconfig derived from Zen's (no API keys, WebDriver only in the twin,\nLima's branding), and browser/lima/firefox-tag.")
 
     print(f"{fork.count} commits on lima/release; {len(failed)} patches failed")
     if failed:
