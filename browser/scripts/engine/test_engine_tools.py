@@ -185,6 +185,67 @@ class TierTests(unittest.TestCase):
             self.assertEqual(tier.decide(report, self.patterns)["tier"], "C", change)
 
 
+class TierFailClosedTests(unittest.TestCase):
+    patterns = tier.load_patterns()
+    ok = {"rewritten": [], "gatesPassed": True}
+
+    def test_failed_comparison_is_tier_c(self):
+        self.assertEqual(tier.decide({**self.ok, "comparisonFailed": True}, self.patterns)["tier"], "C")
+
+    def test_failed_flag_discards_output_and_marks_the_comparison(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = subprocess.run([sys.executable, str(Path(tier.__file__)), "range-diff",
+                                  str(write(Path(tmp) / "r.txt", "")), "--failed"],
+                                 capture_output=True, text=True, check=True).stdout
+        self.assertTrue(json.loads(out)["comparisonFailed"])
+
+    def test_tag_commit_with_exactly_the_tag_file_is_not_a_rewrite(self):
+        tag = {"commit": "a" * 40, "subject": "Record Firefox tag FIREFOX_163_0_RELEASE",
+               "files": ["browser/lima/firefox-tag"], "intentTest": True}
+        self.assertEqual(tier.decide({**self.ok, "rewritten": [tag]}, self.patterns)["tier"], "A")
+
+    def test_tag_commit_touching_anything_else_is_tier_c(self):
+        tag = {"commit": "a" * 40, "subject": "Record Firefox tag FIREFOX_163_0_RELEASE", "intentTest": True}
+        for files in (["browser/lima/firefox-tag", "browser/base/content/browser.js"],
+                      ["browser/lima/other"], []):
+            report = {**self.ok, "rewritten": [{**tag, "files": files}]}
+            self.assertEqual(tier.decide(report, self.patterns)["tier"], "C" if files != [] else "B", files)
+
+    def test_other_commit_with_the_tag_file_stays_protected(self):
+        other = {"commit": "a" * 40, "subject": "Change things", "files": ["browser/lima/firefox-tag"], "intentTest": True}
+        self.assertEqual(tier.decide({**self.ok, "rewritten": [other]}, self.patterns)["tier"], "C")
+
+    def test_name_status_parsing_keeps_both_sides_of_renames_and_copies(self):
+        data = "M\0a b.txt\0R100\0ipc/glue/x.cpp\0browser/new.js\0C75\0browser/a.js\0remote/b.js\0A\0caf\u00e9 \u00fc.txt\0"
+        self.assertEqual(tier.parse_name_status(data),
+                         ["a b.txt", "ipc/glue/x.cpp", "browser/new.js", "browser/a.js", "remote/b.js", "caf\u00e9 \u00fc.txt"])
+        with self.assertRaises(ValueError):
+            tier.parse_name_status("R100\0only-one\0")
+
+    def test_rename_in_or_out_of_a_protected_path_is_tier_c(self):
+        for old, new in (("browser/base/a.js", "ipc/glue/a.js"), ("ipc/glue/a.js", "browser/base/a.js")):
+            files = tier.parse_name_status(f"R090\0{old}\0{new}\0")
+            report = {**self.ok, "rewritten": [{"commit": "f" * 40, "files": files, "intentTest": True}]}
+            self.assertEqual(tier.decide(report, self.patterns)["tier"], "C", (old, new))
+
+    def test_changed_files_in_a_real_repository(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            def run(*args):
+                subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=repo, check=True,
+                               capture_output=True)
+            run("init", "-q")
+            write(repo / "browser/base/caf\u00e9 one.js", "x\n" * 20)
+            run("add", "-A")
+            run("commit", "-qm", "one")
+            (repo / "ipc").mkdir()
+            run("mv", "browser/base/caf\u00e9 one.js", "ipc/caf\u00e9 two.js")
+            run("commit", "-qm", "two")
+            sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True).stdout.strip()
+            files = tier.changed_files(sha, repo)
+            self.assertEqual(sorted(files), ["browser/base/caf\u00e9 one.js", "ipc/caf\u00e9 two.js"])
+
+
 class PatchBudgetTests(unittest.TestCase):
     config = {"budget": 10, "ownedPaths": ["zen/", "browser/lima/"]}
 
@@ -384,26 +445,32 @@ class VerifySourceBundleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             app, manifest, archive = self.engine(folder, webdriver=True)
             with self.assertRaisesRegex(ValueError, "disable-webdriver"):
-                verify_source_bundle.verify(app, manifest, True, None, self.lock)
-            verify_source_bundle.verify(app, manifest, False, None, self.lock)  # the test twin
+                verify_source_bundle.verify(app, manifest, True, archive, self.lock)
+            verify_source_bundle.verify(app, manifest, False, archive, self.lock)  # the test twin
             other = {"engine": {**self.lock["engine"], "commit": "d" * 40}}
             with self.assertRaisesRegex(ValueError, "commit"):
-                verify_source_bundle.verify(app, manifest, False, None, other)
+                verify_source_bundle.verify(app, manifest, False, archive, other)
             with self.assertRaisesRegex(ValueError, "no engine commit"):
-                verify_source_bundle.verify(app, manifest, False, None, {"engine": {"commit": None}})
+                verify_source_bundle.verify(app, manifest, False, archive, {"engine": {"commit": None}})
             archive.write_text("tampered")
             with self.assertRaisesRegex(ValueError, "SHA-256"):
                 verify_source_bundle.verify(app, manifest, False, archive, self.lock)
 
     def test_rejects_a_universal_or_zen_named_engine(self):
         with tempfile.TemporaryDirectory() as folder:
-            app, manifest, _ = self.engine(folder, executable=b"\xca\xfe\xba\xbe\x00\x00\x00\x02")
+            app, manifest, archive = self.engine(folder, executable=b"\xca\xfe\xba\xbe\x00\x00\x00\x02")
             with self.assertRaisesRegex(ValueError, "arm64-only"):
-                verify_source_bundle.verify(app, manifest, False, None, self.lock)
+                verify_source_bundle.verify(app, manifest, False, archive, self.lock)
         with tempfile.TemporaryDirectory() as folder:
-            app, manifest, _ = self.engine(folder)
+            app, manifest, archive = self.engine(folder)
             (app / "Contents/MacOS/zen").write_bytes(b"")
             with self.assertRaisesRegex(ValueError, "Zen's executable"):
+                verify_source_bundle.verify(app, manifest, False, archive, self.lock)
+
+    def test_requires_the_archive(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app, manifest, _ = self.engine(folder)
+            with self.assertRaisesRegex(ValueError, "archive is required"):
                 verify_source_bundle.verify(app, manifest, False, None, self.lock)
 
     def test_the_lock_has_an_engine_block_and_keeps_zen(self):

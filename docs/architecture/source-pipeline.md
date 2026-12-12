@@ -71,7 +71,7 @@ the overlay; the wrapper check catches a renamed or removed target.
 | --- | --- |
 | Zen patch trim (keep or drop, with reasons) | `browser/scripts/engine/zen_trim.py` → `browser/source/zen-trim.json` |
 | Engine pin | `engine` block in `browser/lima.lock.json` (the `zen` block stays until the repack retires) |
-| Source mode | `LIMA_SOURCE_APP` + `LIMA_SOURCE_MANIFEST` in `repack.sh`; `verify_source_bundle.py` |
+| Source mode | `LIMA_SOURCE_APP` + `LIMA_SOURCE_MANIFEST` + `LIMA_SOURCE_ARCHIVE` (all required; the archive's SHA-256 is always checked) in `repack.sh`; `verify_source_bundle.py` |
 | Version identity | Gecko's version (162.0, then 163.0…) is the app and compatibility version in both builds (the repack's `application.ini` says the same), so a profile moves between them on one Firefox major without the downgrade prompt; Lima's version is `CFBundleShortVersionString` and `lima.version` in `lima.cfg`, which the About page, updater, reports and symbolication use. `lima.cfg` drops Gecko's startup caches when `lima.buildID` changes, because a reused engine keeps its build ID. `Profile=Lima Browser` is compiled in |
 | Cloud resources | `browser/scripts/cloud/engine_infra.sh` (idempotent; project `lima-build-prod`) |
 | Gates | `browser/scripts/engine/`: `wrapper_check.py`, `patch_budget.py`, `tier.py`, `safebrowsing_check.py`, `intent_check.py` |
@@ -180,6 +180,10 @@ Owner steps still to do:
 3. Later, for upkeep: a second App with Contents, Pull requests and Issues
    (read and write) on lima-gecko and Contents (read and write) on
    lima-engine-ci.
+   Put its credentials (`ENGINE_UPKEEP_APP_ID`, `ENGINE_UPKEEP_APP_KEY`) in an
+   environment `engine-upkeep` whose deployment branches are main only, not in
+   repository secrets. Every upkeep job that uses them runs under it, and git
+   gets the token through one command's environment, never a remote URL.
 
 ## Rollout
 

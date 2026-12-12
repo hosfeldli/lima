@@ -1,7 +1,7 @@
 #!/bin/bash
 # Google Cloud resources for Lima's engine builds (docs/architecture/source-pipeline.md).
 # Run by hand; nothing runs it automatically. Safe to run again: each step
-# skips or re-applies what already exists, and nothing here deletes anything.
+# skips or re-applies what already exists, and nothing here deletes anything but the launcher's superseded zone-only IAM binding.
 #
 #   browser/scripts/cloud/engine_infra.sh
 #   ENGINE_CI_REPO_ID=1493306495 browser/scripts/cloud/engine_infra.sh   # and the hosfeldli/lima-engine-ci provider
@@ -15,7 +15,7 @@
 #   - lima-engine-reader: objectViewer on that bucket only, for release.yml in
 #     hosfeldli/lima through its own provider (main only);
 #   - lima-engine-launcher: create, get, delete and set metadata on VMs, only
-#     in us-east1-b and -c and only on the lima-engine subnet (custom role with
+#     in us-east1-b and -c, only for lima-engine-* instances and disks, and only on the lima-engine subnet (custom role with
 #     an IAM condition); no actAs, since the VMs run with no service account;
 #   - VPC lima-engine with one subnet and no firewall rules: no inbound traffic
 #     at all, outbound allowed (Mozilla toolchains, GitHub);
@@ -95,12 +95,27 @@ else
     --description="Create and delete single-use engine build VMs" --permissions="$PERMISSIONS" --stage=GA
 fi
 zone_list="$(printf "'%s', " "${ZONES[@]}")"
+zone_re="$(IFS='|'; echo "${ZONES[*]}")"
 CONDITION="$(mktemp)"
-trap 'rm -f "$LIFECYCLE" "$CONDITION"' EXIT
+OLD_CONDITION="$(mktemp)"
+trap 'rm -f "$LIFECYCLE" "$CONDITION" "$OLD_CONDITION"' EXIT
+# Compute names its resources projects/<project>/zones/<zone>/instances/<name>
+# (boot disks: .../disks/<name>, named after the instance; operations:
+# .../operations/<id>). Instances and disks must be named lima-engine-*, so
+# the launcher can't touch any other VM or disk, in these zones or anywhere.
+# The project may appear as its ID or its number.
 cat > "$CONDITION" <<JSON
+{"title": "lima-engine-instances", "description": "Only lima-engine-* VMs and disks in the engine zones, and the engine subnet",
+ "expression": "resource.name.matches('^projects/($PROJECT|$PROJECT_NUMBER)/zones/($zone_re)/(instances|disks)/lima-engine-[a-z0-9-]+\$') || resource.name.matches('^projects/($PROJECT|$PROJECT_NUMBER)/zones/($zone_re)/operations/[^/]+\$') || resource.name == 'projects/$PROJECT/regions/$REGION/subnetworks/$SUBNET'"}
+JSON
+# The earlier, zone-only binding stays valid on its own, so remove it (a
+# changed condition adds a binding rather than replacing one).
+cat > "$OLD_CONDITION" <<JSON
 {"title": "lima-engine-zones", "description": "Only the engine zones and subnet",
  "expression": "resource.name.extract('/zones/{zone}/') in [${zone_list%, }] || resource.name == 'projects/$PROJECT/regions/$REGION/subnetworks/$SUBNET'"}
 JSON
+g projects remove-iam-policy-binding "$PROJECT" --member="serviceAccount:$(sa lima-engine-launcher)" \
+  --role="projects/$PROJECT/roles/$ROLE" --condition-from-file="$OLD_CONDITION" >/dev/null 2>&1 || true
 retry g projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$(sa lima-engine-launcher)" \
   --role="projects/$PROJECT/roles/$ROLE" --condition-from-file="$CONDITION" >/dev/null
 
