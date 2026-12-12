@@ -29,6 +29,13 @@ UPSTREAM = {
     "Contents/MacOS/media-plugin-helper.app/Contents/Info.plist": "app.zen-browser.zen-media-plugin-helper",
     "Contents/MacOS/plugin-container.app/Contents/Info.plist": "app.zen-browser.plugincontainer",
 }
+# The same parts in a source build, named by Lima's distribution ID (dev.lima).
+UPSTREAM_SOURCE = {
+    "Contents/Frameworks/ChannelPrefs.framework/Resources/Info.plist": "org.mozilla.channelprefs",
+    "Contents/MacOS/gpu-helper.app/Contents/Info.plist": "dev.lima.lima-gpu-helper",
+    "Contents/MacOS/media-plugin-helper.app/Contents/Info.plist": "dev.lima.lima-media-plugin-helper",
+    "Contents/MacOS/plugin-container.app/Contents/Info.plist": "dev.lima.plugincontainer",
+}
 
 
 def source_problems(root):
@@ -71,7 +78,8 @@ def app_problems(app):
                            ("Contents/PlugIns/LimaShare.appex/Contents/Info.plist", SHARE)):
         if identifier(relative) != wanted:
             problems.append(f"{relative} is {identifier(relative)!r}, not {wanted!r}")
-    for relative, wanted in UPSTREAM.items():
+    upstream = UPSTREAM if (app / "Contents/MacOS/zen").exists() else UPSTREAM_SOURCE
+    for relative, wanted in upstream.items():
         if identifier(relative) != wanted:
             warnings.append(f"{relative} is now {identifier(relative)!r} (was {wanted!r})")
     return problems, warnings
