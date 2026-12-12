@@ -95,6 +95,28 @@ ENGINE_EXTRAS = {
 
 ENGINE_PATHS = ("Contents/MacOS/zen", "Contents/MacOS/lima")
 
+# Firefox's own hardened-runtime entitlements (security/mac/hardenedruntime/
+# v2/production in Gecko), which Mozilla applies when it signs, as Zen's
+# notarized release carries them. A compiled engine is only linker-signed, so
+# `capture` takes these for its executables: without allow-jit the engine
+# crashes at startup under the hardened runtime.
+FIREFOX_ENTITLEMENTS = {
+    "Contents/MacOS/lima": {
+        "com.apple.security.cs.allow-jit": True,
+        "com.apple.security.cs.disable-library-validation": True,
+        "com.apple.security.device.audio-input": True,
+        "com.apple.security.device.camera": True,
+        "com.apple.security.device.usb": True,
+        "com.apple.security.personal-information.location": True,
+        "com.apple.security.smartcard": True,
+    },
+    "Contents/MacOS/plugin-container.app/Contents/MacOS/plugin-container": {"com.apple.security.cs.allow-jit": True},
+    "Contents/MacOS/media-plugin-helper.app/Contents/MacOS/Lima Media Plugin Helper": {
+        "com.apple.security.cs.disable-library-validation": True,
+    },
+    "Contents/MacOS/gpu-helper.app/Contents/MacOS/Lima GPU Helper": {},
+}
+
 # Zen code Lima does not ship: its updater and privileged install helpers.
 REMOVED = (
     "Contents/MacOS/updater.app",
@@ -266,10 +288,16 @@ def helper_profile_grants(app):
 
 def capture(zen_app, output):
     records = {}
+    compiled = not os.path.exists(os.path.join(zen_app, "Contents/MacOS/zen"))
     for relative in walk_machos(zen_app):
         path = os.path.join(zen_app, relative)
         executable = is_executable_image(path)
-        records[relative] = {"executable": executable, "entitlements": entitlements_of(path)}
+        entitlements = entitlements_of(path)
+        if compiled and executable and relative in FIREFOX_ENTITLEMENTS:
+            entitlements = {**FIREFOX_ENTITLEMENTS[relative], **entitlements}
+        records[relative] = {"executable": executable, "entitlements": entitlements}
+    if compiled and (missing := set(FIREFOX_ENTITLEMENTS) - set(records)):
+        sys.exit("error: the compiled engine lacks " + ", ".join(sorted(missing)))
     with open(output, "w") as handle:
         json.dump({"schemaVersion": 1, "binaries": records}, handle, indent=2, sort_keys=True, default=bool)
     print(f"captured entitlements for {len(records)} Zen binaries")
