@@ -98,9 +98,15 @@ private func adHocExecutable() throws -> URL {
     try Data().write(to: macOS.appendingPathComponent("lima"))
     // A source build's compiled engine is the bundle executable itself.
     #expect(CodeTrust.engineExecutable(in: contents).hasSuffix("/MacOS/lima"))
+    // Security reports the bundle's main executable by the bundle's path.
+    let bundle = (contents.deletingLastPathComponent().path as NSString).resolvingSymlinksInPath
+    #expect(CodeTrust.isEngine(path: bundle, in: contents))
+    #expect(CodeTrust.isEngine(path: CodeTrust.engineExecutable(in: contents), in: contents))
+    #expect(!CodeTrust.isEngine(path: bundle + "/Contents/MacOS/lima-host", in: contents))
     // A repack's launcher only re-execs the Zen engine, which alone is trusted.
     try Data().write(to: macOS.appendingPathComponent("zen"))
     #expect(CodeTrust.engineExecutable(in: contents).hasSuffix("/MacOS/zen"))
+    #expect(!CodeTrust.isEngine(path: bundle, in: contents))
 }
 
 // Integration checks against real builds, run by `make release-rehearsal`:

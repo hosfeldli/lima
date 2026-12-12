@@ -182,7 +182,7 @@ enum CodeTrust {
         if developmentOverride { return true }
         guard let contents = bundleContents,
               SecCodeCheckValidity(code, [], nil) == errSecSuccess,
-              path(of: code) == engineExecutable(in: contents)
+              let path = path(of: code), isEngine(path: path, in: contents)
         else { return false }
         if selfIsAdHoc { return true }
         var staticCode: SecStaticCode?
@@ -197,6 +197,17 @@ enum CodeTrust {
         let engine = FileManager.default.fileExists(atPath: repacked.path)
             ? repacked : contents.appendingPathComponent("MacOS/lima")
         return (engine.path as NSString).resolvingSymlinksInPath
+    }
+
+    /// Security names a bundle's main executable by the bundle's path. In a
+    /// source build the engine is Lima.app's main executable, so its code's
+    /// path is Lima.app itself; the repack's MacOS/zen isn't, so it's its own
+    /// (and Lima.app there is only the launcher, which is never trusted).
+    static func isEngine(path: String, in contents: URL) -> Bool {
+        let engine = engineExecutable(in: contents)
+        if path == engine { return true }
+        let bundle = (contents.deletingLastPathComponent().path as NSString).resolvingSymlinksInPath
+        return path == bundle && !engine.hasSuffix("/MacOS/zen")
     }
 
     static func parentIsLimaEngine() -> Bool {
