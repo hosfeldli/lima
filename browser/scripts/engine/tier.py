@@ -12,21 +12,74 @@ The tier depends on what the resolution changed, not on which rung made it:
      agent changed more than the line limit, or a gate still fails: waits for
      the owner's approval
 
-  tier.py range-diff <file>     list the commits a `git range-diff` rewrote
+  tier.py range-diff <file> [--failed]  list the commits a `git range-diff` rewrote
+                                (--failed: the comparison itself failed; tier C)
+  tier.py report <rewritten.json> <report.json>  run in the lima-gecko checkout:
+                                add each commit's files (renames count both
+                                sides) and intent test
   tier.py decide <report.json>  print the tier and its reasons as JSON
 
 The report upkeep.yml writes:
   {"rewritten": [{"commit": "...", "files": ["..."], "intentTest": true}],
-   "dropped": [], "agentChangedLines": 0, "gatesPassed": true}
+   "dropped": [], "agentChangedLines": 0, "gatesPassed": true,
+   "comparisonFailed": false}
+A commit may carry "subject"; the mechanical "Record Firefox tag <tag>" commit
+is not a rewrite when it changes exactly browser/lima/firefox-tag.
 """
 import json
 from pathlib import Path
 import re
+import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[3]
 PROTECTED = ROOT / "browser/source/protected-paths.txt"
 AGENT_LINE_LIMIT = 50
+TAG_FILE = "browser/lima/firefox-tag"
+TAG_SUBJECT = re.compile(r"Record Firefox tag [A-Za-z0-9_]+\Z")
+
+
+def parse_name_status(data):
+    """Paths from `git diff -z --name-status`: both sides of renames and copies."""
+    fields = data.split("\0")
+    if fields and fields[-1] == "":
+        fields.pop()
+    paths, i = [], 0
+    while i < len(fields):
+        status = fields[i]
+        count = 2 if status[:1] in ("R", "C") else 1
+        if not status or i + count >= len(fields):
+            raise ValueError(f"truncated name-status output near {status!r}")
+        paths.extend(fields[i + 1:i + 1 + count])
+        i += 1 + count
+    return paths
+
+
+def is_mechanical(commit):
+    """The workflow's own tag-recording commit, only if it changes exactly the tag file."""
+    return bool(TAG_SUBJECT.match(commit.get("subject", ""))) and sorted(set(commit.get("files", []))) == [TAG_FILE]
+
+
+def git(args, cwd=None):
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True).stdout
+
+
+def changed_files(commit, cwd=None):
+    out = git(["diff-tree", "-r", "-z", "--name-status", "-M", "-C", "--root", "--no-commit-id", commit], cwd)
+    return parse_name_status(out)
+
+
+def build_report(rewritten, cwd=None):
+    commits, mechanical = [], []
+    for sha in rewritten.get("rewritten", []):
+        body = git(["show", "-s", "--format=%B", sha], cwd)
+        entry = {"commit": sha, "subject": body.splitlines()[0] if body.strip() else "",
+                 "files": changed_files(sha, cwd),
+                 "intentTest": "Intent-Test:" in body or "Zen-Group:" in body}
+        (mechanical if is_mechanical(entry) else commits).append(entry)
+    return {"rewritten": commits, "mechanical": mechanical, "dropped": rewritten.get("dropped", []),
+            "agentChangedLines": 0, "gatesPassed": True,
+            "comparisonFailed": bool(rewritten.get("comparisonFailed"))}
 
 
 def load_patterns(path=PROTECTED):
@@ -91,7 +144,9 @@ def rewritten_by_range_diff(text):
 
 def decide(report, patterns):
     reasons = []
-    rewritten = report.get("rewritten", [])
+    rewritten = [c for c in report.get("rewritten", []) if not is_mechanical(c)]
+    if report.get("comparisonFailed"):
+        reasons.append("the range-diff comparison failed, so what changed is unknown")
     if not report.get("gatesPassed", False):
         reasons.append("a gate still fails")
     for commit in report.get("dropped", []):
@@ -114,12 +169,20 @@ def decide(report, patterns):
 
 
 def main(argv):
-    if len(argv) != 3 or argv[1] not in ("range-diff", "decide"):
+    args = argv[1:]
+    failed = "--failed" in args
+    args = [a for a in args if a != "--failed"]
+    if not args or args[0] not in ("range-diff", "decide", "report") or \
+            len(args) != (3 if args[0] == "report" else 2) or (failed and args[0] != "range-diff"):
         sys.exit(__doc__)
-    text = Path(argv[2]).read_text()
-    if argv[1] == "range-diff":
-        rewritten, dropped = rewritten_by_range_diff(text)
-        print(json.dumps({"rewritten": rewritten, "dropped": dropped}, indent=2))
+    if args[0] == "report":
+        report = build_report(json.loads(Path(args[1]).read_text()))
+        Path(args[2]).write_text(json.dumps(report, indent=2))
+        return
+    text = Path(args[1]).read_text()
+    if args[0] == "range-diff":
+        rewritten, dropped = rewritten_by_range_diff("" if failed else text)
+        print(json.dumps({"rewritten": rewritten, "dropped": dropped, "comparisonFailed": failed}, indent=2))
         return
     print(json.dumps(decide(json.loads(text), load_patterns()), indent=2))
 

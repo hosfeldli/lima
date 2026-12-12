@@ -19,6 +19,13 @@
 # ENGINE_UPKEEP_APP_KEY) installed on lima-gecko with contents + pull requests,
 # limited by a ruleset to auto/* and lima/rerere, and on lima-engine-ci with
 # contents (for repository_dispatch) only.
+#
+# Secrets: ENGINE_UPKEEP_APP_ID and ENGINE_UPKEEP_APP_KEY are secrets of the
+# environment `engine-upkeep` (create it by hand; its deployment branch rule
+# must be main only). Only the jobs under `environment: engine-upkeep` can read
+# them, so a run from any other branch gets nothing. The App token reaches git
+# only through GIT_CONFIG_* variables for one command (never a remote URL,
+# .git/config or argv), and its base64 form is masked.
 name: Upkeep
 
 on:
@@ -51,6 +58,7 @@ jobs:
     permissions:
       contents: read
     outputs:
+      retry: ${{ steps.watch.outputs.retry }}
       tag: ${{ steps.watch.outputs.tag }}
       base: ${{ steps.watch.outputs.base }}
       branch: ${{ steps.watch.outputs.branch }}
@@ -85,12 +93,22 @@ jobs:
           fi
           # Shadow mode never moves lima/next or lima/release, so a tag that
           # already has its auto/ branch was handled; only a manual run repeats it.
-          if [[ -n "$tag" && -z "$REQUESTED" ]] && gh api "repos/$FORK/branches/auto/$tag" >/dev/null 2>&1; then
-            echo "auto/$tag exists; nothing new"
+          retry=""
+          if [[ -n "$tag" && -z "$REQUESTED" ]] && head="$(gh api "repos/$FORK/branches/auto/$tag" --jq .commit.sha 2>/dev/null)"; then
+            echo "auto/$tag exists; nothing new to rebase"
+            # A release rebase always needs its engine. If the dispatch was
+            # lost (a cancelled or dropped run) the engine isn't stored:
+            # ask again. A beta only builds when it rewrote a Lima commit,
+            # which this job can't tell, so the weekly build covers betas.
+            if [[ "$branch" == lima/release && "$head" =~ ^[0-9a-f]{40}$ ]]; then
+              for key in "$head" "$head-webdriver"; do   # upkeep dispatches with webdriver=true
+                [[ -n "$(git ls-remote "https://github.com/$ENGINE_CI" "refs/tags/engine/$key")" ]] || retry="$head"
+              done
+            fi
             tag=""
           fi
           {
-            echo "tag=$tag"; echo "base=$base"; echo "branch=$branch"
+            echo "tag=$tag"; echo "base=$base"; echo "branch=$branch"; echo "retry=$retry"
           } >> "$GITHUB_OUTPUT"
           echo "beta $beta (next on ${next_on:-?}); candidate $candidate; release $release (release on ${release_on:-?}) → ${tag:-nothing to do}"
 
@@ -100,6 +118,7 @@ jobs:
     if: needs.watch.outputs.tag != '' && needs.watch.outputs.base != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    environment: engine-upkeep   # main only; holds the App secrets
     permissions:
       contents: read
     env:
@@ -122,12 +141,20 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         run: |
+          set +x
+          # The token only ever travels in the environment of one git command.
+          fork_git() {
+            local auth; auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+            echo "::add-mask::$auth"
+            GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/$FORK.extraheader" \
+              GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" git "$@"
+          }
           # Blobless and shallow from the old tag: the full Firefox history isn't needed.
           since="$(gh api "repos/mozilla-firefox/firefox/commits/$BASE" --jq .commit.committer.date)"
           git init -q gecko && cd gecko
-          git remote add origin "https://x-access-token:$GH_TOKEN@github.com/$FORK"
+          git remote add origin "https://github.com/$FORK"
           git remote add upstream "$UPSTREAM"
-          git fetch -q --filter=blob:none --shallow-since="$since" origin "$BRANCH" lima/rerere
+          fork_git fetch -q --filter=blob:none --shallow-since="$since" origin "$BRANCH" lima/rerere
           git fetch -q --filter=blob:none --shallow-since="$since" upstream "refs/tags/$BASE:refs/tags/$BASE" "refs/tags/$TAG:refs/tags/$TAG"
           git checkout -q -b "auto/$TAG" "origin/$BRANCH"
           git rev-parse "origin/$BRANCH" > ../before
@@ -179,20 +206,14 @@ jobs:
         if: steps.resolve.outputs.conflicts == 'false'
         working-directory: gecko
         run: |
-          git range-diff "$BASE..$(cat ../before)" "$TAG..HEAD" > ../range-diff.txt || true
-          python3 ../lima/browser/scripts/engine/tier.py range-diff ../range-diff.txt > ../rewritten.json
-          python3 - ../rewritten.json ../report.json <<'PY'
-          import json, subprocess, sys
-          rewritten = json.load(open(sys.argv[1]))
-          def files(commit):
-              return subprocess.run(["git", "show", "--name-only", "--format=", commit], capture_output=True, text=True).stdout.split()
-          def intent(commit):
-              body = subprocess.run(["git", "show", "-s", "--format=%B", commit], capture_output=True, text=True).stdout
-              return "Intent-Test:" in body or "Zen-Group:" in body
-          report = {"rewritten": [{"commit": c, "files": files(c), "intentTest": intent(c)} for c in rewritten["rewritten"]],
-                    "dropped": rewritten["dropped"], "agentChangedLines": 0, "gatesPassed": True}
-          json.dump(report, open(sys.argv[2], "w"), indent=2)
-          PY
+          # A failed comparison must never read as "nothing rewritten": tier.py
+          # turns --failed into tier C.
+          cmp=()
+          git range-diff "$BASE..$(cat ../before)" "$TAG..HEAD" > ../range-diff.txt || cmp=(--failed)
+          python3 ../lima/browser/scripts/engine/tier.py range-diff ../range-diff.txt "${cmp[@]}" > ../rewritten.json
+          # Files come from NUL-separated name-status (both sides of renames);
+          # the mechanical "Record Firefox tag" commit is set aside in the report.
+          python3 ../lima/browser/scripts/engine/tier.py report ../rewritten.json ../report.json
           gates=0
           python3 ../lima/browser/scripts/engine/intent_check.py . "$TAG" HEAD || gates=1
           python3 ../lima/browser/scripts/engine/patch_budget.py . "$TAG" HEAD || gates=1
@@ -201,17 +222,27 @@ jobs:
           python3 ../lima/browser/scripts/engine/tier.py decide ../report.json | tee ../tier.json
       - name: Push auto/<tag> and the recorded fixes
         working-directory: gecko
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
         run: |
+          set +x
+          # The token only ever travels in the environment of one git command.
+          fork_git() {
+            local auth; auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+            echo "::add-mask::$auth"
+            GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/$FORK.extraheader" \
+              GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" git "$@"
+          }
           if [[ -s ../conflicts ]]; then
             git rebase --abort 2>/dev/null || git merge --abort 2>/dev/null || true
             exit 0
           fi
-          git push -q --force-with-lease origin "auto/$TAG"
+          fork_git push -q --force-with-lease origin "auto/$TAG"
           # Save rr-cache to lima/rerere so the release-day rebase replays beta's fixes.
           work="$(mktemp -d)"
           git worktree add -q "$work" origin/lima/rerere
           rm -rf "$work/rr-cache" && cp -R "$(git rev-parse --git-dir)/rr-cache" "$work/" 2>/dev/null || true
-          (cd "$work" && git add -A rr-cache && git commit -qm "Record conflict fixes for $TAG" && git push -q origin HEAD:lima/rerere) || true
+          (cd "$work" && git add -A rr-cache && git commit -qm "Record conflict fixes for $TAG" && fork_git push -q origin HEAD:lima/rerere) || true
       - name: Open the pull request or the issue (ships nothing)
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
@@ -233,7 +264,7 @@ jobs:
         run: |
           # Releases always build; a beta only when a Lima commit was rewritten
           # (the weekly job below builds lima/next regardless).
-          if [[ "$BRANCH" == lima/release ]] || python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["rewritten"] else 1)' rewritten.json; then
+          if [[ "$BRANCH" == lima/release ]] || python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); sys.exit(0 if r["rewritten"] or r["comparisonFailed"] else 1)' report.json; then
             echo "build=true" >> "$GITHUB_OUTPUT"
           else
             echo "build=false" >> "$GITHUB_OUTPUT"
@@ -253,14 +284,18 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.dispatch.outputs.token }}
         run: |
+          # lima/next builds only the WebDriver engine (channel beta); releases build both.
+          channel=release; [[ "$BRANCH" == lima/next ]] && channel=beta
           gh api -X POST "repos/$ENGINE_CI/dispatches" -f event_type=build-engine \
-            -f "client_payload[commit]=$(git rev-parse HEAD)" -F "client_payload[webdriver]=true"
+            -f "client_payload[commit]=$(git rev-parse HEAD)" -F "client_payload[webdriver]=true" \
+            -f "client_payload[channel]=$channel"
 
   weekly-beta:
     name: Weekly beta engine
     if: github.event.schedule == '23 6 * * 1' && vars.UPKEEP_BUILD == 'on'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    environment: engine-upkeep   # main only; holds the App secrets
     permissions: {}
     steps:
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -277,4 +312,35 @@ jobs:
           commit="$(git ls-remote "https://github.com/$FORK" refs/heads/lima/next | cut -f1)"
           if [[ -z "$commit" ]]; then echo "no lima/next yet"; exit 0; fi
           gh api -X POST "repos/$ENGINE_CI/dispatches" -f event_type=build-engine \
-            -f "client_payload[commit]=$commit" -F "client_payload[webdriver]=true"
+            -f "client_payload[commit]=$commit" -F "client_payload[webdriver]=true" \
+            -f "client_payload[channel]=beta"
+
+  rerequest:
+    name: Re-request a lost engine build
+    needs: watch
+    if: needs.watch.outputs.retry != '' && vars.UPKEEP_BUILD == 'on'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: engine-upkeep   # main only; holds the App secrets
+    permissions: {}
+    steps:
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: dispatch
+        with:
+          app-id: ${{ secrets.ENGINE_UPKEEP_APP_ID }}
+          private-key: ${{ secrets.ENGINE_UPKEEP_APP_KEY }}
+          owner: hosfeldli
+          repositories: lima-engine-ci
+      - name: Dispatch again (engine.yml skips what is stored, so repeats are harmless)
+        env:
+          GH_TOKEN: ${{ steps.dispatch.outputs.token }}
+          COMMIT: ${{ needs.watch.outputs.retry }}
+        run: |
+          # engine.yml's plan job skips a commit whose engine/<key> tag exists,
+          # and its concurrency group serialises builds, so a duplicate request
+          # for one already queued or running costs only a few seconds of plan
+          # once the first finishes. No run listing is needed (the App has
+          # Contents only).
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          gh api -X POST "repos/$ENGINE_CI/dispatches" -f event_type=build-engine \
+            -f "client_payload[commit]=$COMMIT" -F "client_payload[webdriver]=true"

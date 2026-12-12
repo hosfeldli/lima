@@ -52,9 +52,11 @@ set -euo pipefail
 M=/var/log/phase1-measure.log
 mark() { echo "PHASE1 $(date -u +%FT%TZ) $*" | tee -a "$M"; }
 cd ~
-curl -fsS https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.95.0 >/dev/null
+curl -fsSLo rustup-init https://static.rust-lang.org/rustup/archive/1.28.2/x86_64-unknown-linux-gnu/rustup-init
+echo "20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c  rustup-init" | sha256sum -c -
+chmod +x rustup-init
+./rustup-init -y --no-modify-path --profile minimal --default-toolchain 1.95.0 -t aarch64-apple-darwin >/dev/null
 . ~/.cargo/env
-rustup target add aarch64-apple-darwin >/dev/null
 mark "rust $(rustc --version)"
 git init -q src && cd src
 git remote add origin https://github.com/hosfeldli/lima-gecko
