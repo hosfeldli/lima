@@ -117,7 +117,7 @@ The lime button at the end of the address field opens the site panel for the pag
 - **Share**, **Capture** (the whole page, ready to mark up), **Bookmark**, **Notebook** (Save Page to Notebook, ⌥⌘S) and **Inspect** (⌘I).
 - **Permissions**: what you allowed or blocked for this site (camera, microphone, location, notifications, pop-ups, autoplay and the rest), each with a switch. Turning one off blocks it, and stops a camera or microphone in use. Reload the page for a change to apply.
 - **Privacy**: **Tracking protection** for this site (turning it off reloads the page), what uBlock Origin blocked on the page with **uBlock Origin…** for its own switch for the site, search-page cleanup, **Fewer protections on this site** after a site needed them, **Forget when closed**, and **Remember what you read** when you use it (off means Lima never keeps this site's pages).
-- **This page**: **Translate**, **Pop Out Part…**, **Watch Part…** and **Restyle…** (Zen's Boosts: colours, fonts and size for the site).
+- **This page**: **Translate**, **Pop Out Part…** and **Watch Part…**.
 - **Site data and settings**: **Clear Site Data** clears the site's cookies, storage and cache in this window's kind and container, and **Undo** puts its cookies back so you're signed in again. **Reset Site Settings** puts your permissions, zoom and cleanup choice for the site back to their defaults. **Reset Fingerprint Noise** gives the site new noise. **All Site Settings…** opens Settings → Privacy & Security → Site permissions filtered to the site.
 - **Check Connection** and **Report a Problem…** (Try Again with Fewer Protections, or Report Issue with the page attached).
 
