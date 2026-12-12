@@ -9,7 +9,10 @@ browser/source/patch-budget.json. A pull request labelled engine-patch may
 go over; raise the budget in the same change.
 
   patch_budget.py <lima-gecko> <firefox-tag> [<head>] [--labels=a,b]
-  git diff --numstat TAG HEAD | patch_budget.py -   (numstat on stdin)
+  git diff --numstat --diff-filter=MD TAG HEAD | patch_budget.py -   (numstat on stdin)
+
+Only files Firefox already has count (modified or deleted): a file Lima or
+Zen adds can't conflict with Mozilla's changes.
 """
 import json
 from pathlib import Path
@@ -45,7 +48,7 @@ def count(numstat, prefixes):
 
 
 def check(numstat, config, labels=()):
-    total, files = count(numstat, config["ownedPaths"])
+    total, files = count(numstat, config["ownedPaths"] + config.get("generatedPaths", []))
     budget = config["budget"]
     largest = sorted(files.items(), key=lambda item: -item[1])[:10]
     over = total > budget
@@ -60,7 +63,7 @@ def main(argv):
         numstat = sys.stdin.read()
     elif len(args) in (2, 3):
         head = args[2] if len(args) == 3 else "HEAD"
-        numstat = subprocess.run(["git", "-C", args[0], "diff", "--numstat", "--no-renames", args[1], head],
+        numstat = subprocess.run(["git", "-C", args[0], "diff", "--numstat", "--no-renames", "--diff-filter=MD", args[1], head],
                                  check=True, capture_output=True, text=True).stdout
     else:
         sys.exit(__doc__)
