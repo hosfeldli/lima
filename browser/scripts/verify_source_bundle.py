@@ -9,7 +9,7 @@ compiled executable is Contents/MacOS/lima (arm64 only, no MacOS/zen) and
 the compiled bootstrap is present. The engine is the same for development
 and release builds; assembly adds the release preferences.
 
-  verify_source_bundle.py <Lima.app> <engine.json> <release 0|1> [--archive <file>]
+  verify_source_bundle.py <Lima.app> <engine.json> <release 0|1> --archive <file>
 """
 import hashlib
 import json
@@ -57,7 +57,9 @@ def verify(app, manifest_path, release, archive=None, lock=None):
         raise ValueError(f"Engine target is {manifest.get('target')!r}, not {TARGET}.")
     if release and manifest.get("webdriver") is not False:
         raise ValueError("Release builds need the engine built with --disable-webdriver.")
-    if archive is not None and sha256(archive) != manifest.get("archiveSha256"):
+    if archive is None:
+        raise ValueError("The engine archive is required: pass --archive so its SHA-256 can be checked.")
+    if not manifest.get("archiveSha256") or sha256(archive) != manifest.get("archiveSha256"):
         raise ValueError("Engine archive SHA-256 does not match its manifest.")
 
     app = Path(app)
@@ -88,7 +90,7 @@ def main(argv):
             sys.exit(__doc__)
         archive = args[at + 1]
         del args[at:at + 2]
-    if len(args) != 3 or args[2] not in ("0", "1"):
+    if archive is None or len(args) != 3 or args[2] not in ("0", "1"):
         sys.exit(__doc__)
     try:
         manifest = verify(Path(args[0]), Path(args[1]), args[2] == "1", archive)

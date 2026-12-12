@@ -189,13 +189,17 @@ prepare_signing() {
   local actual
   actual="$(security find-certificate -c "$IDENTITY" -p "$LIMA_SIGN_KEYCHAIN" | openssl x509 -outform der | shasum -a 256 | awk '{print $1}')"
   [[ "$actual" == "$CERT_SHA" ]] || fail "signing certificate $actual is not the pinned $CERT_SHA"
-  if [[ "$SIGN_MODE" == developer-id ]]; then
+  if notarizing; then
     [[ -n "${LIMA_NOTARY_PROFILE:-}" || ( -f "${LIMA_NOTARY_KEY_FILE:-}" && -n "${LIMA_NOTARY_KEY_ID:-}" && -n "${LIMA_NOTARY_ISSUER:-}" ) ]] \
       || fail "developer-id releases are notarized: set LIMA_NOTARY_KEY_FILE, LIMA_NOTARY_KEY_ID and LIMA_NOTARY_ISSUER (or LIMA_NOTARY_PROFILE)"
   fi
 }
 
 # MARK: Notarization
+
+# Developer ID releases are notarized; a local rehearsal (LIMA_REHEARSAL=1,
+# set only by `rehearse`) signs the same way but never uploads to Apple.
+notarizing() { [[ "$SIGN_MODE" == developer-id && "${LIMA_REHEARSAL:-0}" != 1 ]]; }
 
 notary_auth() {
   if [[ -n "${LIMA_NOTARY_PROFILE:-}" ]]; then echo --keychain-profile "$LIMA_NOTARY_PROFILE"
@@ -222,15 +226,23 @@ notarize() {
 
 published_feed_build() {
   # Prints the build currently on the public feed (0 if none), after verifying its signature.
-  local work; work="$(mktemp -d)"
-  if curl -fsSL --proto '=https' --max-time 30 -o "$work/latest.json" "$FEED_URL" \
-     && curl -fsSL --proto '=https' --max-time 30 -o "$work/latest.json.sig" "$FEED_URL.sig"; then
-    swift "$ED25519" verify "$UPDATE_PUBLIC_KEY" "$work/latest.json" "$work/latest.json.sig" >/dev/null \
-      || fail "the live feed's signature does not verify with the pinned key"
-    json "$work/latest.json" "['build']"
-  else
+  # Fails closed: only an explicit HTTP 404 for the feed (the first-ever
+  # release) counts as "none"; an outage, a bad status, a missing signature or
+  # an unreadable feed stops the release.
+  local work code; work="$(mktemp -d)"
+  code="$(curl -sSL --proto '=https' --max-time 30 -o "$work/latest.json" -w '%{http_code}' "$FEED_URL")" \
+    || { rm -rf "$work"; fail "couldn't reach the live feed at $FEED_URL; refusing to release without checking it"; }
+  if [[ "$code" == 404 ]]; then
+    rm -rf "$work"
     echo 0
+    return 0
   fi
+  [[ "$code" == 200 ]] || { rm -rf "$work"; fail "the live feed answered HTTP $code; refusing to release without checking it"; }
+  curl -fsSL --proto '=https' --max-time 30 -o "$work/latest.json.sig" "$FEED_URL.sig" \
+    || { rm -rf "$work"; fail "couldn't download the live feed's signature; refusing to release without checking it"; }
+  swift "$ED25519" verify "$UPDATE_PUBLIC_KEY" "$work/latest.json" "$work/latest.json.sig" >/dev/null \
+    || { rm -rf "$work"; fail "the live feed's signature does not verify with the pinned key"; }
+  json "$work/latest.json" "['build']" || { rm -rf "$work"; fail "the live feed has no readable build number"; }
   rm -rf "$work"
 }
 
@@ -404,7 +416,6 @@ sign_assembled() {
   [[ "$(sha256 "$assembled/SHA256SUMS")" == "$LIMA_ASSEMBLED_SHA256" ]] || fail "the assembled build's digest doesn't match"
   (cd "$assembled" && shasum -a 256 -c SHA256SUMS >/dev/null) || fail "the assembled files don't match their checksums"
   prepare_signing
-  newer_than_live "$v" >/dev/null
   dist="$(dist_dir "$tag")"
   out="$ROOT/build/release"
   rm -rf "$dist" "$out"
@@ -421,7 +432,7 @@ sign_assembled() {
   LIMA_SIGN_IDENTITY="$IDENTITY" LIMA_SIGN_MODE="$SIGN_MODE" LIMA_CERT_SHA256="$CERT_SHA" \
     "$SCRIPTS/sign_app.sh" "$out/Lima.app" "$out/zen-entitlements.json"
   [[ "$(plutil -extract CFBundleVersion raw "$out/Lima.app/Contents/Info.plist")" == "$(build_number "$v")" ]] || fail "signed app has the wrong CFBundleVersion"
-  if [[ "$SIGN_MODE" == developer-id ]]; then
+  if notarizing; then
     # Notarize the app, then staple the ticket so it opens offline too.
     local submission; submission="$(mktemp -d)/Lima.zip"
     ditto -c -k --sequesterRsrc --keepParent "$out/Lima.app" "$submission"
@@ -435,8 +446,10 @@ sign_assembled() {
   build_dmg "$out/Lima.app" "$dist/Lima-$v.dmg"
   if [[ "$SIGN_MODE" == developer-id ]]; then
     codesign --force --timestamp --sign "$IDENTITY" --keychain "$LIMA_SIGN_KEYCHAIN" "$dist/Lima-$v.dmg"
-    notarize "$dist/Lima-$v.dmg"
-    xcrun stapler staple "$dist/Lima-$v.dmg"
+    if notarizing; then
+      notarize "$dist/Lima-$v.dmg"
+      xcrun stapler staple "$dist/Lima-$v.dmg"
+    fi
   else
     codesign --force --timestamp=none --sign "$IDENTITY" --keychain "$LIMA_SIGN_KEYCHAIN" "$dist/Lima-$v.dmg"
   fi
@@ -472,6 +485,9 @@ cmd_sign() {
   assert_clean_tree
   cmd_check
   assert_tag_identity "$tag"
+  # The CI sign path checks the live feed (a rehearsal signs with a throwaway
+  # key, which can't verify the live feed, so it skips this).
+  newer_than_live "${tag#v}" >/dev/null
   sign_assembled "$tag"
   echo "Signed $tag in $(dist_dir "$tag"). Next: a launch check without keys, then release.sh stage --tag $tag"
 }
@@ -488,7 +504,7 @@ policy["updates"]["feedURL"] = policy["updates"]["feedURL"] or "https://storage.
 open(out, "w").write(json.dumps(policy, indent=2))
 PY
   echo "Rehearsal: working tree $(git -C "$ROOT" rev-parse --short HEAD)$([[ -n "$(git -C "$ROOT" status --porcelain)" ]] && echo '+dirty'), throwaway feed key"
-  LIMA_RELEASE_POLICY="$work/policy.json" LIMA_UPDATE_KEY_FILE="$work/update-key" "$0" _rehearse-build "v$(version)"
+  LIMA_REHEARSAL=1 LIMA_RELEASE_POLICY="$work/policy.json" LIMA_UPDATE_KEY_FILE="$work/update-key" "$0" _rehearse-build "v$(version)"
   rm -rf "$work"
 }
 
@@ -515,7 +531,7 @@ cmd_verify() {
     [[ "$(plutil -extract LimaTrustedTeam raw "$work/Lima.app/Contents/Info.plist")" == "$team" ]] || fail "app doesn't trust Developer ID team $team"
   fi
   codesign --verify --strict "$dist/Lima-$v.dmg"
-  if [[ "$SIGN_MODE" == developer-id ]]; then
+  if notarizing; then
     # What Gatekeeper decides on a downloaded copy: notarized and stapled.
     xcrun stapler validate "$work/Lima.app" >/dev/null || fail "app has no stapled notarization ticket"
     spctl --assess --type execute "$work/Lima.app" || fail "Gatekeeper rejects the app"
@@ -523,7 +539,7 @@ cmd_verify() {
     spctl --assess --type open --context context:primary-signature "$dist/Lima-$v.dmg" || fail "Gatekeeper rejects the DMG"
   fi
   rm -rf "$work"
-  echo "Verified $tag: checksums, signed feed, signed app (pinned certificate), DMG$([[ "$SIGN_MODE" == developer-id ]] && echo ', notarized and accepted by Gatekeeper')"
+  echo "Verified $tag: checksums, signed feed, signed app (pinned certificate), DMG$(notarizing && echo ', notarized and accepted by Gatekeeper')$([[ "${LIMA_REHEARSAL:-0}" == 1 ]] && echo ' (rehearsal: not notarized)')"
 }
 
 # MARK: Distribution

@@ -218,8 +218,21 @@ func signedUpgradeFromPreviousRelease() throws {
         return (browser, log)
     }
     func browserVersion(_ app: URL) throws -> String {
-        let plist = try #require(NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist")))
-        return try #require(plist["CFBundleShortVersionString"] as? String)
+        // compatibility.ini records the version Gecko reports, not Lima's
+        // CFBundleShortVersionString. A repack is launched with -app on
+        // Resources/browser/application.ini; a source build's compiled engine
+        // reports what Resources/application.ini says.
+        let resources = app.appendingPathComponent("Contents/Resources")
+        let candidates = ["browser/application.ini", "application.ini"].map { resources.appendingPathComponent($0) }
+        let ini = try #require(candidates.first { fm.fileExists(atPath: $0.path) }, "no application.ini in \(app.path)")
+        let text = try String(contentsOf: ini, encoding: .utf8)
+        var inApp = false
+        for line in text.split(whereSeparator: \.isNewline) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("[") { inApp = trimmed == "[App]" }
+            else if inApp, trimmed.hasPrefix("Version=") { return String(trimmed.dropFirst("Version=".count)) }
+        }
+        throw ExpectedVersionMissing(path: ini.path)
     }
     let compatibility = profile.appendingPathComponent("compatibility.ini")
     let userPreferences = profile.appendingPathComponent("user.js")
@@ -271,6 +284,8 @@ func signedUpgradeFromPreviousRelease() throws {
     if updated.isRunning { updated.terminate() }
     updated.waitUntilExit()
 }
+
+private struct ExpectedVersionMissing: Error { let path: String }
 
 private enum UpgradeProcesses {
     /// Processes running from `app`: the browser, its runtime (lima-host)

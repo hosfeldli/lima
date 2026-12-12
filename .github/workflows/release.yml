@@ -98,6 +98,15 @@ jobs:
             python3 "browser/tests/$test.py" build/release/Lima.app || failed+=("$test")
           done
           if (( ${#failed[@]} )); then echo "::error::Failed: ${failed[*]}"; exit 1; fi
+      - name: Check the assembled files are still the digested ones
+        env:
+          ASSEMBLED_SHA256: ${{ steps.assemble.outputs.assembled-sha256 }}
+        run: |
+          # The tests above launched the app; the digest was taken before any
+          # launch, and nothing they did may have changed what it covers.
+          dir="dist/$TAG-assembled"
+          [[ "$(shasum -a 256 "$dir/SHA256SUMS" | cut -d' ' -f1)" == "$ASSEMBLED_SHA256" ]]
+          (cd "$dir" && shasum -a 256 -c SHA256SUMS)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: assembled-${{ inputs.tag }}
@@ -205,7 +214,7 @@ jobs:
     needs: [assemble, sign, launch]
     runs-on: macos-15
     timeout-minutes: 20
-    environment: release
+    environment: release-stage
     permissions:
       contents: write   # draft release + assets
       id-token: write   # GCP Workload Identity Federation, for the buckets
@@ -246,7 +255,7 @@ jobs:
         with:
           project_id: ${{ vars.GCP_PROJECT_ID }}
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_RELEASE_SERVICE_ACCOUNT }}
+          service_account: ${{ vars.GCP_STAGE_SERVICE_ACCOUNT || 'lima-stage@lima-build-prod.iam.gserviceaccount.com' }}
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
       - name: Stage
         run: browser/scripts/release/release.sh stage --tag "$TAG"
