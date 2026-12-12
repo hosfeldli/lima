@@ -9,15 +9,17 @@ commits on a Firefox release tag, so the fork builds with ./mach alone:
   2. Zen's Remote Settings dumps (configs/dumps)
   3. Zen's en-US strings (locales/en-US/browser)
   4. Zen's own sources: every non-patch file under src/ (zen/ and the files
-     beside Firefox's), except Boosts'
+     beside Firefox's), except those of features Lima dropped (Boosts)
   5. the kept patches from browser/source/zen-trim.json, in its order, with
      git apply --ignore-space-change --ignore-whitespace like surfer
-  6. Boosts' sources, then Boosts' patches: one contiguous block, last, so
-     dropping Boosts is one range removal
+  6. Lima's fixups (browser/source/zen-fixups/*.patch, in name order): edits
+     to Zen's sources that a dropped feature needs, such as removing Boosts'
+     references; each file's header lines before "diff --git" are its commit
+     subject ("Subject: ...") and trailers ("Intent-Test: ...")
   7. the build configuration (mozconfig derived from Zen's, the Firefox tag)
 
-Every commit carries Zen-Patch: or Zen-Source:, Zen-Group: and Zen-Commit:
-trailers (intent_check.py). Zen's own branding isn't imported: the engine
+Zen commits carry Zen-Patch: or Zen-Source:, Zen-Group: and Zen-Commit:
+trailers; Lima's fixups carry Intent-Test: (intent_check.py). Zen's own branding isn't imported: the engine
 uses Firefox's unofficial branding until Lima's lands in browser/branding/lima.
 
 Works on a sparse, blobless clone (no full Firefox checkout needed):
@@ -40,7 +42,12 @@ import sys
 ROOT = Path(__file__).resolve().parents[3]
 MANIFEST = ROOT / "browser/source/zen-trim.json"
 LOCK = ROOT / "browser/lima.lock.json"
+FIXUPS = ROOT / "browser/source/zen-fixups"
 SKIP = {".hgignore", "external-patches/manifest.json"}
+# Sources of features Lima dropped (owner: Boosts dropped, 2026-12-11); their
+# references elsewhere go in browser/source/zen-fixups.
+DROPPED_SOURCES = ("zen/boosts/", "zen/tests/boosts/", "zen/library/sections/ZenLibraryBoostsSection.mjs",
+                   "zen/tests/share/browser_share_boost_document.js", "zen/tests/share/browser_share_boost_receive.js")
 SKIP_NAMES = {".gitkeep", "README.md"}
 APPLY = ["git", "apply", "--ignore-space-change", "--ignore-whitespace"]
 
@@ -128,18 +135,14 @@ def targets(text):
     return found - {"/dev/null"}
 
 
-def is_boosts(relative):
-    return relative.startswith(("zen/boosts/", "zen/tests/boosts/")) or (
-        relative.startswith("zen/tests/") and "boost" in Path(relative).name.lower())
-
-
 def sources(zen):
     """Non-patch files under src/, as paths relative to src/."""
     src = Path(zen) / "src"
     out = []
     for path in sorted(src.rglob("*")):
         relative = path.relative_to(src).as_posix()
-        if path.is_file() and not path.name.endswith(".patch") and relative not in SKIP and path.name not in SKIP_NAMES:
+        if (path.is_file() and not path.name.endswith(".patch") and relative not in SKIP
+                and path.name not in SKIP_NAMES and not relative.startswith(DROPPED_SOURCES)):
             out.append(relative)
     return out
 
@@ -150,12 +153,14 @@ class Fork:
         self.zen_commit = zen_commit
         self.count = 0
 
-    def commit(self, subject, trailers, body=""):
+    def commit(self, subject, trailers, body="", zen=True):
         run(["git", "add", "-A", "--sparse"], self.gecko)
         if not subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=self.gecko).returncode:
             print(f"    (nothing to commit for {subject})")
             return
-        lines = "\n".join(f"{key}: {value}" for key, value in trailers) + f"\nZen-Commit: zen-browser/desktop@{self.zen_commit}"
+        lines = "\n".join(f"{key}: {value}" for key, value in trailers)
+        if zen:
+            lines += f"\nZen-Commit: zen-browser/desktop@{self.zen_commit}"
         message = subject + "\n\n" + (body + "\n\n" if body else "") + lines
         run(["git", "commit", "-q", "--no-verify", "-F", "-"], self.gecko, input=message)
         self.count += 1
@@ -214,11 +219,10 @@ def main(argv):
                 link.unlink()
 
     print("==> Zen sources")
-    boosts_files = [f for f in files if is_boosts(f)]
-    fork.copy(zen, [f for f in files if f not in boosts_files])
+    fork.copy(zen, files)
     fork.commit("Zen: own sources (zen/ and new files beside Firefox's)",
                 [("Zen-Source", "src"), ("Zen-Group", "frontend-hooks")],
-                "Every non-patch file under Zen's src/ except Boosts'.")
+                "Every non-patch file under Zen's src/ except Boosts' (dropped by the owner).")
 
     failed = []
 
@@ -233,16 +237,23 @@ def main(argv):
                     entry.get("reason", ""))
 
     print("==> Kept patches")
-    boosts = [entry for entry in kept if entry["group"] == "boosts"]
     for entry in kept:
-        if entry["group"] != "boosts":
-            apply(entry)
-    print("==> Boosts (one block, last)")
-    fork.copy(zen, boosts_files)
-    fork.commit("Zen: Boosts sources", [("Zen-Source", "src/zen/boosts"), ("Zen-Group", "boosts")],
-                "Start of the Boosts block: everything from here to the build\nconfiguration commit drops as one range.")
-    for entry in boosts:
         apply(entry)
+
+    print("==> Lima fixups")
+    for fixup in sorted(FIXUPS.glob("*.patch")):
+        header = fixup.read_text().split("diff --git", 1)[0]
+        fields = re.findall(r"^([A-Za-z-]+):\s*(.+?)\s*$", header, re.M)
+        subject = next((value for key, value in fields if key == "Subject"), f"Lima: {fixup.stem}")
+        trailers = [(key, value) for key, value in fields if key != "Subject"]
+        if not any(key == "Intent-Test" for key, _ in trailers):
+            sys.exit(f"error: {fixup.name} has no Intent-Test header")
+        result = subprocess.run(["git", "apply", str(fixup)], cwd=gecko, capture_output=True, text=True)
+        if result.returncode:
+            failed.append((fixup.name, result.stderr.strip()))
+            print(f"    FAILED {fixup.name}: {result.stderr.strip()[:300]}")
+            continue
+        fork.commit(subject, trailers, zen=False)
 
     print("==> Build configuration")
     mozconfig = gecko / "browser/config/mozconfigs/lima/macosx-aarch64-cross"

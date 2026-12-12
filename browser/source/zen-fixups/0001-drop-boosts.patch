@@ -1,0 +1,912 @@
+Subject: Lima: remove Zen's Boosts references
+Intent-Test: zen/tests/site_control/browser_site_control_header_buttons.js
+
+The owner dropped Boosts (2026-12-11): fork_import.py leaves out its sources and
+zen-trim.json drops its patches; this removes what pointed at them (build
+files, the startup hook and actor, the site panel, toolbar tint, the address
+bar action, Library section, sharing, PGO training and their tests).
+
+diff --git a/browser/base/content/zen-assets.jar.inc.mn b/browser/base/content/zen-assets.jar.inc.mn
+index 52fb739..1074c29 100644
+--- a/browser/base/content/zen-assets.jar.inc.mn
++++ b/browser/base/content/zen-assets.jar.inc.mn
+@@ -19,7 +19,6 @@
+ #include ../../../zen/images/jar.inc.mn
+ #include ../../../zen/vendor/jar.inc.mn
+ #include ../../../zen/fonts/jar.inc.mn
+-#include ../../../zen/boosts/jar.inc.mn
+ #include ../../../zen/share/jar.inc.mn
+ #include ../../../zen/library/jar.inc.mn
+ #include ../../../zen/little-window/jar.inc.mn
+diff --git a/browser/base/content/zen-locales.inc.xhtml b/browser/base/content/zen-locales.inc.xhtml
+index 77033bb..20fb1cd 100644
+--- a/browser/base/content/zen-locales.inc.xhtml
++++ b/browser/base/content/zen-locales.inc.xhtml
+@@ -9,7 +9,6 @@
+ <link rel="localization" href="browser/zen-menubar.ftl"/>
+ <link rel="localization" href="browser/zen-vertical-tabs.ftl"/>
+ <link rel="localization" href="browser/zen-folders.ftl"/>
+-<link rel="localization" href="browser/zen-boosts.ftl"/>
+ <link rel="localization" href="browser/zen-live-folders.ftl"/>
+ <link rel="localization" href="browser/zen-integrations.ftl"/>
+ <link rel="localization" href="browser/zen-space-routing.ftl"/>
+diff --git a/browser/base/content/zen-panels/site-data.inc b/browser/base/content/zen-panels/site-data.inc
+index 0c6e800..9b295b6 100644
+--- a/browser/base/content/zen-panels/site-data.inc
++++ b/browser/base/content/zen-panels/site-data.inc
+@@ -24,10 +24,6 @@
+                         data-l10n-id="zen-site-data-header-screenshot"
+                         command="Browser:Screenshot"
+                         flex="1" />
+-        <toolbarbutton id="zen-site-data-header-boost"
+-                        class="zen-squircle-before zen-raised-button"
+-                        data-l10n-id="zen-site-data-header-boost"
+-                        flex="1" />
+         <toolbarbutton id="zen-site-data-header-bookmark"
+                         class="zen-squircle-before zen-raised-button"
+                         data-l10n-id="zen-site-data-header-bookmark"
+@@ -77,14 +73,6 @@
+                         data-l10n-id="unified-extensions-manage-extensions"
+                         hidden="true" />
+       </vbox>
+-      <vbox class="zen-site-data-section">
+-        <hbox class="zen-site-data-section-header">
+-          <label data-l10n-id="zen-site-data-boosts" flex="1" />
+-        </hbox>
+-        <vbox id="zen-site-data-boost-list">
+-          <!-- settings will be inserted here -->
+-        </vbox>
+-      </vbox>
+       <vbox class="zen-site-data-section">
+         <hbox class="zen-site-data-section-header">
+           <label data-l10n-id="zen-site-data-settings" flex="1" />
+diff --git a/zen/browser-toolbar/ZenBrowserToolbar.sys.mjs b/zen/browser-toolbar/ZenBrowserToolbar.sys.mjs
+index 4d00f21..14275c5 100644
+--- a/zen/browser-toolbar/ZenBrowserToolbar.sys.mjs
++++ b/zen/browser-toolbar/ZenBrowserToolbar.sys.mjs
+@@ -6,10 +6,6 @@ import { ZenUIComponent } from "resource:///modules/zen/ui/ZenUIComponent.sys.mj
+ 
+ const lazy = {};
+ 
+-ChromeUtils.defineLazyGetter(lazy, "boosts", () =>
+-  Cc["@mozilla.org/zen/boosts-backend;1"].getService(Ci.nsIZenBoostsBackend)
+-);
+-
+ ChromeUtils.defineESModuleGetters(lazy, {
+   BrowserUIUtils: "resource:///modules/BrowserUIUtils.sys.mjs",
+   FeatureCallout: "resource:///modules/asrouter/FeatureCallout.sys.mjs",
+@@ -108,7 +104,6 @@ export class ZenBrowserToolbar extends ZenUIComponent {
+     menu.addEventListener("popupshowing", this);
+     menu.addEventListener("command", this);
+     Services.prefs.addObserver(POLICY_DISABLED_PREF, this);
+-    Services.obs.addObserver(this, "zen-boosts-update");
+     Services.obs.addObserver(this, "perm-changed");
+     for (const tab of this.window.gBrowser.tabs) {
+       const browser = tab.linkedBrowser;
+@@ -127,7 +122,6 @@ export class ZenBrowserToolbar extends ZenUIComponent {
+     Services.prefs.removeObserver(TINT_PREF, this);
+     Services.prefs.removeObserver("zen.browser-toolbar.full-url", this);
+     Services.prefs.removeObserver(POLICY_DISABLED_PREF, this);
+-    Services.obs.removeObserver(this, "zen-boosts-update");
+     Services.obs.removeObserver(this, "perm-changed");
+   }
+ 
+@@ -214,19 +208,9 @@ export class ZenBrowserToolbar extends ZenUIComponent {
+       toolbar.style.removeProperty("color-scheme");
+       return;
+     }
+-    const [r, g, b] = rgb;
+-    const boosted = lazy.boosts.resolveColor(
+-      browser.browsingContext,
+-      (0xff000000 | (b << 16) | (g << 8) | r) >>> 0
+-    );
+-    const shown = [
+-      boosted & 0xff,
+-      (boosted >>> 8) & 0xff,
+-      (boosted >>> 16) & 0xff,
+-    ];
+-    toolbar.style.backgroundColor = `rgb(${shown})`;
++    toolbar.style.backgroundColor = `rgb(${rgb})`;
+     toolbar.style.colorScheme =
+-      relativeLuminance(shown) > 0.179 ? "light" : "dark";
++      relativeLuminance(rgb) > 0.179 ? "light" : "dark";
+   }
+ 
+   onLocationChange(webProgress, request, location) {
+@@ -343,15 +327,6 @@ export class ZenBrowserToolbar extends ZenUIComponent {
+     ) {
+       return;
+     }
+-    if (topic === "zen-boosts-update") {
+-      for (const tab of this.window.gBrowser.tabs) {
+-        const entry = this.#entries.get(tab.linkedBrowser);
+-        if (entry?.sampled) {
+-          this.setColor(tab.linkedBrowser, entry.sampledColor);
+-        }
+-      }
+-      return;
+-    }
+     this.refresh();
+     for (const tab of this.window.gBrowser.tabs) {
+       this.#updateDeveloperMode(
+diff --git a/zen/common/Components.manifest b/zen/common/Components.manifest
+index 37e7448..ba45623 100644
+--- a/zen/common/Components.manifest
++++ b/zen/common/Components.manifest
+@@ -3,7 +3,6 @@
+ # file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ 
+ category browser-before-ui-startup resource:///modules/ZenActorsManager.sys.mjs gZenActorsManager.init
+-category browser-before-ui-startup resource:///modules/zen/boosts/ZenBoostsManager.sys.mjs gZenBoostsManager.init
+ 
+ category browser-window-delayed-startup resource:///modules/zen/ui/ZenProgressBar.sys.mjs ZenProgressBar.create
+ 
+diff --git a/zen/common/sys/ZenActorsManager.sys.mjs b/zen/common/sys/ZenActorsManager.sys.mjs
+index 5cbbbc1..d8fe5b3 100644
+--- a/zen/common/sys/ZenActorsManager.sys.mjs
++++ b/zen/common/sys/ZenActorsManager.sys.mjs
+@@ -88,20 +88,6 @@ let JSWINDOWACTORS = {
+   },
+ };
+ 
+-if (!Services.appinfo.inSafeMode) {
+-  JSWINDOWACTORS.ZenBoosts = {
+-    parent: {
+-      esModuleURI: "resource:///actors/ZenBoostsParent.sys.mjs",
+-    },
+-    child: {
+-      esModuleURI: "resource:///actors/ZenBoostsChild.sys.mjs",
+-    },
+-    safeForUntrustedWebProcess: true,
+-    remoteTypes: ["web", "file"],
+-    enablePreference: "zen.boosts.enabled",
+-  };
+-}
+-
+ export let gZenActorsManager = {
+   init() {
+     ActorManagerParent.addJSProcessActors(JSPROCESSACTORS);
+diff --git a/zen/common/sys/ZenPGOTraining.sys.mjs b/zen/common/sys/ZenPGOTraining.sys.mjs
+index 1a8dd68..9488b2f 100644
+--- a/zen/common/sys/ZenPGOTraining.sys.mjs
++++ b/zen/common/sys/ZenPGOTraining.sys.mjs
+@@ -45,7 +45,6 @@ const REPEATS = {
+   urlbar: 50,
+   splitView: 20,
+   folder: 30,
+-  boost: 10,
+ };
+ 
+ const WAIT_TIMEOUT_MS = 5000;
+@@ -60,16 +59,6 @@ const TAB_COUNT = 100;
+ const FOLDER_TAB_COUNT = 25;
+ const SPACE_TAB_COUNT = 25;
+ 
+-function accent(r, g, b, contrast) {
+-  return (((contrast >>> 0) << 24) | (b << 16) | (g << 8) | r) >>> 0;
+-}
+-
+-const BOOST_ACCENTS = [
+-  accent(80, 120, 200, 200),
+-  accent(200, 90, 60, 180),
+-  accent(60, 180, 120, 220),
+-];
+-
+ /**
+  * Exercises Zen's own UI while the instrumented browser collects PGO data.
+  */
+@@ -232,13 +221,6 @@ class TrainingTour {
+           await this.#settle(4);
+         },
+       },
+-      {
+-        name: "boost",
+-        count: REPEATS.boost,
+-        before: () => this.#selectFirstTab(),
+-        after: () => this.#clearBoost(),
+-        step: i => this.#boost(i),
+-      },
+     ];
+   }
+ 
+@@ -490,41 +472,6 @@ class TrainingTour {
+     await this.#settle(2);
+   }
+ 
+-  #topBrowsingContext() {
+-    return this.#window.gBrowser.selectedBrowser?.browsingContext?.top ?? null;
+-  }
+-
+-  async #selectFirstTab() {
+-    const tab = this.#tabs.find(t => t.isConnected);
+-    if (tab) {
+-      this.#window.gBrowser.selectedTab = tab;
+-      await this.#settle(4);
+-    }
+-  }
+-
+-  async #boost(i) {
+-    const bc = this.#topBrowsingContext();
+-    if (!bc) {
+-      return;
+-    }
+-    bc.zenBoostsData = BOOST_ACCENTS[i % BOOST_ACCENTS.length];
+-    bc.zenBoostsComplementaryRotation = (i * 37) % 360;
+-    bc.isZenBoostsInverted = i % 2 === 1;
+-    await this.#settle(6);
+-    this.#clearBoost();
+-    await this.#settle(6);
+-  }
+-
+-  #clearBoost() {
+-    const bc = this.#topBrowsingContext();
+-    if (!bc) {
+-      return;
+-    }
+-    bc.zenBoostsData = 0;
+-    bc.zenBoostsComplementaryRotation = 0;
+-    bc.isZenBoostsInverted = false;
+-  }
+-
+   async #cleanup() {
+     const win = this.#window;
+     await this.#leaveCompactMode();
+diff --git a/zen/library/ZenLibrary.mjs b/zen/library/ZenLibrary.mjs
+index 1d94375..b316e0b 100644
+--- a/zen/library/ZenLibrary.mjs
++++ b/zen/library/ZenLibrary.mjs
+@@ -22,8 +22,6 @@ ChromeUtils.defineESModuleGetters(
+       "moz-src:///zen/library/sections/ZenLibraryHistorySection.mjs",
+     ZenLibraryDownloadsSection:
+       "moz-src:///zen/library/sections/ZenLibraryDownloadsSection.mjs",
+-    ZenLibraryBoostsSection:
+-      "moz-src:///zen/library/sections/ZenLibraryBoostsSection.mjs",
+     ZenLibraryMediaSection:
+       "moz-src:///zen/library/sections/ZenLibraryMediaSection.mjs",
+     ZenLibrarySpacesSection:
+@@ -104,7 +102,6 @@ export class ZenLibrary extends MozLitElement {
+         : {}),
+       media: lazy.ZenLibraryMediaSection,
+       downloads: lazy.ZenLibraryDownloadsSection,
+-      boosts: lazy.ZenLibraryBoostsSection,
+       ...(!window.gZenWorkspaces.privateWindowOrDisabled
+         ? {
+             spaces: lazy.ZenLibrarySpacesSection,
+diff --git a/zen/library/moz.build b/zen/library/moz.build
+index 25e2efd..30951f4 100644
+--- a/zen/library/moz.build
++++ b/zen/library/moz.build
+@@ -3,7 +3,6 @@
+ # file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ 
+ MOZ_SRC_FILES += [
+-  "sections/ZenLibraryBoostsSection.mjs",
+   "sections/ZenLibraryDownloadsSection.mjs",
+   "sections/ZenLibraryHistorySection.mjs",
+   "sections/ZenLibraryMediaSection.mjs",
+diff --git a/zen/moz.build b/zen/moz.build
+index 2adcc22..75db06d 100644
+--- a/zen/moz.build
++++ b/zen/moz.build
+@@ -7,7 +7,6 @@ EXTRA_PP_COMPONENTS += [
+ ]
+ 
+ DIRS += [
+-    "boosts",
+     "common",
+     "compact-mode",
+     "browser-toolbar",
+diff --git a/zen/share/ZenShareClient.sys.mjs b/zen/share/ZenShareClient.sys.mjs
+index 99866b9..790eb9b 100644
+--- a/zen/share/ZenShareClient.sys.mjs
++++ b/zen/share/ZenShareClient.sys.mjs
+@@ -45,7 +45,7 @@ const READ_TIMEOUT_MS = 30000;
+ 
+ // Public share page paths: /{slug}/{XXXX-XXXX-XXXX-XXXX id}.
+ const SHARE_PATH_RE =
+-  /^\/(space|folder|split-view|split|boost)\/([0-9A-Za-z]{4}-[0-9A-Za-z]{4}-[0-9A-Za-z]{4}-[0-9A-Za-z]{4})\/?$/;
++  /^\/(space|folder|split-view|split)\/([0-9A-Za-z]{4}-[0-9A-Za-z]{4}-[0-9A-Za-z]{4}-[0-9A-Za-z]{4})\/?$/;
+ 
+ export class ZenShareError extends Error {
+   /**
+diff --git a/zen/share/ZenShareManager.mjs b/zen/share/ZenShareManager.mjs
+index eec65b3..5d99431 100644
+--- a/zen/share/ZenShareManager.mjs
++++ b/zen/share/ZenShareManager.mjs
+@@ -8,7 +8,6 @@ import { nsZenThemePicker } from "resource:///modules/zen/ZenGradientGenerator.m
+ const lazy = {};
+ 
+ ChromeUtils.defineESModuleGetters(lazy, {
+-  gZenBoostsManager: "resource:///modules/zen/boosts/ZenBoostsManager.sys.mjs",
+   TabStateCache:
+     "moz-src:///browser/components/sessionstore/TabStateCache.sys.mjs",
+   ZenShareClient: "resource:///modules/zen/share/ZenShareClient.sys.mjs",
+@@ -389,50 +388,11 @@ class nsZenShareManager extends nsZenDOMOperatedFeature {
+     if (share.type === "split-view") {
+       // Split views are light enough to open right away, no preview step.
+       this.#openSharedSplitView(browser, share);
+-    } else if (share.type === "boost") {
+-      this.#openSharedBoost(browser, share);
+     } else {
+       this.#showImportOverlay(browser, share);
+     }
+   }
+ 
+-  async #openSharedBoost(browser, share) {
+-    let preview;
+-    try {
+-      preview = await lazy.ZenShareClient.fetchSharePreview(share);
+-    } catch (e) {
+-      console.error("ZenShare: could not load shared boost:", e);
+-      gZenUIManager.showToast("zen-boost-receive-error-toast", {
+-        timeout: 6000,
+-      });
+-      return;
+-    }
+-    if (
+-      preview.doc.shared.type !== "boost" ||
+-      !lazy.gZenBoostsManager.isValidSharedDomain(preview.doc.shared.domain)
+-    ) {
+-      gZenUIManager.showToast("zen-boost-receive-error-toast", {
+-        timeout: 6000,
+-      });
+-      return;
+-    }
+-    const tab = gBrowser.getTabForBrowser(browser);
+-    if (!tab?.hasAttribute("zen-empty-tab")) {
+-      gZenWorkspaces.selectEmptyTab();
+-      if (tab) {
+-        gBrowser.removeTab(tab, {
+-          closeWindowWithLastTab: false,
+-          skipSessionStore: true,
+-        });
+-      }
+-    }
+-    lazy.gZenBoostsManager.receiveBoost(
+-      window,
+-      preview.doc.shared,
+-      preview.name
+-    );
+-  }
+-
+   async #openSharedSplitView(browser, share) {
+     let item;
+     const shareTab = gBrowser.getTabForBrowser(browser);
+diff --git a/zen/share/share.schema.json b/zen/share/share.schema.json
+index 61be33a..3926a93 100644
+--- a/zen/share/share.schema.json
++++ b/zen/share/share.schema.json
+@@ -18,38 +18,10 @@
+       "oneOf": [
+         { "$ref": "#/$defs/space" },
+         { "$ref": "#/$defs/folder" },
+-        { "$ref": "#/$defs/splitView" },
+-        { "$ref": "#/$defs/boost" }
++        { "$ref": "#/$defs/splitView" }
+       ]
+     },
+ 
+-    "boost": {
+-      "type": "object",
+-      "properties": {
+-        "type": { "const": "boost" },
+-        "name": { "type": "string" },
+-        "domain": { "type": "string" },
+-        "author": { "type": "string" },
+-        "icon": { "type": "string" },
+-        "preview": { "type": "string" },
+-        "signature": {
+-          "type": "object",
+-          "properties": {
+-            "viewBox": { "type": "string" },
+-            "paths": {
+-              "type": "array",
+-              "items": { "type": "string" }
+-            }
+-          },
+-          "required": ["viewBox", "paths"],
+-          "additionalProperties": false
+-        },
+-        "boostData": { "type": "object" }
+-      },
+-      "required": ["type", "name", "domain", "boostData"],
+-      "additionalProperties": false
+-    },
+-
+     "space": {
+       "type": "object",
+       "properties": {
+diff --git a/zen/tests/moz.build b/zen/tests/moz.build
+index f834a85..d2fbe67 100644
+--- a/zen/tests/moz.build
++++ b/zen/tests/moz.build
+@@ -4,7 +4,6 @@
+ 
+ BROWSER_CHROME_MANIFESTS += [
+     "about/browser.toml",
+-    "boosts/browser.toml",
+     "compact_mode/browser.toml",
+     "container_essentials/browser.toml",
+     "device_sync/browser.toml",
+diff --git a/zen/tests/share/browser.toml b/zen/tests/share/browser.toml
+index 45513b8..6dffde3 100644
+--- a/zen/tests/share/browser.toml
++++ b/zen/tests/share/browser.toml
+@@ -11,10 +11,6 @@ support-files = [
+   "head.js",
+ ]
+ 
+-["browser_share_boost_document.js"]
+-
+-["browser_share_boost_receive.js"]
+-
+ ["browser_share_client.js"]
+ 
+ ["browser_share_import.js"]
+diff --git a/zen/tests/share/browser_share_url_parsing.js b/zen/tests/share/browser_share_url_parsing.js
+index 0f5bc9f..776fdc1 100644
+--- a/zen/tests/share/browser_share_url_parsing.js
++++ b/zen/tests/share/browser_share_url_parsing.js
+@@ -10,7 +10,6 @@ add_task(async function test_slugs_and_types() {
+     ["split-view", "split-view"],
+     // "split" is the canonical server slug for split views.
+     ["split", "split-view"],
+-    ["boost", "boost"],
+   ]) {
+     const share = ZenShareClient.parseShareUrl(
+       `${SHARE_BASE}/${slug}/${SHARE_ID}`
+diff --git a/zen/tests/share/head.js b/zen/tests/share/head.js
+index dd0b25f..82a96f2 100644
+--- a/zen/tests/share/head.js
++++ b/zen/tests/share/head.js
+@@ -86,36 +86,3 @@ async function cleanupSpaces(keepUuid) {
+     "no split groups should survive cleanup"
+   );
+ }
+-
+-const { gZenBoostsManager } = ChromeUtils.importESModule(
+-  "resource:///modules/zen/boosts/ZenBoostsManager.sys.mjs"
+-);
+-
+-const BOOST_DOMAIN = "example.com";
+-
+-// A hostile share: every field that can carry a request or break out of the
+-// CSS it is interpolated into is poisoned.
+-const BOOST_DOC = {
+-  version: "1",
+-  shared: {
+-    type: "boost",
+-    name: "Shared Boost",
+-    domain: BOOST_DOMAIN,
+-    author: "John Zen",
+-    icon: "data:image/png;base64,iVBORw0KGgo=",
+-    preview: "data:image/jpeg;base64,/9j/4AAQ",
+-    signature: { viewBox: "0 0 100 50", paths: ["M1 1 L2 2"] },
+-    boostData: {
+-      boostName: "Ignored",
+-      customCSS:
+-        "@import url(https://evil.example/x.css); " +
+-        "body { background: url(https://evil.example/t.png); color: red; }",
+-      fontFamily: "Arial; background: url(https://evil.example/f)",
+-      textCaseOverride: "blink",
+-      zapSelectors: [".ad", { not: "a string" }],
+-      dotPos: { x: 0.2, y: "nope", extra: 1 },
+-      sizeOverride: "big",
+-      smartInvert: true,
+-    },
+-  },
+-};
+diff --git a/zen/tests/site_control/browser_site_control_header_buttons.js b/zen/tests/site_control/browser_site_control_header_buttons.js
+index 51f80bf..944db5a 100644
+--- a/zen/tests/site_control/browser_site_control_header_buttons.js
++++ b/zen/tests/site_control/browser_site_control_header_buttons.js
+@@ -11,10 +11,6 @@ function bookmarkButton() {
+   return document.getElementById("zen-site-data-header-bookmark");
+ }
+ 
+-function boostButton() {
+-  return document.getElementById("zen-site-data-header-boost");
+-}
+-
+ add_task(async function test_share_button_reflects_scheme() {
+   const tab = BrowserTestUtils.addTab(gBrowser, HTTPS_PAGE, {
+     skipAnimation: true,
+@@ -84,22 +80,3 @@ add_task(async function test_bookmark_button_reflects_starred_state() {
+     BrowserTestUtils.removeTab(tab);
+   }
+ });
+-
+-add_task(async function test_boost_button_reflects_boostable_site() {
+-  const tab = BrowserTestUtils.addTab(gBrowser, HTTPS_PAGE, {
+-    skipAnimation: true,
+-  });
+-  await BrowserTestUtils.browserLoaded(tab.linkedBrowser);
+-  await BrowserTestUtils.switchTab(gBrowser, tab);
+-
+-  try {
+-    await openSiteDataPanel();
+-    ok(
+-      !boostButton().hasAttribute("disabled"),
+-      "create boost header button is enabled on boostable https pages"
+-    );
+-  } finally {
+-    await closeSiteDataPanel();
+-    BrowserTestUtils.removeTab(tab);
+-  }
+-});
+diff --git a/zen/tests/ui/browser_browser_toolbar.js b/zen/tests/ui/browser_browser_toolbar.js
+index 715adaa..d485e1a 100644
+--- a/zen/tests/ui/browser_browser_toolbar.js
++++ b/zen/tests/ui/browser_browser_toolbar.js
+@@ -249,20 +249,6 @@ add_task(async function test_split_pane_follows_page_header() {
+   );
+   is(toolbar.style.colorScheme, "dark", "A dark header gets light text");
+ 
+-  const context = headerTab.linkedBrowser.browsingContext;
+-  context.zenBoostsData = 0xff00ff00;
+-  Services.obs.notifyObservers(null, "zen-boosts-update");
+-  await TestUtils.waitForCondition(
+-    () => backgroundOf(toolbar) !== `rgb(${HEADER_COLOR})`,
+-    "A boost on the page tints the sampled colour too"
+-  );
+-  context.zenBoostsData = 0;
+-  Services.obs.notifyObservers(null, "zen-boosts-update");
+-  await TestUtils.waitForCondition(
+-    () => backgroundOf(toolbar) === `rgb(${HEADER_COLOR})`,
+-    "Removing the boost restores the sampled colour"
+-  );
+-
+   await SpecialPowers.pushPrefEnv({
+     set: [["zen.browser-toolbar.tint-from-page", false]],
+   });
+diff --git a/zen/urlbar/ZenSiteDataPanel.sys.mjs b/zen/urlbar/ZenSiteDataPanel.sys.mjs
+index d8e8a1e..7cf9b37 100644
+--- a/zen/urlbar/ZenSiteDataPanel.sys.mjs
++++ b/zen/urlbar/ZenSiteDataPanel.sys.mjs
+@@ -13,7 +13,6 @@ const lazy = {};
+ 
+ ChromeUtils.defineESModuleGetters(lazy, {
+   FeatureCallout: "resource:///modules/asrouter/FeatureCallout.sys.mjs",
+-  gZenBoostsManager: "resource:///modules/zen/boosts/ZenBoostsManager.sys.mjs",
+   isDeveloperModeAllowed:
+     "resource:///modules/zen/browsertoolbar/ZenBrowserToolbar.sys.mjs",
+   isDeveloperModeUnlocked:
+@@ -58,7 +57,6 @@ export class nsZenSiteDataPanel {
+     const button = this.window.MozXULElement.parseXULToFragment(`
+       <box id="zen-site-data-icon-button" role="button" align="center" class="identity-box-button" delegatesanchor="true">
+         <image />
+-        <box class="zen-site-data-boost-animation"><box class="zen-site-data-boost-strip"/></box>
+       </box>
+     `);
+     this.anchor = button.querySelector("#zen-site-data-icon-button");
+@@ -93,7 +91,6 @@ export class nsZenSiteDataPanel {
+     this.anchor.addEventListener("click", this);
+     const kCommandIDs = [
+       "zen-site-data-header-share",
+-      "zen-site-data-header-boost",
+       "zen-site-data-header-bookmark",
+       "zen-site-data-security-info",
+       "zen-site-data-actions",
+@@ -108,12 +105,10 @@ export class nsZenSiteDataPanel {
+   }
+ 
+   #initBrowserListeners() {
+-    Services.obs.addObserver(this, "zen-boosts-update");
+     const progressListener = {
+       onLocationChange: (aWebProgress, _aRequest, aLocation) => {
+         if (aWebProgress.isTopLevel) {
+           this.#updateCopyUrlButton(aLocation);
+-          this.checkIfTabIsBoosted();
+         }
+       },
+     };
+@@ -121,43 +116,12 @@ export class nsZenSiteDataPanel {
+     this.window.addEventListener(
+       "unload",
+       () => {
+-        Services.obs.removeObserver(this, "zen-boosts-update");
+         this.window.gBrowser.removeProgressListener(progressListener);
+       },
+       { once: true }
+     );
+   }
+ 
+-  observe(subject, topic) {
+-    switch (topic) {
+-      case "zen-boosts-update":
+-        this.checkIfTabIsBoosted();
+-        break;
+-    }
+-  }
+-
+-  #getCurrentDomain() {
+-    try {
+-      return this.window.gBrowser.currentURI.host;
+-    } catch {
+-      return "";
+-    }
+-  }
+-
+-  checkIfTabIsBoosted() {
+-    const domain = this.#getCurrentDomain();
+-    const isBoosted = lazy.gZenBoostsManager.registeredBoostForDomain(domain);
+-    if (isBoosted) {
+-      this.anchor.setAttribute("boosting", "true");
+-    } else {
+-      this.anchor.removeAttribute("boosting");
+-    }
+-    // Force a reflow to ensure the attribute change is applied before any potential animation.
+-    if (this.unifiedPanel.state === "open") {
+-      this.anchor.getBoundingClientRect();
+-    }
+-  }
+-
+   #initCopyUrlButton() {
+     // This function is a bit out of place, but it's related enough to the panel
+     // that it's easier to do it here than in a separate module.
+@@ -240,132 +204,12 @@ export class nsZenSiteDataPanel {
+ 
+   #preparePanel() {
+     this.#resetSiteOptionsList();
+-    this.#setSiteBoost();
+     this.#setSitePermissions();
+     this.#setSiteSecurityInfo();
+     this.#setSiteHeader();
+     this.#setAddonsOverflow();
+   }
+ 
+-  #setSiteBoost() {
+-    const domain = this.#getCurrentDomain();
+-    const uri = this.window.gBrowser.currentURI;
+-    const canBoostSite = lazy.gZenBoostsManager.canBoostSite(uri);
+-
+-    const list = this.document.getElementById("zen-site-data-boost-list");
+-    const section = list.closest(".zen-site-data-section");
+-    section.hidden = true;
+-
+-    if (!canBoostSite) {
+-      return;
+-    }
+-
+-    /* Boosts panel */
+-
+-    const boosts = lazy.gZenBoostsManager.loadBoostsFromStore(domain);
+-    let validBoostCount = 0;
+-
+-    if (boosts) {
+-      const activeBoostId = lazy.gZenBoostsManager.getActiveBoostId(domain);
+-      boosts.forEach(boost => {
+-        const boostData = boost.boostEntry.boostData;
+-        if (!boostData.changeWasMade) {
+-          return;
+-        }
+-        validBoostCount++;
+-
+-        const enabled = boost.id === activeBoostId;
+-        list.appendChild(
+-          this.#createBoostPanelItem(
+-            "boost-brush",
+-            boostData.boostName,
+-            "zen-site-data-toggle-boost",
+-            boost,
+-            enabled
+-          )
+-        );
+-      });
+-    }
+-    section.hidden = validBoostCount === 0;
+-  }
+-
+-  #updateSiteBoost() {
+-    const boostList = this.document.getElementById("zen-site-data-boost-list");
+-    boostList.innerHTML = "";
+-
+-    this.#setSiteBoost();
+-  }
+-
+-  #createBoostPanelItem(
+-    iconClass,
+-    title,
+-    actionId,
+-    boost = null,
+-    enabled = false
+-  ) {
+-    const container = this.document.createXULElement("hbox");
+-    container.classList.add("permission-popup-boost-item");
+-
+-    container.setAttribute("align", "center");
+-    container.setAttribute("role", "group");
+-    container.setAttribute("data-action-id", actionId);
+-    container.setAttribute("state", "enabled");
+-
+-    if (boost) {
+-      container.setAttribute("data-boost-id", boost.id);
+-      container.setAttribute("state", enabled ? "enabled" : "disabled");
+-    }
+-
+-    const img = this.document.createXULElement("toolbarbutton");
+-    img.classList.add(
+-      "permission-popup-boost-icon",
+-      "zen-site-data-boost-icon"
+-    );
+-    img.setAttribute("closemenu", "none");
+-    img.classList.add(iconClass);
+-
+-    const labelContainer = this.document.createXULElement("vbox");
+-    labelContainer.setAttribute("flex", "1");
+-    labelContainer.setAttribute("align", "start");
+-    labelContainer.classList.add("permission-popup-boost-label-container");
+-
+-    const nameLabel = this.document.createXULElement("label");
+-    nameLabel.setAttribute("flex", "1");
+-    nameLabel.setAttribute("class", "permission-popup-boost-label");
+-    nameLabel.textContent = title || "";
+-    labelContainer.appendChild(nameLabel);
+-
+-    const stateLabel = this.document.createXULElement("label");
+-    stateLabel.setAttribute("class", "zen-permission-popup-boost-state-label");
+-    const stateLabelId = enabled
+-      ? "zen-site-data-protections-enabled"
+-      : "zen-site-data-protections-disabled";
+-    this.document.l10n.formatMessages([stateLabelId]).then(([labelContent]) => {
+-      stateLabel.textContent = labelContent.value;
+-    });
+-    labelContainer.appendChild(stateLabel);
+-
+-    container.appendChild(img);
+-    container.appendChild(labelContainer);
+-
+-    if (boost) {
+-      const editorButton = this.document.createXULElement("toolbarbutton");
+-      editorButton.setAttribute("data-action-id", "zen-site-data-edit-boost");
+-      editorButton.setAttribute("data-boost-id", boost.id);
+-      editorButton.classList.add("zen-permission-popup-boost-editor-button");
+-      container.appendChild(editorButton);
+-
+-      editorButton.addEventListener("click", event => {
+-        event.stopPropagation(); // Prevents the container event
+-        this.#onBoostClick(event);
+-      });
+-    }
+-
+-    container.addEventListener("click", this.#onBoostClick.bind(this));
+-
+-    return container;
+-  }
+-
+   #setAddonsOverflow() {
+     const addons = this.document.getElementById("zen-site-data-addons");
+     if (addons.getBoundingClientRect().height > 420) {
+@@ -397,17 +241,6 @@ export class nsZenSiteDataPanel {
+           "zen-site-data-header-reader-mode"
+       );
+     }
+-    {
+-      const button = this.document.getElementById("zen-site-data-header-boost");
+-      const canBoost = lazy.gZenBoostsManager.canBoostSite(
+-        this.window.gBrowser.currentURI
+-      );
+-      if (canBoost) {
+-        button.removeAttribute("disabled");
+-      } else {
+-        button.setAttribute("disabled", "true");
+-      }
+-    }
+     {
+       const button = this.document.getElementById(
+         "zen-site-data-header-bookmark"
+@@ -449,8 +282,6 @@ export class nsZenSiteDataPanel {
+       "zen-site-data-settings-list"
+     );
+     settingsList.innerHTML = "";
+-    const boostList = this.document.getElementById("zen-site-data-boost-list");
+-    boostList.innerHTML = "";
+   }
+ 
+   #setSiteSecurityInfo() {
+@@ -748,13 +579,6 @@ export class nsZenSiteDataPanel {
+         this.window.gIdentityHandler._openPopup(event);
+         break;
+       }
+-      case "zen-site-data-header-boost": {
+-        const domain = this.#getCurrentDomain();
+-        const uri = this.window.gBrowser.currentURI;
+-        const boost = lazy.gZenBoostsManager.createNewBoost(domain);
+-        lazy.gZenBoostsManager.openBoostWindow(this.window, boost, uri);
+-        break;
+-      }
+       case "zen-site-data-actions": {
+         const button = this.document.getElementById("zen-site-data-actions");
+         const popup = this.document.getElementById("zenSiteDataActions");
+@@ -851,37 +675,6 @@ export class nsZenSiteDataPanel {
+     }
+   }
+ 
+-  #onBoostClick(event) {
+-    const target = event.target.closest("[data-action-id]");
+-    if (!target) {
+-      return;
+-    }
+-
+-    const actionId = target.getAttribute("data-action-id");
+-    const domain = this.#getCurrentDomain();
+-
+-    switch (actionId) {
+-      case "zen-site-data-toggle-boost": {
+-        const boostId = target.getAttribute("data-boost-id");
+-
+-        lazy.gZenBoostsManager.toggleBoostActiveForDomain(domain, boostId);
+-        this.#updateSiteBoost();
+-        break;
+-      }
+-      case "zen-site-data-edit-boost": {
+-        const boostId = target.getAttribute("data-boost-id");
+-        const uri = this.window.gBrowser.currentURI;
+-        const boost = lazy.gZenBoostsManager.loadBoostFromStore(
+-          domain,
+-          boostId
+-        );
+-        lazy.gZenBoostsManager.openBoostWindow(this.window, boost, uri);
+-        this.unifiedPanel.hidePopup();
+-        break;
+-      }
+-    }
+-  }
+-
+   #onClickEvent(event) {
+     const id = event.target.id;
+     switch (id) {
+diff --git a/zen/urlbar/ZenUBGlobalActions.sys.mjs b/zen/urlbar/ZenUBGlobalActions.sys.mjs
+index b2cae82..05b4772 100644
+--- a/zen/urlbar/ZenUBGlobalActions.sys.mjs
++++ b/zen/urlbar/ZenUBGlobalActions.sys.mjs
+@@ -148,49 +148,6 @@ const globalActionsTemplate = [
+     command: "cmd_zenOpenSpaceRoutingSettings",
+     icon: "chrome://browser/skin/zen-icons/selectable/airplane.svg",
+   },
+-  {
+-    l10nId: "zen-action-new-boost",
+-    icon: "chrome://browser/skin/zen-icons/boost.svg",
+-    isAvailable: window => {
+-      if (!isNotEmptyTab(window)) {
+-        return false;
+-      }
+-
+-      // Keep this action consistent with the rest of the Boosts UI.
+-      if (!Services.prefs.getBoolPref("zen.boosts.enabled", false)) {
+-        return false;
+-      }
+-
+-      const uri = window.gBrowser.currentURI;
+-      return !!uri?.schemeIs && (uri.schemeIs("http") || uri.schemeIs("https"));
+-    },
+-    command: window => {
+-      const uri = window.gBrowser.currentURI;
+-      if (!uri?.schemeIs || !(uri.schemeIs("http") || uri.schemeIs("https"))) {
+-        return;
+-      }
+-
+-      let domain = "";
+-      try {
+-        domain = uri.host;
+-      } catch {
+-        return;
+-      }
+-
+-      if (!domain) {
+-        return;
+-      }
+-
+-      const { gZenBoostsManager } = ChromeUtils.importESModule(
+-        "resource:///modules/zen/boosts/ZenBoostsManager.sys.mjs"
+-      );
+-      const boost = gZenBoostsManager.createNewBoost(domain);
+-      if (!boost) {
+-        return;
+-      }
+-      gZenBoostsManager.openBoostWindow(window, boost, uri);
+-    },
+-  },
+   {
+     l10nId: "zen-action-next-space",
+     command: "cmd_zenWorkspaceForward",

@@ -3,7 +3,7 @@
 
 Writes browser/source/zen-trim.json, which the fork import reads: one entry
 per patch file under Zen's src/, in apply order (kept patches group by
-group with Boosts last, then the dropped ones), with keep or drop, a group and
+group, then the dropped ones), with keep or drop, a group and
 a one-line reason. Every patch must match a rule, so a Zen bump that adds a
 patch fails here until someone decides about it.
 
@@ -11,8 +11,8 @@ patch fails here until someone decides about it.
   zen_trim.py check <zen-checkout>    fail if the manifest is stale
 
 The rules lean towards keep. Zen's own UI code (src/zen), which Lima keeps
-for folders, Glance, Spaces, split view, compact mode, pinned tabs, Boosts
-and live folders, relies on most of the browser/ and toolkit/ hooks. A
+for folders, Glance, Spaces, split view, compact mode, pinned tabs and
+live folders (not Boosts, which the owner dropped), relies on most of the browser/ and toolkit/ hooks. A
 patch is dropped only when the Mac build never compiles or ships it, or
 when Lima replaces what it does. See docs/architecture/source-pipeline.md.
 """
@@ -91,22 +91,25 @@ RULES = [
     ("browser/components/preferences/*", "keep", "Sync and Zen settings panes that src/zen and Lima's settings route rely on"),
     ("dom/base/Document-cpp.patch", "keep",
      "Zen's chrome stylesheet cache; a later trim can remove it with src/zen/mods"),
-    # Compiled code. Boosts (LimaSitePanel calls gZenBoostsManager) changes
-    # ToColor/CalcColor to take a frame, so every caller compiled on the Mac
-    # has to change together, including ScrollbarDrawingWin11.cpp.
-    ("layout/*", "keep", "Boosts colour pipeline and Zen media queries; LimaSitePanel uses Boosts"),
-    ("gfx/*", "keep", "Boosts colour pipeline; LimaSitePanel uses Boosts"),
-    ("image/*", "keep", "Boosts colours for SVG images"),
+    # Compiled code. The owner dropped Boosts (2026-12-11). Boosts changes
+    # ToColor/CalcColor to take a frame, so its colour pipeline and every
+    # caller go together; what remains compiles against Firefox's signatures.
+    ("layout/style/nsStyleSheetService-h.patch", "keep", "Zen Mods stylesheet refresh (src/zen/mods)"),
+    ("dom/ipc/BrowserParent-cpp.patch", "keep", "Shortcuts a page may not take over (src/zen/kbs)"),
+    ("layout/*", "drop", "owner: Boosts dropped: colour pipeline and its callers"),
+    ("gfx/*", "drop", "owner: Boosts dropped: colour pipeline"),
+    ("image/*", "drop", "owner: Boosts dropped: colours for SVG images"),
+    ("servo/ports/geckolib/cbindgen-toml.patch", "drop", "owner: Boosts dropped: ToColor/CalcColor(frame) signatures"),
     ("servo/*", "keep", "-moz-pref media queries that Zen's CSS uses"),
-    ("accessible/base/*", "keep", "Caller of the Boosts ToColor(frame) signature"),
-    ("dom/canvas/*", "keep", "Caller of the Boosts ToColor(frame) signature"),
-    ("dom/html/*", "keep", "Caller of the Boosts ToColor(frame) signature"),
-    ("editor/*", "keep", "Caller of the Boosts ToColor(frame) signature"),
-    ("widget/Scrollbar*", "keep", "Caller of the Boosts CalcColor(frame) signature (all compiled on the Mac)"),
-    ("widget/Theme*", "keep", "Boosts colours in native theme drawing"),
-    ("docshell/base/BrowsingContext-h.patch", "keep", "Per-site Boosts data on the browsing context"),
-    ("dom/chrome-webidl/BrowsingContext-webidl.patch", "keep", "Per-site Boosts data on the browsing context"),
-    ("dom/ipc/*", "keep", "Boosts stylesheet and blocked-shortcut messages to content"),
+    ("accessible/base/*", "drop", "owner: Boosts dropped: caller of ToColor(frame)"),
+    ("dom/canvas/*", "drop", "owner: Boosts dropped: caller of ToColor(frame)"),
+    ("dom/html/*", "drop", "owner: Boosts dropped: caller of ToColor(frame)"),
+    ("editor/*", "drop", "owner: Boosts dropped: caller of ToColor(frame)"),
+    ("widget/Scrollbar*", "drop", "owner: Boosts dropped: caller of CalcColor(frame)"),
+    ("widget/Theme*", "drop", "owner: Boosts dropped: colours in native theme drawing"),
+    ("docshell/base/BrowsingContext-h.patch", "drop", "owner: Boosts dropped: per-site data on the browsing context"),
+    ("dom/chrome-webidl/BrowsingContext-webidl.patch", "drop", "owner: Boosts dropped: per-site data on the browsing context"),
+    ("dom/ipc/*", "drop", "owner: Boosts dropped: stylesheet messages to content"),
     ("dom/events/SimpleGestureEvent-h.patch", "keep", "Swipe thresholds for Zen's Space swipes"),
     ("dom/webidl/SimpleGestureEvent-webidl.patch", "keep", "Swipe thresholds for Zen's Space swipes"),
     ("widget/SwipeTracker*", "keep", "Swipe thresholds for Zen's Space swipes"),
@@ -116,7 +119,7 @@ RULES = [
     ("dom/media/*", "keep", "Media position state for Zen's media controls"),
     ("dom/chrome-webidl/MediaController-webidl.patch", "keep", "Media position state for Zen's media controls"),
     ("dom/base/nsFocusManager*", "keep", "Keeps the opener window active for Glance and popups"),
-    ("dom/base/*", "keep", "Caller of the Boosts ToColor(frame) signature"),
+    ("dom/base/*", "drop", "owner: Boosts dropped: caller of ToColor(frame)"),
     ("widget/cocoa/*", "keep", "macOS window material, drag image and swipe settings for Zen's UI"),
     ("external-patches/firefox/*", "keep", "macOS window, popover and session fixes Zen carries ahead of Mozilla"),
     ("widget/nsIWidget-h.patch", "keep", "Alert window animation type"),
@@ -131,9 +134,7 @@ RULES = [
 
 # Feature groups, in apply order: (name, label, patch patterns, Zen test
 # folders or files under src/zen/tests). First matching group wins, so
-# specific patterns sit above general ones. The Boosts group is chosen by the
-# rule's reason instead, and is always applied last among kept patches so
-# dropping it later is one range removal. Unmatched kept patches fall to
+# specific patterns sit above general ones. Unmatched kept patches fall to
 # "frontend-hooks".
 GROUPS = [
     ("identity", "Version identity, profile folder, vendor and branding hooks",
@@ -147,7 +148,7 @@ GROUPS = [
     ("testing", "Test harness changes that make Zen's tests run",
      ["testing/*"], []),
     ("shortcuts", "Keyboard shortcuts and custom keys",
-     ["dom/events/*", "dom/xul/*", "browser/components/customkeys/*", "toolkit/modules/ShortcutUtils*",
+     ["dom/events/*", "dom/xul/*", "dom/ipc/BrowserParent*", "browser/components/customkeys/*", "toolkit/modules/ShortcutUtils*",
       "devtools/*", "external-patches/firefox/open_settings_shortcut.patch"],
      ["kbs"]),
     ("sessionstore", "Session store: restoring tabs, folders and Spaces",
@@ -186,8 +187,6 @@ GROUPS = [
      ["widget/*", "external-patches/firefox/*", "xpfe/*"], []),
     ("frontend-hooks", "Other hooks into Zen's UI (catch-all)",
      ["*"], ["ui", "about", "welcome"]),
-    ("boosts", "Boosts: per-site colours (LimaSitePanel's Boost controls); drop as one range",
-     [], ["boosts", "share/browser_share_boost_document.js"]),
 ]
 GROUP_NAMES = [group[0] for group in GROUPS]
 
@@ -206,8 +205,6 @@ LIMA_TESTS = {
 def group_of(relative, decision, reason):
     if decision == "drop":
         return "dropped"
-    if "Boosts" in reason:
-        return "boosts"
     for name, _, patterns, _ in GROUPS:
         if any(fnmatchcase(relative, pattern) for pattern in patterns):
             return name
@@ -273,7 +270,7 @@ def build(zen):
                         "group": group_of(relative, *decision), "kind": kind(text), "added": added, "removed": removed})
     if undecided:
         raise ValueError("no trim rule for: " + ", ".join(undecided))
-    # Kept patches group by group (Boosts last), then dropped ones in path order.
+    # Kept patches group by group, then dropped ones in path order.
     entries.sort(key=lambda entry: (entry["group"] == "dropped",
                                     GROUP_NAMES.index(entry["group"]) if entry["group"] != "dropped" else 0,
                                     entry["patch"]))
@@ -287,7 +284,7 @@ def build(zen):
                 group["limaTests"] = LIMA_TESTS[name]
             groups.append(group)
     return {
-        "comment": "Generated by browser/scripts/engine/zen_trim.py. The fork import applies the kept patches as one commit each, in this order: group by group (see groups), Boosts last so it drops as one range, then the dropped patches (group dropped).",
+        "comment": "Generated by browser/scripts/engine/zen_trim.py. The fork import applies the kept patches as one commit each, in this order: group by group (see groups), then the dropped patches (group dropped). Boosts is dropped (owner, 2026-12-11).",
         "summary": {"patches": len(entries), "kept": len(kept), "dropped": len(entries) - len(kept),
                     "keptChangedLines": sum(entry["added"] + entry["removed"] for entry in kept),
                     "groups": {group["name"]: group["patches"] for group in groups}},

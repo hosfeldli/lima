@@ -1,6 +1,6 @@
 {
-  "comment": "Changed lines Lima may carry in files Firefox already has (browser/scripts/engine/patch_budget.py). Measured on the fork import (2026-12-11): 5106 lines over FIREFOX_162_0_RELEASE, with Zen's 254 kept patches. Only lower it. Owned and generated paths don't count (generated: rewritten by a script on each import, never merged by hand).",
-  "budget": 5600,
+  "comment": "Changed lines Lima may carry in files Firefox already has (browser/scripts/engine/patch_budget.py). Measured on the fork import (2026-12-11, Boosts dropped): 4682 lines over FIREFOX_162_0_RELEASE with Zen's 202 kept patches and Lima's fixups; the budget is that plus 3%. Only lower it. Owned and generated paths don't count (generated: rewritten by a script on each import, never merged by hand).",
+  "budget": 4825,
   "ownedPaths": [
     "zen/",
     "browser/lima/",
