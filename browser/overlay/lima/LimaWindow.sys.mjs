@@ -28,6 +28,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaLearning: "resource://lima/LimaLearning.sys.mjs",
   LimaShortcuts: "resource://lima/LimaShortcuts.sys.mjs",
   LimaSettingsRoute: "resource://lima/LimaSettingsRoute.sys.mjs",
+  LimaFirefoxPages: "resource://lima/LimaFirefoxPages.sys.mjs",
   LimaSnooze: "resource://lima/LimaSnooze.sys.mjs",
   LimaShelf: "resource://lima/LimaShelf.sys.mjs",
   LimaCensor: "resource://lima/LimaCensor.sys.mjs",
@@ -88,6 +89,7 @@ export const LimaWindow = {
     const guard = (name, install) => lazy.LimaBoundary.install(win, name, install);
     guard("shortcuts", () => { lazy.LimaShortcuts.install(win); });
     guard("settings route", () => { lazy.LimaSettingsRoute.install(win); });
+    guard("firefox pages", () => { lazy.LimaFirefoxPages.install(win); });
     guard("tab icons", () => { lazy.LimaTabIcons.install(); });
     guard("reload spin", () => { lazy.LimaReloadSpin.install(win); });
     lazy.LimaMini.installInMainWindow(win);

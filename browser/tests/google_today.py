@@ -8,7 +8,9 @@ packaged Lima.
 - The connection is off until you turn it on, and forgets its readings when
   you turn it off.
 - Today opens once a day in a tab, without taking focus, and draws its
-  sections (with an empty state for each) in light and dark.
+  sections (with an empty state for each) in light and dark. On the day's
+  first open its greeting covers the window, then settles into the tab;
+  Esc or a click skips it, and it waits while you're in another app.
 - A site automation shows a bolt in the address field on its site; clicking
   it runs the automation. One set to run by itself runs once per tab.
 - "When you come back to your Mac" runs when you come back; a schedule
@@ -111,8 +113,37 @@ const done = arguments[arguments.length - 1];
   // Marionette's window counts as active: Today waits behind a notice.
   out.active = Services.focus.activeWindow === window;
   out.keptSelection = gBrowser.selectedTab === selectedBefore;
+  // The day's first open: the greeting covers the window, then settles into the tab.
+  const wait = async (test, ms = 4000) => { const start = Date.now(); while (Date.now() - start < ms) { if (test()) return true; await new Promise(r => setTimeout(r, 50)); } return false; };
+  const greeting = () => document.getElementById("lima-today-greeting");
+  out.greeted = await wait(() => greeting());
+  out.greetingText = greeting()?.querySelector("h1")?.textContent ?? null;
+  out.greetingCovers = (() => { const box = greeting()?.getBoundingClientRect(); return !!box && box.width >= window.innerWidth - 1 && box.height >= window.innerHeight - 1; })();
+  out.greetingEsc = false;
+  if (greeting()) {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    out.greetingEsc = await wait(() => !greeting(), 2000);
+  }
   out.toast = p.toasts().some(text => text.includes("Your day is ready"));
-  out.handle = p.handle(tabs[0]);
+  // A new day while you're in another app: nothing covers Lima until you come back.
+  const { LimaFocusGuard } = ChromeUtils.importESModule("resource://lima/LimaFocusGuard.sys.mjs");
+  for (const tab of gBrowser.tabs.filter(isTodayTab)) gBrowser.removeTab(tab, { animate: false });
+  Services.prefs.clearUserPref(TODAY_PREFS.lastShown);
+  Services.prefs.clearUserPref(TODAY_PREFS.greetedWindow);
+  LimaFocusGuard.testActive = false;
+  try {
+    out.backgroundShows = !!LimaToday.maybeShow(window);
+    await new Promise(r => setTimeout(r, 600));
+    out.backgroundGreeting = !!greeting();
+    LimaFocusGuard.testActive = true;
+    Services.obs.notifyObservers(null, "lima-focus-guard-active");
+    out.comeBackGreeting = await wait(() => greeting());
+    if (greeting()) { greeting().click(); out.clickSkips = await wait(() => !greeting(), 2000); }
+  } finally { LimaFocusGuard.testActive = null; }
+  out.onceADay = Services.prefs.getStringPref(TODAY_PREFS.greetedWindow, "") !== "";
+  const left = gBrowser.tabs.filter(isTodayTab);
+  out.tabs = left.length;
+  out.handle = p.handle(left[0]);
   done(out);
 })().catch(error => done(String(error)));
 """
@@ -375,7 +406,12 @@ def main(app):
                 expect("Today stays closed when it's off", today["offShows"] is False, today["offShows"])
                 expect("Today opens once a day", today["firstShows"] is True and today["secondShows"] is False and today["tabs"] == 1, today)
                 expect("Today never takes your tab while you're using Lima",
-                       not today["active"] or (today["keptSelection"] and today["toast"]), today)
+                       not today["active"] or (today["keptSelection"] and not today["toast"]), today)
+                expect("the day's first open covers the window with the greeting", today["greeted"] and today["greetingCovers"]
+                       and (today["greetingText"] or "").startswith("Good "), today)
+                expect("Esc skips the greeting", today["greetingEsc"], today)
+                expect("the greeting waits while you're in another app", today["backgroundShows"] and not today["backgroundGreeting"], today)
+                expect("…and plays when you come back; a click skips it", today["comeBackGreeting"] and today.get("clickSkips"), today)
                 expect("Today draws its sections", today["sections"] == ["Today's calendar", "Mail", "Due", "Notes you've been working on", "Pick up where you left off", "What Lima learned"], today["sections"])
                 expect("Today greets you", (today["greeting"] or "").startswith("Good "), today["greeting"])
                 expect("Each empty part says how to fill it", "Settings" in today["mailEmpty"] and "weather" in today["weatherEmpty"].lower(), today)

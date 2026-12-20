@@ -1,0 +1,139 @@
+/* Firefox's error, crash and new-tab pages in Lima's look
+ * (actors/LimaFirefoxPageChild.sys.mjs). Loaded as an author sheet after
+ * theme.css; every value is a token. Firefox's own elements keep their
+ * behaviour and only change how they look. */
+
+:root[data-lima-page="firefox"] {
+  color-scheme: light;
+  background: var(--lima-bg) !important;
+  color: var(--lima-fg) !important;
+  font: var(--lima-text-label) / 1.5 var(--lima-font) !important;
+  -moz-osx-font-smoothing: grayscale;
+}
+:root[data-lima-page="firefox"][lima-theme="dark"] { color-scheme: dark; }
+:root[data-lima-page="firefox"] body {
+  background: transparent !important;
+  color: inherit !important;
+  font: inherit !important;
+  margin: 0 auto !important;
+  padding: 12vh 32px 64px !important;
+  max-width: 600px !important;
+  min-height: 0 !important;
+  display: block !important;
+  box-sizing: border-box;
+}
+[lima-hidden], :root[data-lima-page="firefox"] [hidden] { display: none !important; }
+
+/* Firefox's containers become plain columns under Lima's heading. */
+:root[data-lima-page="firefox"] :is(.container, #errorPageContainer, #errorLongContent, .error-container, main#main, #main):not([hidden]) {
+  max-width: none !important; min-width: 0 !important; margin: 0 !important; padding: 0 !important;
+  background: none !important; border: 0 !important; box-shadow: none !important; display: block !important;
+}
+:root[data-lima-page="firefox"] :is(.title, #errorTitle)::before,
+:root[data-lima-page="firefox"] .container::before { display: none !important; }
+:root[data-lima-page="firefox"] :is(p, li, dd) { color: var(--lima-secondary); }
+:root[data-lima-page="firefox"] a { color: var(--lima-info); }
+:root[data-lima-page="firefox"] :is(.advanced-panel, #badCertAdvancedPanel, #certificateErrorDebugInformation) {
+  background: var(--lima-surface) !important; border: 1px solid var(--lima-hairline) !important; border-radius: var(--lima-radius-sheet) !important;
+  box-shadow: none !important; padding: 14px 16px !important; margin: 16px 0 0 !important; color: var(--lima-fg) !important;
+}
+
+/* Buttons: Lima's ghost by default, graphite primary for Firefox's recommended one. */
+:root[data-lima-page="firefox"] :is(button, .button) {
+  appearance: none; font: 500 var(--lima-text-label) var(--lima-font) !important; min-height: 30px; padding: 5px 14px !important;
+  margin: 0 !important; border-radius: var(--lima-radius) !important; border: 1px solid var(--lima-border) !important;
+  background: var(--lima-bg) !important; color: var(--lima-fg) !important; cursor: default; box-shadow: none !important;
+  transition: background-color var(--lima-motion-open) var(--lima-ease);
+}
+:root[data-lima-page="firefox"] :is(button, .button):hover { background: var(--lima-state-hover) !important; }
+:root[data-lima-page="firefox"] :is(button, .button):active { background: var(--lima-state-pressed) !important; scale: .97; }
+:root[data-lima-page="firefox"] :is(button, .button):focus-visible { outline: none; box-shadow: var(--lima-focus-ring) !important; }
+:root[data-lima-page="firefox"] :is(button.primary, #goBackButton, #restoreTab, #restart, #errorTryAgain, #goBack) {
+  background: var(--lima-accent) !important; color: var(--lima-accent-contrast) !important; border-color: var(--lima-accent) !important;
+}
+:root[data-lima-page="firefox"] :is(button.primary, #goBackButton, #restoreTab, #restart, #errorTryAgain, #goBack):hover { background: var(--lima-accent-hover) !important; }
+:root[data-lima-page="firefox"] :is(.button-container, #buttons, .button-spacer, #netErrorButtonContainer, #advancedPanelButtonContainer, #certErrorAndCaptivePortalButtonContainer) {
+  display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0 !important; padding: 0 !important; justify-content: flex-start !important;
+}
+:root[data-lima-page="firefox"] :is(.button-container, #netErrorButtonContainer)[hidden] { display: none !important; }
+
+/* Lima's heading. */
+.lima-page-head { margin: 0 0 20px; }
+.lima-page-label {
+  display: flex; align-items: center; gap: 8px; margin: 0 0 14px;
+  font-size: var(--lima-text-section); font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--lima-muted);
+}
+.lima-page-mark { width: 18px; height: 18px; flex: none; }
+.lima-page-mark .bar { fill: var(--lima-fg); }
+.lima-page-mark .dot { fill: var(--lima-muted); }
+:root[lima-error-kind="network"] .lima-page-mark .dot, :root[lima-start] .lima-page-mark .dot { fill: var(--lima-signal-rest); }
+:root[lima-error-kind="cert"] .lima-page-mark .dot, :root[lima-error-kind="blocked"] .lima-page-mark .dot { fill: var(--lima-error); }
+.lima-page-head h1 { margin: 0 0 8px; font-size: 24px; line-height: 1.25; font-weight: 650; letter-spacing: -.01em; color: var(--lima-fg); }
+.lima-page-body { margin: 0 0 8px; color: var(--lima-secondary); }
+.lima-error-steps { margin: 12px 0 0; padding: 0 0 0 18px; color: var(--lima-secondary); }
+.lima-error-steps li { margin: 2px 0; }
+.lima-error-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 18px 0 0; }
+.lima-error-actions:empty { display: none; }
+.lima-error-actions #netErrorButtonContainer { margin: 0 !important; display: contents; }
+.lima-error-status { margin: 8px 0 0; min-height: 1.5em; color: var(--lima-muted); font-size: var(--lima-text-meta); }
+.lima-error-status:empty { min-height: 0; margin: 0; }
+
+/* Details, Console insights and the game sit under Firefox's own content. */
+.lima-error-tail { margin: 28px 0 0; border-top: 1px solid var(--lima-hairline); }
+.lima-error-more { border-bottom: 1px solid var(--lima-hairline); padding: 0; }
+.lima-error-more > summary {
+  list-style: none; cursor: default; padding: 10px 0; font-weight: 600; color: var(--lima-fg);
+  display: flex; align-items: center; gap: 6px;
+}
+.lima-error-more > summary::-webkit-details-marker { display: none; }
+.lima-error-more > summary::before {
+  content: ""; width: 6px; height: 6px; border: solid var(--lima-muted); border-width: 0 1.5px 1.5px 0; rotate: -45deg; margin: 0 4px 0 2px;
+  transition: rotate var(--lima-motion-open) var(--lima-ease);
+}
+.lima-error-more[open] > summary::before { rotate: 45deg; }
+.lima-error-more > :not(summary) { margin: 0 0 12px; }
+.lima-error-more dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0 0 12px; font-size: var(--lima-text-meta); }
+.lima-error-more dt { color: var(--lima-muted); }
+.lima-error-more dd { margin: 0; color: var(--lima-fg); overflow-wrap: anywhere; }
+.lima-error-insights {
+  list-style: none; margin: 0 0 12px; padding: 10px 12px; border-radius: var(--lima-radius);
+  background: var(--lima-surface); font: var(--lima-text-meta) / 1.6 ui-monospace, "SF Mono", Menlo, monospace; color: var(--lima-secondary);
+}
+.lima-error-insights li { padding-left: 14px; position: relative; overflow-wrap: anywhere; }
+.lima-error-insights li::before { content: ""; position: absolute; left: 0; top: .62em; width: 6px; height: 6px; border-radius: 50%; background: var(--lima-muted); }
+.lima-error-insights li[data-tone="bad"]::before { background: var(--lima-error); }
+.lima-error-insights li[data-tone="caution"]::before { background: var(--lima-warning); }
+.lima-error-insights li[data-tone="good"]::before { background: var(--lima-success); }
+
+.lima-orbit-box { padding: 16px 0 0; display: grid; justify-items: start; gap: 10px; }
+.lima-orbit-hint { margin: 0; color: var(--lima-muted); font-size: var(--lima-text-meta); }
+.lima-orbit { border-radius: var(--lima-radius-sheet); background: var(--lima-surface); outline: none; touch-action: manipulation; }
+.lima-orbit:focus-visible { box-shadow: var(--lima-focus-ring); }
+.lima-orbit-score { margin: 0; color: var(--lima-muted); font-size: var(--lima-text-meta); font-variant-numeric: tabular-nums; }
+
+/* New tab and private window: Lima's start over Firefox's page (kept, hidden). */
+:root[lima-start] body { padding-top: 22vh !important; }
+:root[lima-start] body > :not(.lima-start) { display: none !important; }
+.lima-start { display: grid; justify-items: center; text-align: center; }
+.lima-start .lima-page-head { display: grid; justify-items: center; }
+.lima-start .lima-page-label { margin-bottom: 18px; }
+.lima-start .lima-page-mark { width: 28px; height: 28px; }
+.lima-start .lima-page-body { max-width: 440px; }
+.lima-page-search {
+  display: flex !important; align-items: center; justify-content: space-between; gap: 12px;
+  width: min(480px, 80vw); height: 44px; margin: 22px 0 0 !important; padding: 0 14px !important;
+  border-radius: var(--lima-panel-radius) !important; color: var(--lima-muted) !important;
+  background: var(--lima-surface) !important; border: 1px solid var(--lima-hairline) !important; font-weight: 400 !important;
+}
+.lima-page-search kbd { font: inherit; font-size: var(--lima-text-meta); color: var(--lima-muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-lima-page="firefox"] :is(button, .button), .lima-error-more > summary::before { transition: none; }
+  :root[data-lima-page="firefox"] :is(button, .button):active { scale: none; }
+}
+
+/* Firefox floats the certificate's Advanced panel across the page; in
+ * Lima's column it opens in place, under Advanced… */
+:root[data-lima-page="firefox"] .advanced-panel-container { position: static !important; width: auto !important; inset: auto !important; }
+:root[data-lima-page="firefox"] #advancedPanelButtonContainer { background: none !important; padding: 0 !important; justify-content: flex-start !important; }
+:root[data-lima-page="firefox"] body.certerror { width: auto !important; }

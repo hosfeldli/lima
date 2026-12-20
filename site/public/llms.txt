@@ -5,6 +5,7 @@
 - Website: https://lima.liamhosfeld.com/
 - Download page: https://lima.liamhosfeld.com/download (the newest signed DMG directly: https://lima.liamhosfeld.com/download/mac)
 - Help: https://lima.liamhosfeld.com/help/
+- Every feature, in one searchable list: https://lima.liamhosfeld.com/features
 - Privacy Policy: https://lima.liamhosfeld.com/legal/privacy
 - Source: https://github.com/hosfeldli/lima
 - Requirements: a Mac with Apple Silicon (M1 or later) running macOS 14 or later.
