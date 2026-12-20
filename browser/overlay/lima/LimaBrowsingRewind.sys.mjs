@@ -155,6 +155,8 @@ function excluded(url) {
     .some(item => host === item || host.endsWith(`.${item}`));
 }
 export const thumbnailAllowed = url => thumbnailsOn() && /^https?:/.test(url) && !excluded(url);
+/** Whether `url` is a page no picture is kept of (sensitive, or a site you excluded), whatever Rewind's own switch says. */
+export const pictureExcluded = url => excluded(url);
 
 /** Draws the page as it is on screen into a small WebP (about 15–25 KB). */
 async function snapshot(win, tab) {

@@ -47,6 +47,7 @@ Lima is a Mac browser that keeps your browsing, notes and bookmarks on your Mac.
 
 - **Sidebar rows for instant first paint** (`LimaFirstPaint`): at quit, the titles, icon addresses (small data: icons inline) and folder names of up to 80 visible rows of the front window's Space, in `lima-sidebar-rows.json` in the profile. Never for private windows; removed instead while App Lock or Censor Mode is on.
 - **Content-aware duplicates** (`page:identity` in `LimaPageChild`): when Cleanup runs or Review opens, each loaded tab's canonical and og:url address and a 64-bit SimHash of its article text, kept on the tab in memory only.
+- **Last-seen tab pictures** (`LimaTabPreview`): one 240 × 150 WebP (about 10 KB) of a tab as you leave it, in memory only, at most 400 and 8 MB in all, the least recently seen dropped first; dropped when the tab closes, by Clear History for the range or site, and at quit. None for private windows, the vault, excluded or throwaway containers, excluded sites or sensitive pages (`ui/rewind-privacy.sys.mjs`). Used only for previews (tab preview, Recent tabs, Lima Search).
 - **Energy** (`LimaEnergy`): two `ChromeUtils.requestProcInfo` readings 300 ms apart when a tab preview or the idle-tab sweep asks, kept 5 seconds in memory. **Power** (`system.power`): battery and Low Power Mode, read on demand, never stored.
 
 ## What leaves your Mac
