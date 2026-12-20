@@ -65,16 +65,23 @@ Lima opens more than web pages. Drag a file onto Lima, choose File → Open, ope
 | File | How it shows |
 | --- | --- |
 | Word, RTF, OpenDocument text | The document's text and tables, read-only |
-| Excel and CSV | A table with a tab for each sheet; click a column's name to sort |
+| Excel | A table with a tab for each sheet; click a column's name to sort |
+| CSV and TSV | An editable table: type in a cell or a column's name, right-click a cell to insert or delete rows and columns, **+ Row** and **+ Column** below it |
 | PowerPoint, Keynote, Pages, Numbers | macOS's own preview of the file |
-| Markdown | Formatted, with **Source** for the plain text |
+| Markdown | Formatted, with **Edit** to change the text and **Done** to read it again |
+| Plain text and logs | An editor that wraps like prose |
 | EPUB books | A reader with chapters, **Previous** and **Next**, and how far you are |
 | HEIC and other photos | The picture |
-| Code and settings files | Coloured, with line numbers and **Copy** |
+| Code and settings files | A code editor: coloured, with line numbers, the language it detected (change it in the bar), and completion |
 | ZIP | The files inside, each with **Open** and **Save…** |
 | PDF | Firefox's PDF viewer, under the same bar |
 
-Everything is read on your Mac; nothing is uploaded. A file Lima can't show says so, with a button to open it in its app. Web pages, plain text, pictures and videos open as they always have.
+Everything is read on your Mac; nothing is uploaded. A file Lima can't show says so, with a button to open it in its app. Web pages, JSON, pictures and videos open as they always have.
+
+### Edit files
+Markdown, plain text, code and CSV files can be changed right in their tab. **Save** (⌘S) writes your changes back to the same file, keeping its line endings; the bar says **Edited** while there's something to save, and the toast after a save has **Undo**, which puts the file back as it was. Lima saves a file whole or not at all: it writes a new copy beside the file and swaps it in, so a crash never leaves half a file. If another app changed the file since you opened it, Lima asks before saving: **Save Mine** or **Open Theirs**. If you come back to a tab whose file changed and you have no changes of your own, Lima reloads it. Closing a tab with unsaved changes asks whether to **Save**, **Don't Save** or **Cancel**. **Save…** saves what you see as a copy somewhere else. Files that aren't UTF-8 text, or that you aren't allowed to change, open read-only.
+
+In code, Lima detects the language from the file's name, its first line (like `#!/usr/bin/env python3`) or what the text looks like. As you type, it offers words and names already in the file, and the language's keywords: **Tab** or **Return** takes one, **Esc** closes the list, and **⌃Space** asks for it. **Tab** indents (with several lines selected, it indents them all; **⇧Tab** outdents), **Return** keeps the indent and adds one after an opening bracket, and **⌘/** comments or uncomments lines. Completion only offers what's already in your file; nothing is generated.
 
 ## Downloads
 While a file downloads, a ring fills around the **Downloads** button with how far along it is. When it finishes, a lime tick shows for a moment, then the arrow points toward where the file went. Press ⌘J (or click the button) for the Downloads panel: each file shows its icon, its name, and its size, speed and time left while it comes in. Point at a finished file for **Open**, **Show in Finder** and **Remove**; a failed one has **Retry**. Drag a finished file out of the panel into Finder, Mail or a chat. You can drag the Downloads button to the top of the sidebar or the toolbar, where it takes the shape of the buttons around it and its panel opens below it.
