@@ -15,7 +15,9 @@
  *
  * The panel is temporary and sits beside the sidebar, never at the window's
  * right edge or over the page's layout. Escape, a click elsewhere or the
- * folder going away closes it. Under Reduce Motion it fades instead of
+ * folder going away closes it, and so does switching space. Every way it
+ * closes clears the outlines, and a closing panel outlines nothing more.
+ * Under Reduce Motion it fades instead of
  * sliding. */
 import { MOTION } from "resource://lima/LimaSidebarMotion.sys.mjs";
 import { cleanupSummary, panelItems } from "resource://lima/ui/tab-cleanup.sys.mjs";
@@ -90,15 +92,23 @@ export const LimaCleanupPanel = {
     let busy = false;
 
     const tabFor = id => win.gBrowser.tabs.find(tab => tab.limaId === id && tab.isConnected && !tab.closing) ?? null;
-    // The tabs the row under the pointer or keyboard would change.
+    // The tabs the row under the pointer or keyboard would change. Once the
+    // panel is closing nothing is outlined, even if the pointer crosses a row
+    // as it fades, and closing clears every outline in the window, not only
+    // the ones this panel remembers.
     let previewed = [];
     const preview = item => {
       for (const tab of previewed) tab.removeAttribute("lima-cleanup-preview");
-      previewed = item ? item.tabIds.map(tabFor).filter(Boolean) : [];
+      previewed = item && !closed ? item.tabIds.map(tabFor).filter(Boolean) : [];
       for (const tab of previewed) tab.setAttribute("lima-cleanup-preview", "");
     };
+    const unoutline = () => {
+      preview(null);
+      for (const tab of doc.querySelectorAll("[lima-cleanup-preview]")) tab.removeAttribute("lima-cleanup-preview");
+    };
     const status = el(doc, "span", { class: "lima-cleanup-panel-count", role: "status" });
-    const list = el(doc, "ul", { class: "lima-cleanup-panel-list", "aria-label": `Suggestions for ${label}` });
+    const list = el(doc, "ul", { class: "lima-cleanup-panel-list", "aria-label": `Suggestions for ${label}`,
+      onmouseleave: () => preview(null) });
     const more = el(doc, "p", { class: "lima-cleanup-panel-more", text: "Looking for more…" });
     const approveAll = el(doc, "button", { type: "button", class: "lima-cleanup-panel-all", onclick: () => approve([...shown.values()].map(entry => entry.item), { all: true }) },
       "Approve All");
@@ -202,6 +212,8 @@ export const LimaCleanupPanel = {
           lazy.showSidebarNotice(win, { title: words, detail: all && folder ? `in ${label}` : "",
             actions: [["Undo", () => lazy.undoCleanup(win, done.id)]] });
         } else lazy.showSidebarNotice(win, { title: "Nothing changed", detail: "Those tabs are in use now, or changed since" });
+        // The rows' tabs have changed: nothing stays outlined from before.
+        preview(null);
         for (const item of items) { const entry = shown.get(item.id); if (entry) leave(entry); }
         // What's left may not apply any more (a tab that closed with a copy).
         for (const entry of [...shown.values()]) {
@@ -233,12 +245,27 @@ export const LimaCleanupPanel = {
       close();
     };
     const gone = new win.MutationObserver(() => { if (folder && !folder.isConnected) close(); });
+    // Keyboard focus leaving the panel takes its outline with it.
+    const onFocusOut = event => { if (!panel.contains(event.relatedTarget)) preview(null); };
+    // A tab closing mid-review drops out of the outline.
+    const onTabClose = event => { previewed = previewed.filter(tab => tab !== event.target); };
+    // Suggestions are for the space you opened them in: switching away closes them.
+    const space = lazy.LimaZen.activeSpaceId(win);
+    // (Zen selects a tab in the new space; it fires no event of its own.)
+    const onSpace = () => win.setTimeout(() => { if (!closed && lazy.LimaZen.activeSpaceId(win) !== space) close(); }, 0);
     function close({ instant = false } = {}) {
       if (closed) return;
       closed = true;
-      preview(null);
+      unoutline();
+      // It fades out where it is: the pointer passing over it does nothing.
+      panel.inert = true;
+      panel.style.pointerEvents = "none";
       doc.removeEventListener("keydown", onKey, true);
       doc.removeEventListener("mousedown", onPointer, true);
+      panel.removeEventListener("focusout", onFocusOut);
+      win.gBrowser.tabContainer.removeEventListener("TabClose", onTabClose);
+      win.gBrowser.tabContainer.removeEventListener("TabSelect", onSpace);
+      win.removeEventListener("ZenWorkspacesUIUpdate", onSpace);
       win.removeEventListener("resize", place);
       gone.disconnect();
       if (panel.limaClose === close) delete panel.limaClose;
@@ -268,6 +295,10 @@ export const LimaCleanupPanel = {
     place();
     doc.addEventListener("keydown", onKey, true);
     doc.addEventListener("mousedown", onPointer, true);
+    panel.addEventListener("focusout", onFocusOut);
+    win.gBrowser.tabContainer.addEventListener("TabClose", onTabClose);
+    win.gBrowser.tabContainer.addEventListener("TabSelect", onSpace);
+    win.addEventListener("ZenWorkspacesUIUpdate", onSpace);
     win.addEventListener("resize", place);
     if (folder) gone.observe(folder.parentNode ?? folder, { childList: true });
     const shift = panel.dataset.side === "right" ? "12px" : "-12px";

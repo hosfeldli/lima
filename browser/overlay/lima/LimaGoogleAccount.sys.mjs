@@ -171,9 +171,32 @@ function loopback(expectedState) {
 }
 
 function openSignInTab(win, url) {
+  const returnTo = win.gBrowser.selectedTab;
   const tab = win.gBrowser.addTab(url, { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(), inBackground: false });
+  tab.limaReturnTo = returnTo ? new WeakRef(returnTo) : null;
   win.gBrowser.selectedTab = tab;
   return tab;
+}
+
+/** Google's page goes, and you're back on the tab you started from, not
+ * whichever tab Firefox picks next (often the Gmail Essential, just woken). */
+function closeSignInTab(tab) {
+  if (!tab || tab.closing || !tab.isConnected) return;
+  const gBrowser = tab.ownerDocument.defaultView.gBrowser;
+  const back = tab.limaReturnTo?.deref();
+  const wasSelected = tab.selected;
+  try {
+    if (wasSelected && back?.isConnected && !back.closing) gBrowser.selectedTab = back;
+  } catch (error) {
+    Cu.reportError(error);
+  } finally {
+    gBrowser.removeTab(tab);
+  }
+  // Firefox may have picked another tab as it closed (Zen's empty tab can't
+  // be selected ahead of time): go back once it has.
+  try {
+    if (wasSelected && back?.isConnected && !back.closing && !back.selected) gBrowser.selectedTab = back;
+  } catch {}
 }
 
 async function profile() {
@@ -202,7 +225,7 @@ function watchCLI() {
     const tab = cliTab;
     cliTab = null;
     lazy.setTimeout(() => {
-      if (tab && !tab.closing && tab.isConnected) tab.ownerDocument.defaultView.gBrowser.removeTab(tab);
+      closeSignInTab(tab);
     }, 1500);
   });
 }
@@ -222,13 +245,13 @@ export const LimaGoogleAccount = {
         const { url } = await lazy.LimaBridge.request("google.cli.signIn");
         // Google's own page, in a Lima tab, where your Google session already is.
         if (!/^https:\/\/accounts\.google\.com\//.test(url)) throw new Error("Google's tool gave an unexpected address.");
-        if (cliTab && !cliTab.closing && cliTab.isConnected) win.gBrowser.removeTab(cliTab);
+        closeSignInTab(cliTab);
         cliTab = openSignInTab(win, url);
         return { ...(await cliStatus(true)), signingIn: true };
       }
       case "cancel": {
         await lazy.LimaBridge.request("google.cli.cancel").catch(() => {});
-        if (cliTab && !cliTab.closing && cliTab.isConnected) win.gBrowser.removeTab(cliTab);
+        closeSignInTab(cliTab);
         cliTab = null;
         return cliStatus(true);
       }
@@ -294,7 +317,7 @@ export const LimaGoogleAccount = {
         reading = null;
         Services.prefs.setBoolPref("lima.google.enabled", true);
         // Leave the confirmation up for a moment, then tidy the tab away.
-        lazy.setTimeout(() => { if (!tab.closing && tab.isConnected) win.gBrowser.removeTab(tab); }, 1500);
+        lazy.setTimeout(() => closeSignInTab(tab), 1500);
         return this.status();
       } catch (error) {
         lastError = error.message;
