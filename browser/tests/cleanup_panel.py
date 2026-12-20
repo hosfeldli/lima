@@ -248,6 +248,7 @@ const done = arguments[arguments.length - 1];
   tip.beginInputTransactionForTests(window);
   const escape = () => { const press = new KeyboardEvent("", { key: "Escape", code: "Escape", keyCode: 27 }); tip.keydown(press); tip.keyup(press); };
   const home = gZenWorkspaces.activeWorkspace;
+  const startTabs = new Set(gBrowser.tabs);
   const made = [];
   const add = url => {
     const tab = gBrowser.addTab(url, { triggeringPrincipal: principal, inBackground: true, createLazyBrowser: true, lazyTabTitle: url });
@@ -327,7 +328,9 @@ const done = arguments[arguments.length - 1];
     try { await gZenWorkspaces.removeWorkspace(away.uuid); } catch {}
     await wait(300);
   }
-  gBrowser.removeTabs(made.filter(tab => tab.isConnected && !tab.closing), { animate: false });
+  // Everything this check opened (Undo reopens tabs as new ones) goes.
+  gBrowser.removeTabs(gBrowser.tabs.filter(tab => !startTabs.has(tab) && !tab.selected && !tab.closing), { animate: false });
+  await wait(300);
   done(result);
 })().catch(error => done({ error: `${error}\n${error.stack}` }));
 """
@@ -344,7 +347,7 @@ const done = arguments[arguments.length - 1];
   await until(() => copies.every(tab => tab.linkedBrowser.currentURI.spec.endsWith("/twin") && !tab.hasAttribute("busy")));
   await wait(300);
   const result = {};
-  const reviewPages = () => gBrowser.tabs.filter(tab => tab.linkedBrowser.currentURI.spec.startsWith("about:lima?view=cleanup") && !tab.closing).length;
+  const reviewPages = () => gBrowser.tabs.filter(tab => tab.linkedBrowser?.currentURI.spec.startsWith("about:lima?view=cleanup") && !tab.closing).length;
   const pagesBefore = reviewPages();
   document.getElementById("lima-cleanup-review").doCommand();
   const panel = await until(() => document.getElementById("lima-cleanup-panel"));

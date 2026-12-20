@@ -55,7 +55,7 @@ const done = arguments[arguments.length - 1];
   const before = gBrowser.selectedTab;
   gBrowser.selectedTab = current;
   await wait(500);
-  const held = () => [...folder.querySelectorAll(".tabbrowser-tab")].filter(row => row.isConnected && !row.closing);
+  const held = () => [...folder.querySelectorAll(".tabbrowser-tab:not([zen-empty-tab])")].filter(row => row.isConnected && !row.closing);
   const twice = await LimaTabCleanup.tidy(window);
   const noRefile = once.filed === 1 && first.group === folder && twice.filed === 0 && twice.closed === 1 && twice.duplicates === 1 &&
     (!copy.isConnected || copy.closing) && current.isConnected && current.group !== folder && held().length === 1;
@@ -64,7 +64,8 @@ const done = arguments[arguments.length - 1];
   const copyBack = back.length === 1 && back[0].group !== folder && held().length === 1;
   gBrowser.selectedTab = before;
   gBrowser.removeTabs([...back, current], { animate: false });
-  if (!noRefile || !copyBack) console.log("[folder_rules] refile", JSON.stringify({ once, twice, folder: held().map(row => tabURL(row)), back: back.length }));
+  const refileDetail = noRefile && copyBack ? null : { once, twice, folder: held().map(row => tabURL(row)), back: back.length,
+    copy: { connected: copy.isConnected, closing: copy.closing, group: copy.group?.label ?? null }, current: { connected: current.isConnected, group: current.group?.label ?? null } };
   const dropFolder = gZenFolders.createFolder([], { label: "Shopping", workspaceId: space });
   const row = dropFolder.querySelector(":scope > .tab-group-label-container");
   const drop = tabs => {
@@ -142,6 +143,7 @@ const done = arguments[arguments.length - 1];
   await wait(300);
   const paletteGrouped = group[0].group?.localName === "tab-group" && group[0].group === group[1].group;
   return { required, predicted, untouchedBeforeSave, filed, restored, noRefile, copyBack, dropFiled, suggestion, noSilentRules, ruleDot, declined, grouped, manualUndo, paletteGrouped,
+    ...(refileDetail ? { refileDetail } : {}),
     ...(!grouped ? { selection: selected, groupTypes: group.map(row => row.group?.localName ?? ""), pinned: group.map(row => row.pinned) } : {}) };
 })().then(done, error => done({ error: String(error), stack: error.stack }));
 """
@@ -154,6 +156,9 @@ def main(app):
             lima.start()
             result = lima.run(RULES)
             expected = {"required", "predicted", "untouchedBeforeSave", "filed", "restored", "noRefile", "copyBack", "dropFiled", "suggestion", "noSilentRules", "ruleDot", "declined", "grouped", "manualUndo", "paletteGrouped"}
+            detail = result.pop("refileDetail", None)
+            if detail:
+                print(detail)
             if result.keys() != expected or not all(result.values()):
                 raise RuntimeError(result)
             print("Folder Rules preview and filing, no refiling of a page already filed, multi-tab drops, opt-in rule suggestions, manual grouping, and Undo passed.")
