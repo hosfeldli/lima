@@ -43,6 +43,28 @@ const done = arguments[arguments.length - 1];
     arranged.group === manualFolder && folder.collapsed;
   await LimaTabCleanup.undo(window, result.id);
   const restored = !first.pinned && !first.group && arranged.group === manualFolder && !other.group;
+  // Filed once, never again: a second copy of the page (another container,
+  // a tracking parameter) closes as a duplicate with Undo instead of being
+  // filed beside it, and the copy you're on stays where it is.
+  const { tabURL } = ChromeUtils.importESModule("resource://lima/LimaTabs.sys.mjs");
+  const once = await LimaTabCleanup.tidy(window);
+  const copy = gBrowser.addTab("https://docs.example.com/docs/one?utm_source=mail", { createLazyBrowser: true, inBackground: true,
+    lazyTabTitle: "Reference one", userContextId: 1, triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+  copy.setAttribute("zen-workspace-id", space);
+  const current = tab("https://docs.example.com/docs/one", "Reference one");
+  const before = gBrowser.selectedTab;
+  gBrowser.selectedTab = current;
+  await wait(500);
+  const held = () => [...folder.querySelectorAll(".tabbrowser-tab")].filter(row => row.isConnected && !row.closing);
+  const twice = await LimaTabCleanup.tidy(window);
+  const noRefile = once.filed === 1 && first.group === folder && twice.filed === 0 && twice.closed === 1 && twice.duplicates === 1 &&
+    (!copy.isConnected || copy.closing) && current.isConnected && current.group !== folder && held().length === 1;
+  await LimaTabCleanup.undo(window, twice.id);
+  const back = gBrowser.tabs.filter(row => !row.closing && (tabURL(row) ?? "").includes("utm_source=mail"));
+  const copyBack = back.length === 1 && back[0].group !== folder && held().length === 1;
+  gBrowser.selectedTab = before;
+  gBrowser.removeTabs([...back, current], { animate: false });
+  if (!noRefile || !copyBack) console.log("[folder_rules] refile", JSON.stringify({ once, twice, folder: held().map(row => tabURL(row)), back: back.length }));
   const dropFolder = gZenFolders.createFolder([], { label: "Shopping", workspaceId: space });
   const row = dropFolder.querySelector(":scope > .tab-group-label-container");
   const drop = tabs => {
@@ -119,7 +141,7 @@ const done = arguments[arguments.length - 1];
   commandRow()?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
   await wait(300);
   const paletteGrouped = group[0].group?.localName === "tab-group" && group[0].group === group[1].group;
-  return { required, predicted, untouchedBeforeSave, filed, restored, dropFiled, suggestion, noSilentRules, ruleDot, declined, grouped, manualUndo, paletteGrouped,
+  return { required, predicted, untouchedBeforeSave, filed, restored, noRefile, copyBack, dropFiled, suggestion, noSilentRules, ruleDot, declined, grouped, manualUndo, paletteGrouped,
     ...(!grouped ? { selection: selected, groupTypes: group.map(row => row.group?.localName ?? ""), pinned: group.map(row => row.pinned) } : {}) };
 })().then(done, error => done({ error: String(error), stack: error.stack }));
 """
@@ -131,10 +153,10 @@ def main(app):
         try:
             lima.start()
             result = lima.run(RULES)
-            expected = {"required", "predicted", "untouchedBeforeSave", "filed", "restored", "dropFiled", "suggestion", "noSilentRules", "ruleDot", "declined", "grouped", "manualUndo", "paletteGrouped"}
+            expected = {"required", "predicted", "untouchedBeforeSave", "filed", "restored", "noRefile", "copyBack", "dropFiled", "suggestion", "noSilentRules", "ruleDot", "declined", "grouped", "manualUndo", "paletteGrouped"}
             if result.keys() != expected or not all(result.values()):
                 raise RuntimeError(result)
-            print("Folder Rules preview and filing, multi-tab drops, opt-in rule suggestions, manual grouping, and Undo passed.")
+            print("Folder Rules preview and filing, no refiling of a page already filed, multi-tab drops, opt-in rule suggestions, manual grouping, and Undo passed.")
         finally:
             if getattr(lima, "process", None) is not None:
                 lima.shut_down()
