@@ -10,8 +10,8 @@
 - A self-signed certificate shows Lima's heading over Firefox's own choices:
   no game, no Lima button past it, Advanced and Firefox's exception button
   exactly where Firefox puts them.
-- A Safe Browsing test page (when Firefox's local test lists are loaded)
-  keeps Firefox's Go Back and adds nothing that loads the site.
+- Firefox's Safe Browsing page keeps its Go Back and gains nothing that
+  loads the site.
 - The new tab and a private window's page show Lima's start; the tab-crashed
   and session-restore pages wear Lima's heading; Firefox View opens
   Browsing Rewind; the error page follows Lima's dark theme.
@@ -119,14 +119,9 @@ CERT = COMMON + r"""
 
 BLOCKED = COMMON + r"""
 (async () => {
-  // Firefox's own local test entry (no network): the phishing test table, filled in place.
-  Services.prefs.setBoolPref("browser.safebrowsing.phishing.enabled", true);
-  const tables = Services.prefs.getCharPref("urlclassifier.phishTable", "");
-  if (!tables.includes("moztest-phish-simple")) Services.prefs.setCharPref("urlclassifier.phishTable", [tables, "moztest-phish-simple"].filter(Boolean).join(","));
-  const { SafeBrowsing } = ChromeUtils.importESModule("resource://gre/modules/SafeBrowsing.sys.mjs");
-  SafeBrowsing.addMozEntries();
-  await new Promise(r => setTimeout(r, 1500));
-  const tab = win.gBrowser.addTrustedTab("http://itisatrap.org/firefox/its-a-trap.html");
+  // Firefox's Safe Browsing page itself, as the classifier would show it for a
+  // deceptive site (Firefox 162 has no local test list to trigger it offline).
+  const tab = win.gBrowser.addTrustedTab("about:blocked?e=deceptiveBlocked&u=https%3A//bad.test/&c=UTF-8&d=");
   win.gBrowser.selectedTab = tab;
   const browser = tab.linkedBrowser;
   const blocked = await wait(() => browser.documentURI?.spec.startsWith("about:blocked"), 10000);
