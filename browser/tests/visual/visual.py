@@ -104,7 +104,16 @@ for (const name of ["wprm-yoast-graph.html", "microdata-classic.html", "plugin-m
   book[id] = true;
   day += 86400000;
 }
-win.__visual = { note: note.id, recipe: recipeNote.id, cookbookRecipe: "microdata-classic", cookbookCook: "plugin-markup-only" };
+// Files for the editor scenes: code, and a CSV table.
+const files = PathUtils.join(PathUtils.tempDir, `lima-visual-files-${Date.now()}`);
+await IOUtils.makeDirectory(files);
+const code = PathUtils.join(files, "server.py"), sheet = PathUtils.join(files, "budget.csv");
+await IOUtils.writeUTF8(code, "#!/usr/bin/env python3\n# A tiny server for the visual check.\nimport http.server\n\nPORT = 8080\n\n" +
+  "class Handler(http.server.BaseHTTPRequestHandler):\n    def do_GET(self):\n        self.send_response(200)\n        self.end_headers()\n" +
+  "        self.wfile.write(b\"Hello from Lima\")\n\nif __name__ == \"__main__\":\n    http.server.HTTPServer((\"\", PORT), Handler).serve_forever()\n");
+await IOUtils.writeUTF8(sheet, "Item,Category,Cost\nRent,Home,1200\nGroceries,Food,310.50\nBike repair,Transport,45\n\"Coffee, beans\",Food,18\n");
+win.__visual = { note: note.id, recipe: recipeNote.id, cookbookRecipe: "microdata-classic", cookbookCook: "plugin-markup-only",
+  code: encodeURIComponent(code), sheet: encodeURIComponent(sheet) };
 await wait(1500);
 return JSON.stringify(win.__visual);
 """
@@ -119,6 +128,9 @@ SCENES = {
     "welcome": "about:lima?view=welcome",
     "import": "about:lima?view=import",
     "design-system": "about:lima?page=design",
+    # The editors; their tabs close after, so the sidebar stays as it was.
+    "code-editor": "about:lima?view=document&path={code}",
+    "csv-editor": "about:lima?view=document&path={sheet}",
     # Last, so its tab doesn't change the sidebar in the screens above.
     "recipe": "about:lima?note={recipe}",
     # The Cookbook: the contents, a recipe, and Cook along (its timer idle).
@@ -131,6 +143,9 @@ SCENES = {
     "error-dns": "https://lima-visual.invalid/",
     "newtab": "about:newtab",
 }
+
+# Scenes whose tab closes once it's captured.
+TRANSIENT = {"code-editor", "csv-editor"}
 
 
 def bmp_pixels(png: Path):
@@ -261,6 +276,8 @@ def capture(app: Path, theme: str, out: Path):
                 time.sleep(0.5)
                 shot = send("WebDriver:TakeScreenshot", {"full": False})["value"]
                 (out / f"{name}-{theme}.png").write_bytes(base64.b64decode(shot))
+                if name in TRANSIENT:
+                    chrome("win.gBrowser.removeTab(win.gBrowser.selectedTab); return 1;")
             # Lima Search, direction B: the list with a preview (wide), and
             # the 560 px list a window under 900 px gets (narrow).
             for scene, width in (("search-wide", 1280), ("search-narrow", 860)):

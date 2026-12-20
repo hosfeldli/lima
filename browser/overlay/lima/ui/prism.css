@@ -3149,6 +3149,53 @@ body.note-focus .pm-note > .focus-current { opacity: 1; }
 .doc-cannot { display: grid; justify-items: center; gap: 8px; padding: 12vh 24px; text-align: center; }
 .doc-cannot .icon { width: 32px; height: 32px; color: var(--lima-muted); }
 .doc-cannot h1 { font-size: 17px; margin: 4px 0 0; }
+/* Editing (text-editor.js): the text in a plain textarea over a highlighted
+   copy of it, both in the same font and padding, so they line up exactly;
+   the copy and the line numbers move with the textarea's scrolling. */
+.te { display: flex; height: 100%; min-height: 0; overflow: hidden; background: var(--lima-surface, var(--lima-bg)); }
+.te[hidden] { display: none; }
+.te .te-gutter { margin: 0; padding: 16px 10px 16px 12px; min-width: 2.5em; font: inherit; line-height: inherit; will-change: transform; position: static; }
+.te-stack { position: relative; flex: 1; min-width: 0; overflow: hidden; }
+.te .te-highlight, .te .te-input { margin: 0; padding: 16px 16px 40vh; border: 0; font: inherit; line-height: inherit; tab-size: 4; letter-spacing: normal;
+  white-space: pre; overflow-wrap: normal; box-sizing: border-box; }
+.te .te-highlight { position: absolute; top: 0; left: 0; min-width: 100%; pointer-events: none; color: var(--lima-fg); will-change: transform; }
+.te .te-input { position: absolute; inset: 0; width: 100%; height: 100%; resize: none; outline: none; overflow: auto; background: transparent;
+  color: transparent; caret-color: var(--lima-fg); -webkit-text-fill-color: transparent; }
+.te-input::selection { background: var(--lima-state-selected); -webkit-text-fill-color: transparent; }
+.te-input:read-only { cursor: text; }
+/* Prose (Markdown, plain text) wraps at a reading width, without line numbers. */
+.te.prose { font: 14px/1.65 var(--lima-font); }
+.te.prose .te-gutter { display: none; }
+.te.prose .te-highlight, .te.prose .te-input { white-space: pre-wrap; overflow-wrap: anywhere; padding-inline: max(24px, calc((100% - 46rem) / 2)); }
+.te.prose .te-highlight { width: 100%; }
+.te.prose .tok-keyword { font-weight: 600; color: var(--lima-fg); }
+.te-complete { position: absolute; z-index: 5; min-width: 160px; max-width: 320px; padding: 4px; border: 1px solid var(--lima-hairline);
+  border-radius: var(--lima-radius-row); background: var(--lima-elevated, var(--lima-bg)); box-shadow: var(--lima-overlay-shadow); }
+.te-complete[hidden] { display: none; }
+.te-choice { padding: 2px 8px; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
+.te-choice[aria-selected="true"] { background: var(--lima-state-selected); color: var(--lima-state-selected-ink, var(--lima-fg)); }
+.doc-markdown-view { height: 100%; }
+.doc-edited { font-weight: 400; }
+.doc-actions button[data-action="write"]:not(:disabled) { color: var(--lima-fg); font-weight: 600; }
+.doc-language { height: 28px; }
+/* An editable CSV: cells you type in, a header you can rename, and a
+   strip to add rows and columns. */
+.doc-table.editing td, .doc-table.editing .doc-head-text { outline: none; cursor: text; }
+.doc-table.editing td:focus, .doc-table.editing .doc-head-text:focus { box-shadow: inset 0 0 0 2px var(--lima-focus); }
+.doc-table.editing td { min-width: 4em; }
+.doc-head { display: flex; align-items: center; }
+.doc-head-text { flex: 1; min-width: 3em; padding: 4px 8px; font-weight: 600; }
+.doc-sort.doc-sort-small { flex: none; width: auto; padding: 4px 6px; color: var(--lima-muted); }
+.doc-sort-icon { width: 12px; height: 12px; }
+.doc-table-add { display: flex; gap: 4px; padding: 8px 12px; }
+.doc-cell-menu { position: fixed; z-index: 30; display: grid; min-width: 180px; padding: 4px; border: 1px solid var(--lima-hairline);
+  border-radius: var(--lima-radius-row); background: var(--lima-elevated, var(--lima-bg)); box-shadow: var(--lima-overlay-shadow); }
+.doc-ask { max-width: 360px; padding: 20px; border: 1px solid var(--lima-hairline); border-radius: var(--lima-radius-sheet, 12px);
+  background: var(--lima-elevated, var(--lima-bg)); color: var(--lima-fg); box-shadow: var(--lima-sheet-shadow); }
+.doc-ask::backdrop { background: var(--lima-scrim); }
+.doc-ask h2 { margin: 0 0 6px; font-size: 15px; }
+.doc-ask p { margin: 0 0 16px; }
+.doc-ask-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 /* Report Issue (report-issue.js): what happened and what to include, then
    every line that will be sent, each one deletable, then the reference. */

@@ -9,8 +9,15 @@ outside) and Downloads. Each must land on about:lima?view=document with the
 bar (name, Open in…, Save…, Save to Notebook) and its kind's view:
 converted text, a sortable table with sheet tabs, Markdown with Source,
 EPUB chapters with progress, a picture, highlighted code with line numbers,
-a ZIP's files, a PDF, and "Lima can't show this kind of file". Plain text
-stays Gecko's. The packaged Info.plist registers the kinds for Open With.
+a ZIP's files, a PDF, and "Lima can't show this kind of file". The
+packaged Info.plist registers the kinds for Open With.
+
+Then editing: Markdown, plain text, code and CSV are edited in the tab and
+saved over the file with ⌘S (atomically, keeping its line endings); a save
+undoes from its toast; a file another app changed asks before it's
+overwritten; closing a tab with unsaved changes asks in Lima's own card;
+code completes words from the file; and a page can't save any file but its
+own.
 
     python3 browser/tests/documents.py build/Lima.app [--screenshots DIR]
 """
@@ -22,6 +29,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 import zlib
 
@@ -177,9 +185,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   }
   if (kind === "markdown") {
     out.heading = document.querySelector(".doc-markdown h1")?.textContent;
-    [...document.querySelectorAll(".doc-actions button")].find(b => b.textContent === "Source")?.click();
+    document.querySelector(".doc-actions button[data-action=edit]")?.click();
     await sleep(50);
-    out.source = !document.querySelector(".doc-source").hidden && document.querySelector(".doc-source").textContent.startsWith("# Read me");
+    const input = document.querySelector(".te-input");
+    out.source = !!input && !input.closest(".te").hidden && input.value.startsWith("# Read me") && document.activeElement === input;
   }
   if (kind === "epub") {
     out.chapters = [...document.querySelectorAll(".doc-chapters option")].map(o => o.textContent);
@@ -197,7 +206,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     for (let i = 0; i < 50 && !(img?.naturalWidth > 0); i++) await sleep(100);
     out.width = img?.naturalWidth ?? 0;
   }
+  if (kind === "text") {
+    out.editor = document.querySelector(".te-input")?.value ?? null;
+    out.prose = document.querySelector(".te")?.classList.contains("prose");
+  }
   if (kind === "code") {
+    out.language = document.querySelector(".doc-language")?.value;
     out.keywords = [...document.querySelectorAll(".doc-code .tok-keyword")].map(n => n.textContent);
     out.comment = document.querySelector(".doc-code .tok-comment")?.textContent;
     out.lines = document.querySelector(".doc-gutter")?.textContent.split("\\n").length;
@@ -212,6 +226,146 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 """
 
 
+# In an editor tab: replace its text, as typing would.
+TYPE = """
+const [text, done] = arguments;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+(async () => {
+  for (let i = 0; i < 100 && !document.querySelector(".te-input"); i++) await sleep(100);
+  const edit = document.querySelector(".doc-actions button[data-action=edit]");
+  if (edit && edit.getAttribute("aria-pressed") !== "true") { edit.click(); await sleep(50); }
+  const input = document.querySelector(".te-input");
+  input.value = text;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  await sleep(50);
+  return { dirty: !document.querySelector(".doc-edited").hidden, saveEnabled: !document.querySelector("button[data-action=write]").disabled };
+})().then(done, error => done({ error: String(error) }));
+"""
+
+# ⌘S, then what the page shows: a card's heading, or the toast.
+SAVE = """
+const [answer, done] = arguments;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+(async () => {
+  document.querySelector(".toasts")?.replaceChildren();
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "s", metaKey: true, bubbles: true, cancelable: true }));
+  let card = null;
+  for (let i = 0; i < 50 && !card && !document.querySelector(".toast"); i++) { await sleep(100); card = document.querySelector("dialog.doc-ask[open]"); }
+  const heading = card?.querySelector("h2")?.textContent ?? null;
+  if (card && answer) { card.querySelector(`[data-choice=${answer}]`).click(); for (let i = 0; i < 50 && !document.querySelector(".toast"); i++) await sleep(100); }
+  await sleep(100);
+  return { card: heading, toast: document.querySelector(".toast span")?.textContent ?? null, dirty: !document.querySelector(".doc-edited").hidden };
+})().then(done, error => done({ error: String(error) }));
+"""
+
+
+def editing(send, folder):
+    """Edits and saves Markdown, code and CSV; Undo, conflicts, closing, and the page's reach."""
+    note = folder / "edit.md"
+    note.write_bytes(b"# Edit me\r\n\r\nfirst line\r\n")
+    opened = run_script(send, "chrome", OPEN, [note.as_uri(), "tab"])
+    handle = opened["handle"]
+    def content(script, args):
+        send("Marionette:SetContext", {"value": "content"})
+        send("WebDriver:SwitchToWindow", {"handle": handle})
+        out = run_script(send, "content", script, args)
+        send("Marionette:SetContext", {"value": "chrome"})
+        return out
+    typed = content(TYPE, ["# Edit me\n\nchanged line\n"])
+    check(typed == {"dirty": True, "saveEnabled": True}, "An edit marks the file as changed", typed)
+    saved = content(SAVE, [None])
+    check(saved["toast"] == "Saved edit.md" and not saved["dirty"], "⌘S saves", saved)
+    check(note.read_bytes() == b"# Edit me\r\n\r\nchanged line\r\n", "The file holds the edit, with its own line endings", note.read_bytes().decode())
+    check(not [p for p in folder.iterdir() if ".lima-saving-" in p.name], "No temporary file is left behind", [p.name for p in folder.iterdir()])
+    undone = content("""const done = arguments[0];
+      document.querySelector(".toast-undo").click();
+      setTimeout(() => done({ dirty: !document.querySelector(".doc-edited").hidden }), 600);""", [])
+    check(note.read_bytes() == b"# Edit me\r\n\r\nfirst line\r\n" and undone["dirty"], "Undo puts the file back, and the edit stays unsaved", [note.read_bytes().decode(), undone])
+    content(SAVE, [None])
+    # Another app changes the file: saving asks, and Save Mine keeps yours.
+    time.sleep(1.1)
+    note.write_text("# Theirs\n")
+    content(TYPE, ["# Mine\n"])
+    conflict = content(SAVE, ["mine"])
+    check(conflict["card"] == "edit.md changed on disk" and note.read_bytes() == b"# Mine\r\n", "A file changed elsewhere asks before it's overwritten", [conflict, note.read_text()])
+    # Closing with unsaved changes asks in Lima's card; Don't Save closes.
+    content(TYPE, ["# Unsaved\n"])
+    closing = run_script(send, "chrome", """
+const [done] = arguments;
+(async () => {
+  const tab = gBrowser.selectedTab;
+  gBrowser.removeTab(tab);
+  await new Promise(r => setTimeout(r, 300));
+  return { open: !tab.closing && gBrowser.tabs.includes(tab) };
+})().then(done, error => done({ error: String(error) }));
+""", [])
+    check(closing.get("open"), "A tab with unsaved changes stays open to ask", closing)
+    asked = content("""const done = arguments[0];
+      (async () => {
+        const card = document.querySelector("dialog.doc-ask[open]");
+        const heading = card?.querySelector("h2")?.textContent;
+        card?.querySelector("[data-choice=discard]").click();
+        done({ heading });
+      })();""", [])
+    check(asked.get("heading") == "Save changes to edit.md?", "The close card asks", asked)
+    gone = run_script(send, "chrome", """const [url, done] = arguments;
+      setTimeout(() => done(!gBrowser.tabs.some(t => t.linkedBrowser.currentURI.spec === url)), 800);""", [opened["url"]])
+    check(gone and note.read_bytes() == b"# Mine\r\n", "Don't Save closes the tab and leaves the file", [gone, note.read_text()])
+    # Code: completion from the file's own words, Tab accepts; saved as typed.
+    code = folder / "edit.py"
+    code.write_text("total_price = 1\n")
+    opened = run_script(send, "chrome", OPEN, [code.as_uri(), "tab"])
+    handle = opened["handle"]
+    completed = content("""const done = arguments[0];
+      (async () => {
+        const sleep = ms => new Promise(r => setTimeout(r, ms));
+        for (let i = 0; i < 100 && !document.querySelector(".te-input"); i++) await sleep(100);
+        const input = document.querySelector(".te-input");
+        input.focus();
+        input.value = "total_price = 1\\nprint(tot";
+        input.setSelectionRange(input.value.length, input.value.length);
+        input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: "t" }));
+        await sleep(50);
+        const offered = [...document.querySelectorAll(".te-complete:not([hidden]) .te-choice")].map(n => n.textContent);
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+        await sleep(50);
+        done({ offered, value: input.value });
+      })();""", [])
+    check(completed["offered"][:1] == ["total_price"] and completed["value"] == "total_price = 1\nprint(total_price", "Code completes from the file", completed)
+    content(SAVE, [None])
+    check(code.read_text() == "total_price = 1\nprint(total_price", "Code saves", code.read_text())
+    # CSV: type in a cell, delete a row from its menu, save.
+    table = folder / "edit.csv"
+    table.write_text('Name,Amount\nbanana,10\napple,2\n"cherry, red",33\n')
+    opened = run_script(send, "chrome", OPEN, [table.as_uri(), "tab"])
+    handle = opened["handle"]
+    edited = content("""const done = arguments[0];
+      (async () => {
+        const sleep = ms => new Promise(r => setTimeout(r, ms));
+        for (let i = 0; i < 100 && !document.querySelector(".doc-table.editing"); i++) await sleep(100);
+        const cell = document.querySelector(".doc-table tbody tr td");
+        cell.textContent = "kiwi";
+        cell.dispatchEvent(new Event("input", { bubbles: true }));
+        const second = document.querySelectorAll(".doc-table tbody tr")[1].children[0];
+        second.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }));
+        await sleep(50);
+        [...document.querySelectorAll(".doc-cell-menu button")].find(b => b.textContent === "Delete Row").click();
+        await sleep(50);
+        done({ rows: document.querySelectorAll(".doc-table tbody tr").length, toast: document.querySelector(".toast span")?.textContent });
+      })();""", [])
+    check(edited == {"rows": 2, "toast": "Deleted a row"}, "CSV cells and rows edit", edited)
+    content(SAVE, [None])
+    check(table.read_text() == 'Name,Amount\nkiwi,10\n"cherry, red",33\n', "CSV saves with its quoting", table.read_text())
+    # The page saves only its own file, whatever path it names.
+    other = folder / "other.md"
+    other.write_text("untouched")
+    refused = content("""const [path, done] = arguments;
+      const lima = (window.wrappedJSObject ?? window).lima;
+      lima.browser("document", { path, action: "write", text: "overwritten" }).then(() => done({ wrote: true }), error => done({ error: String(error?.message ?? error) }));""",
+                      [str(other)])
+    check("own file" in refused.get("error", "") and other.read_text() == "untouched", "A page can't save another file", refused)
+
+
 def check(condition, message, detail):
     if not condition:
         raise RuntimeError(f"{message}: {json.dumps(detail)[:800]}")
@@ -221,7 +375,8 @@ def main(app, screenshots=None):
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
     viewer_types = [row for row in info.get("CFBundleDocumentTypes", []) if str(row.get("CFBundleTypeName", "")).startswith("Lima document viewer")]
     utis = {uti for row in viewer_types for uti in row.get("LSItemContentTypes", [])}
-    check(len(viewer_types) >= 9 and all(row.get("LSHandlerRank") == "Alternate" and row.get("CFBundleTypeRole") == "Viewer" for row in viewer_types)
+    check(len(viewer_types) >= 9 and all(row.get("LSHandlerRank") == "Alternate" and row.get("CFBundleTypeRole") in ("Viewer", "Editor") for row in viewer_types)
+          and any(row.get("CFBundleTypeRole") == "Editor" and "net.daringfireball.markdown" in row.get("LSItemContentTypes", []) for row in viewer_types)
           and {"org.openxmlformats.wordprocessingml.document", "org.openxmlformats.spreadsheetml.sheet", "net.daringfireball.markdown",
                "org.idpf.epub-container", "public.heic", "public.zip-archive", "com.apple.iwork.keynote.sffkey"} <= utis,
           "Info.plist doesn't register the viewers for Open With", viewer_types)
@@ -268,7 +423,8 @@ def main(app, screenshots=None):
                   and r["csv/finder"]["descending"] == ["33", "10", "2"], "CSV table sorting", r["csv/finder"])
             check(r["xlsx/tab"]["tabs"] == ["Spending", "Notes & more"] and r["xlsx/tab"]["head"] == ["Item", "Cost"]
                   and r["xlsx/tab"]["ascending"] == ["45", "300", "1200"] and r["xlsx/tab"]["second"] == "Second sheet", "Excel sheets", r["xlsx/tab"])
-            check(r["md/tab"]["heading"] == "Read me" and r["md/tab"]["source"], "Markdown and Source", r["md/tab"])
+            check(r["md/tab"]["heading"] == "Read me" and r["md/tab"]["source"], "Markdown and Edit", r["md/tab"])
+            check(r["code/tab"]["language"] == "py", "The code editor detects Python", r["code/tab"])
             check(r["epub/finder"]["chapters"] == ["The beginning", "The end"] and "Once upon a time" in r["epub/finder"]["text"]
                   and r["epub/finder"]["picture"] and r["epub/finder"]["next"] and "Chapter 2 of 2" in r["epub/finder"]["progress2"], "EPUB reader", r["epub/finder"])
             check(r["heic/tab"]["width"] == 120, "HEIC picture", r["heic/tab"])
@@ -305,11 +461,17 @@ const [path, done] = arguments;
 })().then(done, error => done({ error: String(error) }));
 """, [str(files["md"])])
             check(saved.get("hasText") and saved.get("title") == "README", "Save to Notebook", saved)
-            # Plain text stays Gecko's own.
+            # Plain text opens in Lima's editor, as prose.
             plain = run_script(send, "chrome", OPEN, [files["txt"].as_uri(), "tab"])
-            check(plain.get("url") == files["txt"].as_uri(), "Plain text left Gecko", plain)
+            check(plain.get("url", "").startswith("about:lima?view=document&path="), "Plain text didn't reach the editor", plain)
+            send("Marionette:SetContext", {"value": "content"})
+            send("WebDriver:SwitchToWindow", {"handle": plain["handle"]})
+            seen = run_script(send, "content", INSPECT, ["text"])
+            send("Marionette:SetContext", {"value": "chrome"})
+            check(seen.get("editor") == "Plain text stays Gecko's." and seen.get("prose") and "Save" in seen["actions"], "Plain text in the editor", seen)
+            editing(send, folder)
             print(f"Document viewers: {len(plan)} files by address, drop, Finder and Downloads reach one viewer bar with their views; "
-                  f"plain text stays Gecko's; {len(viewer_types)} kinds registered for Open With.")
+                  f"Markdown, text, code and CSV edit and save safely; {len(viewer_types)} kinds registered for Open With.")
         except Exception:
             if (root / "browser.log").exists():
                 sys.stderr.write((root / "browser.log").read_text(errors="replace")[-5000:])

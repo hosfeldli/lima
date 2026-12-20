@@ -4,7 +4,7 @@ import test from "node:test";
 import { findInlineMath, texToMathML } from "../overlay/lima/ui/tex-mathml.sys.mjs";
 import { blockAnchors, findAnchoredLine, newBlockId, replaceAnchoredBlock, splitAnchor, splitMath } from "../overlay/lima/ui/note-nodes.sys.mjs";
 import { parseNote, serializeNote } from "../overlay/lima/ui/note-format.sys.mjs";
-import { boardLanes, calendarMonth, columnsOf, csvToTypedTable, dateOf, guessType, numberOf, parseCSV, passesFilter, readMeta, renameColumn, sortOrder, toCSV, writeMeta } from "../overlay/lima/ui/table-data.sys.mjs";
+import { boardLanes, calendarMonth, columnsOf, csvToTypedTable, dateOf, freshColumnName, guessType, moveIndex, numberOf, parseCSV, passesFilter, readMeta, renameColumn, sortOrder, toCSV, writeMeta } from "../overlay/lima/ui/table-data.sys.mjs";
 import { fuzzyMatch, rankNotes, rememberNote } from "../overlay/lima/ui/fuzzy.sys.mjs";
 import { changeRatio, hunkLabel, wordDiff } from "../overlay/lima/ui/note-diff.sys.mjs";
 import { fillTemplateVariables, templateVariables } from "../overlay/lima/ui/note-templates.sys.mjs";
@@ -253,4 +253,14 @@ test("every new module is in the page bundle, in an order that loads", () => {
   }
   assert.ok(listed.indexOf("note-nodes.sys.mjs") < listed.indexOf("note-format.sys.mjs"));
   assert.ok(listed.indexOf("tex-mathml.sys.mjs") < listed.indexOf("note-nodes.sys.mjs"));
+});
+
+test("a table's row or column moves one place, and a new column gets a free name", () => {
+  assert.deepEqual(moveIndex(4, 1, 2), [0, 2, 1, 3]);
+  assert.deepEqual(moveIndex(4, 3, 0), [3, 0, 1, 2]);
+  assert.equal(moveIndex(4, 0, 0), null);
+  assert.equal(moveIndex(4, 0, 4), null);
+  assert.equal(moveIndex(4, -1, 0), null);
+  assert.equal(freshColumnName(["Task", "Status"], 3), "Column 3");
+  assert.equal(freshColumnName(["Column 3", "column 3 (2)"], 3), "Column 3 (3)");
 });

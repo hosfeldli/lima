@@ -1109,13 +1109,6 @@ export async function renderStructured(app, note, shared) {
   const tool = (iconOrText, label, fn) => el("button", { class: "fmt", title: label, "aria-label": label,
     onmousedown: event => event.preventDefault(), onclick: () => fn() },
   typeof iconOrText === "string" && iconOrText.length < 3 ? el("span", { text: iconOrText }) : iconOrText);
-  const tableTools = [
-    tool("↑ Row", "Add row above", exec(PM.addRowBefore)), tool("+ Row", "Add row below", exec(PM.addRowAfter)),
-    tool("← Column", "Add column before", exec(PM.addColumnBefore)), tool("+ Column", "Add column after", exec(PM.addColumnAfter)),
-    tool("− Row", "Delete this row", exec(PM.deleteRow)), tool("− Column", "Delete this column", exec(PM.deleteColumn)),
-    tool("ƒx", "Formula for this cell", () => tableFormulaForm()),
-    tool(icon("trash"), "Delete table", exec(PM.deleteTable)),
-  ];
   const styles = [["p", "Text"], ["h1", "Heading"], ["h2", "Subheading"], ["h3", "Small heading"]];
   const styleSelect = el("select", { class: "fmt-select fmt-style", title: "Text style", "aria-label": "Text style",
     onchange: () => {
@@ -1254,7 +1247,6 @@ export async function renderStructured(app, note, shared) {
     boldButton, italicButton, tool(icon("link"), "Link (⌘K)", insertLink),
     el("i", { class: "sep" }),
     tool(icon("list"), "Bulleted list", exec(run.list(schema.nodes.bullet_list))), tool(icon("checkbox"), "To-do", exec(run.task())),
-    ...tableTools,
     el("i", { class: "sep" }),
     insertMenu, outlineMenu, moreMenu, imageFile,
     el("span", { class: "spacer" }), status, recover);
@@ -1269,9 +1261,7 @@ export async function renderStructured(app, note, shared) {
   function paintToolbar() {
     toolbarFrame = 0;
     const { $from } = view.state.selection;
-    const inTable = PM.isInTable(view.state);
     marksActive();
-    for (const button of tableTools) button.hidden = button.disabled = !inTable;
     const level = $from.parent.type === schema.nodes.heading ? $from.parent.attrs.level : 0;
     if (document.activeElement !== styleSelect) styleSelect.value = level && level <= 3 ? `h${level}` : "p";
     placeSizeBar();

@@ -77,26 +77,74 @@ textarea.math-input { min-height: 64px; resize: vertical; }
 .code-body pre { flex: 1; min-width: 0; }
 
 /* MARK: Typed tables and views */
+/* Tables in a note: quiet lines, a tinted header, and columns that keep
+   their width while you type (fixed layout over the widths
+   prosemirror-tables writes), so nothing jumps. */
+.pm-note .tableWrapper { position: relative; margin: 14px 0; }
+.pm-note .tableWrapper table { table-layout: fixed; width: 100%; border-collapse: separate; border-spacing: 0;
+  border: 1px solid var(--line); border-radius: var(--r); font-size: var(--t-sm); }
+.pm-note .tableWrapper :is(td, th) { padding: 6px 10px; border: 0; border-inline-end: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  border-block-end: 1px solid color-mix(in srgb, var(--line) 70%, transparent); line-height: 20px; overflow-wrap: anywhere; text-align: start; }
+.pm-note .tableWrapper tr > :last-child { border-inline-end: 0; }
+.pm-note .tableWrapper tr:last-child > * { border-block-end: 0; }
+.pm-note .tableWrapper :is(td, th) > p { margin: 0; }
+.pm-note .tableWrapper th { background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--ink-2); font-weight: 600; }
+.pm-note .tableWrapper tr:first-child > :first-child { border-start-start-radius: calc(var(--r) - 1px); }
+.pm-note .tableWrapper tr:first-child > :last-child { border-start-end-radius: calc(var(--r) - 1px); }
+.pm-note .tableWrapper tr:hover > td { background: color-mix(in srgb, var(--panel) 45%, transparent); }
+.pm-note .tableWrapper .selectedCell::after { background: var(--select); opacity: .35; }
+.pm-note .column-resize-handle { position: absolute; z-index: 2; top: 0; bottom: 0; right: -2px; width: 3px; background: var(--action); pointer-events: none; }
+.pm-note.resize-cursor { cursor: col-resize; }
+/* The sorted and filtered columns' marks: small, in the header's corner. */
+.pm-note .tableWrapper th[data-sort]::before { position: absolute; top: 6px; right: 8px; color: var(--ink-3); font: 600 11px/20px var(--font); pointer-events: none; }
+.pm-note .tableWrapper th[data-sort="asc"]::before { content: "↑"; }
+.pm-note .tableWrapper th[data-sort="desc"]::before { content: "↓"; }
+.pm-note .tableWrapper th[data-filtered]::after { content: ""; position: absolute; top: 13px; right: 8px; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--action); pointer-events: none; }
+.pm-note .tableWrapper th[data-sort][data-filtered]::after { right: 20px; }
+.pm-note .tableWrapper th:is([data-sort], [data-filtered]) { padding-inline-end: 26px; }
+
+/* Handles: a column's on the table's top edge, a row's on its left edge,
+   and the table's corner menu above its right end. All drawn over the
+   table, so showing them moves nothing. */
 .typed-table { position: relative; }
-.table-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-bottom: 4px; transition: opacity 120ms ease; }
-/* Over the table's top edge while you point at it, so a table that's a
-   table takes no more room than before. */
-.typed-table[data-view="table"] .table-bar { position: absolute; z-index: 3; right: 0; bottom: 100%; margin: 0 0 2px; padding: 1px 2px; border-radius: 7px;
-  background: var(--paper); opacity: 0; visibility: hidden; transition: opacity 120ms ease 250ms, visibility 0s linear 370ms; }
-/* Pointing at the bar counts as pointing at the table, and it lingers a
-   moment, so the pointer can cross the gap to it. */
-.typed-table[data-view="table"]:hover .table-bar, .typed-table[data-view="table"]:focus-within .table-bar { opacity: 1; visibility: visible; transition: opacity 120ms ease; }
-@media (prefers-reduced-motion: reduce) { .table-bar { transition: none; } }
-.table-bar-button { height: 22px; padding: 0 7px; font: 600 var(--t-xs)/1 var(--font); color: var(--ink-2); }
-.table-bar-button[aria-pressed="true"] { background: var(--panel); color: var(--ink); }
-.table-bar-sep { width: 1px; height: 14px; margin: 0 4px; background: var(--line); }
-.table-views { display: inline-flex; gap: 1px; }
+.table-handles { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+.table-handles > * { pointer-events: auto; }
+.table-handle { position: absolute; display: grid; place-items: center; padding: 0; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--paper); color: var(--ink-3); opacity: 0; visibility: hidden; transition: opacity 120ms ease 150ms, visibility 0s linear 270ms; }
+.table-handle .icon { width: 14px; height: 14px; }
+.table-column-handle { width: 26px; height: 14px; translate: -50% -50%; }
+.table-row-handle { width: 14px; height: 26px; translate: -50% -50%; }
+.table-row-handle .icon { rotate: 90deg; }
+.table-handle:hover, .table-handle[aria-expanded="true"] { background: var(--panel); color: var(--ink); }
+.typed-table[data-view="table"][data-pointed]:is(:hover, :focus-within, .menu-open) .table-handle { opacity: 1; visibility: visible; transition: opacity 120ms ease; }
+.table-corner { position: absolute; right: 0; bottom: 100%; display: inline-flex; align-items: center; gap: 4px; height: 22px; margin-bottom: 3px; padding: 0 6px;
+  border: 0; border-radius: 6px; background: var(--paper); color: var(--ink-2); font: 600 var(--t-xs)/1 var(--font);
+  opacity: 0; visibility: hidden; transition: opacity 120ms ease 250ms, visibility 0s linear 370ms; }
+.table-corner .icon { width: 14px; height: 14px; }
+.table-corner:hover, .table-corner[aria-expanded="true"] { background: var(--panel); color: var(--ink); }
+.typed-table:is(:hover, :focus-within, .menu-open) .table-corner, .typed-table:not([data-view="table"]) .table-corner { opacity: 1; visibility: visible; transition: opacity 120ms ease; }
+/* In a list, board or calendar the corner stays, on a line of its own. */
+.typed-table:not([data-view="table"]) { padding-top: 26px; }
+.typed-table:not([data-view="table"]) .table-corner { top: 0; bottom: auto; margin: 0; }
+.typed-table:not([data-view="table"]) .table-handle { display: none; }
+.table-corner-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--action); }
+@media (prefers-reduced-motion: reduce) { .table-handle, .table-corner { transition: none !important; } }
+.table-menu { display: grid; min-width: 210px; }
+.table-menu-popover { padding: 4px; gap: 0; }
+.table-menu-heading { margin: 6px 9px 2px; color: var(--ink-3); font: 600 var(--t-xs)/1.4 var(--font); }
+.table-menu .fmt-menu-item.danger:not(:disabled) { color: var(--danger); }
+.table-menu .fmt-menu-item.danger:not(:disabled) .icon { color: var(--danger); }
+.table-menu .table-menu-check { color: var(--ink-2); }
 .typed-cell.number { text-align: end; font-variant-numeric: tabular-nums; }
 .typed-cell.invalid { box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--danger) 60%, transparent); }
-.typed-cell.date { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.typed-cell.date { font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cell-raw { display: none; }
-.cell-checkbox { margin: 0; vertical-align: middle; }
-.cell-choice { display: inline-block; padding: 1px 8px; border-radius: 9px; font: 600 var(--t-xs)/1.5 var(--font);
+/* A checkbox or choice is the height of a line of text, so moving the
+   cursor into the cell (which shows its text) doesn't change the row. */
+.cell-checkbox { width: 14px; height: 14px; margin: 3px 0; vertical-align: top; }
+.cell-choice { display: inline-block; max-width: 100%; box-sizing: border-box; overflow: hidden; padding: 0 8px; border-radius: 9px; vertical-align: top;
+  font: 600 var(--t-xs)/20px var(--font); white-space: nowrap; text-overflow: ellipsis;
   background: color-mix(in srgb, hsl(var(--choice-hue, 210) 70% 50%) 18%, var(--panel)); color: var(--ink); }
 .cell-choice.empty { background: transparent; color: var(--ink-3); }
 tr.row-filtered { display: none; }

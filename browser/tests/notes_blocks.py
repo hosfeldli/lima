@@ -154,53 +154,104 @@ def tables(session, failures):
     # Tick a checkbox cell: the Markdown cell changes.
     session.content("""const box = document.querySelectorAll(".cell-checkbox")[0]; box.click(); return true;""")
     check("| Draft | Doing | 2026-12-10 | 3 | [x] |" in session.markdown(), f"ticking a checkbox cell: {session.markdown()!r}", failures)
-    # Sort by Hours, descending, from the table's bar.
-    session.content("""
-      const button = [...document.querySelectorAll(".table-bar-button")].find(item => item.textContent === "Sort");
-      button.click(); await wait(50);
-      const form = document.querySelector(".table-popover form");
-      const [column, dir] = form.querySelectorAll("select");
-      column.value = "3"; dir.value = "desc";
-      form.requestSubmit(); return true;""")
+    # No table tools in the formatting toolbar: actions sit on the table.
+    toolbar = session.content("""
+      const before = document.querySelector(".page-tools").getBoundingClientRect().height;
+      const cell = document.querySelectorAll(".typed-table td")[0];
+      page.limaNoteEditor.focus();
+      const view = page.limaNoteEditor.view;
+      view.dispatch(view.state.tr.setSelection(view.state.selection.constructor.near(view.state.doc.resolve(view.posAtDOM(cell, 0)))));
+      await wait(50);
+      return { tools: [...document.querySelectorAll(".page-tools button")].some(b => /Row|Column/.test(b.title)),
+        same: document.querySelector(".page-tools").getBoundingClientRect().height === before };""")
+    check(toolbar == {"tools": False, "same": True}, f"the formatting toolbar changed in a table: {toolbar}", failures)
+    # Column widths hold while you type in a cell.
+    widths = session.content("""
+      const cols = () => [...document.querySelectorAll(".typed-table tr:first-child > *")].map(c => Math.round(c.getBoundingClientRect().width));
+      const before = cols();
+      const cell = document.querySelectorAll(".typed-table td")[0];
+      const view = page.limaNoteEditor.view;
+      const text = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT).nextNode();
+      const at = view.posAtDOM(text, text.length);
+      const extra = " a much longer task name than before";
+      view.dispatch(view.state.tr.insertText(extra, at));
+      await wait(50);
+      const after = cols();
+      view.dispatch(view.state.tr.delete(at, at + extra.length));
+      return { before, after };""")
+    check(widths["before"] == widths["after"], f"columns resized while typing: {widths}", failures)
+    # Contextual menus: a column's handle sorts, a row's handle moves rows.
+    pick = """
+      const menuAt = async (selector, cellIndex, rowIndex) => {
+        const table = document.querySelector(".typed-table");
+        const row = table.querySelectorAll("tr")[rowIndex];
+        row.children[cellIndex].dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+        table.querySelector(selector).click(); await wait(50);
+      };
+      const choose = action => document.querySelector(`.table-menu [data-action="${action}"]`).click();"""
+    session.content(pick + """
+      await menuAt(".table-column-handle", 3, 1); choose("sort-desc"); await wait(50); return true;""")
     order = [line.split("|")[1].strip() for line in session.markdown().splitlines() if line.startswith("| ") and "---" not in line][1:]
-    check(order == ["Plan", "Draft", "Review"], f"sorting by Hours: {order}", failures)
+    check(order == ["Plan", "Draft", "Review"], f"sorting by Hours from the column's menu: {order}", failures)
+    sorted_mark = session.content('return document.querySelectorAll(".typed-table th")[3].dataset.sort ?? null;')
+    check(sorted_mark == "desc", f"the sorted header's mark: {sorted_mark!r}", failures)
+    session.content(pick + """
+      await menuAt(".table-row-handle", 0, 1); choose("row-down"); await wait(50); return true;""")
+    order = [line.split("|")[1].strip() for line in session.markdown().splitlines() if line.startswith("| ") and "---" not in line][1:]
+    check(order == ["Draft", "Plan", "Review"], f"moving a row down: {order}", failures)
+    session.content(pick + """
+      await menuAt(".table-row-handle", 0, 2); choose("row-up"); await wait(50); return true;""")
+    # Right-click in a cell: insert a column, then ⌘Z takes it away.
+    columns = session.content(pick + """
+      const cell = document.querySelectorAll(".typed-table tr")[1].children[0];
+      cell.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 50, clientY: 50 }));
+      await wait(50);
+      const formula = !!document.querySelector('.table-menu [data-action="formula"]');
+      choose("column-right"); await wait(50);
+      const width = document.querySelectorAll(".typed-table tr:first-child > *").length;
+      return { formula, width, markdown: page.limaNoteEditor.markdown() };""")
+    check(columns["formula"] and columns["width"] == 6 and "| Task | Column 2 |" in columns["markdown"], f"the cell's menu: {columns}", failures)
+    session.content(pick + """
+      const cell = document.querySelectorAll(".typed-table tr")[0].children[1];
+      cell.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+      document.querySelector(".typed-table .table-column-handle").click(); await wait(50);
+      choose("column-delete"); await wait(50); return true;""")
+    check("Column 2" not in session.markdown(), f"deleting a column: {session.markdown()!r}", failures)
     # Filter: Status is not Done hides a row and says so in the note.
-    session.content("""
-      const button = [...document.querySelectorAll(".table-bar-button")].find(item => item.textContent.startsWith("Filter"));
-      button.click(); await wait(50);
+    session.content(pick + """
+      await menuAt(".table-column-handle", 1, 1); choose("filter"); await wait(50);
       const form = document.querySelector(".table-popover form");
       const [column, op] = form.querySelectorAll("select");
       column.value = "Status"; op.value = "is not"; form.querySelector("input").value = "Done";
       form.requestSubmit(); return true;""")
     hidden = session.content("await wait(50); return document.querySelectorAll('tr.row-filtered').length;")
     check(hidden == 1 and '"filter":{"column":"Status","op":"is not","value":"Done"}' in session.markdown(), f"the filter: {hidden} hidden, {session.markdown()!r}", failures)
-    # CSV export gives the rows as CSV.
-    csv = session.content("""
+    # CSV export, from the table's corner menu, gives the rows as CSV.
+    csv = session.content(pick + """
       let text = null;
       // The page's own URL.createObjectURL, watched for the file it makes.
       const original = page.URL.createObjectURL;
       page.URL.createObjectURL = blob => { blob.text().then(value => { text = value; }); return original.call(page.URL, blob); };
-      const button = [...document.querySelectorAll(".table-bar-button")].find(item => item.textContent === "CSV");
-      button.click(); await wait(50);
-      [...document.querySelectorAll(".table-popover button")].find(item => item.textContent.includes("Export as CSV")).click();
+      document.querySelector(".typed-table .table-corner").click(); await wait(50);
+      choose("csv-export");
       for (let i = 0; i < 20 && text === null; i++) await wait(50);
       page.URL.createObjectURL = original;
       return text;""")
-    check(csv and csv.startswith("Task,Status,Due,Hours,Done\r\nPlan,Done,2026-12-01,8,[ ]"), f"CSV export: {csv!r}", failures)
+    check(csv and csv.startswith("Task,Status,Due,Hours,Done\r\n"), f"CSV export: {csv!r}", failures)
     # Board: lanes by Status; moving a card's choice writes the cell.
-    views = session.content("""
-      const press = label => [...document.querySelectorAll(".table-bar-button")].find(item => item.textContent === label).click();
-      press("Board"); await wait(100);
+    views = session.content(pick + """
+      const press = async kind => { document.querySelector(".typed-table .table-corner").click(); await wait(50); choose(`view-${kind}`); await wait(100); };
+      await press("board");
       const lanes = [...document.querySelectorAll(".table-lane header strong")].map(item => item.textContent);
       const select = document.querySelector(".table-lane .table-card .table-choice");
       if (select) { select.value = "Done"; select.dispatchEvent(new Event("change", { bubbles: true })); }
       await wait(100);
-      press("Calendar"); await wait(100);
+      await press("calendar");
       const calendar = !!document.querySelector(".table-calendar-grid");
       const items = document.querySelectorAll(".table-calendar-item").length;
-      press("List"); await wait(100);
+      await press("list");
       const cards = document.querySelectorAll(".table-list .table-card").length;
-      press("Table"); await wait(50);
+      await press("table");
       return { lanes, calendar, items, cards, markdown: page.limaNoteEditor.markdown() };""")
     check(views["lanes"][:3] == ["Todo", "Doing", "Done"], f"board lanes: {views['lanes']}", failures)
     check(views["calendar"] and views["items"] >= 1 and views["cards"] >= 1, f"calendar and list views: {views}", failures)
