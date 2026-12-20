@@ -358,7 +358,7 @@ def main(app, shots=None):
             print(json.dumps(result, indent=1, ensure_ascii=False))
             if problems:
                 raise RuntimeError("\n".join(problems))
-            print("Censor Mode turned on at once, focused the PIN every way off, refused a wrong PIN, celebrated without waiting, remembered the method, and survived a restart and a prefs.js edit, and turned off through Lima's unlock card (Use PIN kept the PIN focused).")
+            print("The Lock turned on at once, focused the PIN every way off, refused a wrong PIN, celebrated without waiting, remembered the method, and survived a restart and a prefs.js edit, and turned off through Lima's unlock card (Use PIN kept the PIN focused).")
         finally:
             if getattr(lima, "process", None) is not None:
                 lima.shut_down()

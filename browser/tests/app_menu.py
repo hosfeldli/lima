@@ -476,9 +476,9 @@ def main(app):
     check(failures, out["motion"]["open"] == 140, "it opens with LimaSidebarMotion's open timing")
 
     check(failures, out["appLock"]["closedByLock"] and not out["appLock"]["opened"] and out["appLock"]["state"] == "closed",
-          f"App Lock closes it and keeps it shut ({out['appLock']})")
+          f"Lock Now closes it and keeps it shut ({out['appLock']})")
     check(failures, out["censor"]["closedByCensor"] and not out["censor"]["opened"] and out["censor"]["state"] == "closed",
-          f"Censor Mode closes it and keeps it shut ({out['censor']})")
+          f"⌃⌘H's lock closes it and keeps it shut ({out['censor']})")
     check(failures, out["afterUnlock"] == "open", "it opens again once unlocked")
 
     private = out["private"]

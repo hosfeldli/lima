@@ -334,7 +334,7 @@ def main(app, shots=None):
                 print(json.dumps(result, indent=1, ensure_ascii=False))
                 raise RuntimeError("\n".join(problems))
             print(json.dumps({"during": during, "locked": locked}, indent=1, ensure_ascii=False))
-            print("Censor Mode blurred pages, Lima pages and the sidebar, kept focus in the PIN card, stopped keys, scrolling and swipes, held its pref, and restored everything exactly.")
+            print("The Lock (Censor Mode's look) blurred pages, Lima pages and the sidebar, kept focus in the PIN card, stopped keys, scrolling and swipes, held its pref, and restored everything exactly.")
         finally:
             server.shutdown()
             if getattr(lima, "process", None) is not None:
