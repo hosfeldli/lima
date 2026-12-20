@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { countFiled, habitNetwork, reviewHabitText, itemText, learnedFilings, learnedReview, sinceYesterday, learnedSections, LEARNING_PREF, recentActions, relevantSessions, sessionHosts, unloadDelay, unloadOrder } from "../overlay/lima/ui/learning.sys.mjs";
+import { countFiled, habitNetwork, habitText, networkItems, routeSuggestion, reviewHabitText, itemText, learnedFilings, learnedReview, sinceYesterday, learnedSections, LEARNING_PREF, recentActions, relevantSessions, sessionHosts, unloadDelay, unloadOrder } from "../overlay/lima/ui/learning.sys.mjs";
 import { rankCommands } from "../overlay/lima/ui/commands.sys.mjs";
 import { analyze } from "../overlay/lima/ui/tab-cleanup.sys.mjs";
 import { SETTINGS } from "../overlay/lima/ui/settings-index.sys.mjs";
@@ -144,4 +144,40 @@ test("the tabs Lima filed your way are counted for today and yesterday only", ()
   record = countFiled(record, "2026-12-04", "2026-12-03", 5);
   assert.deepEqual(record, { "2026-12-03": 1, "2026-12-04": 5 });
   assert.equal(sinceYesterday(NOW), new Date(2026, 11, 3).getTime());
+});
+
+test("where links open: a learned place is suggested, never for a page already there, and rules of thumb hold", () => {
+  const glance = { to: "glance", confidence: 0.8 };
+  const offer = routeSuggestion({ url: "https://www.nytimes.com/a", route: glance });
+  assert.deepEqual({ kind: offer.kind, host: offer.host, text: offer.text }, { kind: "glance", host: "nytimes.com", text: "Glance?" });
+  assert.match(offer.why, /usually read nytimes.com in Glance/);
+  assert.equal(routeSuggestion({ url: "https://nytimes.com/a", where: "glance", route: glance }), null, "already in Glance");
+  assert.equal(routeSuggestion({ url: "https://nytimes.com/a", route: { to: "glance", confidence: 0.5 } }), null, "not sure enough");
+  assert.equal(routeSuggestion({ url: "https://nytimes.com/a", route: glance, dismissed: ["nytimes.com"] }), null, "Not for This Site");
+  assert.equal(routeSuggestion({ url: "https://nytimes.com/a", route: { to: "tab", confidence: 0.9 } }), null, "a full tab is where it is");
+  assert.equal(routeSuggestion({ url: "about:lima?view=today", route: glance }), null, "web pages only");
+  assert.equal(routeSuggestion({ url: "https://docs.example.com", route: { to: "mini", confidence: 0.9 } }).text, "Mini Lima?");
+  // A folder for a loose tab, when no place is learned.
+  const folder = routeSuggestion({ url: "https://allrecipes.com/x", placement: { folder: "f1", name: "Cooking", confidence: 0.8 } });
+  assert.deepEqual({ kind: folder.kind, folder: folder.folder, text: folder.text }, { kind: "folder", folder: "f1", text: "Cooking?" });
+  assert.equal(routeSuggestion({ url: "https://allrecipes.com/x", inFolder: true, placement: { folder: "f1", name: "Cooking", confidence: 0.8 } }), null);
+  // A place wins over a folder.
+  assert.equal(routeSuggestion({ url: "https://nytimes.com/a", route: glance, placement: { folder: "f1", name: "News", confidence: 0.9 } }).kind, "glance");
+});
+
+test("the network shows every kind of habit, not only the most common", () => {
+  const item = (model, context, strength) => ({ model, context, label: "x", from: context, to: "x", strength, actions: 1 });
+  const snapshot = { models: [
+    { id: "placement", title: "Where you file tabs", items: Array.from({ length: 12 }, (_, index) => item("placement", `site:s${index}.com`, 0.9 - index * 0.01)) },
+    { id: "miniMode", title: "How you keep Mini Lima pages", items: [item("miniMode", "app:com.tinyspeck.slackmacgap", 0.3)] },
+    { id: "routing", title: "Where you read links", items: [item("routing", "site:nytimes.com", 0.2)] },
+  ] };
+  const picked = networkItems(snapshot, 9);
+  assert.equal(picked.length, 9);
+  assert.ok(picked.some(entry => entry.kind === "miniMode") && picked.some(entry => entry.kind === "routing"));
+  const kinds = habitNetwork(snapshot, { limit: 9 }).nodes.filter(node => node.layer === 1).map(node => node.label);
+  assert.deepEqual(new Set(kinds), new Set(["Where you file tabs", "How you keep Mini Lima pages", "Where you read links"]));
+  assert.equal(habitText("miniMode", { from: "Slack", to: "Kept" }), "You keep Mini Lima pages from Slack");
+  assert.equal(habitText("routing", { from: "nytimes.com", to: "Glance" }), "You read nytimes.com in Glance");
+  assert.equal(reviewHabitText({ model: "routing", from: "nytimes.com", to: "Glance" }), "nytimes.com links open in Glance");
 });

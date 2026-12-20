@@ -21,7 +21,7 @@ Lima keeps your browsing, notes and bookmarks on your Mac. It has no accounts, n
 
 ## On-device learning
 
-Settings → **Privacy & Security** → **Learn from how I organize** lets Lima learn, on your Mac only, from things you do on purpose: the folders you file tabs and notes into, the tags you give notes, the results and commands you choose in Lima Search, the tabs you come back to, and the pages you bring back from Browsing Rewind. It then files similar tabs when you click the broom, ranks what you choose higher, suggests a folder or tag for a note, and lets tabs you often return to stay loaded a little longer. It's off until you turn it on.
+Settings → **Privacy & Security** → **Learn from how I organize** lets Lima learn, on your Mac only, from things you do on purpose: the folders you file tabs and notes into, the tags you give notes, the results and commands you choose in Lima Search, the tabs you come back to, the pages you bring back from Browsing Rewind, whether you keep Mini Lima pages from each app, and where you read each site's links (Glance, Mini Lima or a full tab). It then files similar tabs when you click the broom, ranks what you choose higher, suggests a folder or tag for a note, lets tabs you often return to stay loaded a little longer, opens Mini Lima pages Kept from apps you usually keep them from, and asks "Glance?" or "Mini Lima?" in the address field on a site you usually read there. It only ever asks: nothing moves until you choose it, and **Not for This Site** stops it asking. It's off until you turn it on.
 
 - It's not generative AI: it keeps small tables like "allrecipes.com → Cooking", and nothing leaves your Mac.
 - **Folder Rules always win**, and it never closes, deletes or archives anything.

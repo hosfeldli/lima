@@ -31,6 +31,7 @@ From left to right:
 The switch in the header always shows which one Mini Lima is:
 - **Quick** is the default. Esc puts the page away, and clicking another window puts Mini Lima away.
 - **Kept** stays open until you close it with ⌘W. Click **Keep** to keep a page. Mini Lima also keeps itself when you type into the page, play audio or video, start a download, or open a sign-in window. When that happens, the switch shows **Kept** and tells you why.
+- With **Learn from how I organize** on (Settings → Privacy & Security), Lima learns from your own Quick and Keep choices, by the app a link came from and its site. After a couple of Keeps from the same app, its next pages open **Kept**, and the switch says "Kept because you usually keep pages from …". Click **Quick** to let a page go; Lima learns from that too. Learning never opens a page Quick when you start every Mini Lima as Kept.
 
 ## Several pages
 If a link arrives while Mini Lima is open, it joins the pages you have there. With two or more pages, a row under the header shows every page, with its icon and title. The page you're on is highlighted, and a new page flashes once as it arrives.

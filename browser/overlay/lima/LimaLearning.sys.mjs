@@ -34,7 +34,8 @@ export const REVISIT_AFTER_MS = 10 * 60_000;
 const learnedPlace = new WeakMap();
 /** A Glance read this long and then closed teaches "read in Glance". */
 export const GLANCE_READ_MS = 5_000;
-/** Glance tabs and when they opened (a page's own pop-ups excluded). */
+/** Open Glance tabs: when they opened, and the observer that notices one
+ * opened as a full tab (a page's own pop-ups excluded). */
 const glances = new WeakMap();
 /** The last revisit scores the runtime gave, by address. */
 const revisitCache = new Map();
@@ -101,41 +102,44 @@ export const LimaLearning = {
     win.gBrowser.tabContainer.addEventListener("TabSelect", onSelect);
     // Where you read a site's links: a Glance you opened (not a page's own
     // pop-up), read and closed teaches Glance; one you opened as a full tab
-    // teaches the tab.
-    const isGlance = tab => tab?.hasAttribute?.("zen-glance-tab");
-    const onOpen = event => {
+    // teaches the tab. Zen says when a Glance opens and closes; opening it
+    // as a tab only takes its attribute away, which one observer per open
+    // Glance notices.
+    const onGlanceOpen = event => {
       const tab = event.target;
-      win.setTimeout(() => {
-        if (!isGlance(tab) || tab.closing) return;
-        let popup = false;
-        try { popup = !!tab.linkedBrowser?.browsingContext?.opener; } catch {}
-        if (!popup) glances.set(tab, Date.now());
-      }, 0);
+      if (!learningEnabled() || !tab?.hasAttribute?.("zen-glance-tab") || glances.has(tab)) return;
+      let popup = false;
+      try { popup = !!tab.linkedBrowser?.browsingContext?.opener; } catch {}
+      if (popup) return;
+      const watch = new win.MutationObserver(() => {
+        if (tab.hasAttribute("zen-glance-tab")) return;
+        watch.disconnect();
+        // Closing takes the attribute away too, just before the tab goes.
+        if (tab.closing || !tab.isConnected || !glances.has(tab)) return;
+        glances.delete(tab);
+        const url = lazy.tabURL(tab) ?? "";
+        if (/^https?:/.test(url)) LimaLearning.routed(win, url, "tab", "glance");
+      });
+      watch.observe(tab, { attributes: true, attributeFilter: ["zen-glance-tab"] });
+      glances.set(tab, { at: Date.now(), watch });
     };
-    const settle = tab => {
-      const opened = glances.get(tab);
-      if (opened == null) return;
+    const onGlanceClose = event => {
+      const tab = event.target;
+      const open = glances.get(tab);
+      if (!open) return;
+      glances.delete(tab);
+      open.watch.disconnect();
       const url = lazy.tabURL(tab) ?? "";
-      if (!/^https?:/.test(url)) return;
-      if (!isGlance(tab)) {
-        glances.delete(tab);
-        LimaLearning.routed(win, url, "tab", "glance");
-      } else if (tab.closing && Date.now() - opened >= GLANCE_READ_MS) {
-        glances.delete(tab);
-        LimaLearning.routed(win, url, "glance");
-      }
+      if (/^https?:/.test(url) && Date.now() - open.at >= GLANCE_READ_MS) LimaLearning.routed(win, url, "glance");
     };
-    const onClose = event => settle(event.target);
-    const onSelectGlance = () => { for (const tab of win.gBrowser.tabs) if (glances.has(tab)) settle(tab); };
-    win.gBrowser.tabContainer.addEventListener("TabOpen", onOpen);
-    win.gBrowser.tabContainer.addEventListener("TabClose", onClose);
-    win.gBrowser.tabContainer.addEventListener("TabSelect", onSelectGlance);
+    // On the window: a Glance over an Essential sits outside the tab strip.
+    win.addEventListener("GlanceOpen", onGlanceOpen);
+    win.addEventListener("GlanceClose", onGlanceClose);
     win.addEventListener("unload", () => {
       const container = win.gBrowser?.tabContainer;
       container?.removeEventListener("TabSelect", onSelect);
-      container?.removeEventListener("TabOpen", onOpen);
-      container?.removeEventListener("TabClose", onClose);
-      container?.removeEventListener("TabSelect", onSelectGlance);
+      win.removeEventListener("GlanceOpen", onGlanceOpen);
+      win.removeEventListener("GlanceClose", onGlanceClose);
     }, { once: true });
   },
 

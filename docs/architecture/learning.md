@@ -15,6 +15,8 @@ Settings → Privacy & Security → **On-device learning** → **Learn from how 
 | `noteFolder` | Moving a note into a Notebook folder | note words → folder path | 180 days | "Move to Finance?" under a note |
 | `noteTag` | Adding a tag to a note | note words → tag | 180 days | "+ #money" beside the tag field |
 | `session` | Bringing pages back from Browsing Rewind | `site:host` → `restored` | 45 days | "Sites you often bring back" on Rewind sessions |
+| `miniMode` | Choosing Keep, or Quick on a Kept page, in Mini Lima (1.0); putting a Quick page away with Esc (0.25); Quick on a page Lima kept is a correction. Keeping by itself (typing, media, a download) teaches nothing | `app:bundleId`, `site:host` → `kept` or `quick` | 60 days | Mini Lima opens a page Kept, saying why ("you usually keep pages from Slack"), when it's sure: 1.8 evidence and 70% |
+| `routing` | A Glance you opened yourself (not a page's pop-up), read 5 seconds or more and closed → `glance`; a Glance opened as a full tab, or Mini Lima's Open in Lima → `tab` (a correction from where it was); Keep or a Save in Mini Lima → `mini` | `site:host` → `glance`, `mini` or `tab` | 90 days | The learned chip in the address field asks "Glance?" or "Mini Lima?" on that site's tabs (1.8 evidence and 65%) |
 
 Every weight halves over its model's half-life unless you act on it again, and is forgotten below 0.02. At most 4,000 contexts per model; the weakest go first.
 
@@ -27,6 +29,7 @@ Every weight halves over its model's half-life unless you act on it again, and i
 - **Private windows never contribute.** `LimaLearning.sys.mjs` drops every record and query from a private window, and `LimaParent` refuses `learning.*` from Lima pages in private windows.
 - **Only Lima's own windows.** `SecurityPolicy` keeps every `learning.*` method away from apps connected over MCP and from Shortcuts. Forget and Undo come from Settings and from Today's "What Lima learned" card (through the browser, never a page's own bridge call); Reset only from Settings.
 - **Event-driven.** No timers, no daemon. Each record is one of your actions; each prediction is asked for by Cleanup, the unload check you set, ⌘K, a note or Rewind opening. Inference is a table lookup (microseconds). Nothing runs while Lima is closed.
+- **Suggestions, not moves.** Where links open (`LimaRouting.sys.mjs`) only ever asks: the container chip in the address field shows "Glance?", "Mini Lima?" or a folder ("Cooking?", from `placement`, for a loose tab with no container to suggest). Choosing it moves the page, with Undo in the toast; **Not for This Site** stops it asking (`lima.routing.dismissed`). Containers keep their own suggestion, which comes first. Mini Lima's `miniMode` only ever opens a page *Kept* (it never opens one Quick against a Kept setting, because Quick can put a page away), and the Keep button says it was learned.
 - **Rollback.** The last 300 actions are journalled with the exact change each made; `learning.rollback` takes back the newest (or one by id), as far as decay hasn't already.
 
 ## Hybrid search
@@ -71,7 +74,7 @@ While the models are loaded, a note's **Related** list also suggests up to three
 }
 ```
 
-- `models` always lists all seven, in the order above; `items` holds the 12 strongest associations of each.
+- `models` always lists all nine, in the order above; `items` holds the 12 strongest associations of each.
 - `strength` is `1 − e^(−weight/2)`, 0–1. `actions` counts your actions behind an item. `learnedAt` and `confirmedAt` (ms) say when your actions first and last taught it, from the journal (null once those actions are older than the journal keeps); Today marks what's new since yesterday by them.
 - `recent` and `corrections` list at most 10, newest first. `kind` is `taught` or `corrected`. Each event's `associations` lists (up to twelve) the `{ model, context, label }` it taught, so Today can offer Forget beside it.
 - Nothing in it is a page's content: titles appear only in `summary`, as you'd see them in Settings.
@@ -84,9 +87,11 @@ All browser only (`SecurityPolicy`), never from private windows. Lima pages reac
 |---|---|---|
 | `learning.snapshot` | — | the snapshot above |
 | `learning.setEnabled` | `enabled` | snapshot (chrome only; Settings changes the `lima.learning.enabled` pref, which LimaLearning.sys.mjs syncs) |
-| `learning.record` | `kind`: `filed` (`tabs`, `folder`, `folderName`, `wrong?`), `unfiled` (`tabs`, `folder`), `command` (`query`, `id`, `title?`), `revisit` (`url`), `restored` (`urls`), `noteFiled` (`noteId`, `folder`), `noteTagged` (`noteId`, `tag`) | `{ learned, event?, summary? }` |
+| `learning.record` | `kind`: `filed` (`tabs`, `folder`, `folderName`, `wrong?`), `unfiled` (`tabs`, `folder`), `command` (`query`, `id`, `title?`), `revisit` (`url`), `restored` (`urls`), `noteFiled` (`noteId`, `folder`), `noteTagged` (`noteId`, `tag`), `miniMode` (`url`, `mode` `kept`\|`quick`, `app?`, `appName?`, `amount?`, `corrected?`), `routed` (`url`, `to` `glance`\|`mini`\|`tab`, `from?`) | `{ learned, event?, summary? }` |
 | `learning.placements` | `tabs` [{ id, url, title }], `folders` [{ id, label }] | `{ tabId: { folder, confidence, evidence, because } }` for confident tabs only |
 | `learning.commandBoosts` | `query` | `{ commandId: points }` |
+| `learning.miniMode` | `url`, `app?` (bundle id) | `{ mode, confidence, evidence, because: "app"\|"site" }` or null |
+| `learning.route` | `url` | `{ to, confidence, evidence }` or null |
 | `learning.revisitScores` | `urls` | `{ url: 0–1 }` |
 | `learning.sessionRelevance` | `sessions` [{ key, hosts }] | `{ key: 0–1 }` |
 | `learning.noteSuggestions` | `noteId`, `folder?` | `{ folder: { name, confidence } \| null, tags: [{ name, confidence }] }` |
