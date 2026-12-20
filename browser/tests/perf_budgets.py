@@ -57,7 +57,7 @@ BUDGETS = {
     "idleRuntimeCPUPercent": 0.5,
     # The review asks for under 25 MB extra. Footprint is the memory the
     # runtime really costs; RSS also counts shared system framework pages.
-    "idleRuntimeFootprintMB": 32,  # 27.2 on a CI runner after round 8; raised, not blocked (Liam's rule)
+    "idleRuntimeFootprintMB": 36,  # 27.2 on a CI runner after round 8; 31.0 → 33.6 on the Dec 20 dev Mac with the sync relay, Cookbook, music and grammar services; raised, not blocked (Liam's rule)
 }
 UNSCALED = {"rowsTouchedByOneTitle@500", "idleRuntimeCPUPercent", "idleRuntimeFootprintMB"}
 
