@@ -42,7 +42,8 @@ PIXEL_DELTA = 48       # summed RGB difference that counts as a change
 STEADY = """
 *, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }
 .companion, .lima-sidebar-pip, time, .page-date, .note-date, .activity-time, .whats-new-confetti, .relative-time,
-[data-relative-time], .update-checked, .workspace-meta code, .recipe-ready { visibility: hidden !important; }
+[data-relative-time], .update-checked, .workspace-meta code, .recipe-ready, .lima-sp-facts, .lima-s-when, .lima-sp-figure > canvas,
+#lima-search-spinner { visibility: hidden !important; }
 """
 
 FIXTURE = r"""
@@ -251,6 +252,31 @@ def capture(app: Path, theme: str, out: Path):
                 time.sleep(0.5)
                 shot = send("WebDriver:TakeScreenshot", {"full": False})["value"]
                 (out / f"{name}-{theme}.png").write_bytes(base64.b64decode(shot))
+            # Lima Search, direction B: the list with a preview (wide), and
+            # the 560 px list a window under 900 px gets (narrow).
+            for scene, width in (("search-wide", 1280), ("search-narrow", 860)):
+                send("WebDriver:SetWindowRect", {"width": width, "height": 820})
+                time.sleep(0.6)
+                chrome(f"""
+                  const {{ LimaSearchPanel }} = ChromeUtils.importESModule("resource://lima/LimaSearchPanel.sys.mjs");
+                  Services.prefs.setBoolPref("browser.search.suggest.enabled", false);
+                  LimaSearchPanel.panelFor(win)?.close({{ restoreFocus: false }});
+                  LimaSearchPanel.open(win, "");
+                  const input = win.document.getElementById("lima-search-input");
+                  input.value = "browser";
+                  input.dispatchEvent(new win.Event("input", {{ bubbles: true }}));
+                  await new Promise(r => win.setTimeout(r, 1500));
+                  const style = win.document.createElement("style"); style.textContent = {steady}; win.document.documentElement.append(style);
+                  return 1;""")
+                time.sleep(0.4)
+                shot = send("WebDriver:TakeScreenshot", {"full": False})["value"]
+                (out / f"{scene}-{theme}.png").write_bytes(base64.b64decode(shot))
+                chrome("""
+                  const { LimaSearchPanel } = ChromeUtils.importESModule("resource://lima/LimaSearchPanel.sys.mjs");
+                  LimaSearchPanel.panelFor(win)?.close({ restoreFocus: false });
+                  return 1;""")
+            send("WebDriver:SetWindowRect", {"width": 1280, "height": 820})
+            time.sleep(0.4)
             # The sidebar with folder colours (a tinted folder, a subfolder
             # inheriting it, one with its own), a container as one bounded
             # group, and the Shelf in two rows. After the screens above, so

@@ -28,6 +28,7 @@ export const SCOPES = [
   { id: null, label: "All" },
   { id: "tabs", label: "Tabs", aliases: ["tab"] },
   { id: "notes", label: "Notes", aliases: ["note"] },
+  { id: "cookbook", label: "Cookbook", aliases: ["recipes", "recipe"] },
   { id: "history", label: "History" },
   { id: "bookmarks", label: "Bookmarks", aliases: ["bookmark"] },
   { id: "files", label: "Files", aliases: ["file"] },
