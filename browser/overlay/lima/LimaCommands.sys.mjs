@@ -24,7 +24,6 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaOps: "resource://lima/LimaOps.sys.mjs",
   LimaLearning: "resource://lima/LimaLearning.sys.mjs",
-  LimaAppLock: "resource://lima/LimaAppLock.sys.mjs",
   LimaCensor: "resource://lima/LimaCensor.sys.mjs",
   LimaCreate: "resource://lima/LimaSidebar.sys.mjs",
   LimaFolderMenu: "resource://lima/LimaFolderMenu.sys.mjs",
@@ -39,6 +38,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaWebNotes: "resource://lima/LimaWebNotes.sys.mjs",
   LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
   LimaPastePlain: "resource://lima/LimaPastePlain.sys.mjs",
+  LimaCookbook: "resource://lima/LimaCookbook.sys.mjs",
   LimaRecipes: "resource://lima/LimaRecipes.sys.mjs",
   LimaSnooze: "resource://lima/LimaSnooze.sys.mjs",
   LimaFocus: "resource://lima/LimaFocus.sys.mjs",
@@ -350,12 +350,12 @@ const BUILTINS = [
     run: async ctx => { await lazy.LimaSiteSettings.resetWithToast(ctx.win, ctx.win.gBrowser.selectedTab); } },
   { id: "settings", title: "Open Settings", description: "All of Lima's settings", icon: "sliders", shortcut: "⌘,", group: "Settings", private: true,
     aliases: ["preferences", "options"], run: open("about:lima?view=integrations") },
-  { id: "censor-mode", title: "Censor Mode", description: "Blur the screen and lock websites; unlock with your PIN or Touch ID", icon: "eye-off", shortcut: "⌃⌘H",
-    group: "Window", private: true, aliases: ["hide text", "blur screen", "scramble text", "screen share", "privacy screen", "presentation mode"],
+  // The one Lock (LimaAppLock, LimaCensor): blur and lock until your PIN,
+  // Touch ID or your Mac's password. Censor Mode's words still find it.
+  { id: "lock-lima", title: "Lock Lima", description: "Blur the screen and lock it until your PIN, Touch ID or Mac password", icon: "lock", shortcut: "⌃⌘H",
+    group: "Window", private: true, aliases: ["lock", "pin", "lock browser", "censor mode", "censor", "hide text", "blur screen", "scramble text",
+      "screen share", "privacy screen", "presentation mode", "app lock"],
     run: ctx => { lazy.LimaCensor.toggle({ win: ctx?.win }); } },
-  { id: "lock-lima", title: "Lock Lima", description: "Show the lock screen until you enter your PIN", icon: "lock", group: "Window", private: true,
-    aliases: ["lock", "pin", "lock browser"], available: () => Services.prefs.getBoolPref("lima.lock.enabled", false),
-    run: () => { lazy.LimaAppLock.lockAll(); } },
   // Help: the Welcome Tour, coach marks on the real controls (LimaTour).
   { id: "report-issue", title: "Report Issue", description: "Tell Lima's maker what went wrong. You see every line before you send it",
     icon: "send", group: "Window", order: 31, aliases: ["report a bug", "bug report", "report a problem", "send feedback", "feedback", "something went wrong"],
@@ -471,9 +471,29 @@ const BUILTINS = [
     aliases: ["research", "compare options"],
     form: { type: "object", properties: { topic: { type: "string", title: "What you're researching" } } },
     run: (ctx, values) => capability(ctx, "research.new", values.topic ?? "") },
-  { id: "recipe", title: "Save Recipe to Notebook", description: "Ingredients, steps, timers and a timeline", icon: "note", group: "Notes", order: 8,
-    contexts: ["page"], aliases: ["import recipe", "save recipe", "cooking", "recipe timer"],
+  { id: "recipe", title: "Save Recipe to Cookbook", description: "Ingredients, steps, timers and Cook along, in your Cookbook", icon: "recipe", group: "Cookbook", order: 1,
+    contexts: ["page"], aliases: ["import recipe", "save recipe", "cooking", "recipe timer", "save to cookbook"],
     run: async ctx => { const result = await lazy.LimaRecipes.importFrom(ctx.win); return result?.error ? { notice: result.error } : undefined; } },
+  { id: "cookbook", title: "Open Cookbook", description: "Your saved recipes, by chapter", icon: "cookbook", group: "Cookbook", order: 2,
+    aliases: ["cookbook", "recipes", "my recipes", "cook"], run: ctx => { lazy.LimaCookbook.open(ctx.win); } },
+  { id: "cookbook-search", title: "Search Cookbook", description: "Find a recipe by its name, an ingredient or your notes", icon: "search", group: "Cookbook", order: 3,
+    aliases: ["find recipe", "recipe search", "recipes with"],
+    form: { type: "object", required: ["query"], properties: { query: { type: "string", title: "Recipe or ingredient" } } },
+    run: (ctx, values) => { lazy.LimaCookbook.open(ctx.win, { query: values.query ?? "" }); } },
+  { id: "cookbook-cooking", title: "Back to Cooking", description: "The recipe you're cooking, in Cook along", icon: "clock", group: "Cookbook", order: 4,
+    aliases: ["cook along", "cooking now", "current recipe", "kitchen timer"],
+    run: async ctx => {
+      const now = await lazy.LimaCookbook.cookingNow();
+      if (!now) return { notice: "Nothing's cooking. Open a recipe and choose Cook along." };
+      lazy.LimaCookbook.open(ctx.win, { recipeId: now.id, cookAlong: true });
+      return undefined;
+    } },
+  { id: "cookbook-move-notes", title: "Move Recipes to Cookbook", description: "Recipe notes from the Notebook become Cookbook recipes, with Undo", icon: "recipe", group: "Cookbook", order: 5,
+    aliases: ["migrate recipes", "recipes from notebook", "import recipe notes"],
+    run: async ctx => {
+      const { moved } = await lazy.LimaCookbook.migrate(ctx.win, { force: true });
+      return moved ? undefined : { notice: "No recipe notes to move." };
+    } },
   { id: "recipe-timer-sound", title: "Recipe Timer Sound", description: "Turn the chime for finished recipe timers on or off", icon: "volume", group: "Notes", order: 9,
     aliases: ["kitchen timer", "timer chime", "timer sound"],
     run: () => {
@@ -688,6 +708,7 @@ function installBuiltins() {
   });
   // Snooze's choices and its list (LimaSnooze).
   try { registerCommands(lazy.LimaSnooze.commands()); } catch (error) { Services.console.logStringMessage(`[lima] snooze commands: ${error}`); }
+  try { registerCommands(ChromeUtils.importESModule("resource://lima/LimaShelf.sys.mjs").LimaShelf.commands()); } catch (error) { Services.console.logStringMessage(`[lima] shelf commands: ${error}`); }
   registerCommands(formatterCommands());
   registerCommands(readingCommands());
   // Focus sessions (LimaFocus) and ad blocking's switches (LimaAdBlock).

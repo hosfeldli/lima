@@ -29,6 +29,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaShortcuts: "resource://lima/LimaShortcuts.sys.mjs",
   LimaSettingsRoute: "resource://lima/LimaSettingsRoute.sys.mjs",
   LimaSnooze: "resource://lima/LimaSnooze.sys.mjs",
+  LimaShelf: "resource://lima/LimaShelf.sys.mjs",
   LimaCensor: "resource://lima/LimaCensor.sys.mjs",
   LimaForgetOnClose: "resource://lima/LimaForgetOnClose.sys.mjs",
   LimaContainers: "resource://lima/LimaContainers.sys.mjs",
@@ -101,6 +102,8 @@ export const LimaWindow = {
     guard("learning", () => { lazy.LimaLearning.install(win); });
     guard("rewind", () => { lazy.LimaBrowsingRewind.install(win); });
     guard("snooze", () => { lazy.LimaSnooze.install(win); });
+    // The Shelf (Zen's Essentials): rows and sorting (LimaShelf).
+    guard("shelf", () => { lazy.LimaShelf.install(win); });
     guard("forget on close", () => { lazy.LimaForgetOnClose.install(win); });
     guard("containers", () => { lazy.LimaContainers.install(win); });
     guard("web surface", () => { lazy.LimaWebSurface.install(win); });

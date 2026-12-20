@@ -19,6 +19,7 @@ import { renderAutomations } from "./automations.js";
 import { renderBlocked } from "./privacy.js";
 import { renderQR } from "./qr.js";
 import { renderToday } from "./today.js";
+import { renderCookbook } from "./cookbook.js";
 import { renderDesignSystem } from "./design-system.js";
 import { renderDocument, renderOffline } from "./viewer.js";
 
@@ -92,6 +93,7 @@ const routes = [
   [() => params.get("view") === "rewind", () => renderBrowsingRewind(app)],
   [() => params.get("view") === "tools", () => renderTools(app)],
   [() => params.get("view") === "today", () => renderToday(app)],
+  [() => params.get("view") === "cookbook", () => renderCookbook(app)],
   // Automations: a tool of their own (round 7), no longer in Settings.
   [() => params.get("view") === "automations", () => renderAutomations(app)],
   [() => params.get("view") === "cleanup", () => renderCleanup(app, params.get("scope"))],

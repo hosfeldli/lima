@@ -96,7 +96,7 @@ const [on, done] = [arguments[0], arguments[arguments.length - 1]];
     shared: Services.cpmm.sharedData.get("lima.censor") ?? null,
     prefLocked: Services.prefs.prefIsLocked("lima.censor.on"),
     key: document.getElementById("lima-key-censor")?.getAttribute("modifiers") ?? null,
-    command: !!ChromeUtils.importESModule("resource://lima/ui/commands.sys.mjs").getCommand?.("censor-mode"),
+    command: !!ChromeUtils.importESModule("resource://lima/ui/commands.sys.mjs").getCommand?.("lock-lima"),
   };
 })().then(done, error => done({ error: `${error}\n${error.stack}` }));
 """
@@ -334,7 +334,7 @@ def main(app, shots=None):
                 print(json.dumps(result, indent=1, ensure_ascii=False))
                 raise RuntimeError("\n".join(problems))
             print(json.dumps({"during": during, "locked": locked}, indent=1, ensure_ascii=False))
-            print("Censor Mode blurred pages, Lima pages and the sidebar, kept focus in the PIN card, stopped keys, scrolling and swipes, held its pref, and restored everything exactly.")
+            print("The Lock (Censor Mode's look) blurred pages, Lima pages and the sidebar, kept focus in the PIN card, stopped keys, scrolling and swipes, held its pref, and restored everything exactly.")
         finally:
             server.shutdown()
             if getattr(lima, "process", None) is not None:

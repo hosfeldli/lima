@@ -507,8 +507,8 @@
 .lima-first-title { overflow: hidden; text-overflow: ellipsis; }
 @media (prefers-reduced-motion: reduce) { #lima-first-rows { transition: none; } }
 
-/* Folder colour strips (Settings → Appearance → Advanced): a thin edge in
-   the folder's colour beside it and its tabs, instead of the outline. */
+/* Folder colour strips (Settings → Appearance → Advanced): on top of the
+   folder's tint, a thin edge in its colour beside it and its tabs. */
 :root[lima-folder-strips] #navigator-toolbox zen-folder[lima-color] > .tab-group-label-container,
 :root[lima-folder-strips] #navigator-toolbox zen-folder[lima-color] > .tab-group-container .tabbrowser-tab > .tab-stack > .tab-background {
   /* A straight 2 px edge, inset from the row's rounded corners. */
@@ -517,7 +517,6 @@
   background-position: 2px center;
   background-repeat: no-repeat;
 }
-:root[lima-folder-strips] #navigator-toolbox zen-folder[lima-color] > .tab-group-label-container { box-shadow: none; }
 
 /* MARK: Clean Up This Folder… (LimaCleanupPanel). A small panel that slides
    out beside the sidebar, level with the folder: a row per suggestion with

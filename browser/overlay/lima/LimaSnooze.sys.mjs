@@ -134,7 +134,7 @@ async function snooze(win, tabs, until, { quiet = false } = {}) {
   }
   const result = { snoozed: chosen.length, kept: tabs.length - chosen.length, ids: records.map(item => item.id) };
   if (!quiet) {
-    if (!chosen.length) lazy.sidebar.showSidebarNotice(win, { title: "Nothing snoozed", detail: tabs.length ? "A tab in a call or an Essential stays open" : "" });
+    if (!chosen.length) lazy.sidebar.showSidebarNotice(win, { title: "Nothing snoozed", detail: tabs.length ? "A tab in a call or a Shelf tile stays open" : "" });
     else {
       lazy.sidebar.showSidebarNotice(win, { title: `${chosen.length === 1 ? "Snoozed" : `${chosen.length} tabs snoozed`} until ${wakeLabel(until)}`,
         detail: result.kept ? `${result.kept} kept open` : "",

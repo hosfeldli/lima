@@ -31,11 +31,14 @@ From left to right:
 The switch in the header always shows which one Mini Lima is:
 - **Quick** is the default. Esc puts the page away, and clicking another window puts Mini Lima away.
 - **Kept** stays open until you close it with ⌘W. Click **Keep** to keep a page. Mini Lima also keeps itself when you type into the page, play audio or video, start a download, or open a sign-in window. When that happens, the switch shows **Kept** and tells you why.
+- With **Learn from how I organize** on (Settings → Privacy & Security), Lima learns from your own Quick and Keep choices, by the app a link came from and its site. After a couple of Keeps from the same app, its next pages open **Kept**, and the switch says "Kept because you usually keep pages from …". Click **Quick** to let a page go; Lima learns from that too. Learning never opens a page Quick when you start every Mini Lima as Kept.
 
 ## Several pages
-If a link arrives while Mini Lima is open, the new page goes on top. The page before it peeks out above, with a count such as **+1**.
-- Click the peek (or press ⇧⌘\\) to spread all the pages out. Then click a page to go to it, or click its × to close it. Esc puts them back.
-- Esc puts away the page on top and shows the one under it. Mini Lima closes when you put away the last page.
+If a link arrives while Mini Lima is open, it joins the pages you have there. With two or more pages, a row under the header shows every page, with its icon and title. The page you're on is highlighted, and a new page flashes once as it arrives.
+- Click a page to go to it. Click its × (or middle-click it) to close it. Click **+**, or press ⌘T, for a new page.
+- ⌘1 to ⌘8 go to that page and ⌘9 to the last. ⌃Tab and ⌃⇧Tab (or ⇧⌘] and ⇧⌘[) go to the next and previous page.
+- ⇧⌘\\ puts the keyboard in the row: the arrow keys move between pages, Return goes to one, Delete closes it, and Esc goes back to the page.
+- Esc puts away the page you're on and shows the next one. Mini Lima closes when you put away the last page.
 
 ## Pages you put away
 Pages you put away with Esc, or by clicking elsewhere, wait for 7 days in [Browsing Rewind](/help/timeline) under **From other apps**, with the app each one came from. Click **Open** to bring a page back. Lima doesn't record anything else for this. Pages you saved or opened in Lima aren't listed, and private windows are never recorded.

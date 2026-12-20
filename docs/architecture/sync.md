@@ -34,6 +34,7 @@ The Notebook syncs on its own path (`notebook-sync.md`). Everything else that a 
 | `folderRules` | the folder's id as above | the rule, as `lima.folders.rules` keeps it |
 | `settings` | the pref name (allow-list in `sync-kinds.sys.mjs`) | `{ type: bool | int | string, value }` |
 | `learning` | the model (`search`, `placement`, …) | list: items `{ key: context U+001F label, w, u, c, n? }`; a placement names its folder `@name` |
+| `cookbook` | the recipe's id | the whole Cookbook record (`Cookbook.swift`, docs/architecture/cookbook.md) |
 | `containers` | the container's name | `{ name, color, icon }` |
 
 A list item's `key` is the address plus U+0001 and the container's name. Only `http` and `https` addresses without a user name or password travel.
@@ -52,6 +53,7 @@ A list item's `key` is the address plus U+0001 and the container's name. Only `h
 - Settings: only the allow-list, never anything matching `NEVER_SYNC` (locks, Censor Mode, the vault, passwords, Google, blocked sites, ad blocking's allow list, privacy, learning's own switch, Handoff, Focus, downloads, Rewind, containers' map, folder rules' pref, connected apps, permissions, files). A synced setting of another type here is skipped.
 - Containers: names, colours and icons. A container another Mac deleted stays (its sign-ins and data are this Mac's). Cookies, site data and sign-ins never sync. `LimaContainers.exportSetup(win)` / `importSetup(win, list)` are used when they exist (stream S10); until then `LimaSync.containerSetup` reads and makes containers itself through `LimaContainers.create` and `recolor`.
 - Learned habits are applied by the runtime itself, and only when learning is on on that Mac.
+- Cookbook recipes are gathered and applied by the runtime too (the browser publishes `cookbook` with no items); a recipe deleted on one Mac is a tombstone, so it stays deleted. The Cookbook's page hears `cookbook.changed { synced }` and redraws.
 
 ## When
 

@@ -61,3 +61,21 @@ const page = await LimaReadIndex.textFor(tabOrUrl);
 ## Bridge
 
 Browser only (`recall.*` refuses every other caller; Lima pages reach it only through Settings' `recall` browser request). See `protocols/ipc/bridge-v1.md`.
+
+## Last-seen tab pictures
+
+Not a recall switch: `LimaTabPreview` keeps one 240 × 150 WebP of each tab as
+you leave it (TabSelect's previous tab), reusing Rewind's picture of the same
+page when Rewind took one in the last minute, so a preview exists for every
+tab you've looked at even with Rewind's pictures off. In memory only, in one
+`PictureCache` (`ui/tab-preview.sys.mjs`) for all windows: at most 400
+pictures and 8 MB, least recently seen dropped first; a tab's picture goes on
+TabClose, on `browser:purge-session-history` (and per site), and at quit. It
+skips what Rewind and `LimaReadIndex` skip: private windows, the vault,
+excluded and throwaway containers, excluded sites and sensitive pages
+(`featuresFor` and `sensitiveURL`). An unloaded tab's browser is never
+touched to answer.
+
+Other features read it with `LimaTabPreview.pictureFor(tab)` (synchronous; a
+data URL or null, only for the address the tab shows now) or, for an unloaded
+tab with a fallback to Rewind's store, `await cachedPicture(win, tab)`.

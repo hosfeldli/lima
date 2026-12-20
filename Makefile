@@ -107,6 +107,7 @@ ui-test: browser
 	python3 browser/tests/auto_cleanup.py build/Lima.app
 	python3 -m unittest services/report-intake/test_app.py
 	python3 browser/tests/recipe_import.py build/Lima.app
+	python3 browser/tests/cookbook.py build/Lima.app
 	python3 browser/tests/keyboard_focus.py build/Lima.app
 	python3 browser/tests/customize_drag.py build/Lima.app
 	python3 browser/tests/settings_controls.py build/Lima.app

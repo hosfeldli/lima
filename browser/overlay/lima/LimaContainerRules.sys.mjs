@@ -10,8 +10,9 @@
  *  - Links from an app you chose (Mini Lima's per-app rules, the container
  *    half kept here) open in its container.
  *  - Learned suggestions: with on-device learning on, a page you usually
- *    file into a container shows a small "Work?" chip. Nothing moves until
- *    you click it.
+ *    file into a container shows a small "Work?" chip. The same chip asks
+ *    "Glance?", "Mini Lima?" or "Cooking?" when you usually read a site
+ *    there (LimaRouting). Nothing moves until you click it.
  *  - The account chip (name, colour, optional label) in Lima Search and the
  *    site panel, an optional toolbar tint, ⌃1–⌃5 and "New Tab in Work",
  *    throwaway containers, per-container settings, storage per container
@@ -35,6 +36,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaContainers: "resource://lima/LimaContainers.sys.mjs",
   LimaContainerPolicy: "resource://lima/LimaContainerPolicy.sys.mjs",
   LimaLearning: "resource://lima/LimaLearning.sys.mjs",
+  LimaRouting: "resource://lima/LimaRouting.sys.mjs",
   LimaSitePanel: "resource://lima/LimaSitePanel.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   SessionStore: "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
@@ -291,7 +293,8 @@ export const LimaContainerRules = {
   },
 
   /** The chip for the page in front, when Lima learned it belongs in a
-   * container and no rule says so already. */
+   * container and no rule says so already; otherwise where you usually
+   * read its site (Glance, Mini Lima or a folder, LimaRouting). */
   async suggest(win) {
     const chip = win.document.getElementById(CHIP);
     if (!chip) return null;
@@ -299,7 +302,23 @@ export const LimaContainerRules = {
     const url = lazy.tabURL(tab) ?? "";
     chip.hidden = true;
     chip.limaSuggestion = null;
+    chip.removeAttribute("lima-route");
     if (!/^https?:/.test(url) || !lazy.LimaLearning.enabled() || tab.hasAttribute("zen-glance-tab")) return null;
+    const container = await this.containerOffer(win, chip, tab, url);
+    if (container || win.gBrowser.selectedTab !== tab || (lazy.tabURL(tab) ?? "") !== url) return container;
+    const route = await lazy.LimaRouting.offer(win, tab).catch(error => { log(`route: ${error}`); return null; });
+    if (!route || win.gBrowser.selectedTab !== tab || (lazy.tabURL(tab) ?? "") !== url) return null;
+    chip.limaSuggestion = { ...route, url, tab, route: true };
+    chip.setAttribute("lima-route", route.kind);
+    chip.removeAttribute("lima-container-color");
+    chip.querySelector("label").setAttribute("value", route.text);
+    chip.setAttribute("tooltiptext", route.why);
+    chip.setAttribute("aria-label", `${route.text.replace(/\?$/, "")}? ${route.why}`);
+    chip.hidden = false;
+    return route;
+  },
+
+  async containerOffer(win, chip, tab, url) {
     const list = lazy.LimaContainers.list(win);
     if (!list.length) return null;
     const placements = await lazy.LimaLearning.placements(win, [{ id: "page", url, title: tab.label ?? "" }], list.map(item => ({ id: item.folder.id, label: item.name })));
@@ -342,13 +361,22 @@ export const LimaContainerRules = {
       event.stopPropagation();
       const offer = chip.limaSuggestion;
       if (!offer) return;
-      const name = identity(offer.container)?.name ?? "the container";
       const item = (text, run) => {
         const node = doc.createXULElement("menuitem");
         node.setAttribute("label", text);
-        node.addEventListener("command", () => { try { run(); } catch (error) { log(error); } });
+        node.addEventListener("command", () => { try { Promise.resolve(run()).catch(error => log(error)); } catch (error) { log(error); } });
         return node;
       };
+      if (offer.route) {
+        // Where you usually read this site: a suggestion, nothing more.
+        menu.replaceChildren(
+          item(offer.kind === "folder" ? `Move to ${offer.name}` : `Open in ${offer.name}`, () => { chip.hidden = true; return lazy.LimaRouting.accept(win, offer, offer.tab); }),
+          doc.createXULElement("menuseparator"),
+          item("Not for This Site", () => { lazy.LimaRouting.dismiss(offer.host); chip.hidden = true; }));
+        menu.openPopup(chip, "bottomright topright", 0, 4, false, false);
+        return;
+      }
+      const name = identity(offer.container)?.name ?? "the container";
       menu.replaceChildren(
         item(`Open in ${name}`, () => this.acceptSuggestion(win, offer)),
         item(`Always Open ${offer.host} in ${name}`, () => { this.addRule(offer.host, offer.container, "site"); this.acceptSuggestion(win, offer); }),

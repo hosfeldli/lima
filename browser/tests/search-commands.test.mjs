@@ -106,6 +106,7 @@ function visibleActions() {
 // Actions on the one folder or tab you right-clicked. ⌘K offers the same
 // thing for the tab you're on or the tabs you selected, under the name given.
 const ON_A_TARGET = {
+  "Add to the bar": "A heading in More's menu over the tools you took out, not an action",
   "Archive": "Archive a folder from its menu; ⌘K → Clean Up Tabs archives what's done",
   "Close Folder": "Folder-only; ⌘K → Clear All Tabs closes temporary tabs",
   "Delete Container…": "Container-only: asks, from the container's own menu",

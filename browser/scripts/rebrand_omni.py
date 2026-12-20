@@ -57,6 +57,37 @@ EDITS = [
 ]
 
 
+# Lima calls Zen's Essentials the Shelf (docs/architecture/browser-overrides.md).
+# Only Zen's own English strings change; Firefox's "essential elements" and
+# other locales are left as they are.
+SHELF_FILES = ("localization/en-US/browser/zen-*.ftl", "localization/en-US/browser/preferences/zen-preferences.ftl")
+SHELF_RULES = [
+    (r"\bAdd to Essentials\b", "Add to Shelf"),
+    (r"\bRemove from Essentials\b", "Remove from Shelf"),
+    (r"\bEssential Tab\b", "Shelf Tile"),
+    (r"\bEssential URL\b", "Shelf Tile URL"),
+    (r"\bseparate Essentials\b", "a separate Shelf"),
+    (r"\bEssential or Workspace\b", "Shelf or Workspace"),
+    (r"\bcontainer-specific essentials\b", "container-specific shelves"),
+    (r"\bEssentials\b", "the Shelf"),
+]
+
+
+def shelf_text(text):
+    """Zen's strings with Essentials named the Shelf. Message ids (which
+    contain "essential" in lower case, joined by hyphens) are untouched."""
+    out = []
+    for line in text.splitlines(keepends=True):
+        key, sep, value = line.partition("=")
+        if not sep or not value.strip():
+            # A continuation line ("    .label = …" is handled below) or an id alone.
+            key, value, sep = "", line, ""
+        for pattern, replacement in SHELF_RULES:
+            value = re.sub(pattern, replacement, value)
+        out.append(key + sep + value)
+    return "".join(out)
+
+
 def warn(message):
     print(f"    warning: {message}", file=sys.stderr)
 
@@ -81,6 +112,12 @@ def rebrand_tree(root):
         if (new := rebrand_text(text)) != text:
             path.write_text(new, encoding="utf-8")
             changed += 1
+    for pattern in SHELF_FILES:
+        for path in root.glob(pattern):
+            text = path.read_text(encoding="utf-8")
+            if (new := shelf_text(text)) != text:
+                path.write_text(new, encoding="utf-8")
+                changed += 1
     for member, old, new in EDITS:
         path = root / member
         if not path.exists():

@@ -43,6 +43,29 @@ const done = arguments[arguments.length - 1];
     arranged.group === manualFolder && folder.collapsed;
   await LimaTabCleanup.undo(window, result.id);
   const restored = !first.pinned && !first.group && arranged.group === manualFolder && !other.group;
+  // Filed once, never again: a second copy of the page (another container,
+  // a tracking parameter) closes as a duplicate with Undo instead of being
+  // filed beside it, and the copy you're on stays where it is.
+  const { tabURL } = ChromeUtils.importESModule("resource://lima/LimaTabs.sys.mjs");
+  const once = await LimaTabCleanup.tidy(window);
+  const copy = gBrowser.addTab("https://docs.example.com/docs/one?utm_source=mail", { createLazyBrowser: true, inBackground: true,
+    lazyTabTitle: "Reference one", userContextId: 1, triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+  copy.setAttribute("zen-workspace-id", space);
+  const current = tab("https://docs.example.com/docs/one", "Reference one");
+  const before = gBrowser.selectedTab;
+  gBrowser.selectedTab = current;
+  await wait(500);
+  const held = () => [...folder.querySelectorAll(".tabbrowser-tab:not([zen-empty-tab])")].filter(row => row.isConnected && !row.closing);
+  const twice = await LimaTabCleanup.tidy(window);
+  const noRefile = once.filed === 1 && first.group === folder && twice.filed === 0 && twice.closed === 1 && twice.duplicates === 1 &&
+    (!copy.isConnected || copy.closing) && current.isConnected && current.group !== folder && held().length === 1;
+  await LimaTabCleanup.undo(window, twice.id);
+  const back = gBrowser.tabs.filter(row => !row.closing && (tabURL(row) ?? "").includes("utm_source=mail"));
+  const copyBack = back.length === 1 && back[0].group !== folder && held().length === 1;
+  gBrowser.selectedTab = before;
+  gBrowser.removeTabs([...back, current], { animate: false });
+  const refileDetail = noRefile && copyBack ? null : { once, twice, folder: held().map(row => tabURL(row)), back: back.length,
+    copy: { connected: copy.isConnected, closing: copy.closing, group: copy.group?.label ?? null }, current: { connected: current.isConnected, group: current.group?.label ?? null } };
   const dropFolder = gZenFolders.createFolder([], { label: "Shopping", workspaceId: space });
   const row = dropFolder.querySelector(":scope > .tab-group-label-container");
   const drop = tabs => {
@@ -119,8 +142,49 @@ const done = arguments[arguments.length - 1];
   commandRow()?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
   await wait(300);
   const paletteGrouped = group[0].group?.localName === "tab-group" && group[0].group === group[1].group;
-  return { required, predicted, untouchedBeforeSave, filed, restored, dropFiled, suggestion, noSilentRules, ruleDot, declined, grouped, manualUndo, paletteGrouped,
+  return { required, predicted, untouchedBeforeSave, filed, restored, noRefile, copyBack, dropFiled, suggestion, noSilentRules, ruleDot, declined, grouped, manualUndo, paletteGrouped,
+    ...(refileDetail ? { refileDetail } : {}),
     ...(!grouped ? { selection: selected, groupTypes: group.map(row => row.group?.localName ?? ""), pinned: group.map(row => row.pinned) } : {}) };
+})().then(done, error => done({ error: String(error), stack: error.stack }));
+"""
+
+# Folder colours: the row is tinted, a subfolder inherits until it has its
+# own colour, Default returns it to inheriting, and the menu offers nine.
+COLORS = r"""
+const done = arguments[arguments.length - 1];
+(async () => {
+  await gZenWorkspaces.promiseInitialized;
+  const { setFolderColor } = ChromeUtils.importESModule("resource://lima/LimaFolderIcons.sys.mjs");
+  const wait = ms => new Promise(resolve => window.setTimeout(resolve, ms));
+  const space = gZenWorkspaces.activeWorkspace;
+  const parent = gZenFolders.createFolder([], { label: "Projects", workspaceId: space });
+  await wait(200);
+  const child = gZenFolders.createFolder([], { label: "Client", workspaceId: space, insertAfter: parent.groupContainer.lastElementChild });
+  const grandchild = gZenFolders.createFolder([], { label: "Drafts", workspaceId: space, insertAfter: child.groupContainer.lastElementChild });
+  await wait(300);
+  const nested = grandchild.parentElement?.closest("zen-folder") === child && child.parentElement?.closest("zen-folder") === parent;
+  setFolderColor(parent, "turquoise");
+  await wait(100);
+  const state = folder => [folder.getAttribute("lima-color"), folder.hasAttribute("lima-color-inherited")];
+  const inherits = JSON.stringify([state(parent), state(child), state(grandchild)]) === JSON.stringify([["turquoise", false], ["turquoise", true], ["turquoise", true]]);
+  const row = parent.querySelector(":scope > .tab-group-label-container");
+  const tinted = getComputedStyle(row).backgroundColor !== "rgba(0, 0, 0, 0)";
+  const icon = getComputedStyle(row.querySelector(".tab-group-folder-icon"), "::after").backgroundColor;
+  const ink = getComputedStyle(document.documentElement).getPropertyValue("--lima-folder-turquoise").trim();
+  setFolderColor(child, "pink");
+  await wait(100);
+  const overrides = JSON.stringify([state(child), state(grandchild)]) === JSON.stringify([["pink", false], ["pink", true]]);
+  setFolderColor(child, "default");
+  await wait(100);
+  const backToParent = JSON.stringify([state(child), state(grandchild)]) === JSON.stringify([["turquoise", true], ["turquoise", true]]);
+  setFolderColor(parent, "default");
+  await wait(100);
+  const cleared = [parent, child, grandchild].every(folder => !folder.hasAttribute("lima-color") && !folder.hasAttribute("lima-color-inherited"));
+  const menu = document.getElementById("lima-folder-color");
+  const options = [...menu.querySelectorAll("menuitem")].map(item => item.getAttribute("value"));
+  const palette = options.length === 10 && options[0] === "default" && options.includes("yellow") && options.includes("grey");
+  return { nested, inherits, tinted, iconColored: !!ink && icon !== "rgba(0, 0, 0, 0)", overrides, backToParent, cleared, palette,
+    ...(!inherits ? { states: [state(parent), state(child), state(grandchild)] } : {}) };
 })().then(done, error => done({ error: String(error), stack: error.stack }));
 """
 
@@ -131,10 +195,18 @@ def main(app):
         try:
             lima.start()
             result = lima.run(RULES)
-            expected = {"required", "predicted", "untouchedBeforeSave", "filed", "restored", "dropFiled", "suggestion", "noSilentRules", "ruleDot", "declined", "grouped", "manualUndo", "paletteGrouped"}
+            expected = {"required", "predicted", "untouchedBeforeSave", "filed", "restored", "noRefile", "copyBack", "dropFiled", "suggestion", "noSilentRules", "ruleDot", "declined", "grouped", "manualUndo", "paletteGrouped"}
+            detail = result.pop("refileDetail", None)
+            if detail:
+                print(detail)
             if result.keys() != expected or not all(result.values()):
                 raise RuntimeError(result)
-            print("Folder Rules preview and filing, multi-tab drops, opt-in rule suggestions, manual grouping, and Undo passed.")
+            print("Folder Rules preview and filing, no refiling of a page already filed, multi-tab drops, opt-in rule suggestions, manual grouping, and Undo passed.")
+            colors = lima.run(COLORS)
+            expected = {"nested", "inherits", "tinted", "iconColored", "overrides", "backToParent", "cleared", "palette"}
+            if colors.keys() != expected or not all(colors.values()):
+                raise RuntimeError(colors)
+            print("Folder colours tint the row and icon, subfolders inherit until set, and the palette has nine colours.")
         finally:
             if getattr(lima, "process", None) is not None:
                 lima.shut_down()

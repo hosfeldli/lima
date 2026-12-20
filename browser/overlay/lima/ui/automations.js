@@ -474,7 +474,7 @@ function automationEditor(saved, { template = null, page: startPage = null, onSa
       case "saveTabs": {
         const name = el("input", { type: "text", placeholder: "Tabs, {date}", value: step.title ?? "", "aria-label": "Note title",
           oninput: () => { step.title = name.value || undefined; check(); } });
-        return [name, el("small", { class: "muted", text: "A new note listing this window's open pages, Essentials aside." })];
+        return [name, el("small", { class: "muted", text: "A new note listing this window's open pages, the Shelf aside." })];
       }
       case "notify": {
         const name = el("input", { type: "text", placeholder: "What it says", value: step.title ?? "", "aria-label": "Notice", maxlength: 200,

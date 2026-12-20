@@ -6,9 +6,9 @@ import { containerRecords, folderID, folderRecords, isSyncablePref, NEVER_SYNC, 
   RECORD_KINDS, SYNC_KINDS, SYNC_PREFS, syncableURL, syncStatusText, tabItems, tabKey } from "../overlay/lima/ui/sync-kinds.sys.mjs";
 
 test("every kind has a switch, and the record kinds are the runtime's", () => {
-  assert.deepEqual(SYNC_KINDS.map(kind => kind.id), ["notebook", "folders", "essentials", "pinned", "folderRules", "settings", "learning", "containers"]);
+  assert.deepEqual(SYNC_KINDS.map(kind => kind.id), ["notebook", "folders", "essentials", "pinned", "folderRules", "settings", "learning", "containers", "cookbook"]);
   // The same list as RecordSync.kinds in native/Sources/LimaRuntime/RecordSync.swift.
-  assert.deepEqual(RECORD_KINDS, ["folders", "essentials", "pinned", "folderRules", "settings", "learning", "containers"]);
+  assert.deepEqual(RECORD_KINDS, ["folders", "essentials", "pinned", "folderRules", "settings", "learning", "containers", "cookbook"]);
   for (const kind of SYNC_KINDS) assert.ok(kind.title && kind.detail, kind.id);
   assert.match(SYNC_KINDS.find(kind => kind.id === "containers").detail, /never their cookies/i);
 });

@@ -6,8 +6,8 @@ import { UTILITY_SHORTCUTS, utilityLayout } from "resource://lima-ui/sidebar-app
  *    From a folder's menu, the new item goes into that folder.
  *  - The dock above Zen's footer: the now-playing pill (4.x music bar). */
 
-import { folderIconURL, paintFolderColor, paintFolderIcon, setFolderIcon } from "resource://lima/LimaFolderIcons.sys.mjs";
-import { GOOGLE_PREF, googleEnabled, googleEssentialTabs, refreshGoogleEssentials } from "resource://lima/LimaGoogleEssentials.sys.mjs";
+import { folderIconURL, offerLimaIcons, paintFolderColor, paintFolderIcon, paintFolderTree, setFolderIcon } from "resource://lima/LimaFolderIcons.sys.mjs";
+import { GOOGLE_PREF, googleEnabled, googleEssentialTabs, quietGoogleTabs, refreshGoogleEssentials } from "resource://lima/LimaGoogleEssentials.sys.mjs";
 import { isLeaving, popIn, sinkAway } from "resource://lima/LimaMotion.sys.mjs";
 import { LISTEN_PREF, attachMusicNotes, openAudioSettings } from "resource://lima/LimaMusicNotes.sys.mjs";
 import { ask, openSheet, showToast } from "resource://lima/LimaToast.sys.mjs";
@@ -434,7 +434,7 @@ function installMenus(win) {
         if (tab) lazy.LimaReading.readLater(win, tab).catch(error => failed(win, "Read Later", error));
       }),
       // On a recipe page it takes Save Readable Article's place.
-      item("lima-page-save-recipe", "Save Recipe to Notebook", "note", async () => {
+      item("lima-page-save-recipe", "Save Recipe to Cookbook", "note", async () => {
         const result = await lazy.LimaRecipes.importFrom(win, browser());
         if (result?.error) showSidebarNotice(win, { title: "No recipe saved", detail: result.error, tone: "bad" });
       }),
@@ -1172,11 +1172,7 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
   let snapshot = null;
   let tabStatus = {};
   const keptLoaded = new Set();
-  const since = Date.now();
-  const seenMail = new Map();
-  const pendingMail = [];
   const meetingNotices = new Map();
-  let essentialBaseline = false;
   let noticeKind;
   let dismissTimer;
   function jump(name) {
@@ -1202,13 +1198,23 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
     ...(!privateMode ? [["Browsing Rewind", "history", () => launch("about:lima?view=rewind")]] : []),
     ["Show All History", "history", () => win.PlacesCommandHook.showPlacesOrganizer("History")],
   ]));
-  const more = control("More", "more", () => openUtilities(more, [...Object.keys(extra).filter(id => !privateMode || id === "bookmarks")
-    .map(id => [UTILITY_SHORTCUTS[id], extra[id][0], extra[id][1]]),
-  // Automations, a tool of its own (round 7).
-  ...(!privateMode ? [["Automations", "bolt", () => launch("about:lima?view=automations")]] : []),
-  // Censor Mode (LimaCensor); also ⌘K and ⌃⌘H.
-  lazy.LimaCensor.on ? ["Turn Off Censor Mode…", "eye", () => lazy.LimaCensor.set(false, { win })]
-    : ["Censor Mode", "eye-off", () => lazy.LimaCensor.set(true, { win })]]));
+  // More: the tools that live only here, then any other tool you took out
+  // of the bar. Each can be dragged out of the menu to wherever it should
+  // sit (LimaCustomizeDrag); one of the others can also be chosen to go back.
+  const more = control("More", "more", () => {
+    const { hidden } = layout();
+    const showing = id => (!hidden.has(id) || !!lazy.LimaCustomizeDrag.placedShortcut(doc, id));
+    const allowed = id => !privateMode || ["downloads", "history", "more", "bookmarks"].includes(id);
+    const away = Object.keys(CORE_ICONS).filter(id => allowed(id) && !showing(id));
+    openUtilities(more, [...Object.keys(extra).filter(id => !privateMode || id === "bookmarks")
+      .map(id => [UTILITY_SHORTCUTS[id], extra[id][0], extra[id][1], id]),
+    // Automations, a tool of its own (round 7).
+    ...(!privateMode ? [["Automations", "bolt", () => launch("about:lima?view=automations")]] : []),
+    // Lock Lima (LimaCensor); also ⌘K and ⌃⌘H.
+    lazy.LimaCensor.on ? ["Unlock Lima…", "lock", () => lazy.LimaCensor.set(false, { win })]
+      : ["Lock Lima", "lock", () => lazy.LimaCensor.set(true, { win })]],
+    away.map(id => [UTILITY_SHORTCUTS[id], CORE_ICONS[id], () => lazy.LimaCustomizeDrag.restoreShortcut(win, id), id]));
+  });
   history.setAttribute("aria-haspopup", "menu");
   more.setAttribute("aria-haspopup", "menu");
   const extra = {
@@ -1222,17 +1228,37 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
   const popup = doc.createElementNS(XUL, "menupopup");
   popup.id = "lima-utility-menu";
   (doc.getElementById("mainPopupSet") ?? doc.documentElement).append(popup);
-  function openUtilities(anchor, actions) {
-    popup.replaceChildren(...actions.map(([label, icon, run]) => {
-      const item = doc.createElementNS(XUL, "menuitem");
-      item.className = "menuitem-iconic lima-menuitem";
-      item.setAttribute("label", label);
-      item.setAttribute("image", MENU_ICON(icon));
-      item.addEventListener("command", run);
-      return item;
-    }));
-    popup.openPopup(anchor, "before_start", 0, 0, false, false);
+  /** A tool's menu, opened from where the tool sits now (above it in the
+   * bar, below it at the top of the sidebar or in the toolbar). Items with
+   * a tool id can be dragged out to place that tool; `away` are tools you
+   * took out, listed under "Add to the bar". */
+  function openUtilities(anchor, actions, away = []) {
+    const item = ([label, icon, run, id]) => {
+      const node = doc.createElementNS(XUL, "menuitem");
+      node.className = "menuitem-iconic lima-menuitem";
+      node.setAttribute("label", label);
+      node.setAttribute("image", MENU_ICON(icon));
+      if (id) {
+        node.setAttribute("data-lima-shortcut", id);
+        node.setAttribute("tooltiptext", "Drag to place it in the bar, the top of the sidebar or the toolbar");
+      }
+      node.addEventListener("command", run);
+      return node;
+    };
+    const nodes = actions.map(item);
+    if (away.length) {
+      const heading = doc.createElementNS(XUL, "menuitem");
+      heading.className = "lima-menu-caption";
+      heading.setAttribute("label", "Add to the bar");
+      heading.disabled = true;
+      nodes.push(doc.createElementNS(XUL, "menuseparator"), heading, ...away.map(item));
+    }
+    popup.replaceChildren(...nodes);
+    popup.openPopup(anchor, lazy.LimaCustomizeDrag.popupPosition(anchor), 0, 0, false, false);
   }
+  // The tools More can bring back once you've taken them out.
+  const CORE_ICONS = { notes: "notebook", downloads: "download", history: "history", tools: "app", inbox: "inbox", calendar: "calendar",
+    spotify: "audio", grammar: "grammar" };
   const buttons = { notes, downloads, history, more, tools, inbox, calendar, spotify, grammar,
     ...Object.fromEntries(Object.entries(extra).map(([id, [icon, run]]) => [id, control(UTILITY_SHORTCUTS[id], icon, run)])) };
 
@@ -1267,9 +1293,10 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
     sinkAway(notice, { flow: true, done: () => win.setTimeout(paint, 120) });
   }
 
-  /* A mail or meeting reminder: which service and when on top, the subject
-   * or meeting in full (two lines), who or how soon, and real buttons. It
-   * stays while the pointer is on it. */
+  /* A meeting reminder: Calendar and when on top, the meeting in full (two
+   * lines), how soon, and real buttons. It stays while the pointer is on it.
+   * New mail never pops up here: the Gmail button's unread mark and Today
+   * show it, so mail doesn't pull you away from what you're doing. */
   function remind(kind, title, detail, action, duration, extra) {
     noticeKind = kind;
     const meeting = kind.startsWith("meeting");
@@ -1327,18 +1354,7 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
     calendar.title = result.calendarReconnect ? "Reconnect Google Calendar" : "Google Calendar";
     inbox.setAttribute("aria-label", inbox.title);
     calendar.setAttribute("aria-label", calendar.title);
-    if (!result.enabled) { closeNotice(); pendingMail.length = 0; essentialBaseline = false; return; }
-    const nativePreviews = result.mailPreviews;
-    const previews = nativePreviews ?? tabStatus.mail?.previews ?? [];
-    for (const message of [...previews].reverse()) {
-      const key = `${nativePreviews ? "api" : "tab"}:${message.id}`;
-      if (seenMail.has(key)) continue;
-      seenMail.set(key, now);
-      if (nativePreviews ? message.receivedAt >= since : essentialBaseline) pendingMail.push(message);
-    }
-    if (tabStatus.mail?.previews?.length || tabStatus.mail?.unread === 0) essentialBaseline = true;
-    if (pendingMail.length > 8) pendingMail.splice(0, pendingMail.length - 8);
-    for (const [key, time] of seenMail) if (now - time > 86400000 && !previews.some(message => key.endsWith(`:${message.id}`))) seenMail.delete(key);
+    if (!result.enabled) { closeNotice(); return; }
     for (const [key, time] of meetingNotices) if (now - time > 86400000) meetingNotices.delete(key);
     if (!(doc.hasFocus() || Services.focus.activeWindow === win)) return;
     if (result.calendar === "connected" && calendar.isConnected) {
@@ -1359,13 +1375,6 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
         }
       }
     }
-    if (notice.hidden && result.mail === "connected" && inbox.isConnected && pendingMail.length) {
-      const message = pendingMail.shift();
-      const action = el(doc, "button", { onclick: () => {
-        if (message.link) { launch(message.link); closeNotice(); } else jump("inbox");
-      } }, message.link ? "Open email" : "Open inbox");
-      remind("mail", message.subject, message.sender, action, 7000);
-    }
   }
 
   let readingTabs = false;
@@ -1378,6 +1387,8 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
       paint();
     } finally { readingTabs = false; }
   }
+  // Gmail and Calendar tabs you aren't on never pull you to them.
+  quietGoogleTabs(win);
   const tabEvents = ["TabSelect", "TabOpen", "TabClose", "TabAttrModified", "SSTabRestored"];
   let refreshTimer;
   const scheduleTabs = () => {
@@ -1425,13 +1436,26 @@ function attachFolderBehaviour(win) {
   const doc = win.document;
   // Folder icons: Zen's Change Icon picker, with emoji too, drawn in Lima's
   // style. Zen stores the choice with the folder; it's painted on restore.
+  const privateWindow = lazy.PrivateBrowsingUtils.isWindowPrivate(win);
+  // A subfolder without a colour takes its parent's, so a folder's
+  // colours are painted with everything inside it.
   const paint = folder => {
     paintFolderIcon(folder);
-    if (!lazy.PrivateBrowsingUtils.isWindowPrivate(win)) paintFolderColor(folder);
+    if (!privateWindow) paintFolderTree(folder);
   };
   const paintAll = () => { for (const folder of doc.querySelectorAll("zen-folder")) paint(folder); };
   win.addEventListener("TabGroupUpdate", event => paint(event.target));
   win.addEventListener("TabGroupCreate", event => paint(event.target));
+  // A folder moved in or out of another may now inherit a different colour.
+  let colorFrame = 0;
+  const repaintColors = () => {
+    if (privateWindow || colorFrame) return;
+    colorFrame = win.requestAnimationFrame(() => {
+      colorFrame = 0;
+      for (const folder of doc.querySelectorAll("zen-folder")) paintFolderColor(folder);
+    });
+  };
+  for (const type of ["TabGroupMoved", "TabGrouped", "TabUngrouped", "TabGroupRemoved"]) win.addEventListener(type, repaintColors);
   win.gZenStartup?.promiseInitialized?.then(() => { paintAll(); win.setTimeout(paintAll, 1500); win.setTimeout(paintAll, 5000); }, () => {});
   const folderMenu = doc.getElementById("zenFolderActions");
   folderMenu?.addEventListener("command", event => {
@@ -1441,16 +1465,21 @@ function attachFolderBehaviour(win) {
     event.stopImmediatePropagation();
     let current = "";
     try { current = folder.iconURL; } catch {}
-    win.gZenEmojiPicker.open(folder.icon, {
+    const choose = icon => {
+      // An emoji arrives as the character itself; draw it as an image.
+      const url = !icon ? null : /^(chrome|resource|data|moz-extension):/.test(icon) ? icon : folderIconURL(icon);
+      setFolderIcon(win, folder, url);
+    };
+    // Lima's own line icons come first in Zen's icon page.
+    const withdraw = offerLimaIcons(doc.getElementById("PanelUI-zen-emojis-picker"), choose);
+    const picked = win.gZenEmojiPicker.open(folder.icon, {
       onlySvgIcons: false,
       allowNone: Boolean(current),
       closeOnSelect: true,
-      onSelect: icon => {
-        // An emoji arrives as the character itself; draw it as an image.
-        const url = !icon ? null : /^(chrome|resource|data|moz-extension):/.test(icon) ? icon : folderIconURL(icon);
-        setFolderIcon(win, folder, url);
-      },
+      onSelect: choose,
     });
+    if (picked) picked.catch(() => {});
+    else withdraw?.();
   }, true);
   // The tab list only scrolls up and down. Revealing a deeply nested tab
   // could scroll it sideways too, cutting off the start of every row.

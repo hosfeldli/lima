@@ -1,0 +1,977 @@
+{
+ "about": "Recipe steps that give a time, for Lima's typical step times (browser/scripts/recipe_typical_times.mjs). Each is a short step string, not a page. 'lima-written' steps were written for this set from common cooking practice (rise until doubled, soften an onion, bake until golden); none is copied from a recipe site. The generator adds the steps of the recipe pages in fixtures/recipes, which are themselves written for Lima's tests. No page was downloaded from the web for this set.",
+ "steps": [
+  {
+   "text": "Cover and let the dough rise in a warm place for 1 hour, until doubled.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Let the dough rise for 1 to 1 1/2 hours, until doubled in size.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Leave to prove for 45 minutes, until puffy.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cover the shaped loaves and proof for 30 to 45 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Let the rolls rise for 40 minutes until puffy.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Set the bowl aside to rise for 2 hours, until doubled in bulk.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Leave the dough to rise for 90 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cover the pan and let the dough rise for 1 hour.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Proof the baguettes for 45 minutes, seam side up.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Let the buns rise again for 30 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Let the pizza dough rise for 1 to 2 hours.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cover the shaped dough and proof for 1 hour, until it springs back slowly.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Leave the brioche to rise for 2 to 3 hours until doubled.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Let the focaccia rise in the pan for 2 to 3 hours, until puffy.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Let the dough rise for 1 hour 30 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cover and let the dough double, about 1 hour.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Let the sponge rise for 30 minutes until bubbly and doubled.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Proof the rolls for 25 to 30 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Leave the dough to rise for 45 minutes to 1 hour.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Let the dough rise until doubled, 60 to 75 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Chill the dough for 1 hour until firm.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Refrigerate the cookie dough for 30 minutes until firm.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Chill the pastry for 30 minutes so it is firm.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Refrigerate the cheesecake for at least 4 hours, until set.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Chill the tart for 2 hours until the filling is set.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Refrigerate the panna cotta for 4 hours, until set.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Chill the mousse for 2 hours until set.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Chill the shaped cookies in the fridge for 20 minutes until firm.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Refrigerate for 1 hour until the ganache is firm.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Chill the bars for 2 hours, until firm, before cutting.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cool in the pan for 10 minutes, then turn out onto a rack.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Let the cake cool completely, about 1 hour.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cool the cookies on the sheet for 5 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Let the bread cool for at least 1 hour before slicing.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cool the brownies in the pan for 30 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Let the pie cool for 3 hours so the filling sets.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cool on a wire rack for 15 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Leave the muffins to cool in the tin for 5 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Let the granola cool for 20 minutes before breaking it up.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cool the syrup for 10 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Let the custard cool for 15 minutes, stirring now and then.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Let the loaf cool in the tin for 10 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Let the meat rest for 10 minutes before slicing.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Rest the steak for 5 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Let the roast chicken rest for 15 minutes before carving.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Rest the dough for 30 minutes, covered.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Let the batter rest for 10 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Let the pancake batter stand for 5 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Rest the turkey for 30 minutes under foil.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Let the dough rest for 20 minutes before rolling.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Let the pasta dough rest for 30 minutes wrapped in plastic.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Let the lamb rest for 10 to 15 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Let the crepe batter rest for 30 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Rest the pork for 5 to 10 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Let the rice stand, covered, for 10 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Let the risotto sit for 2 minutes before serving.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Marinate the chicken for at least 30 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Marinate the steak for 2 hours in the fridge.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Leave the fish to marinate for 15 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Marinate the pork for 4 hours or overnight.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Let the tofu marinate for 20 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Marinate the lamb for 1 hour.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bring the water to a boil, about 10 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bring the stock to a boil, which takes about 5 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bring the pot of salted water to a boil, 8 to 10 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bring the syrup to a boil, about 3 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bring the milk just to a boil, about 4 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bring the sauce to a boil, 2 to 3 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the spaghetti for 9 to 11 minutes until al dente.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the pasta until al dente, 8 to 10 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Boil the penne for 11 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the noodles for 3 to 4 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the orzo for 8 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the fresh pasta for 2 to 3 minutes until al dente.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the rigatoni for 12 minutes until al dente.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the linguine for 10 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the onions slowly for 40 minutes until caramelized.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Caramelize the onions for 30 to 45 minutes, stirring often.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the shallots for 20 minutes until jammy.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the sugar for 8 to 10 minutes until it caramelizes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the onions over low heat until deep brown, 35 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the onion for 5 minutes until translucent.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the onion and celery for 8 to 10 minutes until softened.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the leeks for 10 minutes until soft.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Soften the onion in the butter for 5 to 7 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the shallot for 3 minutes until translucent.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the vegetables for 6 to 8 minutes until softened.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Sweat the onion, carrot and celery for 10 minutes until soft but not browned.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the peppers for 5 minutes until softened.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the onion for 8 minutes until soft.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Soften the fennel for 10 to 12 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Add the garlic and cook for 1 minute until fragrant.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the garlic and ginger for 30 seconds until fragrant.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Toast the spices for 1 to 2 minutes until fragrant.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Fry the curry paste for 2 minutes until fragrant.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Add the cumin seeds and cook for 30 seconds until fragrant.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Stir in the tomato paste and garlic and cook for 1 minute, until fragrant.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the chilli and garlic for 1 minute until fragrant.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Toast the whole spices for 2 minutes until aromatic.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Add the spinach and cook for 2 minutes until wilted.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Stir in the kale and cook for 3 to 4 minutes until wilted.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Add the greens and cook for 1 to 2 minutes until just wilted.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the chard for 3 minutes until wilted.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Melt the butter over low heat, about 2 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Melt the chocolate over simmering water for 5 minutes, stirring.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Melt the butter and sugar together for 3 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Melt the cheese into the sauce for 2 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Melt the butter in the microwave for 30 seconds.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Simmer the sauce for 5 minutes until thickened.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the custard for 5 to 7 minutes until it coats the back of a spoon.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Stir the gravy for 3 minutes until thickened.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Simmer the curry for 10 minutes until the sauce thickens.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the roux and milk for 5 minutes until thick.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Simmer the jam for 15 to 20 minutes until thick.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Whisk the sauce over the heat for 2 minutes until thickened.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the cornflour mixture for 1 minute until thick.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Simmer the lentils for 25 minutes until thick.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Simmer the wine for 5 minutes until reduced by half.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Boil the sauce for 10 minutes until reduced and syrupy.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Reduce the stock for 15 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Simmer the balsamic for 8 to 10 minutes until syrupy.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Reduce the cream for 5 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Let the pan juices reduce for 3 to 4 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Simmer the soup for 20 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Simmer the stew for 1 1/2 hours.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Simmer the beans for 30 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Simmer the tomato sauce for 25 to 30 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Simmer the stock for 2 hours.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Simmer the chili for 45 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Simmer the compote for 8 to 10 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Simmer the dal for 30 to 40 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Simmer the potatoes for 15 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Simmer the ragu for 3 hours.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Simmer for 10 minutes, stirring now and then.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Simmer the broth for 1 hour.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Simmer the rice for 18 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Simmer the chickpeas for 20 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the chicken for 6 to 8 minutes until cooked through.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the chicken breasts for 20 to 25 minutes until no longer pink.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the burgers for 4 minutes per side until cooked through.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the chicken thighs for 35 to 40 minutes until the juices run clear.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the sausages for 12 to 15 minutes until cooked through.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the pork chops for 5 minutes per side until cooked through.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Roast the chicken for 1 hour 15 minutes until the juices run clear.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the meatballs for 10 minutes until cooked through.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the turkey burgers for 6 minutes per side, until cooked through.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Sear the steak for 3 minutes per side.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Sear the beef in batches for 5 minutes until browned on all sides.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Sear the scallops for 2 minutes per side until a crust forms.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Sear the lamb for 4 minutes until browned on all sides.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Sear the salmon skin side down for 4 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Sear the pork for 6 to 8 minutes, browning on all sides.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Sear the tofu for 3 minutes per side.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Roast the chickpeas for 30 minutes until crisp.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Fry the bacon for 6 to 8 minutes until crisp.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the croutons for 10 minutes until crisp.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Roast the potatoes for 45 minutes until crisp.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Fry the shallots for 8 minutes until crisp.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the kale for 15 minutes until crisp.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the pancetta for 5 minutes until crispy.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Fry the chicken skin for 10 minutes until crisp.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the custard for 30 to 35 minutes until just set.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the frittata for 15 minutes until set.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the quiche for 30 minutes until the filling is set.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the eggs for 3 minutes until just set.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the cheesecake for 1 hour until set at the edges with a slight wobble.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the flan for 45 minutes until set.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the tart for 20 to 25 minutes until just set.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the omelette for 2 minutes until set.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the cake for 30 to 35 minutes until a skewer comes out clean.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake for 25 minutes, until a toothpick comes out clean.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the loaf for 55 to 65 minutes until a skewer comes out clean.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the muffins for 20 minutes until a cake tester comes out clean.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the brownies for 25 to 30 minutes until a toothpick comes out clean.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the sponge for 20 minutes until it springs back when pressed.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the cupcakes for 18 to 20 minutes until they spring back.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the banana bread for 1 hour until a skewer comes out clean.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the cookies for 10 to 12 minutes until golden at the edges.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the pie for 45 to 50 minutes until golden and bubbling.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the bread for 30 minutes until deep golden brown.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the rolls for 15 to 18 minutes until golden.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the focaccia for 25 minutes until golden.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the scones for 12 to 15 minutes until golden.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the crumble for 35 to 40 minutes until golden.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the croissants for 20 minutes until golden brown.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the galette for 40 minutes until the crust is golden.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the granola for 40 minutes until golden, stirring halfway.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the pastry for 15 minutes until lightly golden.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the gratin for 45 minutes until golden and bubbling.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the lasagna for 40 minutes until golden on top.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the shortbread for 25 minutes until pale golden.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the puff pastry for 20 minutes until golden.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Bake the cobbler for 35 minutes until golden.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Fry the chicken for 4 minutes per side until golden.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Toast the bread for 2 minutes until golden.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Fry the fritters for 3 minutes until golden.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the pancakes for 2 minutes until golden underneath.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Toast the pine nuts for 3 minutes until golden.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Fry the potatoes for 10 minutes until golden.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the gnocchi for 4 minutes until golden.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Brown the butter for 5 minutes until golden and nutty.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Fry the onion rings for 2 to 3 minutes until golden.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Brown the mince for 8 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Toast the almonds for 4 to 5 minutes until lightly browned.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Fry the halloumi for 2 minutes per side until golden.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the grilled cheese for 3 minutes per side until golden.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Roast the carrots for 30 minutes until tender.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Simmer the potatoes for 15 to 20 minutes until fork-tender.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Roast the squash for 40 minutes until tender.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Steam the broccoli for 5 minutes until tender.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Boil the green beans for 4 minutes until tender.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Roast the beets for 1 hour until tender.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Braise the short ribs for 3 hours until tender.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the lentils for 20 minutes until tender.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Simmer the sweet potatoes for 12 minutes until tender.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Roast the cauliflower for 25 minutes until tender and browned.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Braise the cabbage for 30 minutes until tender.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cook the asparagus for 3 minutes until tender.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Knead the dough for 10 minutes until smooth and elastic.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Knead for 8 minutes until smooth.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Knead the pasta dough for 5 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Knead the bread dough for 10 to 12 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Knead the dough in a stand mixer for 6 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Knead the pizza dough for 5 minutes until smooth.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Whip the cream for 2 to 3 minutes to soft peaks.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Whisk the egg whites for 4 minutes to stiff peaks.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Beat the meringue for 8 to 10 minutes until stiff and glossy peaks form.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Whip the aquafaba for 10 minutes to stiff peaks.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Whip the cream to soft peaks, about 2 minutes.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Beat the butter and sugar for 3 to 4 minutes until light and fluffy.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Cream the butter and sugar for 5 minutes until pale and fluffy.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Beat the butter for 5 minutes until light and fluffy.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Beat the cream cheese for 2 minutes until creamy.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Beat the eggs and sugar for 5 minutes until pale and fluffy.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Beat the frosting for 3 minutes until light and fluffy.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Blend the soup for 1 minute until smooth.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Whisk the batter for 1 minute until smooth.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Blend the hummus for 2 minutes until smooth.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Beat the batter for 2 minutes until smooth.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Stir the ganache for 2 minutes until smooth.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Process the pesto for 30 seconds until combined.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Mix the dough for 1 minute until combined.",
+   "source": "lima-written"
+  },
+  {
+   "text": "Blend the smoothie for 1 minute until smooth.",
+   "source": "lima-written"
+  }
+ ]
+}

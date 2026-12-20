@@ -77,6 +77,7 @@ export const LimaDiagnostics = {
         const ready = gZenSpaceRoutingManager.routeUri("https://example.com/", { fromExternal: true }) === "most-recent-space";
         return { state: ready ? "ok" : "bad", detail: ready ? "Lima handles them." : "Zen's small window opens them before Lima can." };
       }),
+      check("location", "Location", () => ChromeUtils.importESModule("resource://lima/LimaLocation.sys.mjs").LimaLocation.diagnostics()),
       media("microphone", "Microphone", "audioinput", win),
       media("camera", "Camera", "videoinput", win),
       check("passwords", "Apple Passwords", async () => {

@@ -5,7 +5,7 @@
  * Every kind is a set of records, each { kind, id, value } and sealed like
  * the Notebook's. A record is replaced by a newer one (last writer wins); a
  * deletion is a tombstone (a record with no value), so it reaches every Mac
- * and isn't undone by an older copy. Lists (Essentials, a Space's pinned
+ * and isn't undone by an older copy. Lists (the Shelf, a Space's pinned
  * tabs, learned habits) merge instead: items from both Macs stay, in the
  * newer Mac's order, unless one Mac removed them.
  *
@@ -17,13 +17,17 @@
 export const SYNC_KINDS = Object.freeze([
   { id: "notebook", title: "Notebook", detail: "Notes and their history. Locked notes stay on each Mac." },
   { id: "folders", title: "Folders", detail: "Each Space's folders, their names and order." },
-  { id: "essentials", title: "Essentials", detail: "The sites at the top of the sidebar." },
+  { id: "essentials", title: "Shelf", detail: "The sites at the top of the sidebar." },
   { id: "pinned", title: "Pinned tabs", detail: "Pinned tabs in each Space, and the folder each is in." },
   { id: "folderRules", title: "Folder rules", detail: "Which tabs Cleanup files into each folder." },
   { id: "settings", title: "Lima settings", detail: "Appearance, tabs, search and sidebar choices. Never security or privacy settings." },
   { id: "learning", title: "Learned habits", detail: "What on-device learning learned, when it's on on both Macs." },
   { id: "containers", title: "Container setup", detail: "Containers' names and colours. Never their cookies, site data or sign-ins." },
+  { id: "cookbook", title: "Cookbook", detail: "Your saved recipes, their chapters, drawings, notes and photos." },
 ]);
+
+/** Kinds the runtime gathers and applies itself, from its own store. */
+export const RUNTIME_KINDS = Object.freeze(["learning", "cookbook"]);
 
 /** The record kinds (the Notebook syncs on its own path). */
 export const RECORD_KINDS = Object.freeze(SYNC_KINDS.filter(kind => kind.id !== "notebook").map(kind => kind.id));
