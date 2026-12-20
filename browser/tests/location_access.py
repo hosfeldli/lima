@@ -206,7 +206,8 @@ run(async () => {
     await scenario("allowedNoFix", stand(STATUS.authorizedWhenInUse));
     // Open Location Settings, against the stand-in.
     const shown = bar();
-    const button = shown && [...shown.querySelectorAll("button"), ...(shown.shadowRoot?.querySelectorAll("button") ?? [])]
+    // Firefox draws the bar's buttons as moz-button (.notification-button).
+    const button = shown && [...shown.querySelectorAll("button, .notification-button"), ...(shown.shadowRoot?.querySelectorAll("button") ?? [])]
       .find(node => (node.label || node.textContent.trim()) === "Open Location Settings");
     button?.click();
     await sleep(200);
